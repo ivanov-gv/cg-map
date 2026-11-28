@@ -546,21 +546,21 @@ and every card step, including a pulled Flip Fullscreen card. It checks the visi
 query/category/highlights/selection, mapped view and card state, and an unchanged camera. Pure mapping tests in
 [interface.test.mjs](../../../apps/web/tests/interface.test.mjs) cover the view and card state helpers.
 
-[The search results suite](../../../apps/web/tests/e2e/search-results.spec.mjs) checks that rows identify places,
-buildings, addresses and streets, that a street appears once with a green road outline, a red Road card with the same
-structured sections as other cards and a revealed off-screen choice, that in-view building outlines and drawn place
-markers stay green with no red preview, that a below-threshold place gains its ring only when its marker is drawn, that
-an active filter draws and rings every in-view result at zoom 12 while an unfiltered view keeps POI thresholds, that
-choosing a result turns red and reveals an off-screen result under the focus-zone rule, and that clearing removes every
-green mark. It also follows marks through a Mobile map pick with the card open and closed, a closed Mobile search with
-the query kept, a category with Mobile search closed, and a Desktop map pick with search closed. Building and address
-rows use the same describePoint/showPoint path as a map tap and show the structured card. Mocked geolocation checks the
-no-fix and live-fix rows, a changed fix, and the open-card freeze. Pure unit tests cover the state, clear-button,
-dock-footer visibility and footer-version functions and the search matching, street grouping, number-query exclusion,
-classification, distance origin, formatting and ordering rules, card builders and footprint membership; no large fake
-DOM is built for browser behavior. Keyboard geometry is simulated with a smaller visual viewport; this does not
-establish physical keyboard, screen-reader, or phone behavior. Review physical-device usability under
-[the testing guide](../../verification/testing.md). Keep cartographic-scale/POI stability checks in
+Search acceptance now lives beside the component. [search.test.js](../../../apps/web/src/search/search.test.js) covers
+row kinds and order, one row per street, the number-query exclusion, category suppression, centre/fix ranking, and the
+in-view highlight set. [search-state.test.js](../../../apps/web/src/search/search-state.test.js) covers bar states,
+clear buttons, standalone chips, active filters and bubble geometry;
+[search-highlights.test.js](../../../apps/web/src/search/search-highlights.test.js) covers marker membership and the
+source/filter writes behind green rings and outlines.
+[search.browser.test.js](../../../apps/web/src/search/search.browser.test.js) checks the same behavior where a rendered
+row or mark matters: symbols and distance text, a street outline and a chosen result dropping out of the green set,
+category marks after clearing the query, GPS order with a card-open freeze across card switches, and off-screen reveal.
+It mounts only the search controls through the
+[component harness](../../../apps/web/tests/e2e/support/search-harness.mjs), so it does not repeat dock, Back or card
+gestures owned by their own specs. Focus-zone geometry stays in
+[interface.test.mjs](../../../apps/web/tests/interface.test.mjs). Keyboard geometry is simulated with a smaller visual
+viewport; this does not establish physical keyboard, screen-reader, or phone behavior. Review physical-device usability
+under [the testing guide](../../verification/testing.md). Keep cartographic-scale/POI stability checks in
 [Discover D-05](../user-stories/discover.md#d-05-points-of-interest-without-clutter); the illustrative draft's
 cumulative icons do not prove a production placement solution. Paid visibility is outside this UI decision.
 

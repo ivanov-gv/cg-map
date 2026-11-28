@@ -1,6 +1,6 @@
 // @phone
 import {expect, test} from '@playwright/test';
-import {camera, closeMenu, mapIdle, ready, stubRouting, tapRenderedPlace} from './helpers.mjs';
+import {camera, closeCard, closeMenu, mapIdle, ready, stubRouting, tapRenderedPlace} from './helpers.mjs';
 
 const MOBILE_VIEWPORT = {width: 412, height: 840};
 const FLIP_VIEWPORT = {width: 340, height: 250};
@@ -63,12 +63,37 @@ async function expectQueryAndCategoryValue(page, query = 'Cafe', category = 'foo
   );
 }
 
+async function expectResultHighlightsVisible(page) {
+  await expect
+    .poll(() => page.evaluate(() => window.kompasDebug.map.getLayoutProperty('search-result-places', 'visibility')))
+    .toBe('visible');
+}
+
+async function renderedPlaceMarkerIds(page) {
+  return page.evaluate(() => {
+    const map = window.kompasDebug.map;
+    const layers = map
+      .getStyle()
+      .layers.map(layer => layer.id)
+      .filter(id => id.startsWith('place-icons-'));
+    return map.queryRenderedFeatures({layers}).map(feature => feature.id);
+  });
+}
+
+async function expectResultRings(page, markerKeys) {
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const features = window.kompasDebug.map.querySourceFeatures('search-place-highlights') ?? [];
+        return [...new Set(features.map(feature => feature.properties.markerKey))].sort();
+      })
+    )
+    .toEqual(markerKeys);
+}
+
 async function expectQueryAndCategory(page) {
   await expectQueryAndCategoryValue(page);
-  const visibility = await page.evaluate(() =>
-    window.kompasDebug.map.getLayoutProperty('search-result-places', 'visibility')
-  );
-  expect(visibility, 'result highlights stay on the map').toBe('visible');
+  await expectResultHighlightsVisible(page);
   await expect(page.locator('#results .result')).toHaveCount(2);
 }
 
@@ -289,6 +314,7 @@ test.describe('Fold and unfold layout', () => {
     await searchForCafe(page);
     await page.keyboard.press('Escape');
     await expectOpeningView(page);
+    await expectQueryAndCategory(page);
     await expect(page.locator('#active-category-chip')).toBeVisible();
     await expect(page.locator('#active-category-chip-label')).toHaveText('Eat & drink');
 
@@ -351,6 +377,9 @@ test.describe('Fold and unfold layout', () => {
     await expect(page.locator('#search-bubble')).toBeVisible();
     await switchViewport(page, FLIP_VIEWPORT, 'flip');
     await expectCard(page, 'peek');
+    await closeCard(page);
+    await expect(page.locator('#place-card')).toBeHidden();
+    await expectQueryAndCategory(page);
   });
 
   test('Mobile Full folds to Flip Peek and unfolds to Mobile Peek', {tag: '@phone'}, async ({page}) => {
@@ -361,6 +390,8 @@ test.describe('Fold and unfold layout', () => {
     await tapRenderedPlace(page, [19.2601, 42.4401], 'food/cafe-one');
     await expectCard(page, 'full');
     await expectMobileCategoryChipWithCard(page);
+    await expect(page.locator('#search')).toHaveValue('Cafe');
+    await expectResultHighlightsVisible(page);
 
     await switchViewport(page, FLIP_VIEWPORT, 'flip');
     await expectCard(page, 'peek');
@@ -469,7 +500,8 @@ test.describe('Fold and unfold layout', () => {
 
   test('Back and the Icon Button share the folded Flip card step', {tag: '@phone'}, async ({page}) => {
     await openApp(page);
-    await searchForCafe(page);
+    await page.locator('#search').fill('Cafe One');
+    await expect(page.locator('#results .result')).toHaveCount(1);
     await openFirstResult(page);
     await switchViewport(page, FLIP_VIEWPORT, 'flip');
     await expectCard(page, 'peek');
@@ -477,6 +509,15 @@ test.describe('Fold and unfold layout', () => {
     await page.goBack();
     await expect(page.locator('#place-card')).toBeHidden();
     await expectFlipList(page);
+    await expect(page.locator('#search')).toHaveValue('Cafe One');
+    await expectResultHighlightsVisible(page);
+    await switchViewport(page, MOBILE_VIEWPORT, 'mobile');
+    await expectResultRings(page, ['food/cafe-one']);
+    await switchViewport(page, FLIP_VIEWPORT, 'flip');
+    // A narrowed query must not hide places outside the result rows once their zoom band is in view.
+    await page.evaluate(() => window.kompasDebug.map.jumpTo({center: [19.2602, 42.4402], zoom: 17}));
+    await mapIdle(page);
+    await expect.poll(() => renderedPlaceMarkerIds(page)).toContain('food/cafe-two');
 
     await openFirstResult(page);
     await expectCard(page, 'peek');

@@ -25,6 +25,17 @@ import {
   FLIP_VIEWPORTS,
   mapIdle
 } from './helpers.mjs';
+import {TAP_BLOCK_AFTER_MOVE_MILLISECONDS} from './support/map-tap-timing.mjs';
+import {
+  buildingOutlineIds,
+  detailsLines,
+  JEREVANSKA_CENTRE,
+  openSearchFullApp,
+  placeRingKeys,
+  renderedRoadPoint,
+  selectedRoad,
+  streetHighlight
+} from './support/search-full-app.mjs';
 
 const RESORT_WINDOW_MILLISECONDS = 200;
 // A little over the card's own WHEEL_GESTURE_MILLISECONDS.
@@ -3524,16 +3535,100 @@ test.describe('Search Bar states and All category', () => {
     const panel = page.locator('#desktop-search-panel');
     await expect(panel).toHaveAttribute('data-state', 'empty');
 
-    const place = nearbyPlaces.features[0];
+    await page.locator('#categories button[data-category="food"]').click();
+    await expect(page.locator('#categories button[data-category="food"]')).toHaveAttribute('aria-pressed', 'true');
+    await page.locator('#clear-search').click();
+    await expect(panel).toHaveAttribute('data-state', 'empty');
+    // A category narrows the place source, so pick a place that survives that filter.
+    const place = nearbyPlaces.features[1];
     await tapRenderedPlace(page, place.geometry.coordinates, place.properties.id);
     await settled(page);
     await expect(page.locator('#place-card')).toBeVisible();
     await expect(panel).toHaveAttribute('data-state', 'empty');
+    await expect
+      .poll(() => page.evaluate(() => window.kompasDebug.map.getLayoutProperty('search-result-places', 'visibility')))
+      .toBe('visible');
+    await expect(page.locator('#categories button[data-category="food"]')).toHaveAttribute('aria-pressed', 'true');
 
     await page.locator('#search').focus();
     await expect(panel).toHaveAttribute('data-state', 'open');
     await expect(page.locator('#results')).toBeVisible();
     await expect(page.locator('#place-card')).toBeVisible();
+  });
+
+  test('a street row opens the same Road card as a map tap', async ({page}) => {
+    await openSearchFullApp(page, JEREVANSKA_CENTRE);
+    const roadPoint = await renderedRoadPoint(page);
+    expect(roadPoint).not.toBeNull();
+    // MapLibre ignores taps for a moment after a camera move; the reference tap follows that window.
+    await page.waitForTimeout(TAP_BLOCK_AFTER_MOVE_MILLISECONDS);
+    await page.mouse.click(roadPoint.x, roadPoint.y);
+    await expect(page.locator('#place-name')).toHaveText('Jerevanska');
+    await expect(page.locator('#place-category')).toHaveText('Road');
+    // The last line is the tap's pixel-derived coordinate; the row uses the road segment's recorded coordinate.
+    const tappedDetails = (await detailsLines(page)).slice(0, -1);
+    await closeCard(page);
+
+    await page.locator('#search').fill('jerevanska');
+    const streetRow = page.locator('.result[data-kind="street"]');
+    await expect(streetRow).toHaveCount(1);
+    await expect(streetRow).toHaveAttribute('data-id', 'street/jerevanska');
+    await expect(streetRow.locator('strong')).toHaveText('Jerevanska');
+    await expect(streetRow.locator('small')).toHaveText('Street');
+    expect(await streetRow.locator('.symbol').textContent()).toContain('🛣');
+    await expect.poll(async () => (await streetHighlight(page)).names).toEqual(['Jerevanska']);
+    expect((await streetHighlight(page)).filter).toEqual(['in', ['get', 'name'], ['literal', ['Jerevanska']]]);
+    expect((await streetHighlight(page)).color).toBe('#2e7d32');
+
+    await streetRow.click();
+    await expect(page.locator('#place-card')).toBeVisible();
+    await expect(page.locator('#place-name')).toHaveText('Jerevanska');
+    await expect(page.locator('#place-category')).toHaveText('Road');
+    expect((await detailsLines(page)).slice(0, -1)).toEqual(tappedDetails);
+    await expect.poll(async () => (await selectedRoad(page)).filter).toEqual([
+      '==',
+      ['get', 'name'],
+      'Jerevanska'
+    ]);
+    expect((await selectedRoad(page)).color).toBe('#c43f3f');
+    await expect.poll(async () => (await selectedRoad(page)).names).toEqual(['Jerevanska']);
+    await expect.poll(async () => (await streetHighlight(page)).names).toEqual([]);
+  });
+
+  test('an address row lists the places inside its building', async ({page}) => {
+    await openSearchFullApp(page);
+    await page.locator('#search').fill('bulevar');
+    const addressRow = page.locator('.result[data-kind="address"]');
+    await expect(addressRow).toHaveCount(1);
+    await addressRow.click();
+    await expect(page.locator('#place-name')).toHaveText('Building 18');
+    await expect(page.locator('#place-details .section-title')).toHaveText([
+      'Addresses',
+      'Inside this building',
+      'Details'
+    ]);
+    await expect(page.locator('#place-details .details-section--inside-this-building .detail-value')).toHaveText([
+      'Bulevar Cafe · Café',
+      'Bulevar Market · Market',
+      'Threshold Cafe · Café'
+    ]);
+  });
+
+  test('result rings and the building outline survive a card close', async ({page}) => {
+    await openSearchFullApp(page);
+    await page.locator('#search').fill('bulevar');
+    const cafeRow = page.locator('.result[data-id="node/1"]');
+    await expect(cafeRow).toBeVisible();
+    const expectHighlights = async () => {
+      await expect.poll(() => placeRingKeys(page)).toEqual(['node/1', 'node/2']);
+      await expect.poll(() => buildingOutlineIds(page)).toEqual([4]);
+    };
+    await expectHighlights();
+
+    await cafeRow.click();
+    await expect(page.locator('#place-card')).toBeVisible();
+    await closeCard(page);
+    await expectHighlights();
   });
 
   test('a desktop floating chip opens results in the joined panel', {tag: '@desktop'}, async ({page}) => {

@@ -28,6 +28,9 @@ result lists free; avoid expensive application work during gestures.
 | [style.css](public/style.css)                                                   | Layout, positioning and visual states (device-specific @media rules)                   |
 | [device-class.js](src/shared/device-class.js)                                   | Device classes (Flip/Mobile/Desktop): media query strings and runtime detection        |
 | [core.js](src/shared/core.js)                                                   | Small data functions: search, distances, categories, Discover scale and location rules |
+| [search.js](src/search/search.js)                                               | Visible roads, candidate collection, ranking and the highlighted result set            |
+| [search-state.js](src/search/search-state.js)                                   | Search bar states, clear buttons, standalone chips, bounds and active-filter rules     |
+| [search-highlights.js](src/search/search-highlights.js)                         | Green result markers, rings, building outlines and street-outline filters              |
 | [app.js](src/app.js)                                                            | Startup, directory data, controller wiring and public map events                       |
 | [data-mode.js](src/transport/data-mode.js)                                      | Server or mock data: which basemap and vehicle URLs to use                             |
 | [vehicle-direction.js](src/transport/vehicle-direction.js)                      | Direction of travel for vehicle markers (movement, or route estimate)                  |
@@ -571,21 +574,22 @@ adding a separate Playwright project; pass a viewport object for a real cover sc
 
 ## 12. How to make common changes
 
-| Goal                        | Start here                                                    | Follow-up                                          |
-| --------------------------- | ------------------------------------------------------------- | -------------------------------------------------- |
-| Change button wording       | index.html or app.js, depending on who creates it             | Regenerate offline manifests                       |
-| Change sidebar/card spacing | style.css                                                     | Check desktop and mobile                           |
-| Change road/building colors | map-core/map-style.js                                         | No geometry rebuild needed                         |
-| Change marker colors        | map-core/palette.js                                           | Check list icons and map                           |
-| Change search fields/rules  | matchesPlaceSearch() in core.js                               | Add a meaningful search regression test            |
-| Change result limit         | selectNearestPlaces() in core.js                              | Consider list cost/usability                       |
-| Change initial center/zoom  | createMap options in app.js                                   | Test cold startup                                  |
-| Add a card field            | renderPlaceDetails() in place-details.js and place properties | Use textContent and safe links                     |
-| Add/edit a place            | ../../data/sources/places.geojson                             | Reapply levels (data runbook); review count tests  |
-| Change when a place appears | ../../data/sources/place-visibility-policy.json               | Follow the data runbook's level steps              |
-| Change building footprint   | ../../data/sources/buildings.geojson                          | Rebuild vector tiles, then publish                 |
-| Expand satellite coverage   | map-core/satellite.js, tiles, preview, provenance             | Keep bounds, corners and tile inventory consistent |
-| Change offline assets       | public/, src/, or map-core assets                             | Rebuild; both manifests are generated              |
+| Goal                         | Start here                                                    | Follow-up                                          |
+| ---------------------------- | ------------------------------------------------------------- | -------------------------------------------------- |
+| Change button wording        | index.html or app.js, depending on who creates it             | Regenerate offline manifests                       |
+| Change sidebar/card spacing  | style.css                                                     | Check desktop and mobile                           |
+| Change road/building colors  | map-core/map-style.js                                         | No geometry rebuild needed                         |
+| Change marker colors         | map-core/palette.js                                           | Check list icons and map                           |
+| Change search fields/rules   | matchesPlaceSearch() in core.js                               | Add a meaningful search regression test            |
+| Change ranking or highlights | search.js and search-highlights.js in src/search              | Keep colocated unit tests beside the change        |
+| Change result limit          | selectNearestPlaces() in core.js                              | Consider list cost/usability                       |
+| Change initial center/zoom   | createMap options in app.js                                   | Test cold startup                                  |
+| Add a card field             | renderPlaceDetails() in place-details.js and place properties | Use textContent and safe links                     |
+| Add/edit a place             | ../../data/sources/places.geojson                             | Reapply levels (data runbook); review count tests  |
+| Change when a place appears  | ../../data/sources/place-visibility-policy.json               | Follow the data runbook's level steps              |
+| Change building footprint    | ../../data/sources/buildings.geojson                          | Rebuild vector tiles, then publish                 |
+| Expand satellite coverage    | map-core/satellite.js, tiles, preview, provenance             | Keep bounds, corners and tile inventory consistent |
+| Change offline assets        | public/, src/, or map-core assets                             | Rebuild; both manifests are generated              |
 
 A new module under src/ needs no per-file list: build.mjs copies it at its own path and finalize.mjs derives the offline
 shell from the built artifact. Modules that existed on main keep their reviewed imports transitively; every module with
@@ -645,6 +649,9 @@ npm run test:e2e -- --project=pages-mobile --grep 'transport toggles'
 # Routing scenarios on desktop
 npm run test:e2e -- --project=root-desktop --grep 'route modes|route errors'
 
+# Search component cases beside src/search
+npm run test:e2e -- --project=root-desktop src/search/search.browser.test.js
+
 # Service-worker update scenarios on both deployment projects
 npm run test:e2e -- tests/e2e/updates.spec.mjs
 
@@ -688,7 +695,7 @@ changes do not need browser tests.
 
 CI splits the browser suite into shards counted in `browser-jobs.json`; see
 [browser test shards](../../docs/verification/testing.md#browser-test-shards). Shared helpers are in
-tests/e2e/helpers.mjs.
+tests/e2e/helpers.mjs; a component browser test mounts its own controls through a harness in tests/e2e/support.
 
 Card gesture specs size step swipes from the measured card box and viewport edge, so distance alone crosses the settle
 threshold on a slow runner. Flick specs dispatch DOM touches with explicit `timeStamp` values because the app reads

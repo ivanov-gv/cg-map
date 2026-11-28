@@ -1,22 +1,24 @@
 import {createElement, elementById, isReducedMotionPreferred} from './shared/dom.js';
 import {renderPlaceResults} from './selection/place-details.js';
 import {PlaceSelection} from './selection/place-selection.js';
+import {installCityNames, installPublicPlaceLayers} from './map/public-map-layers.js';
+import {SearchHighlights, searchResultMarkerData} from './search/search-highlights.js';
+import {hasActiveSearchFilter} from './search/search-state.js';
 import {
-  installCityNames,
-  installPublicPlaceLayers,
-  searchResultMarkerData,
-  SearchHighlights
-} from './map/public-map-layers.js';
+  highlightResults,
+  rankedResults,
+  roadNamesOf,
+  searchCandidatesFor,
+  visibleRoadsFor
+} from './search/search.js';
 import {selectTappedFeature} from './selection/map-selection.js';
 import {OfflineControls, renderConnectionBadge} from './offline/offline-controls.js';
 import {transportStatusText} from './shared/status-messages.js';
 import {
   categories,
-  collectSearchResults,
   indexBuildingLabels,
   matchesPlaceSearch,
   placesForMapLayer,
-  rankSearchResults,
   featureCollection,
   DEFAULT_CENTER,
   DISCOVER_ZOOM
@@ -55,7 +57,7 @@ import {resolveDataMode, dataEndpoints, basemapURL} from './transport/data-mode.
 import {installMapTaps} from './map/map-taps.js';
 import {installPositionLayers} from './location/position.js';
 import {LocationControls} from './location/location-controls.js';
-import {MapInterface, hasActiveSearchFilter} from './interface/interface.js';
+import {MapInterface} from './interface/interface.js';
 import {deviceClass, FLIP_MEDIA_QUERY, MOBILE_MEDIA_QUERY} from './shared/device-class.js';
 import {renderMapAttribution} from './map/attribution.js';
 
@@ -265,9 +267,9 @@ function searchQuery() {
 
 function computeSearchCandidates() {
   const referencePoint = locationControls.distanceOrigin ?? mapState.map?.getCenter().toArray() ?? null;
-  return collectSearchResults({
+  return searchCandidatesFor({
     places: directoryState.filteredPlaces,
-    buildingLabels: directoryState.buildingLabelIndex,
+    labels: directoryState.buildingLabelIndex,
     roads: directoryState.visibleRoads,
     query: searchQuery(),
     category: directoryState.activeCategory,
@@ -276,37 +278,23 @@ function computeSearchCandidates() {
   });
 }
 
-// Query the current tile view once per settled camera change. Segment identity and name dedupe repeated tile copies.
-function collectVisibleRoads() {
-  if (!mapState.isMapReady || !mapState.map) return [];
-  const seen = new Set();
-  const features = [];
-  for (const feature of mapState.map.queryRenderedFeatures({layers: roadNameLayers})) {
-    const name = feature.properties?.name;
-    if (typeof name !== 'string' || !name.trim()) continue;
-    if (!['LineString', 'MultiLineString'].includes(feature.geometry?.type)) continue;
-    const firstCoordinate = JSON.stringify(feature.geometry.coordinates[0] ?? null);
-    const identity = `${name}\u0000${feature.id ?? ''}\u0000${firstCoordinate}`;
-    if (seen.has(identity)) continue;
-    seen.add(identity);
-    features.push(feature);
-  }
-  return features;
-}
-
 // Street candidates depend on the current view; rebuilding them keeps a moved map's green roads and row order in step.
 function refreshVisibleRoads() {
   const hasExplicitFilter = Boolean(searchQuery()) || directoryState.activeCategory !== null;
-  directoryState.visibleRoads = hasExplicitFilter ? collectVisibleRoads() : [];
-  directoryState.roadNamesInView = new Set(directoryState.visibleRoads.map(feature => feature.properties.name));
+  const canQueryRoads = mapState.isMapReady && mapState.map;
+  directoryState.visibleRoads = canQueryRoads
+    ? visibleRoadsFor({map: mapState.map, layers: roadNameLayers, hasExplicitFilter})
+    : [];
+  directoryState.roadNamesInView = roadNamesOf(directoryState.visibleRoads);
   directoryState.searchCandidates = computeSearchCandidates();
 }
 
 function rankSearchCandidates() {
-  if (!mapState.map) return [];
-  return rankSearchResults(directoryState.searchCandidates, mapState.map.getCenter().toArray(), {
-    origin: locationControls.distanceOrigin
-  });
+  return rankedResults(
+    directoryState.searchCandidates,
+    mapState.map?.getCenter().toArray(),
+    locationControls.distanceOrigin
+  );
 }
 
 // Rendering preserves focus when a camera move rebuilds rows after the selected card closes.
@@ -330,14 +318,14 @@ function updateSearchHighlights() {
     mapState.searchHighlights.clear();
     return;
   }
-  const bounds = mapState.map.getBounds();
-  const selectedId = String(placeSelection.currentResultId ?? '');
-  const selectedFootprintIndex = placeSelection.selectedFootprintIndex;
-  const visible = directoryState.searchCandidates.filter(result => {
-    if (String(result.id) === selectedId) return false;
-    if (selectedFootprintIndex !== null && result.footprintIndex === selectedFootprintIndex) return false;
-    if (result.kind === 'street') return directoryState.roadNamesInView.has(result.streetName);
-    return bounds.contains(result.coordinates);
+  const visible = highlightResults({
+    candidates: directoryState.searchCandidates,
+    roadNames: directoryState.roadNamesInView,
+    selectedId: String(placeSelection.currentResultId ?? ''),
+    selectedFootprintIndex: placeSelection.selectedFootprintIndex,
+    bounds: mapState.map.getBounds(),
+    hasQuery,
+    hasCategory
   });
   mapState.searchHighlights.update(visible);
 }
