@@ -30,13 +30,22 @@ node data/tools/seed-v5/roads.mjs .build/scratch/v5-roads --contracts-directory 
 It folds road names into one street object per name, links each road to that street, moves stated levels and
 crossing/signal facts to junction Points, splits roads at interior road nodes, and turns restrictions into Points whose
 links all resolve in the same file. `pathClass` comes from the stored class and `greenAreaTest` with the provenance
-green kinds. A junction without a published node version takes a `sha256:` content version. A stored value the version-5
-contract cannot name is omitted and reported; no nearby value is guessed.
+green kinds. A junction without a published node version takes a `sha256:` content version.
+
+The CLI writes `roads-seed-report.json` beside `roads.geojson`. It prints and records every road node it cannot convert,
+with entity ID, kind, position, reason and every stored fact the version-5 file would lose. It also names every stored
+value outside the version-5 contract (entity, field and value) and every street identity collision with the exact
+contract lines. Nothing nearby is guessed or substituted. Links name only `entityId`, so when a split road is named by
+`from` or `to`, the part reaching the turn is written last and takes the highest part number; that is the part the
+Editor resolves. A via way, or a road a turn needs at both ends, cannot do this, so a node needing that road split is
+reported instead of silently dropped. A joined street group takes the lowest way ID of its members; if that ID is
+already a road in the same file, the street is omitted and the collision is reported instead of inventing a local ID.
 
 The CLI validates the result against `bundleRules["5"].layers["roads.geojson"]` in
 `packages/contracts/editor-layers.json` before writing one canonical `roads.geojson`. Focused fixture tests live in
-`data/tests/seed-v5-roads.test.mjs`; `make verify PKG=data` runs them with the rest of data's checks.
-`--sources-directory` is for a reviewed fixture run only, never to redirect a seed into `data/sources`.
+`data/tests/seed-v5-roads.test.mjs` and `data/tests/seed-v5-roads-parts.test.mjs`; `make verify PKG=data` runs them with
+the rest of data's checks. `--sources-directory` is for a reviewed fixture run only, never to redirect a seed into
+`data/sources`.
 
 ## Relief sources
 
