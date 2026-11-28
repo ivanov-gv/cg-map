@@ -142,19 +142,23 @@ function endsAtNode(entry, node) {
   return [startNode === node ? 'start' : null, endNode === node ? 'end' : null].filter(Boolean);
 }
 
-const endCoordinatesOf = entry => {
+const roadEndsOf = entry => {
   const coordinates = entry.feature.geometry?.coordinates ?? [];
-  return [coordinates[0], coordinates.at(-1)].filter(Boolean);
+  const {startNode, endNode} = entry.feature.properties;
+  return [
+    {node: startNode, coordinate: coordinates[0]},
+    {node: endNode, coordinate: coordinates.at(-1)}
+  ].filter(end => end.coordinate !== undefined);
 };
+
+const endCoordinatesOf = entry => roadEndsOf(entry).map(({coordinate}) => coordinate);
+
+const isSameEndpoint = (first, second) =>
+  (Boolean(first.node) && first.node === second.node) || isSameValue(first.coordinate, second.coordinate);
 
 // Roads meet when they name the same junction, or when their ends share a place before a junction has been added there.
 function sharesAnEnd(first, second) {
-  const firstNodes = [first.feature.properties.startNode, first.feature.properties.endNode].filter(Boolean);
-  const secondNodes = [second.feature.properties.startNode, second.feature.properties.endNode].filter(Boolean);
-  if (firstNodes.some(node => secondNodes.includes(node))) return true;
-  return endCoordinatesOf(first).some(coordinate =>
-    endCoordinatesOf(second).some(other => isSameValue(coordinate, other))
-  );
+  return roadEndsOf(first).some(end => roadEndsOf(second).some(other => isSameEndpoint(end, other)));
 }
 
 const restrictionStandsAt = (entry, coordinate) =>
@@ -163,9 +167,10 @@ const restrictionStandsAt = (entry, coordinate) =>
   entry.feature.geometry?.type === 'Point' &&
   isSameValue(entry.feature.geometry.coordinates, coordinate);
 
-// One component through all of the roads means the turn runs through its via ways, not around them.
+// One component through all of the roads means no via way is left out of the path.
 function roadsConnect(roads) {
   const uniqueRoads = [...new Set(roads)];
+  if (uniqueRoads.length === 0) return false;
   const reached = new Set([uniqueRoads[0]]);
   const waiting = [uniqueRoads[0]];
   while (waiting.length > 0) {
@@ -177,6 +182,46 @@ function roadsConnect(roads) {
     }
   }
   return reached.size === uniqueRoads.length;
+}
+
+const endpointKeyOf = ({coordinate}) => JSON.stringify(coordinate);
+
+// Via ways are a chain when they connect end to end with exactly two open ends and no branch.
+function viaChainEnds(wayEntries) {
+  const ways = [...new Set(wayEntries)];
+  if (!roadsConnect(ways)) return null;
+  const endsByPlace = new Map();
+  for (const way of ways) {
+    for (const end of roadEndsOf(way)) {
+      const key = endpointKeyOf(end);
+      endsByPlace.set(key, {...end, count: (endsByPlace.get(key)?.count ?? 0) + 1});
+    }
+  }
+  const places = [...endsByPlace.values()];
+  const openEnds = places.filter(place => place.count === 1);
+  const isChain = openEnds.length === 2 && places.every(place => place.count <= 2);
+  return isChain ? openEnds.map(({node, coordinate}) => ({node, coordinate})) : null;
+}
+
+const meetsEnd = (road, end) => roadEndsOf(road).some(candidate => isSameEndpoint(candidate, end));
+
+const junctionAtCoordinate = (junctions, coordinate) =>
+  junctions.find(entry => isSameValue(entry.feature.geometry?.coordinates, coordinate));
+
+function viaWayProblem(geometry, byId, from, to, wayEntries) {
+  const chainEnds = viaChainEnds(wayEntries);
+  if (!chainEnds) return 'The via ways must form one chain.';
+  const [firstEnd, secondEnd] = chainEnds;
+  const runsThroughChain =
+    (meetsEnd(from, firstEnd) && meetsEnd(to, secondEnd)) ||
+    (meetsEnd(from, secondEnd) && meetsEnd(to, firstEnd));
+  if (!runsThroughChain) return 'The turn must join its roads through its via ways.';
+  const junctions = [...byId.values()].filter(entry => isKind(entry, 'junction'));
+  const pathCoordinates = wayEntries.flatMap(endCoordinatesOf);
+  const standsAtPathJunction = pathCoordinates.some(
+    coordinate => isSameValue(coordinate, geometry.coordinates) && junctionAtCoordinate(junctions, coordinate)
+  );
+  return standsAtPathJunction ? null : 'A turn rule must stand at a junction on its via path.';
 }
 
 // Where a new junction may stand, and which road ends it can claim without taking a junction from another point.
@@ -247,8 +292,8 @@ function propertyProblem(properties, geometry) {
   return null;
 }
 
-// A turn rule is a Point where the turn happens. It stands at a via link, and its roads either both end at that junction
-// or run through the named via ways. Following a link for drawing never writes a copied position onto a road.
+// A turn rule is a Point at the junction where the turn is stated. A via-node rule joins its two roads at that junction;
+// via ways run from one road to the other as one chain, and the Point stands at a junction on that path.
 function restrictionProblem(properties, geometry, byId) {
   if (properties.kind !== 'restriction') return null;
   if (geometry?.type !== 'Point') return 'A turn rule needs a Point at its junction.';
@@ -275,9 +320,7 @@ function restrictionProblem(properties, geometry, byId) {
   if (!viaPositions.some(position => isSameValue(position, geometry.coordinates))) {
     return 'A turn rule must stand at one of its via links.';
   }
-  if (viaWays.length > 0) {
-    return roadsConnect([from, to, ...wayEntries]) ? null : 'The turn must join its roads through its via ways.';
-  }
+  if (viaWays.length > 0) return viaWayProblem(geometry, byId, from, to, wayEntries);
   const meetsAtViaNode = viaNodes.some(
     node => endsAtNode(from, node).length > 0 && endsAtNode(to, node).length > 0
   );

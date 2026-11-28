@@ -530,7 +530,12 @@ test('a turn rule connects its roads through its via links', () => {
     /both roads of a turn must end at its via junction/i
   );
 
-  const viaWay = entry('way/20', {kind: 'residential', pathClass: 'city'}, line([1, 0], [2, 0]));
+  const viaWay = entry(
+    'way/20',
+    {kind: 'residential', pathClass: 'city', startNode: 'node/20'},
+    line([1, 0], [2, 0])
+  );
+  const pathJunction = entry('node/20', {kind: 'junction', junctionKind: 'stop', level: 0}, point([1, 0]));
   const farFrom = entry('way/21', {kind: 'residential', pathClass: 'city'}, line([10, 0], [11, 0]));
   const farTo = entry('way/22', {kind: 'residential', pathClass: 'city'}, line([12, 0], [13, 0]));
   const wayRule = entry(
@@ -539,13 +544,108 @@ test('a turn rule connects its roads through its via links', () => {
     point([1, 0])
   );
   assert.match(
-    version5RoadsResultProblem([viaWay, farFrom, farTo, wayRule]),
+    version5RoadsResultProblem([pathJunction, viaWay, farFrom, farTo, wayRule]),
     /through its via ways/i
   );
 
   const joinedFrom = {...farFrom, feature: {...farFrom.feature, geometry: line([0, 0], [1, 0])}};
   const joinedTo = {...farTo, feature: {...farTo.feature, geometry: line([2, 0], [3, 0])}};
-  assert.equal(version5RoadsResultProblem([viaWay, joinedFrom, joinedTo, wayRule]), null);
+  assert.equal(version5RoadsResultProblem([pathJunction, viaWay, joinedFrom, joinedTo, wayRule]), null);
+});
+
+test('a via-way rule must reach the far end of its chain', () => {
+  const junction = entry('node/1', {kind: 'junction', junctionKind: 'stop', level: 0}, point([1, 0]));
+  const viaWay = entry(
+    'way/1',
+    {kind: 'residential', pathClass: 'city', startNode: 'node/1'},
+    line([1, 0], [2, 0])
+  );
+  const from = entry('way/2', {kind: 'residential', pathClass: 'city'}, line([2, 0], [3, 0]));
+  const to = entry('way/3', {kind: 'residential', pathClass: 'city'}, line([3, 0], [4, 0]));
+  const rule = entry(
+    'relation/1',
+    {kind: 'restriction', restriction: 'no_left_turn', from: 'way/2', to: 'way/3', viaWays: ['way/1']},
+    point([1, 0])
+  );
+  assert.match(
+    version5RoadsResultProblem([junction, viaWay, from, to, rule]) ?? '',
+    /through its via ways/i
+  );
+});
+
+test('a one-way via path joins its roads and holds the rule Point', () => {
+  const junction = entry('node/1', {kind: 'junction', junctionKind: 'stop', level: 0}, point([1, 0]));
+  const viaWay = entry(
+    'way/1',
+    {kind: 'residential', pathClass: 'city', startNode: 'node/1'},
+    line([1, 0], [2, 0])
+  );
+  const from = entry('way/2', {kind: 'residential', pathClass: 'city'}, line([0, 0], [1, 0]));
+  const to = entry('way/3', {kind: 'residential', pathClass: 'city'}, line([2, 0], [3, 0]));
+  const rule = entry(
+    'relation/1',
+    {kind: 'restriction', restriction: 'no_left_turn', from: 'way/2', to: 'way/3', viaWays: ['way/1']},
+    point([1, 0])
+  );
+  assert.equal(version5RoadsResultProblem([junction, viaWay, from, to, rule]), null);
+});
+
+test('a two-way via chain joins its roads and holds the rule Point', () => {
+  const junction = entry('node/2', {kind: 'junction', junctionKind: 'crossing', level: 0}, point([2, 0]));
+  const firstVia = entry(
+    'way/1',
+    {kind: 'residential', pathClass: 'city', endNode: 'node/2'},
+    line([1, 0], [2, 0])
+  );
+  const secondVia = entry(
+    'way/2',
+    {kind: 'residential', pathClass: 'city', startNode: 'node/2'},
+    line([2, 0], [3, 0])
+  );
+  const from = entry('way/3', {kind: 'residential', pathClass: 'city'}, line([0, 0], [1, 0]));
+  const to = entry('way/4', {kind: 'residential', pathClass: 'city'}, line([3, 0], [4, 0]));
+  const rule = entry(
+    'relation/1',
+    {kind: 'restriction', restriction: 'no_left_turn', from: 'way/3', to: 'way/4', viaWays: ['way/1', 'way/2']},
+    point([2, 0])
+  );
+  assert.equal(version5RoadsResultProblem([junction, firstVia, secondVia, from, to, rule]), null);
+});
+
+test('via ways that do not form one chain are rejected', () => {
+  const junction = entry('node/1', {kind: 'junction', junctionKind: 'stop', level: 0}, point([1, 0]));
+  const firstVia = entry(
+    'way/1',
+    {kind: 'residential', pathClass: 'city', startNode: 'node/1'},
+    line([1, 0], [2, 0])
+  );
+  const secondVia = entry('way/2', {kind: 'residential', pathClass: 'city'}, line([5, 0], [6, 0]));
+  const from = entry('way/3', {kind: 'residential', pathClass: 'city'}, line([0, 0], [1, 0]));
+  const to = entry('way/4', {kind: 'residential', pathClass: 'city'}, line([2, 0], [3, 0]));
+  const rule = entry(
+    'relation/1',
+    {kind: 'restriction', restriction: 'no_left_turn', from: 'way/3', to: 'way/4', viaWays: ['way/1', 'way/2']},
+    point([1, 0])
+  );
+  assert.match(
+    version5RoadsResultProblem([junction, firstVia, secondVia, from, to, rule]) ?? '',
+    /form one chain/i
+  );
+});
+
+test('a via-way rule Point must stand at a junction on its path', () => {
+  const viaWay = entry('way/1', {kind: 'residential', pathClass: 'city'}, line([1, 0], [2, 0]));
+  const from = entry('way/2', {kind: 'residential', pathClass: 'city'}, line([0, 0], [1, 0]));
+  const to = entry('way/3', {kind: 'residential', pathClass: 'city'}, line([2, 0], [3, 0]));
+  const rule = entry(
+    'relation/1',
+    {kind: 'restriction', restriction: 'no_left_turn', from: 'way/2', to: 'way/3', viaWays: ['way/1']},
+    point([1, 0])
+  );
+  assert.match(
+    version5RoadsResultProblem([viaWay, from, to, rule]) ?? '',
+    /junction on its via path/i
+  );
 });
 
 test('deleting a road keeps a junction where a turn rule stands', () => {
@@ -553,7 +653,7 @@ test('deleting a road keeps a junction where a turn rule stands', () => {
   const onlyRoad = entry('way/10', {kind: 'residential', endNode: 'node/2'}, line([0, 0], [1, 0]));
   const viaWay = entry('way/11', {kind: 'residential'}, line([1, 0], [2, 0]));
   const fromRoad = entry('way/12', {kind: 'residential'}, line([3, 0], [2, 0]));
-  const toRoad = entry('way/13', {kind: 'residential'}, line([2, 0], [4, 0]));
+  const toRoad = entry('way/13', {kind: 'residential'}, line([1, 0], [4, 0]));
   const rule = entry(
     'relation/1',
     {kind: 'restriction', restriction: 'no_left_turn', from: 'way/12', to: 'way/13', viaWays: ['way/11']},
