@@ -67,8 +67,10 @@ function preparedFor(landEntries) {
   return latest;
 }
 
-// The derived facts of one object, to be drawn and never recorded.
-export function derivedFacts({filename, feature}, entriesOf) {
+// The derived facts of one object, to be drawn and never recorded. Version 5 stores what it needs in pathClass, so no
+// green-area fact is computed there.
+export function derivedFacts({filename, feature}, entriesOf, bundleVersion = null) {
+  if (bundleVersion >= 5) return {};
   const isPath = filename === roadsFile && walkingKinds.has(feature.properties.kind);
   if (!isPath) return {};
   const {areas, byFeature} = preparedFor(entriesOf(landFile));

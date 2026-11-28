@@ -45,8 +45,7 @@ import {isMagnetOn, setMagnetOn} from '../map-tools/magnet-switch.js';
 import {isSameHandle, moveVertex, roundedCoordinate, vertexHandles} from '../geometry/geometry-editing.js';
 import {rightAngledCorner} from '../geometry/geometry-measures.js';
 import {formControls} from './form-controls.js';
-import {behaviorOf} from '../layers/shared/layer-behaviors.js';
-import {placeLinkResultProblemForEdits} from '../layers/places/layer-places.js';
+import {behaviorOf, resultProblemForEdits} from '../layers/shared/layer-behaviors.js';
 import {featureCapabilities, featureProblem, operationProblem} from '../layers/shared/layer-rules.js';
 import {hasMagnetEffect} from '../map-tools/magnet-tools.js';
 import {hideModeBar, setCrossVisible, setModeNotice, showModeBar} from '../map-tools/mode-bar.js';
@@ -616,11 +615,7 @@ export class InspectorEditing {
 
   // Why the files this step would leave cannot be recorded, even when each edit looks sound on its own.
   #resultProblemOf(edits) {
-    const context = this.#context.behaviorContext();
-    return (
-      this.#behavior.resultProblem(edits, context) ??
-      placeLinkResultProblemForEdits(this.#context.session, context, edits)
-    );
+    return resultProblemForEdits(edits, this.#context.behaviorContext());
   }
 
   // Records the edit together with others of the same step.

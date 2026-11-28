@@ -14,13 +14,14 @@ export const isPickableEntry = (entry, layer) =>
 export function roadsJointsToShow({layer, bounds, context, shownLevel, zoom}) {
   const jointsOfLayer = layerJoints[layer?.id];
   if (!jointsOfLayer || zoom < jointMinZoom) return [];
-  return jointsOfLayer.joints(bounds, context).filter(joint => jointOnShownLevel(joint, shownLevel));
+  const entries = context.entriesOf('roads.geojson');
+  return jointsOfLayer.joints(bounds, context).filter(joint => jointOnShownLevel(joint, shownLevel, entries));
 }
 
 // The rendered entries a click may select, leaving out objects on another shown level.
 export function roadsPickableEntries({hits, entries, layer, shownLevel}) {
   return sourceEntriesForHits(hits, entries).filter(
-    entry => isPickableEntry(entry, layer) && entryOnShownLevel(entry, shownLevel)
+    entry => isPickableEntry(entry, layer) && entryOnShownLevel(entry, shownLevel, entries)
   );
 }
 

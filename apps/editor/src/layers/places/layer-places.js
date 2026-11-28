@@ -235,17 +235,10 @@ function streetLinkTarget(entityId, context) {
   return entry && isStreetTarget(entry.feature) ? entry : null;
 }
 
-function featureAfterEdit(session, filename, edit) {
+function featureAfterEdit(edit) {
   const change = edit.after;
-  if (change === null) {
-    try {
-      return session.baseFeature(filename, edit.key);
-    } catch {
-      return null;
-    }
-  }
   if (change && typeof change === 'object' && 'operation' in change && 'before' in change) return change.after;
-  return change;
+  return change ?? null;
 }
 
 function proposedFileEntries(session, edits, filename) {
@@ -258,7 +251,7 @@ function proposedFileEntries(session, edits, filename) {
   const byKey = new Map(entries.map(entry => [entry.key, entry]));
   for (const edit of edits) {
     if (edit.filename !== filename) continue;
-    const feature = featureAfterEdit(session, filename, edit);
+    const feature = featureAfterEdit(edit);
     if (feature === null) byKey.delete(edit.key);
     else byKey.set(edit.key, {key: edit.key, feature});
   }
@@ -309,7 +302,7 @@ export function placeLinkResultProblemForEdits(session, context, edits) {
   const proposed = proposedPlaceLinkContext(session, edits);
   for (const {key, feature} of proposed.places) {
     const problem = version5PlaceLinkProblem(feature, proposed);
-    if (problem) return `places.geojson: ${key}: ${problem}`;
+    if (problem) return `${key}: ${problem}`;
   }
   return null;
 }
@@ -344,6 +337,7 @@ export const version5PlaceBehaviors = {
       return {...feature, properties};
     },
     problem: (change, context) => version5PlaceLinkProblem(change.feature, context),
+    resultProblem: (edits, context) => placeLinkResultProblemForEdits(context.session, context, edits),
     renderExtras: renderVersion5Where
   }
 };

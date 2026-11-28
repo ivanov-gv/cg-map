@@ -332,10 +332,46 @@ function version5Features() {
         coordinates: [ring([[-900, -900], [-600, -900], [-600, -600], [-600, 600], [-900, 600]])]
       })
     ],
+    // Version 5 keeps the street names as objects with no shape, and the roads name them by identity. The last road
+    // deliberately has no street yet, so a browser case can choose one and see its name on the label layer.
     'roads.geojson': [
-      ...released['roads.geojson'],
+      feature('way/3000', {kind: 'street', name: 'Main street', 'name:en': 'Main Street'}, null),
+      feature('way/3001', {kind: 'street', name: 'Side street'}, null),
+      feature('way/3002', {kind: 'street', name: 'Far street'}, null),
+      // The place fixture links its building and seed POI to this street by identity.
       feature('way/900', {kind: 'street', name: 'Main street'}, null),
-      feature('node/40', {kind: 'junction', junctionKind: 'crossing'}, point(0, 0))
+      feature('node/300', {kind: 'junction', junctionKind: 'crossing', level: 0}, point(-6, 0)),
+      feature('node/301', {kind: 'junction', junctionKind: 'traffic_signals', level: 0}, point(6, 0)),
+      feature('node/302', {kind: 'junction', junctionKind: 'give_way', level: 0}, point(6, 5)),
+      feature('node/303', {kind: 'junction', junctionKind: 'stop', level: 0}, point(-6, -6)),
+      feature('node/304', {kind: 'junction', junctionKind: 'stop', level: 0}, point(6, -6)),
+      feature(
+        'way/30',
+        {kind: 'residential', pathClass: 'city', streetEntityId: 'way/3000', startNode: 'node/300', endNode: 'node/301'},
+        line([-6, 0], [0, 0], [6, 0])
+      ),
+      feature(
+        'way/31',
+        {kind: 'residential', pathClass: 'city', streetEntityId: 'way/3001', startNode: 'node/301', endNode: 'node/302'},
+        line([6, 0], [6, 5])
+      ),
+      feature(
+        'way/32',
+        {kind: 'residential', pathClass: 'city', startNode: 'node/303', endNode: 'node/304'},
+        line([-6, -6], [6, -6])
+      ),
+      feature(
+        'relation/305',
+        {
+          kind: 'restriction',
+          restriction: 'no_left_turn',
+          from: 'way/30',
+          to: 'way/31',
+          viaNodes: ['node/301'],
+          viaWays: ['way/30']
+        },
+        point(6, 0)
+      )
     ],
     'bridges.geojson': released['bridges.geojson'],
     'railways.geojson': released['railways.geojson'],
