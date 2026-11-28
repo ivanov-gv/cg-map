@@ -302,7 +302,7 @@ export function placeLinkResultProblemForEdits(session, context, edits) {
   const proposed = proposedPlaceLinkContext(session, edits);
   for (const {key, feature} of proposed.places) {
     const problem = version5PlaceLinkProblem(feature, proposed);
-    if (problem) return `places.geojson: ${key}: ${problem}`;
+    if (problem) return `${key}: ${problem}`;
   }
   return null;
 }

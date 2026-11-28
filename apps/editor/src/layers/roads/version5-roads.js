@@ -142,6 +142,43 @@ function endsAtNode(entry, node) {
   return [startNode === node ? 'start' : null, endNode === node ? 'end' : null].filter(Boolean);
 }
 
+const endCoordinatesOf = entry => {
+  const coordinates = entry.feature.geometry?.coordinates ?? [];
+  return [coordinates[0], coordinates.at(-1)].filter(Boolean);
+};
+
+// Roads meet when they name the same junction, or when their ends share a place before a junction has been added there.
+function sharesAnEnd(first, second) {
+  const firstNodes = [first.feature.properties.startNode, first.feature.properties.endNode].filter(Boolean);
+  const secondNodes = [second.feature.properties.startNode, second.feature.properties.endNode].filter(Boolean);
+  if (firstNodes.some(node => secondNodes.includes(node))) return true;
+  return endCoordinatesOf(first).some(coordinate =>
+    endCoordinatesOf(second).some(other => isSameValue(coordinate, other))
+  );
+}
+
+const restrictionStandsAt = (entry, coordinate) =>
+  isKind(entry, 'restriction') &&
+  coordinate !== undefined &&
+  entry.feature.geometry?.type === 'Point' &&
+  isSameValue(entry.feature.geometry.coordinates, coordinate);
+
+// One component through all of the roads means the turn runs through its via ways, not around them.
+function roadsConnect(roads) {
+  const uniqueRoads = [...new Set(roads)];
+  const reached = new Set([uniqueRoads[0]]);
+  const waiting = [uniqueRoads[0]];
+  while (waiting.length > 0) {
+    const current = waiting.shift();
+    for (const candidate of uniqueRoads) {
+      if (reached.has(candidate) || !sharesAnEnd(current, candidate)) continue;
+      reached.add(candidate);
+      waiting.push(candidate);
+    }
+  }
+  return reached.size === uniqueRoads.length;
+}
+
 // Where a new junction may stand, and which road ends it can claim without taking a junction from another point.
 function endsAtPoint(entries, coordinate) {
   return entries.filter(isRoadLine).flatMap(entry => {
@@ -210,8 +247,8 @@ function propertyProblem(properties, geometry) {
   return null;
 }
 
-// A turn rule is a Point where the turn happens. One via link names the junction or way it happens at, and the rule must
-// stand at that link; following it only for drawing never writes a copied position onto a road.
+// A turn rule is a Point where the turn happens. It stands at a via link, and its roads either both end at that junction
+// or run through the named via ways. Following a link for drawing never writes a copied position onto a road.
 function restrictionProblem(properties, geometry, byId) {
   if (properties.kind !== 'restriction') return null;
   if (geometry?.type !== 'Point') return 'A turn rule needs a Point at its junction.';
@@ -222,8 +259,10 @@ function restrictionProblem(properties, geometry, byId) {
   if ([properties.viaNodes, properties.viaWays].some(value => value !== undefined && !Array.isArray(value))) {
     return 'A turn rule needs via links as lists.';
   }
-  const roads = [properties.from, properties.to, ...viaWays];
-  if (roads.some(reference => !isRoadLine(byId.get(reference) ?? {}))) {
+  const from = byId.get(properties.from) ?? {};
+  const to = byId.get(properties.to) ?? {};
+  const wayEntries = viaWays.map(way => byId.get(way) ?? {});
+  if (!isRoadLine(from) || !isRoadLine(to) || wayEntries.some(entry => !isRoadLine(entry))) {
     return 'A turn rule must name a road in this file.';
   }
   if (viaNodes.some(node => !isKind(byId.get(node) ?? {}, 'junction'))) {
@@ -231,14 +270,18 @@ function restrictionProblem(properties, geometry, byId) {
   }
   const viaPositions = [
     ...viaNodes.map(node => byId.get(node)?.feature?.geometry?.coordinates),
-    ...viaWays.flatMap(way => {
-      const coordinates = byId.get(way)?.feature?.geometry?.coordinates;
-      return coordinates ? [coordinates[0], coordinates.at(-1)] : [];
-    })
+    ...wayEntries.flatMap(entry => endCoordinatesOf(entry))
   ].filter(Boolean);
-  return viaPositions.some(position => isSameValue(position, geometry.coordinates))
-    ? null
-    : 'A turn rule must stand at one of its via links.';
+  if (!viaPositions.some(position => isSameValue(position, geometry.coordinates))) {
+    return 'A turn rule must stand at one of its via links.';
+  }
+  if (viaWays.length > 0) {
+    return roadsConnect([from, to, ...wayEntries]) ? null : 'The turn must join its roads through its via ways.';
+  }
+  const meetsAtViaNode = viaNodes.some(
+    node => endsAtNode(from, node).length > 0 && endsAtNode(to, node).length > 0
+  );
+  return meetsAtViaNode ? null : 'Both roads of a turn must end at its via junction.';
 }
 
 function linkedEntriesProblem(entries, byId) {
@@ -408,7 +451,9 @@ export function version5RoadDeletion(entry, context) {
   if (kind === 'junction') {
     const roads = entries.filter(current => endsAtNode(current, id).length > 0);
     const rules = entries.filter(current =>
-      isKind(current, 'restriction') && listOf(current.feature.properties.viaNodes).includes(id)
+      isKind(current, 'restriction') &&
+      (restrictionStandsAt(current, entry.feature.geometry?.coordinates) ||
+        listOf(current.feature.properties.viaNodes).includes(id))
     );
     if (roads.length === 0 && rules.length === 0) return {problem: null, edits: [], message: ''};
     if (roads.length > 0) {
@@ -438,13 +483,14 @@ export function version5RoadDeletion(entry, context) {
     );
     const namedOrphans = orphans.filter(orphan =>
       remaining.some(current =>
-        isKind(current, 'restriction') && listOf(current.feature.properties.viaNodes).includes(idOf(orphan))
+        restrictionStandsAt(current, orphan.feature.geometry?.coordinates) ||
+        listOf(current.feature.properties.viaNodes).includes(idOf(orphan))
       )
     );
     if (namedOrphans.length > 0) {
       return {
         problem: `${namedOrphans.length} junction${namedOrphans.length === 1 ? '' : 's'} left without a road ` +
-          'still name turn rules. Delete them first.'
+          'still belong to turn rules. Delete them first.'
       };
     }
     return {

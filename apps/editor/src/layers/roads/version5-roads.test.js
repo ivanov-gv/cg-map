@@ -5,10 +5,10 @@ import {buildChangeset, importChangeset} from '../../editing/changeset.js';
 import {EditSession} from '../../editing/edit-session.js';
 import {derivedFacts} from '../../source-data/derived-facts.js';
 import {drawChoicesOf, resultProblemForEdits} from '../shared/layer-behaviors.js';
-import {jointOnShownLevel, levelFacts} from '../shared/layer-joints.js';
+import {entryOnShownLevel, jointOnShownLevel, levelFacts} from '../shared/layer-joints.js';
 import {propertyProblem, rulesForBundleVersion} from '../shared/layer-rules.js';
 import {registerVersion5Behaviors, version5RoadBehaviors} from '../shared/version5-behaviors.js';
-import {jointAt} from './road-graph.js';
+import {jointAt, levelsOf} from './road-graph.js';
 import {
   roadEndCompanions,
   streetField,
@@ -504,4 +504,80 @@ test('deleting a road takes only the junctions it leaves without roads', () => {
 
   const atJunction = [street, firstJunction, secondJunction, road, elsewhere, rule];
   assert.match(version5RoadDeletion(road, withEntries(...atJunction)).problem, /turn rule/);
+});
+
+test('a turn rule connects its roads through its via links', () => {
+  const viaJunction = entry('node/2', {kind: 'junction', junctionKind: 'crossing', level: 0}, point([1, 0]));
+  const fromRoad = entry(
+    'way/10',
+    {kind: 'residential', pathClass: 'city', endNode: 'node/2'},
+    line([0, 0], [1, 0])
+  );
+  const atVia = entry('way/11', {kind: 'residential', pathClass: 'city', endNode: 'node/2'}, line([2, 0], [1, 0]));
+  const rule = entry(
+    'relation/1',
+    {kind: 'restriction', restriction: 'no_left_turn', from: 'way/10', to: 'way/11', viaNodes: ['node/2']},
+    point([1, 0])
+  );
+  assert.equal(version5RoadsResultProblem([viaJunction, fromRoad, atVia, rule]), null);
+
+  const detached = {
+    ...atVia,
+    feature: {...atVia.feature, properties: {...atVia.feature.properties, endNode: undefined}, geometry: line([10, 0], [11, 0])}
+  };
+  assert.match(
+    version5RoadsResultProblem([viaJunction, fromRoad, detached, rule]),
+    /both roads of a turn must end at its via junction/i
+  );
+
+  const viaWay = entry('way/20', {kind: 'residential', pathClass: 'city'}, line([1, 0], [2, 0]));
+  const farFrom = entry('way/21', {kind: 'residential', pathClass: 'city'}, line([10, 0], [11, 0]));
+  const farTo = entry('way/22', {kind: 'residential', pathClass: 'city'}, line([12, 0], [13, 0]));
+  const wayRule = entry(
+    'relation/2',
+    {kind: 'restriction', restriction: 'no_left_turn', from: 'way/21', to: 'way/22', viaWays: ['way/20']},
+    point([1, 0])
+  );
+  assert.match(
+    version5RoadsResultProblem([viaWay, farFrom, farTo, wayRule]),
+    /through its via ways/i
+  );
+
+  const joinedFrom = {...farFrom, feature: {...farFrom.feature, geometry: line([0, 0], [1, 0])}};
+  const joinedTo = {...farTo, feature: {...farTo.feature, geometry: line([2, 0], [3, 0])}};
+  assert.equal(version5RoadsResultProblem([viaWay, joinedFrom, joinedTo, wayRule]), null);
+});
+
+test('deleting a road keeps a junction where a turn rule stands', () => {
+  const junction = entry('node/2', {kind: 'junction', junctionKind: 'crossing', level: 0}, point([1, 0]));
+  const onlyRoad = entry('way/10', {kind: 'residential', endNode: 'node/2'}, line([0, 0], [1, 0]));
+  const viaWay = entry('way/11', {kind: 'residential'}, line([1, 0], [2, 0]));
+  const fromRoad = entry('way/12', {kind: 'residential'}, line([3, 0], [2, 0]));
+  const toRoad = entry('way/13', {kind: 'residential'}, line([2, 0], [4, 0]));
+  const rule = entry(
+    'relation/1',
+    {kind: 'restriction', restriction: 'no_left_turn', from: 'way/12', to: 'way/13', viaWays: ['way/11']},
+    point([1, 0])
+  );
+  const entries = [junction, onlyRoad, viaWay, fromRoad, toRoad, rule];
+  assert.equal(version5RoadsResultProblem(entries), null);
+
+  const deletion = version5RoadDeletion(onlyRoad, withEntries(...entries));
+  assert.match(deletion.problem, /turn rule/);
+  assert.equal(deletion.edits?.length ?? 0, 0, 'the junction the rule stands at is not removed with the road');
+
+  const withoutRoad = entries.filter(current => current !== onlyRoad);
+  assert.match(version5RoadDeletion(junction, withEntries(...withoutRoad)).problem, /turn rule/);
+});
+
+test('a junction Point is shown on its own stored level', () => {
+  const upperJunction = entry(
+    'node/400',
+    {kind: 'junction', junctionKind: 'crossing', level: 2},
+    point([9, 9])
+  );
+  assert.deepEqual(levelsOf(upperJunction.feature, [upperJunction]), [2]);
+  assert.deepEqual(levelFacts(upperJunction, [upperJunction]), {levelKeys: ',2,', ownLevel: 2});
+  assert.equal(entryOnShownLevel(upperJunction, 2, [upperJunction]), true);
+  assert.equal(entryOnShownLevel(upperJunction, 0, [upperJunction]), false);
 });

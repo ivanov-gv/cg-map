@@ -1,6 +1,6 @@
 // The layers whose lines join each other, and how their joints are found, shown and opened.
 import {junctionEntry} from '../roads/layer-junctions.js';
-import {canNameJunctions, entriesWithin, jointsIn, levelsOf, roadLevel} from '../roads/road-graph.js';
+import {canNameJunctions, entriesWithin, jointsIn, levelsOf, ownLevel} from '../roads/road-graph.js';
 import {waterJointsIn} from '../water/water-joins.js';
 
 const roadsFile = 'roads.geojson';
@@ -41,5 +41,5 @@ export const jointOnShownLevel = ({members, level}, shownLevel, entries = []) =>
 export function levelFacts({filename, feature}, entries = []) {
   const levels = levelsByFile[filename]?.(feature, entries);
   if (!levels) return {};
-  return {levelKeys: `,${levels.join(',')},`, ownLevel: filename === roadsFile ? roadLevel(feature.properties) : 0};
+  return {levelKeys: `,${levels.join(',')},`, ownLevel: filename === roadsFile ? ownLevel(feature) : 0};
 }

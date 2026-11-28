@@ -49,6 +49,15 @@ function linkedLevel(end, properties, entries) {
   return junction?.feature.properties.level ?? null;
 }
 
+// A junction states its own level. Other objects without a line take theirs from their stored tags; no tag means ground.
+export function ownLevel({properties}) {
+  if (properties.kind === 'junction') {
+    const stored = Number.parseInt(properties.level ?? '', 10);
+    if (Number.isInteger(stored)) return stored;
+  }
+  return roadLevel(properties);
+}
+
 // The level of a road at one of its points. An end without a stored level follows its junction, or is on the ground.
 export function levelAt({geometry, properties}, index, entries = []) {
   const end = endAt(index, geometry.coordinates.length);
@@ -59,9 +68,10 @@ export function levelAt({geometry, properties}, index, entries = []) {
 }
 
 // Every level a road is on, for showing one level at a time: a stairway is on those of both its ends. A version 5
-// street, junction or turn rule has no line and so no ends to give it another level.
-export function levelsOf({geometry, properties}, entries = []) {
-  if (geometry?.type !== 'LineString') return [roadLevel(properties)];
+// street or turn rule has no line and no level of its own; a junction keeps the level its Point stores.
+export function levelsOf(feature, entries = []) {
+  const {geometry, properties} = feature;
+  if (geometry?.type !== 'LineString') return [ownLevel(feature)];
   const ends = [
     levelAt({geometry, properties}, 0, entries),
     levelAt({geometry, properties}, geometry.coordinates.length - 1, entries)
