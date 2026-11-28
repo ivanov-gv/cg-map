@@ -4,8 +4,12 @@
 import {createElementWithText} from '../../shared/dom.js';
 import {valueLabel} from '../../inspector/field-catalog.js';
 import {chosenField} from '../../inspector/form-controls.js';
+import {distanceMetres} from '../../geometry/geometry-measures.js';
+import {defaultBehavior} from '../shared/layer-behaviors.js';
 
 const roadsFile = 'roads.geojson';
+const roadsLayerId = 'roads';
+const junctionSnapMetres = 8;
 const forbiddenFields = ['startLevel', 'endLevel', 'inGreenArea'];
 const junctionFacts = ['level', 'crossing', 'traffic_signals', 'junctionKind'];
 const junctionOnlyFields = [...junctionFacts];
@@ -13,19 +17,21 @@ const restrictionOnlyFields = ['restriction', 'from', 'to', 'viaNodes', 'viaWays
 const pathClasses = new Set(['park', 'city', 'trail']);
 const recordKinds = new Set(['street', 'junction', 'restriction']);
 const isSameValue = (first, second) => JSON.stringify(first) === JSON.stringify(second);
-const idOf = ({key, feature}) => feature.properties.entityId ?? key;
+// A working feature added here has only its session key; the exporter adopts that key as its entity ID. The preview
+// carries the key as selectionKey. All three paths must name a new object the same way.
+const identityOf = (feature, key) => feature.properties.entityId ?? feature.properties.selectionKey ?? key;
+const idOf = ({key, feature}) => identityOf(feature, key);
 const isKind = (entry, kind) => entry?.feature?.properties.kind === kind;
 const isRoadLine = entry =>
   entry?.feature?.geometry?.type === 'LineString' && !recordKinds.has(entry.feature.properties.kind);
+const listOf = value => (Array.isArray(value) ? value : value === undefined ? [] : [value]);
 
-function chooseStreet(entries, onChosen) {
-  const streets = entries.filter(entry => isKind(entry, 'street'));
+function chooseFromDialog(title, entries, labelOf, onChosen) {
   const dialog = document.createElement('dialog');
   dialog.className = 'street-dialog';
-  dialog.append(createElementWithText('h2', 'Choose a street'));
-  for (const entry of streets) {
-    const label = entry.feature.properties.name || idOf(entry);
-    const button = createElementWithText('button', label);
+  dialog.append(createElementWithText('h2', title));
+  for (const entry of entries) {
+    const button = createElementWithText('button', labelOf(entry));
     button.type = 'button';
     button.onclick = () => {
       dialog.close();
@@ -42,11 +48,78 @@ function chooseStreet(entries, onChosen) {
   dialog.showModal();
 }
 
-// A road picks a street from the same file; the field keeps the identity Apply reads like any other property.
+// A road picks a street or a junction from the same file; the field keeps the identity Apply reads like any property.
 export function streetField(value, context) {
   return chosenField('streetEntityId', value, 'Choose', (_current, onChosen) =>
-    chooseStreet(context.entriesOf(roadsFile), onChosen)
+    chooseFromDialog('Choose a street', context.entriesOf(roadsFile).filter(entry => isKind(entry, 'street')),
+      entry => entry.feature.properties.name || idOf(entry), onChosen)
   );
+}
+
+export function junctionField(name, value, context) {
+  return chosenField(
+    name,
+    value,
+    'Choose',
+    (_current, onChosen) =>
+      chooseFromDialog('Choose a junction', context.entriesOf(roadsFile).filter(entry => isKind(entry, 'junction')),
+        entry => idOf(entry), onChosen),
+    'Clear'
+  );
+}
+
+function roadField(name, value, context) {
+  return chosenField(
+    name,
+    value,
+    'Choose',
+    (_current, onChosen) =>
+      chooseFromDialog('Choose a road', context.entriesOf(roadsFile).filter(isRoadLine),
+        entry => idOf(entry), onChosen),
+    'Clear'
+  );
+}
+
+// A multi-link field keeps the comma-separated form Apply parses, but offers the objects it may name.
+function linkedListField(name, value, entries, labelOf, pickTitle) {
+  return chosenField(
+    name,
+    listOf(value).join(', '),
+    'Choose',
+    (current, onChosen) =>
+      chooseFromDialog(pickTitle, entries, labelOf, id => {
+        const chosen = current.split(',').map(item => item.trim()).filter(Boolean);
+        onChosen([...new Set([...chosen, id])].join(', '));
+      }),
+    'Clear'
+  );
+}
+
+function junctionAtPoint(context, coordinate) {
+  return context.entriesOf(roadsFile).find(
+    entry => isKind(entry, 'junction') && isSameValue(entry.feature.geometry?.coordinates, coordinate)
+  );
+}
+
+function junctionNearPoint(context, coordinate) {
+  return (context?.entriesOf?.(roadsFile) ?? [])
+    .filter(entry => isKind(entry, 'junction') && entry.feature.geometry?.type === 'Point')
+    .find(entry => distanceMetres(coordinate, entry.feature.geometry.coordinates) <= junctionSnapMetres);
+}
+
+// A drawn end that lands on a junction states the link the graph would otherwise only infer from shared coordinates.
+function linkEndsAtJunctions(feature, context) {
+  if (feature.geometry?.type !== 'LineString') return feature;
+  const entries = context?.entriesOf?.(roadsFile) ?? [];
+  const coordinates = feature.geometry.coordinates;
+  const properties = {...feature.properties};
+  for (const [end, field] of [['start', 'startNode'], ['end', 'endNode']]) {
+    if (properties[field] !== undefined) continue;
+    const coordinate = end === 'start' ? coordinates[0] : coordinates.at(-1);
+    const junction = junctionAtPoint({entriesOf: () => entries}, coordinate);
+    if (junction) properties[field] = idOf(junction);
+  }
+  return {...feature, properties};
 }
 
 // A link a person types is still checked against the resulting file before it can be recorded.
@@ -102,7 +175,7 @@ export function resultingRoadEntries(change, context, extraEdits = []) {
   );
   for (const edit of [change, ...extraEdits]) {
     if (!edit || edit.filename && edit.filename !== roadsFile) continue;
-    const after = edit.after ?? edit.feature;
+    const after = Object.hasOwn(edit, 'after') ? edit.after : edit.feature;
     if (!after) {
       entries.delete(edit.key);
       continue;
@@ -130,13 +203,25 @@ function propertyProblem(properties, geometry) {
   if (properties.pathClass !== undefined && !pathClasses.has(properties.pathClass)) {
     return 'A path class must be park, city or trail.';
   }
+  if (kind === 'street' && geometry !== null) return 'A street has no geometry.';
+  if (kind === 'junction' && geometry?.type !== 'Point') return 'A junction needs a Point.';
+  if (kind === 'restriction' && geometry?.type !== 'Point') return 'A turn rule needs a Point at its junction.';
   if (!recordKinds.has(kind) && geometry?.type !== 'LineString') return 'A road needs a line.';
   return null;
 }
 
-function restrictionProblem(properties, geometry, byId, viaNodes = [], viaWays = []) {
+// A turn rule is a Point where the turn happens. One via link names the junction or way it happens at, and the rule must
+// stand at that link; following it only for drawing never writes a copied position onto a road.
+function restrictionProblem(properties, geometry, byId) {
   if (properties.kind !== 'restriction') return null;
-  if (geometry !== null) return 'A turn rule has no geometry.';
+  if (geometry?.type !== 'Point') return 'A turn rule needs a Point at its junction.';
+  if (!properties.restriction || !properties.from || !properties.to) return 'A turn rule needs its turn and two roads.';
+  const viaNodes = listOf(properties.viaNodes);
+  const viaWays = listOf(properties.viaWays);
+  if (viaNodes.length + viaWays.length === 0) return 'A turn rule needs at least one via link.';
+  if ([properties.viaNodes, properties.viaWays].some(value => value !== undefined && !Array.isArray(value))) {
+    return 'A turn rule needs via links as lists.';
+  }
   const roads = [properties.from, properties.to, ...viaWays];
   if (roads.some(reference => !isRoadLine(byId.get(reference) ?? {}))) {
     return 'A turn rule must name a road in this file.';
@@ -144,7 +229,16 @@ function restrictionProblem(properties, geometry, byId, viaNodes = [], viaWays =
   if (viaNodes.some(node => !isKind(byId.get(node) ?? {}, 'junction'))) {
     return 'A turn rule must name a junction in this file.';
   }
-  return null;
+  const viaPositions = [
+    ...viaNodes.map(node => byId.get(node)?.feature?.geometry?.coordinates),
+    ...viaWays.flatMap(way => {
+      const coordinates = byId.get(way)?.feature?.geometry?.coordinates;
+      return coordinates ? [coordinates[0], coordinates.at(-1)] : [];
+    })
+  ].filter(Boolean);
+  return viaPositions.some(position => isSameValue(position, geometry.coordinates))
+    ? null
+    : 'A turn rule must stand at one of its via links.';
 }
 
 function linkedEntriesProblem(entries, byId) {
@@ -152,15 +246,14 @@ function linkedEntriesProblem(entries, byId) {
     const {properties, geometry} = entry.feature;
     const problem = propertyProblem(properties, geometry);
     if (problem) return problem;
-    const {kind, streetEntityId, startNode, endNode, viaNodes = [], viaWays = []} = properties;
-    if (kind === 'street' && geometry !== null) return 'A street has no geometry.';
+    const {streetEntityId, startNode, endNode} = properties;
     if (streetEntityId !== undefined && !isKind(byId.get(streetEntityId) ?? {}, 'street')) {
       return 'A road must name a street in this file.';
     }
     for (const node of [startNode, endNode].filter(Boolean)) {
       if (!isKind(byId.get(node) ?? {}, 'junction')) return 'A road must name a junction in this file.';
     }
-    const turnRuleProblem = restrictionProblem(properties, geometry, byId, viaNodes, viaWays);
+    const turnRuleProblem = restrictionProblem(properties, geometry, byId);
     if (turnRuleProblem) return turnRuleProblem;
   }
   return null;
@@ -222,17 +315,34 @@ function newJunctionProblem(edit, context) {
   return null;
 }
 
+// One feature gets one companion edit, even when both of its ends or several links name the same junction. Building on
+// the edit already recorded keeps the changes of one step from overwriting each other.
+function companionWith(edits, entry, change) {
+  const current = edits.get(entry.key)?.after ?? entry.feature;
+  const after = change(current);
+  edits.set(entry.key, {filename: roadsFile, key: entry.key, after});
+}
+
+function companionWithProperties(edits, entry, properties) {
+  companionWith(edits, entry, current => ({
+    ...current,
+    properties: {...current.properties, ...properties}
+  }));
+}
+
+function companionWithEnd(edits, entry, end, coordinate) {
+  companionWith(edits, entry, current => withEndAt(current, end, coordinate));
+}
+
 // A new junction takes the unlinked ends at its point in the same step, so it is a fact about those roads at once.
 function newJunctionCompanions(edit, context) {
   if (edit.before || edit.feature?.properties.kind !== 'junction' || !edit.feature.geometry) return [];
   const node = idOf(edit);
-  return endsAtPoint(context.entriesOf(roadsFile), edit.feature.geometry.coordinates)
-    .filter(({node: linked}) => !linked)
-    .map(({entry, end}) => ({
-      filename: roadsFile,
-      key: entry.key,
-      after: {...entry.feature, properties: {...entry.feature.properties, [`${end}Node`]: node}}
-    }));
+  const edits = new Map();
+  for (const {entry, end, node: linked} of endsAtPoint(context.entriesOf(roadsFile), edit.feature.geometry.coordinates)) {
+    if (!linked) companionWithProperties(edits, entry, {[`${end}Node`]: node});
+  }
+  return [...edits.values()];
 }
 
 // An open edit is judged with the companion changes it records, so a junction may follow a moved road end.
@@ -244,31 +354,16 @@ export function version5RoadEditProblem(change, context) {
   return version5RoadsResultProblem(entries);
 }
 
-function movedJunctionProblem(edit, context) {
-  if (edit.feature.properties.kind !== 'junction' || !edit.before || !edit.feature.geometry) return null;
-  const coordinate = edit.feature.geometry.coordinates;
-  if (isSameValue(edit.before.geometry.coordinates, coordinate)) return null;
-  const node = idOf({key: edit.key, feature: edit.before});
-  const linked = context.entriesOf(roadsFile).filter(entry => endsAtNode(entry, node).length > 0);
-  return linked.length === 0 ? 'A junction must stay where a road ends.' : null;
-}
-
 function junctionMoveCompanions(edit, context) {
   if (!edit.before || !edit.feature.geometry) return [];
   const coordinate = edit.feature.geometry.coordinates;
   if (isSameValue(edit.before.geometry.coordinates, coordinate)) return [];
   const node = idOf({key: edit.key, feature: edit.before});
-  return context
-    .entriesOf(roadsFile)
-    .filter(entry => endsAtNode(entry, node).length > 0)
-    .map(entry => ({
-      filename: roadsFile,
-      key: entry.key,
-      after: endsAtNode(entry, node).reduce(
-        (feature, end) => withEndAt(feature, end, coordinate),
-        entry.feature
-      )
-    }));
+  const edits = new Map();
+  for (const entry of context.entriesOf(roadsFile)) {
+    for (const end of endsAtNode(entry, node)) companionWithEnd(edits, entry, end, coordinate);
+  }
+  return [...edits.values()];
 }
 
 // A moved road end takes its junction with it, and every other road end at that junction, in the same step.
@@ -279,18 +374,13 @@ export function roadEndCompanions(edit, context) {
     if (!node) continue;
     const junction = context.entriesOf(roadsFile).find(entry => idOf(entry) === node);
     if (!isKind(junction ?? {}, 'junction')) continue;
-    edits.set(junction.key, {
-      filename: roadsFile,
-      key: junction.key,
-      after: {...junction.feature, geometry: {type: 'Point', coordinates: coordinate}}
-    });
+    companionWith(edits, junction, current => ({
+      ...current,
+      geometry: {type: 'Point', coordinates: coordinate}
+    }));
     for (const entry of context.entriesOf(roadsFile)) {
-      if (entry.key === edit.key || endsAtNode(entry, node).length === 0) continue;
-      edits.set(entry.key, {
-        filename: roadsFile,
-        key: entry.key,
-        after: endsAtNode(entry, node).reduce((feature, part) => withEndAt(feature, part, coordinate), entry.feature)
-      });
+      if (entry.key === edit.key) continue;
+      for (const end of endsAtNode(entry, node)) companionWithEnd(edits, entry, end, coordinate);
     }
   }
   return [...edits.values()];
@@ -301,7 +391,7 @@ export function version5RoadCompanions(edit, context) {
   if (edit.feature.properties.kind === 'junction') {
     return edit.before ? junctionMoveCompanions(edit, context) : newJunctionCompanions(edit, context);
   }
-  return movedJunctionProblem(edit, context) ? [] : roadEndCompanions(edit, context);
+  return roadEndCompanions(edit, context);
 }
 
 // A linked object cannot disappear while roads or turn rules still name it.
@@ -318,7 +408,7 @@ export function version5RoadDeletion(entry, context) {
   if (kind === 'junction') {
     const roads = entries.filter(current => endsAtNode(current, id).length > 0);
     const rules = entries.filter(current =>
-      isKind(current, 'restriction') && (current.feature.properties.viaNodes ?? []).includes(id)
+      isKind(current, 'restriction') && listOf(current.feature.properties.viaNodes).includes(id)
     );
     if (roads.length === 0 && rules.length === 0) return {problem: null, edits: [], message: ''};
     if (roads.length > 0) {
@@ -329,7 +419,11 @@ export function version5RoadDeletion(entry, context) {
   if (isRoadLine(entry)) {
     const linked = entries.filter(current =>
       isKind(current, 'restriction') &&
-      ['from', 'to', ...(current.feature.properties.viaWays ?? [])].includes(id)
+      [
+        current.feature.properties.from,
+        current.feature.properties.to,
+        ...listOf(current.feature.properties.viaWays)
+      ].includes(id)
     );
     if (linked.length > 0) {
       return {
@@ -344,7 +438,7 @@ export function version5RoadDeletion(entry, context) {
     );
     const namedOrphans = orphans.filter(orphan =>
       remaining.some(current =>
-        isKind(current, 'restriction') && (current.feature.properties.viaNodes ?? []).includes(idOf(orphan))
+        isKind(current, 'restriction') && listOf(current.feature.properties.viaNodes).includes(idOf(orphan))
       )
     );
     if (namedOrphans.length > 0) {
@@ -376,7 +470,7 @@ const roadSections = ({properties}, {context}) => {
     street: {title: 'Street', fields: ['kind', 'name', 'name:en']},
     junction: {title: 'Junction', fields: ['kind', ...junctionFacts]},
     restriction: {title: 'Turn rule', fields: ['kind', ...restrictionOnlyFields]},
-    road: {title: 'Road', fields: ['kind', 'streetEntityId', 'pathClass', 'ref']}
+    road: {title: 'Road', fields: ['kind', 'streetEntityId', 'startNode', 'endNode', 'pathClass', 'ref']}
   };
   const section = sections[recordKinds.has(properties.kind) ? properties.kind : 'road'];
   if (context.isPhone()) return [{title: 'Object', fields: section.fields}];
@@ -391,9 +485,11 @@ const roadSections = ({properties}, {context}) => {
   ];
 };
 
-// A typed list of identities becomes the array the contract asks for. Nothing is copied from a linked street.
-function preparedRoad(feature) {
-  const prepared = {...feature, properties: {...feature.properties}};
+// A drawn end states its junction, and a typed list becomes the array the contract asks for. Nothing is copied from a
+// linked street or junction.
+function preparedRoad(feature, context) {
+  const linked = linkEndsAtJunctions(feature, context);
+  const prepared = {...linked, properties: {...linked.properties}};
   for (const name of ['viaNodes', 'viaWays']) {
     const value = prepared.properties[name];
     if (typeof value !== 'string') continue;
@@ -410,7 +506,7 @@ export function roadPreviewFeatures(publishedLayer, features) {
   const names = new Map(
     features
       .filter(feature => feature.properties?.kind === 'street')
-      .map(feature => [feature.properties.entityId, feature.properties.name])
+      .map(feature => [identityOf(feature), feature.properties.name])
   );
   return features.flatMap(feature => {
     if (recordKinds.has(feature.properties?.kind)) return [];
@@ -421,25 +517,51 @@ export function roadPreviewFeatures(publishedLayer, features) {
 
 export const version5RoadBehaviors = {
   [roadsFile]: {
+    ...defaultBehavior(roadsFile, null, 5),
     kind: ({properties}) => valueLabel('kind', properties.kind ?? 'road'),
     title: roadTitle,
     sections: roadSections,
     controls: edit => ({
       streetEntityId: value => streetField(value, edit.context),
-      from: value => linkField('from', value),
-      to: value => linkField('to', value),
-      viaNodes: value => linkField('viaNodes', value),
-      viaWays: value => linkField('viaWays', value)
+      startNode: value => junctionField('startNode', value, edit.context),
+      endNode: value => junctionField('endNode', value, edit.context),
+      from: value => roadField('from', value, edit.context),
+      to: value => roadField('to', value, edit.context),
+      viaNodes: value =>
+        linkedListField(
+          'viaNodes',
+          value,
+          edit.context.entriesOf(roadsFile).filter(entry => isKind(entry, 'junction')),
+          entry => idOf(entry),
+          'Choose a via junction'
+        ),
+      viaWays: value =>
+        linkedListField(
+          'viaWays',
+          value,
+          edit.context.entriesOf(roadsFile).filter(isRoadLine),
+          entry => idOf(entry),
+          'Choose a via road'
+        )
     }),
     prepared: preparedRoad,
     problem: version5RoadEditProblem,
     resultProblem: (edits, context) => version5RoadResultProblemForEdits(context.session, context, edits),
     companionEdits: version5RoadCompanions,
     deletion: version5RoadDeletion,
-    // The streets and junctions are objects of the same file but not of the roads layer. The public cartography still
-    // draws the whole file, so the label layer must see the linked street, not just the pickable road lines.
-    previewEntries: (filename, {session, sources}) =>
-      sources.has(filename) ? session.workingEntries(filename) : null,
+    // A turn rule or a road end placed near a junction lands on it, so the stored link and the drawn line agree.
+    snappedPoint: (event, context) => {
+      const coordinate = event.lngLat?.toArray?.();
+      const junction = coordinate && junctionNearPoint(context, coordinate);
+      return junction ? junction.feature.geometry.coordinates : null;
+    },
+    // The streets, junctions and rules are objects of the same file but not of the roads layer. The public cartography
+    // draws the whole file while that layer is open or its edits are pending; another layer keeps its published form.
+    previewEntries: (filename, {session, sources, layer}) => {
+      if (!sources.has(filename)) return null;
+      const hasRoadEdits = session.changedFiles?.().includes(filename) ?? false;
+      return layer?.id === roadsLayerId || hasRoadEdits ? session.workingEntries(filename) : null;
+    },
     previewFeatures: roadPreviewFeatures
   }
 };

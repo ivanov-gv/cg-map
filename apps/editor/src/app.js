@@ -27,7 +27,8 @@ import {
   createBehaviorContext,
   drawChoicesOf,
   newFeatureFields,
-  registerBehaviors
+  registerBehaviors,
+  resultProblemForEdits
 } from './layers/shared/layer-behaviors.js';
 import {buildingBehaviors} from './layers/buildings/layer-buildings.js';
 import {bridgeBehaviors} from './layers/roads/layer-bridges.js';
@@ -45,9 +46,6 @@ import {layerForSketch, sketchBehaviors, sketchChoices, sketchFile, sketchRule} 
 import {stopBehaviors} from './layers/stops/layer-stops.js';
 import {waterBehaviors} from './layers/water/layer-water.js';
 import {registerVersion5Behaviors} from './layers/shared/version5-behaviors.js';
-import {placeLinkResultProblemForEdits} from './layers/places/layer-places.js';
-import {surfaceResultProblemForEdits} from './layers/shared/surface-edits.js';
-import {version5RoadResultProblemForEdits} from './layers/roads/version5-roads.js';
 import {featureCapabilities, layerLockReason, rulesForBundleVersion, validateLayerRules} from './layers/shared/layer-rules.js';
 import {renderFeatureCounts, renderLayerChoices, renderSourceTable, showActiveLayer} from './layers/shared/layers-panel.js';
 import {isMagnetOn} from './map-tools/magnet-switch.js';
@@ -281,7 +279,7 @@ function workingFeatures(_displayFeatures) {
   // Otherwise the partial set below would hide an earlier edit from another layer that owns the same file.
   for (const filename of sources.keys()) {
     const behavior = behaviorOf(filename, activeLayer?.id, bundleVersion);
-    const entries = behavior.previewEntries?.(filename, {session, sources});
+    const entries = behavior.previewEntries?.(filename, {session, sources, layer: activeLayer});
     if (entries) featuresByFile.set(filename, entries.map(withDerivedFacts));
   }
   for (const filename of shownFiles()) {
@@ -329,7 +327,10 @@ function refreshOverlay() {
     if (!isPickable(entry)) return 'context';
     return changedFeatures.has(entry.feature) ? 'applied' : 'editable';
   };
-  const factsOf = entry => ({...levelFacts(entry), ...derivedFacts(entry, entriesOf, bundleVersion)});
+  const factsOf = entry => ({
+    ...levelFacts(entry, entriesOf('roads.geojson')),
+    ...derivedFacts(entry, entriesOf, bundleVersion)
+  });
   const collection = overlayCollection(activeEntries, stateOf, factsOf);
   overlay.setData(collection);
   overlay.setStoredPositions(
@@ -606,11 +607,7 @@ function travelHistory(travel, afterTravel = () => {}) {
   // is written, so taking a step back can never leave an orphaned shade, a one-sided frame, a broken place link or a
   // version 5 road graph that points at objects which are no longer there.
   const validate = edits => {
-    const context = behaviorContext();
-    const problem =
-      surfaceResultProblemForEdits(session, context, edits) ??
-      placeLinkResultProblemForEdits(session, context, edits) ??
-      (bundleVersion >= 5 ? version5RoadResultProblemForEdits(session, context, edits) : null);
+    const problem = resultProblemForEdits(edits, behaviorContext());
     return problem ? `This step would leave the data invalid: ${problem}` : null;
   };
   try {

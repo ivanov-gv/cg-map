@@ -93,7 +93,7 @@ test('a version 5 road picks its street and previews that street name', async ({
   await tapAt(page, [0, -6]);
   await expect(page.locator('#selection-source')).toContainText('roads.geojson');
 
-  await page.locator('.chosen-field').getByRole('button', {name: 'Choose'}).click();
+  await page.locator('.chosen-field:has([name="streetEntityId"])').getByRole('button', {name: 'Choose'}).click();
   await expect(page.getByRole('dialog')).toBeVisible();
   await page.getByRole('dialog').getByRole('button', {name: 'Far street'}).click();
   await expect(page.locator('[name="streetEntityId"]')).toHaveValue('way/3002');

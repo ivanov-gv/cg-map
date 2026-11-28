@@ -35,17 +35,37 @@ function endAt(index, pointCount) {
   return index === pointCount - 1 ? 'end' : null;
 }
 
-// The level of a road at one of its points. An end without a level is on the ground.
-export function levelAt({geometry, properties}, index) {
+const identityOf = ({key, feature}) =>
+  feature.properties.entityId ?? feature.properties.selectionKey ?? key;
+
+// A version 5 end stores no level of its own: the junction it names holds the level of every road ending there. Older
+// bundles keep their stored end level, so the entries are only needed for the linked model.
+function linkedLevel(end, properties, entries) {
+  const node = properties[nodeNameOf(end)];
+  if (node === undefined) return null;
+  const junction = entries.find(
+    entry => identityOf(entry) === node && entry.feature.properties.kind === 'junction'
+  );
+  return junction?.feature.properties.level ?? null;
+}
+
+// The level of a road at one of its points. An end without a stored level follows its junction, or is on the ground.
+export function levelAt({geometry, properties}, index, entries = []) {
   const end = endAt(index, geometry.coordinates.length);
-  return end ? (properties[levelNameOf(end)] ?? 0) : roadLevel(properties);
+  if (!end) return roadLevel(properties);
+  const stored = properties[levelNameOf(end)];
+  if (stored !== undefined) return stored;
+  return linkedLevel(end, properties, entries) ?? 0;
 }
 
 // Every level a road is on, for showing one level at a time: a stairway is on those of both its ends. A version 5
 // street, junction or turn rule has no line and so no ends to give it another level.
-export function levelsOf({geometry, properties}) {
+export function levelsOf({geometry, properties}, entries = []) {
   if (geometry?.type !== 'LineString') return [roadLevel(properties)];
-  const ends = [levelAt({geometry, properties}, 0), levelAt({geometry, properties}, geometry.coordinates.length - 1)];
+  const ends = [
+    levelAt({geometry, properties}, 0, entries),
+    levelAt({geometry, properties}, geometry.coordinates.length - 1, entries)
+  ];
   return [...new Set([roadLevel(properties), ...ends])];
 }
 
@@ -123,14 +143,20 @@ export const isRing = ({geometry: {coordinates}}) =>
 
 // One road at one point: {entry, index, end, isRing, level}. end is 'start', 'end' or null where the road passes. A ring
 // is there once, at the point where its line begins.
-function membersOf(entry) {
+function membersOf(entry, entries = []) {
   if (entry.feature.geometry?.type !== 'LineString') return [];
   const {coordinates} = entry.feature.geometry;
   const isClosed = isRing(entry.feature);
   const points = isClosed ? coordinates.slice(0, -1) : coordinates;
   return points.map((coordinate, index) => {
     const end = endAt(index, coordinates.length);
-    return {entry, index, end, isRing: isClosed && end !== null, level: levelAt(entry.feature, index)};
+    return {
+      entry,
+      index,
+      end,
+      isRing: isClosed && end !== null,
+      level: levelAt(entry.feature, index, entries)
+    };
   });
 }
 
@@ -138,7 +164,7 @@ const coordinateOf = ({entry, index}) => entry.feature.geometry.coordinates[inde
 
 function membersByPoint(entries) {
   const members = new Map();
-  for (const member of entries.flatMap(membersOf)) {
+  for (const member of entries.flatMap(entry => membersOf(entry, entries))) {
     const key = pointKey(coordinateOf(member));
     if (!members.has(key)) members.set(key, []);
     members.get(key).push(member);
@@ -223,7 +249,7 @@ export const jointAt = (coordinate, entries, exceptKeys) => jointFrom(membersAt(
 
 // The joint at a point of a road as it is being edited.
 export function jointWith({key, feature}, index, entries) {
-  const own = membersOf({filename: 'roads.geojson', key, feature}).filter(member => member.index === index);
+  const own = membersOf({filename: 'roads.geojson', key, feature}, entries).filter(member => member.index === index);
   return jointFrom([...own, ...membersAt(feature.geometry.coordinates[index], entries, new Set([key]))]);
 }
 
@@ -232,7 +258,7 @@ export function sharedPointsOf({key, feature}, entries) {
   const members = membersWithin(entries, boundsOf(feature));
   return feature.geometry.coordinates.filter((coordinate, index) => {
     const others = members.get(pointKey(coordinate)) ?? [];
-    return others.some(other => other.entry.key !== key && other.level === levelAt(feature, index));
+    return others.some(other => other.entry.key !== key && other.level === levelAt(feature, index, entries));
   });
 }
 
@@ -243,17 +269,19 @@ export function missedRoad({entry, index, level}, entries) {
   for (const other of candidates) {
     const nearest = nearestPointOnLine(coordinate, other.feature.geometry.coordinates);
     if (nearest.distanceMetres > nearMissMetres) continue;
-    const otherLevel = levelAtPlace(other.feature, nearest.coordinate);
+    const otherLevel = levelAtPlace(other.feature, nearest.coordinate, entries);
     if (otherLevel === level) return {entry: other, ...nearest, level: otherLevel};
   }
   return null;
 }
 
 // The level of a road where another one comes close: that of its end when it comes close to that.
-export function levelAtPlace(feature, coordinate) {
+export function levelAtPlace(feature, coordinate, entries = []) {
   const {coordinates} = feature.geometry;
-  if (distanceMetres(coordinate, coordinates[0]) < nearMissMetres) return levelAt(feature, 0);
-  if (distanceMetres(coordinate, coordinates.at(-1)) < nearMissMetres) return levelAt(feature, coordinates.length - 1);
+  if (distanceMetres(coordinate, coordinates[0]) < nearMissMetres) return levelAt(feature, 0, entries);
+  if (distanceMetres(coordinate, coordinates.at(-1)) < nearMissMetres) {
+    return levelAt(feature, coordinates.length - 1, entries);
+  }
   return roadLevel(feature.properties);
 }
 

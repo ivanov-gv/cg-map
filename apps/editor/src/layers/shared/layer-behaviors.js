@@ -101,6 +101,18 @@ export const behaviorOf = (filename, layerId = null, bundleVersion = null) => ({
   ...behaviors.get(behaviorKey(filename, layerId, bundleVersion))
 });
 
+// A step can leave several files inconsistent at once, so every behavior that owns one of the rule's files judges the
+// whole step. The cross-file hooks filter to their own files; the rest answer null. Undo, Redo, Apply and import all use
+// this one dispatch rather than keeping a list of validators at each entry point.
+export function resultProblemForEdits(edits, context) {
+  const filenames = new Set([...edits.map(({filename}) => filename), ...Object.keys(context.rules?.layers ?? {})]);
+  for (const filename of filenames) {
+    const problem = behaviorOf(filename, context.layer?.id, context.bundleVersion).resultProblem(edits, context);
+    if (problem) return `${filename}: ${problem}`;
+  }
+  return null;
+}
+
 // What every behavior hook may read. The host supplies the session, rules and callbacks; findEntity stays here so a
 // behavior never has to know how a source entry keeps its identity. hasFile tells hooks which sources a bundle carries;
 // it defaults to true so a behavior tested on its own still sees the files it asks about.
@@ -287,7 +299,7 @@ const version5DrawChoices = {
     {
       label: 'Add turn rule',
       filename: 'roads.geojson',
-      shape: 'None',
+      shape: 'Point',
       properties: {kind: 'restriction', restriction: 'no_left_turn'}
     },
     {

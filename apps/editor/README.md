@@ -85,10 +85,11 @@ What the layers do beyond shape and fields:
   version 5 the same layer edits one `roads.geojson`: a street is a named object without a shape, and a road picks it by
   `streetEntityId` from a list, so the public label layer can draw that name for the preview without storing it on the
   road. A junction is a `Point` where a fact such as `level`, `crossing` or `junctionKind` is stated, and road ends name
-  it with `startNode` and `endNode`; moving a junction or one of those ends moves every road end at that junction
-  together. Turn rules are records in the same file naming roads and junctions that must exist. A linked street,
-  junction or road cannot be deleted while something still names it. Version 5 stores `pathClass` (`park`, `city` or
-  `trail`) and has neither start/end levels nor a derived green-area fact.
+  it with `startNode` and `endNode`; drawing onto a junction makes that link, and moving a junction or one of those ends
+  moves every road end at that junction together. Turn rules are Points at their junctions in the same file, naming the
+  roads and at least one via link that must exist. A linked street, junction or road cannot be deleted while something
+  still names it. Version 5 stores `pathClass` (`park`, `city` or `trail`) and has neither start/end levels nor a
+  derived green-area fact; the level shown at a road end comes from the junction it names.
 - **Parks & green** and **Water** have holes and islands. Waterways show their joins with the same dots and keep them
   when either side moves; moving the coastline moves the sea, the country, its border and the municipalities. Version 5
   reads both from `surface.geojson`. The owner draws a shade for a chosen green area; only the link to that area is
