@@ -47,6 +47,7 @@ import {rightAngledCorner} from '../geometry/geometry-measures.js';
 import {formControls} from './form-controls.js';
 import {behaviorOf} from '../layers/shared/layer-behaviors.js';
 import {placeLinkResultProblemForEdits} from '../layers/places/layer-places.js';
+import {buildingResultProblemForEdits} from '../layers/buildings/version5-buildings.js';
 import {featureCapabilities, featureProblem, operationProblem} from '../layers/shared/layer-rules.js';
 import {hasMagnetEffect} from '../map-tools/magnet-tools.js';
 import {hideModeBar, setCrossVisible, setModeNotice, showModeBar} from '../map-tools/mode-bar.js';
@@ -619,7 +620,8 @@ export class InspectorEditing {
     const context = this.#context.behaviorContext();
     return (
       this.#behavior.resultProblem(edits, context) ??
-      placeLinkResultProblemForEdits(this.#context.session, context, edits)
+      placeLinkResultProblemForEdits(this.#context.session, context, edits) ??
+      buildingResultProblemForEdits(this.#context.session, context, edits)
     );
   }
 

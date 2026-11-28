@@ -3,6 +3,7 @@ import {fieldItemProblem} from './field-items.js';
 import {featureFingerprint} from '../shared/hashing.js';
 import {operationProblem} from '../layers/shared/layer-rules.js';
 import {version5PlaceLinkProblem} from '../layers/places/layer-places.js';
+import {buildingResultProblemForEdits} from '../layers/buildings/version5-buildings.js';
 import {surfaceResultProblemForEdits} from '../layers/shared/surface-edits.js';
 
 const latestVersion = 2;
@@ -78,7 +79,7 @@ async function checkOperation(operation, key, sources, rules, levels) {
 }
 
 
-function checkProposedResult(session, sources, rules, edits) {
+function checkProposedResult(session, sources, rules, levels, edits) {
   const bundleVersion = rules.bundleVersion ?? 3;
   const placesFile = 'places.geojson';
   const proposedStateByFile = new Map();
@@ -103,6 +104,9 @@ function checkProposedResult(session, sources, rules, edits) {
     return result;
   };
   const proposedContext = {
+    session,
+    rules,
+    levels,
     bundleVersion,
     entriesOf: proposedEntries,
     findEntity: (filename, entityId) => {
@@ -112,6 +116,10 @@ function checkProposedResult(session, sources, rules, edits) {
   };
   const surfaceProblem = surfaceResultProblemForEdits(session, proposedContext, edits);
   requireImportable(!surfaceProblem, `surface.geojson: ${surfaceProblem}`);
+  if (bundleVersion >= 5 && sources.has('buildings.geojson')) {
+    const buildingProblem = buildingResultProblemForEdits(session, proposedContext, edits);
+    requireImportable(!buildingProblem, `buildings.geojson: ${buildingProblem}`);
+  }
   if (bundleVersion >= 5 && sources.has(placesFile)) {
     for (const {key, feature} of proposedEntries(placesFile)) {
       const problem = version5PlaceLinkProblem(feature, proposedContext);
@@ -160,7 +168,7 @@ export async function importChangeset(changeset, session, sources, rules, levels
   }
   const edits = operations.map(({filename, after}, index) => ({filename, key: keys[index], after}));
   const bundleVersion = rules.bundleVersion ?? 3;
-  checkProposedResult(session, sources, rules, edits);
+  checkProposedResult(session, sources, rules, levels, edits);
   const filenames = [...sources.keys()];
   const layerIds = [
     ...new Set(operations.flatMap(({filename}) => layerIdsForFile(filename, bundleVersion, filenames)))

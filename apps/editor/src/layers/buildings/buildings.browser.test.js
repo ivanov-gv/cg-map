@@ -19,6 +19,7 @@ import {
 
 test.beforeEach(async ({page}, testInfo) => {
   test.skip(testInfo.project.name === 'pages-mobile', 'The buildings shape and overlap work is desk work.');
+  if (testInfo.title.startsWith('version 5')) return;
   await openBuildingsHarness(page, testInfo.project.use.baseURL);
 });
 
@@ -168,4 +169,29 @@ test('a building is drawn and moved against its neighbour, and an overlap is sai
     [-1, 3],
     [-1, 1]
   ]);
+});
+
+// Version 5 stores the number-label bearing on the building, and an entrance in the same file keeps the building from
+// being removed without saying so. One case covers the form, the result check and the deletion refusal together.
+test('version 5 edits a building bearing and refuses to delete it while an entrance names it', async ({
+  page
+}, testInfo) => {
+  await openBuildingsHarness(page, testInfo.project.use.baseURL, {bundleVersion: 5});
+  await tapAt(page, [-1.4, 1.4]);
+  await expect(page.locator('#selection-title')).toHaveText('Main street 14');
+  await page.locator('[name="labelBearing"]').fill('45');
+  await applyEdit(page);
+
+  const changeset = await changesetOf(page);
+  const building = operationsOn(changeset, 'buildings.geojson').find(
+    ({reference}) => reference?.entityId === 'way/1'
+  );
+  expect(building.after.properties.labelBearing).toBe(45);
+
+  await tapAt(page, [-1.4, 1.4]);
+  await page.locator('#delete-feature').click();
+  await expect(page.locator('#edit-problem')).toBeVisible();
+  await expect(page.locator('#edit-problem')).toContainText('entrance');
+  await expect(page.locator('#edit-problem')).toContainText('1');
+  await expect(page.locator('#change-count')).toContainText('1');
 });

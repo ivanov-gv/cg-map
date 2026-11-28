@@ -2,6 +2,7 @@
 // (data/tools/tile-layers.mjs); the Editor keeps no copy of map-core's paint, layout, filters or zoom ranges. It finds
 // the actual style layers on the map at runtime, so a style change cannot leave an edit without its public look.
 // A file absent from this table has no public vector layer: its inspection layer draws it while it is being edited.
+import {isValidCoordinate} from '../geometry/geometry-validation.js';
 import {frameKinds, greenAreaKinds, waterAreaKinds, waterLineKinds} from '../layers/shared/surface-edits.js';
 
 const surfaceFile = 'surface.geojson';
@@ -72,10 +73,33 @@ export function basemapLayersFromStyle(layers) {
   return layersForFiles(layers, sourceLayersByFile);
 }
 
-// A version 5 bundle has no synthetic preview files: the real surface file reaches every public surface layer.
+// A version 5 bundle has no synthetic preview files: the real surface file reaches every public surface layer. Building
+// numbers lost their own file too, so the published number layer draws the stored label point of the building itself.
 export function previewLayersFromStyle(layers, bundleVersion) {
   const byFile = basemapLayersFromStyle(layers);
-  return bundleVersion >= 5 ? byFile : Object.fromEntries(Object.entries(byFile).filter(([filename]) => filename !== surfaceFile));
+  if (bundleVersion < 5) {
+    return Object.fromEntries(Object.entries(byFile).filter(([filename]) => filename !== surfaceFile));
+  }
+  for (const layer of layers) {
+    if (layer.id !== 'building-numbers') continue;
+    const filename = 'buildings.geojson';
+    const layerIds = byFile[filename] ?? [];
+    if (!layerIds.includes(layer.id)) byFile[filename] = [...layerIds, layer.id];
+  }
+  return byFile;
+}
+
+// A version 5 building number is stored on its building, not derived into a label file. The public number layer needs a
+// Point at that stored label point; the outline layer needs only the building polygons, never the entrance points.
+export function buildingPreviewFeatures(publishedLayer, features) {
+  if (publishedLayer?.id !== 'building-numbers') {
+    return features.filter(({properties}) => properties.kind === 'building');
+  }
+  return features.flatMap(feature => {
+    const {kind, labelPoint, 'addr:housenumber': houseNumber} = feature.properties;
+    if (kind !== 'building' || houseNumber === undefined || !isValidCoordinate(labelPoint)) return [];
+    return [{...feature, geometry: {type: 'Point', coordinates: labelPoint}}];
+  });
 }
 
 // A label is stored on the object, not derived into its own file. Give the public symbol layer that stored geometry, so

@@ -7,6 +7,9 @@ import {isInside} from '../../geometry/interior-point.js';
 import {chosenField} from '../../inspector/form-controls.js';
 import {byFrequency} from '../../inspector/usual-values.js';
 import {buildingId, objectName} from '../shared/object-names.js';
+import {entryEntityId as entityIdOf, isStreetTarget} from '../shared/link-targets.js';
+import {proposedEntityIndex, proposedFileEntries} from '../shared/proposed-entries.js';
+import {chooseStreet} from '../shared/street-picker.js';
 
 const buildingsFile = 'buildings.geojson';
 const placesFile = 'places.geojson';
@@ -148,8 +151,6 @@ function pickEntity(title, entries, labelOfEntry, valueOfEntry, onChosen) {
   );
 }
 
-const entityIdOf = entry => entry.feature.properties.entityId ?? entry.key;
-
 function buildingPickerLabel(entry, context, streetById) {
   const name = buildingName(entry, context, streetById);
   const id = entityIdOf(entry);
@@ -174,21 +175,6 @@ function chooseBuilding(entries, context, onChosen) {
     buildings.map(({entry}) => entry),
     entry => labelByEntry.get(entry),
     buildingId,
-    onChosen
-  );
-}
-
-const isStreetTarget = feature => feature.properties.kind === 'street';
-
-function chooseStreet(entries, onChosen) {
-  const streets = entries
-    .filter(({feature}) => isStreetTarget(feature))
-    .sort((first, second) => objectName(first.feature, roadsFile).localeCompare(objectName(second.feature, roadsFile)));
-  pickEntity(
-    'Choose a street',
-    streets,
-    entry => objectName(entry.feature, roadsFile),
-    entityIdOf,
     onChosen
   );
 }
@@ -233,47 +219,6 @@ function version5UsualPlaceValues(_selection, context) {
 function streetLinkTarget(entityId, context) {
   const entry = context.findEntity(roadsFile, entityId);
   return entry && isStreetTarget(entry.feature) ? entry : null;
-}
-
-function featureAfterEdit(session, filename, edit) {
-  const change = edit.after;
-  if (change === null) {
-    try {
-      return session.baseFeature(filename, edit.key);
-    } catch {
-      return null;
-    }
-  }
-  if (change && typeof change === 'object' && 'operation' in change && 'before' in change) return change.after;
-  return change;
-}
-
-function proposedFileEntries(session, edits, filename) {
-  let entries;
-  try {
-    entries = session.workingEntries(filename).map(entry => ({...entry}));
-  } catch {
-    return [];
-  }
-  const byKey = new Map(entries.map(entry => [entry.key, entry]));
-  for (const edit of edits) {
-    if (edit.filename !== filename) continue;
-    const feature = featureAfterEdit(session, filename, edit);
-    if (feature === null) byKey.delete(edit.key);
-    else byKey.set(edit.key, {key: edit.key, feature});
-  }
-  return [...byKey.values()];
-}
-
-function proposedEntityIndex(session, edits, filename) {
-  const entries = proposedFileEntries(session, edits, filename);
-  const byId = new Map();
-  for (const entry of entries) {
-    byId.set(entry.key, entry);
-    const entityId = entry.feature.properties.entityId;
-    if (entityId !== undefined) byId.set(entityId, entry);
-  }
-  return {entries, byId};
 }
 
 export function version5PlaceLinkProblem(feature, context) {
