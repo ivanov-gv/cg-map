@@ -338,6 +338,8 @@ function version5Features() {
       feature('way/3000', {kind: 'street', name: 'Main street', 'name:en': 'Main Street'}, null),
       feature('way/3001', {kind: 'street', name: 'Side street'}, null),
       feature('way/3002', {kind: 'street', name: 'Far street'}, null),
+      // The place fixture links its building and seed POI to this street by identity.
+      feature('way/900', {kind: 'street', name: 'Main street'}, null),
       feature('node/300', {kind: 'junction', junctionKind: 'crossing', level: 0}, point(-6, 0)),
       feature('node/301', {kind: 'junction', junctionKind: 'traffic_signals', level: 0}, point(6, 0)),
       feature('node/302', {kind: 'junction', junctionKind: 'give_way', level: 0}, point(6, 5)),
@@ -368,17 +370,47 @@ function version5Features() {
           viaNodes: ['node/301'],
           viaWays: ['way/30']
         },
-        null
+        point(6, 0)
       )
     ],
     'bridges.geojson': released['bridges.geojson'],
     'railways.geojson': released['railways.geojson'],
     'buildings.geojson': [
-      ...released['buildings.geojson'],
+      ...released['buildings.geojson'].map(item =>
+        item.properties.entityId === 'way/1'
+          ? {
+              ...item,
+              properties: {
+                ...item.properties,
+                'addr:streetEntityId': 'way/900',
+                'addr:housenumber': '14',
+                'building:levels': '5'
+              }
+            }
+          : item
+      ).map(item => {
+        if (item.properties.entityId !== 'way/1') return item;
+        const properties = {...item.properties};
+        delete properties['addr:street'];
+        return {...item, properties};
+      }),
       feature('node/10', {kind: 'entrance', entrance: 'main', buildingEntityId: 'way/1'}, point(-2, 1))
     ],
-    // The pinned map-core still reads the released place fields, so a v5 fixture leaves this file empty.
-    'places.geojson': [],
+    'building-labels.geojson': [
+      ...released['building-labels.geojson'].map(item => {
+        if (item.properties.osm_id !== 'way/1') return item;
+        const properties = {...item.properties, 'addr:streetEntityId': 'way/900'};
+        delete properties['addr:street'];
+        return {...item, properties};
+      })
+    ],
+    'places.geojson': [
+      feature(
+        'node/20',
+        {entityId: 'node/20', kind: 'cafe', name: 'Seed cafe', 'addr:streetEntityId': 'way/900'},
+        point(-1, 1)
+      )
+    ],
     'settlements.geojson': [
       feature('node/80', {kind: 'settlement', name: 'Town', place: 'town', source: 'OpenStreetMap'}, point(-3, 8)),
       feature(
