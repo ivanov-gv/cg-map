@@ -79,6 +79,44 @@ the versioned exact file set in `editor-bundle.schema.json` (version 2: thirteen
 not change browser editing tests. See [data licensing](../map-data/data-license.md) for the required Copernicus
 attribution.
 
+## Version-5 shade seed
+
+Issue #490 seeds version 5 once from the reviewed sources; it does not refresh data or change the released bundle. Run
+it with the pinned GIS interpreter on `PATH` and give it a directory that is not under `data/sources`:
+
+```sh
+PATH=$HOME/.cache/cg-map/venv/bin:$PATH \
+  node data/tools/seed-v5/seed-shades.mjs \
+  --source-directory data/sources \
+  --output-directory .build/scratch/v5-shades \
+  --contracts-directory packages/contracts
+```
+
+The helper clips each shaded slope to every reviewed green area, unions the clipped pieces, and writes one optional
+MultiPolygon `kind: shade` per green area that has shaded area. A shade keeps `entityId` and a content `entityVersion`
+and links its green area with `greenAreaEntityId`. Its identity is a deterministic `derived:shade-*` bound to the green
+area, not a copy of a source slope or of the green area; merging slope pieces never reuses one upstream identity. A
+shade is never outside its green area, and a green area never has two shades. Green areas without shaded slopes produce
+no feature, as the contract allows.
+
+Intersection vertices fall off the reviewed six-decimal grid, so the helper clips one grid cell inside the green area
+before rounding each shade to six WGS84 decimals. That inward margin keeps rounding from pushing a vertex outside the
+reviewed green area. Shapely `set_precision`, `unary_union` and `prep`, together with `entity_slug` and
+`versioned_properties` from `data/tools/relief/derivations.py` and `data/tools/relief/terrain.py`, do the geometry and
+identity work; no second geometry implementation is introduced.
+
+The output directory receives `shades.geojson` and `seed-v5-shades-report.json`. The report lists input and output
+counts by kind, every unconverted item with a reason (sunlit slope, shaded slope outside reviewed green areas, or green
+area without shaded area), and `sourceSlopesByShade`: the contributing slope identities and versions keyed by shade
+`entityId`. Slope provenance stays out of the features because `surface.geojson` has no such contract field. The CLI
+loads version 5 of `editor-layers.json` with `readContract` from `data/tools/contracts.mjs`, then
+`data/tools/seed-v5/seed-shades.mjs` checks the surface geometry/kind/link rules, link existence and source identity in
+both inputs and output. The module exports `seedShades(sources, options)` for the in-repo #514 step to merge its
+returned features into `surface.geojson`; `seedShadesWithReport` also returns the report. These are repository
+functions, not npm package exports, because the helper needs the local pinned Python GIS toolchain. Seed output stays in
+scratch until a reviewed later step moves it into the version-5 surface; #572 removes the ridge, slope and derivation
+sources.
+
 ## Archive layers
 
 `make -C data build-data` encodes one vector layer per published source. `data/tools/tile-layers.mjs` is the single

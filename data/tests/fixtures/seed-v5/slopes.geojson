@@ -1,0 +1,96 @@
+{
+  "type": "FeatureCollection",
+  "entitySchemaVersion": 1,
+  "features": [
+    {
+      "type": "Feature",
+      "id": "derived:slope-shaded-a",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[[19.002, 42.002], [19.008, 42.002], [19.008, 42.008], [19.002, 42.008], [19.002, 42.002]]]
+      },
+      "properties": {
+        "entityId": "derived:slope-shaded-a",
+        "entityVersion": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+        "kind": "slope",
+        "aspect": "shaded",
+        "areaSquareMetres": 400
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "derived:slope-shaded-b",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[[19.012, 42.012], [19.018, 42.012], [19.018, 42.018], [19.012, 42.018], [19.012, 42.012]]]
+      },
+      "properties": {
+        "entityId": "derived:slope-shaded-b",
+        "entityVersion": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+        "kind": "slope",
+        "aspect": "shaded",
+        "areaSquareMetres": 400
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "derived:slope-shaded-c",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[[19.031, 42.002], [19.045, 42.002], [19.045, 42.01], [19.031, 42.01], [19.031, 42.002]]]
+      },
+      "properties": {
+        "entityId": "derived:slope-shaded-c",
+        "entityVersion": "sha256:3333333333333333333333333333333333333333333333333333333333333333",
+        "kind": "slope",
+        "aspect": "shaded",
+        "areaSquareMetres": 900
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "derived:slope-shaded-crossing",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[[19.018, 42.002], [19.032, 42.002], [19.032, 42.01], [19.018, 42.01], [19.018, 42.002]]]
+      },
+      "properties": {
+        "entityId": "derived:slope-shaded-crossing",
+        "entityVersion": "sha256:4444444444444444444444444444444444444444444444444444444444444444",
+        "kind": "slope",
+        "aspect": "shaded",
+        "areaSquareMetres": 1100
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "derived:slope-sunlit-a",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[[19.004, 42.012], [19.01, 42.012], [19.01, 42.018], [19.004, 42.018], [19.004, 42.012]]]
+      },
+      "properties": {
+        "entityId": "derived:slope-sunlit-a",
+        "entityVersion": "sha256:5555555555555555555555555555555555555555555555555555555555555555",
+        "kind": "slope",
+        "aspect": "sunlit",
+        "areaSquareMetres": 400
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "derived:slope-shaded-outside",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[[19.2, 42.0], [19.21, 42.0], [19.21, 42.01], [19.2, 42.01], [19.2, 42.0]]]
+      },
+      "properties": {
+        "entityId": "derived:slope-shaded-outside",
+        "entityVersion": "sha256:6666666666666666666666666666666666666666666666666666666666666666",
+        "kind": "slope",
+        "aspect": "shaded",
+        "areaSquareMetres": 700
+      }
+    }
+  ]
+}
