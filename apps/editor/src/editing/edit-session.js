@@ -105,23 +105,33 @@ export class EditSession {
     });
   }
 
+  // The feature a history state would put back. No change means the source state, not a deletion: undoing a deletion
+  // restores the feature that was there before it. A stored change names the feature it left after that change.
+  #featureRestoredBy(filename, key, state) {
+    return state === null ? this.baseFeature(filename, key) : state.after;
+  }
+
   // Moves one step between two history stacks. Returns the edits it wrote, or null when there is nothing to do. A
   // validate hook judges the whole state the step would leave before any of it is written; a problem throws with no
-  // history or feature changed.
+  // history or feature changed. It receives the resulting features, not the stored changes that describe them.
   #travelHistory(historyName, {fromStack, toStack, expectedState, stateToWrite}, validate = null) {
     if (!this.#canTravel(historyName, fromStack, expectedState)) return null;
     const history = this.#historyOf(historyName);
     const step = history[fromStack].at(-1);
-    const edits = stepEdits(step).map(edit => ({
-      filename: edit.filename ?? historyName,
-      key: edit.key,
-      after: edit[stateToWrite]
+    const changes = stepEdits(step).map(edit => {
+      const filename = edit.filename ?? historyName;
+      return {filename, key: edit.key, state: edit[stateToWrite]};
+    });
+    const resulting = changes.map(({filename, key, state}) => ({
+      filename,
+      key,
+      after: this.#featureRestoredBy(filename, key, state)
     }));
-    const problem = validate?.(edits);
+    const problem = validate?.(resulting);
     if (problem) throw new Error(problem);
     history[fromStack].pop();
-    for (const edit of edits) {
-      this.#writeChange(edit.filename, edit.key, edit.after);
+    for (const {filename, key, state} of changes) {
+      this.#writeChange(filename, key, state);
     }
     history[toStack].push(step);
     for (const name of step.historyNames ?? []) {

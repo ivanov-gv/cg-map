@@ -254,7 +254,7 @@ export function placeLinkResultProblemForEdits(session, context, edits) {
   const proposed = proposedPlaceLinkContext(session, edits);
   for (const {key, feature} of proposed.places) {
     const problem = version5PlaceLinkProblem(feature, proposed);
-    if (problem) return `places.geojson: ${key}: ${problem}`;
+    if (problem) return `${key}: ${problem}`;
   }
   return null;
 }
@@ -289,6 +289,7 @@ export const version5PlaceBehaviors = {
       return {...feature, properties};
     },
     problem: (change, context) => version5PlaceLinkProblem(change.feature, context),
+    resultProblem: (edits, context) => placeLinkResultProblemForEdits(context.session, context, edits),
     renderExtras: renderVersion5Where
   }
 };

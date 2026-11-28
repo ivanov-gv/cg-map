@@ -1,10 +1,13 @@
 import {layerIdsForFile} from '../layers/shared/editor-layers.js';
 import {fieldItemProblem} from './field-items.js';
 import {featureFingerprint} from '../shared/hashing.js';
+import {resultProblemForEdits} from '../layers/shared/layer-behaviors.js';
 import {operationProblem} from '../layers/shared/layer-rules.js';
-import {version5PlaceLinkProblem} from '../layers/places/layer-places.js';
-import {buildingResultProblemForEdits} from '../layers/buildings/version5-buildings.js';
-import {surfaceResultProblemForEdits} from '../layers/shared/surface-edits.js';
+import {registerVersion5Behaviors} from '../layers/shared/version5-behaviors.js';
+
+// Import is another entry point to the same result checks Apply and history use. A Node-side import needs the version 5
+// hooks too; the app registers them at startup, and registering twice only replaces the same entries.
+registerVersion5Behaviors();
 
 const latestVersion = 2;
 const readableVersions = [1, latestVersion];
@@ -77,11 +80,8 @@ async function checkOperation(operation, key, sources, rules, levels) {
   const problem = operationProblem(operation, rules, levels);
   requireImportable(!problem, `${filename} ${JSON.stringify(reference)}: ${problem}`);
 }
-
-
 function checkProposedResult(session, sources, rules, levels, edits) {
   const bundleVersion = rules.bundleVersion ?? 3;
-  const placesFile = 'places.geojson';
   const proposedStateByFile = new Map();
   const proposedEntries = filename => {
     if (!sources.has(filename)) return [];
@@ -114,18 +114,8 @@ function checkProposedResult(session, sources, rules, levels, edits) {
       return proposedStateByFile.get(filename)?.byId.get(entityId) ?? null;
     }
   };
-  const surfaceProblem = surfaceResultProblemForEdits(session, proposedContext, edits);
-  requireImportable(!surfaceProblem, `surface.geojson: ${surfaceProblem}`);
-  if (bundleVersion >= 5 && sources.has('buildings.geojson')) {
-    const buildingProblem = buildingResultProblemForEdits(session, proposedContext, edits);
-    requireImportable(!buildingProblem, `buildings.geojson: ${buildingProblem}`);
-  }
-  if (bundleVersion >= 5 && sources.has(placesFile)) {
-    for (const {key, feature} of proposedEntries(placesFile)) {
-      const problem = version5PlaceLinkProblem(feature, proposedContext);
-      requireImportable(!problem, `places.geojson: ${key}: ${problem}`);
-    }
-  }
+  const problem = resultProblemForEdits(edits, proposedContext);
+  requireImportable(!problem, problem);
 }
 // Resumes a reviewed changeset on this snapshot, with the same checks as the importer. Everything is checked before the
 // first edit is recorded, so a refused file leaves the session untouched. What arrives is one step.

@@ -84,6 +84,39 @@ test('a version 5 municipal corner moves both sides of the border in one changes
   }
 });
 
+// The street is a separate object with no shape. Linking it is one road edit, and the linked name is only drawn through
+// the public label layer; the road in the changeset still holds no name of its own.
+test('a version 5 road picks its street and previews that street name', async ({page}, testInfo) => {
+  test.skip(testInfo.project.name === 'pages-mobile', 'The street picker is a desk dialog.');
+  await openFixtureCity(page, 5);
+  await chooseLayer(page, 'roads', [0, -6], 18);
+  await tapAt(page, [0, -6]);
+  await expect(page.locator('#selection-source')).toContainText('roads.geojson');
+
+  await page.locator('.chosen-field:has([name="streetEntityId"])').getByRole('button', {name: 'Choose'}).click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await page.getByRole('dialog').getByRole('button', {name: 'Far street'}).click();
+  await expect(page.locator('[name="streetEntityId"]')).toHaveValue('way/3002');
+  await applyEdit(page);
+
+  const labels = await page.evaluate(() => {
+    const sourceId = 'edit-preview-roads.geojson-road-labels';
+    const source = window.editorDebug.map.getStyle().sources[sourceId];
+    return (source?.data?.features ?? []).map(({properties}) => ({
+      entityId: properties.entityId,
+      name: properties.name
+    }));
+  });
+  expect(labels).toEqual(expect.arrayContaining([{entityId: 'way/32', name: 'Far street'}]));
+
+  const {changeset} = await exportChangeset(page, testInfo);
+  const roadEdit = operationsOn(changeset, 'roads.geojson').find(({reference}) => reference.entityId === 'way/32');
+  expect(roadEdit).toBeDefined();
+  expect(roadEdit.operation).toBe('modify');
+  expect(roadEdit.after.properties.streetEntityId).toBe('way/3002');
+  expect(roadEdit.after.properties.name).toBeUndefined();
+});
+
 test('a version 5 POI added inside a building is linked and previewed through place layers', async ({page}, testInfo) => {
   test.skip(testInfo.project.name === 'pages-mobile', 'The desktop drawing flow is used for this one acceptance case.');
   await openFixtureCity(page, 5);

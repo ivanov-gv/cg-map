@@ -4,6 +4,7 @@ import {riverField} from '../water/river-picker.js';
 import {version5BuildingBehaviors} from '../buildings/version5-buildings.js';
 import {version5PlaceBehaviors} from '../places/layer-places.js';
 import {version5RouteBehaviors} from '../routes/layer-routes.js';
+import {version5RoadBehaviors} from '../roads/version5-roads.js';
 import {surfacePreviewFeatures} from '../../map-tools/basemap-layers.js';
 import {defaultBehavior, registerBehaviors} from './layer-behaviors.js';
 import {
@@ -17,6 +18,8 @@ import {
 import {storedPositionFeatures, storedPositionTools} from './stored-position-tools.js';
 
 export {storedPositionTools};
+
+export {version5RoadBehaviors};
 
 const surfaceFile = 'surface.geojson';
 const version5Files = [
@@ -152,6 +155,7 @@ export const version5StoredPositions = storedPositionFeatures;
 export function registerVersion5Behaviors() {
   registerBehaviors(version5Behaviors, null, 5);
   registerBehaviors(version5BuildingBehaviors, null, 5);
+  registerBehaviors(version5RoadBehaviors, null, 5);
   registerBehaviors(version5PlaceBehaviors, null, 5);
   registerBehaviors(version5RouteBehaviors, null, 5);
   registerBehaviors(version5SurfaceBehaviors, null, 5);

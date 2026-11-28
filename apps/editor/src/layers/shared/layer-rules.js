@@ -68,12 +68,30 @@ function listProblem(name, value, propertyRule) {
 
 const localIdPattern = /^local:[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
-// The OSM number of a road or junction, or the local ID of one that came from the editor.
-const isIdentifier = value => (Number.isSafeInteger(value) && value > 0) || localIdPattern.test(value);
+// Released bundles keep the reviewed number or local-UUID check. Version 5 declares its own identity pattern, which is
+// the authority for the links of that bundle.
+const isLegacyIdentifier = value => (Number.isSafeInteger(value) && value > 0) || localIdPattern.test(value);
 
-function identifiersProblem(name, value) {
-  const areIdentifiers = Array.isArray(value) && value.every(isIdentifier);
-  return areIdentifiers ? null : `${name} must be a list of OSM numbers or local IDs`;
+function isIdentifier(value, propertyRule = {}) {
+  if (!propertyRule.pattern) return isLegacyIdentifier(value);
+  return typeof value === 'string' && new RegExp(propertyRule.pattern).test(value);
+}
+
+function identifierProblem(name, value, propertyRule) {
+  return isIdentifier(value, propertyRule)
+    ? null
+    : propertyRule.pattern
+      ? `${name} has an unsupported format`
+      : `${name} must be an OSM number or a local ID`;
+}
+
+function identifiersProblem(name, value, propertyRule) {
+  const areIdentifiers = Array.isArray(value) && value.every(entry => isIdentifier(entry, propertyRule));
+  return areIdentifiers
+    ? null
+    : propertyRule.pattern
+      ? `${name} has an unsupported format`
+      : `${name} must be a list of OSM numbers or local IDs`;
 }
 
 // Stored positions are owner-set facts in WGS84. The editor moves them; it never derives them from an outline.
@@ -126,7 +144,7 @@ const problemByType = {
   list: listProblem,
   position: positionProblem,
   positions: positionsProblem,
-  identifier: (name, value) => (isIdentifier(value) ? null : `${name} must be an OSM number or a local ID`),
+  identifier: identifierProblem,
   identifiers: identifiersProblem,
   directions: directionsProblem,
   entrances: entrancesProblem

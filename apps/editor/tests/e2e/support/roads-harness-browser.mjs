@@ -208,7 +208,7 @@ function refreshOverlay(state) {
   const collection = overlayCollection(
     state.activeEntries,
     entry => (changedFeatures.has(entry.feature) ? 'applied' : 'editable'),
-    entry => ({...levelFacts(entry), ...derivedFacts(entry, state.entriesOf)})
+    entry => ({...levelFacts(entry, state.entriesOf('roads.geojson')), ...derivedFacts(entry, state.entriesOf)})
   );
   overlay.setData(collection);
   overlay.setApplied([]);

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {parseVisibilityConfig, placeVisibilityLevel} from '@ivanov-gv/map-core';
-import {behaviorOf, registerBehaviors} from '../src/layers/shared/layer-behaviors.js';
+import {behaviorOf, registerBehaviors, resultProblemForEdits} from '../src/layers/shared/layer-behaviors.js';
 import {importChangeset} from '../src/editing/changeset.js';
 import {operationProblem} from '../src/layers/shared/layer-rules.js';
 import {
@@ -397,7 +397,7 @@ test('import builds target collections once per file when validating many place 
   };
   await importChangeset(changeset, session, sources, rules, new Set([1, 2, 3, 4, 5]));
   assert.equal(calls[buildingsFile], 1);
-  assert.equal(calls[roadsFile], 0);
+  assert.equal(calls[roadsFile], 1, 'the version 5 road graph is judged from its own proposed file once');
   assert.equal(calls[placesFile], 1);
 });
 
@@ -431,4 +431,32 @@ test('redoing deletion of a street linked by a v5 POI is refused', async () => {
   session.undo('roads');
   const validate = edits => placeLinkResultProblemForEdits(session, {bundleVersion: 5}, edits);
   assert.throws(() => session.redo('roads', validate), /addr:streetEntityId must name a street/);
+});
+
+test('the shared dispatcher prefixes a place-link error once', () => {
+  const building = buildingEntry('way/1');
+  const place = {
+    filename: placesFile,
+    key: 'node/20',
+    feature: feature({entityId: 'node/20', kind: 'cafe', buildingEntityId: 'way/99'})
+  };
+  const session = {
+    bundleVersion: 5,
+    workingEntries: filename => {
+      if (filename === placesFile) return [place];
+      if (filename === buildingsFile) return [building];
+      return [];
+    }
+  };
+  const context = {
+    session,
+    rules: {layers: {[placesFile]: {}, [buildingsFile]: {}, [roadsFile]: {}}},
+    bundleVersion: 5,
+    entriesOf: filename => session.workingEntries(filename)
+  };
+  const problem = resultProblemForEdits(
+    [{filename: placesFile, key: place.key, after: place.feature}],
+    context
+  );
+  assert.equal(problem, 'places.geojson: node/20: buildingEntityId must name a building in buildings.geojson');
 });
