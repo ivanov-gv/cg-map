@@ -25,6 +25,7 @@ import {
   FLIP_VIEWPORTS,
   mapIdle
 } from './helpers.mjs';
+import {TAP_BLOCK_AFTER_MOVE_MILLISECONDS} from './support/map-tap-timing.mjs';
 import {
   buildingOutlineIds,
   detailsLines,
@@ -3560,7 +3561,7 @@ test.describe('Search Bar states and All category', () => {
     const roadPoint = await renderedRoadPoint(page);
     expect(roadPoint).not.toBeNull();
     // MapLibre ignores taps for a moment after a camera move; the reference tap follows that window.
-    await page.waitForTimeout(550);
+    await page.waitForTimeout(TAP_BLOCK_AFTER_MOVE_MILLISECONDS);
     await page.mouse.click(roadPoint.x, roadPoint.y);
     await expect(page.locator('#place-name')).toHaveText('Jerevanska');
     await expect(page.locator('#place-category')).toHaveText('Road');
