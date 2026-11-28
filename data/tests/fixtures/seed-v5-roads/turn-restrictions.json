@@ -1,0 +1,37 @@
+{
+  "entitySchemaVersion": 1,
+  "restrictions": [
+    {
+      "entityId": "relation/1",
+      "entityVersion": 2,
+      "from": 6,
+      "restriction": "no_right_turn",
+      "to": 7,
+      "viaNodes": [300]
+    },
+    {
+      "entityId": "relation/2",
+      "entityVersion": 1,
+      "from": 7,
+      "restriction": "no_u_turn",
+      "to": 9,
+      "viaWays": [8]
+    },
+    {
+      "entityId": "relation/3",
+      "entityVersion": 1,
+      "from": 10,
+      "restriction": "no_left_turn",
+      "to": 11,
+      "viaNodes": [400]
+    },
+    {
+      "entityId": "relation/4",
+      "entityVersion": 1,
+      "from": 12,
+      "restriction": "no_right_turn",
+      "to": 10,
+      "viaNodes": [401]
+    }
+  ]
+}

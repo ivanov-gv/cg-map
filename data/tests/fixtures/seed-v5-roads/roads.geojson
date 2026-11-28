@@ -1,0 +1,181 @@
+{
+  "entitySchemaVersion": 1,
+  "features": [
+    {
+      "type": "Feature",
+      "geometry": {"type": "LineString", "coordinates": [[0, 0], [0.5, 0], [1, 0]]},
+      "properties": {
+        "entityId": "way/1",
+        "entityVersion": 2,
+        "kind": "residential",
+        "name": "Main Street",
+        "name:en": "Main Street",
+        "startNode": 100,
+        "startLevel": 0,
+        "endNode": 101,
+        "endLevel": 0
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {"type": "LineString", "coordinates": [[1, 0], [2, 0]]},
+      "properties": {
+        "entityId": "way/2",
+        "entityVersion": 1,
+        "kind": "residential",
+        "name": "main  street",
+        "name:en": "Ignored variant",
+        "startNode": 101,
+        "startLevel": 0,
+        "endNode": 102,
+        "endLevel": 0
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {"type": "LineString", "coordinates": [[0, 0.5], [1, 0.5]]},
+      "properties": {
+        "entityId": "way/3",
+        "entityVersion": 1,
+        "kind": "footway",
+        "name": "",
+        "pathClass": "main",
+        "startNode": 103,
+        "startLevel": 0,
+        "endNode": 104,
+        "endLevel": 1
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {"type": "LineString", "coordinates": [[4, 0], [5, 0]]},
+      "properties": {
+        "entityId": "way/4",
+        "entityVersion": 1,
+        "kind": "footway",
+        "name": "",
+        "pathClass": "main",
+        "startNode": 105,
+        "startLevel": 0,
+        "endNode": 106,
+        "endLevel": 0
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {"type": "LineString", "coordinates": [[5, 0], [6, 0]]},
+      "properties": {
+        "entityId": "way/5",
+        "entityVersion": 3,
+        "kind": "path",
+        "name": "",
+        "pathClass": "trail",
+        "surface": "asfaltww",
+        "sac_scale": "hiking",
+        "startNode": 107,
+        "startLevel": 0,
+        "endNode": 108,
+        "endLevel": 0
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {"type": "LineString", "coordinates": [[1, 1], [1.5, 0.5], [2, 0]]},
+      "properties": {
+        "entityId": "way/6",
+        "entityVersion": 1,
+        "kind": "service",
+        "name": "",
+        "startNode": 299,
+        "startLevel": 0,
+        "endNode": 300,
+        "endLevel": 0
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {"type": "LineString", "coordinates": [[2, 0], [2, 1]]},
+      "properties": {
+        "entityId": "way/7",
+        "entityVersion": 1,
+        "kind": "service",
+        "name": "",
+        "startNode": 300,
+        "startLevel": 0,
+        "endNode": 301,
+        "endLevel": 0
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {"type": "LineString", "coordinates": [[2, 1], [3, 1]]},
+      "properties": {
+        "entityId": "way/8",
+        "entityVersion": 1,
+        "kind": "service",
+        "name": "",
+        "startNode": 301,
+        "startLevel": 0,
+        "endNode": 302,
+        "endLevel": 0
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {"type": "LineString", "coordinates": [[3, 1], [3.5, 1], [4, 1]]},
+      "properties": {
+        "entityId": "way/9",
+        "entityVersion": 1,
+        "kind": "service",
+        "name": "",
+        "startNode": 302,
+        "startLevel": 0,
+        "endNode": 303,
+        "endLevel": 0
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {"type": "LineString", "coordinates": [[5, 1], [5.5, 1], [6, 1]]},
+      "properties": {
+        "entityId": "way/10",
+        "entityVersion": 1,
+        "kind": "service",
+        "name": "",
+        "startNode": 400,
+        "startLevel": 0,
+        "endNode": 401,
+        "endLevel": 0
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {"type": "LineString", "coordinates": [[5, 1], [5, 2]]},
+      "properties": {
+        "entityId": "way/11",
+        "entityVersion": 1,
+        "kind": "service",
+        "name": "",
+        "startNode": 400,
+        "startLevel": 0,
+        "endNode": 402,
+        "endLevel": 0
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {"type": "LineString", "coordinates": [[6, 1], [6, 2]]},
+      "properties": {
+        "entityId": "way/12",
+        "entityVersion": 1,
+        "kind": "service",
+        "name": "",
+        "startNode": 401,
+        "startLevel": 0,
+        "endNode": 403,
+        "endLevel": 0
+      }
+    }
+  ],
+  "type": "FeatureCollection"
+}

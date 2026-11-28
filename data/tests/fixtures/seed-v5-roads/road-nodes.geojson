@@ -1,0 +1,36 @@
+{
+  "entitySchemaVersion": 1,
+  "features": [
+    {
+      "type": "Feature",
+      "geometry": {"type": "Point", "coordinates": [1, 0]},
+      "properties": {"entityId": "node/101", "entityVersion": 4, "kind": "crossing", "crossing": "zebra"}
+    },
+    {
+      "type": "Feature",
+      "geometry": {"type": "Point", "coordinates": [2, 0]},
+      "properties": {"entityId": "node/300", "entityVersion": 2, "kind": "traffic_signals", "traffic_signals": "signal"}
+    },
+    {
+      "type": "Feature",
+      "geometry": {"type": "Point", "coordinates": [1.5, 0.5]},
+      "properties": {"entityId": "node/203", "entityVersion": 1, "kind": "crossing", "crossing": "uncontrolled"}
+    },
+    {
+      "type": "Feature",
+      "geometry": {"type": "Point", "coordinates": [3.5, 1]},
+      "properties": {"entityId": "node/305", "entityVersion": 1, "kind": "give_way"}
+    },
+    {
+      "type": "Feature",
+      "geometry": {"type": "Point", "coordinates": [5.5, 1]},
+      "properties": {"entityId": "node/306", "entityVersion": 1, "kind": "stop"}
+    },
+    {
+      "type": "Feature",
+      "geometry": {"type": "Point", "coordinates": [9, 9]},
+      "properties": {"entityId": "node/999", "entityVersion": 1, "kind": "crossing"}
+    }
+  ],
+  "type": "FeatureCollection"
+}
