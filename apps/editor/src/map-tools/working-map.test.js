@@ -249,6 +249,21 @@ test('a place the public map would refuse leaves the map untouched and the previ
   assert.equal(map.sources['edit-preview-roads.geojson'], undefined);
 });
 
+// Bug: a corrupt level in a saved draft must be named in the error, not replaced by a default, and must leave the
+// published map as it was. The whole-app case that restored such a draft used to be the only check of this path.
+test('a saved place with visibility level 99 is refused by name without changing the map', () => {
+  const map = fakeMap();
+  const preview = new WorkingMap({map, basemapLayers, visibilityConfig, publishedPlaces: []});
+  const layersBefore = map.layers.map(({id}) => id);
+  const corrupt = place('node/2', 'Corrupt level');
+  corrupt.properties.visibilityLevel = 99;
+  assert.throws(
+    () => preview.show(new Map([['places.geojson', [corrupt]]])),
+    /node\/2: invalid visibilityLevel 99/
+  );
+  assert.deepEqual(map.layers.map(({id}) => id), layersBefore);
+});
+
 test('showing again replaces the previous preview instead of drawing it twice', () => {
   const map = fakeMap();
   const preview = new WorkingMap({map, basemapLayers, visibilityConfig, publishedPlaces: []});
