@@ -3524,11 +3524,20 @@ test.describe('Search Bar states and All category', () => {
     const panel = page.locator('#desktop-search-panel');
     await expect(panel).toHaveAttribute('data-state', 'empty');
 
-    const place = nearbyPlaces.features[0];
+    await page.locator('#categories button[data-category="food"]').click();
+    await expect(page.locator('#categories button[data-category="food"]')).toHaveAttribute('aria-pressed', 'true');
+    await page.locator('#clear-search').click();
+    await expect(panel).toHaveAttribute('data-state', 'empty');
+    // A category narrows the place source, so pick a place that survives that filter.
+    const place = nearbyPlaces.features[1];
     await tapRenderedPlace(page, place.geometry.coordinates, place.properties.id);
     await settled(page);
     await expect(page.locator('#place-card')).toBeVisible();
     await expect(panel).toHaveAttribute('data-state', 'empty');
+    await expect
+      .poll(() => page.evaluate(() => window.kompasDebug.map.getLayoutProperty('search-result-places', 'visibility')))
+      .toBe('visible');
+    await expect(page.locator('#categories button[data-category="food"]')).toHaveAttribute('aria-pressed', 'true');
 
     await page.locator('#search').focus();
     await expect(panel).toHaveAttribute('data-state', 'open');

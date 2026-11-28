@@ -30,7 +30,9 @@ const desktopFilter = {grepInvert: /@mobile-only|@phone-only/};
 const phoneFilter = {grep: /@phone/, grepInvert: /@desktop/};
 
 export default defineConfig({
-  testDir: './tests/e2e',
+  testDir: '.',
+  testMatch: ['tests/e2e/*.spec.mjs', 'src/**/*.browser.test.js'],
+  testIgnore: ['**/dist/**', '**/node_modules/**'],
   timeout: 90000,
   expect: {timeout: 15000},
   workers,
