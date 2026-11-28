@@ -273,6 +273,24 @@ const version5DrawChoices = {
     {label: 'Draw road', filename: 'roads.geojson', shape: 'LineString', properties: {kind: 'residential'}},
     {label: 'Draw path', filename: 'roads.geojson', shape: 'LineString', properties: {kind: 'path'}},
     {
+      label: 'Add street',
+      filename: 'roads.geojson',
+      shape: 'None',
+      properties: {kind: 'street', name: 'New street'}
+    },
+    {
+      label: 'Add junction',
+      filename: 'roads.geojson',
+      shape: 'Point',
+      properties: {kind: 'junction', junctionKind: 'crossing'}
+    },
+    {
+      label: 'Add turn rule',
+      filename: 'roads.geojson',
+      shape: 'None',
+      properties: {kind: 'restriction', restriction: 'no_left_turn'}
+    },
+    {
       label: 'Draw bridge',
       filename: 'bridges.geojson',
       shape: 'Polygon',

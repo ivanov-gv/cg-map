@@ -3,6 +3,7 @@ import {fieldItemProblem} from './field-items.js';
 import {featureFingerprint} from '../shared/hashing.js';
 import {operationProblem} from '../layers/shared/layer-rules.js';
 import {surfaceResultProblemForEdits} from '../layers/shared/surface-edits.js';
+import {version5RoadResultProblemForEdits} from '../layers/roads/version5-roads.js';
 
 const latestVersion = 2;
 const readableVersions = [1, latestVersion];
@@ -123,6 +124,14 @@ export async function importChangeset(changeset, session, sources, rules, levels
   );
   requireImportable(!surfaceProblem, `surface.geojson: ${surfaceProblem}`);
   const bundleVersion = rules.bundleVersion ?? 3;
+  if (bundleVersion >= 5) {
+    const roadsProblem = version5RoadResultProblemForEdits(
+      session,
+      {entriesOf: filename => session.workingEntries(filename)},
+      edits
+    );
+    requireImportable(!roadsProblem, `roads.geojson: ${roadsProblem}`);
+  }
   const filenames = [...sources.keys()];
   const layerIds = [
     ...new Set(operations.flatMap(({filename}) => layerIdsForFile(filename, bundleVersion, filenames)))

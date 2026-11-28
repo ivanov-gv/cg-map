@@ -41,8 +41,10 @@ export function levelAt({geometry, properties}, index) {
   return end ? (properties[levelNameOf(end)] ?? 0) : roadLevel(properties);
 }
 
-// Every level a road is on, for showing one level at a time: a stairway is on those of both its ends.
+// Every level a road is on, for showing one level at a time: a stairway is on those of both its ends. A version 5
+// street, junction or turn rule has no line and so no ends to give it another level.
 export function levelsOf({geometry, properties}) {
+  if (geometry?.type !== 'LineString') return [roadLevel(properties)];
   const ends = [levelAt({geometry, properties}, 0), levelAt({geometry, properties}, geometry.coordinates.length - 1)];
   return [...new Set([roadLevel(properties), ...ends])];
 }
@@ -56,9 +58,10 @@ export const nearestToGround = levels =>
 
 const boundsByFeature = new WeakMap();
 
-// Every point of a line or of the outlines of an area.
+// Every point of a line, of the outlines of an area, or the one position a version 5 junction stores.
 const nestedPointLevels = {Polygon: 1, MultiPolygon: 2};
-const pointsOf = ({type, coordinates}) => coordinates.flat(nestedPointLevels[type] ?? 0);
+const pointsOf = ({type, coordinates}) =>
+  type === 'Point' ? [coordinates] : coordinates.flat(nestedPointLevels[type] ?? 0);
 
 // The box around a line or an area.
 export function boundsOf(feature) {
@@ -121,6 +124,7 @@ export const isRing = ({geometry: {coordinates}}) =>
 // One road at one point: {entry, index, end, isRing, level}. end is 'start', 'end' or null where the road passes. A ring
 // is there once, at the point where its line begins.
 function membersOf(entry) {
+  if (entry.feature.geometry?.type !== 'LineString') return [];
   const {coordinates} = entry.feature.geometry;
   const isClosed = isRing(entry.feature);
   const points = isClosed ? coordinates.slice(0, -1) : coordinates;

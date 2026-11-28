@@ -2,6 +2,7 @@
 // behavior. Nothing here invents a stored value: someone draws a shade at its place and picks a river from the file.
 import {riverField} from '../water/river-picker.js';
 import {version5RouteBehaviors} from '../routes/layer-routes.js';
+import {version5RoadBehaviors} from '../roads/version5-roads.js';
 import {surfacePreviewFeatures} from '../../map-tools/basemap-layers.js';
 import {defaultBehavior, registerBehaviors} from './layer-behaviors.js';
 import {
@@ -14,6 +15,8 @@ import {
   surfaceEditProblem,
   surfaceResultProblemForEdits
 } from './surface-edits.js';
+
+export {version5RoadBehaviors};
 
 const surfaceFile = 'surface.geojson';
 const version5Files = [
@@ -176,6 +179,7 @@ export const version5StoredPositions = storedPositionFeatures;
 // The app and the version tests register the same hooks; an earlier bundle must never see them.
 export function registerVersion5Behaviors() {
   registerBehaviors(version5Behaviors, null, 5);
+  registerBehaviors(version5RoadBehaviors, null, 5);
   registerBehaviors(version5RouteBehaviors, null, 5);
   registerBehaviors(version5SurfaceBehaviors, null, 5);
   for (const [layerId, behaviors] of Object.entries(version5SurfaceBehaviorsByLayer)) {

@@ -81,7 +81,14 @@ What the layers do beyond shape and fields:
   what stands on it, the allowed turns, and joining, disconnecting or splitting roads. Letters A and B name the ends of
   the picked road. A dragged point joins the road it is put on and takes joined roads along until it is disconnected.
   The level picker shows one level at a time; below the ground rails are dashed, above it strong. Bridge outlines are
-  edited here too: one deck sits under all the roads marked as bridges, and those roads keep their own bridge tags.
+  edited here too: one deck sits under all the roads marked as bridges, and those roads keep their own bridge tags. In
+  version 5 the same layer edits one `roads.geojson`: a street is a named object without a shape, and a road picks it by
+  `streetEntityId` from a list, so the public label layer can draw that name for the preview without storing it on the
+  road. A junction is a `Point` where a fact such as `level`, `crossing` or `junctionKind` is stated, and road ends name
+  it with `startNode` and `endNode`; moving a junction or one of those ends moves every road end at that junction
+  together. Turn rules are records in the same file naming roads and junctions that must exist. A linked street,
+  junction or road cannot be deleted while something still names it. Version 5 stores `pathClass` (`park`, `city` or
+  `trail`) and has neither start/end levels nor a derived green-area fact.
 - **Parks & green** and **Water** have holes and islands. Waterways show their joins with the same dots and keep them
   when either side moves; moving the coastline moves the sea, the country, its border and the municipalities. Version 5
   reads both from `surface.geojson`. The owner draws a shade for a chosen green area; only the link to that area is
@@ -134,7 +141,9 @@ Redo use the same check before writing anything. One Apply is one step, which ca
 is undone as a whole. After Apply the map shows the result at once, Changes counts it, and a toast offers Undo.
 Importing a reviewed changeset is the one exception to "only the active layer", because it names its own files: it is
 registered in every affected layer's history and taken back as one step, so taking it back cannot leave a shade without
-its area. Version 5 routes keep the released card and display, but derive neither a headsign from a stop name nor the
+its area. Version 5 roads are judged as one resulting file too: every street link, road end and turn-rule link must name
+an object in that file, a junction must stay where its roads end, and the retired level and green-area fields are
+refused. Version 5 routes keep the released card and display, but derive neither a headsign from a stop name nor the
 retired `stops.lines` field.
 
 A property whose rule lists its values is picked from a list, and so is a small range of whole numbers. A free one that

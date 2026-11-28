@@ -46,6 +46,7 @@ import {stopBehaviors} from './layers/stops/layer-stops.js';
 import {waterBehaviors} from './layers/water/layer-water.js';
 import {registerVersion5Behaviors} from './layers/shared/version5-behaviors.js';
 import {surfaceResultProblemForEdits} from './layers/shared/surface-edits.js';
+import {version5RoadResultProblemForEdits} from './layers/roads/version5-roads.js';
 import {featureCapabilities, layerLockReason, rulesForBundleVersion, validateLayerRules} from './layers/shared/layer-rules.js';
 import {renderFeatureCounts, renderLayerChoices, renderSourceTable, showActiveLayer} from './layers/shared/layers-panel.js';
 import {isMagnetOn} from './map-tools/magnet-switch.js';
@@ -263,7 +264,7 @@ function withDerivedFacts(entry) {
     ...feature,
     properties: {
       ...feature.properties,
-      ...derivedFacts(entry, entriesOf),
+      ...derivedFacts(entry, entriesOf, bundleVersion),
       selectionKey: entry.key,
       sourceFile: entry.filename
     }
@@ -327,7 +328,7 @@ function refreshOverlay() {
     if (!isPickable(entry)) return 'context';
     return changedFeatures.has(entry.feature) ? 'applied' : 'editable';
   };
-  const factsOf = entry => ({...levelFacts(entry), ...derivedFacts(entry, entriesOf)});
+  const factsOf = entry => ({...levelFacts(entry), ...derivedFacts(entry, entriesOf, bundleVersion)});
   const collection = overlayCollection(activeEntries, stateOf, factsOf);
   overlay.setData(collection);
   overlay.setStoredPositions(
@@ -603,8 +604,14 @@ function travelHistory(travel, afterTravel = () => {}) {
   // Undo and redo can restore a shared imported step from another layer. The whole resulting surface is checked before
   // any of its edits is written, so taking a step back can never leave an orphaned shade or a one-sided frame.
   const validate = edits => {
-    const problem = surfaceResultProblemForEdits(session, behaviorContext(), edits);
-    return problem ? `This step would leave the surface invalid: ${problem}` : null;
+    const context = behaviorContext();
+    const surfaceProblem = surfaceResultProblemForEdits(session, context, edits);
+    if (surfaceProblem) return `This step would leave the surface invalid: ${surfaceProblem}`;
+    if (bundleVersion >= 5) {
+      const roadsProblem = version5RoadResultProblemForEdits(session, context, edits);
+      if (roadsProblem) return `This step would leave version 5 roads invalid: ${roadsProblem}`;
+    }
+    return null;
   };
   try {
     if (travel(validate) === null) return;
