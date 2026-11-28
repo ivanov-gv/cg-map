@@ -76,19 +76,15 @@ test('a typed query lists place, address and street rows with their symbols and 
   expect((await rows(page))[0]).toMatchObject({kind: 'building', symbol: '🏢', label: 'Njegoševa ulica 13'});
 });
 
-test('a street row draws a green outline and a chosen result drops out of the green set', async ({page}) => {
+test('a street row and a building row keep their card journey while the query changes', async ({page}) => {
   await page.locator('#search').fill('jerevanska');
   expect(await rowIds(page)).toEqual(['street/jerevanska', 'footprint/7']);
-  expect((await snapshot(page)).streetFilter).toEqual(['in', ['get', 'name'], ['literal', ['Jerevanska']]]);
-  expect((await snapshot(page)).buildingFilter).toEqual(['in', ['id'], ['literal', []]]);
 
   await page.locator('#search').fill('13');
-  expect((await snapshot(page)).buildingFilter).toEqual(['in', ['id'], ['literal', [5]]]);
   await page.locator('.result').click();
-  expect((await snapshot(page)).buildingFilter).toEqual(['in', ['id'], ['literal', []]]);
   expect((await snapshot(page)).cardTitle).toBe('Njegoševa ulica 13');
   await page.locator('#card-close').click();
-  expect((await snapshot(page)).buildingFilter).toEqual(['in', ['id'], ['literal', [5]]]);
+  expect(await rowIds(page)).toEqual(['footprint/5']);
 });
 
 test('a category keeps its marks when the query is cleared, and clearing both removes them', async ({page}) => {

@@ -80,6 +80,17 @@ async function renderedPlaceMarkerIds(page) {
   });
 }
 
+async function expectResultRings(page, markerKeys) {
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const features = window.kompasDebug.map.querySourceFeatures('search-place-highlights') ?? [];
+        return [...new Set(features.map(feature => feature.properties.markerKey))].sort();
+      })
+    )
+    .toEqual(markerKeys);
+}
+
 async function expectQueryAndCategory(page) {
   await expectQueryAndCategoryValue(page);
   await expectResultHighlightsVisible(page);
@@ -500,6 +511,9 @@ test.describe('Fold and unfold layout', () => {
     await expectFlipList(page);
     await expect(page.locator('#search')).toHaveValue('Cafe One');
     await expectResultHighlightsVisible(page);
+    await switchViewport(page, MOBILE_VIEWPORT, 'mobile');
+    await expectResultRings(page, ['food/cafe-one']);
+    await switchViewport(page, FLIP_VIEWPORT, 'flip');
     // A narrowed query must not hide places outside the result rows once their zoom band is in view.
     await page.evaluate(() => window.kompasDebug.map.jumpTo({center: [19.2602, 42.4402], zoom: 17}));
     await mapIdle(page);
