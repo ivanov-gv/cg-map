@@ -191,10 +191,14 @@ test('editing rules are versioned by the bundle version the Editor loads', () =>
     'allowedForKinds',
     'requiredWithAny',
     'requiredWithAnyForKinds',
-    'exclusiveMaximum'
+    'exclusiveMaximum',
+    'allowedGeometryRole',
+    'referenceKinds'
   ]) {
     assert.ok(propertySchema[key], `${key} must be part of the rules schema`);
   }
+  const layerSchema = schema.$defs.layerRules.additionalProperties.properties;
+  assert.ok(layerSchema.geometriesForKinds, 'geometriesForKinds must be part of the rules schema');
   assert.match(
     propertySchema.pattern.description,
     /every item matches this pattern.*Version-5 identifier patterns match entity IDs/
@@ -295,8 +299,19 @@ test('version 5 surface rules carry shared-area kinds, links and stored frame fa
     [...surface.properties.kind.enum].sort(),
     [...surface.editableKinds, ...Object.keys(surface.limitedKinds)].sort()
   );
+  assert.deepEqual(surface.geometriesForKinds, {
+    river: {area: ['Polygon', 'MultiPolygon'], line: ['LineString']},
+    canal: {area: ['Polygon', 'MultiPolygon'], line: ['LineString']},
+    stream: {area: ['Polygon', 'MultiPolygon'], line: ['LineString']}
+  });
   assert.deepEqual(surface.properties.greenAreaEntityId, {pattern: entityIdPattern, reference: 'surface.geojson'});
-  assert.deepEqual(surface.properties.riverEntityId, {pattern: entityIdPattern, reference: 'surface.geojson'});
+  assert.deepEqual(surface.properties.riverEntityId, {
+    pattern: entityIdPattern,
+    reference: 'surface.geojson',
+    allowedForKinds: ['river', 'canal', 'stream'],
+    allowedGeometryRole: 'area',
+    referenceKinds: {line: ['river', 'stream', 'canal']}
+  });
   assert.deepEqual(surface.properties.labelPoint, {type: 'position'});
   assert.deepEqual(surface.properties.labelLine, {type: 'positions'});
   assert.deepEqual(surface.properties.iconPoint, {
@@ -390,6 +405,9 @@ test('version 5 buildings carry entrances, labels and business tags in one file'
   const releasedBuildings = releasedLayerRules()['buildings.geojson'];
   assert.deepEqual(buildings.geometries, ['Polygon', 'Point']);
   assert.deepEqual(buildings.properties.kind.enum, ['building', 'entrance']);
+  // The reviewed OSM value is admitted only here; the released versions stay frozen.
+  assert.ok(buildings.properties.building.enum.includes('grandstand'));
+  assert.equal(releasedBuildings.properties.building.enum.includes('grandstand'), false);
   assert.deepEqual(buildings.properties['addr:streetEntityId'], {pattern: entityIdPattern, reference: 'roads.geojson'});
   assert.deepEqual(buildings.properties.labelPoint, {type: 'position'});
   assert.deepEqual(buildings.properties.labelBearing, {
