@@ -116,22 +116,20 @@ export async function openNatureHarness(page, appBase, layerId) {
   await mountNatureHarness(page, baseURL, layerId);
 }
 
-export async function mountNatureHarness(page, appBase, layerId, draft) {
+export async function mountNatureHarness(page, appBase, layerId) {
   await page.evaluate(
-    ({sourceEntries, rulesConfig, baseURL, natureLayer, savedDraft}) =>
+    ({sourceEntries, rulesConfig, baseURL, natureLayer}) =>
       window.mountNatureHarness({
         sourceEntries,
         rulesConfig,
         appBase: baseURL,
-        layerId: natureLayer,
-        draft: savedDraft
+        layerId: natureLayer
       }),
     {
       sourceEntries: sourcesOfFixture(),
       rulesConfig: rules,
       baseURL: appBaseOf(appBase),
-      natureLayer: layerId,
-      savedDraft: draft
+      natureLayer: layerId
     }
   );
 }

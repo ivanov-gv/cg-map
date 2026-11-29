@@ -54,13 +54,16 @@ unchanged, as the earlier pilots do.
   15 shards were listed in both phone modes before and after with `E2E_WORKERS=2`: 17 tests on shards 1–8 and 16 on 9–15
   in `all`, 11 on shards 1–14 and 10 on shard 15 in `tagged`. `browser-jobs.json` stays at 15. (#576)
 
-- 2026-11-29: timing on this shared machine was noisy. The first after run took **55.25 s wall** and **80,199 ms** of
-  JSON duration (green 42,937 ms, water 36,323 ms, skips 939 ms). A paired repeat ran `HEAD` from a scratch copy with
-  the same built artifact and the new tests from the worktree back to back, both with `E2E_WORKERS=2` and the same
-  reporter, with `free -h` showing 3.9 GiB and 3.4 GiB available: `HEAD` took **88.45 s wall** and **133,957 ms** of
-  JSON duration (green 82,533 ms, water 50,515 ms, skips 909 ms), and the new tests took **66.67 s wall** and **101,199
-  ms** (green 53,042 ms, water 47,335 ms, skips 822 ms). The adjacent pair is the fair comparison: about 25% less wall
-  time and JSON time, without changing workers, timeouts or scope. (#576)
+- 2026-11-29: timing on this shared machine was noisy, so these local numbers are indicative, not a measured CI saving;
+  CI time is measured on the Feature PR. The first same-machine pair put the unmodified `HEAD` baseline from the earlier
+  entry (**47.94 s wall**, **74,217 ms** of JSON duration) against the first after run (**55.25 s wall**, **80,199 ms**;
+  green 42,937 ms, water 36,323 ms, skips 939 ms): the new tests were slower there. A later adjacent pair ran `HEAD`
+  from a scratch copy with the same built artifact and the new tests from the worktree back to back, both with
+  `E2E_WORKERS=2` and the same reporter, with `free -h` showing 3.9 GiB and 3.4 GiB available: `HEAD` took **88.45 s
+  wall** and **133,957 ms** of JSON duration (green 82,533 ms, water 50,515 ms, skips 909 ms), and the new tests took
+  **66.67 s wall** and **101,199 ms** (green 53,042 ms, water 47,335 ms, skips 822 ms). That later pair suggests about
+  25% less wall and JSON time, while the earlier pair does not; workers, timeouts and scope were unchanged in both.
+  (#576)
 
   Each mutation below was applied alone in a disposable copy under `.build/scratch/cg-map`, built from the pinned roots,
   and observed to fail the named test; every copy was deleted after its failure was recorded. The unit proofs were run

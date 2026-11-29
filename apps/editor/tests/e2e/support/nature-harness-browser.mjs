@@ -64,11 +64,10 @@ async function createHarnessMap(appBase) {
   return map;
 }
 
-function createHarnessState({sourceEntries, rulesConfig, map, layerId, draft}) {
+function createHarnessState({sourceEntries, rulesConfig, map, layerId}) {
   const sources = new Map(sourceEntries.map(([filename, source]) => [filename, source]));
   const rules = validateLayerRules(rulesConfig, [...sources.keys()]);
   const session = new EditSession(sources);
-  if (draft) session.restoreDraft(draft);
   const activeLayer = availableLayers([...sources.keys()]).find(layer => layer.id === layerId);
   const state = {
     map,
@@ -81,8 +80,7 @@ function createHarnessState({sourceEntries, rulesConfig, map, layerId, draft}) {
     overlay: createSourceOverlay(map),
     jointLayer: createJointLayer(map),
     handles: createHandleLayer(map),
-    entries: [],
-    clickCount: 0
+    entries: []
   };
   state.filenames = [...activeLayer.files, ...activeLayer.contextFiles];
   state.entriesOf = filename => (sources.has(filename) ? session.workingEntries(filename) : []);
@@ -227,30 +225,26 @@ function refreshOverlay(state) {
 }
 
 function selectFeatureAtClick(state, event) {
-  try {
-    if (state.editing.hasGeometryTool) {
-      state.editing.tap(event);
-      return;
-    }
-    if (state.editing.hasUnappliedEdit) {
-      setStatus('Apply or Cancel the current edit first.');
-      return;
-    }
-    const target = roadsClickTarget({
-      point: event.point,
-      jointLayer: state.jointLayer,
-      layer: state.activeLayer,
-      context: state.context(),
-      entries: state.entries,
-      shownLevel: null,
-      hitsOf: () => hitTest(state.map, event.point, selectableLayerIds(state))
-    });
-    if (target.entry) selectObject(state, target.entry);
-    else if (target.candidates.length > 0) selectObject(state, target.candidates[0]);
-    else state.editing.close();
-  } finally {
-    state.clickCount += 1;
+  if (state.editing.hasGeometryTool) {
+    state.editing.tap(event);
+    return;
   }
+  if (state.editing.hasUnappliedEdit) {
+    setStatus('Apply or Cancel the current edit first.');
+    return;
+  }
+  const target = roadsClickTarget({
+    point: event.point,
+    jointLayer: state.jointLayer,
+    layer: state.activeLayer,
+    context: state.context(),
+    entries: state.entries,
+    shownLevel: null,
+    hitsOf: () => hitTest(state.map, event.point, selectableLayerIds(state))
+  });
+  if (target.entry) selectObject(state, target.entry);
+  else if (target.candidates.length > 0) selectObject(state, target.candidates[0]);
+  else state.editing.close();
 }
 
 function selectableLayerIds(state) {
@@ -267,9 +261,9 @@ function installMapListeners(state) {
 
 // Mounts one nature layer as the app registers it: its behavior, a session, the inspector and the map overlays. No
 // app.js, side panel, toolbar or source table: only the elements these modules actually read.
-export async function mountNatureHarness({sourceEntries, rulesConfig, appBase, layerId, draft}) {
+export async function mountNatureHarness({sourceEntries, rulesConfig, appBase, layerId}) {
   const map = await createHarnessMap(appBase);
-  const state = createHarnessState({sourceEntries, rulesConfig, map, layerId, draft});
+  const state = createHarnessState({sourceEntries, rulesConfig, map, layerId});
   window.editorDebug = {map};
   state.editing = createEditing(state);
   state.editing.registerActions();
@@ -287,7 +281,6 @@ export async function mountNatureHarness({sourceEntries, rulesConfig, appBase, l
   registerBehaviors(layerId === 'green' ? greenBehaviors : waterBehaviors);
   refreshOverlay(state);
   window.natureHarness = {
-    clickCount: () => state.clickCount,
     exportChangeset: envelope =>
       buildChangeset(state.session, state.sources, envelope ?? {author: 'Browser Test', reason: 'Browser test'}, state.rules)
   };
