@@ -41,8 +41,8 @@ export function contentVersion(record) {
   return `sha256:${createHash('sha256').update(bytes).digest('hex')}`;
 }
 
-// OSM numbers are compared as BigInt. Number() would round IDs above Number.MAX_SAFE_INTEGER, which the identity
-// contract accepts ([entity-identity.schema.json](../../../packages/contracts/entity-identity.schema.json)).
+// Entity IDs that name OSM ways are compared as BigInt. Number() would round IDs above Number.MAX_SAFE_INTEGER,
+// which the identity contract accepts ([entity-identity.schema.json](../../../packages/contracts/entity-identity.schema.json)).
 export function roadNumber(entityId) {
   const match = /^way\/(\d+)$/.exec(entityId ?? '');
   return match === null ? undefined : BigInt(match[1]);
@@ -63,7 +63,7 @@ export function localStreetEntityId(lowestWayId) {
   return `local:${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
-export function compareRoadIds(first, second) {
+export function compareEntityIds(first, second) {
   const firstNumber = roadNumber(first);
   const secondNumber = roadNumber(second);
   if (firstNumber !== undefined && secondNumber !== undefined) {
@@ -82,7 +82,8 @@ export function roadLevel(properties) {
   return 0;
 }
 
-export function foldStreetName(name) {
+// Names are folded for matching only: whitespace and case never change a stored value.
+export function foldName(name) {
   return name.trim().split(/\s+/u).join(' ').toLowerCase();
 }
 

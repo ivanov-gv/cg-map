@@ -128,7 +128,14 @@ function formatCounts(counts) {
   return Object.entries(counts).map(([name, count]) => `${name}=${count}`).join(', ') || 'none';
 }
 
-function printSummary(outputDirectory, report) {
+// An operator must see which source objects were left out without opening the report file.
+function describeUnconverted(item) {
+  const lostFacts = item['facts lost'] ?? {};
+  const name = lostFacts.name ?? lostFacts['name:en'] ?? 'unnamed';
+  return `    ${item.entityId}: ${name} (${item.reason})`;
+}
+
+function printSummary(outputDirectory, reportPath, report) {
   console.log(`Version-5 merged seed written to ${outputDirectory}`);
   for (const [filename, counts] of Object.entries(report.outputs)) {
     console.log(`  ${filename}: ${formatCounts(counts)}`);
@@ -139,12 +146,16 @@ function printSummary(outputDirectory, report) {
   ]) {
     for (const [filename, items] of Object.entries(itemsByFile)) {
       console.log(`  ${section} in ${filename}: ${items.length}`);
+      if (section === 'Unconverted') {
+        for (const item of items) console.log(describeUnconverted(item));
+      }
     }
   }
   for (const violation of report.relief.violations) {
     console.log(`  Summit height finding: ${violation.name} (ele ${violation.ele} m, ` +
       `enclosing contour ${violation.enclosingContourElevation} m)`);
   }
+  console.log(`Review report: ${reportPath}`);
   console.log(`Contract validation: ${report.validation.status}`);
 }
 
@@ -164,8 +175,8 @@ function main() {
   };
   const entries = resultsByFilename(results);
   const report = buildReport(entries, results);
-  writeOutputs(outputDirectory, entries, report);
-  printSummary(outputDirectory, report);
+  const reportPath = writeOutputs(outputDirectory, entries, report);
+  printSummary(outputDirectory, reportPath, report);
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main();

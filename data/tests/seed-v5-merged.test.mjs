@@ -261,6 +261,11 @@ test('the CLI writes all four files and a reviewed report into a scratch directo
   assert.equal(report.warnings['relief.geojson'].length, 1);
   assert.equal(report.warnings['canyon-rims.geojson'].length, 1);
   assert.match(output, /Low Peak/u);
+  assert.match(output, /Unconverted in settlements\.geojson: 2/u);
+  assert.ok(output.includes('    way/11: Lonely area'), 'the first omitted area was not named');
+  assert.ok(output.includes('    way/12: Dangling area'), 'the second omitted area was not named');
+  assert.ok(output.includes(`Review report: ${path.join(scratch, 'seed-v5-merged-report.json')}`),
+    'the report path was not printed');
 });
 
 test('the CLI refuses a directory inside data/sources', () => {

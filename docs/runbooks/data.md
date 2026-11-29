@@ -179,8 +179,9 @@ one reached through a symlink. It writes `settlements.geojson`, `relief.geojson`
 `transport-stops.geojson` and `seed-v5-merged-report.json` into the scratch directory. The report records input and
 output counts by kind, omitted settlements with their lost facts, warnings for summit POIs and canyon rims that are
 still written with a missing fact, relief findings, river links, summit-POI match counts and the contract-validation
-result. The four files are checked against `bundleRules["5"]` in `packages/contracts/editor-layers.json` before anything
-is written.
+result. The CLI prints the entity ID and stored name of every unconverted feature, plus the report path, so an operator
+can see what was left out without opening the JSON. The four files are checked against `bundleRules["5"]` in
+`packages/contracts/editor-layers.json` before anything is written.
 
 Settlement points and areas share one file. A settlement keeps its name, `place`, population, source, identity and
 version; `rank`, `municipality`, `wikidata`, `capital` and `admin_level` are not version-5 fields. An area keeps only

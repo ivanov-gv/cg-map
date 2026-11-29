@@ -1,6 +1,6 @@
 // Shared reading and copying for the one-time version-5 seeders that merge today's split files. Every copied field is
 // either named by the pending layer rules or kept as source identity/provenance; nothing here supplies a missing fact.
-import {foldStreetName, identityFields, readJson} from './roads-shared.mjs';
+import {foldName, identityFields, readJson} from './roads-shared.mjs';
 import {buildStreets} from './roads-streets.mjs';
 
 const sourceNames = {
@@ -70,7 +70,7 @@ export function streetIdsByName(roadsSource) {
     if (typeof name !== 'string' || name.trim().length === 0) continue;
     const identifier = streetOfRoad.get(index);
     if (identifier === undefined) continue;
-    const key = foldStreetName(name);
+    const key = foldName(name);
     identifiersByFoldedName.set(key, [...(identifiersByFoldedName.get(key) ?? []), identifier]);
   }
   return identifiersByFoldedName;
@@ -79,7 +79,7 @@ export function streetIdsByName(roadsSource) {
 // An address names one street only when one connected group has that folded name, as in today's extractor.
 export function uniqueStreetId(identifiersByFoldedName, streetName) {
   if (typeof streetName !== 'string') return undefined;
-  const identifiers = new Set(identifiersByFoldedName.get(foldStreetName(streetName)) ?? []);
+  const identifiers = new Set(identifiersByFoldedName.get(foldName(streetName)) ?? []);
   return identifiers.size === 1 ? [...identifiers][0] : undefined;
 }
 

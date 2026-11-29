@@ -1,7 +1,7 @@
 // Seeds version-5 canyon-rims.geojson. A rim no longer names its river in prose: it links the nearest centreline that
 // states the same river name in today's water.geojson. Neither geometry nor measured values are changed.
 import {readContract} from '../contracts.mjs';
-import {compareRoadIds, foldStreetName} from './roads-shared.mjs';
+import {compareEntityIds, foldName} from './roads-shared.mjs';
 import {collectionOf, copyStoredProperties, featureId} from './merged-shared.mjs';
 import {validateV5Layer} from './merged-validation.mjs';
 
@@ -74,12 +74,12 @@ function nearestRiver(rim, rivers) {
   const rimCoordinates = rim.geometry?.coordinates;
   if (!Array.isArray(rimCoordinates) || rimCoordinates.length === 0) return undefined;
   const scale = metresPerDegreeAt(rimCoordinates);
-  const sameName = rivers.filter(river => foldStreetName(river.name) === foldStreetName(statedName));
+  const sameName = rivers.filter(river => foldName(river.name) === foldName(statedName));
   let nearest;
   for (const river of sameName) {
     const distance = squaredDistanceToRiver(rimCoordinates, river.coordinates, scale);
     const isCloser = nearest === undefined || distance < nearest.distance ||
-      (distance === nearest.distance && compareRoadIds(river.entityId, nearest.river.entityId) < 0);
+      (distance === nearest.distance && compareEntityIds(river.entityId, nearest.river.entityId) < 0);
     if (isCloser) nearest = {river, distance};
   }
   return nearest?.river;
@@ -124,7 +124,7 @@ export function buildRims(sources, {contractsDirectory} = {}) {
     inputs: {rims: sources.canyonRims.features.length},
     outputs: {canyonRims: features.length},
     linksByRiver: Object.fromEntries([...matches.entries()].sort(([first], [second]) =>
-      compareRoadIds(first, second))),
+      compareEntityIds(first, second))),
     warnings
   };
   return {collection: collectionOf(features), report};
