@@ -128,6 +128,19 @@
         "type": "LineString",
         "coordinates": [[19.202, 42.408], [19.204, 42.41]]
       }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "entityId": "way/14",
+        "entityVersion": 2,
+        "kind": "river",
+        "name": "River"
+      },
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [[19.198, 42.398], [19.218, 42.398]]
+      }
     }
   ]
 }

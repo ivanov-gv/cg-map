@@ -22,7 +22,7 @@ const python = process.env.PYTHON || 'python3';
 function loadFiles() {
   return Object.fromEntries(filenames.map(filename => [
     filename,
-    JSON.parse(fs.readFileSync(path.join(fixturesDirectory, filename), 'utf8'))
+    structuredClone(JSON.parse(fs.readFileSync(path.join(fixturesDirectory, filename), 'utf8')))
   ]));
 }
 
@@ -167,14 +167,30 @@ const cases = [
       [19.201, 42.401], [19.202, 42.401], [19.202, 42.402], [19.201, 42.402], [19.201, 42.401]
     ]]];
   }, /shade is outside greenAreaEntityId way\/100/u],
-  ['a water area names a river line', files => {
-    findFeature(files, 'surface.geojson', 'way/11').properties.riverEntityId = 'way/13';
-  }, /riverEntityId way\/13 is not a river/u],
-  ['a waterway is a line', files => {
+  ['a water area names a waterway line', files => {
+    const area = findFeature(files, 'surface.geojson', 'way/11');
+    const target = findFeature(files, 'surface.geojson', 'way/13');
+    area.properties.kind = 'river';
+    delete area.properties.iconPoint;
+    delete area.properties.poiKind;
+    target.properties.kind = 'ditch';
+    area.properties.riverEntityId = 'way/13';
+  }, /riverEntityId way\/13 is not a river, stream or canal line/u],
+  ['a waterway area is valid', files => {
     findFeature(files, 'surface.geojson', 'way/13').geometry = structuredClone(
       findFeature(files, 'surface.geojson', 'way/11').geometry
     );
-  }, /stream has the wrong geometry/u],
+  }, null],
+  ['a water area does not name a river area', files => {
+    const area = findFeature(files, 'surface.geojson', 'way/11');
+    const target = findFeature(files, 'surface.geojson', 'way/13');
+    area.properties.kind = 'river';
+    delete area.properties.iconPoint;
+    delete area.properties.poiKind;
+    target.properties.kind = 'river';
+    target.geometry = structuredClone(area.geometry);
+    area.properties.riverEntityId = 'way/13';
+  }, /riverEntityId way\/13 is not a river, stream or canal line/u],
   ['a lake icon lies inside the lake', files => {
     findFeature(files, 'surface.geojson', 'way/11').properties.iconPoint = [19.2, 42.4];
   }, /iconPoint is outside the lake/u],
@@ -286,11 +302,92 @@ test('each version-5 rule names the bad file and the problem', () => {
     const files = loadFiles();
     mutate(files);
     const problems = checkFiles(files);
-    if (!problems.some(problem => expected.test(problem))) {
+    if (expected && !problems.some(problem => expected.test(problem))) {
       failures.push(`${name}: expected ${expected} in ${JSON.stringify(problems)}`);
+    }
+    if (!expected && problems.length > 0) {
+      failures.push(`${name}: expected no problems, got ${JSON.stringify(problems)}`);
     }
   }
   assert.deepEqual(failures, []);
+});
+
+test('a stored but optional labelLine stays inside its area', () => {
+  const files = loadFiles();
+  delete findFeature(files, 'surface.geojson', 'way/100').properties.labelLine;
+  assert.deepEqual(checkFiles(files), []);
+});
+
+test('a water area may link any waterway line kind', () => {
+  for (const target of ['river', 'canal', 'stream']) {
+    const files = loadFiles();
+    const area = findFeature(files, 'surface.geojson', 'way/11');
+    const line = findFeature(files, 'surface.geojson', 'way/14');
+    area.properties.kind = 'river';
+    delete area.properties.iconPoint;
+    delete area.properties.poiKind;
+    line.properties.kind = target;
+    area.properties.riverEntityId = 'way/14';
+    assert.deepEqual(checkVersion5Files(files, {contractsDirectory, python}), []);
+  }
+});
+
+test('a version-5 Feature.id copy is refused even without an identity property copy', () => {
+  const files = loadFiles();
+  const feature = findFeature(files, 'places.geojson', 'node/40');
+  assert.equal(Object.hasOwn(feature.properties, 'id'), false);
+  feature.id = 'node/40';
+  const problems = checkFiles(files);
+  assert.ok(problems.some(problem => /Feature\.id copies entityId/u.test(problem)), JSON.stringify(problems));
+});
+
+test('contract geometry and link keys take over when the pinned rule states them', () => {
+  const scratch = path.join(repositoryRoot, '.build/scratch/v5-contract-rules');
+  fs.mkdirSync(scratch, {recursive: true});
+  try {
+    const contract = JSON.parse(fs.readFileSync(path.join(contractsDirectory, 'editor-layers.json'), 'utf8'));
+    const surface = contract.bundleRules['5'].layers['surface.geojson'];
+    surface.geometriesForKinds = {
+      river: {area: ['Polygon', 'MultiPolygon'], line: ['LineString']},
+      canal: {area: ['Polygon', 'MultiPolygon'], line: ['LineString']},
+      stream: {area: ['Polygon', 'MultiPolygon'], line: ['LineString']}
+    };
+    surface.properties.riverEntityId = {
+      pattern: surface.properties.riverEntityId.pattern,
+      reference: 'surface.geojson',
+      allowedForKinds: ['river', 'canal', 'stream'],
+      allowedGeometryRole: 'area',
+      referenceKinds: {line: ['river', 'stream', 'canal']}
+    };
+    for (const name of fs.readdirSync(contractsDirectory)) {
+      const source = path.join(contractsDirectory, name);
+      if (fs.statSync(source).isFile()) fs.copyFileSync(source, path.join(scratch, name));
+    }
+    fs.writeFileSync(path.join(scratch, 'editor-layers.json'), `${JSON.stringify(contract, null, 2)}\n`);
+    const files = loadFiles();
+    const area = findFeature(files, 'surface.geojson', 'way/11');
+    area.properties.kind = 'river';
+    delete area.properties.iconPoint;
+    delete area.properties.poiKind;
+    area.properties.riverEntityId = 'way/14';
+    assert.deepEqual(checkVersion5Files(files, {
+      contractsDirectory: scratch,
+      python,
+      requireAllFiles: true
+    }), []);
+
+    const lake = loadFiles();
+    const lakeArea = findFeature(lake, 'surface.geojson', 'way/11');
+    lakeArea.properties.kind = 'reservoir';
+    delete lakeArea.properties.iconPoint;
+    delete lakeArea.properties.poiKind;
+    lakeArea.properties.labelLine = [[19.207, 42.407], [19.208, 42.408]];
+    const problems = checkVersion5Files(lake, {contractsDirectory: scratch, python, requireAllFiles: true});
+    assert.ok(problems.some(problem =>
+      /riverEntityId belongs to another kind|riverEntityId belongs on a area/u.test(problem)), JSON.stringify(problems));
+  } finally {
+    fs.rmSync(scratch, {recursive: true, force: true});
+  }
 });
 
 test('the shade seeder and the file check share the green-area rules', () => {

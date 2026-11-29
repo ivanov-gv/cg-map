@@ -275,18 +275,18 @@ test('validation reports properties the version-5 buildings rules do not allow',
   const withCopy = structuredClone(features);
   withCopy[0].properties.osm_id = 'way/1';
   const copyProblems = validateBuildingFeatures(withCopy, options);
-  assertAuditProblem(copyProblems, /version-5 buildings\.geojson feature 0: osm_id is not a version-5 buildings\.geojson field$/);
-  assertAuditProblem(copyProblems, /version-5 buildings\.geojson feature 0: osm_id copies entityId$/);
+  assertAuditProblem(copyProblems, /version-5 buildings\.geojson way\/1: osm_id is not a version-5 buildings\.geojson field$/);
+  assertAuditProblem(copyProblems, /version-5 buildings\.geojson way\/1: osm_id copies entityId$/);
 
   const withoutPoint = structuredClone(features);
   delete withoutPoint[0].properties.iconPoint;
   assertAuditProblem(validateBuildingFeatures(withoutPoint, options),
-    /version-5 buildings\.geojson feature 0: iconPoint is required with a stated poiKind$/);
+    /version-5 buildings\.geojson way\/1: iconPoint is required with a stated poiKind$/);
 
   const badBearing = structuredClone(features);
   badBearing.find(feature => feature.properties.entityId === 'node/21').properties.labelBearing = 360;
   assertAuditProblem(validateBuildingFeatures(badBearing, options),
-    /version-5 buildings\.geojson feature 5: invalid labelBearing: at or above maximum$/);
+    /version-5 buildings\.geojson node\/21: invalid labelBearing: at or above maximum$/);
 
   // The shared contract allows this placeholder; the seed's stricter case-fold is the only rule that refuses it.
   const houseNumberRule = rules.properties['addr:housenumber'];
@@ -301,17 +301,17 @@ test('validation reports stored points and entrances outside their building', ()
   const badLabel = structuredClone(features);
   badLabel[0].properties.labelPoint = [20, 20];
   assertAuditProblem(validateBuildingFeatures(badLabel, options),
-    /version-5 buildings\.geojson feature 0: labelPoint is outside the building$/);
+    /version-5 buildings\.geojson way\/1: labelPoint is outside the building$/);
 
   const badIcon = structuredClone(features);
   badIcon.find(feature => feature.properties.entityId === 'way/1').properties.iconPoint = [20, 20];
   assertAuditProblem(validateBuildingFeatures(badIcon, options),
-    /version-5 buildings\.geojson feature 0: iconPoint is outside the building$/);
+    /version-5 buildings\.geojson way\/1: iconPoint is outside the building$/);
 
   const badEntrance = structuredClone(features);
   badEntrance.find(feature => feature.properties.entityId === 'node/21').geometry.coordinates = [2.5, 0.5];
   assertAuditProblem(validateBuildingFeatures(badEntrance, options),
-    /version-5 buildings\.geojson feature 5: an entrance must lie on its building outline$/);
+    /version-5 buildings\.geojson node\/21: an entrance must lie on its building outline$/);
 });
 
 test('validation reports links to objects the named file does not hold', () => {
@@ -321,15 +321,15 @@ test('validation reports links to objects the named file does not hold', () => {
   const badStreet = structuredClone(features);
   badStreet[0].properties['addr:streetEntityId'] = localStreetEntityId('way/999');
   assertAuditProblem(validateBuildingFeatures(badStreet, options),
-    /version-5 buildings\.geojson feature 0: unresolved addr:streetEntityId .* in roads\.geojson$/);
+    /version-5 buildings\.geojson way\/1: unresolved addr:streetEntityId .* in roads\.geojson$/);
 
   const badBuilding = structuredClone(features);
   badBuilding.find(feature => feature.properties.entityId === 'node/21').properties.buildingEntityId = 'way/404';
   const buildingProblems = validateBuildingFeatures(badBuilding, options);
   assertAuditProblem(buildingProblems,
-    /version-5 buildings\.geojson feature 5: unresolved buildingEntityId way\/404 in buildings\.geojson$/);
+    /version-5 buildings\.geojson node\/21: unresolved buildingEntityId way\/404 in buildings\.geojson$/);
   assertAuditProblem(buildingProblems,
-    /version-5 buildings\.geojson feature 5: buildingEntityId way\/404 is not a building$/);
+    /version-5 buildings\.geojson node\/21: buildingEntityId way\/404 is not a building$/);
 });
 
 test('the checks follow the pending contract rule set, not a copy of its numbers', t => {
@@ -349,7 +349,7 @@ test('the checks follow the pending contract rule set, not a copy of its numbers
 
   assert.notEqual(bearing, undefined);
   assertAuditProblem(validateBuildingFeatures(features, options),
-    /version-5 buildings\.geojson feature 5: invalid labelBearing: at or above maximum$/);
+    /version-5 buildings\.geojson node\/21: invalid labelBearing: at or above maximum$/);
 });
 
 test('the CLI writes one buildings file and a report to the directory it is given', t => {

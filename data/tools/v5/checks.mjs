@@ -25,15 +25,12 @@ export {validateShadeFeatures, validateVersion5Roads};
 const toolDirectory = path.dirname(fileURLToPath(import.meta.url));
 const reliefScript = path.join(toolDirectory, '../seed-v5/relief-checks.py');
 const greenKinds = ['park', 'garden', 'woods', 'meadow', 'grass', 'scrub', 'sports', 'cemetery', 'playground'];
-const waterAreaKinds = ['lake', 'river', 'reservoir', 'pond', 'basin', 'water'];
-const waterwayKinds = ['river', 'stream', 'canal', 'ditch', 'drain'];
 const frameKinds = ['municipality', 'context', 'sea'];
 const roadRecordKinds = new Set(['street', 'junction', 'restriction']);
 const identityCopies = ['id', 'osm_id', 'footprintIndex'];
 const linkTargetKinds = new Map([
   ['buildingEntityId', ['building']],
   ['greenAreaEntityId', greenKinds],
-  ['riverEntityId', ['river']],
   ['settlementEntityId', ['settlement']],
   ['streetEntityId', ['street']],
   ['addr:streetEntityId', ['street']],
@@ -232,6 +229,23 @@ export function validateLimitedKind(properties, label, rules) {
   }
 }
 
+// The geometry in 0.3.0 is one list per file; 0.3.1 adds roles per kind. A reader that prefers the contract's keys
+// lets the pinned release take over without a second copy of the rule in this checker.
+function geometryRoleOf(kind, geometry, rules) {
+  const kindGeometries = rules.geometriesForKinds?.[kind];
+  if (!kindGeometries) return null;
+  for (const [role, types] of Object.entries(kindGeometries)) {
+    if (types.includes(geometry?.type)) return role;
+  }
+  return null;
+}
+
+function allowedGeometryForKind(kind, rules) {
+  const perKind = rules.geometriesForKinds?.[kind];
+  if (!perKind) return null;
+  return [...new Set(Object.values(perKind).flat())];
+}
+
 function targetIdentifiers(reference, allIds, linkTargets) {
   if (reference === linkTargets.filename) return linkTargets.files?.[reference] ?? allIds;
   return linkTargets.files?.[reference] ?? linkTargets[reference];
@@ -242,14 +256,13 @@ function validateLinkTarget(field, value, label, linkTargets) {
   checkFact(targets?.has(value), `${label}: unresolved ${field} ${value} in ${linkTargets.reference}`);
   const targetKinds = linkTargets.kinds?.[linkTargets.reference];
   const namedKinds = linkTargetKinds.get(field);
-  if (targetKinds?.has(value)) {
-    const kind = targetKinds.get(value);
-    if (namedKinds) {
-      checkFact(namedKinds.includes(kind), `${label}: ${field} ${value} is not a ${namedKinds.join(' or ')}`);
-    }
-    if (roadLinkFields.has(field)) {
-      checkFact(!roadRecordKinds.has(kind), `${label}: ${field} ${value} is not a road`);
-    }
+  if (!targetKinds?.has(value)) return;
+  const kind = targetKinds.get(value);
+  if (namedKinds) {
+    checkFact(namedKinds.includes(kind), `${label}: ${field} ${value} is not a ${namedKinds.join(' or ')}`);
+  }
+  if (roadLinkFields.has(field)) {
+    checkFact(!roadRecordKinds.has(kind), `${label}: ${field} ${value} is not a road`);
   }
 }
 
@@ -268,12 +281,14 @@ function validateLinks(properties, label, rules, allIds, linkTargets) {
 
 function surfaceKindGeometry() {
   const kinds = new Map();
-  const addGeometry = (kind, type) => kinds.set(kind, [...new Set([...(kinds.get(kind) ?? []), type])]);
-  for (const kind of [...frameKinds, ...greenKinds, ...waterAreaKinds, 'protected-area']) {
-    addGeometry(kind, 'Polygon');
-    addGeometry(kind, 'MultiPolygon');
+  const add = (kind, type) => kinds.set(kind, [...new Set([...(kinds.get(kind) ?? []), type])]);
+  const areaKinds = [...frameKinds, ...greenKinds, 'protected-area',
+    'lake', 'river', 'reservoir', 'pond', 'basin', 'water', 'canal', 'stream'];
+  for (const kind of areaKinds) {
+    add(kind, 'Polygon');
+    add(kind, 'MultiPolygon');
   }
-  for (const kind of waterwayKinds) addGeometry(kind, 'LineString');
+  for (const kind of ['river', 'stream', 'canal', 'ditch', 'drain']) add(kind, 'LineString');
   return Object.fromEntries(kinds);
 }
 
@@ -309,10 +324,21 @@ function validateKind(properties, geometry, label, rules, filename) {
     !rules.editableKinds.includes(kind)) {
     checkFact(false, `${label}: ${kind} is not an editable kind`);
   }
-  const allowedGeometry = kindGeometryByFilename(filename, rules)?.[kind];
+  const allowedGeometry = allowedGeometryForKind(kind, rules) ?? kindGeometryByFilename(filename, rules)?.[kind];
   if (allowedGeometry) {
     checkFact(allowedGeometry.includes(geometry?.type), `${label}: ${kind} has the wrong geometry`);
   }
+  const roleField = surfaceRoleField(filename);
+  const roleRule = roleField ? rules.properties[roleField] : undefined;
+  const isRoleOwner = roleRule?.allowedForKinds?.includes(kind) &&
+    geometryRoleOf(kind, geometry, rules) === roleRule.allowedGeometryRole;
+  if (roleRule?.allowedGeometryRole && properties[roleField] !== undefined && !isRoleOwner) {
+    checkFact(false, `${label}: ${roleField} belongs on a ${roleRule.allowedGeometryRole}`);
+  }
+}
+
+function surfaceRoleField(filename) {
+  return filename === 'surface.geojson' ? 'riverEntityId' : undefined;
 }
 
 // Validate one pending layer: identity, geometry, every field rule, links and the within-file rules that need no other
@@ -345,7 +371,8 @@ export function validateV5Layer(collection, filename, contractsDirectory, option
     const linkTargets = {...options.linkTargets, filename};
     const preservedFields = options.preservedFields ?? preservedFieldsByLayer.get(filename) ?? [];
     const entries = collection.features.map((feature, index) => {
-      const label = `version-5 ${filename} feature ${index}`;
+      // A finding names the object, not its position in the file: rows move when a seed is regenerated.
+      const label = `version-5 ${filename} ${feature?.properties?.entityId ?? `feature ${index}`}`;
       checkFact(feature?.type === 'Feature', `${label}: invalid feature`);
       checkFact(feature.id === undefined, `${label}: Feature.id copies entityId`);
       validateGeometry(feature.geometry, rules, label);
@@ -359,7 +386,7 @@ export function validateV5Layer(collection, filename, contractsDirectory, option
     });
     validateUniqueFields(entries, uniquenessFields(filename, options));
     options.checkCollection?.(entries, {allIds, rules});
-    validateBuiltInRules(filename, entries, linkTargets);
+    validateBuiltInRules(filename, entries, rules, linkTargets);
     return {
       status: options.problems?.length ? 'problems' : 'passed',
       checkedFeatures: entries.length,
@@ -408,7 +435,7 @@ function checkOneAreaPerSettlement(entries, linkTargets) {
   }
 }
 
-function checkSurface(entries, linkTargets) {
+function checkSurface(entries, rules, linkTargets) {
   const byId = new Map();
   for (const entry of entries) {
     const id = entry.feature.properties.entityId;
@@ -417,7 +444,7 @@ function checkSurface(entries, linkTargets) {
   const greenIds = new Set(entriesWithKind(entries, greenKinds).map(entry =>
     entry.feature.properties.entityId));
   const shades = new Set();
-  for (const entry of entries) checkSurfaceFeature(entry, byId, greenIds, shades, linkTargets);
+  for (const entry of entries) checkSurfaceFeature(entry, byId, greenIds, shades, rules, linkTargets);
   const frame = entriesWithKind(entries, frameKinds);
   for (let first = 0; first < frame.length; first += 1) {
     for (let second = first + 1; second < frame.length; second += 1) {
@@ -430,16 +457,11 @@ function checkSurface(entries, linkTargets) {
   }
 }
 
-function checkSurfaceFeature(entry, byId, greenIds, shades, linkTargets) {
+function checkSurfaceFeature(entry, byId, greenIds, shades, rules, linkTargets) {
   const {properties, geometry} = entry.feature;
   const {label} = entry;
   if (properties.kind === 'shade') checkShade(entry, byId, greenIds, shades);
-  if (waterAreaKinds.includes(properties.kind) && properties.riverEntityId !== undefined) {
-    checkRiverLink(entry, byId, linkTargets);
-  }
-  if (waterwayKinds.includes(properties.kind)) {
-    checkFact(geometry.type === 'LineString', `${label}: a waterway needs a LineString`);
-  }
+  if (properties.riverEntityId !== undefined) checkRiverLink(entry, byId, rules, linkTargets);
   if (properties.iconPoint !== undefined && properties.kind === 'lake') {
     checkFact(pointInGeometry(properties.iconPoint, geometry), `${label}: iconPoint is outside the lake`);
   }
@@ -447,13 +469,26 @@ function checkSurfaceFeature(entry, byId, greenIds, shades, linkTargets) {
   if ([...greenKinds, 'protected-area'].includes(properties.kind)) checkLabelLine(entry);
 }
 
-function checkRiverLink(entry, byId, linkTargets) {
+// 0.3.0 names only a river line in prose; 0.3.1 states the owner and target kinds in the rule itself. Read the rule
+// first and fall back to a river LineString only while the pinned contract has no riverEntityId link rule.
+function checkRiverLink(entry, byId, rules, linkTargets) {
   const {properties} = entry.feature;
   const {label} = entry;
-  const targetKinds = linkTargets.kinds?.['surface.geojson'];
-  const isRiver = (byId.get(properties.riverEntityId) ?? []).some(target => kindOf(target) === 'river') ||
-    targetKinds?.get(properties.riverEntityId) === 'river';
-  checkFact(isRiver, `${label}: riverEntityId ${properties.riverEntityId} is not a river line`);
+  const rule = rules.properties.riverEntityId ?? {};
+  const targets = byId.get(properties.riverEntityId) ?? [];
+  const targetKind = targets[0]?.feature.properties.kind ??
+    linkTargets.kinds?.['surface.geojson']?.get(properties.riverEntityId);
+  const targetGeometry = targets[0]?.feature.geometry;
+  const targetRole = geometryRoleOf(targetKind, targetGeometry, rules) ??
+    (targetGeometry?.type === 'LineString' ? 'line' : 'area');
+  const acceptedKinds = rule.referenceKinds?.[targetRole] ??
+    (rule.referenceKinds ? [] : ['river', 'stream', 'canal']);
+  // A rule that states the owner's geometry role gets a line target from referenceKinds. The released rule says
+  // "river line" in prose, so its fallback kinds still require a LineString target.
+  const needsLineTarget = rule.allowedGeometryRole === 'area' || !rule.referenceKinds;
+  const isAccepted = acceptedKinds.includes(targetKind) &&
+    (!needsLineTarget || targetGeometry?.type === 'LineString');
+  checkFact(isAccepted, `${label}: riverEntityId ${properties.riverEntityId} is not a river, stream or canal line`);
 }
 
 function checkMunicipalityLabel(entry) {
@@ -468,7 +503,6 @@ function checkLabelLine(entry) {
   const {properties, geometry} = entry.feature;
   const {label} = entry;
   const hasLine = Array.isArray(properties.labelLine) && properties.labelLine.length >= 2;
-  checkFact(hasLine, `${label}: ${properties.kind} needs a stored labelLine`);
   if (!hasLine) return;
   checkFact(properties.labelLine.some(position => pointInGeometry(position, geometry)),
     `${label}: labelLine is outside ${properties.kind}`);
@@ -530,8 +564,8 @@ function checkBridges(entries) {
   }
 }
 
-function validateBuiltInRules(filename, entries, linkTargets) {
-  if (filename === 'surface.geojson') checkSurface(entries, linkTargets);
+function validateBuiltInRules(filename, entries, rules, linkTargets) {
+  if (filename === 'surface.geojson') checkSurface(entries, rules, linkTargets);
   if (filename === 'settlements.geojson') checkOneAreaPerSettlement(entries, linkTargets);
   if (filename === 'buildings.geojson') checkBuildings(entries);
   if (filename === 'bridges.geojson') checkBridges(entries);

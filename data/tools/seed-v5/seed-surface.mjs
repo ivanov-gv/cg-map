@@ -127,7 +127,6 @@ function retainedProperties(source, {drop = []} = {}) {
 function featureOf(source, properties, geometry = source.geometry) {
   return {
     type: 'Feature',
-    id: source.properties.entityId,
     geometry,
     properties: {entityId: source.properties.entityId, ...properties},
   };
