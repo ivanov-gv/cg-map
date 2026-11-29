@@ -1,0 +1,63 @@
+{
+  "entitySchemaVersion": 1,
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "id": "way/10",
+      "properties": {
+        "entityId": "way/10",
+        "entityVersion": 2,
+        "kind": "building",
+        "building": "yes",
+        "name": "Corner Building"
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[[19.259, 42.439], [19.261, 42.439], [19.261, 42.441], [19.259, 42.441], [19.259, 42.439]]]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/3",
+      "properties": {
+        "entityId": "way/3",
+        "entityVersion": 2,
+        "kind": "building",
+        "building": "yes",
+        "poiKind": "cafe",
+        "iconPoint": [19.28, 42.46]
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[[19.279, 42.459], [19.281, 42.459], [19.281, 42.461], [19.279, 42.461], [19.279, 42.459]]]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/20",
+      "properties": {
+        "entityId": "way/20",
+        "entityVersion": 1,
+        "kind": "building",
+        "building": "yes"
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[[19.309, 42.489], [19.311, 42.489], [19.311, 42.491], [19.309, 42.491], [19.309, 42.489]]]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "node/100",
+      "properties": {
+        "entityId": "node/100",
+        "entityVersion": 1,
+        "kind": "entrance",
+        "entrance": "main",
+        "buildingEntityId": "way/20"
+      },
+      "geometry": {"type": "Point", "coordinates": [19.31, 42.489]}
+    }
+  ]
+}

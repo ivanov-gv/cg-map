@@ -1,0 +1,31 @@
+{
+  "entitySchemaVersion": 1,
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "id": "node/5",
+      "properties": {
+        "entityId": "node/5",
+        "entityVersion": 1,
+        "kind": "lake",
+        "name": "Lake View"
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[[19.299, 42.479], [19.301, 42.479], [19.301, 42.481], [19.299, 42.481], [19.299, 42.479]]]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/99",
+      "properties": {
+        "entityId": "way/99",
+        "entityVersion": 1,
+        "kind": "river",
+        "name": "River"
+      },
+      "geometry": {"type": "LineString", "coordinates": [[19.4, 42.4], [19.41, 42.41]]}
+    }
+  ]
+}

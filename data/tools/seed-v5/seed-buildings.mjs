@@ -173,8 +173,21 @@ function entranceBearingIndex(labels) {
   return byEntrance;
 }
 
+// The POIs this seeder stores on the building that is the same object. `places` may be a FeatureCollection or a
+// feature array; callers that drop POIs from places.geojson use this set instead of repeating the identity rule.
+export function buildingSelfPoiEntityIds(places) {
+  const features = Array.isArray(places) ? places : places?.features ?? [];
+  return new Set(features
+    .filter(feature => {
+      const properties = feature?.properties ?? {};
+      return properties.entityId !== undefined && properties.entityId === properties.buildingEntityId;
+    })
+    .map(feature => feature.properties.entityId));
+}
+
 function poiIndex(places, report, accountedPlaces) {
   const byBuilding = new Map();
+  const selfPoiIds = buildingSelfPoiEntityIds(places);
   for (const place of places) {
     const properties = place.properties ?? {};
     if (properties.entityId === undefined) {
@@ -182,7 +195,7 @@ function poiIndex(places, report, accountedPlaces) {
       accountedPlaces.add(place);
       continue;
     }
-    if (properties.entityId !== properties.buildingEntityId) {
+    if (!selfPoiIds.has(properties.entityId)) {
       recordAccounting(report, 'poi', properties, 'omitted', [],
         `not a self-POI; buildingEntityId is ${properties.buildingEntityId ?? 'absent'}`);
       accountedPlaces.add(place);

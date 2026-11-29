@@ -39,6 +39,13 @@ before and after values. It is what tells a local correction from an imported up
 upstream attribution, so read the ledger to see what changed locally. Its references are bound to one snapshot and do
 not survive a re-extract, which replaces the source files.
 
+`sources/road-node-decisions.json` is the separate reviewed owner ledger from issue #515. It records the 2026-11-29
+answers for one crossing whose meeting roads stated different levels and four nodes on no published road: entity ID,
+stated level where one applies, outcome, author, reason, decision date and source issue. Only the version-5 roads seeder
+reads it; it does not edit `roads.geojson`, `road-nodes.geojson` or `editor-corrections.json`. The seeder records every
+applied decision in `appliedOwnerDecisions` and keeps the decided omissions in `unconvertedNodes` with their lost facts.
+The [data runbook](../docs/runbooks/data.md#one-time-version-5-seeders) describes the ledger format and validation.
+
 `visibilityLevel` on each place is editorial product metadata from `sources/place-visibility-policy.json`, not an OSM
 fact or a measure of significance. `places_facts_sha256` in `sources/provenance.json` covers the snapshot without that
 field and still equals the hash of the pre-level snapshot. See the
