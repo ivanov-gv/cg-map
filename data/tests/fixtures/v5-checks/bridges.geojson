@@ -1,0 +1,21 @@
+{
+  "entitySchemaVersion": 1,
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {
+        "entityId": "way/20",
+        "entityVersion": 2,
+        "kind": "bridge",
+        "name": "Bridge",
+        "method": "osm",
+        "osmTag": "man_made=bridge"
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[[19.19, 42.397], [19.194, 42.397], [19.194, 42.398], [19.19, 42.398], [19.19, 42.397]]]
+      }
+    }
+  ]
+}

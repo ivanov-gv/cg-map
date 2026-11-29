@@ -1,0 +1,32 @@
+{
+  "entitySchemaVersion": 1,
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {
+        "entityId": "node/50",
+        "entityVersion": 2,
+        "kind": "settlement",
+        "name": "Hilltown",
+        "place": "city",
+        "population": 1000,
+        "source": "OpenStreetMap"
+      },
+      "geometry": {"type": "Point", "coordinates": [19.206, 42.412]}
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "entityId": "way/50",
+        "entityVersion": 2,
+        "kind": "settlement-area",
+        "settlementEntityId": "node/50"
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[[19.204, 42.41], [19.208, 42.41], [19.208, 42.414], [19.204, 42.414], [19.204, 42.41]]]
+      }
+    }
+  ]
+}

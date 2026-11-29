@@ -1,0 +1,18 @@
+{
+  "entitySchemaVersion": 1,
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {
+        "entityId": "node/40",
+        "entityVersion": 2,
+        "kind": "cafe",
+        "name": "Cafe",
+        "buildingEntityId": "way/30",
+        "addr:streetEntityId": "local:aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+      },
+      "geometry": {"type": "Point", "coordinates": [19.201, 42.403]}
+    }
+  ]
+}

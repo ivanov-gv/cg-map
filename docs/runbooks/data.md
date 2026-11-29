@@ -208,6 +208,51 @@ warning and its rim is written without a link. Transport stops keep their identi
 `stopId`; derived `lines`, `side` and the copied `Feature.id` are dropped. Focused fixture tests live in
 `data/tests/seed-v5-merged.test.mjs` and run with the rest of data's checks.
 
+## Version-5 checks and changeset imports
+
+Version 5 is still pending: these tools read and write a reviewed pending directory, never today's `data/sources` or the
+version-3 bundle. Check all twelve files named by `bundleRules["5"]` in
+[`editor-layers.json`](../../packages/contracts/editor-layers.json) from the repository root:
+
+```sh
+PATH=$HOME/.cache/cg-map/venv/bin:$PATH \
+  node data/tools/v5/checks.mjs .build/scratch/v5-pending \
+  --contracts-directory packages/contracts
+```
+
+The pinned interpreter is needed for the relief pass, which reuses `relief-checks.py`; the other rules are structural.
+The CLI requires every version-5 file and prints one named problem per failed file check. The library entry point
+`checkVersion5Files(files, {contractsDirectory, python})` returns the same problem strings for a supplied file map;
+`{requireAllFiles: true}` adds the missing-file checks used by the CLI. The rule definitions stay in
+[`editor-layers.json`](../../packages/contracts/editor-layers.json) and the within-file, identity, link and derived-fact
+rules in the [shared contracts README](../../packages/contracts/README.md). The seeders call the same layer validators
+and the same exact-decimal geometry helpers, so a seed cannot pass on a looser copy of a rule. Those rules cover field
+types/presence, identity, cross-file links, split-object parts, shade containment, equal shared frame borders,
+summit/contour heights, road junctions and turn rules via chains, `stopId` uniqueness, buildings and bridges.
+
+A version-2 changeset follows [`editor-changeset.schema.json`](../../packages/contracts/editor-changeset.schema.json)
+and names every base by SHA-256. Apply it from the repository root with:
+
+```sh
+PATH=$HOME/.cache/cg-map/venv/bin:$PATH \
+  node data/tools/v5/apply-changeset.mjs <changeset.json> .build/scratch/v5-pending \
+  --contracts-directory packages/contracts
+```
+
+All twelve base hashes must match before any write. Existing objects are named by `entityId` and optional `entityPart`;
+route records are named by position. Additions use a changeset `localId`, which the importer replaces with an assigned
+`local:<uuid>` stored identity, including in nested link values. The importer refuses a claimed identity, any unapproved
+field or operation, and a new rim that states the derived `kind` or `method`; it sets those two facts itself and
+recomputes `entityVersion` for added and modified features. `fieldItems` are reported but never written into a source
+file. Before writing, the importer checks the whole reviewed file set; writes are staged, and a failed final check
+restores every file and names the problem. It refuses any target inside `data/sources`, including one reached through a
+symlink.
+
+Focused fixture and importer tests live in `data/tests/v5-checks.test.mjs` and `data/tests/v5-apply-changeset.test.mjs`,
+with fixtures in `data/tests/fixtures/v5-checks/`. `make -C data verify` runs both with the pinned GIS interpreter on
+`PATH`. No version-5 surface or buildings seeder exists in this checkout, so end-to-end proof of those two layers is a
+limitation; the checker covers them from fixtures while the pending seed step remains separate.
+
 ## Archive layers
 
 `make -C data build-data` encodes one vector layer per published source. `data/tools/tile-layers.mjs` is the single

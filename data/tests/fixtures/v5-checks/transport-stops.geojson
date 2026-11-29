@@ -1,0 +1,26 @@
+{
+  "entitySchemaVersion": 1,
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {
+        "entityId": "epodgorica:1",
+        "entityVersion": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+        "name": "Stop A",
+        "stopId": "1"
+      },
+      "geometry": {"type": "Point", "coordinates": [19.2, 42.4]}
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "entityId": "epodgorica:2",
+        "entityVersion": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+        "name": "Stop B",
+        "stopId": "2"
+      },
+      "geometry": {"type": "Point", "coordinates": [19.21, 42.4]}
+    }
+  ]
+}
