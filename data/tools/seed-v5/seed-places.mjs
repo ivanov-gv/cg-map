@@ -9,7 +9,7 @@ import {serializeSourceCollection} from '../source-json.mjs';
 import {isAllowedValue} from './buildings-validation.mjs';
 import {buildingSelfPoiEntityIds} from './seed-buildings.mjs';
 import {collectionOf, streetIdsByName, uniqueStreetId} from './merged-shared.mjs';
-import {lakePoiEntityIds} from './seed-surface.mjs';
+import {lakePoiMatches} from './seed-surface.mjs';
 import {validatePlacesFeatures} from './places-validation.mjs';
 import {foldName} from './roads-shared.mjs';
 import {summitPoiEntityIds} from './relief-summits.mjs';
@@ -212,7 +212,7 @@ function movedDestinationSets(sources) {
   return {
     building: buildingSelfPoiEntityIds(sources.places.features),
     summit: summitPoiEntityIds(sources.places, sources.summits),
-    lake: lakePoiEntityIds(sources.places, sources.water)
+    lake: new Set(lakePoiMatches(sources.places, sources.water).keys())
   };
 }
 
@@ -220,7 +220,7 @@ function moveReasons() {
   return {
     building: 'stored as business tags and iconPoint on its building by the version-5 buildings seed',
     summit: 'moved onto its summit by the version-5 relief seed',
-    lake: 'matched to its lake area; the version-5 surface seed keeps the lake but carries no POI tags or iconPoint'
+    lake: 'stored as business tags and iconPoint on its lake by the version-5 surface seed'
   };
 }
 

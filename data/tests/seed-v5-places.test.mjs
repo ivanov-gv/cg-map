@@ -8,7 +8,7 @@ import {fileURLToPath} from 'node:url';
 import {streetIdsByName} from '../tools/seed-v5/merged-shared.mjs';
 import {validatePlacesFeatures} from '../tools/seed-v5/places-validation.mjs';
 import {buildingSelfPoiEntityIds} from '../tools/seed-v5/seed-buildings.mjs';
-import {lakePoiEntityIds} from '../tools/seed-v5/seed-surface.mjs';
+import {lakePoiMatches} from '../tools/seed-v5/seed-surface.mjs';
 import {seedPlacesWithReport} from '../tools/seed-v5/seed-places.mjs';
 import {summitPoiEntityIds} from '../tools/seed-v5/relief-summits.mjs';
 import {localStreetEntityId} from '../tools/seed-v5/street-identity.mjs';
@@ -86,7 +86,7 @@ test('building, summit and lake POIs move through the identity rules the owning 
 
   assert.deepEqual([...buildingSelfPoiEntityIds(sources.places.features)], ['way/3']);
   assert.deepEqual([...summitPoiEntityIds(sources.places, sources.summits)], ['node/4']);
-  assert.deepEqual([...lakePoiEntityIds(sources.places, sources.water)], ['node/5']);
+  assert.deepEqual([...lakePoiMatches(sources.places, sources.water).keys()], ['node/5']);
   assert.deepEqual(report.inputs.moved, {building: 1, summit: 1, lake: 1});
   assert.deepEqual(Object.fromEntries(Object.entries(report.moved).map(([destination, entries]) =>
     [destination, entries.map(entry => entry.entityId)])), {
@@ -100,7 +100,7 @@ test('building, summit and lake POIs move through the identity rules the owning 
     assert.deepEqual(account.into, [entry.entityId]);
     assert.equal(account.reason, entry.reason);
   }
-  assert.match(report.moved.lake[0].reason, /carries no POI tags or iconPoint/);
+  assert.match(report.moved.lake[0].reason, /stored as business tags and iconPoint on its lake/);
 });
 
 test('input accounting names every POI that has no same-ID output', () => {

@@ -225,11 +225,20 @@ PATH=$HOME/.cache/cg-map/venv/bin:$PATH \
   --contracts-directory packages/contracts
 ```
 
-The output directory receives `surface.geojson` and `seed-v5-surface-report.json`. The CLI loads version 5 of
-`editor-layers.json` with `readContract` from `data/tools/contracts.mjs`; the seeder checks every feature's kind,
-geometry, typed properties, kind-specific requirements, same-file links and source identity, and it calls `seedShades`
-from `data/tools/seed-v5/seed-shades.mjs` instead of copying the shade derivation. Shades, water areas and waterway
-lines therefore come from the reviewed #490 and #514 procedures, and one surface holds all of their identities.
+The output directory receives `surface.geojson` and `seed-v5-surface-report.json`. The CLI also reads `places.geojson`.
+It loads version 5 of `editor-layers.json` with `readContract` from `data/tools/contracts.mjs`; the seeder checks every
+feature's kind, geometry, typed properties, kind-specific requirements, same-file links and source identity, and it
+calls `seedShades` from `data/tools/seed-v5/seed-shades.mjs` instead of copying the shade derivation. Shades, water
+areas and waterway lines therefore come from the reviewed #490 and #514 procedures, and one surface holds all of their
+identities.
+
+`lakePoiMatches()` in `data/tools/seed-v5/seed-surface.mjs` is the one lake/POI identity match, shared with the places
+seed. A POI that is the same OSM object as a lake writes its `poiKind`, every stated contract tag and its stated
+`iconPoint` onto that lake; the POI's own identity, version and retired place fields are not copied. Validation checks
+the lake POI tag rules and that an icon point lies strictly inside its lake. If a stated point falls just outside the
+reviewed, six-decimal outline, the seed moves only that point to the nearest 1e-7-degree grid point inside the lake,
+measured in metres, and lists the stated and stored positions in `report.lakePoiTags.adjusted`; the report also names
+each written POI and any value the surface rules refused.
 
 Municipalities keep their OSM identity and stored `labelPoint`; neighbour countries come once from
 `context-countries.geojson`; the sea keeps `derived:ocean` and absorbs `derived:unassigned-water-1`. Those sources may
@@ -325,11 +334,10 @@ It writes one Point feature per POI that stays a place. A POI that is its own bu
 tags plus `poiKind` and `iconPoint` on that building: `buildingSelfPoiEntityIds()` from
 `data/tools/seed-v5/seed-buildings.mjs` identifies it, and the places seed leaves it out. A POI that is the same OSM
 entity as a summit is left out too; `summitPoiEntityIds()` from `data/tools/seed-v5/relief-summits.mjs` is the one
-match. A POI that is the same OSM entity as a lake, reservoir, pond, basin or `water` area is identified by
-`lakePoiEntityIds()` from `data/tools/seed-v5/seed-surface.mjs` and is left out. The #514 surface seed keeps the lake
-but has no POI fields to store there; the places report states that gap instead of inventing surface facts. Stand-alone
-POIs and POIs inside another building remain in `places.geojson`, and every `buildingEntityId` must name a building in
-the seeded file.
+match. A POI that is the same OSM entity as a lake, reservoir, pond, basin or `water` area is identified by the shared
+`lakePoiMatches()` from `data/tools/seed-v5/seed-surface.mjs` and is left out; the #514 surface seed writes its stated
+tags, `poiKind` and `iconPoint` onto that lake instead of keeping a second feature. Stand-alone POIs and POIs inside
+another building remain in `places.geojson`, and every `buildingEntityId` must name a building in the seeded file.
 
 A retained POI keeps its source identity, version, part, geometry and contract-allowed facts. `category`, `id`,
 `visibilityLevel`, `addr:street` and `source` are not version-5 places fields and are not copied; `visibilityOverride`

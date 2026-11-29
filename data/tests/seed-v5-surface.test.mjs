@@ -25,6 +25,7 @@ function fixtureSources() {
   return {
     land: readFixture('land.geojson'),
     water: readFixture('water.geojson'),
+    places: readFixture('places.geojson'),
     contextCountries: readFixture('context-countries.geojson'),
     municipalities: readFixture('municipalities.geojson'),
     borderEdges: readFixture('border-edges.geojson'),
@@ -75,6 +76,45 @@ test('merges the reviewed sources into one stored surface without retired facts'
   assert.equal(Object.hasOwn(featureById(features, 'way/2').properties, 'labelLine'), false);
   assert.equal(featureById(features, 'derived:ocean').properties.kind, 'sea');
   assert.match(featureById(features, 'derived:ocean').properties.entityVersion, /^sha256:[a-f0-9]{64}$/);
+});
+
+test('a lake POI moves onto its lake with every stated tag and nothing invented', () => {
+  const {features, report} = seedSurfaceWithReport(fixtureSources(), {contractsDirectory, python});
+  const lake = featureById(features, 'way/13');
+  const poi = readFixture('places.geojson').features[0];
+
+  assert.equal(lake.properties.poiKind, 'attraction');
+  assert.deepEqual(lake.properties.iconPoint, poi.geometry.coordinates);
+  for (const field of ['name', 'name:en', 'name:sr-Latn', 'addr:streetEntityId', 'addr:housenumber', 'phone',
+    'website', 'email', 'opening_hours', 'wheelchair', 'level', 'cuisine', 'wikidata', 'wikipedia',
+    'visibilityOverride']) {
+    assert.deepEqual(lake.properties[field], poi.properties[field], `${field} did not move with the lake POI`);
+  }
+  for (const field of ['category', 'id', 'source', 'standalone', 'visibilityLevel']) {
+    assert.equal(Object.hasOwn(lake.properties, field), false, `${field} is not a stated surface fact`);
+  }
+  assert.equal(lake.properties.entityVersion, 8, 'the POI version must not replace the lake version');
+  assert.deepEqual(report.lakePoiTags.written.map(entry => entry.entityId), ['way/13', 'way/19']);
+  assert.deepEqual(report.lakePoiTags.adjusted.map(entry => entry.entityId), ['way/19']);
+  assert.deepEqual(report.lakePoiTags.findings, []);
+  assert.equal(report.contractValidation.status, 'passed');
+  assert.equal(report.contractValidation.checkedPois, 2);
+});
+
+test('a stated lake icon just outside its lake snaps inside and records the adjustment', () => {
+  const {features, report} = seedSurfaceWithReport(fixtureSources(), {contractsDirectory, python});
+  const lake = featureById(features, 'way/19');
+  const statedPoint = [19.05001, 42.0045];
+
+  assert.notDeepEqual(lake.properties.iconPoint, statedPoint);
+  assert.ok(lake.properties.iconPoint[0] < 19.05 && lake.properties.iconPoint[0] > 19.0499);
+  assert.equal(lake.properties.iconPoint[1], statedPoint[1]);
+  assert.deepEqual(report.lakePoiTags.adjusted, [{
+    entityId: 'way/19',
+    statedPoint,
+    storedPoint: lake.properties.iconPoint,
+  }]);
+  assert.equal(report.contractValidation.status, 'passed');
 });
 
 test('frame polygons share edges and tile the reviewed frame', () => {
@@ -195,6 +235,22 @@ test('contract validation rejects broken links, retired facts, invalid values an
   featureById(badPattern, 'relation/101').properties['ISO3166-2'] = 'XX';
   assert.throws(() => validateSurfaceFeatures(badPattern, sources, options), /ISO3166-2 does not match its contract pattern/);
 
+  const badPoiKind = structuredClone(features);
+  featureById(badPoiKind, 'way/13').properties.poiKind = 'not_a_kind';
+  assert.throws(() => validateSurfaceFeatures(badPoiKind, sources, options), /poiKind is not in its contract enum/);
+
+  const outsideIcon = structuredClone(features);
+  featureById(outsideIcon, 'way/13').properties.iconPoint = [19.1, 42.1];
+  assert.throws(() => validateSurfaceFeatures(outsideIcon, sources, options), /iconPoint is not inside its lake/);
+
+  const missingIcon = structuredClone(features);
+  delete featureById(missingIcon, 'way/13').properties.iconPoint;
+  assert.throws(() => validateSurfaceFeatures(missingIcon, sources, options), /requires iconPoint/);
+
+  const nonLakeIcon = structuredClone(features);
+  featureById(nonLakeIcon, 'way/1').properties.iconPoint = [19.01, 42.01];
+  assert.throws(() => validateSurfaceFeatures(nonLakeIcon, sources, options), /iconPoint belongs on a lake/);
+
   const badGeometry = structuredClone(features);
   featureById(badGeometry, 'way/10').geometry.coordinates = [];
   assert.throws(() => validateSurfaceFeatures(badGeometry, sources, options), /LineString needs at least two WGS84 positions/);
@@ -221,7 +277,7 @@ test('CLI writes the surface and report outside sources and refuses a sources al
     const report = JSON.parse(fs.readFileSync(reportPath, 'utf8'));
     assert.equal(collection.entitySchemaVersion, 1);
     assert.equal(collection.features.length, report.outputs.features);
-    assert.equal(report.inputs.sources.length, 8);
+    assert.equal(report.inputs.sources.length, 9);
     const refused = run([
       '--source-directory', fixturesDirectory,
       '--output-directory', path.join(repositoryRoot, 'data/sources/scratch'),
