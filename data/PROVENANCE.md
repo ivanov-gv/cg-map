@@ -46,6 +46,12 @@ reads it; it does not edit `roads.geojson`, `road-nodes.geojson` or `editor-corr
 applied decision in `appliedOwnerDecisions` and keeps the decided omissions in `unconvertedNodes` with their lost facts.
 The [data runbook](../docs/runbooks/data.md#one-time-version-5-seeders) describes the ledger format and validation.
 
+`sources/settlement-decisions.json` records the owner answers from issue #518, decided 2026-11-29, for the 15 settlement
+areas without a point link. Fourteen decisions create a point with the area's own name and agreed `place`; the
+Perajkovići area links existing point `node/7067480402`. The version-5 merged seeder writes the applied decisions to its
+scratch report and fails if an area or reviewed point target is missing. It does not edit the source geometries. See the
+[data runbook](../docs/runbooks/data.md#one-time-version-5-seeders).
+
 `visibilityLevel` on each place is editorial product metadata from `sources/place-visibility-policy.json`, not an OSM
 fact or a measure of significance. `places_facts_sha256` in `sources/provenance.json` covers the snapshot without that
 field and still equals the hash of the pre-level snapshot. See the

@@ -61,6 +61,7 @@ function resultsByFilename(results) {
         settlement: results.settlements.report.outputs.settlements,
         'settlement-area': results.settlements.report.outputs.settlementAreas
       },
+      appliedOwnerDecisions: results.settlements.report.appliedOwnerDecisions,
       unconverted: results.settlements.report.unconverted,
       validation: results.settlements.report.validation
     },
@@ -100,6 +101,8 @@ function buildReport(entries, results) {
     },
     inputs: Object.fromEntries(Object.entries(entries).map(([filename, entry]) => [filename, entry.inputs])),
     outputs: Object.fromEntries(Object.entries(entries).map(([filename, entry]) => [filename, entry.outputs])),
+    appliedOwnerDecisions: Object.fromEntries(Object.entries(entries).map(([filename, entry]) =>
+      [filename, entry.appliedOwnerDecisions ?? []])),
     unconverted: Object.fromEntries(Object.entries(entries).map(([filename, entry]) =>
       [filename, entry.unconverted ?? []])),
     warnings: Object.fromEntries(Object.entries(entries).map(([filename, entry]) =>
@@ -149,6 +152,12 @@ function printSummary(outputDirectory, reportPath, report) {
       if (section === 'Unconverted') {
         for (const item of items) console.log(describeUnconverted(item));
       }
+    }
+  }
+  for (const [filename, decisions] of Object.entries(report.appliedOwnerDecisions)) {
+    console.log(`  Applied owner decisions in ${filename}: ${decisions.length}`);
+    for (const decision of decisions) {
+      console.log(`    ${decision.entityId}: ${decision.outcome} -> ${decision.settlementEntityId}`);
     }
   }
   for (const violation of report.relief.violations) {

@@ -11,17 +11,29 @@ import {seedRims, validateSeededRims} from '../tools/seed-v5/rims.mjs';
 import {seedStops} from '../tools/seed-v5/stops.mjs';
 import {validateV5Layer} from '../tools/seed-v5/merged-validation.mjs';
 import {readSeedSources} from '../tools/seed-v5/merged-shared.mjs';
+import {pointInsideRings} from '../tools/seed-v5/buildings-validation.mjs';
 
 const repositoryRoot = fileURLToPath(new URL('../../', import.meta.url));
 const contractsDirectory = path.join(repositoryRoot, 'packages/contracts');
 const sourceDirectory = path.join(repositoryRoot, 'data/tests/fixtures/seed-v5-merged');
 const cliPath = path.join(repositoryRoot, 'data/tools/seed-v5/merged.mjs');
 const sources = readSeedSources(sourceDirectory);
+const settlementDecisions = JSON.parse(fs.readFileSync(
+  path.join(sourceDirectory, 'settlement-decisions.json'), 'utf8'
+)).decisions;
+const python = process.env.PYTHON || 'python3';
 const byId = (collection, entityId) => collection.features.find(feature =>
   feature.properties.entityId === entityId);
 
+function sourcesWithSettlementDecisions(decisions) {
+  return {
+    ...structuredClone(sources),
+    settlementDecisions: {version: 1, decisions}
+  };
+}
+
 test('settlements and their areas share one file and only valid links survive', () => {
-  const {collection, report} = seedSettlements(sources, {contractsDirectory});
+  const {collection, report} = seedSettlements(sourcesWithSettlementDecisions([]), {contractsDirectory, python});
   const properties = byId(collection, 'node/1').properties;
 
   assert.deepEqual(collection.features.map(feature => feature.properties.entityId), ['node/1', 'node/2', 'way/10']);
@@ -32,7 +44,67 @@ test('settlements and their areas share one file and only valid links survive', 
   assert.deepEqual(report.outputs, {settlements: 2, settlementAreas: 1});
   assert.deepEqual(report.unconverted.map(item => item.entityId), ['way/11', 'way/12']);
   assert.match(report.unconverted[0].reason, /no settlementEntityId/);
-  assert.match(report.unconverted[1].reason, /does not exist/);
+  assert.match(report.unconverted[1].reason, /no settlementEntityId/);
+});
+
+test('a dangling source settlement link remains unconverted and names its missing target', () => {
+  const unresolvedSources = sourcesWithSettlementDecisions([]);
+  byId(unresolvedSources.settlementAreas, 'way/12').properties.settlementEntityId = 'node/999';
+  const {collection, report} = seedSettlements(unresolvedSources, {contractsDirectory, python});
+  const unconvertedArea = report.unconverted.find(item => item.entityId === 'way/12');
+
+  assert.equal(byId(collection, 'way/12'), undefined);
+  assert.match(unconvertedArea.reason, /settlementEntityId node\/999 does not exist/u);
+});
+
+test('an owner decision creates a deterministic settlement inside a concave area and links it', () => {
+  const decidedSources = sourcesWithSettlementDecisions([settlementDecisions[0]]);
+  const {collection, report} = seedSettlements(decidedSources, {contractsDirectory, python});
+  const area = byId(collection, 'way/11');
+  assert.ok(area, 'the decided settlement area was not seeded');
+  const settlement = byId(collection, area.properties.settlementEntityId);
+  assert.ok(settlement, 'the settlement area does not link to its generated point');
+  const sourceArea = byId(decidedSources.settlementAreas, 'way/11');
+
+  assert.equal(settlement.properties.kind, 'settlement');
+  assert.equal(settlement.properties.name, 'Lonely area');
+  assert.equal(settlement.properties.place, 'village');
+  assert.match(settlement.properties.entityId, /^local:[0-9a-f-]{36}$/u);
+  assert.deepEqual(Object.keys(settlement.properties).sort(), [
+    'entityId', 'entityVersion', 'kind', 'name', 'place', 'source'
+  ]);
+  assert.equal(pointInsideRings([3.36, 3.36], sourceArea.geometry.coordinates), false);
+  assert.equal(pointInsideRings(settlement.geometry.coordinates, sourceArea.geometry.coordinates), true);
+  assert.equal(
+    byId(seedSettlements(decidedSources, {contractsDirectory, python}).collection, 'way/11').properties.settlementEntityId,
+    settlement.properties.entityId
+  );
+  assert.equal(report.appliedOwnerDecisions.length, 1);
+  assert.equal(report.appliedOwnerDecisions[0].entityId, 'way/11');
+  assert.equal(report.appliedOwnerDecisions[0].settlementEntityId, settlement.properties.entityId);
+});
+
+test('an owner decision links an existing settlement point', () => {
+  const decidedSources = sourcesWithSettlementDecisions([settlementDecisions[1]]);
+  delete byId(decidedSources.settlementAreas, 'way/12').properties.settlementEntityId;
+  const {collection, report} = seedSettlements(decidedSources, {contractsDirectory, python});
+  const area = byId(collection, 'way/12');
+
+  assert.ok(area, 'the area linked to an existing point was not seeded');
+  assert.equal(area.properties.settlementEntityId, 'node/2');
+  assert.ok(byId(collection, 'node/2'), 'the selected existing settlement point is missing');
+  assert.equal(report.appliedOwnerDecisions[0].outcome, 'link-existing-settlement');
+  assert.equal(report.appliedOwnerDecisions[0].settlementEntityId, 'node/2');
+});
+
+test('an owner decision for an unknown settlement area fails loudly', () => {
+  const unknownAreaDecision = {...settlementDecisions[0], entityId: 'way/999'};
+  const decidedSources = sourcesWithSettlementDecisions([unknownAreaDecision]);
+
+  assert.throws(
+    () => seedSettlements(decidedSources, {contractsDirectory, python}),
+    /settlement-decisions\.json: decision names way\/999, which is not in settlement-areas\.geojson/u
+  );
 });
 
 test('a settlement keeps no rank, municipality, wikidata, capital or admin level', () => {
@@ -252,7 +324,10 @@ test('the CLI writes all four files and a reviewed report into a scratch directo
   }
   const report = JSON.parse(fs.readFileSync(path.join(scratch, 'seed-v5-merged-report.json'), 'utf8'));
   assert.equal(report.validation.status, 'passed');
-  assert.equal(report.outputs['settlements.geojson'].settlement, 2);
+  assert.equal(report.outputs['settlements.geojson'].settlement, 3);
+  assert.equal(report.outputs['settlements.geojson']['settlement-area'], 3);
+  assert.equal(report.unconverted['settlements.geojson'].length, 0);
+  assert.equal(report.appliedOwnerDecisions['settlements.geojson'].length, 2);
   assert.equal(report.outputs['relief.geojson'].contour, 3);
   assert.equal(report.outputs['canyon-rims.geojson'].rim, 3);
   assert.equal(report.outputs['transport-stops.geojson'].stop, 2);
@@ -261,9 +336,7 @@ test('the CLI writes all four files and a reviewed report into a scratch directo
   assert.equal(report.warnings['relief.geojson'].length, 1);
   assert.equal(report.warnings['canyon-rims.geojson'].length, 1);
   assert.match(output, /Low Peak/u);
-  assert.match(output, /Unconverted in settlements\.geojson: 2/u);
-  assert.ok(output.includes('    way/11: Lonely area'), 'the first omitted area was not named');
-  assert.ok(output.includes('    way/12: Dangling area'), 'the second omitted area was not named');
+  assert.match(output, /Unconverted in settlements\.geojson: 0/u);
   assert.ok(output.includes(`Review report: ${path.join(scratch, 'seed-v5-merged-report.json')}`),
     'the report path was not printed');
 });

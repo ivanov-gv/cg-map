@@ -299,15 +299,30 @@ PATH=$HOME/.cache/cg-map/venv/bin:$PATH \
 one reached through a symlink. It writes `settlements.geojson`, `relief.geojson`, `canyon-rims.geojson`,
 `transport-stops.geojson` and `seed-v5-merged-report.json` into the scratch directory. The report records input and
 output counts by kind, omitted settlements with their lost facts, warnings for summit POIs and canyon rims that are
-still written with a missing fact, relief findings, river links, summit-POI match counts and the contract-validation
-result. The CLI prints the entity ID and stored name of every unconverted feature, plus the report path, so an operator
-can see what was left out without opening the JSON. The four files are checked against `bundleRules["5"]` in
-`packages/contracts/editor-layers.json` before anything is written.
+still written with a missing fact, applied owner decisions, relief findings, river links, summit-POI match counts and
+the contract-validation result. The CLI prints the entity ID and stored name of every unconverted feature, and the
+entity ID, outcome and settlement target of each applied owner decision, plus the report path. The four files are
+checked against `bundleRules["5"]` in `packages/contracts/editor-layers.json` before anything is written.
 
-Settlement points and areas share one file. A settlement keeps its name, `place`, population, source, identity and
-version; `rank`, `municipality`, `wikidata`, `capital` and `admin_level` are not version-5 fields. An area keeps only
-its identity, version, geometry and `settlementEntityId`: a required link to an existing point. An area without that
-link, or with a link no point carries, is omitted and reported rather than given an invented identity.
+Settlement points and areas share one file. The reviewed `data/sources/settlement-decisions.json` ledger records the
+owner, decision date, source issue and reason for each area; the shared `owner-decisions.mjs` loader also validates the
+road-node ledger. Its 14 `new-settlement-point` decisions copy the area's name and the agreed `place`, then link the
+area to that point. The point uses Shapely `representative_point()`, the same interior anchor used by
+`data/tools/osm_extract/places.py`; the seeder keeps six-decimal coordinates only when the rounded point remains inside
+the polygon, otherwise it keeps the exact interior coordinate. A fixed namespace and the area's `entityId` produce its
+deterministic `local:<uuid>` UUID v5 in `settlement-identity.mjs`. The new point has no population or other inferred
+fact; the seeder sets its `source` to `OpenStreetMap`, while the existing contract requires a source value. The
+Perajkovići decision links existing point `node/7067480402` (Perjakovići) instead of creating another point. All 15
+decisions are listed in `appliedOwnerDecisions` in the report. A decision for an area missing from its source or a
+reviewed link to a missing point fails the seed. Without a reviewed decision, an area with a missing or dangling source
+link is omitted and reported. The current source snapshot has 257 areas, all 257 are written, and none remain
+unconverted.
+
+An existing settlement point keeps its source name, `place`, population when sourced, source, identity and version;
+`rank`, `municipality`, `wikidata`, `capital` and `admin_level` are not version-5 fields. An area keeps only its
+identity, version, `kind`, geometry and `settlementEntityId`: a required link to an existing point. Without a reviewed
+decision, an area with no `settlementEntityId` or with a link that does not resolve to an existing point is omitted and
+reported rather than given an invented identity.
 
 Relief merges contours and summits. A contour keeps `elevation` and its derived identity; `index` becomes a style rule.
 A summit keeps `ele` only when OSM states one, and drops `demElevation`, `heightCheck`, `mismatch`, `mismatchReasons`,
