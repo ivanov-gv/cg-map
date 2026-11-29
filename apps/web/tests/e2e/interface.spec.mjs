@@ -1,7 +1,5 @@
 import {test, expect} from '@playwright/test';
 import fileSystem from 'node:fs';
-import {entranceBearing, readPinnedSource} from '../pinned-data.mjs';
-import {buildingAddress, placesInsideFootprint} from '../../src/selection/point-selection.js';
 import {
   atViewport,
   camera,
@@ -42,7 +40,6 @@ const RESORT_WINDOW_MILLISECONDS = 200;
 const WHEEL_GESTURE_GAP_MILLISECONDS = 650;
 const TAP_ACTION_WINDOW_MILLISECONDS = 650;
 const TOUCH_DRAG_STEP_MILLISECONDS = 25;
-const SNAPSHOT_DATE = '17 Oct 2026';
 // The scale bar and OSM credit share MapLibre's bottom-left corner.
 const SCALE_BOX_TOLERANCE_PIXELS = 1;
 const SCALE_CORNER_LIMIT_PIXELS = 24;
@@ -171,9 +168,6 @@ async function cardSettled(page, state) {
   await expect.poll(() => card.evaluate((element) => element.getAnimations().length)).toBe(0);
 }
 
-const readGeoJSON = path =>
-  JSON.parse(readPinnedSource(path));
-
 // One browser-side box reader for geometry assertions.
 const readBoxes = (page, selectors) =>
   page.evaluate(namedSelectors => {
@@ -187,27 +181,6 @@ const readBoxes = (page, selectors) =>
       Object.entries(namedSelectors).map(([name, selector]) => [name, box(selector)])
     );
   }, selectors);
-
-const cardPlace = (id, coordinates, extra = {}) => ({
-  type: 'Feature',
-  geometry: {type: 'Point', coordinates},
-  properties: {
-    id,
-    name: `Place ${id}`,
-    category: 'food',
-    kind: 'cafe',
-    source: 'OpenStreetMap',
-    visibilityLevel: 5,
-    ...extra
-  }
-});
-
-async function openPoiCards(page, features) {
-  await page.route('**/data/places.geojson', route =>
-    route.fulfill({json: {type: 'FeatureCollection', features}})
-  );
-  await ready(page);
-}
 
 const webPackage = JSON.parse(fileSystem.readFileSync(new URL('../../package.json', import.meta.url)));
 const builtManifest = JSON.parse(
@@ -2327,400 +2300,14 @@ test.describe('Flip top-row chips', () => {
 
 });
 
-test('one tap opens a POI card with recorded sections', async ({page}) => {
-  const label = readGeoJSON('building-labels.geojson').features.find(
-    feature => Number.isInteger(feature.properties.footprintIndex) && feature.properties['addr:street']
-  );
-  expect(label).toBeTruthy();
-  const expectedBuildingAddress = buildingAddress(label.properties);
-  const first = cardPlace('node/42424242', label.geometry.coordinates, {
-    name: 'Café Ribnica',
-    'addr:street': 'Njegoševa',
-    'addr:housenumber': '12',
-    opening_hours: 'Mo-Fr 07:00-23:00',
-    phone: '+382 20 123 456',
-    website: 'https://example.org/ribnica'
-  });
-  const second = cardPlace('node/42424243', [first.geometry.coordinates[0] + 0.003, first.geometry.coordinates[1]], {
-    name: 'Second place',
-    category: 'shops',
-    kind: 'shop'
-  });
-  await openPoiCards(page, [first, second]);
-
-  await tapRenderedPlace(page, first.geometry.coordinates, first.properties.id);
-  await expect(page.locator('#place-card')).toBeVisible();
-  await expect(page.locator('#place-name')).toHaveText('Café Ribnica');
-  await expect(page.locator('#place-category')).toHaveText('Eat & drink');
-  await expect(page.locator('#place-subtitle')).toHaveText('Café · Njegoševa 12');
-  await expect(page.locator('#place-source')).toHaveText(
-    `Source: OpenStreetMap, snapshot ${SNAPSHOT_DATE}. Hours are as recorded, not checked.`
-  );
-  const card = page.locator('#place-details');
-  await expect(card.locator('.details-section')).toHaveCount(3);
-  await expect(card.locator('.section-title')).toHaveText(['Location and contacts', 'Opening hours', 'Nearby']);
-  await expect(card).toContainText('Address: Njegoševa 12');
-  await expect(card).toContainText(`In the building at: ${expectedBuildingAddress}`);
-  await expect(card).toContainText('Coordinates: 42.');
-  await expect(card).toContainText('Phone: +382 20 123 456');
-  await expect(card).toContainText('Monday – Friday');
-  await expect(card).toContainText('07:00–23:00');
-  await expect(card.locator('.details-section--nearby .detail-value')).toHaveText([
-    'Second place · Shops · 246 m'
-  ]);
-  await expect(card.getByRole('link', {name: 'Website ↗'})).toHaveAttribute(
-    'href',
-    'https://example.org/ribnica'
-  );
-  await expect(card.getByRole('link', {name: 'View source ↗'})).toHaveAttribute(
-    'href',
-    'https://www.openstreetmap.org/node/42424242'
-  );
-  await expect(card.getByRole('button', {name: /more details/i})).toHaveCount(0);
-  await expect
-    .poll(() =>
-      page.evaluate(
-        id => window.kompasDebug.map.getFeatureState({source: 'places', id}).selected,
-        first.properties.id
-      )
-    )
-    .toBe(true);
-});
-
-test('choosing another listing replaces the card and its highlight', {tag: '@desktop'}, async ({page}) => {
-  const first = cardPlace('node/42424242', [20.8, 43.7], {name: 'First place'});
-  const second = cardPlace('node/42424243', [20.81, 43.71], {
-    name: 'Second place',
-    category: 'shops',
-    kind: 'shop'
-  });
-  await openPoiCards(page, [first, second]);
-
-  await tapRenderedPlace(page, first.geometry.coordinates, first.properties.id);
-  await expect(page.locator('#place-name')).toHaveText('First place');
-  await tapRenderedPlace(page, second.geometry.coordinates, second.properties.id);
-  await expect(page.locator('#place-name')).toHaveText('Second place');
-  expect(
-    await page.evaluate(
-      id => window.kompasDebug.map.getFeatureState({source: 'places', id}).selected,
-      first.properties.id
-    )
-  ).toBe(false);
-  await expect
-    .poll(() =>
-      page.evaluate(
-        id => window.kompasDebug.map.getFeatureState({source: 'places', id}).selected,
-        second.properties.id
-      )
-    )
-    .toBe(true);
-});
-
-test('two places in one building each open their own card with the same building address', {tag: '@desktop'}, async ({page}) => {
-  const label = readGeoJSON('building-labels.geojson').features.find(
-    feature =>
-      Number.isInteger(feature.properties.footprintIndex) && feature.properties['addr:street']
-  );
-  const building = readGeoJSON('buildings.geojson').features[label.properties.footprintIndex];
-  expect(building.geometry.type).toBe('Polygon');
-  const buildingAddressText = buildingAddress(label.properties);
-  const insideCandidate = [
-    [0.00002, 0],
-    [-0.00002, 0],
-    [0, 0.00002],
-    [0, -0.00002]
-  ]
-    .map(([east, north]) => [label.geometry.coordinates[0] + east, label.geometry.coordinates[1] + north])
-    .find(coordinates =>
-      placesInsideFootprint(building, [{geometry: {type: 'Point', coordinates}}]).length > 0
-    );
-  expect(insideCandidate).toBeTruthy();
-  const first = cardPlace('node/42424252', label.geometry.coordinates, {
-    name: 'First in building',
-    website: 'https://example.org/first'
-  });
-  const second = cardPlace('node/42424253', insideCandidate, {
-    name: 'Second in building',
-    website: 'https://example.org/second'
-  });
-  await openPoiCards(page, [first, second]);
-
-  // Below the buildings layer, an idle refresh must keep the resolved row and the focused link.
-  const addressSurvivesZoomOut = async () => {
-    const link = page.getByRole('link', {name: 'Website ↗'});
-    await settled(page);
-    await link.focus();
-    await expect(link).toBeFocused();
-    await page.evaluate(() => window.kompasDebug.map.jumpTo({center: [19, 42], zoom: 12}));
-    await mapIdle(page);
-    await expect(page.locator('#place-details')).toContainText(`In the building at: ${buildingAddressText}`);
-    await expect(link).toBeFocused();
-  };
-  await openMenu(page);
-  await page.locator('#search').fill('First in building');
-  await page.locator('.result', {hasText: 'First in building'}).click();
-  await expect(page.locator('#place-name')).toHaveText('First in building');
-  await expect(page.locator('#place-details')).toContainText(`In the building at: ${buildingAddressText}`);
-  await addressSurvivesZoomOut();
-  await openMenu(page);
-  await page.locator('#search').fill('Second in building');
-  await page.locator('.result', {hasText: 'Second in building'}).click();
-  await expect(page.locator('#place-name')).toHaveText('Second in building');
-  await expect(page.locator('#place-details')).toContainText(`In the building at: ${buildingAddressText}`);
-  await addressSurvivesZoomOut();
-});
-
-test('a place card never carries the previous building address', async ({page}) => {
-  const labels = readGeoJSON('building-labels.geojson').features.filter(
-    feature => Number.isInteger(feature.properties.footprintIndex) && feature.properties['addr:street']
-  );
-  const firstLabel = labels[0];
-  expect(firstLabel).toBeTruthy();
-  const firstAddress = buildingAddress(firstLabel.properties);
-  const secondLabel = labels.find(
-    label =>
-      label.properties.footprintIndex !== firstLabel.properties.footprintIndex &&
-      buildingAddress(label.properties) !== firstAddress
-  );
-  expect(secondLabel).toBeTruthy();
-  const secondAddress = buildingAddress(secondLabel.properties);
-  const outside = [20.8, 43.7];
-  expect(
-    placesInsideFootprint(readGeoJSON('buildings.geojson'), [
-      {geometry: {type: 'Point', coordinates: outside}}
-    ])
-  ).toEqual([]);
-  await openPoiCards(page, [
-    cardPlace('node/address-first', firstLabel.geometry.coordinates, {name: 'Address first place'}),
-    cardPlace('node/address-outside', outside, {name: 'Address outside place'}),
-    cardPlace('node/address-second', secondLabel.geometry.coordinates, {name: 'Address second place'})
-  ]);
-  // One query keeps the result list open; choosing rows must replace the card without a filter-change close.
-  await openMenu(page);
-  await page.locator('#search').fill('Address');
-  await expect(page.locator('.result')).toHaveCount(3);
-  const choose = async name => {
-    await page.locator('.result', {hasText: name}).click();
-    await expect(page.locator('#place-name')).toHaveText(name);
-    await mapIdle(page);
-  };
-
-  await choose('Address first place');
-  await expect(page.locator('#place-details')).toContainText(`In the building at: ${firstAddress}`);
-  await choose('Address outside place');
-  await expect(page.locator('[data-detail="building-address"]')).toHaveCount(0);
-  await choose('Address second place');
-  await expect(page.locator('#place-details')).toContainText(`In the building at: ${secondAddress}`);
-  await expect(page.locator('#place-details')).not.toContainText(firstAddress);
-});
-
-test('a bare building opens a card with its addresses, entrances and places inside the footprint', {tag: '@phone'}, async ({
-  page,
-  isMobile
-}) => {
-  const labels = readGeoJSON('building-labels.geojson');
-  const buildings = readGeoJSON('buildings.geojson');
-  const label = labels.features.find(
-    feature =>
-      Number.isInteger(feature.properties.footprintIndex) &&
-      buildings.features[feature.properties.footprintIndex]?.geometry.type === 'Polygon'
-  );
-  expect(label).toBeTruthy();
-  const footprintIndex = label.properties.footprintIndex;
-  const ring = buildings.features[footprintIndex].geometry.coordinates[0];
-  delete label.properties.name;
-  delete label.properties['addr:housenumber'];
-  label.properties['addr:street'] = 'Ulica Slobode';
-  label.properties.entrances = [
-    {
-      id: 'node/42424301',
-      number: '27',
-      ref: 'M',
-      coordinates: ring[0],
-      bearing: entranceBearing(ring[0], buildings.features[footprintIndex].geometry)
-    },
-    {
-      id: 'node/42424302',
-      number: '29',
-      coordinates: ring[Math.floor(ring.length / 2)],
-      bearing: entranceBearing(
-        ring[Math.floor(ring.length / 2)],
-        buildings.features[footprintIndex].geometry
-      )
-    }
-  ];
-  const inside = cardPlace('node/inside-cafe', label.geometry.coordinates, {
-    name: 'Inside café',
-    opening_hours: 'Mo-Fr 08:00-18:00'
-  });
-  await page.route('**/data/building-labels.geojson', route =>
-    route.fulfill({json: {type: 'FeatureCollection', features: [label]}})
-  );
-  await openPoiCards(page, [inside]);
-
-  let picked = null;
-  for (const zoom of [17, 18, 19]) {
-    await page.evaluate(
-      ({coordinates, zoom}) => window.kompasDebug.map.jumpTo({center: coordinates, zoom}),
-      {coordinates: label.geometry.coordinates, zoom}
-    );
-    await expect.poll(() => page.evaluate(() => window.kompasDebug.map.areTilesLoaded())).toBe(true);
-    await mapIdle(page);
-    picked = await page.evaluate(index => {
-      const map = window.kompasDebug.map;
-      const bounds = map.getCanvas().getBoundingClientRect();
-      const iconLayers = map
-        .getStyle()
-        .layers.map(layer => layer.id)
-        .filter(id => id.startsWith('place-icons-'));
-      for (let y = 150; y < bounds.height - 65; y += 4)
-        for (let x = bounds.width * 0.5; x < bounds.width - 65; x += 4) {
-          const hits = map.queryRenderedFeatures([x, y], {layers: ['buildings', ...iconLayers]});
-          const isOnlyFootprint =
-            hits.length > 0 && hits.every(hit => hit.layer.id === 'buildings' && hit.id === index);
-          if (isOnlyFootprint) return {x: bounds.left + x, y: bounds.top + y};
-        }
-      return null;
-    }, footprintIndex);
-    if (picked) break;
-  }
-  expect(picked).not.toBeNull();
-
-  await page.mouse.click(picked.x, picked.y);
-  await expect(page.locator('#place-card')).toBeVisible();
-  await expect(page.locator('#place-category')).toHaveText('Building');
-  await expect(page.locator('#place-name')).toHaveText('Building 27-29');
-  await expect(page.locator('#place-subtitle')).toContainText('3 recorded addresses');
-  await expect(page.locator('#place-source')).toHaveText(`Source: OpenStreetMap, snapshot ${SNAPSHOT_DATE}.`);
-  const card = page.locator('#place-details');
-  await expect(card.locator('.section-title')).toHaveText([
-    'Addresses',
-    'Entrances (marked on the map)',
-    'Inside this building',
-    'Details'
-  ]);
-  await expect(card.locator('.details-section--addresses .detail-value')).toHaveText([
-    'Ulica Slobode 27-29',
-    'Ulica Slobode 27',
-    'Ulica Slobode 29'
-  ]);
-  await expect(card).toContainText('Ulica Slobode');
-  await expect(card).toContainText('27, Ulaz M · Ulica Slobode 27');
-  await expect(card).toContainText('29 · Ulica Slobode 29');
-  await expect(card).toContainText('Inside café · Café · Monday – Friday 08:00–18:00');
-  await expect(card).toContainText('Coordinates: 42.');
-  if (!isMobile) {
-    const boxes = await readBoxes(page, {
-      addresses: '.details-section--addresses',
-      lastAddress: '.details-section--addresses .detail-row:last-of-type',
-      entrances: '.details-section--entrances',
-      inside: '.details-section--inside-this-building',
-      details: '.details-section--details'
-    });
-    const {addresses, lastAddress, entrances, inside, details} = boxes;
-    for (const [name, value] of Object.entries(boxes)) expect(value, name).not.toBeNull();
-    expect(entrances.x).toBeCloseTo(addresses.x, 0);
-    expect(entrances.y).toBeGreaterThan(addresses.y + addresses.height - 1);
-    expect(entrances.y - (lastAddress.y + lastAddress.height)).toBeLessThan(40);
-    expect(inside.x).toBeGreaterThan(addresses.x + 8);
-    expect(details.x).toBeCloseTo(inside.x, 0);
-    expect(details.y).toBeGreaterThan(inside.y + inside.height - 1);
-    // Desktop columns are direct children of the card grid; #place-details only forwards them.
-    expect(await page.locator('#card-layout').evaluate(element => getComputedStyle(element).display)).toBe('grid');
-    expect(await page.locator('#place-details').evaluate(element => getComputedStyle(element).display)).toBe('contents');
-  }
-  await expect
-    .poll(() =>
-      page.evaluate(
-        () =>
-          window.kompasDebug.map.queryRenderedFeatures({layers: ['entrance-selection-arrows']}).length
-      )
-    )
-    .toBe(2);
-});
-
-test('an off-screen result keeps its building address and focus when the map settles away', {tag: '@phone'}, async ({
-  page,
-  isMobile
-}) => {
-  const label = readGeoJSON('building-labels.geojson').features.find(
-    feature => Number.isInteger(feature.properties.footprintIndex) && feature.properties['addr:street']
-  );
-  expect(label).toBeTruthy();
-  const expectedBuildingAddress = buildingAddress(label.properties);
-  await page.route('**/data/building-labels.geojson', route =>
-    route.fulfill({json: {type: 'FeatureCollection', features: [label]}})
-  );
-  await openPoiCards(page, [
-    cardPlace('node/42424444', label.geometry.coordinates, {
-      name: 'Offscreen café',
-      'addr:street': 'Njegoševa',
-      'addr:housenumber': '12',
-      website: 'https://example.org/offscreen'
-    })
-  ]);
-  await settled(page);
-  await page.evaluate(() => window.kompasDebug.map.jumpTo({center: [19, 42], zoom: 12}));
-  await mapIdle(page);
-  await openMenu(page);
-  await page.locator('#search').fill('Offscreen café');
-  const result = page.locator('.result', {hasText: 'Offscreen café'});
-  await expect(result).toHaveCount(1);
-  await result.click();
-
-  await expect(page.locator('#place-card')).toBeVisible();
-  await expect(page.locator('#place-name')).toHaveText('Offscreen café');
-  await expect(page.locator('#place-subtitle')).toHaveText('Café · Njegoševa 12');
-  await expect(page.locator('#place-details')).toContainText(
-    `In the building at: ${expectedBuildingAddress}`
-  );
-  // A phone result opens as a peek with an inert body; expand it before focusing a card link.
-  if (isMobile) {
-    await page.locator('#card-handle').click();
-    await expect(page.locator('#place-card')).toHaveAttribute('data-state', 'full');
-  }
-
-  const websiteLink = page.getByRole('link', {name: 'Website ↗'});
-  await websiteLink.focus();
-  await expect(websiteLink).toBeFocused();
-  // Below the buildings layer, the old idle refresh removed the row and rebuilt the card under the focused link.
-  await page.evaluate(() => window.kompasDebug.map.jumpTo({center: [19, 42], zoom: 12}));
-  await mapIdle(page);
-  await expect(page.locator('#place-details')).toContainText(
-    `In the building at: ${expectedBuildingAddress}`
-  );
-  await expect(websiteLink).toBeFocused();
-});
 
 
 
-test('closing a selection clears the highlight but keeps search, category and endpoints', async ({page}) => {
-  await ready(page);
-  await page.locator('#search').fill('place');
-  await page.locator('#categories').getByRole('button', {name: 'Eat & drink', exact: true}).click();
-  await tapMapCenter(page, [20.8, 43.7]);
-  await expect(page.locator('#place-card')).toBeVisible();
-  await page.getByRole('button', {name: 'From', exact: true}).click();
-  await expect(page.locator('#route-from')).toContainText('43.70000, 20.80000');
 
-  await tapMapCenter(page, [20.81, 43.71]);
-  await expect(page.locator('#place-card')).toBeVisible();
-  await page.keyboard.press('Escape');
-  await expect(page.locator('#place-card')).toBeHidden();
-  expect(
-    await page.evaluate(() => window.kompasDebug.map.getSource('point-selection')._data.features.length)
-  ).toBe(0);
-  await expect(page.locator('#search')).toHaveValue('place');
-  await expect(page.locator('#categories button[data-category="food"]')).toHaveAttribute('aria-pressed', 'true');
 
-  await tapMapCenter(page, [20.81, 43.71]);
-  await closeCard(page);
-  await expect(page.locator('#place-card')).toBeHidden();
-  const endpointCoordinates = (await page.evaluate(() => window.kompasDebug.endpoints)).from.coordinates;
-  expect(endpointCoordinates[0]).toBeCloseTo(20.8, 6);
-  expect(endpointCoordinates[1]).toBeCloseTo(43.7, 6);
-  await expect(page.locator('#search')).toHaveValue('place');
-});
+
+
+
 
 // ---------------------------------------------------------------------------
 // Fixed scale bar under cards, search and dock (issue #280)
@@ -2980,51 +2567,6 @@ test('Flip Escape and the screen-reader close follow the Icon Button step-back p
   });
 });
 
-test('Flip keeps a dock origin and return row when another map object replaces Peek', {
-  tag: '@phone'
-}, async ({page}) => {
-  await page.route('**/data/places.geojson', (route) => route.fulfill({json: nearbyPlaces}));
-  await withFlipViewport(page, async () => {
-    await ready(page);
-    await openFlipDock(page);
-    const order = await page.locator('.result strong').allTextContents();
-    const row = page.locator('.result', {hasText: 'Nearby place 0'});
-    await row.click();
-    const card = page.locator('#place-card');
-    const menu = page.locator('#menu-toggle');
-    const shopsButton = page.locator('#categories button[data-category="shops"]');
-    await expect(card).toHaveAttribute('data-state', 'peek');
-    await expect(page.locator('#dock-content')).toBeHidden();
-    await expect(page.locator('body')).toHaveAttribute('data-view', 'closed');
-    await expect.poll(() => page.evaluate(() => window.kompasDebug.flipDockScreen)).toBeNull();
-    await expect(page.locator('#active-category-chip')).toBeHidden();
-    await expect(page.locator('#search')).toHaveValue('Nearby');
-    // The dock is closed behind the card, so the category row is hidden but still retains its state.
-    await expect(shopsButton).toHaveAttribute('aria-pressed', 'true');
-
-    await page.locator('#card-handle').click();
-    await expect(card).toHaveAttribute('data-state', 'fullscreen');
-    await expect(page.locator('#active-category-chip')).toBeHidden();
-    await menu.click();
-    await expect(card).toHaveAttribute('data-state', 'peek');
-    await expect(page.locator('#dock-content')).toBeHidden();
-    await expect(page.locator('#active-category-chip')).toBeHidden();
-
-    // A second pick replaces the card without losing the dock origin captured on first open.
-    await tapMapCenter(page, [20.81, 43.71]);
-    await expect(card).toHaveAttribute('data-state', 'peek');
-    expect(await page.evaluate(() => window.kompasDebug.selected?.name)).not.toBe('Nearby place 0');
-
-    await closeCard(page);
-    await expect(card).toBeHidden();
-    await expect(page.locator('#dock-content')).toBeVisible();
-    await expect(page.locator('#active-category-chip')).toBeHidden();
-    await expect(page.locator('body')).toHaveAttribute('data-view', 'dock');
-    await expect(page.locator('#search')).toHaveValue('Nearby');
-    expect(await page.locator('.result strong').allTextContents()).toEqual(order);
-    await expect(row).toBeFocused();
-  });
-});
 
 test('Flip Back from Fullscreen restores the Icon Button after a card control takes focus', {
   tag: '@phone'
@@ -3052,86 +2594,7 @@ test('Flip Back from Fullscreen restores the Icon Button after a card control ta
   });
 });
 
-test('Flip passes the originating row as its return focus target', {tag: '@phone'}, async ({page}) => {
-  await page.route('**/data/places.geojson', (route) => route.fulfill({json: nearbyPlaces}));
-  await withFlipViewport(page, async () => {
-    await ready(page);
-    await openFlipDock(page);
-    const row = page.locator('.result', {hasText: 'Nearby place 0'});
-    // A programmatic activation does not move focus to the row: the selection must keep its own trigger.
-    await page.locator('#search').focus();
-    await row.evaluate(element => element.click());
-    await expect(page.locator('#place-card')).toHaveAttribute('data-state', 'peek');
-    await expect(page.locator('#menu-toggle')).toBeFocused();
 
-    await page.locator('#menu-toggle').click();
-    await expect(page.locator('#dock-content')).toBeVisible();
-    await expect(row).toBeFocused();
-  });
-});
-
-test('Flip building pick shows a Building header and keeps its outline above Peek', {
-  tag: '@phone'
-}, async ({page}) => {
-  const labels = readGeoJSON('building-labels.geojson');
-  const buildings = readGeoJSON('buildings.geojson');
-  const label = labels.features.find(
-    feature =>
-      Number.isInteger(feature.properties.footprintIndex) &&
-      buildings.features[feature.properties.footprintIndex]?.geometry.type === 'Polygon'
-  );
-  expect(label).toBeTruthy();
-  const footprintIndex = label.properties.footprintIndex;
-  delete label.properties.name;
-  label.properties['addr:street'] = 'Ulica Slobode';
-  label.properties['addr:housenumber'] = '27-29';
-  await page.route('**/data/building-labels.geojson', route =>
-    route.fulfill({json: {type: 'FeatureCollection', features: [label]}})
-  );
-
-  await withFlipViewport(page, async () => {
-    await openPoiCards(page, []);
-    let picked = null;
-    for (const zoom of [17, 18, 19]) {
-      await page.evaluate(
-        ({coordinates, zoom}) => window.kompasDebug.map.jumpTo({center: coordinates, zoom}),
-        {coordinates: label.geometry.coordinates, zoom}
-      );
-      await expect.poll(() => page.evaluate(() => window.kompasDebug.map.areTilesLoaded())).toBe(true);
-      await mapIdle(page);
-      picked = await page.evaluate(index => {
-        const map = window.kompasDebug.map;
-        const bounds = map.getCanvas().getBoundingClientRect();
-        for (let y = 70; y < bounds.height - 20; y += 3)
-          for (let x = 20; x < bounds.width - 20; x += 3) {
-            const hits = map.queryRenderedFeatures([x, y], {layers: ['buildings']});
-            if (hits.some(hit => hit.id === index)) return {x: bounds.left + x, y: bounds.top + y};
-          }
-        return null;
-      }, footprintIndex);
-      if (picked) break;
-    }
-    expect(picked).not.toBeNull();
-
-    await page.mouse.click(picked.x, picked.y);
-    const card = page.locator('#place-card');
-    await expect(card).toBeVisible();
-    await expect(card).toHaveAttribute('data-state', 'peek');
-    await expect(page.locator('#place-category')).toHaveText('Building');
-    await expect(page.locator('#place-name')).toContainText('Building');
-    expect(
-      await page.locator('#place-name').evaluate(element => getComputedStyle(element).textOverflow)
-    ).toBe('ellipsis');
-    expect(await page.evaluate(() => window.kompasDebug.map.getFilter('selected-buildings-outline'))).toEqual([
-      '==',
-      ['id'],
-      footprintIndex
-    ]);
-    const cardBox = await card.boundingBox();
-    expect(picked.y).toBeLessThan(cardBox.y - 8);
-    expect(await page.evaluate(() => document.body.dataset.flipCardState)).toBeUndefined();
-  });
-});
 
 async function openFlipDock(page) {
   await page.locator('#menu-toggle').click();
@@ -3145,6 +2608,49 @@ async function openFlipDock(page) {
 // Full-app anchors and wiring kept beside the colocated interface tests (issue #583).
 // The harness proves the component behaviour; these cases prove the real app's map and callbacks.
 // ---------------------------------------------------------------------------
+
+test('full app selection wiring keeps map taps, rows, endpoints, filters and Escape connected', {tag: '@desktop'}, async ({
+  page
+}) => {
+  await page.route('**/data/places.geojson', route => route.fulfill({json: nearbyPlaces}));
+  await ready(page);
+
+  // app.js passes the running map and directory into selectTappedFeature through installMapTaps.
+  await tapMapCenter(page, [20.8, 43.7]);
+  await expect(page.locator('#place-category')).toHaveText('Map point');
+
+  // app.js turns that selected point into a route endpoint through setRouteEndpoint.
+  await page.locator('#point-from').click();
+  const [fromLongitude, fromLatitude] = await page.evaluate(
+    () => window.kompasDebug.endpoints.from.coordinates
+  );
+  expect(fromLongitude).toBeCloseTo(20.8, 6);
+  expect(fromLatitude).toBeCloseTo(43.7, 6);
+
+  // app.js gives every result row showSearchResult as its activation callback.
+  await openMenu(page);
+  const row = page.locator('#dock-main .result', {hasText: 'Nearby place 0'});
+  await row.click();
+  await expect(page.locator('#place-name')).toHaveText('Nearby place 0');
+  expect(await page.evaluate(() => window.kompasDebug.selected)).toBe('nearby/0');
+
+  // app.js's Escape dispatcher closes the selection, not just the card's markup.
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#place-card')).toBeHidden();
+  expect(await page.evaluate(() => window.kompasDebug.selected)).toBeNull();
+
+  // app.js's filter path calls onFilterChanged, which closes a no-longer-matching selection.
+  await row.click();
+  await expect(page.locator('#place-card')).toBeVisible();
+  await page.locator('#categories').getByRole('button', {name: 'Eat & drink', exact: true}).click();
+  await expect(page.locator('#place-card')).toBeHidden();
+
+  // app.js's interface onChange calls clearRequestedPlace once the dock closes.
+  await closeMenu(page);
+  await expect
+    .poll(() => page.evaluate(() => window.kompasDebug.map.getSource('requested-place')._data.features.length))
+    .toBe(0);
+});
 
 // Old cases 587 and the map/camera halves of 337, 484 and 2070: only the real map can prove the framed point and the
 // bottom-left controls stay clear while the joined panel and floating card cover the rest of the viewport.
@@ -3248,6 +2754,7 @@ test('full app card dismissal and Flip card return keep the real dock wiring', {
     await expect(page.locator('body')).toHaveAttribute('data-view', 'dock');
     await expect(page.locator('#dock-content')).toBeVisible();
     await expect(row).toBeFocused();
+    expect(await page.evaluate(() => window.kompasDebug.selected)).toBeNull();
     await row.click();
     await cardSettled(page, 'peek');
     // Browser Back is the real card-swipe-away history path.

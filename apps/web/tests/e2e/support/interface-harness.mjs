@@ -6,11 +6,11 @@ import {readFile} from 'node:fs/promises';
 const harnessPageName = 'interface-harness.html';
 const harnessModuleName = 'interface-harness-browser.mjs';
 
-function harnessDocument(baseURL, moduleURL, appDocument) {
+function harnessDocument(moduleURL, appDocument, installerName) {
   const withoutAppScripts = appDocument.replace(/<script\b[^>]*>[\s\S]*?<\/script>/g, '');
   const installer = `<script type="module">
-    import {installInterfaceHarness} from '${moduleURL}';
-    window.installInterfaceHarness = installInterfaceHarness;
+    import {${installerName}} from '${moduleURL}';
+    window.${installerName} = ${installerName};
   </script>`;
   return withoutAppScripts.replace('</head>', `${installer}</head>`);
 }
@@ -19,22 +19,33 @@ function appBaseOf(appBase) {
   return appBase.endsWith('/') ? appBase : `${appBase}/`;
 }
 
-// One harness for every interface browser test: the committed markup and styles, real interface modules, no app.js.
-export async function openInterfaceHarness(page, appBase, options = {}) {
+// Serves the committed markup and styles with one browser installer and no app.js, MapLibre or archive. Each component
+// harness supplies its own installer name so one page cannot install two controllers at once.
+export async function openComponentHarness(page, appBase, {moduleName, pageName, installerName, options = {}}) {
   const baseURL = appBaseOf(appBase);
-  const moduleURL = new URL(harnessModuleName, baseURL).href;
-  const source = await readFile(new URL('./interface-harness-browser.mjs', import.meta.url), 'utf8');
+  const moduleURL = new URL(moduleName, baseURL).href;
+  const source = await readFile(new URL(`./${moduleName}`, import.meta.url), 'utf8');
   await page.route(moduleURL, route =>
     route.fulfill({contentType: 'text/javascript', body: source.replaceAll('__APP_BASE__', baseURL)})
   );
   const appDocument = await readFile(new URL('../../../../../dist/web/index.html', import.meta.url), 'utf8');
-  const pageURL = new URL(harnessPageName, baseURL).href;
+  const pageURL = new URL(pageName, baseURL).href;
   await page.route(pageURL, route =>
-    route.fulfill({contentType: 'text/html', body: harnessDocument(baseURL, moduleURL, appDocument)})
+    route.fulfill({contentType: 'text/html', body: harnessDocument(moduleURL, appDocument, installerName)})
   );
   await page.goto(pageURL);
-  await page.waitForFunction(() => typeof window.installInterfaceHarness === 'function');
-  await page.evaluate(values => window.installInterfaceHarness(values), options);
+  await page.waitForFunction(name => typeof window[name] === 'function', installerName);
+  await page.evaluate(({name, values}) => window[name](values), {name: installerName, values: options});
+}
+
+// One harness for every interface browser test: the committed markup and styles, real interface modules, no app.js.
+export async function openInterfaceHarness(page, appBase, options = {}) {
+  await openComponentHarness(page, appBase, {
+    moduleName: harnessModuleName,
+    pageName: harnessPageName,
+    installerName: 'installInterfaceHarness',
+    options
+  });
 }
 
 export const interfaceSnapshot = page => page.evaluate(() => window.interfaceHarness.snapshot());
