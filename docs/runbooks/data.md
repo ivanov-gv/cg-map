@@ -184,13 +184,16 @@ for a connected same-named road group's lowest way ID; the merged roads seeder r
 
 One feature is written per convertible building footprint. It keeps `entityId`, `entityVersion` and `entityPart`;
 `osm_id`, `footprintIndex` and the old address group copies are omitted. A building keeps its own `addr:housenumber`; a
-label contributes `labelPoint` and can add a number the building does not have. `labelBearing` belongs only to
-entrances. An entrance without a labelled bearing reuses `entranceBearing()` from `data/tools/building-entrances.mjs`. A
-place that is its own building becomes business tags plus `poiKind` and `iconPoint` on that building, never a second
-feature. Its retired place identity, version, kind, name and source stay in `report.poiProvenance`; `category`,
-`visibilityLevel` and address copies stay out of the feature. Business fields that need a POI are dropped and reported
-when the building has no self-POI. A building kind outside the version-5 vocabulary is reported and omitted rather than
-guessed at; the report names the exact `editor-layers.json` line whose `building` enum refuses it.
+label contributes `labelPoint` and can add a number the building does not have. When both numbers exist and differ, the
+building's value stays and `report.houseNumberConflicts` names the pair with `entityId`, `buildingNumber` and
+`labelNumber`. Entrance bearings are seeded from label entrances; buildings have no `labelBearing` in today's sources,
+though the contract allows it on them. An entrance without a labelled bearing reuses `entranceBearing()` from
+`data/tools/building-entrances.mjs`. A place that is its own building becomes business tags plus `poiKind` and
+`iconPoint` on that building, never a second feature. Its retired place identity, version, kind, name and source stay in
+`report.poiProvenance`; `category`, `visibilityLevel` and address copies stay out of the feature. Business fields that
+need a POI are dropped and reported when the building has no self-POI. A building kind outside the version-5 vocabulary
+is reported and omitted rather than guessed at; the report names the exact `editor-layers.json` line whose `building`
+enum refuses it.
 
 Every source object that does not keep a same-ID feature is named in `report.inputAccounting.entries`, with its
 `entityId`, `outcome`, the destination entity IDs in `into`, and the `reason` it has no separate output. Labels and

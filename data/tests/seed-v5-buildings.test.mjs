@@ -200,6 +200,34 @@ test('placeholder numbers and business fields without a POI are reported, not co
     item.reason === 'phone has no version-5 POI'));
 });
 
+test('a label never overwrites a building\'s own house number', () => {
+  const sources = fixtureSources();
+  buildingOf(sources.buildings.features, 'way/2').properties['addr:housenumber'] = '12A';
+
+  const {features, report} = seedBuildingsWithReport(sources, {contractsDirectory});
+
+  const building = buildingOf(features, 'way/2');
+  assert.equal(building.properties['addr:housenumber'], '12A');
+  assert.deepEqual(building.properties.labelPoint, [2.5, 0.5]);
+  assert.deepEqual(report.houseNumberConflicts, [
+    {entityId: 'way/2', buildingNumber: '12A', labelNumber: '12'}
+  ]);
+});
+
+test('an unjoinable entrance street link is reported as an entrance', () => {
+  const sources = fixtureSources();
+  const entrance = sources.entrances.features.find(feature => feature.properties.entityId === 'node/21');
+  entrance.properties['addr:streetEntityId'] = 'way/99';
+
+  const {features, report} = seedBuildingsWithReport(sources, {contractsDirectory});
+
+  assert.equal(buildingOf(features, 'node/21').properties['addr:streetEntityId'], undefined);
+  const linkFailures = report.unconverted
+    .filter(item => /addr:streetEntityId does not name/.test(item.reason))
+    .map(item => [item.type, item.entityId]);
+  assert.deepEqual(linkFailures, [['building', 'way/6'], ['entrance', 'node/21']]);
+});
+
 test('an entrance without a stored bearing reuses today\'s build function', () => {
   const {features, report} = seed();
   const sourceBuilding = fixtureSources().buildings.features[0];

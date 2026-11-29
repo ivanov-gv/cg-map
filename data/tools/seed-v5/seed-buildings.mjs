@@ -125,14 +125,14 @@ function buildStreetIds(sources) {
 
 // Today's join already names the connected group's lowest way ID. Its local identity is the same UUID v5 the roads
 // seeder writes for that street, so no name-derived copy is needed.
-function withStreetLink(target, source, roadIds, report) {
+function withStreetLink(target, source, roadIds, report, sourceType) {
   const representative = source['addr:streetEntityId'];
   if (representative === undefined) return;
   const members = source['addr:streetEntityIds'];
   const isJoinable = /^way\/[1-9][0-9]*$/.test(representative) && roadIds.has(representative) &&
     (!Array.isArray(members) || members.includes(representative));
   if (!isJoinable) {
-    recordUnconverted(report, 'building', source, 'addr:streetEntityId does not name a published road way');
+    recordUnconverted(report, sourceType, source, 'addr:streetEntityId does not name a published road way');
     recordDropped(report, 'addr:streetEntityId');
     delete target.properties['addr:streetEntityId'];
     return;
@@ -214,8 +214,17 @@ function mergeLabel(target, sourceBuilding, label, rings, rules, report) {
     recordUnconverted(report, 'building', sourceBuilding.properties, reason);
   }
   const number = label.properties['addr:housenumber'];
+  const buildingNumber = target.properties['addr:housenumber'];
   if (number !== undefined) {
-    if (target.properties.nohousenumber !== undefined) {
+    if (buildingNumber !== undefined) {
+      if (buildingNumber !== number) {
+        report.houseNumberConflicts.push({
+          entityId: target.properties.entityId,
+          buildingNumber,
+          labelNumber: number
+        });
+      }
+    } else if (target.properties.nohousenumber !== undefined) {
       const reason = 'label number conflicts with nohousenumber';
       refusals.push(reason);
       recordUnconverted(report, 'building', sourceBuilding.properties, reason);
@@ -293,7 +302,7 @@ function seedBuildingFeatures(sources, context) {
       continue;
     }
     target.properties.building = properties.building;
-    withStreetLink(target, properties, roadIds, report);
+    withStreetLink(target, properties, roadIds, report, 'building');
     const label = labels.get(properties.entityId);
     const labelResult = mergeLabel(target, source, label, rings, rules, report);
     if (label && labelResult) recordLabelMerge(report, label, properties.entityId, labelResult, accountedLabels);
@@ -336,7 +345,7 @@ function seedEntranceFeatures(sources, context) {
       !identityFields.has(name) && name !== 'buildingEntityId' && !droppedFields.has(name));
     copyFields(target.properties, properties, copiedNames, rules, report, 'entrance');
     for (const field of Object.keys(properties).filter(name => droppedFields.has(name))) recordDropped(report, field);
-    withStreetLink(target, properties, roadIds, report);
+    withStreetLink(target, properties, roadIds, report, 'entrance');
 
     const storedBearing = bearings.get(properties.entityId);
     let bearing = storedBearing;
@@ -379,6 +388,7 @@ function emptyReport(sources) {
     droppedFields: {},
     streetLinks: {},
     poiProvenance: {},
+    houseNumberConflicts: [],
     bearingsFromBuild: []
   };
 }
