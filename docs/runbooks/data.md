@@ -129,6 +129,43 @@ functions, not npm package exports, because the helper needs the local pinned Py
 scratch until a reviewed later step moves it into the version-5 surface; #572 removes the ridge, slope and derivation
 sources.
 
+## Version-5 buildings seed
+
+Issue #516 seeds version 5 once from the reviewed sources; it does not refresh data, edit `data/sources`, change the
+released bundle, or change the contracts. Run the Node CLI with an output directory outside `data/sources`:
+
+```sh
+node data/tools/seed-v5/seed-buildings.mjs \
+  --source-directory data/sources \
+  --output-directory .build/scratch/v5-buildings \
+  --contracts-directory packages/contracts
+```
+
+When the version-5 roads seeder output is available, add `--seeded-roads-directory <roads-output-directory>` so street
+links are checked against the street objects that seeder writes. Without it, the CLI checks links against the local IDs
+derived from today's published `roads.geojson` ways. `data/tools/seed-v5/street-identity.mjs` is the one UUID v5 rule
+for a connected same-named road group's lowest way ID; the roads seeder should import that module instead of keeping a
+copy while its branch is unmerged.
+
+One feature is written per convertible building footprint. It keeps `entityId`, `entityVersion` and `entityPart`;
+`osm_id`, `footprintIndex` and the old address group copies are omitted. A building keeps its own `addr:housenumber`; a
+label contributes `labelPoint` and can add a number the building does not have. `labelBearing` belongs only to
+entrances. An entrance without a labelled bearing reuses `entranceBearing()` from `data/tools/building-entrances.mjs`. A
+place that is its own building becomes business tags plus `poiKind` and `iconPoint` on that building, never a second
+feature. Its retired place identity, version, kind, name and source stay in `report.poiProvenance`; `category`,
+`visibilityLevel` and address copies stay out of the feature. Business fields that need a POI are dropped and reported
+when the building has no self-POI. A building kind outside the version-5 vocabulary is reported and omitted rather than
+guessed at.
+
+The CLI loads `bundleRules['5'].layers['buildings.geojson']` from `editor-layers.json` through
+`data/tools/contracts.mjs`. Validation checks source identity, allowed fields and values, geometry kinds, stored point
+containment, entrance-on-outline distance, and links to buildings and streets. Numeric bounds come from the pending
+contract, not a copy in the tool, so a changed rule set changes the check. The output directory receives
+`buildings.geojson` and `seed-v5-buildings-report.json`, with input hashes, counts, dropped fields, street links, POI
+provenance, rebuilt bearings, every unconverted item and its reason, and the contract validation result. Output stays in
+scratch until a reviewed later step moves it into the version-5 bundle; #572 removes the superseded entrance, label and
+self-POI sources.
+
 ## Archive layers
 
 `make -C data build-data` encodes one vector layer per published source. `data/tools/tile-layers.mjs` is the single

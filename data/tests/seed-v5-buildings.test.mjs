@@ -1,0 +1,261 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {execFileSync} from 'node:child_process';
+import {createHash} from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {entranceBearing} from '../tools/building-entrances.mjs';
+import {validateBuildingFeatures} from '../tools/seed-v5/buildings-validation.mjs';
+import {seedBuildingsWithReport} from '../tools/seed-v5/seed-buildings.mjs';
+import {localStreetEntityId} from '../tools/seed-v5/street-identity.mjs';
+
+const repositoryRoot = fileURLToPath(new URL('../../', import.meta.url));
+const contractsDirectory = path.join(repositoryRoot, 'packages/contracts');
+const fixturesDirectory = path.join(repositoryRoot, 'data/tests/fixtures/seed-v5-buildings');
+const cliPath = path.join(repositoryRoot, 'data/tools/seed-v5/seed-buildings.mjs');
+const scratchDirectory = path.join(repositoryRoot, '.build/scratch');
+
+function readFixture(filename) {
+  return JSON.parse(fs.readFileSync(path.join(fixturesDirectory, filename), 'utf8'));
+}
+
+function fixtureSources() {
+  return {
+    buildings: readFixture('buildings.geojson'),
+    entrances: readFixture('building-entrances.geojson'),
+    labels: readFixture('building-labels.geojson'),
+    places: readFixture('places.geojson'),
+    roads: readFixture('roads.geojson'),
+    seededRoads: seededRoads()
+  };
+}
+
+function seededRoads() {
+  const entityIds = ['way/10', 'way/11'].map(localStreetEntityId);
+  return {
+    type: 'FeatureCollection',
+    entitySchemaVersion: 1,
+    features: entityIds.map(entityId => ({
+      type: 'Feature',
+      properties: {entityId, entityVersion: `sha256:${'a'.repeat(64)}`, kind: 'street', name: 'Old Name'},
+      geometry: null
+    }))
+  };
+}
+
+function seed() {
+  return seedBuildingsWithReport(fixtureSources(), {contractsDirectory});
+}
+
+function buildingOf(features, entityId) {
+  return features.find(feature => feature.properties.entityId === entityId);
+}
+
+function hashFile(filename) {
+  return createHash('sha256').update(fs.readFileSync(filename)).digest('hex');
+}
+
+test('one building feature per convertible footprint keeps its stored label and address link', () => {
+  const {features, report} = seed();
+
+  assert.deepEqual(report.outputs.byKind, {building: 5, entrance: 2});
+  assert.equal(report.outputs.buildingsWithLabels, 4);
+  assert.equal(report.outputs.buildingsWithNumbers, 3);
+  const cafe = buildingOf(features, 'way/1');
+  assert.deepEqual(cafe.properties.labelPoint, [0.5, 0.5]);
+  assert.deepEqual(cafe.properties.iconPoint, [0.4, 0.4]);
+  assert.equal(cafe.properties['addr:streetEntityId'], localStreetEntityId('way/10'));
+  assert.equal(cafe.properties['addr:housenumber'], '5');
+  assert.deepEqual(buildingOf(features, 'way/2').properties.labelPoint, [2.5, 0.5]);
+  assert.equal(buildingOf(features, 'way/2').properties['addr:housenumber'], '12');
+  assert.equal(buildingOf(features, 'way/3').properties.labelPoint, undefined);
+  assert.equal(buildingOf(features, 'way/6').properties['addr:streetEntityId'], undefined);
+});
+
+test('links name the same street object the roads seeder writes and keep source identities', () => {
+  const {features, report} = seed();
+  const streetIds = new Set(seededRoads().features.map(feature => feature.properties.entityId));
+
+  for (const feature of features) {
+    const streetId = feature.properties['addr:streetEntityId'];
+    if (streetId !== undefined) assert.ok(streetIds.has(streetId));
+    for (const field of ['osm_id', 'footprintIndex', 'addr:street', 'addr:streetEntityIds', 'id', 'category']) {
+      assert.equal(Object.hasOwn(feature.properties, field), false, `${field} survived on ${feature.properties.entityId}`);
+    }
+  }
+  assert.deepEqual({
+    entityId: buildingOf(features, 'way/1').properties.entityId,
+    version: buildingOf(features, 'way/1').properties.entityVersion
+  }, {entityId: 'way/1', version: 2});
+  assert.equal(buildingOf(features, 'node/22').properties.buildingEntityId, 'way/1');
+  assert.equal(report.streetLinks[localStreetEntityId('way/10')].representativeWayId, 'way/10');
+});
+
+test('a building POI becomes business tags and a stored icon point on one feature', () => {
+  const {features, report} = seed();
+  const cafe = buildingOf(features, 'way/1');
+
+  assert.equal(cafe.properties.poiKind, 'cafe');
+  assert.equal(cafe.properties.phone, '+381 20 123 456');
+  assert.equal(cafe.properties.opening_hours, 'Mo-Fr 08:00-16:00');
+  for (const field of ['category', 'visibilityLevel', 'addr:street']) {
+    assert.equal(Object.hasOwn(report.poiProvenance['way/1'], field), false);
+  }
+  assert.deepEqual(report.poiProvenance['way/1'], {
+    entityId: 'way/1', entityVersion: 3, kind: 'cafe', name: 'Cafe House', source: 'OpenStreetMap'
+  });
+  assert.equal(features.filter(feature => feature.properties.entityId === 'way/1').length, 1);
+});
+
+test('placeholder numbers and business fields without a POI are reported, not copied', () => {
+  const sources = fixtureSources();
+  const label = sources.labels.features.find(feature => feature.properties.entityId === 'way/2');
+  label.properties['addr:housenumber'] = 'B.B.';
+  buildingOf(sources.buildings.features, 'way/3').properties.phone = '+381 20 000 000';
+
+  const {features, report} = seedBuildingsWithReport(sources, {contractsDirectory});
+
+  assert.equal(buildingOf(features, 'way/2').properties['addr:housenumber'], undefined);
+  assert.equal(buildingOf(features, 'way/3').properties.phone, undefined);
+  assert.ok(report.unconverted.some(item => item.entityId === 'way/2' &&
+    /label house number is not a version-5 value/.test(item.reason)));
+  assert.ok(report.unconverted.some(item => item.entityId === 'way/3' &&
+    item.reason === 'phone has no version-5 POI'));
+});
+
+test('an entrance without a stored bearing reuses today\'s build function', () => {
+  const {features, report} = seed();
+  const sourceBuilding = fixtureSources().buildings.features[0];
+
+  assert.equal(buildingOf(features, 'node/22').properties.labelBearing, 0);
+  assert.equal(buildingOf(features, 'node/22').properties.labelBearing,
+    entranceBearing([0.5, 0], sourceBuilding.geometry));
+  assert.equal(buildingOf(features, 'node/21').properties.labelBearing, 90);
+  assert.deepEqual(report.bearingsFromBuild, ['node/22']);
+});
+
+test('every unconverted building, entrance and POI is reported by name with a reason', () => {
+  const {report} = seed();
+  const reasons = new Map(report.unconverted.map(item => [`${item.type}:${item.entityId}`, item.reason]));
+
+  assert.match(reasons.get('building:way/4'), /building kind/);
+  assert.match(reasons.get('building:way/3'), /labelPoint lies outside/);
+  assert.match(reasons.get('building:way/6'), /addr:streetEntityId does not name/);
+  assert.equal(reasons.get('entrance:node/23'), 'buildingEntityId has no building in buildings.geojson');
+  assert.equal(reasons.get('poi:way/4'), 'no convertible building in buildings.geojson');
+  assert.equal(reasons.get('poi:way/5'), 'iconPoint lies outside the building');
+  assert.ok(report.unconverted.every(item => item.name && item.entityId && item.reason));
+  assert.equal(report.unconverted.length, Object.values(report.unconvertedByReason)
+    .reduce((total, count) => total + count, 0));
+});
+
+test('validation refuses properties the version-5 buildings rules do not allow', () => {
+  const {features} = seed();
+  const rules = JSON.parse(fs.readFileSync(path.join(contractsDirectory, 'editor-layers.json'), 'utf8'))
+    .bundleRules['5'].layers['buildings.geojson'];
+  const options = {contractsDirectory, rules,
+    streetEntityIds: new Set(Object.keys(seed().report.streetLinks))};
+  const withCopy = structuredClone(features);
+  withCopy[0].properties.osm_id = 'way/1';
+  assert.throws(() => validateBuildingFeatures(withCopy, options), /osm_id is not in the version-5 buildings rules/);
+
+  const withoutPoint = structuredClone(features);
+  delete withoutPoint[0].properties.iconPoint;
+  assert.throws(() => validateBuildingFeatures(withoutPoint, options), /iconPoint is required/);
+
+  const badBearing = structuredClone(features);
+  badBearing.find(feature => feature.properties.entityId === 'node/21').properties.labelBearing = 360;
+  assert.throws(() => validateBuildingFeatures(badBearing, options), /invalid labelBearing/);
+
+  const placeholderNumber = structuredClone(features);
+  placeholderNumber.find(feature => feature.properties.entityId === 'way/2').properties['addr:housenumber'] = 'B.B.';
+  assert.throws(() => validateBuildingFeatures(placeholderNumber, options), /invalid addr:housenumber/);
+});
+
+test('validation refuses stored points and entrances outside their building', () => {
+  const {features, report} = seed();
+  const options = {contractsDirectory, streetEntityIds: new Set(Object.keys(report.streetLinks))};
+
+  const badLabel = structuredClone(features);
+  badLabel[0].properties.labelPoint = [20, 20];
+  assert.throws(() => validateBuildingFeatures(badLabel, options), /labelPoint is not inside the building/);
+
+  const badIcon = structuredClone(features);
+  badIcon.find(feature => feature.properties.entityId === 'way/1').properties.iconPoint = [20, 20];
+  assert.throws(() => validateBuildingFeatures(badIcon, options), /iconPoint is not inside the building/);
+
+  const badEntrance = structuredClone(features);
+  badEntrance.find(feature => feature.properties.entityId === 'node/21').geometry.coordinates = [2.5, 0.5];
+  assert.throws(() => validateBuildingFeatures(badEntrance, options), /entrance is not on its building outline/);
+});
+
+test('validation refuses links to objects the named file does not hold', () => {
+  const {features, report} = seed();
+  const options = {contractsDirectory, streetEntityIds: new Set(Object.keys(report.streetLinks))};
+
+  const badStreet = structuredClone(features);
+  badStreet[0].properties['addr:streetEntityId'] = localStreetEntityId('way/999');
+  assert.throws(() => validateBuildingFeatures(badStreet, options), /has no street in roads.geojson/);
+
+  const badBuilding = structuredClone(features);
+  badBuilding.find(feature => feature.properties.entityId === 'node/21').properties.buildingEntityId = 'way/404';
+  assert.throws(() => validateBuildingFeatures(badBuilding, options), /has no building in buildings.geojson/);
+});
+
+test('the checks follow the pending contract rule set, not a copy of its numbers', t => {
+  const directory = path.join(scratchDirectory, 'buildings-modified-contracts');
+  fs.mkdirSync(directory, {recursive: true});
+  t.after(() => fs.rmSync(directory, {recursive: true, force: true}));
+  for (const filename of ['editor-layers.json', 'entity-identity.schema.json', 'source-entities.schema.json']) {
+    fs.copyFileSync(path.join(contractsDirectory, filename), path.join(directory, filename));
+  }
+  const layers = JSON.parse(fs.readFileSync(path.join(directory, 'editor-layers.json'), 'utf8'));
+  layers.bundleRules['5'].layers['buildings.geojson'].properties.labelBearing.exclusiveMaximum = 80;
+  fs.writeFileSync(path.join(directory, 'editor-layers.json'), JSON.stringify(layers));
+
+  const {features, report} = seed();
+  const bearing = features.find(feature => feature.properties.entityId === 'node/21').properties.labelBearing;
+  const options = {contractsDirectory: directory, streetEntityIds: new Set(Object.keys(report.streetLinks))};
+
+  assert.notEqual(bearing, undefined);
+  assert.throws(() => validateBuildingFeatures(features, options), /invalid labelBearing/);
+});
+
+test('the CLI writes one buildings file and a report to the directory it is given', t => {
+  const outputDirectory = path.join(scratchDirectory, 'buildings-cli');
+  const seededRoadsDirectory = path.join(scratchDirectory, 'buildings-seeded-roads');
+  fs.mkdirSync(seededRoadsDirectory, {recursive: true});
+  fs.writeFileSync(path.join(seededRoadsDirectory, 'roads.geojson'), JSON.stringify(seededRoads()));
+  t.after(() => {
+    fs.rmSync(outputDirectory, {recursive: true, force: true});
+    fs.rmSync(seededRoadsDirectory, {recursive: true, force: true});
+  });
+  const sourceHashes = fs.readdirSync(fixturesDirectory).map(filename =>
+    hashFile(path.join(fixturesDirectory, filename)));
+
+  execFileSync('node', [cliPath, '--source-directory', fixturesDirectory, '--output-directory', outputDirectory,
+    '--contracts-directory', contractsDirectory, '--seeded-roads-directory', seededRoadsDirectory], {encoding: 'utf8'});
+
+  assert.deepEqual(fs.readdirSync(outputDirectory).sort(), ['buildings.geojson', 'seed-v5-buildings-report.json']);
+  const buildings = JSON.parse(fs.readFileSync(path.join(outputDirectory, 'buildings.geojson'), 'utf8'));
+  assert.equal(buildings.features.length, 7);
+  assert.ok(buildings.features.some(feature => feature.properties.poiKind === 'cafe'));
+  assert.deepEqual(fs.readdirSync(fixturesDirectory).map(filename =>
+    hashFile(path.join(fixturesDirectory, filename))), sourceHashes);
+  assert.throws(() => execFileSync('node', [cliPath, '--source-directory', fixturesDirectory,
+    '--output-directory', path.join(repositoryRoot, 'data/sources'), '--contracts-directory', contractsDirectory],
+  {encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe']}), /outputDirectory must never write into data\/sources/);
+});
+
+test('the CLI refuses a symlink into data/sources', t => {
+  const linkPath = path.join(scratchDirectory, 'buildings-sources-link');
+  fs.mkdirSync(scratchDirectory, {recursive: true});
+  if (fs.existsSync(linkPath)) fs.unlinkSync(linkPath);
+  fs.symlinkSync(path.join(repositoryRoot, 'data/sources'), linkPath, 'dir');
+  t.after(() => fs.unlinkSync(linkPath));
+
+  assert.throws(() => execFileSync('node', [cliPath, '--source-directory', fixturesDirectory,
+    '--output-directory', path.join(linkPath, 'nested'), '--contracts-directory', contractsDirectory],
+  {encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe']}), /outputDirectory must never write into data\/sources/);
+});

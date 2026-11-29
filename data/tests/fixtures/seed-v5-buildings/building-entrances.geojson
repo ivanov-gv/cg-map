@@ -1,0 +1,43 @@
+{
+  "entitySchemaVersion": 1,
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "id": "node/21",
+      "properties": {
+        "entityId": "node/21",
+        "entityVersion": 1,
+        "kind": "entrance",
+        "entrance": "main",
+        "ref": "A",
+        "buildingEntityId": "way/2"
+      },
+      "geometry": {"type": "Point", "coordinates": [2, 0.5]}
+    },
+    {
+      "type": "Feature",
+      "id": "node/22",
+      "properties": {
+        "entityId": "node/22",
+        "entityVersion": 2,
+        "kind": "entrance",
+        "entrance": "yes",
+        "buildingEntityId": "way/1"
+      },
+      "geometry": {"type": "Point", "coordinates": [0.5, 0]}
+    },
+    {
+      "type": "Feature",
+      "id": "node/23",
+      "properties": {
+        "entityId": "node/23",
+        "entityVersion": 1,
+        "kind": "entrance",
+        "entrance": "yes",
+        "buildingEntityId": "way/404"
+      },
+      "geometry": {"type": "Point", "coordinates": [12, 0.5]}
+    }
+  ]
+}
