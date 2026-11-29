@@ -97,6 +97,8 @@ test('links name the same street object the roads seeder writes and keep source 
 test('roads and buildings seeders share the one street identity function', () => {
   assert.equal(roadsShared.localStreetEntityId, localStreetEntityId);
   assert.equal(roadsShared.localStreetEntityId('way/10'), localStreetEntityId('way/10'));
+  assert.equal(roadsShared.compareEntityIds('way/10', 'way/9'), 1);
+  assert.equal(roadsShared.foldName(' Old   Name '), 'old name');
 });
 
 test('input accounting names every source object that has no same-ID output', () => {
