@@ -8,6 +8,7 @@ import {fileURLToPath} from 'node:url';
 import {entranceBearing} from '../tools/building-entrances.mjs';
 import * as buildingsValidation from '../tools/seed-v5/buildings-validation.mjs';
 import {validateBuildingFeatures} from '../tools/seed-v5/buildings-validation.mjs';
+import {valueAllowedByRule} from '../tools/v5/checks.mjs';
 import * as roadsShared from '../tools/seed-v5/roads-shared.mjs';
 import {seedBuildingsWithReport} from '../tools/seed-v5/seed-buildings.mjs';
 import {localStreetEntityId} from '../tools/seed-v5/street-identity.mjs';
@@ -58,6 +59,15 @@ function buildingOf(features, entityId) {
 
 function hashFile(filename) {
   return createHash('sha256').update(fs.readFileSync(filename)).digest('hex');
+}
+
+// A shared-rule failure is now a named report problem, not an exception. Require one exact rule hit so the check
+// cannot pass by moving the failure into another rule or by dropping it from the report.
+function assertAuditProblem(result, pattern) {
+  assert.equal(result.status, 'problems');
+  const messages = result.audit.problems.map(problem => problem.message);
+  const hits = messages.filter(message => pattern.test(message));
+  assert.equal(hits.length, 1, `expected one ${pattern} problem, got ${JSON.stringify(messages)}`);
 }
 
 test('one building feature per convertible footprint keeps its stored label and address link', () => {
@@ -324,7 +334,7 @@ test('every unconverted building, entrance and POI is reported by name with a re
     .reduce((total, count) => total + count, 0));
 });
 
-test('validation refuses properties the version-5 buildings rules do not allow', () => {
+test('validation reports properties the version-5 buildings rules do not allow', () => {
   const {features} = seed();
   const rules = JSON.parse(fs.readFileSync(path.join(contractsDirectory, 'editor-layers.json'), 'utf8'))
     .bundleRules['5'].layers['buildings.geojson'];
@@ -332,49 +342,62 @@ test('validation refuses properties the version-5 buildings rules do not allow',
     streetEntityIds: new Set(Object.keys(seed().report.streetLinks))};
   const withCopy = structuredClone(features);
   withCopy[0].properties.osm_id = 'way/1';
-  assert.throws(() => validateBuildingFeatures(withCopy, options), /osm_id is not in the version-5 buildings rules/);
+  const copyProblems = validateBuildingFeatures(withCopy, options);
+  assertAuditProblem(copyProblems, /version-5 buildings\.geojson way\/1: osm_id is not a version-5 buildings\.geojson field$/);
+  assertAuditProblem(copyProblems, /version-5 buildings\.geojson way\/1: osm_id copies entityId$/);
 
   const withoutPoint = structuredClone(features);
   delete withoutPoint[0].properties.iconPoint;
-  assert.throws(() => validateBuildingFeatures(withoutPoint, options), /iconPoint is required/);
+  assertAuditProblem(validateBuildingFeatures(withoutPoint, options),
+    /version-5 buildings\.geojson way\/1: iconPoint is required with a stated poiKind$/);
 
   const badBearing = structuredClone(features);
   badBearing.find(feature => feature.properties.entityId === 'node/21').properties.labelBearing = 360;
-  assert.throws(() => validateBuildingFeatures(badBearing, options), /invalid labelBearing/);
+  assertAuditProblem(validateBuildingFeatures(badBearing, options),
+    /version-5 buildings\.geojson node\/21: invalid labelBearing: at or above maximum$/);
 
-  const placeholderNumber = structuredClone(features);
-  placeholderNumber.find(feature => feature.properties.entityId === 'way/2').properties['addr:housenumber'] = 'B.B.';
-  assert.throws(() => validateBuildingFeatures(placeholderNumber, options), /invalid addr:housenumber/);
+  // The shared contract allows this placeholder; the seed's stricter case-fold is the only rule that refuses it.
+  const houseNumberRule = rules.properties['addr:housenumber'];
+  assert.equal(valueAllowedByRule('B.B.', houseNumberRule), true);
+  assert.equal(buildingsValidation.isAllowedValue('B.B.', houseNumberRule), false);
 });
 
-test('validation refuses stored points and entrances outside their building', () => {
+test('validation reports stored points and entrances outside their building', () => {
   const {features, report} = seed();
   const options = {contractsDirectory, streetEntityIds: new Set(Object.keys(report.streetLinks))};
 
   const badLabel = structuredClone(features);
   badLabel[0].properties.labelPoint = [20, 20];
-  assert.throws(() => validateBuildingFeatures(badLabel, options), /labelPoint is not inside the building/);
+  assertAuditProblem(validateBuildingFeatures(badLabel, options),
+    /version-5 buildings\.geojson way\/1: labelPoint is outside the building$/);
 
   const badIcon = structuredClone(features);
   badIcon.find(feature => feature.properties.entityId === 'way/1').properties.iconPoint = [20, 20];
-  assert.throws(() => validateBuildingFeatures(badIcon, options), /iconPoint is not inside the building/);
+  assertAuditProblem(validateBuildingFeatures(badIcon, options),
+    /version-5 buildings\.geojson way\/1: iconPoint is outside the building$/);
 
   const badEntrance = structuredClone(features);
   badEntrance.find(feature => feature.properties.entityId === 'node/21').geometry.coordinates = [2.5, 0.5];
-  assert.throws(() => validateBuildingFeatures(badEntrance, options), /entrance is not on its building outline/);
+  assertAuditProblem(validateBuildingFeatures(badEntrance, options),
+    /version-5 buildings\.geojson node\/21: an entrance must lie on its building outline$/);
 });
 
-test('validation refuses links to objects the named file does not hold', () => {
+test('validation reports links to objects the named file does not hold', () => {
   const {features, report} = seed();
   const options = {contractsDirectory, streetEntityIds: new Set(Object.keys(report.streetLinks))};
 
   const badStreet = structuredClone(features);
   badStreet[0].properties['addr:streetEntityId'] = localStreetEntityId('node/90000001', 'missing street');
-  assert.throws(() => validateBuildingFeatures(badStreet, options), /has no street in roads.geojson/);
+  assertAuditProblem(validateBuildingFeatures(badStreet, options),
+    /version-5 buildings\.geojson way\/1: unresolved addr:streetEntityId .* in roads\.geojson$/);
 
   const badBuilding = structuredClone(features);
   badBuilding.find(feature => feature.properties.entityId === 'node/21').properties.buildingEntityId = 'way/404';
-  assert.throws(() => validateBuildingFeatures(badBuilding, options), /has no building in buildings.geojson/);
+  const buildingProblems = validateBuildingFeatures(badBuilding, options);
+  assertAuditProblem(buildingProblems,
+    /version-5 buildings\.geojson node\/21: unresolved buildingEntityId way\/404 in buildings\.geojson$/);
+  assertAuditProblem(buildingProblems,
+    /version-5 buildings\.geojson node\/21: buildingEntityId way\/404 is not a building$/);
 });
 
 test('the checks follow the pending contract rule set, not a copy of its numbers', t => {
@@ -393,7 +416,8 @@ test('the checks follow the pending contract rule set, not a copy of its numbers
   const options = {contractsDirectory: directory, streetEntityIds: new Set(Object.keys(report.streetLinks))};
 
   assert.notEqual(bearing, undefined);
-  assert.throws(() => validateBuildingFeatures(features, options), /invalid labelBearing/);
+  assertAuditProblem(validateBuildingFeatures(features, options),
+    /version-5 buildings\.geojson node\/21: invalid labelBearing: at or above maximum$/);
 });
 
 test('the CLI writes one buildings file and a report to the directory it is given', t => {

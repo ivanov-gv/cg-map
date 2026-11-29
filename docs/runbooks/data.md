@@ -263,7 +263,9 @@ Municipalities keep their OSM identity and stored `labelPoint`; neighbour countr
 `context-countries.geojson`; the sea keeps `derived:ocean` and absorbs `derived:unassigned-water-1`. Those sources may
 overlap along a reviewed border, so `data/tools/seed-v5/surface.py` clips frame owners in order, then nodes every frame
 boundary with `unary_union`/`polygonize` and rebuilds each owner from the resulting cells. That makes shared edges
-identical on both sides. The proof calls `check_pairwise_intersections` and `check_coverage` from
+identical on both sides. Where a computed intersection vertex forms a hairpin with an adjacent shared source vertex, the
+seeder drops that source vertex from every owner that stores it and keeps the computed vertex: no other vertex moves and
+the union stays unchanged. The proof calls `check_pairwise_intersections` and `check_coverage` from
 `data/tools/shared_edge_checks.py`, compares the union with the unreconciled frame sources and checks that no stored
 segment has more than two owners or a repeated owner on one side. Intersection vertices keep their computed precision:
 rounding shared vertices apart would reopen gaps, unlike the shade containment case above.
@@ -304,15 +306,31 @@ PATH=$HOME/.cache/cg-map/venv/bin:$PATH \
 one reached through a symlink. It writes `settlements.geojson`, `relief.geojson`, `canyon-rims.geojson`,
 `transport-stops.geojson` and `seed-v5-merged-report.json` into the scratch directory. The report records input and
 output counts by kind, omitted settlements with their lost facts, summit-POI address links, warnings for unsupported POI
-facts and canyon rims still written with a missing fact, relief findings, river links, summit-POI match counts and the
-contract-validation result. The CLI prints the entity ID and stored name of every unconverted feature, plus the report
-path, so an operator can see what was left out without opening the JSON. The four files are checked against
-`bundleRules["5"]` in `packages/contracts/editor-layers.json` before anything is written.
+facts and canyon rims still written without a river link, applied owner decisions, relief findings, river links,
+summit-POI match counts and the contract-validation result. The CLI prints the entity ID and stored name of every
+unconverted feature, the entity ID, outcome and settlement target of each applied owner decision, and the report path.
+The four files are checked against `bundleRules["5"]` in `packages/contracts/editor-layers.json` before anything is
+written.
 
-Settlement points and areas share one file. A settlement keeps its name, `place`, population, source, identity and
-version; `rank`, `municipality`, `wikidata`, `capital` and `admin_level` are not version-5 fields. An area keeps only
-its identity, version, geometry and `settlementEntityId`: a required link to an existing point. An area without that
-link, or with a link no point carries, is omitted and reported rather than given an invented identity.
+Settlement points and areas share one file. The reviewed `data/sources/settlement-decisions.json` ledger records the
+owner, decision date, source issue and reason for each area; the shared `owner-decisions.mjs` loader also validates the
+road-node ledger. Its 14 `new-settlement-point` decisions copy the area's name and the agreed `place`, then link the
+area to that point. The point uses Shapely `representative_point()`, the same interior anchor used by
+`data/tools/osm_extract/places.py`; the seeder keeps six-decimal coordinates only when the rounded point remains inside
+the polygon, otherwise it keeps the exact interior coordinate. A fixed namespace and the area's `entityId` produce its
+deterministic `local:<uuid>` UUID v5 in `settlement-identity.mjs`. The new point has no population or other inferred
+fact; the seeder sets its `source` to `OpenStreetMap`, while the existing contract requires a source value. The
+Perajkovići decision links existing point `node/7067480402` (Perjakovići) instead of creating another point. All 15
+decisions are listed in `appliedOwnerDecisions` in the report. A decision for an area missing from its source or a
+reviewed link to a missing point fails the seed. Without a reviewed decision, an area with a missing or dangling source
+link is omitted and reported. The current source snapshot has 257 areas, all 257 are written, and none remain
+unconverted.
+
+An existing settlement point keeps its source name, `place`, population when sourced, source, identity and version;
+`rank`, `municipality`, `wikidata`, `capital` and `admin_level` are not version-5 fields. An area keeps only its
+identity, version, `kind`, geometry and `settlementEntityId`: a required link to an existing point. Without a reviewed
+decision, an area with no `settlementEntityId` or with a link that does not resolve to an existing point is omitted and
+reported rather than given an invented identity.
 
 Relief merges contours and summits. A contour keeps `elevation` and its derived identity; `index` becomes a style rule.
 A summit keeps `ele` only when OSM states one, and drops `demElevation`, `heightCheck`, `mismatch`, `mismatchReasons`,
@@ -329,11 +347,63 @@ settlement, or municipality outside settlements, against the shared street ident
 appears in `report.addressLinks.unlinked` with its entity ID, street name and reason; no nearby street is guessed.
 
 Canyon rims keep their measured height, bank, method and identity, but replace the `river` text with a `riverEntityId`:
-the nearest same-named `kind=river` line in `water.geojson`, measured in local metres from the rim vertices and
-tie-broken by lowest entity ID. Only river lines are valid link targets. An unnamed or unmatched river is reported as a
-warning and its rim is written without a link. Transport stops keep their identity, coordinates, `name`, `name:en` and
-`stopId`; derived `lines`, `side` and the copied `Feature.id` are dropped. Focused fixture tests live in
-`data/tests/seed-v5-merged.test.mjs` and run with the rest of data's checks.
+the nearest same-named river, stream or canal line in `water.geojson`, measured in local metres from the rim vertices
+and tie-broken by lowest entity ID. Only river, stream and canal lines are valid link targets. An unnamed or unmatched
+river is reported as a warning and its rim is written without a link. Transport stops keep their identity, coordinates,
+`name`, `name:en` and `stopId`; derived `lines`, `side` and the copied `Feature.id` are dropped. Focused fixture tests
+live in `data/tests/seed-v5-merged.test.mjs` and run with the rest of data's checks.
+
+## Version-5 checks and changeset imports
+
+Version 5 is still pending: these tools read and write a reviewed pending directory, never today's `data/sources` or the
+version-3 bundle. Check all twelve files named by `bundleRules["5"]` in
+[`editor-layers.json`](../../packages/contracts/editor-layers.json) from the repository root:
+
+```sh
+PATH=$HOME/.cache/cg-map/venv/bin:$PATH \
+  node data/tools/v5/checks.mjs .build/scratch/v5-pending \
+  --contracts-directory packages/contracts
+```
+
+The pinned interpreter is needed for the relief pass, which reuses `relief-checks.py`; the other rules are structural.
+The CLI requires every version-5 file and prints one named problem per failed file check. The library entry point
+`checkVersion5Files(files, {contractsDirectory, python})` returns the same problem strings for a supplied file map;
+`{requireAllFiles: true}` adds the missing-file checks used by the CLI. The rule definitions stay in
+[`editor-layers.json`](../../packages/contracts/editor-layers.json) and the within-file, identity, link and derived-fact
+rules in the [shared contracts README](../../packages/contracts/README.md). The surface and buildings seeders call
+`checkVersion5Layer` from the same module and record every problem from that audit in their reports; the CLI stays the
+publication gate and stops at the first problem in each file. They call the same exact-decimal geometry helpers, so a
+seed cannot pass on a looser copy of a rule. Those rules cover field types/presence, identity, cross-file links,
+split-object parts, shade containment, equal shared frame borders, summit/contour heights, road junctions and turn rules
+via chains, `stopId` uniqueness, buildings and bridges. A seed's own provenance rules, such as refusing a house number
+placeholder the pending contract allows, stay beside that seed.
+
+A version-2 changeset follows [`editor-changeset.schema.json`](../../packages/contracts/editor-changeset.schema.json)
+and names every base by SHA-256. Apply it from the repository root with:
+
+```sh
+PATH=$HOME/.cache/cg-map/venv/bin:$PATH \
+  node data/tools/v5/apply-changeset.mjs <changeset.json> .build/scratch/v5-pending \
+  --contracts-directory packages/contracts
+```
+
+All twelve base hashes must match before any write. Existing objects are named by `entityId` and optional `entityPart`;
+route records are named by position. Additions use a changeset `localId`, which the importer replaces with an assigned
+`local:<uuid>` stored identity, including in nested link values. The importer refuses a claimed identity, any unapproved
+field or operation, and a new rim that states the derived `kind` or `method`; it sets those two facts itself and
+recomputes `entityVersion` for added and modified features. `fieldItems` are reported but never written into a source
+file. Before writing, the importer checks the whole reviewed file set; writes are staged, and a failed final check
+restores every file and names the problem. It refuses any target inside `data/sources`, including one reached through a
+symlink.
+
+Focused fixture and importer tests live in `data/tests/v5-checks.test.mjs` and `data/tests/v5-apply-changeset.test.mjs`,
+with fixtures in `data/tests/fixtures/v5-checks/`. `make -C data verify` runs both with the pinned GIS interpreter on
+`PATH`. For a real-seed review, collect `roads.geojson`, `surface.geojson`, `buildings.geojson`, `settlements.geojson`,
+`relief.geojson`, `canyon-rims.geojson` and `transport-stops.geojson` from their seed directories into one pending
+directory and run the CLI there; `places.geojson` comes from the places seed described below. A `shades.geojson` seed is
+checked as part of `surface.geojson`, not as a twelfth bundle file. The files without a seed remain reported as missing;
+`checkVersion5Files` with `requireAllFiles: false` checks only the files that exist. The seeders and the CLI do not edit
+those files to hide a finding.
 
 ## Version-5 places seed
 

@@ -197,7 +197,6 @@ def shade_feature(area, geometry):
     }, geometry)
     return {
         'type': 'Feature',
-        'id': identifier,
         'geometry': geometry,
         'properties': properties,
     }

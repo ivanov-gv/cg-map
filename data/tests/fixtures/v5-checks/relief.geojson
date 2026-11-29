@@ -1,0 +1,31 @@
+{
+  "entitySchemaVersion": 1,
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {
+        "entityId": "derived:contour-100",
+        "entityVersion": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+        "kind": "contour",
+        "elevation": 100
+      },
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [[19.2, 42.402], [19.204, 42.402], [19.204, 42.406], [19.2, 42.406], [19.2, 42.402]]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "entityId": "node/60",
+        "entityVersion": 2,
+        "kind": "summit",
+        "natural": "peak",
+        "name": "Peak",
+        "ele": 200
+      },
+      "geometry": {"type": "Point", "coordinates": [19.202, 42.404]}
+    }
+  ]
+}

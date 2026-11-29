@@ -1,0 +1,21 @@
+{
+  "entitySchemaVersion": 1,
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {
+        "entityId": "derived:canyon-rim-1",
+        "entityVersion": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+        "entityPart": 0,
+        "kind": "rim",
+        "method": "dem-canyon-bank",
+        "bank": "right",
+        "height": 20,
+        "width": 10,
+        "riverEntityId": "way/10"
+      },
+      "geometry": {"type": "LineString", "coordinates": [[19.202, 42.3995], [19.206, 42.3995]]}
+    }
+  ]
+}

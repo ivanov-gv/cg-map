@@ -16,11 +16,11 @@ if str(TOOLS_PATH) not in sys.path:
     sys.path.insert(0, str(TOOLS_PATH))
 
 from shapely import transform
-from shapely.geometry import mapping, shape
+from shapely.geometry import LineString, MultiPolygon, Polygon, mapping, shape
 from shapely.ops import polygonize, unary_union
 from shapely.strtree import STRtree
 
-from relief.terrain import versioned_properties
+from relief.terrain import COORDINATE_DECIMALS, versioned_properties
 from shared_edge_checks import (
     check_coverage,
     check_pairwise_intersections,
@@ -38,6 +38,9 @@ RIVER_LINE_KINDS = frozenset({'river', 'stream', 'canal'})
 NO_RIVER_LINE = 'no intersecting river waterway line'
 AMBIGUOUS_RIVER_LINES = 'several intersecting river waterway lines'
 METRES_PER_LATITUDE_DEGREE = 111320
+COLLINEAR_TOLERANCE_SQUARE_DEGREES = 1e-13
+CONTACT_SEARCH_DEGREES = 2e-6
+SOURCE_GRID_DEGREES = 10 ** -COORDINATE_DECIMALS
 
 
 def require(condition, message):
@@ -63,6 +66,210 @@ def line_geometry(feature, label):
     return geometry
 
 
+def cross_product(start, end, point):
+    """Return twice the signed triangle area in square degrees."""
+    return (
+        (end[0] - start[0]) * (point[1] - start[1])
+        - (end[1] - start[1]) * (point[0] - start[0])
+    )
+
+
+def point_touches_segment(start, end, point):
+    """Test a point on a segment with the Editor's raw-coordinate tolerance."""
+    is_collinear = abs(cross_product(start, end, point)) < COLLINEAR_TOLERANCE_SQUARE_DEGREES
+    is_in_bounds = all(
+        min(start[axis], end[axis]) <= point[axis] <= max(start[axis], end[axis])
+        for axis in (0, 1)
+    )
+    return is_collinear and is_in_bounds
+
+
+def segments_apart(first, second):
+    """Report disjoint bounding boxes, as the Editor does before a finer test."""
+    first_start, first_end = first
+    second_start, second_end = second
+    return any(
+        max(first_start[axis], first_end[axis]) < min(second_start[axis], second_end[axis])
+        or max(second_start[axis], second_end[axis]) < min(first_start[axis], first_end[axis])
+        for axis in (0, 1)
+    )
+
+
+def segments_intersect(first, second):
+    """Test whether two stored frame edges meet under the Editor's rule."""
+    if segments_apart(first, second):
+        return False
+    first_start, first_end = first
+    second_start, second_end = second
+    is_second_across_first = (
+        cross_product(first_start, first_end, second_start)
+        * cross_product(first_start, first_end, second_end)
+        < 0
+    )
+    is_first_across_second = (
+        cross_product(second_start, second_end, first_start)
+        * cross_product(second_start, second_end, first_end)
+        < 0
+    )
+    if is_second_across_first and is_first_across_second:
+        return True
+    return (
+        any(point_touches_segment(first_start, first_end, point) for point in second)
+        or any(point_touches_segment(second_start, second_end, point) for point in first)
+    )
+
+
+def is_whole_segment(first, second):
+    """Report whether two owners store the same edge, allowing reversed order."""
+    return (
+        all(point_touches_segment(*first, point) for point in second)
+        and all(point_touches_segment(*second, point) for point in first)
+    )
+
+
+def is_interior_to_segment(segment, point):
+    """Report a point that touches an edge without being one of its endpoints."""
+    return point_touches_segment(*segment, point) and point not in segment
+
+
+def is_allowed_contact(first, second):
+    """Mirror the Editor's whole-edge and corner rule without importing app code."""
+    if is_whole_segment(first, second):
+        return True
+    first_start, first_end = first
+    second_start, second_end = second
+    proper_cross = (
+        cross_product(first_start, first_end, second_start)
+        * cross_product(first_start, first_end, second_end)
+        < 0
+        and cross_product(second_start, second_end, first_start)
+        * cross_product(second_start, second_end, first_end)
+        < 0
+    )
+    if proper_cross:
+        return False
+    share_corner = (
+        first_start in second or first_end in second
+        or second_start in first or second_end in first
+    )
+    if not share_corner:
+        return False
+    return not (
+        is_interior_to_segment(second, first_start)
+        or is_interior_to_segment(second, first_end)
+        or is_interior_to_segment(first, second_start)
+        or is_interior_to_segment(first, second_end)
+    )
+
+
+def stored_frame_segments(rebuilt):
+    """List every stored frame edge with its owner and exact endpoints."""
+    segments = []
+    for item in rebuilt:
+        geometry = item['geometry']
+        polygons = [geometry] if geometry.geom_type == 'Polygon' else list(geometry.geoms)
+        for polygon in polygons:
+            for ring in (polygon.exterior, *polygon.interiors):
+                coordinates = list(ring.coords)
+                for start, end in zip(coordinates, coordinates[1:]):
+                    segments.append({
+                        'owner': item['entityId'],
+                        'ends': (tuple(start), tuple(end)),
+                    })
+    return segments
+
+
+def partial_contact_points(rebuilt):
+    """Return endpoints of cross-owner edge contacts the Editor would reject."""
+    segments = stored_frame_segments(rebuilt)
+    # A short edge can collect a point whose cross product is under the tolerance
+    # while its ends lie farther apart, so search a small radius around each edge.
+    search_areas = [
+        LineString(segment['ends']).buffer(CONTACT_SEARCH_DEGREES)
+        for segment in segments
+    ]
+    tree = STRtree(search_areas)
+    points = set()
+    for index, segment in enumerate(segments):
+        for found in tree.query(search_areas[index]):
+            other_index = int(found)
+            if other_index <= index:
+                continue
+            other = segments[other_index]
+            if segment['owner'] == other['owner']:
+                continue
+            first, second = segment['ends'], other['ends']
+            if segments_intersect(first, second) and not is_allowed_contact(first, second):
+                points.update(first)
+                points.update(second)
+    return points
+
+
+def source_vertices(frame_sources):
+    """Return every vertex stored by a frame source, at its reviewed precision."""
+    vertices = set()
+    for source in frame_sources:
+        identifier = source['properties']['entityId']
+        geometry = polygon_geometry(source, identifier)
+        polygons = [geometry] if geometry.geom_type == 'Polygon' else list(geometry.geoms)
+        for polygon in polygons:
+            for ring in (polygon.exterior, *polygon.interiors):
+                vertices.update(tuple(point) for point in ring.coords)
+    return vertices
+
+
+def vertex_owners(rebuilt):
+    """Map every stored frame vertex to the owners that store it."""
+    owners = {}
+    for item in rebuilt:
+        geometry = item['geometry']
+        polygons = [geometry] if geometry.geom_type == 'Polygon' else list(geometry.geoms)
+        for polygon in polygons:
+            for ring in (polygon.exterior, *polygon.interiors):
+                for point in ring.coords:
+                    owners.setdefault(tuple(point), set()).add(item['entityId'])
+    return owners
+
+
+def hairpin_source_vertices(rebuilt, frame_sources):
+    """Choose source vertices that both owners can drop to remove a computed hairpin."""
+    source_points = source_vertices(frame_sources)
+    owners = vertex_owners(rebuilt)
+    computed_points = set(owners) - source_points
+    return {
+        point
+        for point in partial_contact_points(rebuilt) & source_points
+        if len(owners[point]) > 1
+        and any(
+            other != point and math.dist(point, other) < SOURCE_GRID_DEGREES
+            for other in computed_points
+        )
+    }
+
+
+def cleaned_ring(ring, removed_vertices):
+    """Return the same ring without the listed vertices, keeping it closed."""
+    kept = [
+        tuple(point) for point in list(ring.coords)[:-1]
+        if tuple(point) not in removed_vertices
+    ]
+    require(len(kept) >= 3, 'frame ring would collapse when a hairpin is removed')
+    return kept + [kept[0]]
+
+
+def drop_vertices(geometry, removed_vertices):
+    """Remove the same vertices from every ring of one owner's frame geometry."""
+    original = [geometry] if geometry.geom_type == 'Polygon' else list(geometry.geoms)
+    polygons = []
+    for polygon in original:
+        exterior = cleaned_ring(polygon.exterior, removed_vertices)
+        interiors = [
+            cleaned_ring(ring, removed_vertices) for ring in polygon.interiors
+        ]
+        polygons.append(Polygon(exterior, interiors))
+    return polygons[0] if len(polygons) == 1 else MultiPolygon(polygons)
+
+
 def reconcile_frame(frame_sources, sea_entity_id):
     """Tile the frame by clipping overlaps, then rebuild owners from noded cells.
 
@@ -71,7 +278,9 @@ def reconcile_frame(frame_sources, sea_entity_id):
     gives both sides byte-identical shared segments. The retired unassigned-water
     identity is absorbed into the sea, so it never becomes a separate owner.
     Intersection vertices keep their computed precision because rounding them apart
-    would reopen gaps.
+    would reopen gaps. Where a source vertex and a computed vertex form a hairpin
+    backtrack, both owners drop that source vertex instead: the pair transfers the
+    sliver between them without moving any other vertex or changing the union.
     """
     placed = []
     occupied = None
@@ -118,6 +327,12 @@ def reconcile_frame(frame_sources, sea_entity_id):
             **item,
             'geometry': unary_union(owner_cells),
         })
+    hairpins = hairpin_source_vertices(rebuilt, frame_sources)
+    if hairpins:
+        rebuilt = [
+            {**item, 'geometry': drop_vertices(item['geometry'], hairpins)}
+            for item in rebuilt
+        ]
     return rebuilt
 
 

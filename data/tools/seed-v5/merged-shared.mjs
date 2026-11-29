@@ -8,6 +8,7 @@ const sourceNames = {
   settlements: 'settlements.geojson',
   settlementAreas: 'settlement-areas.geojson',
   municipalities: 'municipalities.geojson',
+  settlementDecisions: 'settlement-decisions.json',
   contours: 'contours.geojson',
   summits: 'summits.geojson',
   places: 'places.geojson',

@@ -1,5 +1,5 @@
-// One-time version-5 shade seeder. Geometry is computed by the Shapely helper; this module reads
-// the shared contracts, validates the result and owns the file boundary for the CLI.
+// One-time version-5 shade seeder. Geometry is computed by the Shapely helper; validation is shared with the version-5
+// file checker, and this module owns the file boundary for the CLI.
 import {execFileSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import fs from 'node:fs';
@@ -7,6 +7,9 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {contractsDirectoryFrom, readContract} from '../contracts.mjs';
 import {validateSourceEntities} from '../entity-identity.mjs';
+import {validateShadeFeatures} from '../v5/shade-checks.mjs';
+
+export {validateShadeFeatures};
 
 const toolDirectory = path.dirname(fileURLToPath(import.meta.url));
 const pythonScript = path.join(toolDirectory, 'shades.py');
@@ -36,13 +39,12 @@ function loadSurfaceRules(contractsDirectory) {
   const linkRule = surface.properties?.greenAreaEntityId;
   requireCondition(linkRule?.reference === 'surface.geojson', 'greenAreaEntityId must reference surface.geojson');
   requireCondition(typeof linkRule.pattern === 'string', 'greenAreaEntityId has no contract pattern');
-  let linkPattern;
   try {
-    linkPattern = new RegExp(linkRule.pattern);
+    new RegExp(linkRule.pattern);
   } catch {
     throw new Error('seedShades: greenAreaEntityId has an invalid contract pattern');
   }
-  return {surface, linkPattern};
+  return surface;
 }
 
 function validateInputs(sources, {contractsDirectory}) {
@@ -74,231 +76,6 @@ function validateSeedReport(report, features) {
   }
 }
 
-// Return the ring lists of a GeoJSON polygon geometry; other geometry types have none.
-function polygonRings(geometry) {
-  if (geometry?.type === 'Polygon') return [geometry.coordinates];
-  if (geometry?.type === 'MultiPolygon') return geometry.coordinates;
-  return [];
-}
-
-// Decimal text becomes one integer scale, so outline tests do not inherit binary rounding error.
-function decimalParts(value) {
-  requireCondition(Number.isFinite(value), `coordinate is not finite: ${value}`);
-  const match = /^(-?)(\d+)(?:\.(\d+))?(?:[eE]([+-]?\d+))?$/.exec(String(value));
-  requireCondition(match, `coordinate is not a decimal: ${value}`);
-  const fraction = match[3] ?? '';
-  return {
-    isNegative: match[1] === '-',
-    digits: `${match[2]}${fraction}`,
-    exponent: Number(match[4] ?? 0) - fraction.length,
-  };
-}
-
-function decimalScale(parts) {
-  return parts.reduce((scale, part) => Math.max(scale, -part.exponent), 0);
-}
-
-function integerCoordinate(parts, scale) {
-  const magnitude = BigInt(parts.digits) * 10n ** BigInt(scale + parts.exponent);
-  return parts.isNegative ? -magnitude : magnitude;
-}
-
-function geometryDecimalParts(geometry) {
-  return polygonRings(geometry).flatMap(rings =>
-    rings.flatMap(ring => ring.flatMap(point =>
-      [decimalParts(point[0]), decimalParts(point[1])])));
-}
-
-function integerPoint(point, scale) {
-  return [decimalParts(point[0]), decimalParts(point[1])]
-    .map(parts => integerCoordinate(parts, scale));
-}
-
-function integerPolygons(geometry, scale) {
-  return polygonRings(geometry).map(rings =>
-    rings.map(ring => ring.map(point => integerPoint(point, scale))));
-}
-
-// Return twice the signed triangle area; zero means the point lies on the edge's line.
-function orientation(start, end, point) {
-  const longitudeSpan = end[0] - start[0];
-  const latitudeSpan = end[1] - start[1];
-  return longitudeSpan * (point[1] - start[1]) -
-    latitudeSpan * (point[0] - start[0]);
-}
-
-function squaredLength(start, end) {
-  const longitudeSpan = end[0] - start[0];
-  const latitudeSpan = end[1] - start[1];
-  return longitudeSpan * longitudeSpan + latitudeSpan * latitudeSpan;
-}
-
-// Report whether a point lies exactly on an edge between its ends.
-function pointOnEdge(point, start, end) {
-  const lengthSquared = squaredLength(start, end);
-  // A zero-length closing edge is only the vertex itself, not every collinear point.
-  if (lengthSquared === 0n) return point[0] === start[0] && point[1] === start[1];
-  if (orientation(start, end, point) !== 0n) return false;
-  const along =
-    (point[0] - start[0]) * (end[0] - start[0]) +
-    (point[1] - start[1]) * (end[1] - start[1]);
-  return along >= 0n && along <= lengthSquared;
-}
-
-function pointOnRingEdge(point, ring) {
-  return ring.some((vertex, index) =>
-    pointOnEdge(point, vertex, ring[(index + 1) % ring.length]));
-}
-
-// Even-odd ray casting on integer coordinates; true when the point lies inside the closed ring.
-function isInsideIntegerRing([longitude, latitude], ring) {
-  let isInside = false;
-  for (let index = 0, previous = ring.length - 1; index < ring.length; previous = index++) {
-    const [startLongitude, startLatitude] = ring[previous];
-    const [endLongitude, endLatitude] = ring[index];
-    const latitudeSpan = endLatitude - startLatitude;
-    if ((startLatitude > latitude) === (endLatitude > latitude)) continue;
-    const crossingNumerator = startLongitude * latitudeSpan +
-      (latitude - startLatitude) * (endLongitude - startLongitude);
-    const crossedLongitude = longitude * latitudeSpan;
-    const isCrossing = latitudeSpan > 0n
-      ? crossedLongitude < crossingNumerator
-      : crossedLongitude > crossingNumerator;
-    if (isCrossing) isInside = !isInside;
-  }
-  return isInside;
-}
-
-// A point on any ring edge is inside (a shared outline is allowed); a point in a hole is not.
-function pointInsideGreenPolygon(point, rings) {
-  if (rings.some(ring => pointOnRingEdge(point, ring))) return true;
-  if (!isInsideIntegerRing(point, rings[0])) return false;
-  return rings.slice(1).every(hole => !isInsideIntegerRing(point, hole));
-}
-
-// Return the side of an edge's line as -1, 0 or 1; 0 means the point lies on the line.
-function edgeSide(start, end, point) {
-  const signedArea = orientation(start, end, point);
-  if (signedArea === 0n) return 0;
-  return signedArea > 0n ? 1 : -1;
-}
-
-// Only endpoints strictly on opposite sides count; a shared or touching edge does not cross.
-function edgesCrossProperly(firstStart, firstEnd, secondStart, secondEnd) {
-  const firstEdgeEndsOnOppositeSides =
-    edgeSide(firstStart, firstEnd, secondStart) *
-    edgeSide(firstStart, firstEnd, secondEnd) < 0;
-  const secondEdgeEndsOnOppositeSides =
-    edgeSide(secondStart, secondEnd, firstStart) *
-    edgeSide(secondStart, secondEnd, firstEnd) < 0;
-  return firstEdgeEndsOnOppositeSides && secondEdgeEndsOnOppositeSides;
-}
-
-function ringEdgesCross(shadeRing, greenRing) {
-  for (let shadeIndex = 0; shadeIndex < shadeRing.length - 1; shadeIndex += 1) {
-    for (let greenIndex = 0; greenIndex < greenRing.length - 1; greenIndex += 1) {
-      if (edgesCrossProperly(shadeRing[shadeIndex], shadeRing[shadeIndex + 1],
-        greenRing[greenIndex], greenRing[greenIndex + 1])) return true;
-    }
-  }
-  return false;
-}
-
-function ringsCross(shadeRings, greenRings) {
-  for (const shadeRing of shadeRings) {
-    for (const greenRing of greenRings) {
-      if (ringEdgesCross(shadeRing, greenRing)) return true;
-    }
-  }
-  return false;
-}
-
-function pointInsideShadePolygon(point, rings) {
-  return isInsideIntegerRing(point, rings[0]) &&
-    rings.slice(1).every(hole => !isInsideIntegerRing(point, hole));
-}
-
-// A shade may touch a hole edge but must not fill a hole in its green area.
-function greenHoleCoveredByShade(greenPolygons, shadePolygons) {
-  return greenPolygons.some(rings =>
-    rings.slice(1).some(hole => hole.some(vertex =>
-      shadePolygons.some(shade => pointInsideShadePolygon(vertex, shade)))));
-}
-
-// Exact decimal geometry decides containment: a shared outline is inside; no outside point is.
-function shadeInsideGreenArea(shadeGeometry, greenGeometry) {
-  const parts = [
-    ...geometryDecimalParts(shadeGeometry),
-    ...geometryDecimalParts(greenGeometry),
-  ];
-  const scale = decimalScale(parts);
-  const shadePolygons = integerPolygons(shadeGeometry, scale);
-  const greenPolygons = integerPolygons(greenGeometry, scale);
-  const greenRings = greenPolygons.flat();
-  if (greenHoleCoveredByShade(greenPolygons, shadePolygons)) return false;
-  for (const shadePolygon of shadePolygons) {
-    const pointsInside = shadePolygon.flat().every(point =>
-      greenPolygons.some(rings => pointInsideGreenPolygon(point, rings)));
-    if (!pointsInside || ringsCross(shadePolygon, greenRings)) return false;
-  }
-  return true;
-}
-
-// Version-5 surface rules describe the editable shape; this pass checks source identity,
-// kind, link target, one shade per area and geometry inside that linked green area.
-export function validateShadeFeatures(features, land, {contractsDirectory, greenKinds}) {
-  requireCondition(contractsDirectory, 'a contracts directory is required');
-  const {surface, linkPattern} = loadSurfaceRules(contractsDirectory);
-  const collection = {type: 'FeatureCollection', entitySchemaVersion: 1, features};
-  validateSourceEntities(collection, {label: 'shades', contractsDirectory});
-
-  requireCondition(
-    Array.isArray(greenKinds) && greenKinds.length > 0,
-    'greenKinds must list the reviewed land kinds'
-  );
-  const allowedGreenKinds = new Set(greenKinds);
-  const targets = new Map();
-  for (const feature of land.features) {
-    const properties = feature?.properties;
-    if (allowedGreenKinds.has(properties?.kind)) {
-      targets.set(properties.entityId, {kind: properties.kind, geometry: feature.geometry});
-    }
-  }
-
-  const linkedAreas = new Set();
-  for (const [index, feature] of features.entries()) {
-    const label = `shade feature ${index}`;
-    const properties = feature?.properties ?? {};
-    requireCondition(feature?.type === 'Feature', `${label}: expected a Feature`);
-    requireCondition(feature.geometry?.type === 'MultiPolygon', `${label}: shade geometry must be MultiPolygon`);
-    requireCondition(properties.kind === 'shade' && surface.properties.kind.enum.includes(properties.kind), `${label}: wrong kind`);
-    requireCondition(
-      typeof properties.greenAreaEntityId === 'string' && linkPattern.test(properties.greenAreaEntityId),
-      `${label}: invalid greenAreaEntityId`
-    );
-    requireCondition(
-      targets.has(properties.greenAreaEntityId),
-      `${label}: greenAreaEntityId ${properties.greenAreaEntityId} has no green area in surface.geojson`
-    );
-    const greenArea = targets.get(properties.greenAreaEntityId);
-    requireCondition(
-      shadeInsideGreenArea(feature.geometry, greenArea.geometry),
-      `${label}: shade geometry is outside greenAreaEntityId ${properties.greenAreaEntityId}`
-    );
-    requireCondition(
-      !linkedAreas.has(properties.greenAreaEntityId),
-      `${label}: at most one shade per green area: ${properties.greenAreaEntityId}`
-    );
-    linkedAreas.add(properties.greenAreaEntityId);
-  }
-  return {
-    status: 'passed',
-    checkedFeatures: features.length,
-    checkedLinks: linkedAreas.size,
-    rules: 'editor-layers.json bundleRules.5 surface.geojson, source entity identity and green area containment',
-  };
-}
-
 function runGeometry(sources, python) {
   let stdout;
   try {
@@ -326,6 +103,7 @@ export function seedShades(sources, options) {
 // The CLI uses the same entry point and keeps the deterministic run report beside the shades.
 export function seedShadesWithReport(sources, {contractsDirectory, python = process.env.PYTHON || 'python3'} = {}) {
   requireCondition(contractsDirectory, 'a contracts directory is required');
+  loadSurfaceRules(contractsDirectory);
   validateInputs(sources, {contractsDirectory});
   const result = runGeometry(sources, python);
   requireCondition(Array.isArray(result?.features) && result.report, 'geometry helper returned an incomplete result');

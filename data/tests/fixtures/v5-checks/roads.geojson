@@ -1,0 +1,169 @@
+{
+  "entitySchemaVersion": 1,
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {
+        "entityId": "local:aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        "entityVersion": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+        "kind": "street",
+        "name": "Main Street"
+      },
+      "geometry": null
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "entityId": "node/1",
+        "entityVersion": 2,
+        "kind": "junction",
+        "junctionKind": "crossing"
+      },
+      "geometry": {"type": "Point", "coordinates": [19.2, 42.402]}
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "entityId": "node/2",
+        "entityVersion": 2,
+        "kind": "junction",
+        "junctionKind": "crossing"
+      },
+      "geometry": {"type": "Point", "coordinates": [19.204, 42.402]}
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "entityId": "node/3",
+        "entityVersion": 2,
+        "kind": "junction",
+        "junctionKind": "crossing"
+      },
+      "geometry": {"type": "Point", "coordinates": [19.208, 42.402]}
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "entityId": "node/4",
+        "entityVersion": 2,
+        "kind": "junction",
+        "junctionKind": "crossing"
+      },
+      "geometry": {"type": "Point", "coordinates": [19.206, 42.404]}
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "entityId": "node/5",
+        "entityVersion": 2,
+        "kind": "junction",
+        "junctionKind": "crossing"
+      },
+      "geometry": {"type": "Point", "coordinates": [19.21, 42.402]}
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "entityId": "node/6",
+        "entityVersion": 2,
+        "kind": "junction",
+        "junctionKind": "crossing"
+      },
+      "geometry": {"type": "Point", "coordinates": [19.212, 42.402]}
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "entityId": "way/1",
+        "entityVersion": 2,
+        "entityPart": 0,
+        "kind": "residential",
+        "pathClass": "city",
+        "streetEntityId": "local:aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        "startNode": "node/1",
+        "endNode": "node/2"
+      },
+      "geometry": {"type": "LineString", "coordinates": [[19.2, 42.402], [19.204, 42.402]]}
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "entityId": "way/1",
+        "entityVersion": 2,
+        "entityPart": 1,
+        "kind": "residential",
+        "pathClass": "city",
+        "streetEntityId": "local:aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        "startNode": "node/2",
+        "endNode": "node/3"
+      },
+      "geometry": {"type": "LineString", "coordinates": [[19.204, 42.402], [19.208, 42.402]]}
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "entityId": "way/2",
+        "entityVersion": 2,
+        "kind": "residential",
+        "pathClass": "city",
+        "streetEntityId": "local:aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        "startNode": "node/2",
+        "endNode": "node/4"
+      },
+      "geometry": {"type": "LineString", "coordinates": [[19.204, 42.402], [19.206, 42.404]]}
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "entityId": "way/4",
+        "entityVersion": 2,
+        "kind": "residential",
+        "pathClass": "city",
+        "streetEntityId": "local:aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        "startNode": "node/3",
+        "endNode": "node/5"
+      },
+      "geometry": {"type": "LineString", "coordinates": [[19.208, 42.402], [19.21, 42.402]]}
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "entityId": "way/3",
+        "entityVersion": 2,
+        "kind": "residential",
+        "pathClass": "city",
+        "streetEntityId": "local:aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        "startNode": "node/5",
+        "endNode": "node/6"
+      },
+      "geometry": {"type": "LineString", "coordinates": [[19.21, 42.402], [19.212, 42.402]]}
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "entityId": "relation/1",
+        "entityVersion": 2,
+        "kind": "restriction",
+        "restriction": "no_left_turn",
+        "from": "way/1",
+        "to": "way/2",
+        "viaNodes": ["node/2"]
+      },
+      "geometry": {"type": "Point", "coordinates": [19.204, 42.402]}
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "entityId": "relation/2",
+        "entityVersion": 2,
+        "kind": "restriction",
+        "restriction": "no_u_turn",
+        "from": "way/1",
+        "to": "way/3",
+        "viaWays": ["way/4"]
+      },
+      "geometry": {"type": "Point", "coordinates": [19.208, 42.402]}
+    }
+  ]
+}

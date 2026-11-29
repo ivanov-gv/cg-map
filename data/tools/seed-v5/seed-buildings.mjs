@@ -607,6 +607,7 @@ function printSummary(buildingsPath, report) {
     ` (${report.contractValidation.checkedFeatures} features,` +
     ` ${report.contractValidation.checkedStreetLinks} street links,` +
     ` ${report.contractValidation.checkedBuildingLinks} entrance links)`);
+  for (const problem of report.contractValidation.audit.problems) console.log(`  ${problem.message}`);
   for (const item of report.unconverted) console.log(`  ${item.type} ${item.name} (${item.entityId}): ${item.reason}`);
 }
 

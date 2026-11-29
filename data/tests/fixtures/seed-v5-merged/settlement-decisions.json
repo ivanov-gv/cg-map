@@ -1,0 +1,24 @@
+{
+  "decisions": [
+    {
+      "author": "@ivanov-gv (owner)",
+      "decidedAt": "2026-11-29",
+      "entityId": "way/11",
+      "name": "Lonely area",
+      "outcome": "new-settlement-point",
+      "place": "village",
+      "reason": "A settlement area without a point gets a named settlement point inside its boundary.",
+      "sourceIssue": "#518"
+    },
+    {
+      "author": "@ivanov-gv (owner)",
+      "decidedAt": "2026-11-29",
+      "entityId": "way/12",
+      "outcome": "link-existing-settlement",
+      "reason": "The area links the existing settlement point that represents the same place.",
+      "settlementEntityId": "node/2",
+      "sourceIssue": "#518"
+    }
+  ],
+  "version": 1
+}
