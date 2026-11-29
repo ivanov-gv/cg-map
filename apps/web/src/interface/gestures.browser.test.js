@@ -15,8 +15,6 @@ import {
 
 const FLIP_VIEWPORT = {width: 340, height: 250};
 const RESULT_COUNT = 6;
-// One beat past the 600 ms throttle in gestures.js; this wait is the input rule under test, not state synchronization.
-const WHEEL_GESTURE_GAP_MILLISECONDS = 650;
 
 async function openPhoneResultCard(page, baseURL) {
   await openInterfaceHarness(page, baseURL, {resultCount: RESULT_COUNT});
@@ -39,10 +37,6 @@ async function expectCardState(page, state) {
   await expect.poll(() => card.evaluate(element => element.getAnimations().length)).toBe(0);
 }
 
-async function wheelBurst(page, deltaY) {
-  for (let event = 0; event < 6; event += 1) await wheelOverInterfaceCard(page, deltaY);
-}
-
 test('Flip wheel input leaves its two-step card alone @phone @phone-only', {
   tag: ['@phone', '@phone-only']
 }, async ({page}, testInfo) => {
@@ -63,25 +57,6 @@ test('Flip wheel input leaves its two-step card alone @phone @phone-only', {
   await wheelOverInterfaceCard(page, 220);
   await expectCardState(page, 'peek');
   expect((await interfaceSnapshot(page)).callbacks.swipedAway).toBe(0);
-});
-
-test('one wheel burst changes the phone card state only once @phone @phone-only', {
-  tag: ['@phone', '@phone-only']
-}, async ({page}, testInfo) => {
-  // Old case 1529. The throttle keeps a trackpad burst from skipping card steps.
-  await openPhoneResultCard(page, testInfo.project.use.baseURL);
-
-  await wheelBurst(page, 40);
-  await expectCardState(page, 'full');
-  await page.waitForTimeout(WHEEL_GESTURE_GAP_MILLISECONDS);
-
-  await wheelBurst(page, -40);
-  await expectCardState(page, 'peek');
-  await page.waitForTimeout(WHEEL_GESTURE_GAP_MILLISECONDS);
-
-  await wheelBurst(page, -40);
-  await expect(page.locator('#place-card')).toBeHidden();
-  expect((await interfaceSnapshot(page)).callbacks.swipedAway).toBe(1);
 });
 
 test('phone card steps follow slow pulls and fast flicks @phone @phone-only', {

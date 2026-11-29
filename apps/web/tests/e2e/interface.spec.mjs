@@ -1215,6 +1215,7 @@ test(
     await page.locator('.result', {hasText: 'Nearby place 0'}).click();
     const card = page.locator('#place-card');
     await expect(card).toHaveAttribute('data-state', 'peek');
+    expect(await page.evaluate(() => window.kompasDebug.selected)).not.toBeNull();
     const wheelBurst = deltaY =>
       card.evaluate((element, delta) => {
         for (let event = 0; event < 6; event++)
@@ -1229,6 +1230,8 @@ test(
     await page.waitForTimeout(WHEEL_GESTURE_GAP_MILLISECONDS);
     await wheelBurst(-40);
     await expect(card).toBeHidden();
+    // A wheel close reaches onCardSwipedAway in app.js, which clears the selection with the card.
+    await expect.poll(() => page.evaluate(() => window.kompasDebug.selected)).toBeNull();
   }
 );
 
