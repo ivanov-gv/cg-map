@@ -7,50 +7,46 @@ import {compareRoadIds} from '../tools/seed-v5/roads-shared.mjs';
 import {sourceIndex} from '../tools/seed-v5/roads-source.mjs';
 
 const sourceDirectory = path.join(import.meta.dirname, 'fixtures/seed-v5-roads');
-const noTurnRequirements = {requirements: new Map(), conflicts: new Set()};
 
-test('a named split road copies streetEntityId to every part', () => {
-  const source = sourceIndex(sourceDirectory);
-  const interior = {
-    plans: [{nodeId: '202', coordinate: [0.5, 0], roadIndexes: [0]}]
-  };
-  const parts = roadParts(source.roads[0], {
-    interior,
-    junctions: new Set(['202']),
-    restrictions: noTurnRequirements,
-    roadIndex: 0,
+function context(roadIndex, overrides = {}) {
+  return {
+    interior: {plans: [{nodeId: '202', coordinate: [0.5, 0], roadIndexes: [0]}]},
+    junctions: new Set(['100', '202']),
+    roadIndex,
     copiedFields: new Set(['kind', 'surface']),
     fieldRules: {kind: {maxLength: 64}, surface: {maxLength: 64}},
     droppedFields: [],
     droppedKeys: new Set(),
-    streetEntityId: 'way/1'
-  });
+    ...overrides
+  };
+}
+
+test('a named split road copies its derived street identity and version to every part', () => {
+  const source = sourceIndex(sourceDirectory);
+  const parts = roadParts(source.roads[0], context(0, {
+    streetEntityId: 'derived:street-1'
+  }));
   assert.equal(parts.length, 2);
   assert.deepEqual(parts.map(part => part.properties.entityPart), [0, 1]);
   for (const part of parts) {
-    assert.equal(part.properties.streetEntityId, 'way/1');
+    assert.equal(part.properties.streetEntityId, 'derived:street-1');
+    assert.equal(part.properties.entityVersion, 2);
+    assert.equal(part.properties.kind, 'residential');
+    assert.equal(part.properties.startLevel, undefined);
+    assert.equal(part.properties.endLevel, undefined);
+    assert.equal(part.properties.restrictions, undefined);
   }
   assert.equal(parts[0].properties.endNode, 'node/202');
   assert.equal(parts[1].properties.startNode, 'node/202');
 });
 
-test('a split road needed at its start puts that part last', () => {
+test('a road split into parts keeps coordinate order without a turn-rule exception', () => {
   const source = sourceIndex(sourceDirectory);
-  const interior = {
-    plans: [{nodeId: '202', coordinate: [0.5, 0], roadIndexes: [0]}]
-  };
-  const parts = roadParts(source.roads[0], {
-    interior,
-    restrictions: {requirements: new Map([['way/1', 0]]), conflicts: new Set()},
-    junctions: new Set(['100', '202']),
-    roadIndex: 0,
-    copiedFields: new Set(['kind']),
-    fieldRules: {kind: {maxLength: 64}},
-    droppedFields: [],
-    droppedKeys: new Set()
-  });
+  const parts = roadParts(source.roads[0], context(0));
   assert.deepEqual(parts.map(part => part.properties.entityPart), [0, 1]);
-  assert.equal(parts.at(-1).properties.startNode, 'node/100');
+  assert.deepEqual(parts[0].geometry.coordinates[0], [0, 0]);
+  assert.deepEqual(parts.at(-1).geometry.coordinates.at(-1), [1, 0]);
+  assert.equal(parts.at(-1).properties.startNode, 'node/202');
 });
 
 test('OSM road IDs are compared as BigInt, not rounded Number', () => {
@@ -59,14 +55,20 @@ test('OSM road IDs are compared as BigInt, not rounded Number', () => {
   assert.deepEqual([...ids].sort(compareRoadIds), ['way/10', 'way/9007199254740992', 'way/9007199254740993']);
 });
 
-test('a multipart road identity cannot become a street object', () => {
+test('a computed street takes a derived identity even when its lowest way is multipart', () => {
   const source = {
-    roads: [{properties: {entityId: 'way/7', entityVersion: 1, name: 'Multipart Street'}}],
-    endsByRoadIndex: new Map([[0, []]]),
-    roadEntityIds: new Set(['way/7'])
+    roads: [{
+      type: 'Feature',
+      geometry: {type: 'LineString', coordinates: [[0, 0], [1, 0]]},
+      properties: {entityId: 'way/7', entityVersion: 1, name: 'Multipart Street', entityPart: 0}
+    }],
+    endsByRoadIndex: new Map([[0, []]])
   };
   const result = buildStreets(source);
-  assert.equal(result.features.length, 0);
-  assert.equal(result.collisions.length, 1);
-  assert.equal(result.collisions[0].entityId, 'way/7');
+  assert.equal(result.features.length, 1);
+  assert.equal(result.features[0].properties.entityId, 'derived:street-7');
+  assert.equal(result.features[0].properties.name, 'Multipart Street');
+  assert.match(result.features[0].properties.entityVersion, /^sha256:[a-f0-9]{64}$/u);
+  assert.equal(result.streetOfRoad.get(0), 'derived:street-7');
+  assert.equal(result.collisions, undefined);
 });

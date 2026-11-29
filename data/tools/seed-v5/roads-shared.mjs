@@ -12,15 +12,6 @@ export const restrictionOnlyFields = ['restriction', 'from', 'to', 'viaNodes', '
 export const recordKinds = new Set(['street', 'junction', 'restriction']);
 export const linkFields = ['streetEntityId', 'startNode', 'endNode', 'from', 'to'];
 
-// These are the contract statements that decide a seeded street's identity. The report quotes them verbatim when that
-// identity cannot be used, instead of replacing it with a local ID.
-export const streetIdentityContractLines = [
-  'packages/contracts/README.md:83-85: addr:streetEntityId ... It names the group\'s lowest way ID, and addr:streetEntityIds lists every way in that group;',
-  'packages/contracts/README.md:223: A new structure is seeded once and keeps the identity of the object it came from.',
-  'packages/contracts/README.md:227-229: Multipart features are the only case where one entityId appears more than once in a file ... Two objects never share an identity, and a separate object never uses entityPart;',
-  'packages/contracts/README.md:195: A road\'s streetEntityId names a street in this file; a road split copies it to both parts and never stores a street name itself.'
-];
-
 export function requireFact(condition, message) {
   if (!condition) throw new Error(message);
 }
@@ -41,8 +32,9 @@ export function sortedKeys(value) {
   return value;
 }
 
-// A derived junction has no published OSM node version. A content version records exactly the stored facts used,
-// without claiming a version the reviewed sources do not hold ([ADR 0010](../../../docs/decisions/0010-versioned-source-entity-identity.md)).
+// A derived object such as a junction or street has no published OSM version. A content version records exactly the
+// stored facts used, without claiming a version the reviewed sources do not hold
+// ([ADR 0010](../../../docs/decisions/0010-versioned-source-entity-identity.md)).
 export function contentVersion(record) {
   const bytes = JSON.stringify(sortedKeys(record));
   return `sha256:${createHash('sha256').update(bytes).digest('hex')}`;

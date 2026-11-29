@@ -34,7 +34,7 @@ function convertPathClass(value, road, isInGreenArea) {
   return isInGreenArea(road) ? 'park' : 'city';
 }
 
-function buildRoadParts(roadRules, roadSource, interior, junctions, streets, restrictions) {
+function buildRoadParts(roadRules, roadSource, interior, junctions, streets) {
   const ownedFields = new Set([
     'name', 'name:en', 'pathClass', 'streetEntityId', 'startNode', 'endNode',
     ...junctionOnlyFields,
@@ -51,7 +51,6 @@ function buildRoadParts(roadRules, roadSource, interior, junctions, streets, res
     roadFeatures.push(...roadParts(feature, {
       interior,
       junctions: junctionIds,
-      restrictions,
       roadIndex,
       copiedFields,
       fieldRules: roadRules.properties,
@@ -70,14 +69,13 @@ function buildSeedReport({roadSource, streets, restrictions, interior, roadFeatu
   ).length;
   return {
     streets: streets.features.length,
-    streetGroups: streets.features.length + streets.collisions.length,
+    streetGroups: streets.features.length,
     roadParts: roadFeatures.length,
     roads: roadSource.roads.length,
     junctions: junctionCount,
     restrictions: restrictions.plans.length,
     splitRoads: interior.plans.reduce((total, plan) => total + plan.roadIndexes.length, 0),
     unconvertedNodes: interior.unconverted,
-    streetIdentityCollisions: streets.collisions,
     droppedFields,
     pathClasses: {
       park: countPathClass('park'),
@@ -97,12 +95,10 @@ export function seedRoads({sourceDirectory = defaultSourcesDirectory, contractsD
   });
 
   const restrictions = restrictionPlans(roadSource);
-  const interior = interiorNodePlans(roadSource, restrictions.unsplittableRoadIds, restrictions);
+  const interior = interiorNodePlans(roadSource);
   const junctions = junctionPlans(roadSource, restrictions, interior);
   const streets = buildStreets(roadSource);
-  const {roadFeatures, droppedFields} = buildRoadParts(
-    roadRules, roadSource, interior, junctions, streets, restrictions
-  );
+  const {roadFeatures, droppedFields} = buildRoadParts(roadRules, roadSource, interior, junctions, streets);
   const features = [
     ...streets.features,
     ...roadFeatures,
@@ -138,13 +134,6 @@ function printReport(report, reportPath) {
   for (const field of report.droppedFields) {
     console.log(`Omitted value ${field.entityId} ${field.field} ${field.value}`);
   }
-  for (const collision of report.streetIdentityCollisions) {
-    console.log(
-      `Street identity collision ${collision.entityId}: ${collision.reason}. ` +
-      `Contract: ${collision.contractLines.join(' | ')}. ` +
-      `Facts lost: ${formatFacts(collision['facts lost'])}`
-    );
-  }
   console.log(`Wrote seed report ${reportPath}.`);
 }
 
@@ -177,8 +166,7 @@ export function main(argv = process.argv.slice(2)) {
     `${report.restrictions} turn rules into ${roadsPath}. ` +
     `${report.unconvertedNodes.length} road node${report.unconvertedNodes.length === 1 ? '' : 's'} left unconverted. ` +
     `${report.droppedFields.length} stored value${report.droppedFields.length === 1 ? '' : 's'} outside the ` +
-    `version-5 contract omitted. ${report.streetIdentityCollisions.length} street identity collision` +
-    `${report.streetIdentityCollisions.length === 1 ? '' : 's'} reported. Version-5 validation passed.`
+    `version-5 contract omitted. Version-5 validation passed.`
   );
   return report;
 }

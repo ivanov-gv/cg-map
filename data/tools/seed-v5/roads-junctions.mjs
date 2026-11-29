@@ -20,17 +20,6 @@ function unconvertedNode(feature, reason, detail) {
   };
 }
 
-function turnRuleReason(feature, roadIds, restrictions) {
-  const conflictedIds = roadIds.filter(roadId => restrictions.conflicts.has(roadId));
-  if (conflictedIds.length > 0) {
-    return `turn rules require both ends of one road identity ${conflictedIds.join(', ')}; ` +
-      'from/to name entityId only and cannot select an entityPart';
-  }
-  const viaWayIds = roadIds.filter(roadId => restrictions.viaWayRoadIds.has(roadId));
-  return `a turn rule names via way ${viaWayIds.join(', ')} by entityId at ${feature.properties.entityId}; ` +
-    'viaWays cannot select an entityPart, so the way stays whole';
-}
-
 function levelDetail(roadSource, roadIndexes) {
   return roadIndexes.map(index => {
     const feature = roadSource.roads[index];
@@ -38,7 +27,7 @@ function levelDetail(roadSource, roadIndexes) {
   }).join(', ');
 }
 
-export function interiorNodePlans(roadSource, unsplittableRoadIds, restrictions) {
+export function interiorNodePlans(roadSource) {
   const plans = [];
   const unconverted = [];
 
@@ -58,25 +47,12 @@ export function interiorNodePlans(roadSource, unsplittableRoadIds, restrictions)
       continue;
     }
 
-    const roadIds = roadIndexes.map(index => roadSource.roads[index].properties.entityId);
-    const splittable = roadIndexes.filter(index =>
-      !unsplittableRoadIds.has(roadSource.roads[index].properties.entityId)
-    );
-    if (splittable.length === 0) {
-      unconverted.push(unconvertedNode(
-        feature,
-        'road kept whole for turn rules',
-        turnRuleReason(feature, roadIds, restrictions)
-      ));
-      continue;
-    }
-
-    const levels = new Set(splittable.map(index => roadLevel(roadSource.roads[index].properties)));
+    const levels = new Set(roadIndexes.map(index => roadLevel(roadSource.roads[index].properties)));
     if (levels.size > 1) {
       unconverted.push(unconvertedNode(
         feature,
         'conflicting road levels',
-        `roads at the node differ (${levelDetail(roadSource, splittable)}); a junction stores one level`
+        `roads at the node differ (${levelDetail(roadSource, roadIndexes)}); a junction stores one level`
       ));
       continue;
     }
@@ -86,7 +62,7 @@ export function interiorNodePlans(roadSource, unsplittableRoadIds, restrictions)
       nodeId,
       feature,
       coordinate,
-      roadIndexes: splittable,
+      roadIndexes,
       level: level === 0 ? undefined : level
     });
   }

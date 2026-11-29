@@ -1,5 +1,5 @@
-// Checks the pending version-5 roads rules from the shared contract and the within-file checks the contract names. The
-// Editor keeps the last feature of a repeated identity, so link checks use that entry like the Editor does.
+// Checks the pending version-5 roads rules from the shared contract and the within-file checks the contract names. A
+// link names one entityId and selects every feature carrying it, so every part of a split road satisfies that link.
 import {readContract} from '../contracts.mjs';
 import {validateSourceEntities} from '../entity-identity.mjs';
 import {
@@ -18,6 +18,9 @@ const isKind = (entry, kind) => entry?.feature?.properties.kind === kind;
 const isRoadLine = entry =>
   entry?.feature?.geometry?.type === 'LineString' && !recordKinds.has(entry.feature.properties.kind);
 const listOf = value => (Array.isArray(value) ? value : value === undefined ? [] : [value]);
+const entriesOf = (byId, entityId) => byId.get(entityId) ?? [];
+const hasKind = (byId, entityId, kind) => entriesOf(byId, entityId).some(entry => isKind(entry, kind));
+const areRoadLines = entries => entries.length > 0 && entries.every(isRoadLine);
 
 function propertyProblem(properties, geometry, rules) {
   const forbidden = forbiddenFields.find(field => properties[field] !== undefined);
@@ -86,17 +89,24 @@ function meetsEnd(entry, end) {
   );
 }
 
-function chainEnds(wayEntries) {
+function openEndsOf(ends) {
   const counts = new Map();
-  for (const way of wayEntries) {
-    for (const end of roadEndsOf(way)) {
-      const key = JSON.stringify(end.coordinate);
-      counts.set(key, {...end, count: (counts.get(key)?.count ?? 0) + 1});
-    }
+  for (const end of ends) {
+    const key = JSON.stringify(end.coordinate);
+    counts.set(key, {...end, count: (counts.get(key)?.count ?? 0) + 1});
   }
-  const ends = [...counts.values()];
-  const openEnds = ends.filter(end => end.count === 1);
-  return openEnds.length === 2 && ends.every(end => end.count <= 2) ? openEnds : null;
+  const isChain = ends.every(end => counts.get(JSON.stringify(end.coordinate)).count <= 2);
+  const openEnds = ends.filter(end => counts.get(JSON.stringify(end.coordinate)).count === 1);
+  return isChain && openEnds.length === 2 ? openEnds : null;
+}
+
+function objectEnds(roadEntries) {
+  return openEndsOf(roadEntries.flatMap(roadEndsOf));
+}
+
+function viaEnds(viaGroups) {
+  const objectOpenEnds = viaGroups.map(objectEnds);
+  return objectOpenEnds.some(ends => ends === null) ? null : openEndsOf(objectOpenEnds.flat());
 }
 
 function validateLinks(entries, allIds, byId) {
@@ -109,22 +119,23 @@ function validateLinks(entries, allIds, byId) {
       requireFact(allIds.has(value), `${label}: unresolved ${field} ${value}`);
     }
     if (properties.streetEntityId !== undefined) {
-      requireFact(isKind(byId.get(properties.streetEntityId), 'street'), `${label}: streetEntityId is not a street`);
+      requireFact(hasKind(byId, properties.streetEntityId, 'street'), `${label}: streetEntityId is not a street`);
     }
     for (const field of ['startNode', 'endNode']) {
       if (properties[field] === undefined) continue;
-      requireFact(isKind(byId.get(properties[field]), 'junction'), `${label}: ${field} is not a junction`);
+      requireFact(hasKind(byId, properties[field], 'junction'), `${label}: ${field} is not a junction`);
     }
     if (properties.kind !== 'restriction') continue;
     for (const field of ['from', 'to']) {
-      requireFact(isRoadLine(byId.get(properties[field])), `${label}: ${field} is not a road`);
+      requireFact(areRoadLines(entriesOf(byId, properties[field])), `${label}: ${field} is not a road`);
     }
     for (const field of ['viaNodes', 'viaWays']) {
       for (const value of listOf(properties[field])) {
         requireFact(allIds.has(value), `${label}: unresolved ${field} ${value}`);
-        const kind = field === 'viaNodes' ? 'junction' : 'road';
-        const isTarget = kind === 'junction' ? isKind(byId.get(value), kind) : isRoadLine(byId.get(value));
-        requireFact(isTarget, `${label}: ${field} does not name a ${kind}`);
+        const isTarget = field === 'viaNodes'
+          ? hasKind(byId, value, 'junction')
+          : areRoadLines(entriesOf(byId, value));
+        requireFact(isTarget, `${label}: ${field} does not name a ${field === 'viaNodes' ? 'junction' : 'road'}`);
       }
     }
   }
@@ -159,36 +170,44 @@ function validateJunctions(entries) {
   }
 }
 
-function runsThroughViaWays(from, to, firstEnd, secondEnd) {
-  const forward = meetsEnd(from, firstEnd) && meetsEnd(to, secondEnd);
-  const backward = meetsEnd(from, secondEnd) && meetsEnd(to, firstEnd);
+function runsThroughViaWays(fromEntries, toEntries, firstEnd, secondEnd) {
+  const forward = fromEntries.some(entry => meetsEnd(entry, firstEnd))
+    && toEntries.some(entry => meetsEnd(entry, secondEnd));
+  const backward = fromEntries.some(entry => meetsEnd(entry, secondEnd))
+    && toEntries.some(entry => meetsEnd(entry, firstEnd));
   return forward || backward;
 }
 
 function validateViaNodes(label, properties, byId, geometry) {
   const viaNodes = listOf(properties.viaNodes);
-  const from = byId.get(properties.from);
-  const to = byId.get(properties.to);
+  const fromEntries = entriesOf(byId, properties.from);
+  const toEntries = entriesOf(byId, properties.to);
   requireFact(
-    viaNodes.some(node => roadEndsOf(from).some(end => end.node === node)
-      && roadEndsOf(to).some(end => end.node === node)),
+    viaNodes.some(node => fromEntries.some(entry => roadEndsOf(entry).some(end => end.node === node))
+      && toEntries.some(entry => roadEndsOf(entry).some(end => end.node === node))),
     `${label}: both roads must end at its via junction`
   );
   requireFact(
-    viaNodes.some(node => samePosition(byId.get(node)?.feature.geometry?.coordinates, geometry.coordinates)),
+    viaNodes.some(node => entriesOf(byId, node).some(junction =>
+      samePosition(junction.feature.geometry?.coordinates, geometry.coordinates))),
     `${label}: a turn rule must stand at its via junction`
   );
 }
 
-function validateViaWays(label, properties, byId, geometry) {
-  const viaWays = listOf(properties.viaWays);
-  const wayEntries = viaWays.map(way => byId.get(way));
-  const ends = chainEnds(wayEntries);
+function validateViaWays(entries, label, properties, byId, geometry) {
+  const viaGroups = listOf(properties.viaWays).map(wayId => entriesOf(byId, wayId));
+  const ends = viaEnds(viaGroups);
   requireFact(ends !== null, `${label}: via ways must form one chain`);
-  const runsThrough = runsThroughViaWays(byId.get(properties.from), byId.get(properties.to), ends[0], ends[1]);
-  requireFact(runsThrough, `${label}: the turn must run through its via ways`);
-  const junctions = [...byId.values()].filter(candidate => isKind(candidate, 'junction'));
-  const pathCoordinates = wayEntries.flatMap(entry => roadEndsOf(entry).map(end => end.coordinate));
+  const fromEntries = entriesOf(byId, properties.from);
+  const toEntries = entriesOf(byId, properties.to);
+  requireFact(
+    runsThroughViaWays(fromEntries, toEntries, ends[0], ends[1]),
+    `${label}: the turn must run through its via ways`
+  );
+  const junctions = entries.filter(entry => isKind(entry, 'junction'));
+  const pathCoordinates = viaGroups.flatMap(group => group.flatMap(entry =>
+    roadEndsOf(entry).map(end => end.coordinate)
+  ));
   requireFact(
     pathCoordinates.some(coordinate =>
       samePosition(coordinate, geometry.coordinates)
@@ -206,18 +225,19 @@ function validateRestrictions(entries, byId) {
     const viaWays = listOf(properties.viaWays);
     requireFact(viaNodes.length + viaWays.length > 0, `${label}: a turn rule needs a via link`);
     const viaPositions = [
-      ...viaNodes.map(node => byId.get(node)?.feature.geometry?.coordinates),
-      ...viaWays.flatMap(way => roadEndsOf(byId.get(way)).map(end => end.coordinate))
+      ...viaNodes.flatMap(node => entriesOf(byId, node).map(junction => junction.feature.geometry?.coordinates)),
+      ...viaWays.flatMap(wayId => entriesOf(byId, wayId).flatMap(roadEndsOf).map(end => end.coordinate))
     ].filter(Boolean);
     requireFact(
       viaPositions.some(position => samePosition(position, geometry.coordinates)),
       `${label}: turn is not at a via link`
     );
     if (viaWays.length === 0) validateViaNodes(label, properties, byId, geometry);
-    else validateViaWays(label, properties, byId, geometry);
+    else validateViaWays(entries, label, properties, byId, geometry);
   }
 }
 
+// Checks the pending version-5 roads rules from the shared contract, plus the within-file checks the contract names.
 export function validateSeededRoads(collection, contractsDirectory) {
   requireFact(contractsDirectory, 'A contracts directory is required to validate version-5 roads');
   const rules = readContract(contractsDirectory, 'editor-layers.json').bundleRules['5'].layers['roads.geojson'];
@@ -235,8 +255,9 @@ export function validateSeededRoads(collection, contractsDirectory) {
     requireFact(!shapeProblem, `${label}: ${shapeProblem}`);
     validatePropertyRules(feature.properties, label, rules);
     allIds.add(feature.properties.entityId);
-    byId.set(feature.properties.entityId, {key: index, feature});
-    return {key: index, feature};
+    const entry = {key: index, feature};
+    byId.set(feature.properties.entityId, [...(byId.get(feature.properties.entityId) ?? []), entry]);
+    return entry;
   });
   validateLinks(entries, allIds, byId);
   validateJunctions(entries);

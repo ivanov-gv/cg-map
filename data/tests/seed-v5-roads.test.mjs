@@ -36,29 +36,24 @@ function withFixtureFixture(change) {
   }
 }
 
-test('street identity collisions are reported instead of local UUIDs', () => {
-  assert.equal(featuresOf('street').length, 0);
+test('a computed street takes a derived identity and a content version', () => {
+  assert.equal(featuresOf('street').length, 1);
+  assert.equal(report.streets, 1);
   assert.equal(report.streetGroups, 1);
-  assert.equal(report.streetIdentityCollisions.length, 1);
-  const [collision] = report.streetIdentityCollisions;
-  assert.equal(collision.entityId, 'way/1');
-  assert.equal(collision.kind, 'street');
-  assert.equal(collision.position, null);
-  assert.match(collision.reason, /lowest way ID/);
-  assert.deepEqual(collision.contractLines, [
-    'packages/contracts/README.md:83-85: addr:streetEntityId ... It names the group\'s lowest way ID, and addr:streetEntityIds lists every way in that group;',
-    'packages/contracts/README.md:223: A new structure is seeded once and keeps the identity of the object it came from.',
-    'packages/contracts/README.md:227-229: Multipart features are the only case where one entityId appears more than once in a file ... Two objects never share an identity, and a separate object never uses entityPart;',
-    'packages/contracts/README.md:195: A road\'s streetEntityId names a street in this file; a road split copies it to both parts and never stores a street name itself.'
-  ]);
-  assert.equal(collision['facts lost'].name, 'Main Street');
-  assert.deepEqual(collision['facts lost'].members.map(member => member.entityId), ['way/1', 'way/2']);
+  const [street] = featuresOf('street');
+  assert.equal(street.properties.entityId, 'derived:street-1');
+  assert.equal(street.properties.kind, 'street');
+  assert.equal(street.properties.name, 'Main Street');
+  assert.equal(street.properties['name:en'], 'Main Street');
+  assert.match(street.properties.entityVersion, /^sha256:[a-f0-9]{64}$/u);
+  assert.equal(street.geometry, null);
   for (const roadId of ['way/1', 'way/2']) {
-    assert.equal(propertiesOf(roadId).streetEntityId, undefined);
+    assert.equal(propertiesOf(roadId).streetEntityId, 'derived:street-1');
   }
   for (const feature of collection.features) {
     assert.doesNotMatch(feature.properties.entityId, /^local:/u);
   }
+  assert.equal(report.streetIdentityCollisions, undefined);
 });
 
 test('main paths take their class from land cover and trails keep theirs', () => {
@@ -77,7 +72,7 @@ test('main paths take their class from land cover and trails keep theirs', () =>
   }
 });
 
-test('interior nodes split roads and the part reaching a turn is numbered last', () => {
+test('every road node with a stated fact splits its road, including roads in turn rules', () => {
   const firstParts = roadPartsOf('way/6');
   assert.equal(firstParts.length, 2);
   assert.deepEqual(firstParts.map(part => part.properties.entityPart), [0, 1]);
@@ -89,8 +84,20 @@ test('interior nodes split roads and the part reaching a turn is numbered last',
   const giveWayParts = roadPartsOf('way/4');
   assert.equal(giveWayParts.length, 2);
   assert.equal(propertiesOf('node/305').junctionKind, 'give_way');
-  assert.equal(roadPartsOf('way/10').length, 1, 'a road needed at both ends is not split');
-  assert.equal(roadPartsOf('way/8').length, 1, 'a via way is not split');
+
+  const viaWayParts = roadPartsOf('way/8');
+  assert.equal(viaWayParts.length, 2);
+  assert.equal(propertiesOf('node/308').junctionKind, 'crossing');
+  assert.equal(restrictionOf('relation/2').properties.viaWays[0], 'way/8');
+
+  const bothEndParts = roadPartsOf('way/10');
+  assert.equal(bothEndParts.length, 2);
+  assert.equal(bothEndParts[0].properties.startNode, 'node/400');
+  assert.equal(bothEndParts[1].properties.endNode, 'node/401');
+  assert.equal(propertiesOf('node/306').junctionKind, 'stop');
+  assert.equal(restrictionOf('relation/3').properties.from, 'way/10');
+  assert.equal(restrictionOf('relation/4').properties.to, 'way/10');
+  assert.equal(validateSeededRoads(collection, contractsDirectory).features, collection.features.length);
 });
 
 test('conflicting road levels are reported with every stated fact', () => {
@@ -103,7 +110,7 @@ test('conflicting road levels are reported with every stated fact', () => {
 });
 
 test('every unconverted node names its entity, kind, position, reason and facts', () => {
-  assert.equal(report.unconvertedNodes.length, 3);
+  assert.equal(report.unconvertedNodes.length, 2);
   for (const node of report.unconvertedNodes) {
     assert.ok(node.entityId);
     assert.ok(node.kind);
@@ -111,8 +118,8 @@ test('every unconverted node names its entity, kind, position, reason and facts'
     assert.ok(node.reason.length > 0);
     assert.ok(Object.keys(node['facts lost']).length > 0);
   }
-  const turnNode = report.unconvertedNodes.find(node => node.entityId === 'node/306');
-  assert.match(turnNode.reason, /from\/to name entityId only and cannot select an entityPart/u);
+  const levelNode = report.unconvertedNodes.find(node => node.entityId === 'node/307');
+  assert.match(levelNode.reason, /^conflicting road levels/u);
   const offRoadNode = report.unconvertedNodes.find(node => node.entityId === 'node/999');
   assert.match(offRoadNode.reason, /no road vertex/u);
 });
@@ -162,6 +169,7 @@ test('turn rules stand at their junctions and keep the restriction entity versio
   assert.deepEqual(viaWay.geometry.coordinates, [2, 1]);
   assert.deepEqual(viaWay.properties.viaWays, ['way/8']);
   assert.equal(viaWay.properties.viaNodes, undefined);
+  assert.equal(viaWay.properties.entityVersion, 1);
   assert.deepEqual(featureOf('node/301').geometry.coordinates, viaWay.geometry.coordinates);
   for (const entityId of ['relation/3', 'relation/4']) {
     assert.equal(byId.get(entityId).geometry.type, 'Point');
@@ -170,28 +178,41 @@ test('turn rules stand at their junctions and keep the restriction entity versio
 
 test('broken via chains, mismatched ends and off-path points are rejected', () => {
   const brokenChain = cloneCollection();
-  const chainRule = restrictionOf('relation/2', brokenChain);
-  chainRule.properties.viaWays = ['way/8', 'way/12'];
+  restrictionOf('relation/2', brokenChain).properties.viaWays = ['way/8', 'way/12'];
   assert.throws(
     () => validateSeededRoads(brokenChain, contractsDirectory),
     /via ways must form one chain/u
   );
 
   const wrongEnds = cloneCollection();
-  const endRule = restrictionOf('relation/2', wrongEnds);
-  endRule.properties.from = 'way/6';
+  restrictionOf('relation/2', wrongEnds).properties.from = 'way/6';
   assert.throws(
     () => validateSeededRoads(wrongEnds, contractsDirectory),
     /the turn must run through its via ways/u
   );
 
   const offPath = cloneCollection();
-  const offPathRule = restrictionOf('relation/2', offPath);
-  offPathRule.geometry.coordinates = [3, 1];
+  restrictionOf('relation/2', offPath).geometry.coordinates = [3, 1];
   assert.throws(
     () => validateSeededRoads(offPath, contractsDirectory),
     /a turn rule must stand at a junction on its via path/u
   );
+
+  const midSegment = cloneCollection();
+  restrictionOf('relation/2', midSegment).geometry.coordinates = [2.25, 1];
+  assert.throws(
+    () => validateSeededRoads(midSegment, contractsDirectory),
+    /turn is not at a via link/u
+  );
+});
+
+test('shuffling the output does not change what a link resolves to', () => {
+  const shuffled = cloneCollection();
+  shuffled.features = shuffled.features.filter((feature, index) => index % 2 === 0)
+    .concat(shuffled.features.filter((feature, index) => index % 2 === 1));
+  assert.equal(validateSeededRoads(shuffled, contractsDirectory).features, collection.features.length);
+  assert.notDeepEqual(shuffled.features.map(feature => feature.properties.entityId),
+    collection.features.map(feature => feature.properties.entityId));
 });
 
 test('an off-junction road node fails with a clear diagnostic', () => {
@@ -213,7 +234,6 @@ test('an off-junction road node fails with a clear diagnostic', () => {
 });
 
 test('the CLI writes and prints every unconverted node and omitted value', () => {
-  assert.equal(validateSeededRoads(collection, contractsDirectory).features, collection.features.length);
   const bytes = seededRoadsBytes(collection);
   const written = JSON.parse(bytes);
   const keyOf = feature => `${feature.properties.entityId}/${feature.properties.entityPart ?? ''}`;
@@ -242,12 +262,10 @@ test('the CLI writes and prints every unconverted node and omitted value', () =>
     const reportFile = path.join(outputDirectory, 'roads-seed-report.json');
     assert.deepEqual(JSON.parse(fs.readFileSync(reportFile, 'utf8')), report);
     const output = lines.join('\n');
-    assert.match(output, /Unconverted road node node\/306 kind stop at \[5\.5,1\]/u);
     assert.match(output, /Unconverted road node node\/307 kind crossing at \[4\.5,0\]/u);
     assert.match(output, /Unconverted road node node\/999 kind crossing at \[9,9\]/u);
     assert.match(output, /Omitted value way\/5 surface asfaltww/u);
-    assert.match(output, /Street identity collision way\/1/u);
-    assert.match(output, /packages\/contracts\/README\.md:227-229/u);
+    assert.doesNotMatch(output, /Street identity collision/u);
   } finally {
     fs.rmSync(outputDirectory, {recursive: true, force: true});
   }

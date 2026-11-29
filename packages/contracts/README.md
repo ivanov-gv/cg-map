@@ -204,11 +204,12 @@ file unless split into parts.
 | `transit-network.json`    | Released representative network: a source-keyed stop dictionary with names and WGS84 coordinates, and patterns with stop IDs, offsets and `sampleTrip` provenance.                                                                          | The released `transit-network.schema.json` shape stays: each stop has one name and position, and data checks equal-length offsets that start at zero and never decrease. Pattern stop IDs stay in this file's dictionary; version 5 adds no cross-file stop check, and transit rules follow #527. Version 5 has no edit operations or editable network properties.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | `transit-routes.json`     | Released routes with ordered directions: city stop IDs, genuine turn points, and embedded OSM intercity stops with their identity, version and endpoint municipalities.                                                                     | The released `transit-routes.schema.json` shape stays, including direction identity and variants. A referenced stop ID exists in `transport-stops.geojson` (see the cross-file checks below); no stop fact is invented for an embedded intercity stop.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 
-The field pattern for a version-5 link is `node/N`, `way/N`, `relation/N` or `local:<uuid>`; `reference` in
-`editor-layers.json` names the file that holds the target. `position` is a WGS84 longitude/latitude pair and `positions`
-is a line of them. Version 5 keeps a municipality's `name`, `name:en`, `ISO3166-2`, `population` and `labelPoint`; a
-neighbour country keeps only `name`; the sea has no editable property beyond its geometry and locked identity. No
-version-5 rule has `minzoom`: no current source stores it, and zoom is a style choice.
+The field pattern for a version-5 link is `node/N`, `way/N`, `relation/N`, `local:<uuid>` or a `derived:<name>` that
+names a computed object such as a street; `reference` in `editor-layers.json` names the file that holds the target.
+`position` is a WGS84 longitude/latitude pair and `positions` is a line of them. Version 5 keeps a municipality's
+`name`, `name:en`, `ISO3166-2`, `population` and `labelPoint`; a neighbour country keeps only `name`; the sea has no
+editable property beyond its geometry and locked identity. No version-5 rule has `minzoom`: no current source stores it,
+and zoom is a style choice.
 
 ### Version 5 identity
 
@@ -218,17 +219,20 @@ identities. It has no `osm_id`, `id`, `footprintIndex` or other copy of that ide
 stop's `stopId`, kept beside `epodgorica:<stopId>` as the key the released transit files use until #527 decides the
 transit structure. A link names that one ID: `startNode`, `endNode`, `viaNodes` and `viaWays` on roads, `streetEntityId`
 on a road, `addr:streetEntityId` on buildings, entrances and POIs, `buildingEntityId` on a POI or entrance,
-`settlementEntityId` on an area, `greenAreaEntityId` on a shade and `riverEntityId` on a rim or water area.
+`settlementEntityId` on an area, `greenAreaEntityId` on a shade and `riverEntityId` on a rim or water area. A link
+resolves to every feature carrying that `entityId`, so a rule holds when some part satisfies it: `from` and `to` end at
+the via junction, and via ways form one chain. No part of a split object wins by file order.
 
 A new structure is seeded once and keeps the identity of the object it came from. A contour keeps its
-`derived:contour-*` identity from today's contour file, because upstream has no contour object. A traced bridge deck
-keeps its `derived:bridge-*` identity, while an OSM deck keeps its OSM identity. A Natural Earth frame feature keeps its
-`ne:<code>` identity. A feed stop keeps its `epodgorica:<stopId>` identity and its `stopId` as the key the released
-transit files use; both name one stop. Multipart features are the only case where one `entityId` appears more than once
-in a file: a clipped or split object, or a DEM-cut canyon rim split into bank segments, repeats that ID with distinct
-`entityPart` numbers. Two objects never share an identity, and a separate object never uses `entityPart`; merging two
-upstream objects into one identity is forbidden. An OSM refresh merges into these stored identities instead of replacing
-them with fresh upstream objects.
+`derived:contour-*` identity from today's contour file, because upstream has no contour object. A street computed from a
+connected group of same-named road ways takes `derived:street-<lowest way number in the group>` and a content hash. A
+traced bridge deck keeps its `derived:bridge-*` identity, while an OSM deck keeps its OSM identity. A Natural Earth
+frame feature keeps its `ne:<code>` identity. A feed stop keeps its `epodgorica:<stopId>` identity and its `stopId` as
+the key the released transit files use; both name one stop. Multipart features are the only case where one `entityId`
+appears more than once in a file: a clipped or split object, or a DEM-cut canyon rim split into bank segments, repeats
+that ID with distinct `entityPart` numbers. Two objects never share an identity, and a separate object never uses
+`entityPart`; merging two upstream objects into one identity is forbidden. An OSM refresh merges into these stored
+identities instead of replacing them with fresh upstream objects.
 
 `editor-layers.json` is versioned by the bundle version that loads it. The top-level rule set is the frozen set for
 released bundle versions 1–4. While the producer still emits version 3, it keeps released-only properties such as

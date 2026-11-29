@@ -1,5 +1,5 @@
 // Splits road ways where a published node states a fact and copies every stored road value onto the resulting parts.
-// A turn rule resolves a road by entityId, so the part reaching its junction is written last for the Editor's lookup.
+// A link names the whole object, so no part is privileged by its position in the file.
 import {allowedCopiedValue, samePosition} from './roads-shared.mjs';
 
 function splitCoordinates(coordinates, splitIndexes) {
@@ -37,12 +37,6 @@ function partNumbersForSegments(feature, segments) {
       ? feature.properties.entityPart
       : assigned[index];
   });
-}
-
-function turnEndOrder(feature, segments, restrictions) {
-  const roadId = feature.properties.entityId;
-  const requiredEnd = restrictions.conflicts.has(roadId) ? undefined : restrictions.requirements.get(roadId);
-  return requiredEnd === 0 ? [...segments].reverse() : segments;
 }
 
 function copiedProperties(feature, context, properties, dropped) {
@@ -90,10 +84,9 @@ export function roadParts(feature, context) {
     ? [{coordinates, startIndex: 0, endIndex: coordinates.length - 1}]
     : splitCoordinates(coordinates, splitIndexes);
   const roadId = feature.properties.entityId;
-  const orderedSegments = turnEndOrder(feature, segments, context.restrictions);
-  const partNumbers = partNumbersForSegments(feature, orderedSegments);
+  const partNumbers = partNumbersForSegments(feature, segments);
 
-  return orderedSegments.map((segment, index) => {
+  return segments.map((segment, index) => {
     const properties = {entityId: roadId, entityVersion: feature.properties.entityVersion};
     if (segments.length > 1 || feature.properties.entityPart !== undefined) {
       properties.entityPart = partNumbers[index];

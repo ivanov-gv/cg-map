@@ -1,14 +1,7 @@
-// Turns today's turn restrictions into Point features. A link names a road by entityId only, and the Editor keeps the
-// last feature of a repeated identity, so the split part reaching the turn is written last. A road required at both
-// ends, or used as a via way, cannot do that and stays whole with a report.
+// Turns today's turn restrictions into Point features. A link names one entityId and selects every part of that
+// object, so a road split at a junction can still be the from, to or via way of a turn rule.
 import {roadEnds, viaChainOpenEnds} from './roads-source.mjs';
 import {requireFact, samePosition} from './roads-shared.mjs';
-
-function recordEndRequirement(requirements, conflicts, roadId, end) {
-  const previous = requirements.get(roadId);
-  if (previous === undefined) requirements.set(roadId, end);
-  else if (previous !== end) conflicts.add(roadId);
-}
 
 function matchingViaNodeEnd(feature, viaNodeIds) {
   return roadEnds(feature).find(end => viaNodeIds.includes(`node/${end.nodeId}`)) ?? null;
@@ -21,7 +14,7 @@ function matchingViaWayEnd(feature, openEnds) {
   ) ?? null;
 }
 
-function restrictionEnds(source, restriction, viaNodeIds, openEnds, requirements, conflicts) {
+function restrictionEnds(source, restriction, viaNodeIds, openEnds) {
   const ends = [];
   for (const field of ['from', 'to']) {
     const roadId = `way/${restriction[field]}`;
@@ -34,7 +27,6 @@ function restrictionEnds(source, restriction, viaNodeIds, openEnds, requirements
       matchingEnd !== null,
       `${restriction.entityId}: ${field} road ${roadId} does not meet the via links`
     );
-    recordEndRequirement(requirements, conflicts, roadId, matchingEnd.end);
     ends.push({roadId, matchingEnd});
   }
   return ends;
@@ -54,9 +46,6 @@ function turnJunction(source, restriction, viaNodeIds, ends) {
 
 export function restrictionPlans(source) {
   const plans = [];
-  const requirements = new Map();
-  const conflicts = new Set();
-  const viaWayRoadIds = new Set();
 
   for (const restriction of source.restrictions) {
     const viaNodeIds = (restriction.viaNodes ?? []).map(nodeId => `node/${nodeId}`);
@@ -68,8 +57,7 @@ export function restrictionPlans(source) {
       viaWays.length === 0 || openEnds !== null,
       `${restriction.entityId}: via ways do not form one chain`
     );
-    for (const roadId of viaWayIds) viaWayRoadIds.add(roadId);
-    const ends = restrictionEnds(source, restriction, viaNodeIds, openEnds, requirements, conflicts);
+    const ends = restrictionEnds(source, restriction, viaNodeIds, openEnds);
     const junction = turnJunction(source, restriction, viaNodeIds, ends);
     plans.push({
       entityId: restriction.entityId,
@@ -82,8 +70,7 @@ export function restrictionPlans(source) {
       ...junction
     });
   }
-  const unsplittableRoadIds = new Set([...conflicts, ...viaWayRoadIds]);
-  return {plans, requirements, conflicts, viaWayRoadIds, unsplittableRoadIds};
+  return {plans};
 }
 
 export function restrictionFeatures(plans) {
