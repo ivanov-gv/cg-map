@@ -16,6 +16,65 @@ const surfaceFeature = (properties, coordinates = [square]) => ({
   geometry: {type: 'Polygon', coordinates}
 });
 
+test('version 5 refuses a missing per-kind geometry rule', () => {
+  const missingGeometryRules = structuredClone(contracts);
+  delete missingGeometryRules.bundleRules['5'].layers['surface.geojson'].geometriesForKinds;
+  assert.throws(
+    () => rulesForBundleVersion(missingGeometryRules, 5),
+    /surface\.geojson\.geometriesForKinds/
+  );
+});
+
+test('version 5 refuses an empty per-kind geometry rule', () => {
+  const emptyGeometryRules = structuredClone(contracts);
+  emptyGeometryRules.bundleRules['5'].layers['surface.geojson'].geometriesForKinds = {};
+  assert.throws(() => rulesForBundleVersion(emptyGeometryRules, 5), /surface\.geojson\.geometriesForKinds/);
+});
+
+test('version 5 refuses a missing river geometry role', () => {
+  const missingAllowedRole = structuredClone(contracts);
+  delete missingAllowedRole.bundleRules['5'].layers['surface.geojson'].properties.riverEntityId.allowedGeometryRole;
+  assert.throws(
+    () => rulesForBundleVersion(missingAllowedRole, 5),
+    /riverEntityId\.allowedGeometryRole/
+  );
+});
+
+test('version 5 refuses an empty river geometry role', () => {
+  const emptyAllowedRole = structuredClone(contracts);
+  emptyAllowedRole.bundleRules['5'].layers['surface.geojson'].properties.riverEntityId.allowedGeometryRole = '';
+  assert.throws(
+    () => rulesForBundleVersion(emptyAllowedRole, 5),
+    /riverEntityId\.allowedGeometryRole/
+  );
+});
+
+test('version 5 refuses missing river reference kinds', () => {
+  const missingReferenceKinds = structuredClone(contracts);
+  delete missingReferenceKinds.bundleRules['5'].layers['surface.geojson'].properties.riverEntityId.referenceKinds;
+  assert.throws(
+    () => rulesForBundleVersion(missingReferenceKinds, 5),
+    /riverEntityId\.referenceKinds/
+  );
+});
+
+test('version 5 refuses empty river reference kinds', () => {
+  const emptyReferenceKinds = structuredClone(contracts);
+  emptyReferenceKinds.bundleRules['5'].layers['surface.geojson'].properties.riverEntityId.referenceKinds = {};
+  assert.throws(
+    () => rulesForBundleVersion(emptyReferenceKinds, 5),
+    /riverEntityId\.referenceKinds/
+  );
+});
+
+test('versions 1 through 4 do not require version-5 surface rules', () => {
+  const missingGeometryRules = structuredClone(contracts);
+  delete missingGeometryRules.bundleRules['5'].layers['surface.geojson'].geometriesForKinds;
+  for (const bundleVersion of [1, 2, 3, 4]) {
+    assert.doesNotThrow(() => rulesForBundleVersion(missingGeometryRules, bundleVersion));
+  }
+});
+
 test('bundle rules come from the verified version, leaving released rules alone', () => {
   const released = rulesForBundleVersion(contracts, 3);
   assert.equal(released.bundleVersion, 3);

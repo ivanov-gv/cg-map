@@ -24,9 +24,12 @@ water, waterways, shades, protected areas and the border frame in `surface.geojs
 `relief.geojson`, and holds the representative network in `transit-network.json`. The producer still emits version 3, so
 versions 4 and 5 are read only when one is published. It verifies the manifest version, filenames, byte sizes, SHA-256
 and feature counts before enabling source modes. Hashes bind revision-local indices; they are not invented upstream IDs.
-Selecting a feature reads full source geometry/properties, never simplified tiles. Unknown properties, provenance and
-any source feature ID are displayed unchanged. Source files are never written. Hashing needs a secure context, so
-anything but `localhost` must use HTTPS.
+Before editing version 5, the Editor requires non-empty `surface.geojson.geometriesForKinds`, plus
+`surface.geojson.properties.riverEntityId.allowedGeometryRole` and
+`surface.geojson.properties.riverEntityId.referenceKinds`; missing rules are shown as load errors. Selecting a feature
+reads full source geometry/properties, never simplified tiles. Unknown properties, provenance and any source feature ID
+are displayed unchanged. Source files are never written. Hashing needs a secure context, so anything but `localhost`
+must use HTTPS.
 
 The map fills the window. Layers, Tools and Changes open panels over it; on narrow windows they are in the bottom bar.
 The current-layer button also opens Layers. Select an object to open the inspector, on the right or as a bottom sheet.
