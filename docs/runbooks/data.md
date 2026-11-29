@@ -160,21 +160,23 @@ rounding shared vertices apart would reopen gaps, unlike the shade containment c
 
 Green and protected areas store one `labelLine` from `greenAreaLabelLines` in `data/tools/green-area-labels.mjs`, the
 same derivation the tile build uses. A multipart area keeps its longest line, because one surface feature stores one
-line. A polygonal water area links to a river, stream or canal `LineString` in the same file only when the link is
-unambiguous: the area's stored name equals an intersecting line's name, or exactly one such line crosses the area. A
-shared name stays a link even when other lines cross the area; if several ways carry that name, identity order picks the
-stored target without measuring geometry. An area crossed by several lines with no shared name stores no
-`riverEntityId`, which the contract permits; the report lists it with every candidate's `entityId`, `name` and
-intersection length in metres so the owner can set the link in the Editor. No longest intersection is chosen and no
-intersection tie is broken. An area with no intersecting line also stays unlinked. Coastline lines, the country outline,
-duplicate `context` features, border edges and the retired unassigned-water identity are not features of the version-5
-surface; the report records each one with a reason. `derived:ocean` gets a new content version bound to its merged
-geometry; every other output feature keeps its source `entityId` and `entityVersion`.
+line. Only a polygonal water area of kind `river`, `canal` or `stream` links to a river, stream or canal `LineString` in
+the same file, and only when the link is unambiguous: the area's stored name equals an intersecting line's name, or
+exactly one such line crosses the area. A shared name stays a link even when other lines cross the area; if several ways
+carry that name, identity order picks the stored target without measuring geometry. A lake, reservoir, pond, basin or
+generic `water` area is its own object with its own card and never stores `riverEntityId`; the seeder lists none of them
+as ambiguous or unlinked. A river area crossed by several lines with no shared name stores no `riverEntityId`, which the
+contract permits; the report lists it with every candidate's `entityId`, `name` and intersection length in metres so the
+owner can set the link in the Editor. No longest intersection is chosen and no intersection tie is broken. A river area
+with no intersecting line also stays unlinked. Coastline lines, the country outline, duplicate `context` features,
+border edges and the retired unassigned-water identity are not features of the version-5 surface; the report records
+each one with a reason. `derived:ocean` gets a new content version bound to its merged geometry; every other output
+feature keeps its source `entityId` and `entityVersion`.
 
 The report lists input and output counts by kind, every unconverted item with a reason, unambiguous river links, each
-ambiguous area with all crossing candidates, counts of areas linked by name, linked by a single crossing, ambiguous and
-unlinked, the frame checks and the contract validation result. The CLI prints those four counts and the report path. The
-report stays in scratch until a reviewed later step moves the surface into the bundle;
+ambiguous river area with all crossing candidates, counts of river areas linked by name, linked by a single crossing,
+ambiguous and unlinked, the frame checks and the contract validation result. The CLI prints those four counts and the
+report path. The report stays in scratch until a reviewed later step moves the surface into the bundle;
 `data/tests/seed-v5-surface.test.mjs` covers the merge, links, labels, shared frame and CLI guard.
 
 ## Archive layers

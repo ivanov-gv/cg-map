@@ -1,9 +1,9 @@
 """Geometry work for the one-time version-5 surface seed.
 
 The Shapely work is split into two parts: reconcile the reviewed frame polygons
-into one tiling with exactly shared edges, and link each river water area to a
-waterway line in the same file. The JavaScript caller owns all property choices
-and contract validation.
+into one tiling with exactly shared edges, and link each polygonal river, canal
+or stream area to a waterway line in the same file. The JavaScript caller owns
+all property choices and contract validation.
 """
 
 import json
@@ -33,7 +33,7 @@ FRAME_SOURCE_KINDS = {
     'ocean': 'sea',
     'unassigned-water': 'sea',
 }
-WATER_AREA_KINDS = frozenset({'lake', 'river', 'reservoir', 'pond', 'basin', 'water'})
+RIVER_AREA_KINDS = frozenset({'river', 'canal', 'stream'})
 RIVER_LINE_KINDS = frozenset({'river', 'stream', 'canal'})
 NO_RIVER_LINE = 'no intersecting river waterway line'
 AMBIGUOUS_RIVER_LINES = 'several intersecting river waterway lines'
@@ -195,26 +195,24 @@ def sea_feature(item, sea_entity_id):
     }
 
 
-def water_area_candidates(water_areas):
-    """Return polygonal water areas and a reason for each non-area item."""
+def river_area_candidates(water_areas):
+    """Return polygonal river, canal and stream areas that may carry a river link."""
     areas = []
-    unconverted = []
     for feature in water_areas:
         properties = feature['properties']
-        if properties.get('kind') not in WATER_AREA_KINDS:
+        if properties.get('kind') not in RIVER_AREA_KINDS:
             continue
         identifier = properties['entityId']
         geometry = shape(feature['geometry'])
         if geometry.geom_type not in ('Polygon', 'MultiPolygon') or geometry.is_empty:
-            unconverted.append({'entityId': identifier, 'reason': NO_RIVER_LINE})
             continue
-        require(geometry.is_valid, f'{identifier}: invalid water area')
+        require(geometry.is_valid, f'{identifier}: invalid river area')
         areas.append({'entityId': identifier, 'geometry': geometry, 'name': properties.get('name')})
-    return areas, unconverted
+    return areas
 
 
 def river_line_candidates(water_lines):
-    """Return river, stream and canal lines that a water area may name."""
+    """Return river, stream and canal lines that a river area may name."""
     lines = []
     for feature in water_lines:
         properties = feature['properties']
@@ -255,13 +253,14 @@ def choose_river_line(area, candidates):
 
 
 def link_rivers(water_areas, water_lines):
-    """Link unambiguous water areas; report every candidate for areas left unlinked."""
-    areas, unconverted = water_area_candidates(water_areas)
+    """Link unambiguous river areas; report every candidate for areas left unlinked."""
+    areas = river_area_candidates(water_areas)
+    unconverted = []
     lines = river_line_candidates(water_lines)
     if not lines:
-        return [], [*unconverted, *[
+        return [], [
             {'entityId': area['entityId'], 'reason': NO_RIVER_LINE} for area in areas
-        ]], [], {'linkedByName': 0, 'linkedBySingleCrossing': 0, 'ambiguous': 0, 'unlinked': len(areas)}
+        ], [], {'linkedByName': 0, 'linkedBySingleCrossing': 0, 'ambiguous': 0, 'unlinked': len(areas)}
     geometries = [line['geometry'] for line in lines]
     tree = STRtree(geometries)
     links = []

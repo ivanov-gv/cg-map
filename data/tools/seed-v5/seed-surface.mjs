@@ -21,6 +21,7 @@ const frameKinds = ['municipality', 'context', 'sea'];
 const waterLineKinds = ['river', 'stream', 'canal', 'ditch', 'drain'];
 const riverLineKinds = ['river', 'stream', 'canal'];
 const waterAreaKinds = ['lake', 'river', 'reservoir', 'pond', 'basin', 'water'];
+const riverAreaKinds = ['river', 'canal', 'stream'];
 const storedGreenKinds = ['park', 'garden', 'woods', 'meadow', 'grass', 'scrub', 'sports', 'cemetery', 'playground'];
 const retiredProperties = ['edges', 'neighbouringMunicipalities', 'left', 'right', 'osmWays'];
 const sourceFilenames = [
@@ -355,7 +356,8 @@ function validateKindGeometry(features) {
   const areaKinds = new Set([
     ...frameKinds, ...storedGreenKinds, 'protected-area', 'shade', 'lake', 'reservoir', 'pond', 'basin', 'water',
   ]);
-  const lineKinds = new Set(['stream', 'canal', 'ditch', 'drain']);
+  const riverKinds = new Set(riverAreaKinds);
+  const lineKinds = new Set(['ditch', 'drain']);
   for (const feature of features) {
     const {kind, entityId} = feature.properties;
     const label = entityId ?? 'an unnamed surface feature';
@@ -364,7 +366,7 @@ function validateKindGeometry(features) {
     const isLine = feature.geometry.type === 'LineString';
     if (areaKinds.has(kind)) requireCondition(isArea, `${label}: ${kind} needs an area`);
     if (lineKinds.has(kind)) requireCondition(isLine, `${label}: ${kind} needs a LineString`);
-    if (kind === 'river') requireCondition(isArea || isLine, `${label}: river needs an area or a line`);
+    if (riverKinds.has(kind)) requireCondition(isArea || isLine, `${label}: ${kind} needs an area or a line`);
   }
 }
 
@@ -381,8 +383,8 @@ function validateLinks(features, sources, rules, {contractsDirectory, greenKinds
     }
     if (riverEntityId !== undefined) {
       requireCondition(rules.riverEntityId.pattern.test(riverEntityId), `${label}: invalid riverEntityId`);
-      requireCondition(waterAreaKinds.includes(kind) && feature.geometry.type !== 'LineString',
-        `${label}: riverEntityId belongs on a water area`);
+      requireCondition(riverAreaKinds.includes(kind) && feature.geometry.type !== 'LineString',
+        `${label}: riverEntityId belongs on a polygonal river area`);
       const river = targets.get(riverEntityId);
       requireCondition(river && riverLineKinds.includes(river.properties.kind) && river.geometry.type === 'LineString',
         `${label}: riverEntityId has no waterway line in ${surfaceFile}`);

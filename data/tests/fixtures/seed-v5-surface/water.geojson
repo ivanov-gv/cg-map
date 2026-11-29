@@ -108,6 +108,33 @@
         "type": "Polygon",
         "coordinates": [[[19.041, 42.003], [19.05, 42.003], [19.05, 42.006], [19.041, 42.006], [19.041, 42.003]]]
       }
+    },
+    {
+      "type": "Feature",
+      "properties": {"entityId": "way/23", "entityVersion": 15, "kind": "river", "osmTag": "waterway=river"},
+      "geometry": {"type": "LineString", "coordinates": [[19.06, 42.004], [19.06, 42.021]]}
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "entityId": "way/24",
+        "entityVersion": 16,
+        "kind": "lake",
+        "name": "Crossed Fixture Lake",
+        "osmTag": "natural=water"
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[[19.057, 42.005], [19.063, 42.005], [19.063, 42.012], [19.057, 42.012], [19.057, 42.005]]]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {"entityId": "way/25", "entityVersion": 17, "kind": "river", "osmTag": "water=river"},
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[[19.057, 42.015], [19.063, 42.015], [19.063, 42.019], [19.057, 42.019], [19.057, 42.015]]]
+      }
     }
   ]
 }

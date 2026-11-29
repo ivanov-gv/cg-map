@@ -58,8 +58,8 @@ test('merges the reviewed sources into one stored surface without retired facts'
 
   assert.ok(Array.isArray(seedSurface(sources, {contractsDirectory, python})));
   assert.deepEqual(report.outputs.byKind, {
-    canal: 1, context: 1, lake: 2, municipality: 2, park: 1,
-    'protected-area': 1, river: 6, sea: 1, shade: 1, woods: 1,
+    canal: 1, context: 1, lake: 3, municipality: 2, park: 1,
+    'protected-area': 1, river: 8, sea: 1, shade: 1, woods: 1,
   });
   const identities = features.map(feature => feature.properties.entityId);
   assert.equal(identities.filter(identity => identity === 'ne:ALB').length, 1);
@@ -91,12 +91,12 @@ test('frame polygons share edges and tile the reviewed frame', () => {
   assert.deepEqual(frame.mismatchedSharedSegments, []);
 });
 
-test('a water area links a river only by a stored name or a single crossing', () => {
+test('a river area links a river only by a stored name or a single crossing', () => {
   const {features, report} = seedSurfaceWithReport(fixtureSources(), {contractsDirectory, python});
 
   assert.deepEqual(report.riverLinks.map(link => [link.entityId, link.riverEntityId, link.method]), [
     ['way/11', 'way/10', 'same name'],
-    ['way/19', 'way/15', 'single crossing'],
+    ['way/25', 'way/23', 'single crossing'],
   ]);
   for (const link of report.riverLinks) {
     const area = featureById(features, link.entityId);
@@ -115,10 +115,17 @@ test('a water area links a river only by a stored name or a single crossing', ()
   }]);
   assert.equal(Object.hasOwn(featureById(features, 'way/12').properties, 'riverEntityId'), false);
   assert.equal(Object.hasOwn(featureById(features, 'way/16').properties, 'riverEntityId'), false);
+
+  // way/24 is a lake crossed by exactly one river line. A lake owns its own card, so it stays unlinked.
+  for (const lakeId of ['way/13', 'way/19', 'way/24']) {
+    assert.equal(Object.hasOwn(featureById(features, lakeId).properties, 'riverEntityId'), false);
+    assert.equal(report.riverLinks.some(link => link.entityId === lakeId), false);
+    assert.equal(report.unconverted.some(item => item.entityId === lakeId), false);
+  }
   assert.deepEqual(report.riverLinkCounts, {
-    ambiguous: 1, linkedByName: 1, linkedBySingleCrossing: 1, unlinked: 2,
+    ambiguous: 1, linkedByName: 1, linkedBySingleCrossing: 1, unlinked: 1,
   });
-  assert.deepEqual(report.unconvertedByReason['no intersecting river waterway line'], 2);
+  assert.deepEqual(report.unconvertedByReason['no intersecting river waterway line'], 1);
   assert.deepEqual(report.unconvertedByReason['several intersecting river waterway lines'], 1);
   assert.deepEqual(report.unconvertedByReason['coastline line retired'], 1);
   assert.deepEqual(report.unconvertedByReason['border edge retired; shared frame edge is stored in both polygons'], 1);
@@ -143,6 +150,10 @@ test('contract validation rejects broken links, retired facts, invalid values an
   const badLink = structuredClone(features);
   featureById(badLink, 'way/11').properties.riverEntityId = 'way/999';
   assert.throws(() => validateSurfaceFeatures(badLink, sources, options), /no waterway line/);
+
+  const lakeLink = structuredClone(features);
+  featureById(lakeLink, 'way/24').properties.riverEntityId = 'way/23';
+  assert.throws(() => validateSurfaceFeatures(lakeLink, sources, options), /riverEntityId belongs on a polygonal river area/);
 
   const badFrame = structuredClone(features);
   featureById(badFrame, 'relation/101').properties.edges = [];
@@ -203,7 +214,7 @@ test('CLI writes the surface and report outside sources and refuses a sources al
       '--contracts-directory', contractsDirectory,
     ]);
     assert.match(summary, /Contract validation: passed/);
-    assert.match(summary, /River areas: linkedByName=1, linkedBySingleCrossing=1, ambiguous=1, unlinked=2/);
+    assert.match(summary, /River areas: linkedByName=1, linkedBySingleCrossing=1, ambiguous=1, unlinked=1/);
     const reportPath = path.join(outputDirectory, 'seed-v5-surface-report.json');
     assert.ok(summary.includes(`Report written to ${reportPath}`));
     const collection = JSON.parse(fs.readFileSync(path.join(outputDirectory, 'surface.geojson'), 'utf8'));
