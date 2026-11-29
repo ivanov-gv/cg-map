@@ -29,7 +29,8 @@ async function openPanel(page, name) {
 
 
 // overrides maps a path to the bytes a release serves there instead of the built file. requests records every read.
-function startReleaseServer(pathPrefix = '/') {
+// A given port brings back the same origin, whose service-worker caches must survive the restart.
+function startReleaseServer(pathPrefix = '/', port = 0) {
   const state = {overrides: new Map(), requests: [], heldPaths: new Map()};
   const server = http.createServer(async (request, response) => {
     const requestPathname = decodeURIComponent(new URL(request.url, 'http://localhost').pathname);
@@ -59,7 +60,7 @@ function startReleaseServer(pathPrefix = '/') {
     socket.on('close', () => sockets.delete(socket));
   });
   return new Promise(resolve => {
-    server.listen(0, '127.0.0.1', () => {
+    server.listen(port, '127.0.0.1', () => {
       resolve({
         ...state,
         url: `http://127.0.0.1:${server.address().port}${pathPrefix}`,
@@ -109,6 +110,9 @@ function publishNewMap(server, servedArchiveBytes = null) {
 }
 
 const editorCaches = page => page.evaluate(() => caches.keys());
+// Opening a cache recreates a deleted one, so an entry count tells us the archive is still stored, not just named.
+const storedEntryCount = (page, cacheName) =>
+  page.evaluate(async name => (await caches.open(name)).keys().then(keys => keys.length), cacheName);
 const isShellCacheOf = (name, release) => name === `editor-shell-${release}`;
 
 const expectBrowse = page => expect(page.locator('#status')).toHaveText(browseStatus);
@@ -214,6 +218,7 @@ test.describe('offline-first install', () => {
 
   test('a new release waits for a click, then replaces the map and its caches', async ({page}) => {
     await openUntilOffline(page, server);
+    const previousArchiveCache = (await editorCaches(page)).find(name => name.startsWith('editor-archive-'));
     publishNewRelease(server, 'second-release');
     server.requests.length = 0;
     await page.reload();
@@ -233,7 +238,17 @@ test.describe('offline-first install', () => {
     await expect(page.locator('#offline-status')).toContainText(readyMessage);
     await expect.poll(() => renderedBasemapFeatures(page)).toBeGreaterThan(0);
 
-    const previousArchiveCache = (await editorCaches(page)).find(name => name.startsWith('editor-archive-'));
+    // The shell-only update must still have the map that the first install saved.
+    const releasePort = Number(new URL(server.url).port);
+    await server.stop();
+    await page.reload();
+    await expect(page).toHaveTitle('Kompas · layer editor second-release');
+    await expectBrowse(page);
+    await expect.poll(() => renderedBasemapFeatures(page)).toBeGreaterThan(0);
+    expect(await editorCaches(page)).toContain(previousArchiveCache);
+    expect(await storedEntryCount(page, previousArchiveCache)).toBeGreaterThan(0);
+    server = await startReleaseServer('/', releasePort);
+
     publishNewRelease(server, 'third-release');
     publishNewMap(server);
     await page.reload();

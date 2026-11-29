@@ -5,10 +5,11 @@ history.
 
 ## Context
 
-The Editor's offline suite proved install, update and multi-window behavior in 15 whole-app cases. Six of those cases
-repeated startup to check work that either duplicated another case or could be checked beside the code it exercises.
-This step removes the duplication without weakening service-worker, update or multi-window coverage, and measures the
-result on the same machine with the same worker count.
+The issue's "17 cases / 268 s CI" was an earlier count: at this branch point the offline suite declared 15 whole-app
+cases (30 project results), and its measured local baseline was 364.67 s wall. It proved install, update and
+multi-window behavior. Six cases repeated startup to check work that either duplicated another case or could be checked
+beside the code it exercises. This step removes the duplication without weakening service-worker, update or multi-window
+coverage, and measures the result on the same machine with the same worker count.
 
 ## Decisions
 
@@ -29,42 +30,48 @@ result on the same machine with the same worker count.
 
 ## History
 
+- 2026-11-29 (review round): restored the removed case's offline reload after the shell-only update, with a
+  stored-archive assertion that fails when that cache is dropped on the click. The plan now records that the issue's "17
+  cases / 268 s CI" was an earlier count: this branch point declared 15 cases (30 project results) and measured 364.67 s
+  wall. (#578)
 - 2026-11-29: merged six whole-app cases into three named replacements, moved pure tests next to their code, extracted
   the shared harness support, proved every replacement with a mutation in a disposable copy, and recorded indicative
   before/after timing below. No timeout or worker setting was raised; no test was skipped or loosened.
 
   Removed cases and the named replacements that keep their assertions:
 
-  | Removed browser case                                                                        | Named replacement                                                                                                                   |
-  | ------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-  | `a new release waits for a click, then replaces the page without downloading the map again` | `a new release waits for a click, then replaces the map and its caches` — first phase: no archive download; click; offline map      |
-  | `an update removes the old release, and a new map replaces the old one and works offline`   | `a new release waits for a click, then replaces the map and its caches` — second phase: new map; old cache gone; offline reload     |
-  | `an open edit blocks the update`                                                            | `unfinished work blocks the update until it is saved or undone` — open edit disables Update and Cancel re-enables it                |
-  | `edits that could not be saved block the update`                                            | `unfinished work blocks the update until it is saved or undone` — failed save disables Update, shows the hint, then undo re-enables |
-  | `a tampered update is refused, and the working copy keeps working offline`                  | `a tampered or corrupt update is refused, and the working copy keeps working` — tampered shell bytes                                |
-  | `a corrupt new map is refused, and the old map keeps working offline`                       | `a tampered or corrupt update is refused, and the working copy keeps working` — corrupt archive; old caches; offline reload         |
+  | Removed browser case                                                                        | Named replacement                                                                                                                                                                     |
+  | ------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+  | `a new release waits for a click, then replaces the page without downloading the map again` | `a new release waits for a click, then replaces the map and its caches` — first phase: no archive download; click; offline reload renders the reused map and keeps its stored archive |
+  | `an update removes the old release, and a new map replaces the old one and works offline`   | `a new release waits for a click, then replaces the map and its caches` — second phase: new map replaces the archive cache; offline reload renders it                                 |
+  | `an open edit blocks the update`                                                            | `unfinished work blocks the update until it is saved or undone` — open edit disables Update and Cancel re-enables it                                                                  |
+  | `edits that could not be saved block the update`                                            | `unfinished work blocks the update until it is saved or undone` — failed save disables Update, shows the hint, then undo re-enables                                                   |
+  | `a tampered update is refused, and the working copy keeps working offline`                  | `a tampered or corrupt update is refused, and the working copy keeps working` — tampered shell bytes                                                                                  |
+  | `a corrupt new map is refused, and the old map keeps working offline`                       | `a tampered or corrupt update is refused, and the working copy keeps working` — corrupt archive; old caches; offline reload                                                           |
 
   Each mutation below was applied alone to a copy under `.build/scratch`, built with `npm run pretest:e2e`, run with
   `E2E_PORT=<unique> npx playwright test tests/e2e/offline.spec.mjs --grep '<replacement>' --project=root-desktop --reporter=line`,
   and deleted after the run. `free -h` showed at least 3 GiB available before every browser run, and no two browser runs
   overlapped. Every attempt made the named replacement fail at the assertion shown.
 
-  | Mutation in the disposable copy                                                 | Replacement failure                                                                                                           |
-  | ------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-  | Ignore `editing.hasUnappliedEdit` in `src/app.js`                               | `unfinished work…` failed `expect(page.locator('#update-app')).toBeDisabled()` during an open edit; button was enabled        |
-  | Ignore `drafts.hasOnlyInMemoryChanges()` in `src/app.js`                        | `unfinished work…` failed the same `toBeDisabled()` after `Draft not saved`; button was enabled                               |
-  | Skip shell hash verification in `src/sw.js`                                     | `a tampered or corrupt update…` expected `The update failed. This version keeps working.`; received `A new version is ready.` |
-  | Skip archive hash verification in `src/sw.js`                                   | `a tampered or corrupt update…` expected the same failure message; received `A new version is ready.`                         |
-  | Make `obsoleteCacheNamesOf` return `[]` in `src/offline/offline-cache.js`       | `a new release waits…` expected 2 caches; received 5                                                                          |
-  | Make `offerUpdate` activate without a click in `src/offline/offline-install.js` | `a new release waits…` expected `#update-app` visible; it was hidden after automatic takeover                                 |
+  | Mutation in the disposable copy                                                     | Replacement failure                                                                                                           |
+  | ----------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+  | Ignore `editing.hasUnappliedEdit` in `src/app.js`                                   | `unfinished work…` failed `expect(page.locator('#update-app')).toBeDisabled()` during an open edit; button was enabled        |
+  | Ignore `drafts.hasOnlyInMemoryChanges()` in `src/app.js`                            | `unfinished work…` failed the same `toBeDisabled()` after `Draft not saved`; button was enabled                               |
+  | Skip shell hash verification in `src/sw.js`                                         | `a tampered or corrupt update…` expected `The update failed. This version keeps working.`; received `A new version is ready.` |
+  | Skip archive hash verification in `src/sw.js`                                       | `a tampered or corrupt update…` expected the same failure message; received `A new version is ready.`                         |
+  | Make `obsoleteCacheNamesOf` return `[]` in `src/offline/offline-cache.js`           | `a new release waits…` expected 2 caches; received 5                                                                          |
+  | Make `offerUpdate` activate without a click in `src/offline/offline-install.js`     | `a new release waits…` expected `#update-app` visible; it was hidden after automatic takeover                                 |
+  | Delete the reused archive cache on update click in `src/offline/offline-install.js` | `a new release waits…` expected stored archive entries > 0 after the shell-only offline reload; received 0                    |
 
   An initial setup attempt for the open-edit proof never reached a test because the copied app resolved `platform` one
-  level above the symlink. That attempt is not proof; the runner was corrected and the proof above was rerun. All six
+  level above the symlink. That attempt is not proof; the runner was corrected and the proof above was rerun. All seven
   final logs end with `PLAYWRIGHT_EXIT=1` and `COPY_DELETED=true`.
 
   Timing used one machine (16 CPUs, AMD Ryzen 7 5700U with Radeon Graphics, 14 GiB memory), `E2E_WORKERS=2`, the default
   software renderer, and the same JSON reporter for both runs. `free -h` showed 6.6 GiB available before the baseline
-  and 4.8 GiB before the final run.
+  and 4.8 GiB before the final run. The issue's 268 s CI figure counted an earlier 17 cases; the branch point here
+  declared 15 cases, and the measured local baseline below is 364.67 s wall, not a repeat of that CI measurement.
 
   | Run    | Command                                                                                                                          | Project results | Sum of result durations | Playwright `stats.duration` | Wall time |
   | ------ | -------------------------------------------------------------------------------------------------------------------------------- | --------------- | ----------------------- | --------------------------- | --------- |
