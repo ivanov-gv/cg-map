@@ -544,7 +544,7 @@ Fold/unfold acceptance lives in [fold.spec.mjs](../../../apps/web/tests/e2e/fold
 340×250 repeatedly through the opening view, a queried and categorised search, the dock, Flip modes, standalone chips
 and every card step, including a pulled Flip Fullscreen card. It checks the visible controls, preserved
 query/category/highlights/selection, mapped view and card state, and an unchanged camera. Pure mapping tests in
-[interface.test.mjs](../../../apps/web/tests/interface.test.mjs) cover the view and card state helpers.
+[device-mapping.test.js](../../../apps/web/src/interface/device-mapping.test.js) cover the view and card state helpers.
 
 Search acceptance now lives beside the component. [search.test.js](../../../apps/web/src/search/search.test.js) covers
 row kinds and order, one row per street, the number-query exclusion, category suppression, centre/fix ranking, and the
@@ -558,9 +558,9 @@ category marks after clearing the query, GPS order with a card-open freeze acros
 It mounts only the search controls through the
 [component harness](../../../apps/web/tests/e2e/support/search-harness.mjs), so it does not repeat dock, Back or card
 gestures owned by their own specs. Focus-zone geometry stays in
-[interface.test.mjs](../../../apps/web/tests/interface.test.mjs). Keyboard geometry is simulated with a smaller visual
-viewport; this does not establish physical keyboard, screen-reader, or phone behavior. Review physical-device usability
-under [the testing guide](../../verification/testing.md). Keep cartographic-scale/POI stability checks in
+[geometry.test.js](../../../apps/web/src/interface/geometry.test.js). Keyboard geometry is simulated with a smaller
+visual viewport; this does not establish physical keyboard, screen-reader, or phone behavior. Review physical-device
+usability under [the testing guide](../../verification/testing.md). Keep cartographic-scale/POI stability checks in
 [Discover D-05](../user-stories/discover.md#d-05-points-of-interest-without-clutter); the illustrative draft's
 cumulative icons do not prove a production placement solution. Paid visibility is outside this UI decision.
 
