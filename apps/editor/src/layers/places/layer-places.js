@@ -8,7 +8,7 @@ import {chosenField} from '../../inspector/form-controls.js';
 import {byFrequency} from '../../inspector/usual-values.js';
 import {buildingId, objectName} from '../shared/object-names.js';
 import {entryEntityId as entityIdOf, isStreetTarget} from '../shared/link-targets.js';
-import {proposedEntityIndex, proposedFileEntries} from '../shared/proposed-entries.js';
+import {proposedFileEntries, proposedFilesContext} from '../shared/proposed-entries.js';
 import {chooseStreet} from '../shared/street-picker.js';
 
 const buildingsFile = 'buildings.geojson';
@@ -63,20 +63,19 @@ export function buildingAt(coordinate, context) {
 }
 
 export function buildingLinkTarget(entityId, context) {
-  const entry = context.findEntity(buildingsFile, entityId);
-  return entry && isBuildingFeature(entry.feature) ? entry : null;
+  const targets = context.findEntities(buildingsFile, entityId).filter(({feature}) => isBuildingFeature(feature));
+  return targets[0] ?? null;
 }
 
-function streetNameForId(streetId, context, streetById) {
+function streetNameForId(streetId, context) {
   if (!streetId) return null;
-  const street = streetById ? streetById.get(streetId) : streetLinkTarget(streetId, context);
+  const street = streetLinkTarget(streetId, context);
   return street ? (street.feature.properties.name ?? objectName(street.feature, roadsFile)) : null;
 }
 
-function buildingName(entry, context, streetById) {
+function buildingName(entry, context) {
   const {properties} = entry.feature;
-  const streetName =
-    streetNameForId(properties['addr:streetEntityId'], context, streetById) ?? properties['addr:street'];
+  const streetName = streetNameForId(properties['addr:streetEntityId'], context) ?? properties['addr:street'];
   const address = [streetName, properties['addr:housenumber']].filter(Boolean).join(' ');
   return address || properties.name || 'a building';
 }
@@ -151,23 +150,16 @@ function pickEntity(title, entries, labelOfEntry, valueOfEntry, onChosen) {
   );
 }
 
-function buildingPickerLabel(entry, context, streetById) {
-  const name = buildingName(entry, context, streetById);
+function buildingPickerLabel(entry, context) {
+  const name = buildingName(entry, context);
   const id = entityIdOf(entry);
   return name === 'a building' ? `Building ${id}` : `${name} (${id})`;
 }
 
 function chooseBuilding(entries, context, onChosen) {
-  const streetById = new Map();
-  for (const entry of context.entriesOf(roadsFile)) {
-    if (!isStreetTarget(entry.feature)) continue;
-    streetById.set(entry.key, entry);
-    const entityId = entry.feature.properties.entityId;
-    if (entityId !== undefined) streetById.set(entityId, entry);
-  }
   const buildings = entries
     .filter(({feature}) => isBuildingFeature(feature))
-    .map(entry => ({entry, label: buildingPickerLabel(entry, context, streetById)}))
+    .map(entry => ({entry, label: buildingPickerLabel(entry, context)}))
     .sort((first, second) => first.label.localeCompare(second.label));
   const labelByEntry = new Map(buildings.map(({entry, label}) => [entry, label]));
   pickEntity(
@@ -217,8 +209,8 @@ function version5UsualPlaceValues(_selection, context) {
 }
 
 function streetLinkTarget(entityId, context) {
-  const entry = context.findEntity(roadsFile, entityId);
-  return entry && isStreetTarget(entry.feature) ? entry : null;
+  const targets = context.findEntities(roadsFile, entityId).filter(({feature}) => isStreetTarget(feature));
+  return targets[0] ?? null;
 }
 
 export function version5PlaceLinkProblem(feature, context) {
@@ -234,16 +226,12 @@ export function version5PlaceLinkProblem(feature, context) {
 
 // The proposed file state after edits, with entity lookups built once per file.
 export function proposedPlaceLinkContext(session, edits) {
-  const buildings = proposedEntityIndex(session, edits, buildingsFile);
-  const roads = proposedEntityIndex(session, edits, roadsFile);
   const places = proposedFileEntries(session, edits, placesFile);
-  const indexByFile = new Map([
-    [buildingsFile, buildings.byId],
-    [roadsFile, roads.byId]
-  ]);
+  const files = proposedFilesContext(session, edits, [buildingsFile, roadsFile]);
   return {
     places,
-    findEntity: (filename, entityId) => indexByFile.get(filename)?.get(entityId) ?? null
+    findEntity: files.findEntity,
+    findEntities: files.findEntities
   };
 }
 

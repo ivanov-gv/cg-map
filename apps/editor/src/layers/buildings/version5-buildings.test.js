@@ -278,3 +278,38 @@ test('stored building positions are shown as guides', () => {
   assert.deepEqual(guides.map(({properties}) => properties.field), ['labelPoint']);
   assert.deepEqual(guides[0].geometry.coordinates, at(-2, 2));
 });
+
+test('an entrance accepts a building split into parts', () => {
+  const firstPart = {
+    key: 'way/1-1',
+    feature: {
+      type: 'Feature',
+      properties: {entityId: 'way/1', entityPart: 1, kind: 'building', building: 'yes'},
+      geometry: polygonOf(-3, 1, 2)
+    }
+  };
+  const secondPart = {
+    key: 'way/1-2',
+    feature: {
+      type: 'Feature',
+      properties: {entityId: 'way/1', entityPart: 2, kind: 'building', building: 'yes'},
+      geometry: polygonOf(0, 1, 2)
+    }
+  };
+  const entrance = entranceOf({buildingEntityId: 'way/1'}, at(1, 1));
+  const entranceEntry = {key: 'node/10', feature: entrance};
+  const context = contextOf({buildings: [firstPart, secondPart]});
+
+  assert.equal(behavior().problem({feature: entrance}, context), null);
+
+  const prepared = behavior().prepared(entranceOf({buildingEntityId: 'way/1'}, at(1, 0.5)), context);
+  assert.deepEqual(prepared.geometry.coordinates, rounded(at(1, 1)));
+
+  const deleteFirst = behavior().deletion(firstPart, context);
+  assert.equal(deleteFirst.problem ?? null, null);
+
+  const linkedContext = contextOf({buildings: [secondPart]});
+  linkedContext.entriesOf = filename => (filename === buildingsFile ? [secondPart, entranceEntry] : []);
+  const deleteLastWithEntrance = behavior().deletion(secondPart, linkedContext);
+  assert.match(deleteLastWithEntrance.problem ?? '', /entrance/);
+});

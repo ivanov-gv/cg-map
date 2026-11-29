@@ -96,9 +96,10 @@ What the layers do beyond shape and fields:
   Points at their junctions in the same file, naming the roads and at least one via link that must exist; via nodes put
   both roads at one junction, while via ways form one chain from one road to the other and the Point stands at a
   junction on that chain. A linked street, junction or road cannot be deleted while something still names it, and a
-  junction cannot be removed while a turn rule stands at it. Version 5 stores `pathClass` (`park`, `city` or `trail`)
-  and has neither start/end levels nor a derived green-area fact; the level shown at a road end comes from the junction
-  it names.
+  junction cannot be removed while a turn rule stands at it. A link names one object even when the file splits it into
+  parts that share an `entityId`: any part may satisfy a check, and deleting one part is allowed while another remains.
+  Version 5 stores `pathClass` (`park`, `city` or `trail`) and has neither start/end levels nor a derived green-area
+  fact; the level shown at a road end comes from the junction it names.
 - **Parks & green** and **Water** have holes and islands. Waterways show their joins with the same dots and keep them
   when either side moves; moving the coastline moves the sea, the country, its border and the municipalities. Version 5
   reads both from `surface.geojson`. The owner draws a shade for a chosen green area; only the link to that area is
@@ -243,8 +244,9 @@ measure a phone, or edits and export at these sizes.
   `labelPoint`, so the Editor cannot paint those stored facts with the pinned style; it keeps them in the inspector and
   changeset until the core and Web steps land. It does not add its own map-content layers for them.
 - Version 5 POIs in `places.geojson` are editable: stand-alone POIs, `buildingEntityId` links to buildings, and
-  `addr:streetEntityId` links to street objects. `visibilityOverride` is available on any v5 POI to add, change or
-  clear; level 1 is allowed only as an override. The preview uses map-core's place visibility rule with the data policy.
+  `addr:streetEntityId` links to street objects. A split building or street is one target: any part of the right kind
+  satisfies the link. `visibilityOverride` is available on any v5 POI to add, change or clear; level 1 is allowed only
+  as an override. The preview uses map-core's place visibility rule with the data policy.
 - Version 5 buildings are edited in `buildings.geojson` and previewed through map-core's `buildings` and
   `building-numbers` layers: house numbers are drawn at the stored `labelPoint`. The stored `labelPoint`, `iconPoint`
   and `labelBearing` stay on the building; their place tools and guides do not add pickable map objects. The pinned

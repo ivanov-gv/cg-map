@@ -10,6 +10,7 @@ import {
   entryEntityId,
   isBuildingTarget,
   isStreetTarget,
+  linkedEntries,
   linkedEntry,
   linkFieldControl,
   linkTargetProblem,
@@ -58,13 +59,16 @@ function entrancesOfBuilding(buildingId, entries) {
 function entranceProblem({feature}, context) {
   const coordinate = feature.geometry?.coordinates;
   if (!isValidPosition(coordinate)) return 'An entrance needs a WGS84 position.';
-  const building = linkedEntry(context.entriesOf(buildingsFile), feature.properties.buildingEntityId);
-  if (!building || !isBuildingTarget(building.feature)) return null;
-  const rings = ringsOf(building.feature.geometry);
-  if (rings.length === 0) return 'Its building needs an outline.';
-  return nearestPointOnOutline(coordinate, rings).distanceMetres <= outlineToleranceMetres
-    ? null
-    : 'An entrance must lie on its building outline.';
+  const buildings = linkedEntries(context.entriesOf(buildingsFile), feature.properties.buildingEntityId).filter(
+    entry => isBuildingTarget(entry.feature)
+  );
+  if (buildings.length === 0) return null;
+  const outlines = buildings.map(entry => ringsOf(entry.feature.geometry)).filter(rings => rings.length > 0);
+  if (outlines.length === 0) return 'Its building needs an outline.';
+  const onOutline = outlines.some(
+    rings => nearestPointOnOutline(coordinate, rings).distanceMetres <= outlineToleranceMetres
+  );
+  return onOutline ? null : 'An entrance must lie on its building outline.';
 }
 
 // A street link may name only a street object that still exists in the roads file.
@@ -174,15 +178,24 @@ export function preparedBuilding(feature, context) {
   const properties = {...feature.properties};
   for (const name of derivedFields) delete properties[name];
   if (!isEntrance(feature)) return {...feature, properties};
-  const building = linkedEntry(context.entriesOf(buildingsFile), properties.buildingEntityId);
-  const rings = building && isBuildingTarget(building.feature) ? ringsOf(building.feature.geometry) : [];
+  const buildings = linkedEntries(context.entriesOf(buildingsFile), properties.buildingEntityId).filter(
+    entry => isBuildingTarget(entry.feature)
+  );
   const coordinate = feature.geometry?.coordinates;
-  if (rings.length === 0 || !isValidPosition(coordinate)) return {...feature, properties};
+  if (!isValidPosition(coordinate)) return {...feature, properties};
+  let nearest = null;
+  for (const building of buildings) {
+    const rings = ringsOf(building.feature.geometry);
+    if (rings.length === 0) continue;
+    const candidate = nearestPointOnOutline(coordinate, rings);
+    if (!nearest || candidate.distanceMetres < nearest.distanceMetres) nearest = candidate;
+  }
+  if (!nearest) return {...feature, properties};
   const {geometry} = feature;
   return {
     ...feature,
     properties,
-    geometry: {...geometry, coordinates: roundedCoordinate(nearestPointOnOutline(coordinate, rings).coordinate)}
+    geometry: {...geometry, coordinates: roundedCoordinate(nearest.coordinate)}
   };
 }
 
@@ -293,7 +306,10 @@ function buildingTitle(feature, context) {
 function buildingDeletion(entry, context) {
   if (!isBuilding(entry.feature)) return {message: 'Delete this entrance?', edits: []};
   const id = entryEntityId(entry);
-  const entrances = entrancesOfBuilding(id, context.entriesOf(buildingsFile));
+  const entries = context.entriesOf(buildingsFile);
+  const anotherPartRemains = entries.some(other => other.key !== entry.key && entryEntityId(other) === id);
+  if (anotherPartRemains) return {message: 'Delete this building part?', edits: []};
+  const entrances = entrancesOfBuilding(id, entries);
   if (entrances.length > 0) {
     return {
       problem: `This building still has ${entrances.length} entrance${entrances.length === 1 ? '' : 's'}: ` +

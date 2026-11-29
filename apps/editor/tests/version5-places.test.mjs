@@ -1,7 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {parseVisibilityConfig, placeVisibilityLevel} from '@ivanov-gv/map-core';
-import {behaviorOf, registerBehaviors, resultProblemForEdits} from '../src/layers/shared/layer-behaviors.js';
+import {
+  behaviorOf,
+  createBehaviorContext,
+  registerBehaviors,
+  resultProblemForEdits
+} from '../src/layers/shared/layer-behaviors.js';
 import {importChangeset} from '../src/editing/changeset.js';
 import {operationProblem} from '../src/layers/shared/layer-rules.js';
 import {
@@ -62,14 +67,7 @@ const streetEntry = (key, name = 'Main street') => ({
 });
 
 function contextWith(entriesByFile) {
-  const all = entriesByFile;
-  return {
-    entriesOf: filename => all[filename] ?? [],
-    findEntity: (filename, entityId) =>
-      (all[filename] ?? []).find(
-        ({key, feature: candidate}) => key === entityId || candidate.properties.entityId === entityId
-      )
-  };
+  return createBehaviorContext({entriesOf: filename => entriesByFile[filename] ?? []});
 }
 
 const v5Behavior = () => behaviorOf(placesFile, 'objects', 5);
@@ -135,6 +133,38 @@ test('a v5 POI buildingEntityId must name a building, not an entrance', () => {
     version5PlaceLinkProblem(feature({name: 'Cafe', kind: 'cafe', buildingEntityId: 'node/10'}), context),
     'buildingEntityId must name a building in buildings.geojson'
   );
+});
+
+test('a v5 place link accepts split building and street targets through any part', () => {
+  const firstBuildingPart = entranceEntry('way/1');
+  const secondBuildingPart = buildingEntry('way/1');
+  secondBuildingPart.key = 'way/1-2';
+  secondBuildingPart.feature.properties.entityPart = 1;
+
+  const roadPart = {
+    filename: roadsFile,
+    key: 'way/10',
+    feature: {
+      type: 'Feature',
+      properties: {entityId: 'way/10', entityPart: 0, kind: 'residential'},
+      geometry: {type: 'LineString', coordinates: [[19, 42], [19.001, 42]]}
+    }
+  };
+  const secondStreetPart = streetEntry('way/10');
+  secondStreetPart.key = 'way/10-2';
+  secondStreetPart.feature.properties.entityPart = 1;
+
+  const context = contextWith({
+    [buildingsFile]: [firstBuildingPart, secondBuildingPart],
+    [roadsFile]: [roadPart, secondStreetPart]
+  });
+  const place = feature({
+    name: 'Cafe',
+    kind: 'cafe',
+    buildingEntityId: 'way/1',
+    'addr:streetEntityId': 'way/10'
+  });
+  assert.equal(version5PlaceLinkProblem(place, context), null);
 });
 
 test('addr:streetEntityId must name a street object in roads.geojson', () => {
