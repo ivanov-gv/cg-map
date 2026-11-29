@@ -12,6 +12,14 @@ const placeIdentityFields = ['id', 'source'];
 const newFeatureFields = ['type', 'properties', 'geometry'];
 const isSameJSON = (first, second) => JSON.stringify(first) === JSON.stringify(second);
 
+function isNonEmptyPlainObject(value) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value) && Object.keys(value).length > 0;
+}
+
+function requireVersion5SurfaceRule(hasRule, keyPath, requirement = '') {
+  if (!hasRule) throw new Error(`Version 5 editing rules must include ${requirement}${keyPath}.`);
+}
+
 // Reads the pinned editor-layers contract. A file without rules could never be exported, so fail at startup.
 export function validateLayerRules(rules, sourceFiles) {
   if (!supportedRulesVersions.includes(rules?.version) || !rules.layers) throw new Error('Unsupported editing rules.');
@@ -25,35 +33,24 @@ export function validateLayerRules(rules, sourceFiles) {
 function validateVersion5SurfaceRules(rules) {
   const surfaceRule = rules.layers?.[version5SurfaceFile];
   const geometriesForKinds = surfaceRule?.geometriesForKinds;
-  const hasPerKindGeometries =
-    geometriesForKinds &&
-    typeof geometriesForKinds === 'object' &&
-    !Array.isArray(geometriesForKinds) &&
-    Object.keys(geometriesForKinds).length > 0;
-  if (!hasPerKindGeometries) {
-    throw new Error(`Version 5 editing rules must include a non-empty ${version5SurfaceFile}.geometriesForKinds.`);
-  }
-
   const riverEntityRule = surfaceRule?.properties?.riverEntityId;
   const hasAllowedGeometryRole =
     typeof riverEntityRule?.allowedGeometryRole === 'string' && riverEntityRule.allowedGeometryRole.length > 0;
-  if (!hasAllowedGeometryRole) {
-    throw new Error(
-      `Version 5 editing rules must include ${version5SurfaceFile}.properties.riverEntityId.allowedGeometryRole.`
-    );
-  }
 
-  const referenceKinds = riverEntityRule.referenceKinds;
-  const hasReferenceKinds =
-    referenceKinds &&
-    typeof referenceKinds === 'object' &&
-    !Array.isArray(referenceKinds) &&
-    Object.keys(referenceKinds).length > 0;
-  if (!hasReferenceKinds) {
-    throw new Error(
-      `Version 5 editing rules must include ${version5SurfaceFile}.properties.riverEntityId.referenceKinds.`
-    );
-  }
+  requireVersion5SurfaceRule(
+    isNonEmptyPlainObject(geometriesForKinds),
+    `${version5SurfaceFile}.geometriesForKinds`,
+    'a non-empty '
+  );
+  requireVersion5SurfaceRule(
+    hasAllowedGeometryRole,
+    `${version5SurfaceFile}.properties.riverEntityId.allowedGeometryRole`
+  );
+  requireVersion5SurfaceRule(
+    isNonEmptyPlainObject(riverEntityRule?.referenceKinds),
+    `${version5SurfaceFile}.properties.riverEntityId.referenceKinds`,
+    'a non-empty '
+  );
 }
 
 // The top-level set is frozen for released bundles. Version 5 has its own complete set; no released-only field or
