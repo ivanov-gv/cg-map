@@ -1,14 +1,14 @@
 // A seeded street is computed from a connected group of same-named road ways. It takes a local UUID from the group's
 // lowest way ID and a content version from the stored group facts; merging upstream objects into an OSM identity is
 // forbidden ([Version 5 identity](../../../packages/contracts/README.md#version-5-identity)).
-import {compareRoadIds, contentVersion, foldStreetName, localStreetEntityId} from './roads-shared.mjs';
+import {compareEntityIds, contentVersion, foldName, localStreetEntityId} from './roads-shared.mjs';
 
 function namedGroups(source) {
   const groups = new Map();
   for (const [index, feature] of source.roads.entries()) {
     const name = feature.properties.name;
     if (typeof name !== 'string' || name.trim().length === 0) continue;
-    const key = foldStreetName(name);
+    const key = foldName(name);
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push({index, feature});
   }
@@ -45,7 +45,7 @@ function connectedComponents(source, members) {
 }
 
 function lowestMember(component) {
-  return [...component].sort((first, second) => compareRoadIds(
+  return [...component].sort((first, second) => compareEntityIds(
     first.feature.properties.entityId,
     second.feature.properties.entityId
   ))[0];

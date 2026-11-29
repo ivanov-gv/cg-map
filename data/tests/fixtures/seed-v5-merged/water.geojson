@@ -1,0 +1,36 @@
+{
+  "entitySchemaVersion": 1,
+  "features": [
+    {
+      "type": "Feature",
+      "geometry": {"type": "LineString", "coordinates": [[0, 0], [4, 0]]},
+      "properties": {
+        "entityId": "way/10",
+        "entityVersion": 2,
+        "kind": "river",
+        "name": "River"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {"type": "LineString", "coordinates": [[10, 10], [14, 10]]},
+      "properties": {
+        "entityId": "way/11",
+        "entityVersion": 2,
+        "kind": "river",
+        "name": "River"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {"type": "LineString", "coordinates": [[20, 20], [24, 20]]},
+      "properties": {
+        "entityId": "way/12",
+        "entityVersion": 1,
+        "kind": "river",
+        "name": "Other"
+      }
+    }
+  ],
+  "type": "FeatureCollection"
+}

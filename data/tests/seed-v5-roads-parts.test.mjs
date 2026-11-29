@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import {roadParts} from '../tools/seed-v5/roads-ways.mjs';
 import {buildStreets} from '../tools/seed-v5/roads-streets.mjs';
-import {compareRoadIds} from '../tools/seed-v5/roads-shared.mjs';
+import {compareEntityIds} from '../tools/seed-v5/roads-shared.mjs';
 import {sourceIndex} from '../tools/seed-v5/roads-source.mjs';
 
 const sourceDirectory = path.join(import.meta.dirname, 'fixtures/seed-v5-roads');
@@ -50,10 +50,10 @@ test('a road split into parts keeps coordinate order without a turn-rule excepti
   assert.equal(parts.at(-1).properties.startNode, 'node/202');
 });
 
-test('OSM road IDs are compared as BigInt, not rounded Number', () => {
+test('entity IDs naming OSM ways are compared as BigInt, not rounded Number', () => {
   const ids = ['way/9007199254740993', 'way/9007199254740992', 'way/10'];
-  assert.ok(compareRoadIds('way/9007199254740993', 'way/9007199254740992') > 0);
-  assert.deepEqual([...ids].sort(compareRoadIds), ['way/10', 'way/9007199254740992', 'way/9007199254740993']);
+  assert.ok(compareEntityIds('way/9007199254740993', 'way/9007199254740992') > 0);
+  assert.deepEqual([...ids].sort(compareEntityIds), ['way/10', 'way/9007199254740992', 'way/9007199254740993']);
 });
 
 test('a computed street takes a deterministic local identity even when its lowest way is multipart', () => {

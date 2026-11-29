@@ -1,0 +1,48 @@
+{
+  "entitySchemaVersion": 1,
+  "features": [
+    {
+      "type": "Feature",
+      "geometry": {"type": "LineString", "coordinates": [[0.1, 0], [0.2, 0]]},
+      "properties": {
+        "entityId": "way/1",
+        "entityVersion": 1,
+        "kind": "residential",
+        "name": "Main Street",
+        "startNode": 100,
+        "startLevel": 0,
+        "endNode": 101,
+        "endLevel": 0
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {"type": "LineString", "coordinates": [[0.2, 0], [0.3, 0]]},
+      "properties": {
+        "entityId": "way/2",
+        "entityVersion": 1,
+        "kind": "residential",
+        "name": "Main Street",
+        "startNode": 101,
+        "startLevel": 0,
+        "endNode": 102,
+        "endLevel": 0
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {"type": "LineString", "coordinates": [[1, 0], [1.1, 0]]},
+      "properties": {
+        "entityId": "way/3",
+        "entityVersion": 1,
+        "kind": "residential",
+        "name": "Other Street",
+        "startNode": 200,
+        "startLevel": 0,
+        "endNode": 201,
+        "endLevel": 0
+      }
+    }
+  ],
+  "type": "FeatureCollection"
+}
