@@ -1,0 +1,64 @@
+{
+  "entitySchemaVersion": 1,
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "id": "way/1",
+      "properties": {
+        "entityId": "way/1",
+        "entityVersion": 2,
+        "kind": "building",
+        "addr:housenumber": "5",
+        "addr:street": "Old Name",
+        "address_sources": ["way/1"]
+      },
+      "geometry": {"type": "Point", "coordinates": [0.5, 0.5]}
+    },
+    {
+      "type": "Feature",
+      "id": "way/2",
+      "properties": {
+        "entityId": "way/2",
+        "entityVersion": 1,
+        "kind": "building",
+        "addr:housenumber": "12",
+        "entrances": [
+          {"id": "node/21", "coordinates": [2, 0.5], "bearing": 90}
+        ]
+      },
+      "geometry": {"type": "Point", "coordinates": [2.5, 0.5]}
+    },
+    {
+      "type": "Feature",
+      "id": "way/3",
+      "properties": {
+        "entityId": "way/3",
+        "entityVersion": 1,
+        "kind": "building",
+        "addr:housenumber": "7"
+      },
+      "geometry": {"type": "Point", "coordinates": [20, 20]}
+    },
+    {
+      "type": "Feature",
+      "id": "way/5",
+      "properties": {
+        "entityId": "way/5",
+        "entityVersion": 1,
+        "kind": "building"
+      },
+      "geometry": {"type": "Point", "coordinates": [8.5, 0.5]}
+    },
+    {
+      "type": "Feature",
+      "id": "way/6",
+      "properties": {
+        "entityId": "way/6",
+        "entityVersion": 1,
+        "kind": "building"
+      },
+      "geometry": {"type": "Point", "coordinates": [10.5, 0.5]}
+    }
+  ]
+}

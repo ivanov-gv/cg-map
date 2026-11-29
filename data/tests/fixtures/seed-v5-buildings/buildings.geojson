@@ -1,0 +1,100 @@
+{
+  "entitySchemaVersion": 1,
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "id": "way/1",
+      "properties": {
+        "entityId": "way/1",
+        "entityVersion": 2,
+        "kind": "building",
+        "building": "yes",
+        "name": "Cafe House",
+        "addr:housenumber": "5",
+        "addr:street": "Old Name",
+        "addr:streetEntityId": "way/10",
+        "addr:streetEntityIds": ["way/10", "way/11"],
+        "osm_id": "way/1"
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[[0, 0], [1, 0], [1, 1], [0, 1], [0, 0]]]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/2",
+      "properties": {
+        "entityId": "way/2",
+        "entityVersion": 1,
+        "kind": "building",
+        "building": "house",
+        "addr:streetEntityId": "way/11",
+        "addr:streetEntityIds": ["way/11"]
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[[2, 0], [3, 0], [3, 1], [2, 1], [2, 0]]]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/3",
+      "properties": {
+        "entityId": "way/3",
+        "entityVersion": 1,
+        "kind": "building",
+        "building": "house"
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[[4, 0], [5, 0], [5, 1], [4, 1], [4, 0]]]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/4",
+      "properties": {
+        "entityId": "way/4",
+        "entityVersion": 1,
+        "kind": "building",
+        "building": "grandstand"
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[[6, 0], [7, 0], [7, 1], [6, 1], [6, 0]]]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/5",
+      "properties": {
+        "entityId": "way/5",
+        "entityVersion": 1,
+        "kind": "building",
+        "building": "house"
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[[8, 0], [9, 0], [9, 1], [8, 1], [8, 0]]]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "way/6",
+      "properties": {
+        "entityId": "way/6",
+        "entityVersion": 1,
+        "kind": "building",
+        "building": "house",
+        "addr:street": "Unpublished Street",
+        "addr:streetEntityId": "way/99"
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[[10, 0], [11, 0], [11, 1], [10, 1], [10, 0]]]
+      }
+    }
+  ]
+}
