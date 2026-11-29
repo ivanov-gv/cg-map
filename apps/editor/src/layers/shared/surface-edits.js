@@ -43,8 +43,9 @@ const segmentsOf = rings => rings.flatMap(ring => ring.slice(1).map((end, index)
 const segmentKey = segment => segment.map(String).sort().join('|');
 const keysOf = geometry => new Set(segmentsOf(ringsOf(geometry)).map(segmentKey));
 
-const linkedEntry = (entries, entityId) =>
-  entityId === undefined ? undefined : entries.find(entry => entryId(entry) === entityId);
+const linkedEntries = (entries, entityId) =>
+  entityId === undefined ? [] : entries.filter(entry => entryId(entry) === entityId);
+const linkedEntry = (entries, entityId) => linkedEntries(entries, entityId)[0];
 
 // A corner can sit on a shared edge on one side and an exterior edge on the other. Matching each changed edge on its
 // own finds the owner of that edge; matching one long run of corners can miss the neighbour entirely. When a vertex was
@@ -166,8 +167,10 @@ export function shadeProblem({key, feature}, context) {
   if (feature.geometry?.type !== 'MultiPolygon') return 'A shade needs a MultiPolygon area.';
   const entries = context.entriesOf(surfaceFile);
   const {greenAreaEntityId} = feature.properties;
-  const area = linkedEntry(entries, greenAreaEntityId);
-  if (!area || !greenAreaKinds.includes(area.feature.properties.kind)) {
+  const areas = linkedEntries(entries, greenAreaEntityId).filter(area =>
+    greenAreaKinds.includes(area.feature.properties.kind)
+  );
+  if (areas.length === 0) {
     return 'A shade must name a green area in this file.';
   }
   const ownId = feature.properties.entityId ?? key;
@@ -178,7 +181,8 @@ export function shadeProblem({key, feature}, context) {
       entry.feature.properties.greenAreaEntityId === greenAreaEntityId
   );
   if (hasOtherShade) return 'This green area already has a shade.';
-  return shadeStaysInside(feature, area) ? null : 'A shade must stay inside its green area.';
+  const inside = areas.some(area => shadeStaysInside(feature, area));
+  return inside ? null : 'A shade must stay inside its green area.';
 }
 
 // The facts a new shade starts with. Its owner draws the shape; the editor never stores a scaled copy of the area.
@@ -209,11 +213,12 @@ export function surfaceKindProblem({feature, before}, context) {
   if (waterLineKinds.includes(kind) && shape !== 'LineString') return `${kind} needs a line.`;
   const {riverEntityId} = feature.properties;
   if (riverEntityId === undefined) return null;
-  const river = linkedEntry(context.entriesOf(surfaceFile), riverEntityId);
+  const rivers = linkedEntries(context.entriesOf(surfaceFile), riverEntityId);
   if (!waterAreaKinds.includes(kind) || !isAreaShape(feature.geometry)) return 'A river link belongs to a water area.';
-  return river && waterLineKinds.includes(river.feature.properties.kind) && river.feature.geometry?.type === 'LineString'
-    ? null
-    : 'A river link must name a waterway in this file.';
+  const hasRiver = rivers.some(
+    river => waterLineKinds.includes(river.feature.properties.kind) && river.feature.geometry?.type === 'LineString'
+  );
+  return hasRiver ? null : 'A river link must name a waterway in this file.';
 }
 
 function positionProblems(feature) {

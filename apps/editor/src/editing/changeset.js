@@ -1,4 +1,5 @@
 import {layerIdsForFile} from '../layers/shared/editor-layers.js';
+import {partsOf} from '../layers/shared/proposed-entries.js';
 import {fieldItemProblem} from './field-items.js';
 import {featureFingerprint} from '../shared/hashing.js';
 import {resultProblemForEdits} from '../layers/shared/layer-behaviors.js';
@@ -94,14 +95,21 @@ function checkProposedResult(session, sources, rules, levels, edits) {
       else byKey.set(edit.key, {key: edit.key, feature: edit.after});
     }
     const result = [...byKey.values()];
-    const byId = new Map();
+    const byEntityId = new Map();
     for (const entry of result) {
-      byId.set(entry.key, entry);
       const entityId = entry.feature.properties.entityId;
-      if (entityId !== undefined) byId.set(entityId, entry);
+      if (entityId !== undefined) {
+        const parts = byEntityId.get(entityId);
+        if (parts) parts.push(entry);
+        else byEntityId.set(entityId, [entry]);
+      }
     }
-    proposedStateByFile.set(filename, {entries: result, byId});
+    proposedStateByFile.set(filename, {entries: result, byKey, byEntityId});
     return result;
+  };
+  const partsById = (filename, entityId) => {
+    proposedEntries(filename);
+    return partsOf(proposedStateByFile.get(filename), entityId);
   };
   const proposedContext = {
     session,
@@ -109,10 +117,8 @@ function checkProposedResult(session, sources, rules, levels, edits) {
     levels,
     bundleVersion,
     entriesOf: proposedEntries,
-    findEntity: (filename, entityId) => {
-      proposedEntries(filename);
-      return proposedStateByFile.get(filename)?.byId.get(entityId) ?? null;
-    }
+    findEntity: (filename, entityId) => partsById(filename, entityId)[0] ?? null,
+    findEntities: (filename, entityId) => partsById(filename, entityId)
   };
   const problem = resultProblemForEdits(edits, proposedContext);
   requireImportable(!problem, problem);
