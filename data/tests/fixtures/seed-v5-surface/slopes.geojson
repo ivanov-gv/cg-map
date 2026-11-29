@@ -1,0 +1,34 @@
+{
+  "type": "FeatureCollection",
+  "entitySchemaVersion": 1,
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {
+        "entityId": "derived:slope-shaded",
+        "entityVersion": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+        "kind": "slope",
+        "aspect": "shaded",
+        "areaSquareMetres": 100
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[[19.003, 42.003], [19.007, 42.003], [19.007, 42.007], [19.003, 42.007], [19.003, 42.003]]]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "entityId": "derived:slope-sunlit",
+        "entityVersion": "sha256:3333333333333333333333333333333333333333333333333333333333333333",
+        "kind": "slope",
+        "aspect": "sunlit",
+        "areaSquareMetres": 100
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[[19.013, 42.003], [19.017, 42.003], [19.017, 42.007], [19.013, 42.007], [19.013, 42.003]]]
+      }
+    }
+  ]
+}

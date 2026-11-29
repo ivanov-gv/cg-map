@@ -1,0 +1,20 @@
+{
+  "type": "FeatureCollection",
+  "entitySchemaVersion": 1,
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {
+        "entityId": "way/20",
+        "entityVersion": 12,
+        "kind": "protected-area",
+        "name": "Fixture Protected",
+        "osmTag": "boundary=national_park"
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[[19.041, 42.005], [19.058, 42.005], [19.058, 42.015], [19.041, 42.015], [19.041, 42.005]]]
+      }
+    }
+  ]
+}

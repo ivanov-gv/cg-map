@@ -1,0 +1,7 @@
+{
+  "relief": {
+    "buildParameters": {
+      "greenKinds": ["park", "garden", "woods", "meadow", "grass", "scrub", "sports", "cemetery", "playground"]
+    }
+  }
+}

@@ -1,0 +1,55 @@
+{
+  "type": "FeatureCollection",
+  "entitySchemaVersion": 1,
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {
+        "entityId": "way/1",
+        "entityVersion": 3,
+        "kind": "park",
+        "name": "Fixture Park",
+        "osmTag": "leisure=park",
+        "destination": true
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[[19.002, 42.002], [19.008, 42.002], [19.008, 42.008], [19.002, 42.008], [19.002, 42.002]]]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {"entityId": "way/2", "entityVersion": 4, "kind": "woods", "osmTag": "landuse=forest"},
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[[19.012, 42.002], [19.018, 42.002], [19.018, 42.008], [19.012, 42.008], [19.012, 42.002]]]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "entityId": "ne:ALB",
+        "entityVersion": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+        "kind": "context",
+        "name": "Fixture Neighbour"
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[[19.039, 42.0], [19.06, 42.0], [19.06, 42.02], [19.039, 42.02], [19.039, 42.0]]]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "entityId": "relation/53296",
+        "entityVersion": 7,
+        "kind": "country",
+        "name": "Fixture Country"
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[[19.0, 42.0], [19.04, 42.0], [19.04, 42.02], [19.0, 42.02], [19.0, 42.0]]]
+      }
+    }
+  ]
+}
