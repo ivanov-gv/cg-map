@@ -36,7 +36,8 @@ const surfaceKindsBySourceLayer = {
   protected_areas: ['protected-area'],
   shades: ['shade'],
   // Municipalities are a stored frame polygon, not green land cover: the public water fill draws their outline.
-  water: [...waterAreaKinds, 'municipality', 'sea'],
+  // A river can be an area or a waterway line; the feature filter below keeps each shape on its own public layer.
+  water: [...waterAreaKinds, 'river', 'municipality', 'sea'],
   surface_labels: labelFrameKinds,
   poi_labels: ['lake']
 };
@@ -104,12 +105,25 @@ export function buildingPreviewFeatures(publishedLayer, features) {
   });
 }
 
+const isAreaShape = geometry => ['Polygon', 'MultiPolygon'].includes(geometry?.type);
+
 // A label is stored on the object, not derived into its own file. Give the public symbol layer that stored geometry, so
 // a moved label point or line is drawn where the source says it is. Every other layer draws the object's own geometry.
 export function surfacePreviewFeatures(publishedLayer, features) {
   const sourceLayer = publishedLayer['source-layer'];
   const kinds = surfaceKindsByPublishedLayer[publishedLayer.id] ?? surfaceKindsBySourceLayer[sourceLayer];
-  const drawn = kinds ? features.filter(({properties}) => kinds.includes(properties.kind)) : features;
+  const drawn = kinds
+    ? features.filter(feature => {
+        const {kind} = feature.properties;
+        if (!kinds.includes(kind)) return false;
+        // A river can be a waterway line or a water area; the published layer decides which shape it draws.
+        if (kind !== 'river') return true;
+        const riverIsArea = isAreaShape(feature.geometry);
+        if (publishedLayer.id === 'rivers') return !riverIsArea;
+        if (sourceLayer === 'water') return riverIsArea;
+        return true;
+      })
+    : features;
   const field = storedGeometryBySourceLayer[sourceLayer];
   if (!field) return drawn;
   return drawn.flatMap(feature => {
