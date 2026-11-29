@@ -563,7 +563,7 @@ with a slightly larger cover screen still matches, without catching a phone in a
 Folding between 412×840 and 340×250 is a live class change covered by [fold.spec.mjs](tests/e2e/fold.spec.mjs).
 `viewForDeviceClass()` maps Mobile search/dock to the Flip list and Flip panels to their Mobile owners, while an open
 card keeps the Flip screen to itself; `cardStateForDeviceClass()` maps Peek/Full/Fullscreen as the interface rule
-states. Both are pure helpers with unit tests in [interface.test.mjs](tests/interface.test.mjs).
+states. Both are pure helpers with unit tests in [device-mapping.test.js](src/interface/device-mapping.test.js).
 `applyViewForDeviceClass()` and `applyCardForDeviceClass()` apply that mapping and keep the Flip card's dock origin, and
 `onViewportResize()` also handles a resize that arrives before the media-query listener. `app.js` passes the
 device-change reason to `PlaceSelection.viewportChanged()`, which holds reframing until an explicit selection;
