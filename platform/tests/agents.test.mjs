@@ -48,13 +48,17 @@ test('committed agent rules match canonical docs and budgets', async () => {
   assert.equal(await run({check: true}), 0);
 });
 
-test('agents are wired without hooks, and the workflow ends with the compliance review', () => {
+test('agents are wired without hooks, and the task owner runs the compliance review', () => {
   const settings = JSON.parse(fs.readFileSync(path.join(repoRoot, '.claude/settings.json'), 'utf8'));
   assert.equal(settings.hooks, undefined, 'agent hooks were removed; checks live in Make targets, git hooks and CI');
   assert.ok(!fs.existsSync(path.join(repoRoot, '.codex/hooks.json')));
   const agents = fs.readFileSync(path.join(repoRoot, 'AGENTS.md'), 'utf8');
-  assert.match(agents, /agents:compliance-reviewer/, 'Claude Code reviewer named in the workflow');
-  assert.match(agents, /compliance_reviewer/, 'Codex reviewer named in the workflow');
+  assert.match(agents, /The task owner runs the review; a developer subagent reports done to the lead, who runs it/);
+  const engineeringGuide = fs.readFileSync(path.join(repoRoot, 'docs/engineering/README.md'), 'utf8');
+  assert.match(engineeringGuide, /task owner \(the lead, or a single agent\s+working alone\) runs a fresh read-only reviewer/);
+  assert.match(engineeringGuide, /A developer subagent working under a lead does not start\s+codex, claude, opencode or any other agent CLI; it reports done to the lead, who runs the independent review\./);
+  assert.match(engineeringGuide, /Claude Code: the `agents:compliance-reviewer` plugin agent\./);
+  assert.match(engineeringGuide, /Codex: the `compliance_reviewer` agent\./);
 });
 
 test('make verify maps paths to owning components', () => {
