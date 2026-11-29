@@ -125,10 +125,6 @@ export async function remountBuildingsHarness(page, appBase, draft, {bundleVersi
   return mountHarnessState(page, appBaseOf(appBase), bundleVersion, draft);
 }
 
-export async function mountBuildingsHarness(page, appBase, draft, {bundleVersion = 3} = {}) {
-  await mountHarnessState(page, appBaseOf(appBase), bundleVersion, draft);
-}
-
 function mountHarnessState(page, baseURL, bundleVersion, draft) {
   return page.evaluate(
     ({sourceEntries, rulesConfig, appBase: appBaseURL, savedDraft, version}) =>

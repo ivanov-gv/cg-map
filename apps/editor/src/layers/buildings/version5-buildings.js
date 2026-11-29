@@ -151,10 +151,6 @@ export function buildingResultProblem(entries, baseEntries = entries, roadEntrie
     const problem = buildingProblem({...entry, before: baseByKey.get(entry.key)?.feature ?? null}, context);
     if (problem) return `${entry.key}: ${problem}`;
   }
-  for (const entry of entries) {
-    const problem = streetLinkProblem(entry.feature, context);
-    if (problem) return `${entry.key}: ${problem}`;
-  }
   return null;
 }
 
