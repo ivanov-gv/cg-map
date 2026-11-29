@@ -335,6 +335,14 @@ const version5DrawChoices = {
       filename: 'relief.geojson',
       shape: 'Point',
       properties: {kind: 'summit', natural: 'peak'}
+    },
+    // A rim names the waterway on the surface; it has no stored name or derived length of its own.
+    {
+      label: 'Draw canyon rim',
+      filename: 'canyon-rims.geojson',
+      shape: 'LineString',
+      properties: {},
+      isDesktopOnly: true
     }
   ],
   settlements: [
@@ -361,12 +369,17 @@ export function drawChoicesOf(layer, rules) {
 }
 
 // A new object states its own identity where the contract asks for it: a place and a stop carry their local ID.
-export function newFeatureFields(filename, localId, rules) {
+export function newFeatureFields(filename, localId, rules, properties = {}) {
   if (filename === 'places.geojson') {
     // Version 5 identifies a place only by its key, so the released id and source copies are gone.
     return rules.bundleVersion >= 5 ? {properties: {}} : {properties: {id: localId, source: rules.localPlaceSource}};
   }
-  if (filename === 'settlements.geojson') return {properties: {source: rules.localPlaceSource}};
+  if (filename === 'settlements.geojson') {
+    // In version 5 the source fact belongs to the settlement point, not to an area that only names it by link.
+    return rules.bundleVersion >= 5 && properties.kind === 'settlement-area'
+      ? {properties: {}}
+      : {properties: {source: rules.localPlaceSource}};
+  }
   // A version 5 stop carries its own stopId; the feature-level id belongs only to the released model.
   if (filename === 'transport-stops.geojson') {
     return rules.bundleVersion >= 5 ? {properties: {stopId: localId}} : {id: localId, properties: {stopId: localId}};

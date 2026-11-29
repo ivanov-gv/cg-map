@@ -135,7 +135,7 @@ function selectObject(state, entry) {
 function startNewFeature(state, choice) {
   state.editing.close();
   const localId = `local:${crypto.randomUUID()}`;
-  const fields = newFeatureFields(choice.filename, localId, state.rules);
+  const fields = newFeatureFields(choice.filename, localId, state.rules, choice.properties);
   element('selection-title').textContent = 'New';
   state.editing.openNew(choice.filename, localId, choice.shape, {
     ...fields,

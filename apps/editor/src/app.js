@@ -725,7 +725,7 @@ function startNewFeature({label, filename, shape, properties, geometry}) {
   clearSelection();
   showPanel(null);
   const localId = `local:${crypto.randomUUID()}`;
-  const fields = newFeatureFields(filename, localId, rules);
+  const fields = newFeatureFields(filename, localId, rules, properties);
   setHeading('New', label);
   elementById('selection-source').textContent = filename === sketchFile ? '' : `${filename} · new feature`;
   if (geometry || shape === 'None') showInspector();

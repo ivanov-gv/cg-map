@@ -422,12 +422,16 @@ function version5Features() {
       feature('node/80', {kind: 'settlement', name: 'Town', place: 'town', source: 'OpenStreetMap'}, point(-3, 8)),
       feature(
         'way/81',
-        {kind: 'settlement-area', name: 'Town', settlementEntityId: 'node/80'},
+        {kind: 'settlement-area', settlementEntityId: 'node/80'},
         polygon(square(-5, 6, 4))
       )
     ],
     'relief.geojson': [
-      ...released['contours.geojson'],
+      ...released['contours.geojson'].map(item => {
+        const properties = {...item.properties};
+        delete properties.index;
+        return {...item, properties};
+      }),
       feature(
         'node/70',
         {kind: 'summit', natural: 'peak', name: 'Town hill', ele: 92},
