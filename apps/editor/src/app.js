@@ -50,6 +50,7 @@ import {isMagnetOn} from './map-tools/magnet-switch.js';
 import {hideModeBar, showModeBar} from './map-tools/mode-bar.js';
 import {writeNote} from './inspector/note-dialog.js';
 import {ObjectList} from './map-tools/object-list.js';
+import {objectListContents} from './map-tools/object-list-view.js';
 import {startOfflineCopy} from './offline/offline-install.js';
 import {ReviewPanel} from './editing/review-panel.js';
 import {loadSourceBundle} from './source-data/source-bundle.js';
@@ -743,15 +744,15 @@ const pickableEntries = hits =>
 // on the map, so they are always listed.
 function renderObjectList() {
   if (!objectList || elementById('objects-panel').hidden) return;
-  const heading = clickCandidates ? 'Choose an object here' : 'Objects in view';
-  if (!activeLayer || isLayerLoading || map.isMoving()) {
-    const message = activeLayer ? 'Loading objects…' : 'Choose a layer to list its objects.';
-    objectList.render([], heading, message);
-    return;
-  }
-  const hits = map.queryRenderedFeatures({layers: selectableLayerIds()});
-  const unplacedEntries = activeEntries.filter(entry => !entry.feature.geometry && isPickable(entry));
-  objectList.render(clickCandidates ?? [...pickableEntries(hits), ...unplacedEntries], heading, '');
+  const {heading, entries, message} = objectListContents({
+    activeLayer,
+    isLoading: isLayerLoading,
+    isMoving: map.isMoving(),
+    candidates: clickCandidates,
+    visibleEntries: () => pickableEntries(map.queryRenderedFeatures({layers: selectableLayerIds()})),
+    unplacedEntries: () => activeEntries.filter(entry => !entry.feature.geometry && isPickable(entry))
+  });
+  objectList.render(entries, heading, message);
 }
 
 // Returns whether selection succeeded, preserving unrelated panels and any unfinished edit.

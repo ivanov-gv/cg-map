@@ -4,6 +4,9 @@
 import {appBaseOf, installHarness, sourceEntriesOfFixture} from './harness-support.mjs';
 import rules from '../../fixtures/editor-layers.json' with {type: 'json'};
 
+const harnessPageName = 'nature-harness.html';
+const harnessModuleName = 'nature-harness-browser.mjs';
+
 function harnessDocument(baseURL, moduleURL) {
   return `<!doctype html>
 <html>
@@ -78,13 +81,12 @@ function harnessDocument(baseURL, moduleURL) {
 // One green or water component for every nature browser test: app modules and the fixture city, but no app.js and no
 // side panel. The layer is chosen by the browser test, so both cases share the same mount.
 export async function openNatureHarness(page, appBase, layerId) {
-  const baseURL = appBaseOf(appBase);
-  await installHarness(page, {
-    baseURL,
-    pageName: 'nature-harness.html',
-    moduleName: 'nature-harness-browser.mjs',
-    mountName: 'mountNatureHarness',
-    documentOf: harnessDocument
+  const baseURL = await installHarness(page, {
+    appBase,
+    pageName: harnessPageName,
+    moduleName: harnessModuleName,
+    documentOf: harnessDocument,
+    mountName: 'mountNatureHarness'
   });
   await mountNatureHarness(page, baseURL, layerId);
 }
