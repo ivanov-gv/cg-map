@@ -1,5 +1,6 @@
 // Shared rules and small helpers for the version-5 roads seeder. Every value here either comes from a stored source or
 // names a contract rule; none supplies a missing fact.
+import {Buffer} from 'node:buffer';
 import {createHash} from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -32,7 +33,7 @@ export function sortedKeys(value) {
   return value;
 }
 
-// A derived object such as a junction or street has no published OSM version. A content version records exactly the
+// A computed object such as a junction or street has no published OSM version. A content version records exactly the
 // stored facts used, without claiming a version the reviewed sources do not hold
 // ([ADR 0010](../../../docs/decisions/0010-versioned-source-entity-identity.md)).
 export function contentVersion(record) {
@@ -45,6 +46,21 @@ export function contentVersion(record) {
 export function roadNumber(entityId) {
   const match = /^way\/(\d+)$/.exec(entityId ?? '');
   return match === null ? undefined : BigInt(match[1]);
+}
+
+// A seeded street is a new object with no upstream identity, so it takes a local UUID. The namespace is fixed and
+// project-specific: UUID v5 over the lowest way entity ID makes a re-seed reproduce the same identity and keeps it
+// separate from the random local IDs the Editor creates.
+const streetNamespaceUuid = 'd5f3a1c2-7b4e-4f6a-9c8d-0e1b2a3c4d5e';
+const streetNamespaceBytes = Buffer.from(streetNamespaceUuid.replaceAll('-', ''), 'hex');
+
+export function localStreetEntityId(lowestWayId) {
+  const digest = createHash('sha1').update(streetNamespaceBytes).update(lowestWayId).digest();
+  const bytes = Buffer.from(digest.subarray(0, 16));
+  bytes[6] = (bytes[6] & 0x0f) | 0x50;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = bytes.toString('hex');
+  return `local:${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
 export function compareRoadIds(first, second) {

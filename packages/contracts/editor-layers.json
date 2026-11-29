@@ -684,7 +684,7 @@
               "requiredWithAnyForKinds": {"kinds": ["lake"], "any": ["poiKind"]}
             },
             "name:sr-Latn": {"maxLength": 120},
-            "addr:streetEntityId": {"pattern": "^((node|way|relation)/[1-9][0-9]*|derived:[a-z][a-z0-9_-]*|local:[0-9a-f-]{36})$", "reference": "roads.geojson"},
+            "addr:streetEntityId": {"pattern": "^((node|way|relation)/[1-9][0-9]*|local:[0-9a-f-]{36})$", "reference": "roads.geojson"},
             "addr:housenumber": {
               "maxLength": 128,
               "ignoredCharactersPattern": "[\\s./_-]",
@@ -906,7 +906,7 @@
             },
             "ref": {"maxLength": 120},
             "pathClass": {"enum": ["park", "city", "trail"]},
-            "streetEntityId": {"pattern": "^((node|way|relation)/[1-9][0-9]*|derived:[a-z][a-z0-9_-]*|local:[0-9a-f-]{36})$", "reference": "roads.geojson"},
+            "streetEntityId": {"pattern": "^((node|way|relation)/[1-9][0-9]*|local:[0-9a-f-]{36})$", "reference": "roads.geojson"},
             "level": {"type": "integer", "minimum": -5, "maximum": 5, "allowedForKinds": ["junction"]},
             "crossing": {"enum": ["uncontrolled", "traffic_signals", "zebra", "marked", "unmarked", "island", "no"], "allowedForKinds": ["junction"]},
             "traffic_signals": {
@@ -1272,7 +1272,7 @@
             "addr:flats": {"maxLength": 128},
             "addr:floor": {"maxLength": 128},
             "nohousenumber": {"enum": ["yes"]},
-            "addr:streetEntityId": {"pattern": "^((node|way|relation)/[1-9][0-9]*|derived:[a-z][a-z0-9_-]*|local:[0-9a-f-]{36})$", "reference": "roads.geojson"},
+            "addr:streetEntityId": {"pattern": "^((node|way|relation)/[1-9][0-9]*|local:[0-9a-f-]{36})$", "reference": "roads.geojson"},
             "labelPoint": {"type": "position"},
             "labelBearing": {
               "type": "number",
@@ -1469,7 +1469,7 @@
             "wikidata": {"maxLength": 64},
             "wikipedia": {"maxLength": 128},
             "buildingEntityId": {"pattern": "^((node|way|relation)/[1-9][0-9]*|local:[0-9a-f-]{36})$", "reference": "buildings.geojson"},
-            "addr:streetEntityId": {"pattern": "^((node|way|relation)/[1-9][0-9]*|derived:[a-z][a-z0-9_-]*|local:[0-9a-f-]{36})$", "reference": "roads.geojson"},
+            "addr:streetEntityId": {"pattern": "^((node|way|relation)/[1-9][0-9]*|local:[0-9a-f-]{36})$", "reference": "roads.geojson"},
             "visibilityOverride": {"type": "integer", "minimum": 1, "maximum": 5}
           }
         },
@@ -1650,7 +1650,7 @@
               "allowedForKinds": ["summit"],
               "requiredWithAnyForKinds": {"kinds": ["summit"], "any": ["poiKind"]}
             },
-            "addr:streetEntityId": {"pattern": "^((node|way|relation)/[1-9][0-9]*|derived:[a-z][a-z0-9_-]*|local:[0-9a-f-]{36})$", "reference": "roads.geojson"},
+            "addr:streetEntityId": {"pattern": "^((node|way|relation)/[1-9][0-9]*|local:[0-9a-f-]{36})$", "reference": "roads.geojson"},
             "addr:housenumber": {
               "maxLength": 128,
               "ignoredCharactersPattern": "[\\s./_-]",

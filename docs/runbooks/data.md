@@ -30,8 +30,10 @@ node data/tools/seed-v5/roads.mjs .build/scratch/v5-roads --contracts-directory 
 It groups connected same-named road ways into street objects, links each road to its street, moves stated levels and
 crossing/signal facts to junction Points, splits roads at interior road nodes, and turns restrictions into Points whose
 links all resolve in the same file. `pathClass` comes from the stored class and `greenAreaTest` with the provenance
-green kinds. A computed street takes `derived:street-<lowest way number in the group>` and a `sha256:` content version;
-a junction without a published node version also takes a content version. Neither merges upstream ways into one entity.
+green kinds. A computed street takes `local:<uuid>`: UUID version 5 from the fixed namespace in
+`data/tools/seed-v5/roads-shared.mjs` and the connected group's lowest way entity ID, so a re-seed reproduces the
+identity; it also takes a `sha256:` content version. A junction without a published node version also takes a content
+version. Neither merges upstream ways into one entity.
 
 The CLI writes `roads-seed-report.json` beside `roads.geojson`. It prints and records every road node it cannot convert,
 with entity ID, kind, position, reason and every stored fact the version-5 file would lose. It also names every stored

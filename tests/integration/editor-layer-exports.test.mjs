@@ -442,7 +442,7 @@ test('version 5 rules keep the reviewed entrance facts, junction subtypes and PO
     assert.ok(Object.hasOwn(buildingProperties, name), `${name} survives on a merged entrance`);
   }
   assert.deepEqual(buildingProperties['addr:streetEntityId'], {
-    pattern: '^((node|way|relation)/[1-9][0-9]*|derived:[a-z][a-z0-9_-]*|local:[0-9a-f-]{36})$',
+    pattern: '^((node|way|relation)/[1-9][0-9]*|local:[0-9a-f-]{36})$',
     reference: 'roads.geojson'
   });
 

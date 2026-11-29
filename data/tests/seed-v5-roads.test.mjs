@@ -7,6 +7,7 @@ import {main, seedRoads, seededRoadsBytes, validateSeededRoads} from '../tools/s
 
 const contractsDirectory = path.join(import.meta.dirname, '../../packages/contracts');
 const sourceDirectory = path.join(import.meta.dirname, 'fixtures/seed-v5-roads');
+const fixtureStreetId = 'local:5d834871-dec7-59df-ac4c-e90fe6ecda17';
 const {collection, report} = seedRoads({sourceDirectory, contractsDirectory});
 const featuresOf = kind => collection.features.filter(feature => feature.properties.kind === kind);
 const featureOf = entityId => collection.features.find(feature => feature.properties.entityId === entityId);
@@ -36,23 +37,23 @@ function withFixtureFixture(change) {
   }
 }
 
-test('a computed street takes a derived identity and a content version', () => {
+test('a computed street takes a local identity and a content version', () => {
   assert.equal(featuresOf('street').length, 1);
   assert.equal(report.streets, 1);
   assert.equal(report.streetGroups, 1);
   const [street] = featuresOf('street');
-  assert.equal(street.properties.entityId, 'derived:street-1');
+  assert.equal(street.properties.entityId, fixtureStreetId);
   assert.equal(street.properties.kind, 'street');
   assert.equal(street.properties.name, 'Main Street');
   assert.equal(street.properties['name:en'], 'Main Street');
   assert.match(street.properties.entityVersion, /^sha256:[a-f0-9]{64}$/u);
   assert.equal(street.geometry, null);
   for (const roadId of ['way/1', 'way/2']) {
-    assert.equal(propertiesOf(roadId).streetEntityId, 'derived:street-1');
+    assert.equal(propertiesOf(roadId).streetEntityId, fixtureStreetId);
   }
-  for (const feature of collection.features) {
-    assert.doesNotMatch(feature.properties.entityId, /^local:/u);
-  }
+  assert.deepEqual(collection.features.filter(feature =>
+    feature.properties.entityId.startsWith('local:')
+  ).map(feature => feature.properties.entityId), [fixtureStreetId]);
   assert.equal(report.streetIdentityCollisions, undefined);
 });
 

@@ -1,7 +1,7 @@
-// A seeded street is computed from a connected group of same-named road ways. It takes a derived identity from the
-// group's lowest way ID and a content version from the stored group facts; merging upstream objects into an OSM
-// identity is forbidden ([Version 5 identity](../../../packages/contracts/README.md#version-5-identity)).
-import {compareRoadIds, contentVersion, foldStreetName, roadNumber} from './roads-shared.mjs';
+// A seeded street is computed from a connected group of same-named road ways. It takes a local UUID from the group's
+// lowest way ID and a content version from the stored group facts; merging upstream objects into an OSM identity is
+// forbidden ([Version 5 identity](../../../packages/contracts/README.md#version-5-identity)).
+import {compareRoadIds, contentVersion, foldStreetName, localStreetEntityId} from './roads-shared.mjs';
 
 function namedGroups(source) {
   const groups = new Map();
@@ -69,8 +69,7 @@ function streetFeature(component) {
   if (representative.feature.properties['name:en']) {
     properties['name:en'] = representative.feature.properties['name:en'];
   }
-  const lowestNumber = roadNumber(representative.feature.properties.entityId);
-  properties.entityId = `derived:street-${lowestNumber}`;
+  properties.entityId = localStreetEntityId(representative.feature.properties.entityId);
   properties.entityVersion = contentVersion({...properties, members: groupFacts(component)});
   return {type: 'Feature', geometry: null, properties};
 }

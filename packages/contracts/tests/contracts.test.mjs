@@ -7,7 +7,6 @@ const contractsDirectory = new URL('../', import.meta.url);
 const readJSON = relativePath => JSON.parse(readFileSync(new URL(relativePath, contractsDirectory)));
 const jsonFiles = readdirSync(contractsDirectory).filter(filename => filename.endsWith('.json'));
 const entityIdPattern = '^((node|way|relation)/[1-9][0-9]*|local:[0-9a-f-]{36})$';
-const streetEntityIdPattern = '^((node|way|relation)/[1-9][0-9]*|derived:[a-z][a-z0-9_-]*|local:[0-9a-f-]{36})$';
 const poiBusinessTags = [
   'name:sr-Latn',
   'phone',
@@ -344,7 +343,7 @@ test('version 5 roads hold streets, junctions and turn restrictions without end 
     assert.equal(Object.hasOwn(roads.properties, name), false, name);
     assert.deepEqual(releasedRoads.properties[name], {type: 'integer', minimum: -5, maximum: 5}, name);
   }
-  assert.deepEqual(roads.properties.streetEntityId, {pattern: streetEntityIdPattern, reference: 'roads.geojson'});
+  assert.deepEqual(roads.properties.streetEntityId, {pattern: entityIdPattern, reference: 'roads.geojson'});
   assert.deepEqual(roads.properties.name.requiredForKinds, ['street']);
   assert.deepEqual(roads.properties.name.allowedForKinds, ['street']);
   assert.deepEqual(roads.properties['name:en'].allowedForKinds, ['street']);
@@ -391,7 +390,7 @@ test('version 5 buildings carry entrances, labels and business tags in one file'
   const releasedBuildings = releasedLayerRules()['buildings.geojson'];
   assert.deepEqual(buildings.geometries, ['Polygon', 'Point']);
   assert.deepEqual(buildings.properties.kind.enum, ['building', 'entrance']);
-  assert.deepEqual(buildings.properties['addr:streetEntityId'], {pattern: streetEntityIdPattern, reference: 'roads.geojson'});
+  assert.deepEqual(buildings.properties['addr:streetEntityId'], {pattern: entityIdPattern, reference: 'roads.geojson'});
   assert.deepEqual(buildings.properties.labelPoint, {type: 'position'});
   assert.deepEqual(buildings.properties.labelBearing, {
     type: 'number',
@@ -433,7 +432,7 @@ test('version 5 places and settlements follow links instead of storing derived f
     reference: 'buildings.geojson'
   });
   assert.deepEqual(layers['places.geojson'].properties['addr:streetEntityId'], {
-    pattern: streetEntityIdPattern,
+    pattern: entityIdPattern,
     reference: 'roads.geojson'
   });
   assert.deepEqual(layers['places.geojson'].properties.visibilityOverride, {type: 'integer', minimum: 1, maximum: 5});
