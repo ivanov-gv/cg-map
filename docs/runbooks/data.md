@@ -258,7 +258,9 @@ Municipalities keep their OSM identity and stored `labelPoint`; neighbour countr
 `context-countries.geojson`; the sea keeps `derived:ocean` and absorbs `derived:unassigned-water-1`. Those sources may
 overlap along a reviewed border, so `data/tools/seed-v5/surface.py` clips frame owners in order, then nodes every frame
 boundary with `unary_union`/`polygonize` and rebuilds each owner from the resulting cells. That makes shared edges
-identical on both sides. The proof calls `check_pairwise_intersections` and `check_coverage` from
+identical on both sides. Where a computed intersection vertex forms a hairpin with an adjacent shared source vertex, the
+seeder drops that source vertex from every owner that stores it and keeps the computed vertex: no other vertex moves and
+the union stays unchanged. The proof calls `check_pairwise_intersections` and `check_coverage` from
 `data/tools/shared_edge_checks.py`, compares the union with the unreconciled frame sources and checks that no stored
 segment has more than two owners or a repeated owner on one side. Intersection vertices keep their computed precision:
 rounding shared vertices apart would reopen gaps, unlike the shade containment case above.
