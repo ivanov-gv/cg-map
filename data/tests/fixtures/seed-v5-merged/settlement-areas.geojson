@@ -1,0 +1,48 @@
+{
+  "entitySchemaVersion": 1,
+  "features": [
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[[0, 0], [0, 0.5], [0.5, 0.5], [0.5, 0], [0, 0]]]
+      },
+      "properties": {
+        "entityId": "way/10",
+        "entityVersion": 3,
+        "kind": "settlement-area",
+        "name": "Hilltown area",
+        "name:en": "Hilltown area",
+        "settlementEntityId": "node/1"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[[2, 2], [2, 2.5], [2.5, 2.5], [2.5, 2], [2, 2]]]
+      },
+      "properties": {
+        "entityId": "way/11",
+        "entityVersion": 1,
+        "kind": "settlement-area",
+        "name": "Lonely area"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[[3, 3], [3, 3.5], [3.5, 3.5], [3.5, 3], [3, 3]]]
+      },
+      "properties": {
+        "entityId": "way/12",
+        "entityVersion": 1,
+        "kind": "settlement-area",
+        "name": "Dangling area",
+        "settlementEntityId": "node/999"
+      }
+    }
+  ],
+  "type": "FeatureCollection"
+}

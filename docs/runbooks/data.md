@@ -14,6 +14,40 @@ IDs/names/categories/levels, provenance, and the recorded release checksum. It i
 guarantee that business listings are current. make -C data check-topology adds the Shapely-backed municipality,
 shared-edge and settlement checks; make verify PKG=data and make -C data verify run both groups.
 
+## One-time version-5 seeders
+
+Before the version-5 switch (#572), a seeder reads today's `data/sources` and writes only a scratch directory. It never
+edits `data/sources`, the bundle version, `check-data` or root `tests/`. Run a seeder once per source shape, review its
+counts and output, and leave the scratch file out of Git.
+
+Seed `roads.geojson` from the repository root with:
+
+```sh
+node data/tools/seed-v5/roads.mjs .build/scratch/v5-roads --contracts-directory packages/contracts
+```
+
+`roads.mjs` reads `roads.geojson`, `road-nodes.geojson`, `turn-restrictions.json`, `land.geojson` and `provenance.json`.
+It groups connected same-named road ways into street objects, links each road to its street, moves stated levels and
+crossing/signal facts to junction Points, splits roads at interior road nodes, and turns restrictions into Points whose
+links all resolve in the same file. `pathClass` comes from the stored class and `greenAreaTest` with the provenance
+green kinds. A computed street takes `local:<uuid>`: UUID version 5 from the fixed namespace in
+`data/tools/seed-v5/roads-shared.mjs` and the connected group's lowest way entity ID, so a re-seed reproduces the
+identity; it also takes a `sha256:` content version. A junction without a published node version also takes a content
+version. Neither merges upstream ways into one entity.
+
+The CLI writes `roads-seed-report.json` beside `roads.geojson`. It prints and records every road node it cannot convert,
+with entity ID, kind, position, reason and every stored fact the version-5 file would lose. It also names every stored
+value outside the version-5 contract (entity, field and value). Nothing nearby is guessed or substituted. A link names
+one `entityId` and resolves to every part carrying it, so a split road still satisfies a rule when any part reaches the
+junction: `from`/`to` ends at the via junction and via ways form one chain. File order never picks a part. The nodes
+that still have no road vertex or conflicting road levels stay in the report until the source owner answers #515.
+
+The CLI validates the result against `bundleRules["5"].layers["roads.geojson"]` in
+`packages/contracts/editor-layers.json` before writing one canonical `roads.geojson`. Focused fixture tests live in
+`data/tests/seed-v5-roads.test.mjs` and `data/tests/seed-v5-roads-parts.test.mjs`; `make verify PKG=data` runs them with
+the rest of data's checks. `--sources-directory` is for a reviewed fixture run only, never to redirect a seed into
+`data/sources`.
+
 ## Relief sources
 
 Five vectors are derived from local Copernicus DEM GLO-30 tiles, the reviewed OSM PBF, and the reviewed
@@ -178,6 +212,51 @@ ambiguous river area with all crossing candidates, counts of river areas linked 
 ambiguous and unlinked, the frame checks and the contract validation result. The CLI prints those four counts and the
 report path. The report stays in scratch until a reviewed later step moves the surface into the bundle;
 `data/tests/seed-v5-surface.test.mjs` covers the merge, links, labels, shared frame and CLI guard.
+
+## Version-5 settlements, relief, rims and stops seed
+
+Issue #518 seeds the other four merged files once from today's sources. Run it from the repository root with the pinned
+GIS interpreter on `PATH`; `relief-checks.py` needs Shapely to derive contour rings:
+
+```sh
+PATH=$HOME/.cache/cg-map/venv/bin:$PATH \
+  node data/tools/seed-v5/merged.mjs .build/scratch/v5-merged \
+  --contracts-directory packages/contracts
+```
+
+`--sources-directory` is for a reviewed fixture run only; the CLI refuses any output path in `data/sources`, including
+one reached through a symlink. It writes `settlements.geojson`, `relief.geojson`, `canyon-rims.geojson`,
+`transport-stops.geojson` and `seed-v5-merged-report.json` into the scratch directory. The report records input and
+output counts by kind, omitted settlements with their lost facts, warnings for summit POIs and canyon rims that are
+still written with a missing fact, relief findings, river links, summit-POI match counts and the contract-validation
+result. The CLI prints the entity ID and stored name of every unconverted feature, plus the report path, so an operator
+can see what was left out without opening the JSON. The four files are checked against `bundleRules["5"]` in
+`packages/contracts/editor-layers.json` before anything is written.
+
+Settlement points and areas share one file. A settlement keeps its name, `place`, population, source, identity and
+version; `rank`, `municipality`, `wikidata`, `capital` and `admin_level` are not version-5 fields. An area keeps only
+its identity, version, geometry and `settlementEntityId`: a required link to an existing point. An area without that
+link, or with a link no point carries, is omitted and reported rather than given an invented identity.
+
+Relief merges contours and summits. A contour keeps `elevation` and its derived identity; `index` becomes a style rule.
+A summit keeps `ele` only when OSM states one, and drops `demElevation`, `heightCheck`, `mismatch`, `mismatchReasons`,
+`surroundingDemElevation` and `enclosingContourElevation`. `relief-checks.py` reuses the relief builder's
+`_contour_rings` and `_enclosing_contour` on the file about to be written, names every summit whose stated height is
+below a closed contour that covers it, and reports contour crossings. No source height is edited to hide a finding; the
+strict `validateSeededRelief` refuses supplied findings, while the seed keeps writing a structurally valid file and
+leaves the findings for the source owner. `summitPoiEntityIds(places, summits)` in
+`data/tools/seed-v5/relief-summits.mjs` is the one summit/POI match: the POI is the same OSM entity as the summit. The
+relief seed moves those POIs' stated tags, `poiKind` and `iconPoint` onto the summit; a future places seeder calls the
+same function to drop them from `places.geojson`. `inputs.relief` counts all `places` features and the matched
+`summitPois`; `matching` separates matched POIs from those whose tags were moved. An address uses the roads seeder's
+street identity, and an `addr:street` that does not name exactly one connected street group is reported, never guessed.
+
+Canyon rims keep their measured height, bank, method and identity, but replace the `river` text with a `riverEntityId`:
+the nearest same-named `kind=river` line in `water.geojson`, measured in local metres from the rim vertices and
+tie-broken by lowest entity ID. Only river lines are valid link targets. An unnamed or unmatched river is reported as a
+warning and its rim is written without a link. Transport stops keep their identity, coordinates, `name`, `name:en` and
+`stopId`; derived `lines`, `side` and the copied `Feature.id` are dropped. Focused fixture tests live in
+`data/tests/seed-v5-merged.test.mjs` and run with the rest of data's checks.
 
 ## Archive layers
 

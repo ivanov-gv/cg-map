@@ -1,0 +1,45 @@
+{
+  "entitySchemaVersion": 1,
+  "features": [
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [[0, 0], [4, 0], [4, 4], [0, 4], [0, 0]]
+      },
+      "properties": {
+        "entityId": "derived:contour-100",
+        "entityVersion": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+        "kind": "contour",
+        "elevation": 100,
+        "index": true
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [[1, 1], [3, 1], [3, 3], [1, 3], [1, 1]]
+      },
+      "properties": {
+        "entityId": "derived:contour-200",
+        "entityVersion": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+        "kind": "contour",
+        "elevation": 200,
+        "index": false
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {"type": "LineString", "coordinates": [[5, 0], [6, 1]]},
+      "properties": {
+        "entityId": "derived:contour-300",
+        "entityVersion": "sha256:3333333333333333333333333333333333333333333333333333333333333333",
+        "kind": "contour",
+        "elevation": 300,
+        "index": false
+      }
+    }
+  ],
+  "type": "FeatureCollection"
+}
