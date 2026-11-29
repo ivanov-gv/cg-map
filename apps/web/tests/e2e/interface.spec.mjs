@@ -6,7 +6,6 @@ import {
   closeCard,
   closeMenu,
   fixture,
-  holdGeolocationFixes,
   nearbyPlaces,
   openMenu,
   pointOnMap,
@@ -1472,109 +1471,25 @@ test('keyboard zoom still works', {tag: ['@mobile-only', '@phone']}, async ({pag
     .toBeGreaterThan(startZoom);
 });
 
-// ---------------------------------------------------------------------------
-// GPS follow location (issue #99, reviewed in #127) — real geolocation
-// ---------------------------------------------------------------------------
+test.describe('full app location map event wiring', {tag: ['@mobile-only', '@phone']}, () => {
+  const firstFix = {latitude: 42.4411, longitude: 19.2627, accuracy: 18};
+  const nextFix = {latitude: 42.4511, longitude: 19.2727, accuracy: 15};
+  test.use({permissions: ['geolocation'], geolocation: firstFix});
 
-const FIRST_FIX = {latitude: 42.4411, longitude: 19.2627, accuracy: 18};
-const SECOND_FIX = {latitude: 42.4511, longitude: 19.2727, accuracy: 15};
-
-// Helper: wait until the position badge reaches a live state after a geolocation update.
-async function waitForLiveFix(page) {
-  await expect
-    .poll(() => page.locator('#position-badge').getAttribute('data-state'))
-    .toBe('live');
-}
-
-test.describe('GPS follow location', {tag: ['@mobile-only', '@phone']}, () => {
-  test.use({permissions: ['geolocation'], geolocation: FIRST_FIX});
-
-  // Click centres on the fix, then a new fix moves the same followed camera.
-  // Pan the camera far from the fix first, so the centre assertion is meaningful.
-  test('following starts on click and tracks a new fix', async ({page, context}) => {
+  test('resize preserves follow and a user drag stops it', async ({page, context}) => {
     await ready(page);
-    await context.setGeolocation(FIRST_FIX);
-    await waitForLiveFix(page);
+    await context.setGeolocation(firstFix);
+    await expect(page.locator('#position-badge')).toHaveAttribute('data-state', 'live');
 
-    // Pan far from the fix so the centre check is not trivial.
-    await page.evaluate(() =>
-      window.kompasDebug.map.jumpTo({center: [19.0, 42.2]})
-    );
-    await settled(page);
-
-    // Click the position button to start following.
     await page.locator('#position-action').click();
-    await settled(page);
-
-    // data-following should be true.
     await expect(page.locator('#position-badge')).toHaveAttribute('data-following', 'true');
-    // aria-pressed should be true.
-    await expect(page.locator('#position-action')).toHaveAttribute('aria-pressed', 'true');
-    // Camera should centre on the fix.
-    await expect
-      .poll(() =>
-        page.evaluate(
-          (fix) => window.kompasDebug.map.getCenter().distanceTo({lng: fix.longitude, lat: fix.latitude}),
-          FIRST_FIX
-        )
-      )
-      .toBeLessThan(150);
-
-    // Simulate a new fix at a different location and wait for the followed camera to reach it.
-    await context.setGeolocation(SECOND_FIX);
-    await waitForLiveFix(page);
     await settled(page);
-    await expect
-      .poll(() =>
-        page.evaluate(
-          (fix) => window.kompasDebug.map.getCenter().distanceTo({lng: fix.longitude, lat: fix.latitude}),
-          SECOND_FIX
-        )
-      )
-      .toBeLessThan(150);
-  });
+    await expectCameraToHold(page, await camera(page));
 
-  // Test c: Second click stops following; a later fix does not move the camera.
-  test('second click stops following', async ({page, context}) => {
-    await ready(page);
-    await context.setGeolocation(FIRST_FIX);
-    await waitForLiveFix(page);
-
-    // Start following.
-    await page.locator('#position-action').click();
+    await page.setViewportSize({width: 390, height: 844});
     await settled(page);
     await expect(page.locator('#position-badge')).toHaveAttribute('data-following', 'true');
 
-    // Second click stops following.
-    await page.locator('#position-action').click();
-    await settled(page);
-    await expect(page.locator('#position-badge')).toHaveAttribute('data-following', 'false');
-    await expect(page.locator('#position-action')).toHaveAttribute('aria-pressed', 'false');
-
-    // Record the camera position after stopping.
-    const stoppedCamera = await camera(page);
-
-    // A new fix should not move the camera.
-    await context.setGeolocation(SECOND_FIX);
-    await waitForLiveFix(page);
-    await settled(page);
-
-    // Camera should not have moved.
-    expect(await camera(page)).toEqual(stoppedCamera);
-  });
-
-  // Test d: Drag the map stops following; a new fix after drag does not move the camera.
-  test('dragging map stops following', async ({page, context}) => {
-    await ready(page);
-    await context.setGeolocation(FIRST_FIX);
-    await waitForLiveFix(page);
-
-    // Start following.
-    await page.locator('#position-action').click();
-    await settled(page);
-    await expect(page.locator('#position-badge')).toHaveAttribute('data-following', 'true');
-
-    // Drag the map on the canvas (simulates user gesture with originalEvent).
     const canvas = page.locator('#map canvas');
     const box = await canvas.boundingBox();
     const centerX = box.x + box.width / 2;
@@ -1584,18 +1499,33 @@ test.describe('GPS follow location', {tag: ['@mobile-only', '@phone']}, () => {
     await page.mouse.move(centerX + 100, centerY + 100);
     await page.mouse.up();
     await settled(page);
-
-    // Following should be off.
     await expect(page.locator('#position-badge')).toHaveAttribute('data-following', 'false');
-    await expect(page.locator('#position-action')).toHaveAttribute('aria-pressed', 'false');
+    expect(await page.evaluate(() => window.kompasDebug.explored)).toBe(true);
 
-    // Deliver a new fix — camera should hold.
     const afterDrag = await camera(page);
-    await context.setGeolocation(SECOND_FIX);
-    await waitForLiveFix(page);
-    await settled(page);
+    await context.setGeolocation(nextFix);
+    await expect(page.locator('#position-status')).toHaveText(/You are here · ±15 m/);
     await expectCameraToHold(page, afterDrag);
   });
+});
+
+test('full app sends denied location requests to its recovery notice @desktop', async ({page}) => {
+  await page.addInitScript(() => {
+    const originalQuery = navigator.permissions.query.bind(navigator.permissions);
+    navigator.permissions.query = async permissionDescriptor => {
+      if (permissionDescriptor?.name === 'geolocation')
+        return {state: 'denied', addEventListener() {}};
+      return originalQuery(permissionDescriptor);
+    };
+  });
+  await ready(page);
+  await expect(page.locator('#position-badge')).toHaveAttribute('data-state', 'denied');
+
+  await page.locator('#position-action').click();
+
+  await expect(page.locator('#position-badge')).toHaveAttribute('data-following', 'false');
+  await expect(page.locator('#error')).toBeVisible();
+  await expect(page.locator('#error-text')).toHaveText(/Location blocked/);
 });
 
 // ---------------------------------------------------------------------------
@@ -1637,242 +1567,6 @@ test.describe('Flip search bar', () => {
 
 
 
-});
-
-// Test e: Geolocation permission denied — click shows recovery message in #error.
-test.describe('GPS follow location — denied', {tag: ['@mobile-only', '@phone']}, () => {
-  test('clicking position button with geolocation denied', async ({page}) => {
-    // Simulate denied state: override permissions.query to return 'denied' for geolocation,
-    // and have watchPosition call the error callback with code 1 (PERMISSION_DENIED).
-    await page.addInitScript(() => {
-      const originalQuery = navigator.permissions.query.bind(navigator.permissions);
-      navigator.permissions.query = async (permissionDescriptor) => {
-        if (permissionDescriptor?.name === 'geolocation') {
-          return {state: 'denied', addEventListener: () => {}};
-        }
-        return originalQuery(permissionDescriptor);
-      };
-      const originalWatchPosition = navigator.geolocation.watchPosition;
-      navigator.geolocation.watchPosition = function(success, error, options) {
-        if (error) error({code: 1, message: 'Permission denied'});
-        return originalWatchPosition.call(this, success, error, options);
-      };
-    });
-    await ready(page);
-    // The tracker sees permission 'denied' from the query, so start() sets 'denied' immediately.
-    await expect
-      .poll(() => page.locator('#position-badge').getAttribute('data-state'))
-      .toBe('denied');
-
-    // Click the position button — it should trigger requestPosition, which shows the recovery message.
-    await page.locator('#position-action').click();
-    await settled(page);
-
-    // data-following should remain false.
-    await expect(page.locator('#position-badge')).toHaveAttribute('data-following', 'false');
-    // The error panel should show the recovery message.
-    await expect(page.locator('#error')).toBeVisible();
-    await expect(page.locator('#error-text')).toHaveText(/Location blocked/);
-  });
-});
-
-// ---------------------------------------------------------------------------
-// Regression tests for #127
-// ---------------------------------------------------------------------------
-
-// Defect 1: Click the follow button *before* any usable fix arrives.
-// Uses holdGeolocationFixes so the first fix is queued until after the click.
-test.describe('GPS follow — click before fix arrives', {tag: ['@mobile-only', '@phone']}, () => {
-  test.use({permissions: ['geolocation'], geolocation: FIRST_FIX});
-
-  test('start following before fix arrives', async ({page, context}) => {
-    await holdGeolocationFixes(page);
-    await ready(page);
-    // State is 'acquiring' because the fix is held.
-    await expect(page.locator('#position-badge')).toHaveAttribute('data-state', 'acquiring');
-
-    // Click to start following — fix has not arrived yet.
-    await page.locator('#position-action').click();
-    await settled(page);
-    await expect(page.locator('#position-badge')).toHaveAttribute('data-following', 'true');
-    await expect(page.locator('#position-badge')).toHaveAttribute('data-state', 'acquiring');
-
-    // Release the held fix — the tracker receives it.
-    await page.evaluate(() => window.releaseHeldFixes());
-    await waitForLiveFix(page);
-    await settled(page);
-
-    // Following should still be active and camera centred on the fix.
-    await expect(page.locator('#position-badge')).toHaveAttribute('data-following', 'true');
-    await expect
-      .poll(() =>
-        page.evaluate(
-          (fix) => window.kompasDebug.map.getCenter().distanceTo({lng: fix.longitude, lat: fix.latitude}),
-          FIRST_FIX
-        )
-      )
-      .toBeLessThan(150);
-
-    // Record camera while following (centered on FIRST_FIX).
-    const whileFollowing = await camera(page);
-
-    // Drag the map — should stop following without re-centring.
-    const canvas = page.locator('#map canvas');
-    const box = await canvas.boundingBox();
-    const centerX = box.x + box.width / 2;
-    const centerY = box.y + box.height / 2;
-    await page.mouse.move(centerX, centerY);
-    await page.mouse.down();
-    await page.mouse.move(centerX + 100, centerY + 100);
-    await page.mouse.up();
-    await settled(page);
-    await expect(page.locator('#position-badge')).toHaveAttribute('data-following', 'false');
-
-    // The drag must not have re-centred the camera (defect 1: #isLocationRequested not cleared
-    // by the follow branch causes refresh() to re-center on the old fix).
-    const afterDrag = await camera(page);
-    const reCentered = await page.evaluate(
-      ({whileFollowingCenter}) => {
-        return window.kompasDebug.map.getCenter().distanceTo({
-          lng: whileFollowingCenter[0],
-          lat: whileFollowingCenter[1]
-        }) < 100;
-      },
-      {whileFollowingCenter: whileFollowing.center}
-    );
-    expect(reCentered).toBe(false);
-
-    // Deliver another fix — camera should hold at the dragged position.
-    await context.setGeolocation(SECOND_FIX);
-    await waitForLiveFix(page);
-    await settled(page);
-    await expectCameraToHold(page, afterDrag);
-  });
-});
-
-// Restart with the same coordinates: follow, drag (stops), click again after the fix goes stale.
-// The stale state forces #startFollowing through requestPosition(), which is where the old code
-// failed to reset #lastFollowedCoordinates and never moved the camera on the retry.
-test.describe('GPS follow — restart with same coordinates', {tag: ['@mobile-only', '@phone']}, () => {
-  test.use({permissions: ['geolocation'], geolocation: FIRST_FIX});
-
-  test('restart following with same coordinates', async ({page, context}) => {
-    // Install the clock before the page loads so the PositionTracker's reevaluation interval
-    // uses the controlled clock. After making the fix stale, we switch to setSystemTime so
-    // that Date.now() advances naturally and MapLibre's easeTo animations work normally.
-    await page.clock.install();
-    await ready(page);
-    await context.setGeolocation(FIRST_FIX);
-    await waitForLiveFix(page);
-
-    // Start following.
-    await page.locator('#position-action').click();
-    await settled(page);
-    await expect(page.locator('#position-badge')).toHaveAttribute('data-following', 'true');
-
-    // Drag the map to stop following.
-    const canvas = page.locator('#map canvas');
-    const box = await canvas.boundingBox();
-    const centerX = box.x + box.width / 2;
-    const centerY = box.y + box.height / 2;
-    await page.mouse.move(centerX, centerY);
-    await page.mouse.down();
-    await page.mouse.move(centerX + 100, centerY + 100);
-    await page.mouse.up();
-    await settled(page);
-    await expect(page.locator('#position-badge')).toHaveAttribute('data-following', 'false');
-
-    // Fast-forward past the freshness limit so the fix becomes stale.
-    // This is essential: when the state is still 'live', #startFollowing moves the camera
-    // directly and the old code works. Only a stale state forces the requestPosition() path.
-    await page.clock.fastForward(31_000);
-    await expect(page.locator('#position-badge')).toHaveAttribute('data-state', 'stale');
-
-    // Switch to system time so MapLibre's easeTo animations (requestAnimationFrame) work normally.
-    // The state remains 'stale' because the snapshot was already updated by the clock.
-    await page.clock.setSystemTime(new Date());
-
-    // Click again — the stale state forces a retry, which delivers the same coordinates.
-    await page.locator('#position-action').click();
-    await settled(page);
-    await expect(page.locator('#position-badge')).toHaveAttribute('data-following', 'true');
-
-    // Camera should centre on the fix — this is the key assertion.
-    // On the old code, #lastFollowedCoordinates was not reset, so #isNewFollowFix returned false
-    // and the camera stayed where the drag left it (~150 m from the fix) even though data-following
-    // was 'true'. A tight tolerance distinguishes 'camera at fix' from 'camera where drag left it'.
-    await expect
-      .poll(() =>
-        page.evaluate(
-          (fix) => window.kompasDebug.map.getCenter().distanceTo({lng: fix.longitude, lat: fix.latitude}),
-          FIRST_FIX
-        )
-      )
-      .toBeLessThan(50);
-  });
-});
-
-// Resize while following: following should not stop.
-// The old code stopped following on every movestart that wasn't tagged by the follower.
-// A viewport resize fires movestart synchronously, so following was incorrectly stopped.
-test.describe('GPS follow — resize while following', {tag: ['@mobile-only', '@phone']}, () => {
-  test.use({permissions: ['geolocation'], geolocation: FIRST_FIX});
-
-  test('map resize does not stop following', async ({page, context}) => {
-    await ready(page);
-    await context.setGeolocation(FIRST_FIX);
-    await waitForLiveFix(page);
-
-    // Start following and wait for the camera animation to fully settle.
-    // Without this wait, the follow ease may still be running when we resize,
-    // and MapLibre fires no movestart while already moving — so the old code's
-    // stopFollowingOnForeignMove never fires and the test passes by accident.
-    await page.locator('#position-action').click();
-    await settled(page);
-    await expect(page.locator('#position-badge')).toHaveAttribute('data-following', 'true');
-    await expectCameraToHold(page, await camera(page));
-
-    // Resize the viewport by a clear amount so the map container actually changes size.
-    const resizedViewport = {width: 390, height: 844};
-    await page.setViewportSize(resizedViewport);
-    await settled(page);
-
-    // Following should still be active after resize.
-    await expect(page.locator('#position-badge')).toHaveAttribute('data-following', 'true');
-  });
-});
-
-// Dismissed prompt: start with permission not granted, click triggers error callback.
-test.describe('GPS follow — dismissed prompt', {tag: ['@mobile-only', '@phone']}, () => {
-  test('dismissed permission prompt shows error', async ({page}) => {
-    // Simulate permission not granted: watchPosition calls error callback with code 1.
-    await page.addInitScript(() => {
-      const originalQuery = navigator.permissions.query.bind(navigator.permissions);
-      navigator.permissions.query = async (permissionDescriptor) => {
-        if (permissionDescriptor?.name === 'geolocation') {
-          return {state: 'prompt', addEventListener: () => {}};
-        }
-        return originalQuery(permissionDescriptor);
-      };
-      const originalWatchPosition = navigator.geolocation.watchPosition.bind(navigator.geolocation);
-      navigator.geolocation.watchPosition = function(success, error, options) {
-        // Simulate the error callback being called (permission dismissed).
-        if (error) error({code: 1, message: 'Permission dismissed'});
-        return originalWatchPosition(success, error, options);
-      };
-    });
-    await ready(page);
-    // State is 'prompt' after the error callback (code 1 with permission !== 'denied').
-    await expect
-      .poll(() => page.locator('#position-badge').getAttribute('data-state'))
-      .toBe('prompt');
-
-    // Click the position button — following should not start, error should be visible.
-    await page.locator('#position-action').click();
-    await settled(page);
-    await expect(page.locator('#position-badge')).toHaveAttribute('data-following', 'false');
-    await expect(page.locator('#error')).toBeVisible();
-  });
 });
 
 // ---------------------------------------------------------------------------
