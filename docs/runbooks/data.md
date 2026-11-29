@@ -211,6 +211,51 @@ provenance, rebuilt bearings, every unconverted item and its reason, and the con
 scratch until a reviewed later step moves it into the version-5 bundle; #572 removes the superseded entrance, label and
 self-POI sources.
 
+## Version-5 settlements, relief, rims and stops seed
+
+Issue #518 seeds the other four merged files once from today's sources. Run it from the repository root with the pinned
+GIS interpreter on `PATH`; `relief-checks.py` needs Shapely to derive contour rings:
+
+```sh
+PATH=$HOME/.cache/cg-map/venv/bin:$PATH \
+  node data/tools/seed-v5/merged.mjs .build/scratch/v5-merged \
+  --contracts-directory packages/contracts
+```
+
+`--sources-directory` is for a reviewed fixture run only; the CLI refuses any output path in `data/sources`, including
+one reached through a symlink. It writes `settlements.geojson`, `relief.geojson`, `canyon-rims.geojson`,
+`transport-stops.geojson` and `seed-v5-merged-report.json` into the scratch directory. The report records input and
+output counts by kind, omitted settlements with their lost facts, warnings for summit POIs and canyon rims that are
+still written with a missing fact, relief findings, river links, summit-POI match counts and the contract-validation
+result. The CLI prints the entity ID and stored name of every unconverted feature, plus the report path, so an operator
+can see what was left out without opening the JSON. The four files are checked against `bundleRules["5"]` in
+`packages/contracts/editor-layers.json` before anything is written.
+
+Settlement points and areas share one file. A settlement keeps its name, `place`, population, source, identity and
+version; `rank`, `municipality`, `wikidata`, `capital` and `admin_level` are not version-5 fields. An area keeps only
+its identity, version, geometry and `settlementEntityId`: a required link to an existing point. An area without that
+link, or with a link no point carries, is omitted and reported rather than given an invented identity.
+
+Relief merges contours and summits. A contour keeps `elevation` and its derived identity; `index` becomes a style rule.
+A summit keeps `ele` only when OSM states one, and drops `demElevation`, `heightCheck`, `mismatch`, `mismatchReasons`,
+`surroundingDemElevation` and `enclosingContourElevation`. `relief-checks.py` reuses the relief builder's
+`_contour_rings` and `_enclosing_contour` on the file about to be written, names every summit whose stated height is
+below a closed contour that covers it, and reports contour crossings. No source height is edited to hide a finding; the
+strict `validateSeededRelief` refuses supplied findings, while the seed keeps writing a structurally valid file and
+leaves the findings for the source owner. `summitPoiEntityIds(places, summits)` in
+`data/tools/seed-v5/relief-summits.mjs` is the one summit/POI match: the POI is the same OSM entity as the summit. The
+relief seed moves those POIs' stated tags, `poiKind` and `iconPoint` onto the summit; a future places seeder calls the
+same function to drop them from `places.geojson`. `inputs.relief` counts all `places` features and the matched
+`summitPois`; `matching` separates matched POIs from those whose tags were moved. An address uses the roads seeder's
+street identity, and an `addr:street` that does not name exactly one connected street group is reported, never guessed.
+
+Canyon rims keep their measured height, bank, method and identity, but replace the `river` text with a `riverEntityId`:
+the nearest same-named `kind=river` line in `water.geojson`, measured in local metres from the rim vertices and
+tie-broken by lowest entity ID. Only river lines are valid link targets. An unnamed or unmatched river is reported as a
+warning and its rim is written without a link. Transport stops keep their identity, coordinates, `name`, `name:en` and
+`stopId`; derived `lines`, `side` and the copied `Feature.id` are dropped. Focused fixture tests live in
+`data/tests/seed-v5-merged.test.mjs` and run with the rest of data's checks.
+
 ## Archive layers
 
 `make -C data build-data` encodes one vector layer per published source. `data/tools/tile-layers.mjs` is the single

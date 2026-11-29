@@ -1,0 +1,37 @@
+{
+  "entitySchemaVersion": 1,
+  "features": [
+    {
+      "type": "Feature",
+      "geometry": {"type": "Point", "coordinates": [1, 1]},
+      "properties": {
+        "entityId": "node/1",
+        "entityVersion": 2,
+        "kind": "settlement",
+        "name": "Hilltown",
+        "name:en": "Hilltown",
+        "place": "town",
+        "population": 100,
+        "source": "OpenStreetMap",
+        "municipality": "ME-01",
+        "rank": "town",
+        "wikidata": "Q1",
+        "capital": "yes",
+        "admin_level": 6
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {"type": "Point", "coordinates": [2, 2]},
+      "properties": {
+        "entityId": "node/2",
+        "entityVersion": 1,
+        "kind": "settlement",
+        "name": "Village",
+        "place": "village",
+        "source": "OpenStreetMap"
+      }
+    }
+  ],
+  "type": "FeatureCollection"
+}

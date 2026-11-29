@@ -1,0 +1,54 @@
+{
+  "entitySchemaVersion": 1,
+  "features": [
+    {
+      "type": "Feature",
+      "geometry": {"type": "Point", "coordinates": [2, 2]},
+      "properties": {
+        "entityId": "node/1",
+        "entityVersion": 8,
+        "id": "node/1",
+        "kind": "viewpoint",
+        "name": "High Viewpoint",
+        "category": "sights",
+        "source": "OpenStreetMap",
+        "standalone": true,
+        "visibilityLevel": 4,
+        "name:sr-Latn": "Visoki vrh",
+        "wikidata": "Q123",
+        "addr:street": "Main Street",
+        "addr:housenumber": "5"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {"type": "Point", "coordinates": [9, 9]},
+      "properties": {
+        "entityId": "node/9",
+        "entityVersion": 1,
+        "id": "node/9",
+        "kind": "viewpoint",
+        "name": "Other View",
+        "category": "sights",
+        "source": "OpenStreetMap",
+        "visibilityLevel": 4
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {"type": "Point", "coordinates": [8, 8]},
+      "properties": {
+        "entityId": "node/4",
+        "entityVersion": 2,
+        "id": "node/4",
+        "kind": "attraction",
+        "name": "Far Attraction",
+        "category": "sights",
+        "source": "OpenStreetMap",
+        "visibilityLevel": 4,
+        "addr:street": "Never Street"
+      }
+    }
+  ],
+  "type": "FeatureCollection"
+}
