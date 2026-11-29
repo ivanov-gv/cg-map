@@ -1,10 +1,12 @@
-// Version-5 buildings checks read the pending rule set from the shared contracts. Geometry checks stay here: a stored
-// label or icon point must lie in its building, and an entrance must lie on that building's outline.
+// Version-5 buildings checks read the pending rule set from the shared contracts. The shared file checks own the
+// field, geometry, link and containment rules; this module keeps only the seed's provenance helpers and its entrance
+// tolerance.
 import fs from 'node:fs';
 import path from 'node:path';
 import {readContract} from '../contracts.mjs';
-import {validateSourceEntities} from '../entity-identity.mjs';
-import {isInsideRing} from '../ring-geometry.mjs';
+import {valueAllowedByRule} from '../v5/checks.mjs';
+import {pointInGeometry, polygonRings as ringsOf} from '../v5/geometry.mjs';
+import {auditVersion5Layer} from './merged-validation.mjs';
 
 export const identityFields = new Set(['entityId', 'entityVersion', 'entityPart']);
 export const outlineToleranceMetres = 1;
@@ -45,27 +47,13 @@ export function contractRuleLocation(contractsDirectory, field, ruleName = 'enum
 }
 
 export function polygonRings(geometry) {
-  return geometry?.type === 'Polygon' ? geometry.coordinates : [];
+  return ringsOf(geometry)[0] ?? [];
 }
 
-function pointOnEdge(point, start, end) {
-  const eastSpan = end[0] - start[0];
-  const northSpan = end[1] - start[1];
-  const lengthSquared = eastSpan ** 2 + northSpan ** 2;
-  if (lengthSquared === 0) return false;
-  const cross = eastSpan * (point[1] - start[1]) - northSpan * (point[0] - start[0]);
-  if (cross !== 0) return false;
-  const along = (point[0] - start[0]) * eastSpan + (point[1] - start[1]) * northSpan;
-  return along >= 0 && along <= lengthSquared;
-}
-
-// An outline point counts as inside; a point in a courtyard hole does not.
+// The shared geometry treats a point on an outline as inside. The seed uses that for labels and POI icons before the
+// final shared audit runs, so both pass or fail on the same stored coordinates.
 export function pointInsideRings(point, rings) {
-  if (rings.length === 0) return false;
-  const onOutline = rings.some(ring => ring.some((vertex, index) =>
-    pointOnEdge(point, vertex, ring[(index + 1) % ring.length])));
-  if (onOutline) return true;
-  return isInsideRing(point, rings[0]) && rings.slice(1).every(hole => !isInsideRing(point, hole));
+  return point !== undefined && pointInGeometry(point, {type: 'Polygon', coordinates: rings});
 }
 
 // A local plane in metres keeps the outline tolerance independent of latitude.
@@ -94,68 +82,20 @@ export function distanceToOutlineMetres(point, rings) {
   return nearest;
 }
 
-// A copied value is kept only when the pending contract can name it; a missing value stays absent.
+// The shared predicate owns the contract rules. This extra case-fold is seed-only: an upstream placeholder such as
+// "B.B." must not become a published house number just because the pending contract lists lower-case placeholders.
 export function isAllowedValue(value, definition = {}) {
-  if (value === undefined) return true;
-  if (definition.enum && !definition.enum.includes(value)) return false;
-  if (definition.type === 'position') {
-    return Array.isArray(value) && value.length === 2 && value.every(Number.isFinite);
-  }
-  if (definition.type === 'number' && !(typeof value === 'number' && Number.isFinite(value))) return false;
-  if (definition.type === 'integer' && !Number.isInteger(value)) return false;
-  if (definition.maxLength !== undefined && (typeof value !== 'string' || value.length > definition.maxLength)) {
-    return false;
-  }
-  if (definition.forbiddenValues?.includes(value)) return false;
+  if (!valueAllowedByRule(value, definition)) return false;
   if (typeof value === 'string' && definition.ignoredCharactersPattern) {
     const ignored = new RegExp(definition.ignoredCharactersPattern, 'g');
-    if (definition.forbiddenValues?.includes(value.toLowerCase().replace(ignored, ''))) return false;
+    const folded = value.toLowerCase().replace(ignored, '');
+    if (definition.forbiddenValues?.includes(folded)) return false;
   }
-  if (definition.pattern && !new RegExp(definition.pattern).test(String(value))) return false;
-  if (definition.minimum !== undefined && value < definition.minimum) return false;
-  if (definition.maximum !== undefined && value > definition.maximum) return false;
-  if (definition.exclusiveMaximum !== undefined && value >= definition.exclusiveMaximum) return false;
   return true;
 }
 
-function validateProperties(properties, kind, rules, label) {
-  for (const [field, definition] of Object.entries(rules.properties)) {
-    const value = properties[field];
-    const required = definition.requiredForKinds?.includes(kind) ||
-      (definition.requiredWithAnyForKinds?.kinds.includes(kind) &&
-        definition.requiredWithAnyForKinds.any.some(name => properties[name] !== undefined));
-    requireRule(!required || value !== undefined, `${label}: ${field} is required`);
-    requireRule(value === undefined || !definition.allowedForKinds ||
-      definition.allowedForKinds.includes(kind), `${label}: ${field} is not allowed for ${kind}`);
-    requireRule(isAllowedValue(value, definition), `${label}: invalid ${field}`);
-  }
-  for (const field of Object.keys(properties)) {
-    requireRule(rules.properties[field] !== undefined || identityFields.has(field),
-      `${label}: ${field} is not in the version-5 buildings rules`);
-  }
-}
-
-function validateEntrance(feature, buildings, linkPattern, label) {
-  const {properties, geometry} = feature;
-  requireRule(geometry?.type === 'Point', `${label}: an entrance needs a Point`);
-  requireRule(typeof properties.buildingEntityId === 'string' && linkPattern.test(properties.buildingEntityId),
-    `${label}: invalid buildingEntityId`);
-  const rings = polygonRings(buildings.get(properties.buildingEntityId)?.geometry);
-  requireRule(rings.length > 0, `${label}: buildingEntityId ${properties.buildingEntityId} has no building in buildings.geojson`);
-  requireRule(distanceToOutlineMetres(geometry.coordinates, rings) <= outlineToleranceMetres,
-    `${label}: entrance is not on its building outline`);
-}
-
-function validateBuilding(feature, label) {
-  const rings = polygonRings(feature.geometry);
-  requireRule(rings.length > 0, `${label}: a building needs a polygon`);
-  for (const field of ['labelPoint', 'iconPoint']) {
-    const point = feature.properties[field];
-    requireRule(point === undefined || pointInsideRings(point, rings), `${label}: ${field} is not inside the building`);
-  }
-}
-
-// The cross-file street check is existence-only: the caller supplies the street IDs the roads seeder will write.
+// The street IDs the roads seeder will write are supplied by the caller. The shared checker resolves every link with
+// its own rules; this function only counts the links it was asked to check.
 export function validateBuildingFeatures(features, {
   contractsDirectory,
   rules = contractsDirectory ? loadBuildingRules(contractsDirectory) : undefined,
@@ -163,42 +103,19 @@ export function validateBuildingFeatures(features, {
   seededRoadStreetIds = undefined
 } = {}) {
   requireRule(rules, 'buildings rules or a contracts directory are required');
-  validateSourceEntities({type: 'FeatureCollection', entitySchemaVersion: 1, features}, {
-    label: 'buildings.geojson', contractsDirectory
+  requireRule(contractsDirectory, 'a contracts directory is required to audit buildings');
+  const audit = auditVersion5Layer('buildings.geojson', {
+    type: 'FeatureCollection', entitySchemaVersion: 1, features
+  }, contractsDirectory, {
+    linkTargets: {files: {'roads.geojson': seededRoadStreetIds ?? streetEntityIds}}
   });
-  const buildings = new Map(features
-    .filter(feature => feature.properties?.kind === 'building')
-    .map(feature => [feature.properties.entityId, feature]));
-  const streetPattern = new RegExp(rules.properties['addr:streetEntityId'].pattern);
-  const linkPattern = new RegExp(rules.properties.buildingEntityId.pattern);
-  let checkedStreetLinks = 0;
-  let checkedBuildingLinks = 0;
-
-  for (const [index, feature] of features.entries()) {
-    const properties = feature?.properties ?? {};
-    const label = `${properties.kind ?? 'unknown'} ${properties.entityId ?? index}`;
-    requireRule(feature?.type === 'Feature', `${label}: expected a Feature`);
-    requireRule(rules.properties.kind.enum.includes(properties.kind), `${label}: unsupported kind`);
-    requireRule(rules.geometries.includes(feature.geometry?.type), `${label}: unsupported geometry`);
-    validateProperties(properties, properties.kind, rules, label);
-    if (properties.kind === 'building') validateBuilding(feature, label);
-    if (properties.kind === 'entrance') {
-      validateEntrance(feature, buildings, linkPattern, label);
-      checkedBuildingLinks += 1;
-    }
-    const streetId = properties['addr:streetEntityId'];
-    if (streetId !== undefined) {
-      requireRule(streetPattern.test(streetId), `${label}: invalid addr:streetEntityId`);
-      const knownIds = seededRoadStreetIds ?? streetEntityIds;
-      requireRule(knownIds.has(streetId), `${label}: addr:streetEntityId ${streetId} has no street in roads.geojson`);
-      checkedStreetLinks += 1;
-    }
-  }
   return {
-    status: 'passed',
+    status: audit.status,
     checkedFeatures: features.length,
-    checkedStreetLinks,
-    checkedBuildingLinks,
-    rules: 'editor-layers.json bundleRules.5 buildings.geojson, source entity identity and stored point geometry'
+    checkedStreetLinks: features.filter(feature =>
+      feature.properties?.['addr:streetEntityId'] !== undefined).length,
+    checkedBuildingLinks: features.filter(feature => feature.properties?.kind === 'entrance').length,
+    rules: 'editor-layers.json bundleRules.5 buildings.geojson, shared version-5 file checks',
+    audit
   };
 }

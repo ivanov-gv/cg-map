@@ -1,0 +1,36 @@
+{
+  "entitySchemaVersion": 1,
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {
+        "entityId": "way/30",
+        "entityVersion": 2,
+        "kind": "building",
+        "building": "yes",
+        "name": "House",
+        "poiKind": "viewpoint",
+        "iconPoint": [19.201, 42.403],
+        "labelPoint": [19.2015, 42.4035],
+        "addr:streetEntityId": "local:aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        "addr:housenumber": "5"
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[[19.2, 42.402], [19.202, 42.402], [19.202, 42.404], [19.2, 42.404], [19.2, 42.402]]]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "entityId": "node/30",
+        "entityVersion": 2,
+        "kind": "entrance",
+        "entrance": "main",
+        "buildingEntityId": "way/30"
+      },
+      "geometry": {"type": "Point", "coordinates": [19.2, 42.403]}
+    }
+  ]
+}

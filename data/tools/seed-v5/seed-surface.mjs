@@ -12,6 +12,7 @@ import {distanceToOutlineMetres, isAllowedValue, metricOffset, pointInsideRings}
 import {streetIdsByName, uniqueStreetId} from './merged-shared.mjs';
 import {foldName} from './roads-shared.mjs';
 import {seedShades, validateShadeFeatures} from './seed-shades.mjs';
+import {auditVersion5Layer} from './merged-validation.mjs';
 
 const toolDirectory = path.dirname(fileURLToPath(import.meta.url));
 const pythonScript = path.join(toolDirectory, 'surface.py');
@@ -126,7 +127,6 @@ function retainedProperties(source, {drop = []} = {}) {
 function featureOf(source, properties, geometry = source.geometry) {
   return {
     type: 'Feature',
-    id: source.properties.entityId,
     geometry,
     properties: {entityId: source.properties.entityId, ...properties},
   };
@@ -535,6 +535,19 @@ function validateKindGeometry(features) {
   }
 }
 
+// The shared checker resolves link targets. This seed's stricter policy also refuses a river link on a lake or on a
+// line, because those objects keep their own card and never claim the river's identity.
+function validateRiverLinkOwners(features) {
+  for (const feature of features) {
+    const {kind, entityId, riverEntityId} = feature.properties;
+    if (riverEntityId === undefined) continue;
+    requireCondition(
+      riverAreaKinds.includes(kind) && ['Polygon', 'MultiPolygon'].includes(feature.geometry?.type),
+      `${entityId ?? 'an unnamed surface feature'}: riverEntityId belongs on a polygonal river area`
+    );
+  }
+}
+
 function validateLinks(features, sources, rules, {contractsDirectory, greenKinds}) {
   const targets = byIdentity(features);
   for (const feature of features) {
@@ -592,7 +605,8 @@ function validateSourceProvenance(features, sources) {
   }
 }
 
-// Every rule with a reference is a within-file link here; roads are not part of this seed.
+// Every rule with a reference is a within-file link here. Roads supply street identity for lake POI addresses, not
+// link targets in the surface file.
 export function validateSurfaceFeatures(features, sources, options) {
   const {contractsDirectory, greenKinds} = options;
   const {surface, linkRules} = loadSurfaceRules(contractsDirectory);
@@ -603,15 +617,21 @@ export function validateSurfaceFeatures(features, sources, options) {
   validateRetiredFacts(features);
   validateKindGeometry(features);
   validateContractProperties(features, surface);
+  validateRiverLinkOwners(features);
   validateLinks(features, sources, linkRules, {contractsDirectory, greenKinds});
   validateSourceProvenance(features, sources);
+  const shades = features.filter(feature => feature.properties.kind === 'shade');
+  validateShadeFeatures(shades, sources.land, {contractsDirectory, greenKinds});
+  const audit = auditVersion5Layer(surfaceFile, {type: 'FeatureCollection', entitySchemaVersion: 1, features},
+    contractsDirectory);
   return {
-    status: 'passed',
+    status: audit.problems.length === 0 ? 'passed' : 'problems',
     checkedFeatures: features.length,
     checkedLinks: features.filter(feature =>
       feature.properties.greenAreaEntityId || feature.properties.riverEntityId).length,
     checkedPois: features.filter(feature => feature.properties.poiKind !== undefined).length,
     rules: 'editor-layers.json bundleRules.5 surface.geojson, source identity, shade containment and lake icon points',
+    audit,
   };
 }
 
@@ -859,6 +879,7 @@ function printSummary(surfacePath, reportPath, report) {
   console.log(`Contract validation: ${report.contractValidation.status}` +
     ` (${report.contractValidation.checkedFeatures} features, ${report.contractValidation.checkedLinks} links,` +
     ` ${report.contractValidation.checkedPois} lake POIs)`);
+  for (const problem of report.contractValidation.audit.problems) console.log(`  ${problem.message}`);
 }
 
 function main() {

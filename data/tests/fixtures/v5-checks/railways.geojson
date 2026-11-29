@@ -1,0 +1,16 @@
+{
+  "entitySchemaVersion": 1,
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {
+        "entityId": "way/21",
+        "entityVersion": 2,
+        "kind": "rail",
+        "name": "Rail"
+      },
+      "geometry": {"type": "LineString", "coordinates": [[19.19, 42.395], [19.23, 42.395]]}
+    }
+  ]
+}

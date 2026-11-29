@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "retrievedAt": "2026-11-29T10:00:00.000Z",
+  "source": "fixture",
+  "routes": [
+    {
+      "number": "1",
+      "name": "City 1",
+      "network": "bus",
+      "colour": "#123abc",
+      "directions": [
+        {"headsign": "Stop A - Stop B", "stops": ["1", "2"]}
+      ]
+    }
+  ]
+}

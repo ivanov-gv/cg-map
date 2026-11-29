@@ -1,0 +1,146 @@
+{
+  "entitySchemaVersion": 1,
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {
+        "entityId": "ne:ME-CITY",
+        "entityVersion": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+        "kind": "municipality",
+        "name": "City",
+        "ISO3166-2": "ME-01",
+        "population": 100000,
+        "labelPoint": [19.205, 42.405]
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[[19.2, 42.4], [19.21, 42.4], [19.21, 42.41], [19.2, 42.41], [19.2, 42.4]]]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "entityId": "ne:ME-NORTH",
+        "entityVersion": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+        "kind": "context",
+        "name": "North"
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[[19.21, 42.4], [19.22, 42.4], [19.22, 42.41], [19.21, 42.41], [19.21, 42.4]]]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "entityId": "derived:ocean",
+        "entityVersion": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+        "kind": "sea"
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[[19.22, 42.4], [19.23, 42.4], [19.23, 42.41], [19.22, 42.41], [19.22, 42.4]]]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "entityId": "way/100",
+        "entityVersion": 3,
+        "kind": "park",
+        "name": "City Park",
+        "destination": true,
+        "labelLine": [[19.2025, 42.4025], [19.2045, 42.4045]]
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[[19.202, 42.402], [19.205, 42.402], [19.205, 42.405], [19.202, 42.405], [19.202, 42.402]]]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "entityId": "derived:shade-park",
+        "entityVersion": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+        "kind": "shade",
+        "greenAreaEntityId": "way/100"
+      },
+      "geometry": {
+        "type": "MultiPolygon",
+        "coordinates": [[[[19.203, 42.403], [19.204, 42.403], [19.204, 42.404], [19.203, 42.404], [19.203, 42.403]]]]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "entityId": "way/10",
+        "entityVersion": 2,
+        "kind": "river",
+        "name": "River"
+      },
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [[19.198, 42.399], [19.218, 42.399]]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "entityId": "way/11",
+        "entityVersion": 2,
+        "kind": "lake",
+        "name": "Lake",
+        "poiKind": "viewpoint",
+        "iconPoint": [19.207, 42.407],
+        "riverEntityId": "way/10"
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[[19.206, 42.406], [19.209, 42.406], [19.209, 42.409], [19.206, 42.409], [19.206, 42.406]]]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "entityId": "way/12",
+        "entityVersion": 2,
+        "kind": "protected-area",
+        "name": "Reserve",
+        "osmTag": "leisure=nature_reserve",
+        "labelLine": [[19.211, 42.4065], [19.2125, 42.4075]]
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[[19.2105, 42.406], [19.213, 42.406], [19.213, 42.408], [19.2105, 42.408], [19.2105, 42.406]]]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "entityId": "way/13",
+        "entityVersion": 2,
+        "kind": "stream",
+        "intermittent": "yes",
+        "tunnel": "no"
+      },
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [[19.202, 42.408], [19.204, 42.41]]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "entityId": "way/14",
+        "entityVersion": 2,
+        "kind": "river",
+        "name": "River"
+      },
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [[19.198, 42.398], [19.218, 42.398]]
+      }
+    }
+  ]
+}

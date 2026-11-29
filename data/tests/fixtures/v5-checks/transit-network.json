@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "retrievedAt": "2026-11-29T10:00:00.000Z",
+  "source": "fixture",
+  "stops": {
+    "1": {"name": "Stop A", "coordinates": [19.2, 42.4]},
+    "2": {"name": "Stop B", "coordinates": [19.21, 42.4]}
+  },
+  "patterns": [
+    {
+      "route": "1",
+      "name": "City 1",
+      "headsign": "Stop A - Stop B",
+      "sampleTrip": "trip-1",
+      "stops": ["1", "2"],
+      "offsets": [0, 120]
+    }
+  ]
+}
