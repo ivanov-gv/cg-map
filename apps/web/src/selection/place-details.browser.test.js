@@ -209,6 +209,12 @@ test('a bare building card groups its addresses, entrances and places inside', a
   ]);
   expect(state.filters['entrance-selection-arrows']).toEqual(['==', ['get', 'footprintIndex'], 0]);
   expect(state.fitCalls[0].positions).toHaveLength(3);
+  await expect(page.getByRole('button', {name: 'To', exact: true})).toBeVisible();
+  await page.locator('#point-to').click();
+  expect((await selectionSnapshot(page)).endpoints.to).toEqual({
+    name: 'Building 27-29',
+    coordinates: [19.26, 42.44]
+  });
 });
 
 // Old interface.spec.mjs case 6338: closing the card clears selection state while query, category and endpoints stay.

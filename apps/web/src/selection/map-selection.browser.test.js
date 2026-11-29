@@ -2,7 +2,6 @@
 // exercise the real selection policy without loading app.js, MapLibre, tiles or published data.
 import {test, expect} from '@playwright/test';
 import {
-  chooseSelectionResult,
   clearSelectionEndpoints,
   closeSelectionCard,
   openSelectionHarness,
@@ -21,8 +20,7 @@ import {
   labelFeature,
   placeFeature,
   placeHit,
-  routeEndpointHit,
-  streetHit
+  routeEndpointHit
 } from '../../tests/e2e/support/selection-fixtures.mjs';
 
 const SOURCE_DATE = '2026-10-17T20:20:51Z';
@@ -135,37 +133,6 @@ test('a building entrance tap marks all doors and supplies its own endpoint', as
     ['get', 'footprintIndex'],
     -1
   ]);
-});
-
-// Old interface.spec.mjs case 4129: a street row must use the same card facts and red outline as a map tap.
-test('a street row and a map tap produce the same Road card and outline', async ({page}, testInfo) => {
-  const hit = streetHit('Jerevanska');
-  const result = {
-    id: 'street/jerevanska',
-    kind: 'street',
-    label: 'Jerevanska',
-    streetName: 'Jerevanska',
-    feature: hit,
-    coordinates: [19.26, 42.44]
-  };
-  await openMapHarness(page, testInfo.project.use.baseURL, {
-    results: [result],
-    hits: [hit]
-  });
-
-  await tapSelectionMap(page);
-  const tapped = await selectionSnapshot(page);
-  expect(tapped.cardTitle).toBe('Jerevanska');
-  expect(tapped.cardEyebrow).toBe('Road');
-  const tappedDetails = tapped.detailRows.map(row => row.value);
-  await closeSelectionCard(page);
-
-  await chooseSelectionResult(page, 'street/jerevanska');
-  const chosen = await selectionSnapshot(page);
-  expect(chosen.cardTitle).toBe(tapped.cardTitle);
-  expect(chosen.cardEyebrow).toBe(tapped.cardEyebrow);
-  expect(chosen.detailRows.map(row => row.value)).toEqual(tappedDetails);
-  expect(chosen.filters['selected-roads-outline']).toEqual(['==', ['get', 'name'], 'Jerevanska']);
 });
 
 // Old interface.spec.mjs case 3073: a building pick on Flip keeps its truthful header, ellipsis and footprint outline

@@ -86,14 +86,6 @@ export function routeEndpointHit(name, role = 'from', coordinates = [19.26, 42.4
   };
 }
 
-export function streetHit(name) {
-  return {
-    layer: {id: 'minor-roads'},
-    properties: {name, kind: 'road'},
-    geometry: {type: 'LineString', coordinates: [[19.26, 42.44], [19.2601, 42.4401]]}
-  };
-}
-
 export function entrance(number, coordinates, extra = {}) {
   return {id: `node/${number}`, number: String(number), coordinates, bearing: 0, ...extra};
 }

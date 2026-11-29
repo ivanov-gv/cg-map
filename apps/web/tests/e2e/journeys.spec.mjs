@@ -14,6 +14,7 @@ import {TAP_BLOCK_AFTER_MOVE_MILLISECONDS} from './support/map-tap-timing.mjs';
 const TAP_ACTION_WINDOW_MILLISECONDS = 650;
 const TAP_THEN_DRAG_GAP_MILLISECONDS = 60;
 const DRAG_STEP_MILLISECONDS = 25;
+const SLOW_TILES_MILLISECONDS = 60000;
 
 test.beforeEach(({page}) => stubRouting(page));
 
@@ -121,7 +122,61 @@ test('stop snapshot renders and selects independently of live bus availability',
   ).toBe('none');
 });
 
-
+test('building house numbers start at the 100m scale and open address details', async ({page}) => {
+  const labels = JSON.parse(readPinnedSource('building-labels.geojson'));
+  const places = JSON.parse(readPinnedSource('places.geojson'));
+  const label = labels.features.find(
+    feature =>
+      !places.features.some(
+        neighboringPlace =>
+          Math.hypot(
+            neighboringPlace.geometry.coordinates[0] - feature.geometry.coordinates[0],
+            neighboringPlace.geometry.coordinates[1] - feature.geometry.coordinates[1]
+          ) < 0.00005
+      )
+  );
+  expect(label).toBeTruthy();
+  await ready(page);
+  await page.evaluate(
+    coordinates => window.kompasDebug.map.jumpTo({center: coordinates, zoom: 14.5}),
+    label.geometry.coordinates
+  );
+  expect(
+    await page.evaluate(
+      () => window.kompasDebug.map.queryRenderedFeatures({layers: ['building-numbers']}).length
+    )
+  ).toBe(0);
+  await expect(page.locator('.maplibregl-ctrl-scale')).toHaveText('200 m');
+  await page.evaluate(
+    coordinates => window.kompasDebug.map.jumpTo({center: coordinates, zoom: 15}),
+    label.geometry.coordinates
+  );
+  await expect(page.locator('.maplibregl-ctrl-scale')).toHaveText('100 m');
+  await expect
+    .poll(() =>
+      page.evaluate(
+        id =>
+          window.kompasDebug.map
+            .queryRenderedFeatures({layers: ['building-numbers']})
+            .some(feature => feature.properties.osm_id === id),
+        label.id
+      )
+    )
+    .toBe(true);
+  const point = await page.evaluate(coordinates => {
+    const map = window.kompasDebug.map;
+    const screenPoint = map.project(coordinates);
+    const canvasBounds = map.getCanvas().getBoundingClientRect();
+    return {x: canvasBounds.left + screenPoint.x, y: canvasBounds.top + screenPoint.y};
+  }, label.geometry.coordinates);
+  await page.mouse.click(point.x, point.y);
+  await expect(page.locator('#place-category')).toHaveText('Building');
+  await expect(page.locator('#place-name')).toHaveText(`Building ${label.properties['addr:housenumber']}`);
+  const addresses = page.locator('#place-details .details-section--addresses');
+  await expect(addresses.locator('.section-title')).toHaveText('Addresses');
+  await expect(addresses.locator('.detail-value')).toHaveText(label.properties['addr:housenumber']);
+  await expect(page.locator('#point-from')).toBeVisible();
+});
 
 test.describe('isolated routing provider checks', () => {
   test.use({serviceWorkers: 'block'});
@@ -277,9 +332,87 @@ test(
   }
 );
 
-
-
-
+test('a place inside a building keeps only its marker ring across zoom and satellite changes', async ({page}) => {
+  const label = JSON.parse(readPinnedSource('building-labels.geojson')).features.find(feature => {
+    const [longitude, latitude] = feature.geometry.coordinates;
+    return longitude > 19.251 && longitude < 19.261 && latitude > 42.438 && latitude < 42.445;
+  });
+  expect(label).toBeTruthy();
+  const coordinates = label.geometry.coordinates;
+  // A single listing's marker key is its source id, so the marker's feature state is read under this id.
+  const placeId = 'node/selection-fixture';
+  await page.route('**/data/places.geojson', route =>
+    route.fulfill({
+      json: {
+        type: 'FeatureCollection',
+        features: [
+          {
+            type: 'Feature',
+            geometry: {type: 'Point', coordinates},
+            properties: {id: placeId, name: 'Building cafe', category: 'food', kind: 'cafe'}
+          }
+        ]
+      }
+    })
+  );
+  await ready(page);
+  await openMenu(page);
+  await page.getByRole('button', {name: 'Satellite', exact: true}).click();
+  await page.evaluate(
+    coordinates => window.kompasDebug.map.jumpTo({center: coordinates, zoom: 8}),
+    coordinates
+  );
+  await openMenu(page);
+  await page.locator('.result').first().click();
+  await expect(page.locator('#place-name')).toHaveText('Building cafe');
+  // A picked POI gets the red ring only, even when its building is rendered underneath.
+  for (const zoom of [15, 17, 20]) {
+    await page.evaluate(
+      ({coordinates, zoom}) => window.kompasDebug.map.jumpTo({center: coordinates, zoom}),
+      {coordinates, zoom}
+    );
+    // Satellite tiles need their own limit under software rendering; it does not shorten selection assertions.
+    await expect
+      .poll(() => page.evaluate(() => window.kompasDebug.map.areTilesLoaded()), {timeout: SLOW_TILES_MILLISECONDS})
+      .toBe(true);
+    await expect
+      .poll(() =>
+        page.evaluate(
+          () =>
+            window.kompasDebug.map.queryRenderedFeatures({
+              layers: ['selected-buildings-fill', 'selected-buildings-outline']
+            }).length
+        )
+      )
+      .toBe(0);
+    await expect
+      .poll(() =>
+        page.evaluate(
+          markerKey => window.kompasDebug.map.getFeatureState({source: 'places', id: markerKey}).selected,
+          placeId
+        )
+      )
+      .toBe(true);
+  }
+  const selectionLayerTypes = await page.evaluate(() =>
+    window.kompasDebug.map
+      .getStyle()
+      .layers.filter(layer => layer.id.startsWith('selected-'))
+      .map(layer => layer.type)
+  );
+  expect(selectionLayerTypes.every(layerType => layerType === 'fill' || layerType === 'line')).toBe(true);
+  await closeCard(page);
+  await expect
+    .poll(() =>
+      page.evaluate(markerKey => {
+        const map = window.kompasDebug.map;
+        const isMarkerSelected = !!map.getFeatureState({source: 'places', id: markerKey}).selected;
+        const hasBuildingHighlight = map.queryRenderedFeatures({layers: ['selected-buildings-fill']}).length > 0;
+        return isMarkerSelected || hasBuildingHighlight;
+      }, placeId)
+    )
+    .toBe(false);
+});
 
 test.describe('building entrances', () => {
   test('invalid entrance data shows a visible address-load error', async ({page}) => {
