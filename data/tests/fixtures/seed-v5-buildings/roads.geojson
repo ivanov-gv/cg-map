@@ -1,0 +1,36 @@
+{
+  "entitySchemaVersion": 1,
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "id": "way/10",
+      "properties": {
+        "entityId": "way/10",
+        "entityVersion": 1,
+        "kind": "residential",
+        "name": "Old Name",
+        "startNode": 100,
+        "endNode": 101,
+        "startLevel": 0,
+        "endLevel": 0
+      },
+      "geometry": {"type": "LineString", "coordinates": [[-1, 0], [4, 0]]}
+    },
+    {
+      "type": "Feature",
+      "id": "way/11",
+      "properties": {
+        "entityId": "way/11",
+        "entityVersion": 1,
+        "kind": "residential",
+        "name": "Old Name",
+        "startNode": 101,
+        "endNode": 102,
+        "startLevel": 0,
+        "endLevel": 0
+      },
+      "geometry": {"type": "LineString", "coordinates": [[4, 0], [12, 0]]}
+    }
+  ]
+}

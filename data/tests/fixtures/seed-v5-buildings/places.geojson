@@ -1,0 +1,60 @@
+{
+  "entitySchemaVersion": 1,
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "id": "way/1",
+      "properties": {
+        "entityId": "way/1",
+        "entityVersion": 3,
+        "kind": "cafe",
+        "name": "Cafe House",
+        "phone": "+381 20 123 456",
+        "opening_hours": "Mo-Fr 08:00-16:00",
+        "category": "food",
+        "visibilityLevel": 4,
+        "id": "way/1",
+        "source": "OpenStreetMap",
+        "buildingEntityId": "way/1",
+        "addr:street": "Old Name"
+      },
+      "geometry": {"type": "Point", "coordinates": [0.4, 0.4]}
+    },
+    {
+      "type": "Feature",
+      "id": "way/4",
+      "properties": {
+        "entityId": "way/4",
+        "entityVersion": 1,
+        "kind": "restaurant",
+        "name": "Grandstand Cafe",
+        "buildingEntityId": "way/4"
+      },
+      "geometry": {"type": "Point", "coordinates": [6.5, 0.5]}
+    },
+    {
+      "type": "Feature",
+      "id": "way/5",
+      "properties": {
+        "entityId": "way/5",
+        "entityVersion": 1,
+        "kind": "hotel",
+        "name": "Outside Inn",
+        "buildingEntityId": "way/5"
+      },
+      "geometry": {"type": "Point", "coordinates": [20, 20]}
+    },
+    {
+      "type": "Feature",
+      "id": "node/30",
+      "properties": {
+        "entityId": "node/30",
+        "entityVersion": 1,
+        "kind": "cafe",
+        "name": "Standalone Cafe"
+      },
+      "geometry": {"type": "Point", "coordinates": [1.5, 1.5]}
+    }
+  ]
+}

@@ -31,9 +31,10 @@ It groups connected same-named road ways into street objects, links each road to
 crossing/signal facts to junction Points, splits roads at interior road nodes, and turns restrictions into Points whose
 links all resolve in the same file. `pathClass` comes from the stored class and `greenAreaTest` with the provenance
 green kinds. A computed street takes `local:<uuid>`: UUID version 5 from the fixed namespace in
-`data/tools/seed-v5/roads-shared.mjs` and the connected group's lowest way entity ID, so a re-seed reproduces the
-identity; it also takes a `sha256:` content version. A junction without a published node version also takes a content
-version. Neither merges upstream ways into one entity.
+`data/tools/seed-v5/street-identity.mjs` and the connected group's lowest way entity ID, so a re-seed reproduces the
+identity; `roads-shared.mjs` re-exports that one function for the roads seeder. A street also takes a `sha256:` content
+version. A junction without a published node version also takes a content version. Neither merges upstream ways into one
+entity.
 
 The CLI writes `roads-seed-report.json` beside `roads.geojson`. It prints and records every road node it cannot convert,
 with entity ID, kind, position, reason and every stored fact the version-5 file would lose. It also names every stored
@@ -162,6 +163,103 @@ returned features into `surface.geojson`; `seedShadesWithReport` also returns th
 functions, not npm package exports, because the helper needs the local pinned Python GIS toolchain. Seed output stays in
 scratch until a reviewed later step moves it into the version-5 surface; #572 removes the ridge, slope and derivation
 sources.
+
+## Version-5 buildings seed
+
+Issue #516 seeds version 5 once from the reviewed sources; it does not refresh data, edit `data/sources`, change the
+released bundle, or change the contracts. Run the Node CLI with an output directory outside `data/sources`:
+
+```sh
+node data/tools/seed-v5/seed-buildings.mjs \
+  --source-directory data/sources \
+  --output-directory .build/scratch/v5-buildings \
+  --contracts-directory packages/contracts
+```
+
+When the version-5 roads seeder output is available, add `--seeded-roads-directory <roads-output-directory>` so street
+links are checked against the street objects that seeder writes. Without it, the CLI checks links against the local IDs
+derived from today's published `roads.geojson` ways. `data/tools/seed-v5/street-identity.mjs` is the one UUID v5 rule
+for a connected same-named road group's lowest way ID; the merged roads seeder reaches it through the re-export in
+`roads-shared.mjs`.
+
+One feature is written per convertible building footprint. It keeps `entityId`, `entityVersion` and `entityPart`;
+`osm_id`, `footprintIndex` and the old address group copies are omitted. A building keeps its own `addr:housenumber`; a
+label contributes `labelPoint` and can add a number the building does not have. When both numbers exist and differ, the
+building's value stays and `report.houseNumberConflicts` names the pair with `entityId`, `buildingNumber` and
+`labelNumber`. Entrance bearings are seeded from label entrances; buildings have no `labelBearing` in today's sources,
+though the contract allows it on them. An entrance without a labelled bearing reuses `entranceBearing()` from
+`data/tools/building-entrances.mjs`. A place that is its own building becomes business tags plus `poiKind` and
+`iconPoint` on that building, never a second feature. Its retired place identity, version, kind, name and source stay in
+`report.poiProvenance`; `category`, `visibilityLevel` and address copies stay out of the feature. Business fields that
+need a POI are dropped and reported when the building has no self-POI. A building kind outside the version-5 vocabulary
+is reported and omitted rather than guessed at; the report names the exact `editor-layers.json` line whose `building`
+enum refuses it.
+
+Every source object that does not keep a same-ID feature is named in `report.inputAccounting.entries`, with its
+`entityId`, `outcome`, the destination entity IDs in `into`, and the `reason` it has no separate output. Labels and
+self-POIs name the building that stores their facts; a place that is not its own building is omitted by this seed, as
+are any building, entrance or label whose target cannot be converted. The report's per-source counts must satisfy
+`inputs = sameIdOutput + accounted`, and the CLI prints that reconciliation. No label, POI, building or entrance
+disappears from the report without an explanation.
+
+The CLI loads `bundleRules['5'].layers['buildings.geojson']` from `editor-layers.json` through
+`data/tools/contracts.mjs`. Validation checks source identity, allowed fields and values, geometry kinds, stored point
+containment, entrance-on-outline distance, and links to buildings and streets. Numeric bounds come from the pending
+contract, not a copy in the tool, so a changed rule set changes the check. The output directory receives
+`buildings.geojson` and `seed-v5-buildings-report.json`, with input hashes, counts, dropped fields, street links, POI
+provenance, rebuilt bearings, every unconverted item and its reason, and the contract validation result. Output stays in
+scratch until a reviewed later step moves it into the version-5 bundle; #572 removes the superseded entrance, label and
+self-POI sources.
+
+## Version-5 surface seed
+
+Issue #514 merges the reviewed sources into one `surface.geojson`; it does not change `data/sources`, the emitted bundle
+version, the tile build or the released contracts. Run it with the pinned GIS interpreter on `PATH` and give it a
+directory that is not under `data/sources`:
+
+```sh
+PATH=$HOME/.cache/cg-map/venv/bin:$PATH \
+  node data/tools/seed-v5/seed-surface.mjs \
+  --source-directory data/sources \
+  --output-directory .build/scratch/v5-surface \
+  --contracts-directory packages/contracts
+```
+
+The output directory receives `surface.geojson` and `seed-v5-surface-report.json`. The CLI loads version 5 of
+`editor-layers.json` with `readContract` from `data/tools/contracts.mjs`; the seeder checks every feature's kind,
+geometry, typed properties, kind-specific requirements, same-file links and source identity, and it calls `seedShades`
+from `data/tools/seed-v5/seed-shades.mjs` instead of copying the shade derivation. Shades, water areas and waterway
+lines therefore come from the reviewed #490 and #514 procedures, and one surface holds all of their identities.
+
+Municipalities keep their OSM identity and stored `labelPoint`; neighbour countries come once from
+`context-countries.geojson`; the sea keeps `derived:ocean` and absorbs `derived:unassigned-water-1`. Those sources may
+overlap along a reviewed border, so `data/tools/seed-v5/surface.py` clips frame owners in order, then nodes every frame
+boundary with `unary_union`/`polygonize` and rebuilds each owner from the resulting cells. That makes shared edges
+identical on both sides. The proof calls `check_pairwise_intersections` and `check_coverage` from
+`data/tools/shared_edge_checks.py`, compares the union with the unreconciled frame sources and checks that no stored
+segment has more than two owners or a repeated owner on one side. Intersection vertices keep their computed precision:
+rounding shared vertices apart would reopen gaps, unlike the shade containment case above.
+
+Green and protected areas store one `labelLine` from `greenAreaLabelLines` in `data/tools/green-area-labels.mjs`, the
+same derivation the tile build uses. A multipart area keeps its longest line, because one surface feature stores one
+line. Only a polygonal water area of kind `river`, `canal` or `stream` links to a river, stream or canal `LineString` in
+the same file, and only when the link is unambiguous: the area's stored name equals an intersecting line's name, or
+exactly one such line crosses the area. A shared name stays a link even when other lines cross the area; if several ways
+carry that name, identity order picks the stored target without measuring geometry. A lake, reservoir, pond, basin or
+generic `water` area is its own object with its own card and never stores `riverEntityId`; the seeder lists none of them
+as ambiguous or unlinked. A river area crossed by several lines with no shared name stores no `riverEntityId`, which the
+contract permits; the report lists it with every candidate's `entityId`, `name` and intersection length in metres so the
+owner can set the link in the Editor. No longest intersection is chosen and no intersection tie is broken. A river area
+with no intersecting line also stays unlinked. Coastline lines, the country outline, duplicate `context` features,
+border edges and the retired unassigned-water identity are not features of the version-5 surface; the report records
+each one with a reason. `derived:ocean` gets a new content version bound to its merged geometry; every other output
+feature keeps its source `entityId` and `entityVersion`.
+
+The report lists input and output counts by kind, every unconverted item with a reason, unambiguous river links, each
+ambiguous river area with all crossing candidates, counts of river areas linked by name, linked by a single crossing,
+ambiguous and unlinked, the frame checks and the contract validation result. The CLI prints those four counts and the
+report path. The report stays in scratch until a reviewed later step moves the surface into the bundle;
+`data/tests/seed-v5-surface.test.mjs` covers the merge, links, labels, shared frame and CLI guard.
 
 ## Version-5 settlements, relief, rims and stops seed
 
