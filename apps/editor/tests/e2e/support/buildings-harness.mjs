@@ -3,6 +3,9 @@
 import {appBaseOf, installHarness, sourceEntriesOfFixture} from './harness-support.mjs';
 import rules from '../../fixtures/editor-layers.json' with {type: 'json'};
 
+const harnessPageName = 'buildings-harness.html';
+const harnessModuleName = 'buildings-harness-browser.mjs';
+
 function harnessDocument(baseURL, moduleURL) {
   return `<!doctype html>
 <html>
@@ -81,13 +84,12 @@ function harnessDocument(baseURL, moduleURL) {
 
 // One place for every buildings browser test: app modules and the fixture city, but no app.js and no side panel.
 export async function openBuildingsHarness(page, appBase) {
-  const baseURL = appBaseOf(appBase);
-  await installHarness(page, {
-    baseURL,
-    pageName: 'buildings-harness.html',
-    moduleName: 'buildings-harness-browser.mjs',
-    mountName: 'mountBuildingsHarness',
-    documentOf: harnessDocument
+  const baseURL = await installHarness(page, {
+    appBase,
+    pageName: harnessPageName,
+    moduleName: harnessModuleName,
+    documentOf: harnessDocument,
+    mountName: 'mountBuildingsHarness'
   });
   return mountBuildingsHarness(page, baseURL);
 }

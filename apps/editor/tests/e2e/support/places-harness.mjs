@@ -4,6 +4,9 @@
 import {appBaseOf, installHarness, sourceEntriesOfFixture} from './harness-support.mjs';
 import rules from '../../fixtures/editor-layers.json' with {type: 'json'};
 
+const harnessPageName = 'places-harness.html';
+const harnessModuleName = 'places-harness-browser.mjs';
+
 function harnessDocument(baseURL, moduleURL) {
   return `<!doctype html>
 <html>
@@ -95,13 +98,12 @@ function harnessDocument(baseURL, moduleURL) {
 
 // One place for every places browser test: app modules and the fixture city, but no app.js and no side panel.
 export async function openPlacesHarness(page, appBase) {
-  const baseURL = appBaseOf(appBase);
-  await installHarness(page, {
-    baseURL,
-    pageName: 'places-harness.html',
-    moduleName: 'places-harness-browser.mjs',
-    mountName: 'mountPlacesHarness',
-    documentOf: harnessDocument
+  const baseURL = await installHarness(page, {
+    appBase,
+    pageName: harnessPageName,
+    moduleName: harnessModuleName,
+    documentOf: harnessDocument,
+    mountName: 'mountPlacesHarness'
   });
   return mountPlacesHarness(page, baseURL);
 }

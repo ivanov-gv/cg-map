@@ -18,7 +18,9 @@ export function sourceEntriesOfFixture() {
 }
 
 // documentOf receives the served root and the module URL, as each component's document needs different controls.
-export async function installHarness(page, {baseURL, pageName, moduleName, mountName, documentOf}) {
+// The served root is returned so a harness can pass it on to the mounted component.
+export async function installHarness(page, {appBase, pageName, moduleName, mountName, documentOf}) {
+  const baseURL = appBaseOf(appBase);
   const moduleURL = new URL(moduleName, baseURL).href;
   const source = await readFile(new URL(moduleName, import.meta.url), 'utf8');
   await page.route(moduleURL, route => route.fulfill({
@@ -32,4 +34,5 @@ export async function installHarness(page, {baseURL, pageName, moduleName, mount
   }));
   await page.goto(pageURL);
   await page.waitForFunction(name => typeof window[name] === 'function', mountName);
+  return baseURL;
 }
