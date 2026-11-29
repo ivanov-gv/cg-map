@@ -40,6 +40,7 @@ function createHarness({hasExploredMap = true} = {}) {
     map: () => map,
     interface: () => interfaceStub,
     hasExploredMap: () => hasExploredMap,
+    onAutomaticCameraMove() {},
     closeSelection() {
       closed.push('selection');
     },
@@ -52,6 +53,7 @@ function createHarness({hasExploredMap = true} = {}) {
     controls: new LocationControls(context),
     badge: globalThis.document.getElementById('position-badge'),
     action: globalThis.document.getElementById('position-action'),
+    status: globalThis.document.getElementById('position-status'),
     moves,
     closed,
     notifications
@@ -149,7 +151,7 @@ test('restarting with the same coordinates clears the last followed fix', () => 
   const harness = createHarness();
   harness.controls.render(liveFix(FIRST_COORDINATES));
   harness.controls.toggleFollowing();
-  harness.controls.toggleFollowing();
+  harness.controls.render({state: 'unavailable', fix: null, age: null});
   harness.controls.render({
     state: 'stale',
     fix: {coordinates: FIRST_COORDINATES, accuracy: 18},
@@ -172,4 +174,35 @@ test('a failed fix stops following and explains why', () => {
 
   assertPressed(harness, false);
   assert.deepEqual(harness.notifications, ['Location blocked in browser settings']);
+});
+
+test('location status explains the fallback until a fix arrives', () => {
+  const harness = createHarness({hasExploredMap: false});
+
+  harness.controls.render({state: 'acquiring', fix: null, age: null});
+
+  assert.equal(harness.status.textContent, 'Finding your location… · default view: Podgorica');
+  assert.equal(
+    harness.action.attributes.get('aria-label'),
+    'Locate me. Finding your location… · default view: Podgorica'
+  );
+
+  harness.controls.render(liveFix(FIRST_COORDINATES));
+
+  assert.equal(harness.status.textContent, 'You are here · ±18 m');
+  assert.equal(harness.action.attributes.get('aria-label'), 'Follow your location. You are here · ±18 m');
+});
+
+test('following stops after a foreign move and refresh does not recenter on the old fix', async () => {
+  const harness = createHarness();
+  harness.controls.render({state: 'acquiring', fix: null, age: null});
+
+  harness.controls.toggleFollowing();
+  harness.controls.render(liveFix(FIRST_COORDINATES));
+  harness.controls.noteCameraMoveStart({});
+  await Promise.resolve();
+  harness.controls.refresh();
+
+  assertPressed(harness, false);
+  assert.deepEqual(harness.moves.map(move => move.options.center), [FIRST_COORDINATES]);
 });
