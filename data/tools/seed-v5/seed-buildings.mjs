@@ -7,6 +7,8 @@ import {fileURLToPath} from 'node:url';
 import {contractsDirectoryFrom} from '../contracts.mjs';
 import {entranceBearing} from '../building-entrances.mjs';
 import {serializeSourceCollection} from '../source-json.mjs';
+import {addressStreetLink, streetIdentityIndex} from './merged-shared.mjs';
+import {representativePoint} from './street-identity.mjs';
 import {
   contractRuleLocation,
   distanceToOutlineMetres,
@@ -17,7 +19,6 @@ import {
   requireRule,
   validateBuildingFeatures
 } from './buildings-validation.mjs';
-import {localStreetEntityId} from './street-identity.mjs';
 
 const toolDirectory = path.dirname(fileURLToPath(import.meta.url));
 const repositoryRoot = path.resolve(toolDirectory, '../../..');
@@ -25,7 +26,8 @@ const defaultSourcesDirectory = path.join(repositoryRoot, 'data/sources');
 export const seedReportFileName = 'seed-v5-buildings-report.json';
 
 const identityFields = new Set(['entityId', 'entityVersion', 'entityPart', 'kind']);
-const droppedFields = new Set(['osm_id', 'id', 'footprintIndex', 'addr:street', 'addr:streetEntityIds',
+const droppedFields = new Set(['osm_id', 'id', 'footprintIndex', 'addr:street', 'addr:streetEntityId',
+  'addr:streetEntityIds',
   'address_sources', 'entrances', 'building_number', 'lamela', 'category', 'visibilityLevel']);
 // The version-5 building fields that carry a place's business card. Other place fields are provenance of the retired
 // places snapshot, or are addresses that the building already owns.
@@ -118,29 +120,19 @@ function copyFields(target, source, names, rules, report, type) {
   }
 }
 
-function buildStreetIds(sources) {
-  const roads = sources.roads?.features ?? [];
-  return new Set(roads.map(feature => feature.properties.entityId).filter(Boolean));
-}
-
-// Today's join already names the connected group's lowest way ID. Its local identity is the same UUID v5 the roads
-// seeder writes for that street, so no name-derived copy is needed.
-function withStreetLink(target, source, roadIds, report, sourceType) {
-  const representative = source['addr:streetEntityId'];
-  if (representative === undefined) return;
-  const members = source['addr:streetEntityIds'];
-  const isJoinable = /^way\/[1-9][0-9]*$/.test(representative) && roadIds.has(representative) &&
-    (!Array.isArray(members) || members.includes(representative));
-  if (!isJoinable) {
-    recordUnconverted(report, sourceType, source, 'addr:streetEntityId does not name a published road way');
-    recordDropped(report, 'addr:streetEntityId');
-    delete target.properties['addr:streetEntityId'];
+// Recompute the link from the name and position; an extractor-provided way ID is not a street identity.
+function withStreetLink(target, source, streetIndex, report, position) {
+  const streetName = source['addr:street'];
+  if (typeof streetName !== 'string') return;
+  const link = addressStreetLink(streetIndex, streetName, position);
+  const address = {entityId: source.entityId ?? null, streetName};
+  if (link.streetEntityId === undefined) {
+    report.addressLinks.unlinked.push({...address, reason: link.reason});
     return;
   }
-  const streetId = localStreetEntityId(representative);
-  target.properties['addr:streetEntityId'] = streetId;
-  report.streetLinks[streetId] = {representativeWayId: representative, memberCount: members?.length ?? 1};
-  if (members !== undefined) recordDropped(report, 'addr:streetEntityIds');
+  target.properties['addr:streetEntityId'] = link.streetEntityId;
+  report.addressLinks.matched.push({...address, streetEntityId: link.streetEntityId});
+  report.streetLinks[link.streetEntityId] = {scopeEntityId: link.scopeEntityId, streetName};
 }
 
 function labelIndex(labels, report, accountedLabels) {
@@ -281,7 +273,7 @@ function mergePoi(target, place, rings, rules, report) {
 }
 
 function seedBuildingFeatures(sources, context) {
-  const {rules, roadIds, labels, pois, report, contractsDirectory, accountedLabels, accountedPlaces,
+  const {rules, streetIndex, labels, pois, report, contractsDirectory, accountedLabels, accountedPlaces,
     omittedBuildingReasons} = context;
   const features = [];
   for (const source of sources.buildings.features) {
@@ -315,8 +307,18 @@ function seedBuildingFeatures(sources, context) {
       continue;
     }
     target.properties.building = properties.building;
-    withStreetLink(target, properties, roadIds, report, 'building');
     const label = labels.get(properties.entityId);
+    const labelPosition = label?.geometry?.coordinates;
+    const validLabelPosition = labelPosition !== undefined &&
+      isAllowedValue(labelPosition, rules.properties.labelPoint) &&
+      pointInsideRings(labelPosition, rings);
+    const buildingOwnsAddress = properties['addr:street'] !== undefined;
+    const addressProperties = buildingOwnsAddress ? properties : place?.properties ?? properties;
+    const poiOwnsAddress = !buildingOwnsAddress && typeof place?.properties?.['addr:street'] === 'string';
+    const addressPosition = poiOwnsAddress
+      ? place.geometry?.coordinates
+      : validLabelPosition ? labelPosition : representativePoint(source.geometry);
+    withStreetLink(target, addressProperties, streetIndex, report, addressPosition);
     const labelResult = mergeLabel(target, source, label, rings, rules, report);
     if (label && labelResult) recordLabelMerge(report, label, properties.entityId, labelResult, accountedLabels);
     if (place) recordPoiMerge(report, place, properties.entityId, mergePoi(target, place, rings, rules, report),
@@ -327,7 +329,7 @@ function seedBuildingFeatures(sources, context) {
 }
 
 function seedEntranceFeatures(sources, context) {
-  const {rules, roadIds, buildings, bearings, report} = context;
+  const {rules, streetIndex, buildings, bearings, report} = context;
   const features = [];
   for (const source of sources.entrances.features) {
     const properties = source?.properties ?? {};
@@ -358,7 +360,7 @@ function seedEntranceFeatures(sources, context) {
       !identityFields.has(name) && name !== 'buildingEntityId' && !droppedFields.has(name));
     copyFields(target.properties, properties, copiedNames, rules, report, 'entrance');
     for (const field of Object.keys(properties).filter(name => droppedFields.has(name))) recordDropped(report, field);
-    withStreetLink(target, properties, roadIds, report, 'entrance');
+    withStreetLink(target, properties, streetIndex, report, point);
 
     const storedBearing = bearings.get(properties.entityId);
     let bearing = storedBearing;
@@ -391,6 +393,8 @@ function emptyReport(sources) {
       labels: count(sources.labels),
       places: count(sources.places),
       roads: count(sources.roads),
+      settlementAreas: count(sources.settlementAreas),
+      municipalities: count(sources.municipalities),
       buildingPois: 0
     },
     outputs: {byKind: {building: 0, entrance: 0}, buildingsWithLabels: 0, buildingsWithNumbers: 0,
@@ -400,6 +404,7 @@ function emptyReport(sources) {
     unconvertedByReason: {},
     droppedFields: {},
     streetLinks: {},
+    addressLinks: {matched: [], unlinked: []},
     poiProvenance: {},
     houseNumberConflicts: [],
     bearingsFromBuild: []
@@ -445,7 +450,7 @@ function finishInputAccounting(report, features) {
 export function seedBuildingsWithReport(sources, {contractsDirectory} = {}) {
   requireRule(contractsDirectory, 'a contracts directory is required');
   const rules = loadBuildingRules(contractsDirectory);
-  for (const name of ['buildings', 'entrances', 'labels', 'places', 'roads']) {
+  for (const name of ['buildings', 'entrances', 'labels', 'places', 'roads', 'settlementAreas', 'municipalities']) {
     requireRule(Array.isArray(sources?.[name]?.features), `${name}.geojson has no features`);
   }
   const report = emptyReport(sources);
@@ -460,7 +465,7 @@ export function seedBuildingsWithReport(sources, {contractsDirectory} = {}) {
     accountedLabels,
     accountedPlaces,
     omittedBuildingReasons,
-    roadIds: buildStreetIds(sources),
+    streetIndex: streetIdentityIndex(sources),
     labels: labelIndex(labels, report, accountedLabels),
     bearings: entranceBearingIndex(labels),
     pois: poiIndex(sources.places.features, report, accountedPlaces),
@@ -547,7 +552,9 @@ function readCliSources(sourceDirectory, seededRoadsDirectory) {
     entrances: 'building-entrances.geojson',
     labels: 'building-labels.geojson',
     places: 'places.geojson',
-    roads: 'roads.geojson'
+    roads: 'roads.geojson',
+    settlementAreas: 'settlement-areas.geojson',
+    municipalities: 'municipalities.geojson'
   };
   const sources = {};
   for (const [key, filename] of Object.entries(filenames)) {
@@ -567,7 +574,7 @@ function writeOutput(outputDirectory, result, sourceDirectory) {
     inputs: {
       ...result.report.inputs,
       sources: ['buildings.geojson', 'building-entrances.geojson', 'building-labels.geojson',
-        'places.geojson', 'roads.geojson'].map(filename => ({
+        'places.geojson', 'roads.geojson', 'settlement-areas.geojson', 'municipalities.geojson'].map(filename => ({
         filename,
         sha256: sourceHash(sourceDirectory, filename)
       }))
@@ -588,6 +595,8 @@ function printSummary(buildingsPath, report) {
     ` labels ${report.inputs.labels}, building POIs ${report.inputs.buildingPois}`);
   console.log(`Output: buildings ${report.outputs.byKind.building} (labels ${report.outputs.buildingsWithLabels},` +
     ` business POIs ${report.outputs.buildingsWithBusinessTags}), entrances ${report.outputs.byKind.entrance}`);
+  console.log(`Street addresses: ${report.addressLinks.matched.length} linked,` +
+    ` ${report.addressLinks.unlinked.length} unlinked`);
   console.log(`Unconverted ${report.unconverted.length}: ${formatCounts(report.unconvertedByReason)}`);
   const accountingCounts = Object.entries(report.inputAccounting.counts)
     .map(([name, count]) => `${name}: ${count.sameIdOutput} same-id + ${count.accounted} named`).join(', ');

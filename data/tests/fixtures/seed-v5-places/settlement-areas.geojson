@@ -1,0 +1,30 @@
+{
+  "entitySchemaVersion": 1,
+  "features": [
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[[19.24, 42.43], [19.28, 42.43], [19.28, 42.46], [19.24, 42.46], [19.24, 42.43]]]
+      },
+      "properties": {
+        "entityId": "way/settlement-area-1",
+        "kind": "settlement-area",
+        "settlementEntityId": "node/settlement-1"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[[19.29, 42.48], [19.35, 42.48], [19.35, 42.52], [19.29, 42.52], [19.29, 42.48]]]
+      },
+      "properties": {
+        "entityId": "way/settlement-area-2",
+        "kind": "settlement-area",
+        "settlementEntityId": "node/settlement-2"
+      }
+    }
+  ],
+  "type": "FeatureCollection"
+}

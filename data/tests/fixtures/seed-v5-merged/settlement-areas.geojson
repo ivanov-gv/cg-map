@@ -5,7 +5,7 @@
       "type": "Feature",
       "geometry": {
         "type": "Polygon",
-        "coordinates": [[[0, 0], [0, 0.5], [0.5, 0.5], [0.5, 0], [0, 0]]]
+        "coordinates": [[[0, 0], [0, 2.5], [2.5, 2.5], [2.5, 0], [0, 0]]]
       },
       "properties": {
         "entityId": "way/10",

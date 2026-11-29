@@ -17,6 +17,11 @@ const contractsDirectory = path.join(repositoryRoot, 'packages/contracts');
 const fixturesDirectory = path.join(repositoryRoot, 'data/tests/fixtures/seed-v5-surface');
 const cliPath = path.join(repositoryRoot, 'data/tools/seed-v5/seed-surface.mjs');
 const python = process.env.PYTHON || 'python3';
+const lakeRoadStreetEntityId = localStreetEntityId('node/90000001', 'lake road');
+const unresolvedLakeRoadLinkMessage =
+  `version-5 surface\\.geojson way/13: unresolved addr:streetEntityId ${lakeRoadStreetEntityId} in roads\\.geojson`;
+const unresolvedLakeRoadLink = new RegExp(`${unresolvedLakeRoadLinkMessage}$`);
+const unresolvedLakeRoadLinkInOutput = new RegExp(unresolvedLakeRoadLinkMessage);
 
 function readFixture(filename) {
   return JSON.parse(fs.readFileSync(path.join(fixturesDirectory, filename), 'utf8'));
@@ -28,6 +33,7 @@ function fixtureSources() {
     water: readFixture('water.geojson'),
     places: readFixture('places.geojson'),
     contextCountries: readFixture('context-countries.geojson'),
+    settlementAreas: readFixture('settlement-areas.geojson'),
     municipalities: readFixture('municipalities.geojson'),
     borderEdges: readFixture('border-edges.geojson'),
     protectedAreas: readFixture('protected-areas.geojson'),
@@ -102,7 +108,13 @@ test('a lake POI moves onto its lake with every stated tag and nothing invented'
 
   assert.equal(lake.properties.poiKind, 'attraction');
   assert.deepEqual(lake.properties.iconPoint, poi.geometry.coordinates);
-  for (const field of ['name', 'name:en', 'name:sr-Latn', 'addr:streetEntityId', 'addr:housenumber', 'phone',
+  assert.equal(lake.properties['addr:streetEntityId'], lakeRoadStreetEntityId);
+  assert.deepEqual(report.addressLinks.matched, [{
+    entityId: 'way/13',
+    streetName: 'Lake Road',
+    streetEntityId: lakeRoadStreetEntityId
+  }]);
+  for (const field of ['name', 'name:en', 'name:sr-Latn', 'addr:housenumber', 'phone',
     'website', 'email', 'opening_hours', 'wheelchair', 'level', 'cuisine', 'wikidata', 'wikipedia',
     'visibilityOverride']) {
     assert.deepEqual(lake.properties[field], poi.properties[field], `${field} did not move with the lake POI`);
@@ -115,8 +127,7 @@ test('a lake POI moves onto its lake with every stated tag and nothing invented'
   assert.deepEqual(report.lakePoiTags.adjusted.map(entry => entry.entityId), ['way/19']);
   assert.deepEqual(report.lakePoiTags.findings, []);
   assert.equal(report.contractValidation.status, 'problems');
-  assertAuditProblem(report.contractValidation,
-    /version-5 surface\.geojson way\/13: unresolved addr:streetEntityId local:11111111-1111-4111-8111-111111111111 in roads\.geojson$/);
+  assertAuditProblem(report.contractValidation, unresolvedLakeRoadLink);
   assert.equal(report.contractValidation.checkedPois, 2);
 });
 
@@ -134,8 +145,7 @@ test('a stated lake icon just outside its lake snaps inside and records the adju
     storedPoint: lake.properties.iconPoint,
   }]);
   assert.equal(report.contractValidation.status, 'problems');
-  assertAuditProblem(report.contractValidation,
-    /version-5 surface\.geojson way\/13: unresolved addr:streetEntityId local:11111111-1111-4111-8111-111111111111 in roads\.geojson$/);
+  assertAuditProblem(report.contractValidation, unresolvedLakeRoadLink);
 });
 
 test('POI fields are written only on lake water areas and a same-ID POI on another water kind is reported', () => {
@@ -203,12 +213,15 @@ test('a moved lake POI addr:street resolves through the shared street identity r
   const lake = featureById(features, 'way/13');
   const outsideLake = featureById(features, 'way/19');
 
-  assert.equal(lake.properties['addr:streetEntityId'], localStreetEntityId('way/100'));
+  assert.equal(lake.properties['addr:streetEntityId'], lakeRoadStreetEntityId);
   assert.equal(Object.hasOwn(lake.properties, 'addr:street'), false);
   assert.equal(outsideLake.properties['addr:streetEntityId'], undefined);
   assert.equal(outsideLake.properties['addr:housenumber'], '7');
   assert.ok(report.lakePoiTags.findings.some(finding =>
-    finding.entityId === 'way/19' && finding.reason === 'addr:street names several street groups'));
+    finding.entityId === 'way/19' && finding.reason === 'street name found only elsewhere'));
+  assert.deepEqual(report.addressLinks.unlinked, [{
+    entityId: 'way/19', streetName: 'Split Street', reason: 'street name found only elsewhere'
+  }]);
 
   const unmatchedSources = fixtureSources();
   unmatchedSources.roads = sources.roads;
@@ -219,7 +232,7 @@ test('a moved lake POI addr:street resolves through the shared street identity r
   const unmatchedLake = featureById(unmatched.features, 'way/13');
   assert.equal(unmatchedLake.properties['addr:streetEntityId'], undefined);
   assert.ok(unmatched.report.lakePoiTags.findings.some(finding =>
-    finding.entityId === 'way/13' && finding.reason === 'addr:street names no street group'));
+    finding.entityId === 'way/13' && finding.reason === 'no road with that name in its settlement'));
 });
 
 test('frame polygons share edges and tile the reviewed frame', () => {
@@ -284,8 +297,7 @@ test('the shade seeder contributes a validated shade to the surface', () => {
   assert.equal(shade.properties.greenAreaEntityId, 'way/1');
   assert.equal(featureById(features, 'way/1').properties.kind, 'park');
   assert.equal(report.contractValidation.status, 'problems');
-  assertAuditProblem(report.contractValidation,
-    /version-5 surface\.geojson way\/13: unresolved addr:streetEntityId local:11111111-1111-4111-8111-111111111111 in roads\.geojson$/);
+  assertAuditProblem(report.contractValidation, unresolvedLakeRoadLink);
   assert.equal(report.contractValidation.audit.problems.some(problem => /Feature\.id copies entityId/u.test(problem.message)),
     false);
   assert.equal(report.contractValidation.checkedLinks, 3);
@@ -386,8 +398,7 @@ test('CLI writes the surface and report outside sources and refuses a sources al
       '--contracts-directory', contractsDirectory,
     ]);
     assert.match(summary, /Contract validation: problems \(20 features, 3 links, 2 lake POIs\)/);
-    assert.match(summary,
-      /version-5 surface\.geojson way\/13: unresolved addr:streetEntityId local:11111111-1111-4111-8111-111111111111 in roads\.geojson/);
+    assert.match(summary, unresolvedLakeRoadLinkInOutput);
     assert.equal(/Feature\.id copies entityId/u.test(summary), false);
     assert.match(summary, /River areas: linkedByName=1, linkedBySingleCrossing=1, ambiguous=1, unlinked=1/);
     const reportPath = path.join(outputDirectory, 'seed-v5-surface-report.json');
@@ -396,7 +407,7 @@ test('CLI writes the surface and report outside sources and refuses a sources al
     const report = JSON.parse(fs.readFileSync(reportPath, 'utf8'));
     assert.equal(collection.entitySchemaVersion, 1);
     assert.equal(collection.features.length, report.outputs.features);
-    assert.equal(report.inputs.sources.length, 10);
+    assert.equal(report.inputs.sources.length, 11);
     const refused = run([
       '--source-directory', fixturesDirectory,
       '--output-directory', path.join(repositoryRoot, 'data/sources/scratch'),

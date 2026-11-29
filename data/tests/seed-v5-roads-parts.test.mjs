@@ -7,7 +7,7 @@ import {compareEntityIds} from '../tools/seed-v5/roads-shared.mjs';
 import {sourceIndex} from '../tools/seed-v5/roads-source.mjs';
 
 const sourceDirectory = path.join(import.meta.dirname, 'fixtures/seed-v5-roads');
-const fixtureStreetId = 'local:5d834871-dec7-59df-ac4c-e90fe6ecda17';
+const fixtureStreetId = 'local:a8529740-5fa8-56d9-aab8-5aed1f2249a0';
 
 function context(roadIndex, overrides = {}) {
   return {
@@ -63,9 +63,15 @@ test('a computed street takes a deterministic local identity even when its lowes
       geometry: {type: 'LineString', coordinates: [[0, 0], [1, 0]]},
       properties: {entityId: 'way/7', entityVersion: 1, name: 'Multipart Street', entityPart: 0}
     }],
+    settlementAreas: {features: [{
+      type: 'Feature',
+      geometry: {type: 'Polygon', coordinates: [[[-1, -1], [2, -1], [2, 1], [-1, 1], [-1, -1]]]},
+      properties: {settlementEntityId: 'node/90000006'}
+    }]},
+    municipalities: {features: []},
     endsByRoadIndex: new Map([[0, []]])
   };
-  const streetId = 'local:b7e1465b-2124-51c0-94b2-14b6b9ebe40b';
+  const streetId = 'local:2fccc6f3-c17a-5adc-a5e5-5874536389de';
   const first = buildStreets(source);
   const second = buildStreets(source);
   for (const result of [first, second]) {

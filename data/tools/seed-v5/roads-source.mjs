@@ -83,12 +83,16 @@ export function sourceIndex(sourceDirectory) {
   const restrictions = readJson(sourceDirectory, 'turn-restrictions.json').restrictions;
   const provenance = readJson(sourceDirectory, 'provenance.json');
   const land = readJson(sourceDirectory, 'land.geojson').features;
+  const settlementAreas = readJson(sourceDirectory, 'settlement-areas.geojson');
+  const municipalities = readJson(sourceDirectory, 'municipalities.geojson');
   const source = {
     roads,
     roadNodes,
     restrictions,
     greenKinds: provenance.relief.buildParameters.greenKinds,
     land,
+    settlementAreas,
+    municipalities,
     roadByEntityId: new Map(),
     roadEntityIds: new Set(),
     endsByRoadIndex: new Map(),

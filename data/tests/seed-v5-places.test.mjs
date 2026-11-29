@@ -5,7 +5,7 @@ import {createHash} from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {streetIdsByName} from '../tools/seed-v5/merged-shared.mjs';
+import {streetIdentityIndex} from '../tools/seed-v5/merged-shared.mjs';
 import {validatePlacesFeatures} from '../tools/seed-v5/places-validation.mjs';
 import {buildingSelfPoiEntityIds} from '../tools/seed-v5/seed-buildings.mjs';
 import {lakePoiMatches} from '../tools/seed-v5/seed-surface.mjs';
@@ -27,6 +27,8 @@ function fixtureSources() {
   return {
     places: readFixture('places.geojson'),
     roads: readFixture('roads.geojson'),
+    settlementAreas: readFixture('settlement-areas.geojson'),
+    municipalities: readFixture('municipalities.geojson'),
     summits: readFixture('summits.geojson'),
     water: readFixture('water.geojson'),
     buildings: readFixture('buildings.geojson')
@@ -42,10 +44,7 @@ function placeOf(features, entityId) {
 }
 
 function validationOptions(sources) {
-  const streetIds = new Set();
-  for (const identifiers of streetIdsByName(sources.roads).values()) {
-    for (const identifier of identifiers) streetIds.add(identifier);
-  }
+  const streetIds = new Set(streetIdentityIndex(sources).identifiersByScopeAndName.values());
   return {
     contractsDirectory,
     buildingEntityIds: new Set(sources.buildings.features
@@ -65,7 +64,7 @@ test('retained POIs keep stated facts, drop retired copies and resolve only live
 
   assert.deepEqual(features.map(feature => feature.properties.entityId),
     ['node/1', 'node/2', 'node/6', 'node/7', 'node/8']);
-  assert.equal(cafe.properties['addr:streetEntityId'], localStreetEntityId('way/10'));
+  assert.equal(cafe.properties['addr:streetEntityId'], localStreetEntityId('node/settlement-1', 'main street'));
   assert.equal(cafe.properties.buildingEntityId, 'way/10');
   assert.equal(cafe.properties.visibilityOverride, 2);
   assert.equal(cafe.properties.name, 'Corner Cafe');
@@ -77,7 +76,8 @@ test('retained POIs keep stated facts, drop retired copies and resolve only live
   const station = placeOf(features, 'node/8');
   assert.equal(station.properties.kind, 'fuel');
   assert.equal(station.properties.visibilityOverride, undefined);
-  assert.deepEqual(report.outputs, {places: 5, withBuildingLink: 1, withStreetLink: 1, withVisibilityOverride: 1});
+  assert.deepEqual(report.outputs, {places: 5, withBuildingLink: 1, withStreetLink: 2, withVisibilityOverride: 1});
+  assert.deepEqual(report.addressLinks.matched.map(item => item.entityId), ['node/1', 'node/6']);
 });
 
 test('building, summit and lake POIs move through the identity rules the owning seeders use', () => {
@@ -121,18 +121,53 @@ test('input accounting names every POI that has no same-ID output', () => {
   assert.deepEqual([...new Set(report.unconverted.map(item => item.entityId))], ['node/6', 'node/7', 'node/9']);
 });
 
-test('one street identity joins an unambiguous address; ambiguous and absent names are reported', () => {
-  const {report} = seed();
-  const links = report.addressLinks;
+test('a POI address links its settlement street and reports names absent from that scope', () => {
+  const sources = fixtureSources();
+  const firstSettlementRoad = structuredClone(sources.roads.features[2]);
+  firstSettlementRoad.properties.entityId = 'way/30';
+  firstSettlementRoad.geometry.coordinates = [[19.25, 42.44], [19.26, 42.44]];
+  const municipalityRoad = structuredClone(firstSettlementRoad);
+  municipalityRoad.properties.entityId = 'way/31';
+  municipalityRoad.properties.name = 'Harbor Street';
+  municipalityRoad.geometry.coordinates = [[19.36, 42.49], [19.38, 42.49]];
+  sources.roads.features.push(firstSettlementRoad, municipalityRoad);
 
-  assert.equal(links.matched.length, 1);
-  assert.equal(links.matched[0].streetEntityId, localStreetEntityId('way/10'));
-  assert.deepEqual(links.ambiguous.map(item => [item.entityId, item.streetName]),
-    [['node/6', 'Market Street']]);
-  assert.equal(links.ambiguous[0].candidateStreetIds.length, 2);
-  assert.deepEqual(links.unmatched.map(item => item.entityId), ['node/7']);
-  assert.equal(report.unconvertedByReason['addr:street names several street groups'], 1);
-  assert.equal(report.unconvertedByReason['addr:street names no street group'], 1);
+  placeOf(sources.places.features, 'node/2').properties['addr:street'] = 'No Such Street';
+  placeOf(sources.places.features, 'node/4').properties['addr:street'] = 'Main Street';
+  placeOf(sources.places.features, 'node/7').properties['addr:street'] = 'Harbor Street';
+  placeOf(sources.places.features, 'node/7').geometry.coordinates = [19.37, 42.5];
+  placeOf(sources.places.features, 'node/8').properties['addr:street'] = 'Unknown Street';
+  placeOf(sources.places.features, 'node/8').geometry.coordinates = [19.37, 42.55];
+
+  const {features, report} = seedPlacesWithReport(sources, {contractsDirectory});
+  const nodeSix = placeOf(features, 'node/6');
+
+  assert.equal(nodeSix.properties['addr:streetEntityId'], localStreetEntityId('node/settlement-2', 'market street'));
+  assert.equal(placeOf(features, 'node/7').properties['addr:streetEntityId'],
+    localStreetEntityId('relation/90000003', 'harbor street'));
+  assert.equal(placeOf(features, 'node/4'), undefined);
+  assert.deepEqual(report.addressLinks.matched.map(item => item.entityId), ['node/1', 'node/6', 'node/7']);
+  assert.deepEqual(report.addressLinks.unlinked.map(item => [item.entityId, item.streetName, item.reason]), [
+    ['node/2', 'No Such Street', 'no road with that name in its settlement'],
+    ['node/4', 'Main Street', 'street name found only elsewhere'],
+    ['node/8', 'Unknown Street', 'no road with that name in its municipality']
+  ]);
+});
+
+test('a moved building POI is reported at the POI point, not the building label point', () => {
+  const sources = fixtureSources();
+  const place = placeOf(sources.places.features, 'way/3');
+  place.properties['addr:street'] = 'Market Street';
+  placeOf(sources.buildings.features, 'way/3').properties.labelPoint = [19.31, 42.49];
+
+  const {features, report} = seedPlacesWithReport(sources, {contractsDirectory});
+
+  assert.equal(placeOf(features, 'way/3'), undefined);
+  assert.deepEqual(report.addressLinks.unlinked.find(item => item.entityId === 'way/3'), {
+    entityId: 'way/3',
+    streetName: 'Market Street',
+    reason: 'street name found only elsewhere'
+  });
 });
 
 test('invalid tags and links to non-buildings are reported instead of being guessed around', () => {
@@ -207,7 +242,7 @@ test('the CLI writes one places file and a report, and refuses an output inside 
   assert.equal(places.features.length, 5);
   const report = JSON.parse(fs.readFileSync(path.join(outputDirectory, 'seed-v5-places-report.json'), 'utf8'));
   assert.equal(report.inputAccounting.balanced, true);
-  assert.equal(report.inputs.sources.length, 5);
+  assert.equal(report.inputs.sources.length, 7);
   assert.deepEqual(fs.readdirSync(fixturesDirectory).map(filename =>
     hashFile(path.join(fixturesDirectory, filename))), sourceHashes);
 

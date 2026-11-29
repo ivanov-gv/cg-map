@@ -8,10 +8,10 @@ import {contractsDirectoryFrom, readContract} from '../contracts.mjs';
 import {serializeSourceCollection} from '../source-json.mjs';
 import {isAllowedValue} from './buildings-validation.mjs';
 import {buildingSelfPoiEntityIds} from './seed-buildings.mjs';
-import {collectionOf, streetIdsByName, uniqueStreetId} from './merged-shared.mjs';
+import {addressStreetLink, collectionOf, streetIdentityIndex} from './merged-shared.mjs';
+import {representativePoint} from './street-identity.mjs';
 import {lakePoiMatches} from './seed-surface.mjs';
 import {validatePlacesFeatures} from './places-validation.mjs';
-import {foldName} from './roads-shared.mjs';
 import {summitPoiEntityIds} from './relief-summits.mjs';
 
 const toolDirectory = path.dirname(fileURLToPath(import.meta.url));
@@ -23,6 +23,8 @@ const identityFields = new Set(['entityId', 'entityVersion', 'entityPart']);
 const sourceFilenames = {
   places: layerName,
   roads: 'roads.geojson',
+  settlementAreas: 'settlement-areas.geojson',
+  municipalities: 'municipalities.geojson',
   summits: 'summits.geojson',
   water: 'water.geojson'
 };
@@ -103,13 +105,9 @@ function seededBuildingIds(features) {
     .map(feature => feature.properties.entityId));
 }
 
-// A place address names a street object, never a road segment. Every group the roads seeder computes is one object.
-function seededStreetIds(identifiersByFoldedName) {
-  const identifiers = new Set();
-  for (const group of identifiersByFoldedName.values()) {
-    for (const identifier of group) identifiers.add(identifier);
-  }
-  return identifiers;
+// Every street identity in the validation set comes from the same road grouping used to create its link.
+function seededStreetIds(streetIndex) {
+  return new Set(streetIndex.identifiersByScopeAndName.values());
 }
 
 function buildingLinkProblem(buildingEntityId, buildingIds) {
@@ -154,34 +152,35 @@ function requiredProblem(properties, geometry, rules) {
   return undefined;
 }
 
-function recordAddressFinding(report, properties, streetName, streetIds, isAmbiguous) {
-  const reason = isAmbiguous ? 'addr:street names several street groups' : 'addr:street names no street group';
-  const candidates = [...new Set(streetIds.get(foldName(streetName)) ?? [])];
-  recordFinding(report, properties, reason);
-  report.addressLinks[isAmbiguous ? 'ambiguous' : 'unmatched'].push({
+function recordAddressFinding(report, properties, streetName, reason, recordUnconvertedFinding) {
+  if (recordUnconvertedFinding) recordFinding(report, properties, reason);
+  report.addressLinks.unlinked.push({
     entityId: properties.entityId ?? null,
     streetName,
-    candidateStreetIds: candidates
+    reason
   });
 }
 
-// The same connected road group the roads seeder turns into a street object is the only address target. An absent or
-// ambiguous name is reported; the POI keeps its own feature without a guessed link.
-function withStreetLink(targetProperties, source, streetIds, report) {
+function placeAddressPosition(source) {
+  if (source.geometry?.type === 'Point') return source.geometry.coordinates;
+  return representativePoint(source.geometry);
+}
+
+// Resolve every POI address, including moved POIs, before the owning seeder writes its link.
+function streetLinkForPlace(source, streetIndex, report, position, recordUnconvertedFinding) {
   const streetName = source['addr:street'];
-  if (streetName === undefined) return;
-  const streetEntityId = uniqueStreetId(streetIds, streetName);
-  if (streetEntityId === undefined) {
-    recordAddressFinding(report, source, streetName, streetIds,
-      (streetIds.get(foldName(streetName))?.length ?? 0) > 1);
-    return;
+  if (typeof streetName !== 'string') return undefined;
+  const link = addressStreetLink(streetIndex, streetName, position);
+  if (link.streetEntityId === undefined) {
+    recordAddressFinding(report, source, streetName, link.reason, recordUnconvertedFinding);
+    return undefined;
   }
-  targetProperties['addr:streetEntityId'] = streetEntityId;
   report.addressLinks.matched.push({
     entityId: source.entityId ?? null,
     streetName,
-    streetEntityId
+    streetEntityId: link.streetEntityId
   });
+  return link.streetEntityId;
 }
 
 function emptyReport(sources) {
@@ -190,6 +189,8 @@ function emptyReport(sources) {
     inputs: {
       places: count(sources.places),
       roads: count(sources.roads),
+      settlementAreas: count(sources.settlementAreas),
+      municipalities: count(sources.municipalities),
       summits: count(sources.summits),
       water: count(sources.water),
       buildings: count(sources.buildings),
@@ -201,7 +202,7 @@ function emptyReport(sources) {
     unconverted: [],
     unconvertedByReason: {},
     droppedFields: {},
-    addressLinks: {matched: [], ambiguous: [], unmatched: []},
+    addressLinks: {matched: [], unlinked: []},
     contractValidation: null
   };
 }
@@ -225,7 +226,7 @@ function moveReasons() {
 }
 
 function seedPlaceFeatures(sources, context) {
-  const {rules, report, destinations, buildingIds, streetIds} = context;
+  const {rules, report, destinations, buildingIds, streetIndex} = context;
   const reasons = moveReasons();
   const features = [];
   for (const source of sources.places.features) {
@@ -236,6 +237,14 @@ function seedPlaceFeatures(sources, context) {
       continue;
     }
     const matches = movedDestinations(entityId, destinations);
+    const addressPosition = placeAddressPosition(source);
+    const streetEntityId = streetLinkForPlace(
+      properties,
+      streetIndex,
+      report,
+      addressPosition,
+      matches.length === 0
+    );
     if (matches.length > 1) {
       recordOmit(report, properties, `POI matches ${matches.join(' and ')} destinations`);
       continue;
@@ -261,7 +270,7 @@ function seedPlaceFeatures(sources, context) {
       recordOmit(report, properties, missing);
       continue;
     }
-    withStreetLink(copied, properties, streetIds, report);
+    if (streetEntityId !== undefined) copied['addr:streetEntityId'] = streetEntityId;
     features.push({type: 'Feature', geometry: source.geometry, properties: copied});
   }
   return features;
@@ -297,20 +306,20 @@ export function seedPlacesWithReport(sources, {contractsDirectory} = {}) {
     requireCondition(Array.isArray(sources?.[name]?.features), `${name}.geojson has no features`);
   }
   const report = emptyReport(sources);
-  const streetIds = streetIdsByName(sources.roads);
+  const streetIndex = streetIdentityIndex(sources);
   const features = seedPlaceFeatures(sources, {
     rules,
     report,
     destinations: movedDestinationSets(sources),
     buildingIds: seededBuildingIds(sources.buildings.features),
-    streetIds
+    streetIndex
   });
   finishReport(report, features);
   report.contractValidation = validatePlacesFeatures(features, {
     contractsDirectory,
     rules,
     buildingEntityIds: seededBuildingIds(sources.buildings.features),
-    streetEntityIds: seededStreetIds(streetIds)
+    streetEntityIds: seededStreetIds(streetIndex)
   });
   return {features, report, collection: collectionOf(features)};
 }
@@ -405,6 +414,8 @@ function printSummary(placesPath, report) {
     ` summit ${report.inputs.moved.summit}, lake ${report.inputs.moved.lake}`);
   console.log(`Output: places ${report.outputs.places} (building links ${report.outputs.withBuildingLink},` +
     ` street links ${report.outputs.withStreetLink}, visibility overrides ${report.outputs.withVisibilityOverride})`);
+  console.log(`Street addresses: ${report.addressLinks.matched.length} linked,` +
+    ` ${report.addressLinks.unlinked.length} unlinked`);
   console.log(`Findings ${report.unconverted.length}: ${formatCounts(report.unconvertedByReason)}`);
   const accounting = report.inputAccounting.counts.places;
   console.log(`Input accounting: ${accounting.sameIdOutput} same-id + ${accounting.accounted} named entries` +

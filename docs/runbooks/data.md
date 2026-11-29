@@ -26,15 +26,17 @@ Seed `roads.geojson` from the repository root with:
 node data/tools/seed-v5/roads.mjs .build/scratch/v5-roads --contracts-directory packages/contracts
 ```
 
-`roads.mjs` reads `roads.geojson`, `road-nodes.geojson`, `turn-restrictions.json`, `land.geojson`, `provenance.json` and
-`road-node-decisions.json`. It groups connected same-named road ways into street objects, links each road to its street,
-moves stated levels and crossing/signal facts to junction Points, splits roads at interior road nodes, and turns
-restrictions into Points whose links all resolve in the same file. `pathClass` comes from the stored class and
-`greenAreaTest` with the provenance green kinds. A computed street takes `local:<uuid>`: UUID version 5 from the fixed
-namespace in `data/tools/seed-v5/street-identity.mjs` and the connected group's lowest way entity ID, so a re-seed
-reproduces the identity; `roads-shared.mjs` re-exports that one function for the roads seeder. A street also takes a
-`sha256:` content version. A junction without a published node version also takes a content version. Neither merges
-upstream ways into one entity.
+`roads.mjs` reads `roads.geojson`, `road-nodes.geojson`, `turn-restrictions.json`, `land.geojson`,
+`settlement-areas.geojson`, `municipalities.geojson`, `provenance.json` and `road-node-decisions.json`. Every way with
+the same case- and whitespace-folded name in one settlement forms one street, whether its ways connect or not. A way
+with any settlement coverage belongs to the settlement containing the greatest total length of its line, even when more
+of the way lies outside settlements; a tie goes to the lexicographically first settlement entity ID. Only a way with no
+settlement coverage falls back to the municipality containing the greatest total length; municipality ties use the same
+entity-ID ordering. The one UUID v5 rule in `data/tools/seed-v5/street-identity.mjs` hashes that scope's entity ID and
+the folded name under its fixed namespace. The roads seeder links every way to that street with `streetEntityId`; each
+street also takes a `sha256:` content version. Address producers use the same groups and resolve their point to a
+settlement, or to a municipality only outside settlements. A junction without a published node version also takes a
+content version. Neither identity merges upstream ways into one entity.
 
 `data/sources/road-node-decisions.json` is the reviewed owner ledger for road-node questions the OSM facts cannot settle
 (#515). It is not `editor-corrections.json` and does not change a source snapshot: each entry names one `node/N` with an
@@ -188,10 +190,13 @@ node data/tools/seed-v5/seed-buildings.mjs \
 ```
 
 When the version-5 roads seeder output is available, add `--seeded-roads-directory <roads-output-directory>` so street
-links are checked against the street objects that seeder writes. Without it, the CLI checks links against the local IDs
-derived from today's published `roads.geojson` ways. `data/tools/seed-v5/street-identity.mjs` is the one UUID v5 rule
-for a connected same-named road group's lowest way ID; the merged roads seeder reaches it through the re-export in
-`roads-shared.mjs`.
+links are checked against the street objects that seeder writes. Without it, the CLI rebuilds the same local IDs from
+today's `roads.geojson`, `settlement-areas.geojson` and `municipalities.geojson`. A building's own address uses its
+valid stored `labelPoint`, or an interior representative point of its footprint when it has no usable label point. If
+the address comes from a self-POI moved onto the building, it uses that POI's own Point; an entrance also uses its own
+Point. `addr:street` is matched only within that point's settlement or, outside settlements, municipality. Every
+unmatched address is listed in `report.addressLinks.unlinked` with its entity ID, street name and whether no road has
+that name in its scope or the name was found only elsewhere.
 
 One feature is written per convertible building footprint. It keeps `entityId`, `entityVersion` and `entityPart`;
 `osm_id`, `footprintIndex` and the old address group copies are omitted. A building keeps its own `addr:housenumber`; a
@@ -236,23 +241,23 @@ PATH=$HOME/.cache/cg-map/venv/bin:$PATH \
   --contracts-directory packages/contracts
 ```
 
-The output directory receives `surface.geojson` and `seed-v5-surface-report.json`. The CLI also reads `places.geojson`
-and `roads.geojson`. It loads version 5 of `editor-layers.json` with `readContract` from `data/tools/contracts.mjs`; the
-seeder checks every feature's kind, geometry, typed properties, kind-specific requirements, same-file links and source
-identity, and it calls `seedShades` from `data/tools/seed-v5/seed-shades.mjs` instead of copying the shade derivation.
-Shades, water areas and waterway lines therefore come from the reviewed #490 and #514 procedures, and one surface holds
-all of their identities.
+The output directory receives `surface.geojson` and `seed-v5-surface-report.json`. The CLI also reads `places.geojson`,
+`roads.geojson`, `settlement-areas.geojson` and `municipalities.geojson` for lake POI address links. It loads version 5
+of `editor-layers.json` with `readContract` from `data/tools/contracts.mjs`; the seeder checks every feature's kind,
+geometry, typed properties, kind-specific requirements, same-file links and source identity, and it calls `seedShades`
+from `data/tools/seed-v5/seed-shades.mjs` instead of copying the shade derivation. Shades, water areas and waterway
+lines therefore come from the reviewed #490 and #514 procedures, and one surface holds all of their identities.
 
 `lakePoiMatches()` in `data/tools/seed-v5/seed-surface.mjs` is the one lake/POI identity match, shared with the places
 seed. A POI that is the same OSM object as a `lake` writes its `poiKind`, every stated contract tag and its stated
 `iconPoint` onto that lake; a same-ID POI on another water kind is listed in `report.lakePoiTags.findings`, not written.
-A stated `addr:street` resolves to `addr:streetEntityId` through the shared street identity rule
-(`streetIdsByName()`/`uniqueStreetId()` in `data/tools/seed-v5/merged-shared.mjs`); an ambiguous or unmatched name is
-listed in the report and the street name is not copied. The POI's own identity, version and retired place fields are not
-copied. Validation checks the lake POI tag rules and that an icon point lies strictly inside its lake. If a stated point
-falls just outside the reviewed, six-decimal outline, the seed moves only that point to the nearest 1e-7-degree grid
-point inside the lake, measured in metres, and lists the stated and stored positions in `report.lakePoiTags.adjusted`;
-the report also names each written POI and any value the surface rules refused.
+A stated `addr:street` resolves to `addr:streetEntityId` through the shared scope-and-name index. The address uses its
+point's settlement, or its municipality outside settlements; an unresolved name is listed in
+`report.addressLinks.unlinked` with its entity ID, street name and reason. The POI's own identity, version and retired
+place fields are not copied. Validation checks the lake POI tag rules and that an icon point lies strictly inside its
+lake. If a stated point falls just outside the reviewed, six-decimal outline, the seed moves only that point to the
+nearest 1e-7-degree grid point inside the lake, measured in metres, and lists the stated and stored positions in
+`report.lakePoiTags.adjusted`; the report also names each written POI and any value the surface rules refused.
 
 Municipalities keep their OSM identity and stored `labelPoint`; neighbour countries come once from
 `context-countries.geojson`; the sea keeps `derived:ocean` and absorbs `derived:unassigned-water-1`. Those sources may
@@ -300,11 +305,12 @@ PATH=$HOME/.cache/cg-map/venv/bin:$PATH \
 `--sources-directory` is for a reviewed fixture run only; the CLI refuses any output path in `data/sources`, including
 one reached through a symlink. It writes `settlements.geojson`, `relief.geojson`, `canyon-rims.geojson`,
 `transport-stops.geojson` and `seed-v5-merged-report.json` into the scratch directory. The report records input and
-output counts by kind, omitted settlements with their lost facts, warnings for summit POIs and canyon rims that are
-still written with a missing fact, applied owner decisions, relief findings, river links, summit-POI match counts and
-the contract-validation result. The CLI prints the entity ID and stored name of every unconverted feature, and the
-entity ID, outcome and settlement target of each applied owner decision, plus the report path. The four files are
-checked against `bundleRules["5"]` in `packages/contracts/editor-layers.json` before anything is written.
+output counts by kind, omitted settlements with their lost facts, summit-POI address links, warnings for unsupported POI
+facts and canyon rims still written without a river link, applied owner decisions, relief findings, river links,
+summit-POI match counts and the contract-validation result. The CLI prints the entity ID and stored name of every
+unconverted feature, the entity ID, outcome and settlement target of each applied owner decision, and the report path.
+The four files are checked against `bundleRules["5"]` in `packages/contracts/editor-layers.json` before anything is
+written.
 
 Settlement points and areas share one file. The reviewed `data/sources/settlement-decisions.json` ledger records the
 owner, decision date, source issue and reason for each area; the shared `owner-decisions.mjs` loader also validates the
@@ -334,10 +340,11 @@ below a closed contour that covers it, and reports contour crossings. No source 
 strict `validateSeededRelief` refuses supplied findings, while the seed keeps writing a structurally valid file and
 leaves the findings for the source owner. `summitPoiEntityIds(places, summits)` in
 `data/tools/seed-v5/relief-summits.mjs` is the one summit/POI match: the POI is the same OSM entity as the summit. The
-relief seed moves those POIs' stated tags, `poiKind` and `iconPoint` onto the summit; a future places seeder calls the
-same function to drop them from `places.geojson`. `inputs.relief` counts all `places` features and the matched
-`summitPois`; `matching` separates matched POIs from those whose tags were moved. An address uses the roads seeder's
-street identity, and an `addr:street` that does not name exactly one connected street group is reported, never guessed.
+relief seed moves those POIs' stated tags, `poiKind` and `iconPoint` onto the summit; the places seeder calls the same
+function to drop them from `places.geojson`. `inputs.relief` counts all `places` features and the matched `summitPois`;
+`matching` separates matched POIs from those whose tags were moved. A summit address uses the POI's point to resolve its
+settlement, or municipality outside settlements, against the shared street identity index. Every unresolved address
+appears in `report.addressLinks.unlinked` with its entity ID, street name and reason; no nearby street is guessed.
 
 Canyon rims keep their measured height, bank, method and identity, but replace the `river` text with a `riverEntityId`:
 the nearest same-named river, stream or canal line in `water.geojson`, measured in local metres from the rim vertices
@@ -412,33 +419,35 @@ node data/tools/seed-v5/seed-places.mjs \
   --seeded-buildings-directory .build/scratch/v5-buildings
 ```
 
-The CLI reads `places.geojson`, `roads.geojson`, `summits.geojson`, `water.geojson` and the seeded `buildings.geojson`.
-It writes one Point feature per POI that stays a place. A POI that is its own building is already stored as business
-tags plus `poiKind` and `iconPoint` on that building: `buildingSelfPoiEntityIds()` from
-`data/tools/seed-v5/seed-buildings.mjs` identifies it, and the places seed leaves it out. A POI that is the same OSM
-entity as a summit is left out too; `summitPoiEntityIds()` from `data/tools/seed-v5/relief-summits.mjs` is the one
-match. A POI that is the same OSM entity as a `lake` is identified by the shared `lakePoiMatches()` from
-`data/tools/seed-v5/seed-surface.mjs` and is left out; the #514 surface seed writes its stated tags, `poiKind` and
-`iconPoint` onto that lake instead of keeping a second feature. A same-ID POI on another water kind stays a place
-because the surface contract allows lake POI fields only on `lake`. Stand-alone POIs and POIs inside another building
-remain in `places.geojson`, and every `buildingEntityId` must name a building in the seeded file.
+The CLI reads `places.geojson`, `roads.geojson`, `settlement-areas.geojson`, `municipalities.geojson`,
+`summits.geojson`, `water.geojson` and the seeded `buildings.geojson`. It writes one Point feature per POI that stays a
+place. A POI that is its own building is already stored as business tags plus `poiKind` and `iconPoint` on that
+building: `buildingSelfPoiEntityIds()` from `data/tools/seed-v5/seed-buildings.mjs` identifies it, and the places seed
+leaves it out. A POI that is the same OSM entity as a summit is left out too; `summitPoiEntityIds()` from
+`data/tools/seed-v5/relief-summits.mjs` is the one match. A POI that is the same OSM entity as a `lake` is identified by
+the shared `lakePoiMatches()` from `data/tools/seed-v5/seed-surface.mjs` and is left out; the #514 surface seed writes
+its stated tags, `poiKind` and `iconPoint` onto that lake instead of keeping a second feature. A same-ID POI on another
+water kind stays a place because the surface contract allows lake POI fields only on `lake`. Stand-alone POIs and POIs
+inside another building remain in `places.geojson`, and every `buildingEntityId` must name a building in the seeded
+file.
 
 A retained POI keeps its source identity, version, part, geometry and contract-allowed facts. `category`, `id`,
 `visibilityLevel`, `addr:street` and `source` are not version-5 places fields and are not copied; `visibilityOverride`
-is copied only where the reviewed visibility policy states one. `addr:streetEntityId` comes from the roads seeder's one
-connected same-named group rule through `streetIdsByName()` and `uniqueStreetId()` in
-`data/tools/seed-v5/merged-shared.mjs`, so the target is a street object rather than a road segment. A name with no
-group or with several groups is reported with every candidate identity, and the POI stays without a guessed link.
+is copied only where the reviewed visibility policy states one. `addr:streetEntityId` comes from the shared street
+identity index, matching the POI point's settlement or its municipality outside settlements. `report.addressLinks`
+accounts for every source POI, including POIs moved to buildings, relief or surface; `outputs.withStreetLink` counts
+only links written on retained places. A name with no road in that scope, or a name found only elsewhere, is listed with
+its entity ID, street name and reason; no link is guessed.
 
 Before writing, the seeder loads `bundleRules['5'].layers['places.geojson']` from `editor-layers.json` through
 `readContract` in `data/tools/contracts.mjs`. Validation checks source identity, Point geometry, allowed and required
 properties, duplicate identities, and that every building and street link reaches a target in the named seeded file. The
 output directory receives `places.geojson` and `seed-v5-places-report.json`. The report holds source hashes and
-input/output counts, every moved POI with its destination and reason, dropped fields, matched/ambiguous/unmatched
-address links, and the contract validation result. `inputAccounting.entries` names every source POI without a same-ID
-output, so `inputs = sameIdOutput + accounted`; an unbalanced seed fails rather than quietly dropping a POI. The CLI
-prints those counts and the report path. Output stays in scratch until a reviewed later step moves it into the bundle.
-Focused fixture tests live in `data/tests/seed-v5-places.test.mjs` and run with the rest of data's checks.
+input/output counts, every moved POI with its destination and reason, dropped fields, matched/unlinked address links,
+and the contract validation result. `inputAccounting.entries` names every source POI without a same-ID output, so
+`inputs = sameIdOutput + accounted`; an unbalanced seed fails rather than quietly dropping a POI. The CLI prints those
+counts and the report path. Output stays in scratch until a reviewed later step moves it into the bundle. Focused
+fixture tests live in `data/tests/seed-v5-places.test.mjs` and run with the rest of data's checks.
 
 ## Archive layers
 
@@ -613,8 +622,10 @@ place-only command above with `--update-provenance --accept-new-facts`. Never pa
 ## Building attributes and entrances
 
 The reviewed extract copies OSM building tags into `buildings.geojson`, folds only case and whitespace when joining
-`addr:street` to one connected group of same-named road ways, names the group's lowest way ID in `addr:streetEntityId`,
-lists all its members in `addr:streetEntityIds`, and records no-number placeholders as `nohousenumber: "yes"`. It also
+`addr:street` to a connected group of same-named road ways, names the group's lowest way ID in the legacy
+`addr:streetEntityId` field, lists its members in `addr:streetEntityIds`, and records no-number placeholders as
+`nohousenumber: "yes"`. These source join hints remain for the existing extractor/check-data contract; version-5 seeders
+ignore them and recompute links from the address name, settlement/municipality geometry and the address point. It also
 writes `building-entrances.geojson`, the OSM entrance nodes near published footprints. It can add `buildingEntityId` to
 places inside those footprints when the `places` group is refreshed with `buildings`; this Feature keeps the reviewed
 places snapshot from the branch below, so no published place carries that join. The version-2 editor bundle lists the
@@ -628,9 +639,9 @@ not generated from this source file. See [building addresses](../map-data/buildi
 Review the counts in `provenance.json` under `building_details` and the footprint SHA-256 in
 `building-labels.provenance.json` after any building or place extraction. `make verify PKG=data` compares the reviewed
 counts and footprint SHA-256 in its data tests; `make -C data check` validates source structure, hashes, and that every
-street join lists every published road with the same name, with its lowest way ID as the representative. A geometry
-change still needs the full archive rebuild below; an attribute-only refresh leaves tile geometry unchanged and needs no
-archive rebuild.
+legacy street join lists every published road with the same name, with its lowest way ID as the representative.
+Version-5 street objects use settlement-scoped identities instead. A geometry change still needs the full archive
+rebuild below; an attribute-only refresh leaves tile geometry unchanged and needs no archive rebuild.
 
 ## Settlements and shared municipality edges
 

@@ -30,6 +30,7 @@
         "entityVersion": 1,
         "kind": "building",
         "building": "house",
+        "addr:street": "Old Name",
         "addr:streetEntityId": "way/11",
         "addr:streetEntityIds": ["way/11"]
       },

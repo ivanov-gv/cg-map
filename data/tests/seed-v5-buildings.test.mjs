@@ -30,20 +30,22 @@ function fixtureSources() {
     labels: readFixture('building-labels.geojson'),
     places: readFixture('places.geojson'),
     roads: readFixture('roads.geojson'),
+    settlementAreas: readFixture('settlement-areas.geojson'),
+    municipalities: readFixture('municipalities.geojson'),
     seededRoads: seededRoads()
   };
 }
 
 function seededRoads() {
-  const entityIds = ['way/10', 'way/11'].map(localStreetEntityId);
+  const entityId = localStreetEntityId('node/90000001', 'old name');
   return {
     type: 'FeatureCollection',
     entitySchemaVersion: 1,
-    features: entityIds.map(entityId => ({
+    features: [{
       type: 'Feature',
       properties: {entityId, entityVersion: `sha256:${'a'.repeat(64)}`, kind: 'street', name: 'Old Name'},
       geometry: null
-    }))
+    }]
   };
 }
 
@@ -77,12 +79,69 @@ test('one building feature per convertible footprint keeps its stored label and 
   const cafe = buildingOf(features, 'way/1');
   assert.deepEqual(cafe.properties.labelPoint, [0.5, 0.5]);
   assert.deepEqual(cafe.properties.iconPoint, [0.4, 0.4]);
-  assert.equal(cafe.properties['addr:streetEntityId'], localStreetEntityId('way/10'));
+  assert.equal(cafe.properties['addr:streetEntityId'], localStreetEntityId('node/90000001', 'old name'));
   assert.equal(cafe.properties['addr:housenumber'], '5');
   assert.deepEqual(buildingOf(features, 'way/2').properties.labelPoint, [2.5, 0.5]);
   assert.equal(buildingOf(features, 'way/2').properties['addr:housenumber'], '12');
   assert.equal(buildingOf(features, 'way/3').properties.labelPoint, undefined);
   assert.equal(buildingOf(features, 'way/6').properties['addr:streetEntityId'], undefined);
+});
+
+test('a building without a usable label uses its footprint representative point for street scope', () => {
+  const sources = fixtureSources();
+  const westArea = structuredClone(sources.settlementAreas.features[0]);
+  westArea.properties.entityId = 'way/90000002';
+  westArea.properties.settlementEntityId = 'node/90000003';
+  westArea.geometry.coordinates = [[[-2, -1], [4.4, -1], [4.4, 2], [-2, 2], [-2, -1]]];
+  const eastArea = structuredClone(westArea);
+  eastArea.properties.entityId = 'way/90000004';
+  eastArea.properties.settlementEntityId = 'node/90000005';
+  eastArea.geometry.coordinates = [[[4.4, -1], [15, -1], [15, 2], [4.4, 2], [4.4, -1]]];
+  sources.settlementAreas.features = [westArea, eastArea];
+  sources.seededRoads = undefined;
+  buildingOf(sources.buildings.features, 'way/3').properties['addr:street'] = 'Old Name';
+  sources.labels.features = sources.labels.features.filter(feature => feature.properties.entityId !== 'way/3');
+
+  const {features} = seedBuildingsWithReport(sources, {contractsDirectory});
+
+  assert.equal(buildingOf(features, 'way/3').properties['addr:streetEntityId'],
+    localStreetEntityId('node/90000005', 'old name'));
+});
+
+test('a building POI address uses the POI point instead of the building label point', () => {
+  const sources = fixtureSources();
+  const westArea = structuredClone(sources.settlementAreas.features[0]);
+  westArea.properties.settlementEntityId = 'node/90000003';
+  westArea.geometry.coordinates = [[[19.24, 42.43], [19.29, 42.43], [19.29, 42.47], [19.24, 42.47], [19.24, 42.43]]];
+  const eastArea = structuredClone(westArea);
+  eastArea.properties.entityId = 'way/90000004';
+  eastArea.properties.settlementEntityId = 'node/90000005';
+  eastArea.geometry.coordinates = [[[19.3, 42.48], [19.35, 42.48], [19.35, 42.52], [19.3, 42.52], [19.3, 42.48]]];
+  sources.settlementAreas.features = [westArea, eastArea];
+
+  const westRoad = structuredClone(sources.roads.features[0]);
+  westRoad.properties.entityId = 'way/100';
+  westRoad.properties.name = 'Market Street';
+  westRoad.geometry.coordinates = [[19.25, 42.44], [19.26, 42.44]];
+  const eastRoad = structuredClone(westRoad);
+  eastRoad.properties.entityId = 'way/101';
+  eastRoad.geometry.coordinates = [[19.31, 42.49], [19.32, 42.49]];
+  sources.roads.features = [westRoad, eastRoad];
+  sources.seededRoads = undefined;
+
+  const building = buildingOf(sources.buildings.features, 'way/1');
+  building.geometry.coordinates = [[[19.27, 42.45], [19.32, 42.45], [19.32, 42.5], [19.27, 42.5], [19.27, 42.45]]];
+  delete building.properties['addr:street'];
+  const place = sources.places.features.find(feature => feature.properties.entityId === 'way/1');
+  place.properties['addr:street'] = 'Market Street';
+  place.geometry.coordinates = [19.28, 42.46];
+  const label = sources.labels.features.find(feature => feature.properties.entityId === 'way/1');
+  label.geometry.coordinates = [19.31, 42.49];
+
+  const {features} = seedBuildingsWithReport(sources, {contractsDirectory});
+
+  assert.equal(buildingOf(features, 'way/1').properties['addr:streetEntityId'],
+    localStreetEntityId('node/90000003', 'market street'));
 });
 
 test('links name the same street object the roads seeder writes and keep source identities', () => {
@@ -101,12 +160,16 @@ test('links name the same street object the roads seeder writes and keep source 
     version: buildingOf(features, 'way/1').properties.entityVersion
   }, {entityId: 'way/1', version: 2});
   assert.equal(buildingOf(features, 'node/22').properties.buildingEntityId, 'way/1');
-  assert.equal(report.streetLinks[localStreetEntityId('way/10')].representativeWayId, 'way/10');
+  assert.deepEqual(report.streetLinks[localStreetEntityId('node/90000001', 'old name')], {
+    scopeEntityId: 'node/90000001',
+    streetName: 'Old Name'
+  });
 });
 
 test('roads and buildings seeders share the one street identity function', () => {
   assert.equal(roadsShared.localStreetEntityId, localStreetEntityId);
-  assert.equal(roadsShared.localStreetEntityId('way/10'), localStreetEntityId('way/10'));
+  assert.equal(roadsShared.localStreetEntityId('node/90000001', 'Old Name'),
+    localStreetEntityId('node/90000001', 'old name'));
   assert.equal(roadsShared.compareEntityIds('way/10', 'way/9'), 1);
   assert.equal(roadsShared.foldName(' Old   Name '), 'old name');
 });
@@ -226,18 +289,19 @@ test('a label never overwrites a building\'s own house number', () => {
   ]);
 });
 
-test('an unjoinable entrance street link is reported as an entrance', () => {
+test('an entrance address without a road in its scope is reported by entity and name', () => {
   const sources = fixtureSources();
   const entrance = sources.entrances.features.find(feature => feature.properties.entityId === 'node/21');
+  entrance.properties['addr:street'] = 'Unpublished Entrance Road';
   entrance.properties['addr:streetEntityId'] = 'way/99';
 
   const {features, report} = seedBuildingsWithReport(sources, {contractsDirectory});
 
   assert.equal(buildingOf(features, 'node/21').properties['addr:streetEntityId'], undefined);
-  const linkFailures = report.unconverted
-    .filter(item => /addr:streetEntityId does not name/.test(item.reason))
-    .map(item => [item.type, item.entityId]);
-  assert.deepEqual(linkFailures, [['building', 'way/6'], ['entrance', 'node/21']]);
+  assert.deepEqual(report.addressLinks.unlinked, [
+    {entityId: 'way/6', streetName: 'Unpublished Street', reason: 'no road with that name in its settlement'},
+    {entityId: 'node/21', streetName: 'Unpublished Entrance Road', reason: 'no road with that name in its settlement'}
+  ]);
 });
 
 test('an entrance without a stored bearing reuses today\'s build function', () => {
@@ -257,7 +321,11 @@ test('every unconverted building, entrance and POI is reported by name with a re
 
   assert.match(reasons.get('building:way/4'), /building kind/);
   assert.match(reasons.get('building:way/3'), /labelPoint lies outside/);
-  assert.match(reasons.get('building:way/6'), /addr:streetEntityId does not name/);
+  assert.deepEqual(report.addressLinks.unlinked, [{
+    entityId: 'way/6',
+    streetName: 'Unpublished Street',
+    reason: 'no road with that name in its settlement'
+  }]);
   assert.equal(reasons.get('entrance:node/23'), 'buildingEntityId has no building in buildings.geojson');
   assert.match(reasons.get('poi:way/4'), /building way\/4 was not converted/);
   assert.equal(reasons.get('poi:way/5'), 'iconPoint lies outside the building');
@@ -319,7 +387,7 @@ test('validation reports links to objects the named file does not hold', () => {
   const options = {contractsDirectory, streetEntityIds: new Set(Object.keys(report.streetLinks))};
 
   const badStreet = structuredClone(features);
-  badStreet[0].properties['addr:streetEntityId'] = localStreetEntityId('way/999');
+  badStreet[0].properties['addr:streetEntityId'] = localStreetEntityId('node/90000001', 'missing street');
   assertAuditProblem(validateBuildingFeatures(badStreet, options),
     /version-5 buildings\.geojson way\/1: unresolved addr:streetEntityId .* in roads\.geojson$/);
 
