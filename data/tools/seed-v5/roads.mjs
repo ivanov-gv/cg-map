@@ -7,6 +7,7 @@ import {contractsDirectoryFrom, readContract} from '../contracts.mjs';
 import {validateSourceEntities} from '../entity-identity.mjs';
 import {greenAreaTest} from '../green-areas.mjs';
 import {serializeSourceCollection} from '../source-json.mjs';
+import {readRoadNodeDecisions, validateDecisionTargets} from './roads-decisions.mjs';
 import {junctionFeature, interiorNodePlans, junctionPlans} from './roads-junctions.mjs';
 import {roadParts} from './roads-ways.mjs';
 import {
@@ -76,6 +77,7 @@ function buildSeedReport({roadSource, streets, restrictions, interior, roadFeatu
     restrictions: restrictions.plans.length,
     splitRoads: interior.plans.reduce((total, plan) => total + plan.roadIndexes.length, 0),
     unconvertedNodes: interior.unconverted,
+    appliedOwnerDecisions: interior.applied,
     droppedFields,
     pathClasses: {
       park: countPathClass('park'),
@@ -95,7 +97,9 @@ export function seedRoads({sourceDirectory = defaultSourcesDirectory, contractsD
   });
 
   const restrictions = restrictionPlans(roadSource);
-  const interior = interiorNodePlans(roadSource);
+  const decisions = readRoadNodeDecisions(sourceDirectory);
+  validateDecisionTargets(decisions, roadSource);
+  const interior = interiorNodePlans(roadSource, decisions);
   const junctions = junctionPlans(roadSource, restrictions, interior);
   const streets = buildStreets(roadSource);
   const {roadFeatures, droppedFields} = buildRoadParts(roadRules, roadSource, interior, junctions, streets);
@@ -126,9 +130,10 @@ export function seededRoadsBytes(collection) {
 
 function printReport(report, reportPath) {
   for (const node of report.unconvertedNodes) {
+    const reasonSentence = node.reason.endsWith('.') ? node.reason : `${node.reason}.`;
     console.log(
       `Unconverted road node ${node.entityId} kind ${node.kind} at ${JSON.stringify(node.position)}: ` +
-      `${node.reason}. Facts lost: ${formatFacts(node['facts lost'])}`
+      `${reasonSentence} Facts lost: ${formatFacts(node['facts lost'])}`
     );
   }
   for (const field of report.droppedFields) {

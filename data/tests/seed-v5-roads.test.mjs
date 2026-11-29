@@ -23,6 +23,15 @@ function cloneCollection() {
   return structuredClone(collection);
 }
 
+function withDecisions(decisions) {
+  return withFixtureFixture(directory => {
+    fs.writeFileSync(path.join(directory, 'road-node-decisions.json'), JSON.stringify({
+      decisions,
+      version: 1
+    }));
+  });
+}
+
 function withFixtureFixture(change) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'seed-v5-fixture-'));
   try {
@@ -107,6 +116,104 @@ test('conflicting road levels are reported with every stated fact', () => {
   assert.match(item.reason, /^conflicting road levels \(roads at the node differ \(way\/4=0, way\/13=-1\)/u);
   assert.deepEqual(item['facts lost'], {entityVersion: 2, kind: 'crossing', crossing: 'uncontrolled'});
   assert.equal(featureOf('node/307'), undefined);
+});
+
+test('a reviewed decision sets the junction level and records the road level that differs', () => {
+  const directory = withDecisions([{
+    author: '@ivanov-gv (owner)',
+    decidedAt: '2026-11-29',
+    entityId: 'node/307',
+    level: 0,
+    outcome: 'set-junction-level',
+    reason: 'The crossing is at level 0.',
+    sourceIssue: '#515'
+  }]);
+  try {
+    const seeded = seedRoads({sourceDirectory: directory, contractsDirectory});
+    const junction = seeded.collection.features.find(feature =>
+      feature.properties.entityId === 'node/307' && feature.properties.kind === 'junction'
+    );
+    assert.ok(junction, 'the decided node is now a junction');
+    assert.equal(junction.properties.level, 0);
+    assert.equal(junction.properties.crossing, 'uncontrolled');
+    assert.equal(seeded.report.unconvertedNodes.some(node => node.entityId === 'node/307'), false);
+
+    const decision = seeded.report.appliedOwnerDecisions.find(item => item.entityId === 'node/307');
+    assert.equal(decision.level, 0);
+    assert.equal(decision.sourceIssue, '#515');
+    assert.deepEqual(decision.roadEndLevelsAtJunction, [
+      {entityId: 'way/4', endLevel: 0},
+      {entityId: 'way/13', endLevel: -1}
+    ]);
+    assert.deepEqual(decision.roadsAtDifferentLevel, ['way/13']);
+
+    const lowerRoadParts = seeded.collection.features.filter(feature =>
+      feature.properties.entityId === 'way/13'
+    );
+    assert.ok(lowerRoadParts.length > 0);
+    for (const part of lowerRoadParts) {
+      assert.equal(part.properties.layer, '-1', 'the lower road keeps its own stored level');
+      assert.equal(part.properties.level, undefined);
+    }
+    assert.equal(
+      validateSeededRoads(seeded.collection, contractsDirectory).features,
+      seeded.collection.features.length
+    );
+  } finally {
+    fs.rmSync(directory, {recursive: true, force: true});
+  }
+});
+
+test('a reviewed omission stays in the report with the owner decision as its reason', () => {
+  const directory = withDecisions([{
+    author: '@ivanov-gv (owner)',
+    decidedAt: '2026-11-29',
+    entityId: 'node/999',
+    outcome: 'omit-from-published-map',
+    reason: 'It lies on no published road; it leaves the published map and stays in OSM.',
+    sourceIssue: '#515'
+  }]);
+  try {
+    const {collection: seededCollection, report: seededReport} =
+      seedRoads({sourceDirectory: directory, contractsDirectory});
+    const item = seededReport.unconvertedNodes.find(node => node.entityId === 'node/999');
+    assert.ok(item, 'a decided omission is still listed');
+    assert.match(item.reason, /^owner decision on #515 \(2026-11-29\): /u);
+    assert.match(item.reason, /leaves the published map and stays in OSM\.$/u);
+    assert.deepEqual(item.decision, {
+      author: '@ivanov-gv (owner)',
+      decidedAt: '2026-11-29',
+      entityId: 'node/999',
+      outcome: 'omit-from-published-map',
+      reason: 'It lies on no published road; it leaves the published map and stays in OSM.',
+      sourceIssue: '#515'
+    });
+    assert.equal(seededCollection.features.some(feature =>
+      feature.properties.entityId === 'node/999'
+    ), false);
+    assert.equal(seededReport.appliedOwnerDecisions.length, 1);
+  } finally {
+    fs.rmSync(directory, {recursive: true, force: true});
+  }
+});
+
+test('a decision naming a node outside road-nodes.geojson fails loudly', () => {
+  const directory = withDecisions([{
+    author: '@ivanov-gv (owner)',
+    decidedAt: '2026-11-29',
+    entityId: 'node/123456',
+    outcome: 'omit-from-published-map',
+    reason: 'A stale or mistyped decision.',
+    sourceIssue: '#515'
+  }]);
+  try {
+    assert.throws(
+      () => seedRoads({sourceDirectory: directory, contractsDirectory}),
+      /decision names node\/123456, which is not in road-nodes\.geojson/u
+    );
+  } finally {
+    fs.rmSync(directory, {recursive: true, force: true});
+  }
 });
 
 test('every unconverted node names its entity, kind, position, reason and facts', () => {
@@ -265,6 +372,7 @@ test('the CLI writes and prints every unconverted node and omitted value', () =>
     assert.match(output, /Unconverted road node node\/307 kind crossing at \[4\.5,0\]/u);
     assert.match(output, /Unconverted road node node\/999 kind crossing at \[9,9\]/u);
     assert.match(output, /Omitted value way\/5 surface asfaltww/u);
+    assert.doesNotMatch(output, /\.\. Facts lost/u);
     assert.doesNotMatch(output, /Street identity collision/u);
   } finally {
     fs.rmSync(outputDirectory, {recursive: true, force: true});

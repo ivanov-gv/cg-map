@@ -1,0 +1,46 @@
+{
+  "decisions": [
+    {
+      "author": "@ivanov-gv (owner)",
+      "decidedAt": "2026-11-29",
+      "entityId": "node/10204222087",
+      "level": 0,
+      "outcome": "set-junction-level",
+      "reason": "The crossing is at level 0; the roads that meet there keep their own stored levels.",
+      "sourceIssue": "#515"
+    },
+    {
+      "author": "@ivanov-gv (owner)",
+      "decidedAt": "2026-11-29",
+      "entityId": "node/13758327151",
+      "outcome": "omit-from-published-map",
+      "reason": "This point lies on no published road; it leaves the published map and stays in OSM.",
+      "sourceIssue": "#515"
+    },
+    {
+      "author": "@ivanov-gv (owner)",
+      "decidedAt": "2026-11-29",
+      "entityId": "node/6946341147",
+      "outcome": "omit-from-published-map",
+      "reason": "This point lies on no published road; it leaves the published map and stays in OSM.",
+      "sourceIssue": "#515"
+    },
+    {
+      "author": "@ivanov-gv (owner)",
+      "decidedAt": "2026-11-29",
+      "entityId": "node/10990278181",
+      "outcome": "omit-from-published-map",
+      "reason": "This point lies on no published road; it leaves the published map and stays in OSM.",
+      "sourceIssue": "#515"
+    },
+    {
+      "author": "@ivanov-gv (owner)",
+      "decidedAt": "2026-11-29",
+      "entityId": "node/10889012627",
+      "outcome": "omit-from-published-map",
+      "reason": "This point lies on no published road; it leaves the published map and stays in OSM.",
+      "sourceIssue": "#515"
+    }
+  ],
+  "version": 1
+}
