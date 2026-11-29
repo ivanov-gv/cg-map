@@ -1,0 +1,154 @@
+{
+  "decisions": [
+    {
+      "author": "@ivanov-gv (owner)",
+      "decidedAt": "2026-11-29",
+      "entityId": "relation/21170848",
+      "name": "Konik",
+      "outcome": "new-settlement-point",
+      "place": "suburb",
+      "reason": "The owner decided this named area gets its own settlement point at a position inside its boundary.",
+      "sourceIssue": "#518"
+    },
+    {
+      "author": "@ivanov-gv (owner)",
+      "decidedAt": "2026-11-29",
+      "entityId": "relation/21170847",
+      "name": "Stari Aerodrom",
+      "outcome": "new-settlement-point",
+      "place": "suburb",
+      "reason": "The owner decided this named area gets its own settlement point at a position inside its boundary.",
+      "sourceIssue": "#518"
+    },
+    {
+      "author": "@ivanov-gv (owner)",
+      "decidedAt": "2026-11-29",
+      "entityId": "relation/18031913",
+      "name": "Montelibero City",
+      "outcome": "new-settlement-point",
+      "place": "neighbourhood",
+      "reason": "The owner decided this named area gets its own settlement point at a position inside its boundary.",
+      "sourceIssue": "#518"
+    },
+    {
+      "author": "@ivanov-gv (owner)",
+      "decidedAt": "2026-11-29",
+      "entityId": "relation/14629603",
+      "name": "Dumezić",
+      "outcome": "new-settlement-point",
+      "place": "village",
+      "reason": "The owner decided this named area gets its own settlement point at a position inside its boundary.",
+      "sourceIssue": "#518"
+    },
+    {
+      "author": "@ivanov-gv (owner)",
+      "decidedAt": "2026-11-29",
+      "entityId": "relation/14629754",
+      "name": "Zupci",
+      "outcome": "new-settlement-point",
+      "place": "village",
+      "reason": "The owner decided this named area gets its own settlement point at a position inside its boundary.",
+      "sourceIssue": "#518"
+    },
+    {
+      "author": "@ivanov-gv (owner)",
+      "decidedAt": "2026-11-29",
+      "entityId": "way/1182798059",
+      "name": "Oćevići",
+      "outcome": "new-settlement-point",
+      "place": "village",
+      "reason": "The owner decided this named area gets its own settlement point at a position inside its boundary.",
+      "sourceIssue": "#518"
+    },
+    {
+      "author": "@ivanov-gv (owner)",
+      "decidedAt": "2026-11-29",
+      "entityId": "way/1278907514",
+      "name": "Katun Zora",
+      "outcome": "new-settlement-point",
+      "place": "village",
+      "reason": "The owner decided this named area gets its own settlement point at a position inside its boundary.",
+      "sourceIssue": "#518"
+    },
+    {
+      "author": "@ivanov-gv (owner)",
+      "decidedAt": "2026-11-29",
+      "entityId": "way/1298719284",
+      "name": "Bijelovići",
+      "outcome": "new-settlement-point",
+      "place": "village",
+      "reason": "The owner decided this named area gets its own settlement point at a position inside its boundary.",
+      "sourceIssue": "#518"
+    },
+    {
+      "author": "@ivanov-gv (owner)",
+      "decidedAt": "2026-11-29",
+      "entityId": "way/1453561862",
+      "name": "Borova",
+      "outcome": "new-settlement-point",
+      "place": "village",
+      "reason": "The owner decided this named area gets its own settlement point at a position inside its boundary.",
+      "sourceIssue": "#518"
+    },
+    {
+      "author": "@ivanov-gv (owner)",
+      "decidedAt": "2026-11-29",
+      "entityId": "way/305430606",
+      "name": "Vrela Ribnička",
+      "outcome": "new-settlement-point",
+      "place": "village",
+      "reason": "The owner decided this named area gets its own settlement point at a position inside its boundary.",
+      "sourceIssue": "#518"
+    },
+    {
+      "author": "@ivanov-gv (owner)",
+      "decidedAt": "2026-11-29",
+      "entityId": "way/357436310",
+      "name": "Oraovica",
+      "outcome": "new-settlement-point",
+      "place": "village",
+      "reason": "The owner decided this named area gets its own settlement point at a position inside its boundary.",
+      "sourceIssue": "#518"
+    },
+    {
+      "author": "@ivanov-gv (owner)",
+      "decidedAt": "2026-11-29",
+      "entityId": "way/571604960",
+      "name": "Novo Selo",
+      "outcome": "new-settlement-point",
+      "place": "village",
+      "reason": "The owner decided this named area gets its own settlement point at a position inside its boundary.",
+      "sourceIssue": "#518"
+    },
+    {
+      "author": "@ivanov-gv (owner)",
+      "decidedAt": "2026-11-29",
+      "entityId": "way/860482992",
+      "name": "Kaliman",
+      "outcome": "new-settlement-point",
+      "place": "village",
+      "reason": "The owner decided this named area gets its own settlement point at a position inside its boundary.",
+      "sourceIssue": "#518"
+    },
+    {
+      "author": "@ivanov-gv (owner)",
+      "decidedAt": "2026-11-29",
+      "entityId": "way/860482993",
+      "name": "Mide",
+      "outcome": "new-settlement-point",
+      "place": "village",
+      "reason": "The owner decided this named area gets its own settlement point at a position inside its boundary.",
+      "sourceIssue": "#518"
+    },
+    {
+      "author": "@ivanov-gv (owner)",
+      "decidedAt": "2026-11-29",
+      "entityId": "relation/10433412",
+      "outcome": "link-existing-settlement",
+      "reason": "The owner confirmed this area represents existing point Perjakovići; the spelling difference is a typo to fix in OSM.",
+      "settlementEntityId": "node/7067480402",
+      "sourceIssue": "#518"
+    }
+  ],
+  "version": 1
+}
