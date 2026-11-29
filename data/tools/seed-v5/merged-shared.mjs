@@ -2,10 +2,12 @@
 // either named by the pending layer rules or kept as source identity/provenance; nothing here supplies a missing fact.
 import {foldName, identityFields, readJson} from './roads-shared.mjs';
 import {buildStreets} from './roads-streets.mjs';
+import {createStreetScopeIndex, scopeEntityIdForPoint} from './street-identity.mjs';
 
 const sourceNames = {
   settlements: 'settlements.geojson',
   settlementAreas: 'settlement-areas.geojson',
+  municipalities: 'municipalities.geojson',
   contours: 'contours.geojson',
   summits: 'summits.geojson',
   places: 'places.geojson',
@@ -40,56 +42,59 @@ export function copyStoredProperties(sourceProperties, rules, preservedFields = 
   return copied;
 }
 
-function roadEndsOf(feature) {
-  const {geometry, properties} = feature;
-  const ends = [];
-  if (properties.startNode !== undefined) {
-    ends.push({nodeId: String(properties.startNode), level: properties.startLevel, coordinate: geometry.coordinates[0]});
-  }
-  if (properties.endNode !== undefined) {
-    ends.push({nodeId: String(properties.endNode), level: properties.endLevel, coordinate: geometry.coordinates.at(-1)});
-  }
-  return ends;
-}
-
-function streetSource(roads) {
-  return {
+// Rebuild the road-owned groups from the same scoped source geometry, then index each identity by scope and folded name.
+export function streetIdentityIndex(sources) {
+  const roads = Array.isArray(sources.roads) ? sources.roads : sources.roads?.features ?? [];
+  const scopeIndex = createStreetScopeIndex(sources.settlementAreas, sources.municipalities);
+  const {streetOfRoad, scopeOfRoad} = buildStreets({
     roads,
-    endsByRoadIndex: new Map(roads.map((feature, index) => [index, roadEndsOf(feature)]))
-  };
-}
-
-// The roads seeder owns the street identity. Rebuilding its index from the same source keeps a moved POI's address link
-// identical to the street object seeded for the road ways, including the deterministic local:<uuid>.
-export function streetIdsByName(roadsSource) {
-  const roads = Array.isArray(roadsSource) ? roadsSource : roadsSource.features;
-  const {streetOfRoad} = buildStreets(streetSource(roads));
-  const identifiersByFoldedName = new Map();
+    settlementAreas: sources.settlementAreas,
+    municipalities: sources.municipalities
+  });
+  const identifiersByScopeAndName = new Map();
+  const scopesByFoldedName = new Map();
   for (const [index, feature] of roads.entries()) {
     const name = feature.properties.name;
-    if (typeof name !== 'string' || name.trim().length === 0) continue;
+    const scopeEntityId = scopeOfRoad.get(index);
     const identifier = streetOfRoad.get(index);
-    if (identifier === undefined) continue;
-    const key = foldName(name);
-    identifiersByFoldedName.set(key, [...(identifiersByFoldedName.get(key) ?? []), identifier]);
+    if (typeof name !== 'string' || scopeEntityId === undefined || identifier === undefined) continue;
+    const foldedName = foldName(name);
+    const scopeNameKey = JSON.stringify([scopeEntityId, foldedName]);
+    identifiersByScopeAndName.set(scopeNameKey, identifier);
+    if (!scopesByFoldedName.has(foldedName)) scopesByFoldedName.set(foldedName, new Map());
+    scopesByFoldedName.get(foldedName).set(scopeEntityId, identifier);
   }
-  return identifiersByFoldedName;
+  return {roads, scopeIndex, identifiersByScopeAndName, scopesByFoldedName};
 }
 
-// An address names one street only when one connected group has that folded name, as in today's extractor.
-export function uniqueStreetId(identifiersByFoldedName, streetName) {
-  if (typeof streetName !== 'string') return undefined;
-  const identifiers = new Set(identifiersByFoldedName.get(foldName(streetName)) ?? []);
-  return identifiers.size === 1 ? [...identifiers][0] : undefined;
+// Resolve an address in its own settlement, using municipality scope only when its point is outside settlements.
+export function addressStreetLink(index, streetName, point) {
+  if (typeof streetName !== 'string') {
+    return {reason: 'addr:street is not a string'};
+  }
+  const foldedName = foldName(streetName);
+  const scopeEntityId = scopeEntityIdForPoint(point, index.scopeIndex);
+  const scopeNameKey = scopeEntityId === undefined ? undefined : JSON.stringify([scopeEntityId, foldedName]);
+  const streetEntityId = scopeNameKey === undefined ? undefined : index.identifiersByScopeAndName.get(scopeNameKey);
+  if (streetEntityId !== undefined) return {scopeEntityId, streetEntityId};
+
+  const foundScopes = index.scopesByFoldedName.get(foldedName);
+  const scopeName = scopeEntityId === undefined ? 'scope'
+    : index.scopeIndex.settlementEntityIds.has(scopeEntityId) ? 'settlement' : 'municipality';
+  const reason = foundScopes?.size
+    ? 'street name found only elsewhere'
+    : `no road with that name in its ${scopeName}`;
+  return {scopeEntityId, reason};
 }
 
 // A moved POI may link a seeded street object that does not exist as a road entity today. Validation of the seed must
 // accept those local identities as well as the road entities that #515 keeps.
-export function allStreetEntityIds(roadsSource) {
-  const roads = Array.isArray(roadsSource) ? roadsSource : roadsSource.features;
+export function allStreetEntityIds(sources) {
+  const index = streetIdentityIndex(sources);
+  const roads = index.roads;
   const identifiers = new Set(roads.map(feature => feature.properties.entityId));
-  for (const streetIds of streetIdsByName(roads).values()) {
-    for (const identifier of streetIds) identifiers.add(identifier);
+  for (const identifiersByScope of index.scopesByFoldedName.values()) {
+    for (const identifier of identifiersByScope.values()) identifiers.add(identifier);
   }
   return identifiers;
 }

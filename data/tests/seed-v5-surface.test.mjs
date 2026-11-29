@@ -28,6 +28,7 @@ function fixtureSources() {
     water: readFixture('water.geojson'),
     places: readFixture('places.geojson'),
     contextCountries: readFixture('context-countries.geojson'),
+    settlementAreas: readFixture('settlement-areas.geojson'),
     municipalities: readFixture('municipalities.geojson'),
     borderEdges: readFixture('border-edges.geojson'),
     protectedAreas: readFixture('protected-areas.geojson'),
@@ -87,7 +88,13 @@ test('a lake POI moves onto its lake with every stated tag and nothing invented'
 
   assert.equal(lake.properties.poiKind, 'attraction');
   assert.deepEqual(lake.properties.iconPoint, poi.geometry.coordinates);
-  for (const field of ['name', 'name:en', 'name:sr-Latn', 'addr:streetEntityId', 'addr:housenumber', 'phone',
+  assert.equal(lake.properties['addr:streetEntityId'], localStreetEntityId('node/90000001', 'lake road'));
+  assert.deepEqual(report.addressLinks.matched, [{
+    entityId: 'way/13',
+    streetName: 'Lake Road',
+    streetEntityId: localStreetEntityId('node/90000001', 'lake road')
+  }]);
+  for (const field of ['name', 'name:en', 'name:sr-Latn', 'addr:housenumber', 'phone',
     'website', 'email', 'opening_hours', 'wheelchair', 'level', 'cuisine', 'wikidata', 'wikipedia',
     'visibilityOverride']) {
     assert.deepEqual(lake.properties[field], poi.properties[field], `${field} did not move with the lake POI`);
@@ -184,12 +191,16 @@ test('a moved lake POI addr:street resolves through the shared street identity r
   const lake = featureById(features, 'way/13');
   const outsideLake = featureById(features, 'way/19');
 
-  assert.equal(lake.properties['addr:streetEntityId'], localStreetEntityId('way/100'));
+  assert.equal(lake.properties['addr:streetEntityId'],
+    localStreetEntityId('node/90000001', 'lake road'));
   assert.equal(Object.hasOwn(lake.properties, 'addr:street'), false);
   assert.equal(outsideLake.properties['addr:streetEntityId'], undefined);
   assert.equal(outsideLake.properties['addr:housenumber'], '7');
   assert.ok(report.lakePoiTags.findings.some(finding =>
-    finding.entityId === 'way/19' && finding.reason === 'addr:street names several street groups'));
+    finding.entityId === 'way/19' && finding.reason === 'street name found only elsewhere'));
+  assert.deepEqual(report.addressLinks.unlinked, [{
+    entityId: 'way/19', streetName: 'Split Street', reason: 'street name found only elsewhere'
+  }]);
 
   const unmatchedSources = fixtureSources();
   unmatchedSources.roads = sources.roads;
@@ -200,7 +211,7 @@ test('a moved lake POI addr:street resolves through the shared street identity r
   const unmatchedLake = featureById(unmatched.features, 'way/13');
   assert.equal(unmatchedLake.properties['addr:streetEntityId'], undefined);
   assert.ok(unmatched.report.lakePoiTags.findings.some(finding =>
-    finding.entityId === 'way/13' && finding.reason === 'addr:street names no street group'));
+    finding.entityId === 'way/13' && finding.reason === 'no road with that name in its settlement'));
 });
 
 test('frame polygons share edges and tile the reviewed frame', () => {
@@ -363,7 +374,7 @@ test('CLI writes the surface and report outside sources and refuses a sources al
     const report = JSON.parse(fs.readFileSync(reportPath, 'utf8'));
     assert.equal(collection.entitySchemaVersion, 1);
     assert.equal(collection.features.length, report.outputs.features);
-    assert.equal(report.inputs.sources.length, 10);
+    assert.equal(report.inputs.sources.length, 11);
     const refused = run([
       '--source-directory', fixturesDirectory,
       '--output-directory', path.join(repositoryRoot, 'data/sources/scratch'),

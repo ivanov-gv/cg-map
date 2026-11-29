@@ -4,10 +4,12 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {main, seedRoads, seededRoadsBytes, validateSeededRoads} from '../tools/seed-v5/roads.mjs';
+import {buildStreets} from '../tools/seed-v5/roads-streets.mjs';
+import {localStreetEntityId} from '../tools/seed-v5/street-identity.mjs';
 
 const contractsDirectory = path.join(import.meta.dirname, '../../packages/contracts');
 const sourceDirectory = path.join(import.meta.dirname, 'fixtures/seed-v5-roads');
-const fixtureStreetId = 'local:5d834871-dec7-59df-ac4c-e90fe6ecda17';
+const fixtureStreetId = localStreetEntityId('node/90000001', 'main street');
 const {collection, report} = seedRoads({sourceDirectory, contractsDirectory});
 const featuresOf = kind => collection.features.filter(feature => feature.properties.kind === kind);
 const featureOf = entityId => collection.features.find(feature => feature.properties.entityId === entityId);
@@ -18,6 +20,156 @@ const roadPartsOf = entityId => collection.features.filter(feature =>
 const restrictionOf = (entityId, source = collection) => source.features.find(feature =>
   feature.properties.entityId === entityId
 );
+
+function polygonFeature(entityId, kind, bounds, settlementEntityId) {
+  const [west, south, east, north] = bounds;
+  const feature = {
+    type: 'Feature',
+    geometry: {
+      type: 'Polygon',
+      coordinates: [[[west, south], [east, south], [east, north], [west, north], [west, south]]]
+    },
+    properties: {entityId, kind}
+  };
+  if (settlementEntityId !== undefined) feature.properties.settlementEntityId = settlementEntityId;
+  return feature;
+}
+
+function namedRoad(entityId, name, coordinates) {
+  return {
+    type: 'Feature',
+    geometry: {type: 'LineString', coordinates},
+    properties: {entityId, entityVersion: 1, kind: 'residential', name}
+  };
+}
+
+function scopedRoadSource(roads, settlementAreas = [], municipalities = []) {
+  return {
+    roads,
+    settlementAreas: {type: 'FeatureCollection', features: settlementAreas},
+    municipalities: {type: 'FeatureCollection', features: municipalities},
+    endsByRoadIndex: new Map()
+  };
+}
+
+test('disconnected same-named ways in one settlement form one street', () => {
+  const settlementArea = polygonFeature('way/area-1', 'settlement-area', [-1, -1, 1, 1], 'node/settlement-1');
+  const municipality = polygonFeature('relation/municipality-1', 'municipality', [-2, -2, 2, 2]);
+  const source = scopedRoadSource([
+    namedRoad('way/1', 'Main Street', [[0, 0], [0.2, 0]]),
+    namedRoad('way/2', ' main   street ', [[0.5, 0], [0.7, 0]])
+  ], [settlementArea], [municipality]);
+
+  const streets = buildStreets(source);
+  const expectedId = localStreetEntityId('node/settlement-1', 'main street');
+
+  assert.equal(streets.features.length, 1);
+  assert.equal(streets.streetOfRoad.get(0), expectedId);
+  assert.equal(streets.streetOfRoad.get(1), expectedId);
+});
+
+test('street names are not transliterated when grouping within a settlement', () => {
+  const settlementArea = polygonFeature('way/area-1', 'settlement-area', [-1, -1, 1, 1], 'node/settlement-1');
+  const source = scopedRoadSource([
+    namedRoad('way/1', 'Čaršija Street', [[0, 0], [0.2, 0]]),
+    namedRoad('way/2', 'Carsija Street', [[0.5, 0], [0.7, 0]])
+  ], [settlementArea]);
+
+  const streets = buildStreets(source);
+
+  assert.equal(streets.features.length, 2);
+  assert.notEqual(streets.streetOfRoad.get(0), streets.streetOfRoad.get(1));
+});
+
+test('same-named ways in different settlements form separate streets', () => {
+  const settlementAreas = [
+    polygonFeature('way/area-1', 'settlement-area', [-1, -1, 1, 1], 'node/settlement-1'),
+    polygonFeature('way/area-2', 'settlement-area', [2, -1, 4, 1], 'node/settlement-2')
+  ];
+  const municipality = polygonFeature('relation/municipality-1', 'municipality', [-2, -2, 5, 2]);
+  const source = scopedRoadSource([
+    namedRoad('way/1', 'Main Street', [[0, 0], [0.2, 0]]),
+    namedRoad('way/2', 'main street', [[3, 0], [3.2, 0]])
+  ], settlementAreas, [municipality]);
+
+  const streets = buildStreets(source);
+
+  assert.equal(streets.features.length, 2);
+  assert.equal(streets.streetOfRoad.get(0), localStreetEntityId('node/settlement-1', 'main street'));
+  assert.equal(streets.streetOfRoad.get(1), localStreetEntityId('node/settlement-2', 'main street'));
+});
+
+test('disconnected ways outside settlements group by municipality', () => {
+  const municipality = polygonFeature('relation/municipality-1', 'municipality', [-1, -1, 2, 1]);
+  const source = scopedRoadSource([
+    namedRoad('way/1', 'Harbour Road', [[0, 0], [0.2, 0]]),
+    namedRoad('way/2', 'Harbour Road', [[1, 0], [1.2, 0]])
+  ], [], [municipality]);
+
+  const streets = buildStreets(source);
+  const expectedId = localStreetEntityId('relation/municipality-1', 'harbour road');
+
+  assert.equal(streets.features.length, 1);
+  assert.equal(streets.streetOfRoad.get(0), expectedId);
+  assert.equal(streets.streetOfRoad.get(1), expectedId);
+});
+
+test('a way crossing a settlement boundary belongs to the settlement holding most of its length', () => {
+  const settlementArea = polygonFeature('way/area-1', 'settlement-area', [-1, -1, 1.5, 1], 'node/settlement-1');
+  const municipality = polygonFeature('relation/municipality-1', 'municipality', [-2, -2, 3, 2]);
+  const firstPart = namedRoad('way/1', 'Boundary Road', [[0, 0], [1.5, 0]]);
+  const secondPart = namedRoad('way/1', 'Boundary Road', [[1.5, 0], [2, 0]]);
+  secondPart.properties.entityPart = 1;
+  const source = scopedRoadSource([
+    firstPart,
+    secondPart
+  ], [settlementArea], [municipality]);
+
+  const streets = buildStreets(source);
+
+  assert.equal(streets.features.length, 1);
+  assert.equal(streets.streetOfRoad.get(0), localStreetEntityId('node/settlement-1', 'boundary road'));
+  assert.equal(streets.streetOfRoad.get(1), localStreetEntityId('node/settlement-1', 'boundary road'));
+});
+
+test('a way crossing settlements belongs to the settlement with the greatest length', () => {
+  const firstSettlement = polygonFeature('way/area-1', 'settlement-area', [-1, -1, 0.5, 1], 'node/settlement-1');
+  const secondSettlement = polygonFeature('way/area-2', 'settlement-area', [0.5, -1, 3, 1], 'node/settlement-2');
+  const source = scopedRoadSource([
+    namedRoad('way/1', 'Cross-Town Road', [[0, 0], [2, 0]])
+  ], [firstSettlement, secondSettlement]);
+
+  const streets = buildStreets(source);
+
+  assert.equal(streets.streetOfRoad.get(0), localStreetEntityId('node/settlement-2', 'cross-town road'));
+});
+
+test('a crossing way uses its greatest settlement even when more length is outside settlements', () => {
+  const settlementArea = polygonFeature('way/area-1', 'settlement-area', [-1, -1, 1.5, 1], 'node/settlement-1');
+  const municipality = polygonFeature('relation/municipality-1', 'municipality', [-2, -2, 4, 2]);
+  const firstPart = namedRoad('way/1', 'Boundary Road', [[1, 0], [1.5, 0]]);
+  const secondPart = namedRoad('way/1', 'Boundary Road', [[1.5, 0], [3, 0]]);
+  secondPart.properties.entityPart = 1;
+  const source = scopedRoadSource([firstPart, secondPart], [settlementArea], [municipality]);
+
+  const streets = buildStreets(source);
+
+  assert.equal(streets.features.length, 1);
+  assert.equal(streets.streetOfRoad.get(0), localStreetEntityId('node/settlement-1', 'boundary road'));
+  assert.equal(streets.streetOfRoad.get(1), localStreetEntityId('node/settlement-1', 'boundary road'));
+});
+
+test('a way outside settlements belongs to the municipality with the greatest length', () => {
+  const firstMunicipality = polygonFeature('relation/municipality-1', 'municipality', [-1, -1, 0.5, 1]);
+  const secondMunicipality = polygonFeature('relation/municipality-2', 'municipality', [0.5, -1, 3, 1]);
+  const source = scopedRoadSource([
+    namedRoad('way/1', 'Cross-Town Road', [[0, 0], [2, 0]])
+  ], [], [firstMunicipality, secondMunicipality]);
+
+  const streets = buildStreets(source);
+
+  assert.equal(streets.streetOfRoad.get(0), localStreetEntityId('relation/municipality-2', 'cross-town road'));
+});
 
 function cloneCollection() {
   return structuredClone(collection);

@@ -1,5 +1,16 @@
 {
   "entitySchemaVersion": 1,
-  "type": "FeatureCollection",
-  "features": []
+  "features": [
+    {
+      "type": "Feature",
+      "geometry": {"type": "LineString", "coordinates": [[19.03, 42.008], [19.04, 42.008]]},
+      "properties": {
+        "entityId": "way/100",
+        "entityVersion": 1,
+        "kind": "residential",
+        "name": "Lake Road"
+      }
+    }
+  ],
+  "type": "FeatureCollection"
 }

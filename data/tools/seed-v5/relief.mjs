@@ -6,8 +6,7 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {readContract} from '../contracts.mjs';
 import {
-  allStreetEntityIds, collectionOf, copyStoredProperties, featureId,
-  streetIdsByName, uniqueStreetId
+  addressStreetLink, allStreetEntityIds, collectionOf, copyStoredProperties, featureId, streetIdentityIndex
 } from './merged-shared.mjs';
 import {validateV5Layer} from './merged-validation.mjs';
 import {identityFields} from './roads-shared.mjs';
@@ -39,13 +38,17 @@ function poiWarning(poi, reason, movedProperties, summitProperties) {
   };
 }
 
-function movedSummit(summit, poi, rules, streetIds) {
+function movedSummit(summit, poi, rules, streetIndex) {
   const properties = copyStoredProperties(summit.properties, rules);
   if (poi === undefined) return {properties};
-  const streetEntityId = uniqueStreetId(streetIds, poi.properties['addr:street']);
+  const streetName = poi.properties['addr:street'];
+  const addressLink = typeof streetName === 'string'
+    ? addressStreetLink(streetIndex, streetName, poi.geometry?.coordinates)
+    : undefined;
+  const streetEntityId = addressLink?.streetEntityId;
   const moved = movedPoiProperties(poi, properties, rules, streetEntityId);
   const unsupportedKind = poi.properties.kind !== undefined && moved.poiKind === undefined;
-  return {properties: {...properties, ...moved}, moved, streetEntityId, unsupportedKind};
+  return {properties: {...properties, ...moved}, moved, streetName, addressLink, streetEntityId, unsupportedKind};
 }
 
 function buildFeatures(sources, rules) {
@@ -55,27 +58,41 @@ function buildFeatures(sources, rules) {
     properties: copyStoredProperties(feature.properties, rules)
   }));
   const poiBySummitId = summitPoisByEntityId(sources.places, sources.summits);
-  const streetIds = streetIdsByName(sources.roads);
+  const streetIndex = streetIdentityIndex(sources);
   const summits = [];
   const warnings = [];
+  const matchedAddresses = [];
+  const unlinkedAddresses = [];
   const movedPoiIds = new Set();
 
   for (const summit of sources.summits.features) {
     const identifier = summit.properties.entityId;
     const poi = poiBySummitId.get(identifier);
-    const result = movedSummit(summit, poi, rules, streetIds);
+    const result = movedSummit(summit, poi, rules, streetIndex);
     summits.push({type: 'Feature', geometry: summit.geometry, properties: result.properties});
     if (poi === undefined) continue;
     if (result.moved.poiKind !== undefined) movedPoiIds.add(identifier);
     if (result.unsupportedKind) {
       warnings.push(poiWarning(poi, 'poiKind is not a version-5 relief kind', result.moved, summit.properties));
-    } else if (poi.properties['addr:street'] !== undefined && result.streetEntityId === undefined) {
-      warnings.push(poiWarning(poi, 'never street matched for addr:street', result.moved, summit.properties));
+    }
+    if (typeof result.streetName === 'string' && result.streetEntityId === undefined) {
+      unlinkedAddresses.push({
+        entityId: featureId(poi),
+        streetName: result.streetName,
+        reason: result.addressLink.reason
+      });
+    } else if (typeof result.streetName === 'string') {
+      matchedAddresses.push({
+        entityId: featureId(poi),
+        streetName: result.streetName,
+        streetEntityId: result.streetEntityId
+      });
     }
   }
   return {
     features: [...contours, ...summits], contours, summits, warnings,
-    matchedPoiIds: new Set(poiBySummitId.keys()), movedPoiIds
+    matchedPoiIds: new Set(poiBySummitId.keys()), movedPoiIds,
+    addressLinks: {matched: matchedAddresses, unlinked: unlinkedAddresses}
   };
 }
 
@@ -128,6 +145,7 @@ export function buildRelief(sources, {
     },
     outputs: {contour: built.contours.length, summit: built.summits.length},
     warnings: built.warnings,
+    addressLinks: built.addressLinks,
     violations: checks.violations,
     crossings: checks.crossings,
     checks: {
@@ -153,7 +171,7 @@ export function validateSeededRelief(collection, contractsDirectory, options = {
 
 export function seedRelief(sources, options = {}) {
   const {collection, report, violations} = buildRelief(sources, options);
-  const links = {files: {'roads.geojson': allStreetEntityIds(sources.roads)}};
+  const links = {files: {'roads.geojson': allStreetEntityIds(sources)}};
   report.validation = validateV5Layer(collection, filename, options.contractsDirectory, {linkTargets: links});
   return {collection, report, violations};
 }

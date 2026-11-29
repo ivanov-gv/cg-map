@@ -1,0 +1,14 @@
+{
+  "entitySchemaVersion": 1,
+  "features": [
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[[-20, -20], [40, -20], [40, 40], [-20, 40], [-20, -20]]]
+      },
+      "properties": {"entityId": "relation/fixture-municipality", "kind": "municipality"}
+    }
+  ],
+  "type": "FeatureCollection"
+}

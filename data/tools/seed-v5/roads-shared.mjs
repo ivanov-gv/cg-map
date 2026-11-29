@@ -4,9 +4,8 @@ import {createHash} from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 
-// The buildings and roads seeders must name the same street object. The rule lives in one module, and this re-export
-// keeps the roads seeder's existing imports; nothing here defines a second identity.
-export {localStreetEntityId} from './street-identity.mjs';
+// Roads and address seeders share the one folded-name and identity rule.
+export {foldName, localStreetEntityId} from './street-identity.mjs';
 
 export const identityFields = new Set(['entityId', 'entityVersion', 'entityPart']);
 export const forbiddenFields = ['startLevel', 'endLevel', 'inGreenArea'];
@@ -68,11 +67,6 @@ export function roadLevel(properties) {
   if (properties.bridge !== undefined && properties.bridge !== false && properties.bridge !== 'no') return 1;
   if (properties.tunnel !== undefined && properties.tunnel !== false && properties.tunnel !== 'no') return -1;
   return 0;
-}
-
-// Names are folded for matching only: whitespace and case never change a stored value.
-export function foldName(name) {
-  return name.trim().split(/\s+/u).join(' ').toLowerCase();
 }
 
 // A stored value the version-5 contract cannot name is omitted, never guessed at or rewritten to a nearby value.

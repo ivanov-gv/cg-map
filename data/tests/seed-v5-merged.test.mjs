@@ -11,6 +11,7 @@ import {seedRims, validateSeededRims} from '../tools/seed-v5/rims.mjs';
 import {seedStops} from '../tools/seed-v5/stops.mjs';
 import {validateV5Layer} from '../tools/seed-v5/merged-validation.mjs';
 import {readSeedSources} from '../tools/seed-v5/merged-shared.mjs';
+import {localStreetEntityId} from '../tools/seed-v5/street-identity.mjs';
 
 const repositoryRoot = fileURLToPath(new URL('../../', import.meta.url));
 const contractsDirectory = path.join(repositoryRoot, 'packages/contracts');
@@ -88,7 +89,7 @@ test('a summit POI moves onto the summit with its tags, kind and icon point', ()
   assert.equal(summit.properties['name:sr-Latn'], 'Visoki vrh');
   assert.equal(summit.properties.wikidata, 'Q123');
   assert.equal(summit.properties.name, 'High Peak');
-  assert.equal(summit.properties['addr:streetEntityId'], 'local:5d834871-dec7-59df-ac4c-e90fe6ecda17');
+  assert.equal(summit.properties['addr:streetEntityId'], localStreetEntityId('node/1', 'main street'));
   assert.equal(summit.properties['addr:housenumber'], '5');
   for (const field of ['category', 'visibilityLevel', 'standalone', 'id', 'source', 'addr:street']) {
     assert.equal(summit.properties[field], undefined, `${field} came along with the POI`);
@@ -100,21 +101,17 @@ test('the summit-POI matching function names exactly the POIs that are summits',
   assert.deepEqual([...summitPoiEntityIds(sources.places, sources.summits)], ['node/1', 'node/4']);
 });
 
-test('an unmatched street is reported, not guessed from a nearby street', () => {
+test('an unmatched street is reported by entity and name, not guessed from a nearby street', () => {
   const {collection, report} = buildRelief(sources, {contractsDirectory});
   const farPeak = byId(collection, 'node/4');
 
   assert.equal(farPeak.properties['addr:streetEntityId'], undefined);
   assert.equal(farPeak.properties['addr:housenumber'], undefined);
-  assert.ok(report.warnings.some(item => item.entityId === 'node/4' && /never street/u.test(item.reason)));
-  assert.deepEqual(report.warnings.find(item => item.entityId === 'node/4')['facts lost'], {
-    id: 'node/4',
-    kind: 'attraction',
-    category: 'sights',
-    source: 'OpenStreetMap',
-    visibilityLevel: 4,
-    'addr:street': 'Never Street'
-  });
+  assert.deepEqual(report.addressLinks.unlinked, [{
+    entityId: 'node/4',
+    streetName: 'Never Street',
+    reason: 'no road with that name in its municipality'
+  }]);
 });
 
 test('an unsupported POI kind is warned about with every tag it cannot carry', () => {
@@ -258,7 +255,12 @@ test('the CLI writes all four files and a reviewed report into a scratch directo
   assert.equal(report.outputs['transport-stops.geojson'].stop, 2);
   assert.equal(report.inputs['relief.geojson'].summitPois, 2);
   assert.equal(report.relief.matching.moved, 2);
-  assert.equal(report.warnings['relief.geojson'].length, 1);
+  assert.deepEqual(report.relief.addressLinks.unlinked, [{
+    entityId: 'node/4',
+    streetName: 'Never Street',
+    reason: 'no road with that name in its municipality'
+  }]);
+  assert.equal(report.warnings['relief.geojson'].length, 0);
   assert.equal(report.warnings['canyon-rims.geojson'].length, 1);
   assert.match(output, /Low Peak/u);
   assert.match(output, /Unconverted in settlements\.geojson: 2/u);

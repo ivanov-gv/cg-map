@@ -68,6 +68,7 @@ function resultsByFilename(results) {
       collection: results.relief.collection,
       inputs: results.relief.report.inputs,
       outputs: results.relief.report.outputs,
+      addressLinks: results.relief.report.addressLinks,
       warnings: results.relief.report.warnings,
       violations: results.relief.report.violations,
       crossings: results.relief.report.crossings,
@@ -106,6 +107,7 @@ function buildReport(entries, results) {
       [filename, entry.warnings ?? []])),
     relief: {
       matching: results.relief.report.matching,
+      addressLinks: results.relief.report.addressLinks,
       violations: results.relief.report.violations,
       crossings: results.relief.report.crossings,
       checks: results.relief.report.checks
