@@ -1,4 +1,23 @@
 // What the service worker needs that does not depend on a worker environment, so it can be tested directly.
+const cachePrefix = 'editor-';
+
+// A shell belongs to one release; an archive belongs to one map's bytes. An unchanged map keeps its cache across shell
+// releases, so an update does not download it again.
+export function cacheNamesOf(release, archive) {
+  return {
+    shell: `${cachePrefix}shell-${release}`,
+    archive: `${cachePrefix}archive-${archive.sha256}`
+  };
+}
+
+// Only caches this worker can no longer use are obsolete. A newer release may still be installing or waiting, so a
+// worker must not delete caches whose names it cannot derive from its own release.
+export function obsoleteCacheNamesOf(cacheNames, release, archive) {
+  const current = cacheNamesOf(release, archive);
+  return cacheNames.filter(
+    name => name.startsWith(cachePrefix) && name !== current.shell && name !== current.archive
+  );
+}
 
 // Returns [first, last] for one HTTP byte range, or null when it cannot be satisfied.
 export function parseByteRange(rangeHeader, size) {

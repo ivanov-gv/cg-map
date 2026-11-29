@@ -1,21 +1,8 @@
 // Installs the places harness on a page served from the editor's own origin. The page never loads app.js: Playwright
 // supplies the document and this module mounts only the places component on a small map, with buildings around it so a
 // place can say which one it is in.
-import {readFile} from 'node:fs/promises';
-import {collectionOf} from '../../../src/source-data/source-records.js';
-import {fixtureBundle} from '../fixture-city.mjs';
+import {appBaseOf, installHarness, sourceEntriesOfFixture} from './harness-support.mjs';
 import rules from '../../fixtures/editor-layers.json' with {type: 'json'};
-
-const harnessPageName = 'places-harness.html';
-const harnessModuleName = 'places-harness-browser.mjs';
-
-function sourcesOfFixture() {
-  const {files, manifest} = fixtureBundle();
-  return manifest.layers.map(({filename, sha256, bytes, featureCount}) => [
-    filename,
-    {metadata: {filename, sha256, bytes, featureCount}, collection: collectionOf(filename, JSON.parse(files.get(filename)))}
-  ]);
-}
 
 function harnessDocument(baseURL, moduleURL) {
   return `<!doctype html>
@@ -106,30 +93,16 @@ function harnessDocument(baseURL, moduleURL) {
 </html>`;
 }
 
-async function installHarness(page, baseURL) {
-  const moduleURL = new URL(harnessModuleName, baseURL).href;
-  const source = await readFile(new URL('./places-harness-browser.mjs', import.meta.url), 'utf8');
-  await page.route(moduleURL, route => route.fulfill({
-    contentType: 'text/javascript',
-    body: source.replaceAll('__APP_BASE__', baseURL)
-  }));
-  const pageURL = new URL(harnessPageName, baseURL).href;
-  await page.route(pageURL, route => route.fulfill({
-    contentType: 'text/html',
-    body: harnessDocument(baseURL, moduleURL)
-  }));
-  await page.goto(pageURL);
-  await page.waitForFunction(() => typeof window.mountPlacesHarness === 'function');
-}
-
-function appBaseOf(appBase) {
-  return appBase.endsWith('/') ? appBase : `${appBase}/`;
-}
-
 // One place for every places browser test: app modules and the fixture city, but no app.js and no side panel.
 export async function openPlacesHarness(page, appBase) {
   const baseURL = appBaseOf(appBase);
-  await installHarness(page, baseURL);
+  await installHarness(page, {
+    baseURL,
+    pageName: 'places-harness.html',
+    moduleName: 'places-harness-browser.mjs',
+    mountName: 'mountPlacesHarness',
+    documentOf: harnessDocument
+  });
   return mountPlacesHarness(page, baseURL);
 }
 
@@ -137,6 +110,6 @@ export async function mountPlacesHarness(page, appBase, draft) {
   await page.evaluate(
     ({sourceEntries, rulesConfig, baseURL, savedDraft}) =>
       window.mountPlacesHarness({sourceEntries, rulesConfig, appBase: baseURL, draft: savedDraft}),
-    {sourceEntries: sourcesOfFixture(), rulesConfig: rules, baseURL: appBaseOf(appBase), savedDraft: draft}
+    {sourceEntries: sourceEntriesOfFixture(), rulesConfig: rules, baseURL: appBaseOf(appBase), savedDraft: draft}
   );
 }

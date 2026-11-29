@@ -4,10 +4,9 @@
 import {readFile} from 'node:fs/promises';
 import {collectionOf} from '../../../src/source-data/source-records.js';
 import {at, fixtureBundle} from '../fixture-city.mjs';
+import {appBaseOf, installHarness} from './harness-support.mjs';
 import rules from '../../fixtures/editor-layers.json' with {type: 'json'};
 
-const harnessPageName = 'viewer-harness.html';
-const harnessModuleName = 'viewer-harness-browser.mjs';
 // The harness reads the app's pinned visibility contract, so fixture values cannot drift from the shared file.
 const visibilityConfig = JSON.parse(
   await readFile(new URL(import.meta.resolve('@ivanov-gv/map-contracts/place-visibility.json')), 'utf8')
@@ -181,31 +180,17 @@ function harnessDocument(baseURL, moduleURL) {
 </html>`;
 }
 
-async function installHarness(page, baseURL) {
-  const moduleURL = new URL(harnessModuleName, baseURL).href;
-  const source = await readFile(new URL('./viewer-harness-browser.mjs', import.meta.url), 'utf8');
-  await page.route(moduleURL, route => route.fulfill({
-    contentType: 'text/javascript',
-    body: source.replaceAll('__APP_BASE__', baseURL)
-  }));
-  const pageURL = new URL(harnessPageName, baseURL).href;
-  await page.route(pageURL, route => route.fulfill({
-    contentType: 'text/html',
-    body: harnessDocument(baseURL, moduleURL)
-  }));
-  await page.goto(pageURL);
-  await page.waitForFunction(() => typeof window.mountViewerHarness === 'function');
-}
-
-function appBaseOf(appBase) {
-  return appBase.endsWith('/') ? appBase : `${appBase}/`;
-}
-
 // mount is one of 'overlay', 'workspace' or 'objects'. A draft is restored by the source-overlay mount, as it is at
 // startup, so a resumed-move case needs no second page load helper.
 export async function openViewerHarness(page, appBase, mount = 'overlay', options = {}) {
   const baseURL = appBaseOf(appBase);
-  await installHarness(page, baseURL);
+  await installHarness(page, {
+    baseURL,
+    pageName: 'viewer-harness.html',
+    moduleName: 'viewer-harness-browser.mjs',
+    mountName: 'mountViewerHarness',
+    documentOf: harnessDocument
+  });
   await page.evaluate(
     ({sourceEntries, rulesConfig, visibility, baseURL, mount, draft}) =>
       window.mountViewerHarness({sourceEntries, rulesConfig, visibility, appBase: baseURL, mount, draft}),

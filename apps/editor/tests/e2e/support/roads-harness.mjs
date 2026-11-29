@@ -1,20 +1,7 @@
 // Installs the roads harness on a page served from the editor's own origin, then mounts only its components. The
 // page never loads app.js: Playwright supplies the document and the harness module, and the editor serves its modules.
-import {readFile} from 'node:fs/promises';
-import {collectionOf} from '../../../src/source-data/source-records.js';
-import {fixtureBundle} from '../fixture-city.mjs';
+import {appBaseOf, installHarness, sourceEntriesOfFixture} from './harness-support.mjs';
 import rules from '../../fixtures/editor-layers.json' with {type: 'json'};
-
-const harnessPageName = 'roads-harness.html';
-const harnessModuleName = 'roads-harness-browser.mjs';
-
-function sourcesFromFixture() {
-  const {files, manifest} = fixtureBundle();
-  return manifest.layers.map(({filename, sha256, bytes, featureCount}) => [
-    filename,
-    {metadata: {filename, sha256, bytes, featureCount}, collection: collectionOf(filename, JSON.parse(files.get(filename)))}
-  ]);
-}
 
 function harnessDocument(baseURL, moduleURL) {
   return `<!doctype html>
@@ -78,32 +65,22 @@ function harnessDocument(baseURL, moduleURL) {
 </html>`;
 }
 
-async function installHarness(page, baseURL) {
-  const moduleURL = new URL(harnessModuleName, baseURL).href;
-  const source = await readFile(new URL('./roads-harness-browser.mjs', import.meta.url), 'utf8');
-  await page.route(moduleURL, route => route.fulfill({
-    contentType: 'text/javascript',
-    body: source.replaceAll('__APP_BASE__', baseURL)
-  }));
-  const pageURL = new URL(harnessPageName, baseURL).href;
-  await page.route(pageURL, route => route.fulfill({
-    contentType: 'text/html',
-    body: harnessDocument(baseURL, moduleURL)
-  }));
-  await page.goto(pageURL);
-  await page.waitForFunction(() => typeof window.mountRoadsHarness === 'function');
-}
-
 async function mountComponents(page, baseURL) {
   await page.evaluate(
     ({sourceEntries, rulesConfig, appBase}) => window.mountRoadsHarness({sourceEntries, rulesConfig, appBase}),
-    {sourceEntries: sourcesFromFixture(), rulesConfig: rules, appBase: baseURL}
+    {sourceEntries: sourceEntriesOfFixture(), rulesConfig: rules, appBase: baseURL}
   );
 }
 
 // One place for every roads browser test: app modules and the fixture city, but no app.js and no side panel.
 export async function openRoadsHarness(page, appBase) {
-  const baseURL = appBase.endsWith('/') ? appBase : `${appBase}/`;
-  await installHarness(page, baseURL);
+  const baseURL = appBaseOf(appBase);
+  await installHarness(page, {
+    baseURL,
+    pageName: 'roads-harness.html',
+    moduleName: 'roads-harness-browser.mjs',
+    mountName: 'mountRoadsHarness',
+    documentOf: harnessDocument
+  });
   return mountComponents(page, baseURL);
 }
