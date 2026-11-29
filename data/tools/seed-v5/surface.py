@@ -7,6 +7,7 @@ and contract validation.
 """
 
 import json
+import math
 import sys
 from pathlib import Path
 
@@ -14,9 +15,9 @@ TOOLS_PATH = Path(__file__).resolve().parents[1]
 if str(TOOLS_PATH) not in sys.path:
     sys.path.insert(0, str(TOOLS_PATH))
 
+from shapely import transform
 from shapely.geometry import mapping, shape
 from shapely.ops import polygonize, unary_union
-from shapely.prepared import prep
 from shapely.strtree import STRtree
 
 from relief.terrain import versioned_properties
@@ -32,9 +33,11 @@ FRAME_SOURCE_KINDS = {
     'ocean': 'sea',
     'unassigned-water': 'sea',
 }
-RIVER_AREA_KIND = 'river'
-RIVER_LINE_KIND = 'river'
+WATER_AREA_KINDS = frozenset({'lake', 'river', 'reservoir', 'pond', 'basin', 'water'})
+RIVER_LINE_KINDS = frozenset({'river', 'stream', 'canal'})
 NO_RIVER_LINE = 'no intersecting river waterway line'
+AMBIGUOUS_RIVER_LINES = 'several intersecting river waterway lines'
+METRES_PER_LATITUDE_DEGREE = 111320
 
 
 def require(condition, message):
@@ -192,30 +195,30 @@ def sea_feature(item, sea_entity_id):
     }
 
 
-def river_areas(water_areas):
-    """Return polygonal river areas and a reason for each non-area river item."""
+def water_area_candidates(water_areas):
+    """Return polygonal water areas and a reason for each non-area item."""
     areas = []
     unconverted = []
     for feature in water_areas:
         properties = feature['properties']
-        if properties.get('kind') != RIVER_AREA_KIND:
+        if properties.get('kind') not in WATER_AREA_KINDS:
             continue
         identifier = properties['entityId']
         geometry = shape(feature['geometry'])
         if geometry.geom_type not in ('Polygon', 'MultiPolygon') or geometry.is_empty:
             unconverted.append({'entityId': identifier, 'reason': NO_RIVER_LINE})
             continue
-        require(geometry.is_valid, f'{identifier}: invalid river area')
+        require(geometry.is_valid, f'{identifier}: invalid water area')
         areas.append({'entityId': identifier, 'geometry': geometry, 'name': properties.get('name')})
     return areas, unconverted
 
 
-def river_lines(water_lines):
-    """Return waterway lines indexed by identity for same-file river links."""
+def river_line_candidates(water_lines):
+    """Return river, stream and canal lines that a water area may name."""
     lines = []
     for feature in water_lines:
         properties = feature['properties']
-        if properties.get('kind') != RIVER_LINE_KIND:
+        if properties.get('kind') not in RIVER_LINE_KINDS:
             continue
         lines.append({
             'entityId': properties['entityId'],
@@ -225,40 +228,79 @@ def river_lines(water_lines):
     return lines
 
 
+def intersection_metres(intersection, reference_latitude):
+    """Measure a WGS84 intersection in local metres at the area's latitude."""
+    longitude_scale = METRES_PER_LATITUDE_DEGREE * math.cos(math.radians(reference_latitude))
+    scaled = transform(
+        intersection,
+        lambda coordinates: [
+            (longitude * longitude_scale, latitude * METRES_PER_LATITUDE_DEGREE)
+            for longitude, latitude in coordinates
+        ]
+    )
+    return round(scaled.length, 1)
+
+
 def choose_river_line(area, candidates):
-    """Pick a same-name line first, otherwise the line with the longest intersection."""
+    """Link only when a stored name or one crossing identifies the line to name."""
     named = [candidate for candidate in candidates if candidate['name'] and candidate['name'] == area['name']]
     if named:
-        return min(named, key=lambda candidate: (-candidate['intersection'], candidate['entityId'])), 'same name'
+        # All these ways state the area's name. Identity order keeps their link stable without measuring geometry.
+        return min(named, key=lambda candidate: candidate['entityId']), 'same name'
     if not candidates:
         return None, NO_RIVER_LINE
-    return min(
-        candidates,
-        key=lambda candidate: (-candidate['intersection'], candidate['entityId']),
-    ), 'longest intersection'
+    if len(candidates) > 1:
+        return None, AMBIGUOUS_RIVER_LINES
+    return candidates[0], 'single crossing'
 
 
 def link_rivers(water_areas, water_lines):
-    """Link each river area to a waterway line it intersects, and report the rest."""
-    areas, unconverted = river_areas(water_areas)
-    lines = river_lines(water_lines)
+    """Link unambiguous water areas; report every candidate for areas left unlinked."""
+    areas, unconverted = water_area_candidates(water_areas)
+    lines = river_line_candidates(water_lines)
     if not lines:
         return [], [*unconverted, *[
             {'entityId': area['entityId'], 'reason': NO_RIVER_LINE} for area in areas
-        ]]
+        ]], [], {'linkedByName': 0, 'linkedBySingleCrossing': 0, 'ambiguous': 0, 'unlinked': len(areas)}
     geometries = [line['geometry'] for line in lines]
     tree = STRtree(geometries)
     links = []
+    ambiguous = []
+    counts = {'linkedByName': 0, 'linkedBySingleCrossing': 0, 'ambiguous': 0, 'unlinked': 0}
     for area in areas:
         candidates = []
         for index in tree.query(area['geometry']):
             line = lines[int(index)]
             intersection = area['geometry'].intersection(line['geometry'])
             if intersection.length > 0:
-                candidates.append({**line, 'intersection': intersection.length})
+                candidates.append({
+                    **line,
+                    'intersectionMetres': intersection_metres(
+                        intersection, area['geometry'].centroid.y
+                    ),
+                })
         chosen, method = choose_river_line(area, candidates)
         if chosen is None:
             unconverted.append({'entityId': area['entityId'], 'reason': method})
+            if method == AMBIGUOUS_RIVER_LINES:
+                ambiguous.append({
+                    'entityId': area['entityId'],
+                    'name': area['name'],
+                    'candidates': sorted(
+                        [
+                            {
+                                'entityId': candidate['entityId'],
+                                'name': candidate['name'],
+                                'intersectionMetres': candidate['intersectionMetres'],
+                            }
+                            for candidate in candidates
+                        ],
+                        key=lambda candidate: candidate['entityId'],
+                    ),
+                })
+                counts['ambiguous'] += 1
+            else:
+                counts['unlinked'] += 1
             continue
         links.append({
             'entityId': area['entityId'],
@@ -266,14 +308,17 @@ def link_rivers(water_areas, water_lines):
             'method': method,
             'candidates': len(candidates),
         })
-    return links, unconverted
+        counts['linkedByName' if method == 'same name' else 'linkedBySingleCrossing'] += 1
+    return links, unconverted, ambiguous, counts
 
 
 def geometry_result(payload):
     """Return the frame geometry, river links and topology proof for one seed run."""
     sea_entity_id = payload['seaEntityId']
     rebuilt = reconcile_frame(payload['frameSources'], sea_entity_id)
-    links, unlinked_rivers = link_rivers(payload['waterAreas'], payload['waterLines'])
+    links, unlinked_rivers, ambiguous_rivers, counts = link_rivers(
+        payload['waterAreas'], payload['waterLines']
+    )
     return {
         'frame': [{
             'entityId': item['entityId'],
@@ -287,6 +332,8 @@ def geometry_result(payload):
         'frameCheck': check_frame(rebuilt, payload['frameSources']),
         'riverLinks': links,
         'unlinkedRivers': unlinked_rivers,
+        'ambiguousRivers': ambiguous_rivers,
+        'riverLinkCounts': counts,
     }
 
 

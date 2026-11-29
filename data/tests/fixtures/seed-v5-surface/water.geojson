@@ -44,7 +44,7 @@
       "properties": {"entityId": "way/12", "entityVersion": 7, "kind": "river", "osmTag": "water=river"},
       "geometry": {
         "type": "Polygon",
-        "coordinates": [[[19.012, 42.003], [19.018, 42.003], [19.018, 42.006], [19.012, 42.006], [19.012, 42.003]]]
+        "coordinates": [[[19.016, 42.003], [19.018, 42.003], [19.018, 42.006], [19.016, 42.006], [19.016, 42.003]]]
       }
     },
     {
@@ -100,6 +100,14 @@
       "type": "Feature",
       "properties": {"entityId": "way/18", "entityVersion": 13, "kind": "river", "osmTag": "waterway=river"},
       "geometry": {"type": "LineString", "coordinates": [[19.0, 42.005], [19.03, 42.005]]}
+    },
+    {
+      "type": "Feature",
+      "properties": {"entityId": "way/19", "entityVersion": 14, "kind": "lake", "osmTag": "natural=water"},
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[[19.041, 42.003], [19.05, 42.003], [19.05, 42.006], [19.041, 42.006], [19.041, 42.003]]]
+      }
     }
   ]
 }

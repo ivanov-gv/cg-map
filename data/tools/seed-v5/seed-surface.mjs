@@ -19,6 +19,7 @@ const retiredIdentity = 'derived:unassigned-water-1';
 const surfaceFile = 'surface.geojson';
 const frameKinds = ['municipality', 'context', 'sea'];
 const waterLineKinds = ['river', 'stream', 'canal', 'ditch', 'drain'];
+const riverLineKinds = ['river', 'stream', 'canal'];
 const waterAreaKinds = ['lake', 'river', 'reservoir', 'pond', 'basin', 'water'];
 const storedGreenKinds = ['park', 'garden', 'woods', 'meadow', 'grass', 'scrub', 'sports', 'cemetery', 'playground'];
 const retiredProperties = ['edges', 'neighbouringMunicipalities', 'left', 'right', 'osmWays'];
@@ -383,7 +384,7 @@ function validateLinks(features, sources, rules, {contractsDirectory, greenKinds
       requireCondition(waterAreaKinds.includes(kind) && feature.geometry.type !== 'LineString',
         `${label}: riverEntityId belongs on a water area`);
       const river = targets.get(riverEntityId);
-      requireCondition(river && river.properties.kind === 'river' && river.geometry.type === 'LineString',
+      requireCondition(river && riverLineKinds.includes(river.properties.kind) && river.geometry.type === 'LineString',
         `${label}: riverEntityId has no waterway line in ${surfaceFile}`);
     }
   }
@@ -469,7 +470,9 @@ function runGeometry(sources, python) {
   try {
     const result = JSON.parse(stdout);
     requireCondition(
-      Array.isArray(result.frame) && Array.isArray(result.riverLinks) && result.frameCheck?.status === 'passed',
+      Array.isArray(result.frame) && Array.isArray(result.riverLinks) &&
+        Array.isArray(result.ambiguousRivers) && result.riverLinkCounts &&
+        result.frameCheck?.status === 'passed',
       'geometry helper returned an incomplete result'
     );
     requireCondition(
@@ -580,6 +583,8 @@ export function seedSurfaceWithReport(
       },
       frame: geometryResult.frameCheck,
       riverLinks: geometryResult.riverLinks,
+      ambiguousRivers: geometryResult.ambiguousRivers,
+      riverLinkCounts: geometryResult.riverLinkCounts,
       unconverted,
       unconvertedByReason: reasonsByCount(unconverted),
       contractValidation,
@@ -662,12 +667,16 @@ function formatCounts(counts) {
   return Object.entries(counts).map(([name, count]) => `${name}=${count}`).join(', ') || 'none';
 }
 
-function printSummary(surfacePath, report) {
+function printSummary(surfacePath, reportPath, report) {
   console.log(`Surface written to ${surfacePath}`);
+  console.log(`Report written to ${reportPath}`);
   console.log(`Output: ${report.outputs.features} features (${formatCounts(report.outputs.byKind)})`);
   console.log(`Frame: ${report.frame.checkedPolygons} polygons, ${report.frame.sharedSegments} shared segments,` +
     ` ${report.frame.mismatchedSharedSegments.length} mismatches`);
-  console.log(`River links: ${report.riverLinks.length}`);
+  const links = report.riverLinkCounts;
+  console.log(`River areas: linkedByName=${links.linkedByName},` +
+    ` linkedBySingleCrossing=${links.linkedBySingleCrossing},` +
+    ` ambiguous=${links.ambiguous}, unlinked=${links.unlinked}`);
   console.log(`Unconverted ${report.unconverted.length}: ${formatCounts(report.unconvertedByReason)}`);
   console.log(`Contract validation: ${report.contractValidation.status}` +
     ` (${report.contractValidation.checkedFeatures} features, ${report.contractValidation.checkedLinks} links)`);
@@ -682,7 +691,7 @@ function main() {
   const sources = readSources(sourceDirectory);
   const result = seedSurfaceWithReport(sources, {contractsDirectory, python});
   const written = writeOutput(outputDirectory, result, sourceDirectory);
-  printSummary(written.surfacePath, written.report);
+  printSummary(written.surfacePath, written.reportPath, written.report);
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main();

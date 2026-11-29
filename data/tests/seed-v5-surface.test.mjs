@@ -58,7 +58,7 @@ test('merges the reviewed sources into one stored surface without retired facts'
 
   assert.ok(Array.isArray(seedSurface(sources, {contractsDirectory, python})));
   assert.deepEqual(report.outputs.byKind, {
-    canal: 1, context: 1, lake: 1, municipality: 2, park: 1,
+    canal: 1, context: 1, lake: 2, municipality: 2, park: 1,
     'protected-area': 1, river: 6, sea: 1, shade: 1, woods: 1,
   });
   const identities = features.map(feature => feature.properties.entityId);
@@ -91,21 +91,35 @@ test('frame polygons share edges and tile the reviewed frame', () => {
   assert.deepEqual(frame.mismatchedSharedSegments, []);
 });
 
-test('river areas link to same-file waterway lines and report unmatched areas', () => {
+test('a water area links a river only by a stored name or a single crossing', () => {
   const {features, report} = seedSurfaceWithReport(fixtureSources(), {contractsDirectory, python});
 
   assert.deepEqual(report.riverLinks.map(link => [link.entityId, link.riverEntityId, link.method]), [
     ['way/11', 'way/10', 'same name'],
-    ['way/12', 'way/10', 'longest intersection'],
+    ['way/19', 'way/15', 'single crossing'],
   ]);
-  assert.equal(report.riverLinks.find(link => link.entityId === 'way/12').candidates, 3);
   for (const link of report.riverLinks) {
     const area = featureById(features, link.entityId);
     assert.equal(area.properties.riverEntityId, link.riverEntityId);
     assert.equal(featureById(features, link.riverEntityId).geometry.type, 'LineString');
   }
+
+  // way/12 is crossed twice and has no name in common with either line, so the owner must decide.
+  assert.deepEqual(report.ambiguousRivers, [{
+    entityId: 'way/12',
+    name: null,
+    candidates: [
+      {entityId: 'way/10', name: 'Fixture River', intersectionMetres: 165.4},
+      {entityId: 'way/18', name: null, intersectionMetres: 165.4},
+    ],
+  }]);
+  assert.equal(Object.hasOwn(featureById(features, 'way/12').properties, 'riverEntityId'), false);
   assert.equal(Object.hasOwn(featureById(features, 'way/16').properties, 'riverEntityId'), false);
-  assert.deepEqual(report.unconvertedByReason['no intersecting river waterway line'], 1);
+  assert.deepEqual(report.riverLinkCounts, {
+    ambiguous: 1, linkedByName: 1, linkedBySingleCrossing: 1, unlinked: 2,
+  });
+  assert.deepEqual(report.unconvertedByReason['no intersecting river waterway line'], 2);
+  assert.deepEqual(report.unconvertedByReason['several intersecting river waterway lines'], 1);
   assert.deepEqual(report.unconvertedByReason['coastline line retired'], 1);
   assert.deepEqual(report.unconvertedByReason['border edge retired; shared frame edge is stored in both polygons'], 1);
 });
@@ -189,8 +203,11 @@ test('CLI writes the surface and report outside sources and refuses a sources al
       '--contracts-directory', contractsDirectory,
     ]);
     assert.match(summary, /Contract validation: passed/);
+    assert.match(summary, /River areas: linkedByName=1, linkedBySingleCrossing=1, ambiguous=1, unlinked=2/);
+    const reportPath = path.join(outputDirectory, 'seed-v5-surface-report.json');
+    assert.ok(summary.includes(`Report written to ${reportPath}`));
     const collection = JSON.parse(fs.readFileSync(path.join(outputDirectory, 'surface.geojson'), 'utf8'));
-    const report = JSON.parse(fs.readFileSync(path.join(outputDirectory, 'seed-v5-surface-report.json'), 'utf8'));
+    const report = JSON.parse(fs.readFileSync(reportPath, 'utf8'));
     assert.equal(collection.entitySchemaVersion, 1);
     assert.equal(collection.features.length, report.outputs.features);
     assert.equal(report.inputs.sources.length, 8);
