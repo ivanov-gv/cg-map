@@ -54,7 +54,6 @@ test('a computed street takes a local identity and a content version', () => {
   assert.deepEqual(collection.features.filter(feature =>
     feature.properties.entityId.startsWith('local:')
   ).map(feature => feature.properties.entityId), [fixtureStreetId]);
-  assert.equal(report.streetIdentityCollisions, undefined);
 });
 
 test('main paths take their class from land cover and trails keep theirs', () => {

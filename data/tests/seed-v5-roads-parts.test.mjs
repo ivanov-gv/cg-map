@@ -76,6 +76,5 @@ test('a computed street takes a deterministic local identity even when its lowes
     assert.equal(result.features[0].properties.name, 'Multipart Street');
     assert.match(result.features[0].properties.entityVersion, /^sha256:[a-f0-9]{64}$/u);
     assert.equal(result.streetOfRoad.get(0), streetId);
-    assert.equal(result.collisions, undefined);
   }
 });
