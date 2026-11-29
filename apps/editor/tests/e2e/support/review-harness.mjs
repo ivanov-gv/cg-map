@@ -1,7 +1,7 @@
 // Installs the review harness on a page served from the editor's own origin. It mounts only ReviewPanel with a saved
 // sketch from the fixture city; the page never loads app.js, the source bundle or a map.
 import {at} from '../fixture-city.mjs';
-import {appBaseOf, installHarness, sourceEntriesOfFixture} from './harness-support.mjs';
+import {installHarness, sourceEntriesOfFixture} from './harness-support.mjs';
 import rules from '../../fixtures/editor-layers.json' with {type: 'json'};
 
 export const savedSketch = {
@@ -62,9 +62,8 @@ function harnessDocument(baseURL, moduleURL) {
 
 // One place for every review browser test: the real component and the fixture city's sources, but no application shell.
 export async function openReviewHarness(page, appBase) {
-  const baseURL = appBaseOf(appBase);
-  await installHarness(page, {
-    baseURL,
+  const baseURL = await installHarness(page, {
+    appBase,
     pageName: 'review-harness.html',
     moduleName: 'review-harness-browser.mjs',
     mountName: 'mountReviewHarness',
