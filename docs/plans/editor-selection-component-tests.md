@@ -26,8 +26,9 @@ contracts or CI file changes, and no timeout or worker count is raised.
   now mounts the components directly from `src/map-tools/object-list.browser.test.js`.
 - `src/map-tools/object-list-view.js` is the pure seam for the heading, message and entries of the list. `app.js` and
   the viewer harness both call it, so the replacement cannot drift from the wiring it replaces.
-- `tests/e2e/support/component-harness.mjs` holds the shared served origin and fixture source conversion. The existing
-  overlay, workspace, nature, places, roads and buildings harnesses reuse it instead of copying it again.
+- `tests/e2e/support/harness-support.mjs` is the one support module: it holds the served origin, fixture source
+  conversion and component installer. The viewer harness used by workspace panels and the nature, places, roads and
+  buildings harnesses all import it, along with the shared overlapping-places fixture.
 - `tests/e2e/support/overlapping-places.mjs` supplies one synthetic co-located POI bundle to both the whole-app case and
   the component cases, so a replacement cannot pass by testing a different fixture.
 - The viewer harness's `selection` mount adds the inspector, chooser and edit/delete/apply wiring app.js gives them. It
@@ -42,6 +43,8 @@ contracts or CI file changes, and no timeout or worker count is raised.
 - Every removed case is replaced by a named test that fails on a mutation of the behavior it checked. Each mutation was
   applied alone in a disposable copy under `.build/scratch/cg-map`, rebuilt from the pinned roots when production code
   changed, run one at a time, and the copy was deleted after the failures were recorded.
+- Three mutation rows are harness-only: 5, 7 and 8. Row 5 is now paired with a production row (11) and a retained
+  whole-app assertion, so the removed stale-entry case proves that `app.js` resolves sessions too, not only the harness.
 - No new decision record: this follows the accepted layout in ADR 0040.
 
 ## History
@@ -87,6 +90,7 @@ contracts or CI file changes, and no timeout or worker count is raised.
   | viewer harness: the typed-edit guard is removed from `selectObject()`                                    | `the view list follows camera and layer changes and preserves unfinished edits`                                                                     | `object-list.browser.test.js:134`: `#status` expected `"Apply or Cancel the current edit first."`, received `"Places & points · feature 1 selected"` |
   | `app.js`: the `open-objects` handler no longer calls `objectList.focusFirst()`                           | retained `co-located POI 1 can be selected by pointer` in both projects                                                                             | `selection.spec.mjs:59`: first `Overlap 1` button expected focused, received `inactive`                                                              |
   | `app.js`: the typed-edit guard is removed from `selectObject()`                                          | retained `co-located POI 1 can be selected by pointer` in both projects                                                                             | `selection.spec.mjs:50`: `#status` expected `"Apply or Cancel the current edit first."`, received `"Places & points · feature 1 selected"`           |
+  | `app.js`: `selectObject()` uses stale `entry.feature` instead of `featureForEntry(entry, session)`       | retained `co-located POI 1 can be selected by pointer` in both projects                                                                             | `selection.spec.mjs:114`: `#selection-title` expected `"Renamed overlap"`, received `"Overlap 2"`                                                    |
 
   Assertions removed from the whole-app spec and where they are checked now:
 
@@ -106,6 +110,16 @@ contracts or CI file changes, and no timeout or worker count is raised.
   `E2E_WORKERS=2`. Declaration counts stayed unchanged: **248** tests with `E2E_PHONE=all` (17 on shards 1–8 and 16 on
   9–15) and **158** with `E2E_PHONE=tagged` (11 on shards 1–8 and 10 on 9–15), listed with `E2E_WORKERS=2` for all 15
   shards in both modes. `apps/editor/browser-jobs.json` stays at 15. (#575)
+
+- 2026-11-29: the review round merged `origin/feature/455-editor-tests` as a merge commit, resolved the harness
+  conflicts by keeping one support module, and folded `component-harness.mjs` into `harness-support.mjs`. Every harness
+  now imports that module. To close the stale-entry finding, the retained whole-app journey keeps a chooser button
+  captured before any edit, deletes one overlap, renames the other, applies, and clicks the captured handler after the
+  layer is ready; both projects then require `Renamed overlap` from the session. The production mutation in row 11 was
+  rebuilt from the pinned roots in `.build/scratch/cg-map` with `E2E_WORKERS=1`, failed at `selection.spec.mjs:114` in
+  both projects, and the copy was deleted. After the merge, `make verify PKG=apps/editor` passed **433 tests, 0
+  failures**, and every component browser test plus the selection journey passed **47 passed, 13 skipped** with
+  `E2E_WORKERS=1`; the skips are untagged mobile cases, not failures. (#575)
 
 - Limitation: the timing pair is from one shared development machine under varying load, so only its direction is
   reported; the mutation proofs show which named tests catch each behavior, not that every possible regression is

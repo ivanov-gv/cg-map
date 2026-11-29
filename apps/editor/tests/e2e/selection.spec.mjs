@@ -1,5 +1,5 @@
 import {test, expect} from '@playwright/test';
-import {browseStatus, layerButton, openObjects} from './workspace.mjs';
+import {browseStatus, deleteObject, layerButton, openObjects} from './workspace.mjs';
 import {overlapCentre, routeOverlappingPlaces} from './support/overlapping-places.mjs';
 
 // One pointer journey stays on the whole app: it proves the list, the inspector and the workspace panels are wired
@@ -26,6 +26,13 @@ async function tapOverlap(page) {
   else await canvas.click({position});
 }
 
+async function chooseObject(page, testInfo, name) {
+  const button = page.getByRole('button', {name, exact: true});
+  if (testInfo.project.use.hasTouch) await button.tap();
+  else await button.click();
+  return button;
+}
+
 test('co-located POI 1 can be selected by pointer', {tag: '@phone'}, async ({page}, testInfo) => {
   await openOverlappingPlaces(page);
   await tapOverlap(page);
@@ -33,9 +40,13 @@ test('co-located POI 1 can be selected by pointer', {tag: '@phone'}, async ({pag
   await expect(page.locator('#objects-list button')).toHaveCount(2);
   await expect(page.locator('#selection-title')).toHaveText('Select an object');
   await page.screenshot({path: testInfo.outputPath('overlapping-objects.png')});
-  const first = page.getByRole('button', {name: 'Overlap 1 · Point · feature 0', exact: true});
-  if (testInfo.project.use.hasTouch) await first.tap();
-  else await first.click();
+  // Keep the real chooser button from before any edit: its handler closes over the original entry.
+  expect(await page.evaluate(() => {
+    window.staleOverlapChoice = [...document.querySelectorAll('#objects-list button')]
+      .find(button => button.textContent === 'Overlap 2 · Point · feature 1');
+    return Boolean(window.staleOverlapChoice);
+  })).toBe(true);
+  const first = await chooseObject(page, testInfo, 'Overlap 1 · Point · feature 0');
   await expect(page.locator('#selection-title')).toHaveText('Overlap 1');
   await expect(page.locator('#selection-source')).toHaveText('places.geojson · feature 0');
   // The entry is resolved against the session, the edit opens, and the chooser gives way to the inspector.
@@ -81,6 +92,27 @@ test('co-located POI 1 can be selected by pointer', {tag: '@phone'}, async ({pag
   await expect(page.locator('#selection-title')).toHaveText('Outside view');
   await expect(page.locator('#changes-panel')).toBeVisible();
   await expect(page.locator('.inspector')).toBeVisible();
+  await page.locator('#cancel-edit').click();
+
+  // A handler captured before deletion and rename still resolves the working feature through the session.
+  await page.evaluate(coordinate => new Promise(resolve => {
+    const {map} = window.editorDebug;
+    map.once('idle', resolve);
+    map.jumpTo({center: coordinate, zoom: 18});
+  }), overlapCentre);
+  await openObjects(page);
+  await chooseObject(page, testInfo, 'Overlap 1 · Point · feature 0');
+  await deleteObject(page);
+  await openObjects(page);
+  await chooseObject(page, testInfo, 'Overlap 2 · Point · feature 1');
+  await page.locator('[name="name"]').fill('Renamed overlap');
+  await page.locator('#apply-edit').click();
+  // Apply refreshes the layer; selection only resolves once the rendered source is ready again.
+  await openObjects(page);
+  await expect(page.locator('#objects-status')).toHaveText(/of \d+ objects/);
+  await page.evaluate(() => window.staleOverlapChoice.click());
+  await expect(page.locator('#selection-title')).toHaveText('Renamed overlap');
+  await expect(page.locator('#selection-source')).toHaveText('places.geojson · feature 1');
   await page.locator('#cancel-edit').click();
 
   // With no layer the list explains itself instead of showing the last layer's objects.
