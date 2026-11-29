@@ -40,6 +40,15 @@ function featureById(features, entityId) {
   return found;
 }
 
+// A shared-rule failure is now a named report problem, not an exception. Require one exact rule hit so the check
+// cannot pass by moving the failure into another rule or by dropping it from the report.
+function assertAuditProblem(result, pattern) {
+  assert.equal(result.status, 'problems');
+  const messages = result.audit.problems.map(problem => problem.message);
+  const hits = messages.filter(message => pattern.test(message));
+  assert.equal(hits.length, 1, `expected one ${pattern} problem, got ${JSON.stringify(messages)}`);
+}
+
 function run(argumentsList) {
   try {
     return execFileSync('node', [cliPath, ...argumentsList], {
@@ -138,18 +147,20 @@ test('the shade seeder contributes a validated shade to the surface', () => {
   assert.equal(shade.geometry.type, 'MultiPolygon');
   assert.equal(shade.properties.greenAreaEntityId, 'way/1');
   assert.equal(featureById(features, 'way/1').properties.kind, 'park');
-  assert.equal(report.contractValidation.status, 'passed');
+  assert.equal(report.contractValidation.status, 'problems');
+  assertAuditProblem(report.contractValidation, /version-5 surface\.geojson feature 0: Feature\.id copies entityId$/);
   assert.equal(report.contractValidation.checkedLinks, 3);
 });
 
-test('contract validation rejects broken links, retired facts, invalid values and geometry', () => {
+test('contract validation reports broken links, retired facts, invalid values and geometry', () => {
   const sources = fixtureSources();
   const {features} = seedSurfaceWithReport(sources, {contractsDirectory, python});
   const options = {contractsDirectory, greenKinds: sources.greenKinds};
 
   const badLink = structuredClone(features);
   featureById(badLink, 'way/11').properties.riverEntityId = 'way/999';
-  assert.throws(() => validateSurfaceFeatures(badLink, sources, options), /no waterway line/);
+  assertAuditProblem(validateSurfaceFeatures(badLink, sources, options),
+    /version-5 surface\.geojson feature 13: unresolved riverEntityId way\/999 in surface\.geojson$/);
 
   const lakeLink = structuredClone(features);
   featureById(lakeLink, 'way/24').properties.riverEntityId = 'way/23';
@@ -173,27 +184,34 @@ test('contract validation rejects broken links, retired facts, invalid values an
 
   const badPosition = structuredClone(features);
   featureById(badPosition, 'way/20').properties.labelLine = [[19.04, 42.01]];
-  assert.throws(() => validateSurfaceFeatures(badPosition, sources, options), /labelLine is not a WGS84 line/);
+  assertAuditProblem(validateSurfaceFeatures(badPosition, sources, options),
+    /version-5 surface\.geojson feature 6: invalid labelLine: not a WGS84 line$/);
 
   const badLatitude = structuredClone(features);
   featureById(badLatitude, 'relation/101').properties.labelPoint = [19, 100];
-  assert.throws(() => validateSurfaceFeatures(badLatitude, sources, options), /labelPoint is not a WGS84 position/);
+  assertAuditProblem(validateSurfaceFeatures(badLatitude, sources, options),
+    /version-5 surface\.geojson feature 0: invalid labelPoint: not a WGS84 position$/);
 
   const badBoolean = structuredClone(features);
   featureById(badBoolean, 'way/1').properties.destination = 'false';
-  assert.throws(() => validateSurfaceFeatures(badBoolean, sources, options), /destination must be a boolean/);
+  assertAuditProblem(validateSurfaceFeatures(badBoolean, sources, options),
+    /version-5 surface\.geojson feature 4: invalid destination: not a boolean$/);
 
   const badInteger = structuredClone(features);
   featureById(badInteger, 'relation/101').properties.population = -1.5;
-  assert.throws(() => validateSurfaceFeatures(badInteger, sources, options), /population must be an integer/);
+  const integerProblems = validateSurfaceFeatures(badInteger, sources, options);
+  assertAuditProblem(integerProblems, /version-5 surface\.geojson feature 0: invalid population: not an integer$/);
+  assertAuditProblem(integerProblems, /version-5 surface\.geojson feature 0: invalid population: below minimum$/);
 
   const belowMinimum = structuredClone(features);
   featureById(belowMinimum, 'relation/101').properties.population = -1;
-  assert.throws(() => validateSurfaceFeatures(belowMinimum, sources, options), /population is below its contract minimum/);
+  assertAuditProblem(validateSurfaceFeatures(belowMinimum, sources, options),
+    /version-5 surface\.geojson feature 0: invalid population: below minimum$/);
 
   const badPattern = structuredClone(features);
   featureById(badPattern, 'relation/101').properties['ISO3166-2'] = 'XX';
-  assert.throws(() => validateSurfaceFeatures(badPattern, sources, options), /ISO3166-2 does not match its contract pattern/);
+  assertAuditProblem(validateSurfaceFeatures(badPattern, sources, options),
+    /version-5 surface\.geojson feature 0: invalid ISO3166-2$/);
 
   const badGeometry = structuredClone(features);
   featureById(badGeometry, 'way/10').geometry.coordinates = [];
@@ -213,7 +231,8 @@ test('CLI writes the surface and report outside sources and refuses a sources al
       '--output-directory', outputDirectory,
       '--contracts-directory', contractsDirectory,
     ]);
-    assert.match(summary, /Contract validation: passed/);
+    assert.match(summary, /Contract validation: problems \(20 features, 3 links\)/);
+    assert.match(summary, /version-5 surface\.geojson feature 0: Feature\.id copies entityId/);
     assert.match(summary, /River areas: linkedByName=1, linkedBySingleCrossing=1, ambiguous=1, unlinked=1/);
     const reportPath = path.join(outputDirectory, 'seed-v5-surface-report.json');
     assert.ok(summary.includes(`Report written to ${reportPath}`));

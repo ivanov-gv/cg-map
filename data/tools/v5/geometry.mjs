@@ -94,6 +94,28 @@ function isInsideIntegerRing([longitude, latitude], ring) {
 }
 
 // A point on any ring edge is inside (a shared outline is allowed); a point in a hole is not.
+function ringsBounds(rings) {
+  const points = rings.flat();
+  const bounds = {minX: points[0][0], maxX: points[0][0], minY: points[0][1], maxY: points[0][1]};
+  for (const [x, y] of points.slice(1)) {
+    if (x < bounds.minX) bounds.minX = x;
+    if (x > bounds.maxX) bounds.maxX = x;
+    if (y < bounds.minY) bounds.minY = y;
+    if (y > bounds.maxY) bounds.maxY = y;
+  }
+  return bounds;
+}
+
+function boundsOverlap(first, second) {
+  return !(first.maxX < second.minX || second.maxX < first.minX ||
+    first.maxY < second.minY || second.maxY < first.minY);
+}
+
+function pointInBounds(point, bounds) {
+  return point[0] >= bounds.minX && point[0] <= bounds.maxX &&
+    point[1] >= bounds.minY && point[1] <= bounds.maxY;
+}
+
 function pointInsideIntegerPolygon(point, rings) {
   if (rings.some(ring => pointOnRingEdge(point, ring))) return true;
   if (!isInsideIntegerRing(point, rings[0])) return false;
@@ -119,16 +141,85 @@ function edgesCrossProperly(firstStart, firstEnd, secondStart, secondEnd) {
     edgeSide(secondStart, secondEnd, firstStart) * edgeSide(secondStart, secondEnd, firstEnd) < 0;
 }
 
-function ringEdgesCross(firstRing, secondRing) {
-  for (let firstIndex = 0; firstIndex < firstRing.length - 1; firstIndex += 1) {
-    for (let secondIndex = 0; secondIndex < secondRing.length - 1; secondIndex += 1) {
-      if (edgesCrossProperly(
-        firstRing[firstIndex], firstRing[firstIndex + 1],
-        secondRing[secondIndex], secondRing[secondIndex + 1]
-      )) return true;
+function edgesTouch(firstStart, firstEnd, secondStart, secondEnd) {
+  return edgesCrossProperly(firstStart, firstEnd, secondStart, secondEnd) ||
+    collinearOverlap(firstStart, firstEnd, secondStart, secondEnd) ||
+    samePoint(firstStart, secondStart) || samePoint(firstStart, secondEnd) ||
+    samePoint(firstEnd, secondStart) || samePoint(firstEnd, secondEnd);
+}
+
+// Only edges whose bounding boxes meet can touch. Sweeping by the leftmost coordinate keeps a long coastline linear
+// instead of comparing every edge with every other edge; the exact comparison above still decides each candidate.
+function edgeBounds(edge) {
+  const [[startX, startY], [endX, endY]] = edge;
+  return {
+    minX: startX < endX ? startX : endX,
+    maxX: startX < endX ? endX : startX,
+    minY: startY < endY ? startY : endY,
+    maxY: startY < endY ? endY : startY
+  };
+}
+
+function indexedEdges(edges, source = 0) {
+  return edges.map((edge, index) => ({edge, index, source, ...edgeBounds(edge)}));
+}
+
+function compareIndexedEdges(first, second) {
+  if (first.minX !== second.minX) return first.minX < second.minX ? -1 : 1;
+  if (first.source !== second.source) return first.source - second.source;
+  return first.index - second.index;
+}
+
+// Visits only edges from different lists whose bounding boxes overlap. The exact predicate still decides each pair.
+function nearbyEdgePairs(firstEdges, secondEdges, visit) {
+  const indexed = [...indexedEdges(firstEdges), ...indexedEdges(secondEdges, 1)]
+    .sort(compareIndexedEdges);
+  const active = [];
+  for (const current of indexed) {
+    for (let index = active.length - 1; index >= 0; index -= 1) {
+      const previous = active[index];
+      if (previous.maxX < current.minX) {
+        active.splice(index, 1);
+        continue;
+      }
+      if (previous.source === current.source) continue;
+      if (current.minY > previous.maxY || previous.minY > current.maxY) continue;
+      if (visit(previous.edge, current.edge)) return true;
     }
+    active.push(current);
   }
   return false;
+}
+
+function ringEdgesTouch(edges) {
+  const indexed = indexedEdges(edges).sort(compareIndexedEdges);
+  const active = [];
+  for (const current of indexed) {
+    for (let index = active.length - 1; index >= 0; index -= 1) {
+      const previous = active[index];
+      if (previous.maxX < current.minX) {
+        active.splice(index, 1);
+        continue;
+      }
+      if (current.minY > previous.maxY || previous.minY > current.maxY) continue;
+      const areNeighbours = Math.abs(previous.index - current.index) === 1 ||
+        Math.min(previous.index, current.index) === 0 &&
+        Math.max(previous.index, current.index) === edges.length - 1;
+      if (areNeighbours) continue;
+      const [firstStart, firstEnd] = previous.edge;
+      const [secondStart, secondEnd] = current.edge;
+      if (edgesTouch(firstStart, firstEnd, secondStart, secondEnd)) return true;
+    }
+    active.push(current);
+  }
+  return false;
+}
+
+function ringEdgesCross(firstRing, secondRing) {
+  const firstEdges = firstRing.slice(0, -1).map((start, index) => [start, firstRing[index + 1]]);
+  const secondEdges = secondRing.slice(0, -1).map((start, index) => [start, secondRing[index + 1]]);
+  return nearbyEdgePairs(firstEdges, secondEdges, (first, second) =>
+    edgesCrossProperly(first[0], first[1], second[0], second[1]));
 }
 
 function polygonEdgesCross(firstRings, secondRings) {
@@ -160,20 +251,7 @@ const samePoint = (first, second) => first[0] === second[0] && first[1] === seco
 
 function ringValidityProblem(ring) {
   const edges = ring.slice(0, -1).map((start, index) => [start, ring[index + 1]]);
-  for (let first = 0; first < edges.length; first += 1) {
-    for (let second = first + 1; second < edges.length; second += 1) {
-      const areNeighbours = second === first + 1 || (first === 0 && second === edges.length - 1);
-      if (areNeighbours) continue;
-      const [firstStart, firstEnd] = edges[first];
-      const [secondStart, secondEnd] = edges[second];
-      if (edgesCrossProperly(firstStart, firstEnd, secondStart, secondEnd) ||
-        collinearOverlap(firstStart, firstEnd, secondStart, secondEnd) ||
-        samePoint(firstStart, secondStart) || samePoint(firstStart, secondEnd) ||
-        samePoint(firstEnd, secondStart) || samePoint(firstEnd, secondEnd)) {
-        return 'ring edges cross or touch';
-      }
-    }
-  }
+  if (ringEdgesTouch(edges)) return 'ring edges cross or touch';
   return signedRingArea(ring) === 0n ? 'ring has no area' : null;
 }
 
@@ -335,14 +413,27 @@ export function pointStrictlyInGeometry(point, geometry) {
 export function geometriesOverlap(first, second) {
   const {polygons} = scaledGeometries([first, second]);
   const [firstPolygons, secondPolygons] = polygons;
-  return firstPolygons.some(firstRings => secondPolygons.some(secondRings => {
-    const firstInsideSecond = firstRings.flat().every(point => pointInsideIntegerPolygon(point, secondRings));
-    const secondInsideFirst = secondRings.flat().every(point => pointInsideIntegerPolygon(point, firstRings));
-    return firstInsideSecond && secondInsideFirst ||
-      firstRings.flat().some(point => strictlyInsideIntegerPolygon(point, secondRings)) ||
-      secondRings.flat().some(point => strictlyInsideIntegerPolygon(point, firstRings)) ||
-      polygonEdgesCross(firstRings, secondRings);
-  }));
+  return firstPolygons.some(firstRings => {
+    const firstPoints = firstRings.flat();
+    if (firstPoints.length === 0) return false;
+    const firstBounds = ringsBounds(firstRings);
+    return secondPolygons.some(secondRings => {
+      const secondPoints = secondRings.flat();
+      if (secondPoints.length === 0) return false;
+      const secondBounds = ringsBounds(secondRings);
+      if (!boundsOverlap(firstBounds, secondBounds)) return false;
+      const firstInsideSecond = firstPoints.every(point =>
+        pointInBounds(point, secondBounds) && pointInsideIntegerPolygon(point, secondRings));
+      const secondInsideFirst = secondPoints.every(point =>
+        pointInBounds(point, firstBounds) && pointInsideIntegerPolygon(point, firstRings));
+      return firstInsideSecond && secondInsideFirst ||
+        firstPoints.some(point =>
+          pointInBounds(point, secondBounds) && strictlyInsideIntegerPolygon(point, secondRings)) ||
+        secondPoints.some(point =>
+          pointInBounds(point, firstBounds) && strictlyInsideIntegerPolygon(point, firstRings)) ||
+        polygonEdgesCross(firstRings, secondRings);
+    });
+  });
 }
 
 function collinearOverlap(firstStart, firstEnd, secondStart, secondEnd) {
@@ -373,17 +464,13 @@ export function sharedBorderProblem(first, second) {
     rings.slice(0, -1).map((start, index) => [start, rings[index + 1]]));
   const secondEdges = polygons[1].flat().flatMap(rings =>
     rings.slice(0, -1).map((start, index) => [start, rings[index + 1]]));
-  for (const firstEdge of firstEdges) {
-    for (const secondEdge of secondEdges) {
-      const overlap = collinearOverlap(firstEdge[0], firstEdge[1], secondEdge[0], secondEdge[1]);
-      if (!overlap) continue;
-      if (overlap.overlapStart !== 0n || overlap.overlapEnd !== overlap.squared) {
-        return 'shared borders are not the same line';
-      }
-      if (!sameSegment(firstEdge, secondEdge)) return 'shared borders are not the same line';
-    }
-  }
-  return null;
+  const mismatch = nearbyEdgePairs(firstEdges, secondEdges, (firstEdge, secondEdge) => {
+    const overlap = collinearOverlap(firstEdge[0], firstEdge[1], secondEdge[0], secondEdge[1]);
+    if (!overlap) return false;
+    return overlap.overlapStart !== 0n || overlap.overlapEnd !== overlap.squared ||
+      !sameSegment(firstEdge, secondEdge);
+  });
+  return mismatch ? 'shared borders are not the same line' : null;
 }
 
 // Return the elevation of the highest closed contour that covers a point, or null when none does.

@@ -9,6 +9,7 @@ import {contractsDirectoryFrom, readContract} from '../contracts.mjs';
 import {validateSourceEntities} from '../entity-identity.mjs';
 import {greenAreaLabelLines} from '../green-area-labels.mjs';
 import {seedShades, validateShadeFeatures} from './seed-shades.mjs';
+import {auditVersion5Layer} from './merged-validation.mjs';
 
 const toolDirectory = path.dirname(fileURLToPath(import.meta.url));
 const pythonScript = path.join(toolDirectory, 'surface.py');
@@ -19,10 +20,8 @@ const retiredIdentity = 'derived:unassigned-water-1';
 const surfaceFile = 'surface.geojson';
 const frameKinds = ['municipality', 'context', 'sea'];
 const waterLineKinds = ['river', 'stream', 'canal', 'ditch', 'drain'];
-const riverLineKinds = ['river', 'stream', 'canal'];
 const waterAreaKinds = ['lake', 'river', 'reservoir', 'pond', 'basin', 'water'];
 const riverAreaKinds = ['river', 'canal', 'stream'];
-const storedGreenKinds = ['park', 'garden', 'woods', 'meadow', 'grass', 'scrub', 'sports', 'cemetery', 'playground'];
 const retiredProperties = ['edges', 'neighbouringMunicipalities', 'left', 'right', 'osmWays'];
 const sourceFilenames = [
   'land.geojson',
@@ -235,11 +234,6 @@ function isPosition(value) {
     Number.isFinite(value[1]) && Math.abs(value[1]) <= 90;
 }
 
-function isPositions(value) {
-  return Array.isArray(value) && value.length >= 2 &&
-    value.every(isPosition) && new Set(value.map(String)).size === value.length;
-}
-
 function isRing(value) {
   return Array.isArray(value) && value.length >= 4 && value.every(isPosition) &&
     value[0][0] === value.at(-1)[0] && value[0][1] === value.at(-1)[1];
@@ -249,50 +243,23 @@ function isPolygonRings(value) {
   return Array.isArray(value) && value.length > 0 && value.every(isRing);
 }
 
-function validateStoredGeometry(feature) {
-  const label = feature.properties.entityId ?? 'an unnamed surface feature';
-  const {type, coordinates} = feature.geometry ?? {};
-  if (type === 'Polygon') {
-    requireCondition(isPolygonRings(coordinates), `${label}: Polygon needs closed WGS84 rings`);
-  } else if (type === 'MultiPolygon') {
-    requireCondition(
-      Array.isArray(coordinates) && coordinates.length > 0 && coordinates.every(isPolygonRings),
-      `${label}: MultiPolygon needs closed WGS84 rings`
-    );
-  } else if (type === 'LineString') {
-    requireCondition(
-      Array.isArray(coordinates) && coordinates.length >= 2 && coordinates.every(isPosition),
-      `${label}: LineString needs at least two WGS84 positions`
-    );
-  }
-}
-
-function fieldRule(surface, field) {
-  return surface.properties?.[field] ?? {};
-}
-
-// The released rule shape cannot make a property required for one kind, so data checks the
-// kind-specific rules named in the version-5 table before publishing the seed.
-function validateContractProperties(features, surface) {
-  const kinds = new Set(surface.properties.kind.enum);
-  const geometries = new Set(surface.geometries);
-  const editableKinds = new Set(surface.editableKinds);
+function validateSourceGeometry(features) {
   for (const feature of features) {
-    const properties = feature.properties;
-    const label = properties.entityId ?? 'an unnamed surface feature';
-    requireCondition(kinds.has(properties.kind), `${label}: kind ${properties.kind} is not in the contract`);
-    requireCondition(geometries.has(feature.geometry.type), `${label}: geometry type is not in the contract`);
-    if (!frameKinds.includes(properties.kind)) {
-      requireCondition(editableKinds.has(properties.kind), `${label}: kind is not editable in version 5`);
+    const label = feature.properties.entityId ?? 'an unnamed surface feature';
+    const {type, coordinates} = feature.geometry ?? {};
+    if (type === 'Polygon') {
+      requireCondition(isPolygonRings(coordinates), `${label}: Polygon needs closed WGS84 rings`);
+    } else if (type === 'MultiPolygon') {
+      requireCondition(
+        Array.isArray(coordinates) && coordinates.length > 0 && coordinates.every(isPolygonRings),
+        `${label}: MultiPolygon needs closed WGS84 rings`
+      );
+    } else if (type === 'LineString') {
+      requireCondition(
+        Array.isArray(coordinates) && coordinates.length >= 2 && coordinates.every(isPosition),
+        `${label}: LineString needs at least two WGS84 positions`
+      );
     }
-    validateFrameProperties(feature);
-    for (const field of ['name', 'osmTag']) {
-      if ((fieldRule(surface, field).requiredForKinds ?? []).includes(properties.kind)) {
-        requireCondition(typeof properties[field] === 'string' && properties[field].length > 0,
-          `${label}: ${properties.kind} requires ${field}`);
-      }
-    }
-    validatePropertyRules(feature, surface);
   }
 }
 
@@ -310,88 +277,34 @@ function validateFrameProperties(feature) {
   }
 }
 
-function validatePropertyRules(feature, surface) {
-  const properties = feature.properties;
-  const label = properties.entityId ?? 'an unnamed surface feature';
-  for (const [field, rule] of Object.entries(surface.properties)) {
-    const value = properties[field];
-    if (value === undefined) continue;
-    const allowed = rule.allowedForKinds;
-    if (allowed) {
-      requireCondition(allowed.includes(properties.kind), `${label}: ${field} is not allowed on ${properties.kind}`);
+function validateSeedSpecificFacts(features, surface) {
+  const editableKinds = new Set(surface.editableKinds);
+  for (const feature of features) {
+    validateFrameProperties(feature);
+    for (const field of ['name', 'osmTag']) {
+      if ((surface.properties?.[field]?.requiredForKinds ?? []).includes(feature.properties.kind)) {
+        requireCondition(typeof feature.properties[field] === 'string' && feature.properties[field].length > 0,
+          `${feature.properties.entityId ?? 'an unnamed surface feature'}: ${feature.properties.kind} requires ${field}`);
+      }
     }
-    if (rule.enum) requireCondition(rule.enum.includes(value), `${label}: ${field} is not in its contract enum`);
-    if (rule.type === 'position') requireCondition(isPosition(value), `${label}: ${field} is not a WGS84 position`);
-    if (rule.type === 'positions') requireCondition(isPositions(value), `${label}: ${field} is not a WGS84 line`);
-    if (rule.type === 'boolean') requireCondition(typeof value === 'boolean', `${label}: ${field} must be a boolean`);
-    if (rule.type === 'integer') requireCondition(Number.isSafeInteger(value), `${label}: ${field} must be an integer`);
-    if (typeof rule.minimum === 'number') {
-      requireCondition(typeof value === 'number' && value >= rule.minimum, `${label}: ${field} is below its contract minimum`);
-    }
-    if (typeof rule.maximum === 'number') {
-      requireCondition(typeof value === 'number' && value <= rule.maximum, `${label}: ${field} is above its contract maximum`);
-    }
-    if (typeof rule.maxLength === 'number') {
-      requireCondition(typeof value === 'string' && value.length <= rule.maxLength, `${label}: ${field} is too long`);
-    }
-    if (typeof rule.pattern === 'string') {
-      requireCondition(typeof value === 'string' && new RegExp(rule.pattern).test(value),
-        `${label}: ${field} does not match its contract pattern`);
-    }
-    if (Array.isArray(rule.forbiddenValues)) {
-      requireCondition(!rule.forbiddenValues.includes(value), `${label}: ${field} is a forbidden value`);
-    }
-  }
-  for (const [field, rule] of Object.entries(surface.properties)) {
-    const anyRule = rule.requiredWithAnyForKinds;
-    if (!anyRule?.kinds.includes(properties.kind)) continue;
-    const hasTrigger = anyRule.any.some(trigger => properties[trigger] !== undefined);
-    if (hasTrigger) {
-      requireCondition(properties[field] !== undefined, `${label}: ${anyRule.any.join(' or ')} requires ${field}`);
+    if (!frameKinds.includes(feature.properties.kind)) {
+      requireCondition(editableKinds.has(feature.properties.kind),
+        `${feature.properties.entityId ?? 'an unnamed surface feature'}: kind is not editable in version 5`);
     }
   }
 }
 
-function validateKindGeometry(features) {
-  const areaKinds = new Set([
-    ...frameKinds, ...storedGreenKinds, 'protected-area', 'shade', 'lake', 'reservoir', 'pond', 'basin', 'water',
-  ]);
-  const riverKinds = new Set(riverAreaKinds);
-  const lineKinds = new Set(['ditch', 'drain']);
+// The shared checker resolves the target. This seed's stricter policy also refuses a river link on a lake or on a
+// line, because those objects keep their own card and never claim the river's identity.
+function validateRiverLinkOwners(features) {
   for (const feature of features) {
-    const {kind, entityId} = feature.properties;
-    const label = entityId ?? 'an unnamed surface feature';
-    validateStoredGeometry(feature);
-    const isArea = ['Polygon', 'MultiPolygon'].includes(feature.geometry.type);
-    const isLine = feature.geometry.type === 'LineString';
-    if (areaKinds.has(kind)) requireCondition(isArea, `${label}: ${kind} needs an area`);
-    if (lineKinds.has(kind)) requireCondition(isLine, `${label}: ${kind} needs a LineString`);
-    if (riverKinds.has(kind)) requireCondition(isArea || isLine, `${label}: ${kind} needs an area or a line`);
+    const {kind, entityId, riverEntityId} = feature.properties;
+    if (riverEntityId === undefined) continue;
+    requireCondition(
+      riverAreaKinds.includes(kind) && ['Polygon', 'MultiPolygon'].includes(feature.geometry?.type),
+      `${entityId ?? 'an unnamed surface feature'}: riverEntityId belongs on a polygonal river area`
+    );
   }
-}
-
-function validateLinks(features, sources, rules, {contractsDirectory, greenKinds}) {
-  const targets = byIdentity(features);
-  for (const feature of features) {
-    const {kind, entityId, greenAreaEntityId, riverEntityId} = feature.properties;
-    const label = entityId ?? 'an unnamed surface feature';
-    if (greenAreaEntityId !== undefined) {
-      requireCondition(rules.greenAreaEntityId.pattern.test(greenAreaEntityId), `${label}: invalid greenAreaEntityId`);
-      const area = targets.get(greenAreaEntityId);
-      requireCondition(area && greenKinds.includes(area.properties.kind),
-        `${label}: greenAreaEntityId has no green area in ${surfaceFile}`);
-    }
-    if (riverEntityId !== undefined) {
-      requireCondition(rules.riverEntityId.pattern.test(riverEntityId), `${label}: invalid riverEntityId`);
-      requireCondition(riverAreaKinds.includes(kind) && feature.geometry.type !== 'LineString',
-        `${label}: riverEntityId belongs on a polygonal river area`);
-      const river = targets.get(riverEntityId);
-      requireCondition(river && riverLineKinds.includes(river.properties.kind) && river.geometry.type === 'LineString',
-        `${label}: riverEntityId has no waterway line in ${surfaceFile}`);
-    }
-  }
-  const shades = features.filter(feature => feature.properties.kind === 'shade');
-  validateShadeFeatures(shades, sources.land, {contractsDirectory, greenKinds});
 }
 
 function validateRetiredFacts(features) {
@@ -430,22 +343,27 @@ function validateSourceProvenance(features, sources) {
 // Every rule with a reference is a within-file link here; roads are not part of this seed.
 export function validateSurfaceFeatures(features, sources, options) {
   const {contractsDirectory, greenKinds} = options;
-  const {surface, linkRules} = loadSurfaceRules(contractsDirectory);
+  const {surface} = loadSurfaceRules(contractsDirectory);
   validateSourceEntities({type: 'FeatureCollection', entitySchemaVersion: 1, features}, {
     label: surfaceFile,
     contractsDirectory,
   });
   validateRetiredFacts(features);
-  validateKindGeometry(features);
-  validateContractProperties(features, surface);
-  validateLinks(features, sources, linkRules, {contractsDirectory, greenKinds});
+  validateSourceGeometry(features);
+  validateSeedSpecificFacts(features, surface);
+  validateRiverLinkOwners(features);
   validateSourceProvenance(features, sources);
+  const shades = features.filter(feature => feature.properties.kind === 'shade');
+  validateShadeFeatures(shades, sources.land, {contractsDirectory, greenKinds});
+  const audit = auditVersion5Layer(surfaceFile, {type: 'FeatureCollection', entitySchemaVersion: 1, features},
+    contractsDirectory);
   return {
-    status: 'passed',
+    status: audit.problems.length === 0 ? 'passed' : 'problems',
     checkedFeatures: features.length,
     checkedLinks: features.filter(feature =>
       feature.properties.greenAreaEntityId || feature.properties.riverEntityId).length,
     rules: 'editor-layers.json bundleRules.5 surface.geojson, source identity and shade containment',
+    audit,
   };
 }
 
@@ -682,6 +600,7 @@ function printSummary(surfacePath, reportPath, report) {
   console.log(`Unconverted ${report.unconverted.length}: ${formatCounts(report.unconvertedByReason)}`);
   console.log(`Contract validation: ${report.contractValidation.status}` +
     ` (${report.contractValidation.checkedFeatures} features, ${report.contractValidation.checkedLinks} links)`);
+  for (const problem of report.contractValidation.audit.problems) console.log(`  ${problem.message}`);
 }
 
 function main() {

@@ -1,5 +1,14 @@
-// The four merged seeders and the version-5 file checker use one layer validator. This wrapper keeps the seeders'
-// options while the implementation lives with the other pending file checks.
-import {validateV5Layer as validateVersion5Layer} from '../v5/checks.mjs';
+import {checkVersion5Layer} from '../v5/checks.mjs';
 
-export const validateV5Layer = validateVersion5Layer;
+export {validateV5Layer} from '../v5/checks.mjs';
+
+// A seeder keeps every produced fact. A shared-rule failure is recorded in the seed report; the checks CLI stays the
+// gate that decides whether a version-5 file set is publishable.
+export function auditVersion5Layer(filename, collection, contractsDirectory, options = {}) {
+  const problems = checkVersion5Layer(filename, collection, contractsDirectory, options);
+  return {
+    status: problems.length ? 'problems' : 'passed',
+    rules: problems,
+    problems: problems.map(message => ({filename, message}))
+  };
+}
