@@ -3,7 +3,13 @@
 // the actual style layers on the map at runtime, so a style change cannot leave an edit without its public look.
 // A file absent from this table has no public vector layer: its inspection layer draws it while it is being edited.
 import {isValidCoordinate} from '../geometry/geometry-validation.js';
-import {frameKinds, greenAreaKinds, waterAreaKinds, waterLineKinds} from '../layers/shared/surface-edits.js';
+import {
+  frameKinds,
+  greenAreaKinds,
+  surfaceGeometryRole,
+  waterAreaKinds,
+  waterLineKindsWithoutPerKindRules
+} from '../layers/shared/surface-edits.js';
 
 const surfaceFile = 'surface.geojson';
 const labelFrameKinds = frameKinds.filter(kind => kind !== 'sea');
@@ -31,21 +37,24 @@ const sourceLayersByFile = {
 // One surface file feeds several source layers. The kind decides which public layer draws it, and only the selection
 // code filters kinds by the active layer. The pinned core has no shades or settlement-label layer; keeping their source
 // layer names in this table lets a core that publishes them draw the stored facts without another editor mapping.
-const surfaceKindsBySourceLayer = {
-  land: [...greenAreaKinds, 'context'],
-  protected_areas: ['protected-area'],
-  shades: ['shade'],
-  // Municipalities are a stored frame polygon, not green land cover: the public water fill draws their outline.
-  // A river can be an area or a waterway line; the feature filter below keeps each shape on its own public layer.
-  water: [...waterAreaKinds, 'river', 'municipality', 'sea'],
-  surface_labels: labelFrameKinds,
-  poi_labels: ['lake']
-};
-// The water fill and the waterways share one archive source layer, so the published layer ID separates the area kinds
-// from the line kinds. A river polygon must never reach the water fill, nor a lake the river stroke.
-const surfaceKindsByPublishedLayer = {
-  rivers: waterLineKinds
-};
+function surfaceKindsBySourceLayer(rules) {
+  const geometryKinds = Object.keys(rules?.layers?.[surfaceFile]?.geometriesForKinds ?? {});
+  return {
+    land: [...greenAreaKinds, 'context'],
+    protected_areas: ['protected-area'],
+    shades: ['shade'],
+    // Municipalities are a stored frame polygon, not green land cover: the public water fill draws their outline.
+    water: [...waterAreaKinds, ...geometryKinds, 'municipality', 'sea'],
+    surface_labels: labelFrameKinds,
+    poi_labels: ['lake']
+  };
+}
+
+function surfaceKindsByPublishedLayer(rules) {
+  const geometryKinds = Object.keys(rules?.layers?.[surfaceFile]?.geometriesForKinds ?? {});
+  return {rivers: [...geometryKinds, ...waterLineKindsWithoutPerKindRules]};
+}
+
 const storedGeometryBySourceLayer = {
   green_area_labels: 'labelLine',
   surface_labels: 'labelPoint',
@@ -105,22 +114,22 @@ export function buildingPreviewFeatures(publishedLayer, features) {
   });
 }
 
-const isAreaShape = geometry => ['Polygon', 'MultiPolygon'].includes(geometry?.type);
-
 // A label is stored on the object, not derived into its own file. Give the public symbol layer that stored geometry, so
 // a moved label point or line is drawn where the source says it is. Every other layer draws the object's own geometry.
-export function surfacePreviewFeatures(publishedLayer, features) {
+export function surfacePreviewFeatures(publishedLayer, features, rules) {
   const sourceLayer = publishedLayer['source-layer'];
-  const kinds = surfaceKindsByPublishedLayer[publishedLayer.id] ?? surfaceKindsBySourceLayer[sourceLayer];
+  const kindsByPublishedLayer = surfaceKindsByPublishedLayer(rules);
+  const kindsBySourceLayer = surfaceKindsBySourceLayer(rules);
+  const kinds = kindsByPublishedLayer[publishedLayer.id] ?? kindsBySourceLayer[sourceLayer];
+  const geometryKinds = rules?.layers?.[surfaceFile]?.geometriesForKinds ?? {};
   const drawn = kinds
     ? features.filter(feature => {
         const {kind} = feature.properties;
         if (!kinds.includes(kind)) return false;
-        // A river can be a waterway line or a water area; the published layer decides which shape it draws.
-        if (kind !== 'river') return true;
-        const riverIsArea = isAreaShape(feature.geometry);
-        if (publishedLayer.id === 'rivers') return !riverIsArea;
-        if (sourceLayer === 'water') return riverIsArea;
+        if (!geometryKinds[kind]) return true;
+        const role = surfaceGeometryRole(kind, feature.geometry, rules);
+        if (publishedLayer.id === 'rivers') return role === 'line';
+        if (sourceLayer === 'water') return role === 'area';
         return true;
       })
     : features;

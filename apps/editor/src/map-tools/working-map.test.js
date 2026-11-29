@@ -1,8 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import path from 'node:path';
 import {mapStyle, parseVisibilityConfig} from '@ivanov-gv/map-core';
 import {installInspectionLayers} from '../source-data/inspection-layers.js';
+import {pinnedContractsRoot} from '../../tests/pinned-contracts.mjs';
+import {rulesForBundleVersion} from '../layers/shared/layer-rules.js';
 import {basemapLayersFromStyle, previewLayersFromStyle, surfacePreviewFeatures} from './basemap-layers.js';
 import {WorkingMap, hiddenLayerFilter, previewLayers} from './working-map.js';
 
@@ -13,6 +16,8 @@ const visibilityConfig = parseVisibilityConfig(
 // files and keeps ridges view-only until #490. It is the source of the file, operation and property list below, never
 // a fixture of the cartography under test.
 const editorRules = JSON.parse(fs.readFileSync(new URL('../../tests/fixtures/editor-layers.json', import.meta.url)));
+const contracts = JSON.parse(fs.readFileSync(path.join(pinnedContractsRoot, 'editor-layers.json'), 'utf8'));
+const version5Rules = rulesForBundleVersion(contracts, 5);
 const publishedStyle = mapStyle('pmtiles://fixture', 'https://example.test/');
 // The same derivation the runtime uses: one fact about which source layer draws a file, no second table to drift.
 const publishedLayersByFile = basemapLayersFromStyle(publishedStyle.layers);
@@ -205,7 +210,9 @@ test('a version 5 surface gets one source per published layer, each drawn from t
     map,
     visibilityConfig,
     publishedPlaces: [],
-    previewFeaturesByFile: new Map([['surface.geojson', surfacePreviewFeatures]])
+    previewFeaturesByFile: new Map([
+      ['surface.geojson', (layer, features) => surfacePreviewFeatures(layer, features, version5Rules)]
+    ])
   });
   const park = {
     type: 'Feature',

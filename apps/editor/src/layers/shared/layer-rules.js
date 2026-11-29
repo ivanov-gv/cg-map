@@ -5,11 +5,20 @@ import {derivedGeometryProblem, geometryProblem, isValidCoordinate} from '../../
 // importer stays the final authority.
 const placesFile = 'places.geojson';
 const stopsFile = 'transport-stops.geojson';
+const version5SurfaceFile = 'surface.geojson';
 // Version 1 rules lack typed values and limited kinds. The editor still reads them with an older reviewed bundle.
 const supportedRulesVersions = [1, 2];
 const placeIdentityFields = ['id', 'source'];
 const newFeatureFields = ['type', 'properties', 'geometry'];
 const isSameJSON = (first, second) => JSON.stringify(first) === JSON.stringify(second);
+
+function isNonEmptyPlainObject(value) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value) && Object.keys(value).length > 0;
+}
+
+function requireVersion5SurfaceRule(hasRule, keyPath, requirement = '') {
+  if (!hasRule) throw new Error(`Version 5 editing rules must include ${requirement}${keyPath}.`);
+}
 
 // Reads the pinned editor-layers contract. A file without rules could never be exported, so fail at startup.
 export function validateLayerRules(rules, sourceFiles) {
@@ -20,6 +29,30 @@ export function validateLayerRules(rules, sourceFiles) {
   return rules;
 }
 
+// Reject incomplete rules before per-feature checks could mistake them for no restrictions.
+function validateVersion5SurfaceRules(rules) {
+  const surfaceRule = rules.layers?.[version5SurfaceFile];
+  const geometriesForKinds = surfaceRule?.geometriesForKinds;
+  const riverEntityRule = surfaceRule?.properties?.riverEntityId;
+  const hasAllowedGeometryRole =
+    typeof riverEntityRule?.allowedGeometryRole === 'string' && riverEntityRule.allowedGeometryRole.length > 0;
+
+  requireVersion5SurfaceRule(
+    isNonEmptyPlainObject(geometriesForKinds),
+    `${version5SurfaceFile}.geometriesForKinds`,
+    'a non-empty '
+  );
+  requireVersion5SurfaceRule(
+    hasAllowedGeometryRole,
+    `${version5SurfaceFile}.properties.riverEntityId.allowedGeometryRole`
+  );
+  requireVersion5SurfaceRule(
+    isNonEmptyPlainObject(riverEntityRule?.referenceKinds),
+    `${version5SurfaceFile}.properties.riverEntityId.referenceKinds`,
+    'a non-empty '
+  );
+}
+
 // The top-level set is frozen for released bundles. Version 5 has its own complete set; no released-only field or
 // filename may leak into it. The rule format version inside that set stays 2.
 export function rulesForBundleVersion(allRules, bundleVersion) {
@@ -27,6 +60,7 @@ export function rulesForBundleVersion(allRules, bundleVersion) {
   if (bundleVersion <= 4) return {...allRules, bundleVersion};
   const selected = allRules?.bundleRules?.[String(bundleVersion)];
   if (!selected) throw new Error(`Editing rules do not cover bundle version ${bundleVersion}.`);
+  if (bundleVersion === 5) validateVersion5SurfaceRules(selected);
   return {...selected, bundleVersion};
 }
 

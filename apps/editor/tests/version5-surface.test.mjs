@@ -31,6 +31,8 @@ import {
 registerVersion5Behaviors();
 
 const surfaceFile = 'surface.geojson';
+const contracts = JSON.parse(readFileSync(path.join(pinnedContractsRoot, 'editor-layers.json'), 'utf8'));
+const editingRules = rulesForBundleVersion(contracts, 5);
 const ring = (west, south, east, north) => [
   [west, south],
   [east, south],
@@ -43,6 +45,7 @@ const feature = (properties, geometry) => ({type: 'Feature', properties, geometr
 const entry = (key, properties, geometry) => ({filename: surfaceFile, key, feature: feature(properties, geometry)});
 const area = entry('0', {kind: 'park', entityId: 'way/50'}, {type: 'Polygon', coordinates: [square]});
 const contextOf = (...entries) => ({entriesOf: () => entries});
+const contextWithRules = (...entries) => ({...contextOf(...entries), rules: editingRules});
 const resultOf = (after, entries, key, baseEntries = entries) =>
   surfaceResultProblemForEdits(
     {baseEntries: () => baseEntries},
@@ -52,14 +55,14 @@ const resultOf = (after, entries, key, baseEntries = entries) =>
 const rounded = value =>
   Array.isArray(value[0]) ? value.map(point => point.map(coordinate => Number(coordinate.toFixed(10)))) : value;
 
-function editOf(current, entries = [current], {unapplied = false, typedFeature = null} = {}) {
+function editOf(current, entries = [current], {unapplied = false, typedFeature = null, rules} = {}) {
   const properties = [];
   const problems = [];
   let replaced = null;
   let started = null;
   return {
     key: current.key,
-    context: {...contextOf(...entries), startNew: specification => (started = specification)},
+    context: {...contextOf(...entries), rules, startNew: specification => (started = specification)},
     typedFeature: () => typedFeature?.() ?? current.feature,
     setProperties: values => properties.push(values),
     showProblem: message => problems.push(message),
@@ -283,20 +286,33 @@ test('kind and geometry are one decision, and a river link names a waterway in t
     coordinates: [square]
   });
   const lake = entry('0', {kind: 'lake'}, {type: 'Polygon', coordinates: [square]});
-  const context = contextOf(area, lake, river, riverPolygon);
+  const context = contextWithRules(area, lake, river, riverPolygon);
 
   assert.match(surfaceKindProblem({feature: {...area.feature, properties: {...area.feature.properties, kind: 'municipality'}}, before: area.feature}, context), /cannot be changed/);
   assert.match(surfaceKindProblem({feature: {...area.feature, geometry: river.feature.geometry}, before: area.feature}, context), /park needs an area/);
-  assert.match(surfaceKindProblem({feature: {...lake.feature, properties: {...lake.feature.properties, riverEntityId: 'way/99'}}}, context), /name a waterway/);
-  assert.match(surfaceKindProblem({feature: {...lake.feature, properties: {...lake.feature.properties, riverEntityId: 'way/62'}}}, context), /name a waterway/);
-  assert.equal(
+  assert.match(
     surfaceKindProblem({feature: {...lake.feature, properties: {...lake.feature.properties, riverEntityId: 'way/61'}}}, context),
+    /not allowed for lake/
+  );
+  assert.match(
+    surfaceKindProblem({feature: {...riverPolygon.feature, properties: {...riverPolygon.feature.properties, riverEntityId: 'way/99'}}}, context),
+    /name a waterway/
+  );
+  assert.match(
+    surfaceKindProblem({feature: {...riverPolygon.feature, properties: {...riverPolygon.feature.properties, riverEntityId: 'way/62'}}}, context),
+    /name a waterway/
+  );
+  assert.equal(
+    surfaceKindProblem({feature: {...riverPolygon.feature, properties: {...riverPolygon.feature.properties, riverEntityId: 'way/61'}}}, context),
     null
   );
 
-  const linked = {...lake, feature: {...lake.feature, properties: {...lake.feature.properties, riverEntityId: 'way/61'}}};
+  const linked = {
+    ...riverPolygon,
+    feature: {...riverPolygon.feature, properties: {...riverPolygon.feature.properties, riverEntityId: 'way/61'}}
+  };
   assert.equal(linkedSelection(linked, context), river);
-  assert.equal(linkedSelection(lake, context), lake);
+  assert.equal(linkedSelection(riverPolygon, context), riverPolygon);
 });
 
 test('a river area is a water area and may link a river line by riverEntityId', () => {
@@ -312,7 +328,7 @@ test('a river area is a water area and may link a river line by riverEntityId', 
     type: 'MultiPolygon',
     coordinates: [[square]]
   });
-  const context = contextOf(riverLine, riverArea, riverAreaMulti);
+  const context = contextWithRules(riverLine, riverArea, riverAreaMulti);
 
   assert.equal(surfaceKindProblem({key: riverArea.key, feature: riverArea.feature}, context), null);
   assert.equal(surfaceKindProblem({key: riverAreaMulti.key, feature: riverAreaMulti.feature}, context), null);
@@ -346,7 +362,7 @@ test('the water form picks a waterway and the reference field has a control', ()
 
   withDocument(body => {
     const behavior = version5SurfaceBehaviorsByLayer.water[surfaceFile];
-    const edit = editOf(lake, [lake, river, riverArea]);
+    const edit = editOf(riverArea, [riverArea, river, lake], {rules: editingRules});
     const control = behavior.controls(edit).riverEntityId('');
     const input = control.children.find(({tagName}) => tagName === 'INPUT');
     const buttons = control.children.filter(({tagName}) => tagName === 'BUTTON');
@@ -515,23 +531,22 @@ test('a version 5 surface preview is owned by its behavior and hands the whole f
   });
   const river = entry('4', {kind: 'river'}, {type: 'LineString', coordinates: [[19, 42], [19.1, 42.1]]});
   const features = [area, municipality, lake, labelled, river].map(({feature}) => feature);
-  const land = surfacePreviewFeatures({id: 'land', 'source-layer': 'land'}, features);
+  const land = surfacePreviewFeatures({id: 'land', 'source-layer': 'land'}, features, editingRules);
   assert.deepEqual(land.map(({properties}) => properties.kind), ['park', 'park'], 'land takes green cover only');
-  const water = surfacePreviewFeatures({id: 'water', 'source-layer': 'water'}, features);
+  const water = surfacePreviewFeatures({id: 'water', 'source-layer': 'water'}, features, editingRules);
   assert.deepEqual(water.map(({properties}) => properties.kind), ['municipality', 'lake']);
-  const rivers = surfacePreviewFeatures({id: 'rivers', 'source-layer': 'water'}, features);
+  const rivers = surfacePreviewFeatures({id: 'rivers', 'source-layer': 'water'}, features, editingRules);
   assert.deepEqual(rivers, [river.feature], 'the published river layer takes waterway lines, not water areas');
-  const labels = surfacePreviewFeatures({id: 'surface_labels', 'source-layer': 'surface_labels'}, features);
+  const labels = surfacePreviewFeatures({id: 'surface_labels', 'source-layer': 'surface_labels'}, features, editingRules);
   assert.deepEqual(labels.map(({geometry}) => geometry.coordinates), [municipality.feature.properties.labelPoint]);
-  const icons = surfacePreviewFeatures({'source-layer': 'poi_labels'}, features);
+  const icons = surfacePreviewFeatures({'source-layer': 'poi_labels'}, features, editingRules);
   assert.deepEqual(icons.map(({geometry}) => geometry.coordinates), [lake.feature.properties.iconPoint]);
-  const parkNames = surfacePreviewFeatures({'source-layer': 'green_area_labels'}, features);
+  const parkNames = surfacePreviewFeatures({'source-layer': 'green_area_labels'}, features, editingRules);
   assert.deepEqual(parkNames.map(({geometry}) => geometry.coordinates), [labelled.feature.properties.labelLine]);
 });
 
 test('version 5 uses its own layer kinds, draw choices and behavior', () => {
-  const contracts = JSON.parse(readFileSync(path.join(pinnedContractsRoot, 'editor-layers.json'), 'utf8'));
-  const version5 = rulesForBundleVersion(contracts, 5);
+  const version5 = editingRules;
   const released = rulesForBundleVersion(contracts, 3);
   const layers5 = availableLayers(bundleFilesByVersion[5], 5);
   assert.equal(layers5.find(({id}) => id === 'addresses'), undefined);

@@ -31,7 +31,7 @@ import {kindLabel, objectName} from './object-names.js';
 //   problem(change, context)                    why Apply must refuse it, or null
 //   resultProblem(edits, context)               why the file Apply would leave is inconsistent, or null
 //   previewEntries(filename, context)           the whole working file to draw when a behavior owns a shared file, or null
-//   previewFeatures(filename, layer, features)  the features one published layer draws from that file, or null
+//   previewFeatures(layer, features, rules)     the features one published layer draws from that file, or null
 //   storedPositions(entries)                    guide geometry for owner-set positions stored on those entries
 //   companionEdits(change, context)             edits of linked files that belong to it, [{filename, key, after}]
 //   record({key, feature}, context)             keeps the object somewhere else than in a source file

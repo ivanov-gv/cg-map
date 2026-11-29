@@ -1076,7 +1076,9 @@ function installMapLayers(visibilityConfig, placePolicy) {
   const previewFeaturesByFile = new Map();
   for (const filename of sources.keys()) {
     const behavior = behaviorOf(filename, null, bundleVersion);
-    if (behavior.previewFeatures) previewFeaturesByFile.set(filename, behavior.previewFeatures);
+    if (behavior.previewFeatures) {
+      previewFeaturesByFile.set(filename, (layer, features) => behavior.previewFeatures(layer, features, rules));
+    }
   }
   installPlaces(map, publishedPlaces, placeVisibility);
   workingMap = new WorkingMap({

@@ -86,6 +86,11 @@ test('the active contract rules refuse a placeholder house number', () => {
   assert.match(problem, /placeholder/);
 });
 
+test('the active contract rules accept grandstand buildings', () => {
+  const problem = behavior().problem({feature: buildingOf({building: 'grandstand'})}, contextOf());
+  assert.equal(problem, null);
+});
+
 test('the active contract rules refuse a bearing outside the stored range', () => {
   const allowed = behavior().problem({feature: buildingOf({labelBearing: 359.9})}, contextOf());
   assert.equal(allowed, null);

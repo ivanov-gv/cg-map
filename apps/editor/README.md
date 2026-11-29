@@ -24,9 +24,12 @@ water, waterways, shades, protected areas and the border frame in `surface.geojs
 `relief.geojson`, and holds the representative network in `transit-network.json`. The producer still emits version 3, so
 versions 4 and 5 are read only when one is published. It verifies the manifest version, filenames, byte sizes, SHA-256
 and feature counts before enabling source modes. Hashes bind revision-local indices; they are not invented upstream IDs.
-Selecting a feature reads full source geometry/properties, never simplified tiles. Unknown properties, provenance and
-any source feature ID are displayed unchanged. Source files are never written. Hashing needs a secure context, so
-anything but `localhost` must use HTTPS.
+Before editing version 5, the Editor requires non-empty `surface.geojson.geometriesForKinds`, plus
+`surface.geojson.properties.riverEntityId.allowedGeometryRole` and
+`surface.geojson.properties.riverEntityId.referenceKinds`; missing rules are shown as load errors. Selecting a feature
+reads full source geometry/properties, never simplified tiles. Unknown properties, provenance and any source feature ID
+are displayed unchanged. Source files are never written. Hashing needs a secure context, so anything but `localhost`
+must use HTTPS.
 
 The map fills the window. Layers, Tools and Changes open panels over it; on narrow windows they are in the bottom bar.
 The current-layer button also opens Layers. Select an object to open the inspector, on the right or as a bottom sheet.
@@ -106,10 +109,10 @@ What the layers do beyond shape and fields:
   stored, never a scaled copy. The drawn ring is stored as a `MultiPolygon`, and its whole filled area, not just its
   corners, must stay inside the area including around holes: a shade may not cover a courtyard the hole cuts out.
   Shrinking, deleting or retyping the area with its shade still linked is refused. Apply or Cancel the parent before
-  drawing its shade, so drawing never discards an open edit. A water area picks its `riverEntityId` from the waterway
-  lines of the same file; a river polygon is not offered, the optional link can be cleared, a link to an area or a
-  missing waterway is refused, and the card of a linked lake opens its waterway. Kind and geometry are one decision: a
-  frame kind cannot be invented by retyping, and fields allowed only for the old kind are rechecked after a retype.
+  drawing its shade, so drawing never discards an open edit. River, canal and stream areas pick their `riverEntityId`
+  from river, stream or canal lines in the same file; the contract's per-kind geometry roles decide which shapes the
+  preview draws, and a missing or non-line target is refused. Kind and geometry are one decision: a frame kind cannot be
+  invented by retyping, and fields allowed only for the old kind are rechecked after a retype.
 - **Stored positions:** `labelPoint`, `labelLine` and `iconPoint` are drawn where the source stores them in version 5.
   Each has its own Move tool; a label line keeps its distinct points and order as it shifts. Coordinates must be WGS84,
   a lake icon must stay in its lake, and a new lake POI can place its still-unset icon as soon as the form says so. They
@@ -123,7 +126,7 @@ What the layers do beyond shape and fields:
   fills from a device or a check field. A summit that is a POI keeps its `poiKind`, `iconPoint`, business tags and
   street link. Its `ele` must stay above every closed contour around it, and the refusal names the highest one; moving a
   contour is checked against every summit in the file. Canyon rims are in `canyon-rims.geojson`: a rim picks its
-  `riverEntityId` from river, stream and canal lines in `surface.geojson`, and neither a river name nor a measured
+  `riverEntityId` from contract-approved waterway lines in `surface.geojson`, and neither a river name nor a measured
   length is stored on it. Retired terrain indexes, DEM and check fields are refused rather than carried into a
   changeset.
 - **Settlements & borders:** a settlement says its type and opens its area, or draws one. A border changes both sides at
@@ -150,27 +153,29 @@ From the field; choosing one opens its layer, over satellite for a sketch, and A
 
 ## Editing
 
-`packages/contracts/editor-layers.json`, pinned at 0.3.0 for tests and releases, says what each file allows, including
+`packages/contracts/editor-layers.json`, pinned at 0.3.1 for tests and releases, says what each file allows, including
 `addOnly` provenance fields for bridge and railway outlines. The top-level rules serve bundle versions 1–4; a verified
 version 5 selects `bundleRules["5"]` instead, with its rule format still at 2. The editor checks its per-kind keys
-(`requiredForKinds`, `allowedForKinds`, `requiredWithAny` and `requiredWithAnyForKinds`), exclusive numeric limits,
-distinct `position`/`positions` values, and rechecks kind-scoped fields after a retype. It never applies a released-only
-field to version 5. A frame kind of `surface.geojson` allows its stored geometry and only the properties its
-`limitedKinds` list. What a layer adds to the rules is its behavior in
-[layer-behaviors.js](src/layers/shared/layer-behaviors.js) and the modules that register one. Nothing is recorded until
-Apply, which validates the resulting file with the same rules as the importer; Delete, an imported changeset, Undo and
-Redo use the same check before writing anything. One Apply is one step, which can change several files of the layer and
-is undone as a whole. After Apply the map shows the result at once, Changes counts it, and a toast offers Undo.
-Importing a reviewed changeset is the one exception to "only the active layer", because it names its own files: it is
-registered in every affected layer's history and taken back as one step, so taking it back cannot leave a shade without
-its area. Version 5 roads are judged as one resulting file too: every street link, road end and turn-rule link must name
-an object in that file, a junction must stay where its roads end, and the retired level and green-area fields are
-refused. Version 5 settlement, relief, rim and stop steps are judged as whole resulting files too: an area must name a
-settlement that still exists, a settlement has at most one area, a rim must name a waterway that still exists, every
-summit must stay above its enclosing contours even when only a contour or the summit itself moved, and a `stopId` is
-unique in its file. Those two limits also reject an imported changeset that would break them, naming the conflicting
-features. The retired copied and derived fields of those files are refused rather than stripped. Version 5 routes keep
-the released card and display, but derive neither a headsign from a stop name nor the retired `stops.lines` field.
+(`requiredForKinds`, `allowedForKinds`, `requiredWithAny` and `requiredWithAnyForKinds`), plus `geometriesForKinds`,
+`allowedGeometryRole` and `referenceKinds` for surface water geometry and `riverEntityId` links. Building values such as
+`grandstand` also come from the contract. The editor checks exclusive numeric limits, distinct `position`/`positions`
+values, and rechecks kind-scoped fields after a retype. It never applies a released-only field to version 5. A frame
+kind of `surface.geojson` allows its stored geometry and only the properties its `limitedKinds` list. What a layer adds
+to the rules is its behavior in [layer-behaviors.js](src/layers/shared/layer-behaviors.js) and the modules that register
+one. Nothing is recorded until Apply, which validates the resulting file with the same rules as the importer; Delete, an
+imported changeset, Undo and Redo use the same check before writing anything. One Apply is one step, which can change
+several files of the layer and is undone as a whole. After Apply the map shows the result at once, Changes counts it,
+and a toast offers Undo. Importing a reviewed changeset is the one exception to "only the active layer", because it
+names its own files: it is registered in every affected layer's history and taken back as one step, so taking it back
+cannot leave a shade without its area. Version 5 roads are judged as one resulting file too: every street link, road end
+and turn-rule link must name an object in that file, a junction must stay where its roads end, and the retired level and
+green-area fields are refused. Version 5 settlement, relief, rim and stop steps are judged as whole resulting files too:
+an area must name a settlement that still exists, a settlement has at most one area, a rim must name a waterway that
+still exists, every summit must stay above its enclosing contours even when only a contour or the summit itself moved,
+and a `stopId` is unique in its file. Those two limits also reject an imported changeset that would break them, naming
+the conflicting features. The retired copied and derived fields of those files are refused rather than stripped. Version
+5 routes keep the released card and display, but derive neither a headsign from a stop name nor the retired
+`stops.lines` field.
 
 A property whose rule lists its values is picked from a list, and so is a small range of whole numbers. A free one that
 usually says the same things, such as floors, road numbers or the streets around, offers those with Other…
