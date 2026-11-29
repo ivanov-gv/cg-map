@@ -14,6 +14,40 @@ IDs/names/categories/levels, provenance, and the recorded release checksum. It i
 guarantee that business listings are current. make -C data check-topology adds the Shapely-backed municipality,
 shared-edge and settlement checks; make verify PKG=data and make -C data verify run both groups.
 
+## One-time version-5 seeders
+
+Before the version-5 switch (#572), a seeder reads today's `data/sources` and writes only a scratch directory. It never
+edits `data/sources`, the bundle version, `check-data` or root `tests/`. Run a seeder once per source shape, review its
+counts and output, and leave the scratch file out of Git.
+
+Seed `roads.geojson` from the repository root with:
+
+```sh
+node data/tools/seed-v5/roads.mjs .build/scratch/v5-roads --contracts-directory packages/contracts
+```
+
+`roads.mjs` reads `roads.geojson`, `road-nodes.geojson`, `turn-restrictions.json`, `land.geojson` and `provenance.json`.
+It groups connected same-named road ways into street objects, links each road to its street, moves stated levels and
+crossing/signal facts to junction Points, splits roads at interior road nodes, and turns restrictions into Points whose
+links all resolve in the same file. `pathClass` comes from the stored class and `greenAreaTest` with the provenance
+green kinds. A computed street takes `local:<uuid>`: UUID version 5 from the fixed namespace in
+`data/tools/seed-v5/roads-shared.mjs` and the connected group's lowest way entity ID, so a re-seed reproduces the
+identity; it also takes a `sha256:` content version. A junction without a published node version also takes a content
+version. Neither merges upstream ways into one entity.
+
+The CLI writes `roads-seed-report.json` beside `roads.geojson`. It prints and records every road node it cannot convert,
+with entity ID, kind, position, reason and every stored fact the version-5 file would lose. It also names every stored
+value outside the version-5 contract (entity, field and value). Nothing nearby is guessed or substituted. A link names
+one `entityId` and resolves to every part carrying it, so a split road still satisfies a rule when any part reaches the
+junction: `from`/`to` ends at the via junction and via ways form one chain. File order never picks a part. The nodes
+that still have no road vertex or conflicting road levels stay in the report until the source owner answers #515.
+
+The CLI validates the result against `bundleRules["5"].layers["roads.geojson"]` in
+`packages/contracts/editor-layers.json` before writing one canonical `roads.geojson`. Focused fixture tests live in
+`data/tests/seed-v5-roads.test.mjs` and `data/tests/seed-v5-roads-parts.test.mjs`; `make verify PKG=data` runs them with
+the rest of data's checks. `--sources-directory` is for a reviewed fixture run only, never to redirect a seed into
+`data/sources`.
+
 ## Relief sources
 
 Five vectors are derived from local Copernicus DEM GLO-30 tiles, the reviewed OSM PBF, and the reviewed

@@ -8,8 +8,11 @@ generation, and reviewed releases.
 | sources/           | Editable geometry, derived relief vectors, places, levels, provenance, and metadata |
 | imagery/podgorica/ | Bundled satellite sample with its own provenance                                    |
 | artifacts/         | Reviewed content-addressed archive and release.json                                 |
-| tools/             | Extraction, validation, tiling, packaging, release metadata                         |
+| tools/             | Extraction, validation, tiling, packaging, release metadata and one-time seeders    |
 | tests/             | Data contract tests and a small Podgorica fixture                                   |
+
+One-time version-5 seeders live in `tools/seed-v5/`. They read today's sources and write only a scratch directory; see
+the [data runbook](../docs/runbooks/data.md#one-time-version-5-seeders).
 
 From repository root: `make -C data check`. Local `make verify PKG=data` and full rebuilds need the pinned Python
 requirements in `tools/requirements.txt`; install them in a virtualenv as described in the
