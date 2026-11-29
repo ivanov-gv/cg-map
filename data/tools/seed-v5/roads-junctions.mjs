@@ -1,5 +1,6 @@
 // Builds junction Points only where a stored road node, level or turn rule states a fact. Unconvertible nodes leave a
 // named report item carrying every fact the version-5 file would lose.
+import {roadNodeDecisionsFileName} from './roads-decisions.mjs';
 import {nearestRoadSegment} from './roads-source.mjs';
 import {
   contentVersion,
@@ -20,24 +21,72 @@ function unconvertedNode(feature, reason, detail) {
   };
 }
 
-function levelDetail(roadSource, roadIndexes) {
-  return roadIndexes.map(index => {
-    const feature = roadSource.roads[index];
-    return `${feature.properties.entityId}=${roadLevel(feature.properties)}`;
-  }).join(', ');
+function decisionSummary(decision) {
+  const {author, decidedAt, entityId, outcome, reason, sourceIssue} = decision;
+  return {author, decidedAt, entityId, outcome, reason, sourceIssue};
 }
 
-export function interiorNodePlans(roadSource) {
+function decisionReason(decision) {
+  return `owner decision on ${decision.sourceIssue} (${decision.decidedAt}): ${decision.reason}`;
+}
+
+function omittedByDecision(feature, decision) {
+  return {
+    ...unconvertedNode(feature, decisionReason(decision)),
+    decision: decisionSummary(decision)
+  };
+}
+
+function roadEndLevelsAtJunction(roadSource, roadIndexes) {
+  return roadIndexes.map(index => {
+    const feature = roadSource.roads[index];
+    return {entityId: feature.properties.entityId, endLevel: roadLevel(feature.properties)};
+  });
+}
+
+function appliedLevelDecision(decision, roadSource, roadIndexes) {
+  const endLevels = roadEndLevelsAtJunction(roadSource, roadIndexes);
+  return {
+    ...decisionSummary(decision),
+    level: decision.level,
+    roadEndLevelsAtJunction: endLevels,
+    roadsAtDifferentLevel: endLevels
+      .filter(entry => entry.endLevel !== decision.level)
+      .map(entry => entry.entityId)
+  };
+}
+
+function levelDetail(roadSource, roadIndexes) {
+  return roadEndLevelsAtJunction(roadSource, roadIndexes)
+    .map(entry => `${entry.entityId}=${entry.endLevel}`)
+    .join(', ');
+}
+
+export function interiorNodePlans(roadSource, decisions = new Map()) {
   const plans = [];
   const unconverted = [];
+  const applied = [];
+  const usedDecisions = new Set();
 
   for (const feature of roadSource.roadNodes) {
     const nodeId = String(feature.properties.entityId).replace(/^node\//u, '');
     if (roadSource.roadEndNodeIds.has(nodeId)) continue;
+    const decision = decisions.get(`node/${nodeId}`);
+    if (decision) usedDecisions.add(`node/${nodeId}`);
     const coordinate = feature.geometry.coordinates;
     const roadIndexes = roadSource.roadVertexIndexes.get(JSON.stringify(coordinate)) ?? [];
 
+    if (decision?.outcome === 'omit-from-published-map') {
+      unconverted.push(omittedByDecision(feature, decision));
+      applied.push(decisionSummary(decision));
+      continue;
+    }
+
     if (roadIndexes.length === 0) {
+      requireFact(
+        decision?.outcome !== 'set-junction-level',
+        `node/${nodeId} has a level decision but no road ends there`
+      );
       const nearest = nearestRoadSegment(roadSource, coordinate);
       unconverted.push(unconvertedNode(
         feature,
@@ -48,7 +97,7 @@ export function interiorNodePlans(roadSource) {
     }
 
     const levels = new Set(roadIndexes.map(index => roadLevel(roadSource.roads[index].properties)));
-    if (levels.size > 1) {
+    if (levels.size > 1 && decision?.outcome !== 'set-junction-level') {
       unconverted.push(unconvertedNode(
         feature,
         'conflicting road levels',
@@ -57,16 +106,24 @@ export function interiorNodePlans(roadSource) {
       continue;
     }
 
-    const level = [...levels][0];
+    const isDecisionLevel = decision?.outcome === 'set-junction-level';
+    const level = isDecisionLevel ? decision.level : [...levels][0];
     plans.push({
+      hasStatedLevel: isDecisionLevel,
+      level: isDecisionLevel || level !== 0 ? level : undefined,
       nodeId,
       feature,
       coordinate,
-      roadIndexes,
-      level: level === 0 ? undefined : level
+      roadIndexes
     });
+    if (isDecisionLevel) {
+      applied.push(appliedLevelDecision(decision, roadSource, roadIndexes));
+    }
   }
-  return {plans, unconverted};
+  for (const entityId of decisions.keys()) {
+    requireFact(usedDecisions.has(entityId), `${roadNodeDecisionsFileName}: decision for ${entityId} was not applied`);
+  }
+  return {plans, unconverted, applied};
 }
 
 function ensureJunction(plannedJunctions, nodeId, coordinate, origin) {
@@ -135,7 +192,8 @@ export function junctionPlans(roadSource, restrictions, interiorNodes) {
       junctionPlan.facts.level = sourceLevel;
     }
     const interiorPlan = interiorNodes.plans.find(candidate => candidate.nodeId === junctionPlan.nodeId);
-    if (interiorPlan?.level !== undefined && junctionPlan.facts.level === undefined) {
+    const hasInteriorLevel = interiorPlan?.level !== undefined || interiorPlan?.hasStatedLevel === true;
+    if (hasInteriorLevel && junctionPlan.facts.level === undefined) {
       junctionPlan.facts.level = interiorPlan.level;
     }
   }

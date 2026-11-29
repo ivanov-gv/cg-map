@@ -26,22 +26,33 @@ Seed `roads.geojson` from the repository root with:
 node data/tools/seed-v5/roads.mjs .build/scratch/v5-roads --contracts-directory packages/contracts
 ```
 
-`roads.mjs` reads `roads.geojson`, `road-nodes.geojson`, `turn-restrictions.json`, `land.geojson` and `provenance.json`.
-It groups connected same-named road ways into street objects, links each road to its street, moves stated levels and
-crossing/signal facts to junction Points, splits roads at interior road nodes, and turns restrictions into Points whose
-links all resolve in the same file. `pathClass` comes from the stored class and `greenAreaTest` with the provenance
-green kinds. A computed street takes `local:<uuid>`: UUID version 5 from the fixed namespace in
-`data/tools/seed-v5/street-identity.mjs` and the connected group's lowest way entity ID, so a re-seed reproduces the
-identity; `roads-shared.mjs` re-exports that one function for the roads seeder. A street also takes a `sha256:` content
-version. A junction without a published node version also takes a content version. Neither merges upstream ways into one
-entity.
+`roads.mjs` reads `roads.geojson`, `road-nodes.geojson`, `turn-restrictions.json`, `land.geojson`, `provenance.json` and
+`road-node-decisions.json`. It groups connected same-named road ways into street objects, links each road to its street,
+moves stated levels and crossing/signal facts to junction Points, splits roads at interior road nodes, and turns
+restrictions into Points whose links all resolve in the same file. `pathClass` comes from the stored class and
+`greenAreaTest` with the provenance green kinds. A computed street takes `local:<uuid>`: UUID version 5 from the fixed
+namespace in `data/tools/seed-v5/street-identity.mjs` and the connected group's lowest way entity ID, so a re-seed
+reproduces the identity; `roads-shared.mjs` re-exports that one function for the roads seeder. A street also takes a
+`sha256:` content version. A junction without a published node version also takes a content version. Neither merges
+upstream ways into one entity.
+
+`data/sources/road-node-decisions.json` is the reviewed owner ledger for road-node questions the OSM facts cannot settle
+(#515). It is not `editor-corrections.json` and does not change a source snapshot: each entry names one `node/N` with an
+`outcome` (`set-junction-level` and an integer `level`, or `omit-from-published-map`), `author`, `reason`, `decidedAt`
+and `sourceIssue`. A level decision sets the junction level while every meeting road keeps its own stored end level. An
+omission leaves the node out of `roads.geojson` but still lists it under `unconvertedNodes` with the decision as its
+reason. Both outcomes appear under `appliedOwnerDecisions`; a level record also names `roadEndLevelsAtJunction` and
+`roadsAtDifferentLevel`. A stale node ID, duplicate entry, malformed fact or decision the seeder cannot apply fails the
+seed rather than being ignored.
 
 The CLI writes `roads-seed-report.json` beside `roads.geojson`. It prints and records every road node it cannot convert,
 with entity ID, kind, position, reason and every stored fact the version-5 file would lose. It also names every stored
 value outside the version-5 contract (entity, field and value). Nothing nearby is guessed or substituted. A link names
 one `entityId` and resolves to every part carrying it, so a split road still satisfies a rule when any part reaches the
-junction: `from`/`to` ends at the via junction and via ways form one chain. File order never picks a part. The nodes
-that still have no road vertex or conflicting road levels stay in the report until the source owner answers #515.
+junction: `from`/`to` ends at the via junction and via ways form one chain. File order never picks a part. Nodes with no
+road vertex or conflicting road levels keep their reasons in the report; the four nodes the owner decided to leave out
+of the published map (#515) stay there with that decision as their reason, not as an open question, and their stored
+facts are still named.
 
 The CLI validates the result against `bundleRules["5"].layers["roads.geojson"]` in
 `packages/contracts/editor-layers.json` before writing one canonical `roads.geojson`. Focused fixture tests live in
