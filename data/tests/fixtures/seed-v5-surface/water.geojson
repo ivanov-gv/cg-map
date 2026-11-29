@@ -1,0 +1,105 @@
+{
+  "type": "FeatureCollection",
+  "entitySchemaVersion": 1,
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {
+        "entityId": "derived:ocean",
+        "entityVersion": "sha256:5555555555555555555555555555555555555555555555555555555555555555",
+        "kind": "ocean"
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[[19.0, 41.98], [19.06, 41.98], [19.06, 42.0], [19.0, 42.0], [19.0, 41.98]]]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "entityId": "way/10",
+        "entityVersion": 5,
+        "kind": "river",
+        "name": "Fixture River",
+        "osmTag": "waterway=river"
+      },
+      "geometry": {"type": "LineString", "coordinates": [[19.002, 42.004], [19.018, 42.004]]}
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "entityId": "way/11",
+        "entityVersion": 6,
+        "kind": "river",
+        "name": "Fixture River",
+        "osmTag": "water=river"
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[[19.004, 42.003], [19.016, 42.003], [19.016, 42.006], [19.004, 42.006], [19.004, 42.003]]]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {"entityId": "way/12", "entityVersion": 7, "kind": "river", "osmTag": "water=river"},
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[[19.012, 42.003], [19.018, 42.003], [19.018, 42.006], [19.012, 42.006], [19.012, 42.003]]]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "entityId": "way/13",
+        "entityVersion": 8,
+        "kind": "lake",
+        "name": "Fixture Lake",
+        "osmTag": "natural=water"
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[[19.03, 42.005], [19.038, 42.005], [19.038, 42.012], [19.03, 42.012], [19.03, 42.005]]]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "entityId": "way/14",
+        "entityVersion": 9,
+        "kind": "coastline",
+        "osmTag": "natural=coastline"
+      },
+      "geometry": {"type": "LineString", "coordinates": [[19.0, 41.99], [19.06, 41.99]]}
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "entityId": "way/15",
+        "entityVersion": 10,
+        "kind": "canal",
+        "osmTag": "waterway=canal",
+        "tunnel": "culvert",
+        "intermittent": "yes"
+      },
+      "geometry": {"type": "LineString", "coordinates": [[19.041, 42.004], [19.05, 42.004]]}
+    },
+    {
+      "type": "Feature",
+      "properties": {"entityId": "way/16", "entityVersion": 11, "kind": "river", "osmTag": "water=river"},
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[[19.052, 42.03], [19.056, 42.03], [19.056, 42.033], [19.052, 42.033], [19.052, 42.03]]]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {"entityId": "way/17", "entityVersion": 12, "kind": "river", "osmTag": "waterway=river"},
+      "geometry": {"type": "LineString", "coordinates": [[19.015, 42.0035], [19.015, 42.0045]]}
+    },
+    {
+      "type": "Feature",
+      "properties": {"entityId": "way/18", "entityVersion": 13, "kind": "river", "osmTag": "waterway=river"},
+      "geometry": {"type": "LineString", "coordinates": [[19.0, 42.005], [19.03, 42.005]]}
+    }
+  ]
+}

@@ -129,6 +129,48 @@ functions, not npm package exports, because the helper needs the local pinned Py
 scratch until a reviewed later step moves it into the version-5 surface; #572 removes the ridge, slope and derivation
 sources.
 
+## Version-5 surface seed
+
+Issue #514 merges the reviewed sources into one `surface.geojson`; it does not change `data/sources`, the emitted bundle
+version, the tile build or the released contracts. Run it with the pinned GIS interpreter on `PATH` and give it a
+directory that is not under `data/sources`:
+
+```sh
+PATH=$HOME/.cache/cg-map/venv/bin:$PATH \
+  node data/tools/seed-v5/seed-surface.mjs \
+  --source-directory data/sources \
+  --output-directory .build/scratch/v5-surface \
+  --contracts-directory packages/contracts
+```
+
+The output directory receives `surface.geojson` and `seed-v5-surface-report.json`. The CLI loads version 5 of
+`editor-layers.json` with `readContract` from `data/tools/contracts.mjs`; the seeder checks every feature's kind,
+geometry, typed properties, kind-specific requirements, same-file links and source identity, and it calls `seedShades`
+from `data/tools/seed-v5/seed-shades.mjs` instead of copying the shade derivation. Shades, water areas and waterway
+lines therefore come from the reviewed #490 and #514 procedures, and one surface holds all of their identities.
+
+Municipalities keep their OSM identity and stored `labelPoint`; neighbour countries come once from
+`context-countries.geojson`; the sea keeps `derived:ocean` and absorbs `derived:unassigned-water-1`. Those sources may
+overlap along a reviewed border, so `data/tools/seed-v5/surface.py` clips frame owners in order, then nodes every frame
+boundary with `unary_union`/`polygonize` and rebuilds each owner from the resulting cells. That makes shared edges
+identical on both sides. The proof calls `check_pairwise_intersections` and `check_coverage` from
+`data/tools/shared_edge_checks.py`, compares the union with the unreconciled frame sources and checks that no stored
+segment has more than two owners or a repeated owner on one side. Intersection vertices keep their computed precision:
+rounding shared vertices apart would reopen gaps, unlike the shade containment case above.
+
+Green and protected areas store one `labelLine` from `greenAreaLabelLines` in `data/tools/green-area-labels.mjs`, the
+same derivation the tile build uses. A multipart area keeps its longest line, because one surface feature stores one
+line. A river water area links to a river `LineString` in the same file: a same-name intersecting line wins, otherwise
+the line with the longest intersection wins and ties fall to identity order. An area with no intersecting river line
+stays unlinked, which the contract permits, and is named in the report. Coastline lines, the country outline, duplicate
+`context` features, border edges and the retired unassigned-water identity are not features of the version-5 surface;
+the report records each one with a reason. `derived:ocean` gets a new content version bound to its merged geometry;
+every other output feature keeps its source `entityId` and `entityVersion`.
+
+The report lists input and output counts by kind, every unconverted item with a reason, river link choices, the frame
+checks and the contract validation result. It stays in scratch until a reviewed later step moves the surface into the
+bundle; `data/tests/seed-v5-surface.test.mjs` covers the merge, links, labels, shared frame and CLI guard.
+
 ## Archive layers
 
 `make -C data build-data` encodes one vector layer per published source. `data/tools/tile-layers.mjs` is the single

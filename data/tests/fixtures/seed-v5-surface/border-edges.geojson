@@ -1,0 +1,18 @@
+{
+  "type": "FeatureCollection",
+  "entitySchemaVersion": 1,
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {
+        "entityId": "derived:edge-fixture",
+        "entityVersion": "sha256:6666666666666666666666666666666666666666666666666666666666666666",
+        "kind": "border",
+        "left": "ME-01",
+        "right": "ME-02",
+        "osmWays": ["way/101"]
+      },
+      "geometry": {"type": "LineString", "coordinates": [[19.02, 42.0], [19.02, 42.02]]}
+    }
+  ]
+}
