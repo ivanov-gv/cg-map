@@ -1,0 +1,19 @@
+{
+  "type": "FeatureCollection",
+  "entitySchemaVersion": 1,
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {
+        "entityId": "ne:ALB",
+        "entityVersion": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+        "kind": "context",
+        "name": "Fixture Neighbour"
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[[19.039, 42.0], [19.06, 42.0], [19.06, 42.02], [19.039, 42.02], [19.039, 42.0]]]
+      }
+    }
+  ]
+}
