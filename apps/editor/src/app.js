@@ -65,6 +65,7 @@ import {
   showInspector,
   showPanel
 } from './app/workspace-panels.js';
+import {layerStatusOf} from './app/status-messages.js';
 
 registerBehaviors(buildingBehaviors);
 registerBehaviors(addressBehaviors);
@@ -144,11 +145,14 @@ async function loadJSON(url) {
 
 // The status for what the map shows, with nothing selected and fully rendered.
 function layerStatus() {
-  if (!activeLayer) return 'Browse · choose a layer to edit';
   const objectCount = activeEntries.filter(isPickable).length;
-  if (activeFilter) return `${activeFilter.heading} · ${objectCount} objects`;
-  const isEditable = activeLayer.files.some(filename => !layerLockReason(rules.layers[filename]));
-  return `${activeLayer.name} · ${objectCount} objects · ${isEditable ? 'editable' : 'read-only'}`;
+  const isEditable = activeLayer?.files.some(filename => !layerLockReason(rules.layers[filename])) ?? false;
+  return layerStatusOf({
+    layer: activeLayer,
+    objectCount,
+    isEditable,
+    filterHeading: activeFilter?.heading ?? null
+  });
 }
 
 // Kinds that only follow from other objects, and files another layer edits, are drawn and never picked.
