@@ -17,7 +17,9 @@ the two journeys that need the assembled app, and measures the cost before and a
   as `app.js`, but never loads `app.js`, the source bundle or the basemap archive. The fixture city supplies sources.
 - Eight removed cases have named replacements in `src/source-data/source-overlay.browser.test.js`,
   `src/app/workspace-panels.browser.test.js` and `src/map-tools/object-list.browser.test.js`. Two cases stay whole-app
-  in `e2e/viewer.spec.js`: full-bundle metadata selection and rejection of tampered source bytes.
+  in `e2e/viewer.spec.js`: full-bundle metadata selection and rejection of tampered source bytes. The metadata case
+  keeps one satellite assertion so the app's own button wiring stays covered; the component case still checks drawing
+  through its harness handler.
 - Browser-free parsing and status logic moves beside its code: the corrupt visibility level has a unit test in
   `src/map-tools/working-map.test.js`, and status wording comes from the new `src/app/status-messages.js` seam shared by
   `app.js`, the harness and `src/app/status-messages.test.js`. A component browser case keeps the removed case's UI
@@ -70,6 +72,7 @@ the two journeys that need the assembled app, and measures the cost before and a
   | `WorkingMap.show` swallows the validation error in `working-map.js`                      | `a saved place with visibility level 99 is refused by name…` and `a corrupt saved visibility level keeps the error beside a usable active mode` |
   | `ObjectList.render` assigns `this.entries = []`                                          | `Objects list follows guide visibility for below-threshold POIs`                                                                                |
   | `layerStatusOf` returns `browseStatus` even with an active layer in `status-messages.js` | `the status describes the active layer independently of an error shown beside it`                                                               |
+  | `elementById('satellite').onclick` left unset in `app.js`                                | `real source viewer has every layer of its bundle and selects full source metadata` (satellite assertion)                                       |
 
   Timing used one machine (16 CPUs, AMD Ryzen 7 5700U with Radeon Graphics, 14 GiB memory), `E2E_WORKERS=2`, the same
   JSON reporter and `/usr/bin/time -f 'wall_seconds=%e'` for both runs. `free -h` showed at least 4 GiB available before
@@ -86,3 +89,8 @@ the two journeys that need the assembled app, and measures the cost before and a
   and a clean build produced release `df4cfc6115061f93`. `browser-jobs.json` stays at 15; with `E2E_WORKERS=2`,
   `E2E_PHONE=tagged --list --shard=i/N` gives 11 cases on shards 1 to 8 and 10 on shards 9 to 15, while `E2E_PHONE=all`
   gives 17 and 16 respectively. Every shard still has cases in both phone modes. (#574)
+
+- 2026-11-29: A follow-up review found that the moved satellite case only exercised the harness handler. Added one
+  satellite assertion to the retained whole-app metadata journey, proved it by leaving `app.js`'s `#satellite` click
+  handler unset in a disposable copy, and re-ran the viewer journey and source-overlay browser test. No timing figures
+  were re-measured.

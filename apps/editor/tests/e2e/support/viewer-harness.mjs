@@ -8,18 +8,10 @@ import rules from '../../fixtures/editor-layers.json' with {type: 'json'};
 
 const harnessPageName = 'viewer-harness.html';
 const harnessModuleName = 'viewer-harness-browser.mjs';
-// Levels need no pinned release: the harness checks the Editor's own reading of the shared visibility contract.
-const visibilityConfig = {
-  version: 1,
-  levels: [
-    {level: 1, minZoom: 12},
-    {level: 2, minZoom: 14},
-    {level: 3, minZoom: 15},
-    {level: 4, minZoom: 16},
-    {level: 5, minZoom: 17}
-  ],
-  legacyFallbackLevel: 5
-};
+// The harness reads the app's pinned visibility contract, so fixture values cannot drift from the shared file.
+const visibilityConfig = JSON.parse(
+  await readFile(new URL(import.meta.resolve('@ivanov-gv/map-contracts/place-visibility.json')), 'utf8')
+);
 
 function sourceEntriesOfFixture() {
   const {files, manifest} = fixtureBundle();

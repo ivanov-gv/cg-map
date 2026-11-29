@@ -149,6 +149,16 @@ test.describe('source viewer', () => {
     await expect(page.locator('#undo')).toBeDisabled();
     await expect(page.locator('#redo')).toBeDisabled();
     await expect(page.locator('#error')).toBeHidden();
+    // The component case clicks the harness handler; this one must reach app.js's own satellite wiring.
+    expect(
+      await page.evaluate(() => {
+        document.getElementById('satellite').click();
+        return {
+          pressed: document.getElementById('satellite').getAttribute('aria-pressed'),
+          visibility: window.editorDebug.map.getLayoutProperty('satellite-preview', 'visibility')
+        };
+      })
+    ).toEqual({pressed: 'true', visibility: 'visible'});
     expect(scriptErrors).toEqual([]);
   });
 

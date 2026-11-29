@@ -218,7 +218,7 @@ function showError(message) {
 
 function layerStatus(state) {
   const count = state.activeEntries.filter(entry => isPickableEntry(entry, state.activeLayer)).length;
-  const isEditable = state.activeLayer?.files.some(filename => !rulesLock(state.rules, filename)) ?? false;
+  const isEditable = state.activeLayer?.files.some(filename => !isReadOnly(state.rules, filename)) ?? false;
   return layerStatusOf({
     layer: state.activeLayer,
     objectCount: count,
@@ -228,7 +228,7 @@ function layerStatus(state) {
 }
 
 // The rule test is the same one app.js makes: a file with operations can be edited.
-function rulesLock(rules, filename) {
+function isReadOnly(rules, filename) {
   const operations = rules.layers[filename]?.operations ?? [];
   return operations.length === 0;
 }
