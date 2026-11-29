@@ -1,0 +1,82 @@
+{
+  "entitySchemaVersion": 1,
+  "features": [
+    {
+      "type": "Feature",
+      "id": "node/1",
+      "geometry": {"type": "Point", "coordinates": [2, 2]},
+      "properties": {
+        "entityId": "node/1",
+        "entityVersion": 4,
+        "kind": "summit",
+        "natural": "peak",
+        "name": "High Peak",
+        "ele": 250,
+        "demElevation": 249.5,
+        "enclosingContourElevation": 200,
+        "heightCheck": "ok",
+        "mismatch": false,
+        "mismatchReasons": [],
+        "surroundingDemElevation": 240
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "node/2",
+      "geometry": {"type": "Point", "coordinates": [2, 2]},
+      "properties": {
+        "entityId": "node/2",
+        "entityVersion": 2,
+        "kind": "summit",
+        "natural": "peak",
+        "name": "Low Peak",
+        "ele": 150,
+        "demElevation": 149,
+        "enclosingContourElevation": 200,
+        "heightCheck": "mismatch",
+        "mismatch": true,
+        "mismatchReasons": ["Closed 200 m contour encloses summit above OSM elevation"],
+        "surroundingDemElevation": 160
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "node/3",
+      "geometry": {"type": "Point", "coordinates": [6, 0]},
+      "properties": {
+        "entityId": "node/3",
+        "entityVersion": 1,
+        "kind": "summit",
+        "natural": "hill",
+        "name": "Unknown Peak",
+        "ele": null,
+        "demElevation": 310,
+        "enclosingContourElevation": null,
+        "heightCheck": "missing",
+        "mismatch": false,
+        "mismatchReasons": [],
+        "surroundingDemElevation": 300
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "node/4",
+      "geometry": {"type": "Point", "coordinates": [8, 8]},
+      "properties": {
+        "entityId": "node/4",
+        "entityVersion": 1,
+        "kind": "summit",
+        "natural": "peak",
+        "name": "Far Peak",
+        "ele": 500,
+        "demElevation": 490,
+        "enclosingContourElevation": null,
+        "heightCheck": "ok",
+        "mismatch": false,
+        "mismatchReasons": [],
+        "surroundingDemElevation": 480
+      }
+    }
+  ],
+  "type": "FeatureCollection"
+}

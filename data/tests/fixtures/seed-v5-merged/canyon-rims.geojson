@@ -1,0 +1,52 @@
+{
+  "entitySchemaVersion": 1,
+  "features": [
+    {
+      "type": "Feature",
+      "id": "derived:canyon-rim-a",
+      "geometry": {"type": "LineString", "coordinates": [[0.5, 0.05], [3.5, 0.05]]},
+      "properties": {
+        "entityId": "derived:canyon-rim-a",
+        "entityVersion": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "entityPart": 0,
+        "kind": "canyon-rim",
+        "bank": "left",
+        "river": "River",
+        "height": 10,
+        "lengthMetres": 152,
+        "method": "dem-canyon-bank"
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "derived:canyon-rim-b",
+      "geometry": {"type": "LineString", "coordinates": [[10.5, 10.05], [13.5, 10.05]]},
+      "properties": {
+        "entityId": "derived:canyon-rim-b",
+        "entityVersion": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "kind": "canyon-rim",
+        "bank": "right",
+        "river": "River",
+        "height": 20,
+        "lengthMetres": 120,
+        "method": "dem-canyon-bank"
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "derived:canyon-rim-c",
+      "geometry": {"type": "LineString", "coordinates": [[30, 30], [31, 31]]},
+      "properties": {
+        "entityId": "derived:canyon-rim-c",
+        "entityVersion": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "kind": "canyon-rim",
+        "bank": "left",
+        "river": "Unknown",
+        "height": 5,
+        "lengthMetres": 90,
+        "method": "osm-cliff"
+      }
+    }
+  ],
+  "type": "FeatureCollection"
+}
