@@ -99,11 +99,21 @@ area, not a copy of a source slope or of the green area; merging slope pieces ne
 shade is never outside its green area, and a green area never has two shades. Green areas without shaded slopes produce
 no feature, as the contract allows.
 
-Intersection vertices fall off the reviewed six-decimal grid, so the helper clips one grid cell inside the green area
-before rounding each shade to six WGS84 decimals. That inward margin keeps rounding from pushing a vertex outside the
-reviewed green area. Shapely `set_precision`, `unary_union` and `prep`, together with `entity_slug` and
-`versioned_properties` from `data/tools/relief/derivations.py` and `data/tools/relief/terrain.py`, do the geometry and
-identity work; no second geometry implementation is introduced.
+Intersection vertices fall off the reviewed six-decimal grid, so `set_precision` rounds the clipped union to the grid
+size from `COORDINATE_DECIMALS` in `data/tools/relief/terrain.py`. Green area vertices already sit on that grid, so a
+shared border reuses the area's own vertices; the helper applies no inward buffer and does not move a shared edge.
+Rounding can push a crossing vertex up to half a grid cell outside the area, so the helper snaps only those escaping
+vertices to the nearest covered grid point. Containment is then measured on the serialized geometry that #514 receives:
+the published shade must be covered by its green area, with no area tolerance. `GREEN_KINDS` in
+`data/tools/relief/derivations.py` is the one green-kind set: provenance must agree with it, and neither the helper nor
+the JS CLI derives a second list from land-kind enums.
+
+The report records `geometryPrecision` per shade and in total: the area difference against the exact unrounded clipped
+union, and the share of shade boundary length that lies on the green area outline. Both are also printed by the CLI.
+Shapely `set_precision`, `unary_union` and `prep`, together with `entity_slug` and `versioned_properties`, do the
+geometry and identity work. The JS validator checks source identity, kind, the green-area link, one shade per area and
+containment of finished features; for containment it reuses `isInsideRing` from `data/tools/ring-geometry.mjs` and
+measures edge distance in degrees. It validates finished geometry rather than generating any polygon itself.
 
 The output directory receives `shades.geojson` and `seed-v5-shades-report.json`. The report lists input and output
 counts by kind, every unconverted item with a reason (sunlit slope, shaded slope outside reviewed green areas, or green

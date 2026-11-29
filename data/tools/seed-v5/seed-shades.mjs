@@ -7,12 +7,12 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {contractsDirectoryFrom, readContract} from '../contracts.mjs';
 import {validateSourceEntities} from '../entity-identity.mjs';
+import {isInsideRing} from '../ring-geometry.mjs';
 
 const toolDirectory = path.dirname(fileURLToPath(import.meta.url));
 const pythonScript = path.join(toolDirectory, 'shades.py');
 const repositoryRoot = path.resolve(toolDirectory, '../../..');
 const sourcesDirectory = path.join(repositoryRoot, 'data/sources');
-const nonGreenLandKinds = new Set(['country', 'context']);
 
 function requireCondition(condition, message) {
   if (!condition) throw new Error(`seedShades: ${message}`);
@@ -24,11 +24,6 @@ function optionValue(argv, flag, fallback) {
   const value = argv[index + 1];
   requireCondition(value && !value.startsWith('--'), `${flag} needs a value`);
   return value;
-}
-
-function contractGreenKinds(contractsDirectory) {
-  const schema = readContract(contractsDirectory, 'source-land-water.schema.json');
-  return schema.$defs.landKind.enum.filter(kind => !nonGreenLandKinds.has(kind));
 }
 
 function loadSurfaceRules(contractsDirectory) {
@@ -55,11 +50,10 @@ function validateInputs(sources, {contractsDirectory}) {
   const {land, slopes, greenKinds} = sources;
   validateSourceEntities(land, {label: 'land.geojson', contractsDirectory});
   validateSourceEntities(slopes, {label: 'slopes.geojson', contractsDirectory});
-  requireCondition(Array.isArray(greenKinds) && greenKinds.length > 0, 'greenKinds must list the reviewed land kinds');
-  const allowed = new Set(contractGreenKinds(contractsDirectory));
-  for (const kind of greenKinds) {
-    requireCondition(allowed.has(kind), `green kind ${kind} is not a land cover kind`);
-  }
+  requireCondition(
+    Array.isArray(greenKinds) && greenKinds.length > 0,
+    'greenKinds must list the reviewed land kinds'
+  );
 }
 
 function hasSourceSlopeProvenance(slopes) {
@@ -81,19 +75,138 @@ function validateSeedReport(report, features) {
   }
 }
 
-// Version-5 surface rules describe the editable shape; the inside, optional and one-per-area
-// rules come from the lead plan and are checked by the geometry helper and this link pass.
-export function validateShadeFeatures(features, land, {contractsDirectory}) {
+// Return the ring lists of a GeoJSON polygon geometry; other geometry types have none.
+function polygonRings(geometry) {
+  if (geometry?.type === 'Polygon') return [geometry.coordinates];
+  if (geometry?.type === 'MultiPolygon') return geometry.coordinates;
+  return [];
+}
+
+// Return the signed distance in degrees from a point to an edge's line, with its length.
+function signedDistanceDegrees(start, end, point) {
+  const longitudeSpan = end[0] - start[0];
+  const latitudeSpan = end[1] - start[1];
+  const lengthDegrees = Math.hypot(longitudeSpan, latitudeSpan);
+  if (lengthDegrees === 0) {
+    return {distance: Math.hypot(point[0] - start[0], point[1] - start[1]), lengthDegrees};
+  }
+  const distance = (longitudeSpan * (point[1] - start[1]) -
+    latitudeSpan * (point[0] - start[0])) / lengthDegrees;
+  return {distance, lengthDegrees};
+}
+
+// Report whether a point lies within tolerance degrees of an edge and between its ends.
+function pointOnEdge(point, start, end, tolerance) {
+  const {distance, lengthDegrees} = signedDistanceDegrees(start, end, point);
+  if (Math.abs(distance) > tolerance) return false;
+  const alongDegreesSquared =
+    (point[0] - start[0]) * (end[0] - start[0]) +
+    (point[1] - start[1]) * (end[1] - start[1]);
+  const isWithinEdgeEnds =
+    alongDegreesSquared >= -tolerance * lengthDegrees &&
+    alongDegreesSquared <= lengthDegrees * (lengthDegrees + tolerance);
+  return isWithinEdgeEnds;
+}
+
+function pointOnRingEdge(point, ring, tolerance) {
+  return ring.some((vertex, index) =>
+    pointOnEdge(point, vertex, ring[(index + 1) % ring.length], tolerance));
+}
+
+// A point on any ring edge is inside (a shared outline is allowed); a point in a hole is not.
+function pointInsideGreenPolygon(point, rings, tolerance) {
+  if (rings.some(ring => pointOnRingEdge(point, ring, tolerance))) return true;
+  if (!isInsideRing(point, rings[0])) return false;
+  return rings.slice(1).every(hole => !isInsideRing(point, hole));
+}
+
+// Return the side of an edge's line as -1, 0 or 1; closeness is measured in degrees.
+function edgeSide(start, end, point, tolerance) {
+  const {distance} = signedDistanceDegrees(start, end, point);
+  if (Math.abs(distance) <= tolerance) return 0;
+  return distance > 0 ? 1 : -1;
+}
+
+// Only endpoints strictly on opposite sides count; a shared or touching edge does not cross.
+function edgesCrossProperly(firstStart, firstEnd, secondStart, secondEnd, tolerance) {
+  const firstEdgeEndsOnOppositeSides =
+    edgeSide(firstStart, firstEnd, secondStart, tolerance) *
+    edgeSide(firstStart, firstEnd, secondEnd, tolerance) < 0;
+  const secondEdgeEndsOnOppositeSides =
+    edgeSide(secondStart, secondEnd, firstStart, tolerance) *
+    edgeSide(secondStart, secondEnd, firstEnd, tolerance) < 0;
+  return firstEdgeEndsOnOppositeSides && secondEdgeEndsOnOppositeSides;
+}
+
+function ringEdgesCross(shadeRing, greenRing, tolerance) {
+  for (let shadeIndex = 0; shadeIndex < shadeRing.length - 1; shadeIndex += 1) {
+    for (let greenIndex = 0; greenIndex < greenRing.length - 1; greenIndex += 1) {
+      if (edgesCrossProperly(shadeRing[shadeIndex], shadeRing[shadeIndex + 1],
+        greenRing[greenIndex], greenRing[greenIndex + 1], tolerance)) return true;
+    }
+  }
+  return false;
+}
+
+function ringsCross(shadeRings, greenRings, tolerance) {
+  for (const shadeRing of shadeRings) {
+    for (const greenRing of greenRings) {
+      if (ringEdgesCross(shadeRing, greenRing, tolerance)) return true;
+    }
+  }
+  return false;
+}
+
+function pointInsideShadePolygon(point, rings) {
+  return isInsideRing(point, rings[0]) && rings.slice(1).every(hole => !isInsideRing(point, hole));
+}
+
+// A shade may touch a hole edge but must not fill a hole in its green area.
+function greenHoleCoveredByShade(greenPolygons, shadePolygons) {
+  return greenPolygons.some(rings =>
+    rings.slice(1).some(hole => hole.some(vertex =>
+      shadePolygons.some(shade => pointInsideShadePolygon(vertex, shade)))));
+}
+
+// Report whether the shade stays inside its green area: vertices, edges and holes all count.
+function shadeInsideGreenArea(shadeGeometry, greenGeometry, tolerance) {
+  const greenPolygons = polygonRings(greenGeometry);
+  const greenRings = greenPolygons.flat();
+  const shadePolygons = polygonRings(shadeGeometry);
+  if (greenHoleCoveredByShade(greenPolygons, shadePolygons)) return false;
+  for (const shadePolygon of shadePolygons) {
+    const pointsInside = shadePolygon.flat().every(point =>
+      greenPolygons.some(rings => pointInsideGreenPolygon(point, rings, tolerance)));
+    if (!pointsInside || ringsCross(shadePolygon, greenRings, tolerance)) return false;
+  }
+  return true;
+}
+
+// Version-5 surface rules describe the editable shape; this pass checks source identity,
+// kind, link target, one shade per area and geometry inside that linked green area.
+export function validateShadeFeatures(features, land, {
+  contractsDirectory, greenKinds, coordinateDecimals,
+}) {
   requireCondition(contractsDirectory, 'a contracts directory is required');
+  requireCondition(Number.isInteger(coordinateDecimals) && coordinateDecimals > 0,
+    'coordinateDecimals must name the reviewed coordinate grid');
+  // Reuse the reported coordinate grid as one tolerance instead of defining a second geometry rule.
+  const coordinateTolerance = 10 ** -coordinateDecimals;
   const {surface, linkPattern} = loadSurfaceRules(contractsDirectory);
   const collection = {type: 'FeatureCollection', entitySchemaVersion: 1, features};
   validateSourceEntities(collection, {label: 'shades', contractsDirectory});
 
-  const greenKinds = new Set(contractGreenKinds(contractsDirectory));
+  requireCondition(
+    Array.isArray(greenKinds) && greenKinds.length > 0,
+    'greenKinds must list the reviewed land kinds'
+  );
+  const allowedGreenKinds = new Set(greenKinds);
   const targets = new Map();
   for (const feature of land.features) {
     const properties = feature?.properties;
-    if (greenKinds.has(properties?.kind)) targets.set(properties.entityId, properties.kind);
+    if (allowedGreenKinds.has(properties?.kind)) {
+      targets.set(properties.entityId, {kind: properties.kind, geometry: feature.geometry});
+    }
   }
 
   const linkedAreas = new Set();
@@ -111,6 +224,11 @@ export function validateShadeFeatures(features, land, {contractsDirectory}) {
       targets.has(properties.greenAreaEntityId),
       `${label}: greenAreaEntityId ${properties.greenAreaEntityId} has no green area in surface.geojson`
     );
+    const greenArea = targets.get(properties.greenAreaEntityId);
+    requireCondition(
+      shadeInsideGreenArea(feature.geometry, greenArea.geometry, coordinateTolerance),
+      `${label}: shade geometry is outside greenAreaEntityId ${properties.greenAreaEntityId}`
+    );
     requireCondition(
       !linkedAreas.has(properties.greenAreaEntityId),
       `${label}: at most one shade per green area: ${properties.greenAreaEntityId}`
@@ -121,7 +239,7 @@ export function validateShadeFeatures(features, land, {contractsDirectory}) {
     status: 'passed',
     checkedFeatures: features.length,
     checkedLinks: linkedAreas.size,
-    rules: 'editor-layers.json bundleRules.5 surface.geojson and source entity identity',
+    rules: 'editor-layers.json bundleRules.5 surface.geojson, source entity identity and green area containment',
   };
 }
 
@@ -156,7 +274,11 @@ export function seedShadesWithReport(sources, {contractsDirectory, python = proc
   const result = runGeometry(sources, python);
   requireCondition(Array.isArray(result?.features) && result.report, 'geometry helper returned an incomplete result');
   validateSeedReport(result.report, result.features);
-  const contractValidation = validateShadeFeatures(result.features, sources.land, {contractsDirectory});
+  const contractValidation = validateShadeFeatures(result.features, sources.land, {
+    contractsDirectory,
+    greenKinds: sources.greenKinds,
+    coordinateDecimals: result.report.outputs.coordinateDecimals,
+  });
   return {features: result.features, report: {...result.report, contractValidation}};
 }
 
@@ -218,6 +340,8 @@ function printSummary(shadesPath, report) {
     ` slopes ${report.inputs.slopes} (${formatCounts(report.inputs.slopesByAspect)})`);
   console.log(`Output: shades ${report.outputs.shades} (${formatCounts(report.outputs.shadesByKind)})`);
   console.log(`Unconverted ${report.unconverted.length}: ${formatCounts(report.unconvertedByReason)}`);
+  console.log(`Geometry: area difference ${report.geometryPrecision.total.areaDifferenceSquareMetres} m2,` +
+    ` green outline ${(report.geometryPrecision.total.greenOutlineBoundaryShare * 100).toFixed(2)}%`);
   console.log(`Contract validation: ${report.contractValidation.status}` +
     ` (${report.contractValidation.checkedFeatures} features, ${report.contractValidation.checkedLinks} links)`);
 }

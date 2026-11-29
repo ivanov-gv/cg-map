@@ -7,7 +7,6 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {readContract} from '../tools/contracts.mjs';
 import {
-  seedShades,
   seedShadesWithReport,
   validateShadeFeatures,
 } from '../tools/seed-v5/seed-shades.mjs';
@@ -17,6 +16,12 @@ const contractsDirectory = path.join(repositoryRoot, 'packages/contracts');
 const fixturesDirectory = path.join(repositoryRoot, 'data/tests/fixtures/seed-v5');
 const cliPath = path.join(repositoryRoot, 'data/tools/seed-v5/seed-shades.mjs');
 const python = process.env.PYTHON || 'python3';
+const greenKinds = readFixture('provenance.json').relief.buildParameters.greenKinds;
+
+// The reviewed grid belongs to the generated report, so validation never guesses it locally.
+function validationOptions(report) {
+  return {contractsDirectory, greenKinds, coordinateDecimals: report.outputs.coordinateDecimals};
+}
 
 function readFixture(filename) {
   return JSON.parse(fs.readFileSync(path.join(fixturesDirectory, filename), 'utf8'));
@@ -28,6 +33,12 @@ function fixtureSources() {
     slopes: readFixture('slopes.geojson'),
     greenKinds: readFixture('provenance.json').relief.buildParameters.greenKinds,
   };
+}
+
+let cachedFixtureReport;
+function fixtureReport() {
+  cachedFixtureReport ??= seedShadesWithReport(fixtureSources(), {contractsDirectory, python}).report;
+  return cachedFixtureReport;
 }
 
 function shadeFor(features, greenAreaEntityId) {
@@ -55,6 +66,14 @@ test('one shade is seeded per green area with shaded slope area', () => {
   assert.equal(report.inputs.shadedSlopes, 5);
   assert.deepEqual(report.outputs.shadesByKind, {park: 1, woods: 1});
   assert.equal(report.outputs.shades, features.length);
+  assert.equal(Object.keys(report.geometryPrecision.byShade).length, features.length);
+  assert.ok(report.geometryPrecision.total.areaDifferenceSquareMetres >= 0);
+  assert.ok(report.geometryPrecision.total.greenOutlineBoundaryShare > 0);
+  for (const feature of features) {
+    const shadeId = feature.properties.entityId;
+    assert.ok(Object.hasOwn(report.geometryPrecision.byShade[shadeId], 'areaDifferenceSquareMetres'));
+    assert.ok(Object.hasOwn(report.geometryPrecision.byShade[shadeId], 'greenOutlineBoundaryShare'));
+  }
 });
 
 test('shades use the version-5 model and report their source slope provenance', () => {
@@ -113,7 +132,7 @@ test('an invalid scratch copy fails validation and is deleted after the test', t
   t.after(() => fs.rmSync(scratch, {recursive: true, force: true}));
 
   const sources = fixtureSources();
-  const features = seedShades(sources, {contractsDirectory, python});
+  const {features, report} = seedShadesWithReport(sources, {contractsDirectory, python});
   const broken = structuredClone(features);
   broken[0].properties.greenAreaEntityId = 'way/999';
   const copyPath = path.join(scratch, 'shades.geojson');
@@ -123,33 +142,111 @@ test('an invalid scratch copy fails validation and is deleted after the test', t
   const copy = JSON.parse(fs.readFileSync(copyPath, 'utf8'));
 
   assert.throws(
-    () => validateShadeFeatures(copy.features, sources.land, {contractsDirectory}),
+    () => validateShadeFeatures(copy.features, sources.land, validationOptions(report)),
     /greenAreaEntityId way\/999 has no green area in surface\.geojson/
+  );
+});
+
+test('a shade outside its green area is rejected', () => {
+  const sources = fixtureSources();
+  const {features, report} = seedShadesWithReport(sources, {contractsDirectory, python});
+  const broken = structuredClone(features);
+  broken[0].geometry.coordinates = broken[0].geometry.coordinates.map(polygon =>
+    polygon.map(ring => ring.map(([longitude, latitude]) => [longitude + 0.5, latitude])));
+
+  assert.throws(
+    () => validateShadeFeatures(broken, sources.land, validationOptions(report)),
+    /shade geometry is outside greenAreaEntityId way\/1/
+  );
+});
+
+test('a shade edge crossing a concave notch is rejected', () => {
+  const notchLand = {
+    type: 'FeatureCollection', entitySchemaVersion: 1,
+    features: [{
+      type: 'Feature', id: 'way/900',
+      properties: {entityId: 'way/900', entityVersion: 5, kind: 'park'},
+      geometry: {
+        type: 'Polygon',
+        coordinates: [[
+          [0, 0], [1, 0], [1, 0.4], [0.4, 0.4], [0.4, 0.6], [1, 0.6], [1, 1], [0, 1], [0, 0],
+        ]],
+      },
+    }],
+  };
+  const notchShade = {
+    type: 'Feature', id: 'derived:shade-notch',
+    properties: {
+      entityId: 'derived:shade-notch',
+      entityVersion: `sha256:${'a'.repeat(64)}`,
+      kind: 'shade', greenAreaEntityId: 'way/900',
+    },
+    geometry: {
+      type: 'MultiPolygon',
+      coordinates: [[[[0.2, 0.3], [0.8, 0.3], [0.8, 0.7], [0.2, 0.7], [0.2, 0.3]]]],
+    },
+  };
+  assert.throws(
+    () => validateShadeFeatures([notchShade], notchLand, validationOptions(fixtureReport())),
+    /shade geometry is outside greenAreaEntityId way\/900/
+  );
+});
+
+test('a shade covering a hole in its green area is rejected', () => {
+  const holeLand = {
+    type: 'FeatureCollection', entitySchemaVersion: 1,
+    features: [{
+      type: 'Feature', id: 'way/901',
+      properties: {entityId: 'way/901', entityVersion: 5, kind: 'park'},
+      geometry: {
+        type: 'Polygon',
+        coordinates: [
+          [[0, 0], [1, 0], [1, 1], [0, 1], [0, 0]],
+          [[0.4, 0.4], [0.6, 0.4], [0.6, 0.6], [0.4, 0.6], [0.4, 0.4]],
+        ],
+      },
+    }],
+  };
+  const holeShade = {
+    type: 'Feature', id: 'derived:shade-hole',
+    properties: {
+      entityId: 'derived:shade-hole',
+      entityVersion: `sha256:${'b'.repeat(64)}`,
+      kind: 'shade', greenAreaEntityId: 'way/901',
+    },
+    geometry: {
+      type: 'MultiPolygon',
+      coordinates: [[[[0.1, 0.1], [0.9, 0.1], [0.9, 0.9], [0.1, 0.9], [0.1, 0.1]]]],
+    },
+  };
+  assert.throws(
+    () => validateShadeFeatures([holeShade], holeLand, validationOptions(fixtureReport())),
+    /shade geometry is outside greenAreaEntityId way\/901/
   );
 });
 
 test('a second shade for one green area is rejected', () => {
   const sources = fixtureSources();
-  const features = seedShades(sources, {contractsDirectory, python});
+  const {features, report} = seedShadesWithReport(sources, {contractsDirectory, python});
   const duplicate = structuredClone(features[0]);
   duplicate.properties.entityId = 'derived:shade-way-1-copy';
   duplicate.properties.entityVersion = 'sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
   const broken = [...features, duplicate];
 
   assert.throws(
-    () => validateShadeFeatures(broken, sources.land, {contractsDirectory}),
+    () => validateShadeFeatures(broken, sources.land, validationOptions(report)),
     /at most one shade per green area: way\/1/
   );
 });
 
 test('a shade must stay a MultiPolygon allowed by the version-5 surface rules', () => {
   const sources = fixtureSources();
-  const features = seedShades(sources, {contractsDirectory, python});
+  const {features, report} = seedShadesWithReport(sources, {contractsDirectory, python});
   const broken = structuredClone(features);
   broken[0].geometry.type = 'Polygon';
 
   assert.throws(
-    () => validateShadeFeatures(broken, sources.land, {contractsDirectory}),
+    () => validateShadeFeatures(broken, sources.land, validationOptions(report)),
     /shade geometry must be MultiPolygon/
   );
 });
@@ -164,9 +261,11 @@ test('the link pattern comes from the shared contract, not a second local copy',
   fs.writeFileSync(path.join(directory, 'editor-layers.json'), JSON.stringify(rules));
 
   const sources = fixtureSources();
-  const features = seedShades(sources, {contractsDirectory, python});
+  const {features} = seedShadesWithReport(sources, {contractsDirectory, python});
   assert.throws(
-    () => validateShadeFeatures(features, sources.land, {contractsDirectory: directory}),
+    () => validateShadeFeatures(features, sources.land, {
+      ...validationOptions(fixtureReport()), contractsDirectory: directory,
+    }),
     /invalid greenAreaEntityId/
   );
 });
@@ -202,4 +301,6 @@ test('the CLI writes shades and a validation report to its directory argument', 
   assert.equal(report.contractValidation.status, 'passed');
   assert.equal(report.inputs.sources.length, 3);
   assert.equal(Object.keys(report.sourceSlopesByShade).length, 2);
+  assert.match(stdout, /Geometry: area difference .* green outline .*%/);
+  assert.ok(Object.hasOwn(report.geometryPrecision, 'total'));
 });

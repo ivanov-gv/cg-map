@@ -16,23 +16,21 @@ if str(TOOLS_PATH) not in sys.path:
     sys.path.insert(0, str(TOOLS_PATH))
 
 from shapely import set_precision
-from shapely.geometry import mapping, shape
+from shapely.geometry import MultiPolygon, Point, Polygon, mapping, shape
 from shapely.ops import unary_union
 from shapely.prepared import prep
 
+from geo_area import SQUARE_DEGREES_TO_SQUARE_METRES
 from relief.derivations import GREEN_KINDS, entity_slug
-from relief.terrain import rounded_coordinates, versioned_properties
+from relief.terrain import COORDINATE_DECIMALS, rounded_coordinates, versioned_properties
 
 UNCONVERTED_SUNLIT = 'aspect is sunlit, not shaded'
 UNCONVERTED_OUTSIDE = 'shaded slope has no shared area with a reviewed green area'
 UNCONVERTED_UNUSED_AREA = 'no shaded slope portion inside this green area'
 UNCONVERTED_NOT_SLOPE = 'feature is not a slope'
-COORDINATE_PRECISION_DEGREES = 1e-6
-# Intersection vertices fall off the reviewed six-decimal grid. Clipping one grid cell inside
-# the green area before rounding keeps every published vertex inside the reviewed boundary.
-INWARD_MARGIN_DEGREES = COORDINATE_PRECISION_DEGREES
-# Intersection vertices can sit a fraction outside a source ring while the outside area is zero.
-CONTAINMENT_AREA_TOLERANCE = 1e-15
+GRID_SIZE_DEGREES = 10 ** -COORDINATE_DECIMALS
+REPOSITORY_ROOT = Path(__file__).resolve().parents[3]
+SOURCES_DIRECTORY = REPOSITORY_ROOT / 'data/sources'
 
 
 def require(condition, message):
@@ -118,26 +116,75 @@ def source_slope_record(slope):
     return {'entityId': properties['entityId'], 'entityVersion': properties['entityVersion']}
 
 
+def nearest_inside_point(point, area):
+    """Return the reviewed grid point nearest an escaping vertex that the green area covers."""
+    longitude, latitude = point
+    if area['prepared'].covers(Point(longitude, latitude)):
+        return point
+    neighbours = []
+    for longitude_step in (-1, 0, 1):
+        for latitude_step in (-1, 0, 1):
+            candidate = (
+                round(longitude + longitude_step * GRID_SIZE_DEGREES, COORDINATE_DECIMALS),
+                round(latitude + latitude_step * GRID_SIZE_DEGREES, COORDINATE_DECIMALS),
+            )
+            if area['prepared'].covers(Point(*candidate)):
+                neighbours.append((abs(longitude_step) + abs(latitude_step), candidate))
+    require(neighbours, f'{area["entityId"]}: no reviewed grid point covers {point}')
+    return min(neighbours)[1]
+
+
+def snap_escaping_vertices(geometry, area):
+    """Keep a rounded shade inside its green area without insetting the whole shape.
+
+    Green area vertices already sit on the reviewed grid, so rounding leaves a shared outline
+    segment on the reviewed boundary. Only a slope vertex clipped against that outline can land
+    up to half a grid cell outside after rounding; snapping that vertex to the nearest covered
+    grid point corrects the crossing without shifting the shared edge.
+    """
+    def snap_ring(ring):
+        return [nearest_inside_point(point, area) for point in ring.coords[:-1]]
+
+    polygons = [geometry] if geometry.geom_type == 'Polygon' else list(geometry.geoms)
+    snapped = [
+        Polygon(snap_ring(polygon.exterior), [snap_ring(hole) for hole in polygon.interiors])
+        for polygon in polygons
+    ]
+    result = snapped[0] if len(snapped) == 1 else MultiPolygon(snapped)
+    require(result.is_valid, f'{area["entityId"]}: snapping produced an invalid shade')
+    return result
+
+
 def published_geometry(polygons, area):
-    """Return one six-decimal MultiPolygon safely inside a green area."""
-    precise = set_precision(
-        unary_union(polygons), COORDINATE_PRECISION_DEGREES, mode='valid_output'
-    )
-    inset = area['geometry'].buffer(-INWARD_MARGIN_DEGREES)
-    require(not inset.is_empty, f'{area["entityId"]}: no six-decimal interior for a shade')
-    pieces = polygon_parts(precise.intersection(inset))
-    require(pieces, f'{area["entityId"]}: shade collapses at six decimals')
-    geometry = {
+    """Return a rounded shade and measurements against the unrounded clipped union.
+
+    Precision reduction keeps green area outline vertices exactly on the reviewed boundary;
+    snapping corrects only the crossing vertices that rounding pushed outside. Containment is
+    then checked on the serialized geometry, which is the one #514 receives.
+    """
+    exact = unary_union(polygons)
+    rounded = set_precision(exact, GRID_SIZE_DEGREES, mode='valid_output')
+    contained = snap_escaping_vertices(rounded, area)
+    pieces = polygon_parts(contained)
+    require(pieces, f'{area["entityId"]}: shade collapses at {COORDINATE_DECIMALS} decimals')
+    geometry = rounded_coordinates({
         'type': 'MultiPolygon',
         'coordinates': [mapping(part)['coordinates'] for part in pieces],
+    })
+    published = shape(geometry)
+    require(
+        area['geometry'].covers(published),
+        f'derived:shade-{entity_slug(area["entityId"])}: shade is not inside {area["entityId"]}'
+    )
+    boundary = published.boundary
+    shared = boundary.intersection(area['geometry'].boundary).length
+    return geometry, {
+        'areaDifferenceSquareMetres': (
+            published.symmetric_difference(exact).area * SQUARE_DEGREES_TO_SQUARE_METRES
+        ),
+        'sharedBoundaryLength': shared,
+        'boundaryLength': boundary.length,
     }
-    return rounded_coordinates(geometry)
-
-
-def is_inside(geometry, area):
-    """Report whether a published shade lies inside its reviewed green area."""
-    outside = shape(geometry).difference(area['geometry'])
-    return outside.is_empty or outside.area <= CONTAINMENT_AREA_TOLERANCE
 
 
 def shade_feature(area, geometry):
@@ -182,9 +229,36 @@ def collect_contributions(areas, shaded):
     return groups, unconverted
 
 
+def geometry_precision_report(measurements):
+    """Summarise rounded shade geometry per shade and over the whole run."""
+    by_shade = {
+        identifier: {
+            'areaDifferenceSquareMetres': round(
+                metrics['areaDifferenceSquareMetres'], 6
+            ),
+            'greenOutlineBoundaryShare': round(
+                metrics['sharedBoundaryLength'] / metrics['boundaryLength'], 12
+            ),
+        }
+        for identifier, metrics in sorted(measurements.items())
+    }
+    total_shared = sum(metrics['sharedBoundaryLength'] for metrics in measurements.values())
+    total_boundary = sum(metrics['boundaryLength'] for metrics in measurements.values())
+    return {
+        'reference': 'exact clipped union and reviewed green area outline',
+        'byShade': by_shade,
+        'total': {
+            'areaDifferenceSquareMetres': round(sum(
+                metrics['areaDifferenceSquareMetres'] for metrics in measurements.values()
+            ), 6),
+            'greenOutlineBoundaryShare': round(total_shared / total_boundary, 12),
+        },
+    }
+
+
 def build_report(areas, slopes, shaded, features, shades_by_kind, unconverted,
-                 source_slopes_by_shade, configured):
-    """Return deterministic input, output and skipped-item counts with slope provenance."""
+                 source_slopes_by_shade, configured, geometry_measurements):
+    """Return deterministic counts, slope provenance and geometry precision metrics."""
     green_counts = Counter(area['kind'] for area in areas)
     aspect_counts = Counter(
         feature['properties'].get('aspect') for feature in slopes['features']
@@ -209,11 +283,14 @@ def build_report(areas, slopes, shaded, features, shades_by_kind, unconverted,
             'shades': len(features),
             'shadesByKind': dict(sorted(shades_by_kind.items())),
             'geometry': 'one six-decimal MultiPolygon shade per green area with shaded slope area',
+            'coordinateDecimals': COORDINATE_DECIMALS,
+            'containment': 'published shade must be covered by its green area',
         },
         'sourceSlopesByShade': {
             identifier: source_slopes_by_shade[identifier]
             for identifier in sorted(source_slopes_by_shade)
         },
+        'geometryPrecision': geometry_precision_report(geometry_measurements),
         'unconverted': unconverted,
         'unconvertedByReason': dict(sorted(unconverted_counts.items())),
     }
@@ -222,6 +299,10 @@ def build_report(areas, slopes, shaded, features, shades_by_kind, unconverted,
 def seed_shades(land, slopes, green_kinds=None):
     """Return version-5 shade features and a deterministic report of the seed."""
     configured = tuple(green_kinds) if green_kinds is not None else GREEN_KINDS
+    require(
+        set(configured) == set(GREEN_KINDS),
+        f'greenKinds must match the relief GREEN_KINDS: {sorted(GREEN_KINDS)}'
+    )
     areas = green_areas(land, configured)
     shaded, unconverted = shaded_slopes(slopes)
     groups, outside_slopes = collect_contributions(areas, shaded)
@@ -230,6 +311,7 @@ def seed_shades(land, slopes, green_kinds=None):
     features = []
     shades_by_kind = Counter()
     source_slopes_by_shade = {}
+    geometry_measurements = {}
     for area in areas:
         group = groups[area['entityId']]
         if not group['pieces']:
@@ -237,13 +319,10 @@ def seed_shades(land, slopes, green_kinds=None):
                 'entityId': area['entityId'], 'kind': area['kind'], 'reason': UNCONVERTED_UNUSED_AREA,
             })
             continue
-        geometry = published_geometry(group['pieces'], area)
-        require(
-            is_inside(geometry, area),
-            f'derived:shade-{entity_slug(area["entityId"])}: shade is not inside {area["entityId"]}'
-        )
+        geometry, measurements = published_geometry(group['pieces'], area)
         feature = shade_feature(area, geometry)
         features.append(feature)
+        geometry_measurements[feature['properties']['entityId']] = measurements
         source_slopes_by_shade[feature['properties']['entityId']] = sorted(
             group['sourceSlopes'], key=lambda slope: slope['entityId']
         )
@@ -253,9 +332,21 @@ def seed_shades(land, slopes, green_kinds=None):
     unconverted.sort(key=lambda item: (item['kind'], item['entityId'], item['reason']))
     report = build_report(
         areas, slopes, shaded, features, shades_by_kind, unconverted,
-        source_slopes_by_shade, configured,
+        source_slopes_by_shade, configured, geometry_measurements,
     )
     return {'features': features, 'report': report}
+
+
+def assert_output_path(output):
+    """Refuse a helper output path inside the reviewed sources directory."""
+    if not output:
+        return None
+    resolved = Path(output).resolve()
+    require(
+        resolved != SOURCES_DIRECTORY and SOURCES_DIRECTORY not in resolved.parents,
+        f'--output must never write into {SOURCES_DIRECTORY}'
+    )
+    return resolved
 
 
 def main():
@@ -270,10 +361,11 @@ def main():
             sources = json.load(input_file)
     else:
         sources = json.load(sys.stdin)
+    output_path = assert_output_path(arguments.output)
     result = seed_shades(sources['land'], sources['slopes'], sources.get('greenKinds'))
     serialized = json.dumps(result, ensure_ascii=False, separators=(',', ':'))
-    if arguments.output:
-        with open(arguments.output, 'w', encoding='utf8') as output_file:
+    if output_path:
+        with open(output_path, 'w', encoding='utf8') as output_file:
             output_file.write(serialized)
     else:
         sys.stdout.write(serialized)
