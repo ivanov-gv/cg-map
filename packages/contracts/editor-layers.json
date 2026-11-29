@@ -500,6 +500,11 @@
             "drain",
             "protected-area"
           ],
+          "geometriesForKinds": {
+            "river": {"area": ["Polygon", "MultiPolygon"], "line": ["LineString"]},
+            "canal": {"area": ["Polygon", "MultiPolygon"], "line": ["LineString"]},
+            "stream": {"area": ["Polygon", "MultiPolygon"], "line": ["LineString"]}
+          },
           "properties": {
             "kind": {
               "required": true,
@@ -675,7 +680,13 @@
               "allowedForKinds": ["park", "garden", "woods", "meadow", "grass", "scrub", "sports", "cemetery", "playground"]
             },
             "greenAreaEntityId": {"pattern": "^((node|way|relation)/[1-9][0-9]*|local:[0-9a-f-]{36})$", "reference": "surface.geojson"},
-            "riverEntityId": {"pattern": "^((node|way|relation)/[1-9][0-9]*|local:[0-9a-f-]{36})$", "reference": "surface.geojson"},
+            "riverEntityId": {
+              "pattern": "^((node|way|relation)/[1-9][0-9]*|local:[0-9a-f-]{36})$",
+              "reference": "surface.geojson",
+              "allowedForKinds": ["river", "canal", "stream"],
+              "allowedGeometryRole": "area",
+              "referenceKinds": {"line": ["river", "stream", "canal"]}
+            },
             "labelPoint": {"type": "position"},
             "labelLine": {"type": "positions"},
             "iconPoint": {
@@ -1198,6 +1209,7 @@
                 "garage",
                 "garages",
                 "government",
+                "grandstand",
                 "greenhouse",
                 "guardhouse",
                 "hangar",
