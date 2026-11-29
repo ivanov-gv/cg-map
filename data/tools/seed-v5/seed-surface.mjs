@@ -20,7 +20,8 @@ const surfaceFile = 'surface.geojson';
 const frameKinds = ['municipality', 'context', 'sea'];
 const waterLineKinds = ['river', 'stream', 'canal', 'ditch', 'drain'];
 const riverLineKinds = ['river', 'stream', 'canal'];
-const waterAreaKinds = ['lake', 'river', 'reservoir', 'pond', 'basin', 'water'];
+export const lakeAreaKinds = ['lake', 'reservoir', 'pond', 'basin', 'water'];
+const waterAreaKinds = ['river', ...lakeAreaKinds];
 const riverAreaKinds = ['river', 'canal', 'stream'];
 const storedGreenKinds = ['park', 'garden', 'woods', 'meadow', 'grass', 'scrub', 'sports', 'cemetery', 'playground'];
 const retiredProperties = ['edges', 'neighbouringMunicipalities', 'left', 'right', 'osmWays'];
@@ -115,6 +116,20 @@ function featureOf(source, properties, geometry = source.geometry) {
 
 function byIdentity(features) {
   return new Map(features.map(feature => [feature.properties.entityId, feature]));
+}
+
+// A POI is a lake object only when it is the same OSM entity as a stored lake area. The surface seed keeps those
+// areas' geometry but stores no POI tags or iconPoint today, so the places seed reports that gap instead of copying a
+// second lake feature. Either today's water source or the merged surface may supply the areas.
+export function lakePoiEntityIds(places, waterAreas) {
+  const features = Array.isArray(places) ? places : places?.features ?? [];
+  const areas = Array.isArray(waterAreas) ? waterAreas : waterAreas?.features ?? [];
+  const lakeIds = new Set(areas
+    .filter(feature => lakeAreaKinds.includes(feature?.properties?.kind))
+    .map(feature => feature.properties.entityId));
+  return new Set(features
+    .filter(feature => lakeIds.has(feature?.properties?.entityId))
+    .map(feature => feature.properties.entityId));
 }
 
 function frameFeatures(sources, geometryResult) {

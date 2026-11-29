@@ -1,0 +1,18 @@
+{
+  "entitySchemaVersion": 1,
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "id": "node/4",
+      "properties": {
+        "entityId": "node/4",
+        "entityVersion": 4,
+        "kind": "summit",
+        "name": "Peak View",
+        "ele": 1200
+      },
+      "geometry": {"type": "Point", "coordinates": [19.29, 42.47]}
+    }
+  ]
+}

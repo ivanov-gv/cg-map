@@ -306,6 +306,48 @@ warning and its rim is written without a link. Transport stops keep their identi
 `stopId`; derived `lines`, `side` and the copied `Feature.id` are dropped. Focused fixture tests live in
 `data/tests/seed-v5-merged.test.mjs` and run with the rest of data's checks.
 
+## Version-5 places seed
+
+Issue #517 seeds `places.geojson` once from today's sources; it does not refresh data, edit `data/sources`, change the
+released bundle or change the contracts. Run the Node CLI from the repository root with the version-5 buildings seed
+output available. The output directory must be scratch, never `data/sources` or the buildings output:
+
+```sh
+node data/tools/seed-v5/seed-places.mjs \
+  --source-directory data/sources \
+  --output-directory .build/scratch/v5-places \
+  --contracts-directory packages/contracts \
+  --seeded-buildings-directory .build/scratch/v5-buildings
+```
+
+The CLI reads `places.geojson`, `roads.geojson`, `summits.geojson`, `water.geojson` and the seeded `buildings.geojson`.
+It writes one Point feature per POI that stays a place. A POI that is its own building is already stored as business
+tags plus `poiKind` and `iconPoint` on that building: `buildingSelfPoiEntityIds()` from
+`data/tools/seed-v5/seed-buildings.mjs` identifies it, and the places seed leaves it out. A POI that is the same OSM
+entity as a summit is left out too; `summitPoiEntityIds()` from `data/tools/seed-v5/relief-summits.mjs` is the one
+match. A POI that is the same OSM entity as a lake, reservoir, pond, basin or `water` area is identified by
+`lakePoiEntityIds()` from `data/tools/seed-v5/seed-surface.mjs` and is left out. The #514 surface seed keeps the lake
+but has no POI fields to store there; the places report states that gap instead of inventing surface facts. Stand-alone
+POIs and POIs inside another building remain in `places.geojson`, and every `buildingEntityId` must name a building in
+the seeded file.
+
+A retained POI keeps its source identity, version, part, geometry and contract-allowed facts. `category`, `id`,
+`visibilityLevel`, `addr:street` and `source` are not version-5 places fields and are not copied; `visibilityOverride`
+is copied only where the reviewed visibility policy states one. `addr:streetEntityId` comes from the roads seeder's one
+connected same-named group rule through `streetIdsByName()` and `uniqueStreetId()` in
+`data/tools/seed-v5/merged-shared.mjs`, so the target is a street object rather than a road segment. A name with no
+group or with several groups is reported with every candidate identity, and the POI stays without a guessed link.
+
+Before writing, the seeder loads `bundleRules['5'].layers['places.geojson']` from `editor-layers.json` through
+`readContract` in `data/tools/contracts.mjs`. Validation checks source identity, Point geometry, allowed and required
+properties, duplicate identities, and that every building and street link reaches a target in the named seeded file. The
+output directory receives `places.geojson` and `seed-v5-places-report.json`. The report holds source hashes and
+input/output counts, every moved POI with its destination and reason, dropped fields, matched/ambiguous/unmatched
+address links, and the contract validation result. `inputAccounting.entries` names every source POI without a same-ID
+output, so `inputs = sameIdOutput + accounted`; an unbalanced seed fails rather than quietly dropping a POI. The CLI
+prints those counts and the report path. Output stays in scratch until a reviewed later step moves it into the bundle.
+Focused fixture tests live in `data/tests/seed-v5-places.test.mjs` and run with the rest of data's checks.
+
 ## Archive layers
 
 `make -C data build-data` encodes one vector layer per published source. `data/tools/tile-layers.mjs` is the single
