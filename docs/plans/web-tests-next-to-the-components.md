@@ -207,6 +207,11 @@ removal is 66. These are observations on a shared machine, not a CI time target.
   kept full-app must have one witness. The new `retry-without-rewatch`, `same-coordinate-restart` and `follow-offset`
   mutations failed their replacements; the retained full-app denied-state case also failed with the
   `denied-permission-state` mutation.
+- 2026-11-29: moved the three attribution cases from `tests/e2e/interface.spec.mjs` into
+  `src/map/attribution.browser.test.js`, which mounts the real map and uses the same source-change listener as `app.js`.
+  Discover and POI visibility contain no attribution cases and remain unchanged. Kept the full-app Flip OSM-credit check
+  as the `app.js` wiring witness. Why: attribution rendering belongs beside its component, while the app still needs one
+  assertion through production startup and dock wiring.
 
 ### #585 replacement proof (2026-11-29)
 
@@ -311,3 +316,24 @@ results: JSON `stats.duration=314,612.187 ms`, summed per-result durations `620.
 `stats.duration=293,924.433 ms`, summed per-result durations `580.612 s`, and `AFTER_WALL_SECONDS=294.94`. The observed
 differences were 39.905 s summed and 20.97 s wall. Node v22.22.3 was the only available runtime; the repository targets
 Node 24. These timings are indicative observations on a shared machine, not a CI target or a claim about CI savings.
+
+### #587 replacement proof (2026-11-29)
+
+The three removed attribution cases each have component-owned coverage that mounts MapLibre and the real dock footer.
+The browser source-addition case verifies the visible credit after a real source is added; a focused unit test exercises
+the production `renderAttributionWhenSourcesChange` listener for metadata and source-added events while ignoring
+unrelated events. The retained full-app Flip test checks the OSM credit through `app.js`. Discover and POI visibility
+had no attribution cases to move. Three isolated `/tmp` app copies were built with Web's exact pinned core, data and
+contracts; the first two browser mutations and the listener unit mutation each failed on their intended assertions.
+
+| Removed case              | Replacement component case                        | Scratch mutation          |
+| ------------------------- | ------------------------------------------------- | ------------------------- |
+| satellite credit          | browser: satellite toggle and credit              | `hide-imagery-credit`     |
+| build version by viewport | browser: footer version compaction                | `keep-commit-on-overflow` |
+| credit after source add   | browser: real source; unit: source-event listener | `ignore-source-updates`   |
+
+Mutation results:
+
+- `hide-imagery-credit`: after enabling Satellite, the eMapa link count was expected to be 1 but was 0.
+- `keep-commit-on-overflow`: the Flip footer retained the 200-character commit instead of the expected compact version.
+- `ignore-source-updates`: the listener unit test expected one style read after a metadata event and received zero.

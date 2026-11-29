@@ -59,7 +59,7 @@ import {installPositionLayers} from './location/position.js';
 import {LocationControls} from './location/location-controls.js';
 import {MapInterface} from './interface/interface.js';
 import {deviceClass, FLIP_MEDIA_QUERY, MOBILE_MEDIA_QUERY} from './shared/device-class.js';
-import {renderMapAttribution} from './map/attribution.js';
+import {renderAttributionWhenSourcesChange, renderMapAttribution} from './map/attribution.js';
 
 // Re-renders the footer when sources or the viewport change; the renderer shortens the version when needed.
 function renderCurrentAttribution() {
@@ -643,13 +643,7 @@ function installPublicLayers(placesReady, labelsReady) {
 }
 
 function registerPublicMapEvents() {
-  // Re-render attribution when sources change (e.g. transport layer adds a source).
-  // renderCurrentAttribution skips the DOM update when nothing changed.
-  mapState.map.on('sourcedata', event => {
-    if (event.sourceDataType === 'metadata' || event.isSourceAdded) {
-      renderCurrentAttribution();
-    }
-  });
+  renderAttributionWhenSourcesChange(mapState.map, () => startupState.build);
   mapState.map.on('movestart', event => {
     // noteCameraMoveStart must run before shouldIgnoreNextMove so the follower sees every movestart.
     locationControls.noteCameraMoveStart(event);
