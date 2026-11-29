@@ -116,3 +116,81 @@ test('road selection queries exactly the road layer ids returned by map-core', (
     'rivers'
   ]);
 });
+
+function selectWithEvents(hits, overrides = {}) {
+  const selected = {places: [], points: []};
+  const map = {
+    getLayer: () => true,
+    queryRenderedFeatures(_point, {layers}) {
+      return hits.filter(hit => layers.includes(hit.layer.id));
+    }
+  };
+  selectTappedFeature(map, {point: {}, lngLat: {toArray: () => [19, 42]}}, {
+    isMapReady: true,
+    buildingAddresses: new Map(),
+    placeHitLayers: ['search-place', 'search-result-places'],
+    placesById: new Map(),
+    roadLayers,
+    showPlace: id => selected.places.push(id),
+    showPoint: point => selected.points.push(point),
+    ...overrides
+  });
+  return selected;
+}
+
+test('a shared marker opens its first known identity and skips malformed or unknown ids', () => {
+  const place = (id, name) => ({properties: {id, name}});
+  const placesById = new Map([
+    ['node/2', place('node/2', 'Second')],
+    ['node/3', place('node/3', 'Third')]
+  ]);
+  const hit = activeIds => ({
+    layer: {id: 'search-place'},
+    properties: {activeIds}
+  });
+  const selected = selectWithEvents(
+    [
+      hit('{bad json'),
+      hit(JSON.stringify(['node/missing', 'node/2', 'node/3']))
+    ],
+    {placesById}
+  );
+  assert.deepEqual(selected.places, ['node/2']);
+  assert.deepEqual(selected.points, []);
+  assert.deepEqual(selectWithEvents([hit(JSON.stringify(['node/missing']))]).places, []);
+});
+
+test('route endpoints, entrances and stops win over listing hits in map-tap order', () => {
+  const feature = (layer, properties = {}) => ({
+    layer: {id: layer},
+    properties,
+    geometry: {coordinates: [19, 42]}
+  });
+  const listing = {
+    layer: {id: 'search-place'},
+    properties: {activeIds: '["node/1"]'}
+  };
+  const placesById = new Map([['node/1', {properties: {id: 'node/1', name: 'Listing'}}]]);
+  const endpoint = feature('route-point-circles', {name: 'Chosen point', role: 'to'});
+  endpoint.geometry = {type: 'Point', coordinates: [19.01, 42.01]};
+  const routeSelected = selectWithEvents([listing, endpoint], {placesById});
+  assert.deepEqual(routeSelected.places, []);
+  assert.equal(routeSelected.points[0].name, 'Chosen point');
+  assert.equal(routeSelected.points[0].kind, 'To point');
+  assert.deepEqual(routeSelected.points[0].coordinates, [19.01, 42.01]);
+
+  const entrance = feature('entrance-points', {
+    id: 'node/9',
+    footprintIndex: 0,
+    coordinates: [19, 42]
+  });
+  const entranceSelected = selectWithEvents([listing, entrance], {placesById});
+  assert.deepEqual(entranceSelected.places, []);
+  assert.equal(entranceSelected.points[0].kind, 'Entrance');
+
+  const stop = feature('transport-stops', {name: 'Haltepunkt', stopId: '17'});
+  const stopSelected = selectWithEvents([listing, stop], {placesById});
+  assert.deepEqual(stopSelected.places, []);
+  assert.equal(stopSelected.points[0].kind, 'Bus stop');
+  assert.deepEqual(stopSelected.points[0].coordinates, [19, 42]);
+});
