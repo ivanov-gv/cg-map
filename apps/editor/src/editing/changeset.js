@@ -94,10 +94,8 @@ function checkProposedResult(session, sources, rules, levels, edits) {
       else byKey.set(edit.key, {key: edit.key, feature: edit.after});
     }
     const result = [...byKey.values()];
-    const keyIndex = new Map();
     const byEntityId = new Map();
     for (const entry of result) {
-      keyIndex.set(entry.key, entry);
       const entityId = entry.feature.properties.entityId;
       if (entityId !== undefined) {
         const parts = byEntityId.get(entityId);
@@ -105,16 +103,19 @@ function checkProposedResult(session, sources, rules, levels, edits) {
         else byEntityId.set(entityId, [entry]);
       }
     }
-    proposedStateByFile.set(filename, {entries: result, keyIndex, byEntityId});
+    proposedStateByFile.set(filename, {entries: result, byKey, byEntityId});
     return result;
   };
   const partsById = (filename, entityId) => {
     proposedEntries(filename);
     const state = proposedStateByFile.get(filename);
     if (entityId === undefined || entityId === null || entityId === '') return [];
-    const byKey = state?.keyIndex.get(entityId);
-    if (byKey) return [byKey];
-    return state?.byEntityId.get(entityId) ?? [];
+    // A split part can keep the entity ID as its key; the ID lookup must still return its sibling parts.
+    const parts = state?.byEntityId.get(entityId);
+    if (parts) return parts;
+    // The key lookup only serves a working feature that has no source identity of its own.
+    const byKey = state?.byKey.get(entityId);
+    return byKey ? [byKey] : [];
   };
   const proposedContext = {
     session,

@@ -9,9 +9,13 @@ export const entryEntityId = ({key, feature}) => feature?.properties?.entityId ?
 export const isStreetTarget = feature => feature?.properties?.kind === 'street';
 export const isBuildingTarget = feature => feature?.properties?.kind === 'building';
 
+// Every part of a split object answers the same link, so a check sees all of them, not just the first one.
 export function linkedEntries(entries, entityId) {
   if (entityId === undefined || entityId === null || entityId === '') return [];
-  return entries.filter(entry => entryEntityId(entry) === entityId);
+  const parts = entries.filter(entry => entryEntityId(entry) === entityId);
+  if (parts.length > 0) return parts;
+  // A working feature can still be named by its local key before it has a source identity.
+  return entries.filter(({key}) => key === entityId);
 }
 
 export function linkedEntry(entries, entityId) {

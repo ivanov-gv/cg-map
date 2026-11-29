@@ -1,5 +1,7 @@
 // The file a pending step would leave, before anyone records it. Apply, delete and import all judge that result so an
 // edit is refused when its own feature is sound but the file around it is not.
+import {entryEntityId} from './link-targets.js';
+
 const isOperation = value => value && typeof value === 'object' && 'operation' in value && 'before' in value;
 
 // An edit whose after state is null removes its feature. An import wraps that same null in an operation.
@@ -38,17 +40,19 @@ export function proposedEntityIndex(session, edits, filename) {
   const byEntityId = new Map();
   for (const entry of entries) {
     byKey.set(entry.key, entry);
-    const {entityId} = entry.feature.properties;
-    if (entityId !== undefined) pushPart(byEntityId, entityId, entry);
+    pushPart(byEntityId, entryEntityId(entry), entry);
   }
   return {entries, byKey, byEntityId};
 }
 
 function partsOf(index, entityId) {
   if (entityId === undefined || entityId === null || entityId === '') return [];
+  // A split part can keep the entity ID as its key; the ID lookup must still return its sibling parts.
+  const parts = index?.byEntityId.get(entityId);
+  if (parts) return parts;
+  // The key lookup only serves a working feature that has no source identity of its own.
   const byKey = index?.byKey.get(entityId);
-  if (byKey) return [byKey];
-  return index?.byEntityId.get(entityId) ?? [];
+  return byKey ? [byKey] : [];
 }
 
 // One lookup context for every file a step may change, shared by the link checks of each file.

@@ -311,7 +311,6 @@ function restrictionProblem(properties, geometry, byId) {
   const fromParts = roadParts(byId, properties.from);
   const toParts = roadParts(byId, properties.to);
   const viaWayParts = viaWays.flatMap(way => roadParts(byId, way));
-  const namedViaWayIds = new Set(viaWays);
   const missingViaWay = viaWays.some(way => !anyPartIs(byId, way, isRoadLine));
   if (fromParts.length === 0 || toParts.length === 0 || missingViaWay) {
     return 'A turn rule must name a road in this file.';
@@ -331,7 +330,7 @@ function restrictionProblem(properties, geometry, byId) {
     return 'A turn rule must stand at one of its via links.';
   }
   if (viaWays.length > 0) {
-    return viaWayProblem(geometry, byId, fromParts, toParts, viaWayParts, namedViaWayIds);
+    return viaWayProblem(geometry, byId, fromParts, toParts, viaWayParts);
   }
   const meetsAtViaNode = viaNodes.some(
     node => fromParts.some(part => endsAtNode(part, node).length > 0) && toParts.some(part => endsAtNode(part, node).length > 0)

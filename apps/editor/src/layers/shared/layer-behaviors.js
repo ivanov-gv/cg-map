@@ -1,4 +1,5 @@
 import {isArea} from '../../geometry/area-magnet.js';
+import {linkedEntries} from './link-targets.js';
 import {kindLabel, objectName} from './object-names.js';
 
 // What a layer does differently with the objects of one file. Every hook is optional:
@@ -113,7 +114,7 @@ export function resultProblemForEdits(edits, context) {
   return null;
 }
 
-// What every behavior hook may read. The host supplies the session, rules and callbacks; findEntity stays here so a
+// What every behavior hook may read. The host supplies the session, rules and callbacks; entity lookups stay here so a
 // behavior never has to know how a source entry keeps its identity. hasFile tells hooks which sources a bundle carries;
 // it defaults to true so a behavior tested on its own still sees the files it asks about.
 export function createBehaviorContext({
@@ -147,15 +148,8 @@ export function createBehaviorContext({
     isMagnetOn,
     entriesOf,
     hasFile,
-    findEntity: (filename, entityId) =>
-      entriesOf(filename).find(({key, feature}) => key === entityId || feature.properties.entityId === entityId),
-    findEntities: (filename, entityId) => {
-      if (entityId === undefined || entityId === null || entityId === '') return [];
-      const entries = entriesOf(filename);
-      const byKey = entries.find(({key}) => key === entityId);
-      if (byKey) return [byKey];
-      return entries.filter(({feature}) => feature.properties.entityId === entityId);
-    },
+    findEntities: (filename, entityId) => linkedEntries(entriesOf(filename), entityId),
+    findEntity: (filename, entityId) => linkedEntries(entriesOf(filename), entityId)[0],
     shownLevel,
     select,
     startNew,
