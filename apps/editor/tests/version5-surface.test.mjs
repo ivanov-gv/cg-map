@@ -214,6 +214,37 @@ test('a shade must stay inside the whole area, including around holes', () => {
   );
 });
 
+test('a shade may follow a hole edge but not cross a hole', () => {
+  const withHole = entry('0', {kind: 'park', entityId: 'way/50'}, {
+    type: 'Polygon',
+    coordinates: [ring(0, 0, 1, 1), ring(0.3, 0.3, 0.7, 0.7)]
+  });
+  const link = {kind: 'shade', greenAreaEntityId: 'way/50'};
+  const alongHoleEdge = feature(link, {
+    type: 'MultiPolygon',
+    coordinates: [
+      [
+        [
+          [0.3, 0.3],
+          [0.7, 0.3],
+          [0.7, 0.2],
+          [0.3, 0.2],
+          [0.3, 0.3]
+        ]
+      ]
+    ]
+  });
+  assert.equal(
+    shadeProblem({key: '1', feature: alongHoleEdge}, contextOf(withHole, entry('1', link, alongHoleEdge.geometry))),
+    null
+  );
+  const acrossHole = feature(link, {type: 'MultiPolygon', coordinates: [[ring(0.2, 0.45, 0.8, 0.55)]]});
+  assert.match(
+    shadeProblem({key: '1', feature: acrossHole}, contextOf(withHole, entry('1', link, acrossHole.geometry))),
+    /inside its green area/
+  );
+});
+
 test('Apply, delete and import judge the resulting file, not just the open edit', () => {
   const shade = entry('1', {kind: 'shade', greenAreaEntityId: 'way/50'}, {
     type: 'MultiPolygon',
@@ -266,6 +297,37 @@ test('kind and geometry are one decision, and a river link names a waterway in t
   const linked = {...lake, feature: {...lake.feature, properties: {...lake.feature.properties, riverEntityId: 'way/61'}}};
   assert.equal(linkedSelection(linked, context), river);
   assert.equal(linkedSelection(lake, context), lake);
+});
+
+test('a river area is a water area and may link a river line by riverEntityId', () => {
+  const riverLine = entry('1', {kind: 'river', entityId: 'way/10'}, {
+    type: 'LineString',
+    coordinates: [
+      [19, 42],
+      [19.001, 42.001]
+    ]
+  });
+  const riverArea = entry('2', {kind: 'river', entityId: 'way/20'}, {type: 'Polygon', coordinates: [square]});
+  const riverAreaMulti = entry('3', {kind: 'river', entityId: 'way/21'}, {
+    type: 'MultiPolygon',
+    coordinates: [[square]]
+  });
+  const context = contextOf(riverLine, riverArea, riverAreaMulti);
+
+  assert.equal(surfaceKindProblem({key: riverArea.key, feature: riverArea.feature}, context), null);
+  assert.equal(surfaceKindProblem({key: riverAreaMulti.key, feature: riverAreaMulti.feature}, context), null);
+
+  const linked = {
+    ...riverArea,
+    feature: {...riverArea.feature, properties: {...riverArea.feature.properties, riverEntityId: 'way/10'}}
+  };
+  assert.equal(surfaceKindProblem({key: linked.key, feature: linked.feature}, context), null);
+
+  const missing = {
+    ...riverArea,
+    feature: {...riverArea.feature, properties: {...riverArea.feature.properties, riverEntityId: 'way/99'}}
+  };
+  assert.match(surfaceKindProblem({key: missing.key, feature: missing.feature}, context), /name a waterway/);
 });
 
 test('the water form picks a waterway and the reference field has a control', () => {

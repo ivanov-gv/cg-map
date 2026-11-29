@@ -8,7 +8,7 @@ import {
 } from '../../geometry/geometry-validation.js';
 import {interiorPoint} from '../../geometry/interior-point.js';
 import {changedStretch, followingEdits} from '../../geometry/shared-shapes.js';
-import {resultingEntries as proposedResultingEntries} from './proposed-entries.js';
+import {partsOf, resultingEntries as proposedResultingEntries} from './proposed-entries.js';
 import {
   movedStoredValue,
   storedPositionFeatures,
@@ -43,8 +43,19 @@ const segmentsOf = rings => rings.flatMap(ring => ring.slice(1).map((end, index)
 const segmentKey = segment => segment.map(String).sort().join('|');
 const keysOf = geometry => new Set(segmentsOf(ringsOf(geometry)).map(segmentKey));
 
-const linkedEntries = (entries, entityId) =>
-  entityId === undefined ? [] : entries.filter(entry => entryId(entry) === entityId);
+const entityIndex = entries => {
+  const byKey = new Map();
+  const byEntityId = new Map();
+  for (const entry of entries) {
+    byKey.set(entry.key, entry);
+    const id = entryId(entry);
+    const parts = byEntityId.get(id);
+    if (parts) parts.push(entry);
+    else byEntityId.set(id, [entry]);
+  }
+  return {byKey, byEntityId};
+};
+const linkedEntries = (entries, entityId) => partsOf(entityIndex(entries), entityId);
 const linkedEntry = (entries, entityId) => linkedEntries(entries, entityId)[0];
 
 // A corner can sit on a shared edge on one side and an exterior edge on the other. Matching each changed edge on its
@@ -111,26 +122,27 @@ function boundaryPoint(point, ring) {
   return ring.slice(1).some((end, index) => pointTouchesSegment(ring[index], end, point));
 }
 
+// A shade may follow the green area's outline, including a hole outline; being on the boundary is still inside.
 function pointInArea(point, polygons) {
-  return polygons.some(rings => pointInsidePolygon(point, rings) || boundaryPoint(point, rings[0]));
+  return polygons.some(
+    rings => pointInsidePolygon(point, rings) || rings.some(ring => boundaryPoint(point, ring))
+  );
 }
 
-// An edge may run along an outer boundary, but crossing or even following a hole takes it outside the green area.
+// The same rule for outer and hole edges: a shade edge may follow the boundary or touch a corner, but may not cross it.
 function edgeStaysInside(start, end, polygons) {
-  return polygons.every(rings => {
-    const [outer, ...holes] = rings;
-    const outerIsClear = outer.slice(1).every((second, index) => {
-      const first = outer[index];
-      return (
-        !segmentsIntersect(start, end, first, second) ||
-        (pointTouchesSegment(first, second, start) && pointTouchesSegment(first, second, end))
-      );
-    });
-    const holesAreClear = holes.every(hole =>
-      hole.slice(1).every((second, index) => !segmentsIntersect(start, end, hole[index], second))
-    );
-    return outerIsClear && holesAreClear;
-  });
+  return polygons.every(rings =>
+    rings.every(ring =>
+      ring.slice(1).every((second, index) => {
+        const first = ring[index];
+        return (
+          !segmentsIntersect(start, end, first, second) ||
+          pointTouchesSegment(first, second, start) ||
+          pointTouchesSegment(first, second, end)
+        );
+      })
+    )
+  );
 }
 
 const isInsideFilled = (point, polygons) => polygons.some(rings => pointInsidePolygon(point, rings));
@@ -194,29 +206,34 @@ export function shadeSeed(entry) {
 // The card of a water area is the card of the waterway line it links to, never of another area.
 export function linkedSelection(entry, context) {
   const {kind, riverEntityId} = entry.feature.properties;
-  if (!waterAreaKinds.includes(kind) || riverEntityId === undefined) return entry;
+  const isRiverArea = kind === 'river' && isAreaShape(entry.feature.geometry);
+  if (!(waterAreaKinds.includes(kind) || isRiverArea) || riverEntityId === undefined) return entry;
   const river = linkedEntry(context.entriesOf(surfaceFile), riverEntityId);
   if (!river || !waterLineKinds.includes(river.feature.properties.kind)) return entry;
   return river.feature.geometry?.type === 'LineString' ? river : entry;
 }
 
-// Kind and geometry are one decision: a line cannot become a lake, and a frame kind cannot be invented by retyping.
+// Kind and geometry are one decision: a river may be a waterway line or a water area, but no other kind changes shape.
 export function surfaceKindProblem({feature, before}, context) {
   const {kind} = feature.properties;
   const shape = feature.geometry?.type;
   if (before && isFrameKind(before.properties.kind) !== isFrameKind(kind)) {
     return `${kind} cannot be changed from ${before.properties.kind}.`;
   }
-  const expectsArea = isFrameKind(kind) || greenAreaKinds.includes(kind) || waterAreaKinds.includes(kind) ||
-    kind === 'protected-area';
+  const isRiverArea = kind === 'river' && isAreaShape(feature.geometry);
+  const isWaterArea = waterAreaKinds.includes(kind) || isRiverArea;
+  const expectsArea =
+    isFrameKind(kind) || greenAreaKinds.includes(kind) || isWaterArea || kind === 'protected-area';
   if ((expectsArea || kind === 'shade') && !isAreaShape(feature.geometry)) return `${kind} needs an area.`;
-  if (waterLineKinds.includes(kind) && shape !== 'LineString') return `${kind} needs a line.`;
+  if (waterLineKinds.includes(kind) && !isRiverArea && shape !== 'LineString') return `${kind} needs a line.`;
   const {riverEntityId} = feature.properties;
   if (riverEntityId === undefined) return null;
-  const rivers = linkedEntries(context.entriesOf(surfaceFile), riverEntityId);
-  if (!waterAreaKinds.includes(kind) || !isAreaShape(feature.geometry)) return 'A river link belongs to a water area.';
+  if (!isWaterArea) return 'A river link belongs to a water area.';
+  const rivers = partsOf(entityIndex(context.entriesOf(surfaceFile)), riverEntityId);
   const hasRiver = rivers.some(
-    river => waterLineKinds.includes(river.feature.properties.kind) && river.feature.geometry?.type === 'LineString'
+    river =>
+      ['river', 'stream', 'canal'].includes(river.feature.properties.kind) &&
+      river.feature.geometry?.type === 'LineString'
   );
   return hasRiver ? null : 'A river link must name a waterway in this file.';
 }
