@@ -681,3 +681,120 @@ test('a junction Point is shown on its own stored level', () => {
   assert.equal(entryOnShownLevel(upperJunction, 2, [upperJunction]), true);
   assert.equal(entryOnShownLevel(upperJunction, 0, [upperJunction]), false);
 });
+
+const splitRoadParts = (entityId, parts) =>
+  parts.map(({key, entityPart, properties, geometry}) => ({
+    filename: roadsFile,
+    key,
+    feature: {
+      type: 'Feature',
+      properties: {entityId, entityPart, ...properties},
+      geometry
+    }
+  }));
+
+test('a via-node rule accepts a road split into parts at each end', () => {
+  const viaJunction = entry('node/2', {kind: 'junction', junctionKind: 'crossing', level: 0}, point([1, 0]));
+  const [fromFirst, fromSecond] = splitRoadParts('way/10', [
+    {
+      key: 'way/10-1',
+      entityPart: 1,
+      properties: {kind: 'residential', pathClass: 'city'},
+      geometry: line([-1, 0], [0, 0])
+    },
+    {
+      key: 'way/10-2',
+      entityPart: 2,
+      properties: {kind: 'residential', pathClass: 'city', endNode: 'node/2'},
+      geometry: line([0, 0], [1, 0])
+    }
+  ]);
+  const [toFirst, toSecond] = splitRoadParts('way/11', [
+    {
+      key: 'way/11-1',
+      entityPart: 1,
+      properties: {kind: 'residential', pathClass: 'city', startNode: 'node/2'},
+      geometry: line([1, 0], [2, 0])
+    },
+    {
+      key: 'way/11-2',
+      entityPart: 2,
+      properties: {kind: 'residential', pathClass: 'city'},
+      geometry: line([2, 0], [3, 0])
+    }
+  ]);
+  const rule = entry(
+    'relation/1',
+    {kind: 'restriction', restriction: 'no_left_turn', from: 'way/10', to: 'way/11', viaNodes: ['node/2']},
+    point([1, 0])
+  );
+  assert.equal(
+    version5RoadsResultProblem([viaJunction, fromFirst, fromSecond, toFirst, toSecond, rule]),
+    null
+  );
+});
+
+test('a via-way rule accepts a via way split into parts through its chain', () => {
+  const viaJunction = entry('node/20', {kind: 'junction', junctionKind: 'stop', level: 0}, point([1, 0]));
+  const [viaFirst, viaSecond] = splitRoadParts('way/20', [
+    {
+      key: 'way/20-1',
+      entityPart: 1,
+      properties: {kind: 'residential', pathClass: 'city', startNode: 'node/20'},
+      geometry: line([1, 0], [1.5, 0])
+    },
+    {
+      key: 'way/20-2',
+      entityPart: 2,
+      properties: {kind: 'residential', pathClass: 'city'},
+      geometry: line([1.5, 0], [2, 0])
+    }
+  ]);
+  const fromRoad = entry('way/21', {kind: 'residential', pathClass: 'city'}, line([0, 0], [1, 0]));
+  const toRoad = entry('way/22', {kind: 'residential', pathClass: 'city'}, line([2, 0], [3, 0]));
+  const rule = entry(
+    'relation/2',
+    {kind: 'restriction', restriction: 'no_left_turn', from: 'way/21', to: 'way/22', viaWays: ['way/20']},
+    point([1, 0])
+  );
+  assert.equal(version5RoadsResultProblem([viaJunction, viaFirst, viaSecond, fromRoad, toRoad, rule]), null);
+});
+
+test('deleting one part of a split road is allowed while another part remains, and the last part is refused', () => {
+  const viaJunction = entry('node/2', {kind: 'junction', junctionKind: 'crossing', level: 0}, point([1, 0]));
+  const [fromFirst, fromSecond] = splitRoadParts('way/10', [
+    {
+      key: 'way/10-1',
+      entityPart: 1,
+      properties: {kind: 'residential', pathClass: 'city'},
+      geometry: line([-1, 0], [0, 0])
+    },
+    {
+      key: 'way/10-2',
+      entityPart: 2,
+      properties: {kind: 'residential', pathClass: 'city', endNode: 'node/2'},
+      geometry: line([0, 0], [1, 0])
+    }
+  ]);
+  const toRoad = entry(
+    'way/11',
+    {kind: 'residential', pathClass: 'city', startNode: 'node/2'},
+    line([1, 0], [2, 0])
+  );
+  const rule = entry(
+    'relation/1',
+    {kind: 'restriction', restriction: 'no_left_turn', from: 'way/10', to: 'way/11', viaNodes: ['node/2']},
+    point([1, 0])
+  );
+  const entries = [viaJunction, fromFirst, fromSecond, toRoad, rule];
+  assert.equal(version5RoadsResultProblem(entries), null);
+
+  const deleteFirst = version5RoadDeletion(fromFirst, withEntries(...entries));
+  assert.equal(deleteFirst.problem ?? null, null);
+
+  const remaining = entries.filter(current => current.key !== fromFirst.key);
+  assert.equal(version5RoadsResultProblem(remaining), null);
+
+  const deleteLast = version5RoadDeletion(fromSecond, withEntries(...remaining));
+  assert.match(deleteLast.problem ?? '', /turn rule/);
+});

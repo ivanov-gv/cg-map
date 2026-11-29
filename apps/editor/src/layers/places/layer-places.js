@@ -8,7 +8,7 @@ import {chosenField} from '../../inspector/form-controls.js';
 import {byFrequency} from '../../inspector/usual-values.js';
 import {buildingId, objectName} from '../shared/object-names.js';
 import {entryEntityId as entityIdOf, isStreetTarget} from '../shared/link-targets.js';
-import {proposedEntityIndex, proposedFileEntries} from '../shared/proposed-entries.js';
+import {proposedFileEntries, proposedFilesContext} from '../shared/proposed-entries.js';
 import {chooseStreet} from '../shared/street-picker.js';
 
 const buildingsFile = 'buildings.geojson';
@@ -234,16 +234,12 @@ export function version5PlaceLinkProblem(feature, context) {
 
 // The proposed file state after edits, with entity lookups built once per file.
 export function proposedPlaceLinkContext(session, edits) {
-  const buildings = proposedEntityIndex(session, edits, buildingsFile);
-  const roads = proposedEntityIndex(session, edits, roadsFile);
   const places = proposedFileEntries(session, edits, placesFile);
-  const indexByFile = new Map([
-    [buildingsFile, buildings.byId],
-    [roadsFile, roads.byId]
-  ]);
+  const files = proposedFilesContext(session, edits, [buildingsFile, roadsFile]);
   return {
     places,
-    findEntity: (filename, entityId) => indexByFile.get(filename)?.get(entityId) ?? null
+    findEntity: files.findEntity,
+    findEntities: files.findEntities
   };
 }
 

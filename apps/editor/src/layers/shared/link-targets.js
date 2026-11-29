@@ -9,10 +9,13 @@ export const entryEntityId = ({key, feature}) => feature?.properties?.entityId ?
 export const isStreetTarget = feature => feature?.properties?.kind === 'street';
 export const isBuildingTarget = feature => feature?.properties?.kind === 'building';
 
+export function linkedEntries(entries, entityId) {
+  if (entityId === undefined || entityId === null || entityId === '') return [];
+  return entries.filter(entry => entryEntityId(entry) === entityId);
+}
+
 export function linkedEntry(entries, entityId) {
-  return entityId === undefined || entityId === null || entityId === ''
-    ? undefined
-    : entries.find(entry => entryEntityId(entry) === entityId);
+  return linkedEntries(entries, entityId)[0];
 }
 
 const linkMessage = ({field, filename, label}) => `${field} must name ${label} in ${filename}`;
@@ -31,8 +34,8 @@ export function linkTargetProblem({
   if (!hasStoredIdFormat(value, pattern)) {
     return `${linkMessage({field, filename, label})} (got ${JSON.stringify(value)})`;
   }
-  const target = linkedEntry(entries, value);
-  return target && allowed(target.feature) ? null : linkMessage({field, filename, label});
+  const targets = linkedEntries(entries, value);
+  return targets.some(target => allowed(target.feature)) ? null : linkMessage({field, filename, label});
 }
 
 // A plain field whose value is chosen by a control and read back by Apply like any other text field.

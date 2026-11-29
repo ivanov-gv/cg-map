@@ -26,15 +26,29 @@ export function proposedFileEntries(session, edits, filename) {
   return [...byKey.values()];
 }
 
+function pushPart(byEntityId, entityId, entry) {
+  const parts = byEntityId.get(entityId);
+  if (parts) parts.push(entry);
+  else byEntityId.set(entityId, [entry]);
+}
+
 export function proposedEntityIndex(session, edits, filename) {
   const entries = proposedFileEntries(session, edits, filename);
-  const byId = new Map();
+  const byKey = new Map();
+  const byEntityId = new Map();
   for (const entry of entries) {
-    byId.set(entry.key, entry);
+    byKey.set(entry.key, entry);
     const {entityId} = entry.feature.properties;
-    if (entityId !== undefined) byId.set(entityId, entry);
+    if (entityId !== undefined) pushPart(byEntityId, entityId, entry);
   }
-  return {entries, byId};
+  return {entries, byKey, byEntityId};
+}
+
+function partsOf(index, entityId) {
+  if (entityId === undefined || entityId === null || entityId === '') return [];
+  const byKey = index?.byKey.get(entityId);
+  if (byKey) return [byKey];
+  return index?.byEntityId.get(entityId) ?? [];
 }
 
 // One lookup context for every file a step may change, shared by the link checks of each file.
@@ -44,7 +58,8 @@ export function proposedFilesContext(session, edits, filenames) {
   );
   return {
     entriesOf: filename => stateByFile.get(filename)?.entries ?? [],
-    findEntity: (filename, entityId) => stateByFile.get(filename)?.byId.get(entityId) ?? null
+    findEntity: (filename, entityId) => partsOf(stateByFile.get(filename), entityId)[0] ?? null,
+    findEntities: (filename, entityId) => partsOf(stateByFile.get(filename), entityId)
   };
 }
 

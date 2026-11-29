@@ -149,6 +149,13 @@ export function createBehaviorContext({
     hasFile,
     findEntity: (filename, entityId) =>
       entriesOf(filename).find(({key, feature}) => key === entityId || feature.properties.entityId === entityId),
+    findEntities: (filename, entityId) => {
+      if (entityId === undefined || entityId === null || entityId === '') return [];
+      const entries = entriesOf(filename);
+      const byKey = entries.find(({key}) => key === entityId);
+      if (byKey) return [byKey];
+      return entries.filter(({feature}) => feature.properties.entityId === entityId);
+    },
     shownLevel,
     select,
     startNew,

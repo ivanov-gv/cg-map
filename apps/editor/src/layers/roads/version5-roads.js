@@ -208,16 +208,16 @@ const meetsEnd = (road, end) => roadEndsOf(road).some(candidate => isSameEndpoin
 const junctionAtCoordinate = (junctions, coordinate) =>
   junctions.find(entry => isSameValue(entry.feature.geometry?.coordinates, coordinate));
 
-function viaWayProblem(geometry, byId, from, to, wayEntries) {
-  const chainEnds = viaChainEnds(wayEntries);
+function viaWayProblem(geometry, byId, fromParts, toParts, viaWayParts) {
+  const chainEnds = viaChainEnds(viaWayParts);
   if (!chainEnds) return 'The via ways must form one chain.';
   const [firstEnd, secondEnd] = chainEnds;
   const runsThroughChain =
-    (meetsEnd(from, firstEnd) && meetsEnd(to, secondEnd)) ||
-    (meetsEnd(from, secondEnd) && meetsEnd(to, firstEnd));
+    (fromParts.some(part => meetsEnd(part, firstEnd)) && toParts.some(part => meetsEnd(part, secondEnd))) ||
+    (fromParts.some(part => meetsEnd(part, secondEnd)) && toParts.some(part => meetsEnd(part, firstEnd)));
   if (!runsThroughChain) return 'The turn must join its roads through its via ways.';
-  const junctions = [...byId.values()].filter(entry => isKind(entry, 'junction'));
-  const pathCoordinates = wayEntries.flatMap(endCoordinatesOf);
+  const junctions = [...byId.values()].flat().filter(entry => isKind(entry, 'junction'));
+  const pathCoordinates = viaWayParts.flatMap(endCoordinatesOf);
   const standsAtPathJunction = pathCoordinates.some(
     coordinate => isSameValue(coordinate, geometry.coordinates) && junctionAtCoordinate(junctions, coordinate)
   );
@@ -294,6 +294,10 @@ function propertyProblem(properties, geometry) {
 
 // A turn rule is a Point at the junction where the turn is stated. A via-node rule joins its two roads at that junction;
 // via ways run from one road to the other as one chain, and the Point stands at a junction on that path.
+function roadParts(byId, entityId) {
+  return partsOf(byId, entityId).filter(isRoadLine);
+}
+
 function restrictionProblem(properties, geometry, byId) {
   if (properties.kind !== 'restriction') return null;
   if (geometry?.type !== 'Point') return 'A turn rule needs a Point at its junction.';
@@ -304,25 +308,33 @@ function restrictionProblem(properties, geometry, byId) {
   if ([properties.viaNodes, properties.viaWays].some(value => value !== undefined && !Array.isArray(value))) {
     return 'A turn rule needs via links as lists.';
   }
-  const from = byId.get(properties.from) ?? {};
-  const to = byId.get(properties.to) ?? {};
-  const wayEntries = viaWays.map(way => byId.get(way) ?? {});
-  if (!isRoadLine(from) || !isRoadLine(to) || wayEntries.some(entry => !isRoadLine(entry))) {
+  const fromParts = roadParts(byId, properties.from);
+  const toParts = roadParts(byId, properties.to);
+  const viaWayParts = viaWays.flatMap(way => roadParts(byId, way));
+  const namedViaWayIds = new Set(viaWays);
+  const missingViaWay = viaWays.some(way => !anyPartIs(byId, way, isRoadLine));
+  if (fromParts.length === 0 || toParts.length === 0 || missingViaWay) {
     return 'A turn rule must name a road in this file.';
   }
-  if (viaNodes.some(node => !isKind(byId.get(node) ?? {}, 'junction'))) {
+  if (viaNodes.some(node => !anyPartIs(byId, node, entry => isKind(entry, 'junction')))) {
     return 'A turn rule must name a junction in this file.';
   }
   const viaPositions = [
-    ...viaNodes.map(node => byId.get(node)?.feature?.geometry?.coordinates),
-    ...wayEntries.flatMap(entry => endCoordinatesOf(entry))
+    ...viaNodes.flatMap(node =>
+      partsOf(byId, node)
+        .filter(entry => isKind(entry, 'junction'))
+        .map(entry => entry.feature.geometry?.coordinates)
+    ),
+    ...viaWayParts.flatMap(entry => endCoordinatesOf(entry))
   ].filter(Boolean);
   if (!viaPositions.some(position => isSameValue(position, geometry.coordinates))) {
     return 'A turn rule must stand at one of its via links.';
   }
-  if (viaWays.length > 0) return viaWayProblem(geometry, byId, from, to, wayEntries);
+  if (viaWays.length > 0) {
+    return viaWayProblem(geometry, byId, fromParts, toParts, viaWayParts, namedViaWayIds);
+  }
   const meetsAtViaNode = viaNodes.some(
-    node => endsAtNode(from, node).length > 0 && endsAtNode(to, node).length > 0
+    node => fromParts.some(part => endsAtNode(part, node).length > 0) && toParts.some(part => endsAtNode(part, node).length > 0)
   );
   return meetsAtViaNode ? null : 'Both roads of a turn must end at its via junction.';
 }
@@ -333,11 +345,13 @@ function linkedEntriesProblem(entries, byId) {
     const problem = propertyProblem(properties, geometry);
     if (problem) return problem;
     const {streetEntityId, startNode, endNode} = properties;
-    if (streetEntityId !== undefined && !isKind(byId.get(streetEntityId) ?? {}, 'street')) {
+    if (streetEntityId !== undefined && !anyPartIs(byId, streetEntityId, entry => isKind(entry, 'street'))) {
       return 'A road must name a street in this file.';
     }
     for (const node of [startNode, endNode].filter(Boolean)) {
-      if (!isKind(byId.get(node) ?? {}, 'junction')) return 'A road must name a junction in this file.';
+      if (!anyPartIs(byId, node, entry => isKind(entry, 'junction'))) {
+        return 'A road must name a junction in this file.';
+      }
     }
     const turnRuleProblem = restrictionProblem(properties, geometry, byId);
     if (turnRuleProblem) return turnRuleProblem;
@@ -371,7 +385,7 @@ function junctionProblems(entries, byId) {
   for (const [node, ends] of endsByNode) {
     if (ends.length < 2) continue;
     const {coordinate} = ends[0];
-    if (!ends.every(end => isSameValue(end.coordinate, coordinate)) && byId.get(node)) {
+    if (!ends.every(end => isSameValue(end.coordinate, coordinate)) && anyPartIs(byId, node, entry => isKind(entry, 'junction'))) {
       return 'Road ends of one junction must share its point.';
     }
   }
@@ -379,9 +393,24 @@ function junctionProblems(entries, byId) {
 }
 
 // Checks every object of the resulting file, including links that one open edit cannot see on its own.
+export function partsById(roads) {
+  const byId = new Map();
+  for (const entry of roads) {
+    const id = idOf(entry);
+    const parts = byId.get(id);
+    if (parts) parts.push(entry);
+    else byId.set(id, [entry]);
+  }
+  return byId;
+}
+
+const partsOf = (byId, entityId) => byId.get(entityId) ?? [];
+const firstPartOf = (byId, entityId) => partsOf(byId, entityId)[0];
+const anyPartIs = (byId, entityId, check) => partsOf(byId, entityId).some(check);
+
 export function version5RoadsResultProblem(entries) {
   const roads = entries.filter(entry => !entry.filename || entry.filename === roadsFile);
-  const byId = new Map(roads.map(entry => [idOf(entry), entry]));
+  const byId = partsById(roads);
   return linkedEntriesProblem(roads, byId) ?? junctionProblems(roads, byId);
 }
 
@@ -480,18 +509,26 @@ export function version5RoadCompanions(edit, context) {
   return roadEndCompanions(edit, context);
 }
 
+const hasOtherParts = (entry, entries) => {
+  const id = idOf(entry);
+  return id !== undefined && entries.some(other => other.key !== entry.key && idOf(other) === id);
+};
+
 // A linked object cannot disappear while roads or turn rules still name it.
 export function version5RoadDeletion(entry, context) {
   const entries = context.entriesOf(roadsFile);
   const id = idOf(entry);
   const {kind} = entry.feature.properties;
+  const anotherPartRemains = hasOtherParts(entry, entries);
   if (kind === 'street') {
+    if (anotherPartRemains) return {problem: null, edits: [], message: ''};
     const linked = entries.filter(current => isRoadLine(current) && current.feature.properties.streetEntityId === id);
     return linked.length === 0 ? {problem: null, edits: [], message: ''} : {
       problem: `${linked.length} road${linked.length === 1 ? '' : 's'} still name this street. Unlink them first.`
     };
   }
   if (kind === 'junction') {
+    if (anotherPartRemains) return {problem: null, edits: [], message: ''};
     const roads = entries.filter(current => endsAtNode(current, id).length > 0);
     const rules = entries.filter(current =>
       isKind(current, 'restriction') &&
@@ -513,13 +550,13 @@ export function version5RoadDeletion(entry, context) {
         ...listOf(current.feature.properties.viaWays)
       ].includes(id)
     );
-    if (linked.length > 0) {
+    if (linked.length > 0 && !anotherPartRemains) {
       return {
         problem: `${linked.length} turn rule${linked.length === 1 ? '' : 's'} still name this road. Delete them first.`
       };
     }
     // No junction may be left pointing at nothing. Take the ones this road was the last to reach in the same step.
-    const remaining = entries.filter(current => idOf(current) !== id);
+    const remaining = entries.filter(current => current.key !== entry.key);
     const orphans = remaining.filter(current =>
       isKind(current, 'junction') &&
       !remaining.some(candidate => endsAtNode(candidate, idOf(current)).length > 0)
