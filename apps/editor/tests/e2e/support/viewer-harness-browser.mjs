@@ -11,13 +11,20 @@ import {
   setSatelliteVisible
 } from '__APP_BASE__map-core/index.js';
 import {browseStatus, layerStatusOf} from '__APP_BASE__app/status-messages.js';
-import {installWorkspace, showPanel} from '__APP_BASE__app/workspace-panels.js';
+import {
+  hideInspector,
+  installWorkspace,
+  setPanelOpener,
+  showInspector,
+  showPanel
+} from '__APP_BASE__app/workspace-panels.js';
 import {createActiveLayerCommands} from '__APP_BASE__editing/active-layer-commands.js';
 import {EditSession} from '__APP_BASE__editing/edit-session.js';
+import {newDeletionMark} from '__APP_BASE__editing/field-items.js';
 import {addressBehaviors, gapBehaviors} from '__APP_BASE__layers/addresses/layer-addresses.js';
 import {buildingBehaviors} from '__APP_BASE__layers/buildings/layer-buildings.js';
 import {bridgeBehaviors} from '__APP_BASE__layers/roads/layer-bridges.js';
-import {junctionBehaviors} from '__APP_BASE__layers/roads/layer-junctions.js';
+import {featureForEntry, junctionBehaviors} from '__APP_BASE__layers/roads/layer-junctions.js';
 import {greenBehaviors} from '__APP_BASE__layers/green/layer-green.js';
 import {placeBehaviors} from '__APP_BASE__layers/places/layer-places.js';
 import {reliefBehaviors} from '__APP_BASE__layers/relief/layer-relief.js';
@@ -32,17 +39,21 @@ import {availableLayers, layerIdOfFile} from '__APP_BASE__layers/shared/editor-l
 import {behaviorOf, createBehaviorContext, registerBehaviors} from '__APP_BASE__layers/shared/layer-behaviors.js';
 import {levelFacts} from '__APP_BASE__layers/shared/layer-joints.js';
 import {createJointLayer} from '__APP_BASE__layers/shared/joint-layer.js';
-import {isPickableEntry, roadsPickableEntries} from '__APP_BASE__layers/roads/roads-host.js';
-import {validateLayerRules} from '__APP_BASE__layers/shared/layer-rules.js';
+import {isPickableEntry, roadsClickTarget, roadsPickableEntries} from '__APP_BASE__layers/roads/roads-host.js';
+import {featureCapabilities, validateLayerRules} from '__APP_BASE__layers/shared/layer-rules.js';
 import {ObjectList} from '__APP_BASE__map-tools/object-list.js';
+import {objectListContents} from '__APP_BASE__map-tools/object-list-view.js';
 import {basemapLayersFromStyle} from '__APP_BASE__map-tools/basemap-layers.js';
+import {createHandleLayer} from '__APP_BASE__map-tools/handle-layer.js';
 import {WorkingMap} from '__APP_BASE__map-tools/working-map.js';
+import {InspectorEditing} from '__APP_BASE__inspector/inspector-editing.js';
 import {createElementWithText} from '__APP_BASE__shared/dom.js';
 import {createSourceOverlay, guideMinZoom, overlayCollection} from '__APP_BASE__source-data/source-overlay.js';
 
 const element = id => document.getElementById(id);
 const emptyCollection = () => ({type: 'FeatureCollection', features: []});
 const cityCentre = [19.26, 42.44];
+const applyOrCancelMessage = 'Apply or Cancel the current edit first.';
 // Only the tile layers the moved cases read need fixture features. The rest keep empty local sources so the published
 // style still loads and the editor derives its layer map from the real style.
 const tileLayerFiles = {
@@ -123,7 +134,7 @@ async function createHarnessMap(style, mount) {
   return map;
 }
 
-function createState({sourceEntries, rulesConfig, visibilityConfig, appBase, mount, draft, map, publishedStyle}) {
+function createState({sourceEntries, rulesConfig, visibilityConfig, appBase, mount, draft, isPhone, map, publishedStyle}) {
   const sources = new Map(sourceEntries.map(([filename, source]) => [filename, source]));
   const rules = validateLayerRules(rulesConfig, [...sources.keys()]);
   const visibility = parseVisibilityConfig(visibilityConfig);
@@ -143,12 +154,16 @@ function createState({sourceEntries, rulesConfig, visibilityConfig, appBase, mou
     workingMap: null,
     jointLayer: null,
     objectList: null,
+    editing: null,
     activeLayer: null,
     activeEntries: [],
     areGuidesVisible: true,
     isSatelliteVisible: false,
     isLayerLoading: false,
-    clickCount: 0
+    isPhone,
+    clickCandidates: null,
+    clickCount: 0,
+    remembered: []
   };
   if (mount === 'workspace') return state;
   state.commands = createActiveLayerCommands(session, () => state.activeLayer);
@@ -180,9 +195,13 @@ function createState({sourceEntries, rulesConfig, visibilityConfig, appBase, mou
     junctionBehaviors
   ]) registerBehaviors(behaviors);
   registerBehaviors(gapBehaviors, 'addresses');
-  if (mount === 'objects') {
-    state.objectList = new ObjectList(entry => showSelection(state, entry));
+  if (mount === 'objects' || mount === 'selection') {
+    state.objectList = new ObjectList(entry => {
+      const isSelected = selectObject(state, entry, true);
+      if (isSelected && !element('objects-panel').hidden) showPanel(null);
+    });
   }
+  if (mount === 'selection') installEditing(state);
   return state;
 }
 
@@ -196,12 +215,51 @@ function behaviorContextOf(state) {
     isPhone: () => false,
     entriesOf: filename => (state.sources.has(filename) ? state.session.workingEntries(filename) : []),
     shownLevel: () => null,
-    select: entry => showSelection(state, entry),
+    select: entry => selectObject(state, entry, true),
     startNew: () => {},
     pick: () => Promise.resolve(null),
     pickPoint: () => Promise.resolve(null),
     showPath: (coordinates, colour) => state.overlay.setPath(coordinates, colour)
   });
+}
+
+// The same inspector wiring app.js gives the selection path, without its field items, drafts or review panel.
+function installEditing(state) {
+  state.editing = new InspectorEditing({
+    commands: state.commands,
+    session: state.session,
+    rules: state.rules,
+    levels: state.levels,
+    overlay: state.overlay,
+    map: state.map,
+    handles: createHandleLayer(state.map),
+    isPhone: () => state.isPhone,
+    behaviorContext: () => behaviorContextOf(state),
+    showMarks: () => {},
+    onRecorded: () => {
+      refreshOverlay(state);
+      setStatus(layerStatus(state));
+      renderObjectList(state);
+    },
+    onClosed: () => clearSelection(state),
+    onMarkedForDeletion: (entry, name) => {
+      state.session.saveFieldItem(newDeletionMark(entry, name, state.activeLayer.id));
+      renderObjectList(state);
+    },
+    onNoteWanted: () => {},
+    isResolving: () => false,
+    showInspector,
+    hideInspector,
+    releaseInspectorFocus: () => {
+      const hadFocus = element('editor').contains(document.activeElement) ||
+        element('edit-actions').contains(document.activeElement);
+      if (hadFocus) element('current-layer').focus({preventScroll: true});
+      return hadFocus;
+    },
+    focusStatus: () => element('status').focus(),
+    onEditStateChanged: () => {}
+  });
+  state.editing.registerActions();
 }
 
 function setStatus(message) {
@@ -234,6 +292,8 @@ function isReadOnly(rules, filename) {
 }
 
 function clearSelection(state) {
+  state.editing?.close();
+  hideInspector();
   state.overlay.setSelection(null);
   element('editor').hidden = true;
   element('selection-kind').textContent = '';
@@ -242,12 +302,15 @@ function clearSelection(state) {
   element('identity').textContent = '';
   element('source-id').textContent = '';
   element('properties').replaceChildren();
+  element('selection-details').open = false;
   setStatus(layerStatus(state));
 }
 
-function showSelection(state, entry) {
+function showSelection(state, entry, shouldFocus = false) {
   const {filename, key, feature} = entry;
   const behavior = behaviorOf(filename, state.activeLayer.id);
+  state.editing?.close();
+  showInspector();
   element('editor').hidden = false;
   element('open-inspector').hidden = true;
   element('selection-kind').textContent = behavior.kind(feature);
@@ -261,8 +324,26 @@ function showSelection(state, entry) {
       createElementWithText('dd', typeof value === 'object' ? JSON.stringify(value) : String(value))
     ])
   );
+  element('selection-details').open = false;
   state.overlay.setSelection(feature.geometry ? feature : null);
   setStatus(`${state.activeLayer.name} · feature ${key} selected`);
+  if (state.editing && featureCapabilities(feature, state.rules.layers[filename]).canModify) {
+    state.editing.openExisting(entry);
+  }
+  if (shouldFocus) element('close-inspector').focus();
+}
+
+// The app resolves a list entry against the session before showing it, so a stale entry cannot reopen a deleted object.
+function selectObject(state, entry, shouldFocus = false) {
+  if (!state.activeLayer || state.isLayerLoading) return false;
+  if (state.editing?.hasUnappliedEdit) {
+    setStatus(applyOrCancelMessage);
+    return false;
+  }
+  const feature = featureForEntry(entry, state.session);
+  if (!feature) return false;
+  showSelection(state, {...entry, feature}, shouldFocus);
+  return true;
 }
 
 function refreshOverlay(state) {
@@ -319,12 +400,18 @@ function setActiveLayer(state, filename) {
   const layerId = layerIdOfFile(filename);
   state.activeLayer = availableLayers([...state.sources.keys()]).find(layer => layer.id === layerId);
   if (!state.activeLayer) throw new Error(`No layer for ${filename}`);
+  state.clickCandidates = null;
   element('current-layer-name').textContent = state.activeLayer.name;
   for (const option of element('layer-choices').querySelectorAll('[data-layer]')) {
     option.setAttribute('aria-pressed', String(option.dataset.filename === filename));
   }
   element('edit-guides').hidden = false;
   refreshOverlay(state);
+  state.isLayerLoading = true;
+  renderObjectList(state);
+  state.map.once('idle', () => finishLoading(state));
+  // Choosing a layer closes its picker, as app.js does after a successful switch.
+  showPanel(null);
 }
 
 function selectableLayerIds(state) {
@@ -340,14 +427,52 @@ function selectableLayerIds(state) {
 function selectFeatureAtClick(state, event) {
   try {
     if (!state.activeLayer || state.isLayerLoading) return;
-    const candidates = roadsPickableEntries({
-      hits: hitTest(state.map, event.point, selectableLayerIds(state)),
-      entries: state.activeEntries,
+    if (!state.editing) {
+      const candidates = roadsPickableEntries({
+        hits: hitTest(state.map, event.point, selectableLayerIds(state)),
+        entries: state.activeEntries,
+        layer: state.activeLayer,
+        shownLevel: null
+      });
+      if (candidates.length > 0) showSelection(state, candidates[0]);
+      else clearSelection(state);
+      return;
+    }
+    // The selection mount follows app.js: a stray tap must not discard a typed edit, and an empty tap closes a chooser.
+    if (state.editing.hasUnappliedEdit) {
+      setStatus(applyOrCancelMessage);
+      return;
+    }
+    const target = roadsClickTarget({
+      point: event.point,
+      jointLayer: state.jointLayer,
       layer: state.activeLayer,
-      shownLevel: null
+      context: behaviorContextOf(state),
+      entries: state.activeEntries,
+      shownLevel: null,
+      hitsOf: () => hitTest(state.map, event.point, selectableLayerIds(state))
     });
-    if (candidates.length > 0) showSelection(state, candidates[0]);
-    else clearSelection(state);
+    if (target.entry) {
+      selectObject(state, target.entry);
+      return;
+    }
+    const hadCandidates = state.clickCandidates !== null;
+    state.clickCandidates = null;
+    if (hadCandidates && !element('objects-panel').hidden) showPanel(null);
+    const candidates = target.candidates;
+    if (candidates.length === 0) {
+      clearSelection(state);
+      return;
+    }
+    if (candidates.length === 1) {
+      selectObject(state, candidates[0]);
+      return;
+    }
+    state.clickCandidates = candidates;
+    showPanel('objects-panel');
+    setPanelOpener(element('open-objects'));
+    renderObjectList(state);
+    state.objectList.focusFirst();
   } finally {
     state.clickCount += 1;
   }
@@ -356,13 +481,20 @@ function selectFeatureAtClick(state, event) {
 function renderObjectList(state) {
   const list = state.objectList;
   if (!list || element('objects-panel').hidden) return;
-  const heading = 'Objects in view';
-  if (!state.activeLayer || state.isLayerLoading || state.map.isMoving()) {
-    list.render([], heading, state.activeLayer ? 'Loading objects…' : 'Choose a layer to list its objects.');
-    return;
-  }
-  const hits = state.map.queryRenderedFeatures({layers: selectableLayerIds(state)});
-  list.render(roadsPickableEntries({hits, entries: state.activeEntries, layer: state.activeLayer, shownLevel: null}), heading, '');
+  const {heading, entries, message} = objectListContents({
+    activeLayer: state.activeLayer,
+    isLoading: state.isLayerLoading,
+    isMoving: state.map.isMoving(),
+    candidates: state.clickCandidates,
+    visibleEntries: () => roadsPickableEntries({
+      hits: state.map.queryRenderedFeatures({layers: selectableLayerIds(state)}),
+      entries: state.activeEntries,
+      layer: state.activeLayer,
+      shownLevel: null
+    }),
+    unplacedEntries: () => state.activeEntries.filter(entry => !entry.feature.geometry && isPickableEntry(entry, state.activeLayer))
+  });
+  list.render(entries, heading, message);
 }
 
 function finishLoading(state) {
@@ -393,19 +525,21 @@ function installControls(state) {
   element('browse').disabled = false;
   element('browse').onclick = () => {
     state.activeLayer = null;
+    state.clickCandidates = null;
     for (const option of element('layer-choices').querySelectorAll('[data-layer]')) {
       option.setAttribute('aria-pressed', 'false');
     }
     element('edit-guides').hidden = true;
     clearSelection(state);
+    showPanel(null);
   };
   element('close-inspector').onclick = () => {
     element('editor').hidden = true;
     element('open-inspector').hidden = false;
   };
   element('open-inspector').onclick = () => {
-    element('editor').hidden = false;
-    element('open-inspector').hidden = true;
+    showInspector();
+    element('close-inspector').focus();
   };
   const layerFiles = {
     'places.geojson': 'places.geojson',
@@ -431,6 +565,7 @@ function installControls(state) {
   element('edit-guides').onclick = () => toggleGuides(state);
   element('open-objects').disabled = false;
   element('open-objects').onclick = () => {
+    state.clickCandidates = null;
     showPanel('objects-panel', element('open-objects'));
     renderObjectList(state);
     state.objectList?.focusFirst();
@@ -445,6 +580,7 @@ function installControls(state) {
 function installMapInteraction(state) {
   state.map.on('click', event => selectFeatureAtClick(state, event));
   state.map.on('movestart', () => {
+    state.clickCandidates = null;
     state.isLayerLoading = true;
     renderObjectList(state);
   });
@@ -452,22 +588,32 @@ function installMapInteraction(state) {
 }
 
 function installWorkspaceHarness() {
+  element('current-layer-name').textContent = 'Places & points';
+  setStatus(layerStatusOf({layer: {name: 'Places & points'}, objectCount: 3, isEditable: true}));
+}
+
+export async function mountViewerHarness({sourceEntries, rulesConfig, visibility, appBase, mount, draft, isPhone}) {
+  const {original, style} = localStyleOf(sourceEntries, appBase);
+  const map = await createHarnessMap(mount === 'workspace' ? {version: 8, sources: {}, layers: [
+    {id: 'harness-background', type: 'background', paint: {'background-color': '#f2efe9'}}
+  ]} : style, mount);
+  const state = createState({
+    sourceEntries,
+    rulesConfig,
+    visibilityConfig: visibility,
+    appBase,
+    mount,
+    draft,
+    isPhone,
+    map,
+    publishedStyle: original
+  });
   installWorkspace({
     cancelActiveGesture: () => false,
     isSwitchDialogOpen: () => false,
     closeSwitchDialog: () => {},
     leaveMode: () => false
   });
-  element('current-layer-name').textContent = 'Places & points';
-  setStatus(layerStatusOf({layer: {name: 'Places & points'}, objectCount: 3, isEditable: true}));
-}
-
-export async function mountViewerHarness({sourceEntries, rulesConfig, visibility, appBase, mount, draft}) {
-  const {original, style} = localStyleOf(sourceEntries, appBase);
-  const map = await createHarnessMap(mount === 'workspace' ? {version: 8, sources: {}, layers: [
-    {id: 'harness-background', type: 'background', paint: {'background-color': '#f2efe9'}}
-  ]} : style, mount);
-  const state = createState({sourceEntries, rulesConfig, visibilityConfig: visibility, appBase, mount, draft, map, publishedStyle: original});
   if (mount === 'workspace') installWorkspaceHarness();
   else {
     installControls(state);
@@ -490,6 +636,11 @@ export async function mountViewerHarness({sourceEntries, rulesConfig, visibility
       state.commands.undo();
       refreshOverlay(state);
     },
+    // A list entry captured before an edit lets a test prove that selection resolves the current working feature.
+    rememberEntries: () => {
+      state.remembered = state.activeEntries.slice();
+    },
+    selectRemembered: index => selectObject(state, state.remembered[index], true),
     // Discarding a resumed draft is what the whole-app case did: restore the published map, including its bands.
     discardAll: () => {
       state.session.discardAll();

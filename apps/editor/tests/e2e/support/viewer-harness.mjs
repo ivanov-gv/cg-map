@@ -2,8 +2,8 @@
 // browser test owns: the source overlay, the workspace panels or the object list. The page never loads app.js, the
 // source bundle or the basemap archive; the fixture city supplies the sources.
 import {readFile} from 'node:fs/promises';
-import {collectionOf} from '../../../src/source-data/source-records.js';
 import {at, fixtureBundle} from '../fixture-city.mjs';
+import {installHarness, sourceEntriesOfFixture as fixtureSourceEntries} from './component-harness.mjs';
 import rules from '../../fixtures/editor-layers.json' with {type: 'json'};
 
 const harnessPageName = 'viewer-harness.html';
@@ -14,8 +14,8 @@ const visibilityConfig = JSON.parse(
 );
 
 function sourceEntriesOfFixture() {
-  const {files, manifest} = fixtureBundle();
-  const places = JSON.parse(files.get('places.geojson'));
+  const entries = fixtureSourceEntries();
+  const places = entries.find(([filename]) => filename === 'places.geojson')[1].collection;
   places.features.push(
     {
       type: 'Feature',
@@ -44,16 +44,7 @@ function sourceEntriesOfFixture() {
       geometry: {type: 'Point', coordinates: at(-12, 12)}
     }
   );
-  return manifest.layers.map(({filename, sha256, bytes, featureCount}) => {
-    const text = filename === 'places.geojson' ? JSON.stringify(places) : files.get(filename);
-    return [
-      filename,
-      {
-        metadata: {filename, sha256, bytes, featureCount},
-        collection: collectionOf(filename, JSON.parse(text))
-      }
-    ];
-  });
+  return entries;
 }
 
 // A draft over the fixture city, in the form the Editor resumes from localStorage. The moved shared-location and
@@ -122,6 +113,10 @@ function harnessDocument(baseURL, moduleURL) {
       <button id="objects-next" type="button">Next objects</button>
       <span id="objects-pages" hidden></span>
     </section>
+    <section id="changes-panel" class="utility-panel" hidden>
+      <header class="panel-heading"><h2>Changes</h2><button type="button" data-close-panel>×</button></header>
+      <div id="change-list"></div>
+    </section>
     <section id="tools-panel" class="utility-panel" hidden>
       <header class="panel-heading"><h2>Tools</h2><button type="button" data-close-panel>×</button></header>
       <div id="draw-choices"></div>
@@ -144,22 +139,36 @@ function harnessDocument(baseURL, moduleURL) {
   <details class="maplibregl-ctrl-attrib" style="position:absolute;right:0;bottom:0;z-index:2"><summary>© OpenStreetMap contributors</summary></details>
   <section id="editor" class="inspector" hidden>
     <button id="close-inspector" type="button">Close</button>
+    <div id="tool-buttons"><button id="tool-move" hidden>Move</button><button id="tool-vertices" hidden>Edit corners</button></div>
+    <span id="extra-tools"></span>
     <form id="property-form"></form>
+    <div id="inspector-extras"></div>
     <div id="edit-facts"></div>
+    <button id="leave-note" type="button" hidden>Leave a note for the desk</button>
+    <button id="delete-feature" type="button" hidden>Delete</button>
+    <div id="edit-actions" hidden>
+      <p id="edit-problem" role="alert" hidden></p>
+      <button id="cancel-edit" type="button">Cancel</button>
+      <button id="apply-edit" type="submit" form="property-form">Apply</button>
+    </div>
     <div id="lock-reason" hidden></div>
   </section>
   <div id="selection-kind"></div><div id="selection-title">Select an object</div>
   <div id="selection-source"></div><div id="identity"></div><div id="source-id"></div>
   <dl id="properties"></dl>
+  <details id="selection-details"><summary>Source and notes</summary></details>
   <div id="change-count" hidden></div>
-  <div id="mode-bar" hidden><span id="mode-title"></span><span id="mode-hint"></span><span id="mode-notice" hidden></span></div>
+  <div id="mode-bar" hidden><span id="mode-title"></span><span id="mode-hint"></span><span id="mode-notice" hidden></span><span id="mode-buttons"></span></div>
   <div id="map-cross" hidden></div>
-  <div id="tool-buttons" hidden><button id="tool-move">Move</button></div>
   <div id="toast" hidden><span id="toast-message"></span></div>
   <div id="draft-conflict" hidden></div>
   <div id="review-empty"></div><div id="review-problems"></div><div id="review-message"></div>
-  <dialog id="export-dialog"></dialog>
+  <dialog id="export-dialog" hidden></dialog>
   <dialog id="layer-switch-dialog"></dialog>
+  <dialog id="delete-dialog">
+    <h3 id="delete-title"></h3><p id="delete-message"></p><div id="delete-options"></div>
+    <button id="delete-cancel" type="button">Cancel</button><button id="delete-confirm" type="button">Delete</button>
+  </dialog>
   <script>
     for (const toggle of document.querySelectorAll('[data-panel]')) {
       toggle.onclick = () => {
@@ -181,41 +190,28 @@ function harnessDocument(baseURL, moduleURL) {
 </html>`;
 }
 
-async function installHarness(page, baseURL) {
-  const moduleURL = new URL(harnessModuleName, baseURL).href;
-  const source = await readFile(new URL('./viewer-harness-browser.mjs', import.meta.url), 'utf8');
-  await page.route(moduleURL, route => route.fulfill({
-    contentType: 'text/javascript',
-    body: source.replaceAll('__APP_BASE__', baseURL)
-  }));
-  const pageURL = new URL(harnessPageName, baseURL).href;
-  await page.route(pageURL, route => route.fulfill({
-    contentType: 'text/html',
-    body: harnessDocument(baseURL, moduleURL)
-  }));
-  await page.goto(pageURL);
-  await page.waitForFunction(() => typeof window.mountViewerHarness === 'function');
-}
-
-function appBaseOf(appBase) {
-  return appBase.endsWith('/') ? appBase : `${appBase}/`;
-}
-
-// mount is one of 'overlay', 'workspace' or 'objects'. A draft is restored by the source-overlay mount, as it is at
-// startup, so a resumed-move case needs no second page load helper.
+// mount is one of 'overlay', 'workspace', 'objects' or 'selection'. A draft is restored by the source-overlay mount,
+// as it is at startup, so a resumed-move case needs no second page load helper. A caller can supply source entries to
+// replace the fixture city, and the phone flag decides how the inspector asks for deletion.
 export async function openViewerHarness(page, appBase, mount = 'overlay', options = {}) {
-  const baseURL = appBaseOf(appBase);
-  await installHarness(page, baseURL);
+  const baseURL = await installHarness(page, {
+    appBase,
+    pageName: harnessPageName,
+    moduleName: harnessModuleName,
+    documentOf: harnessDocument,
+    mountName: 'mountViewerHarness'
+  });
   await page.evaluate(
-    ({sourceEntries, rulesConfig, visibility, baseURL, mount, draft}) =>
-      window.mountViewerHarness({sourceEntries, rulesConfig, visibility, appBase: baseURL, mount, draft}),
+    ({sourceEntries, rulesConfig, visibility, baseURL, mount, draft, isPhone}) =>
+      window.mountViewerHarness({sourceEntries, rulesConfig, visibility, appBase: baseURL, mount, draft, isPhone}),
     {
-      sourceEntries: sourceEntriesOfFixture(),
+      sourceEntries: options.sourceEntries ?? sourceEntriesOfFixture(),
       rulesConfig: rules,
       visibility: visibilityConfig,
       baseURL,
       mount,
-      draft: options.draft ?? null
+      draft: options.draft ?? null,
+      isPhone: options.isPhone ?? false
     }
   );
 }

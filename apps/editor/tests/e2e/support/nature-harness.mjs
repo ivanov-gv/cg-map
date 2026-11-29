@@ -1,21 +1,11 @@
 // Installs one of the nature components on a page served from the editor's own origin. The page never loads app.js:
 // Playwright supplies the document and this module mounts green or water, with the fixture city as its context, on a
 // small map and the small DOM those components actually use.
-import {readFile} from 'node:fs/promises';
-import {collectionOf} from '../../../src/source-data/source-records.js';
-import {fixtureBundle} from '../fixture-city.mjs';
+import {appBaseOf, installHarness, sourceEntriesOfFixture} from './component-harness.mjs';
 import rules from '../../fixtures/editor-layers.json' with {type: 'json'};
 
 const harnessPageName = 'nature-harness.html';
 const harnessModuleName = 'nature-harness-browser.mjs';
-
-function sourcesOfFixture() {
-  const {files, manifest} = fixtureBundle();
-  return manifest.layers.map(({filename, sha256, bytes, featureCount}) => [
-    filename,
-    {metadata: {filename, sha256, bytes, featureCount}, collection: collectionOf(filename, JSON.parse(files.get(filename)))}
-  ]);
-}
 
 function harnessDocument(baseURL, moduleURL) {
   return `<!doctype html>
@@ -88,31 +78,16 @@ function harnessDocument(baseURL, moduleURL) {
 </html>`;
 }
 
-async function installHarness(page, baseURL) {
-  const moduleURL = new URL(harnessModuleName, baseURL).href;
-  const source = await readFile(new URL('./nature-harness-browser.mjs', import.meta.url), 'utf8');
-  await page.route(moduleURL, route => route.fulfill({
-    contentType: 'text/javascript',
-    body: source.replaceAll('__APP_BASE__', baseURL)
-  }));
-  const pageURL = new URL(harnessPageName, baseURL).href;
-  await page.route(pageURL, route => route.fulfill({
-    contentType: 'text/html',
-    body: harnessDocument(baseURL, moduleURL)
-  }));
-  await page.goto(pageURL);
-  await page.waitForFunction(() => typeof window.mountNatureHarness === 'function');
-}
-
-function appBaseOf(appBase) {
-  return appBase.endsWith('/') ? appBase : `${appBase}/`;
-}
-
 // One green or water component for every nature browser test: app modules and the fixture city, but no app.js and no
 // side panel. The layer is chosen by the browser test, so both cases share the same mount.
 export async function openNatureHarness(page, appBase, layerId) {
-  const baseURL = appBaseOf(appBase);
-  await installHarness(page, baseURL);
+  const baseURL = await installHarness(page, {
+    appBase,
+    pageName: harnessPageName,
+    moduleName: harnessModuleName,
+    documentOf: harnessDocument,
+    mountName: 'mountNatureHarness'
+  });
   await mountNatureHarness(page, baseURL, layerId);
 }
 
@@ -126,7 +101,7 @@ export async function mountNatureHarness(page, appBase, layerId) {
         layerId: natureLayer
       }),
     {
-      sourceEntries: sourcesOfFixture(),
+      sourceEntries: sourceEntriesOfFixture(),
       rulesConfig: rules,
       baseURL: appBaseOf(appBase),
       natureLayer: layerId
