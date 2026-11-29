@@ -1,0 +1,153 @@
+{
+  "entitySchemaVersion": 1,
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "id": "node/1",
+      "properties": {
+        "entityId": "node/1",
+        "entityVersion": 3,
+        "kind": "cafe",
+        "name": "Corner Cafe",
+        "name:en": "Corner Cafe",
+        "phone": "+382 20 123 456",
+        "addr:street": "Main Street",
+        "addr:housenumber": "5",
+        "buildingEntityId": "way/10",
+        "category": "food",
+        "visibilityLevel": 4,
+        "visibilityOverride": 2,
+        "id": "node/1",
+        "source": "OpenStreetMap"
+      },
+      "geometry": {"type": "Point", "coordinates": [19.26, 42.44]}
+    },
+    {
+      "type": "Feature",
+      "id": "node/2",
+      "properties": {
+        "entityId": "node/2",
+        "entityVersion": 1,
+        "kind": "fountain",
+        "name": "Park Fountain",
+        "standalone": true,
+        "category": "sights",
+        "visibilityLevel": 5,
+        "id": "node/2",
+        "source": "OpenStreetMap"
+      },
+      "geometry": {"type": "Point", "coordinates": [19.27, 42.45]}
+    },
+    {
+      "type": "Feature",
+      "id": "way/3",
+      "properties": {
+        "entityId": "way/3",
+        "entityVersion": 2,
+        "kind": "cafe",
+        "name": "Building Cafe",
+        "phone": "+382 20 000 111",
+        "buildingEntityId": "way/3",
+        "category": "food",
+        "visibilityLevel": 4,
+        "id": "way/3",
+        "source": "OpenStreetMap"
+      },
+      "geometry": {"type": "Point", "coordinates": [19.28, 42.46]}
+    },
+    {
+      "type": "Feature",
+      "id": "node/4",
+      "properties": {
+        "entityId": "node/4",
+        "entityVersion": 4,
+        "kind": "viewpoint",
+        "name": "Peak View",
+        "category": "sights",
+        "visibilityLevel": 4,
+        "id": "node/4",
+        "source": "OpenStreetMap"
+      },
+      "geometry": {"type": "Point", "coordinates": [19.29, 42.47]}
+    },
+    {
+      "type": "Feature",
+      "id": "node/5",
+      "properties": {
+        "entityId": "node/5",
+        "entityVersion": 1,
+        "kind": "attraction",
+        "name": "Lake View",
+        "category": "sights",
+        "visibilityLevel": 4,
+        "id": "node/5",
+        "source": "OpenStreetMap"
+      },
+      "geometry": {"type": "Point", "coordinates": [19.3, 42.48]}
+    },
+    {
+      "type": "Feature",
+      "id": "node/6",
+      "properties": {
+        "entityId": "node/6",
+        "entityVersion": 2,
+        "kind": "restaurant",
+        "name": "Market Restaurant",
+        "phone": "+382 111111111111111111111111111111111111111111111111111111111111111111111111",
+        "addr:street": "Market Street",
+        "category": "food",
+        "visibilityLevel": 4,
+        "id": "node/6",
+        "source": "OpenStreetMap"
+      },
+      "geometry": {"type": "Point", "coordinates": [19.31, 42.49]}
+    },
+    {
+      "type": "Feature",
+      "id": "node/7",
+      "properties": {
+        "entityId": "node/7",
+        "entityVersion": 1,
+        "kind": "cafe",
+        "name": "Nowhere Cafe",
+        "addr:street": "Nowhere Lane",
+        "category": "food",
+        "visibilityLevel": 4,
+        "id": "node/7",
+        "source": "OpenStreetMap"
+      },
+      "geometry": {"type": "Point", "coordinates": [19.32, 42.5]}
+    },
+    {
+      "type": "Feature",
+      "id": "node/8",
+      "properties": {
+        "entityId": "node/8",
+        "entityVersion": 1,
+        "kind": "fuel",
+        "name": "Station",
+        "category": "shops",
+        "visibilityLevel": 5,
+        "id": "node/8",
+        "source": "OpenStreetMap"
+      },
+      "geometry": {"type": "Point", "coordinates": [19.33, 42.51]}
+    },
+    {
+      "type": "Feature",
+      "id": "node/9",
+      "properties": {
+        "entityId": "node/9",
+        "entityVersion": 1,
+        "kind": "not_a_kind",
+        "name": "Unknown Place",
+        "category": "sights",
+        "visibilityLevel": 5,
+        "id": "node/9",
+        "source": "OpenStreetMap"
+      },
+      "geometry": {"type": "Point", "coordinates": [19.34, 42.52]}
+    }
+  ]
+}

@@ -8,6 +8,9 @@ import {fileURLToPath} from 'node:url';
 import {contractsDirectoryFrom, readContract} from '../contracts.mjs';
 import {validateSourceEntities} from '../entity-identity.mjs';
 import {greenAreaLabelLines} from '../green-area-labels.mjs';
+import {distanceToOutlineMetres, isAllowedValue, metricOffset, pointInsideRings} from './buildings-validation.mjs';
+import {streetIdsByName, uniqueStreetId} from './merged-shared.mjs';
+import {foldName} from './roads-shared.mjs';
 import {seedShades, validateShadeFeatures} from './seed-shades.mjs';
 
 const toolDirectory = path.dirname(fileURLToPath(import.meta.url));
@@ -20,19 +23,33 @@ const surfaceFile = 'surface.geojson';
 const frameKinds = ['municipality', 'context', 'sea'];
 const waterLineKinds = ['river', 'stream', 'canal', 'ditch', 'drain'];
 const riverLineKinds = ['river', 'stream', 'canal'];
-const waterAreaKinds = ['lake', 'river', 'reservoir', 'pond', 'basin', 'water'];
+export const lakeAreaKinds = ['lake', 'reservoir', 'pond', 'basin', 'water'];
+const waterAreaKinds = ['river', ...lakeAreaKinds];
 const riverAreaKinds = ['river', 'canal', 'stream'];
 const storedGreenKinds = ['park', 'garden', 'woods', 'meadow', 'grass', 'scrub', 'sports', 'cemetery', 'playground'];
 const retiredProperties = ['edges', 'neighbouringMunicipalities', 'left', 'right', 'osmWays'];
 const sourceFilenames = [
   'land.geojson',
   'water.geojson',
+  'places.geojson',
   'context-countries.geojson',
   'municipalities.geojson',
   'border-edges.geojson',
   'protected-areas.geojson',
   'slopes.geojson',
+  'roads.geojson',
   'provenance.json',
+];
+// The version-5 surface fields that carry a lake POI's card. Every stored value must be stated by the POI.
+const movedPoiFields = [
+  'name', 'name:en', 'name:sr-Latn', 'addr:streetEntityId', 'addr:housenumber', 'phone', 'website', 'email',
+  'opening_hours', 'wheelchair', 'level', 'cuisine', 'wikidata', 'wikipedia', 'visibilityOverride',
+];
+// A stated POI can sit just outside the reviewed, six-decimal lake outline. Snap only that case to the nearest covered
+// position so the icon still opens the lake's card, and name the change in the report instead of hiding it.
+const iconSnapStepDegrees = 1e-7;
+const iconSnapDirections = [
+  [1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1],
 ];
 
 function requireCondition(condition, message) {
@@ -69,11 +86,13 @@ function validateInputs(sources, {contractsDirectory}) {
   const collections = {
     'land.geojson': sources.land,
     'water.geojson': sources.water,
+    'places.geojson': sources.places,
     'context-countries.geojson': sources.contextCountries,
     'municipalities.geojson': sources.municipalities,
     'border-edges.geojson': sources.borderEdges,
     'protected-areas.geojson': sources.protectedAreas,
   };
+  if (sources.roads) collections['roads.geojson'] = sources.roads;
   for (const [label, collection] of Object.entries(collections)) {
     validateSourceEntities(collection, {label, contractsDirectory});
   }
@@ -115,6 +134,20 @@ function featureOf(source, properties, geometry = source.geometry) {
 
 function byIdentity(features) {
   return new Map(features.map(feature => [feature.properties.entityId, feature]));
+}
+
+// The one lake/POI match: a POI is a lake object only when it is the same OSM entity as a stored lake area. The
+// contract allows POI fields only on kind lake; same-ID POIs on other water kinds are reported, not written. Both
+// seeders call this; the surface writes the POI's stated facts and the places seed drops the POI.
+export function lakePoiMatches(places, waterAreas) {
+  const features = Array.isArray(places) ? places : places?.features ?? [];
+  const areas = Array.isArray(waterAreas) ? waterAreas : waterAreas?.features ?? [];
+  const lakeIds = new Set(areas
+    .filter(feature => feature?.properties?.kind === 'lake')
+    .map(feature => feature.properties.entityId));
+  return new Map(features
+    .filter(feature => lakeIds.has(feature?.properties?.entityId))
+    .map(feature => [feature.properties.entityId, feature]));
 }
 
 function frameFeatures(sources, geometryResult) {
@@ -188,8 +221,120 @@ function protectedFeatures(sources, labelLines) {
   });
 }
 
-function waterFeatures(sources, geometryResult) {
+function lakeRings(geometry) {
+  if (geometry?.type === 'Polygon') return [geometry.coordinates];
+  if (geometry?.type === 'MultiPolygon') return geometry.coordinates;
+  return [];
+}
+
+function lakeIconPointFits(point, rings) {
+  return pointInsideRings(point, rings) && distanceToOutlineMetres(point, rings) > 0;
+}
+
+// A stated point can sit a metre outside the reviewed, six-decimal outline. Move only that point, to the nearest grid
+// point in the lake's interior, and record both positions so the change stays visible in the report.
+function iconPointForLake(statedPoint, geometry, entityId, lakePoiTags) {
+  const outlines = lakeRings(geometry);
+  if (outlines.some(rings => lakeIconPointFits(statedPoint, rings))) return statedPoint;
+  let nearest = null;
+  let nearestDistance = Infinity;
+  for (let step = 1; step <= 200; step += 1) {
+    for (const [east, north] of iconSnapDirections) {
+      const candidate = [
+        statedPoint[0] + east * step * iconSnapStepDegrees,
+        statedPoint[1] + north * step * iconSnapStepDegrees,
+      ];
+      if (!outlines.some(rings => lakeIconPointFits(candidate, rings))) continue;
+      const [eastMetres, northMetres] = metricOffset(candidate, statedPoint);
+      const distance = Math.hypot(eastMetres, northMetres);
+      if (distance >= nearestDistance) continue;
+      nearest = candidate;
+      nearestDistance = distance;
+    }
+  }
+  if (!nearest) return null;
+  lakePoiTags.adjusted.push({entityId, statedPoint, storedPoint: nearest});
+  return nearest;
+}
+
+function movedLakePoiAddress(properties, poi, streetIds, surface, lakePoiTags) {
+  const {entityId} = poi.properties;
+  const streetName = poi.properties['addr:street'];
+  const rule = surface.properties['addr:streetEntityId'];
+  if (streetName !== undefined) {
+    if (typeof streetName !== 'string') {
+      lakePoiTags.findings.push({entityId, reason: 'addr:street is not a version-5 surface value'});
+      return;
+    }
+    const streetEntityId = uniqueStreetId(streetIds, streetName);
+    if (streetEntityId === undefined) {
+      const ambiguous = (streetIds.get(foldName(streetName))?.length ?? 0) > 1;
+      const reason = ambiguous
+        ? 'addr:street names several street groups'
+        : 'addr:street names no street group';
+      lakePoiTags.findings.push({entityId, reason});
+      return;
+    }
+    if (!isAllowedValue(streetEntityId, rule)) {
+      lakePoiTags.findings.push({entityId, reason: 'addr:streetEntityId is not a version-5 surface value'});
+      return;
+    }
+    properties['addr:streetEntityId'] = streetEntityId;
+    return;
+  }
+  const streetEntityId = poi.properties['addr:streetEntityId'];
+  if (streetEntityId === undefined) return;
+  if (!isAllowedValue(streetEntityId, rule)) {
+    lakePoiTags.findings.push({entityId, reason: 'addr:streetEntityId is not a version-5 surface value'});
+    return;
+  }
+  properties['addr:streetEntityId'] = streetEntityId;
+}
+
+// Copy only what the POI states and the surface contract names. A refused value is reported, never repaired.
+function movedLakePoiProperties(poi, surface, geometry, lakePoiTags, streetIds) {
+  const {entityId} = poi.properties;
+  if (!surface.properties.poiKind.enum.includes(poi.properties.kind)) {
+    lakePoiTags.findings.push({entityId, reason: 'poiKind is not in the version-5 surface vocabulary'});
+    return {};
+  }
+  const statedPoint = poi.geometry?.coordinates;
+  if (!isPosition(statedPoint)) {
+    lakePoiTags.findings.push({entityId, reason: 'iconPoint is not a WGS84 position'});
+    return {};
+  }
+  const iconPoint = iconPointForLake(statedPoint, geometry, entityId, lakePoiTags);
+  if (!iconPoint) {
+    lakePoiTags.findings.push({entityId, reason: 'iconPoint is not on its lake'});
+    return {};
+  }
+  const properties = {poiKind: poi.properties.kind, iconPoint};
+  movedLakePoiAddress(properties, poi, streetIds, surface, lakePoiTags);
+  for (const field of movedPoiFields) {
+    if (field === 'addr:streetEntityId') continue;
+    const value = poi.properties[field];
+    if (value === undefined) continue;
+    if (!isAllowedValue(value, surface.properties[field])) {
+      lakePoiTags.findings.push({entityId, reason: `${field} is not a version-5 surface value`});
+      continue;
+    }
+    properties[field] = value;
+  }
+  lakePoiTags.written.push({
+    entityId,
+    entityVersion: poi.properties.entityVersion ?? null,
+    poiKind: properties.poiKind,
+    iconPoint,
+    statedIconPoint: statedPoint,
+    storedFields: Object.keys(properties).sort(),
+  });
+  return properties;
+}
+
+function waterFeatures(sources, geometryResult, {surface, lakePoiTags, streetIds}) {
   const links = new Map(geometryResult.riverLinks.map(link => [link.entityId, link.riverEntityId]));
+  const poiMatches = lakePoiMatches(sources.places, sources.water);
+  const placesById = new Map(sources.places.features.map(feature => [feature.properties.entityId, feature]));
   const areas = [];
   const lines = [];
   for (const feature of sources.water.features) {
@@ -200,6 +345,15 @@ function waterFeatures(sources, geometryResult) {
     if (waterAreaKinds.includes(kind) && feature.geometry.type !== 'LineString') {
       const riverEntityId = links.get(entityId);
       if (riverEntityId) properties.riverEntityId = riverEntityId;
+      const poi = poiMatches.get(entityId);
+      if (poi) {
+        Object.assign(properties, movedLakePoiProperties(poi, surface, feature.geometry, lakePoiTags, streetIds));
+      } else if (lakeAreaKinds.includes(kind) && kind !== 'lake' && placesById.has(entityId)) {
+        lakePoiTags.findings.push({
+          entityId,
+          reason: `${kind} is not lake; POI fields are only written on lake water areas`,
+        });
+      }
       areas.push(featureOf(feature, properties));
     }
     if (waterLineKinds.includes(kind) && feature.geometry.type === 'LineString') {
@@ -209,9 +363,9 @@ function waterFeatures(sources, geometryResult) {
   return {areas, lines};
 }
 
-function buildFeatures(sources, geometryResult, {contractsDirectory, python}) {
+function buildFeatures(sources, geometryResult, {contractsDirectory, python, surface, lakePoiTags, streetIds}) {
   const labelLines = storedLabelLines(sources);
-  const water = waterFeatures(sources, geometryResult);
+  const water = waterFeatures(sources, geometryResult, {surface, lakePoiTags, streetIds});
   const shades = seedShades(
     {land: sources.land, slopes: sources.slopes, greenKinds: sources.greenKinds},
     {contractsDirectory, python}
@@ -341,6 +495,11 @@ function validatePropertyRules(feature, surface) {
     if (Array.isArray(rule.forbiddenValues)) {
       requireCondition(!rule.forbiddenValues.includes(value), `${label}: ${field} is a forbidden value`);
     }
+    if (typeof rule.ignoredCharactersPattern === 'string' && typeof value === 'string') {
+      const stripped = value.replace(new RegExp(rule.ignoredCharactersPattern, 'gu'), '');
+      requireCondition(!Array.isArray(rule.forbiddenValues) || !rule.forbiddenValues.includes(stripped),
+        `${label}: ${field} is a forbidden value`);
+    }
   }
   for (const [field, rule] of Object.entries(surface.properties)) {
     const anyRule = rule.requiredWithAnyForKinds;
@@ -367,6 +526,12 @@ function validateKindGeometry(features) {
     if (areaKinds.has(kind)) requireCondition(isArea, `${label}: ${kind} needs an area`);
     if (lineKinds.has(kind)) requireCondition(isLine, `${label}: ${kind} needs a LineString`);
     if (riverKinds.has(kind)) requireCondition(isArea || isLine, `${label}: ${kind} needs an area or a line`);
+    if (feature.properties.iconPoint !== undefined) {
+      requireCondition(lakeAreaKinds.includes(kind), `${label}: iconPoint belongs on a lake`);
+      requireCondition(isPosition(feature.properties.iconPoint), `${label}: iconPoint is not a WGS84 position`);
+      requireCondition(lakeRings(feature.geometry).some(rings => lakeIconPointFits(feature.properties.iconPoint, rings)),
+        `${label}: iconPoint is not inside its lake`);
+    }
   }
 }
 
@@ -445,7 +610,8 @@ export function validateSurfaceFeatures(features, sources, options) {
     checkedFeatures: features.length,
     checkedLinks: features.filter(feature =>
       feature.properties.greenAreaEntityId || feature.properties.riverEntityId).length,
-    rules: 'editor-layers.json bundleRules.5 surface.geojson, source identity and shade containment',
+    checkedPois: features.filter(feature => feature.properties.poiKind !== undefined).length,
+    rules: 'editor-layers.json bundleRules.5 surface.geojson, source identity, shade containment and lake icon points',
   };
 }
 
@@ -559,8 +725,11 @@ export function seedSurfaceWithReport(
 ) {
   requireCondition(contractsDirectory, 'a contracts directory is required');
   validateInputs(sources, {contractsDirectory});
+  const {surface} = loadSurfaceRules(contractsDirectory);
+  const lakePoiTags = {written: [], adjusted: [], findings: []};
+  const streetIds = streetIdsByName(sources.roads ?? {features: []});
   const geometryResult = runGeometry(sources, python);
-  const built = buildFeatures(sources, geometryResult, {contractsDirectory, python});
+  const built = buildFeatures(sources, geometryResult, {contractsDirectory, python, surface, lakePoiTags, streetIds});
   const contractValidation = validateSurfaceFeatures(built.features, sources, {
     contractsDirectory,
     greenKinds: sources.greenKinds,
@@ -573,11 +742,13 @@ export function seedSurfaceWithReport(
         sources: sourceFilenames,
         land: sources.land.features.length,
         water: sources.water.features.length,
+        places: sources.places.features.length,
         contextCountries: sources.contextCountries.features.length,
         municipalities: sources.municipalities.features.length,
         borderEdges: sources.borderEdges.features.length,
         protectedAreas: sources.protectedAreas.features.length,
         slopes: sources.slopes.features.length,
+        roads: sources.roads?.features?.length ?? 0,
       },
       outputs: {
         features: built.features.length,
@@ -587,6 +758,7 @@ export function seedSurfaceWithReport(
       riverLinks: geometryResult.riverLinks,
       ambiguousRivers: geometryResult.ambiguousRivers,
       riverLinkCounts: geometryResult.riverLinkCounts,
+      lakePoiTags,
       unconverted,
       unconvertedByReason: reasonsByCount(unconverted),
       contractValidation,
@@ -632,11 +804,13 @@ function readSources(sourceDirectory) {
   return {
     land: JSON.parse(contents['land.geojson']),
     water: JSON.parse(contents['water.geojson']),
+    places: JSON.parse(contents['places.geojson']),
     contextCountries: JSON.parse(contents['context-countries.geojson']),
     municipalities: JSON.parse(contents['municipalities.geojson']),
     borderEdges: JSON.parse(contents['border-edges.geojson']),
     protectedAreas: JSON.parse(contents['protected-areas.geojson']),
     slopes: JSON.parse(contents['slopes.geojson']),
+    roads: JSON.parse(contents['roads.geojson']),
     greenKinds,
   };
 }
@@ -679,9 +853,12 @@ function printSummary(surfacePath, reportPath, report) {
   console.log(`River areas: linkedByName=${links.linkedByName},` +
     ` linkedBySingleCrossing=${links.linkedBySingleCrossing},` +
     ` ambiguous=${links.ambiguous}, unlinked=${links.unlinked}`);
+  console.log(`Lake POIs: written=${report.lakePoiTags.written.length},` +
+    ` snapped=${report.lakePoiTags.adjusted.length}, findings=${report.lakePoiTags.findings.length}`);
   console.log(`Unconverted ${report.unconverted.length}: ${formatCounts(report.unconvertedByReason)}`);
   console.log(`Contract validation: ${report.contractValidation.status}` +
-    ` (${report.contractValidation.checkedFeatures} features, ${report.contractValidation.checkedLinks} links)`);
+    ` (${report.contractValidation.checkedFeatures} features, ${report.contractValidation.checkedLinks} links,` +
+    ` ${report.contractValidation.checkedPois} lake POIs)`);
 }
 
 function main() {

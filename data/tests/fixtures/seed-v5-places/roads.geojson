@@ -1,0 +1,58 @@
+{
+  "entitySchemaVersion": 1,
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "id": "way/10",
+      "properties": {
+        "entityId": "way/10",
+        "entityVersion": 1,
+        "kind": "residential",
+        "name": "Main Street",
+        "startNode": 100,
+        "endNode": 101
+      },
+      "geometry": {"type": "LineString", "coordinates": [[19.25, 42.44], [19.26, 42.44]]}
+    },
+    {
+      "type": "Feature",
+      "id": "way/11",
+      "properties": {
+        "entityId": "way/11",
+        "entityVersion": 1,
+        "kind": "residential",
+        "name": "Main Street",
+        "startNode": 101,
+        "endNode": 102
+      },
+      "geometry": {"type": "LineString", "coordinates": [[19.26, 42.44], [19.27, 42.44]]}
+    },
+    {
+      "type": "Feature",
+      "id": "way/20",
+      "properties": {
+        "entityId": "way/20",
+        "entityVersion": 1,
+        "kind": "residential",
+        "name": "Market Street",
+        "startNode": 200,
+        "endNode": 201
+      },
+      "geometry": {"type": "LineString", "coordinates": [[19.3, 42.49], [19.31, 42.49]]}
+    },
+    {
+      "type": "Feature",
+      "id": "way/21",
+      "properties": {
+        "entityId": "way/21",
+        "entityVersion": 1,
+        "kind": "residential",
+        "name": "Market Street",
+        "startNode": 300,
+        "endNode": 301
+      },
+      "geometry": {"type": "LineString", "coordinates": [[19.32, 42.49], [19.33, 42.49]]}
+    }
+  ]
+}
