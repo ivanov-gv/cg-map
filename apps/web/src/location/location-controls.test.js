@@ -4,6 +4,7 @@ import {LocationControls} from './location-controls.js';
 
 const FIRST_COORDINATES = [19.2627, 42.4411];
 const SECOND_COORDINATES = [19.2727, 42.4511];
+const STALE_FIX_AGE_MILLISECONDS = 31_000;
 
 const liveFix = coordinates => ({state: 'live', fix: {coordinates, accuracy: 18}, age: 0});
 
@@ -147,21 +148,87 @@ test('following can start before the first fix and centres on that fix when it a
   assert.deepEqual(harness.moves.map(move => move.options.center), [FIRST_COORDINATES]);
 });
 
-test('restarting with the same coordinates clears the last followed fix', () => {
-  const harness = createHarness();
-  harness.controls.render(liveFix(FIRST_COORDINATES));
-  harness.controls.toggleFollowing();
-  harness.controls.render({state: 'unavailable', fix: null, age: null});
-  harness.controls.render({
-    state: 'stale',
-    fix: {coordinates: FIRST_COORDINATES, accuracy: 18},
-    age: 31_000
+test('retrying a stale fix renews the watch and follows a fresh fix at the same coordinates', async t => {
+  const originalNavigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  const originalSecureContext = Object.getOwnPropertyDescriptor(globalThis, 'isSecureContext');
+  const originalSetInterval = globalThis.setInterval;
+  t.after(() => {
+    if (originalNavigator) Object.defineProperty(globalThis, 'navigator', originalNavigator);
+    else delete globalThis.navigator;
+    if (originalSecureContext) Object.defineProperty(globalThis, 'isSecureContext', originalSecureContext);
+    else delete globalThis.isSecureContext;
+    globalThis.setInterval = originalSetInterval;
   });
 
+  const watchers = new Map();
+  const createdWatchIds = [];
+  const clearedWatchIds = [];
+  let nextWatchId = 0;
+  const geolocation = {
+    watchPosition(onSuccess) {
+      nextWatchId += 1;
+      watchers.set(nextWatchId, onSuccess);
+      createdWatchIds.push(nextWatchId);
+      return nextWatchId;
+    },
+    clearWatch(watchId) {
+      watchers.delete(watchId);
+      clearedWatchIds.push(watchId);
+    }
+  };
+  Object.defineProperty(globalThis, 'navigator', {
+    configurable: true,
+    value: {
+      geolocation,
+      permissions: {
+        async query() {
+          return {state: 'granted', addEventListener() {}};
+        }
+      }
+    }
+  });
+  Object.defineProperty(globalThis, 'isSecureContext', {configurable: true, value: true});
+  globalThis.setInterval = () => 0;
+
+  const harness = createHarness();
+  harness.controls.start();
+  await Promise.resolve();
+
+  assert.deepEqual(createdWatchIds, [1]);
+  watchers.get(1)({
+    coords: {longitude: FIRST_COORDINATES[0], latitude: FIRST_COORDINATES[1], accuracy: 18},
+    timestamp: Date.now()
+  });
+  assert.equal(harness.controls.state, 'live');
+
   harness.controls.toggleFollowing();
-  harness.controls.render(liveFix(FIRST_COORDINATES));
 
   assertPressed(harness, true);
+  assert.deepEqual(harness.moves.map(move => move.options.center), [FIRST_COORDINATES]);
+
+  harness.controls.noteCameraMoveStart({});
+  await Promise.resolve();
+  assertPressed(harness, false);
+
+  watchers.get(1)({
+    coords: {longitude: FIRST_COORDINATES[0], latitude: FIRST_COORDINATES[1], accuracy: 18},
+    timestamp: Date.now() - STALE_FIX_AGE_MILLISECONDS
+  });
+  assert.equal(harness.controls.state, 'stale');
+
+  harness.controls.toggleFollowing();
+
+  assertPressed(harness, true);
+  assert.deepEqual(createdWatchIds, [1, 2]);
+  assert.deepEqual(clearedWatchIds, [1]);
+  assert.deepEqual([...watchers.keys()], [2]);
+
+  watchers.get(2)({
+    coords: {longitude: FIRST_COORDINATES[0], latitude: FIRST_COORDINATES[1], accuracy: 18},
+    timestamp: Date.now()
+  });
+
+  assert.equal(harness.controls.state, 'live');
   assert.deepEqual(harness.moves.map(move => move.options.center), [FIRST_COORDINATES, FIRST_COORDINATES]);
 });
 

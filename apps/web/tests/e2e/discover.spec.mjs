@@ -67,13 +67,25 @@ test.describe('Discover first view', () => {
     await page.locator('#position-action').click();
     await expect(page.locator('#position-action')).toHaveAttribute('aria-pressed', 'true');
     await settled(page);
-    const cameraBeforeFollowUpdate = await camera(page);
+    await expect
+      .poll(() =>
+        page.evaluate(
+          fix => window.kompasDebug.map.getCenter().distanceTo({lng: fix.longitude, lat: fix.latitude}),
+          locationFix
+        )
+      )
+      .toBeLessThan(150);
 
     await context.setGeolocation(updatedFix);
     await expect(page.locator('#position-status')).toHaveText(/You are here · ±15 m/);
     await expect
-      .poll(() => camera(page))
-      .not.toEqual(cameraBeforeFollowUpdate);
+      .poll(() =>
+        page.evaluate(
+          fix => window.kompasDebug.map.getCenter().distanceTo({lng: fix.longitude, lat: fix.latitude}),
+          updatedFix
+        )
+      )
+      .toBeLessThan(150);
     await expect(page.locator('#place-card')).toBeHidden();
   });
 });

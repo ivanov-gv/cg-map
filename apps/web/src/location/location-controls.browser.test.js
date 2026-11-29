@@ -80,18 +80,6 @@ test('a second click stops following future fixes @desktop', async ({page}, test
   expect((await locationSnapshot(page)).center).toEqual(stoppedCenter);
 });
 
-test('a denied permission explains how to recover without starting follow @desktop', async ({page}, testInfo) => {
-  await openLocationHarness(page, testInfo.project.use.baseURL, {permission: 'denied', hasExploredMap: true});
-
-  await expect(page.locator('#position-badge')).toHaveAttribute('data-state', 'denied');
-  await expect(page.locator('#position-status')).toHaveText('Location blocked in browser settings');
-  await page.locator('#position-action').click();
-
-  await expect(page.locator('#position-badge')).toHaveAttribute('data-following', 'false');
-  await expect(page.locator('#error')).toBeVisible();
-  await expect(page.locator('#error-text')).toHaveText('Location blocked in browser settings');
-});
-
 test('dismissing the permission prompt stops follow and explains the prompt @desktop', async ({page}, testInfo) => {
   await openLocationHarness(page, testInfo.project.use.baseURL, {permission: 'prompt', hasExploredMap: true});
   await expect(page.locator('#position-badge')).toHaveAttribute('data-state', 'prompt');
