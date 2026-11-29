@@ -7,23 +7,20 @@ import {entryEntityId, linkFieldControl, linkTargetProblem} from '../shared/link
 import {objectName} from '../shared/object-names.js';
 import {proposedFileEntries} from '../shared/proposed-entries.js';
 import {retiredFieldProblem} from '../shared/version5-fields.js';
+import {isAllowedRiverEntityTarget} from '../shared/surface-edits.js';
 
 const rimFile = 'canyon-rims.geojson';
 const surfaceFile = 'surface.geojson';
-const riverKinds = ['river', 'stream', 'canal'];
 const retiredFields = ['name', 'name:en', 'name:sr-Latn', 'river', 'riverName', 'lengthMetres'];
 
 function propertyRules(context) {
   return context?.rules?.layers?.[rimFile]?.properties ?? {};
 }
 
-const isWaterway = feature =>
-  riverKinds.includes(feature?.properties?.kind) && feature.geometry?.type === 'LineString';
-
 function chooseRiver(edit, onChosen) {
   const rivers = edit.context
     .entriesOf(surfaceFile)
-    .filter(entry => isWaterway(entry.feature))
+    .filter(entry => isAllowedRiverEntityTarget(entry.feature, edit.context.rules))
     .sort((first, second) =>
       objectName(first.feature, surfaceFile).localeCompare(objectName(second.feature, surfaceFile))
     );
@@ -48,9 +45,9 @@ export function canyonRimEntryProblem({feature, before}, context) {
     filename: surfaceFile,
     entries: context.entriesOf(surfaceFile),
     field: 'riverEntityId',
-    label: 'a river, stream or canal',
+    label: 'a waterway',
     pattern: propertyRules(context).riverEntityId?.pattern,
-    allowed: isWaterway
+    allowed: feature => isAllowedRiverEntityTarget(feature, context.rules)
   });
 }
 

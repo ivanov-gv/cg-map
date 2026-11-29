@@ -23,7 +23,7 @@ export const greenAreaKinds = [
 ];
 export const frameKinds = ['municipality', 'context', 'sea'];
 export const waterAreaKinds = ['lake', 'reservoir', 'pond', 'basin', 'water'];
-export const waterLineKinds = ['river', 'stream', 'canal', 'ditch', 'drain'];
+export const waterLineKindsWithoutPerKindRules = ['ditch', 'drain'];
 const surfaceFile = 'surface.geojson';
 const storedPositionFields = surfaceStoredPositionFields;
 const sharedEdgeToleranceMetres = 1;
@@ -37,11 +37,48 @@ const polygonsOf = geometry => {
 const ringsOf = geometry => polygonsOf(geometry).flat();
 const isAreaShape = geometry => ['Polygon', 'MultiPolygon'].includes(geometry?.type);
 const isFrameKind = kind => frameKinds.includes(kind);
+const surfaceLayerRule = rules => rules?.layers?.[surfaceFile] ?? {};
+const riverEntityRule = rules => surfaceLayerRule(rules).properties?.riverEntityId ?? {};
 const isSamePoint = (first, second) => JSON.stringify(first) === JSON.stringify(second);
 const entryId = ({key, feature}) => feature.properties.entityId ?? key;
 const segmentsOf = rings => rings.flatMap(ring => ring.slice(1).map((end, index) => [ring[index], end]));
 const segmentKey = segment => segment.map(String).sort().join('|');
 const keysOf = geometry => new Set(segmentsOf(ringsOf(geometry)).map(segmentKey));
+
+export function surfaceGeometryRole(kind, geometry, rules) {
+  const geometryRoles = surfaceLayerRule(rules).geometriesForKinds?.[kind] ?? {};
+  const role = Object.entries(geometryRoles).find(([, types]) => types.includes(geometry?.type))?.[0];
+  return role ?? null;
+}
+
+function geometryProblemForKind(kind, geometry, rules) {
+  const geometryRoles = surfaceLayerRule(rules).geometriesForKinds?.[kind];
+  if (!geometryRoles || surfaceGeometryRole(kind, geometry, rules)) return null;
+  const shapeRole = isAreaShape(geometry) ? 'area' : geometry?.type === 'LineString' ? 'line' : null;
+  const availableRoles = Object.entries(geometryRoles)
+    .filter(([, types]) => types.length > 0)
+    .map(([role]) => role);
+  if (availableRoles.length === 0) return `${kind} has no allowed geometry.`;
+  const differentShapeRole = shapeRole === 'area' ? 'line' : shapeRole === 'line' ? 'area' : 'line';
+  const allowedRole = availableRoles.includes(differentShapeRole) ? differentShapeRole : availableRoles[0];
+  return `${kind} needs ${allowedRole === 'area' ? 'an area' : 'a line'}.`;
+}
+
+function isAllowedRiverEntityOwner(feature, rules) {
+  const {kind} = feature.properties;
+  const {allowedForKinds, allowedGeometryRole} = riverEntityRule(rules);
+  return (
+    allowedForKinds?.includes(kind) === true &&
+    surfaceGeometryRole(kind, feature.geometry, rules) === allowedGeometryRole
+  );
+}
+
+export function isAllowedRiverEntityTarget(feature, rules) {
+  const {kind} = feature.properties;
+  const referenceKinds = riverEntityRule(rules).referenceKinds ?? {};
+  const role = surfaceGeometryRole(kind, feature.geometry, rules);
+  return Boolean(role && referenceKinds[role]?.includes(kind));
+}
 
 const entityIndex = entries => {
   const byKey = new Map();
@@ -56,7 +93,6 @@ const entityIndex = entries => {
   return {byKey, byEntityId};
 };
 const linkedEntries = (entries, entityId) => partsOf(entityIndex(entries), entityId);
-const linkedEntry = (entries, entityId) => linkedEntries(entries, entityId)[0];
 
 // A corner can sit on a shared edge on one side and an exterior edge on the other. Matching each changed edge on its
 // own finds the owner of that edge; matching one long run of corners can miss the neighbour entirely. When a vertex was
@@ -205,36 +241,39 @@ export function shadeSeed(entry) {
 
 // The card of a water area is the card of the waterway line it links to, never of another area.
 export function linkedSelection(entry, context) {
-  const {kind, riverEntityId} = entry.feature.properties;
-  const isRiverArea = kind === 'river' && isAreaShape(entry.feature.geometry);
-  if (!(waterAreaKinds.includes(kind) || isRiverArea) || riverEntityId === undefined) return entry;
-  const river = linkedEntry(context.entriesOf(surfaceFile), riverEntityId);
-  if (!river || !waterLineKinds.includes(river.feature.properties.kind)) return entry;
-  return river.feature.geometry?.type === 'LineString' ? river : entry;
+  const {riverEntityId} = entry.feature.properties;
+  if (riverEntityId === undefined || !isAllowedRiverEntityOwner(entry.feature, context.rules)) return entry;
+  const river = linkedEntries(context.entriesOf(surfaceFile), riverEntityId).find(candidate =>
+    isAllowedRiverEntityTarget(candidate.feature, context.rules)
+  );
+  return river ?? entry;
 }
 
-// Kind and geometry are one decision: a river may be a waterway line or a water area, but no other kind changes shape.
+// Per-kind geometry and link roles follow the verified bundle rules; other surface kinds keep their local shape rules.
 export function surfaceKindProblem({feature, before}, context) {
   const {kind} = feature.properties;
   const shape = feature.geometry?.type;
   if (before && isFrameKind(before.properties.kind) !== isFrameKind(kind)) {
     return `${kind} cannot be changed from ${before.properties.kind}.`;
   }
-  const isRiverArea = kind === 'river' && isAreaShape(feature.geometry);
-  const isWaterArea = waterAreaKinds.includes(kind) || isRiverArea;
+  const geometryProblem = geometryProblemForKind(kind, feature.geometry, context.rules);
+  if (geometryProblem) return geometryProblem;
+  const isWaterArea =
+    waterAreaKinds.includes(kind) || surfaceGeometryRole(kind, feature.geometry, context.rules) === 'area';
   const expectsArea =
     isFrameKind(kind) || greenAreaKinds.includes(kind) || isWaterArea || kind === 'protected-area';
   if ((expectsArea || kind === 'shade') && !isAreaShape(feature.geometry)) return `${kind} needs an area.`;
-  if (waterLineKinds.includes(kind) && !isRiverArea && shape !== 'LineString') return `${kind} needs a line.`;
+  if (waterLineKindsWithoutPerKindRules.includes(kind) && shape !== 'LineString') return `${kind} needs a line.`;
   const {riverEntityId} = feature.properties;
   if (riverEntityId === undefined) return null;
-  if (!isWaterArea) return 'A river link belongs to a water area.';
+  if (!isAllowedRiverEntityOwner(feature, context.rules)) {
+    const {allowedForKinds, allowedGeometryRole} = riverEntityRule(context.rules);
+    if (!allowedForKinds?.includes(kind)) return `riverEntityId is not allowed for ${kind}.`;
+    if (allowedGeometryRole === 'area') return 'A river link belongs to a water area.';
+    return `A river link belongs on a ${allowedGeometryRole ?? 'supported'} feature.`;
+  }
   const rivers = partsOf(entityIndex(context.entriesOf(surfaceFile)), riverEntityId);
-  const hasRiver = rivers.some(
-    river =>
-      ['river', 'stream', 'canal'].includes(river.feature.properties.kind) &&
-      river.feature.geometry?.type === 'LineString'
-  );
+  const hasRiver = rivers.some(river => isAllowedRiverEntityTarget(river.feature, context.rules));
   return hasRiver ? null : 'A river link must name a waterway in this file.';
 }
 

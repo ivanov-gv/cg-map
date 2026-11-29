@@ -13,6 +13,7 @@ const rimFile = 'canyon-rims.geojson';
 const surfaceFile = 'surface.geojson';
 const contracts = JSON.parse(readFileSync(path.join(pinnedContractsRoot, 'editor-layers.json'), 'utf8'));
 const editingRules = rulesForBundleVersion(contracts, 5);
+const riverKinds = editingRules.layers[surfaceFile].properties.riverEntityId.referenceKinds.line;
 const point = (east, north) => [19.26 + east * 0.0001, 42.44 + north * 0.0001];
 
 function entry(key, kind, geometry) {
@@ -45,7 +46,7 @@ function sessionOf({surface = [], rims = []} = {}) {
 }
 
 const behavior = () => behaviorOf(rimFile, null, 5);
-const riverEntry = () => waterway('way/61', 'stream');
+const riverEntry = () => waterway('way/61', riverKinds[0]);
 
 test('a rim stores only its own facts and is offered as a drawing choice', () => {
   assert.deepEqual(behavior().sections(rimOf()).flatMap(({fields}) => fields), [
@@ -55,19 +56,19 @@ test('a rim stores only its own facts and is offered as a drawing choice', () =>
   assert.ok(choices.some(({filename, shape}) => filename === rimFile && shape === 'LineString'));
 });
 
-test('a rim names a river, stream or canal in the surface file', () => {
+test('a rim names a contract-approved waterway in the surface file', () => {
   const surface = [riverEntry()];
   assert.equal(behavior().problem({feature: rimOf()}, contextOf(surface)), null);
   assert.match(
     behavior().problem({feature: rimOf({riverEntityId: 'way/999'})}, contextOf(surface)),
-    /riverEntityId must name a river, stream or canal in surface.geojson/
+    /riverEntityId must name a waterway in surface.geojson/
   );
   const lake = entry('way/60', 'lake', {type: 'Polygon', coordinates: [[]]});
   assert.match(
     behavior().problem({feature: rimOf({riverEntityId: 'way/60'})}, contextOf([lake])),
-    /riverEntityId must name a river, stream or canal/
+    /riverEntityId must name a waterway/
   );
-  for (const [index, kind] of ['river', 'stream', 'canal'].entries()) {
+  for (const [index, kind] of riverKinds.entries()) {
     const key = `way/${index + 1}`;
     assert.equal(
       behavior().problem({feature: rimOf({riverEntityId: key})}, contextOf([waterway(key, kind)])),
@@ -101,5 +102,5 @@ test('deleting the waterway a rim names is refused by the whole-step check', () 
     [{filename: surfaceFile, key: 'way/61', after: null}],
     {...contextOf(surface), session}
   );
-  assert.match(problem, /riverEntityId must name a river, stream or canal/);
+  assert.match(problem, /riverEntityId must name a waterway/);
 });
