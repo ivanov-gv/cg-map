@@ -1,32 +1,35 @@
 # Task: Faster browser tests
 
-Status: in progress. CI jobs are split to fit the limit in
-[ADR 0006](../decisions/0006-ci-time-limits-and-tests-before-merge.md), and local runs have opt-in workers and GPU
-rendering. The rest is below.
+Issue: `#57`. The issue and its sub-issues hold scope, status and dependencies; this plan holds their history.
 
-## Goal and acceptance criteria
+## Context
 
-The full browser suite takes no more than 5 minutes locally, and CI selects as little as a change needs, without losing
-the tests that have found real bugs: offline, updates, and editor exports through the real importer.
+The full browser suite took over 25 minutes locally and ran as a single CI job, making iteration slow and blocking fast
+feedback on PRs. The goal is to bring local runs under 5 minutes with available hardware and have CI select only what a
+change needs, without losing the tests that catch real regressions: offline behaviour, updates, and editor exports
+through the real importer.
 
-## Measured
+## Decisions
 
-All three suites, one worker with software rendering: about 25.5 minutes, and half of that repeats tests on the phone
-layout. With `E2E_WORKERS=6 E2E_ANGLE=gl-egl`: 6.7 minutes on a 16-thread machine with an integrated AMD GPU, with no
-failures or retries. On the viewer tests, the GPU alone saves about 15%, and workers do most of the rest. GitHub's
-standard runners have no GPU and few CPUs. Web and editor browser jobs use 2 workers, and the editor suite runs as 6
-jobs.
+- **CI job time limits** capped at 7 minutes on GitHub, with a 5-minute warning.
+  ([ADR 0006](../decisions/0006-ci-time-limits-and-tests-before-merge.md))
+- **Split editor browser tests into 6 jobs** to stay under the limit (was one 13-minute job).
+- **Web and editor browser jobs use 2 workers** on GitHub runners (no GPU, few CPUs).
+- **Local runs opt in to more workers and GPU rendering** via `E2E_WORKERS` and `E2E_ANGLE`.
+- **Six fixed waits in web's tests are intentional.** They time input rather than wait for state: the block after a
+  camera move, the gap between wheel gestures, and the pace of a drag.
+- **`@phone` tag gates phone-layout runs on PRs.** A PR runs phone-layout tests only for specs tagged `@phone`; the
+  nightly run covers everything on both layouts.
 
-## Remaining
+## History
 
-- Many `editing` tests can move their logic into unit tests, as `poi-visibility` did. All three suites in sequence took
-  5.8 minutes with `E2E_WORKERS=6 E2E_ANGLE=gl-egl` on 2026-11-07: web 3.0, editor 2.5.
-- Six fixed waits stay in web's tests, on purpose. They time input rather than wait for state: the block after a camera
-  move, the gap between wheel gestures, and the pace of a drag.
-- The editor gains a quarter of its startup from the icon change in packages/map-core once it pins a release with it:
-  1.25 to 0.92 seconds, unloaded, with software rendering. Web gains too.
-
-## Handoff
-
-Parallel load causes test timeouts at 15 seconds, and 90 seconds in the slowest web test, when many browser jobs share
-one machine under `act`. Six workers on one host did not. Measure after each step.
+- 2026-11-08: Editor CI jobs now selected by change (as web's are); `poi-desktop` split into two jobs; fixed waits in
+  web replaced with `expectToHold`/`expectCameraToHold` and `mapIdle` (six intentional waits remain); editor update
+  takeover diagnosed and fixed; POI-visibility threshold logic moved to map-core unit tests. (#26)
+- 2026-11-07: CI job time limits added (ADR 0006); editor suite split into 6 jobs; web and editor browser jobs set to 2
+  workers; local GPU rendering enabled where available; `@phone` tag introduced to gate phone-layout runs on PRs;
+  browser CI image published. Measured: all three suites, one worker, software rendering: about 25.5 minutes (half
+  repeats on phone layout). With `E2E_WORKERS=6 E2E_ANGLE=gl-egl` on the same machine: 6.7 minutes; GPU alone saves
+  about 15%, workers do most of the rest. GitHub's standard runners have no GPU and few CPUs. All three suites in
+  sequence took 5.8 minutes with `E2E_WORKERS=6 E2E_ANGLE=gl-egl` on 2026-11-07: web 3.0, editor 2.5. (#20)
+- 2026-11-06: Plan created. (#19)
