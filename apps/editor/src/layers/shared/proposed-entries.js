@@ -45,7 +45,7 @@ export function proposedEntityIndex(session, edits, filename) {
   return {entries, byKey, byEntityId};
 }
 
-function partsOf(index, entityId) {
+export function partsOf(index, entityId) {
   if (entityId === undefined || entityId === null || entityId === '') return [];
   // A split part can keep the entity ID as its key; the ID lookup must still return its sibling parts.
   const parts = index?.byEntityId.get(entityId);

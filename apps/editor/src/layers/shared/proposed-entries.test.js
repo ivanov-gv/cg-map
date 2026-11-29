@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {proposedFilesContext} from './proposed-entries.js';
+import {partsOf, proposedEntityIndex, proposedFilesContext} from './proposed-entries.js';
 
 const roadsFile = 'roads.geojson';
 
@@ -24,5 +24,10 @@ test('a proposed link finds every part when one part keeps the entity ID as its 
   assert.deepEqual(
     context.findEntities(roadsFile, 'way/1').map(({key}) => key),
     ['way/1', 'way/1-2']
+  );
+  const index = proposedEntityIndex(session, [], roadsFile);
+  assert.deepEqual(
+    partsOf(index, 'way/1-2').map(({key}) => key),
+    ['way/1-2']
   );
 });

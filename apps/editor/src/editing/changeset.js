@@ -1,4 +1,5 @@
 import {layerIdsForFile} from '../layers/shared/editor-layers.js';
+import {partsOf} from '../layers/shared/proposed-entries.js';
 import {fieldItemProblem} from './field-items.js';
 import {featureFingerprint} from '../shared/hashing.js';
 import {resultProblemForEdits} from '../layers/shared/layer-behaviors.js';
@@ -108,14 +109,7 @@ function checkProposedResult(session, sources, rules, levels, edits) {
   };
   const partsById = (filename, entityId) => {
     proposedEntries(filename);
-    const state = proposedStateByFile.get(filename);
-    if (entityId === undefined || entityId === null || entityId === '') return [];
-    // A split part can keep the entity ID as its key; the ID lookup must still return its sibling parts.
-    const parts = state?.byEntityId.get(entityId);
-    if (parts) return parts;
-    // The key lookup only serves a working feature that has no source identity of its own.
-    const byKey = state?.byKey.get(entityId);
-    return byKey ? [byKey] : [];
+    return partsOf(proposedStateByFile.get(filename), entityId);
   };
   const proposedContext = {
     session,
