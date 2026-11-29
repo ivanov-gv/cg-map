@@ -9,6 +9,8 @@ import {contractsDirectoryFrom, readContract} from '../contracts.mjs';
 import {validateSourceEntities} from '../entity-identity.mjs';
 import {greenAreaLabelLines} from '../green-area-labels.mjs';
 import {distanceToOutlineMetres, isAllowedValue, metricOffset, pointInsideRings} from './buildings-validation.mjs';
+import {streetIdsByName, uniqueStreetId} from './merged-shared.mjs';
+import {foldName} from './roads-shared.mjs';
 import {seedShades, validateShadeFeatures} from './seed-shades.mjs';
 
 const toolDirectory = path.dirname(fileURLToPath(import.meta.url));
@@ -35,6 +37,7 @@ const sourceFilenames = [
   'border-edges.geojson',
   'protected-areas.geojson',
   'slopes.geojson',
+  'roads.geojson',
   'provenance.json',
 ];
 // The version-5 surface fields that carry a lake POI's card. Every stored value must be stated by the POI.
@@ -89,6 +92,7 @@ function validateInputs(sources, {contractsDirectory}) {
     'border-edges.geojson': sources.borderEdges,
     'protected-areas.geojson': sources.protectedAreas,
   };
+  if (sources.roads) collections['roads.geojson'] = sources.roads;
   for (const [label, collection] of Object.entries(collections)) {
     validateSourceEntities(collection, {label, contractsDirectory});
   }
@@ -132,14 +136,14 @@ function byIdentity(features) {
   return new Map(features.map(feature => [feature.properties.entityId, feature]));
 }
 
-// The one lake/POI match: a POI is a lake object only when it is the same OSM entity as a stored lake area. Both
-// seeders call this; the surface writes the POI's stated facts and the places seed drops the POI. Either today's water
-// source or the merged surface may supply the areas.
+// The one lake/POI match: a POI is a lake object only when it is the same OSM entity as a stored lake area. The
+// contract allows POI fields only on kind lake; same-ID POIs on other water kinds are reported, not written. Both
+// seeders call this; the surface writes the POI's stated facts and the places seed drops the POI.
 export function lakePoiMatches(places, waterAreas) {
   const features = Array.isArray(places) ? places : places?.features ?? [];
   const areas = Array.isArray(waterAreas) ? waterAreas : waterAreas?.features ?? [];
   const lakeIds = new Set(areas
-    .filter(feature => lakeAreaKinds.includes(feature?.properties?.kind))
+    .filter(feature => feature?.properties?.kind === 'lake')
     .map(feature => feature.properties.entityId));
   return new Map(features
     .filter(feature => lakeIds.has(feature?.properties?.entityId))
@@ -253,8 +257,42 @@ function iconPointForLake(statedPoint, geometry, entityId, lakePoiTags) {
   return nearest;
 }
 
+function movedLakePoiAddress(properties, poi, streetIds, surface, lakePoiTags) {
+  const {entityId} = poi.properties;
+  const streetName = poi.properties['addr:street'];
+  const rule = surface.properties['addr:streetEntityId'];
+  if (streetName !== undefined) {
+    if (typeof streetName !== 'string') {
+      lakePoiTags.findings.push({entityId, reason: 'addr:street is not a version-5 surface value'});
+      return;
+    }
+    const streetEntityId = uniqueStreetId(streetIds, streetName);
+    if (streetEntityId === undefined) {
+      const ambiguous = (streetIds.get(foldName(streetName))?.length ?? 0) > 1;
+      const reason = ambiguous
+        ? 'addr:street names several street groups'
+        : 'addr:street names no street group';
+      lakePoiTags.findings.push({entityId, reason});
+      return;
+    }
+    if (!isAllowedValue(streetEntityId, rule)) {
+      lakePoiTags.findings.push({entityId, reason: 'addr:streetEntityId is not a version-5 surface value'});
+      return;
+    }
+    properties['addr:streetEntityId'] = streetEntityId;
+    return;
+  }
+  const streetEntityId = poi.properties['addr:streetEntityId'];
+  if (streetEntityId === undefined) return;
+  if (!isAllowedValue(streetEntityId, rule)) {
+    lakePoiTags.findings.push({entityId, reason: 'addr:streetEntityId is not a version-5 surface value'});
+    return;
+  }
+  properties['addr:streetEntityId'] = streetEntityId;
+}
+
 // Copy only what the POI states and the surface contract names. A refused value is reported, never repaired.
-function movedLakePoiProperties(poi, surface, geometry, lakePoiTags) {
+function movedLakePoiProperties(poi, surface, geometry, lakePoiTags, streetIds) {
   const {entityId} = poi.properties;
   if (!surface.properties.poiKind.enum.includes(poi.properties.kind)) {
     lakePoiTags.findings.push({entityId, reason: 'poiKind is not in the version-5 surface vocabulary'});
@@ -271,7 +309,9 @@ function movedLakePoiProperties(poi, surface, geometry, lakePoiTags) {
     return {};
   }
   const properties = {poiKind: poi.properties.kind, iconPoint};
+  movedLakePoiAddress(properties, poi, streetIds, surface, lakePoiTags);
   for (const field of movedPoiFields) {
+    if (field === 'addr:streetEntityId') continue;
     const value = poi.properties[field];
     if (value === undefined) continue;
     if (!isAllowedValue(value, surface.properties[field])) {
@@ -291,9 +331,10 @@ function movedLakePoiProperties(poi, surface, geometry, lakePoiTags) {
   return properties;
 }
 
-function waterFeatures(sources, geometryResult, {surface, lakePoiTags}) {
+function waterFeatures(sources, geometryResult, {surface, lakePoiTags, streetIds}) {
   const links = new Map(geometryResult.riverLinks.map(link => [link.entityId, link.riverEntityId]));
   const poiMatches = lakePoiMatches(sources.places, sources.water);
+  const placesById = new Map(sources.places.features.map(feature => [feature.properties.entityId, feature]));
   const areas = [];
   const lines = [];
   for (const feature of sources.water.features) {
@@ -305,7 +346,14 @@ function waterFeatures(sources, geometryResult, {surface, lakePoiTags}) {
       const riverEntityId = links.get(entityId);
       if (riverEntityId) properties.riverEntityId = riverEntityId;
       const poi = poiMatches.get(entityId);
-      if (poi) Object.assign(properties, movedLakePoiProperties(poi, surface, feature.geometry, lakePoiTags));
+      if (poi) {
+        Object.assign(properties, movedLakePoiProperties(poi, surface, feature.geometry, lakePoiTags, streetIds));
+      } else if (lakeAreaKinds.includes(kind) && kind !== 'lake' && placesById.has(entityId)) {
+        lakePoiTags.findings.push({
+          entityId,
+          reason: `${kind} is not lake; POI fields are only written on lake water areas`,
+        });
+      }
       areas.push(featureOf(feature, properties));
     }
     if (waterLineKinds.includes(kind) && feature.geometry.type === 'LineString') {
@@ -315,9 +363,9 @@ function waterFeatures(sources, geometryResult, {surface, lakePoiTags}) {
   return {areas, lines};
 }
 
-function buildFeatures(sources, geometryResult, {contractsDirectory, python, surface, lakePoiTags}) {
+function buildFeatures(sources, geometryResult, {contractsDirectory, python, surface, lakePoiTags, streetIds}) {
   const labelLines = storedLabelLines(sources);
-  const water = waterFeatures(sources, geometryResult, {surface, lakePoiTags});
+  const water = waterFeatures(sources, geometryResult, {surface, lakePoiTags, streetIds});
   const shades = seedShades(
     {land: sources.land, slopes: sources.slopes, greenKinds: sources.greenKinds},
     {contractsDirectory, python}
@@ -679,8 +727,9 @@ export function seedSurfaceWithReport(
   validateInputs(sources, {contractsDirectory});
   const {surface} = loadSurfaceRules(contractsDirectory);
   const lakePoiTags = {written: [], adjusted: [], findings: []};
+  const streetIds = streetIdsByName(sources.roads ?? {features: []});
   const geometryResult = runGeometry(sources, python);
-  const built = buildFeatures(sources, geometryResult, {contractsDirectory, python, surface, lakePoiTags});
+  const built = buildFeatures(sources, geometryResult, {contractsDirectory, python, surface, lakePoiTags, streetIds});
   const contractValidation = validateSurfaceFeatures(built.features, sources, {
     contractsDirectory,
     greenKinds: sources.greenKinds,
@@ -699,6 +748,7 @@ export function seedSurfaceWithReport(
         borderEdges: sources.borderEdges.features.length,
         protectedAreas: sources.protectedAreas.features.length,
         slopes: sources.slopes.features.length,
+        roads: sources.roads?.features?.length ?? 0,
       },
       outputs: {
         features: built.features.length,
@@ -760,6 +810,7 @@ function readSources(sourceDirectory) {
     borderEdges: JSON.parse(contents['border-edges.geojson']),
     protectedAreas: JSON.parse(contents['protected-areas.geojson']),
     slopes: JSON.parse(contents['slopes.geojson']),
+    roads: JSON.parse(contents['roads.geojson']),
     greenKinds,
   };
 }
