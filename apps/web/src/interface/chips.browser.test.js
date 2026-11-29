@@ -32,12 +32,29 @@ test(
   async ({page}, testInfo) => {
     await openInterfaceHarness(page, testInfo.project.use.baseURL, {category: 'shops', resultCount: 4});
     const chip = page.locator('#active-category-chip');
+    const chipLabel = page.locator('#active-category-chip-label');
+    const chipRemove = page.locator('#active-category-chip-remove');
     await expect(chip).toBeVisible();
-    await expect(page.locator('#active-category-chip-label')).toHaveText('Shops');
-    await expect(page.locator('#active-category-chip-remove')).toHaveAttribute('aria-label', 'Remove category Shops');
+    await expect(chipLabel).toHaveText('Shops');
+    await expect(chipRemove).toHaveAttribute('aria-label', 'Remove category Shops');
     await expect(page.locator('#query-chip')).toBeHidden();
 
-    await page.locator('#active-category-chip-label').click();
+    const barBox = await boxOf(page.locator('.search-bar'));
+    const chipBox = await boxOf(chip);
+    expect(chipBox.x).toBe(barBox.x);
+    expect(chipBox.y).toBe(barBox.y + barBox.height + 8);
+    expect(chipBox.height).toBe(40);
+    expect(await chip.evaluate(element => getComputedStyle(element).borderRadius)).toBe('20px');
+    expect(await chipLabel.evaluate(element => element.tagName)).toBe('BUTTON');
+    expect(await chipRemove.evaluate(element => element.tagName)).toBe('BUTTON');
+    const labelBox = await boxOf(chipLabel);
+    const removeBox = await boxOf(chipRemove);
+    expect(labelBox.width).toBeGreaterThanOrEqual(40);
+    expect(labelBox.height).toBeGreaterThanOrEqual(40);
+    expect(removeBox.width).toBeGreaterThanOrEqual(40);
+    expect(removeBox.height).toBeGreaterThanOrEqual(40);
+
+    await chipLabel.click();
     expect((await interfaceSnapshot(page)).view).toBe('search');
     await expect(page.locator('#search-bubble')).toBeVisible();
     await expect(chip).toBeHidden();
@@ -51,6 +68,11 @@ test(
 
     await setView(page, 'closed');
     await expect(chip).toBeVisible();
+
+    await chipRemove.click();
+    await expect(chip).toBeHidden();
+    expect((await interfaceSnapshot(page)).callbacks.categoryRemoved).toBe(1);
+    await expect(page.locator('#categories button[data-category="all"]')).toHaveAttribute('aria-pressed', 'true');
   }
 );
 
@@ -184,5 +206,14 @@ test(
     await expect(page.locator('#results .result')).toHaveCount(6);
     await expect(chip).toBeHidden();
     await expect(queryChip).toBeHidden();
+
+    await setView(page, 'closed');
+    await expect(queryChip).toBeVisible();
+    const refreshedBeforeClear = (await interfaceSnapshot(page)).callbacks.refreshed;
+    await page.locator('#query-chip-remove').click();
+    await expect(queryChip).toBeHidden();
+    const clearedSnapshot = await interfaceSnapshot(page);
+    expect(clearedSnapshot.searchValue).toBe('');
+    expect(clearedSnapshot.callbacks.refreshed).toBe(refreshedBeforeClear + 1);
   }
 );

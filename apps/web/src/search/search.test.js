@@ -136,6 +136,21 @@ test('ranking orders from the map centre without a fix and from the fix when one
   assert.equal(fromFix[0].distanceText, '0 m');
   assert.match(fromFix[2].distanceText, /^\d+ m$/);
   assert.deepEqual(rankedResults(candidates, null, null), []);
+
+  const westPlace = place('west', 'West Place', [19.25, 42.44]);
+  const eastPlace = place('east', 'East Place', [19.28, 42.44]);
+  const nearbyPlaces = searchCandidatesFor({
+    places: [westPlace, eastPlace],
+    labels: indexBuildingLabels({type: 'FeatureCollection', features: []}),
+    roads: [],
+    query: 'Place',
+    category: null,
+    referencePoint: [19.26, 42.44]
+  });
+  const fromWest = rankedResults(nearbyPlaces, [19.25, 42.44], null);
+  const fromEast = rankedResults(nearbyPlaces, [19.28, 42.44], null);
+  assert.deepEqual(fromWest.map(result => result.id), ['west', 'east']);
+  assert.deepEqual(fromEast.map(result => result.id), ['east', 'west']);
 });
 
 test('every in-view match is highlighted, except the selected result and its footprint', () => {
