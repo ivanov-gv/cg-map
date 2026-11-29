@@ -132,11 +132,12 @@ What the layers do beyond shape and fields:
   holding a changed frame edge, including neighbour, sea and hole boundaries. An edit that would leave a gap or overlap
   is refused, and the whole step is undone from each layer that draws the file. A settlement area is in
   `settlements.geojson` and names its settlement by `settlementEntityId`, chosen from that file; its card shows the
-  linked settlement's name instead of a second stored copy. A settlement still named by an area cannot be deleted, and
-  neither `municipality` nor `rank` is written.
+  linked settlement's name instead of a second stored copy. A settlement still named by an area cannot be deleted;
+  deleting one part of a split settlement is allowed while another part remains, and the last part is refused while an
+  area names it. Neither `municipality` nor `rank` is written.
 - **Stops** go to the side of the road that is clicked and follow the road when moved. Version 5 keeps only `name`,
   `name:en` and `stopId` in `transport-stops.geojson`; the released `lines`, `side` and feature-level `id` are refused.
-  A new stop is identified by its `stopId` alone.
+  A new stop is identified by its `stopId` alone, and no two stops in the file may share one.
 - **Routes** are stops in order; the way along the streets is drawn for the editor and not stored. Turn points force it.
   On a phone they can be read only. Version 5 keeps `transit-routes.json` under the released rules and still gives a new
   intercity direction its local ID, without deriving a headsign from the last stop. `transit-network.json` is read as
@@ -165,10 +166,11 @@ registered in every affected layer's history and taken back as one step, so taki
 its area. Version 5 roads are judged as one resulting file too: every street link, road end and turn-rule link must name
 an object in that file, a junction must stay where its roads end, and the retired level and green-area fields are
 refused. Version 5 settlement, relief, rim and stop steps are judged as whole resulting files too: an area must name a
-settlement that still exists, a rim must name a waterway that still exists, and every summit must stay above its
-enclosing contours even when only a contour moved. The retired copied and derived fields of those files are refused
-rather than stripped. Version 5 routes keep the released card and display, but derive neither a headsign from a stop
-name nor the retired `stops.lines` field.
+settlement that still exists, a settlement has at most one area, a rim must name a waterway that still exists, every
+summit must stay above its enclosing contours even when only a contour or the summit itself moved, and a `stopId` is
+unique in its file. Those two limits also reject an imported changeset that would break them, naming the conflicting
+features. The retired copied and derived fields of those files are refused rather than stripped. Version 5 routes keep
+the released card and display, but derive neither a headsign from a stop name nor the retired `stops.lines` field.
 
 A property whose rule lists its values is picked from a list, and so is a small range of whole numbers. A free one that
 usually says the same things, such as floors, road numbers or the streets around, offers those with Other…

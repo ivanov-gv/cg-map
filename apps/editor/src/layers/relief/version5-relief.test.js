@@ -114,13 +114,19 @@ test('the refusal of a summit at or below a contour names that contour', () => {
     contextOf(entriesOf(contourOf('derived:contour-100', 100), inner))), null);
 });
 
-test('editing a contour can invalidate a summit that was not edited', () => {
-  const contour = contourOf('derived:contour-100', 80);
-  const summit = summitOf({ele: 92});
+test('a summit lowered by its own edit is refused by the whole-file summit check', () => {
+  const contour = contourOf('derived:contour-100', 100);
+  const summit = summitOf({ele: 140});
+  const lowered = summitOf({ele: 80});
   const session = sessionOf(entriesOf(contour, summit));
-  const edits = [{filename: reliefFile, key: contour.properties.entityId, after: contourOf('derived:contour-100', 100)}];
-  const problem = behavior().resultProblem(edits, {...contextOf(entriesOf(contour, summit)), session});
-  assert.match(problem, /derived:contour-100.*Town hill/);
+  const edits = [{filename: reliefFile, key: 'node/70', after: lowered}];
+  const proposedContext = contextOf(entriesOf(contour, lowered));
+
+  // The contour rule sees no new summit below its line, so only the whole-file summit check can catch this.
+  const contourChange = {key: contour.properties.entityId, feature: contour, before: contour};
+  assert.equal(behavior().problem(contourChange, proposedContext), null);
+  const problem = behavior().resultProblem(edits, {...proposedContext, session});
+  assert.match(problem, /node\/70.*100 m contour \(derived:contour-100\)/);
 });
 
 test('a summit POI can hold business facts and names a street object in roads.geojson', () => {

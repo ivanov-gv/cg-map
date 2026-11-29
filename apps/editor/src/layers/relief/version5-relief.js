@@ -91,7 +91,8 @@ export function contourEntryProblem({key, feature, before}, context) {
   if (crossesContours(line, previousLine, otherContourLines(key, entries))) {
     return crossingMessage;
   }
-  const knownKeys = new Set(before ? summitsBelow(previousLine ?? [], before.properties.elevation, entries).map(({key: known}) => known) : []);
+  const knownBefore = before ? summitsBelow(previousLine ?? [], before.properties.elevation, entries) : [];
+  const knownKeys = new Set(knownBefore.map(({key}) => key));
   const summit = summitsBelow(line, feature.properties.elevation, entries).find(entry => !knownKeys.has(entry.key));
   if (!summit) return null;
   const {name, ele} = summit.feature.properties;
@@ -122,7 +123,10 @@ function summitEntryProblem({feature, before}, context) {
 }
 
 export function reliefEntryProblem(change, context) {
-  return contourEntryProblem(change, context) ?? summitEntryProblem(change, context) ?? summitResultProblem(change, context);
+  const contourProblem = contourEntryProblem(change, context);
+  if (contourProblem) return contourProblem;
+  const summitProblem = summitEntryProblem(change, context);
+  return summitProblem ?? summitResultProblem(change, context);
 }
 
 function lineBetween(previousLine, line, fraction) {
@@ -181,12 +185,15 @@ export function reliefResultProblem(session, context, edits) {
     // A harness without base state still checks the proposed file against itself.
   }
   const baseByKey = new Map(baseEntries.map(entry => [entry.key, entry]));
-  const proposedContext = {
-    ...context,
-    entriesOf: filename => (filename === reliefFile ? entries : filename === roadsFile ? context.entriesOf(roadsFile) : [])
+  const entriesInStep = filename => {
+    if (filename === reliefFile) return entries;
+    if (filename === roadsFile) return context.entriesOf(roadsFile);
+    return [];
   };
+  const proposedContext = {...context, entriesOf: entriesInStep};
   for (const entry of entries) {
-    const problem = reliefEntryProblem({...entry, before: baseByKey.get(entry.key)?.feature ?? null}, proposedContext);
+    const before = baseByKey.get(entry.key)?.feature ?? null;
+    const problem = reliefEntryProblem({...entry, before}, proposedContext);
     if (problem) return `${entry.key}: ${problem}`;
   }
   return null;

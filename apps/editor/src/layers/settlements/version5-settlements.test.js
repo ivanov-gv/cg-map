@@ -31,8 +31,7 @@ const areaOf = (properties = {}) =>
     coordinates: [[]]
   });
 
-function contextOf(features = [settlementOf(), areaOf()]) {
-  const entries = features.map(feature => ({key: feature.properties.entityId, feature}));
+function contextFrom(entries) {
   return createBehaviorContext({
     session: null,
     rules: editingRules,
@@ -40,6 +39,10 @@ function contextOf(features = [settlementOf(), areaOf()]) {
     levels: new Set(),
     entriesOf: filename => (filename === settlementsFile ? entries : [])
   });
+}
+
+function contextOf(features = [settlementOf(), areaOf()]) {
+  return contextFrom(features.map(feature => ({key: feature.properties.entityId, feature})));
 }
 
 function sessionOf(features) {
@@ -132,6 +135,28 @@ test('deleting a settlement still named by an area is refused', () => {
   assert.match(problem, /still has 1 area/);
   assert.match(problem, /way\/81/);
   assert.equal(behavior().deletion({key: 'way/81', feature: areaOf()}, contextOf()).problem, undefined);
+});
+
+test('deleting one part of a split settlement leaves its area to the other part', () => {
+  const firstPart = {key: 'way/80-a', feature: settlementOf({entityId: 'way/80'})};
+  const secondPart = {key: 'way/80-b', feature: settlementOf({entityId: 'way/80'})};
+  const area = {key: 'way/81', feature: areaOf({settlementEntityId: 'way/80'})};
+  const context = contextFrom([firstPart, secondPart, area]);
+  assert.equal(behavior().deletion(firstPart, context).problem, undefined);
+  assert.equal(behavior().deletion(firstPart, context).message, 'Delete this settlement part?');
+
+  const lastPartContext = contextFrom([secondPart, area]);
+  assert.match(behavior().deletion(secondPart, lastPartContext).problem, /still has 1 area: way\/81/);
+});
+
+test('an imported second area for one settlement is refused', () => {
+  const session = sessionOf([settlementOf(), areaOf()]);
+  const problem = behavior().resultProblem(
+    [{filename: settlementsFile, key: 'way/82', after: areaOf({entityId: 'way/82'})}],
+    {...contextOf(), session}
+  );
+  assert.match(problem, /way\/81 and way\/82/);
+  assert.match(problem, /at most one area per settlement/);
 });
 
 test('apply, delete and import judge the settlement file the step would leave', () => {

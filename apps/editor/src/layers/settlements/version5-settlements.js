@@ -5,12 +5,13 @@ import {defaultBehavior} from '../shared/layer-behaviors.js';
 import {propertyProblem} from '../shared/layer-rules.js';
 import {
   entryEntityId,
+  linkedEntries,
   linkFieldControl,
   linkTargetProblem
 } from '../shared/link-targets.js';
 import {openEntityPickerDialog} from '../shared/entity-picker.js';
 import {objectName} from '../shared/object-names.js';
-import {proposedFileEntries} from '../shared/proposed-entries.js';
+import {proposedFilesContext} from '../shared/proposed-entries.js';
 import {retiredFieldProblem} from '../shared/version5-fields.js';
 import {areaFacts} from '../green/layer-green.js';
 
@@ -24,9 +25,14 @@ function propertyRules(context) {
   return context?.rules?.layers?.[settlementsFile]?.properties ?? {};
 }
 
-function areasOf(settlement, entries) {
-  const id = settlementId(settlement);
-  return entries.filter(entry => isArea(entry.feature) && entry.feature.properties.settlementEntityId === id);
+// Every area link resolves through the shared all-parts lookup: a split settlement owns its area as one object.
+function areasOf(entry, context) {
+  const entries = context.entriesOf(settlementsFile);
+  return entries.filter(({feature}) => {
+    if (!isArea(feature)) return false;
+    const targets = linkedEntries(entries, feature.properties.settlementEntityId);
+    return targets.some(target => target.key === entry.key);
+  });
 }
 
 // A link names a settlement that must still exist in the same file; another area is not a settlement.
@@ -92,7 +98,7 @@ function renderSettlementExtras(container, edit) {
   const {context, isNew} = edit;
   if (isNew || context.isPhone()) return;
   const entry = context.findEntity(settlementsFile, settlementId(edit));
-  const area = entry && areasOf(entry, context.entriesOf(settlementsFile))[0];
+  const area = entry && areasOf(entry, context)[0];
   const run = area ? () => context.select(area) : () => drawArea(edit);
   container.append(buttonFor(edit, area ? 'Open its area' : 'Draw its area', run));
 }
@@ -119,19 +125,44 @@ function renderAreaExtras(container, edit) {
 
 function settlementDeletion(entry, context) {
   if (!isSettlement(entry.feature)) return {message: 'Delete this settlement area?', edits: []};
-  const areas = areasOf(entry, context.entriesOf(settlementsFile));
+  const entries = context.entriesOf(settlementsFile);
+  const parts = linkedEntries(entries, entryEntityId(entry)).filter(({feature}) => isSettlement(feature));
+  const anotherPartRemains = parts.some(part => part.key !== entry.key);
+  // A link names all parts of a split settlement, so one part can go while the others still answer it.
+  if (anotherPartRemains) return {message: 'Delete this settlement part?', edits: []};
+  const areas = areasOf(entry, context);
   if (areas.length === 0) return {message: 'Delete this settlement?', edits: []};
   const keys = areas.map(({key}) => key).join(', ');
   return {
-    problem: `This settlement still has ${areas.length} area${areas.length === 1 ? '' : 's'}: ${keys}. Delete or move them first.`
+    problem: `This settlement still has ${areas.length} area${areas.length === 1 ? '' : 's'}: ${keys}. ` +
+      'Delete or move them first.'
   };
+}
+
+// partsOf resolves a link to every part of a split settlement, so both areas are named as the conflict.
+function duplicateAreaProblem(proposed) {
+  const owners = new Map();
+  for (const entry of proposed.entriesOf(settlementsFile)) {
+    if (!isArea(entry.feature)) continue;
+    const targets = proposed.findEntities(settlementsFile, entry.feature.properties.settlementEntityId);
+    if (targets.length === 0) continue;
+    const ownerId = entryEntityId(targets[0]);
+    const previous = owners.get(ownerId);
+    if (previous) {
+      const keys = [entry.key, previous.key].sort().join(' and ');
+      return `${keys} are both areas of ${ownerId}; ${settlementsFile} allows at most one area per settlement.`;
+    }
+    owners.set(ownerId, entry);
+  }
+  return null;
 }
 
 // Apply, import and undo all judge the file the step would leave, not only the feature being edited.
 export function settlementResultProblem(session, context, edits) {
   if ((context?.bundleVersion ?? 3) < 5) return null;
   if (!edits.some(edit => edit.filename === settlementsFile)) return null;
-  const entries = proposedFileEntries(session, edits, settlementsFile);
+  const proposed = proposedFilesContext(session, edits, [settlementsFile]);
+  const entries = proposed.entriesOf(settlementsFile);
   if (entries.length === 0) return null;
   let baseEntries = entries;
   try {
@@ -140,7 +171,7 @@ export function settlementResultProblem(session, context, edits) {
     // A harness without base state still checks the proposed file against itself.
   }
   const baseByKey = new Map(baseEntries.map(entry => [entry.key, entry]));
-  const proposedContext = {...context, entriesOf: filename => (filename === settlementsFile ? entries : [])};
+  const proposedContext = {...context, ...proposed};
   for (const entry of entries) {
     const problem = settlementEntryProblem(
       {...entry, before: baseByKey.get(entry.key)?.feature ?? null},
@@ -148,7 +179,7 @@ export function settlementResultProblem(session, context, edits) {
     );
     if (problem) return `${entry.key}: ${problem}`;
   }
-  return null;
+  return duplicateAreaProblem(proposed);
 }
 
 function sections(feature) {

@@ -14,9 +14,9 @@ const contracts = JSON.parse(readFileSync(path.join(pinnedContractsRoot, 'editor
 const editingRules = rulesForBundleVersion(contracts, 5);
 const localId = 'local:123e4567-e89b-42d3-a456-426614174000';
 
-const stopOf = (properties = {}) => ({
+const stopOf = (properties = {}, key = 'epodgorica:1') => ({
   type: 'Feature',
-  properties: {entityId: 'epodgorica:1', name: 'West stop', stopId: localId, ...properties},
+  properties: {entityId: key, name: 'West stop', stopId: localId, ...properties},
   geometry: {type: 'Point', coordinates: [19.25, 42.44]}
 });
 
@@ -57,6 +57,16 @@ test('a released feature-level id is not carried into a version 5 stop', () => {
     context()
   );
   assert.match(imported, /epodgorica:1: id is retired/);
+});
+
+test('an imported file cannot give two stops the same stopId', () => {
+  const session = sessionOf([stopOf({stopId: '42'})]);
+  const problem = behavior().resultProblem(
+    [{filename: stopsFile, key: 'epodgorica:2', after: stopOf({stopId: '42'}, 'epodgorica:2')}],
+    {...context(), session}
+  );
+  assert.match(problem, /epodgorica:1 and epodgorica:2/);
+  assert.match(problem, /unique stopId/);
 });
 
 test('the active rules require a name and bound the stop ID', () => {
