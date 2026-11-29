@@ -1,4 +1,5 @@
-import {isActiveChipVisible, isClearButtonVisible, isDockFooterVisible, isQueryChipVisible} from '../search/search-state.js';
+import {isActiveChipVisible, isClearButtonVisible, isQueryChipVisible} from '../search/search-state.js';
+import {isDockFooterVisible} from './device-mapping.js';
 
 export function openSearch(self) {
   self.trigger = self.search;

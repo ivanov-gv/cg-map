@@ -259,10 +259,13 @@ export class MapInterface {
   }
 }
 
-// Each feature module exports methods that take the interface instance as their first argument. Assignment keeps the
-// shell's event wiring order and debug getters while letting each concern own its implementation.
+// Each feature module exports methods that take the interface instance as their first argument. A thin wrapper passes
+// the receiver into that argument, so calls stay ordinary `this.method()` calls on the shell and in other modules.
 for (const behaviour of [dock, history, viewport, cardBehaviour, gestures]) {
   for (const [name, method] of Object.entries(behaviour)) {
-    if (typeof method === 'function') MapInterface.prototype[name] = method;
+    if (typeof method === 'function')
+      MapInterface.prototype[name] = function (...args) {
+        return method(this, ...args);
+      };
   }
 }

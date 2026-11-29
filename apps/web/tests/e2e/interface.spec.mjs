@@ -164,12 +164,6 @@ async function flickCard(page, deltaY) {
   }, deltaY);
 }
 
-async function wheelOverCard(page, deltaY) {
-  await page.locator('#place-card').evaluate((element, amount) => {
-    element.dispatchEvent(new WheelEvent('wheel', {deltaY: amount, bubbles: true, cancelable: true}));
-  }, deltaY);
-}
-
 // Card geometry is read after its CSS transition; a state attribute alone can still be mid-flight.
 async function cardSettled(page, state) {
   const card = page.locator('#place-card');
@@ -334,102 +328,6 @@ test('dock expands around a stationary header and keeps layer/download options a
   expect(await page.locator('#search').boundingBox()).toEqual(search);
 });
 
-test(
-  'search keeps phone categories fixed above scrolling results and shows a chosen result beside them',
-  {tag: '@phone'},
-  async ({page, isMobile}, testInfo) => {
-    const places = {
-      type: 'FeatureCollection',
-      features: Array.from({length: 30}, (_, index) => ({
-        type: 'Feature',
-        geometry: {type: 'Point', coordinates: [19.26 + index * 0.00002, 42.44]},
-        properties: {
-          id: 'search/' + index,
-          name: 'Mobile result ' + String(index).padStart(2, '0'),
-          category: 'shops',
-          kind: 'shop'
-        }
-      }))
-    };
-    await page.route('**/data/places.geojson', route => route.fulfill({json: places}));
-    await ready(page);
-    const header = await page.locator('.search-bar').boundingBox();
-    await page.locator('#search').fill('Mobile result');
-    await expect(page.locator('.result')).toHaveCount(30);
-    await expect(page.locator('body')).toHaveAttribute('data-view', isMobile ? 'search' : 'closed');
-    if (isMobile) {
-      await expect(page.locator('#dock-content')).toBeHidden();
-      await expect(page.locator('.dock-footer')).toBeHidden();
-      const bubble = await page.locator('#search-bubble').boundingBox();
-      expect(bubble.height).toBeLessThanOrEqual(420);
-      expect(bubble.y + bubble.height).toBe(420);
-      const row = await page.locator('.result').first().boundingBox();
-      expect(row.height).toBeGreaterThanOrEqual(76);
-      const list = await page.locator('#results').boundingBox();
-      expect(list.height).toBeGreaterThan(250);
-    }
-    expect(await page.locator('.search-bar').boundingBox()).toEqual(header);
-    await settled(page);
-    const categories = await page.locator('#categories').boundingBox();
-    await page.locator('#results').evaluate(element => {
-      element.scrollTop = 250;
-    });
-    await expect
-      .poll(() => page.locator('#results').evaluate(element => element.scrollTop))
-      .toBeGreaterThan(0);
-    expect(await page.locator('#categories').boundingBox()).toEqual(categories);
-    await page.screenshot({path: testInfo.outputPath('search.png')});
-    if (isMobile) {
-      await page.evaluate(() => {
-        const viewport = new EventTarget();
-        Object.assign(viewport, {height: 420, offsetTop: 0});
-        Object.defineProperty(window, 'visualViewport', {configurable: true, value: viewport});
-        window.dispatchEvent(new Event('resize'));
-      });
-      await expect
-        .poll(() =>
-          page.locator('#search-bubble').evaluate(element => element.getBoundingClientRect().height)
-        )
-        .toBeLessThanOrEqual(210);
-      const bubble = await page.locator('#search-bubble').boundingBox();
-      expect(bubble.y + bubble.height).toBe(210);
-      expect(await page.locator('#categories').boundingBox()).toEqual(categories);
-      await page.screenshot({path: testInfo.outputPath('search-keyboard.png')});
-    }
-    await page.locator('#search').fill('Mobile result 07');
-    await expect(page.locator('.result')).toHaveCount(1);
-    await openMenu(page);
-    await expect(page.locator('#dock-content')).toBeVisible();
-    await expect(page.locator('#search-bubble')).toBeHidden();
-    await expect(page.locator('#search')).toHaveValue('Mobile result 07');
-    await closeMenu(page);
-    await page.locator('#search').click();
-    await page.locator('.result').click();
-    await expect(page.locator('#place-name')).toHaveText('Mobile result 07');
-    await expect(page.locator('.result')).toBeVisible();
-    // Choosing a result dismisses the keyboard simulated above; the place is judged in the layout that leaves.
-    if (isMobile) await simulateKeyboard(page, 840);
-    await expect
-      .poll(async () => {
-        const point = await pointOnMap(page, places.features[7].geometry.coordinates);
-        const card = await page.locator('#place-card').boundingBox();
-        if (!isMobile) {
-          const panel = await page.locator('#desktop-search-panel').boundingBox();
-          const viewport = page.viewportSize();
-          return (
-            Math.abs(card.x - (viewport.width - card.width) / 2) < 1 &&
-            Math.abs(card.y + card.height - (viewport.height - 20)) < 1 &&
-            panel.y + panel.height < card.y - 16 &&
-            point.x > panel.x + panel.width + 8 &&
-            point.y < card.y - 8
-          );
-        }
-        const bubble = await page.locator('#search-bubble').boundingBox();
-        return point.y > bubble.y + bubble.height && point.y < card.y - 8;
-      })
-      .toBe(true);
-  }
-);
 
 test('opening search, typing, and choosing a category leave the map still', async ({page}) => {
   await page.route('**/data/places.geojson', route => route.fulfill({json: nearbyPlaces}));
@@ -481,75 +379,9 @@ test('a chosen result still zooms in to street level from far out', async ({page
   await expect.poll(async () => (await camera(page)).zoom).toBe(15);
 });
 
-test('desktop keeps the results open beside the place card', {tag: '@desktop'}, async ({page}, testInfo) => {
-  await page.route('**/data/places.geojson', route => route.fulfill({json: nearbyPlaces}));
-  await ready(page);
-  // Open the dock to access the results list.
-  await openMenu(page);
-  const row = page.locator('.result', {hasText: 'Nearby place 0'});
-  await row.click();
-  await expect(page.locator('#place-card')).toBeVisible();
-  // On desktop, the dock stays open beside the place card.
-  await expect(page.locator('body')).toHaveAttribute('data-view', 'dock');
-  await expect(row).toHaveAttribute('aria-current', 'true');
-  await settled(page);
-  // The card floats centred in the area right of the dock, with a 20 px gap below it.
-  const dock = await page.locator('.sidebar').boundingBox();
-  const card = await page.locator('#place-card').boundingBox();
-  const viewport = page.viewportSize();
-  expect(card.x).toBeCloseTo(dock.x + dock.width + (viewport.width - dock.x - dock.width - card.width) / 2, 0);
-  expect(viewport.width - (card.x + card.width)).toBeCloseTo(card.x - dock.x - dock.width, 0);
-  expect(card.y + card.height).toBeCloseTo(viewport.height - 20, 0);
-  const place = await pointOnMap(page, nearbyPlaces.features[0].geometry.coordinates);
-  expect(place.x).toBeGreaterThan(dock.x + dock.width + 8);
-  expect(place.y).toBeLessThan(card.y - 8);
-  // The frame stays beside the dock while the inner layout scrolls the close control nowhere.
-  const scrolling = await page.evaluate(() => ({
-    frame: getComputedStyle(document.getElementById('place-card')).overflowY,
-    content: getComputedStyle(document.getElementById('card-layout')).overflowY
-  }));
-  expect(scrolling.frame).toBe('hidden');
-  expect(scrolling.content).toBe('auto');
-  await page.screenshot({path: testInfo.outputPath('desktop-results-card.png')});
-  await page.locator('#close-place').click();
-  await expect(page.locator('#place-card')).toBeHidden();
-  await expect(page.locator('body')).toHaveAttribute('data-view', 'dock');
-  await expect(row).toBeFocused();
-});
 
 test.describe('Desktop floating card', () => {
 
-  test('keeps a one-result search panel at its content height above the card', {tag: '@desktop'}, async ({page}) => {
-    await page.setViewportSize({width: 1440, height: 900});
-    await page.route('**/data/places.geojson', route => route.fulfill({json: fixture}));
-    await ready(page);
-    await page.locator('#search').fill('Mimoza');
-    await expect(page.locator('#desktop-search-panel .result')).toHaveCount(1);
-    await page.locator('#desktop-search-panel .result').first().click();
-    await expect(page.locator('#place-card')).toBeVisible();
-    await settled(page);
-    const boxes = await readBoxes(page, {
-      bar: '.search-bar',
-      panel: '#desktop-search-panel',
-      categories: '#desktop-search-panel #categories',
-      row: '#desktop-search-panel .result',
-      card: '#place-card'
-    });
-    for (const [name, value] of Object.entries(boxes)) expect(value, name).not.toBeNull();
-    const {bar, panel, categories, row, card} = boxes;
-    expect(panel.y).toBeCloseTo(bar.y + bar.height, 0);
-    // The joined panel is bar + categories + one row; its bottom limit is not its height.
-    expect(panel.height - (categories.height + row.height)).toBeGreaterThanOrEqual(0);
-    expect(panel.height - (categories.height + row.height)).toBeLessThanOrEqual(2);
-    const fromBarTop = panel.y + panel.height - bar.y - (bar.height + categories.height + row.height);
-    expect(fromBarTop).toBeGreaterThanOrEqual(0);
-    expect(fromBarTop).toBeLessThanOrEqual(2);
-    expect(panel.y + panel.height).toBeLessThan(card.y - 16);
-    const radius = await page
-      .locator('#desktop-search-panel')
-      .evaluate(element => getComputedStyle(element).borderBottomLeftRadius);
-    expect(radius).toBe('15px');
-  });
 
   test('reveals a place chosen near the bottom of the map above the card', {tag: '@desktop'}, async ({page}) => {
     await page.setViewportSize({width: 1440, height: 900});
@@ -584,102 +416,7 @@ test.describe('Desktop floating card', () => {
     expect(after.y).toBeGreaterThan(96);
   });
 
-  test('keeps the scale and credit in the bottom-left beside an open search panel', {tag: '@desktop'}, async ({page}) => {
-    await page.setViewportSize({width: 1280, height: 800});
-    const many = {
-      type: 'FeatureCollection',
-      features: Array.from({length: 24}, (_, index) => ({
-        type: 'Feature',
-        geometry: {type: 'Point', coordinates: [19.26 + index * 0.001, 42.44]},
-        properties: {
-          id: `node/${300000000 + index}`,
-          name: `Panel place ${index}`,
-          category: 'shops',
-          kind: 'shop',
-          source: 'OpenStreetMap',
-          visibilityLevel: 5
-        }
-      }))
-    };
-    await page.route('**/data/places.geojson', route => route.fulfill({json: many}));
-    await ready(page);
-    await page.locator('#search').fill('Panel place');
-    await expect(page.locator('.result').nth(5)).toBeVisible();
-    await page.locator('.result').first().click();
-    await expect(page.locator('#place-card')).toBeVisible();
-    await settled(page);
-    const boxes = await readBoxes(page, {
-      panel: '#desktop-search-panel',
-      sidebar: '.sidebar',
-      card: '#place-card',
-      scale: '.maplibregl-ctrl-scale',
-      credit: '.osm-credit-line'
-    });
-    const {panel, sidebar, card, scale, credit} = boxes;
-    for (const [name, value] of Object.entries(boxes)) expect(value, name).not.toBeNull();
-    const hits = await page.evaluate(() => {
-      const hit = selector => {
-        const {x, y, width, height} = document.querySelector(selector).getBoundingClientRect();
-        const element = document.elementFromPoint(x + width / 2, y + height / 2);
-        return element?.closest('.maplibregl-ctrl-bottom-left') !== null;
-      };
-      return {scale: hit('.maplibregl-ctrl-scale'), credit: hit('.osm-credit-line')};
-    });
-    // The card is centred in the map area, and the closed dock paints nothing under it.
-    expect(card.x).toBeCloseTo(140, 0);
-    expect(sidebar.x + sidebar.width).toBeGreaterThan(card.x);
-    expect(card.y + card.height).toBeCloseTo(780, 0);
-    expect(panel.y + panel.height).toBeCloseTo(card.y - 16, 0);
-    // The inset panel and floating card leave the corner uncovered, so neither control moves.
-    for (const [name, control] of Object.entries({scale, credit})) {
-      expect(control.x, name).toBeLessThanOrEqual(SCALE_CORNER_LIMIT_PIXELS);
-      expect(800 - (control.y + control.height), name).toBeLessThanOrEqual(SCALE_CORNER_LIMIT_PIXELS);
-      expect(control.x + control.width, name).toBeLessThan(card.x);
-    }
-    expect(hits.scale).toBe(true);
-    expect(hits.credit).toBe(true);
-    await expect(page.locator('#dock-content')).toBeHidden();
-    await expect(page.locator('.dock-footer')).toBeHidden();
-  });
 
-  test('scrolls tall content inside the floating card without scrolling the page', {tag: '@desktop'}, async ({page}) => {
-    await page.setViewportSize({width: 800, height: 700});
-    const hours = Array.from({length: 14}, (_, index) => {
-      const start = String(8 + (index % 9)).padStart(2, '0');
-      const end = String(17 - (index % 9)).padStart(2, '0');
-      return `Mo-Fr ${start}:00-${end}:00`;
-    }).join('; ');
-    const tall = structuredClone(fixture);
-    tall.features[2].properties.opening_hours = hours;
-    const place = tall.features[2];
-    await page.route('**/data/places.geojson', route => route.fulfill({json: tall}));
-    await ready(page);
-    await tapRenderedPlace(page, place.geometry.coordinates, place.properties.id);
-    await settled(page);
-    await expect(page.locator('#place-card')).toBeVisible();
-    const card = page.locator('#place-card');
-    const bounds = await card.boundingBox();
-    expect(bounds.x).toBeCloseTo(20, 0);
-    expect(bounds.y + bounds.height).toBeCloseTo(680, 0);
-    expect(bounds.height).toBeCloseTo(252, 0);
-    const scroller = page.locator('#card-layout');
-    const overflow = await scroller.evaluate(element => ({
-      scrollHeight: element.scrollHeight,
-      clientHeight: element.clientHeight
-    }));
-    expect(overflow.scrollHeight).toBeGreaterThan(overflow.clientHeight);
-    await scroller.evaluate(element => {
-      element.scrollTop = 80;
-    });
-    expect(await scroller.evaluate(element => element.scrollTop)).toBeGreaterThan(0);
-    expect(await card.evaluate(element => element.scrollTop)).toBe(0);
-    expect(await page.evaluate(() => document.documentElement.scrollTop)).toBe(0);
-    const boxes = await readBoxes(page, {card: '#place-card', close: '#close-place'});
-    const {card: cardBox, close} = boxes;
-    expect(close.x + close.width).toBeLessThanOrEqual(cardBox.x + cardBox.width);
-    expect(close.y).toBeGreaterThanOrEqual(cardBox.y);
-    expect(close.y + close.height).toBeLessThanOrEqual(cardBox.y + cardBox.height);
-  });
 
 });
 
@@ -1067,33 +804,6 @@ test(
   }
 );
 
-test(
-  'Flip wheel input still leaves its two-step card alone',
-  {tag: ['@phone', '@phone-only']},
-  async ({page}) => {
-    await withFlipViewport(page, async () => {
-      await page.route('**/data/places.geojson', route => route.fulfill({json: nearbyPlaces}));
-      await ready(page);
-      await openMenu(page);
-      await page.locator('.result', {hasText: 'Nearby place 0'}).click();
-      const menu = page.locator('#menu-toggle');
-      await cardSettled(page, 'peek');
-
-      // Buttons and pulls share steps; a wheel is still never a card action.
-      await wheelOverCard(page, -220);
-      await cardSettled(page, 'peek');
-      await page.locator('#card-handle').click();
-      await cardSettled(page, 'fullscreen');
-      await wheelOverCard(page, 220);
-      await cardSettled(page, 'fullscreen');
-
-      await menu.click();
-      await cardSettled(page, 'peek');
-      await wheelOverCard(page, 220);
-      await cardSettled(page, 'peek');
-    });
-  }
-);
 
 test(
   'phone results strip names the active category and query',
@@ -1133,90 +843,7 @@ test(
   }
 );
 
-test(
-  'phone search stays in the dock or compact view it started from until a result is chosen',
-  {tag: ['@phone', '@phone-only']},
-  async ({page}) => {
-    await page.route('**/data/places.geojson', route => route.fulfill({json: nearbyPlaces}));
-    await ready(page);
-    const body = page.locator('body');
-    const dock = page.locator('#dock-content');
-    const bubble = page.locator('#search-bubble');
 
-    // Compact stays compact while searching.
-    await page.locator('#search').click();
-    await expect(body).toHaveAttribute('data-view', 'search');
-    await page.locator('#search').fill('Nearby');
-    await expect(body).toHaveAttribute('data-view', 'search');
-    await expect(dock).toBeHidden();
-    await page.locator('#search').fill('');
-    await page.keyboard.press('Escape');
-    await expect(body).toHaveAttribute('data-view', 'closed');
-
-    // The dock stays open through focus, typing, and categories, with results inside it.
-    await openMenu(page);
-    await page.locator('#search').click();
-    await expect(body).toHaveAttribute('data-view', 'dock');
-    await page.locator('#search').fill('Nearby');
-    await page.locator('#categories').getByRole('button', {name: 'Shops', exact: true}).click();
-    await expect(body).toHaveAttribute('data-view', 'dock');
-    await expect(dock).toBeVisible();
-    await expect(bubble).toBeHidden();
-    await expect(page.locator('#dock-main .result')).toHaveCount(3);
-
-    // Only a result click moves to compact, with the same minimized card and the query and category kept.
-    await page.locator('.result', {hasText: 'Nearby place 0'}).click();
-    await expect(body).toHaveAttribute('data-view', 'search');
-    await expect(dock).toBeHidden();
-    await expect(bubble).toBeVisible();
-    await expect(page.locator('#place-card')).toHaveAttribute('data-state', 'peek');
-    await expect(page.locator('#search')).toHaveValue('Nearby');
-    await expect(
-      page.locator('#categories').getByRole('button', {name: 'Shops', exact: true})
-    ).toHaveAttribute('aria-pressed', 'true');
-
-    // The menu returns to the same dock with the query and category kept.
-    await openMenu(page);
-    await expect(body).toHaveAttribute('data-view', 'dock');
-    await expect(dock).toBeVisible();
-    await expect(bubble).toBeHidden();
-    await expect(page.locator('#search')).toHaveValue('Nearby');
-    await expect(
-      page.locator('#categories').getByRole('button', {name: 'Shops', exact: true})
-    ).toHaveAttribute('aria-pressed', 'true');
-  }
-);
-
-test(
-  'phone dock results end above the keyboard, and its options return when it closes',
-  {tag: ['@phone', '@phone-only']},
-  async ({page}) => {
-    await page.route('**/data/places.geojson', route => route.fulfill({json: nearbyPlaces}));
-    await ready(page);
-    await openMenu(page);
-    await expect(page.locator('.dock-footer')).toBeVisible();
-    await page.locator('#search').click();
-    await simulateKeyboard(page, 420);
-    await expect(page.locator('.dock-footer')).toBeHidden();
-    await expect
-      .poll(async () => {
-        const results = await page.locator('#results').boundingBox();
-        return results.y + results.height;
-      })
-      .toBeLessThanOrEqual(420);
-    // A panned visual viewport carries the header, so the dock content must follow it.
-    await simulateKeyboard(page, 420, 1, 40);
-    await expect
-      .poll(async () => {
-        const header = await page.locator('.search-bar').boundingBox();
-        const categories = await page.locator('#categories').boundingBox();
-        return categories.y >= header.y + header.height;
-      })
-      .toBe(true);
-    await simulateKeyboard(page, 840);
-    await expect(page.locator('.dock-footer')).toBeVisible();
-  }
-);
 
 test(
   'phone keyboard: the focus zone is judged after it closes, and the map stays still while it is open',
@@ -1309,6 +936,91 @@ test('the result list keeps its order while a chosen place is open and re-sorts 
   await expect(names.first()).toHaveText('Nearby place 0');
 });
 
+test('panning the map changes the first result to the place nearest the new centre', async ({page}) => {
+  // Create places at known positions so nearest ordering is deterministic.
+  const places = {
+    type: 'FeatureCollection',
+    features: [
+      {
+        type: 'Feature',
+        geometry: {type: 'Point', coordinates: [19.25, 42.44]},
+        properties: {id: 'near-west', name: 'West Place', category: 'shops', kind: 'shop', visibilityLevel: 4}
+      },
+      {
+        type: 'Feature',
+        geometry: {type: 'Point', coordinates: [19.28, 42.44]},
+        properties: {id: 'near-east', name: 'East Place', category: 'shops', kind: 'shop', visibilityLevel: 4}
+      },
+      {
+        type: 'Feature',
+        geometry: {type: 'Point', coordinates: [19.30, 42.44]},
+        properties: {id: 'far-east', name: 'Far East', category: 'shops', kind: 'shop', visibilityLevel: 4}
+      }
+    ]
+  };
+  await page.route('**/data/places.geojson', route => route.fulfill({json: places}));
+  await ready(page);
+  await openMenu(page);
+
+  // Default centre is near [19.26, 42.437]; West Place (19.25) is nearest.
+  await expect(page.locator('.result').first()).toContainText('West Place');
+
+  // Pan the map east so East Place becomes nearest.
+  await page.evaluate(() => {
+    window.kompasDebug.map.jumpTo({center: [19.28, 42.44], zoom: window.kompasDebug.map.getZoom()});
+  });
+  await settled(page);
+
+  // After moveend, the list re-sorts; East Place (19.28) is now nearest.
+  await expect(page.locator('.result').first()).toContainText('East Place');
+});
+
+test('category filter then query filter narrows results to both', async ({page}) => {
+  const places = {
+    type: 'FeatureCollection',
+    features: [
+      {
+        type: 'Feature',
+        geometry: {type: 'Point', coordinates: [19.25, 42.44]},
+        properties: {id: 'cafe-a', name: 'Cafe Alpha', category: 'food', kind: 'cafe', visibilityLevel: 4}
+      },
+      {
+        type: 'Feature',
+        geometry: {type: 'Point', coordinates: [19.26, 42.44]},
+        properties: {id: 'cafe-b', name: 'Cafe Beta', category: 'food', kind: 'cafe', visibilityLevel: 4}
+      },
+      {
+        type: 'Feature',
+        geometry: {type: 'Point', coordinates: [19.27, 42.44]},
+        properties: {id: 'shop-a', name: 'Alpha Shop', category: 'shops', kind: 'shop', visibilityLevel: 4}
+      },
+      {
+        type: 'Feature',
+        geometry: {type: 'Point', coordinates: [19.28, 42.44]},
+        properties: {id: 'sight-a', name: 'Alpha Sight', category: 'sights', kind: 'museum', visibilityLevel: 4}
+      }
+    ]
+  };
+  await page.route('**/data/places.geojson', route => route.fulfill({json: places}));
+  await ready(page);
+  await openMenu(page);
+
+  // No filter: all 4 places shown
+  await expect(page.locator('.result')).toHaveCount(4);
+
+  // Press food category: only 2 cafes
+  await page.locator('#categories').getByRole('button', {name: 'Eat & drink', exact: true}).click();
+  await expect(page.locator('.result')).toHaveCount(2);
+  // Waiting assertions avoid racing the re-render after category click
+  await expect(page.locator('.result', {hasText: 'Cafe Alpha'})).toHaveCount(1);
+  await expect(page.locator('.result', {hasText: 'Cafe Beta'})).toHaveCount(1);
+
+  // Type query within the category: only Cafe Alpha matches 'alpha' + food
+  await page.locator('#search').fill('alpha');
+  await expect(page.locator('.result')).toHaveCount(1);
+  await expect(page.locator('.result').first()).toContainText('Cafe Alpha');
+  // Alpha Shop (shops) and Alpha Sight (sights) are excluded by category
+});
 test('search highlights the nearest match on the map without moving it', async ({page}) => {
   await page.route('**/data/places.geojson', route => route.fulfill({json: nearbyPlaces}));
   await ready(page);
@@ -1491,39 +1203,7 @@ test(
   }
 );
 
-// The row is one element that moves between the floating panel, the dock and the joined panel.
-async function expectCategoryRowScrolls(page, state) {
-  const row = await page.locator('#categories').evaluate(element => {
-    const tops = [...element.querySelectorAll('button[data-category]')].map(
-      button => button.getBoundingClientRect().top
-    );
-    const start = element.scrollLeft;
-    element.scrollLeft = start + 50;
-    const canScroll = element.scrollLeft > start;
-    element.scrollLeft = start;
-    return {tops, canScroll, scrollWidth: element.scrollWidth, clientWidth: element.clientWidth};
-  });
 
-  const firstTop = row.tops[0];
-  expect(row.tops.length, state).toBeGreaterThan(1);
-  for (const top of row.tops) expect(Math.abs(top - firstTop), state).toBeLessThanOrEqual(1);
-  expect(row.scrollWidth, state).toBeGreaterThan(row.clientWidth);
-  expect(row.canScroll, state).toBe(true);
-}
-
-test('categories row stays one scrollable line across floating, dock and joined panel states', async ({page}) => {
-  await page.setViewportSize({width: 1280, height: 800});
-  await page.route('**/data/places.geojson', route => route.fulfill({json: nearbyPlaces}));
-  await ready(page);
-
-  await expectCategoryRowScrolls(page, 'floating panel');
-  await openMenu(page);
-  await expectCategoryRowScrolls(page, 'dock');
-  await closeMenu(page);
-  await page.locator('#search').fill('Nearby');
-  await expect(page.locator('.result')).toHaveCount(6);
-  await expectCategoryRowScrolls(page, 'joined panel');
-});
 
 test(
   'one wheel gesture changes the phone card state only once',
@@ -1552,11 +1232,6 @@ test(
   }
 );
 
-test('the layout never scrolls sideways', {tag: '@phone'}, async ({page}) => {
-  await ready(page);
-  const sidewaysScroll = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
-  expect(sidewaysScroll).toBeLessThanOrEqual(0);
-});
 
 test('a camera move ending keeps keyboard focus on the same result row', async ({page}) => {
   await ready(page);
@@ -1589,21 +1264,6 @@ async function swipeTouchpad(page, {events, deltaY, gapMilliseconds}) {
 
 // Zoom speed and feel are MapLibre's own (ADR 0015); this checks only what the app relies on: wheel input zooms, and
 // its movestart carries the input event, which app.js uses to stop the first location fix from re-centring.
-test('touchpad scrolling zooms the map and its move carries the wheel event', async ({page}) => {
-  await ready(page);
-  const startZoom = await page.evaluate(() => window.kompasDebug.map.getZoom());
-  await page.evaluate(() => {
-    window.wheelMoveStarts = [];
-    window.kompasDebug.map.on('movestart', event => window.wheelMoveStarts.push(event.originalEvent?.type ?? null));
-  });
-
-  await swipeTouchpad(page, {events: 10, deltaY: -10.5, gapMilliseconds: 7});
-
-  await expect
-    .poll(async () => (await page.evaluate(() => window.kompasDebug.map.getZoom())) - startZoom)
-    .toBeGreaterThan(0.1);
-  expect(await page.evaluate(() => window.wheelMoveStarts)).toContain('wheel');
-});
 
 // Attribution lives in the dock footer, not as a floating control on the map.
 test('attribution appears in dock footer and updates with satellite toggle', async ({page}) => {
@@ -1643,20 +1303,6 @@ test('attribution appears in dock footer and updates with satellite toggle', asy
 });
 
 // Same attribution checks at Flip viewport
-test('attribution appears in dock footer on flip viewport', {tag: '@phone'}, async ({page}) => {
-  await withFlipViewport(page, async () => {
-    await ready(page);
-    await expect(page.locator('.maplibregl-ctrl-attrib')).toHaveCount(0);
-
-    // Open dock (state 1: menu → results), then cycle to modes (state 2: modes menu).
-    await page.locator('#menu-toggle').click();
-    await page.locator('#menu-toggle').click();
-    const attribution = page.locator('#map-attribution');
-    await expect(attribution).toBeVisible();
-    const osmLink = attribution.locator('a[href="https://www.openstreetmap.org/copyright"]');
-    await expect(osmLink).toBeVisible();
-  });
-});
 
 test.describe('dock footer build version', () => {
   // The manifest route must reach the page rather than a cached service-worker response.
@@ -1838,12 +1484,6 @@ test('attribution refreshes when a source is added after load', async ({page}) =
 // Zoom buttons removed (issue #98)
 // ---------------------------------------------------------------------------
 
-test('zoom buttons are hidden and the position button sits alone', {tag: ['@mobile-only', '@phone']}, async ({page}) => {
-  await ready(page);
-  await expect(page.locator('.maplibregl-ctrl-zoom-in')).toBeHidden();
-  await expect(page.locator('.maplibregl-ctrl-zoom-out')).toBeHidden();
-  await expect(page.locator('#position-action')).toBeVisible();
-});
 
 test('keyboard zoom still works', {tag: ['@mobile-only', '@phone']}, async ({page}) => {
   await ready(page);
@@ -1989,227 +1629,15 @@ test.describe('GPS follow location', {tag: ['@mobile-only', '@phone']}, () => {
 test.describe('Desktop search bar', () => {
   test.use({viewport: {width: 1280, height: 800}});
 
-  test('floating categories are visible under the bar with no query and dock closed', {tag: '@desktop'}, async ({page}) => {
-    await page.route('**/data/places.geojson', route => route.fulfill({json: fixture}));
-    await ready(page);
-    await closeMenu(page);
-    const panel = page.locator('#desktop-search-panel');
-    await expect(panel).toBeVisible();
-    // The panel carries data-state="empty" in floating mode.
-    await expect(panel).toHaveAttribute('data-state', 'empty');
-    // All leads the categories inside the panel (single source of truth).
-    await expect(panel.locator('#categories button[data-category]')).toHaveCount(6);
-    await expect(panel.locator('#categories button[data-category]').first()).toHaveAttribute('aria-label', 'All categories');
-    // The dock should be closed.
-    await expect(page.locator('#dock-content')).toBeHidden();
-  });
 
-  test('typing shows the clear button; clearing a query stays Open and closing Open returns Empty', {tag: '@desktop'}, async ({page}) => {
-    await page.route('**/data/places.geojson', route => route.fulfill({json: fixture}));
-    await ready(page);
-    const clearButton = page.locator('#clear-search');
-    const panel = page.locator('#desktop-search-panel');
-    // Empty: no ×, only floating chips with no results.
-    await expect(clearButton).toBeHidden();
-    await expect(page.locator('#results')).toBeHidden();
-    await page.locator('#search').fill('museum');
-    await expect(clearButton).toBeVisible();
-    await expect(panel).toHaveAttribute('data-state', 'filled');
-    // Filled → Open: the query is gone, but results and × stay.
-    await clearButton.click();
-    await expect(page.locator('#search')).toHaveValue('');
-    await expect(clearButton).toBeVisible();
-    await expect(panel).toHaveAttribute('data-state', 'open');
-    await expect(page.locator('#results')).toBeVisible();
-    // Open → Empty: × closes the results and restores the floating row.
-    await clearButton.click();
-    await expect(clearButton).toBeHidden();
-    await expect(page.locator('#results')).toBeHidden();
-    await expect(panel).toHaveAttribute('data-state', 'empty');
-  });
 
-  test('with a query, categories and results are inside one container under the bar', {tag: '@desktop'}, async ({page}) => {
-    await page.route('**/data/places.geojson', route => route.fulfill({json: fixture}));
-    await ready(page);
-    // Type a query that matches some places.
-    await page.locator('#search').fill('Café');
-    await expect(page.locator('#clear-search')).toBeVisible();
-    // The desktop search panel should be visible with data-state="filled".
-    const panel = page.locator('#desktop-search-panel');
-    await expect(panel).toBeVisible();
-    await expect(panel).toHaveAttribute('data-state', 'filled');
-    // The panel should contain the browse panel with categories and results.
-    await expect(panel.locator('#categories')).toBeVisible();
-    await expect(panel.locator('#results')).toBeVisible();
-    // The panel's top edge is close to the bar's bottom edge (joined card).
-    const bar = await page.locator('.search-bar').boundingBox();
-    const panelBox = await panel.boundingBox();
-    expect(Math.abs(panelBox.y - (bar.y + bar.height))).toBeLessThanOrEqual(6);
-  });
 
-  test('Tab reaches menu button, input, clear button, and first category chip', {tag: '@desktop'}, async ({page}) => {
-    await page.route('**/data/places.geojson', route => route.fulfill({json: fixture}));
-    await ready(page);
-    // Focus the menu button.
-    await page.locator('#menu-toggle').focus();
-    await expect(page.locator('#menu-toggle')).toBeFocused();
-    // Tab to the search input.
-    await page.keyboard.press('Tab');
-    await expect(page.locator('#search')).toBeFocused();
-    // Type something to show the clear button.
-    await page.locator('#search').fill('x');
-    // Tab to the clear button.
-    await page.keyboard.press('Tab');
-    await expect(page.locator('#clear-search')).toBeFocused();
-    // Tab to the first category chip in the desktop search panel.
-    await page.keyboard.press('Tab');
-    const firstChip = page.locator('#desktop-search-panel #categories button[data-category]').first();
-    await expect(firstChip).toBeFocused();
-  });
 
-  test('choosing a result from the search panel places the card along the bottom beside it', {tag: '@desktop'}, async ({page}) => {
-    await page.route('**/data/places.geojson', route => route.fulfill({json: fixture}));
-    await ready(page);
-    // Type a query that matches a place in the fixture.
-    await page.locator('#search').fill('Mimoza');
-    await expect(page.locator('.result')).toHaveCount(1);
-    // Choose the result.
-    await page.locator('.result').first().click();
-    await expect(page.locator('#place-card')).toBeVisible();
-    await settled(page);
-    const boxes = await readBoxes(page, {
-      panel: '#desktop-search-panel',
-      sidebar: '.sidebar',
-      card: '#place-card'
-    });
-    const {panel, sidebar, card} = boxes;
-    for (const [name, value] of Object.entries(boxes)) expect(value, name).not.toBeNull();
-    // The floating card is centred with equal side margins and a 20 px bottom gap.
-    expect(card.x).toBeCloseTo((page.viewportSize().width - card.width) / 2, 0);
-    expect(sidebar.x + sidebar.width).toBeGreaterThan(card.x);
-    expect(page.viewportSize().width - (card.x + card.width)).toBeCloseTo(card.x, 0);
-    expect(card.y + card.height).toBeCloseTo(page.viewportSize().height - 20, 0);
-    expect(panel.y + panel.height).toBeLessThan(card.y - 16);
-    // The card centre must not be covered by another element — walk up to find #place-card.
-    const cardCentreX = card.x + card.width / 2;
-    const cardCentreY = card.y + card.height / 2;
-    const isCardVisible = await page.evaluate(({x, y}) => {
-      const el = document.elementFromPoint(x, y);
-      return el?.closest('#place-card') !== null;
-    }, {x: cardCentreX, y: cardCentreY});
-    expect(isCardVisible).toBe(true);
-  });
 
-  test('with a query, the native search cancel button is hidden', {tag: '@desktop'}, async ({page}) => {
-    await page.route('**/data/places.geojson', route => route.fulfill({json: fixture}));
-    await ready(page);
-    await page.locator('#search').fill('Café');
-    // Verify the CSS rule hides the native ::-webkit-search-cancel-button.
-    // getComputedStyle on pseudo-elements can be unreliable, so check the stylesheet rule.
-    const nativeCancelHidden = await page.evaluate(() => {
-      function findRule(sheets) {
-        for (const sheet of sheets) {
-          for (const rule of sheet.cssRules) {
-            if (rule.selectorText?.includes('::-webkit-search-cancel-button')) {
-              return rule.style.display === 'none';
-            }
-          }
-        }
-        return false;
-      }
-      try {
-        return findRule(document.styleSheets);
-      } catch {
-        return false;
-      }
-    });
-    expect(nativeCancelHidden).toBe(true);
-  });
 
-  test('desktop-to-mobile resize hides floating chips, mobile-to-desktop restores them', {tag: '@desktop'}, async ({page}) => {
-    await page.route('**/data/places.geojson', route => route.fulfill({json: fixture}));
-    await ready(page);
-    // Start at desktop: floating chips visible.
-    const panel = page.locator('#desktop-search-panel');
-    await expect(panel).toBeVisible();
-    await expect(panel.locator('#categories')).toBeVisible();
-    // Resize to mobile (412x840).
-    await page.setViewportSize({width: 412, height: 840});
-    await settled(page);
-    // #desktop-search-panel should be hidden.
-    await expect(panel).toBeHidden();
-    // #browse-panel should not be inside #desktop-search-panel.
-    const browsePanelParent = await page.evaluate(() => {
-      const browsePanel = document.getElementById('browse-panel');
-      return browsePanel.parentElement?.id ?? null;
-    });
-    expect(browsePanelParent).not.toBe('desktop-search-panel');
-    // Resize back to desktop (1280x800).
-    await page.setViewportSize({width: 1280, height: 800});
-    await settled(page);
-    // #desktop-search-panel should be visible with #categories inside.
-    await expect(panel).toBeVisible();
-    await expect(panel.locator('#categories')).toBeVisible();
-  });
 
-  test('Escape clears query and focuses input on desktop; closes dock when open', {tag: '@desktop'}, async ({page}) => {
-    await page.route('**/data/places.geojson', route => route.fulfill({json: fixture}));
-    await ready(page);
-    // Part A: dock closed, type query, Tab to move focus off input, then Escape.
-    await page.locator('#search').fill('test query');
-    await expect(page.locator('#clear-search')).toBeVisible();
-    // Tab moves focus off the input to #clear-search.
-    await page.keyboard.press('Tab');
-    await expect(page.locator('#clear-search')).toBeFocused();
-    // Escape clears the query and keeps the field focused; results stay Open.
-    await page.keyboard.press('Escape');
-    await expect(page.locator('#search')).toHaveValue('');
-    await expect(page.locator('#search')).toBeFocused();
-    await expect(page.locator('#clear-search')).toBeVisible();
-    await expect(page.locator('#desktop-search-panel')).toHaveAttribute('data-state', 'open');
-    // A second Escape closes the Open results, as × does.
-    await page.keyboard.press('Escape');
-    await expect(page.locator('#clear-search')).toBeHidden();
-    await expect(page.locator('#desktop-search-panel')).toHaveAttribute('data-state', 'empty');
-    // Part B: dock open, press Escape: dock should close.
-    await openMenu(page);
-    await expect(page.locator('body')).toHaveAttribute('data-view', 'dock');
-    await page.keyboard.press('Escape');
-    await expect(page.locator('body')).toHaveAttribute('data-view', 'closed');
-  });
 
-  test('aria-expanded reflects results visibility when typing and clearing', {tag: '@desktop'}, async ({page}) => {
-    await page.route('**/data/places.geojson', route => route.fulfill({json: fixture}));
-    await ready(page);
-    // Empty: no query and no results, so aria-expanded is 'false'.
-    await expect(page.locator('#search')).toHaveAttribute('aria-expanded', 'false');
-    // Focus opens results even with no query: aria-expanded becomes 'true'.
-    await page.locator('#search').click();
-    await expect(page.locator('#search')).toHaveAttribute('aria-expanded', 'true');
-    // Type a query: the bar is Filled, still expanded.
-    await page.locator('#search').fill('museum');
-    await expect(page.locator('#search')).toHaveAttribute('aria-expanded', 'true');
-    // Filled → Open: results remain, so aria-expanded stays 'true'.
-    await page.locator('#clear-search').click();
-    await expect(page.locator('#search')).toHaveAttribute('aria-expanded', 'true');
-    // Open → Empty: aria-expanded becomes 'false'.
-    await page.locator('#clear-search').click();
-    await expect(page.locator('#search')).toHaveAttribute('aria-expanded', 'false');
-  });
 
-  test('focusing search input does not close the card on desktop', {tag: '@desktop'}, async ({page}) => {
-    await page.route('**/data/places.geojson', route => route.fulfill({json: fixture}));
-    await ready(page);
-    // Type a query and choose a result so the card opens.
-    await page.locator('#search').fill('Mimoza');
-    await expect(page.locator('.result')).toHaveCount(1);
-    await page.locator('.result').first().click();
-    await expect(page.locator('#place-card')).toBeVisible();
-    await settled(page);
-    // Focus the search input — the card should stay visible.
-    await page.evaluate(() => document.getElementById('search').focus());
-    await expect(page.locator('#place-card')).toBeVisible();
-  });
 });
 
 // ---------------------------------------------------------------------------
@@ -2219,78 +1647,9 @@ test.describe('Desktop search bar', () => {
 test.describe('Mobile search bar', () => {
   test.use({viewport: {width: 412, height: 840}});
 
-  test('categories move to dock after desktop-to-mobile resize', async ({page}) => {
-    // Start at desktop size so the floating chips are visible.
-    await page.setViewportSize({width: 1280, height: 800});
-    await page.route('**/data/places.geojson', route => route.fulfill({json: fixture}));
-    await ready(page);
-    // Resize to mobile: the mobile media query hides the categories row on the main screen.
-    await page.setViewportSize({width: 412, height: 840});
-    await expect(page.locator('#categories')).toBeHidden();
-  });
 
-  test('categories are visible inside the open dock on mobile', async ({page}) => {
-    await page.route('**/data/places.geojson', route => route.fulfill({json: fixture}));
-    await ready(page);
-    await openMenu(page);
-    // All and the five categories become visible when the dock opens.
-    await expect(page.locator('#categories')).toBeVisible();
-    await expect(page.locator('#categories button[data-category]')).toHaveCount(6);
-  });
 
-  test('touch targets are at least 40 px on mobile', async ({page}) => {
-    await page.route('**/data/places.geojson', route => route.fulfill({json: fixture}));
-    await ready(page);
-    const menuButton = await page.locator('#menu-toggle').boundingBox();
-    expect(menuButton.width).toBeGreaterThanOrEqual(40);
-    expect(menuButton.height).toBeGreaterThanOrEqual(40);
-    // Type a query so the clear button appears, then measure it.
-    await page.locator('#search').fill('test');
-    const clearButton = await page.locator('#clear-search').boundingBox();
-    expect(clearButton.width).toBeGreaterThanOrEqual(40);
-    expect(clearButton.height).toBeGreaterThanOrEqual(40);
-    // Open the dock and measure a category chip.
-    await page.locator('#menu-toggle').click();
-    const categoryChip = await page.locator('#categories button[data-category]').first().boundingBox();
-    expect(categoryChip.width).toBeGreaterThanOrEqual(40);
-    expect(categoryChip.height).toBeGreaterThanOrEqual(40);
-  });
 
-  test('Search key hides the keyboard without closing the bubble or dock', {tag: ['@phone', '@phone-only']}, async ({page}) => {
-    await page.route('**/data/places.geojson', route => route.fulfill({json: nearbyPlaces}));
-    await ready(page);
-    const search = page.locator('#search');
-
-    await search.fill('Nearby');
-    await expect(page.locator('.result')).toHaveCount(6);
-    await simulateKeyboard(page, 420);
-    await expect(search).toBeFocused();
-    // Enter confirming an IME candidate is not the Search key and must keep the field focused.
-    await search.evaluate(element => {
-      element.dispatchEvent(
-        new KeyboardEvent('keydown', {key: 'Enter', isComposing: true, bubbles: true, cancelable: true})
-      );
-    });
-    await expect(search).toBeFocused();
-    await page.keyboard.press('Enter');
-    await expect(search).not.toBeFocused();
-    await expect(search).toHaveValue('Nearby');
-    await expect(page.locator('body')).toHaveAttribute('data-view', 'search');
-    await expect(page.locator('#search-bubble')).toBeVisible();
-    await expect(page.locator('.result')).toHaveCount(6);
-
-    await openMenu(page);
-    await search.focus();
-    await simulateKeyboard(page, 420);
-    await expect(search).toBeFocused();
-    await page.keyboard.press('Enter');
-    await expect(search).not.toBeFocused();
-    await expect(search).toHaveValue('Nearby');
-    await expect(page.locator('body')).toHaveAttribute('data-view', 'dock');
-    await expect(page.locator('#dock-content')).toBeVisible();
-    await expect(page.locator('.result')).toHaveCount(6);
-    await expect(search).toHaveAttribute('enterkeyhint', 'search');
-  });
 });
 
 // ---------------------------------------------------------------------------
@@ -2298,89 +1657,10 @@ test.describe('Mobile search bar', () => {
 // ---------------------------------------------------------------------------
 
 test.describe('Flip search bar', () => {
-  test('only menu button is visible on the main screen on flip', async ({page}) => {
-    await withFlipViewport(page, async () => {
-      await page.route('**/data/places.geojson', route => route.fulfill({json: fixture}));
-      await ready(page);
-      // Menu button is visible.
-      await expect(page.locator('#menu-toggle')).toBeVisible();
-      // Search input is hidden on the main screen.
-      await expect(page.locator('#search')).toBeHidden();
-      // Categories are hidden on the main screen.
-      await expect(page.locator('#categories')).toBeHidden();
-    });
-  });
 
-  test('search bar shrinks to menu button size on flip with dock closed', async ({page}) => {
-    await withFlipViewport(page, async () => {
-      await page.route('**/data/places.geojson', route => route.fulfill({json: fixture}));
-      await ready(page);
-      const bar = await page.locator('.search-bar').boundingBox();
-      const menuButton = await page.locator('#menu-toggle').boundingBox();
-      // The bar should not stretch full-width; it should be at most the menu button width plus padding.
-      expect(bar.width).toBeLessThanOrEqual(menuButton.width + 16);
-    });
-  });
 
-  test('flip dock hides × in Open and its Filled × only clears the query', async ({page}) => {
-    await withFlipViewport(page, async () => {
-      await page.route('**/data/places.geojson', route => route.fulfill({json: fixture}));
-      await ready(page);
-      // Open the dock. Its results with no query make the bar Open, but Flip has no × in Open.
-      await openMenu(page);
-      await expect(page.locator('#search')).toBeVisible();
-      await expect(page.locator('#clear-search')).toBeHidden();
-      await page.locator('#search').fill('Café');
-      await expect(page.locator('#search')).toHaveValue('Café');
-      await expect(page.locator('#clear-search')).toBeVisible();
-      // Clearing the query keeps the dock and its results open; × never closes the dock on Flip.
-      await page.locator('#clear-search').click();
-      await expect(page.locator('#search')).toHaveValue('');
-      await expect(page.locator('#clear-search')).toBeHidden();
-      await expect(page.locator('#results')).toBeVisible();
-      await expect(page.locator('body')).toHaveAttribute('data-view', 'dock');
-    });
-  });
 
-  test('only menu toggle is visible in search bar on flip with dock closed', async ({page}) => {
-    await withFlipViewport(page, async () => {
-      await page.route('**/data/places.geojson', route => route.fulfill({json: fixture}));
-      await ready(page);
-      // Open the menu so we can type a query.
-      await openMenu(page);
-      await page.locator('#search').fill('test');
-      // Close the menu (dock).
-      await closeMenu(page);
-      // Wait for view to settle.
-      await expect(page.locator('body')).toHaveAttribute('data-view', 'closed');
-      // Only #menu-toggle should be visible in .search-bar.
-      await expect(page.locator('#menu-toggle')).toBeVisible();
-      // #search, .search-divider, and #clear-search should not be visible.
-      await expect(page.locator('#search')).toBeHidden();
-      await expect(page.locator('.search-divider')).toBeHidden();
-      await expect(page.locator('#clear-search')).toBeHidden();
-    });
-  });
 
-  test('Flip Search key hides the keyboard without closing the dock', {tag: ['@phone', '@phone-only']}, async ({page}) => {
-    await withFlipViewport(page, async () => {
-      await page.route('**/data/places.geojson', route => route.fulfill({json: nearbyPlaces}));
-      await ready(page);
-      const search = page.locator('#search');
-      await openMenu(page);
-      await search.fill('Nearby');
-      await expect(page.locator('.result')).toHaveCount(6);
-
-      await simulateKeyboard(page, 125);
-      await expect(search).toBeFocused();
-      await page.keyboard.press('Enter');
-      await expect(search).not.toBeFocused();
-      await expect(search).toHaveValue('Nearby');
-      await expect(page.locator('body')).toHaveAttribute('data-view', 'dock');
-      await expect(page.locator('#dock-content')).toBeVisible();
-      await expect(page.locator('.result')).toHaveCount(6);
-    });
-  });
 });
 
 // Test e: Geolocation permission denied — click shows recovery message in #error.
@@ -2620,889 +1900,11 @@ test.describe('GPS follow — dismissed prompt', {tag: ['@mobile-only', '@phone'
 });
 
 // ---------------------------------------------------------------------------
-// Full-screen dock on Mobile and Flip (issue #104)
-// ---------------------------------------------------------------------------
-
-// On Mobile and Flip, the open dock covers the entire layout viewport (top 0, 100dvh).
-// Desktop keeps the side dock narrower than the viewport.
-test.describe('dock fills viewport on mobile and flip', () => {
-  test.beforeEach(({page}) => stubRouting(page));
-
-  const MOBILE_VIEWPORT = {width: 412, height: 840};
-  const FLIP_VIEWPORT_SIZE = {width: 340, height: 340};
-  const DESKTOP_VIEWPORT = {width: 1280, height: 800};
-
-  // Check that the sidebar/dock covers the full viewport and that elementFromPoint
-  // at each corner and the center returns an element inside the sidebar, not the map.
-  async function assertDockCoversViewport(page) {
-    const viewport = page.viewportSize();
-    const sidebar = page.locator('.sidebar');
-    const box = await sidebar.boundingBox();
-    expect(box).not.toBeNull();
-    // Position: dock starts at or before the viewport origin
-    expect(box.x).toBeLessThanOrEqual(0.5);
-    expect(box.y).toBeLessThanOrEqual(0.5);
-    // Size: dock fills the viewport within 1 px tolerance
-    expect(Math.abs(box.width - viewport.width)).toBeLessThanOrEqual(1);
-    expect(Math.abs(box.height - viewport.height)).toBeLessThanOrEqual(1);
-
-    // elementFromPoint at corners and center should be inside the sidebar, not the map canvas
-    const points = [
-      {x: 1, y: 1},
-      {x: viewport.width - 1, y: 1},
-      {x: 1, y: viewport.height - 1},
-      {x: viewport.width - 1, y: viewport.height - 1},
-      {x: Math.floor(viewport.width / 2), y: Math.floor(viewport.height / 2)}
-    ];
-    for (const point of points) {
-      const result = await page.evaluate(({x, y}) => {
-        const el = document.elementFromPoint(x, y);
-        return {
-          tag: el ? el.tagName.toLowerCase() : null,
-          isInsideSidebar: el && document.querySelector('.sidebar')?.contains(el)
-        };
-      }, point);
-      // The element should be inside the sidebar (aside, div, button, etc.), not the map canvas
-      expect(result.tag).not.toBe('canvas');
-      expect(result.isInsideSidebar).toBe(true);
-    }
-  }
-
-  // Check that the map is visible again after closing the dock
-  async function assertMapVisibleAfterClose(page) {
-    const viewport = page.viewportSize();
-    // Check that the center of the viewport is the map canvas
-    const tag = await page.evaluate(({x, y}) => {
-      const el = document.elementFromPoint(x, y);
-      return el ? el.tagName.toLowerCase() : null;
-    }, {x: Math.floor(viewport.width / 2), y: Math.floor(viewport.height / 2)});
-    expect(tag).toBe('canvas');
-  }
-
-  test('dock covers full viewport on mobile', {tag: '@phone'}, async ({page}) => {
-    await page.route('**/data/places.geojson', route => route.fulfill({json: fixture}));
-    await atViewport(page, MOBILE_VIEWPORT, async () => {
-      await ready(page);
-      await openMenu(page);
-      await expect(page.locator('body')).toHaveAttribute('data-view', 'dock');
-      await assertDockCoversViewport(page);
-
-      // Close the dock and verify the map is visible again
-      await closeMenu(page);
-      await expect(page.locator('body')).toHaveAttribute('data-view', 'closed');
-      await assertMapVisibleAfterClose(page);
-    });
-  });
-
-  test('dock covers full viewport on flip', {tag: '@phone'}, async ({page}) => {
-    await page.route('**/data/places.geojson', route => route.fulfill({json: fixture}));
-    await atViewport(page, FLIP_VIEWPORT_SIZE, async () => {
-      await ready(page);
-      await openMenu(page);
-      await expect(page.locator('body')).toHaveAttribute('data-view', 'dock');
-      await assertDockCoversViewport(page);
-
-      // Close the dock and verify the map is visible again
-      await closeMenu(page);
-      await expect(page.locator('body')).toHaveAttribute('data-view', 'closed');
-      await assertMapVisibleAfterClose(page);
-    });
-  });
-
-  test('dock stays narrower than viewport on desktop', async ({page}) => {
-    await page.route('**/data/places.geojson', route => route.fulfill({json: fixture}));
-    await atViewport(page, DESKTOP_VIEWPORT, async () => {
-      await ready(page);
-      await openMenu(page);
-      await expect(page.locator('body')).toHaveAttribute('data-view', 'dock');
-
-      const viewport = page.viewportSize();
-      const sidebar = page.locator('.sidebar');
-      const box = await sidebar.boundingBox();
-      expect(box).not.toBeNull();
-      // On desktop, the dock is narrower than the viewport
-      expect(box.width).toBeLessThan(viewport.width);
-      // The map canvas should still be visible beside the dock
-      const mapTag = await page.evaluate(({x, y}) => {
-        const el = document.elementFromPoint(x, y);
-        return el ? el.tagName.toLowerCase() : null;
-      }, {x: viewport.width - 1, y: Math.floor(viewport.height / 2)});
-      expect(mapTag).toBe('canvas');
-    });
-  });
-});
-
-// Creates an 8-place fixture with the given prefix for ids and names.
-function manyPlacesFixture(prefix) {
-  return {
-    type: 'FeatureCollection',
-    features: Array.from({length: 8}, (_, index) => ({
-      type: 'Feature',
-      geometry: {type: 'Point', coordinates: [19.26 + index * 0.004, 42.44]},
-      properties: {
-        id: prefix + '/' + index,
-        name: prefix.charAt(0).toUpperCase() + prefix.slice(1) + ' place ' + index,
-        category: index % 2 ? 'food' : 'shops',
-        kind: 'shop'
-      }
-    }))
-  };
-}
-
-// ---------------------------------------------------------------------------
-// Flip icon button: three-state cycle (issue #247, replaces issue #155 footer toggle)
-// ---------------------------------------------------------------------------
-
-// The menu button on Flip cycles through three screens:
-//   ☰ Menu (dock closed) → tap opens dock with categories + results (list screen)
-//   ◇ Modes (dock open, list shown) → tap shows modes menu (footer; categories stay visible)
-//   × Close (modes screen shown) → tap closes dock and resets
-// Tests run at 374×241, 340×250 (real Flip screen) and 340×340.
-
-test.describe('Flip icon button three-state cycle', () => {
-  test.beforeEach(({page}) => stubRouting(page));
-
-  const flipViewports = [
-    {name: '374x241', viewport: {width: 374, height: 241}},
-    {name: '340x250', viewport: {width: 340, height: 250}},
-    {name: '340x340', viewport: {width: 340, height: 340}}
-  ];
-  const manyPlaces = manyPlacesFixture('flip-menu');
-
-  for (const {name, viewport} of flipViewports) {
-    test(`three-step cycle: Menu → Modes → Close (${name})`,
-      {tag: '@phone'}, async ({page}) => {
-      await page.route('**/data/places.geojson', route => route.fulfill({json: manyPlaces}));
-      await atViewport(page, viewport, async () => {
-        await ready(page);
-
-        // State 1: ☰ Menu — dock is closed, icon is menu, label is "Open menu".
-        await expect(page.locator('body')).toHaveAttribute('data-view', 'closed');
-        await expect(page.locator('#menu-toggle')).toHaveAttribute('aria-label', 'Open menu');
-        const menuIcon = await page.locator('#menu-toggle svg use').getAttribute('href');
-        expect(menuIcon).toContain('i-menu');
-
-        // Tap → State 2: ◇ Modes — dock opens with results, icon changes to modes.
-        await page.locator('#menu-toggle').click();
-        await expect(page.locator('body')).toHaveAttribute('data-view', 'dock');
-        await expect(page.locator('#menu-toggle')).toHaveAttribute('aria-label', 'Show map modes');
-        const modesIcon = await page.locator('#menu-toggle svg use').getAttribute('href');
-        expect(modesIcon).toContain('i-modes');
-        // Results are visible, footer (modes menu) is hidden.
-        await expect(page.locator('.result')).toHaveCount(8);
-        await expect(page.locator('#dock-main')).toBeVisible();
-        await expect(page.locator('.dock-footer')).toBeHidden();
-
-        // Tap → State 3: × Close — modes menu shown, icon changes to close.
-        await page.locator('#menu-toggle').click();
-        await expect(page.locator('body')).toHaveAttribute('data-view', 'dock');
-        await expect(page.locator('#menu-toggle')).toHaveAttribute('aria-label', 'Close menu');
-        const closeIcon = await page.locator('#menu-toggle svg use').getAttribute('href');
-        expect(closeIcon).toContain('i-close');
-        // Results hidden, categories visible, footer (modes menu) visible.
-        await expect(page.locator('#results')).toBeHidden();
-        await expect(page.locator('#categories')).toBeVisible();
-        await expect(page.locator('.dock-footer')).toBeVisible();
-        await expect(page.locator('#satellite-toggle')).toBeVisible();
-        await expect(page.locator('#transport-toggle')).toBeVisible();
-        await expect(page.locator('#download')).toBeVisible();
-        await expect(page.locator('#map-attribution')).toBeVisible();
-
-        // Tap → back to State 1: dock closed, icon resets to menu.
-        await page.locator('#menu-toggle').click();
-        await expect(page.locator('body')).toHaveAttribute('data-view', 'closed');
-        await expect(page.locator('#menu-toggle')).toHaveAttribute('aria-label', 'Open menu');
-        const resetIcon = await page.locator('#menu-toggle svg use').getAttribute('href');
-        expect(resetIcon).toContain('i-menu');
-      });
-    });
-
-    test(`modes menu fits without scrolling (${name})`,
-      {tag: '@phone'}, async ({page}) => {
-      await page.route('**/data/places.geojson', route => route.fulfill({json: manyPlaces}));
-      await atViewport(page, viewport, async () => {
-        await ready(page);
-
-        // Cycle to modes state.
-        await page.locator('#menu-toggle').click();
-        await page.locator('#menu-toggle').click();
-
-        // All footer items must be within the viewport.
-        const fit = await page.evaluate((vh) => {
-          const satellite = document.querySelector('#satellite-toggle');
-          const transport = document.querySelector('#transport-toggle');
-          const download = document.querySelector('#download');
-          const attribution = document.querySelector('#map-attribution');
-          const footer = document.querySelector('.dock-footer');
-          return {
-            satelliteBottom: satellite.getBoundingClientRect().bottom,
-            transportBottom: transport.getBoundingClientRect().bottom,
-            downloadBottom: download.getBoundingClientRect().bottom,
-            attributionBottom: attribution.getBoundingClientRect().bottom,
-            viewportBottom: vh,
-            allWithinViewport:
-              satellite.getBoundingClientRect().bottom <= vh &&
-              transport.getBoundingClientRect().bottom <= vh &&
-              download.getBoundingClientRect().bottom <= vh &&
-              attribution.getBoundingClientRect().bottom <= vh,
-            noScroll: footer.scrollHeight <= footer.clientHeight + 1,
-          };
-        }, viewport.height);
-        expect(fit.allWithinViewport, 'all modes menu items within viewport').toBe(true);
-        expect(fit.noScroll, 'modes menu footer has no scroll').toBe(true);
-      });
-    });
-
-    test(`aria-expanded reflects dock open/closed (${name})`,
-      {tag: '@phone'}, async ({page}) => {
-      await page.route('**/data/places.geojson', route => route.fulfill({json: manyPlaces}));
-      await atViewport(page, viewport, async () => {
-        await ready(page);
-
-        // Dock closed.
-        await expect(page.locator('#menu-toggle')).toHaveAttribute('aria-expanded', 'false');
-
-        // Open dock (menu → modes).
-        await page.locator('#menu-toggle').click();
-        await expect(page.locator('#menu-toggle')).toHaveAttribute('aria-expanded', 'true');
-
-        // Modes state — dock still open.
-        await page.locator('#menu-toggle').click();
-        await expect(page.locator('#menu-toggle')).toHaveAttribute('aria-expanded', 'true');
-
-        // Close dock.
-        await page.locator('#menu-toggle').click();
-        await expect(page.locator('#menu-toggle')).toHaveAttribute('aria-expanded', 'false');
-      });
-    });
-
-    test(`results visible when dock opens (${name})`,
-      {tag: '@phone'}, async ({page}) => {
-      await page.route('**/data/places.geojson', route => route.fulfill({json: manyPlaces}));
-      await atViewport(page, viewport, async () => {
-        await ready(page);
-        await page.locator('#menu-toggle').click();
-
-        // Results and categories are visible.
-        await expect(page.locator('.result')).toHaveCount(8);
-        await expect(page.locator('#categories')).toBeVisible();
-        await expect(page.locator('#dock-main')).toBeVisible();
-
-        // At least 3 results fully visible, bounded by the categories' bottom.
-        const visibleResults = await page.evaluate((vh) => {
-          const categories = document.getElementById('categories');
-          const categoriesBottom = categories.getBoundingClientRect().bottom;
-          const results = document.querySelectorAll('.result');
-          let count = 0;
-          for (const row of results) {
-            const rect = row.getBoundingClientRect();
-            if (rect.top >= categoriesBottom && rect.bottom <= vh) count++;
-          }
-          return count;
-        }, viewport.height);
-        expect(visibleResults).toBeGreaterThanOrEqual(3);
-      });
-    });
-
-    test(`reset after close: next open shows results (${name})`,
-      {tag: '@phone'}, async ({page}) => {
-      await page.route('**/data/places.geojson', route => route.fulfill({json: manyPlaces}));
-      await atViewport(page, viewport, async () => {
-        await ready(page);
-
-        // Full cycle: menu → modes → close.
-        await page.locator('#menu-toggle').click();
-        await page.locator('#menu-toggle').click();
-        await page.locator('#menu-toggle').click();
-        await expect(page.locator('body')).toHaveAttribute('data-view', 'closed');
-
-        // Re-open: should show results again.
-        await page.locator('#menu-toggle').click();
-        await expect(page.locator('#dock-main')).toBeVisible();
-        await expect(page.locator('.result')).toHaveCount(8);
-        await expect(page.locator('#menu-toggle')).toHaveAttribute('aria-label', 'Show map modes');
-      });
-    });
-  }
-});
-
-// ---------------------------------------------------------------------------
-// Flip list hides map modes (issue #270)
-// ---------------------------------------------------------------------------
-
-// The reported search: "Hilton" narrowed to Eat & drink leaves no, one or two matching places.
-function hiltonFixture(resultCount) {
-  const features = [
-    {id: 'hilton/stay', name: 'Hilton Hotel', category: 'stay'},
-    {id: 'city/food', name: 'City Restaurant', category: 'food'}
-  ];
-  for (let index = 0; index < resultCount; index++)
-    features.push({id: `hilton/food/${index}`, name: `Hilton Grill ${index}`, category: 'food'});
-  return {
-    type: 'FeatureCollection',
-    features: features.map((feature, index) => ({
-      type: 'Feature',
-      geometry: {type: 'Point', coordinates: [19.26 + index * 0.001, 42.44]},
-      properties: {...feature, kind: 'restaurant'}
-    }))
-  };
-}
-
-// The list owns the whole dock area below the categories; a modes footer would shrink it.
-async function expectFlipListWithoutModes(page) {
-  await expect(page.locator('.dock-footer')).toBeHidden();
-  await expect(page.locator('#results')).toBeVisible();
-  const empty = page.locator('#results .empty');
-  if (await empty.count()) {
-    await expect(empty).toHaveText('No places found. Try another search or category.');
-    await expect(empty).toBeVisible();
-  } else {
-    await expect(page.locator('.result').first()).toBeVisible();
-  }
-  const list = await page.evaluate(() => {
-    const results = document.getElementById('results');
-    const bounds = results.getBoundingClientRect();
-    const firstContent = results.querySelector('.empty, .result');
-    const contentBounds = firstContent.getBoundingClientRect();
-    const topmost = document.elementFromPoint(
-      contentBounds.left + contentBounds.width / 2,
-      contentBounds.top + contentBounds.height / 2
-    );
-    return {
-      resultsBottom: bounds.bottom,
-      viewportBottom: innerHeight,
-      contentUncovered: firstContent.contains(topmost) || firstContent === topmost
-    };
-  });
-  expect(list.contentUncovered, 'result content is not covered by the footer').toBe(true);
-  expect(list.resultsBottom).toBeGreaterThanOrEqual(list.viewportBottom - 2);
-}
-
-test.describe('Flip list hides map modes (issue #270)', () => {
-  test.beforeEach(({page}) => stubRouting(page));
-
-  const flipViewports = [
-    {name: '340x250', viewport: {width: 340, height: 250}},
-    {name: '374x241', viewport: {width: 374, height: 241}}
-  ];
-
-  for (const {name, viewport} of flipViewports) {
-    for (const resultCount of [0, 1, 2]) {
-      test(`list with ${resultCount} result(s) shows the list, not modes (${name})`,
-        {tag: '@phone'}, async ({page}) => {
-        await page.route('**/data/places.geojson', route => route.fulfill({json: hiltonFixture(resultCount)}));
-        await atViewport(page, viewport, async () => {
-          await ready(page);
-          await page.locator('#menu-toggle').click();
-          await expect(page.locator('#menu-toggle')).toHaveAttribute('aria-label', 'Show map modes');
-          await page.locator('#search').fill('Hilton');
-          await page.locator('#categories').getByRole('button', {name: 'Eat & drink', exact: true}).click();
-          await expect(page.locator('.result')).toHaveCount(resultCount);
-          await expectFlipListWithoutModes(page);
-
-          // The keyboard opens while typing and closes afterwards; neither viewport event may reveal the footer.
-          await simulateKeyboard(page, Math.floor(viewport.height / 2));
-          await expect(page.locator('.dock-footer')).toBeHidden();
-          await simulateKeyboard(page, viewport.height);
-          await expectFlipListWithoutModes(page);
-
-          // ◇ still replaces the list with the unchanged modes menu.
-          await page.locator('#menu-toggle').click();
-          await expect(page.locator('#results')).toBeHidden();
-          await expect(page.locator('.dock-footer')).toBeVisible();
-          await expect(page.locator('#satellite-toggle')).toBeVisible();
-          await expect(page.locator('#transport-toggle')).toBeVisible();
-          await expect(page.locator('#download')).toBeVisible();
-          await expect(page.locator('#map-attribution')).toBeVisible();
-        });
-      });
-    }
-  }
-});
-
-// ---------------------------------------------------------------------------
-// Flip dock content derived from state (review finding 3)
-// ---------------------------------------------------------------------------
-
-test.describe('Flip dock content derived from state', () => {
-  test.beforeEach(({page}) => stubRouting(page));
-
-  const manyPlaces = manyPlacesFixture('state-sync');
-
-  // (a) After closing from modes menu, resize to Mobile (412x840), then open dock:
-  // the list and Satellite tile should both be visible.
-  test('Flip → close → resize to Mobile → open dock shows list and Satellite',
-    {tag: '@phone'}, async ({page}) => {
-    await page.route('**/data/places.geojson', route => route.fulfill({json: manyPlaces}));
-    await atViewport(page, {width: 340, height: 250}, async () => {
-      await ready(page);
-
-      // Cycle: menu → modes (dock open with results) → close (dock closed).
-      await page.locator('#menu-toggle').click();
-      await page.locator('#menu-toggle').click();
-      await page.locator('#menu-toggle').click();
-      await expect(page.locator('body')).toHaveAttribute('data-view', 'closed');
-
-      // Resize to Mobile viewport (412x840).
-      await page.setViewportSize({width: 412, height: 840});
-      // Wait until the Flip media query no longer matches (Mobile layout active).
-      await page.waitForFunction(() => !window.matchMedia('(max-width: 400px) and (max-height: 400px)').matches);
-
-      // Open the dock — it should show the results list AND the footer (Satellite).
-      await page.locator('#menu-toggle').click();
-      await expect(page.locator('body')).toHaveAttribute('data-view', 'dock');
-      await expect(page.locator('#dock-main')).toBeVisible();
-      await expect(page.locator('.result')).toHaveCount(8);
-      await expect(page.locator('.dock-footer')).toBeVisible();
-      await expect(page.locator('#satellite-toggle')).toBeVisible();
-    });
-  });
-
-  // (b) Escape from the modes menu, then ☰ → the list shows.
-  test('Escape from modes menu then burger shows list',
-    {tag: '@phone'}, async ({page}) => {
-    await page.route('**/data/places.geojson', route => route.fulfill({json: manyPlaces}));
-    await atViewport(page, {width: 340, height: 250}, async () => {
-      await ready(page);
-
-      // Open dock (menu → list), then cycle to modes menu.
-      await page.locator('#menu-toggle').click();
-      await page.locator('#menu-toggle').click();
-      await expect(page.locator('#results')).toBeHidden();
-      await expect(page.locator('#categories')).toBeVisible();
-      await expect(page.locator('.dock-footer')).toBeVisible();
-
-      // Press Escape to close the dock.
-      await page.keyboard.press('Escape');
-      await expect(page.locator('body')).toHaveAttribute('data-view', 'closed');
-
-      // Re-open with burger — should show the results list.
-      await page.locator('#menu-toggle').click();
-      await expect(page.locator('body')).toHaveAttribute('data-view', 'dock');
-      await expect(page.locator('#dock-main')).toBeVisible();
-      await expect(page.locator('.result')).toHaveCount(8);
-    });
-  });
-
-  // At 340x250 with list shown, at least 3 result rows fully visible, bounded by categories' bottom.
-  test('340x250: at least 3 results fully visible with list shown',
-    {tag: '@phone'}, async ({page}) => {
-    await page.route('**/data/places.geojson', route => route.fulfill({json: manyPlaces}));
-    await atViewport(page, {width: 340, height: 250}, async () => {
-      await ready(page);
-      await page.locator('#menu-toggle').click();
-
-      const visibleResults = await page.evaluate((vh) => {
-        const categories = document.getElementById('categories');
-        const categoriesBottom = categories.getBoundingClientRect().bottom;
-        const results = document.querySelectorAll('.result');
-        let count = 0;
-        for (const row of results) {
-          const rect = row.getBoundingClientRect();
-          if (rect.top >= categoriesBottom && rect.bottom <= vh) count++;
-        }
-        return count;
-      }, 250);
-      expect(visibleResults, 'at least 3 results fully visible at 340x250').toBeGreaterThanOrEqual(3);
-    });
-  });
-
-  // Opening the dock by any path other than cycleFlipMenu (e.g. setView('dock') called
-  // from app.js or a future feature) must still show the list, not an empty dock.
-  // The defensive transition in setView ensures flipDockScreen becomes 'list' when
-  // the dock opens from a closed state, even if called outside the button cycle.
-  test('opening dock via setView shows list and sets button label',
-    {tag: '@phone'}, async ({page}) => {
-    await page.route('**/data/places.geojson', route => route.fulfill({json: manyPlaces}));
-    await atViewport(page, {width: 340, height: 250}, async () => {
-      await ready(page);
-
-      // Open the dock by clicking the menu button (the real user path on Flip).
-      await page.locator('#menu-toggle').click();
-
-      // The dock should be open with the results list visible.
-      await expect(page.locator('body')).toHaveAttribute('data-view', 'dock');
-      await expect(page.locator('#dock-main')).toBeVisible();
-      await expect(page.locator('#results')).not.toBeHidden();
-      await expect(page.locator('.result')).toHaveCount(8);
-
-      // The button should show "Show map modes" (list screen), not "Open menu".
-      await expect(page.locator('#menu-toggle')).toHaveAttribute('aria-label', 'Show map modes');
-
-      // flipDockScreen reports 'list' through the debug getter.
-      const screen = await page.evaluate(() => window.kompasDebug.flipDockScreen);
-      expect(screen).toBe('list');
-    });
-  });
-
-  // Restore coverage: menu button reachable with Tab, Enter/Space advance the cycle.
-  test('340x250: menu button reachable by Tab and advances with Enter/Space',
-    {tag: '@phone'}, async ({page}) => {
-    await page.route('**/data/places.geojson', route => route.fulfill({json: manyPlaces}));
-    await atViewport(page, {width: 340, height: 250}, async () => {
-      await ready(page);
-
-      // Focus the menu button (it should be in the tab order).
-      await page.locator('#menu-toggle').focus();
-      await expect(page.locator('#menu-toggle')).toBeFocused();
-
-      // Press Enter to advance: menu → list (dock opens with results).
-      await page.keyboard.press('Enter');
-      await expect(page.locator('body')).toHaveAttribute('data-view', 'dock');
-      await expect(page.locator('#dock-main')).toBeVisible();
-
-      // Press Space to advance: list → modes (modes menu shown).
-      await page.keyboard.press('Space');
-      await expect(page.locator('#results')).toBeHidden();
-      await expect(page.locator('.dock-footer')).toBeVisible();
-
-      // Press Enter to advance: modes → closed (dock closes).
-      await page.keyboard.press('Enter');
-      await expect(page.locator('body')).toHaveAttribute('data-view', 'closed');
-    });
-  });
-
-  // On Flip, focusing the search field or typing while the modes menu is shown
-  // switches to the list screen and syncs the icon.
-  test('search focus or input in modes menu switches to list',
-    {tag: '@phone'}, async ({page}) => {
-    await page.route('**/data/places.geojson', route => route.fulfill({json: manyPlaces}));
-    await atViewport(page, {width: 340, height: 250}, async () => {
-      await ready(page);
-
-      // Open the dock (list screen), then cycle to modes screen.
-      await page.locator('#menu-toggle').click();
-      await page.locator('#menu-toggle').click();
-      await expect(page.locator('#results')).toBeHidden();
-      await expect(page.locator('.dock-footer')).toBeVisible();
-      await expect(page.locator('#menu-toggle')).toHaveAttribute('aria-label', 'Close menu');
-
-      // Type a query in the search field — should switch to list screen.
-      await page.locator('#search').fill('place');
-      await expect(page.locator('#results')).not.toBeHidden();
-      await expect(page.locator('.result')).toHaveCount(8);
-      await expect(page.locator('#menu-toggle')).toHaveAttribute('aria-label', 'Show map modes');
-
-      // Results are filtered by the query.
-      const resultNames = await page.locator('.result strong').allTextContents();
-      for (const name of resultNames) {
-        expect(name.toLowerCase()).toContain('place');
-      }
-    });
-  });
-
-  // On Flip, the categories row stays visible in the modes menu, above the footer tiles.
-  test('categories visible in modes menu',
-    {tag: '@phone'}, async ({page}) => {
-    await page.route('**/data/places.geojson', route => route.fulfill({json: manyPlaces}));
-    await atViewport(page, {width: 340, height: 250}, async () => {
-      await ready(page);
-
-      // Open the dock, then cycle to modes screen.
-      await page.locator('#menu-toggle').click();
-      await page.locator('#menu-toggle').click();
-
-      // Categories remain visible above the footer.
-      await expect(page.locator('#categories')).toBeVisible();
-      await expect(page.locator('#dock-main')).toBeVisible();
-      // Results are hidden, but categories are not.
-      await expect(page.locator('#results')).toBeHidden();
-      await expect(page.locator('.dock-footer')).toBeVisible();
-
-      // The categories' bottom is above the footer's top.
-      const order = await page.evaluate(() => {
-        const categoriesBottom = document.getElementById('categories').getBoundingClientRect().bottom;
-        const footerTop = document.querySelector('.dock-footer').getBoundingClientRect().top;
-        return {categoriesBottom, footerTop};
-      });
-      expect(order.categoriesBottom).toBeLessThanOrEqual(order.footerTop + 1);
-    });
-  });
-});
-
-// ---------------------------------------------------------------------------
-// Desktop and Mobile dock footer visibility (review finding 4)
-// ---------------------------------------------------------------------------
-
-test.describe('Dock footer visibility', () => {
-  test.beforeEach(({page}) => stubRouting(page));
-
-  test('open dock shows Satellite, Transport, Download', {tag: '@phone'}, async ({page}) => {
-    await page.route('**/data/places.geojson', route => route.fulfill({json: fixture}));
-    await ready(page);
-    await openMenu(page);
-    await expect(page.locator('body')).toHaveAttribute('data-view', 'dock');
-
-    // Footer should be visible with all controls.
-    await expect(page.locator('.dock-footer')).toBeVisible();
-    await expect(page.locator('#satellite-toggle')).toBeVisible();
-    await expect(page.locator('#transport-toggle')).toBeVisible();
-    await expect(page.locator('#download')).toBeVisible();
-  });
-
-  test('burger label toggles Open/Close menu', {tag: '@phone'}, async ({page}) => {
-    await page.route('**/data/places.geojson', route => route.fulfill({json: fixture}));
-    await ready(page);
-
-    // Dock closed: "Open menu".
-    await expect(page.locator('#menu-toggle')).toHaveAttribute('aria-label', 'Open menu');
-
-    // Open dock: "Close menu".
-    await page.locator('#menu-toggle').click();
-    await expect(page.locator('#menu-toggle')).toHaveAttribute('aria-label', 'Close menu');
-
-    // Close dock: "Open menu" again.
-    await page.locator('#menu-toggle').click();
-    await expect(page.locator('#menu-toggle')).toHaveAttribute('aria-label', 'Open menu');
-  });
-
-});
-
-// ---------------------------------------------------------------------------
-// Flip dock: keyboard awareness, Escape, and focus (issue #146)
-// ---------------------------------------------------------------------------
-
-test.describe('Flip dock keyboard awareness', () => {
-  test.beforeEach(({page}) => stubRouting(page));
-
-  const PHONE_VIEWPORT = {width: 412, height: 840};
-  const FLIP_VIEWPORT_SIZE = {width: 340, height: 340};
-
-  const manyPlaces = manyPlacesFixture('kb');
-
-  // On both phone and Flip, opening the dock, focusing search, and simulating
-  // a keyboard should keep the last result visible above the keyboard.
-  // On Flip, .results scrolls independently inside dock-content (the footer is
-  // pinned and minimizable). On phone, .results also scrolls independently.
-  for (const {name, viewport} of [
-    {name: 'phone', viewport: PHONE_VIEWPORT},
-    {name: 'flip', viewport: FLIP_VIEWPORT_SIZE}
-  ]) {
-    test(`last result stays above keyboard on ${name}`, {tag: '@phone'}, async ({page}) => {
-      await page.route('**/data/places.geojson', route => route.fulfill({json: manyPlaces}));
-      await atViewport(page, viewport, async () => {
-        await ready(page);
-        await openMenu(page);
-        await expect(page.locator('body')).toHaveAttribute('data-view', 'dock');
-        await expect(page.locator('.result')).toHaveCount(8);
-
-        // Focus the search field to trigger the keyboard.
-        await page.locator('#search').focus();
-        // Simulate the keyboard appearing (half the viewport height).
-        const keyboardHeight = Math.floor(viewport.height / 2);
-        await simulateKeyboard(page, keyboardHeight);
-
-        // Scroll to the bottom so the last result is at the end.
-        // On both phone and Flip, .results scrolls independently inside dock-content.
-        await page.evaluate(() => {
-          const results = document.getElementById('results');
-          results.scrollTop = results.scrollHeight;
-        });
-
-        // The last .result's bottom must be at or above the visible viewport bottom.
-        const lastResultVisible = await page.evaluate(({visibleHeight, visibleTop}) => {
-          const results = document.querySelectorAll('.result');
-          const lastResult = results[results.length - 1];
-          if (!lastResult) return false;
-          const rect = lastResult.getBoundingClientRect();
-          const viewportBottom = visibleTop + visibleHeight;
-          return rect.bottom <= viewportBottom + 1; // 1 px tolerance
-        }, {visibleHeight: viewport.height - keyboardHeight, visibleTop: 0});
-        expect(lastResultVisible).toBe(true);
-      });
-    });
-  }
-});
-
-test.describe('Escape closes dock and restores focus', () => {
-  test.beforeEach(({page}) => stubRouting(page));
-
-  const PHONE_VIEWPORT = {width: 412, height: 840};
-  const FLIP_VIEWPORT_SIZE = {width: 340, height: 340};
-
-  for (const {name, viewport} of [
-    {name: 'phone', viewport: PHONE_VIEWPORT},
-    {name: 'flip', viewport: FLIP_VIEWPORT_SIZE}
-  ]) {
-    test(`Escape with dock open gives data-view closed and focus on menu on ${name}`,
-      {tag: '@phone'}, async ({page}) => {
-      await page.route('**/data/places.geojson', route => route.fulfill({json: fixture}));
-      await atViewport(page, viewport, async () => {
-        await ready(page);
-        await openMenu(page);
-        await expect(page.locator('body')).toHaveAttribute('data-view', 'dock');
-
-        // Press Escape to close the dock.
-        await page.keyboard.press('Escape');
-
-        // Dock should be closed and focus returned to the menu button.
-        await expect(page.locator('body')).toHaveAttribute('data-view', 'closed');
-        await expect(page.locator('#menu-toggle')).toBeFocused();
-      });
-    });
-  }
-});
-
-// Left dock: vertical order, nearest-first list, category + query filtering
-test('left dock shows elements in vertical order: search, categories, results, layers, download', async ({page}) => {
-  await page.route('**/data/places.geojson', route => route.fulfill({json: fixture}));
-  await ready(page);
-  await openMenu(page);
-  await expect(page.locator('.result')).toHaveCount(3);
-
-  const searchBar = await page.locator('.search-bar').boundingBox();
-  const categories = await page.locator('#categories').boundingBox();
-  const results = await page.locator('#results').boundingBox();
-  const layerGrid = await page.locator('.layer-grid').boundingBox();
-  const download = await page.locator('#download').boundingBox();
-
-  // Assert vertical order by top Y coordinates (categories and results are adjacent, so >= is correct)
-  expect(categories.y).toBeGreaterThan(searchBar.y);
-  expect(results.y).toBeGreaterThanOrEqual(categories.y + categories.height);
-  expect(layerGrid.y).toBeGreaterThan(results.y);
-  expect(download.y).toBeGreaterThan(layerGrid.y);
-});
-
-test('panning the map changes the first result to the place nearest the new centre', async ({page}) => {
-  // Create places at known positions so nearest ordering is deterministic.
-  const places = {
-    type: 'FeatureCollection',
-    features: [
-      {
-        type: 'Feature',
-        geometry: {type: 'Point', coordinates: [19.25, 42.44]},
-        properties: {id: 'near-west', name: 'West Place', category: 'shops', kind: 'shop', visibilityLevel: 4}
-      },
-      {
-        type: 'Feature',
-        geometry: {type: 'Point', coordinates: [19.28, 42.44]},
-        properties: {id: 'near-east', name: 'East Place', category: 'shops', kind: 'shop', visibilityLevel: 4}
-      },
-      {
-        type: 'Feature',
-        geometry: {type: 'Point', coordinates: [19.30, 42.44]},
-        properties: {id: 'far-east', name: 'Far East', category: 'shops', kind: 'shop', visibilityLevel: 4}
-      }
-    ]
-  };
-  await page.route('**/data/places.geojson', route => route.fulfill({json: places}));
-  await ready(page);
-  await openMenu(page);
-
-  // Default centre is near [19.26, 42.437]; West Place (19.25) is nearest.
-  await expect(page.locator('.result').first()).toContainText('West Place');
-
-  // Pan the map east so East Place becomes nearest.
-  await page.evaluate(() => {
-    window.kompasDebug.map.jumpTo({center: [19.28, 42.44], zoom: window.kompasDebug.map.getZoom()});
-  });
-  await settled(page);
-
-  // After moveend, the list re-sorts; East Place (19.28) is now nearest.
-  await expect(page.locator('.result').first()).toContainText('East Place');
-});
-
-test('category filter then query filter narrows results to both', async ({page}) => {
-  const places = {
-    type: 'FeatureCollection',
-    features: [
-      {
-        type: 'Feature',
-        geometry: {type: 'Point', coordinates: [19.25, 42.44]},
-        properties: {id: 'cafe-a', name: 'Cafe Alpha', category: 'food', kind: 'cafe', visibilityLevel: 4}
-      },
-      {
-        type: 'Feature',
-        geometry: {type: 'Point', coordinates: [19.26, 42.44]},
-        properties: {id: 'cafe-b', name: 'Cafe Beta', category: 'food', kind: 'cafe', visibilityLevel: 4}
-      },
-      {
-        type: 'Feature',
-        geometry: {type: 'Point', coordinates: [19.27, 42.44]},
-        properties: {id: 'shop-a', name: 'Alpha Shop', category: 'shops', kind: 'shop', visibilityLevel: 4}
-      },
-      {
-        type: 'Feature',
-        geometry: {type: 'Point', coordinates: [19.28, 42.44]},
-        properties: {id: 'sight-a', name: 'Alpha Sight', category: 'sights', kind: 'museum', visibilityLevel: 4}
-      }
-    ]
-  };
-  await page.route('**/data/places.geojson', route => route.fulfill({json: places}));
-  await ready(page);
-  await openMenu(page);
-
-  // No filter: all 4 places shown
-  await expect(page.locator('.result')).toHaveCount(4);
-
-  // Press food category: only 2 cafes
-  await page.locator('#categories').getByRole('button', {name: 'Eat & drink', exact: true}).click();
-  await expect(page.locator('.result')).toHaveCount(2);
-  // Waiting assertions avoid racing the re-render after category click
-  await expect(page.locator('.result', {hasText: 'Cafe Alpha'})).toHaveCount(1);
-  await expect(page.locator('.result', {hasText: 'Cafe Beta'})).toHaveCount(1);
-
-  // Type query within the category: only Cafe Alpha matches 'alpha' + food
-  await page.locator('#search').fill('alpha');
-  await expect(page.locator('.result')).toHaveCount(1);
-  await expect(page.locator('.result').first()).toContainText('Cafe Alpha');
-  // Alpha Shop (shops) and Alpha Sight (sights) are excluded by category
-});
-
-// ---------------------------------------------------------------------------
-// Menu button does not stick to hover state on touch screens (issue #155)
-// ---------------------------------------------------------------------------
-
-test.describe('menu button hover state on touch screens', () => {
-  test.beforeEach(({page}) => stubRouting(page));
-
-  // On touch screens, :hover sticks to the last tapped element, so tapping the
-  // menu button to close the dock would leave it looking pressed. The CSS fix
-  // wraps .icon-button:hover in @media (hover: hover) so the hover background
-  // never applies on touch devices. This test verifies that behavior.
-  test('menu button does not show hover background on touch screens',
-    {tag: ['@phone', '@phone-only']}, async ({page}) => {
-
-    await page.route('**/data/places.geojson', route => route.fulfill({json: fixture}));
-    await ready(page);
-
-    // Confirm the browser reports no hover capability (touch emulation).
-    const canHover = await page.evaluate(() => window.matchMedia('(hover: hover)').matches);
-    expect(canHover, 'phone project should not support hover').toBe(false);
-
-    // Measure the computed background before any interaction.
-    const backgroundBefore = await page.locator('#menu-toggle').evaluate(
-      el => getComputedStyle(el).backgroundColor
-    );
-
-    // Tap the menu button to open the dock, then tap again to close it.
-    // Do not move the pointer away — on touch screens :hover would stick.
-    await page.locator('#menu-toggle').click();
-    await expect(page.locator('body')).toHaveAttribute('data-view', 'dock');
-
-    await page.locator('#menu-toggle').click();
-    await expect(page.locator('body')).toHaveAttribute('data-view', 'closed');
-
-    // Measure the computed background after closing, without moving the pointer.
-    const backgroundAfter = await page.locator('#menu-toggle').evaluate(
-      el => getComputedStyle(el).backgroundColor
-    );
-
-    // The background must be unchanged — no hover feedback stuck on the button.
-    expect(backgroundAfter).toEqual(backgroundBefore);
-  });
-
-});
-
-
-// ---------------------------------------------------------------------------
 // Search Bar states and the All category (issue #246)
 // ---------------------------------------------------------------------------
 
 test.describe('Search Bar states and All category', () => {
   const allChip = page => page.locator('#categories').getByRole('button', {name: 'All categories'});
-  // CSS selection also reaches the chip while the phone main screen hides the category row.
-  const allElement = page => page.locator('#categories button[data-category=""]');
 
   test('desktop focus opens nearby results and × returns through Open to Empty', {tag: '@desktop'}, async ({page}) => {
     await page.route('**/data/places.geojson', route => route.fulfill({json: nearbyPlaces}));
@@ -3631,18 +2033,6 @@ test.describe('Search Bar states and All category', () => {
     await expectHighlights();
   });
 
-  test('a desktop floating chip opens results in the joined panel', {tag: '@desktop'}, async ({page}) => {
-    await page.route('**/data/places.geojson', route => route.fulfill({json: nearbyPlaces}));
-    await ready(page);
-    await closeMenu(page);
-    const panel = page.locator('#desktop-search-panel');
-    await expect(panel).toHaveAttribute('data-state', 'empty');
-    await expect(page.locator('#results')).toBeHidden();
-
-    await panel.getByRole('button', {name: 'Shops', exact: true}).click();
-    await expect(panel).toHaveAttribute('data-state', 'open');
-    await expect(page.locator('#results')).toBeVisible();
-  });
 
   test('desktop × in Filled clears the query and keeps results open, then closes card and results', {tag: '@desktop'}, async ({page}) => {
     await page.route('**/data/places.geojson', route => route.fulfill({json: nearbyPlaces}));
@@ -3730,36 +2120,6 @@ test.describe('Search Bar states and All category', () => {
     await expect(page.locator('#dock-content')).toBeHidden();
   });
 
-  test('All leads the category row on every device and is pressed when no category is picked', async ({page}) => {
-    await page.route('**/data/places.geojson', route => route.fulfill({json: nearbyPlaces}));
-    await ready(page);
-
-    const firstIsAll = async () =>
-      page.evaluate(() => document.getElementById('categories').firstElementChild?.dataset.category === '');
-    expect(await firstIsAll()).toBe(true);
-    await expect(allElement(page)).toHaveCount(1);
-    await expect(allElement(page)).toHaveText('All');
-    await expect(allElement(page)).toHaveAttribute('aria-label', 'All categories');
-    await expect(allElement(page)).toHaveAttribute('aria-pressed', 'true');
-
-    await openMenu(page);
-    expect(await firstIsAll()).toBe(true);
-    await expect(allChip(page)).toBeVisible();
-    await expect(allChip(page)).toHaveAttribute('aria-pressed', 'true');
-    await closeMenu(page);
-
-    await page.locator('#search').focus();
-    await expect(allChip(page)).toBeVisible();
-    await expect(allChip(page)).toHaveAttribute('aria-pressed', 'true');
-
-    await withFlipViewport(page, async () => {
-      await openMenu(page);
-      expect(await firstIsAll()).toBe(true);
-      await expect(allChip(page)).toBeVisible();
-      await expect(allChip(page)).toHaveAttribute('aria-pressed', 'true');
-      await closeMenu(page);
-    });
-  });
 
   test('the active category returns to All without clearing the query', async ({page}) => {
     await page.route('**/data/places.geojson', route => route.fulfill({json: nearbyPlaces}));
@@ -3780,36 +2140,6 @@ test.describe('Search Bar states and All category', () => {
     await expect(page.locator('.result')).toHaveCount(6);
   });
 
-  test('desktop dock keeps the category row scroll position and active category', {tag: '@desktop'}, async ({page}) => {
-    await page.route('**/data/places.geojson', route => route.fulfill({json: nearbyPlaces}));
-    await ready(page);
-    const scrollLeft = () => page.locator('#categories').evaluate(element => element.scrollLeft);
-
-    await page.locator('#categories').getByRole('button', {name: 'Shops', exact: true}).click();
-    await expect(page.locator('#categories').getByRole('button', {name: 'Shops', exact: true})).toHaveAttribute(
-      'aria-pressed',
-      'true'
-    );
-    await page.locator('#categories').evaluate(element => {
-      element.scrollLeft = 40;
-    });
-    const before = await scrollLeft();
-    expect(before).toBeGreaterThan(0);
-
-    await openMenu(page);
-    expect(await scrollLeft()).toBe(before);
-    await expect(page.locator('#categories').getByRole('button', {name: 'Shops', exact: true})).toHaveAttribute(
-      'aria-pressed',
-      'true'
-    );
-
-    await closeMenu(page);
-    expect(await scrollLeft()).toBe(before);
-    await expect(page.locator('#categories').getByRole('button', {name: 'Shops', exact: true})).toHaveAttribute(
-      'aria-pressed',
-      'true'
-    );
-  });
 });
 
 test.describe('Active category chip', () => {
@@ -3913,172 +2243,10 @@ test.describe('Active category chip', () => {
     await expect(page.locator('.result')).toHaveCount(6);
   });
 
-  test('phone chip opens the bubble with its category and hides while panels are open', {tag: ['@phone', '@phone-only']}, async ({page}) => {
-    await page.route('**/data/places.geojson', route => route.fulfill({json: nearbyPlaces}));
-    await ready(page);
-    await openMenu(page);
-    await shopsButton(page).click();
-    await closeMenu(page);
-    await expect(mapChip(page)).toBeVisible();
 
-    await page.locator('#active-category-chip-label').click();
-    await expect(page.locator('body')).toHaveAttribute('data-view', 'search');
-    await expect(page.locator('#search-bubble')).toBeVisible();
-    await expect(mapChip(page)).toBeHidden();
-    await expect(shopsButton(page)).toHaveAttribute('aria-pressed', 'true');
-    await expect(rowRemove(page)).toBeVisible();
-    await expect(page.locator('.result')).toHaveCount(3);
 
-    await page.keyboard.press('Escape');
-    await expect(page.locator('body')).toHaveAttribute('data-view', 'closed');
-    await expect(mapChip(page)).toBeVisible();
-    await openMenu(page);
-    await expect(mapChip(page)).toBeHidden();
-    await expect(rowRemove(page)).toBeVisible();
-  });
 
-  test('phone chip stays above a Full card and hides only in Fullscreen', {tag: ['@phone', '@phone-only']}, async ({page}) => {
-    await page.route('**/data/places.geojson', route => route.fulfill({json: nearbyPlaces}));
-    await ready(page);
-    await expect(mapChip(page)).toBeHidden();
-    await openMenu(page);
-    await shopsButton(page).click();
-    await closeMenu(page);
-    await expect(mapChip(page)).toBeVisible();
 
-    const place = nearbyPlaces.features[0];
-    await tapRenderedPlace(page, place.geometry.coordinates, place.properties.id);
-    const card = page.locator('#place-card');
-    await cardSettled(page, 'full');
-    await expect(mapChip(page)).toBeVisible();
-    await expect(page.locator('#active-category-chip-label')).toHaveText('Shops');
-    const chipBox = await mapChip(page).boundingBox();
-    const cardBox = await card.boundingBox();
-    expect(chipBox.y + chipBox.height).toBeLessThanOrEqual(cardBox.y);
-
-    await page.locator('#card-handle').click();
-    await cardSettled(page, 'fullscreen');
-    await expect(mapChip(page)).toBeHidden();
-
-    await page.locator('#card-handle').click();
-    await cardSettled(page, 'full');
-    await expect(mapChip(page)).toBeVisible();
-
-    await closeCard(page);
-    await expect(card).toBeHidden();
-    await expect(mapChip(page)).toBeVisible();
-    await expect(chipRemove(page)).toHaveAttribute('aria-label', 'Remove category Shops');
-
-    const secondPlace = nearbyPlaces.features[2];
-    await tapRenderedPlace(page, secondPlace.geometry.coordinates, secondPlace.properties.id);
-    await cardSettled(page, 'full');
-    await expect(mapChip(page)).toBeVisible();
-    await expect(page.locator('#active-category-chip-label')).toHaveText('Shops');
-    await closeCard(page);
-    await expect(card).toBeHidden();
-    await expect(mapChip(page)).toBeVisible();
-
-    await openMenu(page);
-    await allButton(page).click();
-    await closeMenu(page);
-    await expect(mapChip(page)).toBeHidden();
-  });
-
-  test('phone chip stays above a Full card on a short phone', {tag: ['@phone', '@phone-only']}, async ({page}) => {
-    await page.route('**/data/places.geojson', route => route.fulfill({json: nearbyPlaces}));
-    await ready(page);
-    await atViewport(page, {width: 360, height: 640}, async () => {
-      await openMenu(page);
-      await shopsButton(page).click();
-      await closeMenu(page);
-      await expect(mapChip(page)).toBeVisible();
-
-      const place = nearbyPlaces.features[0];
-      await tapRenderedPlace(page, place.geometry.coordinates, place.properties.id);
-      await cardSettled(page, 'full');
-      await expect(mapChip(page)).toBeVisible();
-      const chipBox = await mapChip(page).boundingBox();
-      const cardBox = await page.locator('#place-card').boundingBox();
-      expect(chipBox.y + chipBox.height).toBeLessThanOrEqual(cardBox.y);
-    });
-  });
-
-  test('flip chip sits right of the icon button and a tap opens the dock', {tag: ['@phone', '@phone-only']}, async ({page}) => {
-    await page.route('**/data/places.geojson', route => route.fulfill({json: nearbyPlaces}));
-    await ready(page);
-    await withFlipViewport(page, async () => {
-      await expect(mapChip(page)).toBeHidden();
-      await openMenu(page);
-      await shopsButton(page).click();
-      await closeMenu(page);
-
-      await expect(mapChip(page)).toBeVisible();
-      const menu = await page.locator('#menu-toggle').boundingBox();
-      const chip = await mapChip(page).boundingBox();
-      expect(chip.x).toBe(menu.x + menu.width + 8);
-      expect(chip.y).toBe(menu.y + (menu.height - chip.height) / 2);
-      expect(chip.height).toBe(40);
-
-      await page.locator('#active-category-chip-label').click();
-      await expect(page.locator('body')).toHaveAttribute('data-view', 'dock');
-      await expect(page.locator('#dock-content')).toBeVisible();
-      await expect(mapChip(page)).toBeHidden();
-      await expect(rowRemove(page)).toBeVisible();
-
-      await closeMenu(page);
-      await expect(mapChip(page)).toBeVisible();
-      await chipRemove(page).click();
-      await expect(mapChip(page)).toBeHidden();
-      await openMenu(page);
-      await expect(allButton(page)).toHaveAttribute('aria-pressed', 'true');
-    });
-  });
-
-  test('flip keeps three results visible with the active category ×', {tag: ['@phone', '@phone-only']}, async ({page}) => {
-    await page.route('**/data/places.geojson', route => route.fulfill({json: manyPlacesFixture('flip-active')}));
-    await atViewport(page, {width: 374, height: 241}, async () => {
-      await ready(page);
-      await openMenu(page);
-      await shopsButton(page).click();
-      await expect(page.locator('.result')).toHaveCount(4);
-
-      const geometry = await page.evaluate(() => {
-        const pill = document.getElementById('active-category-pill');
-        const activeChip = pill.querySelector('button[data-category]');
-        const removeButton = document.getElementById('remove-category');
-        const pillBox = pill.getBoundingClientRect();
-        const chipBox = activeChip.getBoundingClientRect();
-        const removeBox = removeButton.getBoundingClientRect();
-        const resultsBox = document.getElementById('results').getBoundingClientRect();
-        // The Flip list has no footer handle; the scrollable results panel bounds fully visible rows.
-        const visibleResults = [...document.querySelectorAll('.result')].filter(result => {
-          const box = result.getBoundingClientRect();
-          return box.top >= chipBox.bottom && box.bottom <= resultsBox.bottom;
-        }).length;
-        return {
-          chipHeight: pillBox.height,
-          removeWidth: removeBox.width,
-          removeHeight: removeBox.height,
-          removeInsidePill:
-            removeBox.left >= pillBox.left &&
-            removeBox.top >= pillBox.top &&
-            removeBox.right <= pillBox.right + 0.5 &&
-            removeBox.bottom <= pillBox.bottom + 0.5,
-          resultsTop: resultsBox.top,
-          resultsBottom: resultsBox.bottom,
-          chipBottom: pillBox.bottom,
-          visibleResults
-        };
-      });
-      expect(geometry.chipHeight).toBe(40);
-      expect(geometry.removeWidth).toBeGreaterThanOrEqual(40);
-      expect(geometry.removeHeight).toBeGreaterThanOrEqual(40);
-      expect(geometry.removeInsidePill).toBe(true);
-      expect(Math.abs(geometry.resultsTop - geometry.chipBottom)).toBeLessThanOrEqual(1);
-      expect(geometry.resultsBottom).toBeGreaterThan(geometry.chipBottom);
-      expect(geometry.visibleResults).toBeGreaterThanOrEqual(3);
-    });
-  });
 });
 
 test.describe('Flip top-row chips', () => {
@@ -4097,9 +2265,7 @@ test.describe('Flip top-row chips', () => {
   const categoryChip = page => page.locator('#active-category-chip');
   const queryChip = page => page.locator('#query-chip');
   const categoryRemove = page => page.locator('#active-category-chip-remove');
-  const queryLabel = page => page.locator('#query-chip-label');
   const queryRemove = page => page.locator('#query-chip-remove');
-  const longQuery = 'a very long museum search query that cannot fit on a Flip cover screen';
 
   const chooseShops = async page => {
     const shops = page.locator('#categories button[data-category="shops"]');
@@ -4112,72 +2278,6 @@ test.describe('Flip top-row chips', () => {
       () => window.kompasDebug.map.queryRenderedFeatures({layers: ['search-place-rings']}).length
     );
 
-  test('both chips sit beside the Icon Button and a long query ellipsises', {tag: '@phone'}, async ({page}) => {
-    await page.route('**/data/places.geojson', route => route.fulfill({json: nearbyPlaces}));
-    for (const {viewport} of FLIP_VIEWPORTS) {
-      await atViewport(page, viewport, async () => {
-        await ready(page);
-        await expect(queryChip(page)).toBeHidden();
-        // With All active the query chip occupies the first slot beside the menu button.
-        await openMenu(page);
-        await page.locator('#search').fill('Nearby place 0');
-        await expect(page.locator('#results .result')).toHaveCount(1);
-        await closeMenu(page);
-        await expect(categoryChip(page)).toBeHidden();
-        await expect(queryChip(page)).toBeVisible();
-        const allMenu = await page.locator('#menu-toggle').boundingBox();
-        const allQuery = await queryChip(page).boundingBox();
-        expect(allQuery.x).toBeCloseTo(allMenu.x + allMenu.width + 8, 0);
-        expect(allQuery.x + allQuery.width).toBeLessThanOrEqual(viewport.width - 12 + 0.5);
-
-        await openMenu(page);
-        await page.locator('#clear-search').click();
-        await expect(page.locator('#search')).toHaveValue('');
-        await chooseShops(page);
-        await closeMenu(page);
-        await expect(categoryChip(page)).toBeVisible();
-        await expect(queryChip(page)).toBeHidden();
-
-        await openMenu(page);
-        await page.locator('#search').fill('Nearby place 0');
-        await expect(page.locator('#results .result')).toHaveCount(1);
-        await closeMenu(page);
-        await expect(categoryChip(page)).toBeVisible();
-        await expect(queryChip(page)).toBeVisible();
-        await expect(queryLabel(page)).toHaveText('“Nearby place 0”');
-        await expect(queryLabel(page)).toHaveAttribute('aria-label', 'Search: Nearby place 0');
-        await expect(queryRemove(page)).toHaveAttribute('aria-label', 'Clear search Nearby place 0');
-
-        const menu = await page.locator('#menu-toggle').boundingBox();
-        const category = await categoryChip(page).boundingBox();
-        const query = await queryChip(page).boundingBox();
-        expect(category.height).toBe(40);
-        expect(query.height).toBe(40);
-        expect(category.x).toBeCloseTo(menu.x + menu.width + 8, 0);
-        expect(category.y).toBeCloseTo(menu.y + (menu.height - category.height) / 2, 0);
-        expect(query.x).toBeCloseTo(category.x + category.width + 8, 0);
-        expect(query.y).toBeCloseTo(category.y, 0);
-        expect(query.x + query.width).toBeLessThanOrEqual(viewport.width - 12 + 0.5);
-        for (const chip of [categoryChip(page), queryChip(page)])
-          expect(await chip.evaluate(element => getComputedStyle(element).borderRadius)).toBe('20px');
-
-        await openMenu(page);
-        await page.locator('#search').fill(longQuery);
-        await closeMenu(page);
-        const longChip = await queryChip(page).boundingBox();
-        const unchangedCategory = await categoryChip(page).boundingBox();
-        expect(unchangedCategory.width).toBeCloseTo(category.width, 0);
-        expect(longChip.x + longChip.width).toBeCloseTo(viewport.width - 12, 0);
-        const labelStyle = await queryLabel(page).evaluate(element => ({
-          textOverflow: getComputedStyle(element).textOverflow,
-          clientWidth: element.clientWidth,
-          scrollWidth: element.scrollWidth
-        }));
-        expect(labelStyle.textOverflow).toBe('ellipsis');
-        expect(labelStyle.scrollWidth).toBeGreaterThan(labelStyle.clientWidth);
-      });
-    }
-  });
 
   test('each × clears only its own filter and refreshes the result highlights', {tag: '@phone'}, async ({page}) => {
     await page.route('**/data/places.geojson', route => route.fulfill({json: nearbyPlaces}));
@@ -4222,62 +2322,6 @@ test.describe('Flip top-row chips', () => {
     }
   });
 
-  test('tapping either chip opens the dock list, and cards hide both chips', {tag: '@phone'}, async ({page}) => {
-    await page.route('**/data/places.geojson', route => route.fulfill({json: nearbyPlaces}));
-    for (const {viewport} of FLIP_VIEWPORTS) {
-      await atViewport(page, viewport, async () => {
-        await ready(page);
-        await openMenu(page);
-        await chooseShops(page);
-        await page.locator('#search').fill('Nearby');
-        await closeMenu(page);
-        await expect(categoryChip(page)).toBeVisible();
-        await expect(queryChip(page)).toBeVisible();
-
-        await page.locator('#active-category-chip-label').click();
-        await expect(page.locator('body')).toHaveAttribute('data-view', 'dock');
-        await expect.poll(() => page.evaluate(() => window.kompasDebug.flipDockScreen)).toBe('list');
-        await expect(categoryChip(page)).toBeHidden();
-        await expect(queryChip(page)).toBeHidden();
-        await expect(page.locator('#search')).toHaveValue('Nearby');
-        await expect(page.locator('#categories button[data-category="shops"]')).toHaveAttribute('aria-pressed', 'true');
-        await closeMenu(page);
-
-        await queryLabel(page).click();
-        await expect(page.locator('body')).toHaveAttribute('data-view', 'dock');
-        await expect.poll(() => page.evaluate(() => window.kompasDebug.flipDockScreen)).toBe('list');
-        await expect(categoryChip(page)).toBeHidden();
-        await expect(queryChip(page)).toBeHidden();
-        await expect(page.locator('#search')).toHaveValue('Nearby');
-        await closeMenu(page);
-
-        await openMenu(page);
-        await page.locator('.result', {hasText: 'Nearby place 0'}).click();
-        const card = page.locator('#place-card');
-        await expect(card).toHaveAttribute('data-state', 'peek');
-        await expect(page.locator('body')).not.toHaveAttribute('data-view', 'dock');
-        await expect(categoryChip(page)).toBeHidden();
-        await expect(queryChip(page)).toBeHidden();
-        await page.locator('#card-handle').click();
-        await expect(card).toHaveAttribute('data-state', 'fullscreen');
-        await expect(categoryChip(page)).toBeHidden();
-        await expect(queryChip(page)).toBeHidden();
-        await closeCard(page);
-        await expect(card).toHaveAttribute('data-state', 'peek');
-        await expect(categoryChip(page)).toBeHidden();
-        await expect(queryChip(page)).toBeHidden();
-        await closeCard(page);
-        await expect(card).toBeHidden();
-        // A dock pick returns to the unchanged list; the chips reappear once it closes.
-        await expect(page.locator('body')).toHaveAttribute('data-view', 'dock');
-        await expect(categoryChip(page)).toBeHidden();
-        await expect(queryChip(page)).toBeHidden();
-        await closeMenu(page);
-        await expect(categoryChip(page)).toBeVisible();
-        await expect(queryChip(page)).toBeVisible();
-      });
-    }
-  });
 });
 
 test('one tap opens a POI card with recorded sections', async ({page}) => {
@@ -4645,64 +2689,7 @@ test('an off-screen result keeps its building address and focus when the map set
   await expect(websiteLink).toBeFocused();
 });
 
-test('panning and double-clicking keep the card closed', async ({page}) => {
-  await ready(page);
-  await page.evaluate(() => window.kompasDebug.map.jumpTo({center: [20.8, 43.7], zoom: 14}));
-  await mapIdle(page);
-  const center = await page.evaluate(() => {
-    const bounds = window.kompasDebug.map.getCanvas().getBoundingClientRect();
-    return {x: bounds.left + bounds.width / 2, y: bounds.top + bounds.height / 2};
-  });
-  await page.mouse.move(center.x, center.y);
-  await page.mouse.down();
-  for (const offset of [10, 30, 60]) await page.mouse.move(center.x + offset, center.y + offset / 2);
-  await page.mouse.up();
-  await expectToHold(
-    async () => expect(await page.locator('#place-card').isHidden()).toBe(true),
-    TAP_ACTION_WINDOW_MILLISECONDS
-  );
-  const zoom = await page.evaluate(() => window.kompasDebug.map.getZoom());
-  await page.mouse.dblclick(center.x, center.y);
-  await expect.poll(() => page.evaluate(() => window.kompasDebug.map.getZoom())).toBeGreaterThan(zoom + 0.2);
-  await expectToHold(
-    async () => expect(await page.locator('#place-card').isHidden()).toBe(true),
-    TAP_ACTION_WINDOW_MILLISECONDS
-  );
-});
 
-test('a two-finger pinch zooms without selecting a point', {tag: ['@phone', '@phone-only']}, async ({page, context}) => {
-  await ready(page);
-  await page.evaluate(() => window.kompasDebug.map.jumpTo({center: [20.8, 43.7], zoom: 14}));
-  await mapIdle(page);
-  const center = await page.evaluate(() => {
-    const bounds = window.kompasDebug.map.getCanvas().getBoundingClientRect();
-    return {x: bounds.left + bounds.width / 2, y: bounds.top + bounds.height / 2};
-  });
-  const zoom = await page.evaluate(() => window.kompasDebug.map.getZoom());
-  const touch = (cdp, type, points) =>
-    cdp.send('Input.dispatchTouchEvent', {
-      type,
-      touchPoints: points.map(({x, y}, index) => ({x, y, id: index + 1}))
-    });
-  const cdp = await context.newCDPSession(page);
-  await touch(cdp, 'touchStart', [
-    {x: center.x - 25, y: center.y},
-    {x: center.x + 25, y: center.y}
-  ]);
-  for (const distance of [45, 75, 100]) {
-    await touch(cdp, 'touchMove', [
-      {x: center.x - distance, y: center.y},
-      {x: center.x + distance, y: center.y}
-    ]);
-    await page.waitForTimeout(TOUCH_DRAG_STEP_MILLISECONDS);
-  }
-  await touch(cdp, 'touchEnd', []);
-  await expect.poll(() => page.evaluate(() => window.kompasDebug.map.getZoom())).toBeGreaterThan(zoom + 0.2);
-  await expectToHold(
-    async () => expect(await page.locator('#place-card').isHidden()).toBe(true),
-    TAP_ACTION_WINDOW_MILLISECONDS
-  );
-});
 
 test('closing a selection clears the highlight but keeps search, category and endpoints', async ({page}) => {
   await ready(page);
@@ -5150,3 +3137,309 @@ async function openFlipDock(page) {
   await page.locator('#categories').getByRole('button', {name: 'Shops', exact: true}).click();
   await expect(page.locator('#dock-content .result')).toHaveCount(3);
 }
+
+// ---------------------------------------------------------------------------
+// Full-app anchors and wiring kept beside the colocated interface tests (issue #583).
+// The harness proves the component behaviour; these cases prove the real app's map and callbacks.
+// ---------------------------------------------------------------------------
+
+// Old cases 587 and the map/camera halves of 337, 484 and 2070: only the real map can prove the framed point and the
+// bottom-left controls stay clear while the joined panel and floating card cover the rest of the viewport.
+test('full app keeps the selected point and bottom-left controls clear of the joined panel and card', {
+  tag: '@desktop'
+}, async ({page}) => {
+  await page.setViewportSize({width: 1280, height: 800});
+  await page.route('**/data/places.geojson', route => route.fulfill({json: fixture}));
+  await ready(page);
+  await page.locator('#search').fill('Mimoza');
+  await expect(page.locator('.result')).toHaveCount(1);
+  await page.locator('.result').first().click();
+  await expect(page.locator('#place-card')).toBeVisible();
+  await settled(page);
+  const boxes = await readBoxes(page, {
+    panel: '#desktop-search-panel',
+    sidebar: '.sidebar',
+    card: '#place-card',
+    scale: '.maplibregl-ctrl-scale',
+    credit: '.osm-credit-line'
+  });
+  for (const [name, value] of Object.entries(boxes)) expect(value, name).not.toBeNull();
+  const {panel, sidebar, card, scale, credit} = boxes;
+  expect(card.x).toBeCloseTo(140, 0);
+  expect(sidebar.x + sidebar.width).toBeGreaterThan(card.x);
+  expect(card.y + card.height).toBeCloseTo(780, 0);
+  expect(panel.y + panel.height).toBeLessThan(card.y - 16);
+  // The floating card sits over the map, but the real scale and credit stay touchable in the corner.
+  for (const [name, control] of Object.entries({scale, credit})) {
+    expect(control.x, name).toBeLessThanOrEqual(SCALE_CORNER_LIMIT_PIXELS);
+    expect(800 - (control.y + control.height), name).toBeLessThanOrEqual(SCALE_CORNER_LIMIT_PIXELS);
+  }
+  expectMapCornerHits(await mapCornerHits(page), {scale: 'isControl', credit: 'isControl'});
+  const place = fixture.features.find(feature => feature.properties.name === 'Mimoza');
+  const point = await pointOnMap(page, place.geometry.coordinates);
+  expect(point.x).toBeGreaterThan(panel.x + panel.width + 8);
+  expect(point.y).toBeLessThan(card.y - 8);
+});
+
+// Old case 1136 plus app.js wiring: a typed search keeps its chosen place through refresh, then a closed result list
+// closes that place, and the real category label and chip reach the strip.
+test('full app search, result refresh and result close drive the real selection', {tag: '@desktop'}, async ({page}) => {
+  await page.route('**/data/places.geojson', route => route.fulfill({json: nearbyPlaces}));
+  await ready(page);
+  await openMenu(page);
+  const row = page.locator('.result', {hasText: 'Nearby place 0'});
+  await row.click();
+  const card = page.locator('#place-card');
+  await expect(card).toBeVisible();
+  await expect(page.locator('body')).toHaveAttribute('data-view', 'dock');
+  await expect(row).toHaveAttribute('aria-current', 'true');
+
+  // A new search closes the old place; changing the results of the current search does not.
+  await page.locator('#search').fill('Nearby place 2');
+  await expect(card).toBeHidden();
+  await expect(page.locator('.result')).toHaveCount(1);
+  await page.locator('.result').first().click();
+  await expect(card).toBeVisible();
+  await page.locator('#clear-search').click();
+  await expect(page.locator('#search')).toHaveValue('');
+  await expect(card).toBeVisible();
+
+  // Closing an already-refreshed result list closes the selection too.
+  await page.locator('#clear-search').click();
+  await expect(card).toBeHidden();
+  await expect(page.locator('body')).toHaveAttribute('data-view', 'closed');
+
+  await openMenu(page);
+  await page.locator('#categories').getByRole('button', {name: 'Eat & drink', exact: true}).click();
+  await expect(page.locator('#results .result')).toHaveCount(3);
+  await closeMenu(page);
+  await expect(page.locator('#active-category-chip-label')).toHaveText('Eat & drink');
+  await expect(page.locator('#active-category-chip-remove')).toHaveAttribute('aria-label', 'Remove category Eat & drink');
+  await openMenu(page);
+  await page.locator('#search').fill('Nearby place 1');
+  await page.locator('.result', {hasText: 'Nearby place 1'}).click();
+  await expect(page.locator('#place-card')).toBeVisible();
+  await closeMenu(page);
+  await closeCard(page);
+  await expect(page.locator('#place-card')).toBeHidden();
+  // Desktop hides the floating chip with CSS; dispatch its click to exercise the real callback wiring.
+  await page.locator('#active-category-chip-remove').dispatchEvent('click');
+  await expect(page.locator('#active-category-chip')).toBeHidden();
+  await expect(page.locator('#categories button[data-category=""]')).toHaveAttribute('aria-pressed', 'true');
+});
+
+// Old case 2907's card-close return through the real dock, plus the Back/swipe-away callback that a harness cannot
+// exercise: closing a Flip list card restores the originating row, and history closes a card from the map.
+test('full app card dismissal and Flip card return keep the real dock wiring', {tag: '@phone'}, async ({page}) => {
+  await page.route('**/data/places.geojson', route => route.fulfill({json: nearbyPlaces}));
+  await withFlipViewport(page, async () => {
+    await ready(page);
+    await openMenu(page);
+    await page.locator('#search').fill('Nearby');
+    const row = page.locator('#dock-content .result', {hasText: 'Nearby place 0'});
+    await row.click();
+    const card = page.locator('#place-card');
+    await cardSettled(page, 'peek');
+    // Closing a card opened from the Flip list returns to the same list.
+    await page.locator('#menu-toggle').click();
+    await expect(page.locator('body')).toHaveAttribute('data-view', 'dock');
+    await expect(page.locator('#dock-content')).toBeVisible();
+    await expect(row).toBeFocused();
+    await row.click();
+    await cardSettled(page, 'peek');
+    // Browser Back is the real card-swipe-away history path.
+    await page.goBack();
+    await expect(card).toBeHidden();
+  });
+});
+
+// Old case 1592: MapLibre owns scroll zoom, so only the running map can prove the wheel event reaches a moving camera.
+test('full app keeps touchpad zoom and the wheel source event on the real map', async ({page}) => {
+  await ready(page);
+  const startZoom = await page.evaluate(() => window.kompasDebug.map.getZoom());
+  await page.evaluate(() => {
+    window.wheelMoveStarts = [];
+    window.kompasDebug.map.on('movestart', event => window.wheelMoveStarts.push(event.originalEvent?.type ?? null));
+  });
+  await swipeTouchpad(page, {events: 10, deltaY: -10.5, gapMilliseconds: 7});
+  await expect
+    .poll(async () => (await page.evaluate(() => window.kompasDebug.map.getZoom())) - startZoom)
+    .toBeGreaterThan(0.1);
+  expect(await page.evaluate(() => window.wheelMoveStarts)).toContain('wheel');
+});
+
+// Old case 1646: the modes footer's attribution comes from app.js and the map, not from the interface harness.
+test('full app Flip modes footer carries the real OSM attribution', {tag: '@phone'}, async ({page}) => {
+  await withFlipViewport(page, async () => {
+    await ready(page);
+    await expect(page.locator('.maplibregl-ctrl-attrib')).toHaveCount(0);
+    await page.locator('#menu-toggle').click();
+    await page.locator('#menu-toggle').click();
+    const attribution = page.locator('#map-attribution');
+    await expect(attribution).toBeVisible();
+    await expect(attribution.locator('a[href="https://www.openstreetmap.org/copyright"]')).toBeVisible();
+  });
+});
+
+// Old cases 1841 and 4648: map-core owns zoom controls, drag-pan and double-click zoom, so they stay full-app cases.
+test('full app phone controls and map gestures stay tied to selection', {tag: ['@mobile-only', '@phone']}, async ({page}) => {
+  await ready(page);
+  await expect(page.locator('.maplibregl-ctrl-zoom-in')).toBeHidden();
+  await expect(page.locator('.maplibregl-ctrl-zoom-out')).toBeHidden();
+  await expect(page.locator('#position-action')).toBeVisible();
+  await page.evaluate(() => window.kompasDebug.map.jumpTo({center: [20.8, 43.7], zoom: 14}));
+  await mapIdle(page);
+  const center = await page.evaluate(() => {
+    const bounds = window.kompasDebug.map.getCanvas().getBoundingClientRect();
+    return {x: bounds.left + bounds.width / 2, y: bounds.top + bounds.height / 2};
+  });
+  const zoom = await page.evaluate(() => window.kompasDebug.map.getZoom());
+  await page.mouse.move(center.x, center.y);
+  await page.mouse.down();
+  for (const offset of [10, 30, 60]) await page.mouse.move(center.x + offset, center.y + offset / 2);
+  await page.mouse.up();
+  await expectToHold(
+    async () => expect(await page.locator('#place-card').isHidden()).toBe(true),
+    TAP_ACTION_WINDOW_MILLISECONDS
+  );
+  await page.mouse.dblclick(center.x, center.y);
+  await expect.poll(() => page.evaluate(() => window.kompasDebug.map.getZoom())).toBeGreaterThan(zoom + 0.2);
+  await expectToHold(
+    async () => expect(await page.locator('#place-card').isHidden()).toBe(true),
+    TAP_ACTION_WINDOW_MILLISECONDS
+  );
+});
+
+// Old case 4673: the pinch gesture is implemented in map-core and dispatched through real touch events.
+test('full app two-finger pinch zooms without selecting a point', {tag: ['@phone', '@phone-only']}, async ({
+  page,
+  context
+}) => {
+  await ready(page);
+  await page.evaluate(() => window.kompasDebug.map.jumpTo({center: [20.8, 43.7], zoom: 14}));
+  await mapIdle(page);
+  const center = await page.evaluate(() => {
+    const bounds = window.kompasDebug.map.getCanvas().getBoundingClientRect();
+    return {x: bounds.left + bounds.width / 2, y: bounds.top + bounds.height / 2};
+  });
+  const zoom = await page.evaluate(() => window.kompasDebug.map.getZoom());
+  const touch = (cdp, type, points) =>
+    cdp.send('Input.dispatchTouchEvent', {
+      type,
+      touchPoints: points.map(({x, y}, index) => ({x, y, id: index + 1}))
+    });
+  const cdp = await context.newCDPSession(page);
+  await touch(cdp, 'touchStart', [
+    {x: center.x - 25, y: center.y},
+    {x: center.x + 25, y: center.y}
+  ]);
+  for (const distance of [45, 75, 100]) {
+    await touch(cdp, 'touchMove', [
+      {x: center.x - distance, y: center.y},
+      {x: center.x + distance, y: center.y}
+    ]);
+    await page.waitForTimeout(TOUCH_DRAG_STEP_MILLISECONDS);
+  }
+  await touch(cdp, 'touchEnd', []);
+  await expect.poll(() => page.evaluate(() => window.kompasDebug.map.getZoom())).toBeGreaterThan(zoom + 0.2);
+  await expectToHold(
+    async () => expect(await page.locator('#place-card').isHidden()).toBe(true),
+    TAP_ACTION_WINDOW_MILLISECONDS
+  );
+});
+
+// Old case 4818 and the bottom-left half of 587: the control corners and their hit targets belong to the running map.
+test('full app map controls stay in the bottom-left under covering panels', {
+  tag: ['@mobile-only', '@phone']
+}, async ({page}) => {
+  await page.route('**/data/places.geojson', route => route.fulfill({json: nearbyPlaces}));
+  await ready(page);
+  await settled(page);
+  await page.evaluate(() => window.kompasDebug.map.jumpTo({center: [19.26, 42.44], zoom: 16}));
+  await mapIdle(page);
+  await assertMapFillsViewport(page);
+  await assertScaleBarInBottomLeft(page);
+  await assertNoOverlapAtScaleBar(page);
+  await expectCreditBelowScaleBar(page);
+  const initial = await mapCornerBoxes(page);
+
+  await openMenu(page);
+  expectSameMapCornerBoxes(await mapCornerBoxes(page), initial, 'open dock');
+  expectMapCornerHits(await mapCornerHits(page), {scale: 'isDock', credit: 'isDock'});
+  await page.locator('#dock-main .result', {hasText: 'Nearby place 0'}).click();
+  await expect(page.locator('#place-card')).toBeVisible();
+  await settled(page);
+  expectSameMapCornerBoxes(await mapCornerBoxes(page), initial, 'card beside the dock');
+  await closeMenu(page);
+  // On a phone, closing the dock with a list card open keeps the search view and its card above the map.
+  await expect(page.locator('body')).toHaveAttribute('data-view', 'search');
+  expectSameMapCornerBoxes(await mapCornerBoxes(page), initial, 'card over the search view');
+  expectMapCornerHits(await mapCornerHits(page), {scale: 'isControl', credit: 'isControl'});
+  await closeCard(page);
+  await expect(page.locator('#place-card')).toBeHidden();
+  await closeMenu(page);
+  await expect(page.locator('body')).toHaveAttribute('data-view', 'closed');
+  expectSameMapCornerBoxes(await mapCornerBoxes(page), initial, 'bare map');
+});
+
+// Old case 337's keyboard/camera half: the point must stay above the card once the real visual viewport settles.
+test('full app phone search keeps the chosen point above the card after the keyboard settles', {
+  tag: '@phone'
+}, async ({page}) => {
+  await page.route('**/data/places.geojson', route => route.fulfill({json: nearbyPlaces}));
+  await page.setViewportSize({width: 412, height: 840});
+  await ready(page);
+  await page.locator('#search').click();
+  await page.locator('.result', {hasText: 'Nearby place 0'}).click();
+  await page.locator('#search').fill('Nearby place 0');
+  await settled(page);
+  await simulateKeyboard(page, 840);
+  await expect
+    .poll(async () => {
+      const point = await pointOnMap(page, nearbyPlaces.features[0].geometry.coordinates);
+      const card = await page.locator('#place-card').boundingBox();
+      return point.y < card.y - 8;
+    })
+    .toBe(true);
+});
+
+// Old case 2155's production dispatcher: the harness mirrors this order, but only app.js can prove focus and state
+// change together through the real card, query and dock.
+test('full app Escape follows the card, results and dock dispatch order', {tag: '@desktop'}, async ({page}) => {
+  await page.route('**/data/places.geojson', route => route.fulfill({json: nearbyPlaces}));
+  await ready(page);
+  await openMenu(page);
+  await page.locator('#dock-main .result', {hasText: 'Nearby place 0'}).click();
+  await expect(page.locator('#place-card')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#place-card')).toBeHidden();
+
+  await page.locator('#search').fill('Nearby place');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#search')).toHaveValue('');
+  await expect(page.locator('#search')).toBeFocused();
+  await expect(page.locator('#results')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#results')).toBeHidden();
+
+  await page.locator('#menu-toggle').click();
+  await expect(page.locator('body')).toHaveAttribute('data-view', 'dock');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('body')).toHaveAttribute('data-view', 'closed');
+  await expect(page.locator('#menu-toggle')).toBeFocused();
+});
+
+// Old phone strip case: app.js supplies the category and query text; the harness only checks its own label callback.
+test('full app phone results strip names the active category and query', {tag: ['@phone', '@phone-only']}, async ({page}) => {
+  await page.route('**/data/places.geojson', route => route.fulfill({json: nearbyPlaces}));
+  await page.setViewportSize({width: 412, height: 840});
+  await ready(page);
+  await page.locator('#search').click();
+  await page.locator('#categories').getByRole('button', {name: 'Eat & drink', exact: true}).click();
+  await page.locator('#search').fill('Nearby place 1');
+  await page.locator('.result', {hasText: 'Nearby place 1'}).click();
+  await cardSettled(page, 'peek');
+  await page.locator('#card-handle').click();
+  await cardSettled(page, 'full');
+  await expect(page.locator('#results-strip-label')).toHaveText('Eat & drink · “Nearby place 1”');
+});
