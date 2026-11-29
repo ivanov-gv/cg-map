@@ -49,14 +49,3 @@ caught, and show that a remaining test fails on it. Write the proof in the PR. N
 
 The compliance review asks the five questions for every test a change adds and names the multiplication it finds. A PR
 that adds browser tests states how many runs they add across all projects.
-
-## Browser test timing reference
-
-Measured 2026-11-07 to 2026-11-08. All three suites in sequence, one worker, software rendering: about 25.5 minutes;
-half of that repeats tests on the phone layout. With `E2E_WORKERS=6 E2E_ANGLE=gl-egl` on a 16-thread machine with an
-integrated AMD GPU: 6.7 minutes, no failures or retries. On viewer tests, the GPU alone saves about 15%; extra workers
-do most of the rest. All three suites with that configuration on 2026-11-07: 5.8 minutes (web 3.0, editor 2.5).
-
-GitHub's standard runners have no GPU and few CPUs. Web and editor browser CI jobs use 2 workers; the editor suite runs
-as 6 parallel jobs to stay under the 7-minute CI job limit
-([ADR 0006](../decisions/0006-ci-time-limits-and-tests-before-merge.md)).

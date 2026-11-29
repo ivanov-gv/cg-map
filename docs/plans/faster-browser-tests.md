@@ -25,8 +25,12 @@ through the real importer.
 
 - 2026-11-08: Editor CI jobs now selected by change (as web's are); `poi-desktop` split into two jobs; fixed waits in
   web replaced with `expectToHold`/`expectCameraToHold` and `mapIdle` (six intentional waits remain); editor update
-  takeover diagnosed and fixed; POI-visibility threshold logic moved to map-core unit tests. (#26)
+  takeover diagnosed and fixed; POI-visibility threshold logic moved to map-core unit tests. All three suites with
+  `E2E_WORKERS=6 E2E_ANGLE=gl-egl` on a 16-thread machine with an integrated AMD GPU: 5.8 minutes total (web 3.0, editor
+  2.5). (#26)
 - 2026-11-07: CI job time limits added (ADR 0006); editor suite split into 6 jobs; web and editor browser jobs set to 2
   workers; local GPU rendering enabled where available; `@phone` tag introduced to gate phone-layout runs on PRs;
-  browser CI image published. (#20)
+  browser CI image published. Measured: all three suites, one worker, software rendering: about 25.5 minutes (half
+  repeats on phone layout). With `E2E_WORKERS=6 E2E_ANGLE=gl-egl` on the same machine: 6.7 minutes; GPU alone saves
+  about 15%, workers do most of the rest. GitHub's standard runners have no GPU and few CPUs. (#20)
 - 2026-11-06: Plan created. (#19)
