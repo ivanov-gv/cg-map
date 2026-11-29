@@ -212,7 +212,7 @@ test.describe('offline-first install', () => {
     expect(operations[0].after.properties.name).toBe('Added offline');
   });
 
-  test('a new release waits for a click, then replaces the page without downloading the map again', async ({page}) => {
+  test('a new release waits for a click, then replaces the map and its caches', async ({page}) => {
     await openUntilOffline(page, server);
     publishNewRelease(server, 'second-release');
     server.requests.length = 0;
@@ -233,18 +233,43 @@ test.describe('offline-first install', () => {
     await expect(page.locator('#offline-status')).toContainText(readyMessage);
     await expect.poll(() => renderedBasemapFeatures(page)).toBeGreaterThan(0);
 
+    const previousArchiveCache = (await editorCaches(page)).find(name => name.startsWith('editor-archive-'));
+    publishNewRelease(server, 'third-release');
+    publishNewMap(server);
+    await page.reload();
+    await openPanel(page, 'Layers');
+    await expect(page.locator('#update-app')).toBeVisible({timeout: 60000});
+    await openPanel(page, 'Layers');
+    await page.locator('#update-app').click();
+    await expect(page).toHaveTitle('Kompas · layer editor third-release');
+    await expect(page.locator('#offline-status')).toContainText(readyMessage);
+    await expect.poll(() => editorCaches(page).then(names => names.length)).toBe(2);
+    const cacheNames = await editorCaches(page);
+    expect(cacheNames.some(name => isShellCacheOf(name, 'third-release'))).toBe(true);
+    expect(cacheNames).not.toContain(previousArchiveCache);
+
     await server.stop();
     await page.reload();
-    await expect(page).toHaveTitle('Kompas · layer editor second-release');
+    await expect(page).toHaveTitle('Kompas · layer editor third-release');
     await expectBrowse(page);
+    await expect.poll(() => renderedBasemapFeatures(page)).toBeGreaterThan(0);
+    await expect(page.locator('#error')).toBeHidden();
   });
 
-  test('an open edit blocks the update', async ({page}) => {
+  test('unfinished work blocks the update until it is saved or undone', async ({page}) => {
+    await page.addInitScript(() => {
+      const realSetItem = Storage.prototype.setItem;
+      Storage.prototype.setItem = function (key, value) {
+        if (window.isStorageFull) throw new Error('quota exceeded');
+        return realSetItem.call(this, key, value);
+      };
+    });
     await openUntilOffline(page, server);
     publishNewRelease(server, 'second-release');
     await page.reload();
     await openPanel(page, 'Layers');
     await expect(page.locator('#update-app')).toBeVisible({timeout: 60000});
+
     await openPanel(page, 'Layers');
     await layerButton(page, 'places.geojson').click();
     await expect(page.locator('#status')).toContainText('editable');
@@ -253,10 +278,37 @@ test.describe('offline-first install', () => {
     await expect(page.locator('#update-app')).toBeDisabled();
     await page.locator('#mode-cancel').click();
     await expect(page.locator('#update-app')).toBeEnabled();
+
+    await page.evaluate(() => {
+      window.isStorageFull = true;
+    });
+    await openPanel(page, 'Tools');
+    await drawChoice(page).click();
+    const center = await page.evaluate(() => {
+      const bounds = window.editorDebug.map.getCanvas().getBoundingClientRect();
+      return {x: bounds.left + bounds.width / 2, y: bounds.top + bounds.height / 2};
+    });
+    await page.mouse.click(center.x, center.y);
+    await page.locator('[name="name"]').fill('Only in memory');
+    await page.locator('[name="category"]').selectOption('food');
+    await page.locator('[data-list-for="kind"]').selectOption('cafe');
+    await page.locator('[name="visibilityLevel"]').selectOption('4');
+    await page.locator('#apply-edit').click();
+    await expect(page.locator('#error')).toContainText('Draft not saved');
+    await expect(page.locator('#update-app')).toBeDisabled();
+    await openPanel(page, 'Layers');
+    await expect(page.locator('#update-hint')).toBeVisible();
+    await page.evaluate(() => {
+      window.isStorageFull = false;
+    });
+    await openPanel(page, 'Tools');
+    await page.locator('#undo').click();
+    await expect(page.locator('#update-app')).toBeEnabled();
   });
 
-  test('a tampered update is refused, and the working copy keeps working offline', async ({page}) => {
+  test('a tampered or corrupt update is refused, and the working copy keeps working', async ({page}) => {
     await openUntilOffline(page, server);
+    const cachesBefore = await editorCaches(page);
     publishNewRelease(server, 'second-release');
     server.overrides.set('app.js', Buffer.from('// tampered'));
     await page.reload();
@@ -264,40 +316,11 @@ test.describe('offline-first install', () => {
       timeout: 60000
     });
     await expect(page.locator('#update-app')).toHaveAttribute('hidden', '');
-    await server.stop();
-    await page.reload();
-    await expectBrowse(page);
     await expect(page).toHaveTitle('Kompas · layer editor');
-  });
 
-  test('an update removes the old release, and a new map replaces the old one and works offline', async ({page}) => {
-    await openUntilOffline(page, server);
-    const [previousArchiveCache] = (await editorCaches(page)).filter(name => name.startsWith('editor-archive-'));
-    publishNewRelease(server, 'second-release');
-    publishNewMap(server);
-    await page.reload();
-    await openPanel(page, 'Layers');
-    await expect(page.locator('#update-app')).toBeVisible({timeout: 60000});
-    await openPanel(page, 'Layers');
-    await page.locator('#update-app').click();
-    await expect(page).toHaveTitle('Kompas · layer editor second-release');
-    await expect(page.locator('#offline-status')).toContainText(readyMessage);
-    await expect.poll(() => editorCaches(page).then(names => names.length)).toBe(2);
-    const cacheNames = await editorCaches(page);
-    expect(cacheNames.some(name => isShellCacheOf(name, 'second-release'))).toBe(true);
-    expect(cacheNames).not.toContain(previousArchiveCache);
-
-    await server.stop();
-    await page.reload();
-    await expectBrowse(page);
-    await expect.poll(() => renderedBasemapFeatures(page)).toBeGreaterThan(0);
-    await expect(page.locator('#error')).toBeHidden();
-  });
-
-  test('a corrupt new map is refused, and the old map keeps working offline', async ({page}) => {
-    await openUntilOffline(page, server);
-    const cachesBefore = await editorCaches(page);
-    publishNewRelease(server, 'second-release');
+    // A different broken release must not replace the working copy either.
+    server.overrides.clear();
+    publishNewRelease(server, 'third-release');
     publishNewMap(server, Buffer.from('corrupt archive'));
     await page.reload();
     await expect(page.locator('#offline-status')).toHaveText('The update failed. This version keeps working.', {
@@ -306,10 +329,12 @@ test.describe('offline-first install', () => {
     await expect.poll(() => editorCaches(page).then(names => names.includes(cachesBefore[0]))).toBe(true);
     const cachesAfter = await editorCaches(page);
     for (const name of cachesBefore) expect(cachesAfter).toContain(name);
-    expect(cachesAfter.some(name => isShellCacheOf(name, 'second-release'))).toBe(false);
+    expect(cachesAfter.some(name => isShellCacheOf(name, 'third-release'))).toBe(false);
+
     await server.stop();
     await page.reload();
     await expectBrowse(page);
+    await expect(page).toHaveTitle('Kompas · layer editor');
     await expect.poll(() => renderedBasemapFeatures(page)).toBeGreaterThan(0);
   });
 
@@ -431,50 +456,6 @@ test.describe('offline-first install', () => {
         {timeout: 30000}
       )
       .toBe('Kompas · layer editor second-release');
-  });
-
-  test('edits that could not be saved block the update', async ({page}) => {
-    await page.addInitScript(() => {
-      const realSetItem = Storage.prototype.setItem;
-      Storage.prototype.setItem = function (key, value) {
-        if (window.isStorageFull) throw new Error('quota exceeded');
-        return realSetItem.call(this, key, value);
-      };
-    });
-    await openUntilOffline(page, server);
-    publishNewRelease(server, 'second-release');
-    await page.reload();
-    await openPanel(page, 'Layers');
-    await expect(page.locator('#update-app')).toBeVisible({timeout: 60000});
-    await openPanel(page, 'Layers');
-    await layerButton(page, 'places.geojson').click();
-    await expect(page.locator('#status')).toContainText('editable');
-    await page.evaluate(() => {
-      window.isStorageFull = true;
-    });
-    await openPanel(page, 'Tools');
-    await drawChoice(page).click();
-    const center = await page.evaluate(() => {
-      const bounds = window.editorDebug.map.getCanvas().getBoundingClientRect();
-      return {x: bounds.left + bounds.width / 2, y: bounds.top + bounds.height / 2};
-    });
-    await page.mouse.click(center.x, center.y);
-    await page.locator('[name="name"]').fill('Only in memory');
-    await page.locator('[name="category"]').selectOption('food');
-    await page.locator('[data-list-for="kind"]').selectOption('cafe');
-    await page.locator('[name="visibilityLevel"]').selectOption('4');
-    await page.locator('#apply-edit').click();
-    await expect(page.locator('#error')).toContainText('Draft not saved');
-    await expect(page.locator('#update-app')).toBeDisabled();
-    await openPanel(page, 'Layers');
-    await expect(page.locator('#update-hint')).toBeVisible();
-
-    await page.evaluate(() => {
-      window.isStorageFull = false;
-    });
-    await openPanel(page, 'Tools');
-    await page.locator('#undo').click();
-    await expect(page.locator('#update-app')).toBeEnabled();
   });
 
   test('a failed first save says so, and the editor still opens', async ({page}) => {
