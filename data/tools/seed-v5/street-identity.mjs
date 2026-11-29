@@ -1,6 +1,6 @@
 // The one identity rule for a street seeded from today's connected, same-named road ways. The roads and buildings
 // seeders both convert the group's lowest way ID with it, so their street link and street object name one object.
-// The roads seeder lives on an unmerged branch at this point; it should import this module instead of keeping a copy.
+// roads-shared.mjs re-exports this function for the roads seeder; no second namespace or hash lives there.
 import {Buffer} from 'node:buffer';
 import {createHash} from 'node:crypto';
 

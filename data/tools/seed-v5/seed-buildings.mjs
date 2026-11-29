@@ -8,6 +8,7 @@ import {contractsDirectoryFrom} from '../contracts.mjs';
 import {entranceBearing} from '../building-entrances.mjs';
 import {serializeSourceCollection} from '../source-json.mjs';
 import {
+  contractRuleLocation,
   distanceToOutlineMetres,
   isAllowedValue,
   loadBuildingRules,
@@ -49,9 +50,56 @@ function displayName(properties) {
   return properties.name ?? properties['addr:housenumber'] ?? properties.entityId ?? 'unnamed';
 }
 
-function recordUnconverted(report, type, properties, reason) {
-  report.unconverted.push({type, entityId: properties.entityId ?? null, name: displayName(properties), reason});
+function recordUnconverted(report, type, properties, reason, contractRule) {
+  const item = {type, entityId: properties.entityId ?? null, name: displayName(properties), reason};
+  if (contractRule) item.contractRule = contractRule;
+  report.unconverted.push(item);
   report.unconvertedByReason[reason] = (report.unconvertedByReason[reason] ?? 0) + 1;
+}
+
+// A source object that does not keep its own same-shaped feature is named here: its entity ID, where its facts went and
+// why it has no separate output. A converted building or entrance keeps its ID, so it needs no entry.
+function recordAccounting(report, type, properties, outcome, into, reason, contractRule) {
+  const entry = {
+    type,
+    entityId: properties.entityId ?? null,
+    name: displayName(properties),
+    outcome,
+    reason
+  };
+  if (into !== undefined) entry.into = into;
+  if (contractRule) entry.contractRule = contractRule;
+  report.inputAccounting.entries.push(entry);
+}
+
+// An omitted building has no output for its labels or self-POIs to join, so the reason is kept for their accounting.
+function omitBuilding(report, omittedReasons, properties, reason, contractRule) {
+  recordUnconverted(report, 'building', properties, reason, contractRule);
+  recordAccounting(report, 'building', properties, 'omitted', [], reason, contractRule);
+  omittedReasons.set(properties.entityId, reason);
+}
+
+function recordLabelMerge(report, label, buildingId, result, accountedLabels) {
+  const stored = result.stored.length > 0;
+  const storedReason = stored ? `stored ${result.stored.join(', ')} on building ${buildingId}`
+    : 'no label fact was stored';
+  const reason = result.refusals.length ? `${storedReason}; ${result.refusals.join('; ')}` : storedReason;
+  recordAccounting(report, 'label', label.properties ?? {}, stored ? 'merged' : 'omitted',
+    stored ? [buildingId] : [], reason);
+  accountedLabels.add(label);
+}
+
+function recordPoiMerge(report, place, buildingId, result, accountedPlaces) {
+  recordAccounting(report, 'poi', place.properties ?? {}, result.stored ? 'merged' : 'omitted',
+    result.stored ? [buildingId] : [],
+    result.stored ? `${result.reason} ${buildingId}` : result.reason);
+  accountedPlaces.add(place);
+}
+
+function omittedTargetReason(omittedReasons, targetId) {
+  const buildingReason = omittedReasons.get(targetId);
+  return buildingReason ? `building ${targetId} was not converted: ${buildingReason}`
+    : 'no convertible building in buildings.geojson';
 }
 
 function recordDropped(report, field) {
@@ -95,11 +143,21 @@ function withStreetLink(target, source, roadIds, report) {
   if (members !== undefined) recordDropped(report, 'addr:streetEntityIds');
 }
 
-function labelIndex(labels) {
+function labelIndex(labels, report, accountedLabels) {
   const byBuilding = new Map();
   for (const label of labels) {
-    const buildingId = label.properties?.entityId;
-    if (buildingId === undefined || byBuilding.has(buildingId)) continue;
+    const properties = label.properties ?? {};
+    const buildingId = properties.entityId;
+    if (buildingId === undefined) {
+      recordAccounting(report, 'label', properties, 'omitted', [], 'label has no entityId');
+      accountedLabels.add(label);
+      continue;
+    }
+    if (byBuilding.has(buildingId)) {
+      recordAccounting(report, 'label', properties, 'omitted', [], 'another label already names this building');
+      accountedLabels.add(label);
+      continue;
+    }
     byBuilding.set(buildingId, label);
   }
   return byBuilding;
@@ -115,13 +173,26 @@ function entranceBearingIndex(labels) {
   return byEntrance;
 }
 
-function poiIndex(places, report) {
+function poiIndex(places, report, accountedPlaces) {
   const byBuilding = new Map();
   for (const place of places) {
     const properties = place.properties ?? {};
-    if (properties.entityId !== properties.buildingEntityId) continue;
+    if (properties.entityId === undefined) {
+      recordAccounting(report, 'poi', properties, 'omitted', [], 'POI has no entityId');
+      accountedPlaces.add(place);
+      continue;
+    }
+    if (properties.entityId !== properties.buildingEntityId) {
+      recordAccounting(report, 'poi', properties, 'omitted', [],
+        `not a self-POI; buildingEntityId is ${properties.buildingEntityId ?? 'absent'}`);
+      accountedPlaces.add(place);
+      continue;
+    }
     if (byBuilding.has(properties.entityId)) {
-      recordUnconverted(report, 'poi', properties, 'more than one place claims this building identity');
+      const reason = 'more than one place claims this building identity';
+      recordUnconverted(report, 'poi', properties, reason);
+      recordAccounting(report, 'poi', properties, 'omitted', [], reason);
+      accountedPlaces.add(place);
       continue;
     }
     byBuilding.set(properties.entityId, place);
@@ -130,37 +201,49 @@ function poiIndex(places, report) {
 }
 
 function mergeLabel(target, sourceBuilding, label, rings, rules, report) {
-  if (!label) return;
+  if (!label) return undefined;
+  const stored = [];
+  const refusals = [];
   const point = label.geometry?.coordinates;
   if (isAllowedValue(point, rules.properties.labelPoint) && pointInsideRings(point, rings)) {
     target.properties.labelPoint = point;
+    stored.push('labelPoint');
   } else {
-    recordUnconverted(report, 'building', sourceBuilding.properties, 'labelPoint lies outside the footprint');
+    const reason = 'labelPoint lies outside the footprint';
+    refusals.push(reason);
+    recordUnconverted(report, 'building', sourceBuilding.properties, reason);
   }
   const number = label.properties['addr:housenumber'];
-  if (number === undefined) return;
-  if (target.properties.nohousenumber !== undefined) {
-    recordUnconverted(report, 'building', sourceBuilding.properties, 'label number conflicts with nohousenumber');
-    return;
+  if (number !== undefined) {
+    if (target.properties.nohousenumber !== undefined) {
+      const reason = 'label number conflicts with nohousenumber';
+      refusals.push(reason);
+      recordUnconverted(report, 'building', sourceBuilding.properties, reason);
+    } else if (!isAllowedValue(number, rules.properties['addr:housenumber'])) {
+      const reason = 'label house number is not a version-5 value';
+      refusals.push(reason);
+      recordUnconverted(report, 'building', sourceBuilding.properties, reason);
+    } else {
+      target.properties['addr:housenumber'] = number;
+      stored.push('addr:housenumber');
+      recordDropped(report, 'address_sources');
+    }
   }
-  if (!isAllowedValue(number, rules.properties['addr:housenumber'])) {
-    recordUnconverted(report, 'building', sourceBuilding.properties, 'label house number is not a version-5 value');
-    return;
-  }
-  target.properties['addr:housenumber'] = number;
-  recordDropped(report, 'address_sources');
+  return {stored, refusals};
 }
 
 function mergePoi(target, place, rings, rules, report) {
   const properties = place?.properties ?? {};
   if (!rules.properties.poiKind.enum.includes(properties.kind)) {
-    recordUnconverted(report, 'poi', properties, 'poiKind is not in the version-5 vocabulary');
-    return;
+    const reason = 'poiKind is not in the version-5 vocabulary';
+    recordUnconverted(report, 'poi', properties, reason);
+    return {stored: false, reason};
   }
   const point = place.geometry?.coordinates;
   if (!isAllowedValue(point, rules.properties.iconPoint) || !pointInsideRings(point, rings)) {
-    recordUnconverted(report, 'poi', properties, 'iconPoint lies outside the building');
-    return;
+    const reason = 'iconPoint lies outside the building';
+    recordUnconverted(report, 'poi', properties, reason);
+    return {stored: false, reason};
   }
   copyFields(target.properties, properties, businessFields, rules, report, 'poi');
   target.properties.poiKind = properties.kind;
@@ -172,10 +255,12 @@ function mergePoi(target, place, rings, rules, report) {
     name: properties.name ?? null,
     source: properties.source ?? null
   };
+  return {stored: true, reason: 'stored business tags and iconPoint on its building'};
 }
 
 function seedBuildingFeatures(sources, context) {
-  const {rules, roadIds, labels, pois, report} = context;
+  const {rules, roadIds, labels, pois, report, contractsDirectory, accountedLabels, accountedPlaces,
+    omittedBuildingReasons} = context;
   const features = [];
   for (const source of sources.buildings.features) {
     const properties = source?.properties ?? {};
@@ -198,17 +283,22 @@ function seedBuildingFeatures(sources, context) {
       }
     }
     if (rings.length === 0) {
-      recordUnconverted(report, 'building', properties, 'no polygon in buildings.geojson');
+      omitBuilding(report, omittedBuildingReasons, properties, 'no polygon in buildings.geojson');
       continue;
     }
     if (!isAllowedValue(properties.building, rules.properties.building)) {
-      recordUnconverted(report, 'building', properties, 'building kind is not in the version-5 vocabulary');
+      const reason = 'building kind is not in the version-5 vocabulary';
+      omitBuilding(report, omittedBuildingReasons, properties, reason,
+        contractRuleLocation(contractsDirectory, 'building'));
       continue;
     }
     target.properties.building = properties.building;
     withStreetLink(target, properties, roadIds, report);
-    mergeLabel(target, source, labels.get(properties.entityId), rings, rules, report);
-    if (place) mergePoi(target, place, rings, rules, report);
+    const label = labels.get(properties.entityId);
+    const labelResult = mergeLabel(target, source, label, rings, rules, report);
+    if (label && labelResult) recordLabelMerge(report, label, properties.entityId, labelResult, accountedLabels);
+    if (place) recordPoiMerge(report, place, properties.entityId, mergePoi(target, place, rings, rules, report),
+      accountedPlaces);
     features.push(target);
   }
   return features;
@@ -223,11 +313,15 @@ function seedEntranceFeatures(sources, context) {
     const rings = polygonRings(building?.geometry);
     const point = source.geometry?.coordinates;
     if (rings.length === 0) {
-      recordUnconverted(report, 'entrance', properties, 'buildingEntityId has no building in buildings.geojson');
+      const reason = 'buildingEntityId has no building in buildings.geojson';
+      recordUnconverted(report, 'entrance', properties, reason);
+      recordAccounting(report, 'entrance', properties, 'omitted', [], reason);
       continue;
     }
     if (distanceToOutlineMetres(point, rings) > 1) {
-      recordUnconverted(report, 'entrance', properties, 'entrance is not on its building outline');
+      const reason = 'entrance is not on its building outline';
+      recordUnconverted(report, 'entrance', properties, reason);
+      recordAccounting(report, 'entrance', properties, 'omitted', [], reason);
       continue;
     }
     const target = {
@@ -254,7 +348,9 @@ function seedEntranceFeatures(sources, context) {
       }
     }
     if (!isAllowedValue(bearing, rules.properties.labelBearing) || Number.isNaN(bearing)) {
-      recordUnconverted(report, 'entrance', properties, 'no valid labelBearing from labels or today\'s build');
+      const reason = 'no valid labelBearing from labels or today\'s build';
+      recordUnconverted(report, 'entrance', properties, reason);
+      recordAccounting(report, 'entrance', properties, 'omitted', [], reason);
       continue;
     }
     if (storedBearing === undefined) report.bearingsFromBuild.push(properties.entityId);
@@ -277,6 +373,7 @@ function emptyReport(sources) {
     },
     outputs: {byKind: {building: 0, entrance: 0}, buildingsWithLabels: 0, buildingsWithNumbers: 0,
       buildingsWithBusinessTags: 0},
+    inputAccounting: {entries: [], counts: {}, balanced: false},
     unconverted: [],
     unconvertedByReason: {},
     droppedFields: {},
@@ -297,6 +394,30 @@ function finishReport(report, features) {
   return report;
 }
 
+// A source object is either a same-ID output or a named entry explaining where its facts went and why it has no
+// separate feature. The equality below is what makes the report complete rather than a collection of anecdotes.
+function finishInputAccounting(report, features) {
+  const outputIds = {
+    buildings: new Set(features.filter(feature => feature.properties.kind === 'building')
+      .map(feature => feature.properties.entityId)),
+    entrances: new Set(features.filter(feature => feature.properties.kind === 'entrance')
+      .map(feature => feature.properties.entityId))
+  };
+  const counts = {};
+  let balanced = true;
+  for (const [inputName, entryType] of [['buildings', 'building'], ['entrances', 'entrance'],
+    ['labels', 'label'], ['places', 'poi']]) {
+    const inputs = report.inputs[inputName];
+    const sameIdOutput = outputIds[inputName]?.size ?? 0;
+    const accounted = report.inputAccounting.entries.filter(entry => entry.type === entryType).length;
+    counts[inputName] = {inputs, sameIdOutput, accounted};
+    if (inputs !== sameIdOutput + accounted) balanced = false;
+  }
+  report.inputAccounting.counts = counts;
+  report.inputAccounting.balanced = balanced;
+  requireRule(balanced, 'input accounting does not reconcile source objects with outputs and named entries');
+}
+
 // Sources are plain feature collections so the tests can use small fixtures; the CLI reads them from a directory.
 export function seedBuildingsWithReport(sources, {contractsDirectory} = {}) {
   requireRule(contractsDirectory, 'a contracts directory is required');
@@ -306,27 +427,42 @@ export function seedBuildingsWithReport(sources, {contractsDirectory} = {}) {
   }
   const report = emptyReport(sources);
   const labels = sources.labels.features;
+  const accountedLabels = new Set();
+  const accountedPlaces = new Set();
+  const omittedBuildingReasons = new Map();
   const context = {
     rules,
     report,
+    contractsDirectory,
+    accountedLabels,
+    accountedPlaces,
+    omittedBuildingReasons,
     roadIds: buildStreetIds(sources),
-    labels: labelIndex(labels),
+    labels: labelIndex(labels, report, accountedLabels),
     bearings: entranceBearingIndex(labels),
-    pois: poiIndex(sources.places.features, report),
+    pois: poiIndex(sources.places.features, report, accountedPlaces),
     buildings: new Map(sources.buildings.features.map(feature => [feature.properties.entityId, feature]))
   };
   report.inputs.buildingPois = context.pois.size;
   const buildingFeatures = seedBuildingFeatures(sources, context);
   const entranceFeatures = seedEntranceFeatures(sources, context);
-  for (const place of context.pois.values()) {
-    const properties = place.properties;
-    const isReported = report.unconverted.some(item => item.type === 'poi' && item.entityId === properties.entityId);
-    if (!isReported && report.poiProvenance[properties.buildingEntityId] === undefined) {
-      recordUnconverted(report, 'poi', properties, 'no convertible building in buildings.geojson');
-    }
+  for (const label of labels) {
+    if (accountedLabels.has(label)) continue;
+    const reason = omittedTargetReason(omittedBuildingReasons, label.properties?.entityId);
+    recordAccounting(report, 'label', label.properties ?? {}, 'omitted', [], reason);
+    accountedLabels.add(label);
+  }
+  for (const place of sources.places.features) {
+    if (accountedPlaces.has(place)) continue;
+    const properties = place.properties ?? {};
+    const reason = omittedTargetReason(omittedBuildingReasons, properties.buildingEntityId);
+    recordUnconverted(report, 'poi', properties, reason);
+    recordAccounting(report, 'poi', properties, 'omitted', [], reason);
+    accountedPlaces.add(place);
   }
   const features = [...buildingFeatures, ...entranceFeatures];
   finishReport(report, features);
+  finishInputAccounting(report, features);
   const seededRoadStreetIds = sources.seededRoads
     ? new Set(sources.seededRoads.features
       .filter(feature => feature.properties?.kind === 'street')
@@ -430,6 +566,10 @@ function printSummary(buildingsPath, report) {
   console.log(`Output: buildings ${report.outputs.byKind.building} (labels ${report.outputs.buildingsWithLabels},` +
     ` business POIs ${report.outputs.buildingsWithBusinessTags}), entrances ${report.outputs.byKind.entrance}`);
   console.log(`Unconverted ${report.unconverted.length}: ${formatCounts(report.unconvertedByReason)}`);
+  const accountingCounts = Object.entries(report.inputAccounting.counts)
+    .map(([name, count]) => `${name}: ${count.sameIdOutput} same-id + ${count.accounted} named`).join(', ');
+  console.log(`Input accounting: ${report.inputAccounting.entries.length} non-one-to-one inputs,` +
+    ` balanced=${report.inputAccounting.balanced} (${accountingCounts})`);
   console.log(`Bearings from today's build: ${report.bearingsFromBuild.length}`);
   console.log(`Contract validation: ${report.contractValidation.status}` +
     ` (${report.contractValidation.checkedFeatures} features,` +

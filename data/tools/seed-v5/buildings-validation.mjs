@@ -1,5 +1,7 @@
 // Version-5 buildings checks read the pending rule set from the shared contracts. Geometry checks stay here: a stored
 // label or icon point must lie in its building, and an entrance must lie on that building's outline.
+import fs from 'node:fs';
+import path from 'node:path';
 import {readContract} from '../contracts.mjs';
 import {validateSourceEntities} from '../entity-identity.mjs';
 import {isInsideRing} from '../ring-geometry.mjs';
@@ -22,6 +24,24 @@ export function loadBuildingRules(contractsDirectory) {
     requireRule(rules.properties?.[field], `version-5 buildings rules have no ${field} rule`);
   }
   return rules;
+}
+
+// A rejected value names the rule that refuses it, so a reviewer can find the contract line without guessing. The line
+// is read from the selected contracts directory, not copied from an earlier contract revision.
+export function contractRuleLocation(contractsDirectory, field, ruleName = 'enum') {
+  requireRule(contractsDirectory, 'a contracts directory is required for a contract rule location');
+  const filename = 'editor-layers.json';
+  const lines = fs.readFileSync(path.join(contractsDirectory, filename), 'utf8').split(/\r?\n/u);
+  const keyLine = key => line => line.trim().startsWith(`"${key}":`);
+  const versionIndex = lines.findIndex(keyLine('5'));
+  requireRule(versionIndex >= 0, 'editor-layers.json has no version-5 rules');
+  const layerIndex = lines.findIndex((line, index) => index > versionIndex && keyLine('buildings.geojson')(line));
+  requireRule(layerIndex >= 0, 'editor-layers.json has no version-5 buildings rules');
+  const fieldIndex = lines.findIndex((line, index) => index > layerIndex && keyLine(field)(line));
+  requireRule(fieldIndex >= 0, `version-5 buildings rules have no ${field} rule`);
+  const ruleIndex = lines.findIndex((line, index) => index > fieldIndex && keyLine(ruleName)(line));
+  requireRule(ruleIndex >= 0, `${field} has no ${ruleName} rule`);
+  return `${filename}:${ruleIndex + 1}`;
 }
 
 export function polygonRings(geometry) {

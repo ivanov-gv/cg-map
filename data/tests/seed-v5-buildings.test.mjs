@@ -6,7 +6,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {entranceBearing} from '../tools/building-entrances.mjs';
+import * as buildingsValidation from '../tools/seed-v5/buildings-validation.mjs';
 import {validateBuildingFeatures} from '../tools/seed-v5/buildings-validation.mjs';
+import * as roadsShared from '../tools/seed-v5/roads-shared.mjs';
 import {seedBuildingsWithReport} from '../tools/seed-v5/seed-buildings.mjs';
 import {localStreetEntityId} from '../tools/seed-v5/street-identity.mjs';
 
@@ -92,6 +94,80 @@ test('links name the same street object the roads seeder writes and keep source 
   assert.equal(report.streetLinks[localStreetEntityId('way/10')].representativeWayId, 'way/10');
 });
 
+test('roads and buildings seeders share the one street identity function', () => {
+  assert.equal(roadsShared.localStreetEntityId, localStreetEntityId);
+  assert.equal(roadsShared.localStreetEntityId('way/10'), localStreetEntityId('way/10'));
+});
+
+test('input accounting names every source object that has no same-ID output', () => {
+  const {report} = seed();
+  const accounting = report.inputAccounting;
+
+  assert.equal(accounting.balanced, true);
+  assert.deepEqual(accounting.counts, {
+    buildings: {inputs: 6, sameIdOutput: 5, accounted: 1},
+    entrances: {inputs: 3, sameIdOutput: 2, accounted: 1},
+    labels: {inputs: 5, sameIdOutput: 0, accounted: 5},
+    places: {inputs: 4, sameIdOutput: 0, accounted: 4}
+  });
+  assert.equal(accounting.entries.length, 11);
+  assert.ok(accounting.entries.every(entry => entry.entityId && Array.isArray(entry.into) &&
+    entry.outcome && entry.reason));
+
+  const byKey = new Map(accounting.entries.map(entry => [`${entry.type}:${entry.entityId}`, entry]));
+  assert.equal(byKey.get('building:way/4').outcome, 'omitted');
+  assert.equal(byKey.get('building:way/4').contractRule, 'editor-layers.json:1180');
+  assert.equal(byKey.get('entrance:node/23').outcome, 'omitted');
+  assert.deepEqual(byKey.get('label:way/1').into, ['way/1']);
+  assert.equal(byKey.get('label:way/1').outcome, 'merged');
+  assert.match(byKey.get('label:way/3').reason, /labelPoint lies outside/);
+  assert.deepEqual(byKey.get('poi:way/1').into, ['way/1']);
+  assert.equal(byKey.get('poi:way/1').outcome, 'merged');
+  assert.equal(byKey.get('poi:node/30').outcome, 'omitted');
+  assert.match(byKey.get('poi:node/30').reason, /not a self-POI/);
+});
+
+test('duplicate labels and duplicate self-POIs are named, not silently dropped', () => {
+  const sources = fixtureSources();
+  sources.labels.features.push(structuredClone(sources.labels.features[0]));
+  const duplicatePoi = structuredClone(sources.places.features[0]);
+  duplicatePoi.properties.entityVersion = 4;
+  sources.places.features.push(duplicatePoi);
+
+  const {report} = seedBuildingsWithReport(sources, {contractsDirectory});
+
+  assert.equal(report.inputAccounting.balanced, true);
+  assert.ok(report.inputAccounting.entries.some(entry => entry.type === 'label' &&
+    entry.reason === 'another label already names this building'));
+  assert.ok(report.inputAccounting.entries.some(entry => entry.type === 'poi' &&
+    entry.reason === 'more than one place claims this building identity'));
+});
+
+test('a refused building kind cites the rule line in the selected contracts directory', t => {
+  assert.equal(buildingsValidation.contractRuleLocation(contractsDirectory, 'building'), 'editor-layers.json:1180');
+  const grandstandSources = fixtureSources();
+  buildingOf(grandstandSources.buildings.features, 'way/4').properties.entityId = 'way/901257899';
+  const grandstand = seedBuildingsWithReport(grandstandSources, {contractsDirectory}).report;
+  const refused = grandstand.unconverted.find(item => item.entityId === 'way/901257899');
+  const entry = grandstand.inputAccounting.entries.find(item => item.entityId === 'way/901257899');
+  assert.equal(refused.contractRule, 'editor-layers.json:1180');
+  assert.equal(entry.contractRule, 'editor-layers.json:1180');
+
+  const directory = path.join(scratchDirectory, 'buildings-rule-location');
+  fs.mkdirSync(directory, {recursive: true});
+  t.after(() => fs.rmSync(directory, {recursive: true, force: true}));
+  for (const filename of ['editor-layers.json', 'entity-identity.schema.json', 'source-entities.schema.json']) {
+    fs.copyFileSync(path.join(contractsDirectory, filename), path.join(directory, filename));
+  }
+  const layersPath = path.join(directory, 'editor-layers.json');
+  fs.writeFileSync(layersPath, `\n${fs.readFileSync(layersPath, 'utf8')}`);
+  assert.equal(buildingsValidation.contractRuleLocation(directory, 'building'), 'editor-layers.json:1181');
+
+  const shifted = seedBuildingsWithReport(grandstandSources, {contractsDirectory: directory}).report;
+  assert.equal(shifted.inputAccounting.entries.find(item => item.entityId === 'way/901257899').contractRule,
+    'editor-layers.json:1181');
+});
+
 test('a building POI becomes business tags and a stored icon point on one feature', () => {
   const {features, report} = seed();
   const cafe = buildingOf(features, 'way/1');
@@ -143,7 +219,7 @@ test('every unconverted building, entrance and POI is reported by name with a re
   assert.match(reasons.get('building:way/3'), /labelPoint lies outside/);
   assert.match(reasons.get('building:way/6'), /addr:streetEntityId does not name/);
   assert.equal(reasons.get('entrance:node/23'), 'buildingEntityId has no building in buildings.geojson');
-  assert.equal(reasons.get('poi:way/4'), 'no convertible building in buildings.geojson');
+  assert.match(reasons.get('poi:way/4'), /building way\/4 was not converted/);
   assert.equal(reasons.get('poi:way/5'), 'iconPoint lies outside the building');
   assert.ok(report.unconverted.every(item => item.name && item.entityId && item.reason));
   assert.equal(report.unconverted.length, Object.values(report.unconvertedByReason)
