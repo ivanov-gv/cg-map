@@ -16,6 +16,7 @@ import {createElementWithText, elementById} from './shared/dom.js';
 import {EditSession} from './editing/edit-session.js';
 import {availableLayers} from './layers/shared/editor-layers.js';
 import {fieldItemLabel, isReferencedObject, newDeletionMark, newNote} from './editing/field-items.js';
+import {finishedFieldItem, resolvesFieldItem} from './editing/field-resolution.js';
 import {createHandleLayer} from './map-tools/handle-layer.js';
 import {createJointLayer, jointMinZoom} from './layers/shared/joint-layer.js';
 import {InspectorEditing} from './inspector/inspector-editing.js';
@@ -523,7 +524,7 @@ function showSessionChange() {
 
 // After Apply the map shows the result at once, and one tap takes it back.
 function showApplied(message, entry = null) {
-  const resolvedItem = itemResolvedBy(entry, message);
+  const resolvedItem = finishedFieldItem({item: resolvingItem, entry, activeLayerId: activeLayer?.id, message});
   if (resolvedItem) {
     session.removeFieldItem(resolvedItem.id);
     stopResolving();
@@ -538,21 +539,6 @@ function showApplied(message, entry = null) {
   } else if (resolvedItem) {
     showToast('Note resolved', {action: () => whenNoEditIsOpen(restoreItem)});
   }
-}
-
-// Whether the open edit finishes the chosen field item: it changes the object the item names, or on the layer of a sketch
-// it is the new object drawn over it.
-function isResolving({filename, key, feature, isNew}) {
-  if (!resolvingItem || filename === sketchFile || activeLayer?.id !== resolvingItem.layer) return false;
-  const {target} = resolvingItem;
-  if (!target) return isNew;
-  return filename === target.filename && isReferencedObject({key, feature}, target.reference);
-}
-
-// A note can be settled by finding nothing to change. A sketch or a mark needs what it asks for.
-function itemResolvedBy(entry, message) {
-  const isDone = message !== null || resolvingItem?.type === 'note';
-  return isDone && entry && isResolving(entry) ? resolvingItem : null;
 }
 
 // Redrawing closes the inspector, so a typed edit waits for its own decision first.
@@ -885,7 +871,7 @@ function createInspectorEditing() {
     onClosed: clearSelection,
     onMarkedForDeletion: markForDeletion,
     onNoteWanted: leaveNote,
-    isResolving,
+    isResolving: entry => resolvesFieldItem({item: resolvingItem, entry, activeLayerId: activeLayer?.id}),
     showInspector,
     hideInspector,
     releaseInspectorFocus: () => {
