@@ -405,7 +405,6 @@ export function partsById(roads) {
 }
 
 const partsOf = (byId, entityId) => byId.get(entityId) ?? [];
-const firstPartOf = (byId, entityId) => partsOf(byId, entityId)[0];
 const anyPartIs = (byId, entityId, check) => partsOf(byId, entityId).some(check);
 
 export function version5RoadsResultProblem(entries) {
