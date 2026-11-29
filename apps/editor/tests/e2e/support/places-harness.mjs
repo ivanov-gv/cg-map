@@ -1,7 +1,7 @@
 // Installs the places harness on a page served from the editor's own origin. The page never loads app.js: Playwright
 // supplies the document and this module mounts only the places component on a small map, with buildings around it so a
 // place can say which one it is in.
-import {appBaseOf, installHarness, sourceEntriesOfFixture} from './component-harness.mjs';
+import {appBaseOf, installHarness, sourceEntriesOfFixture} from './harness-support.mjs';
 import rules from '../../fixtures/editor-layers.json' with {type: 'json'};
 
 const harnessPageName = 'places-harness.html';

@@ -1,6 +1,6 @@
 // Installs the roads harness on a page served from the editor's own origin, then mounts only its components. The
 // page never loads app.js: Playwright supplies the document and the harness module, and the editor serves its modules.
-import {installHarness, sourceEntriesOfFixture} from './component-harness.mjs';
+import {installHarness, sourceEntriesOfFixture} from './harness-support.mjs';
 import rules from '../../fixtures/editor-layers.json' with {type: 'json'};
 
 const harnessPageName = 'roads-harness.html';

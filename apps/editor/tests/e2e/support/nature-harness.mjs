@@ -1,7 +1,7 @@
 // Installs one of the nature components on a page served from the editor's own origin. The page never loads app.js:
 // Playwright supplies the document and this module mounts green or water, with the fixture city as its context, on a
 // small map and the small DOM those components actually use.
-import {appBaseOf, installHarness, sourceEntriesOfFixture} from './component-harness.mjs';
+import {appBaseOf, installHarness, sourceEntriesOfFixture} from './harness-support.mjs';
 import rules from '../../fixtures/editor-layers.json' with {type: 'json'};
 
 const harnessPageName = 'nature-harness.html';

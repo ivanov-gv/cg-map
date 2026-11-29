@@ -3,7 +3,7 @@
 // source bundle or the basemap archive; the fixture city supplies the sources.
 import {readFile} from 'node:fs/promises';
 import {at, fixtureBundle} from '../fixture-city.mjs';
-import {installHarness, sourceEntriesOfFixture as fixtureSourceEntries} from './component-harness.mjs';
+import {installHarness, sourceEntriesOfFixture as fixtureSourceEntries} from './harness-support.mjs';
 import rules from '../../fixtures/editor-layers.json' with {type: 'json'};
 
 const harnessPageName = 'viewer-harness.html';

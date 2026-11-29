@@ -3,7 +3,7 @@
 import {createHash} from 'node:crypto';
 import {collectionOf} from '../../../src/source-data/source-records.js';
 import {fixtureBundle} from '../fixture-city.mjs';
-import {sourceEntriesOfFixture} from './component-harness.mjs';
+import {sourceEntriesOfFixture} from './harness-support.mjs';
 
 export const overlapCentre = [19.259, 42.441];
 const outsideCentre = [18.5, 43];

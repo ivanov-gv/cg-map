@@ -1,6 +1,6 @@
 // Installs the buildings harness on a page served from the editor's own origin. The page never loads app.js: Playwright
 // supplies the document and this module mounts only the buildings, entrance and place components on a small map.
-import {appBaseOf, installHarness, sourceEntriesOfFixture} from './component-harness.mjs';
+import {appBaseOf, installHarness, sourceEntriesOfFixture} from './harness-support.mjs';
 import rules from '../../fixtures/editor-layers.json' with {type: 'json'};
 
 const harnessPageName = 'buildings-harness.html';
