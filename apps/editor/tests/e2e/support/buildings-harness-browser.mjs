@@ -19,6 +19,7 @@ import {
   registerBehaviors
 } from '__APP_BASE__layers/shared/layer-behaviors.js';
 import {validateLayerRules} from '__APP_BASE__layers/shared/layer-rules.js';
+import {registerVersion5Behaviors} from '__APP_BASE__layers/shared/version5-behaviors.js';
 import {buildingBehaviors} from '__APP_BASE__layers/buildings/layer-buildings.js';
 import {buildingAt, placeBehaviors} from '__APP_BASE__layers/places/layer-places.js';
 import {isPickableEntry, roadsClickTarget} from '__APP_BASE__layers/roads/roads-host.js';
@@ -65,16 +66,17 @@ async function createHarnessMap(appBase) {
   return map;
 }
 
-function createHarnessState({sourceEntries, rulesConfig, map, draft}) {
+function createHarnessState({sourceEntries, rulesConfig, map, draft, bundleVersion = 3}) {
   const sources = new Map(sourceEntries.map(([filename, source]) => [filename, source]));
   const rules = validateLayerRules(rulesConfig, [...sources.keys()]);
   const session = new EditSession(sources);
   if (draft) session.restoreDraft(draft);
-  const activeLayer = availableLayers([...sources.keys()]).find(layer => layer.id === 'buildings');
+  const activeLayer = availableLayers([...sources.keys()], bundleVersion).find(layer => layer.id === 'buildings');
   const state = {
     map,
     sources,
     rules,
+    bundleVersion,
     session,
     activeLayer,
     levels: new Set([-5, -4, -3, -2, -1, 0, 1, 2, 3, 4, 5]),
@@ -97,6 +99,7 @@ function behaviorContextOf(state) {
   return createBehaviorContext({
     session: state.session,
     rules: state.rules,
+    bundleVersion: state.bundleVersion,
     levels: state.levels,
     map: state.map,
     layer: state.activeLayer,
@@ -107,6 +110,8 @@ function behaviorContextOf(state) {
     select: entry => selectObject(state, entry),
     startNew: choice => startNewFeature(state, choice),
     pick: (filename, prompt) => pickObject(state, filename, prompt),
+    pickPoint: prompt =>
+      pickObject(state, null, prompt).then(entry => entry?.feature?.geometry?.coordinates ?? null),
     showPath: (coordinates, colour) => state.overlay.setPath(coordinates, colour)
   });
 }
@@ -119,7 +124,7 @@ function selectObject(state, entry) {
   const feature = entry.feature;
   if (!feature) return false;
   state.editing.close();
-  const behavior = behaviorOf(entry.filename, state.activeLayer.id);
+  const behavior = behaviorOf(entry.filename, state.activeLayer.id, state.bundleVersion);
   element('selection-kind').textContent = behavior.kind(feature);
   element('selection-title').textContent = behavior.title(feature, state.context());
   state.overlay.setSelection(feature.geometry ? feature : null);
@@ -293,9 +298,9 @@ function installMapListeners(state) {
 
 // Mounts the buildings layer as the app registers it: behaviors, a session, the inspector and the map overlays. No
 // app.js, side panel, toolbar or source table: only the elements these modules actually read.
-export async function mountBuildingsHarness({sourceEntries, rulesConfig, appBase, draft}) {
+export async function mountBuildingsHarness({sourceEntries, rulesConfig, appBase, draft, bundleVersion = 3}) {
   const map = await createHarnessMap(appBase);
-  const state = createHarnessState({sourceEntries, rulesConfig, map, draft});
+  const state = createHarnessState({sourceEntries, rulesConfig, map, draft, bundleVersion});
   window.editorDebug = {map};
   state.editing = createEditing(state);
   state.editing.registerActions();
@@ -312,6 +317,7 @@ export async function mountBuildingsHarness({sourceEntries, rulesConfig, appBase
   installMapListeners(state);
   registerBehaviors(buildingBehaviors);
   registerBehaviors(placeBehaviors);
+  registerVersion5Behaviors();
   refreshOverlay(state);
   window.buildingsHarness = {
     clickCount: () => state.clickCount,

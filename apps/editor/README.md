@@ -71,6 +71,12 @@ What the layers do beyond shape and fields:
 - **Buildings** show their entrances and the places inside. Moving one takes its address, entrances and places with it;
   after a corner edit entrances return to the outline. A new entrance goes to the nearest point of the outline and gets
   the next number. Deleting asks whether the places inside move to another building, picked on the map, or go too.
+  Version 5 keeps the entrances in `buildings.geojson`: an entrance is a Point with a required `buildingEntityId`,
+  chosen by picking its building, and is snapped back to the outline when that building moves. A building with entrances
+  cannot be deleted until they are moved or deleted; the refusal names them. Its `labelPoint` and `labelBearing` are
+  stored on the building, and a business also stores `poiKind` and `iconPoint`; no `building-labels.geojson` is written.
+  An address names a street object in `roads.geojson` through the same picker as places: a copied street name or a
+  missing street is refused.
 - **Addresses** take a street from the Roads layer, nearest first. Fill the gaps shows only buildings without a number
   and goes from one to the nearest next.
 - **Places & points** belong to the building they are put on, or stand on their own. Opening hours have an editor for
@@ -239,6 +245,11 @@ measure a phone, or edits and export at these sizes.
 - Version 5 POIs in `places.geojson` are editable: stand-alone POIs, `buildingEntityId` links to buildings, and
   `addr:streetEntityId` links to street objects. `visibilityOverride` is available on any v5 POI to add, change or
   clear; level 1 is allowed only as an override. The preview uses map-core's place visibility rule with the data policy.
+- Version 5 buildings are edited in `buildings.geojson` and previewed through map-core's `buildings` and
+  `building-numbers` layers: house numbers are drawn at the stored `labelPoint`. The stored `labelPoint`, `iconPoint`
+  and `labelBearing` stay on the building; their place tools and guides do not add pickable map objects. The pinned
+  style has no business-icon point layer, so `iconPoint` is inspected and exported but not drawn as an icon. Derived
+  copies such as `osm_id`, `footprintIndex` and `addr:street` are neither shown as v5 fields nor written.
 
 - Version 5 has no live slope preview from ridges. Shades replace ridges and slopes in the model; the shared-derivation
   step of #490 is not part of this reader. `transit-network.json` is read-only, and transit rules wait on #527.

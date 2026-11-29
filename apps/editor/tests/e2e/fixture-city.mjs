@@ -13,6 +13,7 @@ const releasedRules = JSON.parse(readFileSync(new URL('../fixtures/editor-layers
 const pinnedRules = JSON.parse(readFileSync(path.join(pinnedContractsRoot, 'editor-layers.json'), 'utf8'));
 // The fixture keeps the released rules for versions 1-4 and takes version 5 from the exact published contract.
 const rules = {...releasedRules, bundleRules: pinnedRules.bundleRules};
+export const editorRules = rules;
 export const cityCentre = [19.26, 42.44];
 // About 11 m north and 8 m east: close enough that a whole block fits the smallest test window at zoom 18.
 const step = 0.0001;
@@ -376,33 +377,39 @@ function version5Features() {
     'bridges.geojson': released['bridges.geojson'],
     'railways.geojson': released['railways.geojson'],
     'buildings.geojson': [
-      ...released['buildings.geojson'].map(item =>
-        item.properties.entityId === 'way/1'
-          ? {
-              ...item,
-              properties: {
-                ...item.properties,
-                'addr:streetEntityId': 'way/900',
-                'addr:housenumber': '14',
-                'building:levels': '5'
-              }
-            }
-          : item
-      ).map(item => {
-        if (item.properties.entityId !== 'way/1') return item;
+      ...released['buildings.geojson'].map(item => {
         const properties = {...item.properties};
-        delete properties['addr:street'];
+        for (const name of ['osm_id', 'footprintIndex', 'addr:street', 'address_sources']) delete properties[name];
+        if (properties.entityId === 'way/1') {
+          Object.assign(properties, {
+            'addr:streetEntityId': 'way/900',
+            'addr:housenumber': '14',
+            'building:levels': '5',
+            labelPoint: at(-2, 2),
+            labelBearing: 90
+          });
+        }
+        if (properties.entityId === 'way/2') {
+          Object.assign(properties, {
+            name: 'Corner cafe',
+            poiKind: 'cafe',
+            iconPoint: at(2, 2),
+            phone: '+381 20 123 456'
+          });
+        }
         return {...item, properties};
       }),
-      feature('node/10', {kind: 'entrance', entrance: 'main', buildingEntityId: 'way/1'}, point(-2, 1))
-    ],
-    'building-labels.geojson': [
-      ...released['building-labels.geojson'].map(item => {
-        if (item.properties.osm_id !== 'way/1') return item;
-        const properties = {...item.properties, 'addr:streetEntityId': 'way/900'};
-        delete properties['addr:street'];
-        return {...item, properties};
-      })
+      feature(
+        'node/10',
+        {
+          kind: 'entrance',
+          entrance: 'main',
+          ref: '1',
+          buildingEntityId: 'way/1',
+          'addr:streetEntityId': 'way/900'
+        },
+        point(-2, 1)
+      )
     ],
     'places.geojson': [
       feature(

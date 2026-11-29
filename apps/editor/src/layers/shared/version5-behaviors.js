@@ -1,6 +1,7 @@
 // Version 5 keeps the released behavior hooks away from files whose fields have changed, then adds the surface's own
 // behavior. Nothing here invents a stored value: someone draws a shade at its place and picks a river from the file.
 import {riverField} from '../water/river-picker.js';
+import {version5BuildingBehaviors} from '../buildings/version5-buildings.js';
 import {version5PlaceBehaviors} from '../places/layer-places.js';
 import {version5RouteBehaviors} from '../routes/layer-routes.js';
 import {version5RoadBehaviors} from '../roads/version5-roads.js';
@@ -10,12 +11,13 @@ import {
   greenAreaKinds,
   linkedSelection,
   municipalityCompanions,
-  movedStoredValue,
   shadeSeed,
-  storedPositionFeatures,
   surfaceEditProblem,
   surfaceResultProblemForEdits
 } from './surface-edits.js';
+import {storedPositionFeatures, storedPositionTools} from './stored-position-tools.js';
+
+export {storedPositionTools};
 
 export {version5RoadBehaviors};
 
@@ -34,12 +36,6 @@ const version5Files = [
   'transit-network.json'
 ];
 
-const storedTools = {
-  labelPoint: {label: 'Move label point', prompt: 'Where should the label point go?'},
-  labelLine: {label: 'Move label line', prompt: 'Where should the label line go?'},
-  iconPoint: {label: 'Move icon point', prompt: 'Where should the icon point go?'}
-};
-
 // A version 5 filename can also exist in a released bundle. The shared defaults replace every released hook, and the
 // surface below adds only what version 5 means; a new shared hook reaches version 5 without being copied here.
 const neutralBehavior = filename => defaultBehavior(filename, null, 5);
@@ -47,28 +43,6 @@ const neutralBehavior = filename => defaultBehavior(filename, null, 5);
 export const version5Behaviors = Object.fromEntries(
   version5Files.map(filename => [filename, neutralBehavior(filename)])
 );
-
-// A stored position is shown where it is and moved only when someone moves it. A lake POI can place its still unset icon
-// once it has a POI kind; a label line keeps its own points and order, shifting together to the picked place.
-export function storedPositionTools(feature, edit) {
-  // The inspector passes the typed form, but the toolbar also reads these tools from the open feature. Both paths must
-  // see the same current values, so a field chosen in the form offers its tool at once.
-  const current = edit?.typedFeature?.() ?? feature;
-  return Object.entries(storedTools)
-    .filter(([field]) =>
-      current.properties[field] !== undefined ||
-      (field === 'iconPoint' && current.properties.poiKind !== undefined && current.properties.iconPoint === undefined)
-    )
-    .map(([field, {label, prompt}]) => ({
-      label,
-      run: async () => {
-        const coordinate = await edit.context.pickPoint(prompt);
-        if (!coordinate || !edit.isOpen()) return;
-        const current = edit.typedFeature();
-        edit.setProperties({[field]: movedStoredValue(field, current.properties[field], coordinate)});
-      }
-    }));
-}
 
 const surfaceTitle = ({properties}) => properties.name || `${properties.kind ?? 'surface'}`.replaceAll(/[-_]/g, ' ');
 
@@ -180,6 +154,7 @@ export const version5StoredPositions = storedPositionFeatures;
 // The app and the version tests register the same hooks; an earlier bundle must never see them.
 export function registerVersion5Behaviors() {
   registerBehaviors(version5Behaviors, null, 5);
+  registerBehaviors(version5BuildingBehaviors, null, 5);
   registerBehaviors(version5RoadBehaviors, null, 5);
   registerBehaviors(version5PlaceBehaviors, null, 5);
   registerBehaviors(version5RouteBehaviors, null, 5);

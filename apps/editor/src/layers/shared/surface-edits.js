@@ -8,6 +8,15 @@ import {
 } from '../../geometry/geometry-validation.js';
 import {interiorPoint} from '../../geometry/interior-point.js';
 import {changedStretch, followingEdits} from '../../geometry/shared-shapes.js';
+import {resultingEntries as proposedResultingEntries} from './proposed-entries.js';
+import {
+  movedStoredValue,
+  storedPositionFeatures,
+  storedPositionTools,
+  surfaceStoredPositionFields
+} from './stored-position-tools.js';
+
+export {movedStoredValue, storedPositionFeatures, storedPositionTools};
 
 export const greenAreaKinds = [
   'park', 'garden', 'woods', 'meadow', 'grass', 'scrub', 'sports', 'cemetery', 'playground'
@@ -16,7 +25,7 @@ export const frameKinds = ['municipality', 'context', 'sea'];
 export const waterAreaKinds = ['lake', 'reservoir', 'pond', 'basin', 'water'];
 export const waterLineKinds = ['river', 'stream', 'canal', 'ditch', 'drain'];
 const surfaceFile = 'surface.geojson';
-const storedPositionFields = ['labelPoint', 'labelLine', 'iconPoint'];
+const storedPositionFields = surfaceStoredPositionFields;
 const sharedEdgeToleranceMetres = 1;
 
 const polygonsOf = geometry => {
@@ -235,25 +244,7 @@ export function surfaceEditProblem(change, context) {
 
 // The result of the pending edits, without recording them. An open edit is overlaid on what the session already holds.
 export function resultingEntries(change, context, extraEdits = []) {
-  const entries = new Map(
-    context
-      .entriesOf(surfaceFile)
-      .filter(entry => entry.filename === surfaceFile)
-      .map(entry => [entry.key, {...entry}])
-  );
-  for (const edit of [change, ...extraEdits]) {
-    if (!edit || edit.filename && edit.filename !== surfaceFile) continue;
-    if (edit.after === null) entries.delete(edit.key);
-    else {
-      entries.set(edit.key, {
-        filename: surfaceFile,
-        key: edit.key,
-        // The edit carries the whole feature. Merging the old properties on top would keep a value it removed.
-        feature: {...edit.after, properties: {...edit.after.properties}}
-      });
-    }
-  }
-  return [...entries.values()];
+  return proposedResultingEntries(surfaceFile, change, context, extraEdits);
 }
 
 // An edge the reviewed source shared must stay shared by the same features. A one-sided move leaves a gap.
@@ -358,28 +349,4 @@ export function municipalityCompanions({key, feature, before}, context) {
     }
   }
   return [...editsByKey.values()];
-}
-
-// The displayed copies carry no computed position. They are made only from fields the source already stores.
-export function storedPositionFeatures(entries) {
-  return entries.flatMap(({filename, key, feature}) =>
-    storedPositionFields.flatMap(field => {
-      const value = feature.properties[field];
-      const geometry = field === 'labelLine'
-        ? Array.isArray(value) && value.length >= 2 && value.every(isValidCoordinate)
-          ? {type: 'LineString', coordinates: value}
-          : null
-        : isValidCoordinate(value)
-          ? {type: 'Point', coordinates: value}
-          : null;
-      return geometry ? [{type: 'Feature', properties: {field, key, sourceFile: filename}, geometry}] : [];
-    })
-  );
-}
-
-// Moving a stored line shifts its own points; it never takes them from the outline of the object it labels.
-export function movedStoredValue(field, value, coordinate) {
-  if (field !== 'labelLine' || !Array.isArray(value) || value.length === 0) return coordinate;
-  const centre = [0, 1].map(axis => value.reduce((sum, point) => sum + point[axis], 0) / value.length);
-  return value.map(point => point.map((valueAtAxis, axis) => valueAtAxis + coordinate[axis] - centre[axis]));
 }

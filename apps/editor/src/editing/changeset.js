@@ -80,7 +80,7 @@ async function checkOperation(operation, key, sources, rules, levels) {
   const problem = operationProblem(operation, rules, levels);
   requireImportable(!problem, `${filename} ${JSON.stringify(reference)}: ${problem}`);
 }
-function checkProposedResult(session, sources, rules, edits) {
+function checkProposedResult(session, sources, rules, levels, edits) {
   const bundleVersion = rules.bundleVersion ?? 3;
   const proposedStateByFile = new Map();
   const proposedEntries = filename => {
@@ -106,6 +106,7 @@ function checkProposedResult(session, sources, rules, edits) {
   const proposedContext = {
     session,
     rules,
+    levels,
     bundleVersion,
     entriesOf: proposedEntries,
     findEntity: (filename, entityId) => {
@@ -157,7 +158,7 @@ export async function importChangeset(changeset, session, sources, rules, levels
   }
   const edits = operations.map(({filename, after}, index) => ({filename, key: keys[index], after}));
   const bundleVersion = rules.bundleVersion ?? 3;
-  checkProposedResult(session, sources, rules, edits);
+  checkProposedResult(session, sources, rules, levels, edits);
   const filenames = [...sources.keys()];
   const layerIds = [
     ...new Set(operations.flatMap(({filename}) => layerIdsForFile(filename, bundleVersion, filenames)))

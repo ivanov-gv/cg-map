@@ -172,6 +172,14 @@ export function renderPropertyForm(
 function parsedValue(value, propertyRule) {
   if (propertyRule.isLevel || ['integer', 'number'].includes(propertyRule.type)) return Number(value);
   if (propertyRule.type === 'boolean') return value === 'true';
+  if (propertyRule.type === 'position') {
+    try {
+      const position = JSON.parse(value);
+      return Array.isArray(position) ? position : value;
+    } catch {
+      return value;
+    }
+  }
   return value;
 }
 

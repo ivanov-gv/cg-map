@@ -83,6 +83,16 @@ function inspectionLayers() {
     lineLayer('editor-rims', 'canyon-rims.geojson', '#8b8276', 2),
     lineLayer('editor-protected-areas', 'protected-areas.geojson', '#5f8f57', 1.5, [4, 2]),
     {...circleLayer('editor-entrances', 'building-entrances.geojson', '#193f36', 4), minzoom: 16},
+    {
+      ...circleLayer('editor-version5-entrances', 'buildings.geojson', '#193f36', 4),
+      minzoom: 16,
+      filter: [
+        'all',
+        fromFile('buildings.geojson'),
+        ['==', ['geometry-type'], 'Point'],
+        ['==', ['get', 'kind'], 'entrance']
+      ]
+    },
     {...circleLayer('editor-road-nodes', 'road-nodes.geojson', '#8a6d46', 3), minzoom: 15},
     circleLayer('editor-summits', 'summits.geojson', '#8a6d46', 4),
     circleLayer('editor-settlements', 'settlements.geojson', '#304c3e', 4),
