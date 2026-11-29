@@ -7,7 +7,6 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {contractsDirectoryFrom, readContract} from '../contracts.mjs';
 import {validateSourceEntities} from '../entity-identity.mjs';
-import {isInsideRing} from '../ring-geometry.mjs';
 
 const toolDirectory = path.dirname(fileURLToPath(import.meta.url));
 const pythonScript = path.join(toolDirectory, 'shades.py');
@@ -82,83 +81,141 @@ function polygonRings(geometry) {
   return [];
 }
 
-// Return the signed distance in degrees from a point to an edge's line, with its length.
-function signedDistanceDegrees(start, end, point) {
+// Decimal text becomes one integer scale, so outline tests do not inherit binary rounding error.
+function decimalParts(value) {
+  requireCondition(Number.isFinite(value), `coordinate is not finite: ${value}`);
+  const match = /^(-?)(\d+)(?:\.(\d+))?(?:[eE]([+-]?\d+))?$/.exec(String(value));
+  requireCondition(match, `coordinate is not a decimal: ${value}`);
+  const fraction = match[3] ?? '';
+  return {
+    isNegative: match[1] === '-',
+    digits: `${match[2]}${fraction}`,
+    exponent: Number(match[4] ?? 0) - fraction.length,
+  };
+}
+
+function decimalScale(parts) {
+  return parts.reduce((scale, part) => Math.max(scale, -part.exponent), 0);
+}
+
+function integerCoordinate(parts, scale) {
+  const magnitude = BigInt(parts.digits) * 10n ** BigInt(scale + parts.exponent);
+  return parts.isNegative ? -magnitude : magnitude;
+}
+
+function geometryDecimalParts(geometry) {
+  return polygonRings(geometry).flatMap(rings =>
+    rings.flatMap(ring => ring.flatMap(point =>
+      [decimalParts(point[0]), decimalParts(point[1])])));
+}
+
+function integerPoint(point, scale) {
+  return [decimalParts(point[0]), decimalParts(point[1])]
+    .map(parts => integerCoordinate(parts, scale));
+}
+
+function integerPolygons(geometry, scale) {
+  return polygonRings(geometry).map(rings =>
+    rings.map(ring => ring.map(point => integerPoint(point, scale))));
+}
+
+// Return twice the signed triangle area; zero means the point lies on the edge's line.
+function orientation(start, end, point) {
   const longitudeSpan = end[0] - start[0];
   const latitudeSpan = end[1] - start[1];
-  const lengthDegrees = Math.hypot(longitudeSpan, latitudeSpan);
-  if (lengthDegrees === 0) {
-    return {distance: Math.hypot(point[0] - start[0], point[1] - start[1]), lengthDegrees};
-  }
-  const distance = (longitudeSpan * (point[1] - start[1]) -
-    latitudeSpan * (point[0] - start[0])) / lengthDegrees;
-  return {distance, lengthDegrees};
+  return longitudeSpan * (point[1] - start[1]) -
+    latitudeSpan * (point[0] - start[0]);
 }
 
-// Report whether a point lies within tolerance degrees of an edge and between its ends.
-function pointOnEdge(point, start, end, tolerance) {
-  const {distance, lengthDegrees} = signedDistanceDegrees(start, end, point);
-  if (Math.abs(distance) > tolerance) return false;
-  const alongDegreesSquared =
+function squaredLength(start, end) {
+  const longitudeSpan = end[0] - start[0];
+  const latitudeSpan = end[1] - start[1];
+  return longitudeSpan * longitudeSpan + latitudeSpan * latitudeSpan;
+}
+
+// Report whether a point lies exactly on an edge between its ends.
+function pointOnEdge(point, start, end) {
+  const lengthSquared = squaredLength(start, end);
+  // A zero-length closing edge is only the vertex itself, not every collinear point.
+  if (lengthSquared === 0n) return point[0] === start[0] && point[1] === start[1];
+  if (orientation(start, end, point) !== 0n) return false;
+  const along =
     (point[0] - start[0]) * (end[0] - start[0]) +
     (point[1] - start[1]) * (end[1] - start[1]);
-  const isWithinEdgeEnds =
-    alongDegreesSquared >= -tolerance * lengthDegrees &&
-    alongDegreesSquared <= lengthDegrees * (lengthDegrees + tolerance);
-  return isWithinEdgeEnds;
+  return along >= 0n && along <= lengthSquared;
 }
 
-function pointOnRingEdge(point, ring, tolerance) {
+function pointOnRingEdge(point, ring) {
   return ring.some((vertex, index) =>
-    pointOnEdge(point, vertex, ring[(index + 1) % ring.length], tolerance));
+    pointOnEdge(point, vertex, ring[(index + 1) % ring.length]));
+}
+
+// Even-odd ray casting on integer coordinates; true when the point lies inside the closed ring.
+function isInsideIntegerRing([longitude, latitude], ring) {
+  let isInside = false;
+  for (let index = 0, previous = ring.length - 1; index < ring.length; previous = index++) {
+    const [startLongitude, startLatitude] = ring[previous];
+    const [endLongitude, endLatitude] = ring[index];
+    const latitudeSpan = endLatitude - startLatitude;
+    if ((startLatitude > latitude) === (endLatitude > latitude)) continue;
+    const crossingNumerator = startLongitude * latitudeSpan +
+      (latitude - startLatitude) * (endLongitude - startLongitude);
+    const crossedLongitude = longitude * latitudeSpan;
+    const isCrossing = latitudeSpan > 0n
+      ? crossedLongitude < crossingNumerator
+      : crossedLongitude > crossingNumerator;
+    if (isCrossing) isInside = !isInside;
+  }
+  return isInside;
 }
 
 // A point on any ring edge is inside (a shared outline is allowed); a point in a hole is not.
-function pointInsideGreenPolygon(point, rings, tolerance) {
-  if (rings.some(ring => pointOnRingEdge(point, ring, tolerance))) return true;
-  if (!isInsideRing(point, rings[0])) return false;
-  return rings.slice(1).every(hole => !isInsideRing(point, hole));
+function pointInsideGreenPolygon(point, rings) {
+  if (rings.some(ring => pointOnRingEdge(point, ring))) return true;
+  if (!isInsideIntegerRing(point, rings[0])) return false;
+  return rings.slice(1).every(hole => !isInsideIntegerRing(point, hole));
 }
 
-// Return the side of an edge's line as -1, 0 or 1; closeness is measured in degrees.
-function edgeSide(start, end, point, tolerance) {
-  const {distance} = signedDistanceDegrees(start, end, point);
-  if (Math.abs(distance) <= tolerance) return 0;
-  return distance > 0 ? 1 : -1;
+// Return the side of an edge's line as -1, 0 or 1; 0 means the point lies on the line.
+function edgeSide(start, end, point) {
+  const signedArea = orientation(start, end, point);
+  if (signedArea === 0n) return 0;
+  return signedArea > 0n ? 1 : -1;
 }
 
 // Only endpoints strictly on opposite sides count; a shared or touching edge does not cross.
-function edgesCrossProperly(firstStart, firstEnd, secondStart, secondEnd, tolerance) {
+function edgesCrossProperly(firstStart, firstEnd, secondStart, secondEnd) {
   const firstEdgeEndsOnOppositeSides =
-    edgeSide(firstStart, firstEnd, secondStart, tolerance) *
-    edgeSide(firstStart, firstEnd, secondEnd, tolerance) < 0;
+    edgeSide(firstStart, firstEnd, secondStart) *
+    edgeSide(firstStart, firstEnd, secondEnd) < 0;
   const secondEdgeEndsOnOppositeSides =
-    edgeSide(secondStart, secondEnd, firstStart, tolerance) *
-    edgeSide(secondStart, secondEnd, firstEnd, tolerance) < 0;
+    edgeSide(secondStart, secondEnd, firstStart) *
+    edgeSide(secondStart, secondEnd, firstEnd) < 0;
   return firstEdgeEndsOnOppositeSides && secondEdgeEndsOnOppositeSides;
 }
 
-function ringEdgesCross(shadeRing, greenRing, tolerance) {
+function ringEdgesCross(shadeRing, greenRing) {
   for (let shadeIndex = 0; shadeIndex < shadeRing.length - 1; shadeIndex += 1) {
     for (let greenIndex = 0; greenIndex < greenRing.length - 1; greenIndex += 1) {
       if (edgesCrossProperly(shadeRing[shadeIndex], shadeRing[shadeIndex + 1],
-        greenRing[greenIndex], greenRing[greenIndex + 1], tolerance)) return true;
+        greenRing[greenIndex], greenRing[greenIndex + 1])) return true;
     }
   }
   return false;
 }
 
-function ringsCross(shadeRings, greenRings, tolerance) {
+function ringsCross(shadeRings, greenRings) {
   for (const shadeRing of shadeRings) {
     for (const greenRing of greenRings) {
-      if (ringEdgesCross(shadeRing, greenRing, tolerance)) return true;
+      if (ringEdgesCross(shadeRing, greenRing)) return true;
     }
   }
   return false;
 }
 
 function pointInsideShadePolygon(point, rings) {
-  return isInsideRing(point, rings[0]) && rings.slice(1).every(hole => !isInsideRing(point, hole));
+  return isInsideIntegerRing(point, rings[0]) &&
+    rings.slice(1).every(hole => !isInsideIntegerRing(point, hole));
 }
 
 // A shade may touch a hole edge but must not fill a hole in its green area.
@@ -168,30 +225,29 @@ function greenHoleCoveredByShade(greenPolygons, shadePolygons) {
       shadePolygons.some(shade => pointInsideShadePolygon(vertex, shade)))));
 }
 
-// Report whether the shade stays inside its green area: vertices, edges and holes all count.
-function shadeInsideGreenArea(shadeGeometry, greenGeometry, tolerance) {
-  const greenPolygons = polygonRings(greenGeometry);
+// Exact decimal geometry decides containment: a shared outline is inside; no outside point is.
+function shadeInsideGreenArea(shadeGeometry, greenGeometry) {
+  const parts = [
+    ...geometryDecimalParts(shadeGeometry),
+    ...geometryDecimalParts(greenGeometry),
+  ];
+  const scale = decimalScale(parts);
+  const shadePolygons = integerPolygons(shadeGeometry, scale);
+  const greenPolygons = integerPolygons(greenGeometry, scale);
   const greenRings = greenPolygons.flat();
-  const shadePolygons = polygonRings(shadeGeometry);
   if (greenHoleCoveredByShade(greenPolygons, shadePolygons)) return false;
   for (const shadePolygon of shadePolygons) {
     const pointsInside = shadePolygon.flat().every(point =>
-      greenPolygons.some(rings => pointInsideGreenPolygon(point, rings, tolerance)));
-    if (!pointsInside || ringsCross(shadePolygon, greenRings, tolerance)) return false;
+      greenPolygons.some(rings => pointInsideGreenPolygon(point, rings)));
+    if (!pointsInside || ringsCross(shadePolygon, greenRings)) return false;
   }
   return true;
 }
 
 // Version-5 surface rules describe the editable shape; this pass checks source identity,
 // kind, link target, one shade per area and geometry inside that linked green area.
-export function validateShadeFeatures(features, land, {
-  contractsDirectory, greenKinds, coordinateDecimals,
-}) {
+export function validateShadeFeatures(features, land, {contractsDirectory, greenKinds}) {
   requireCondition(contractsDirectory, 'a contracts directory is required');
-  requireCondition(Number.isInteger(coordinateDecimals) && coordinateDecimals > 0,
-    'coordinateDecimals must name the reviewed coordinate grid');
-  // Reuse the reported coordinate grid as one tolerance instead of defining a second geometry rule.
-  const coordinateTolerance = 10 ** -coordinateDecimals;
   const {surface, linkPattern} = loadSurfaceRules(contractsDirectory);
   const collection = {type: 'FeatureCollection', entitySchemaVersion: 1, features};
   validateSourceEntities(collection, {label: 'shades', contractsDirectory});
@@ -226,7 +282,7 @@ export function validateShadeFeatures(features, land, {
     );
     const greenArea = targets.get(properties.greenAreaEntityId);
     requireCondition(
-      shadeInsideGreenArea(feature.geometry, greenArea.geometry, coordinateTolerance),
+      shadeInsideGreenArea(feature.geometry, greenArea.geometry),
       `${label}: shade geometry is outside greenAreaEntityId ${properties.greenAreaEntityId}`
     );
     requireCondition(
@@ -277,7 +333,6 @@ export function seedShadesWithReport(sources, {contractsDirectory, python = proc
   const contractValidation = validateShadeFeatures(result.features, sources.land, {
     contractsDirectory,
     greenKinds: sources.greenKinds,
-    coordinateDecimals: result.report.outputs.coordinateDecimals,
   });
   return {features: result.features, report: {...result.report, contractValidation}};
 }

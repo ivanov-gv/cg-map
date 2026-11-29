@@ -18,9 +18,9 @@ const cliPath = path.join(repositoryRoot, 'data/tools/seed-v5/seed-shades.mjs');
 const python = process.env.PYTHON || 'python3';
 const greenKinds = readFixture('provenance.json').relief.buildParameters.greenKinds;
 
-// The reviewed grid belongs to the generated report, so validation never guesses it locally.
-function validationOptions(report) {
-  return {contractsDirectory, greenKinds, coordinateDecimals: report.outputs.coordinateDecimals};
+// Containment is strict, so validation needs no coordinate grid from the generated report.
+function validationOptions() {
+  return {contractsDirectory, greenKinds};
 }
 
 function readFixture(filename) {
@@ -33,12 +33,6 @@ function fixtureSources() {
     slopes: readFixture('slopes.geojson'),
     greenKinds: readFixture('provenance.json').relief.buildParameters.greenKinds,
   };
-}
-
-let cachedFixtureReport;
-function fixtureReport() {
-  cachedFixtureReport ??= seedShadesWithReport(fixtureSources(), {contractsDirectory, python}).report;
-  return cachedFixtureReport;
 }
 
 function shadeFor(features, greenAreaEntityId) {
@@ -132,7 +126,7 @@ test('an invalid scratch copy fails validation and is deleted after the test', t
   t.after(() => fs.rmSync(scratch, {recursive: true, force: true}));
 
   const sources = fixtureSources();
-  const {features, report} = seedShadesWithReport(sources, {contractsDirectory, python});
+  const {features} = seedShadesWithReport(sources, {contractsDirectory, python});
   const broken = structuredClone(features);
   broken[0].properties.greenAreaEntityId = 'way/999';
   const copyPath = path.join(scratch, 'shades.geojson');
@@ -142,21 +136,56 @@ test('an invalid scratch copy fails validation and is deleted after the test', t
   const copy = JSON.parse(fs.readFileSync(copyPath, 'utf8'));
 
   assert.throws(
-    () => validateShadeFeatures(copy.features, sources.land, validationOptions(report)),
+    () => validateShadeFeatures(copy.features, sources.land, validationOptions()),
     /greenAreaEntityId way\/999 has no green area in surface\.geojson/
   );
 });
 
 test('a shade outside its green area is rejected', () => {
   const sources = fixtureSources();
-  const {features, report} = seedShadesWithReport(sources, {contractsDirectory, python});
+  const {features} = seedShadesWithReport(sources, {contractsDirectory, python});
   const broken = structuredClone(features);
   broken[0].geometry.coordinates = broken[0].geometry.coordinates.map(polygon =>
     polygon.map(ring => ring.map(([longitude, latitude]) => [longitude + 0.5, latitude])));
 
   assert.throws(
-    () => validateShadeFeatures(broken, sources.land, validationOptions(report)),
+    () => validateShadeFeatures(broken, sources.land, validationOptions()),
     /shade geometry is outside greenAreaEntityId way\/1/
+  );
+});
+
+test('strict containment accepts an outline vertex but rejects one grid cell outside', () => {
+  const land = {
+    type: 'FeatureCollection', entitySchemaVersion: 1,
+    features: [{
+      type: 'Feature', id: 'way/902',
+      properties: {entityId: 'way/902', entityVersion: 5, kind: 'park'},
+      geometry: {
+        type: 'Polygon',
+        coordinates: [[[0, 0], [1, 0], [1, 1], [0, 1], [0, 0]]],
+      },
+    }],
+  };
+  const shade = {
+    type: 'Feature', id: 'derived:shade-grid-edge',
+    properties: {
+      entityId: 'derived:shade-grid-edge',
+      entityVersion: `sha256:${'c'.repeat(64)}`,
+      kind: 'shade', greenAreaEntityId: 'way/902',
+    },
+    geometry: {
+      type: 'MultiPolygon',
+      coordinates: [[[[0, 0], [1, 0], [1, 1], [0, 1], [0, 0]]]],
+    },
+  };
+
+  validateShadeFeatures([shade], land, validationOptions());
+
+  const outside = structuredClone(shade);
+  outside.geometry.coordinates[0][0][0] = [-1e-6, 0];
+  assert.throws(
+    () => validateShadeFeatures([outside], land, validationOptions()),
+    /shade geometry is outside greenAreaEntityId way\/902/
   );
 });
 
@@ -187,7 +216,7 @@ test('a shade edge crossing a concave notch is rejected', () => {
     },
   };
   assert.throws(
-    () => validateShadeFeatures([notchShade], notchLand, validationOptions(fixtureReport())),
+    () => validateShadeFeatures([notchShade], notchLand, validationOptions()),
     /shade geometry is outside greenAreaEntityId way\/900/
   );
 });
@@ -220,33 +249,33 @@ test('a shade covering a hole in its green area is rejected', () => {
     },
   };
   assert.throws(
-    () => validateShadeFeatures([holeShade], holeLand, validationOptions(fixtureReport())),
+    () => validateShadeFeatures([holeShade], holeLand, validationOptions()),
     /shade geometry is outside greenAreaEntityId way\/901/
   );
 });
 
 test('a second shade for one green area is rejected', () => {
   const sources = fixtureSources();
-  const {features, report} = seedShadesWithReport(sources, {contractsDirectory, python});
+  const {features} = seedShadesWithReport(sources, {contractsDirectory, python});
   const duplicate = structuredClone(features[0]);
   duplicate.properties.entityId = 'derived:shade-way-1-copy';
   duplicate.properties.entityVersion = 'sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
   const broken = [...features, duplicate];
 
   assert.throws(
-    () => validateShadeFeatures(broken, sources.land, validationOptions(report)),
+    () => validateShadeFeatures(broken, sources.land, validationOptions()),
     /at most one shade per green area: way\/1/
   );
 });
 
 test('a shade must stay a MultiPolygon allowed by the version-5 surface rules', () => {
   const sources = fixtureSources();
-  const {features, report} = seedShadesWithReport(sources, {contractsDirectory, python});
+  const {features} = seedShadesWithReport(sources, {contractsDirectory, python});
   const broken = structuredClone(features);
   broken[0].geometry.type = 'Polygon';
 
   assert.throws(
-    () => validateShadeFeatures(broken, sources.land, validationOptions(report)),
+    () => validateShadeFeatures(broken, sources.land, validationOptions()),
     /shade geometry must be MultiPolygon/
   );
 });
@@ -264,7 +293,7 @@ test('the link pattern comes from the shared contract, not a second local copy',
   const {features} = seedShadesWithReport(sources, {contractsDirectory, python});
   assert.throws(
     () => validateShadeFeatures(features, sources.land, {
-      ...validationOptions(fixtureReport()), contractsDirectory: directory,
+      ...validationOptions(), contractsDirectory: directory,
     }),
     /invalid greenAreaEntityId/
   );

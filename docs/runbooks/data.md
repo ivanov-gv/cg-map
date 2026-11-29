@@ -112,8 +112,10 @@ The report records `geometryPrecision` per shade and in total: the area differen
 union, and the share of shade boundary length that lies on the green area outline. Both are also printed by the CLI.
 Shapely `set_precision`, `unary_union` and `prep`, together with `entity_slug` and `versioned_properties`, do the
 geometry and identity work. The JS validator checks source identity, kind, the green-area link, one shade per area and
-containment of finished features; for containment it reuses `isInsideRing` from `data/tools/ring-geometry.mjs` and
-measures edge distance in degrees. It validates finished geometry rather than generating any polygon itself.
+containment of finished features. It converts the serialized decimal coordinates to one exact integer scale and tests
+orientation and ray crossings there, so a shared outline vertex is inside and no outside vertex is; binary distances
+would misread some shared vertices after decimal-to-float subtraction. It validates finished geometry rather than
+generating any polygon itself.
 
 The output directory receives `shades.geojson` and `seed-v5-shades-report.json`. The report lists input and output
 counts by kind, every unconverted item with a reason (sunlit slope, shaded slope outside reviewed green areas, or green
