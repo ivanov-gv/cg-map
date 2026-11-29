@@ -15,6 +15,8 @@ const sourceLayersByFile = {
   // The country and its neighbours reach the tiles through the land layer, not a separate one.
   'context-countries.geojson': ['land'],
   'land.geojson': ['land', 'green_area_labels'],
+  // Version 5 keeps contours and summits in one file; each kind still draws through its own published source layer.
+  'relief.geojson': ['contours', 'summits'],
   'protected-areas.geojson': ['protected_areas', 'green_area_labels'],
   'railways.geojson': ['railways'],
   'roads.geojson': ['roads'],

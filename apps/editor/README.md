@@ -119,14 +119,25 @@ What the layers do beyond shape and fields:
   cannot be removed, only moved there. Version 4 has no slopes file, so moving a ridge neither recolours anything nor
   slides its ends. In released bundles ridges are derived edges between slopes, so they cannot be added or deleted here.
   Version 5 stores contours and summits in `relief.geojson` and shades in the surface instead of ridges and slopes; the
-  ridge tools do not apply there.
+  ridge tools do not apply there. A contour needs an `elevation`; a summit keeps an optional `ele` that the editor never
+  fills from a device or a check field. A summit that is a POI keeps its `poiKind`, `iconPoint`, business tags and
+  street link. Its `ele` must stay above every closed contour around it, and the refusal names the highest one; moving a
+  contour is checked against every summit in the file. Canyon rims are in `canyon-rims.geojson`: a rim picks its
+  `riverEntityId` from river, stream and canal lines in `surface.geojson`, and neither a river name nor a measured
+  length is stored on it. Retired terrain indexes, DEM and check fields are refused rather than carried into a
+  changeset.
 - **Settlements & borders:** a settlement says its type and opens its area, or draws one. A border changes both sides at
   once. Its ends stay, because more than two municipalities meet there. The coast is moved on Water. In version 5 the
   stored municipality polygons, neighbour countries and sea come from `surface.geojson`; one step moves every outline
   holding a changed frame edge, including neighbour, sea and hole boundaries. An edit that would leave a gap or overlap
-  is refused, and the whole step is undone from each layer that draws the file.
-- **Stops** go to the side of the road that is clicked and follow the road when moved. Version 5 identifies a new stop
-  by its `stopId` alone; the released feature-level `id` is not written or required there.
+  is refused, and the whole step is undone from each layer that draws the file. A settlement area is in
+  `settlements.geojson` and names its settlement by `settlementEntityId`, chosen from that file; its card shows the
+  linked settlement's name instead of a second stored copy. A settlement still named by an area cannot be deleted;
+  deleting one part of a split settlement is allowed while another part remains, and the last part is refused while an
+  area names it. Neither `municipality` nor `rank` is written.
+- **Stops** go to the side of the road that is clicked and follow the road when moved. Version 5 keeps only `name`,
+  `name:en` and `stopId` in `transport-stops.geojson`; the released `lines`, `side` and feature-level `id` are refused.
+  A new stop is identified by its `stopId` alone, and no two stops in the file may share one.
 - **Routes** are stops in order; the way along the streets is drawn for the editor and not stored. Turn points force it.
   On a phone they can be read only. Version 5 keeps `transit-routes.json` under the released rules and still gives a new
   intercity direction its local ID, without deriving a headsign from the last stop. `transit-network.json` is read as
@@ -154,8 +165,12 @@ Importing a reviewed changeset is the one exception to "only the active layer", 
 registered in every affected layer's history and taken back as one step, so taking it back cannot leave a shade without
 its area. Version 5 roads are judged as one resulting file too: every street link, road end and turn-rule link must name
 an object in that file, a junction must stay where its roads end, and the retired level and green-area fields are
-refused. Version 5 routes keep the released card and display, but derive neither a headsign from a stop name nor the
-retired `stops.lines` field.
+refused. Version 5 settlement, relief, rim and stop steps are judged as whole resulting files too: an area must name a
+settlement that still exists, a settlement has at most one area, a rim must name a waterway that still exists, every
+summit must stay above its enclosing contours even when only a contour or the summit itself moved, and a `stopId` is
+unique in its file. Those two limits also reject an imported changeset that would break them, naming the conflicting
+features. The retired copied and derived fields of those files are refused rather than stripped. Version 5 routes keep
+the released card and display, but derive neither a headsign from a stop name nor the retired `stops.lines` field.
 
 A property whose rule lists its values is picked from a list, and so is a small range of whole numbers. A free one that
 usually says the same things, such as floors, road numbers or the streets around, offers those with Other…
@@ -207,13 +222,15 @@ that draw one ordinary file share its preview source, and the original is hidden
 features differ by published layer need one source per layer. For version 5 the complete working `surface.geojson`
 reaches every published surface layer of the running style, with one source per layer: the active layer only decides
 which kinds can be picked. Municipalities take the public water fill, water areas likewise, and waterway lines take the
-river layer, so a river polygon never gets a river stroke. Stored label points and lines are handed to the label layers
-in place of the object's outline, so a moved label is drawn where the source says. Every preview feature carries the
-working file and a stable selection key, so a hit on public cartography with guides off opens the same object. Opening
-another surface layer cannot hide an earlier edit, and applying while a surface layer stays active refreshes its preview
-sources. A file the public style does not draw, such as an entrance or a bus stop, keeps its editor inspection layer;
-the Editor itself adds only selection, guides, handles and in-progress overlays. This is not a rebuild: below street
-scale the tiles simplify geometry and drop minor roads, which the editor does not do.
+river layer, so a river polygon never gets a river stroke. Version 5 relief sends contours and summits to their own
+published source layers, kind by kind, so one file is drawn by both cartographies at once; canyon rims keep using the
+published rim layers. Stored label points and lines are handed to the label layers in place of the object's outline, so
+a moved label is drawn where the source says. Every preview feature carries the working file and a stable selection key,
+so a hit on public cartography with guides off opens the same object. Opening another surface layer cannot hide an
+earlier edit, and applying while a surface layer stays active refreshes its preview sources. A file the public style
+does not draw, such as an entrance or a bus stop, keeps its editor inspection layer; the Editor itself adds only
+selection, guides, handles and in-progress overlays. This is not a rebuild: below street scale the tiles simplify
+geometry and drop minor roads, which the editor does not do.
 
 ### Larger datasets
 
