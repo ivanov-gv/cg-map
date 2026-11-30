@@ -83,7 +83,7 @@ issues, pull requests, Feature branches, stacks or merges, read [docs/management
    history: [plan rules](docs/plans/AGENTS.md).
 3. Make a bounded change, with its docs. Keep runtime modules independent of pipeline/server implementation.
 4. Follow the owning component's AGENTS.md for focused tests during iteration; GitHub runs the final verification.
-5. Run the compliance review: Claude Code `agents:compliance-reviewer`, Codex `compliance_reviewer`
+5. The task owner runs the review; a developer subagent reports done to the lead, who runs it
    ([how](docs/engineering/README.md#compliance-review)). Fix findings; at most two re-checks.
 6. Report executed checks, review findings left open, and limitations.
 7. Write the PR from [the template](.github/pull_request_template.md): its issue link and Decisions section.

@@ -73,6 +73,64 @@ test('choosing a mode presses only that mode and recalculates once', (testContex
   assert.equal(calculations, 1);
 });
 
+test('transit mode uses the local network while offline without calling the road provider', async testContext => {
+  let roadRequests = 0;
+  let transitRequests = 0;
+  let renderedResult;
+  const network = {
+    retrievedAt: '2026-10-18T19:00:00Z',
+    stops: {
+      from: {name: 'Start', coordinates: from.coordinates},
+      to: {name: 'End', coordinates: to.coordinates}
+    },
+    patterns: [{route: '6', stops: ['from', 'to'], offsets: [0, 600]}]
+  };
+  const router = {
+    route: async () => {
+      roadRequests++;
+      return {legs: []};
+    }
+  };
+  const fetchImpl = async url => {
+    transitRequests++;
+    assert.equal(url, 'data/transit-network.json');
+    return {ok: true, json: async () => network};
+  };
+  const {planner, installGlobal} = plannerEnvironment(testContext, {router, fetchImpl});
+  installGlobal('navigator', {onLine: false});
+  planner.mode = 'transit';
+  planner.endpoints = {from, to};
+  planner.render = result => {
+    renderedResult = result;
+  };
+
+  await planner.calculate();
+
+  assert.equal(transitRequests, 1);
+  assert.equal(roadRequests, 0);
+  assert.equal(renderedResult.mode, 'transit');
+  assert.equal(renderedResult.duration, 600);
+});
+
+test('offline road routing reports the connection requirement without calling the provider', async testContext => {
+  let roadRequests = 0;
+  const router = {
+    route: async () => {
+      roadRequests++;
+      return {legs: []};
+    }
+  };
+  const {planner, elementById, installGlobal} = plannerEnvironment(testContext, {router});
+  installGlobal('navigator', {onLine: false});
+  planner.endpoints = {from, to};
+
+  await planner.calculate();
+
+  assert.equal(roadRequests, 0);
+  assert.equal(elementById('route-status').textContent, 'Car and walking routes need an internet connection.');
+  assert.equal(elementById('route-retry').hidden, true);
+});
+
 test('clearing endpoints while transit data loads prevents the late route from rendering', async (testContext) => {
   let respond;
   const fetchImpl = () =>

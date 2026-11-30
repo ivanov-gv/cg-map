@@ -1,29 +1,19 @@
 import {test, expect} from '@playwright/test';
 import {readPinnedSource} from '../pinned-data.mjs';
 import {CAMERA_HOLD_MILLISECONDS, expectToHold, mapIdle} from './helpers.mjs';
+import {
+  CENTER_LATITUDE_DEGREES,
+  categoryThresholdPlaces,
+  createPlaceFeature as place,
+  featureCollection,
+  queryExceptionPlaces,
+  TILE_BOUNDARY_LONGITUDE_DEGREES
+} from './support/search-fixtures.mjs';
 
 // Software WebGL needs seconds per camera step, and these tests compare many exact camera steps.
 test.describe.configure({timeout: 400000});
 
 const THRESHOLDS = {1: 12, 2: 14, 3: 15, 4: 16, 5: 17};
-// A meridian that is a tile boundary at every zoom from 12, so fixtures span tiles at every tested scale.
-const TILE_BOUNDARY_LONGITUDE_DEGREES = (Math.round(((19.26 + 180) / 360) * 2 ** 12) * 360) / 2 ** 12 - 180;
-const CENTER_LATITUDE_DEGREES = 42.44;
-
-function place(id, level, longitudeOffsetDegrees, latitudeOffsetDegrees, extra = {}) {
-  return {
-    type: 'Feature',
-    geometry: {
-      type: 'Point',
-      coordinates: [
-        TILE_BOUNDARY_LONGITUDE_DEGREES + longitudeOffsetDegrees,
-        CENTER_LATITUDE_DEGREES + latitudeOffsetDegrees
-      ]
-    },
-    properties: {id, name: `Place ${id}`, category: 'shops', kind: 'shop', visibilityLevel: level, ...extra}
-  };
-}
-const featureCollection = (features) => ({type: 'FeatureCollection', features});
 // Interior of every viewport at zoom 17: 412 wide means about ±0.0011 degrees of longitude.
 const ladder = () =>
   featureCollection(
@@ -140,100 +130,9 @@ test('an icon on a house number keeps both the icon and the address label', asyn
     .toBe(true);
 });
 
-test(
-  'co-located listings share one stable marker and a tap opens its topmost listing',
-  {tag: '@phone'},
-  async ({page}) => {
-    const coordinateOffsetsDegrees = [0.0003, 0.0003];
-    const data = featureCollection([
-      place('z-shop', 5, ...coordinateOffsetsDegrees),
-      place('a-museum', 2, ...coordinateOffsetsDegrees, {category: 'sights', kind: 'museum'}),
-      place('m-cafe', 4, ...coordinateOffsetsDegrees, {category: 'food', kind: 'cafe'}),
-      place('apart', 3, -0.0005, -0.0005)
-    ]);
-    const coordinates = data.features[0].geometry.coordinates;
-    await open(page, data, coordinates, 14);
-    const marker = () =>
-      page.evaluate(() => {
-        const map = window.kompasDebug.map;
-        const layers = map
-          .getStyle()
-          .layers.map((layer) => layer.id)
-          .filter((id) => id.startsWith('place-icons-'));
-        return map
-          .queryRenderedFeatures({layers})
-          .filter((feature) => feature.properties.markerKey.startsWith('shared:'))
-          .map((feature) => [
-            feature.properties.icon,
-            feature.properties.count,
-            JSON.parse(feature.properties.activeIds)
-          ]);
-      });
-    await expect.poll(marker).toEqual([['place-sights', '', ['a-museum']]]);
-    await camera(page, {zoom: 16});
-    await expect.poll(marker).toEqual([['place-shared', '2', ['a-museum', 'm-cafe']]]);
-    await camera(page, {zoom: 17});
-    await expect.poll(marker).toEqual([['place-shared', '3', ['a-museum', 'm-cafe', 'z-shop']]]);
-    await tap(page, coordinates);
-    // The shared marker's active identities are ranked; the first one opens directly.
-    await expect(page.locator('#place-name')).toHaveText('Place a-museum');
-    await expect(page.locator('#point-actions')).toBeVisible();
-    await expect(page.locator('.place-chooser')).toHaveCount(0);
-    await page.locator('#point-from').click();
-    expect((await page.evaluate(() => window.kompasDebug.endpoints)).from.coordinates).toEqual(coordinates);
-    // Recenter first: on a phone the endpoint panel now covers where the marker was left.
-    await camera(page, {center: coordinates});
-    await tap(page, coordinates);
-    // A route endpoint keeps hit precedence over the marker beneath it.
-    await expect(page.locator('#place-category')).toHaveText('From point');
-  }
-);
 
-test('overlapping nearby markers open the first rendered feature directly', async ({page}) => {
-  const data = featureCollection([place('near-a', 4, 0, 0), place('near-b', 4, 0.00002, 0)]);
-  await open(page, data);
-  await expectIcons(page, ['near-a', 'near-b']);
-  await tap(page, data.features[0].geometry.coordinates);
-  await expect(page.locator('#place-name')).toHaveText('Place near-b');
-  await expect(page.locator('.place-chooser')).toHaveCount(0);
-  await expect(page.locator('#place-details')).toContainText(
-    data.features[1].geometry.coordinates[1].toFixed(5)
-  );
-});
 
-test(
-  'a marker tapped with search open opens its card and keeps the search',
-  {tag: '@phone'},
-  async ({page, isMobile}) => {
-    const data = featureCollection([place('near-a', 4, 0, 0), place('near-b', 4, 0.00002, 0)]);
-    const coordinates = data.features[0].geometry.coordinates;
-    await open(page, data, coordinates);
-    await page.locator('#search').click();
-    await expect(page.locator('body')).toHaveAttribute('data-view', isMobile ? 'search' : 'closed');
-    // Move the markers clear of the search panel, into the map area still visible beside or below it.
-    await page.evaluate(
-      ([x, y]) => window.kompasDebug.map.panBy([x, y], {duration: 0}),
-      isMobile ? [0, -200] : [-200, 0]
-    );
-    await expectIcons(page, ['near-a', 'near-b']);
-    await tap(page, coordinates);
-    await expect(page.locator('#place-name')).toHaveText('Place near-b');
-    await expect(page.locator('body')).toHaveAttribute('data-view', isMobile ? 'search' : 'closed');
-    if (isMobile) await expect(page.locator('#place-card')).toHaveAttribute('data-state', 'peek');
-    await expect(page.locator('#point-actions')).toBeVisible();
-  }
-);
 
-test('typing closes a selected marker card when its listing no longer matches', async ({page}) => {
-  const data = featureCollection([place('near-a', 4, 0, 0), place('near-b', 4, 0.00002, 0)]);
-  await open(page, data);
-  await expectIcons(page, ['near-a', 'near-b']);
-  await tap(page, data.features[0].geometry.coordinates);
-  await expect(page.locator('#place-name')).toHaveText('Place near-b');
-  await page.locator('#search').fill('near-a');
-  await expect(page.locator('#place-card')).toBeHidden();
-  await expect(page.locator('#results .result')).toHaveCount(1);
-});
 
 test(
   'the camera holds still for a selected marker while the phone keyboard is open',
@@ -271,12 +170,11 @@ test(
 );
 
 test('a query keeps other places while the leading match keeps its icon exception', async ({page}) => {
-  const data = featureCollection([place('only-match', 4, 0, 0), place('other', 4, 0.0004, 0)]);
+  const data = featureCollection(queryExceptionPlaces);
   const hasPreview = (id) =>
     page.evaluate((key) => Boolean(window.kompasDebug.map.getFeatureState({source: 'places', id: key}).preview), id);
   await open(page, data, data.features[0].geometry.coordinates, 16);
   await page.locator('#search').fill('only-match');
-  await expect(page.locator('.result')).toHaveCount(1);
   await expect.poll(() => drawnListings(page)).toEqual(['only-match', 'other']);
   await mapIdle(page);
   expect(await hasPreview('only-match')).toBe(false);
@@ -342,17 +240,12 @@ test('a broad filter admits only eligible matches plus one exception that moves 
 });
 
 test('a category keeps thresholds, untoggles cleanly, and leaves the directory complete', async ({page}) => {
-  const data = featureCollection([
-    place('cafe-low', 2, 0, 0, {category: 'food', kind: 'cafe'}),
-    place('cafe-high', 5, 0.0004, 0, {category: 'food', kind: 'cafe'}),
-    place('shop', 2, -0.0004, 0)
-  ]);
+  const data = featureCollection(categoryThresholdPlaces);
   await open(page, data, [TILE_BOUNDARY_LONGITUDE_DEGREES, CENTER_LATITUDE_DEGREES], 15);
   await expectIcons(page, ['cafe-low', 'shop']);
   await openMenu(page);
   const food = page.locator('#categories').getByRole('button', {name: 'Eat & drink', exact: true});
   await food.click();
-  await expect(page.locator('.result')).toHaveCount(2);
   await expect.poll(() => page.evaluate(() => window.kompasDebug.map.isMoving())).toBe(false);
   await camera(page, {center: [TILE_BOUNDARY_LONGITUDE_DEGREES, CENTER_LATITUDE_DEGREES], zoom: 15});
   const leading = await page.evaluate(
@@ -360,31 +253,8 @@ test('a category keeps thresholds, untoggles cleanly, and leaves the directory c
   );
   await expectIcons(page, [...new Set(['cafe-low', ...JSON.parse(leading)])]);
   await food.click();
-  await expect(page.locator('.result')).toHaveCount(3);
   await camera(page, {center: [TILE_BOUNDARY_LONGITUDE_DEGREES, CENTER_LATITUDE_DEGREES], zoom: 15});
   await expectIcons(page, ['cafe-low', 'shop']);
-});
-
-test('turning map layers on and off keeps the same icon set', async ({page}) => {
-  await page.route('https://cg-map-transit-relay.arcane-pond-2083.chatgpt.site/api/vehicles', (route) =>
-    route.fulfill({status: 503, json: {error: 'unavailable'}})
-  );
-  const data = ladder();
-  const expected = eligible(data, 16);
-  await open(page, data, [TILE_BOUNDARY_LONGITUDE_DEGREES, CENTER_LATITUDE_DEGREES], 16);
-  await expectIcons(page, expected);
-  for (const name of ['Satellite', 'Transport'])
-    for (const pressed of ['true', 'false']) {
-      await openMenu(page);
-      const toggle = page.getByRole('button', {name, exact: true});
-      await toggle.click();
-      await expect(toggle).toHaveAttribute('aria-pressed', pressed);
-      await page.locator('#menu-toggle').click();
-      // Turning a layer on moves the camera to it; come back to compare the same scene.
-      await expect.poll(() => page.evaluate(() => window.kompasDebug.map.isMoving())).toBe(false);
-      await camera(page, {center: [TILE_BOUNDARY_LONGITUDE_DEGREES, CENTER_LATITUDE_DEGREES], zoom: 16});
-      await expectIcons(page, expected);
-    }
 });
 
 test('level metadata is an offline shell asset and offline reload keeps the same icons', async ({

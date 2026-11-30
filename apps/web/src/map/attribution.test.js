@@ -1,6 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {attributionNodes, buildFooterVersionText, visibleSourceAttributions} from './attribution.js';
+import {
+  attributionNodes,
+  buildFooterVersionText,
+  renderAttributionWhenSourcesChange,
+  visibleSourceAttributions
+} from './attribution.js';
 
 class FakeAttributionNode {
   constructor(nodeType, textContent, {tagName = null, attributes = {}} = {}) {
@@ -185,4 +190,68 @@ test('attributionNodes flattens unsafe, non-https and nested markup', () => {
     nodes.map(node => node.textContent),
     ['© OSM ', 'Unsafe', ' ', 'Plain', ' ', 'Bold', ' ', 'Nested']
   );
+});
+
+test('renderAttributionWhenSourcesChange renders metadata and newly added source credits', t => {
+  const previousDocument = globalThis.document;
+  const attributionContainer = {
+    clientWidth: 1000,
+    scrollWidth: 0,
+    children: [],
+    replaceChildren(...children) {
+      this.children = children;
+    }
+  };
+  globalThis.document = {
+    ...fakeTargetDocument(),
+    getElementById: id => (id === 'map-attribution' ? attributionContainer : null)
+  };
+  t.after(() => {
+    if (previousDocument === undefined) {
+      delete globalThis.document;
+    } else {
+      globalThis.document = previousDocument;
+    }
+  });
+
+  const sources = {basemap: {attribution: '© OSM'}};
+  const layers = [{id: 'basemap-layer', source: 'basemap'}];
+  const style = fakeStyle(sources, layers);
+  const listeners = new Map();
+  let styleReadCount = 0;
+  let buildReadCount = 0;
+  const build = {name: 'Kompas', version: '0.1.0', commit: 'a'};
+  const map = {
+    on(eventName, listener) {
+      listeners.set(eventName, listener);
+    },
+    getStyle() {
+      styleReadCount += 1;
+      return style;
+    }
+  };
+
+  renderAttributionWhenSourcesChange(map, () => {
+    buildReadCount += 1;
+    return build;
+  });
+
+  const sourceDataListener = listeners.get('sourcedata');
+  assert.equal(typeof sourceDataListener, 'function');
+  sourceDataListener({sourceDataType: 'content'});
+  assert.equal(styleReadCount, 0);
+  assert.equal(buildReadCount, 0);
+
+  sourceDataListener({sourceDataType: 'metadata'});
+  assert.equal(styleReadCount, 1);
+  assert.equal(buildReadCount, 1);
+
+  sources.added = {attribution: '<a href="https://example.org/">Test credit</a>'};
+  layers.push({id: 'added-layer', source: 'added'});
+  sourceDataListener({isSourceAdded: true});
+
+  assert.equal(styleReadCount, 2);
+  assert.equal(buildReadCount, 2);
+  const creditLink = attributionContainer.children.find(child => child.href === 'https://example.org/');
+  assert.equal(creditLink?.textContent, 'Test credit');
 });
