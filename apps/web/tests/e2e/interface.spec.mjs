@@ -1,5 +1,4 @@
 import {test, expect} from '@playwright/test';
-import fileSystem from 'node:fs';
 import {
   atViewport,
   camera,
@@ -181,78 +180,7 @@ const readBoxes = (page, selectors) =>
     );
   }, selectors);
 
-const webPackage = JSON.parse(fileSystem.readFileSync(new URL('../../package.json', import.meta.url)));
-const builtManifest = JSON.parse(
-  fileSystem.readFileSync(new URL('../../../../dist/web/data/manifest.json', import.meta.url))
-);
-const appName = 'Kompas';
-const buildCommit = builtManifest.build?.commit;
-const compactFooterPrefix = `${appName} ${webPackage.version} · `;
-const fullFooterPrefix = `${compactFooterPrefix}${buildCommit ? `${buildCommit} · ` : ''}`;
 const licenceText = '© OpenStreetMap contributors · ODbL · Natural Earth';
-const SHORT_TEST_COMMIT = 'a';
-// Long enough that the full line cannot fit any supported viewport, whatever the font metrics.
-const LONG_TEST_COMMIT = 'a'.repeat(200);
-
-async function expectFooterOnOneLine(page) {
-  const metrics = await page.locator('#map-attribution').evaluate(element => {
-    const style = getComputedStyle(element);
-    return {
-      whiteSpace: style.whiteSpace,
-      height: element.getBoundingClientRect().height,
-      lineHeight: parseFloat(style.lineHeight),
-      scrollWidth: element.scrollWidth,
-      clientWidth: element.clientWidth
-    };
-  });
-  expect(metrics.whiteSpace).toBe('nowrap');
-  expect(metrics.height).toBeLessThanOrEqual(metrics.lineHeight + 1);
-  expect(metrics.scrollWidth).toBeLessThanOrEqual(metrics.clientWidth + 1);
-}
-
-// Controls the manifest commit so the fit decision does not depend on the commit made by the test build.
-async function routeFooterCommit(page, commitForRequest) {
-  await page.route('**/data/manifest.json', async route => {
-    const response = await route.fetch();
-    const manifest = await response.json();
-    await route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({
-        ...manifest,
-        build: {...manifest.build, name: appName, version: webPackage.version, commit: commitForRequest()}
-      })
-    });
-  });
-}
-
-// Checks that the commit is dropped only when the full line would overflow, while the one-line rule still holds.
-async function expectFooterVersionState(page, commit, {keepCommit}) {
-  const fullText = `${compactFooterPrefix}${commit} · ${licenceText}`;
-  const compactText = `${compactFooterPrefix}${licenceText}`;
-  const attribution = page.locator('#map-attribution');
-  await expect(attribution).toHaveText(keepCommit ? fullText : compactText);
-
-  const fullLineOverflows = await attribution.evaluate((element, text) => {
-    const originalNodes = [...element.childNodes];
-    element.textContent = text;
-    const overflows = element.scrollWidth > element.clientWidth + 1;
-    element.replaceChildren(...originalNodes);
-    return overflows;
-  }, fullText);
-  expect(fullLineOverflows).toBe(!keepCommit);
-
-  await expect(attribution.locator('a[href="https://www.openstreetmap.org/copyright"]')).toHaveCount(1);
-  await expectFooterOnOneLine(page);
-}
-
-async function showFlipModesScreen(page) {
-  for (let step = 0; step < 3; step++) {
-    if ((await page.evaluate(() => window.kompasDebug.flipDockScreen)) === 'modes') break;
-    await page.locator('#menu-toggle').click();
-  }
-  await expect.poll(() => page.evaluate(() => window.kompasDebug.flipDockScreen)).toBe('modes');
-}
 
 test.beforeEach(({page}) => stubRouting(page));
 
@@ -1098,80 +1026,7 @@ async function swipeTouchpad(page, {events, deltaY, gapMilliseconds}) {
 // Zoom speed and feel are MapLibre's own (ADR 0015); this checks only what the app relies on: wheel input zooms, and
 // its movestart carries the input event, which app.js uses to stop the first location fix from re-centring.
 
-// Attribution lives in the dock footer, not as a floating control on the map.
-test('attribution appears in dock footer and updates with satellite toggle', async ({page}) => {
-  await ready(page);
-  // No floating attribution control
-  await expect(page.locator('.maplibregl-ctrl-attrib')).toHaveCount(0);
-
-  // Open menu to reveal dock footer
-  await openMenu(page);
-  const attribution = page.locator('#map-attribution');
-  await expect(attribution).toBeVisible();
-
-  // Exact text: spaces around links preserved, each link appears once
-  await expect(attribution).toHaveText(fullFooterPrefix + licenceText);
-  const osmLink = attribution.locator('a[href="https://www.openstreetmap.org/copyright"]');
-  await expect(osmLink).toHaveCount(1);
-
-  // Toggle satellite on: eMapa link appears
-  await page.getByRole('button', {name: 'Satellite', exact: true}).click();
-  await expect.poll(() => page.evaluate(() => window.kompasDebug.satellite)).toBe(true);
-  const emapaLink = attribution.locator('a[href="https://emapa.me/"]');
-  await expect(emapaLink).toHaveCount(1);
-  // The imagery credit makes the full line overflow, so only the commit is dropped.
-  await expect(attribution).toHaveText(compactFooterPrefix + licenceText + ' · Imagery: eMapa · Ortofoto 2025');
-
-  // Toggle satellite off: eMapa link disappears
-  await page.getByRole('button', {name: 'Satellite', exact: true}).click();
-  await expect.poll(() => page.evaluate(() => window.kompasDebug.satellite)).toBe(false);
-  await expect(emapaLink).toHaveCount(0);
-  await expect(attribution).toHaveText(fullFooterPrefix + licenceText);
-
-  // Turning on transport (which has no attribution) must not change the attribution text.
-  const attributionBeforeTransport = await attribution.textContent();
-  await page.getByRole('button', {name: 'Transport', exact: true}).click();
-  await expect.poll(() => page.evaluate(() => window.kompasDebug.transport)).toBe(true);
-  await expect(attribution).toHaveText(attributionBeforeTransport);
-});
-
-// Same attribution checks at Flip viewport
-
-test.describe('dock footer build version', () => {
-  // The manifest route must reach the page rather than a cached service-worker response.
-  test.use({serviceWorkers: 'block'});
-
-  test('dock footer shows the build version on one line at Flip, Mobile and desktop', {tag: '@phone'}, async ({page}) => {
-    let footerCommit = SHORT_TEST_COMMIT;
-    await routeFooterCommit(page, () => footerCommit);
-
-    for (const viewport of [
-      {width: 1280, height: 800, device: 'desktop'},
-      {width: 412, height: 840, device: 'mobile'}
-    ]) {
-      await atViewport(page, viewport, async () => {
-        footerCommit = SHORT_TEST_COMMIT;
-        await ready(page);
-        await expect(page.locator('body')).toHaveAttribute('data-device', viewport.device);
-        await openMenu(page);
-        await expectFooterVersionState(page, SHORT_TEST_COMMIT, {keepCommit: true});
-      });
-    }
-
-    for (const viewport of [
-      {width: 374, height: 241},
-      {width: 340, height: 250}
-    ]) {
-      await atViewport(page, viewport, async () => {
-        footerCommit = LONG_TEST_COMMIT;
-        await ready(page);
-        await expect(page.locator('body')).toHaveAttribute('data-device', 'flip');
-        await showFlipModesScreen(page);
-        await expectFooterVersionState(page, LONG_TEST_COMMIT, {keepCommit: false});
-      });
-    }
-  });
-});
+// Attribution component behavior is covered in src/map/attribution.browser.test.js.
 
 // ---------------------------------------------------------------------------
 // Full-screen map and scale bar (issue #97)
@@ -1278,56 +1133,10 @@ async function assertNoOverlapAtScaleBar(page) {
   expect(culprits).toEqual([]);
 }
 
-// Proves attribution refreshes when a source is added after load.
-test('attribution refreshes when a source is added after load', async ({page}) => {
-  await ready(page);
-
-  // Verify the debug object is available
-  const hasDebug = await page.evaluate(() => !!window.kompasDebug?.map);
-  expect(hasDebug).toBe(true);
-
-  // Add a geojson source with a custom attribution and a visible layer using it
-  await page.evaluate(() => {
-    const map = window.kompasDebug.map;
-    map.addSource('test-credit', {
-      type: 'geojson',
-      data: {type: 'FeatureCollection', features: []},
-      attribution: '<a href="https://example.org/">Test credit</a>'
-    });
-    map.addLayer({
-      id: 'test-credit-layer',
-      type: 'symbol',
-      source: 'test-credit',
-      layout: {
-        'text-field': 'test'
-      }
-    });
-  });
-
-  // Wait for the attribution container to contain the new link
-  await expect.poll(async () => {
-    return page.evaluate(() => {
-      const container = document.getElementById('map-attribution');
-      return container?.querySelector('a[href="https://example.org/"]')?.textContent ?? null;
-    });
-  }).toBe('Test credit');
-});
-
 // ---------------------------------------------------------------------------
 // Zoom buttons removed (issue #98)
 // ---------------------------------------------------------------------------
 
-
-test('keyboard zoom still works', {tag: ['@mobile-only', '@phone']}, async ({page}) => {
-  await ready(page);
-  const startZoom = await page.evaluate(() => window.kompasDebug.map.getZoom());
-  // Focus the map canvas and press '+' to zoom in
-  await page.locator('#map canvas').focus();
-  await page.keyboard.press('+');
-  await expect
-    .poll(async () => page.evaluate(() => window.kompasDebug.map.getZoom()))
-    .toBeGreaterThan(startZoom);
-});
 
 test.describe('full app location map event wiring', {tag: ['@mobile-only', '@phone']}, () => {
   const firstFix = {latitude: 42.4411, longitude: 19.2627, accuracy: 18};
@@ -2137,7 +1946,8 @@ test('full app Flip modes footer carries the real OSM attribution', {tag: '@phon
     await page.locator('#menu-toggle').click();
     const attribution = page.locator('#map-attribution');
     await expect(attribution).toBeVisible();
-    await expect(attribution.locator('a[href="https://www.openstreetmap.org/copyright"]')).toBeVisible();
+    await expect(attribution).toContainText(licenceText);
+    await expect(attribution.locator('a[href="https://www.openstreetmap.org/copyright"]')).toHaveCount(1);
   });
 });
 

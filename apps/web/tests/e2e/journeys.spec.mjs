@@ -7,7 +7,8 @@ import {
   ready,
   stubRouting,
   tapMapCenter,
-  expectToHold
+  expectToHold,
+  mapIdle
 } from './helpers.mjs';
 import {TAP_BLOCK_AFTER_MOVE_MILLISECONDS} from './support/map-tap-timing.mjs';
 
@@ -15,6 +16,30 @@ const TAP_ACTION_WINDOW_MILLISECONDS = 650;
 const TAP_THEN_DRAG_GAP_MILLISECONDS = 60;
 const DRAG_STEP_MILLISECONDS = 25;
 const SLOW_TILES_MILLISECONDS = 60000;
+const placeIconTestScene = {center: [19.2627, 42.4411], zoom: 16};
+
+async function renderedPlaceIdsAtTestScene(page) {
+  await page.evaluate(scene => {
+    const map = window.kompasDebug.map;
+    map.jumpTo(scene);
+    map.triggerRepaint();
+  }, placeIconTestScene);
+  await expect.poll(() => page.evaluate(() => window.kompasDebug.map.areTilesLoaded())).toBe(true);
+  await mapIdle(page);
+
+  return page.evaluate(() => {
+    const map = window.kompasDebug.map;
+    const iconLayers = map
+      .getStyle()
+      .layers.map(layer => layer.id)
+      .filter(id => id.startsWith('place-icons-'));
+    const placeIds = map
+      .queryRenderedFeatures({layers: iconLayers})
+      .flatMap(feature => JSON.parse(feature.properties.activeIds));
+
+    return [...new Set(placeIds)].sort();
+  });
+}
 
 test.beforeEach(({page}) => stubRouting(page));
 
@@ -38,9 +63,12 @@ test('transport toggles, renders route positions, pauses offline, and clears on 
   });
   await ready(page);
   expect(calls).toBe(0);
+  const expectedPlaceIds = await renderedPlaceIdsAtTestScene(page);
+  expect(expectedPlaceIds.length).toBeGreaterThan(0);
   const map = await page.evaluateHandle(() => window.kompasDebug.map);
   await openMenu(page);
   await page.getByRole('button', {name: 'Transport', exact: true}).click();
+  await expect(page.locator('#transport-toggle')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('#transport-status')).toHaveText(/1 bus position · checked/);
   await expect
     .poll(() => page.evaluate(() => window.kompasDebug.map.getSource('transport')._data.features.length))
@@ -64,9 +92,15 @@ test('transport toggles, renders route positions, pauses offline, and clears on 
     .toEqual(['route']);
   expect(await page.evaluate(() => window.kompasDebug.map.hasImage('bus-arrow'))).toBe(true);
   expect(await page.evaluate(original => original === window.kompasDebug.map, map)).toBe(true);
+  expect(await renderedPlaceIdsAtTestScene(page)).toEqual(expectedPlaceIds);
   await openMenu(page);
   await page.getByRole('button', {name: 'Satellite', exact: true}).click();
+  await expect(page.locator('#satellite-toggle')).toHaveAttribute('aria-pressed', 'true');
+  await expect
+    .poll(() => page.evaluate(() => window.kompasDebug.map.getLayoutProperty('satellite-preview', 'visibility')))
+    .toBe('visible');
   await expect(page.locator('#transport-toggle')).toHaveAttribute('aria-pressed', 'true');
+  expect(await renderedPlaceIdsAtTestScene(page)).toEqual(expectedPlaceIds);
   await context.setOffline(true);
   await expect(page.locator('#transport-status')).toHaveText(/internet connection/);
   await expect
@@ -75,6 +109,8 @@ test('transport toggles, renders route positions, pauses offline, and clears on 
   await openMenu(page);
   await page.getByRole('button', {name: 'Transport', exact: true}).click();
   await expect(page.locator('#transport-info')).toBeHidden();
+  await expect(page.locator('#transport-toggle')).toHaveAttribute('aria-pressed', 'false');
+  expect(await renderedPlaceIdsAtTestScene(page)).toEqual(expectedPlaceIds);
 });
 
 test('stop snapshot renders and selects independently of live bus availability', async ({page}) => {

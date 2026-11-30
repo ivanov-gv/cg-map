@@ -13,20 +13,6 @@ export const stubRouting = (page) =>
   );
 
 export const fixture = JSON.parse(readPinnedFixture('podgorica-places.geojson'));
-// Read every rendered place icon, retaining its listing identity and visibility level.
-export const renderedPlaceIcons = (page) =>
-  page.evaluate(() => {
-    const map = window.kompasDebug.map;
-    const layers = map
-      .getStyle()
-      .layers.map((layer) => layer.id)
-      .filter((id) => id.startsWith('place-icons-'));
-    return map.queryRenderedFeatures({layers}).map((feature) => ({
-      id: feature.id,
-      category: feature.properties.category,
-      level: feature.properties.visibilityLevel
-    }));
-  });
 export async function openMenu(page) {
   if ((await page.locator('#menu-toggle').getAttribute('aria-expanded')) !== 'true')
     await page.locator('#menu-toggle').click();

@@ -257,28 +257,6 @@ test('a category keeps thresholds, untoggles cleanly, and leaves the directory c
   await expectIcons(page, ['cafe-low', 'shop']);
 });
 
-test('turning map layers on and off keeps the same icon set', async ({page}) => {
-  await page.route('https://cg-map-transit-relay.arcane-pond-2083.chatgpt.site/api/vehicles', (route) =>
-    route.fulfill({status: 503, json: {error: 'unavailable'}})
-  );
-  const data = ladder();
-  const expected = eligible(data, 16);
-  await open(page, data, [TILE_BOUNDARY_LONGITUDE_DEGREES, CENTER_LATITUDE_DEGREES], 16);
-  await expectIcons(page, expected);
-  for (const name of ['Satellite', 'Transport'])
-    for (const pressed of ['true', 'false']) {
-      await openMenu(page);
-      const toggle = page.getByRole('button', {name, exact: true});
-      await toggle.click();
-      await expect(toggle).toHaveAttribute('aria-pressed', pressed);
-      await page.locator('#menu-toggle').click();
-      // Turning a layer on moves the camera to it; come back to compare the same scene.
-      await expect.poll(() => page.evaluate(() => window.kompasDebug.map.isMoving())).toBe(false);
-      await camera(page, {center: [TILE_BOUNDARY_LONGITUDE_DEGREES, CENTER_LATITUDE_DEGREES], zoom: 16});
-      await expectIcons(page, expected);
-    }
-});
-
 test('level metadata is an offline shell asset and offline reload keeps the same icons', async ({
   page,
   context

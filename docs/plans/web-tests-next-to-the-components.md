@@ -75,6 +75,7 @@ bounded step without moving application sources.
   replacement, and the summary counts removals, colocated cases, new full-app declarations and re-added declarations
   from the final diff. Why: one behaviour must have one test, and the plan's counts must be checkable against the patch.
   (#583)
+- 2026-11-30: lifecycle `src/map/map-lifecycle.js`, events `src/map/map-events.js`; app wiring `src/app.js` (#587)
 
 ### #569 replacement proof (2026-11-28)
 
@@ -207,6 +208,35 @@ removal is 66. These are observations on a shared machine, not a CI time target.
   kept full-app must have one witness. The new `retry-without-rewatch`, `same-coordinate-restart` and `follow-offset`
   mutations failed their replacements; the retained full-app denied-state case also failed with the
   `denied-permission-state` mutation.
+- 2026-11-29: moved the three attribution cases from `tests/e2e/interface.spec.mjs` into
+  `src/map/attribution.browser.test.js`, which mounts the real map and uses the same source-change listener as `app.js`.
+  Discover and POI visibility contain no attribution cases and remain unchanged. Kept the full-app Flip OSM-credit check
+  as the `app.js` wiring witness. Why: attribution rendering belongs beside its component, while the app still needs one
+  assertion through production startup and dock wiring.
+- 2026-11-29 (scale and layer follow-up): extracted directory POI-layer installation to `src/map/public-map-layers.js`;
+  moved scale-threshold and walking-layer checks to colocated unit/browser tests, icon stability to the map component
+  browser test, and phone keyboard zoom to the real-map harness. Discover's full-app first-view check retains POI
+  installation/source and walking-style witnesses; the existing Transport journey checks the production layer controls
+  and the same POI IDs. Kept the selected-result street-zoom assertion full-app because it exercises `PlaceSelection`
+  result wiring. Why: MapLibre behavior belongs beside the map component, while app startup and control wiring still
+  need end-to-end witnesses. The keyboard case exercises MapLibre defaults; retained full-app touchpad and pinch checks
+  still cover production map creation.
+
+### #587 scale, zoom and layer proof (2026-11-29)
+
+Each removed declaration has a component replacement and a fresh scratch mutation; production wiring remains covered by
+the retained Discover and Transport full-app checks. Scratch copies were built with Web's exact pinned data/contracts
+and a local copy of pinned map-core, and each mutation copy was deleted after its expected failure.
+
+| Removed full-app declaration                                                                                   | Replacement                                                                                                                                                                                                                                        | Scratch mutation and observed failure                                                                                                                                                                                                                            |
+| -------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `discover.spec.mjs`: `country scale draws no ordinary places or count clusters; street scale brings them back` | `src/map/public-map-layers.test.js` threshold ranges and `src/map/public-map-layers.browser.test.js`: `place icons follow country, district and street visibility thresholds`; Discover first view retains the production POI layer/source witness | `place-layer-threshold` forced a level-5 icon to zoom 0; at zoom 8, expected `[]`, received `stay`.                                                                                                                                                              |
+| `discover.spec.mjs`: `footways, steps and cycleways have their own layers`                                     | `src/map/public-map-layers.test.js`: walking IDs in `mapStyle`; Discover first view retains the full-app style witness                                                                                                                             | `walking-layers-removed` produced `[]` instead of all four IDs in the unit test and the full-app check.                                                                                                                                                          |
+| `poi-visibility.spec.mjs`: `turning map layers on and off keeps the same icon set`                             | `src/map/public-map-layers.browser.test.js`: Satellite icon stability; `journeys.spec.mjs`: Transport icon stability through app controls                                                                                                          | `satellite-hides-icons` expected `essential`, `food`, `shop`, `sight`, received `[]`; the retained app checks failed when `setSatelliteVisible` was omitted (`visible` expected, `none` received) or Transport hid POI layers (125 IDs expected, `[]` received). |
+| `interface.spec.mjs`: `keyboard zoom still works`                                                              | `src/map/public-map-layers.browser.test.js`: `keyboard zoom still works @phone @phone-only` on the component map                                                                                                                                   | `keyboard-disabled` kept zoom at 16 after `+`; expected a value greater than 16.                                                                                                                                                                                 |
+
+The selected-result street-zoom case remains full-app because it covers app-level result selection rather than a
+reusable map behavior.
 
 ### #585 replacement proof (2026-11-29)
 
@@ -311,3 +341,31 @@ results: JSON `stats.duration=314,612.187 ms`, summed per-result durations `620.
 `stats.duration=293,924.433 ms`, summed per-result durations `580.612 s`, and `AFTER_WALL_SECONDS=294.94`. The observed
 differences were 39.905 s summed and 20.97 s wall. Node v22.22.3 was the only available runtime; the repository targets
 Node 24. These timings are indicative observations on a shared machine, not a CI target or a claim about CI savings.
+
+### #587 replacement proof (2026-11-29)
+
+The three removed attribution cases each have component-owned coverage that mounts MapLibre and the real dock footer.
+The browser source-addition case verifies the visible credit after a real source is added; a focused unit test exercises
+the production `renderAttributionWhenSourcesChange` listener for metadata and source-added events while ignoring
+unrelated events. The retained full-app Flip test checks the OSM credit through `app.js`. Discover and POI visibility
+had no attribution cases to move. Three isolated `/tmp` app copies were built with Web's exact pinned core, data and
+contracts; the first two browser mutations and the listener unit mutation each failed on their intended assertions.
+
+| Removed case              | Replacement component case                        | Scratch mutation          |
+| ------------------------- | ------------------------------------------------- | ------------------------- |
+| satellite credit          | browser: satellite toggle and credit              | `hide-imagery-credit`     |
+| build version by viewport | browser: footer version compaction                | `keep-commit-on-overflow` |
+| credit after source add   | browser: real source; unit: source-event listener | `ignore-source-updates`   |
+
+Mutation results:
+
+- `hide-imagery-credit`: after enabling Satellite, the eMapa link count was expected to be 1 but was 0.
+- `keep-commit-on-overflow`: the Flip footer retained the 200-character commit instead of the expected compact version.
+- `ignore-source-updates`: the listener unit test expected one style read after a metadata event and received zero.
+
+Timing (#587, lead, 2026-11-30): the whole browser suite (`make -C apps/web e2e`) took 16 min 29 s on the #584 tree (193
+tests passed) and 16 min 45 s on the final #587 tree (191 tests passed), on a shared machine that also ran two developer
+sessions. That is no measurable saving at suite level, so the roughly 220 s the issue expected is not shown by this
+measurement. The Task removes four full-app cases and three attribution cases, and splits the map lifecycle out of
+`app.js`, so the gain is in focused iteration (the component tests start without the app), not in the full suite. These
+figures are indicative, not a CI target.

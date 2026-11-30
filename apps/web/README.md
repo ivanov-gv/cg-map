@@ -31,7 +31,10 @@ result lists free; avoid expensive application work during gestures.
 | [search.js](src/search/search.js)                                               | Visible roads, candidate collection, ranking and the highlighted result set            |
 | [search-state.js](src/search/search-state.js)                                   | Search bar states, clear buttons, standalone chips, bounds and active-filter rules     |
 | [search-highlights.js](src/search/search-highlights.js)                         | Green result markers, rings, building outlines and street-outline filters              |
-| [app.js](src/app.js)                                                            | Startup, directory data, controller wiring and public map events                       |
+| [app.js](src/app.js)                                                            | Startup, directory data and application controller wiring                              |
+| [map-lifecycle.js](src/map/map-lifecycle.js)                                    | Map construction, map-owned controls, load lifecycle and startup warning               |
+| [map-events.js](src/map/map-events.js)                                          | Public map movement, tap, attribution and failure events                               |
+| [public-map-layers.js](src/map/public-map-layers.js)                            | Public-app overlays and directory map layers                                           |
 | [data-mode.js](src/transport/data-mode.js)                                      | Server or mock data: which basemap and vehicle URLs to use                             |
 | [vehicle-direction.js](src/transport/vehicle-direction.js)                      | Direction of travel for vehicle markers (movement, or route estimate)                  |
 | [config.json](public/config.json)                                               | Static hosts' data mode (`mock`); the Go server answers `server` instead               |
