@@ -85,6 +85,16 @@ export function buildFooterVersionText(build, {compact = false} = {}) {
 // Remembers the last rendered content and width so repeated calls are cheap, but a resize can re-measure the fit.
 let renderedAttribution = {width: null, signature: null};
 
+// Re-renders the footer when MapLibre reports source metadata or adds a source.
+export function renderAttributionWhenSourcesChange(map, getBuild) {
+  map.on('sourcedata', event => {
+    const isAttributionChange = event.sourceDataType === 'metadata' || event.isSourceAdded;
+    if (!isAttributionChange) return;
+
+    renderMapAttribution(map, getBuild());
+  });
+}
+
 // Renders the build version followed by the current map's source attributions into #map-attribution.
 // Drops only the commit when the full line cannot fit; the licence text and links always stay in the DOM.
 export function renderMapAttribution(map, build) {
