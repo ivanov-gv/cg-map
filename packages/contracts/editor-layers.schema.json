@@ -44,6 +44,20 @@
           "operations": {"type": "array", "items": {"enum": ["add", "modify", "delete"]}, "uniqueItems": true},
           "geometries": {"type": "array", "items": {"enum": ["Point", "LineString", "Polygon", "MultiPolygon", "None"]}},
           "editableKinds": {"type": "array", "items": {"type": "string"}},
+          "geometriesForKinds": {
+            "description": "For each named kind, the geometry types it takes in each role. A feature's kind and geometry must agree with the role it plays.",
+            "type": "object",
+            "additionalProperties": {
+              "type": "object",
+              "minProperties": 1,
+              "additionalProperties": {
+                "type": "array",
+                "items": {"enum": ["Point", "LineString", "Polygon", "MultiPolygon", "None"]},
+                "minItems": 1,
+                "uniqueItems": true
+              }
+            }
+          },
           "properties": {
             "type": "object",
             "additionalProperties": {
@@ -96,6 +110,21 @@
                   "items": {"type": "string"},
                   "minItems": 1,
                   "uniqueItems": true
+                },
+                "allowedGeometryRole": {
+                  "description": "Only a feature that takes this role under its kind's geometriesForKinds rule may state the property.",
+                  "enum": ["area", "line"]
+                },
+                "referenceKinds": {
+                  "description": "With reference, the kinds a linked object may have for each geometry role in the referenced file.",
+                  "type": "object",
+                  "minProperties": 1,
+                  "additionalProperties": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "minItems": 1,
+                    "uniqueItems": true
+                  }
                 },
                 "requiredWithAny": {
                   "description": "The property is required when the feature states any of these other properties.",

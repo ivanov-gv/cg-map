@@ -5,7 +5,7 @@ import {
   flipCardDragFrame,
   flipCardStateAfterClose,
   flipCardStateAfterTap
-} from './interface.js';
+} from './cards.js';
 
 test('a tap opens Flip Fullscreen only from Peek', () => {
   assert.equal(flipCardStateAfterTap('peek'), 'fullscreen');

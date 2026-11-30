@@ -13,20 +13,6 @@ export const stubRouting = (page) =>
   );
 
 export const fixture = JSON.parse(readPinnedFixture('podgorica-places.geojson'));
-// Read every rendered place icon, retaining its listing identity and visibility level.
-export const renderedPlaceIcons = (page) =>
-  page.evaluate(() => {
-    const map = window.kompasDebug.map;
-    const layers = map
-      .getStyle()
-      .layers.map((layer) => layer.id)
-      .filter((id) => id.startsWith('place-icons-'));
-    return map.queryRenderedFeatures({layers}).map((feature) => ({
-      id: feature.id,
-      category: feature.properties.category,
-      level: feature.properties.visibilityLevel
-    }));
-  });
 export async function openMenu(page) {
   if ((await page.locator('#menu-toggle').getAttribute('aria-expanded')) !== 'true')
     await page.locator('#menu-toggle').click();
@@ -136,19 +122,7 @@ export async function tapMapCenter(page, coordinates) {
   });
   await page.mouse.click(point.x, point.y);
 }
-export const nearbyPlaces = {
-  type: 'FeatureCollection',
-  features: Array.from({length: 6}, (_, index) => ({
-    type: 'Feature',
-    geometry: {type: 'Point', coordinates: [19.26 + index * 0.004, 42.44]},
-    properties: {
-      id: 'nearby/' + index,
-      name: 'Nearby place ' + index,
-      category: index % 2 ? 'food' : 'shops',
-      kind: 'shop'
-    }
-  }))
-};
+export {nearbyPlaces} from './support/search-fixtures.mjs';
 export const simulateKeyboard = (page, height, scale = 1, offsetTop = 0) =>
   page.evaluate(
     ({visibleHeight, pageScale, pageOffset}) => {
