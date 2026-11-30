@@ -2,6 +2,7 @@
 // another object by ID; a position is stored on its owner; an entrance stays on the outline it belongs to.
 import {createElementWithText} from '../../shared/dom.js';
 import {isInside} from '../../geometry/interior-point.js';
+import {coordinateResolutionDegrees, translateGeometry} from '../../geometry/geometry-editing.js';
 import {nearestPointOnOutline} from '../../geometry/geometry-measures.js';
 import {buildingPreviewFeatures} from '../../map-tools/basemap-layers.js';
 import {defaultBehavior} from '../shared/layer-behaviors.js';
@@ -24,6 +25,9 @@ import {chooseStreet} from '../shared/street-picker.js';
 const buildingsFile = 'buildings.geojson';
 const roadsFile = 'roads.geojson';
 const outlineToleranceMetres = 1;
+// A corner's offset can differ from the common offset by one coordinate step after rounding;
+// an extra half-step accommodates floating-point noise.
+const roundingToleranceDegrees = coordinateResolutionDegrees * 1.5;
 const derivedFields = ['osm_id', 'footprintIndex', 'addr:street', 'address_sources'];
 const positionWords = {
   labelPoint: {
@@ -49,6 +53,33 @@ const ringsOf = geometry =>
       : [];
 const roundedCoordinate = coordinate => coordinate.map(value => Math.round(value * 1e7) / 1e7);
 const entranceName = entry => entry.feature.properties.ref ?? entry.feature.properties.entrance ?? entry.key;
+
+// Returns whether corresponding corners share the inferred translation within rounding tolerance.
+function hasCommonOffset(beforeRings, afterRings, offset) {
+  return beforeRings.every((ring, ringIndex) => {
+    const afterRing = afterRings[ringIndex];
+    if (ring.length !== afterRing.length) return false;
+    return ring.every((corner, coordinateIndex) => {
+      const afterCorner = afterRing[coordinateIndex];
+      return [0, 1].every(axis => {
+        const cornerOffset = afterCorner[axis] - corner[axis];
+        const offsetDifference = Math.abs(cornerOffset - offset[axis]);
+        return offsetDifference < roundingToleranceDegrees;
+      });
+    });
+  });
+}
+
+// A whole move keeps every entrance on its original edge; only a reshaped outline needs re-projection.
+function wholeOffset(before, after) {
+  const beforeRings = ringsOf(before);
+  const afterRings = ringsOf(after);
+  if (beforeRings.length === 0 || beforeRings.length !== afterRings.length) return null;
+  const [firstRing, nextRing] = [beforeRings[0], afterRings[0]];
+  if (firstRing.length === 0 || firstRing.length !== nextRing.length) return null;
+  const offset = [0, 1].map(axis => nextRing[0][axis] - firstRing[0][axis]);
+  return hasCommonOffset(beforeRings, afterRings, offset) ? offset : null;
+}
 
 function entrancesOfBuilding(buildingId, entries) {
   return entries.filter(
@@ -205,10 +236,13 @@ export function buildingCompanionEdits(change, context) {
   const buildingId = entryEntityId({key: change.key, feature: change.feature});
   const rings = ringsOf(change.feature.geometry);
   if (rings.length === 0) return [];
+  const offset = wholeOffset(change.before.geometry, change.feature.geometry);
   return entrancesOfBuilding(buildingId, context.entriesOf(buildingsFile)).flatMap(entry => {
     const before = entry.feature.geometry?.coordinates;
     if (!isValidPosition(before)) return [];
-    const after = roundedCoordinate(nearestPointOnOutline(before, rings).coordinate);
+    const after = offset
+      ? translateGeometry(entry.feature.geometry, ...offset).coordinates
+      : roundedCoordinate(nearestPointOnOutline(before, rings).coordinate);
     if (JSON.stringify(after) === JSON.stringify(before)) return [];
     return [
       {

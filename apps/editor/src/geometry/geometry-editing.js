@@ -3,10 +3,14 @@
 
 // Seven decimals is about a centimetre, finer than any source coordinate, and avoids noisy diffs.
 const coordinateDecimals = 7;
+const coordinateScale = 10 ** coordinateDecimals;
+export const coordinateResolutionDegrees = 1 / coordinateScale;
 
 export function roundedCoordinate([longitude, latitude]) {
-  const scale = 10 ** coordinateDecimals;
-  return [Math.round(longitude * scale) / scale, Math.round(latitude * scale) / scale];
+  return [
+    Math.round(longitude * coordinateScale) / coordinateScale,
+    Math.round(latitude * coordinateScale) / coordinateScale
+  ];
 }
 
 // Removing the last corner leaves an empty ring, which validation reports like any other invalid shape.
