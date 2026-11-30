@@ -69,12 +69,14 @@ test('a version 5 municipal corner moves both sides of the border in one changes
     await chooseLayer(page, layerId, [0, 0], 18);
     const preview = await surfacePreview();
     expect(preview.land.map(({kind}) => kind)).toEqual(expect.arrayContaining(['park', 'context']));
-    expect(preview.water.map(({kind}) => kind)).toEqual(expect.arrayContaining(['municipality', 'lake', 'sea']));
+    expect(preview.water.map(({kind}) => kind)).not.toContain('municipality');
+    expect(preview.water.map(({kind}) => kind)).toEqual(expect.arrayContaining(['lake', 'sea']));
+    expect(preview.municipalities.map(({kind}) => kind)).toEqual(expect.arrayContaining(['municipality']));
     expect(preview.rivers.map(({kind}) => kind)).toEqual(expect.arrayContaining(['river']));
     expect(preview['park-names'].map(({kind, geometry}) => [kind, geometry.type])).toEqual([
       ['protected-area', 'LineString']
     ]);
-    const westInPreview = preview.water.find(({entityId}) => entityId === 'relation/90');
+    const westInPreview = preview.municipalities.find(({entityId}) => entityId === 'relation/90');
     expect(westInPreview).toBeDefined();
     expect(westInPreview.sourceFile).toBe('surface.geojson');
     expect(typeof westInPreview.selectionKey).toBe('string');

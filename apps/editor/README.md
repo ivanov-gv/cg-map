@@ -56,7 +56,8 @@ added to its Transport group; their files are in [editor-layers.js](src/layers/s
 without `bridges.geojson` or `railways.geojson` leaves those layers out. Version 5 keeps the layer choices but splits
 its one surface file by kind: green takes land cover, shades and protected areas, water takes water areas and waterways,
 and settlements takes municipalities, neighbour countries and the sea; the addresses layer and the derived label and
-slope files are gone. Exactly one layer is active. Its objects have a green outline, applied changes of every layer are
+slope files are gone. Edited municipality frames stay visible as thin outlines in a separate Editor-owned preview layer,
+not the water fill. Exactly one layer is active. Its objects have a green outline, applied changes of every layer are
 amber, the picked object is red, and an object marked in the field is dashed red with a cross. The others stay as
 context. Guides appear from zoom 15, or earlier on layers edited zoomed out, and can reveal POIs below their public
 threshold; with guides off in Tools, only normally rendered objects can be picked. In released bundles the country,

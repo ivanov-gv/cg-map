@@ -8,16 +8,21 @@ const previewPrefix = 'edit-preview-';
 const fadedOpacity = 0.2;
 const placesFile = 'places.geojson';
 const labelsFile = 'building-labels.geojson';
+const surfaceFile = 'surface.geojson';
 const placesSource = 'places';
 const labelsSource = 'building-addresses';
+const municipalityPreviewSource = `${previewPrefix}${surfaceFile}-municipalities`;
+const municipalityOutlineLayerId = 'edit-preview-municipality-outline';
+const municipalityOutlineWidth = 1.5;
 // Hides a published layer while keeping it in the style, so its own filter can be put back.
 export const hiddenLayerFilter = ['==', ['literal', 1], 0];
 
 const featureCollection = features => ({type: 'FeatureCollection', features});
+const municipalityFeaturesOf = features => features.filter(({properties}) => properties.kind === 'municipality');
 
 // Copies of the published layers that draw one file, reading a GeoJSON source instead of the vector archive. Paint,
-// layout, filters and zoom ranges stay as they are, so the edit looks as it will once released.
-// A shared source holds several files, so each copy then draws only its own.
+// layout, filters and zoom ranges stay as they are, so the edit looks as it will once released. A shared source holds
+// several files, so each copy then draws only its own.
 export function previewLayers(publishedLayers, sourceName, sharedFilename = null) {
   return publishedLayers.map(layer => {
     const copy = {...layer, id: previewPrefix + layer.id, source: sourceName};
@@ -153,6 +158,9 @@ export class WorkingMap {
     const labels = workingFeaturesByFile.get(labelsFile);
     if (labels) this.#map.getSource(labelsSource).setData(featureCollection(labels));
     for (const [filename, features] of workingFeaturesByFile) {
+      if (filename === surfaceFile) {
+        this.#map.getSource(municipalityPreviewSource)?.setData(featureCollection(municipalityFeaturesOf(features)));
+      }
       if (!this.#basemapLayers[filename]) continue;
       if (!this.#previewFeaturesByFile?.has(filename)) {
         if (sharedFiles.has(filename)) continue;
@@ -173,7 +181,9 @@ export class WorkingMap {
     const isAnythingFaded = this.#shownLevel !== null || level !== null;
     this.#shownLevel = level;
     if (!isAnythingFaded) return;
-    const layers = this.#map.getStyle().layers.filter(({id, type}) => type === 'line' && this.#addedLayerIds.includes(id));
+    const layers = this.#map.getStyle().layers.filter(
+      ({id, type}) => type === 'line' && this.#addedLayerIds.includes(id) && this.#previewOriginalIds.has(id)
+    );
     for (const {id} of layers) this.#map.setPaintProperty(id, 'line-opacity', this.#opacityOf(id));
   }
 
@@ -276,5 +286,30 @@ export class WorkingMap {
       this.#hiddenFilters.set(published.id, this.#map.getFilter(published.id) ?? null);
       this.#map.setFilter(published.id, hiddenLayerFilter);
     }
+    if (filename === surfaceFile) this.#drawMunicipalityOutline(features);
+  }
+
+  #drawMunicipalityOutline(features) {
+    const waterLayer = this.#map.getStyle().layers.find(({id}) => id === 'water');
+    if (!waterLayer) return;
+    this.#map.addSource(municipalityPreviewSource, {
+      type: 'geojson',
+      data: featureCollection(municipalityFeaturesOf(features))
+    });
+    this.#addedSourceIds.push(municipalityPreviewSource);
+    this.#map.addLayer(
+      {
+        id: municipalityOutlineLayerId,
+        type: 'line',
+        source: municipalityPreviewSource,
+        filter: ['==', ['get', 'kind'], 'municipality'],
+        paint: {
+          'line-color': waterLayer.paint['fill-color'],
+          'line-width': municipalityOutlineWidth
+        }
+      },
+      waterLayer.id
+    );
+    this.#addedLayerIds.push(municipalityOutlineLayerId);
   }
 }

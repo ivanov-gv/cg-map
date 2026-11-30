@@ -43,8 +43,8 @@ function surfaceKindsBySourceLayer(rules) {
     land: [...greenAreaKinds, 'context'],
     protected_areas: ['protected-area'],
     shades: ['shade'],
-    // Municipalities are a stored frame polygon, not green land cover: the public water fill draws their outline.
-    water: [...waterAreaKinds, ...geometryKinds, 'municipality', 'sea'],
+    // Frame labels use surface_labels where published; the water fill must not receive their polygons.
+    water: [...waterAreaKinds, ...geometryKinds, 'sea'],
     surface_labels: labelFrameKinds,
     poi_labels: ['lake']
   };
