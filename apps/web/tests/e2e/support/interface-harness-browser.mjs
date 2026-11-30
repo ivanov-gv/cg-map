@@ -9,6 +9,7 @@ import {MapInterface} from '__APP_BASE__interface/interface.js';
 import {ObjectSelection} from '__APP_BASE__selection/object-selection.js';
 import {PlaceSelection} from '__APP_BASE__selection/place-selection.js';
 import {selectTappedFeature} from '__APP_BASE__selection/map-selection.js';
+import {installMapTaps} from '__APP_BASE__map/map-taps.js';
 import {renderPlaceResults} from '__APP_BASE__selection/place-details.js';
 import {
   buildingAddressIndex,
@@ -400,8 +401,8 @@ function createSelectionMap(options) {
     off(type, listener) {
       listeners.get(type)?.delete(listener);
     },
-    emit(type) {
-      for (const listener of listeners.get(type) ?? []) listener();
+    emit(type, event) {
+      for (const listener of listeners.get(type) ?? []) listener(event);
     },
     snapshot: () => ({
       center: [...camera.center],
@@ -511,8 +512,8 @@ function clearRouteEndpoints() {
   state.map.getSource('route-points').setData(featureCollection([]));
 }
 
-function tapSelectionMap() {
-  selectTappedFeature(state.map, {point: [400, 300], lngLat: {toArray: () => state.map.getCenter().toArray()}}, {
+function selectMapEvent(event) {
+  selectTappedFeature(state.map, event, {
     isMapReady: true,
     placeHitLayers: state.directory.placeHitLayers,
     placesById: state.directory.placesById,
@@ -522,6 +523,11 @@ function tapSelectionMap() {
     showPoint: state.placeSelection.showPoint,
     onEmptyTap: () => false
   });
+}
+
+function tapSelectionMap() {
+  const event = {point: [400, 300], lngLat: {toArray: () => state.map.getCenter().toArray()}};
+  selectMapEvent(event);
 }
 
 function setupSelection(options) {
@@ -572,6 +578,7 @@ function setupSelection(options) {
     selectBuildingEntrances(state.map, footprintIndex)
   );
   renderSelectionResults();
+  if (options.mapTaps) installMapTaps(state.map, selectMapEvent);
 }
 
 function installSelectionApi() {
@@ -579,6 +586,14 @@ function installSelectionApi() {
     snapshot: () => snapshot(),
     mapState: () => state.map.snapshot(),
     tap: tapSelectionMap,
+    dispatchMapEvent(type, {detail = 1} = {}) {
+      const event = {
+        point: [400, 300],
+        lngLat: {toArray: () => state.map.getCenter().toArray()},
+        originalEvent: {detail}
+      };
+      state.map.emit(type, event);
+    },
     setHits(hits) {
       state.hits = hits;
     },

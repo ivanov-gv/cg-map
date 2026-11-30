@@ -369,3 +369,35 @@ sessions. That is no measurable saving at suite level, so the roughly 220 s the 
 measurement. The Task removes four full-app cases and three attribution cases, and splits the map lifecycle out of
 `app.js`, so the gain is in focused iteration (the component tests start without the app), not in the full suite. These
 figures are indicative, not a CI target.
+
+### #588 routing replacement proof (2026-11-30)
+
+The provider/mode journey now runs beside `RoutePlanner` with real route controls and a shared mocked road provider and
+transit snapshot. Road URL formatting, response validation, transit search limits and offline mode rules have unit
+coverage beside their owning modules. The new full-app Plan journey searches two places, sets both endpoints through the
+real card actions, routes through `app.js`, and clears the result. The tap cases use production `installMapTaps`,
+`selectTappedFeature` and `PlaceSelection` with real interface markup; full-app map wiring remains covered by the
+existing selection wiring and MapLibre gesture cases. Scratch copies and mutations are run under `.build/scratch` and
+removed after each proof.
+
+| Removed journey                                                                           | Component replacement                                                | Full-app witness                                                              |
+| ----------------------------------------------------------------------------------------- | -------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| `route modes draw different street routes and a bus itinerary; clearing removes the line` | RoutePlanner browser cases + routing, transit and planner unit tests | Plan: search -> endpoints -> route -> clear                                   |
+| `single tap opens point actions after a delay; double tap zooms without opening them`     | Route browser: delayed selection and double-tap suppression          | `interface.spec.mjs`: full-app selection wiring + phone MapLibre gesture case |
+| `one-finger tap then drag zooms and never opens point actions`                            | Route browser: touch/move cancellation of point actions              | `interface.spec.mjs`: full-app selection wiring + phone MapLibre gesture case |
+
+Mutation proofs (each failure was run in and removed with its own `.build/scratch` copy):
+
+- `route-mode-kept-car`: expected `11 min · 850 m`, received `3 min · 1.2 km`.
+- `route-endpoint-not-forwarded`: expected `3 min · 1.2 km`, received `Choose From and To points on the map.`.
+- `doubletap-not-cancelled`: the held-visibility assertion expected hidden `#place-card`, received visible.
+- `drag-movement-not-cancelled`: after `movestart`, the held-visibility assertion expected hidden `#place-card`,
+  received visible.
+
+No timing run was made for #588; the task brief assigns timing to the lead.
+
+Timing (#588, lead, 2026-11-30): the whole browser suite (`make -C apps/web e2e`) took 16 min 45 s on the #587 tree (191
+tests passed) and 15 min 36 s on the #588 tree (191 tests passed), on a shared machine that also ran developer sessions:
+about 70 s less, below the roughly 180 s the issue expected. The Task removes three full-app journeys and adds one
+full-app Plan journey; the rest of the gain is in focused iteration, because the routing component tests start without
+the app. These figures are indicative, not a CI target.
