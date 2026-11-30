@@ -534,11 +534,19 @@ test('a version 5 surface preview is owned by its behavior and hands the whole f
   const land = surfacePreviewFeatures({id: 'land', 'source-layer': 'land'}, features, editingRules);
   assert.deepEqual(land.map(({properties}) => properties.kind), ['park', 'park'], 'land takes green cover only');
   const water = surfacePreviewFeatures({id: 'water', 'source-layer': 'water'}, features, editingRules);
-  assert.deepEqual(water.map(({properties}) => properties.kind), ['municipality', 'lake']);
+  assert.deepEqual(
+    water.map(({properties}) => properties.kind),
+    ['lake'],
+    'municipality frame geometry is not water and must not enter the water fill'
+  );
   const rivers = surfacePreviewFeatures({id: 'rivers', 'source-layer': 'water'}, features, editingRules);
   assert.deepEqual(rivers, [river.feature], 'the published river layer takes waterway lines, not water areas');
   const labels = surfacePreviewFeatures({id: 'surface_labels', 'source-layer': 'surface_labels'}, features, editingRules);
-  assert.deepEqual(labels.map(({geometry}) => geometry.coordinates), [municipality.feature.properties.labelPoint]);
+  assert.deepEqual(
+    labels.map(({geometry}) => geometry.coordinates),
+    [municipality.feature.properties.labelPoint],
+    'municipality labels use their stored point instead of filling the frame polygon'
+  );
   const icons = surfacePreviewFeatures({'source-layer': 'poi_labels'}, features, editingRules);
   assert.deepEqual(icons.map(({geometry}) => geometry.coordinates), [lake.feature.properties.iconPoint]);
   const parkNames = surfacePreviewFeatures({'source-layer': 'green_area_labels'}, features, editingRules);

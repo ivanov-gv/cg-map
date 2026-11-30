@@ -234,16 +234,11 @@ test('a version 5 surface gets one source per published layer, each drawn from t
   const drawn = publishedId => map.sources[`edit-preview-surface.geojson-${publishedId}`].data.features;
   assert.deepEqual(drawn('land'), [park], 'the green fill takes land cover, not the frame or water');
   assert.deepEqual(drawn('meadows'), [park]);
-  assert.deepEqual(drawn('water'), [municipality, lake, sea]);
-  const waterFillColor = publishedStyle.layers.find(({id}) => id === 'water').paint['fill-color'];
-  const waterPreview = map.layers.find(({id}) => id === 'edit-preview-water');
-  assert.deepEqual(waterPreview.paint['fill-color'], [
-    'case',
-    ['==', ['get', 'kind'], 'municipality'],
-    'rgba(0, 0, 0, 0)',
-    waterFillColor
-  ]);
-  assert.equal(waterPreview.paint['fill-outline-color'], waterFillColor);
+  assert.deepEqual(
+    drawn('water'),
+    [lake, sea],
+    'the published water fill draws water areas, not municipality frame polygons'
+  );
   assert.deepEqual(drawn('rivers'), [river], 'only waterway lines take the river stroke');
   assert.deepEqual(drawn('protected-areas'), []);
   assert.deepEqual(drawn('park-names'), [{...park, geometry: {type: 'LineString', coordinates: park.properties.labelLine}}]);
@@ -252,7 +247,7 @@ test('a version 5 surface gets one source per published layer, each drawn from t
   const renamed = {...park, properties: {...park.properties, name: 'Renamed park'}};
   preview.show(new Map([['surface.geojson', [renamed, municipality, lake, river, sea]]]), shared);
   assert.deepEqual(drawn('land'), [renamed], 'the active layer refreshes a derived source after Apply');
-  assert.deepEqual(drawn('water'), [municipality, lake, sea]);
+  assert.deepEqual(drawn('water'), [lake, sea], 'municipality frames never enter the water source');
   preview.hide();
   assert.equal(map.sources['edit-preview-surface.geojson-land'], undefined);
 });

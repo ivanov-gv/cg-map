@@ -16,22 +16,12 @@ export const hiddenLayerFilter = ['==', ['literal', 1], 0];
 const featureCollection = features => ({type: 'FeatureCollection', features});
 
 // Copies of the published layers that draw one file, reading a GeoJSON source instead of the vector archive. Paint,
-// layout, filters and zoom ranges stay as they are, except municipality frames keep only a water-coloured outline.
-// A shared source holds several files, so each copy then draws only its own.
+// layout, filters and zoom ranges stay as they are, so the edit looks as it will once released. A shared source holds
+// several files, so each copy then draws only its own.
 export function previewLayers(publishedLayers, sourceName, sharedFilename = null) {
   return publishedLayers.map(layer => {
     const copy = {...layer, id: previewPrefix + layer.id, source: sourceName};
     delete copy['source-layer'];
-    if (layer.id === 'water' && layer.type === 'fill') {
-      // Municipality frames stay as context, but their transparent interiors must not cover the cartography beneath.
-      const waterFillColor = layer.paint['fill-color'];
-      const isMunicipality = ['==', ['get', 'kind'], 'municipality'];
-      copy.paint = {
-        ...copy.paint,
-        'fill-color': ['case', isMunicipality, 'rgba(0, 0, 0, 0)', waterFillColor],
-        'fill-outline-color': waterFillColor
-      };
-    }
     if (sharedFilename) {
       const isOwnFile = ['==', ['get', 'sourceFile'], sharedFilename];
       copy.filter = layer.filter ? ['all', layer.filter, isOwnFile] : isOwnFile;
