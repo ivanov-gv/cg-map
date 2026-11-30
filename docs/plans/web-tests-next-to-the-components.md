@@ -75,6 +75,7 @@ bounded step without moving application sources.
   replacement, and the summary counts removals, colocated cases, new full-app declarations and re-added declarations
   from the final diff. Why: one behaviour must have one test, and the plan's counts must be checkable against the patch.
   (#583)
+- 2026-11-30: lifecycle `src/map/map-lifecycle.js`, events `src/map/map-events.js`; app wiring `src/app.js` (#587)
 
 ### #569 replacement proof (2026-11-28)
 

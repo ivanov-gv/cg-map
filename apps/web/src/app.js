@@ -23,12 +23,9 @@ import {
   indexBuildingLabels,
   matchesPlaceSearch,
   placesForMapLayer,
-  featureCollection,
-  DEFAULT_CENTER,
-  DISCOVER_ZOOM
+  featureCollection
 } from './shared/core.js';
 import {
-  createMap,
   registerArchiveProtocol,
   setSatelliteVisible,
   satelliteBounds,
@@ -56,12 +53,20 @@ import {RoutePlanner} from './routing/route-planner.js';
 import {ObjectSelection} from './selection/object-selection.js';
 import {registerAppUpdates} from './offline/app-updates.js';
 import {resolveDataMode, dataEndpoints, basemapURL} from './transport/data-mode.js';
-import {installMapTaps} from './map/map-taps.js';
 import {installPositionLayers} from './location/position.js';
 import {LocationControls} from './location/location-controls.js';
 import {MapInterface} from './interface/interface.js';
 import {deviceClass, FLIP_MEDIA_QUERY, MOBILE_MEDIA_QUERY} from './shared/device-class.js';
-import {renderAttributionWhenSourcesChange, renderMapAttribution} from './map/attribution.js';
+import {renderMapAttribution} from './map/attribution.js';
+import {
+  createPublicMap,
+  installOsmCredit,
+  installPositionBadge,
+  installPublicMapDebug,
+  registerMapLoaded,
+  warnAboutSlowStartup
+} from './map/map-lifecycle.js';
+import {registerPublicMapEvents} from './map/map-events.js';
 
 // Re-renders the footer when sources or the viewport change; the renderer shortens the version when needed.
 function renderCurrentAttribution() {
@@ -407,7 +412,7 @@ async function loadJSON(path, resourceLabel) {
 }
 // D-06: the status always names the location condition; without a fix the default camera is a fallback view.
 
-// Public startup owns location, offline transport and workflow state; core owns the map lifecycle.
+// Public startup owns location, offline transport and workflow state; map modules own the map lifecycle.
 async function start() {
   if (location.protocol === 'file:' || location.protocol === 'content:') {
     notify(
@@ -427,26 +432,63 @@ async function start() {
   registerArchiveProtocol(maplibregl, pmtiles, startupState.archive);
   // This MapLibre bundle has no supported() helper. Map construction reports
   // graphics initialization errors through the existing startup catch handler.
-  mapState.map = createMap({
+  mapState.map = createPublicMap({
     engine: maplibregl,
-    container: 'map',
     basemapURL: basemapURL(startupState.dataSources, startupState.archive.url, !!startupState.archive.local),
-    assetBaseURL: location.href,
-    options: {
-      center: DEFAULT_CENTER,
-      zoom: DISCOVER_ZOOM,
-      attributionControl: false
+    assetBaseURL: location.href
+  });
+  installPublicMapDebug({
+    debugTarget: window,
+    mapState,
+    getEndpoints: () => routeEndpoints,
+    isOffline: () => !!startupState.archive.local,
+    getSelectedPlace: () => placeSelection.selectedPlace?.properties.id ?? null,
+    getPlaceCount: () => directoryState.allPlaces.length,
+    isTransportEnabled: () => !!mapState.transportFeed?.isEnabled,
+    getDataMode: () => startupState.dataMode,
+    getPosition: () => locationControls.state
+  });
+  installOsmCredit(mapState.map, document);
+  installPositionBadge(mapState.map, elementById);
+  registerMapLoaded(
+    mapState.map,
+    () => installApplicationLayers(placesReady, labelsReady),
+    renderCurrentAttribution
+  );
+  registerPublicMapEvents(mapState.map, {
+    mapState,
+    locationControls,
+    getBuild: () => startupState.build,
+    onMoveEnd: () => {
+      refreshVisibleRoads();
+      if (!placeSelection.hasOpenCard) {
+        directoryState.results = rankSearchCandidates();
+        renderSearchResults();
+      }
+      updateSearchHighlights();
+      placeSelection.flushPendingReveal();
+    },
+    onIdle: () => {
+      refreshVisibleRoads();
+      updateSearchHighlights();
+    },
+    onMapTap: event =>
+      selectTappedFeature(mapState.map, event, {
+        isMapReady: mapState.isMapReady,
+        placeHitLayers: directoryState.placeHitLayers,
+        placesById: directoryState.placesById,
+        buildingAddresses: directoryState.buildingAddresses,
+        roadLayers: roadNameLayers,
+        showPlace: placeSelection.showPlace,
+        showPoint: placeSelection.showPoint,
+        onEmptyTap: () => mapState.interface?.handleEmptyMapTap() ?? false
+      }),
+    notify,
+    hideError: () => {
+      elementById('error').hidden = true;
     }
   });
-  installPublicMapDebug();
-  installOsmCredit();
-  installPositionBadge();
-  mapState.map.on('load', () => {
-    installPublicLayers(placesReady, labelsReady);
-    renderCurrentAttribution();
-  });
-  registerPublicMapEvents();
-  warnAboutSlowStartup();
+  warnAboutSlowStartup({mapState, elementById, notify});
 }
 
 // These independent requests never block streets/buildings and each reports its own failure.
@@ -513,92 +555,8 @@ async function initializeMapTransport() {
   await startupState.offlineControls.initialize();
 }
 
-// Exposed for existing browser QA and manual inspection; no map instance is copied or replaced.
-// deviceClass is the shared cached class; flipDockScreen reports the Flip dock screen ('list', 'modes', or null).
-function installPublicMapDebug() {
-  window.kompasDebug = {
-    get map() {
-      return mapState.map;
-    },
-    get endpoints() {
-      return structuredClone(routeEndpoints);
-    },
-    get offline() {
-      return !!startupState.archive.local;
-    },
-    get selected() {
-      return placeSelection.selectedPlace?.properties.id ?? null;
-    },
-    get placeCount() {
-      return directoryState.allPlaces.length;
-    },
-    get satellite() {
-      return mapState.isSatelliteVisible;
-    },
-    get transport() {
-      return !!mapState.transportFeed?.isEnabled;
-    },
-    get dataMode() {
-      return startupState.dataMode;
-    },
-    get position() {
-      return locationControls.state;
-    },
-    get explored() {
-      return mapState.hasExploredMap;
-    },
-    get flipDockScreen() {
-      return mapState.interface?.flipDockScreen ?? null;
-    },
-    get deviceClass() {
-      return mapState.interface?.deviceClass ?? null;
-    }
-  };
-}
-
-// A small "OpenStreetMap" credit link sits below the scale bar in the bottom-left corner.
-// MapLibre inserts bottom controls at the first child using insertBefore(el, firstChild)
-// (src/ui/map.ts line 896), so this control — added after the scale bar — becomes the
-// first DOM child. The CSS uses column-reverse so it renders at the bottom. See wiki
-// Web app – UI and ADR 0016.
-function installOsmCredit() {
-  mapState.map.addControl(
-    {
-      onAdd() {
-        const wrapper = document.createElement('div');
-        wrapper.className = 'osm-credit-line';
-        const link = document.createElement('a');
-        link.href = 'https://www.openstreetmap.org/copyright';
-        link.target = '_blank';
-        link.rel = 'noopener noreferrer';
-        link.textContent = 'OpenStreetMap';
-        wrapper.appendChild(link);
-        return wrapper;
-      },
-      onRemove() {}
-    },
-    'bottom-left'
-  );
-}
-
-function installPositionBadge() {
-  mapState.map.addControl(
-    {
-      onAdd() {
-        const control = elementById('position-badge');
-        control.classList.add('maplibregl-ctrl', 'maplibregl-ctrl-group');
-        return control;
-      },
-      onRemove() {
-        elementById('position-badge')?.remove();
-      }
-    },
-    'bottom-right'
-  );
-}
-
 // App workflows attach to the shared map after its common sources/layers have loaded.
-function installPublicLayers(placesReady, labelsReady) {
+function installApplicationLayers(placesReady, labelsReady) {
   elementById('satellite-toggle').disabled = false;
   installPublicPlaceLayers(mapState.map);
   mapState.searchHighlights = new SearchHighlights(mapState.map);
@@ -642,97 +600,6 @@ function installPublicLayers(placesReady, labelsReady) {
     elementById('loading').hidden = true;
     applyPlaceSearch();
   });
-}
-
-function registerPublicMapEvents() {
-  renderAttributionWhenSourcesChange(mapState.map, () => startupState.build);
-  mapState.map.on('movestart', event => {
-    // noteCameraMoveStart must run before shouldIgnoreNextMove so the follower sees every movestart.
-    locationControls.noteCameraMoveStart(event);
-    if (mapState.shouldIgnoreNextMove) {
-      mapState.shouldIgnoreNextMove = false;
-      return;
-    }
-    if (event.originalEvent && !mapState.hasExploredMap) {
-      mapState.hasExploredMap = true;
-      locationControls.refresh();
-    }
-  });
-  // MapLibre resize() fires synchronously: movestart, move, resize, moveend.
-  // The resize event cancels the pending foreign move so following is not stopped by a viewport change.
-  mapState.map.on('resize', () => locationControls.noteMapResize());
-  // The list keeps its order while any card is open, so the row just used does not jump.
-  mapState.map.on('moveend', () => {
-    refreshVisibleRoads();
-    if (!placeSelection.hasOpenCard) {
-      directoryState.results = rankSearchCandidates();
-      renderSearchResults();
-    }
-    updateSearchHighlights();
-    placeSelection.flushPendingReveal();
-  });
-  // Symbol placement can finish after moveend, so settle the rings once the final marker set is drawn.
-  mapState.map.on('idle', () => {
-    refreshVisibleRoads();
-    updateSearchHighlights();
-  });
-  installMapTaps(mapState.map, event =>
-    selectTappedFeature(mapState.map, event, {
-      isMapReady: mapState.isMapReady,
-      placeHitLayers: directoryState.placeHitLayers,
-      placesById: directoryState.placesById,
-      buildingAddresses: directoryState.buildingAddresses,
-      roadLayers: roadNameLayers,
-      showPlace: placeSelection.showPlace,
-      showPoint: placeSelection.showPoint,
-      onEmptyTap: () => mapState.interface?.handleEmptyMapTap() ?? false
-    })
-  );
-  mapState.map.on('mousemove', () => {
-    if (mapState.isMapReady) mapState.map.getCanvas().style.cursor = 'crosshair';
-  });
-  registerMapFailures();
-}
-
-// A partly drawn map is not ready: errors name the affected data source.
-function registerMapFailures() {
-  const failures = {
-    basemap:
-      'Streets, buildings and water could not load. Check your connection or save the map for offline use.',
-    'building-addresses': 'House numbers could not load.',
-    'building-entrances': 'Building entrances could not load.',
-    'satellite-preview': 'Satellite imagery could not load.',
-    'satellite-tiles': 'Satellite imagery could not load.',
-    places: 'Places could not be drawn.',
-    'requested-place': 'Places could not be drawn.',
-    'transport-stops': 'Bus stops could not load.'
-  };
-  // Tile bursts report many errors; wait for the last one so only one message appears.
-  const mapErrorDelayMilliseconds = 1500;
-  mapState.map.on('error', event => {
-    console.error('Map error', event.error);
-    const message =
-      failures[event.sourceId] ??
-      'Some map data could not load. Check your connection or download the map for offline use.';
-    clearTimeout(mapState.errorTimer);
-    mapState.errorTimer = setTimeout(() => notify(message), mapErrorDelayMilliseconds);
-  });
-  mapState.map.on('webglcontextlost', () =>
-    notify('The browser paused graphics rendering. Waiting for it to recover…')
-  );
-  mapState.map.on('webglcontextrestored', () => {
-    elementById('error').hidden = true;
-    mapState.map.triggerRepaint();
-  });
-}
-
-function warnAboutSlowStartup() {
-  const startupTimeoutMilliseconds = 20000;
-  setTimeout(() => {
-    if (mapState.isMapReady) return;
-    elementById('loading').hidden = true;
-    notify('Map startup is taking longer than expected. Check your connection and try again.');
-  }, startupTimeoutMilliseconds);
 }
 
 // UI-only key for the row's first chip; the shared category contract has no "all" entry.
