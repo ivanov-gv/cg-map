@@ -48,13 +48,16 @@ test('committed agent rules match canonical docs and budgets', async () => {
   assert.equal(await run({check: true}), 0);
 });
 
-test('agents are wired without hooks, and the workflow ends with the compliance review', () => {
+test('agents are wired without hooks, and the linked compliance guide names its reviewers', () => {
   const settings = JSON.parse(fs.readFileSync(path.join(repoRoot, '.claude/settings.json'), 'utf8'));
   assert.equal(settings.hooks, undefined, 'agent hooks were removed; checks live in Make targets, git hooks and CI');
   assert.ok(!fs.existsSync(path.join(repoRoot, '.codex/hooks.json')));
   const agents = fs.readFileSync(path.join(repoRoot, 'AGENTS.md'), 'utf8');
-  assert.match(agents, /agents:compliance-reviewer/, 'Claude Code reviewer named in the workflow');
-  assert.match(agents, /compliance_reviewer/, 'Codex reviewer named in the workflow');
+  assert.ok(agents.includes('docs/engineering/README.md#compliance-review'), 'root AGENTS.md links to the compliance review guide');
+  const engineeringGuide = fs.readFileSync(path.join(repoRoot, 'docs/engineering/README.md'), 'utf8');
+  const complianceReview = engineeringGuide.split('## Compliance review\n')[1]?.split('\n## ')[0] ?? '';
+  assert.ok(complianceReview.includes('agents:compliance-reviewer'), 'compliance review section names the Claude reviewer');
+  assert.ok(complianceReview.includes('compliance_reviewer'), 'compliance review section names the Codex reviewer');
 });
 
 test('make verify maps paths to owning components', () => {

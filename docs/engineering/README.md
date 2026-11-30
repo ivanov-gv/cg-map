@@ -40,10 +40,12 @@ worktree, and never loads deeper files later. It has no path-scoped rules, so:
 
 ## Compliance review
 
-Loading a rule does not prove it was followed. Before reporting a task done, the agent runs a fresh read-only reviewer
-over the change. The reviewer reads the guidelines for the touched paths itself and gives separate verdicts on
-requirements and compliance, with file:line, rule, evidence and fix for each finding. The working agent fixes the
-findings and asks the same reviewer to re-check, at most twice, and then reports any remaining findings to you.
+Loading a rule does not prove it was followed. Before reporting a task done, the task owner (the lead, or a single agent
+working alone) runs a fresh read-only reviewer over the change. A developer subagent working under a lead does not start
+codex, claude, opencode or any other agent CLI; it reports done to the lead, who runs the independent review. The
+reviewer reads the guidelines for the touched paths itself and gives separate verdicts on requirements and compliance,
+with file:line, rule, evidence and fix for each finding. The working agent fixes the findings; the task owner asks the
+same reviewer to re-check, at most twice, then reports any remaining findings to the owner.
 
 Both come from the personal [agents plugin](https://github.com/ivanov-gv/agents), version 2.0.0 or newer, and follow its
 `compliance-review` skill, so the procedure is defined once and this repository holds no copy.
