@@ -56,13 +56,14 @@ added to its Transport group; their files are in [editor-layers.js](src/layers/s
 without `bridges.geojson` or `railways.geojson` leaves those layers out. Version 5 keeps the layer choices but splits
 its one surface file by kind: green takes land cover, shades and protected areas, water takes water areas and waterways,
 and settlements takes municipalities, neighbour countries and the sea; the addresses layer and the derived label and
-slope files are gone. Exactly one layer is active. Its objects have a green outline, applied changes of every layer are
-amber, the picked object is red, and an object marked in the field is dashed red with a cross. The others stay as
-context. Guides appear from zoom 15, or earlier on layers edited zoomed out, and can reveal POIs below their public
-threshold; with guides off in Tools, only normally rendered objects can be picked. In released bundles the country,
-neighbour and sea shapes are drawn and never picked, because they follow from other objects. Version 5 stores the
-neighbour and sea polygons in `surface.geojson`; the settlements layer edits them, while the country outline has no
-stored object.
+slope files are gone. Municipality frames keep a water-coloured outline and transparent interior, so they stay in
+context without covering the cartography inside them; the sea still uses the water fill. Exactly one layer is active.
+Its objects have a green outline, applied changes of every layer are amber, the picked object is red, and an object
+marked in the field is dashed red with a cross. The others stay as context. Guides appear from zoom 15, or earlier on
+layers edited zoomed out, and can reveal POIs below their public threshold; with guides off in Tools, only normally
+rendered objects can be picked. In released bundles the country, neighbour and sea shapes are drawn and never picked,
+because they follow from other objects. Version 5 stores the neighbour and sea polygons in `surface.geojson`; the
+settlements layer edits them, while the country outline has no stored object.
 
 When a tap hits several objects, a named chooser lets you pick one. Objects in view, in Tools, lists what is on screen,
 including co-located places and records without a place on the map; use Tab and Enter or Space. Selecting from a list

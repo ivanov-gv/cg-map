@@ -234,7 +234,16 @@ test('a version 5 surface gets one source per published layer, each drawn from t
   const drawn = publishedId => map.sources[`edit-preview-surface.geojson-${publishedId}`].data.features;
   assert.deepEqual(drawn('land'), [park], 'the green fill takes land cover, not the frame or water');
   assert.deepEqual(drawn('meadows'), [park]);
-  assert.deepEqual(drawn('water'), [municipality, lake, sea], 'the public water fill carries the frame outline');
+  assert.deepEqual(drawn('water'), [municipality, lake, sea]);
+  const waterFillColor = publishedStyle.layers.find(({id}) => id === 'water').paint['fill-color'];
+  const waterPreview = map.layers.find(({id}) => id === 'edit-preview-water');
+  assert.deepEqual(waterPreview.paint['fill-color'], [
+    'case',
+    ['==', ['get', 'kind'], 'municipality'],
+    'rgba(0, 0, 0, 0)',
+    waterFillColor
+  ]);
+  assert.equal(waterPreview.paint['fill-outline-color'], waterFillColor);
   assert.deepEqual(drawn('rivers'), [river], 'only waterway lines take the river stroke');
   assert.deepEqual(drawn('protected-areas'), []);
   assert.deepEqual(drawn('park-names'), [{...park, geometry: {type: 'LineString', coordinates: park.properties.labelLine}}]);
