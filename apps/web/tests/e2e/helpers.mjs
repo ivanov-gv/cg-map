@@ -136,19 +136,7 @@ export async function tapMapCenter(page, coordinates) {
   });
   await page.mouse.click(point.x, point.y);
 }
-export const nearbyPlaces = {
-  type: 'FeatureCollection',
-  features: Array.from({length: 6}, (_, index) => ({
-    type: 'Feature',
-    geometry: {type: 'Point', coordinates: [19.26 + index * 0.004, 42.44]},
-    properties: {
-      id: 'nearby/' + index,
-      name: 'Nearby place ' + index,
-      category: index % 2 ? 'food' : 'shops',
-      kind: 'shop'
-    }
-  }))
-};
+export {nearbyPlaces} from './support/search-fixtures.mjs';
 export const simulateKeyboard = (page, height, scale = 1, offsetTop = 0) =>
   page.evaluate(
     ({visibleHeight, pageScale, pageOffset}) => {

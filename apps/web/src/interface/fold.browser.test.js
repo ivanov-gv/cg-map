@@ -131,6 +131,38 @@ test(
   }
 );
 
+// Replaces fold.spec.mjs's Mobile search-bubble query/category fold with a component-level viewport journey.
+test(
+  'Mobile search with query and category folds to Flip dock and back @phone @phone-only',
+  async ({page}, testInfo) => {
+    await openInterfaceHarness(page, testInfo.project.use.baseURL, {category: 'food', resultCount: 6});
+    await page.locator('#search').fill('Cafe');
+    await expect(page.locator('body')).toHaveAttribute('data-view', 'search');
+    await expect(page.locator('#search-bubble')).toBeVisible();
+
+    for (let round = 0; round < 2; round += 1) {
+      await setInterfaceViewport(page, FLIP_VIEWPORT, 'flip');
+      let snapshot = await interfaceSnapshot(page);
+      expect(snapshot.view).toBe('dock');
+      expect(snapshot.flipDockScreen).toBe('list');
+      expect(snapshot.searchValue).toBe('Cafe');
+      await expect(page.locator('#dock-content')).toBeVisible();
+      await expect(page.locator('#categories button[data-category="food"]')).toHaveAttribute('aria-pressed', 'true');
+      await expect(page.locator('#results .result')).toHaveCount(6);
+      await expect(page.locator('#active-category-chip')).toBeHidden();
+      await expect(page.locator('#query-chip')).toBeHidden();
+
+      await setInterfaceViewport(page, MOBILE_VIEWPORT, 'mobile');
+      snapshot = await interfaceSnapshot(page);
+      expect(snapshot.view).toBe('dock');
+      expect(snapshot.searchValue).toBe('Cafe');
+      await expect(page.locator('#dock-content')).toBeVisible();
+      await expect(page.locator('#categories button[data-category="food"]')).toHaveAttribute('aria-pressed', 'true');
+      await expect(page.locator('#results .result')).toHaveCount(6);
+    }
+  }
+);
+
 // Old fold.spec.mjs case 428: a Flip card picked from the dock unfolds to Mobile Peek and folds back.
 test('Flip Peek unfolds to Mobile Peek and folds back @phone @phone-only', async ({page}, testInfo) => {
   await openInterfaceHarness(page, testInfo.project.use.baseURL, {resultCount: 4});

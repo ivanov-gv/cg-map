@@ -195,6 +195,11 @@ export function installSearchHarness({places, labels, roads, centre, category = 
       state.map.easeTo({center: centre, zoom: 17});
       refresh();
     },
+    setPlaces(places) {
+      state.places = places;
+      state.markerKeys = markerKeys(places);
+      refresh();
+    },
     setCategory(value) {
       state.category = value;
       refresh();

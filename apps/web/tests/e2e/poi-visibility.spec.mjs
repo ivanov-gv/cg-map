@@ -1,29 +1,19 @@
 import {test, expect} from '@playwright/test';
 import {readPinnedSource} from '../pinned-data.mjs';
 import {CAMERA_HOLD_MILLISECONDS, expectToHold, mapIdle} from './helpers.mjs';
+import {
+  CENTER_LATITUDE_DEGREES,
+  categoryThresholdPlaces,
+  createPlaceFeature as place,
+  featureCollection,
+  queryExceptionPlaces,
+  TILE_BOUNDARY_LONGITUDE_DEGREES
+} from './support/search-fixtures.mjs';
 
 // Software WebGL needs seconds per camera step, and these tests compare many exact camera steps.
 test.describe.configure({timeout: 400000});
 
 const THRESHOLDS = {1: 12, 2: 14, 3: 15, 4: 16, 5: 17};
-// A meridian that is a tile boundary at every zoom from 12, so fixtures span tiles at every tested scale.
-const TILE_BOUNDARY_LONGITUDE_DEGREES = (Math.round(((19.26 + 180) / 360) * 2 ** 12) * 360) / 2 ** 12 - 180;
-const CENTER_LATITUDE_DEGREES = 42.44;
-
-function place(id, level, longitudeOffsetDegrees, latitudeOffsetDegrees, extra = {}) {
-  return {
-    type: 'Feature',
-    geometry: {
-      type: 'Point',
-      coordinates: [
-        TILE_BOUNDARY_LONGITUDE_DEGREES + longitudeOffsetDegrees,
-        CENTER_LATITUDE_DEGREES + latitudeOffsetDegrees
-      ]
-    },
-    properties: {id, name: `Place ${id}`, category: 'shops', kind: 'shop', visibilityLevel: level, ...extra}
-  };
-}
-const featureCollection = (features) => ({type: 'FeatureCollection', features});
 // Interior of every viewport at zoom 17: 412 wide means about ±0.0011 degrees of longitude.
 const ladder = () =>
   featureCollection(
@@ -180,12 +170,11 @@ test(
 );
 
 test('a query keeps other places while the leading match keeps its icon exception', async ({page}) => {
-  const data = featureCollection([place('only-match', 4, 0, 0), place('other', 4, 0.0004, 0)]);
+  const data = featureCollection(queryExceptionPlaces);
   const hasPreview = (id) =>
     page.evaluate((key) => Boolean(window.kompasDebug.map.getFeatureState({source: 'places', id: key}).preview), id);
   await open(page, data, data.features[0].geometry.coordinates, 16);
   await page.locator('#search').fill('only-match');
-  await expect(page.locator('.result')).toHaveCount(1);
   await expect.poll(() => drawnListings(page)).toEqual(['only-match', 'other']);
   await mapIdle(page);
   expect(await hasPreview('only-match')).toBe(false);
@@ -251,17 +240,12 @@ test('a broad filter admits only eligible matches plus one exception that moves 
 });
 
 test('a category keeps thresholds, untoggles cleanly, and leaves the directory complete', async ({page}) => {
-  const data = featureCollection([
-    place('cafe-low', 2, 0, 0, {category: 'food', kind: 'cafe'}),
-    place('cafe-high', 5, 0.0004, 0, {category: 'food', kind: 'cafe'}),
-    place('shop', 2, -0.0004, 0)
-  ]);
+  const data = featureCollection(categoryThresholdPlaces);
   await open(page, data, [TILE_BOUNDARY_LONGITUDE_DEGREES, CENTER_LATITUDE_DEGREES], 15);
   await expectIcons(page, ['cafe-low', 'shop']);
   await openMenu(page);
   const food = page.locator('#categories').getByRole('button', {name: 'Eat & drink', exact: true});
   await food.click();
-  await expect(page.locator('.result')).toHaveCount(2);
   await expect.poll(() => page.evaluate(() => window.kompasDebug.map.isMoving())).toBe(false);
   await camera(page, {center: [TILE_BOUNDARY_LONGITUDE_DEGREES, CENTER_LATITUDE_DEGREES], zoom: 15});
   const leading = await page.evaluate(
@@ -269,7 +253,6 @@ test('a category keeps thresholds, untoggles cleanly, and leaves the directory c
   );
   await expectIcons(page, [...new Set(['cafe-low', ...JSON.parse(leading)])]);
   await food.click();
-  await expect(page.locator('.result')).toHaveCount(3);
   await camera(page, {center: [TILE_BOUNDARY_LONGITUDE_DEGREES, CENTER_LATITUDE_DEGREES], zoom: 15});
   await expectIcons(page, ['cafe-low', 'shop']);
 });

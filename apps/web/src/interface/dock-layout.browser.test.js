@@ -167,6 +167,7 @@ test(
     await openInterfaceHarness(page, testInfo.project.use.baseURL, {resultCount: 8});
     const viewport = page.viewportSize();
     const menu = page.locator('#menu-toggle');
+    const clearButton = page.locator('#clear-search');
     const beforeBackground = await menu.evaluate(element => getComputedStyle(element).backgroundColor);
     const menuBox = await boxOf(menu);
     expect(menuBox.width).toBeGreaterThanOrEqual(40);
@@ -177,6 +178,7 @@ test(
     let snapshot = await interfaceSnapshot(page);
     expect(snapshot.view).toBe('dock');
     expect(snapshot.menuLabel).toBe('Close menu');
+    await expect(clearButton).toBeVisible();
     await expect(page.locator('#categories')).toBeVisible();
     await expect(page.locator('#categories button[data-category]')).toHaveCount(6);
     const categoryBox = await boxOf(page.locator('#categories button[data-category]').first());
@@ -196,11 +198,34 @@ test(
     // Old case 1555: neither the fixed header nor the docked list may make the document scroll sideways.
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(viewport.width);
 
+    await page.locator('#search').focus();
+    await expect(page.locator('#search')).toBeFocused();
     await page.locator('#search').fill('Cafe');
-    const clearBox = await boxOf(page.locator('#clear-search'));
+    const clearBox = await boxOf(clearButton);
     expect(clearBox.width).toBeGreaterThanOrEqual(40);
     expect(clearBox.height).toBeGreaterThanOrEqual(40);
+    await clearButton.click();
+    snapshot = await interfaceSnapshot(page);
+    expect(snapshot.searchValue).toBe('');
+    expect(snapshot.state).toBe('open');
+    expect(snapshot.clearVisible).toBe('true');
+    expect(snapshot.view).toBe('dock');
+    expect(snapshot.dockHidden).toBe(false);
+    expect(snapshot.resultsHidden).toBe(false);
+    await expect(clearButton).toBeVisible();
+    await expect(page.locator('#results')).toBeVisible();
 
+    await clearButton.click();
+    snapshot = await interfaceSnapshot(page);
+    expect(snapshot.view).toBe('closed');
+    expect(snapshot.clearVisible).toBe('false');
+    expect(snapshot.dockHidden).toBe(true);
+    await expect(clearButton).toBeHidden();
+    await expect(page.locator('#dock-content')).toBeHidden();
+    await expect(page.locator('#results')).toBeHidden();
+    await expect(page.locator('#map')).toBeVisible();
+
+    await menu.click();
     await menu.click();
     snapshot = await interfaceSnapshot(page);
     expect(snapshot.view).toBe('closed');

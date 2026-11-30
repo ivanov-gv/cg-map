@@ -34,11 +34,11 @@ import {
   streetHighlight
 } from './support/search-full-app.mjs';
 
-const RESORT_WINDOW_MILLISECONDS = 200;
 // A little over the card's own WHEEL_GESTURE_MILLISECONDS.
 const WHEEL_GESTURE_GAP_MILLISECONDS = 650;
 const TAP_ACTION_WINDOW_MILLISECONDS = 650;
 const TOUCH_DRAG_STEP_MILLISECONDS = 25;
+const RESORT_WINDOW_MILLISECONDS = 200;
 // The scale bar and OSM credit share MapLibre's bottom-left corner.
 const SCALE_BOX_TOLERANCE_PIXELS = 1;
 const SCALE_CORNER_LIMIT_PIXELS = 24;
@@ -300,20 +300,6 @@ test('dock expands around a stationary header and keeps layer/download options a
   expect(await page.locator('#search').boundingBox()).toEqual(search);
 });
 
-
-test('opening search, typing, and choosing a category leave the map still', async ({page}) => {
-  await page.route('**/data/places.geojson', route => route.fulfill({json: nearbyPlaces}));
-  await ready(page);
-  await settled(page);
-  await page.evaluate(() => window.kompasDebug.map.jumpTo({center: [19.3, 42.5], zoom: 16}));
-  const before = await camera(page);
-  await page.locator('#search').click();
-  await page.locator('#categories').getByRole('button', {name: 'Eat & drink', exact: true}).click();
-  await expect(page.locator('.result')).toHaveCount(3);
-  await page.locator('#search').fill('Nearby place 3');
-  await expect(page.locator('.result')).toHaveCount(1);
-  await expectCameraToHold(page, before);
-});
 
 test('choosing a result moves the map only when the result is outside the focus zone', {tag: '@phone'}, async ({page, isMobile}) => {
   await page.route('**/data/places.geojson', route => route.fulfill({json: nearbyPlaces}));
@@ -778,46 +764,6 @@ test(
 
 
 test(
-  'phone results strip names the active category and query',
-  {tag: ['@phone', '@phone-only']},
-  async ({page}) => {
-    await page.route('**/data/places.geojson', route => route.fulfill({json: nearbyPlaces}));
-    await ready(page);
-    const touch = await page.context().newCDPSession(page);
-    const card = page.locator('#place-card');
-    const stripLabel = page.locator('#results-strip-label');
-
-    await page.locator('#search').click();
-    await page.locator('#categories').getByRole('button', {name: 'Shops', exact: true}).click();
-    await page.locator('#search').fill('Nearby');
-    await page.locator('.result', {hasText: 'Nearby place 0'}).click();
-    await expect(card).toHaveAttribute('data-state', 'peek');
-    await swipeCard(page, touch, -160);
-    await expect(card).toHaveAttribute('data-state', 'full');
-    await expect(stripLabel).toHaveText('Shops · “Nearby”');
-
-    await page.locator('#results-strip').click();
-    await expect(card).toHaveAttribute('data-state', 'peek');
-    await page.locator('#categories').getByRole('button', {name: 'All categories'}).click();
-    await page.locator('.result', {hasText: 'Nearby place 0'}).click();
-    await expect(card).toHaveAttribute('data-state', 'peek');
-    await swipeCard(page, touch, -160);
-    await expect(stripLabel).toHaveText('All · “Nearby”');
-
-    await page.locator('#results-strip').click();
-    await expect(card).toHaveAttribute('data-state', 'peek');
-    await page.locator('#clear-search').click();
-    await page.locator('#categories').getByRole('button', {name: 'Shops', exact: true}).click();
-    await page.locator('.result', {hasText: 'Nearby place 0'}).click();
-    await expect(card).toHaveAttribute('data-state', 'peek');
-    await swipeCard(page, touch, -160);
-    await expect(stripLabel).toHaveText('Shops');
-  }
-);
-
-
-
-test(
   'phone keyboard: the focus zone is judged after it closes, and the map stays still while it is open',
   {tag: ['@phone', '@phone-only']},
   async ({page}) => {
@@ -885,31 +831,7 @@ test(
   }
 );
 
-test('the result list keeps its order while a chosen place is open and re-sorts after', {tag: '@phone'}, async ({page, isMobile}) => {
-  await page.route('**/data/places.geojson', route => route.fulfill({json: nearbyPlaces}));
-  await ready(page);
-  await settled(page);
-  const lastPlace = nearbyPlaces.features[5].geometry.coordinates;
-  await page.evaluate(lngLat => window.kompasDebug.map.jumpTo({center: lngLat, zoom: 16}), lastPlace);
-  if (isMobile) await page.locator('#search').click();
-  else await openMenu(page);
-  const names = page.locator('.result strong');
-  await expect(names.first()).toHaveText('Nearby place 5');
-  const order = await names.allTextContents();
-
-  // The far row is outside the zone, so the map travels to the other end of the list.
-  await page.locator('.result', {hasText: 'Nearby place 0'}).click();
-  await expect.poll(async () => (await camera(page)).center[0]).toBeLessThan(lastPlace[0] - 0.01);
-  await settled(page);
-  await expectToHold(async () => expect(await names.allTextContents()).toEqual(order), RESORT_WINDOW_MILLISECONDS);
-
-  await closeCard(page);
-  await page.evaluate(() => window.kompasDebug.map.panBy([1, 0], {duration: 0}));
-  await expect(names.first()).toHaveText('Nearby place 0');
-});
-
 test('panning the map changes the first result to the place nearest the new centre', async ({page}) => {
-  // Create places at known positions so nearest ordering is deterministic.
   const places = {
     type: 'FeatureCollection',
     features: [
@@ -936,63 +858,38 @@ test('panning the map changes the first result to the place nearest the new cent
 
   // Default centre is near [19.26, 42.437]; West Place (19.25) is nearest.
   await expect(page.locator('.result').first()).toContainText('West Place');
-
   // Pan the map east so East Place becomes nearest.
   await page.evaluate(() => {
     window.kompasDebug.map.jumpTo({center: [19.28, 42.44], zoom: window.kompasDebug.map.getZoom()});
   });
   await settled(page);
-
   // After moveend, the list re-sorts; East Place (19.28) is now nearest.
   await expect(page.locator('.result').first()).toContainText('East Place');
 });
 
-test('category filter then query filter narrows results to both', async ({page}) => {
-  const places = {
-    type: 'FeatureCollection',
-    features: [
-      {
-        type: 'Feature',
-        geometry: {type: 'Point', coordinates: [19.25, 42.44]},
-        properties: {id: 'cafe-a', name: 'Cafe Alpha', category: 'food', kind: 'cafe', visibilityLevel: 4}
-      },
-      {
-        type: 'Feature',
-        geometry: {type: 'Point', coordinates: [19.26, 42.44]},
-        properties: {id: 'cafe-b', name: 'Cafe Beta', category: 'food', kind: 'cafe', visibilityLevel: 4}
-      },
-      {
-        type: 'Feature',
-        geometry: {type: 'Point', coordinates: [19.27, 42.44]},
-        properties: {id: 'shop-a', name: 'Alpha Shop', category: 'shops', kind: 'shop', visibilityLevel: 4}
-      },
-      {
-        type: 'Feature',
-        geometry: {type: 'Point', coordinates: [19.28, 42.44]},
-        properties: {id: 'sight-a', name: 'Alpha Sight', category: 'sights', kind: 'museum', visibilityLevel: 4}
-      }
-    ]
-  };
-  await page.route('**/data/places.geojson', route => route.fulfill({json: places}));
+test('the result list keeps its order while a chosen place is open and re-sorts after', {tag: '@phone'}, async ({page, isMobile}) => {
+  await page.route('**/data/places.geojson', route => route.fulfill({json: nearbyPlaces}));
   await ready(page);
-  await openMenu(page);
+  await settled(page);
+  const lastPlace = nearbyPlaces.features[5].geometry.coordinates;
+  await page.evaluate(lngLat => window.kompasDebug.map.jumpTo({center: lngLat, zoom: 16}), lastPlace);
+  if (isMobile) await page.locator('#search').click();
+  else await openMenu(page);
+  const names = page.locator('.result strong');
+  await expect(names.first()).toHaveText('Nearby place 5');
+  const order = await names.allTextContents();
 
-  // No filter: all 4 places shown
-  await expect(page.locator('.result')).toHaveCount(4);
+  // The far row is outside the zone, so the map travels to the other end of the list.
+  await page.locator('.result', {hasText: 'Nearby place 0'}).click();
+  await expect.poll(async () => (await camera(page)).center[0]).toBeLessThan(lastPlace[0] - 0.01);
+  await settled(page);
+  await expectToHold(async () => expect(await names.allTextContents()).toEqual(order), RESORT_WINDOW_MILLISECONDS);
 
-  // Press food category: only 2 cafes
-  await page.locator('#categories').getByRole('button', {name: 'Eat & drink', exact: true}).click();
-  await expect(page.locator('.result')).toHaveCount(2);
-  // Waiting assertions avoid racing the re-render after category click
-  await expect(page.locator('.result', {hasText: 'Cafe Alpha'})).toHaveCount(1);
-  await expect(page.locator('.result', {hasText: 'Cafe Beta'})).toHaveCount(1);
-
-  // Type query within the category: only Cafe Alpha matches 'alpha' + food
-  await page.locator('#search').fill('alpha');
-  await expect(page.locator('.result')).toHaveCount(1);
-  await expect(page.locator('.result').first()).toContainText('Cafe Alpha');
-  // Alpha Shop (shops) and Alpha Sight (sights) are excluded by category
+  await closeCard(page);
+  await page.evaluate(() => window.kompasDebug.map.panBy([1, 0], {duration: 0}));
+  await expect(names.first()).toHaveText('Nearby place 0');
 });
+
 test('search highlights the nearest match on the map without moving it', async ({page}) => {
   await page.route('**/data/places.geojson', route => route.fulfill({json: nearbyPlaces}));
   await ready(page);
@@ -1149,35 +1046,6 @@ test(
 );
 
 test(
-  'category toggle cycle selects, switches, and clears the filter',
-  async ({page}) => {
-    await page.route('**/data/places.geojson', route => route.fulfill({json: nearbyPlaces}));
-    await ready(page);
-    await page.locator('#search').click();
-
-    // Press 'Eat & drink': it is the only pressed button, and results are filtered to that category.
-    await page.locator('#categories').getByRole('button', {name: 'Eat & drink', exact: true}).click();
-    await expect(page.locator('#categories [aria-pressed="true"]')).toHaveCount(1);
-    await expect(page.locator('#categories').getByRole('button', {name: 'Eat & drink', exact: true})).toHaveAttribute('aria-pressed', 'true');
-    await expect(page.locator('.result')).toHaveCount(3);
-
-    // Press 'Shops': only Shops is pressed, and results switch to that category.
-    await page.locator('#categories').getByRole('button', {name: 'Shops', exact: true}).click();
-    await expect(page.locator('#categories [aria-pressed="true"]')).toHaveCount(1);
-    await expect(page.locator('#categories').getByRole('button', {name: 'Shops', exact: true})).toHaveAttribute('aria-pressed', 'true');
-    await expect(page.locator('.result')).toHaveCount(3);
-
-    // Press 'Shops' again: All is pressed, and all results are shown.
-    await page.locator('#categories').getByRole('button', {name: 'Shops', exact: true}).click();
-    await expect(page.locator('#categories').getByRole('button', {name: 'All categories'})).toHaveAttribute('aria-pressed', 'true');
-    await expect(page.locator('#categories [aria-pressed="true"]')).toHaveCount(1);
-    await expect(page.locator('.result')).toHaveCount(6);
-  }
-);
-
-
-
-test(
   'one wheel gesture changes the phone card state only once',
   {tag: ['@phone', '@phone-only']},
   async ({page}) => {
@@ -1207,16 +1075,6 @@ test(
   }
 );
 
-
-test('a camera move ending keeps keyboard focus on the same result row', async ({page}) => {
-  await ready(page);
-  await openMenu(page);
-  const row = page.locator('.result').first();
-  const rowId = await row.getAttribute('data-id');
-  await row.focus();
-  await page.evaluate(() => window.kompasDebug.map.fire('moveend'));
-  await expect(page.locator('.result:focus')).toHaveAttribute('data-id', rowId);
-});
 
 // A slight touchpad swipe as Chrome on Linux reports it: small deltas a few milliseconds apart. One page.evaluate sends
 // them all, so no Playwright round trip widens the gaps: MapLibre starts the move from the second event, carrying it,
@@ -1574,31 +1432,6 @@ test.describe('Flip search bar', () => {
 // ---------------------------------------------------------------------------
 
 test.describe('Search Bar states and All category', () => {
-  const allChip = page => page.locator('#categories').getByRole('button', {name: 'All categories'});
-
-  test('desktop focus opens nearby results and × returns through Open to Empty', {tag: '@desktop'}, async ({page}) => {
-    await page.route('**/data/places.geojson', route => route.fulfill({json: nearbyPlaces}));
-    await ready(page);
-    const clearButton = page.locator('#clear-search');
-    const panel = page.locator('#desktop-search-panel');
-
-    await expect(clearButton).toBeHidden();
-    await expect(panel).toHaveAttribute('data-state', 'empty');
-    await expect(page.locator('#results')).toBeHidden();
-
-    // Focusing with no query opens the joined panel with a nearest-first nearby list.
-    await page.locator('#search').focus();
-    await expect(clearButton).toBeVisible();
-    await expect(panel).toHaveAttribute('data-state', 'open');
-    await expect(page.locator('.result')).toHaveCount(6);
-    await expect(page.locator('.result').first()).toContainText('Nearby place 0');
-    await expect(page.locator('#results')).toBeVisible();
-
-    await clearButton.click();
-    await expect(clearButton).toBeHidden();
-    await expect(panel).toHaveAttribute('data-state', 'empty');
-    await expect(page.locator('#results')).toBeHidden();
-  });
 
   test('desktop focus from Empty opens results without closing a map-picked card', {tag: '@desktop'}, async ({page}) => {
     await page.route('**/data/places.geojson', route => route.fulfill({json: nearbyPlaces}));
@@ -1704,47 +1537,7 @@ test.describe('Search Bar states and All category', () => {
   });
 
 
-  test('desktop × in Filled clears the query and keeps results open, then closes card and results', {tag: '@desktop'}, async ({page}) => {
-    await page.route('**/data/places.geojson', route => route.fulfill({json: nearbyPlaces}));
-    await ready(page);
-    const clearButton = page.locator('#clear-search');
-    await page.locator('#search').fill('Nearby place 0');
-    await expect(page.locator('.result')).toHaveCount(1);
-    await page.locator('.result').first().click();
-    await expect(page.locator('#place-card')).toBeVisible();
-
-    await clearButton.click();
-    await expect(page.locator('#search')).toHaveValue('');
-    await expect(clearButton).toBeVisible();
-    await expect(page.locator('#desktop-search-panel')).toHaveAttribute('data-state', 'open');
-    await expect(page.locator('#results')).toBeVisible();
-    await expect(page.locator('#place-card')).toBeVisible();
-
-    await clearButton.click();
-    await expect(clearButton).toBeHidden();
-    await expect(page.locator('#place-card')).toBeHidden();
-    await expect(page.locator('body')).toHaveAttribute('data-view', 'closed');
-  });
-
-  test('desktop × in the Open dock closes the dock and a chosen place card', {tag: '@desktop'}, async ({page}) => {
-    await page.route('**/data/places.geojson', route => route.fulfill({json: nearbyPlaces}));
-    await ready(page);
-    await openMenu(page);
-    await expect(page.locator('#results')).toBeVisible();
-
-    await page.locator('.result').first().click();
-    await expect(page.locator('#place-card')).toBeVisible();
-    await settled(page);
-    await expect(page.locator('#clear-search')).toBeVisible();
-    await expect(page.locator('#search')).toHaveAttribute('aria-expanded', 'true');
-
-    await page.locator('#clear-search').click();
-    await expect(page.locator('#dock-content')).toBeHidden();
-    await expect(page.locator('#place-card')).toBeHidden();
-    await expect(page.locator('body')).toHaveAttribute('data-view', 'closed');
-  });
-
-  test('phone focus opens the bubble in Open and × returns to the map', {tag: ['@phone', '@phone-only']}, async ({page}) => {
+  test('phone focus opens the bubble and × closes its card before Back leaves', {tag: ['@phone', '@phone-only']}, async ({page}) => {
     await page.route('**/data/places.geojson', route => route.fulfill({json: nearbyPlaces}));
     await ready(page);
     await expect(page.locator('#clear-search')).toBeHidden();
@@ -1755,59 +1548,16 @@ test.describe('Search Bar states and All category', () => {
     await expect(page.locator('#clear-search')).toBeVisible();
     await expect(page.locator('.result')).toHaveCount(6);
 
-    await page.locator('.result').first().click();
-    await expect(page.locator('#place-card')).toBeVisible();
+    await page.locator('.result', {hasText: 'Nearby place 0'}).click();
+    await expect(page.locator('#place-card')).toHaveAttribute('data-state', 'peek');
     await page.locator('#clear-search').click();
     await expect(page.locator('body')).toHaveAttribute('data-view', 'closed');
     await expect(page.locator('#search-bubble')).toBeHidden();
     await expect(page.locator('#place-card')).toBeHidden();
     await expect(page.locator('#clear-search')).toBeHidden();
-  });
 
-  test('phone dock shows × with an empty field and × in Open returns to the map', {tag: ['@phone', '@phone-only']}, async ({page}) => {
-    await page.route('**/data/places.geojson', route => route.fulfill({json: nearbyPlaces}));
-    await ready(page);
-    const clearButton = page.locator('#clear-search');
-
-    await openMenu(page);
-    // Opening the dock shows results, so the empty field is Open and already has ×.
-    await expect(clearButton).toBeVisible();
-    await page.locator('#search').focus();
-    await expect(page.locator('#search')).toBeFocused();
-    await expect(page.locator('#dock-content')).toBeVisible();
-    await expect(clearButton).toBeVisible();
-    await page.locator('#search').fill('Nearby place 1');
-    await expect(clearButton).toBeVisible();
-    await clearButton.click();
-    await expect(page.locator('#search')).toHaveValue('');
-    await expect(page.locator('body')).toHaveAttribute('data-view', 'dock');
-    await expect(clearButton).toBeVisible();
-
-    await clearButton.click();
-    await expect(page.locator('body')).toHaveAttribute('data-view', 'closed');
-    await expect(page.locator('#map')).toBeVisible();
-    await expect(clearButton).toBeHidden();
-    await expect(page.locator('#dock-content')).toBeHidden();
-  });
-
-
-  test('the active category returns to All without clearing the query', async ({page}) => {
-    await page.route('**/data/places.geojson', route => route.fulfill({json: nearbyPlaces}));
-    await ready(page);
-    await page.locator('#search').fill('Nearby');
-    await expect(page.locator('.result')).toHaveCount(6);
-
-    const shops = page.locator('#categories').getByRole('button', {name: 'Shops', exact: true});
-    await shops.click();
-    await expect(shops).toHaveAttribute('aria-pressed', 'true');
-    await expect(allChip(page)).toHaveAttribute('aria-pressed', 'false');
-    await expect(page.locator('.result')).toHaveCount(3);
-
-    await shops.click();
-    await expect(allChip(page)).toHaveAttribute('aria-pressed', 'true');
-    await expect(page.locator('#categories [aria-pressed="true"]')).toHaveCount(1);
-    await expect(page.locator('#search')).toHaveValue('Nearby');
-    await expect(page.locator('.result')).toHaveCount(6);
+    await page.goBack();
+    await expect(page).toHaveURL('about:blank');
   });
 
 });
@@ -1817,8 +1567,6 @@ test.describe('Active category chip', () => {
   const allButton = page => page.locator('#categories button[data-category=""]');
   const rowRemove = page => page.locator('#remove-category');
   const rowPill = page => page.locator('#active-category-pill');
-  const mapChip = page => page.locator('#active-category-chip');
-  const chipRemove = page => page.locator('#active-category-chip-remove');
 
   test('desktop × on the active chip unsets the category and keeps the query', {tag: '@desktop'}, async ({page}) => {
     await page.route('**/data/places.geojson', route => route.fulfill({json: nearbyPlaces}));
@@ -1877,119 +1625,6 @@ test.describe('Active category chip', () => {
     await rowRemove(page).click();
     await expect(rowRemove(page)).toBeHidden();
     expect(await page.locator('#categories').evaluate(element => element.scrollLeft)).toBe(maxScrollLeft);
-  });
-
-  test('phone chip appears under the header and × restores all places', {tag: ['@phone', '@phone-only']}, async ({page}) => {
-    await page.route('**/data/places.geojson', route => route.fulfill({json: nearbyPlaces}));
-    await ready(page);
-    await openMenu(page);
-    await shopsButton(page).click();
-    await expect(page.locator('.result')).toHaveCount(3);
-    await expect(mapChip(page)).toBeHidden();
-    await closeMenu(page);
-
-    await expect(mapChip(page)).toBeVisible();
-    const bar = await page.locator('.search-bar').boundingBox();
-    const chip = await mapChip(page).boundingBox();
-    expect(chip.x).toBe(bar.x);
-    expect(chip.y).toBe(bar.y + bar.height + 8);
-    expect(chip.height).toBe(40);
-    expect(await mapChip(page).evaluate(element => getComputedStyle(element).borderRadius)).toBe('20px');
-    await expect(page.locator('#active-category-chip-label')).toHaveText('Shops');
-    await expect(chipRemove(page)).toHaveAttribute('aria-label', 'Remove category Shops');
-    expect(await page.locator('#active-category-chip-label').evaluate(element => element.tagName)).toBe('BUTTON');
-    expect(await chipRemove(page).evaluate(element => element.tagName)).toBe('BUTTON');
-    const labelBox = await page.locator('#active-category-chip-label').boundingBox();
-    expect(labelBox.width).toBeGreaterThanOrEqual(40);
-    expect(labelBox.height).toBeGreaterThanOrEqual(40);
-    const removeBox = await chipRemove(page).boundingBox();
-    expect(removeBox.width).toBeGreaterThanOrEqual(40);
-    expect(removeBox.height).toBeGreaterThanOrEqual(40);
-
-    await chipRemove(page).click();
-    await expect(mapChip(page)).toBeHidden();
-    await openMenu(page);
-    await expect(allButton(page)).toHaveAttribute('aria-pressed', 'true');
-    await expect(page.locator('.result')).toHaveCount(6);
-  });
-
-
-
-
-
-});
-
-test.describe('Flip top-row chips', () => {
-  // The fixture must reach the page rather than a service-worker cache from the real build.
-  test.use({serviceWorkers: 'block'});
-  test.beforeEach(async ({page}) => {
-    // Keep startup's update handle without a registration the blocked worker cannot provide.
-    await page.addInitScript(() => {
-      Object.defineProperty(navigator.serviceWorker, 'register', {
-        configurable: true,
-        value: async () => ({update: async () => {}})
-      });
-    });
-  });
-
-  const categoryChip = page => page.locator('#active-category-chip');
-  const queryChip = page => page.locator('#query-chip');
-  const categoryRemove = page => page.locator('#active-category-chip-remove');
-  const queryRemove = page => page.locator('#query-chip-remove');
-
-  const chooseShops = async page => {
-    const shops = page.locator('#categories button[data-category="shops"]');
-    if ((await shops.getAttribute('aria-pressed')) !== 'true') await shops.click();
-    await expect(shops).toHaveAttribute('aria-pressed', 'true');
-  };
-  // A closed dock hides the marker layer but keeps the highlight source in step with the active filters.
-  const ringCount = page =>
-    page.evaluate(
-      () => window.kompasDebug.map.queryRenderedFeatures({layers: ['search-place-rings']}).length
-    );
-
-
-  test('each × clears only its own filter and refreshes the result highlights', {tag: '@phone'}, async ({page}) => {
-    await page.route('**/data/places.geojson', route => route.fulfill({json: nearbyPlaces}));
-    for (const {viewport} of FLIP_VIEWPORTS) {
-      await atViewport(page, viewport, async () => {
-        await ready(page);
-        await page.evaluate(() => window.kompasDebug.map.jumpTo({center: [19.27, 42.44], zoom: 12}));
-        await openMenu(page);
-        await chooseShops(page);
-        await page.locator('#search').fill('Nearby place 0');
-        await expect(page.locator('#results .result')).toHaveCount(1);
-        await expect.poll(() => ringCount(page)).toBe(1);
-        await closeMenu(page);
-
-        await queryRemove(page).click();
-        await expect(queryChip(page)).toBeHidden();
-        await expect(categoryChip(page)).toBeVisible();
-        await expect(page.locator('#search')).toHaveValue('');
-        await openMenu(page);
-        await expect(page.locator('#categories button[data-category="shops"]')).toHaveAttribute('aria-pressed', 'true');
-        await expect(page.locator('#results .result')).toHaveCount(3);
-        await expect.poll(() => ringCount(page)).toBe(3);
-
-        await page.locator('#search').fill('Nearby place 2');
-        await expect(page.locator('#results .result')).toHaveCount(1);
-        await closeMenu(page);
-        await expect(queryChip(page)).toBeVisible();
-        await categoryRemove(page).click();
-        await expect(categoryChip(page)).toBeHidden();
-        await expect(queryChip(page)).toBeVisible();
-        await expect(page.locator('#search')).toHaveValue('Nearby place 2');
-        await openMenu(page);
-        await expect(page.locator('#categories button[data-category=""]')).toHaveAttribute('aria-pressed', 'true');
-        await expect(page.locator('#results .result')).toHaveCount(1);
-        await expect.poll(() => ringCount(page)).toBe(1);
-        await closeMenu(page);
-        await queryRemove(page).click();
-        await expect(queryChip(page)).toBeHidden();
-        await expect(page.locator('#search')).toHaveValue('');
-        await expect.poll(() => ringCount(page)).toBe(0);
-      });
-    }
   });
 
 });
@@ -2384,51 +2019,72 @@ test('full app keeps the selected point and bottom-left controls clear of the jo
   expect(point.y).toBeLessThan(card.y - 8);
 });
 
-// Old case 1136 plus app.js wiring: a typed search keeps its chosen place through refresh, then a closed result list
-// closes that place, and the real category label and chip reach the strip.
+// Retain selection refresh and verify category/query callbacks, clear states and the far-camera hold.
 test('full app search, result refresh and result close drive the real selection', {tag: '@desktop'}, async ({page}) => {
   await page.route('**/data/places.geojson', route => route.fulfill({json: nearbyPlaces}));
   await ready(page);
+  await page.evaluate(() => window.kompasDebug.map.jumpTo({center: [19.3, 42.5], zoom: 16}));
+  await settled(page);
   await openMenu(page);
-  const row = page.locator('.result', {hasText: 'Nearby place 0'});
-  await row.click();
-  const card = page.locator('#place-card');
-  await expect(card).toBeVisible();
-  await expect(page.locator('body')).toHaveAttribute('data-view', 'dock');
-  await expect(row).toHaveAttribute('aria-current', 'true');
-
-  // A new search closes the old place; changing the results of the current search does not.
-  await page.locator('#search').fill('Nearby place 2');
-  await expect(card).toBeHidden();
-  await expect(page.locator('.result')).toHaveCount(1);
-  await page.locator('.result').first().click();
-  await expect(card).toBeVisible();
-  await page.locator('#clear-search').click();
-  await expect(page.locator('#search')).toHaveValue('');
-  await expect(card).toBeVisible();
-
-  // Closing an already-refreshed result list closes the selection too.
-  await page.locator('#clear-search').click();
-  await expect(card).toBeHidden();
-  await expect(page.locator('body')).toHaveAttribute('data-view', 'closed');
-
-  await openMenu(page);
+  const beforeFiltering = await camera(page);
   await page.locator('#categories').getByRole('button', {name: 'Eat & drink', exact: true}).click();
-  await expect(page.locator('#results .result')).toHaveCount(3);
+  await page.locator('#search').fill('Nearby place 1');
+  await expectCameraToHold(page, beforeFiltering);
   await closeMenu(page);
   await expect(page.locator('#active-category-chip-label')).toHaveText('Eat & drink');
   await expect(page.locator('#active-category-chip-remove')).toHaveAttribute('aria-label', 'Remove category Eat & drink');
   await openMenu(page);
+  // Desktop hides the floating chips with CSS; dispatch each click to exercise the real callback wiring.
+  await page.locator('#query-chip-remove').dispatchEvent('click');
+  await expect(page.locator('#search')).toHaveValue('');
+  await expect(page.locator('#categories button[data-category="food"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#results .result')).toHaveCount(3);
+  await expectCameraToHold(page, beforeFiltering);
+
   await page.locator('#search').fill('Nearby place 1');
-  await page.locator('.result', {hasText: 'Nearby place 1'}).click();
-  await expect(page.locator('#place-card')).toBeVisible();
-  await closeMenu(page);
-  await closeCard(page);
-  await expect(page.locator('#place-card')).toBeHidden();
-  // Desktop hides the floating chip with CSS; dispatch its click to exercise the real callback wiring.
   await page.locator('#active-category-chip-remove').dispatchEvent('click');
   await expect(page.locator('#active-category-chip')).toBeHidden();
   await expect(page.locator('#categories button[data-category=""]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#search')).toHaveValue('Nearby place 1');
+  await expectCameraToHold(page, beforeFiltering);
+
+  await page.locator('#query-chip-remove').dispatchEvent('click');
+  await expect(page.locator('#search')).toHaveValue('');
+  await expectCameraToHold(page, beforeFiltering);
+
+  await openMenu(page);
+  await page.locator('#search').fill('Nearby');
+  const food = page.locator('#categories button[data-category="food"]');
+  await food.click();
+  await expect(food).toHaveAttribute('aria-pressed', 'true');
+  await food.click();
+  await expect(page.locator('#categories button[data-category=""]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#search')).toHaveValue('Nearby');
+
+  const row = page.locator('.result', {hasText: 'Nearby place 0'});
+  const card = page.locator('#place-card');
+  await row.click();
+  await expect(card).toBeVisible();
+  await expect(row).toHaveAttribute('aria-current', 'true');
+  await settled(page);
+  await expect(page.locator('#clear-search')).toBeVisible();
+  await expect(page.locator('#search')).toHaveAttribute('aria-expanded', 'true');
+  await page.locator('#search').fill('Nearby place 2');
+  await expect(card).toBeHidden();
+  await expect(page.locator('#results .result')).toHaveCount(1);
+  await page.locator('.result').first().click();
+  await expect(card).toBeVisible();
+  await page.locator('#clear-search').click();
+  await expect(page.locator('#search')).toHaveValue('');
+  await expect(page.locator('#clear-search')).toBeVisible();
+  await expect(page.locator('#desktop-search-panel')).toHaveAttribute('data-state', 'open');
+  await expect(page.locator('#results')).toBeVisible();
+  await expect(page.locator('#results .result')).toHaveCount(6);
+  await expect(card).toBeVisible();
+  await page.locator('#clear-search').click();
+  await expect(page.locator('#dock-content')).toBeHidden();
+  await expect(page.locator('#place-card')).toBeHidden();
+  await expect(page.locator('body')).toHaveAttribute('data-view', 'closed');
 });
 
 // Old case 2907's card-close return through the real dock, plus the Back/swipe-away callback that a harness cannot
@@ -2633,17 +2289,39 @@ test('full app Escape follows the card, results and dock dispatch order', {tag: 
   await expect(page.locator('#menu-toggle')).toBeFocused();
 });
 
-// Old phone strip case: app.js supplies the category and query text; the harness only checks its own label callback.
+// Keep one real app.js label witness for active category plus query, All plus query, and category without a query.
 test('full app phone results strip names the active category and query', {tag: ['@phone', '@phone-only']}, async ({page}) => {
   await page.route('**/data/places.geojson', route => route.fulfill({json: nearbyPlaces}));
   await page.setViewportSize({width: 412, height: 840});
   await ready(page);
+  const touch = await page.context().newCDPSession(page);
+  const stripLabel = page.locator('#results-strip-label');
+
   await page.locator('#search').click();
-  await page.locator('#categories').getByRole('button', {name: 'Eat & drink', exact: true}).click();
-  await page.locator('#search').fill('Nearby place 1');
-  await page.locator('.result', {hasText: 'Nearby place 1'}).click();
+  await page.locator('#categories').getByRole('button', {name: 'Shops', exact: true}).click();
+  await page.locator('#search').fill('Nearby');
+  await page.locator('.result', {hasText: 'Nearby place 0'}).click();
   await cardSettled(page, 'peek');
-  await page.locator('#card-handle').click();
+  await swipeCard(page, touch, -160);
   await cardSettled(page, 'full');
-  await expect(page.locator('#results-strip-label')).toHaveText('Eat & drink · “Nearby place 1”');
+  await expect(stripLabel).toHaveText('Shops · “Nearby”');
+
+  await page.locator('#results-strip').click();
+  await cardSettled(page, 'peek');
+  await page.locator('#categories').getByRole('button', {name: 'All categories'}).click();
+  await page.locator('.result', {hasText: 'Nearby place 0'}).click();
+  await cardSettled(page, 'peek');
+  await swipeCard(page, touch, -160);
+  await cardSettled(page, 'full');
+  await expect(stripLabel).toHaveText('All · “Nearby”');
+
+  await page.locator('#results-strip').click();
+  await cardSettled(page, 'peek');
+  await page.locator('#clear-search').click();
+  await page.locator('#categories').getByRole('button', {name: 'Shops', exact: true}).click();
+  await page.locator('.result', {hasText: 'Nearby place 0'}).click();
+  await cardSettled(page, 'peek');
+  await swipeCard(page, touch, -160);
+  await cardSettled(page, 'full');
+  await expect(stripLabel).toHaveText('Shops');
 });
