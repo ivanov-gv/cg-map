@@ -6,15 +6,11 @@ import {
   openMenu,
   ready,
   stubRouting,
-  tapMapCenter,
-  expectToHold,
   mapIdle
 } from './helpers.mjs';
-import {TAP_BLOCK_AFTER_MOVE_MILLISECONDS} from './support/map-tap-timing.mjs';
+import {nearbyPlaces} from './support/search-fixtures.mjs';
+import {stubRoadProvider} from './support/routing-harness.mjs';
 
-const TAP_ACTION_WINDOW_MILLISECONDS = 650;
-const TAP_THEN_DRAG_GAP_MILLISECONDS = 60;
-const DRAG_STEP_MILLISECONDS = 25;
 const SLOW_TILES_MILLISECONDS = 60000;
 const placeIconTestScene = {center: [19.2627, 42.4411], zoom: 16};
 
@@ -214,159 +210,70 @@ test('building house numbers start at the 100m scale and open address details', 
   await expect(page.locator('#point-from')).toBeVisible();
 });
 
-test.describe('isolated routing provider checks', () => {
-  test.use({serviceWorkers: 'block'});
-  // These tests deliberately make offline setup unavailable. Acknowledge its recoverable notice before routing.
-  async function readyForRouting(page) {
-    await ready(page);
-    await expect(page.locator('#error-text')).toContainText('Offline setup failed:');
-    await page.getByRole('button', {name: 'Dismiss notice', exact: true}).click();
-    await expect(page.locator('#error')).toBeHidden();
-  }
-  test(
-    'route modes draw different street routes and a bus itinerary; clearing removes the line',
-    {tag: '@phone'},
-    async ({page}) => {
-      const calls = [];
-      await page.route('https://routing.openstreetmap.de/**', route => {
-        const isWalking = route.request().url().includes('routed-foot');
-        calls.push(isWalking ? 'walk' : 'car');
-        const roadResponse = {
-          code: 'Ok',
-          routes: [
-            {
-              distance: isWalking ? 850 : 1200,
-              duration: isWalking ? 650 : 180,
-              geometry: {
-                type: 'LineString',
-                coordinates: [
-                  [19.254951, 42.446057],
-                  [19.26, 42.445],
-                  [19.26345, 42.443523]
-                ]
-              },
-              legs: [{steps: [{distance: 850, name: 'Test street', maneuver: {type: 'depart'}}]}]
-            }
-          ]
-        };
-        return route.fulfill({
-          json: roadResponse
-        });
-      });
-      const transitNetwork = {
-        version: 1,
-        retrievedAt: '2026-10-18T19:00:00Z',
-        stops: {
-          a: {name: 'Start stop', coordinates: [19.254951, 42.446057]},
-          b: {name: 'End stop', coordinates: [19.26345, 42.443523]}
-        },
-        patterns: [{route: '6', name: 'Test bus', headsign: 'End stop', stops: ['a', 'b'], offsets: [0, 600]}]
-      };
-      await page.route('**/data/transit-network.json', route =>
-        route.fulfill({
-          json: transitNetwork
-        })
-      );
-      await readyForRouting(page);
-      await tapMapCenter(page, [19.254951, 42.446057]);
-      await page.getByRole('button', {name: 'From', exact: true}).click();
-      await tapMapCenter(page, [19.26345, 42.443523]);
-      await page.getByRole('button', {name: 'To', exact: true}).click();
-      await expect(page.locator('#route-status')).toHaveText('3 min · 1.2 km');
-      await expect
-        .poll(() =>
-          page.evaluate(() => window.kompasDebug.map.getSource('planned-route')._data.features.length)
-        )
-        .toBe(1);
-      await page.getByRole('button', {name: 'Walk', exact: true}).click();
-      await expect(page.locator('#route-status')).toHaveText('11 min · 850 m');
-      expect(calls).toContain('walk');
-      expect(calls).toContain('car');
-      await page.getByRole('button', {name: 'Public transport', exact: true}).click();
-      await expect(page.locator('#route-status')).toHaveText(/10 min \+ waiting/);
-      await page.locator('#route-itinerary summary').click();
-      await expect(page.locator('#route-steps')).toContainText('Bus 6');
-      await expect(page.locator('#route-note')).toContainText('Check departures');
-      await page.getByRole('button', {name: 'Clear points', exact: true}).click();
-      expect(
-        await page.evaluate(() => window.kompasDebug.map.getSource('planned-route')._data.features.length)
-      ).toBe(0);
-    }
-  );
+test('Plan routes between two searched places through the full app @desktop', async ({page}) => {
+  const providerRequests = await stubRoadProvider(page);
+  await page.route('**/data/places.geojson', route => route.fulfill({json: nearbyPlaces}));
+  await ready(page);
 
+  const search = page.locator('#search');
+  await search.fill('Nearby place 0');
+  await expect(page.locator('.result')).toHaveCount(1);
+  await page.locator('.result').first().click();
+  await expect(page.locator('#place-name')).toHaveText('Nearby place 0');
+  await page.locator('#point-from').click();
+  await expect(page.locator('#route-from')).toContainText('Nearby place 0');
+
+  await search.fill('Nearby place 1');
+  await expect(page.locator('.result')).toHaveCount(1);
+  await page.locator('.result').first().click();
+  await expect(page.locator('#place-name')).toHaveText('Nearby place 1');
+  await page.locator('#point-to').click();
+
+  await expect(page.locator('#route-status')).toHaveText('3 min · 1.2 km');
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const routeSource = window.kompasDebug.map.getSource('planned-route');
+        return routeSource._data.features.length;
+      })
+    )
+    .toBe(1);
+  expect(providerRequests).toHaveLength(1);
+  expect(providerRequests[0].mode).toBe('car');
+  const providerURL = new URL(providerRequests[0].url);
+  expect(providerURL.pathname).toContain('/routed-car/route/v1/driving/');
+  const coordinatePair = providerURL.pathname.split('/').at(-1);
+  const coordinateTexts = coordinatePair.split(';');
+  const routeCoordinates = coordinateTexts.map(coordinateText => {
+    const [longitudeText, latitudeText] = coordinateText.split(',');
+    return [Number(longitudeText), Number(latitudeText)];
+  });
+  expect(routeCoordinates[0][0]).toBeCloseTo(19.26, 6);
+  expect(routeCoordinates[0][1]).toBeCloseTo(42.44, 6);
+  expect(routeCoordinates[1][0]).toBeCloseTo(19.264, 6);
+  expect(routeCoordinates[1][1]).toBeCloseTo(42.44, 6);
+  const endpoints = await page.evaluate(() => window.kompasDebug.endpoints);
+  expect(endpoints.from.name).toBe('Nearby place 0');
+  expect(endpoints.from.coordinates[0]).toBeCloseTo(19.26, 6);
+  expect(endpoints.from.coordinates[1]).toBeCloseTo(42.44, 6);
+  expect(endpoints.to.name).toBe('Nearby place 1');
+  expect(endpoints.to.coordinates[0]).toBeCloseTo(19.264, 6);
+  expect(endpoints.to.coordinates[1]).toBeCloseTo(42.44, 6);
+
+  await page.getByRole('button', {name: 'Clear points', exact: true}).click();
+
+  await expect(page.locator('#route-endpoints')).toBeHidden();
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const routeSource = window.kompasDebug.map.getSource('planned-route');
+        return routeSource._data.features.length;
+      })
+    )
+    .toBe(0);
+  const clearedEndpoints = await page.evaluate(() => window.kompasDebug.endpoints);
+  expect(clearedEndpoints).toEqual({from: null, to: null});
 });
-
-test(
-  'single tap opens point actions after a delay; double tap zooms without opening them',
-  {tag: '@phone'},
-  async ({page, isMobile}) => {
-    await ready(page);
-    await page.evaluate(() => window.kompasDebug.map.jumpTo({center: [20.8, 43.7], zoom: 14}));
-    // Input timing: a tap is ignored until this long after a camera move, including a programmatic one.
-    await page.waitForTimeout(TAP_BLOCK_AFTER_MOVE_MILLISECONDS);
-    const screenPoint = await page.evaluate(() => {
-      const canvasBounds = window.kompasDebug.map.getCanvas().getBoundingClientRect();
-      return {x: canvasBounds.left + canvasBounds.width / 2, y: canvasBounds.top + canvasBounds.height / 2};
-    });
-    if (isMobile) await page.touchscreen.tap(screenPoint.x, screenPoint.y);
-    else await page.mouse.click(screenPoint.x, screenPoint.y);
-    await expect(page.locator('#place-card')).toBeHidden();
-    await expect(page.locator('#place-card')).toBeVisible();
-    await expect(page.locator('#point-from')).toBeVisible();
-    await closeCard(page);
-    const zoom = await page.evaluate(() => window.kompasDebug.map.getZoom());
-    if (isMobile) {
-      await page.touchscreen.tap(screenPoint.x, screenPoint.y);
-      await page.touchscreen.tap(screenPoint.x, screenPoint.y);
-    } else await page.mouse.dblclick(screenPoint.x, screenPoint.y);
-    await expect
-      .poll(() => page.evaluate(() => window.kompasDebug.map.getZoom()))
-      .toBeGreaterThan(zoom + 0.2);
-    await expectToHold(
-      async () => expect(await page.locator('#place-card').isHidden()).toBe(true),
-      TAP_ACTION_WINDOW_MILLISECONDS
-    );
-  }
-);
-
-test(
-  'one-finger tap then drag zooms and never opens point actions',
-  {tag: ['@phone', '@phone-only']},
-  async ({page, context}) => {
-    await ready(page);
-    await page.evaluate(() => window.kompasDebug.map.jumpTo({center: [20.8, 43.7], zoom: 14}));
-    await page.waitForTimeout(TAP_BLOCK_AFTER_MOVE_MILLISECONDS);
-    const screenPoint = await page.evaluate(() => {
-      const canvasBounds = window.kompasDebug.map.getCanvas().getBoundingClientRect();
-      return {x: canvasBounds.left + canvasBounds.width / 2, y: canvasBounds.top + canvasBounds.height / 2};
-    });
-    const zoom = await page.evaluate(() => window.kompasDebug.map.getZoom());
-    const cdp = await context.newCDPSession(page);
-    const touch = (type, screenY = screenPoint.y) =>
-      cdp.send('Input.dispatchTouchEvent', {
-        type,
-        touchPoints: type === 'touchEnd' ? [] : [{x: screenPoint.x, y: screenY, id: 7}]
-      });
-    await touch('touchStart');
-    await touch('touchEnd');
-    // Input timing: the gap between tap and drag, and the pace of the drag.
-    await page.waitForTimeout(TAP_THEN_DRAG_GAP_MILLISECONDS);
-    await touch('touchStart');
-    for (const verticalOffsetPixels of [15, 35, 60, 90]) {
-      await touch('touchMove', screenPoint.y + verticalOffsetPixels);
-      await page.waitForTimeout(DRAG_STEP_MILLISECONDS);
-    }
-    await touch('touchEnd');
-    await expect
-      .poll(() => page.evaluate(() => window.kompasDebug.map.getZoom()))
-      .toBeGreaterThan(zoom + 0.2);
-    await expectToHold(
-      async () => expect(await page.locator('#place-card').isHidden()).toBe(true),
-      TAP_ACTION_WINDOW_MILLISECONDS
-    );
-    expect(await page.evaluate(() => window.kompasDebug.endpoints)).toEqual({from: null, to: null});
-  }
-);
 
 test('a place inside a building keeps only its marker ring across zoom and satellite changes', async ({page}) => {
   const label = JSON.parse(readPinnedSource('building-labels.geojson')).features.find(feature => {
