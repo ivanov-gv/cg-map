@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import path from 'node:path';
-import {translateGeometry} from '../../geometry/geometry-editing.js';
+import {coordinateResolutionDegrees, translateGeometry} from '../../geometry/geometry-editing.js';
 import {pinnedContractsRoot} from '../../../tests/pinned-contracts.mjs';
 import {behaviorOf, createBehaviorContext} from '../shared/layer-behaviors.js';
 import {rulesForBundleVersion} from '../shared/layer-rules.js';
@@ -17,6 +17,7 @@ const contracts = JSON.parse(readFileSync(path.join(pinnedContractsRoot, 'editor
 const editingRules = rulesForBundleVersion(contracts, 5);
 const at = (east, north) => [19.26 + east * 0.0001, 42.44 + north * 0.0001];
 const rounded = coordinate => coordinate.map(value => Math.round(value * 1e7) / 1e7);
+const twoCoordinateStepsDegrees = coordinateResolutionDegrees * 2;
 const scaledCoordinate = coordinate => coordinate.map(value => BigInt(Math.round(value * 1e7)));
 const isOnSegmentExactly = (point, start, end) => {
   const [pointX, pointY] = scaledCoordinate(point);
@@ -243,6 +244,27 @@ test('moving a building carries its entrance to the new outline', () => {
   assert.deepEqual(rounded(edits[0].after.geometry.coordinates), rounded(at(0, 1)));
 });
 
+test('moving one corner by two coordinate steps re-projects its entrance', () => {
+  const before = buildingOf();
+  const beforeRing = before.geometry.coordinates[0];
+  const afterRing = beforeRing.map((corner, index) => {
+    const isStartingOrClosingCorner = index === 0 || index === beforeRing.length - 1;
+    return isStartingOrClosingCorner
+      ? [corner[0], corner[1] + twoCoordinateStepsDegrees]
+      : corner;
+  });
+  const after = {...before, geometry: {...before.geometry, coordinates: [afterRing]}};
+  const entrance = entranceOf();
+  const context = contextOf({buildings: [{key: 'way/1', feature: before}, {key: 'node/10', feature: entrance}]});
+  const edits = behavior().companionEdits({key: 'way/1', before, feature: after}, context);
+  const movedEntrance = edits.find(edit => edit.key === 'node/10').after.geometry.coordinates;
+
+  assert.ok(
+    isOnOutlineExactly(movedEntrance, after.geometry.coordinates),
+    'a reshaped outline must re-project the entrance onto an exact edge'
+  );
+});
+
 test('moving a building keeps an entrance exactly on its slanted outline', () => {
   const outline = [
     [19.25, 42.44],
@@ -258,6 +280,7 @@ test('moving a building keeps an entrance exactly on its slanted outline', () =>
   const edits = behavior().companionEdits({key: 'way/1', before, feature: after}, context);
   const movedEntrance = edits.find(edit => edit.key === 'node/10').after.geometry.coordinates;
 
+  assert.deepEqual(movedEntrance, translateGeometry(entrance.geometry, 0.00005, 0).coordinates);
   assert.ok(
     isOnOutlineExactly(movedEntrance, after.geometry.coordinates),
     'the translated entrance must lie exactly on one edge at seven decimal places'
