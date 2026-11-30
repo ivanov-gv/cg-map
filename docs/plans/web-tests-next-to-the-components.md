@@ -362,3 +362,10 @@ Mutation results:
 - `hide-imagery-credit`: after enabling Satellite, the eMapa link count was expected to be 1 but was 0.
 - `keep-commit-on-overflow`: the Flip footer retained the 200-character commit instead of the expected compact version.
 - `ignore-source-updates`: the listener unit test expected one style read after a metadata event and received zero.
+
+Timing (#587, lead, 2026-11-30): the whole browser suite (`make -C apps/web e2e`) took 16 min 29 s on the #584 tree (193
+tests passed) and 16 min 45 s on the final #587 tree (191 tests passed), on a shared machine that also ran two developer
+sessions. That is no measurable saving at suite level, so the roughly 220 s the issue expected is not shown by this
+measurement. The Task removes four full-app cases and three attribution cases, and splits the map lifecycle out of
+`app.js`, so the gain is in focused iteration (the component tests start without the app), not in the full suite. These
+figures are indicative, not a CI target.
