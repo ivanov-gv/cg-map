@@ -16,10 +16,7 @@ test.beforeEach(async ({page}, testInfo) => {
 });
 
 async function renderFooterForBuild(page, build) {
-  await page.evaluate(async footerBuild => {
-    const {renderMapAttribution} = await import('/map/attribution.js');
-    renderMapAttribution(window.mapHarness.getMap(), footerBuild);
-  }, build);
+  await page.evaluate(footerBuild => window.mapHarness.setBuild(footerBuild), build);
 }
 
 async function expectFooterVersion(page, expectedText, fullText, keepsCommit) {

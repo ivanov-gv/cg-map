@@ -148,6 +148,10 @@ export async function installMapHarness(options = {}) {
   // Expose harness API
   window.mapHarness = {
     getMap: () => mapState.map,
+    setBuild: build => {
+      mapState.startupState.build = build;
+      renderCurrentAttribution();
+    },
     snapshot: () => {
       return {
         deviceClass: document.body.dataset.device,
