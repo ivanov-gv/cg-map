@@ -1,5 +1,10 @@
 // Public-app overlays. Shared cartography remains in the map-core package.
-import {installPlaceIcons, placeColors} from '@ivanov-gv/map-core';
+import {
+  installPlaceIcons,
+  placeBands,
+  placeColors,
+  placeLayers as buildPlaceLayers
+} from '@ivanov-gv/map-core';
 import {featureCollection} from '../shared/core.js';
 
 // Preserve public layer ordering and the selected-result exception; core supplies reusable rendering.
@@ -75,6 +80,17 @@ export function installPublicPlaceLayers(map) {
       'text-halo-width': 2
     }
   });
+}
+
+// Adds the directory's zoom-banded labels and icons above the basemap; returns them for hit testing.
+export function installPlaceDirectoryLayers(map, places, visibilityConfig) {
+  const bands = placeBands(places, visibilityConfig);
+  const generatedLayers = buildPlaceLayers(bands, visibilityConfig);
+  const layersInPaintOrder = [...generatedLayers.names, ...generatedLayers.icons];
+
+  for (const layer of layersInPaintOrder) map.addLayer(layer, 'road-labels');
+
+  return generatedLayers;
 }
 
 export function installCityNames(map) {

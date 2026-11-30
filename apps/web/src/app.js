@@ -1,7 +1,11 @@
 import {createElement, elementById, isReducedMotionPreferred} from './shared/dom.js';
 import {renderPlaceResults} from './selection/place-details.js';
 import {PlaceSelection} from './selection/place-selection.js';
-import {installCityNames, installPublicPlaceLayers} from './map/public-map-layers.js';
+import {
+  installCityNames,
+  installPlaceDirectoryLayers,
+  installPublicPlaceLayers
+} from './map/public-map-layers.js';
 import {SearchHighlights, searchResultMarkerData} from './search/search-highlights.js';
 import {hasActiveSearchFilter} from './search/search-state.js';
 import {
@@ -31,9 +35,7 @@ import {
   parseVisibilityConfig,
   normalizePlaces,
   markerKeys,
-  placeBands,
   buildPlaceMarkers,
-  placeLayers,
   roadLayerIds
 } from '@ivanov-gv/map-core';
 import {ArchiveSource} from './offline/offline.js';
@@ -624,11 +626,11 @@ function installPublicLayers(placesReady, labelsReady) {
       mapState.map.getSource('building-entrances').setData(entranceFeatures(labels));
     }
     if (!directoryState.loadingError) {
-      const {names, icons} = placeLayers(
-        placeBands(directoryState.allPlaces, directoryState.visibilityConfig),
+      const {names, icons} = installPlaceDirectoryLayers(
+        mapState.map,
+        directoryState.allPlaces,
         directoryState.visibilityConfig
       );
-      for (const layer of [...names, ...icons]) mapState.map.addLayer(layer, 'road-labels');
       directoryState.placeHitLayers = [
         'search-place',
         'search-result-places',

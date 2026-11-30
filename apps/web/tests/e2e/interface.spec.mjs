@@ -1138,17 +1138,6 @@ async function assertNoOverlapAtScaleBar(page) {
 // ---------------------------------------------------------------------------
 
 
-test('keyboard zoom still works', {tag: ['@mobile-only', '@phone']}, async ({page}) => {
-  await ready(page);
-  const startZoom = await page.evaluate(() => window.kompasDebug.map.getZoom());
-  // Focus the map canvas and press '+' to zoom in
-  await page.locator('#map canvas').focus();
-  await page.keyboard.press('+');
-  await expect
-    .poll(async () => page.evaluate(() => window.kompasDebug.map.getZoom()))
-    .toBeGreaterThan(startZoom);
-});
-
 test.describe('full app location map event wiring', {tag: ['@mobile-only', '@phone']}, () => {
   const firstFix = {latitude: 42.4411, longitude: 19.2627, accuracy: 18};
   const nextFix = {latitude: 42.4511, longitude: 19.2727, accuracy: 15};

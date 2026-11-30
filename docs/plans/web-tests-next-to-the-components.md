@@ -212,6 +212,30 @@ removal is 66. These are observations on a shared machine, not a CI time target.
   Discover and POI visibility contain no attribution cases and remain unchanged. Kept the full-app Flip OSM-credit check
   as the `app.js` wiring witness. Why: attribution rendering belongs beside its component, while the app still needs one
   assertion through production startup and dock wiring.
+- 2026-11-29 (scale and layer follow-up): extracted directory POI-layer installation to `src/map/public-map-layers.js`;
+  moved scale-threshold and walking-layer checks to colocated unit/browser tests, icon stability to the map component
+  browser test, and phone keyboard zoom to the real-map harness. Discover's full-app first-view check retains POI
+  installation/source and walking-style witnesses; the existing Transport journey checks the production layer controls
+  and the same POI IDs. Kept the selected-result street-zoom assertion full-app because it exercises `PlaceSelection`
+  result wiring. Why: MapLibre behavior belongs beside the map component, while app startup and control wiring still
+  need end-to-end witnesses. The keyboard case exercises MapLibre defaults; retained full-app touchpad and pinch checks
+  still cover production map creation.
+
+### #587 scale, zoom and layer proof (2026-11-29)
+
+Each removed declaration has a component replacement and a fresh scratch mutation; production wiring remains covered by
+the retained Discover and Transport full-app checks. Scratch copies were built with Web's exact pinned data/contracts
+and a local copy of pinned map-core, and each mutation copy was deleted after its expected failure.
+
+| Removed full-app declaration                                                                                   | Replacement                                                                                                                                                                                                                                        | Scratch mutation and observed failure                                                                                                                                                                                                                            |
+| -------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `discover.spec.mjs`: `country scale draws no ordinary places or count clusters; street scale brings them back` | `src/map/public-map-layers.test.js` threshold ranges and `src/map/public-map-layers.browser.test.js`: `place icons follow country, district and street visibility thresholds`; Discover first view retains the production POI layer/source witness | `place-layer-threshold` forced a level-5 icon to zoom 0; at zoom 8, expected `[]`, received `stay`.                                                                                                                                                              |
+| `discover.spec.mjs`: `footways, steps and cycleways have their own layers`                                     | `src/map/public-map-layers.test.js`: walking IDs in `mapStyle`; Discover first view retains the full-app style witness                                                                                                                             | `walking-layers-removed` produced `[]` instead of all four IDs in the unit test and the full-app check.                                                                                                                                                          |
+| `poi-visibility.spec.mjs`: `turning map layers on and off keeps the same icon set`                             | `src/map/public-map-layers.browser.test.js`: Satellite icon stability; `journeys.spec.mjs`: Transport icon stability through app controls                                                                                                          | `satellite-hides-icons` expected `essential`, `food`, `shop`, `sight`, received `[]`; the retained app checks failed when `setSatelliteVisible` was omitted (`visible` expected, `none` received) or Transport hid POI layers (125 IDs expected, `[]` received). |
+| `interface.spec.mjs`: `keyboard zoom still works`                                                              | `src/map/public-map-layers.browser.test.js`: `keyboard zoom still works @phone @phone-only` on the component map                                                                                                                                   | `keyboard-disabled` kept zoom at 16 after `+`; expected a value greater than 16.                                                                                                                                                                                 |
+
+The selected-result street-zoom case remains full-app because it covers app-level result selection rather than a
+reusable map behavior.
 
 ### #585 replacement proof (2026-11-29)
 
