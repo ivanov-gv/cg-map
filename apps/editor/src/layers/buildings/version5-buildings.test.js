@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import path from 'node:path';
+import {translateGeometry} from '../../geometry/geometry-editing.js';
 import {pinnedContractsRoot} from '../../../tests/pinned-contracts.mjs';
 import {behaviorOf, createBehaviorContext} from '../shared/layer-behaviors.js';
 import {rulesForBundleVersion} from '../shared/layer-rules.js';
@@ -16,6 +17,21 @@ const contracts = JSON.parse(readFileSync(path.join(pinnedContractsRoot, 'editor
 const editingRules = rulesForBundleVersion(contracts, 5);
 const at = (east, north) => [19.26 + east * 0.0001, 42.44 + north * 0.0001];
 const rounded = coordinate => coordinate.map(value => Math.round(value * 1e7) / 1e7);
+const scaledCoordinate = coordinate => coordinate.map(value => BigInt(Math.round(value * 1e7)));
+const isOnSegmentExactly = (point, start, end) => {
+  const [pointX, pointY] = scaledCoordinate(point);
+  const [startX, startY] = scaledCoordinate(start);
+  const [endX, endY] = scaledCoordinate(end);
+  const crossProduct = (pointX - startX) * (endY - startY) - (pointY - startY) * (endX - startX);
+  const isWithinBounds =
+    pointX >= (startX < endX ? startX : endX) &&
+    pointX <= (startX > endX ? startX : endX) &&
+    pointY >= (startY < endY ? startY : endY) &&
+    pointY <= (startY > endY ? startY : endY);
+  return crossProduct === 0n && isWithinBounds;
+};
+const isOnOutlineExactly = (point, rings) =>
+  rings.some(ring => ring.slice(1).some((end, index) => isOnSegmentExactly(point, ring[index], end)));
 const ringOf = (west, south, size) => [
   at(west, south),
   at(west + size, south),
@@ -224,7 +240,28 @@ test('moving a building carries its entrance to the new outline', () => {
     context
   );
   assert.equal(edits.length, 1);
-  assert.deepEqual(rounded(edits[0].after.geometry.coordinates), rounded(at(-1, 1)));
+  assert.deepEqual(rounded(edits[0].after.geometry.coordinates), rounded(at(0, 1)));
+});
+
+test('moving a building keeps an entrance exactly on its slanted outline', () => {
+  const outline = [
+    [19.25, 42.44],
+    [19.25001, 42.4400255],
+    [19.25026, 42.4401755],
+    [19.25025, 42.44015],
+    [19.25, 42.44]
+  ];
+  const before = buildingOf({}, {type: 'Polygon', coordinates: [outline]});
+  const entrance = entranceOf({}, [19.250004, 42.4400102]);
+  const context = contextOf({buildings: [{key: 'way/1', feature: before}, {key: 'node/10', feature: entrance}]});
+  const after = {...before, geometry: translateGeometry(before.geometry, 0.00005, 0)};
+  const edits = behavior().companionEdits({key: 'way/1', before, feature: after}, context);
+  const movedEntrance = edits.find(edit => edit.key === 'node/10').after.geometry.coordinates;
+
+  assert.ok(
+    isOnOutlineExactly(movedEntrance, after.geometry.coordinates),
+    'the translated entrance must lie exactly on one edge at seven decimal places'
+  );
 });
 
 test('prepared buildings drop derived copies and snap a new entrance', () => {

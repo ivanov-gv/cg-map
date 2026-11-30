@@ -75,11 +75,11 @@ What the layers do beyond shape and fields:
   after a corner edit entrances return to the outline. A new entrance goes to the nearest point of the outline and gets
   the next number. Deleting asks whether the places inside move to another building, picked on the map, or go too.
   Version 5 keeps the entrances in `buildings.geojson`: an entrance is a Point with a required `buildingEntityId`,
-  chosen by picking its building, and is snapped back to the outline when that building moves. A building with entrances
-  cannot be deleted until they are moved or deleted; the refusal names them. Its `labelPoint` and `labelBearing` are
-  stored on the building, and a business also stores `poiKind` and `iconPoint`; no `building-labels.geojson` is written.
-  An address names a street object in `roads.geojson` through the same picker as places: a copied street name or a
-  missing street is refused.
+  chosen by picking its building; a whole-building move carries it by the same rounded offset, while a corner edit snaps
+  it to the changed outline. A building with entrances cannot be deleted until they are moved or deleted; the refusal
+  names them. Its `labelPoint` and `labelBearing` are stored on the building, and a business also stores `poiKind` and
+  `iconPoint`; no `building-labels.geojson` is written. An address names a street object in `roads.geojson` through the
+  same picker as places: a copied street name or a missing street is refused.
 - **Addresses** take a street from the Roads layer, nearest first. Fill the gaps shows only buildings without a number
   and goes from one to the nearest next.
 - **Places & points** belong to the building they are put on, or stand on their own. Opening hours have an editor for
