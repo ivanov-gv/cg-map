@@ -104,8 +104,11 @@ function fakeMap(styleLayers = defaultLayers) {
     filters,
     addLayerCalls: 0,
     setFilterCalls: 0,
+    paintPropertyWrites: [],
     getStyle: () => ({layers, sources: Object.fromEntries(Object.entries(sources).map(([id, {data}]) => [id, {data}]))}),
     getLayer: id => layers.find(layer => layer.id === id),
+    getPaintProperty: (id, property) => map.getLayer(id)?.paint?.[property],
+    setPaintProperty: (id, property, value) => map.paintPropertyWrites.push({id, property, value}),
     getSource: id => ({setData: data => (sources[id].data = data)}),
     addSource: (id, specification) => {
       // MapLibre throws on a second registration of a source ID; the preview must not rely on overwriting one.
@@ -244,12 +247,40 @@ test('a version 5 surface gets one source per published layer, each drawn from t
   assert.deepEqual(drawn('park-names'), [{...park, geometry: {type: 'LineString', coordinates: park.properties.labelLine}}]);
   assert.equal(map.sources['edit-preview-surface.geojson'], undefined, 'there is no single filtered copy');
 
+  const municipalitySourceId = 'edit-preview-surface.geojson-municipalities';
+  const municipalitySource = map.sources[municipalitySourceId];
+  const municipalityOutline = map.getStyle().layers.find(({id}) => id === 'edit-preview-municipality-outline');
+  const publishedWater = publishedStyle.layers.find(({id}) => id === 'water');
+  assert.ok(municipalitySource, 'municipality frames have their own preview source');
+  assert.deepEqual(municipalitySource.data.features, [municipality]);
+  assert.deepEqual(municipalityOutline, {
+    id: 'edit-preview-municipality-outline',
+    type: 'line',
+    source: municipalitySourceId,
+    filter: ['==', ['get', 'kind'], 'municipality'],
+    paint: {'line-color': publishedWater.paint['fill-color'], 'line-width': 1.5}
+  });
+  preview.setShownLevel(15);
+  preview.setShownLevel(null);
+  assert.equal(
+    map.paintPropertyWrites.some(({id}) => id === 'edit-preview-municipality-outline'),
+    false,
+    'the Editor-owned outline does not inherit published-layer level fading'
+  );
+
   const renamed = {...park, properties: {...park.properties, name: 'Renamed park'}};
-  preview.show(new Map([['surface.geojson', [renamed, municipality, lake, river, sea]]]), shared);
+  const renamedMunicipality = {
+    ...municipality,
+    properties: {...municipality.properties, name: 'Renamed municipality'}
+  };
+  preview.show(new Map([['surface.geojson', [renamed, renamedMunicipality, lake, river, sea]]]), shared);
   assert.deepEqual(drawn('land'), [renamed], 'the active layer refreshes a derived source after Apply');
   assert.deepEqual(drawn('water'), [lake, sea], 'municipality frames never enter the water source');
+  assert.deepEqual(map.sources[municipalitySourceId].data.features, [renamedMunicipality]);
   preview.hide();
   assert.equal(map.sources['edit-preview-surface.geojson-land'], undefined);
+  assert.equal(map.sources[municipalitySourceId], undefined);
+  assert.equal(map.getLayer('edit-preview-municipality-outline'), undefined);
 });
 
 test('a changed file is drawn from its working features below its hidden published layers, and comes back on hide', () => {

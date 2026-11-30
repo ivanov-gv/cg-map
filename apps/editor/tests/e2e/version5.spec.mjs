@@ -71,11 +71,18 @@ test('a version 5 municipal corner moves both sides of the border in one changes
     expect(preview.land.map(({kind}) => kind)).toEqual(expect.arrayContaining(['park', 'context']));
     expect(preview.water.map(({kind}) => kind)).not.toContain('municipality');
     expect(preview.water.map(({kind}) => kind)).toEqual(expect.arrayContaining(['lake', 'sea']));
+    expect(preview.municipalities.map(({kind}) => kind)).toEqual(expect.arrayContaining(['municipality']));
     expect(preview.rivers.map(({kind}) => kind)).toEqual(expect.arrayContaining(['river']));
     expect(preview['park-names'].map(({kind, geometry}) => [kind, geometry.type])).toEqual([
       ['protected-area', 'LineString']
     ]);
-    expect(preview.water.find(({entityId}) => entityId === 'relation/90')).toBeUndefined();
+    const westInPreview = preview.municipalities.find(({entityId}) => entityId === 'relation/90');
+    expect(westInPreview).toBeDefined();
+    expect(westInPreview.sourceFile).toBe('surface.geojson');
+    expect(typeof westInPreview.selectionKey).toBe('string');
+    // MapLibre may wind a GeoJSON ring the other way; the edited vertices, not their order, are what must be drawn.
+    const vertices = geometry => geometry.coordinates[0].map(stepsOf).map(point => point.join(',')).sort();
+    expect(vertices(westInPreview.geometry)).toEqual(vertices(westAfter.geometry));
   }
 });
 
