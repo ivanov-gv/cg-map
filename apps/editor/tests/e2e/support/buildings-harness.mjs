@@ -2,14 +2,14 @@
 // supplies the document and this module mounts only the buildings, entrance and place components on a small map.
 import {readFile} from 'node:fs/promises';
 import {collectionOf} from '../../../src/source-data/source-records.js';
-import {fixtureBundle} from '../fixture-city.mjs';
-import rules from '../../fixtures/editor-layers.json' with {type: 'json'};
+import {rulesForBundleVersion} from '../../../src/layers/shared/layer-rules.js';
+import {editorRules, fixtureBundle} from '../fixture-city.mjs';
 
 const harnessPageName = 'buildings-harness.html';
 const harnessModuleName = 'buildings-harness-browser.mjs';
 
-function sourcesOfFixture() {
-  const {files, manifest} = fixtureBundle();
+function sourcesOfFixture(bundleVersion = 3) {
+  const {files, manifest} = fixtureBundle(bundleVersion);
   return manifest.layers.map(({filename, sha256, bytes, featureCount}) => [
     filename,
     {metadata: {filename, sha256, bytes, featureCount}, collection: collectionOf(filename, JSON.parse(files.get(filename)))}
@@ -113,26 +113,34 @@ function appBaseOf(appBase) {
 }
 
 // One place for every buildings browser test: app modules and the fixture city, but no app.js and no side panel.
-export async function openBuildingsHarness(page, appBase) {
+export async function openBuildingsHarness(page, appBase, {bundleVersion = 3, draft = null} = {}) {
   const baseURL = appBaseOf(appBase);
   await installHarness(page, baseURL);
-  return mountBuildingsHarness(page, baseURL);
+  return mountHarnessState(page, baseURL, bundleVersion, draft);
 }
 
 // A reload keeps the browser's magnet choice and the harness's saved session, as a draft does in the whole app.
-export async function remountBuildingsHarness(page, appBase, draft) {
+export async function remountBuildingsHarness(page, appBase, draft, {bundleVersion = 3} = {}) {
   await page.waitForFunction(() => typeof window.mountBuildingsHarness === 'function');
-  return page.evaluate(
-    ({sourceEntries, rulesConfig, baseURL, savedDraft}) =>
-      window.mountBuildingsHarness({sourceEntries, rulesConfig, appBase: baseURL, draft: savedDraft}),
-    {sourceEntries: sourcesOfFixture(), rulesConfig: rules, baseURL: appBaseOf(appBase), savedDraft: draft}
-  );
+  return mountHarnessState(page, appBaseOf(appBase), bundleVersion, draft);
 }
 
-export async function mountBuildingsHarness(page, appBase, draft) {
-  await page.evaluate(
-    ({sourceEntries, rulesConfig, baseURL, savedDraft}) =>
-      window.mountBuildingsHarness({sourceEntries, rulesConfig, appBase: baseURL, draft: savedDraft}),
-    {sourceEntries: sourcesOfFixture(), rulesConfig: rules, baseURL: appBaseOf(appBase), savedDraft: draft}
+function mountHarnessState(page, baseURL, bundleVersion, draft) {
+  return page.evaluate(
+    ({sourceEntries, rulesConfig, appBase: appBaseURL, savedDraft, version}) =>
+      window.mountBuildingsHarness({
+        sourceEntries,
+        rulesConfig,
+        appBase: appBaseURL,
+        draft: savedDraft,
+        bundleVersion: version
+      }),
+    {
+      sourceEntries: sourcesOfFixture(bundleVersion),
+      rulesConfig: rulesForBundleVersion(editorRules, bundleVersion),
+      appBase: baseURL,
+      savedDraft: draft,
+      version: bundleVersion
+    }
   );
 }

@@ -9,7 +9,8 @@ import {
   editCorners,
   operationsOn,
   startDrawing,
-  tapAt
+  tapAt,
+  waitForRepaint
 } from '../../../tests/e2e/city-steps.mjs';
 import {at, stepsOf} from '../../../tests/e2e/fixture-city.mjs';
 import {
@@ -19,6 +20,7 @@ import {
 
 test.beforeEach(async ({page}, testInfo) => {
   test.skip(testInfo.project.name === 'pages-mobile', 'The buildings shape and overlap work is desk work.');
+  if (testInfo.title.startsWith('version 5')) return;
   await openBuildingsHarness(page, testInfo.project.use.baseURL);
 });
 
@@ -41,6 +43,12 @@ const selectedCorners = async page => {
 };
 
 const changesetOf = page => page.evaluate(() => window.buildingsHarness.exportChangeset());
+const previewedEntrances = page =>
+  page.evaluate(() =>
+    window.editorDebug.map
+      .queryRenderedFeatures({layers: ['editor-version5-entrances']})
+      .map(({properties}) => ({ref: properties.ref, buildingEntityId: properties.buildingEntityId}))
+  );
 
 // Bug: moving a building must move its address, entrance and place in one step; undo takes that step back, and deleting
 // the building must ask where the place inside goes.
@@ -168,4 +176,27 @@ test('a building is drawn and moved against its neighbour, and an overlap is sai
     [-1, 3],
     [-1, 1]
   ]);
+});
+
+// A version 5 entrance is written into buildings.geojson with its building link, and map-core draws that stored point
+// through the public entrance layer. Both the exported edit and the rendered point are checked here.
+test('version 5 adds an entrance to a building and previews it on the map', async ({page}, testInfo) => {
+  await openBuildingsHarness(page, testInfo.project.use.baseURL, {bundleVersion: 5});
+  await startDrawing(page, 'Add entrance');
+  await tapAt(page, [-2.5, 1]);
+  await expect(page.locator('[name="kind"]')).toHaveValue('entrance');
+  await page.locator('[name="ref"]').fill('2');
+  await page.locator('[name="buildingEntityId"] + button').click();
+  await tapAt(page, [-1.4, 1.4]);
+  await expect(page.locator('[name="buildingEntityId"]')).toHaveValue('way/1');
+  await applyEdit(page);
+
+  const changeset = await changesetOf(page);
+  const entrance = operationsOn(changeset, 'buildings.geojson').find(
+    ({after}) => after.properties.kind === 'entrance' && after.properties.ref === '2'
+  );
+  expect(entrance.after.properties.buildingEntityId).toBe('way/1');
+
+  await waitForRepaint(page);
+  await expect.poll(() => previewedEntrances(page)).toContainEqual({ref: '2', buildingEntityId: 'way/1'});
 });

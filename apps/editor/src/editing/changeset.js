@@ -1,7 +1,14 @@
-import {layerIdOfFile} from '../layers/shared/editor-layers.js';
+import {layerIdsForFile} from '../layers/shared/editor-layers.js';
+import {partsOf} from '../layers/shared/proposed-entries.js';
 import {fieldItemProblem} from './field-items.js';
 import {featureFingerprint} from '../shared/hashing.js';
+import {resultProblemForEdits} from '../layers/shared/layer-behaviors.js';
 import {operationProblem} from '../layers/shared/layer-rules.js';
+import {registerVersion5Behaviors} from '../layers/shared/version5-behaviors.js';
+
+// Import is another entry point to the same result checks Apply and history use. A Node-side import needs the version 5
+// hooks too; the app registers them at startup, and registering twice only replaces the same entries.
+registerVersion5Behaviors();
 
 const latestVersion = 2;
 const readableVersions = [1, latestVersion];
@@ -74,7 +81,48 @@ async function checkOperation(operation, key, sources, rules, levels) {
   const problem = operationProblem(operation, rules, levels);
   requireImportable(!problem, `${filename} ${JSON.stringify(reference)}: ${problem}`);
 }
-
+function checkProposedResult(session, sources, rules, levels, edits) {
+  const bundleVersion = rules.bundleVersion ?? 3;
+  const proposedStateByFile = new Map();
+  const proposedEntries = filename => {
+    if (!sources.has(filename)) return [];
+    if (proposedStateByFile.has(filename)) return proposedStateByFile.get(filename).entries;
+    const entries = session.workingEntries(filename).map(entry => ({...entry}));
+    const byKey = new Map(entries.map(entry => [entry.key, entry]));
+    for (const edit of edits) {
+      if (edit.filename !== filename) continue;
+      if (edit.after === null) byKey.delete(edit.key);
+      else byKey.set(edit.key, {key: edit.key, feature: edit.after});
+    }
+    const result = [...byKey.values()];
+    const byEntityId = new Map();
+    for (const entry of result) {
+      const entityId = entry.feature.properties.entityId;
+      if (entityId !== undefined) {
+        const parts = byEntityId.get(entityId);
+        if (parts) parts.push(entry);
+        else byEntityId.set(entityId, [entry]);
+      }
+    }
+    proposedStateByFile.set(filename, {entries: result, byKey, byEntityId});
+    return result;
+  };
+  const partsById = (filename, entityId) => {
+    proposedEntries(filename);
+    return partsOf(proposedStateByFile.get(filename), entityId);
+  };
+  const proposedContext = {
+    session,
+    rules,
+    levels,
+    bundleVersion,
+    entriesOf: proposedEntries,
+    findEntity: (filename, entityId) => partsById(filename, entityId)[0] ?? null,
+    findEntities: (filename, entityId) => partsById(filename, entityId)
+  };
+  const problem = resultProblemForEdits(edits, proposedContext);
+  requireImportable(!problem, problem);
+}
 // Resumes a reviewed changeset on this snapshot, with the same checks as the importer. Everything is checked before the
 // first edit is recorded, so a refused file leaves the session untouched. What arrives is one step.
 export async function importChangeset(changeset, session, sources, rules, levels) {
@@ -115,7 +163,12 @@ export async function importChangeset(changeset, session, sources, rules, levels
     requireImportable(!problem, problem);
   }
   const edits = operations.map(({filename, after}, index) => ({filename, key: keys[index], after}));
-  const layerIds = [...new Set(operations.map(({filename}) => layerIdOfFile(filename)))];
+  const bundleVersion = rules.bundleVersion ?? 3;
+  checkProposedResult(session, sources, rules, levels, edits);
+  const filenames = [...sources.keys()];
+  const layerIds = [
+    ...new Set(operations.flatMap(({filename}) => layerIdsForFile(filename, bundleVersion, filenames)))
+  ];
   if (edits.length > 0) session.recordEdits(layerIds[0], edits, layerIds);
   fieldItems.forEach(item => session.saveFieldItem(item));
 }

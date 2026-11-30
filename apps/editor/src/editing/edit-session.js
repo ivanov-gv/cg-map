@@ -32,6 +32,15 @@ export class EditSession {
     return isLocalKey(key) ? null : this.#sources.get(filename).collection.features[Number(key)];
   }
 
+  // The source state of a whole file, as entries, without anything recorded in this session.
+  baseEntries(filename) {
+    return this.#sources.get(filename).collection.features.map((feature, index) => ({
+      filename,
+      key: String(index),
+      feature
+    }));
+  }
+
   // A feature as it stands now, or null when it was deleted or does not exist.
   workingFeature(filename, key) {
     const change = this.#changesOf(filename).get(key);
@@ -96,13 +105,33 @@ export class EditSession {
     });
   }
 
-  // Moves one step between two history stacks. Returns the edits it wrote, or null when there is nothing to do.
-  #travelHistory(historyName, {fromStack, toStack, expectedState, stateToWrite}) {
+  // The feature a history state would put back. No change means the source state, not a deletion: undoing a deletion
+  // restores the feature that was there before it. A stored change names the feature it left after that change.
+  #featureRestoredBy(filename, key, state) {
+    return state === null ? this.baseFeature(filename, key) : state.after;
+  }
+
+  // Moves one step between two history stacks. Returns the edits it wrote, or null when there is nothing to do. A
+  // validate hook judges the whole state the step would leave before any of it is written; a problem throws with no
+  // history or feature changed. It receives the resulting features, not the stored changes that describe them.
+  #travelHistory(historyName, {fromStack, toStack, expectedState, stateToWrite}, validate = null) {
     if (!this.#canTravel(historyName, fromStack, expectedState)) return null;
     const history = this.#historyOf(historyName);
-    const step = history[fromStack].pop();
-    for (const edit of stepEdits(step)) {
-      this.#writeChange(edit.filename ?? historyName, edit.key, edit[stateToWrite]);
+    const step = history[fromStack].at(-1);
+    const changes = stepEdits(step).map(edit => {
+      const filename = edit.filename ?? historyName;
+      return {filename, key: edit.key, state: edit[stateToWrite]};
+    });
+    const resulting = changes.map(({filename, key, state}) => ({
+      filename,
+      key,
+      after: this.#featureRestoredBy(filename, key, state)
+    }));
+    const problem = validate?.(resulting);
+    if (problem) throw new Error(problem);
+    history[fromStack].pop();
+    for (const {filename, key, state} of changes) {
+      this.#writeChange(filename, key, state);
     }
     history[toStack].push(step);
     for (const name of step.historyNames ?? []) {
@@ -117,14 +146,14 @@ export class EditSession {
     history[toStack].push(step);
   }
 
-  undo(historyName) {
+  undo(historyName, validate = null) {
     const travel = {fromStack: 'undo', toStack: 'redo', expectedState: 'next', stateToWrite: 'previous'};
-    return this.#travelHistory(historyName, travel);
+    return this.#travelHistory(historyName, travel, validate);
   }
 
-  redo(historyName) {
+  redo(historyName, validate = null) {
     const travel = {fromStack: 'redo', toStack: 'undo', expectedState: 'previous', stateToWrite: 'next'};
-    return this.#travelHistory(historyName, travel);
+    return this.#travelHistory(historyName, travel, validate);
   }
 
   canUndo(historyName) {

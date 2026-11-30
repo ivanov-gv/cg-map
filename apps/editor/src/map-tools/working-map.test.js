@@ -1,9 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import path from 'node:path';
 import {mapStyle, parseVisibilityConfig} from '@ivanov-gv/map-core';
 import {installInspectionLayers} from '../source-data/inspection-layers.js';
-import {basemapLayersFromStyle} from './basemap-layers.js';
+import {pinnedContractsRoot} from '../../tests/pinned-contracts.mjs';
+import {rulesForBundleVersion} from '../layers/shared/layer-rules.js';
+import {basemapLayersFromStyle, previewLayersFromStyle, surfacePreviewFeatures} from './basemap-layers.js';
 import {WorkingMap, hiddenLayerFilter, previewLayers} from './working-map.js';
 
 const visibilityConfig = parseVisibilityConfig(
@@ -13,6 +16,8 @@ const visibilityConfig = parseVisibilityConfig(
 // files and keeps ridges view-only until #490. It is the source of the file, operation and property list below, never
 // a fixture of the cartography under test.
 const editorRules = JSON.parse(fs.readFileSync(new URL('../../tests/fixtures/editor-layers.json', import.meta.url)));
+const contracts = JSON.parse(fs.readFileSync(path.join(pinnedContractsRoot, 'editor-layers.json'), 'utf8'));
+const version5Rules = rulesForBundleVersion(contracts, 5);
 const publishedStyle = mapStyle('pmtiles://fixture', 'https://example.test/');
 // The same derivation the runtime uses: one fact about which source layer draws a file, no second table to drift.
 const publishedLayersByFile = basemapLayersFromStyle(publishedStyle.layers);
@@ -99,10 +104,17 @@ function fakeMap(styleLayers = defaultLayers) {
     filters,
     addLayerCalls: 0,
     setFilterCalls: 0,
+    paintPropertyWrites: [],
     getStyle: () => ({layers, sources: Object.fromEntries(Object.entries(sources).map(([id, {data}]) => [id, {data}]))}),
     getLayer: id => layers.find(layer => layer.id === id),
+    getPaintProperty: (id, property) => map.getLayer(id)?.paint?.[property],
+    setPaintProperty: (id, property, value) => map.paintPropertyWrites.push({id, property, value}),
     getSource: id => ({setData: data => (sources[id].data = data)}),
-    addSource: (id, specification) => (sources[id] = specification),
+    addSource: (id, specification) => {
+      // MapLibre throws on a second registration of a source ID; the preview must not rely on overwriting one.
+      if (Object.hasOwn(sources, id)) throw new Error(`Source ${id} already exists`);
+      sources[id] = specification;
+    },
     removeSource: id => delete sources[id],
     addLayer: (layer, beforeId) => {
       map.addLayerCalls += 1;
@@ -181,6 +193,94 @@ test('bridge decks and railways are previewed from the style layers map-core pub
     'railway-halts',
     'railway-stations'
   ]);
+});
+
+test('a version 5 surface preview reuses the published layers for the whole file', () => {
+  const byFile = previewLayersFromStyle(publishedStyle.layers, 5);
+  const surfaceLayers = byFile['surface.geojson'];
+  for (const id of ['land', 'meadows', 'park-names', 'protected-areas', 'water', 'rivers']) {
+    assert.ok(surfaceLayers.includes(id), `${id} draws the stored surface`);
+  }
+  assert.equal(byFile['surface-green.geojson'], undefined, 'there are no synthetic surface files');
+  assert.equal(byFile['surface-water.geojson'], undefined);
+  assert.equal(byFile['surface-frame.geojson'], undefined);
+  assert.equal(previewLayersFromStyle(publishedStyle.layers, 3)['surface.geojson'], undefined);
+});
+
+test('a version 5 surface gets one source per published layer, each drawn from the whole file', () => {
+  const map = fakeMap(publishedStyle.layers);
+  const preview = new WorkingMap({
+    map,
+    visibilityConfig,
+    publishedPlaces: [],
+    previewFeaturesByFile: new Map([
+      ['surface.geojson', (layer, features) => surfacePreviewFeatures(layer, features, version5Rules)]
+    ])
+  });
+  const park = {
+    type: 'Feature',
+    properties: {kind: 'park', labelLine: [[19.26, 42.44], [19.27, 42.44]]},
+    geometry: geometryOf('Polygon')
+  };
+  const municipality = {
+    type: 'Feature',
+    properties: {kind: 'municipality', labelPoint: [19.3, 42.4]},
+    geometry: geometryOf('Polygon')
+  };
+  const lake = {type: 'Feature', properties: {kind: 'lake', iconPoint: [19.35, 42.45]}, geometry: geometryOf('Polygon')};
+  const river = {type: 'Feature', properties: {kind: 'river', name: 'Creek'}, geometry: geometryOf('LineString')};
+  const sea = {type: 'Feature', properties: {kind: 'sea'}, geometry: geometryOf('Polygon')};
+  const features = [park, municipality, lake, river, sea];
+  const shared = new Set(['surface.geojson']);
+  preview.show(new Map([['surface.geojson', features]]), shared);
+
+  const drawn = publishedId => map.sources[`edit-preview-surface.geojson-${publishedId}`].data.features;
+  assert.deepEqual(drawn('land'), [park], 'the green fill takes land cover, not the frame or water');
+  assert.deepEqual(drawn('meadows'), [park]);
+  assert.deepEqual(
+    drawn('water'),
+    [lake, sea],
+    'the published water fill draws water areas, not municipality frame polygons'
+  );
+  assert.deepEqual(drawn('rivers'), [river], 'only waterway lines take the river stroke');
+  assert.deepEqual(drawn('protected-areas'), []);
+  assert.deepEqual(drawn('park-names'), [{...park, geometry: {type: 'LineString', coordinates: park.properties.labelLine}}]);
+  assert.equal(map.sources['edit-preview-surface.geojson'], undefined, 'there is no single filtered copy');
+
+  const municipalitySourceId = 'edit-preview-surface.geojson-municipalities';
+  const municipalitySource = map.sources[municipalitySourceId];
+  const municipalityOutline = map.getStyle().layers.find(({id}) => id === 'edit-preview-municipality-outline');
+  const publishedWater = publishedStyle.layers.find(({id}) => id === 'water');
+  assert.ok(municipalitySource, 'municipality frames have their own preview source');
+  assert.deepEqual(municipalitySource.data.features, [municipality]);
+  assert.deepEqual(municipalityOutline, {
+    id: 'edit-preview-municipality-outline',
+    type: 'line',
+    source: municipalitySourceId,
+    filter: ['==', ['get', 'kind'], 'municipality'],
+    paint: {'line-color': publishedWater.paint['fill-color'], 'line-width': 1.5}
+  });
+  preview.setShownLevel(15);
+  preview.setShownLevel(null);
+  assert.equal(
+    map.paintPropertyWrites.some(({id}) => id === 'edit-preview-municipality-outline'),
+    false,
+    'the Editor-owned outline does not inherit published-layer level fading'
+  );
+
+  const renamed = {...park, properties: {...park.properties, name: 'Renamed park'}};
+  const renamedMunicipality = {
+    ...municipality,
+    properties: {...municipality.properties, name: 'Renamed municipality'}
+  };
+  preview.show(new Map([['surface.geojson', [renamed, renamedMunicipality, lake, river, sea]]]), shared);
+  assert.deepEqual(drawn('land'), [renamed], 'the active layer refreshes a derived source after Apply');
+  assert.deepEqual(drawn('water'), [lake, sea], 'municipality frames never enter the water source');
+  assert.deepEqual(map.sources[municipalitySourceId].data.features, [renamedMunicipality]);
+  preview.hide();
+  assert.equal(map.sources['edit-preview-surface.geojson-land'], undefined);
+  assert.equal(map.sources[municipalitySourceId], undefined);
+  assert.equal(map.getLayer('edit-preview-municipality-outline'), undefined);
 });
 
 test('a changed file is drawn from its working features below its hidden published layers, and comes back on hide', () => {

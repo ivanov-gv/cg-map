@@ -1,9 +1,15 @@
 // Places inside a building and points that stand on their own. A place belongs to the building it is on.
 import {createElementWithText} from '../../shared/dom.js';
+import {defaultBehavior} from '../shared/layer-behaviors.js';
+import {openEntityPickerDialog} from '../shared/entity-picker.js';
 import {geometryAreaSquareMetres} from '../../geometry/geometry-measures.js';
 import {isInside} from '../../geometry/interior-point.js';
-import {addressText, buildingId} from '../shared/object-names.js';
+import {chosenField} from '../../inspector/form-controls.js';
 import {byFrequency} from '../../inspector/usual-values.js';
+import {buildingId, objectName} from '../shared/object-names.js';
+import {entryEntityId as entityIdOf, isStreetTarget} from '../shared/link-targets.js';
+import {proposedFileEntries, proposedFilesContext} from '../shared/proposed-entries.js';
+import {chooseStreet} from '../shared/street-picker.js';
 
 const buildingsFile = 'buildings.geojson';
 const placesFile = 'places.geojson';
@@ -41,9 +47,14 @@ function mayContain([longitude, latitude], ring) {
   return isEast && isWest && isNorth && isSouth;
 }
 
+function isBuildingFeature(feature) {
+  return feature.properties.kind === 'building' && feature.geometry?.type === 'Polygon';
+}
+
 // The building at a place. Where buildings overlap it is the smallest, as the data pipeline resolves it.
 export function buildingAt(coordinate, context) {
   const containing = context.entriesOf(buildingsFile).filter(({feature}) => {
+    if (!isBuildingFeature(feature)) return false;
     const rings = feature.geometry.coordinates;
     return mayContain(coordinate, rings[0]) && isInside(coordinate, rings);
   });
@@ -51,7 +62,23 @@ export function buildingAt(coordinate, context) {
   return containing.sort((first, second) => areaOf(first) - areaOf(second))[0] ?? null;
 }
 
-const buildingName = ({feature}) => addressText(feature.properties) || feature.properties.name || 'a building';
+export function buildingLinkTarget(entityId, context) {
+  const targets = context.findEntities(buildingsFile, entityId).filter(({feature}) => isBuildingFeature(feature));
+  return targets[0] ?? null;
+}
+
+function streetNameForId(streetId, context) {
+  if (!streetId) return null;
+  const street = streetLinkTarget(streetId, context);
+  return street ? (street.feature.properties.name ?? objectName(street.feature, roadsFile)) : null;
+}
+
+function buildingName(entry, context) {
+  const {properties} = entry.feature;
+  const streetName = streetNameForId(properties['addr:streetEntityId'], context) ?? properties['addr:street'];
+  const address = [streetName, properties['addr:housenumber']].filter(Boolean).join(' ');
+  return address || properties.name || 'a building';
+}
 
 // Older rules do not let a place say which building it is in.
 const canBelongToBuilding = context => Boolean(context.rules.layers[placesFile].properties.buildingEntityId);
@@ -85,7 +112,7 @@ function placeSections({properties}) {
 function renderWhere(container, {feature, context}) {
   if (!feature.geometry) return;
   const building = buildingAt(feature.geometry.coordinates, context);
-  const text = building ? `Inside ${buildingName(building)}` : 'Stands on its own, not inside a building';
+  const text = building ? `Inside ${buildingName(building, context)}` : 'Stands on its own, not inside a building';
   const where = createElementWithText('p', `${text}. Move it to change.`);
   where.className = 'hint';
   container.append(where);
@@ -108,7 +135,149 @@ export const placeBehaviors = {
     renderExtras: renderWhere,
     dragTarget(geometry, context) {
       const building = buildingAt(geometry.coordinates, context);
-      return building && {feature: building.feature, label: `Inside ${buildingName(building)}`};
+      return building && {feature: building.feature, label: `Inside ${buildingName(building, context)}`};
     }
+  }
+};
+
+const roadsFile = 'roads.geojson';
+
+function pickEntity(title, entries, labelOfEntry, valueOfEntry, onChosen) {
+  openEntityPickerDialog(
+    title,
+    entries.map(entry => ({label: labelOfEntry(entry), value: valueOfEntry(entry)})),
+    onChosen
+  );
+}
+
+function buildingPickerLabel(entry, context) {
+  const name = buildingName(entry, context);
+  const id = entityIdOf(entry);
+  return name === 'a building' ? `Building ${id}` : `${name} (${id})`;
+}
+
+function chooseBuilding(entries, context, onChosen) {
+  const buildings = entries
+    .filter(({feature}) => isBuildingFeature(feature))
+    .map(entry => ({entry, label: buildingPickerLabel(entry, context)}))
+    .sort((first, second) => first.label.localeCompare(second.label));
+  const labelByEntry = new Map(buildings.map(({entry, label}) => [entry, label]));
+  pickEntity(
+    'Choose a building',
+    buildings.map(({entry}) => entry),
+    entry => labelByEntry.get(entry),
+    buildingId,
+    onChosen
+  );
+}
+
+function buildingField(value, context) {
+  return chosenField(
+    'buildingEntityId',
+    value,
+    'Choose',
+    (_current, onChosen) => chooseBuilding(context.entriesOf(buildingsFile), context, onChosen),
+    'Clear'
+  );
+}
+
+function streetEntityField(value, context) {
+  return chosenField(
+    'addr:streetEntityId',
+    value,
+    'Choose',
+    (_current, onChosen) => chooseStreet(context.entriesOf(roadsFile), onChosen),
+    'Clear'
+  );
+}
+
+function version5PlaceSections({properties}) {
+  const hasMore = ['cuisine', 'wikidata', 'wikipedia', 'name:sr-Latn'].some(name => properties[name] !== undefined);
+  const where = ['addr:housenumber', 'level', 'buildingEntityId', 'addr:streetEntityId'];
+  return [
+    {title: '', fields: ['name', 'name:en', 'kind', 'visibilityOverride']},
+    {title: 'Where', fields: where},
+    {title: 'Contacts', fields: ['phone', 'website', 'email']},
+    {title: 'Open', fields: ['opening_hours', 'wheelchair']},
+    {title: 'More', fields: ['name:sr-Latn', 'cuisine', 'wikidata', 'wikipedia'], isCollapsed: !hasMore}
+  ];
+}
+
+function version5UsualPlaceValues(_selection, context) {
+  const kinds = byFrequency(context.entriesOf(placesFile).map(({feature}) => feature.properties.kind));
+  return {kind: kinds, cuisine: usualCuisines};
+}
+
+function streetLinkTarget(entityId, context) {
+  const targets = context.findEntities(roadsFile, entityId).filter(({feature}) => isStreetTarget(feature));
+  return targets[0] ?? null;
+}
+
+export function version5PlaceLinkProblem(feature, context) {
+  const {buildingEntityId, 'addr:streetEntityId': streetEntityId} = feature.properties;
+  if (buildingEntityId !== undefined && !buildingLinkTarget(buildingEntityId, context)) {
+    return 'buildingEntityId must name a building in buildings.geojson';
+  }
+  if (streetEntityId !== undefined && !streetLinkTarget(streetEntityId, context)) {
+    return 'addr:streetEntityId must name a street object in roads.geojson';
+  }
+  return null;
+}
+
+// The proposed file state after edits, with entity lookups built once per file.
+export function proposedPlaceLinkContext(session, edits) {
+  const places = proposedFileEntries(session, edits, placesFile);
+  const files = proposedFilesContext(session, edits, [buildingsFile, roadsFile]);
+  return {
+    places,
+    findEntity: files.findEntity,
+    findEntities: files.findEntities
+  };
+}
+
+export function placeLinkResultProblemForEdits(session, context, edits) {
+  if ((context?.bundleVersion ?? 3) < 5) return null;
+  const relevant = edits.some(edit => [placesFile, buildingsFile, roadsFile].includes(edit.filename));
+  if (!relevant) return null;
+  const proposed = proposedPlaceLinkContext(session, edits);
+  for (const {key, feature} of proposed.places) {
+    const problem = version5PlaceLinkProblem(feature, proposed);
+    if (problem) return `${key}: ${problem}`;
+  }
+  return null;
+}
+
+function renderVersion5Where(container, {feature, context}) {
+  if (!feature.geometry) return;
+  const building = feature.properties.buildingEntityId
+    ? buildingLinkTarget(feature.properties.buildingEntityId, context)
+    : null;
+  const text = building ? `Inside ${buildingName(building, context)}` : 'Stands on its own, not inside a building';
+  const where = createElementWithText('p', `${text}. Pick a building to link it.`);
+  where.className = 'hint';
+  container.append(where);
+}
+
+export const version5PlaceBehaviors = {
+  [placesFile]: {
+    ...defaultBehavior(placesFile, null, 5),
+    kind: () => 'Place',
+    sections: version5PlaceSections,
+    usualValues: version5UsualPlaceValues,
+    controls: edit => ({
+      buildingEntityId: value => buildingField(value, edit.context),
+      'addr:streetEntityId': value => streetEntityField(value, edit.context)
+    }),
+    prepared: feature => {
+      const properties = {...feature.properties};
+      delete properties.id;
+      delete properties.category;
+      delete properties.visibilityLevel;
+      delete properties.standalone;
+      return {...feature, properties};
+    },
+    problem: (change, context) => version5PlaceLinkProblem(change.feature, context),
+    resultProblem: (edits, context) => placeLinkResultProblemForEdits(context.session, context, edits),
+    renderExtras: renderVersion5Where
   }
 };

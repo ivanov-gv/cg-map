@@ -8,16 +8,21 @@ const previewPrefix = 'edit-preview-';
 const fadedOpacity = 0.2;
 const placesFile = 'places.geojson';
 const labelsFile = 'building-labels.geojson';
+const surfaceFile = 'surface.geojson';
 const placesSource = 'places';
 const labelsSource = 'building-addresses';
+const municipalityPreviewSource = `${previewPrefix}${surfaceFile}-municipalities`;
+const municipalityOutlineLayerId = 'edit-preview-municipality-outline';
+const municipalityOutlineWidth = 1.5;
 // Hides a published layer while keeping it in the style, so its own filter can be put back.
 export const hiddenLayerFilter = ['==', ['literal', 1], 0];
 
 const featureCollection = features => ({type: 'FeatureCollection', features});
+const municipalityFeaturesOf = features => features.filter(({properties}) => properties.kind === 'municipality');
 
 // Copies of the published layers that draw one file, reading a GeoJSON source instead of the vector archive. Paint,
-// layout, filters and zoom ranges stay as they are, so the edit looks as it will once released.
-// A shared source holds several files, so each copy then draws only its own.
+// layout, filters and zoom ranges stay as they are, so the edit looks as it will once released. A shared source holds
+// several files, so each copy then draws only its own.
 export function previewLayers(publishedLayers, sourceName, sharedFilename = null) {
   return publishedLayers.map(layer => {
     const copy = {...layer, id: previewPrefix + layer.id, source: sourceName};
@@ -30,9 +35,28 @@ export function previewLayers(publishedLayers, sourceName, sharedFilename = null
   });
 }
 
+function placeIdentity(feature) {
+  const identity =
+    feature.properties.entityId ?? feature.properties.id ?? feature.properties.selectionKey ?? feature.id;
+  if (typeof identity === 'string' && identity) return identity;
+  if (typeof identity === 'number' && Number.isFinite(identity)) return String(identity);
+  return undefined;
+}
+
+// Map-core resolves visibility from overrides, stored levels and the policy; the editor only adds identity for
+// features that carry it outside properties, such as local working features keyed by selectionKey.
+function withPlaceIdentity(features) {
+  return features.map(feature => {
+    const identity = placeIdentity(feature);
+    const needsIdentity =
+      identity !== undefined && feature.properties.entityId === undefined && feature.properties.id === undefined;
+    return needsIdentity ? {...feature, properties: {...feature.properties, entityId: identity}} : feature;
+  });
+}
+
 // The markers the public map would draw for these places. Throws on a place it could not publish, as the public app does.
 function placeMarkers(features, visibilityConfig) {
-  const directory = normalizePlaces(features, visibilityConfig);
+  const directory = normalizePlaces(withPlaceIdentity(features), visibilityConfig);
   return featureCollection(buildPlaceMarkers(directory, markerKeys(directory)));
 }
 
@@ -42,6 +66,8 @@ export class WorkingMap {
   #visibilityConfig;
   #publishedPlaces;
   #sharedSource;
+  #previewFeaturesByFile;
+  #previewSources = new Map();
   #hiddenFilters = new Map();
   #addedLayerIds = [];
   #addedSourceIds = [];
@@ -59,13 +85,15 @@ export class WorkingMap {
     basemapLayers = basemapLayersFromStyle(map.getStyle().layers),
     visibilityConfig,
     publishedPlaces,
-    sharedSource = null
+    sharedSource = null,
+    previewFeaturesByFile = null
   }) {
     this.#map = map;
     this.#basemapLayers = basemapLayers;
     this.#visibilityConfig = visibilityConfig;
     this.#publishedPlaces = publishedPlaces;
     this.#sharedSource = sharedSource;
+    this.#previewFeaturesByFile = previewFeaturesByFile;
   }
 
   // Only rendered normal cartography is selectable when edit guides are off. Sources replaced in place keep their layers.
@@ -122,15 +150,29 @@ export class WorkingMap {
     return JSON.stringify(files);
   }
 
-  // Updates the data behind layers that are already on the map. Shared sources are filled by the caller's overlay, so
-  // only a file's own preview source and the two built-in sources need new data here.
+  // Updates the data behind layers that are already on the map. A derived file, such as a version 5 surface, keeps one
+  // source per published layer even when the overlay also draws it, so those sources must be refreshed here. An ordinary
+  // shared file is refreshed by the overlay; the other files use their one preview source.
   #updatePreviewData(workingFeaturesByFile, sharedFiles, placeData) {
     if (placeData) this.#map.getSource(placesSource).setData(placeData);
     const labels = workingFeaturesByFile.get(labelsFile);
     if (labels) this.#map.getSource(labelsSource).setData(featureCollection(labels));
     for (const [filename, features] of workingFeaturesByFile) {
-      if (!this.#basemapLayers[filename] || sharedFiles.has(filename)) continue;
-      this.#map.getSource(previewPrefix + filename).setData(featureCollection(features));
+      if (filename === surfaceFile) {
+        this.#map.getSource(municipalityPreviewSource)?.setData(featureCollection(municipalityFeaturesOf(features)));
+      }
+      if (!this.#basemapLayers[filename]) continue;
+      if (!this.#previewFeaturesByFile?.has(filename)) {
+        if (sharedFiles.has(filename)) continue;
+        this.#map.getSource(previewPrefix + filename).setData(featureCollection(features));
+        continue;
+      }
+      for (const [sourceId, {filename: sourceFilename, publishedId}] of this.#previewSources) {
+        if (sourceFilename !== filename) continue;
+        const published = this.#map.getStyle().layers.find(layer => layer.id === publishedId);
+        const drawn = this.#previewFeaturesByFile.get(filename)(published, features);
+        this.#map.getSource(sourceId).setData(featureCollection(drawn));
+      }
     }
   }
 
@@ -139,7 +181,9 @@ export class WorkingMap {
     const isAnythingFaded = this.#shownLevel !== null || level !== null;
     this.#shownLevel = level;
     if (!isAnythingFaded) return;
-    const layers = this.#map.getStyle().layers.filter(({id, type}) => type === 'line' && this.#addedLayerIds.includes(id));
+    const layers = this.#map.getStyle().layers.filter(
+      ({id, type}) => type === 'line' && this.#addedLayerIds.includes(id) && this.#previewOriginalIds.has(id)
+    );
     for (const {id} of layers) this.#map.setPaintProperty(id, 'line-opacity', this.#opacityOf(id));
   }
 
@@ -163,13 +207,14 @@ export class WorkingMap {
     this.#replacedSources = new Map();
     this.#previewOriginalIds = new Map();
     this.#usedPreviewLayerIds = new Set();
+    this.#previewSources = new Map();
     this.#shownSignature = null;
   }
 
   // A move or addition can create a shared marker with a level combination absent from the release. Install its bands
   // in the public drawing order, and remove only these extra layers when restoring the published map.
   #installWorkingPlaceBands(features) {
-    const directory = normalizePlaces(features, this.#visibilityConfig);
+    const directory = normalizePlaces(withPlaceIdentity(features), this.#visibilityConfig);
     const {names, icons} = placeLayers(placeBands(directory, this.#visibilityConfig), this.#visibilityConfig);
     let nextLayerId = 'road-labels';
     for (const layer of [...names, ...icons].reverse()) {
@@ -204,17 +249,34 @@ export class WorkingMap {
     return `${withFilename}-${number}`;
   }
 
-  // Each copy goes directly below its hidden original, so the drawing order stays the published one.
+  // Each copy goes directly below its hidden original, so the drawing order stays the published one. A file whose
+  // features differ per published layer, such as a surface whose labels are stored on the objects, gets one source per
+  // layer; the other files keep the single source they had.
   #drawInsteadOfBasemap(filename, features, isShared) {
-    const sourceId = isShared ? this.#sharedSource : previewPrefix + filename;
-    if (!isShared) {
-      this.#map.addSource(sourceId, {type: 'geojson', data: featureCollection(features)});
-      this.#addedSourceIds.push(sourceId);
-    }
     const layerIds = this.#basemapLayers[filename];
     const publishedLayers = this.#map.getStyle().layers.filter(layer => layerIds.includes(layer.id));
+    if (publishedLayers.length === 0) return;
+    const derivation = this.#previewFeaturesByFile?.get(filename) ?? null;
+    // Several published layers can draw one file. They share one preview source; only a per-layer derivation needs its
+    // own. MapLibre refuses a second registration of the same source ID.
+    const fileSourceId = !derivation && !isShared ? previewPrefix + filename : null;
+    if (fileSourceId) {
+      this.#map.addSource(fileSourceId, {type: 'geojson', data: featureCollection(features)});
+      this.#addedSourceIds.push(fileSourceId);
+    }
     for (const published of publishedLayers) {
-      const [copy] = previewLayers([published], sourceId, isShared ? filename : null);
+      const sourceId = derivation
+        ? `${previewPrefix}${filename}-${published.id}`
+        : isShared
+          ? this.#sharedSource
+          : fileSourceId;
+      const drawnFeatures = derivation ? derivation(published, features) : features;
+      if (derivation) {
+        this.#map.addSource(sourceId, {type: 'geojson', data: featureCollection(drawnFeatures)});
+        this.#addedSourceIds.push(sourceId);
+        this.#previewSources.set(sourceId, {filename, publishedId: published.id});
+      }
+      const [copy] = previewLayers([published], sourceId, !derivation && isShared ? filename : null);
       copy.id = this.#previewIdFor(published.id, filename);
       this.#usedPreviewLayerIds.add(copy.id);
       this.#previewOriginalIds.set(copy.id, published.id);
@@ -224,5 +286,30 @@ export class WorkingMap {
       this.#hiddenFilters.set(published.id, this.#map.getFilter(published.id) ?? null);
       this.#map.setFilter(published.id, hiddenLayerFilter);
     }
+    if (filename === surfaceFile) this.#drawMunicipalityOutline(features);
+  }
+
+  #drawMunicipalityOutline(features) {
+    const waterLayer = this.#map.getStyle().layers.find(({id}) => id === 'water');
+    if (!waterLayer) return;
+    this.#map.addSource(municipalityPreviewSource, {
+      type: 'geojson',
+      data: featureCollection(municipalityFeaturesOf(features))
+    });
+    this.#addedSourceIds.push(municipalityPreviewSource);
+    this.#map.addLayer(
+      {
+        id: municipalityOutlineLayerId,
+        type: 'line',
+        source: municipalityPreviewSource,
+        filter: ['==', ['get', 'kind'], 'municipality'],
+        paint: {
+          'line-color': waterLayer.paint['fill-color'],
+          'line-width': municipalityOutlineWidth
+        }
+      },
+      waterLayer.id
+    );
+    this.#addedLayerIds.push(municipalityOutlineLayerId);
   }
 }
