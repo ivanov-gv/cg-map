@@ -33,7 +33,8 @@ At released versions, `stops.schema.json` defines static stop snapshot features.
 IDs must be unique within the collection. Names are nonblank, coordinates are WGS84 longitude/latitude within
 Montenegro. Each stop may carry optional `lines` (sorted route numbers serving the stop), `side` (`left` or `right` of
 the nearest road), and `name:en` (only where a source publishes it). data/tools/check-data.mjs enforces these rules and
-provenance integrity; browser acceptance verifies selection and offline rendering. Version 5 drops `lines` and `side`.
+provenance integrity; browser acceptance verifies selection and offline rendering. Version 5 drops `lines`, `side` and
+the legacy feature id; version 6 adds the canonical stop format below.
 
 At released versions, `transit-routes.schema.json` defines the published bus route network: version, retrieval time,
 source, and an array of routes. Each route has an optional number and optional name, a network type (`bus` for city
@@ -56,8 +57,12 @@ transit structure under [ADR 0049](../../docs/decisions/0049-data-stored-as-show
 is still open in [issue #527](https://github.com/ivanov-gv/cg-map/issues/527). Version 5 therefore offers no
 transit-network edit operations; routes keep their released editing rules. Version 5 changes only stops:
 `transport-stops.geojson` drops `lines`, `side` and the legacy `Feature.id` copy, while each stop keeps its `entityId`
-and `stopId`. Released city-route stop checks stay in data; version 5 adds no cross-file transit check. Further transit
-rules, including stop references, follow #527.
+and `stopId`. Released city-route stop checks stay in data; version 5 adds no cross-file transit check.
+
+Version 6 replaces that transit shape with normalized records. `transport-stops-v2.schema.json` defines one canonical
+stop record per stop, and `transit-routes-v2.schema.json` defines separate line, direction, variant and timing records.
+`transit-network.json` is not part of the version-6 bundle. The
+[pending version 6](#pending-version-6-source-lineage-fact-patches-and-normalized-transit) section states the rules.
 
 `vehicles.schema.json` defines the live vehicle feed: route and position per vehicle, the check time, stale flag and
 source. The upstream has no vehicle IDs, GPS times or heading. `bearing` (degrees from north) with `heading: "movement"`
@@ -141,11 +146,13 @@ version 4 adds `bridges.geojson` and `railways.geojson` but leaves out derived `
 source files. Version 5 declares the agreed data model in twelve files: `surface.geojson`, `roads.geojson`,
 `buildings.geojson`, `places.geojson`, `settlements.geojson`, `relief.geojson`, `canyon-rims.geojson`,
 `transport-stops.geojson`, `transit-network.json`, `transit-routes.json`, `bridges.geojson` and `railways.geojson`.
-Every version lists each filename exactly once: a duplicate or missing entry is invalid. Versions 1–4 are released and
-frozen; the producer and the Editor keep writing and reading version 3 here. Version 5 is a pending declaration, not an
-emitted bundle: the Editor first pins this release and reads version 5, then data seeds the new files once from today's
-data and emits it. Data-owned assembly preserves bytes, and the Editor verifies every listed file. It is built into
-dist/editor only. See [decision 0024](../../docs/decisions/0024-editor-bundle-versions.md),
+Every version lists each filename exactly once: a duplicate or missing entry is invalid. Versions 1–5 are released and
+frozen; version 5 shipped in `0.3.1`, and the producer and the Editor still write and read version 3 here while their
+own adoption changes land. Version 6 is a pending declaration, not an emitted bundle: it lists the eleven version-5
+files without `transit-network.json`, because canonical stops and the normalized route records replace it. The Editor
+first pins that release and reads version 6, then data seeds the new files once from today's data and emits it.
+Data-owned assembly preserves bytes, and the Editor verifies every listed file. It is built into dist/editor only. See
+[decision 0024](../../docs/decisions/0024-editor-bundle-versions.md),
 [decision 0037](../../docs/decisions/0037-every-layer-editable.md),
 [ADR 0048](../../docs/decisions/0048-ridges-are-drawn-slopes-derived.md) and
 [ADR 0049](../../docs/decisions/0049-data-stored-as-shown.md).
@@ -162,12 +169,11 @@ uses, and `osmTag` is add-only provenance. The `ridges.geojson` rule allows Line
 `sunlitSide`/`shadedSide`: all 31 ridges stored the same `south` and `north` text, and the sun's direction belongs to
 the derivation, not to each stored line. Those rules remain in the shared file while versions 3 and 4 remain readable.
 
-## Pending version 5: the agreed data model
+## Version 5: the agreed data model
 
-This change is the next `@ivanov-gv/map-contracts` release, but no package is published here and no consumer pin
-changes. The model is the owner's 2026-11-27 decision in [ADR 0049](../../docs/decisions/0049-data-stored-as-shown.md)
-and issues [#514](https://github.com/ivanov-gv/cg-map/issues/514) to
-[#518](https://github.com/ivanov-gv/cg-map/issues/518).
+Version 5 was published in `@ivanov-gv/map-contracts` `0.3.1`, and its bundles and editing rules are frozen. The model
+is the owner's 2026-11-27 decision in [ADR 0049](../../docs/decisions/0049-data-stored-as-shown.md) and issues
+[#514](https://github.com/ivanov-gv/cg-map/issues/514) to [#518](https://github.com/ivanov-gv/cg-map/issues/518).
 
 An object is stored as it is shown, with one `entityId` and no copy of it in `osm_id`, `id` or `footprintIndex`. No
 source stores a derived value: new structures are seeded once from today's map, and a value the sources do not have
@@ -218,9 +224,10 @@ Every version-5 object has exactly one `entityId`; its namespace is the one in t
 [source identity table](#source-entity-identity), including OSM, `derived:`, `ne:`, `epodgorica:` and `local:`
 identities. It has no `osm_id`, `id`, `footprintIndex` or other copy of that identity. The one exception is a feed
 stop's `stopId`, kept beside `epodgorica:<stopId>` as the key the released transit files use until #527 decides the
-transit structure. A link names that one ID: `startNode`, `endNode`, `viaNodes` and `viaWays` on roads, `streetEntityId`
-on a road, `addr:streetEntityId` on buildings, entrances and POIs, `buildingEntityId` on a POI or entrance,
-`settlementEntityId` on an area, `greenAreaEntityId` on a shade and `riverEntityId` on a rim or water area.
+transit structure; version 6 drops that duplicate, because `sourceMemberships` already names `epodgorica:<stopId>`. A
+link names that one ID: `startNode`, `endNode`, `viaNodes` and `viaWays` on roads, `streetEntityId` on a road,
+`addr:streetEntityId` on buildings, entrances and POIs, `buildingEntityId` on a POI or entrance, `settlementEntityId` on
+an area, `greenAreaEntityId` on a shade and `riverEntityId` on a rim or water area.
 
 A new structure is seeded once and keeps the identity of the object it came from. A contour keeps its
 `derived:contour-*` identity from today's contour file, because upstream has no contour object. A traced bridge deck
@@ -236,12 +243,15 @@ them with fresh upstream objects.
 released bundle versions 1–4. While the producer still emits version 3, it keeps released-only properties such as
 places' `category`, `visibilityLevel` and `addr:street`, settlement `rank`, `municipality` and `minzoom`, roads'
 `startLevel`, `endLevel` and `pathClass: main`, stops' `lines` and `side`, and summits' `minzoom`. `bundleRules["5"]` is
-a separate, complete rule set for pending version 5 that lists exactly the model's fields above and gives the old split
-files no place. The `version` inside a rule set is the editing-rules format version (2), not the bundle version; the key
-names the bundle version. An Editor that loads a bundle must select the rules for that bundle version —
-`bundleRules[version]` when present, otherwise the top-level set — and validate and export every edit with the selected
-set. It must not apply released-only top-level fields to version 5. This contract step states that requirement; the
-Editor's own step implements it.
+the complete rule set for released version 5 and lists exactly the version-5 model's fields above. `bundleRules["6"]` is
+the complete rule set for pending version 6: it is version 5 with normalized transit. `transit-routes.json` adds
+`records` for `line`, `direction` and `variant` and leaves `timingProfile` read-only, the canonical stop rule makes
+`name` optional when upstream publishes none and drops `stopId`, whose `epodgorica:<stopId>` identity already lives in
+`sourceMemberships`, and `transit-network.json` has no entry. The `version` inside a rule set is the editing-rules
+format version (2), not the bundle version; the key names the bundle version. An Editor that loads a bundle must select
+the rules for that bundle version — `bundleRules[version]` when present, otherwise the top-level set — and validate and
+export every edit with the selected set. It must not apply released-only top-level fields to versions 5 or 6. This
+contract step states that requirement; the Editor's own step implements it.
 
 ### Links across files
 
@@ -276,22 +286,24 @@ shapes the editor computes from another edit; `addOnly` values become identity o
 numeric-range checks that data adds to `check-data`, and consumers implement them in their own steps.
 `editor-changeset.schema.json` defines the export. Version 2 names an existing object by `entityId` (and `entityPart`)
 with a fingerprint and full before/after features; a new object keeps its `local:` ID as its entity ID. `featureIndex`,
-bound to one snapshot, remains for routes and for version 1. `fieldItems` carry rough work from the field, which the
-importer never writes. Canyon rims accept add, change and delete: a new rim may state optional whole-metre `height` and
-`width`. At released versions the build measures height and the owner paints width; in version 5 the rim stores its own
-height and width. Width is the horizontal distance seen from above, from the rim to the slope foot, in whole metres, and
-no edge has one until then. An omitted width means `0 m`, a vertical edge. The height range is a contract limit because
-a sampled value outside it is a bad build, not a missing measurement. Width runs from `0` to `2000` m because zero is a
-real edge and a local canyon is far below two kilometres wide; a larger typed value is a units or typing mistake
-([ADR 0044](../../docs/decisions/0044-owner-painted-canyon-width.md)). `method` is not editable. At released versions
-`river` is text and `bank` is locked; version 5 replaces the text with the `riverEntityId` link above and states `bank`.
-The importer assigns its `local:` ID, `canyon-rim` kind and `editor-drawn` method, and refuses a changeset that states
-those derived facts. At released versions it also assigns `lengthMetres`, computes label positions, street joins,
-measures, summit checks, contour direction and provenance, so a changeset never carries them; an added label states
-`buildingEntityId` instead of `footprintIndex`. In version 5 those values are stored facts or link copies as described
-above. `directions` is the released route shape: an ordered list of city stop IDs, genuine `{turn}` points and embedded
-OSM intercity stops; network patterns keep their released stop-ID lists and numeric offsets, which data validates within
-the network file. The Editor has no transit-network edit operations, and transit rules follow
+bound to one snapshot, remains for routes and for version 1. Version 3, the version-6 export, drops `featureIndex`,
+keeps those stable references and requires `recordKind` on a `transit-routes.json` add so one identified record array
+receives the new object; `editor-changeset-v3.schema.json` states it. `fieldItems` carry rough work from the field,
+which the importer never writes. Canyon rims accept add, change and delete: a new rim may state optional whole-metre
+`height` and `width`. At released versions the build measures height and the owner paints width; in version 5 the rim
+stores its own height and width. Width is the horizontal distance seen from above, from the rim to the slope foot, in
+whole metres, and no edge has one until then. An omitted width means `0 m`, a vertical edge. The height range is a
+contract limit because a sampled value outside it is a bad build, not a missing measurement. Width runs from `0` to
+`2000` m because zero is a real edge and a local canyon is far below two kilometres wide; a larger typed value is a
+units or typing mistake ([ADR 0044](../../docs/decisions/0044-owner-painted-canyon-width.md)). `method` is not editable.
+At released versions `river` is text and `bank` is locked; version 5 replaces the text with the `riverEntityId` link
+above and states `bank`. The importer assigns its `local:` ID, `canyon-rim` kind and `editor-drawn` method, and refuses
+a changeset that states those derived facts. At released versions it also assigns `lengthMetres`, computes label
+positions, street joins, measures, summit checks, contour direction and provenance, so a changeset never carries them;
+an added label states `buildingEntityId` instead of `footprintIndex`. In version 5 those values are stored facts or link
+copies as described above. `directions` is the released route shape: an ordered list of city stop IDs, genuine `{turn}`
+points and embedded OSM intercity stops; network patterns keep their released stop-ID lists and numeric offsets, which
+data validates within the network file. The Editor has no transit-network edit operations, and transit rules follow
 [issue #527](https://github.com/ivanov-gv/cg-map/issues/527). `fixtures/editor-geometry-cases.json` and
 `fixtures/editor-property-cases.json` define the geometry and property rules; the editor and the importer both test
 against them, and tests/integration/editor-changeset.test.mjs runs one's output through the other.
@@ -322,7 +334,7 @@ an edge without a river is not compared with a centreline
 left. Feature length is a fact; build parameters live in provenance. Consumers must keep DEM elevations, height checks
 and rim methods separate from OSM facts. It is a structural contract, not a GIS topology proof. Version 5 replaces the
 ridge and slope derivation with stored shades in `surface.geojson`, merges contours and summits into `relief.geojson`,
-and drops every height-check field as the [pending model](#pending-version-5-the-agreed-data-model) states.
+and drops every height-check field as the [version-5 model](#version-5-the-agreed-data-model) states.
 
 Building labels may also include separate `building_number`, building `lamela`, and `entrances` records. Each entrance
 retains its OSM node ID, WGS84 coordinates, required inward `bearing`, optional `number`, Ulaz `ref`, `lamela`, and
@@ -372,7 +384,7 @@ extracted land-cover and water polygons. Preserved country and context outlines 
 holes remain part of the geometry; ring order is structural validation, not a GIS topology guarantee. Consumers keep
 accepting the older `park`, `water` and `river` values. Version 5 merges these areas and lines into `surface.geojson`;
 the stored sea, shades, label lines and shared-edge checks are in the
-[pending model](#pending-version-5-the-agreed-data-model).
+[version-5 model](#version-5-the-agreed-data-model).
 
 The shared [municipality-area cases](fixtures/municipality-area-cases.json) pin the two kinds in
 `municipalities.geojson`: an OSM `municipality` with `ISO3166-2`, and a derived `unassigned-water` area with sorted
@@ -429,3 +441,43 @@ existing editor property rules. It neither replaces the current public place ID,
 changes version-1 changeset references. Those migrations have their own issues. The shared
 [fixture](fixtures/entity-identity-cases.json) covers accepted and rejected metadata and example collections for every
 source file; data, web, editor and cross-component tests consume it together.
+
+## Version 2: source entity lineage
+
+Version 2 adds explicit source memberships so every object carries the full list of upstream sources it was built from.
+[entity-lineage.schema.json](entity-lineage.schema.json) extends v1 identity with `sourceMemberships` (required, sorted
+by `sourceEntityId` then `sourceEntityVersion`, unique by source identity) and optional `entityPart`. An untouched OSM
+object lists its own source; a joined object lists several; every part of a split object carries the same memberships; a
+new local object has an empty list. `entityVersion` remains the current object version (OSM version while unchanged,
+content hash after local edit); original upstream versions live only in `sourceMemberships` and survive local edits.
+[source-entities-v2.schema.json](source-entities-v2.schema.json) applies it to every feature in a version-2 collection
+(marked by `entitySchemaVersion: 2`). `transport-stops-v2.schema.json` and `transit-routes-v2.schema.json` use it for
+canonical stops and normalized transit records. The shared [fixture](fixtures/entity-lineage-cases.json) covers accepted
+and rejected lineage shapes and example collections.
+
+## Pending version 6: source lineage, fact patches and normalized transit
+
+Version 6 is the next `@ivanov-gv/map-contracts` release for `0.4.0`, declared but not emitted here. The producer keeps
+writing version 3 and the Editor keeps reading version 5 until their own adoption changes. Version 6 states the revised
+model without reinterpreting released versions:
+
+- **Identity and lineage**: `entitySchemaVersion: 2` with `sourceMemberships` on every feature. Joined and split objects
+  carry the complete upstream list; local objects have an empty list. Upstream versions never change because of a local
+  domain edit.
+- **Fact-level patches**: `editor-changeset.schema.json` stays frozen at version 2 for the released bundles. Version 6
+  uses `editor-changeset-v3.schema.json`: every object is named by a stable `entityId`/`localId` reference (no snapshot
+  `featureIndex`), and a `transit-routes.json` add names its target record array with `reference.recordKind`. Its
+  before/after pair expresses fact-level patches. A fact is the geometry or one top-level domain property.
+  Identity/version/provenance fields are never facts. Independent objects and independent facts merge; competing local
+  values for one fact conflict. An editor value always wins over an upstream change or deletion, emitting a non-blocking
+  warning. `editor-merge-report.schema.json` publishes the structured result (`applied`, `conflicts`, `warnings`).
+- **Normalized transit**: the canonical stop file (`transport-stops.geojson` v2) owns name and position; a stop whose
+  upstream publishes no name omits `name`, and a present name contains a non-whitespace character. Serving lines are
+  derived by following variants. `transit-routes.json` v2 has flat arrays `lines`, `directions`, `variants`,
+  `timingProfiles` — no `transit-network.json`. Variants own the ordered stop list exactly once; timing profiles
+  reference variants with offsets and sample provenance. Turn points `{turn:[lon,lat]}` and repeated stops (loops) are
+  allowed. `editor-layers.json` bundle version 6 lists 11 files (v5 minus `transit-network.json`), `transport-stops`
+  keeps `name` (optional when upstream publishes none) and `name:en` and no `stopId`, and `transit-routes` adds
+  `records` for `line`/`direction`/`variant` with `timingProfile` read-only.
+- **Administrative water**: a municipality gap stays `lake`/`water`/`river`, never a false `sea`; the retired
+  `unassigned-water` kind is not reintroduced.

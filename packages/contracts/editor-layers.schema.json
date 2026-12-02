@@ -12,10 +12,20 @@
     "bundleRules": {
       "description": "Rules selected by the bundle version the Editor loads. A listed version uses its own rules; other versions use the top-level rules.",
       "type": "object",
-      "required": ["5"],
+      "required": ["5", "6"],
       "additionalProperties": false,
       "properties": {
         "5": {
+          "type": "object",
+          "required": ["version", "localPlaceSource", "layers"],
+          "additionalProperties": false,
+          "properties": {
+            "version": {"const": 2},
+            "localPlaceSource": {"$ref": "#/$defs/localPlaceSource"},
+            "layers": {"$ref": "#/$defs/layerRules"}
+          }
+        },
+        "6": {
           "type": "object",
           "required": ["version", "localPlaceSource", "layers"],
           "additionalProperties": false,
@@ -33,6 +43,108 @@
       "description": "The source property of a place created in the editor.",
       "type": "string",
       "minLength": 1
+    },
+    "propertyRules": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "required": {"type": "boolean"},
+        "maxLength": {"type": "integer", "minimum": 1},
+        "enum": {"type": "array", "items": {"type": "string"}},
+        "isLevel": {"type": "boolean"},
+        "landmarkLevel": {"description": "A level only places in landmarkCategory may have.", "type": "integer"},
+        "landmarkCategory": {"type": "string"},
+        "ignoredCharactersPattern": {
+          "description": "Removed, with case folding, before comparing a value with forbiddenValues.",
+          "type": "string"
+        },
+        "forbiddenValues": {"type": "array", "items": {"type": "string"}},
+        "type": {
+          "description": "Text when absent. directions is the released ordered stop list of a route; routeStops is the version-6 ordered list of stop entity IDs and genuine turn points; entrances are the located entrances of a label, which follow the walls of their building; list is an array of texts; a position is a WGS84 longitude/latitude pair and positions is a line of them; at released versions an identifier is an OSM number or a local ID, while in versions 5 and 6 its pattern names an entity ID or the local ID of an object added in the editor; identifiers are an ordered list of them.",
+          "enum": ["integer", "number", "boolean", "list", "position", "positions", "identifier", "identifiers", "directions", "routeStops", "entrances"]
+        },
+        "minimum": {"type": "number"},
+        "maximum": {"type": "number"},
+        "exclusiveMaximum": {"type": "number"},
+        "multipleOf": {"type": "number"},
+        "pattern": {
+          "description": "For list or identifiers values, every item matches this pattern; otherwise the text matches it. Version-5 and version-6 identifier patterns match entity IDs.",
+          "type": "string"
+        },
+        "allowsNull": {"description": "A missing fact is recorded as null.", "type": "boolean"},
+        "reference": {
+          "description": "The named file holds the object identified by the value: an entity ID, a stop ID or a list of either.",
+          "type": "string"
+        },
+        "addOnly": {
+          "description": "Only a new object states it; afterwards it is identity and stays locked.",
+          "type": "boolean"
+        },
+        "requiredOnAdd": {"type": "boolean"},
+        "requiredForKinds": {
+          "description": "The property is required when the feature's kind is one of these values.",
+          "type": "array",
+          "items": {"type": "string"},
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "allowedForKinds": {
+          "description": "Only a feature whose kind is one of these values may state the property.",
+          "type": "array",
+          "items": {"type": "string"},
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "allowedGeometryRole": {
+          "description": "Only a feature that takes this role under its kind's geometriesForKinds rule may state the property.",
+          "enum": ["area", "line"]
+        },
+        "referenceKinds": {
+          "description": "With reference, the kinds a linked object may have for each geometry role in the referenced file.",
+          "type": "object",
+          "minProperties": 1,
+          "additionalProperties": {
+            "type": "array",
+            "items": {"type": "string"},
+            "minItems": 1,
+            "uniqueItems": true
+          }
+        },
+        "requiredWithAny": {
+          "description": "The property is required when the feature states any of these other properties.",
+          "type": "array",
+          "items": {"type": "string"},
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "requiredWithAnyForKinds": {
+          "description": "For a feature whose kind is one of `kinds`, the property is required when it states any property in `any`. Facts shared with other kinds do not trigger the requirement there.",
+          "type": "object",
+          "required": ["kinds", "any"],
+          "additionalProperties": false,
+          "properties": {
+            "kinds": {"type": "array", "items": {"type": "string"}, "minItems": 1, "uniqueItems": true},
+            "any": {"type": "array", "items": {"type": "string"}, "minItems": 1, "uniqueItems": true}
+          }
+        }
+      }
+    },
+    "recordRule": {
+      "description": "Rules for one typed record kind inside a JSON document such as transit-routes.json. A read-only record kind has no operations.",
+      "type": "object",
+      "required": ["operations", "properties"],
+      "additionalProperties": false,
+      "properties": {
+        "operations": {
+          "type": "array",
+          "items": {"enum": ["add", "modify", "delete"]},
+          "uniqueItems": true
+        },
+        "properties": {
+          "type": "object",
+          "additionalProperties": {"$ref": "#/$defs/propertyRules"}
+        }
+      }
     },
     "layerRules": {
       "type": "object",
@@ -60,91 +172,13 @@
           },
           "properties": {
             "type": "object",
-            "additionalProperties": {
-              "type": "object",
-              "additionalProperties": false,
-              "properties": {
-                "required": {"type": "boolean"},
-                "maxLength": {"type": "integer", "minimum": 1},
-                "enum": {"type": "array", "items": {"type": "string"}},
-                "isLevel": {"type": "boolean"},
-                "landmarkLevel": {"description": "A level only places in landmarkCategory may have.", "type": "integer"},
-                "landmarkCategory": {"type": "string"},
-                "ignoredCharactersPattern": {
-                  "description": "Removed, with case folding, before comparing a value with forbiddenValues.",
-                  "type": "string"
-                },
-                "forbiddenValues": {"type": "array", "items": {"type": "string"}},
-                "type": {
-                  "description": "Text when absent. directions is the released ordered stop list of a route; entrances are the located entrances of a label, which follow the walls of their building; list is an array of texts; a position is a WGS84 longitude/latitude pair and positions is a line of them; at released versions an identifier is an OSM number or a local ID, while in version 5 its pattern names an entity ID or the local ID of an object added in the editor; identifiers are an ordered list of them.",
-                  "enum": ["integer", "number", "boolean", "list", "position", "positions", "identifier", "identifiers", "directions", "entrances"]
-                },
-                "minimum": {"type": "number"},
-                "maximum": {"type": "number"},
-                "exclusiveMaximum": {"type": "number"},
-                "multipleOf": {"type": "number"},
-                "pattern": {
-                  "description": "For list or identifiers values, every item matches this pattern; otherwise the text matches it. Version-5 identifier patterns match entity IDs.",
-                  "type": "string"
-                },
-                "allowsNull": {"description": "A missing fact is recorded as null.", "type": "boolean"},
-                "reference": {
-                  "description": "The named file holds the object identified by the value: an entity ID, a stop ID or a list of either.",
-                  "type": "string"
-                },
-                "addOnly": {
-                  "description": "Only a new object states it; afterwards it is identity and stays locked.",
-                  "type": "boolean"
-                },
-                "requiredOnAdd": {"type": "boolean"},
-                "requiredForKinds": {
-                  "description": "The property is required when the feature's kind is one of these values.",
-                  "type": "array",
-                  "items": {"type": "string"},
-                  "minItems": 1,
-                  "uniqueItems": true
-                },
-                "allowedForKinds": {
-                  "description": "Only a feature whose kind is one of these values may state the property.",
-                  "type": "array",
-                  "items": {"type": "string"},
-                  "minItems": 1,
-                  "uniqueItems": true
-                },
-                "allowedGeometryRole": {
-                  "description": "Only a feature that takes this role under its kind's geometriesForKinds rule may state the property.",
-                  "enum": ["area", "line"]
-                },
-                "referenceKinds": {
-                  "description": "With reference, the kinds a linked object may have for each geometry role in the referenced file.",
-                  "type": "object",
-                  "minProperties": 1,
-                  "additionalProperties": {
-                    "type": "array",
-                    "items": {"type": "string"},
-                    "minItems": 1,
-                    "uniqueItems": true
-                  }
-                },
-                "requiredWithAny": {
-                  "description": "The property is required when the feature states any of these other properties.",
-                  "type": "array",
-                  "items": {"type": "string"},
-                  "minItems": 1,
-                  "uniqueItems": true
-                },
-                "requiredWithAnyForKinds": {
-                  "description": "For a feature whose kind is one of `kinds`, the property is required when it states any property in `any`. Facts shared with other kinds do not trigger the requirement there.",
-                  "type": "object",
-                  "required": ["kinds", "any"],
-                  "additionalProperties": false,
-                  "properties": {
-                    "kinds": {"type": "array", "items": {"type": "string"}, "minItems": 1, "uniqueItems": true},
-                    "any": {"type": "array", "items": {"type": "string"}, "minItems": 1, "uniqueItems": true}
-                  }
-                }
-              }
-            }
+            "additionalProperties": {"$ref": "#/$defs/propertyRules"}
+          },
+          "records": {
+            "description": "Rules for typed records in a JSON document, keyed by record kind. The Editor edits only record kinds whose operations admit it.",
+            "type": "object",
+            "minProperties": 1,
+            "additionalProperties": {"$ref": "#/$defs/recordRule"}
           },
           "limitedKinds": {
             "description": "What a kind the pipeline derives, or that only frames the map, allows instead of the file's rules.",
