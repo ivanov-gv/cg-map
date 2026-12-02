@@ -1,0 +1,62 @@
+{
+  "version": 2,
+  "retrievedAt": "2026-12-02T00:00:00Z",
+  "source": "fixture",
+  "lines": [
+    {
+      "entityId": "local:11111111-1111-4111-8111-111111111111",
+      "entityVersion": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+      "sourceMemberships": [],
+      "number": "6",
+      "name": "Route 6",
+      "network": "bus",
+      "colour": "#123456"
+    }
+  ],
+  "directions": [
+    {
+      "entityId": "relation/200",
+      "entityVersion": 1,
+      "sourceMemberships": [{"sourceEntityId": "relation/200", "sourceEntityVersion": 1}],
+      "lineEntityId": "local:11111111-1111-4111-8111-111111111111",
+      "headsign": "Centre",
+      "fromMunicipality": "ME-16",
+      "toMunicipality": "ME-16"
+    },
+    {
+      "entityId": "relation/201",
+      "entityVersion": 1,
+      "sourceMemberships": [{"sourceEntityId": "relation/201", "sourceEntityVersion": 1}],
+      "lineEntityId": "local:11111111-1111-4111-8111-111111111111",
+      "headsign": "Station",
+      "fromMunicipality": "ME-16",
+      "toMunicipality": "ME-16"
+    }
+  ],
+  "variants": [
+    {
+      "entityId": "local:22222222-2222-4222-8222-222222222222",
+      "entityVersion": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+      "sourceMemberships": [],
+      "directionEntityId": "relation/200",
+      "stops": ["epodgorica:17", "epodgorica:18", "epodgorica:17"]
+    },
+    {
+      "entityId": "local:33333333-3333-4333-8333-333333333333",
+      "entityVersion": "sha256:3333333333333333333333333333333333333333333333333333333333333333",
+      "sourceMemberships": [],
+      "directionEntityId": "relation/201",
+      "stops": ["epodgorica:18", "epodgorica:17"]
+    }
+  ],
+  "timingProfiles": [
+    {
+      "entityId": "local:44444444-4444-4444-8444-444444444444",
+      "entityVersion": "sha256:4444444444444444444444444444444444444444444444444444444444444444",
+      "sourceMemberships": [],
+      "variantEntityId": "local:22222222-2222-4222-8222-222222222222",
+      "offsets": [0, 120, 240],
+      "provenance": {"source": "fixture", "sampleTrip": "trip-6"}
+    }
+  ]
+}

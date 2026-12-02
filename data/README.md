@@ -48,3 +48,20 @@ adopted source GeoJSON files. The extractor writes one feature per line, sorted 
 extracted OSM coordinates use six decimals. Preserved snapshots keep their published precision and source-specific IDs.
 Importer-added features receive a `local:<uuid>` identity and a content version. See the contract for the ID namespaces
 and the meaning of a content version.
+
+## Pending reviewed-data updates
+
+The pending-v6 tools operate on a separate staged bundle, never on `data/sources`. Run them from `data/` and pass the
+Contracts directory explicitly:
+
+```sh
+node tools/validate-pending-data.mjs <pending-directory> --contracts-directory ../packages/contracts
+node tools/pending-bundle.mjs <changeset.json> <pending-directory> --contracts-directory ../packages/contracts
+node tools/replay-pending-corrections.mjs <pending-directory> --contracts-directory ../packages/contracts
+```
+
+Validation uses the published schemas and `editor-layers.json` bundle rules for the supported v6 files. Applying a v3
+changeset records reviewed corrections in that bundle's ledger; replay applies those corrections after a refresh and
+leaves the ledger unchanged. Neither command refreshes sources or publishes a release. Focused checks are
+`node --test tests/fact-merge.test.mjs tests/pending-bundle.test.mjs` and
+`npx --no-install eslint tools tests eslint.config.mjs`, also from `data/`.
