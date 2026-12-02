@@ -13,7 +13,7 @@
     "author": {"type": "string", "minLength": 1},
     "reason": {"type": "string", "minLength": 1},
     "bases": {
-      "description": "SHA-256 of each changed source file. Every version-3 reference is stable, so a base difference stops only where the file no longer holds the referenced object.",
+      "description": "SHA-256 of each changed source file when the changeset was exported. A base difference alone does not stop a patch: the importer compares before with the refreshed source. It stops only for competing local facts on one fact or object, or when the local target cannot be resolved. An upstream deletion does not stop it: the Editor object and its facts stay and a non-blocking warning is reported.",
       "type": "object",
       "additionalProperties": {"type": "string", "pattern": "^[a-f0-9]{64}$"}
     },
