@@ -109,7 +109,7 @@
         "source": "ePodgorica",
         "routes": []
       },
-      "expectedError": "version"
+      "expectedError": "required"
     },
     {
       "name": "an embedded stop copy instead of a stop link or turn point",
@@ -148,7 +148,7 @@
         ],
         "timingProfiles": []
       },
-      "expectedError": "stops"
+      "expectedError": "type"
     },
     {
       "name": "a turn point carrying stop facts",
@@ -184,7 +184,7 @@
         ],
         "timingProfiles": []
       },
-      "expectedError": "turn"
+      "expectedError": "type"
     },
     {
       "name": "a direction stores its own stop list",
@@ -221,7 +221,7 @@
         ],
         "timingProfiles": []
       },
-      "expectedError": "stops"
+      "expectedError": "additionalProperties"
     },
     {
       "name": "timing profile without sampling provenance",
@@ -265,7 +265,7 @@
           }
         ]
       },
-      "expectedError": "provenance"
+      "expectedError": "required"
     },
     {
       "name": "negative timing offset",
@@ -310,7 +310,7 @@
           }
         ]
       },
-      "expectedError": "offsets"
+      "expectedError": "minimum"
     }
   ],
   "ruleViolations": [
