@@ -5,8 +5,6 @@ status, sub-issues and "blocked by" dependencies. The task's plan, written from 
 issue and records how the plan changed and why. A plan stays until its issue is resolved, and the PR that resolves it
 deletes it. Git history keeps deleted plans.
 
-- [Internal layer editor](internal-layer-editor.md): source inventory, shared map, editing slices and HTML draft. Slices
-  1 to 6 and the offline install are merged, with listed gaps.
 - [Entity IDs and data releases](entity-ids-and-data-releases.md): issue #30. OSM IDs on every object, parallel fixes as
   ordinary PRs, tagged data releases.
 - [Editable layers](editable-layers.md): Epic #404. Every layer of the map editable, as nine stacked Features.
