@@ -1,12 +1,12 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Pinned editor source bundle",
-  "description": "Version 1 pins the original eight source files; version 2 the thirteen of the OSM sources; version 3 adds relief, protected areas, routes and turn restrictions, so every object on the map has its source in the bundle; version 4 adds editable bridge outlines and railways but leaves derived slopes to the editor's preview; version 5 holds the agreed data model: surface, roads, buildings, places, settlements and relief carry the objects that share rules, beside the unchanged bridge, railway, rim, stop and transit files. Each version lists its filenames once. Versions are frozen once released.",
+  "description": "Version 1 pins the original eight source files; version 2 the thirteen of the OSM sources; version 3 adds relief, protected areas, routes and turn restrictions, so every object on the map has its source in the bundle; version 4 adds editable bridge outlines and railways but leaves derived slopes to the editor's preview; version 5 holds the agreed data model: surface, roads, buildings, places, settlements and relief carry the objects that share rules, beside the unchanged bridge, railway, rim, stop and transit files. Version 6 normalizes transit: the canonical stop file and the line, direction, variant and timing records replace the separate representative network. Each version lists its filenames once. Versions are frozen once released.",
   "type": "object",
   "required": ["version", "layers"],
   "additionalProperties": false,
   "properties": {
-    "version": {"enum": [1, 2, 3, 4, 5]},
+    "version": {"enum": [1, 2, 3, 4, 5, 6]},
     "layers": {
       "type": "array",
       "items": {
@@ -23,6 +23,48 @@
     }
   },
   "oneOf": [
+    {
+      "$comment": "Version 6 is the next model: version 5 without the separate transit network. It is declared, not emitted.",
+      "properties": {
+        "version": {"const": 6},
+        "layers": {
+          "minItems": 11,
+          "maxItems": 11,
+          "items": {
+            "properties": {
+              "filename": {
+                "enum": [
+                  "bridges.geojson",
+                  "buildings.geojson",
+                  "canyon-rims.geojson",
+                  "places.geojson",
+                  "railways.geojson",
+                  "relief.geojson",
+                  "roads.geojson",
+                  "settlements.geojson",
+                  "surface.geojson",
+                  "transit-routes.json",
+                  "transport-stops.geojson"
+                ]
+              }
+            }
+          },
+          "allOf": [
+            {"contains": {"properties": {"filename": {"const": "bridges.geojson"}}}, "minContains": 1, "maxContains": 1},
+            {"contains": {"properties": {"filename": {"const": "buildings.geojson"}}}, "minContains": 1, "maxContains": 1},
+            {"contains": {"properties": {"filename": {"const": "canyon-rims.geojson"}}}, "minContains": 1, "maxContains": 1},
+            {"contains": {"properties": {"filename": {"const": "places.geojson"}}}, "minContains": 1, "maxContains": 1},
+            {"contains": {"properties": {"filename": {"const": "railways.geojson"}}}, "minContains": 1, "maxContains": 1},
+            {"contains": {"properties": {"filename": {"const": "relief.geojson"}}}, "minContains": 1, "maxContains": 1},
+            {"contains": {"properties": {"filename": {"const": "roads.geojson"}}}, "minContains": 1, "maxContains": 1},
+            {"contains": {"properties": {"filename": {"const": "settlements.geojson"}}}, "minContains": 1, "maxContains": 1},
+            {"contains": {"properties": {"filename": {"const": "surface.geojson"}}}, "minContains": 1, "maxContains": 1},
+            {"contains": {"properties": {"filename": {"const": "transit-routes.json"}}}, "minContains": 1, "maxContains": 1},
+            {"contains": {"properties": {"filename": {"const": "transport-stops.geojson"}}}, "minContains": 1, "maxContains": 1}
+          ]
+        }
+      }
+    },
     {
       "$comment": "Version 5 is listed before versions 4 and 3 because the current producer takes oneOf.at(-1) as the version it emits.",
       "properties": {

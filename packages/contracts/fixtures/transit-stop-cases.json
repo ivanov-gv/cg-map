@@ -1,0 +1,152 @@
+{
+  "validCollections": [
+    {
+      "name": "one canonical feed stop with an OSM source and no serving-line list",
+      "collection": {
+        "type": "FeatureCollection",
+        "entitySchemaVersion": 2,
+        "features": [
+          {
+            "type": "Feature",
+            "geometry": {
+              "type": "Point",
+              "coordinates": [19.2605, 42.4405]
+            },
+            "properties": {
+              "entityId": "epodgorica:17",
+              "entityVersion": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+              "sourceMemberships": [
+                {
+                  "sourceEntityId": "epodgorica:17",
+                  "sourceEntityVersion": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+                },
+                {"sourceEntityId": "node/123", "sourceEntityVersion": 4}
+              ],
+              "stopId": "17",
+              "name": "Example",
+              "name:en": "Example"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "an OSM-only stop has no feed key",
+      "collection": {
+        "type": "FeatureCollection",
+        "entitySchemaVersion": 2,
+        "features": [
+          {
+            "type": "Feature",
+            "geometry": {
+              "type": "Point",
+              "coordinates": [19.25, 42.44]
+            },
+            "properties": {
+              "entityId": "node/456",
+              "entityVersion": 3,
+              "sourceMemberships": [{"sourceEntityId": "node/456", "sourceEntityVersion": 3}],
+              "name": "OSM stop"
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "invalidCollections": [
+    {
+      "name": "legacy feature id duplicates the entity identity",
+      "collection": {
+        "type": "FeatureCollection",
+        "entitySchemaVersion": 2,
+        "features": [
+          {
+            "type": "Feature",
+            "id": "node/456",
+            "geometry": {
+              "type": "Point",
+              "coordinates": [19.25, 42.44]
+            },
+            "properties": {
+              "entityId": "node/456",
+              "entityVersion": 3,
+              "sourceMemberships": [{"sourceEntityId": "node/456", "sourceEntityVersion": 3}],
+              "name": "OSM stop"
+            }
+          }
+        ]
+      },
+      "expectedError": "id"
+    },
+    {
+      "name": "a stop stores its serving lines",
+      "collection": {
+        "type": "FeatureCollection",
+        "entitySchemaVersion": 2,
+        "features": [
+          {
+            "type": "Feature",
+            "geometry": {
+              "type": "Point",
+              "coordinates": [19.25, 42.44]
+            },
+            "properties": {
+              "entityId": "node/456",
+              "entityVersion": 3,
+              "sourceMemberships": [{"sourceEntityId": "node/456", "sourceEntityVersion": 3}],
+              "name": "OSM stop",
+              "lines": ["6"]
+            }
+          }
+        ]
+      },
+      "expectedError": "lines"
+    },
+    {
+      "name": "a stop stores a side",
+      "collection": {
+        "type": "FeatureCollection",
+        "entitySchemaVersion": 2,
+        "features": [
+          {
+            "type": "Feature",
+            "geometry": {
+              "type": "Point",
+              "coordinates": [19.25, 42.44]
+            },
+            "properties": {
+              "entityId": "node/456",
+              "entityVersion": 3,
+              "sourceMemberships": [{"sourceEntityId": "node/456", "sourceEntityVersion": 3}],
+              "name": "OSM stop",
+              "side": "left"
+            }
+          }
+        ]
+      },
+      "expectedError": "side"
+    },
+    {
+      "name": "a stop without its canonical name",
+      "collection": {
+        "type": "FeatureCollection",
+        "entitySchemaVersion": 2,
+        "features": [
+          {
+            "type": "Feature",
+            "geometry": {
+              "type": "Point",
+              "coordinates": [19.25, 42.44]
+            },
+            "properties": {
+              "entityId": "node/456",
+              "entityVersion": 3,
+              "sourceMemberships": [{"sourceEntityId": "node/456", "sourceEntityVersion": 3}]
+            }
+          }
+        ]
+      },
+      "expectedError": "name"
+    }
+  ]
+}
