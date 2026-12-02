@@ -25,4 +25,4 @@ deletes it. Git history keeps deleted plans.
 - [Project-owned ESLint configuration](project-owned-lint-configuration.md): issue #458; #466 recovered as a shared-rule
   foundation, with app migrations held for their own PRs.
 - [Reviewed data model](reviewed-data-model.md): issue #639; history-only record aligning data guidance with the
-  owner-updated Wiki for Features #637, #638 and #639.
+  owner-updated Wiki for Features #637, #638, #639, and acceptance #640.

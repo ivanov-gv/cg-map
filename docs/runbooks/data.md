@@ -333,8 +333,14 @@ After a fresh OSM extract, put the reviewed corrections back and read what it re
 make -C data reapply-corrections
 ```
 
-Independent patches merge at fact granularity; same-fact local edits conflict. Editor changes win an external refresh,
-including upstream deletion, with a non-blocking warning. The report names the affected objects and facts.
+Current implementation: an edit wins over upstream for exactly what it changed. The report names objects that are gone
+and facts that upstream changed too. The current replay can skip upstream-deleted edits.
+
+Pending model (Contracts #637, Data #638, Wiki
+[Data - 1.Layers](https://github.com/ivanov-gv/cg-map/wiki/Data---1.Layers), revision `1dc3025`): independent patches
+merge at fact granularity; same-fact local edits conflict. Editor changes win an external refresh, including upstream
+deletion, with a non-blocking warning. This is target-model guidance; the existing command behavior above remains the
+current implementation until the owning Data work lands.
 
 The command says whether a tile rebuild is needed. POI and label changes follow the source validation and web-build
 path; geometry changes need an intentional `make -C data build-data` and a release review. A drawn road changes the
@@ -433,13 +439,19 @@ implementation.
 
 ## Transit stops and routes
 
-`data/sources/transport-stops.geojson` enriches the ePodgorica stop snapshot with route lines and `name:en` (where
-published). Stop side is not a required model fact and should not be stored only to satisfy prose.
-`data/sources/transit-routes.json` records every bus line with its directions and ordered stops. City routes (network
-`bus`) come from ePodgorica; OSM routes are classified as `bus` or `intercity` by municipality geography: the PBF
-provides every Montenegrin municipality as a `boundary=administrative`, `admin_level=6` relation with `ISO3166-2`
-starting `ME-`. A route is `intercity` when its first and last stops lie in different municipalities, or either end lies
-outside Montenegro. Each direction records `fromMunicipality` and `toMunicipality` ISO codes.
+`data/sources/transport-stops.geojson` enriches the ePodgorica stop snapshot with route lines, side-of-road position,
+and `name:en` (where published). `data/sources/transit-routes.json` records every bus line with its directions and
+ordered stops. City routes (network `bus`) come from ePodgorica; OSM routes are classified as `bus` or `intercity` by
+municipality geography: the PBF provides every Montenegrin municipality as a `boundary=administrative`, `admin_level=6`
+relation with `ISO3166-2` starting `ME-`. A route is `intercity` when its first and last stops lie in different
+municipalities, or either end lies outside Montenegro. Each direction records `fromMunicipality` and `toMunicipality`
+ISO codes.
+
+Pending model (Contracts #637, Data #638, Wiki
+[Data - 1.Layers](https://github.com/ivanov-gv/cg-map/wiki/Data---1.Layers), revision `1dc3025`): stop side is not a
+required model fact and should not be stored only to satisfy prose. Transit should use canonical stops and ID-only
+route/pattern references. These are target-model requirements; current data and tools may still include stop side until
+the owning Data/Contracts work lands.
 
 To refresh after updating transit-network.json or the OSM PBF:
 

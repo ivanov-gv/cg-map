@@ -5,8 +5,8 @@ Issue: #639. The issue and its sub-issues hold scope, status and dependencies; t
 ## Context
 
 The owner-updated Wiki ([Data - 1.Layers](https://github.com/ivanov-gv/cg-map/wiki/Data---1.Layers), revision `1dc3025`)
-clarified the target data model. This plan records the documentation alignment work for Features #637, #638 and #639; it
-is history only, not a status tracker.
+clarified the target data model. This plan records the documentation alignment work for Features #637, #638, #639, and
+acceptance project #640; it is history only, not a status tracker.
 
 ## Decisions
 
@@ -21,4 +21,4 @@ is history only, not a status tracker.
   reviewed unassigned water, unassigned water is not sea by default, upstream source lineage may be many-to-many, facts
   are not duplicated across objects or files, transit uses canonical stops and ID-only route/pattern references, stop
   side is not a required model fact, and patches merge at fact granularity with Editor-priority external refresh
-  warnings. (#639, Features #637 #638 #639)
+  warnings. (#639, Features #637 #638 #639, acceptance #640)
