@@ -61,7 +61,7 @@
       "type": "string",
       "pattern": "^(geometry|[A-Za-z][A-Za-z0-9:_-]*)$",
       "not": {
-        "enum": ["entityId", "entityVersion", "entityPart", "sourceMemberships", "stopId"]
+        "enum": ["entityId", "entityVersion", "entityPart", "sourceMemberships"]
       },
       "description": "geometry or one top-level domain property. Identity, version and provenance fields are never facts."
     },

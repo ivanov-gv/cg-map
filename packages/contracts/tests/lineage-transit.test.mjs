@@ -23,7 +23,8 @@ const validateSourceEntities = ajv.getSchema('https://github.com/ivanov-gv/cg-ma
 const validateStops = ajv.getSchema('https://github.com/ivanov-gv/cg-map/contracts/transport-stops/v2');
 const validateRoutes = ajv.getSchema('https://github.com/ivanov-gv/cg-map/contracts/transit-routes/v2');
 const validateMergeReport = ajv.getSchema('https://github.com/ivanov-gv/cg-map/contracts/editor-merge-report/v1');
-const validateChangeset = ajv.compile(readJSON('editor-changeset.schema.json'));
+const validateChangesetV2 = ajv.compile(readJSON('editor-changeset.schema.json'));
+const validateChangesetV3 = ajv.compile(readJSON('editor-changeset-v3.schema.json'));
 
 // A schema rejection must produce AJV errors; assert failure + error evidence for the expected rule.
 function failureIsRejectedBy(validate, value, ruleKeyword) {
@@ -59,7 +60,7 @@ test('version-2 source collections adopt lineage and reject version 1', () => {
   }
 });
 
-test('version-2 stops own one name and position with no serving-line copy', () => {
+test('version-2 stops allow optional name; require a non-whitespace character when present', () => {
   const cases = readJSON('fixtures/transit-stop-cases.json');
   for (const {name, collection} of cases.validCollections) {
     assert.equal(validateStops(collection), true, `${name}: ${JSON.stringify(validateStops.errors)}`);
@@ -84,11 +85,18 @@ test('version-2 routes keep one ordered stop list per variant and reference reco
 test('fact-level merge covers independent facts, conflicts and non-blocking warnings', () => {
   const fixture = readJSON('fixtures/patch-merge-cases.json');
   const reservedFacts = new Set(fixture.reservedFacts);
-  for (const {name, changeset} of fixture.validChangesets) {
-    assert.equal(validateChangeset(changeset), true, `${name}: ${JSON.stringify(validateChangeset.errors)}`);
+  // Version 2 stays frozen for released bundles; version 3 uses stable references and names a transit insert's array.
+  for (const {name, changeset} of fixture.validChangesets.filter(c => c.changeset.version === 2)) {
+    assert.equal(validateChangesetV2(changeset), true, `${name}: ${JSON.stringify(validateChangesetV2.errors)}`);
   }
-  for (const {name, changeset, expectedError} of fixture.invalidChangesets) {
-    assert.equal(failureIsRejectedBy(validateChangeset, changeset, expectedError), true, name);
+  for (const {name, changeset, expectedError} of fixture.invalidChangesets.filter(c => c.changeset.version === 2)) {
+    assert.equal(failureIsRejectedBy(validateChangesetV2, changeset, expectedError), true, name);
+  }
+  for (const {name, changeset} of fixture.validChangesets.filter(c => c.changeset.version === 3)) {
+    assert.equal(validateChangesetV3(changeset), true, `${name}: ${JSON.stringify(validateChangesetV3.errors)}`);
+  }
+  for (const {name, changeset, expectedError} of fixture.invalidChangesets.filter(c => c.changeset.version === 3)) {
+    assert.equal(failureIsRejectedBy(validateChangesetV3, changeset, expectedError), true, name);
   }
   for (const {expectedFact} of fixture.refusedFacts) {
     // Schema does not validate fact semantics; these are documented for Data's merger.
