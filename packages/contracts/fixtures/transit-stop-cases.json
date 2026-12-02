@@ -22,7 +22,6 @@
                 },
                 {"sourceEntityId": "node/123", "sourceEntityVersion": 4}
               ],
-              "stopId": "17",
               "name": "Example",
               "name:en": "Example"
             }
@@ -47,6 +46,27 @@
               "entityVersion": 3,
               "sourceMemberships": [{"sourceEntityId": "node/456", "sourceEntityVersion": 3}],
               "name": "OSM stop"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "an unnamed OSM stop has no name when upstream publishes none",
+      "collection": {
+        "type": "FeatureCollection",
+        "entitySchemaVersion": 2,
+        "features": [
+          {
+            "type": "Feature",
+            "geometry": {
+              "type": "Point",
+              "coordinates": [19.047314, 42.141829]
+            },
+            "properties": {
+              "entityId": "node/6919680160",
+              "entityVersion": 1,
+              "sourceMemberships": [{"sourceEntityId": "node/6919680160", "sourceEntityVersion": 1}]
             }
           }
         ]
@@ -127,7 +147,7 @@
       "expectedError": "additionalProperties"
     },
     {
-      "name": "a stop without its canonical name",
+      "name": "a stop with blank name is rejected",
       "collection": {
         "type": "FeatureCollection",
         "entitySchemaVersion": 2,
@@ -141,12 +161,60 @@
             "properties": {
               "entityId": "node/456",
               "entityVersion": 3,
-              "sourceMemberships": [{"sourceEntityId": "node/456", "sourceEntityVersion": 3}]
+              "sourceMemberships": [{"sourceEntityId": "node/456", "sourceEntityVersion": 3}],
+              "name": ""
             }
           }
         ]
       },
-      "expectedError": "required"
+      "expectedError": "minLength"
+    },
+    {
+      "name": "a stop name of only whitespace is rejected",
+      "collection": {
+        "type": "FeatureCollection",
+        "entitySchemaVersion": 2,
+        "features": [
+          {
+            "type": "Feature",
+            "geometry": {
+              "type": "Point",
+              "coordinates": [19.25, 42.44]
+            },
+            "properties": {
+              "entityId": "node/456",
+              "entityVersion": 3,
+              "sourceMemberships": [{"sourceEntityId": "node/456", "sourceEntityVersion": 3}],
+              "name": "   "
+            }
+          }
+        ]
+      },
+      "expectedError": "pattern"
+    },
+    {
+      "name": "an English stop name of only whitespace is rejected",
+      "collection": {
+        "type": "FeatureCollection",
+        "entitySchemaVersion": 2,
+        "features": [
+          {
+            "type": "Feature",
+            "geometry": {
+              "type": "Point",
+              "coordinates": [19.25, 42.44]
+            },
+            "properties": {
+              "entityId": "node/456",
+              "entityVersion": 3,
+              "sourceMemberships": [{"sourceEntityId": "node/456", "sourceEntityVersion": 3}],
+              "name": "OSM stop",
+              "name:en": "\t "
+            }
+          }
+        ]
+      },
+      "expectedError": "pattern"
     }
   ]
 }

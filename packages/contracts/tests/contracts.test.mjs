@@ -597,9 +597,7 @@ test('version 6 normalizes transit into line, direction, variant and timing reco
   assert.deepEqual(routes.records.variant.properties.stops, {required: true, type: 'routeStops'});
   assert.deepEqual(routes.records.timingProfile, {operations: [], properties: {}});
   const stops = version6['transport-stops.geojson'];
-  assert.deepEqual(Object.keys(stops.properties).sort(), ['name', 'name:en', 'stopId']);
-  assert.equal(Object.hasOwn(stops.properties.stopId, 'required'), false, 'an OSM-only stop has no feed key');
-  assert.equal(stops.properties.stopId.addOnly, true);
+  assert.deepEqual(Object.keys(stops.properties).sort(), ['name', 'name:en']);
   assert.deepEqual(stops.geometries, ['Point']);
 });
 

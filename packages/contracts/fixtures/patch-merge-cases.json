@@ -1,6 +1,6 @@
 {
-  "description": "Fact-level editor patches over refreshed sources. A fact is the geometry or one top-level domain property; identity, version and provenance fields are never facts. Independent objects and independent facts merge; competing local values for one fact of one object conflict. An editor value wins over an upstream change or deletion with a non-blocking warning.",
-  "reservedFacts": ["entityId", "entityVersion", "entityPart", "sourceMemberships", "stopId"],
+  "description": "Fact-level editor patches over refreshed sources. A fact is the geometry or one top-level domain property; identity, version and provenance fields are never facts. Independent objects and independent facts merge; competing local values for one fact of one object conflict. An editor value wins over an upstream change or deletion with a non-blocking warning. Version 3 addresses every object by a stable reference and adds recordKind to reference for transit-routes.json add operations.",
+  "reservedFacts": ["entityId", "entityVersion", "entityPart", "sourceMemberships"],
   "validChangesets": [
     {
       "name": "two facts of one object edited independently",
@@ -106,9 +106,393 @@
           }
         ]
       }
+    },
+    {
+      "name": "v3 adds a place with a stable localId and no recordKind",
+      "changeset": {
+        "version": 3,
+        "id": "changeset-v3-add-place",
+        "createdAt": "2026-12-02T00:00:00Z",
+        "author": "editor",
+        "reason": "Add a missing bench without a transit record kind",
+        "bases": {
+          "places.geojson": "4444444444444444444444444444444444444444444444444444444444444444"
+        },
+        "operations": [
+          {
+            "filename": "places.geojson",
+            "operation": "add",
+            "reference": {
+              "localId": "local:550e8400-e29b-41d4-a716-446655440000"
+            },
+            "beforeFingerprint": null,
+            "before": null,
+            "after": {
+              "type": "Feature",
+              "geometry": {
+                "type": "Point",
+                "coordinates": [
+                  19.25,
+                  42.44
+                ]
+              },
+              "properties": {
+                "kind": "bench",
+                "name": "Bench",
+                "entityId": "local:550e8400-e29b-41d4-a716-446655440000",
+                "entityVersion": "sha256:5555555555555555555555555555555555555555555555555555555555555555",
+                "sourceMemberships": []
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "v3 adds a line to empty transit-routes with recordKind",
+      "changeset": {
+        "version": 3,
+        "id": "changeset-v3-add-line",
+        "createdAt": "2026-12-02T00:00:00Z",
+        "author": "editor",
+        "reason": "Add first line to empty transit document",
+        "bases": {
+          "transit-routes.json": "8888888888888888888888888888888888888888888888888888888888888888"
+        },
+        "operations": [
+          {
+            "filename": "transit-routes.json",
+            "operation": "add",
+            "reference": {
+              "localId": "local:aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+              "recordKind": "line"
+            },
+            "beforeFingerprint": null,
+            "before": null,
+            "after": {
+              "entityId": "local:aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+              "entityVersion": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "sourceMemberships": [],
+              "network": "bus",
+              "number": "7",
+              "name": "Line 7"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "v3 adds a direction to transit-routes with recordKind",
+      "changeset": {
+        "version": 3,
+        "id": "changeset-v3-add-direction",
+        "createdAt": "2026-12-02T00:00:00Z",
+        "author": "editor",
+        "reason": "Add direction to existing line",
+        "bases": {
+          "transit-routes.json": "8888888888888888888888888888888888888888888888888888888888888888"
+        },
+        "operations": [
+          {
+            "filename": "transit-routes.json",
+            "operation": "add",
+            "reference": {
+              "localId": "local:bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+              "recordKind": "direction"
+            },
+            "beforeFingerprint": null,
+            "before": null,
+            "after": {
+              "entityId": "local:bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+              "entityVersion": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+              "sourceMemberships": [],
+              "lineEntityId": "local:aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+              "headsign": "Centre",
+              "fromMunicipality": "ME-16",
+              "toMunicipality": "ME-16"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "v3 adds a variant to transit-routes with recordKind",
+      "changeset": {
+        "version": 3,
+        "id": "changeset-v3-add-variant",
+        "createdAt": "2026-12-02T00:00:00Z",
+        "author": "editor",
+        "reason": "Add variant to existing direction",
+        "bases": {
+          "transit-routes.json": "8888888888888888888888888888888888888888888888888888888888888888"
+        },
+        "operations": [
+          {
+            "filename": "transit-routes.json",
+            "operation": "add",
+            "reference": {
+              "localId": "local:cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+              "recordKind": "variant"
+            },
+            "beforeFingerprint": null,
+            "before": null,
+            "after": {
+              "entityId": "local:cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+              "entityVersion": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+              "sourceMemberships": [],
+              "directionEntityId": "local:bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+              "stops": [
+                "epodgorica:17",
+                "epodgorica:18"
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "v3 adds a timingProfile to transit-routes with recordKind (read-only in rules, but schema allows)",
+      "changeset": {
+        "version": 3,
+        "id": "changeset-v3-add-timing",
+        "createdAt": "2026-12-02T00:00:00Z",
+        "author": "editor",
+        "reason": "Add timing profile to existing variant",
+        "bases": {
+          "transit-routes.json": "8888888888888888888888888888888888888888888888888888888888888888"
+        },
+        "operations": [
+          {
+            "filename": "transit-routes.json",
+            "operation": "add",
+            "reference": {
+              "localId": "local:dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+              "recordKind": "timingProfile"
+            },
+            "beforeFingerprint": null,
+            "before": null,
+            "after": {
+              "entityId": "local:dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+              "entityVersion": "sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+              "sourceMemberships": [],
+              "variantEntityId": "local:cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+              "offsets": [
+                0,
+                120
+              ],
+              "provenance": {
+                "source": "ePodgorica",
+                "sampleTrip": "sample-7-AB",
+                "retrievedAt": "2026-12-02T00:00:00Z"
+              }
+            }
+          }
+        ]
+      }
     }
   ],
-  "invalidChangesets": [],
+  "invalidChangesets": [
+    {
+      "name": "v3 has no snapshot featureIndex reference",
+      "changeset": {
+        "version": 3,
+        "id": "changeset-v3-feature-index",
+        "createdAt": "2026-12-02T00:00:00Z",
+        "author": "editor",
+        "reason": "Name an object by its position in one snapshot",
+        "bases": {
+          "transit-routes.json": "8888888888888888888888888888888888888888888888888888888888888888"
+        },
+        "operations": [
+          {
+            "filename": "transit-routes.json",
+            "operation": "modify",
+            "reference": {
+              "featureIndex": 0
+            },
+            "beforeFingerprint": "0000000000000000000000000000000000000000000000000000000000000000",
+            "before": {
+              "entityId": "local:aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+              "entityVersion": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "sourceMemberships": [],
+              "network": "bus"
+            },
+            "after": {
+              "entityId": "local:aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+              "entityVersion": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+              "sourceMemberships": [],
+              "network": "bus"
+            }
+          }
+        ]
+      },
+      "expectedError": "oneOf"
+    },
+    {
+      "name": "v3 transit-routes add without recordKind",
+      "changeset": {
+        "version": 3,
+        "id": "changeset-v3-no-kind",
+        "createdAt": "2026-12-02T00:00:00Z",
+        "author": "editor",
+        "reason": "Add line without recordKind",
+        "bases": {
+          "transit-routes.json": "8888888888888888888888888888888888888888888888888888888888888888"
+        },
+        "operations": [
+          {
+            "filename": "transit-routes.json",
+            "operation": "add",
+            "reference": {
+              "localId": "local:aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+            },
+            "beforeFingerprint": null,
+            "before": null,
+            "after": {
+              "entityId": "local:aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+              "entityVersion": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "sourceMemberships": [],
+              "network": "bus"
+            }
+          }
+        ]
+      },
+      "expectedError": "recordKind"
+    },
+    {
+      "name": "v3 transit-routes add with invalid recordKind",
+      "changeset": {
+        "version": 3,
+        "id": "changeset-v3-bad-kind",
+        "createdAt": "2026-12-02T00:00:00Z",
+        "author": "editor",
+        "reason": "Add line with invalid recordKind",
+        "bases": {
+          "transit-routes.json": "8888888888888888888888888888888888888888888888888888888888888888"
+        },
+        "operations": [
+          {
+            "filename": "transit-routes.json",
+            "operation": "add",
+            "reference": {
+              "localId": "local:aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+              "recordKind": "route"
+            },
+            "beforeFingerprint": null,
+            "before": null,
+            "after": {
+              "entityId": "local:aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+              "entityVersion": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "sourceMemberships": [],
+              "network": "bus"
+            }
+          }
+        ]
+      },
+      "expectedError": "recordKind"
+    },
+    {
+      "name": "v3 recordKind on non-transit file",
+      "changeset": {
+        "version": 3,
+        "id": "changeset-v3-wrong-file",
+        "createdAt": "2026-12-02T00:00:00Z",
+        "author": "editor",
+        "reason": "Add place with recordKind",
+        "bases": {
+          "places.geojson": "4444444444444444444444444444444444444444444444444444444444444444"
+        },
+        "operations": [
+          {
+            "filename": "places.geojson",
+            "operation": "add",
+            "reference": {
+              "localId": "local:aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+              "recordKind": "line"
+            },
+            "beforeFingerprint": null,
+            "before": null,
+            "after": {
+              "entityId": "local:aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+              "entityVersion": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "sourceMemberships": [],
+              "kind": "bench"
+            }
+          }
+        ]
+      },
+      "expectedError": "recordKind"
+    },
+    {
+      "name": "v3 recordKind on modify operation",
+      "changeset": {
+        "version": 3,
+        "id": "changeset-v3-modify-kind",
+        "createdAt": "2026-12-02T00:00:00Z",
+        "author": "editor",
+        "reason": "Modify with recordKind",
+        "bases": {
+          "transit-routes.json": "8888888888888888888888888888888888888888888888888888888888888888"
+        },
+        "operations": [
+          {
+            "filename": "transit-routes.json",
+            "operation": "modify",
+            "reference": {
+              "entityId": "local:aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+              "recordKind": "line"
+            },
+            "beforeFingerprint": "0000000000000000000000000000000000000000000000000000000000000000",
+            "before": {
+              "entityId": "local:aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+              "entityVersion": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "sourceMemberships": [],
+              "network": "bus"
+            },
+            "after": {
+              "entityId": "local:aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+              "entityVersion": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+              "sourceMemberships": [],
+              "network": "bus"
+            }
+          }
+        ]
+      },
+      "expectedError": "recordKind"
+    },
+    {
+      "name": "v3 recordKind on delete operation",
+      "changeset": {
+        "version": 3,
+        "id": "changeset-v3-delete-kind",
+        "createdAt": "2026-12-02T00:00:00Z",
+        "author": "editor",
+        "reason": "Delete with recordKind",
+        "bases": {
+          "transit-routes.json": "8888888888888888888888888888888888888888888888888888888888888888"
+        },
+        "operations": [
+          {
+            "filename": "transit-routes.json",
+            "operation": "delete",
+            "reference": {
+              "entityId": "local:aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+              "recordKind": "line"
+            },
+            "beforeFingerprint": "0000000000000000000000000000000000000000000000000000000000000000",
+            "before": {
+              "entityId": "local:aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+              "entityVersion": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "sourceMemberships": [],
+              "network": "bus"
+            },
+            "after": null
+          }
+        ]
+      },
+      "expectedError": "recordKind"
+    }
+  ],
   "mergeCases": [
     {
       "name": "independent facts of one object merge",
@@ -256,14 +640,6 @@
       "before": {"kind": "residential", "sourceMemberships": [{"sourceEntityId": "way/1", "sourceEntityVersion": 2}]},
       "after": {"kind": "residential", "sourceMemberships": []},
       "expectedFact": "sourceMemberships"
-    },
-    {
-      "name": "a patch may not change the feed stop key",
-      "filename": "transport-stops.geojson",
-      "entityId": "epodgorica:17",
-      "before": {"name": "Stop", "stopId": "17"},
-      "after": {"name": "Stop", "stopId": "18"},
-      "expectedFact": "stopId"
     }
   ],
   "validReports": [

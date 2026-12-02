@@ -1,0 +1,123 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/ivanov-gv/cg-map/contracts/editor-changeset/v3",
+  "title": "Reviewable editor changeset v3",
+  "description": "Version 3 addresses every object by a stable reference only: entityId (with entityPart for a split object) or the localId of a new object. The snapshot-bound featureIndex of versions 1 and 2 is gone. Adding a record to the normalized transit document names its target array with reference.recordKind, because four record arrays share one document and a new identity belongs to no existing reference. Version 2 remains readable and unchanged.",
+  "type": "object",
+  "required": ["version", "id", "createdAt", "author", "reason", "bases", "operations"],
+  "additionalProperties": false,
+  "properties": {
+    "version": {"const": 3},
+    "id": {"type": "string", "minLength": 1},
+    "createdAt": {"type": "string", "format": "date-time"},
+    "author": {"type": "string", "minLength": 1},
+    "reason": {"type": "string", "minLength": 1},
+    "bases": {
+      "description": "SHA-256 of each changed source file. Every version-3 reference is stable, so a base difference stops only where the file no longer holds the referenced object.",
+      "type": "object",
+      "additionalProperties": {"type": "string", "pattern": "^[a-f0-9]{64}$"}
+    },
+    "operations": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["filename", "operation", "reference", "beforeFingerprint", "before", "after"],
+        "additionalProperties": false,
+        "properties": {
+          "filename": {"type": "string", "pattern": "^[a-z][a-z-]*\\.(geojson|json)$"},
+          "operation": {"enum": ["add", "modify", "delete"]},
+          "reference": {
+            "description": "The stable identity of the target: entityId for an existing object, localId for a new one. A transit-routes.json add operation also states recordKind, which selects the record array that receives the new object.",
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "localId": {"type": "string", "pattern": "^local:"},
+              "entityId": {"type": "string", "minLength": 1},
+              "entityPart": {"type": "integer", "minimum": 0},
+              "recordKind": {"enum": ["line", "direction", "variant", "timingProfile"]}
+            },
+            "oneOf": [
+              {
+                "description": "A new object keeps the local ID assigned when it was drawn.",
+                "required": ["localId"],
+                "additionalProperties": false,
+                "properties": {
+                  "localId": {"type": "string", "pattern": "^local:"},
+                  "recordKind": {"enum": ["line", "direction", "variant", "timingProfile"]}
+                }
+              },
+              {
+                "description": "An existing object is named by its entity ID; entityPart separates its parts.",
+                "required": ["entityId"],
+                "additionalProperties": false,
+                "properties": {
+                  "entityId": {"type": "string", "minLength": 1},
+                  "entityPart": {"type": "integer", "minimum": 0}
+                }
+              }
+            ]
+          },
+          "beforeFingerprint": {"type": ["string", "null"], "pattern": "^[a-f0-9]{64}$"},
+          "before": {"type": ["object", "null"]},
+          "after": {"type": ["object", "null"]}
+        },
+        "if": {
+          "properties": {
+            "filename": {"const": "transit-routes.json"},
+            "operation": {"const": "add"}
+          },
+          "required": ["filename", "operation"]
+        },
+        "then": {
+          "properties": {
+            "reference": {"required": ["localId", "recordKind"]}
+          }
+        },
+        "else": {
+          "properties": {
+            "reference": {
+              "properties": {
+                "recordKind": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "fieldItems": {
+      "description": "Version 3 only. Rough work from the field, for the desk: the importer never writes it to a source.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "type", "createdAt", "layer"],
+        "additionalProperties": false,
+        "properties": {
+          "id": {"type": "string", "pattern": "^local:"},
+          "type": {"enum": ["sketch", "note", "deletion"]},
+          "createdAt": {"type": "string", "format": "date-time"},
+          "layer": {"type": "string", "minLength": 1},
+          "what": {"type": "string", "maxLength": 64},
+          "note": {"type": "string", "maxLength": 2000},
+          "geometry": {"type": ["object", "null"]},
+          "target": {
+            "type": "object",
+            "required": ["filename", "reference", "name"],
+            "additionalProperties": false,
+            "properties": {
+              "filename": {"type": "string"},
+              "reference": {"type": "object"},
+              "name": {"type": "string"}
+            }
+          }
+        }
+      }
+    }
+  },
+  "anyOf": [
+    {"properties": {"operations": {"minItems": 1}}},
+    {
+      "required": ["fieldItems"],
+      "properties": {"fieldItems": {"minItems": 1}}
+    }
+  ]
+}

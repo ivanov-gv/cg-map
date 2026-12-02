@@ -2941,9 +2941,8 @@
           "operations": ["add", "modify", "delete"],
           "geometries": ["Point"],
           "properties": {
-            "name": {"required": true, "maxLength": 120},
-            "name:en": {"maxLength": 120},
-            "stopId": {"maxLength": 64, "addOnly": true}
+            "name": {"maxLength": 120},
+            "name:en": {"maxLength": 120}
           }
         },
         "transit-routes.json": {
