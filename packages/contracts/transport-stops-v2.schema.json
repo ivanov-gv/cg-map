@@ -1,0 +1,123 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/ivanov-gv/cg-map/contracts/transport-stops/v2",
+  "title": "Canonical transport stops v2",
+  "description": "One canonical record owns a stop's name and WGS84 position, whether its source is OSM, ePodgorica or both. Serving lines are not stored; consumers follow route variants. The feed stop key stays in stopId, never as a second entity identity.",
+  "type": "object",
+  "required": [
+    "type",
+    "entitySchemaVersion",
+    "features"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "type": {
+      "const": "FeatureCollection"
+    },
+    "entitySchemaVersion": {
+      "const": 2
+    },
+    "features": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "type",
+          "geometry",
+          "properties"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "type": {
+            "const": "Feature"
+          },
+          "geometry": {
+            "type": "object",
+            "required": [
+              "type",
+              "coordinates"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "type": {
+                "const": "Point"
+              },
+              "coordinates": {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "number",
+                    "minimum": 17.8,
+                    "maximum": 21
+                  },
+                  {
+                    "type": "number",
+                    "minimum": 41.3,
+                    "maximum": 44.1
+                  }
+                ],
+                "minItems": 2,
+                "maxItems": 2
+              }
+            }
+          },
+          "properties": {
+            "type": "object",
+            "required": [
+              "entityId",
+              "entityVersion",
+              "sourceMemberships",
+              "name"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "entityId": {
+                "$ref": "https://github.com/ivanov-gv/cg-map/contracts/entity-lineage/v2#/$defs/entityId"
+              },
+              "entityVersion": {
+                "oneOf": [
+                  {
+                    "$ref": "https://github.com/ivanov-gv/cg-map/contracts/entity-lineage/v2#/$defs/osmVersion"
+                  },
+                  {
+                    "$ref": "https://github.com/ivanov-gv/cg-map/contracts/entity-lineage/v2#/$defs/contentVersion"
+                  }
+                ]
+              },
+              "entityPart": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "sourceMemberships": {
+                "$ref": "https://github.com/ivanov-gv/cg-map/contracts/entity-lineage/v2#/properties/sourceMemberships"
+              },
+              "stopId": {
+                "description": "Feed key for a stop the ePodgorica feed owns. Absent for an OSM-only stop. It is identity, not a serving-line fact.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              },
+              "name": {
+                "description": "The one canonical stop name.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 120
+              },
+              "name:en": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 120
+              }
+            },
+            "allOf": [
+              {
+                "$ref": "https://github.com/ivanov-gv/cg-map/contracts/entity-lineage/v2"
+              }
+            ]
+          }
+        }
+      }
+    }
+  }
+}

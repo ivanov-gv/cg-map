@@ -39,6 +39,7 @@ const poiProperties = [
 const readEditorLayers = () => readJSON('editor-layers.json');
 const releasedLayerRules = () => readEditorLayers().layers;
 const version5LayerRules = () => readEditorLayers().bundleRules['5'].layers;
+const version6LayerRules = () => readEditorLayers().bundleRules['6'].layers;
 
 // Producers and consumers test their own use of these files; this project only guards the files themselves.
 test('every published schema declares its dialect, title and shape', () => {
@@ -63,9 +64,9 @@ test('the level table has consecutive levels with increasing zooms and an admitt
 
 test('editor bundle versions freeze each version and add to the one before', () => {
   const schema = readJSON('editor-bundle.schema.json');
-  assert.deepEqual(schema.properties.version.enum, [1, 2, 3, 4, 5]);
+  assert.deepEqual(schema.properties.version.enum, [1, 2, 3, 4, 5, 6]);
   const branches = new Map(schema.oneOf.map(branch => [branch.properties.version.const, branch]));
-  assert.deepEqual([...branches.keys()].sort(), [1, 2, 3, 4, 5]);
+  assert.deepEqual([...branches.keys()].sort(), [1, 2, 3, 4, 5, 6]);
   // The producer still emits version 3, so the declared versions must not move the branch it finds with at(-1).
   assert.equal(schema.oneOf.at(-1).properties.version.const, 3);
   const originalFiles = [
@@ -105,7 +106,8 @@ test('editor bundle versions freeze each version and add to the one before', () 
       ]
     ],
     [4, ['bridges.geojson', 'railways.geojson']],
-    [5, ['relief.geojson', 'surface.geojson', 'transit-network.json']]
+    [5, ['relief.geojson', 'surface.geojson', 'transit-network.json']],
+    [6, []]
   ]);
   const removals = new Map([
     [4, ['slopes.geojson']],
@@ -124,10 +126,11 @@ test('editor bundle versions freeze each version and add to the one before', () 
       'summits.geojson',
       'turn-restrictions.json',
       'water.geojson'
-    ]]
+    ]],
+    [6, ['transit-network.json']]
   ]);
   let previousFiles = [];
-  for (const version of [1, 2, 3, 4, 5]) {
+  for (const version of [1, 2, 3, 4, 5, 6]) {
     const branch = branches.get(version);
     const files = branch.properties.layers.items.properties.filename.enum;
     const removedFiles = removals.get(version) ?? [];
@@ -136,7 +139,7 @@ test('editor bundle versions freeze each version and add to the one before', () 
     assert.equal(branch.properties.layers.minItems, files.length);
     assert.equal(branch.properties.layers.maxItems, files.length);
     assert.deepEqual([...new Set(files)].sort(), files);
-    if (version === 5) {
+    if (version >= 5) {
       const requiredOnce = branch.properties.layers.allOf.map(
         ({contains, minContains, maxContains}) => [contains.properties.filename.const, minContains, maxContains]
       );
@@ -146,7 +149,7 @@ test('editor bundle versions freeze each version and add to the one before', () 
     previousFiles = files;
   }
   // A bundled file without rules could be shown and never edited, and rules without a file could never be reached.
-  // The top-level rules keep the released files; version 5 selects its own set when its bundle is loaded.
+  // The top-level rules keep the released files; versions 5 and 6 select their own set when their bundle is loaded.
   const version5Files = [...branches.get(5).properties.layers.items.properties.filename.enum].sort();
   const isValidBundle = validate(schema, {version: 5, layers: version5Files.map(manifestEntry)});
   assert.equal(isValidBundle, true, 'a version-5 manifest with one entry per file must validate');
@@ -155,6 +158,12 @@ test('editor bundle versions freeze each version and add to the one before', () 
     manifestEntry(filename === 'transit-network.json' ? duplicateFilename : filename)
   );
   assert.equal(validate(schema, {version: 5, layers: invalidLayers}), false, 'a repeated file must be rejected');
+  const version6Files = [...branches.get(6).properties.layers.items.properties.filename.enum].sort();
+  assert.equal(validate(schema, {version: 6, layers: version6Files.map(manifestEntry)}), true, 'version 6 must validate');
+  const invalidVersion6Layers = version6Files.map(filename =>
+    manifestEntry(filename === 'transit-routes.json' ? duplicateFilename : filename)
+  );
+  assert.equal(validate(schema, {version: 6, layers: invalidVersion6Layers}), false, 'version 6 also rejects a repeat');
   const releasedFiles = [
     ...new Set(
       [...branches.values()]
@@ -164,8 +173,9 @@ test('editor bundle versions freeze each version and add to the one before', () 
   ].sort();
   const editorLayers = readEditorLayers();
   assert.deepEqual(Object.keys(editorLayers.layers).sort(), releasedFiles);
-  assert.deepEqual(Object.keys(editorLayers.bundleRules).sort(), ['5']);
+  assert.deepEqual(Object.keys(editorLayers.bundleRules).sort(), ['5', '6']);
   assert.deepEqual(Object.keys(editorLayers.bundleRules['5'].layers).sort(), version5Files);
+  assert.deepEqual(Object.keys(editorLayers.bundleRules['6'].layers).sort(), version6Files);
 });
 
 test('editing rules are versioned by the bundle version the Editor loads', () => {
@@ -173,19 +183,21 @@ test('editing rules are versioned by the bundle version the Editor loads', () =>
   const editorLayers = readEditorLayers();
   assert.deepEqual([...schema.required].sort(), ['layers', 'localPlaceSource', 'version']);
   assert.equal(schema.properties.layers.$ref, '#/$defs/layerRules');
-  assert.deepEqual(Object.keys(schema.properties.bundleRules.properties).sort(), ['5']);
-  assert.deepEqual(schema.properties.bundleRules.required, ['5']);
-  const version5Schema = schema.properties.bundleRules.properties['5'];
-  assert.deepEqual([...version5Schema.required].sort(), ['layers', 'localPlaceSource', 'version']);
-  assert.equal(version5Schema.properties.layers.$ref, '#/$defs/layerRules');
+  assert.deepEqual(Object.keys(schema.properties.bundleRules.properties).sort(), ['5', '6']);
+  assert.deepEqual(schema.properties.bundleRules.required, ['5', '6']);
+  for (const version of ['5', '6']) {
+    const versionSchema = schema.properties.bundleRules.properties[version];
+    assert.deepEqual([...versionSchema.required].sort(), ['layers', 'localPlaceSource', 'version']);
+    assert.equal(versionSchema.properties.layers.$ref, '#/$defs/layerRules');
+    assert.equal(editorLayers.bundleRules[version].version, editorLayers.version);
+    assert.equal(editorLayers.bundleRules[version].localPlaceSource, editorLayers.localPlaceSource);
+  }
   assert.equal(editorLayers.version, 2);
-  assert.equal(editorLayers.bundleRules['5'].version, editorLayers.version);
-  assert.equal(editorLayers.bundleRules['5'].localPlaceSource, editorLayers.localPlaceSource);
   assert.equal(validate(schema, editorLayers), true, 'the current rules document must validate');
   const releasedRules = structuredClone(editorLayers);
   delete releasedRules.bundleRules;
   assert.equal(validate(schema, releasedRules), true, 'a released rules document without bundleRules must validate');
-  const propertySchema = schema.$defs.layerRules.additionalProperties.properties.properties.additionalProperties.properties;
+  const propertySchema = schema.$defs.propertyRules.properties;
   for (const key of [
     'requiredForKinds',
     'allowedForKinds',
@@ -199,13 +211,17 @@ test('editing rules are versioned by the bundle version the Editor loads', () =>
   }
   const layerSchema = schema.$defs.layerRules.additionalProperties.properties;
   assert.ok(layerSchema.geometriesForKinds, 'geometriesForKinds must be part of the rules schema');
+  assert.equal(layerSchema.properties.additionalProperties.$ref, '#/$defs/propertyRules');
+  assert.equal(layerSchema.records.additionalProperties.$ref, '#/$defs/recordRule');
+  assert.equal(schema.$defs.recordRule.properties.properties.additionalProperties.$ref, '#/$defs/propertyRules');
+  assert.ok(propertySchema.type.enum.includes('routeStops'), 'routeStops must be a property type');
   assert.match(
     propertySchema.pattern.description,
-    /every item matches this pattern.*Version-5 identifier patterns match entity IDs/
+    /every item matches this pattern.*Version-5 and version-6 identifier patterns match entity IDs/
   );
   assert.match(
     propertySchema.type.description,
-    /released versions.*OSM number.*version 5.*entity ID/
+    /released versions.*OSM number.*versions 5 and 6.*entity ID/
   );
 });
 
@@ -342,8 +358,7 @@ test('version 5 surface rules carry shared-area kinds, links and stored frame fa
   assert.deepEqual(surface.limitedKinds.sea.properties, []);
   assert.equal(Object.hasOwn(surface.properties, 'country'), false);
   const propertyTypes =
-    readJSON('editor-layers.schema.json').$defs.layerRules.additionalProperties.properties.properties
-      .additionalProperties.properties.type.enum;
+    readJSON('editor-layers.schema.json').$defs.propertyRules.properties.type.enum;
   assert.ok(propertyTypes.includes('position') && propertyTypes.includes('positions'));
 });
 
@@ -550,6 +565,42 @@ test('version 5 transit rules keep routes released and the network read-only', (
   const layers = version5LayerRules();
   assert.deepEqual(layers['transit-routes.json'], releasedLayerRules()['transit-routes.json']);
   assert.deepEqual(layers['transit-network.json'], {operations: [], geometries: ['None'], properties: {}});
+});
+
+test('version 6 keeps version-5 rules for files the model does not change', () => {
+  const version5 = version5LayerRules();
+  const version6 = version6LayerRules();
+  const transitFiles = new Set(['transit-routes.json', 'transit-network.json', 'transport-stops.geojson']);
+  for (const filename of Object.keys(version5)) {
+    if (transitFiles.has(filename)) continue;
+    assert.deepEqual(version6[filename], version5[filename], filename);
+  }
+});
+
+test('version 6 normalizes transit into line, direction, variant and timing records', () => {
+  const version6 = version6LayerRules();
+  assert.equal(Object.hasOwn(version6, 'transit-network.json'), false);
+  const routes = version6['transit-routes.json'];
+  assert.deepEqual(routes.geometries, ['None']);
+  assert.deepEqual(Object.keys(routes.records).sort(), ['direction', 'line', 'timingProfile', 'variant']);
+  assert.deepEqual(routes.records.line.properties.network, {required: true, enum: ['bus', 'intercity']});
+  assert.deepEqual(Object.keys(routes.records.line.properties).sort(), ['colour', 'name', 'network', 'number']);
+  assert.deepEqual(Object.keys(routes.records.direction.properties).sort(), [
+    'fromMunicipality',
+    'headsign',
+    'lineEntityId',
+    'toMunicipality'
+  ]);
+  assert.equal(routes.records.direction.properties.lineEntityId.required, true);
+  assert.equal(routes.records.direction.properties.lineEntityId.reference, 'transit-routes.json');
+  assert.deepEqual(Object.keys(routes.records.variant.properties).sort(), ['directionEntityId', 'stops']);
+  assert.deepEqual(routes.records.variant.properties.stops, {required: true, type: 'routeStops'});
+  assert.deepEqual(routes.records.timingProfile, {operations: [], properties: {}});
+  const stops = version6['transport-stops.geojson'];
+  assert.deepEqual(Object.keys(stops.properties).sort(), ['name', 'name:en', 'stopId']);
+  assert.equal(Object.hasOwn(stops.properties.stopId, 'required'), false, 'an OSM-only stop has no feed key');
+  assert.equal(stops.properties.stopId.addOnly, true);
+  assert.deepEqual(stops.geometries, ['Point']);
 });
 
 test('canyon rims state one optional whole-metre width beside their height', () => {
