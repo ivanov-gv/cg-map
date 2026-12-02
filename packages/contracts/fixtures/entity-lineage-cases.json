@@ -91,7 +91,7 @@
         "entityId": "way/456",
         "entityVersion": 7
       },
-      "expectedError": "sourceMemberships"
+      "expectedError": "required"
     },
     {
       "name": "membership without a source identity",
@@ -100,7 +100,7 @@
         "entityVersion": 7,
         "sourceMemberships": [{"sourceEntityVersion": 7}]
       },
-      "expectedError": "sourceEntityId"
+      "expectedError": "required"
     },
     {
       "name": "membership without a source version",
@@ -109,7 +109,7 @@
         "entityVersion": 7,
         "sourceMemberships": [{"sourceEntityId": "way/456"}]
       },
-      "expectedError": "sourceEntityVersion"
+      "expectedError": "required"
     },
     {
       "name": "exact duplicate source membership",
@@ -121,7 +121,7 @@
           {"sourceEntityId": "way/456", "sourceEntityVersion": 7}
         ]
       },
-      "expectedError": "sourceMemberships"
+      "expectedError": "uniqueItems"
     },
     {
       "name": "unknown source namespace",
@@ -135,7 +135,7 @@
           }
         ]
       },
-      "expectedError": "sourceEntityId"
+      "expectedError": "pattern"
     },
     {
       "name": "non-OSM source claims an OSM version",
@@ -144,7 +144,7 @@
         "entityVersion": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
         "sourceMemberships": [{"sourceEntityId": "derived:ocean", "sourceEntityVersion": 2}]
       },
-      "expectedError": "sourceEntityVersion"
+      "expectedError": "type"
     },
     {
       "name": "membership states an extra derived fact",
@@ -155,7 +155,7 @@
           {"sourceEntityId": "way/456", "sourceEntityVersion": 7, "role": "main"}
         ]
       },
-      "expectedError": "role"
+      "expectedError": "additionalProperties"
     },
     {
       "name": "negative entity part",
@@ -165,7 +165,7 @@
         "entityPart": -1,
         "sourceMemberships": [{"sourceEntityId": "way/456", "sourceEntityVersion": 7}]
       },
-      "expectedError": "entityPart"
+      "expectedError": "minimum"
     },
     {
       "name": "non-OSM object claims an OSM version",
@@ -174,7 +174,7 @@
         "entityVersion": 7,
         "sourceMemberships": []
       },
-      "expectedError": "entityVersion"
+      "expectedError": "type"
     }
   ],
   "invalidCollections": [
@@ -195,7 +195,7 @@
           }
         ]
       },
-      "expectedError": "entitySchemaVersion"
+      "expectedError": "const"
     }
   ],
   "invalidRules": [

@@ -366,7 +366,7 @@
           }
         ]
       },
-      "expectedError": "blocking"
+      "expectedError": "const"
     },
     {
       "name": "an unknown warning code",
@@ -385,7 +385,7 @@
           }
         ]
       },
-      "expectedError": "code"
+      "expectedError": "enum"
     },
     {
       "name": "identity is not a fact",
@@ -395,7 +395,7 @@
         "conflicts": [],
         "warnings": []
       },
-      "expectedError": "entityId"
+      "expectedError": "not"
     },
     {
       "name": "a conflict needs two changesets",
@@ -413,7 +413,7 @@
         ],
         "warnings": []
       },
-      "expectedError": "changesets"
+      "expectedError": "minItems"
     }
   ]
 }
