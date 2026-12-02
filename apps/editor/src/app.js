@@ -16,6 +16,7 @@ import {createElementWithText, elementById} from './shared/dom.js';
 import {EditSession} from './editing/edit-session.js';
 import {availableLayers} from './layers/shared/editor-layers.js';
 import {fieldItemLabel, isReferencedObject, newDeletionMark, newNote} from './editing/field-items.js';
+import {finishedFieldItem, resolvesFieldItem} from './editing/field-resolution.js';
 import {createHandleLayer} from './map-tools/handle-layer.js';
 import {createJointLayer, jointMinZoom} from './layers/shared/joint-layer.js';
 import {InspectorEditing} from './inspector/inspector-editing.js';
@@ -50,6 +51,7 @@ import {isMagnetOn} from './map-tools/magnet-switch.js';
 import {hideModeBar, showModeBar} from './map-tools/mode-bar.js';
 import {writeNote} from './inspector/note-dialog.js';
 import {ObjectList} from './map-tools/object-list.js';
+import {objectListContents} from './map-tools/object-list-view.js';
 import {startOfflineCopy} from './offline/offline-install.js';
 import {ReviewPanel} from './editing/review-panel.js';
 import {loadSourceBundle} from './source-data/source-bundle.js';
@@ -65,6 +67,7 @@ import {
   showInspector,
   showPanel
 } from './app/workspace-panels.js';
+import {layerStatusOf} from './app/status-messages.js';
 
 registerBehaviors(buildingBehaviors);
 registerBehaviors(addressBehaviors);
@@ -144,11 +147,14 @@ async function loadJSON(url) {
 
 // The status for what the map shows, with nothing selected and fully rendered.
 function layerStatus() {
-  if (!activeLayer) return 'Browse · choose a layer to edit';
   const objectCount = activeEntries.filter(isPickable).length;
-  if (activeFilter) return `${activeFilter.heading} · ${objectCount} objects`;
-  const isEditable = activeLayer.files.some(filename => !layerLockReason(rules.layers[filename]));
-  return `${activeLayer.name} · ${objectCount} objects · ${isEditable ? 'editable' : 'read-only'}`;
+  const isEditable = activeLayer?.files.some(filename => !layerLockReason(rules.layers[filename])) ?? false;
+  return layerStatusOf({
+    layer: activeLayer,
+    objectCount,
+    isEditable,
+    filterHeading: activeFilter?.heading ?? null
+  });
 }
 
 // Kinds that only follow from other objects, and files another layer edits, are drawn and never picked.
@@ -519,7 +525,7 @@ function showSessionChange() {
 
 // After Apply the map shows the result at once, and one tap takes it back.
 function showApplied(message, entry = null) {
-  const resolvedItem = itemResolvedBy(entry, message);
+  const resolvedItem = finishedFieldItem({item: resolvingItem, entry, activeLayerId: activeLayer?.id, message});
   if (resolvedItem) {
     session.removeFieldItem(resolvedItem.id);
     stopResolving();
@@ -534,21 +540,6 @@ function showApplied(message, entry = null) {
   } else if (resolvedItem) {
     showToast('Note resolved', {action: () => whenNoEditIsOpen(restoreItem)});
   }
-}
-
-// Whether the open edit finishes the chosen field item: it changes the object the item names, or on the layer of a sketch
-// it is the new object drawn over it.
-function isResolving({filename, key, feature, isNew}) {
-  if (!resolvingItem || filename === sketchFile || activeLayer?.id !== resolvingItem.layer) return false;
-  const {target} = resolvingItem;
-  if (!target) return isNew;
-  return filename === target.filename && isReferencedObject({key, feature}, target.reference);
-}
-
-// A note can be settled by finding nothing to change. A sketch or a mark needs what it asks for.
-function itemResolvedBy(entry, message) {
-  const isDone = message !== null || resolvingItem?.type === 'note';
-  return isDone && entry && isResolving(entry) ? resolvingItem : null;
 }
 
 // Redrawing closes the inspector, so a typed edit waits for its own decision first.
@@ -739,15 +730,15 @@ const pickableEntries = hits =>
 // on the map, so they are always listed.
 function renderObjectList() {
   if (!objectList || elementById('objects-panel').hidden) return;
-  const heading = clickCandidates ? 'Choose an object here' : 'Objects in view';
-  if (!activeLayer || isLayerLoading || map.isMoving()) {
-    const message = activeLayer ? 'Loading objects…' : 'Choose a layer to list its objects.';
-    objectList.render([], heading, message);
-    return;
-  }
-  const hits = map.queryRenderedFeatures({layers: selectableLayerIds()});
-  const unplacedEntries = activeEntries.filter(entry => !entry.feature.geometry && isPickable(entry));
-  objectList.render(clickCandidates ?? [...pickableEntries(hits), ...unplacedEntries], heading, '');
+  const {heading, entries, message} = objectListContents({
+    activeLayer,
+    isLoading: isLayerLoading,
+    isMoving: map.isMoving(),
+    candidates: clickCandidates,
+    visibleEntries: () => pickableEntries(map.queryRenderedFeatures({layers: selectableLayerIds()})),
+    unplacedEntries: () => activeEntries.filter(entry => !entry.feature.geometry && isPickable(entry))
+  });
+  objectList.render(entries, heading, message);
 }
 
 // Returns whether selection succeeded, preserving unrelated panels and any unfinished edit.
@@ -881,7 +872,7 @@ function createInspectorEditing() {
     onClosed: clearSelection,
     onMarkedForDeletion: markForDeletion,
     onNoteWanted: leaveNote,
-    isResolving,
+    isResolving: entry => resolvesFieldItem({item: resolvingItem, entry, activeLayerId: activeLayer?.id}),
     showInspector,
     hideInspector,
     releaseInspectorFocus: () => {
