@@ -334,7 +334,7 @@ function refusedWith(message, cause, restoreNote) {
 // Every target's bytes are written beside it first, so a failed write touches no reviewed file, which matters most on a
 // full disk. A failed rename restores only the files already replaced. Returns a function that restores them all and
 // reports what it could not.
-function writeStaged(root, writes) {
+export function writeStaged(root, writes) {
   const stagedPath = relative => `${path.join(root, relative)}.staged-${process.pid}`;
   const originals = writes.map(([relative]) => {
     const file = path.join(root, relative);
