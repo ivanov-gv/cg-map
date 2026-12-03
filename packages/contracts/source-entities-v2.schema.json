@@ -30,7 +30,10 @@
             "const": "Feature"
           },
           "geometry": {
-            "type": "object"
+            "oneOf": [
+              {"type": "null"},
+              {"type": "object"}
+            ]
           },
           "properties": {
             "$ref": "https://github.com/ivanov-gv/cg-map/contracts/entity-lineage/v2"

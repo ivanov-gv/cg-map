@@ -82,31 +82,6 @@
             },
             "labelPoint": {"$ref": "#/$defs/position"},
             "iconPoint": {"$ref": "#/$defs/position"},
-            "poiKind": {
-              "type": "string",
-              "enum": [
-                "agrarian", "alcohol", "archaeological_site", "art", "artwork", "atm", "attraction",
-                "baby_goods", "bag", "bakery", "bank", "bar", "bathroom_furnishing", "beauty",
-                "bed", "beverages", "bicycle", "bookmaker", "books", "boutique", "butcher",
-                "cafe", "camp_site", "car", "car_parts", "car_repair", "castle", "chemist",
-                "chocolate", "city_gate", "clinic", "clothes", "coffee", "computer", "confectionery",
-                "convenience", "copyshop", "cosmetics", "craft", "curtain", "deli", "department_store",
-                "doityourself", "drinking_water", "electronics", "estate_agent", "farm", "fast_food",
-                "fishing", "florist", "food", "fort", "fountain", "frozen_food", "fuel",
-                "funeral_directors", "furniture", "gallery", "garden_centre", "gift", "grave_yard",
-                "grocery", "guest_house", "hairdresser", "hardware", "health_food", "hifi",
-                "hospital", "hostel", "hotel", "houseware", "ice_cream", "interior_decoration",
-                "jewelry", "kiosk", "laundry", "leather", "lighthouse", "mall", "massage",
-                "medical_supply", "memorial", "mobile_phone", "monastery", "monument", "motorcycle",
-                "museum", "music", "music_school", "musical_instrument", "nutrition_supplements",
-                "optician", "outdoor", "paint", "pastry", "perfumery", "pet", "pet_grooming",
-                "pharmacy", "photo", "place_of_worship", "post_office", "pub", "radiotechnics",
-                "restaurant", "ruins", "seafood", "second_hand", "security", "sewing", "shoes",
-                "sports", "stationery", "supermarket", "tailor", "telecommunication", "theatre",
-                "ticket", "tobacco", "tower", "toys", "trade", "travel_agency", "truck_repair",
-                "tyres", "viewpoint", "wholesale", "wine", "yes"
-              ]
-            },
             "addr:streetEntityId": {
               "$ref": "https://github.com/ivanov-gv/cg-map/contracts/entity-lineage/v2#/$defs/entityId"
             },
@@ -130,9 +105,31 @@
           },
           "allOf": [
             {"$ref": "https://github.com/ivanov-gv/cg-map/contracts/entity-lineage/v2"},
+            {"$ref": "https://github.com/ivanov-gv/cg-map/contracts/poi-roles/v1#/$defs/roleFacts"},
             {
-              "if": {"properties": {"poiKind": {}}, "required": ["poiKind"]},
-              "then": {"required": ["iconPoint"], "properties": {"kind": {"const": "lake"}}}
+              "if": {
+                "anyOf": [
+                  {"required": ["amenity"]},
+                  {"required": ["shop"]},
+                  {"required": ["tourism"]},
+                  {"required": ["historic"]},
+                  {"required": ["craft"]},
+                  {"required": ["office"]},
+                  {"required": ["healthcare"]},
+                  {"required": ["man_made"]},
+                  {"required": ["iconPoint"]},
+                  {"required": ["phone"]},
+                  {"required": ["website"]},
+                  {"required": ["email"]},
+                  {"required": ["opening_hours"]},
+                  {"required": ["wheelchair"]},
+                  {"required": ["level"]},
+                  {"required": ["cuisine"]},
+                  {"required": ["wikidata"]},
+                  {"required": ["wikipedia"]}
+                ]
+              },
+              "then": {"properties": {"kind": {"const": "lake"}}}
             }
           ],
           "unevaluatedProperties": false

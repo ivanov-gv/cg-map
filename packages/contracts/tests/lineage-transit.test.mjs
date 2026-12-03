@@ -60,6 +60,24 @@ test('version-2 source collections adopt lineage and reject version 1', () => {
   }
 });
 
+test('version-2 source collections accept a legitimate null geometry', () => {
+  const collection = {
+    type: 'FeatureCollection',
+    entitySchemaVersion: 2,
+    features: [{
+      type: 'Feature',
+      geometry: null,
+      properties: {
+        entityId: 'way/87',
+        entityVersion: 1,
+        sourceMemberships: [{sourceEntityId: 'way/87', sourceEntityVersion: 1}]
+      }
+    }]
+  };
+
+  assert.equal(validateSourceEntities(collection), true, JSON.stringify(validateSourceEntities.errors));
+});
+
 test('version-2 stops allow optional name; require a non-whitespace character when present', () => {
   const cases = readJSON('fixtures/transit-stop-cases.json');
   for (const {name, collection} of cases.validCollections) {
