@@ -78,6 +78,9 @@ rather than on every part. For example, split road endpoints and rim heights rem
 Repeated IDs must use distinct nonnegative safe-integer `entityPart` values; missing or invalid keys, different owner
 documents or kinds, and conflicting geometry, facts or links for the same part are rejected. An identical repeat of a
 part is deduplicated. The serialized catalog contains no geometry, lineage or `entityPart` inside the part records.
+Settlement owners retain optional `wikidata` and `capital` strings and integer `admin_level`, including polygon-only
+settlements; absent source values remain absent. A linked `settlement-area` retains its identity and settlement link
+without copied settlement facts.
 
 For example, one split road is represented as one owner record with its common class and street link at the root and its
 different endpoint links by part:
