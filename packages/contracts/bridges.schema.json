@@ -1,0 +1,53 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/ivanov-gv/cg-map/contracts/bridges/v1",
+  "title": "Bridges v1",
+  "description": "Independently mapped or explicitly authored deck outlines. Decks are valid and do not overlap. Source road IDs are provenance, not a link.",
+  "type": "object",
+  "required": ["type", "entitySchemaVersion", "features"],
+  "properties": {
+    "type": {"const": "FeatureCollection"},
+    "entitySchemaVersion": {"const": 2},
+    "features": {
+      "type": "array",
+      "items": {"$ref": "#/$defs/feature"}
+    }
+  },
+  "$defs": {
+    "feature": {
+      "type": "object",
+      "required": ["type", "geometry", "properties"],
+      "properties": {
+        "type": {"const": "Feature"},
+        "geometry": {
+          "type": "object",
+          "required": ["type", "coordinates"],
+          "properties": {
+            "type": {"const": "Polygon"}
+          }
+        },
+        "properties": {
+          "type": "object",
+          "required": ["entityId", "entityVersion", "sourceMemberships", "kind", "method"],
+          "properties": {
+            "kind": {"const": "bridge"},
+            "entityPart": {"type": "integer", "minimum": 0},
+            "name": {"type": "string", "maxLength": 128},
+            "name:en": {"type": "string", "maxLength": 128},
+            "method": {"enum": ["osm", "traced"]},
+            "osmTag": {"enum": ["man_made=bridge"]},
+            "sourceRoadIds": {
+              "type": "array",
+              "items": {"type": "string", "pattern": "^(way|relation)/[1-9][0-9]*$"},
+              "maxItems": 64,
+              "uniqueItems": true
+            }
+          },
+          "allOf": [
+            {"$ref": "https://github.com/ivanov-gv/cg-map/contracts/entity-lineage/v2"}
+          ]
+        }
+      }
+    }
+  }
+}

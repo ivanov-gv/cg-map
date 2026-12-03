@@ -1,0 +1,98 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/ivanov-gv/cg-map/contracts/places/v2",
+  "title": "Places v2",
+  "description": "Independent POIs with authoritative geometry. Stand-alone POIs and POIs inside another object, with the owner-set buildingEntityId link and an optional visibilityOverride. Same-object building/summit/waterbody POI facts remain on that object.",
+  "type": "object",
+  "required": ["type", "entitySchemaVersion", "features"],
+  "properties": {
+    "type": {"const": "FeatureCollection"},
+    "entitySchemaVersion": {"const": 2},
+    "features": {
+      "type": "array",
+      "items": {"$ref": "#/$defs/feature"}
+    }
+  },
+  "$defs": {
+    "feature": {
+      "type": "object",
+      "required": ["type", "geometry", "properties"],
+      "properties": {
+        "type": {"const": "Feature"},
+        "geometry": {
+          "type": "object",
+          "required": ["type", "coordinates"],
+          "properties": {
+            "type": {"const": "Point"},
+            "coordinates": {
+              "type": "array",
+              "prefixItems": [
+                {"type": "number", "minimum": 17.8, "maximum": 21},
+                {"type": "number", "minimum": 41.3, "maximum": 44.1}
+              ],
+              "minItems": 2,
+              "maxItems": 2
+            }
+          }
+        },
+        "properties": {
+          "type": "object",
+          "required": ["entityId", "entityVersion", "sourceMemberships", "kind", "name"],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": [
+                "agrarian", "alcohol", "archaeological_site", "art", "artwork", "atm", "attraction",
+                "baby_goods", "bag", "bakery", "bank", "bar", "bathroom_furnishing", "beauty",
+                "bed", "beverages", "bicycle", "bookmaker", "books", "boutique", "butcher",
+                "cafe", "camp_site", "car", "car_parts", "car_repair", "castle", "chemist",
+                "chocolate", "city_gate", "clinic", "clothes", "coffee", "computer", "confectionery",
+                "convenience", "copyshop", "cosmetics", "craft", "curtain", "deli", "department_store",
+                "doityourself", "drinking_water", "electronics", "estate_agent", "farm", "fast_food",
+                "fishing", "florist", "food", "fort", "fountain", "frozen_food", "fuel",
+                "funeral_directors", "furniture", "gallery", "garden_centre", "gift", "grave_yard",
+                "grocery", "guest_house", "hairdresser", "hardware", "health_food", "hifi",
+                "hospital", "hostel", "hotel", "houseware", "ice_cream", "interior_decoration",
+                "jewelry", "kiosk", "laundry", "leather", "lighthouse", "mall", "massage",
+                "medical_supply", "memorial", "mobile_phone", "monastery", "monument", "motorcycle",
+                "museum", "music", "music_school", "musical_instrument", "nutrition_supplements",
+                "optician", "outdoor", "paint", "pastry", "perfumery", "pet", "pet_grooming",
+                "pharmacy", "photo", "place_of_worship", "post_office", "pub", "radiotechnics",
+                "restaurant", "ruins", "seafood", "second_hand", "security", "sewing", "shoes",
+                "sports", "stationery", "supermarket", "tailor", "telecommunication", "theatre",
+                "ticket", "tobacco", "tower", "toys", "trade", "travel_agency", "truck_repair",
+                "tyres", "viewpoint", "wholesale", "wine", "yes"
+              ]
+            },
+            "entityPart": {"type": "integer", "minimum": 0},
+            "name": {"type": "string", "minLength": 1, "maxLength": 120},
+            "name:en": {"type": "string", "maxLength": 120},
+            "name:sr-Latn": {"type": "string", "maxLength": 120},
+            "addr:housenumber": {"type": "string", "maxLength": 128},
+            "phone": {"type": "string", "maxLength": 64},
+            "website": {"type": "string", "maxLength": 512},
+            "email": {"type": "string", "maxLength": 128},
+            "opening_hours": {"type": "string", "maxLength": 256},
+            "wheelchair": {"enum": ["yes", "limited", "no", "designated"]},
+            "level": {"type": "string", "maxLength": 16},
+            "cuisine": {"type": "string", "maxLength": 128},
+            "wikidata": {"type": "string", "maxLength": 64},
+            "wikipedia": {"type": "string", "maxLength": 128},
+            "buildingEntityId": {
+              "type": "string",
+              "pattern": "^((node|way|relation)/[1-9][0-9]*|local:[0-9a-f-]{36})$"
+            },
+            "addr:streetEntityId": {
+              "type": "string",
+              "pattern": "^((node|way|relation)/[1-9][0-9]*|local:[0-9a-f-]{36})$"
+            },
+            "visibilityOverride": {"type": "integer", "minimum": 1, "maximum": 5}
+          },
+          "allOf": [
+            {"$ref": "https://github.com/ivanov-gv/cg-map/contracts/entity-lineage/v2"}
+          ]
+        }
+      }
+    }
+  }
+}

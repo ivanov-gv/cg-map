@@ -1,0 +1,153 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/ivanov-gv/cg-map/contracts/green-areas/v1",
+  "title": "Green areas and shades v1",
+  "description": "Green areas, protected areas and explicit shades. A shade is a MultiPolygon inside one green area, at most one per area, optional. No blanket green-area non-overlap, and no water comparison. Shade ownership and cardinality are checked.",
+  "type": "object",
+  "required": ["type", "entitySchemaVersion", "features"],
+  "properties": {
+    "type": {"const": "FeatureCollection"},
+    "entitySchemaVersion": {"const": 2},
+    "features": {
+      "type": "array",
+      "items": {"$ref": "#/$defs/feature"}
+    }
+  },
+  "$defs": {
+    "feature": {
+      "type": "object",
+      "required": ["type", "geometry", "properties"],
+      "properties": {
+        "type": {"const": "Feature"},
+        "geometry": {
+          "type": "object",
+          "required": ["type", "coordinates"],
+          "properties": {
+            "type": {"enum": ["Polygon", "MultiPolygon"]}
+          }
+        },
+        "properties": {
+          "type": "object",
+          "required": ["entityId", "entityVersion", "sourceMemberships", "kind"],
+          "properties": {
+            "kind": {
+              "enum": [
+                "park",
+                "garden",
+                "woods",
+                "meadow",
+                "grass",
+                "scrub",
+                "sports",
+                "cemetery",
+                "playground",
+                "shade",
+                "protected-area"
+              ]
+            },
+            "entityPart": {"type": "integer", "minimum": 0},
+            "name": {"type": "string", "maxLength": 120},
+            "name:en": {"type": "string", "maxLength": 120},
+            "name:sr-Latn": {"type": "string", "maxLength": 120},
+            "destination": {"type": "boolean"},
+            "greenAreaEntityId": {
+              "type": "string",
+              "pattern": "^((node|way|relation)/[1-9][0-9]*|local:[0-9a-f-]{36})$"
+            },
+            "labelLine": {
+              "type": "object",
+              "required": ["type", "coordinates"],
+              "properties": {
+                "type": {"const": "MultiLineString"},
+                "coordinates": {
+                  "type": "array",
+                  "items": {
+                    "type": "array",
+                    "items": {
+                      "type": "array",
+                      "prefixItems": [
+                        {"type": "number", "minimum": 17.8, "maximum": 21},
+                        {"type": "number", "minimum": 41.3, "maximum": 44.1}
+                      ],
+                      "minItems": 2,
+                      "maxItems": 2
+                    },
+                    "minItems": 2
+                  }
+                }
+              }
+            },
+            "poiKind": {
+              "type": "string",
+              "enum": [
+                "agrarian", "alcohol", "archaeological_site", "art", "artwork", "atm", "attraction",
+                "baby_goods", "bag", "bakery", "bank", "bar", "bathroom_furnishing", "beauty",
+                "bed", "beverages", "bicycle", "bookmaker", "books", "boutique", "butcher",
+                "cafe", "camp_site", "car", "car_parts", "car_repair", "castle", "chemist",
+                "chocolate", "city_gate", "clinic", "clothes", "coffee", "computer", "confectionery",
+                "convenience", "copyshop", "cosmetics", "craft", "curtain", "deli", "department_store",
+                "doityourself", "drinking_water", "electronics", "estate_agent", "farm", "fast_food",
+                "fishing", "florist", "food", "fort", "fountain", "frozen_food", "fuel",
+                "funeral_directors", "furniture", "gallery", "garden_centre", "gift", "grave_yard",
+                "grocery", "guest_house", "hairdresser", "hardware", "health_food", "hifi",
+                "hospital", "hostel", "hotel", "houseware", "ice_cream", "interior_decoration",
+                "jewelry", "kiosk", "laundry", "leather", "lighthouse", "mall", "massage",
+                "medical_supply", "memorial", "mobile_phone", "monastery", "monument", "motorcycle",
+                "museum", "music", "music_school", "musical_instrument", "nutrition_supplements",
+                "optician", "outdoor", "paint", "pastry", "perfumery", "pet", "pet_grooming",
+                "pharmacy", "photo", "place_of_worship", "post_office", "pub", "radiotechnics",
+                "restaurant", "ruins", "seafood", "second_hand", "security", "sewing", "shoes",
+                "sports", "stationery", "supermarket", "tailor", "telecommunication", "theatre",
+                "ticket", "tobacco", "tower", "toys", "trade", "travel_agency", "truck_repair",
+                "tyres", "viewpoint", "wholesale", "wine", "yes"
+              ]
+            },
+            "addr:streetEntityId": {
+              "type": "string",
+              "pattern": "^((node|way|relation)/[1-9][0-9]*|local:[0-9a-f-]{36})$"
+            },
+            "addr:housenumber": {"type": "string", "maxLength": 128},
+            "phone": {"type": "string", "maxLength": 64},
+            "website": {"type": "string", "maxLength": 512},
+            "email": {"type": "string", "maxLength": 128},
+            "opening_hours": {"type": "string", "maxLength": 256},
+            "wheelchair": {"enum": ["yes", "limited", "no", "designated"]},
+            "level": {"type": "string", "maxLength": 16},
+            "cuisine": {"type": "string", "maxLength": 128},
+            "wikidata": {"type": "string", "maxLength": 64},
+            "wikipedia": {"type": "string", "maxLength": 128},
+            "visibilityOverride": {"type": "integer", "minimum": 1, "maximum": 5},
+            "osmTag": {"type": "string", "maxLength": 64}
+          },
+          "allOf": [
+            {"$ref": "https://github.com/ivanov-gv/cg-map/contracts/entity-lineage/v2"},
+            {
+              "if": {"properties": {"kind": {"const": "protected-area"}}, "required": ["kind"]},
+              "then": {"required": ["osmTag"]}
+            },
+            {
+              "if": {"properties": {"kind": {"enum": ["park", "garden", "woods", "meadow", "grass", "scrub", "sports", "cemetery", "playground"]}}, "required": ["kind"]},
+              "then": {
+                "properties": {
+                  "destination": {"type": "boolean"},
+                  "labelLine": {"type": "object"}
+                }
+              }
+            },
+            {
+              "if": {"properties": {"kind": {"const": "shade"}}, "required": ["kind"]},
+              "then": {
+                "required": ["greenAreaEntityId"],
+                "properties": {
+                  "greenAreaEntityId": {
+                    "pattern": "^((node|way|relation)/[1-9][0-9]*|local:[0-9a-f-]{36})$"
+                  }
+                }
+              }
+            }
+          ]
+        }
+      }
+    }
+  }
+}

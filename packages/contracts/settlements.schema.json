@@ -1,0 +1,75 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/ivanov-gv/cg-map/contracts/settlements/v1",
+  "title": "Settlements v1",
+  "description": "Settlement points and optional areas. A point owns population, name, place and source; only an area carries the required settlementEntityId, and a settlement has at most one area. An area shows the linked settlement's name.",
+  "type": "object",
+  "required": ["type", "entitySchemaVersion", "features"],
+  "properties": {
+    "type": {"const": "FeatureCollection"},
+    "entitySchemaVersion": {"const": 2},
+    "features": {
+      "type": "array",
+      "items": {"$ref": "#/$defs/feature"}
+    }
+  },
+  "$defs": {
+    "feature": {
+      "type": "object",
+      "required": ["type", "geometry", "properties"],
+      "properties": {
+        "type": {"const": "Feature"},
+        "geometry": {
+          "type": "object",
+          "required": ["type", "coordinates"],
+          "properties": {
+            "type": {"enum": ["Point", "Polygon", "MultiPolygon"]}
+          }
+        },
+        "properties": {
+          "type": "object",
+          "required": ["entityId", "entityVersion", "sourceMemberships", "kind"],
+          "properties": {
+            "kind": {"enum": ["settlement", "settlement-area"]},
+            "entityPart": {"type": "integer", "minimum": 0},
+            "name": {"type": "string", "maxLength": 120},
+            "name:en": {"type": "string", "maxLength": 120},
+            "place": {"enum": ["city", "town", "village", "hamlet", "suburb", "quarter", "neighbourhood"]},
+            "population": {"type": "integer", "minimum": 0},
+            "source": {"type": "string", "maxLength": 64},
+            "settlementEntityId": {
+              "type": "string",
+              "pattern": "^((node|way|relation)/[1-9][0-9]*|local:[0-9a-f-]{36})$"
+            }
+          },
+          "allOf": [
+            {"$ref": "https://github.com/ivanov-gv/cg-map/contracts/entity-lineage/v2"},
+            {
+              "if": {"properties": {"kind": {"const": "settlement"}}, "required": ["kind"]},
+              "then": {
+                "required": ["name", "place", "source", "population"],
+                "properties": {
+                  "name": {"maxLength": 120},
+                  "place": {"enum": ["city", "town", "village", "hamlet", "suburb", "quarter", "neighbourhood"]},
+                  "source": {"maxLength": 64},
+                  "population": {"type": "integer", "minimum": 0}
+                }
+              }
+            },
+            {
+              "if": {"properties": {"kind": {"const": "settlement-area"}}, "required": ["kind"]},
+              "then": {
+                "required": ["settlementEntityId"],
+                "properties": {
+                  "settlementEntityId": {
+                    "pattern": "^((node|way|relation)/[1-9][0-9]*|local:[0-9a-f-]{36})$"
+                  }
+                }
+              }
+            }
+          ]
+        }
+      }
+    }
+  }
+}
