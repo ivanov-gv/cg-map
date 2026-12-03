@@ -9,6 +9,7 @@ from typing import Any
 
 from shapely.geometry import LinearRing, Point, Polygon, box, shape
 from shapely.geometry.base import BaseGeometry
+from shapely.ops import unary_union
 from shapely.prepared import prep
 from shapely.strtree import STRtree
 from shapely.validation import explain_validity
@@ -221,8 +222,9 @@ def _validate_administrative(features, filename, violations):
 
 
 def _validate_surface(features, collection, filename, violations):
-    """Check surface area separation and containment in its declared rectangle."""
+    """Check surface separation and coverage against its declared rectangle."""
     coverage_extent = collection.get('coverageExtent')
+    coverage_rectangle = None
     if coverage_extent is None:
         _add_violation(
             violations,
@@ -232,9 +234,9 @@ def _validate_surface(features, collection, filename, violations):
             'The surface collection has no declared coverageExtent rectangle.',
         )
     else:
-        extent = box(*coverage_extent)
+        coverage_rectangle = box(*coverage_extent)
         for feature in features:
-            if feature.is_valid and not extent.covers(feature.geometry):
+            if feature.is_valid and not coverage_rectangle.covers(feature.geometry):
                 _add_violation(
                     violations,
                     filename,
@@ -255,6 +257,16 @@ def _validate_surface(features, collection, filename, violations):
         feature for feature in surface_geometries
         if feature.geometry.geom_type in POLYGON_GEOMETRY_TYPES
     ]
+    if coverage_rectangle is not None:
+        physical_surface = unary_union([feature.geometry for feature in areas])
+        if not physical_surface.covers(coverage_rectangle):
+            _add_violation(
+                violations,
+                filename,
+                '',
+                'uncovered_coverage',
+                'Surface areas do not fully cover their declared coverageExtent rectangle.',
+            )
     _report_overlaps(
         areas,
         filename,
