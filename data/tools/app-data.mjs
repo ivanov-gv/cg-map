@@ -3,6 +3,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {createHash} from 'node:crypto';
+import {compileCanonicalAppData} from './canonical-app-data.mjs';
+import {readCanonicalBundle} from './editor-bundle.mjs';
+import {assertDirectoriesDoNotOverlap, replaceDirectory} from './staged-directory.mjs';
+import {validateCanonicalMapCatalog} from './validate-pending-data.mjs';
 
 // This tool lives in data/tools/ in the repository and in the package root's tools/ once published. In both layouts
 // its parent holds artifacts/, sources/ and imagery/, so callers can pass another root without copying the tool.
@@ -21,10 +25,16 @@ export function readVerifiedRelease(dataRoot = localDataRoot) {
   return {release, archiveBytes};
 }
 
-// Copies the verified map data the shared runtime reads at startup into data/ of an artifact. A consumer passes its own
-// contract path because the published data package does not contain workspace contracts.
+// Copies verified data into an artifact; legacy mode requires the consumer's visibility contract path, while canonical
+// mode requires the source bundle and its caller-owned contracts directory.
 export function copyMapData(outputDirectory, options = {}) {
-  const {dataRoot = localDataRoot, contractPath} = options;
+  const {mode = 'legacy', dataRoot = localDataRoot, contractPath} = options;
+  if (mode === 'canonical-v6') {
+    return copyCanonicalMapData(outputDirectory, options);
+  }
+  if (mode !== 'legacy') {
+    throw new Error(`copyMapData: unsupported mode ${mode}`);
+  }
   if (!contractPath)
     throw new Error('copyMapData: a contractPath is required; the published data package does not contain contracts');
   const root = path.resolve(dataRoot);
@@ -40,5 +50,37 @@ export function copyMapData(outputDirectory, options = {}) {
   fs.cpSync(path.join(root, 'imagery/podgorica'), path.join(dataDirectory, 'satellite'), {
     recursive: true,
     filter: source => !source.endsWith('.md')
+  });
+}
+
+// Packages a validated canonical catalog beside the unchanged reviewed archive and local imagery.
+function copyCanonicalMapData(outputDirectory, options) {
+  const {dataRoot = localDataRoot, canonicalSourceDirectory, contractsDirectory} = options;
+  if (!canonicalSourceDirectory) {
+    throw new Error('copyMapData: canonicalSourceDirectory is required in canonical-v6 mode');
+  }
+  if (!contractsDirectory) {
+    throw new Error('copyMapData: contractsDirectory is required in canonical-v6 mode');
+  }
+
+  const resolvedDataRoot = path.resolve(dataRoot);
+  const dataDirectory = path.join(outputDirectory, 'data');
+  assertDirectoriesDoNotOverlap(canonicalSourceDirectory, dataDirectory, 'Canonical app data');
+  assertDirectoriesDoNotOverlap(resolvedDataRoot, dataDirectory, 'Canonical app data');
+
+  const {documents} = readCanonicalBundle(canonicalSourceDirectory, contractsDirectory);
+  const {release, archiveBytes} = readVerifiedRelease(resolvedDataRoot);
+  const compiledData = compileCanonicalAppData(documents);
+  const catalog = {version: 1, ...compiledData};
+  validateCanonicalMapCatalog(catalog, {contractsDirectory});
+
+  replaceDirectory(dataDirectory, stagedDirectory => {
+    fs.writeFileSync(path.join(stagedDirectory, release.archive.file), archiveBytes);
+    fs.writeFileSync(path.join(stagedDirectory, 'map.json'), JSON.stringify({archive: release.archive.file}));
+    fs.writeFileSync(path.join(stagedDirectory, 'map-catalog.json'), JSON.stringify(catalog));
+    fs.cpSync(path.join(resolvedDataRoot, 'imagery/podgorica'), path.join(stagedDirectory, 'satellite'), {
+      recursive: true,
+      filter: source => !source.endsWith('.md')
+    });
   });
 }
