@@ -55,4 +55,14 @@ test('npm pack ships every declared data tool and its local imports', () => {
   }
   const packedTools = [...packed].filter(entry => /^tools\/[\w.-]+\.mjs$/.test(entry)).sort();
   assert.deepEqual(packedTools, required.map(toolName => `tools/${toolName}`), 'npm pack must ship only listed tools');
+
+  for (const filename of [
+    'tools/canonical_geometry.py',
+    'tools/contour_geometry.py',
+    'tools/requirements.txt'
+  ]) {
+    assert.ok(fs.existsSync(path.join(dataRoot, filename)), `${filename} must exist for Python validation`);
+    assert.ok(manifest.files.includes(filename), `data/package.json files must include ${filename}`);
+    assert.ok(packed.has(filename), `npm pack must include ${filename}`);
+  }
 });

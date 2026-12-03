@@ -13,6 +13,13 @@ from pathlib import Path
 
 import numpy as np
 
+# The terrain tests load this module by path, so add the shared tools directory explicitly.
+TOOLS_DIRECTORY = Path(__file__).resolve().parents[1]
+if str(TOOLS_DIRECTORY) not in sys.path:
+    sys.path.insert(0, str(TOOLS_DIRECTORY))
+
+from contour_geometry import contour_crossing_pairs, segments_cross
+
 CONTOUR_INTERVAL_METRES = 20
 INDEX_INTERVAL_METRES = 100
 FLAT_SLOPE_DEGREES = 3.0
@@ -293,86 +300,6 @@ def contour_paths_from_grid(heights, longitudes, latitudes, levels):
                 ]
                 for path in _cell_contour_paths(corners, level):
                     yield {'level': level, 'path': path}
-
-
-def _orientation(first, second, third):
-    return (second[0] - first[0]) * (third[1] - first[1]) - (
-        second[1] - first[1]
-    ) * (third[0] - first[0])
-
-
-def _on_segment(first, second, point):
-    return (
-        min(first[0], second[0]) <= point[0] <= max(first[0], second[0])
-        and min(first[1], second[1]) <= point[1] <= max(first[1], second[1])
-    )
-
-
-def _collinear_overlap(first, second, third, fourth):
-    points = [first, second, third, fourth]
-    if any(_orientation(first, second, point) != 0 for point in points[2:]):
-        return False
-    return any(_on_segment(first, second, point) for point in points[2:]) or any(
-        _on_segment(third, fourth, point) for point in points[:2]
-    )
-
-
-def segments_cross(first, second, third, fourth):
-    """Return whether two line segments cross or share a positive-length overlap."""
-    turns = [
-        _orientation(first, second, third),
-        _orientation(first, second, fourth),
-        _orientation(third, fourth, first),
-        _orientation(third, fourth, second),
-    ]
-    if turns[0] * turns[1] < 0 and turns[2] * turns[3] < 0:
-        return True
-    return all(turn == 0 for turn in turns) and _collinear_overlap(
-        first, second, third, fourth
-    )
-
-
-def contour_crossing_pairs(segments):
-    """Find pairs of different-height contours that cross, using a uniform grid index."""
-    if not segments:
-        return []
-    coordinates = [segment['path'] for segment in segments]
-    all_points = [point for path in coordinates for point in path]
-    span_x = max(point[0] for point in all_points) - min(point[0] for point in all_points)
-    span_y = max(point[1] for point in all_points) - min(point[1] for point in all_points)
-    bucket_size = max(span_x, span_y, 1e-9) / 128
-    origin_x = min(point[0] for point in all_points)
-    origin_y = min(point[1] for point in all_points)
-
-    def bucket_ids(path):
-        ranges = []
-        for axis in (0, 1):
-            origin = origin_x if axis == 0 else origin_y
-            low = int((min(point[axis] for point in path) - origin) / bucket_size)
-            high = int((max(point[axis] for point in path) - origin) / bucket_size)
-            ranges.append(range(low, high + 1))
-        return [(x, y) for x in ranges[0] for y in ranges[1]]
-
-    buckets = {}
-    for index, segment in enumerate(segments):
-        for bucket in bucket_ids(segment['path']):
-            buckets.setdefault(bucket, []).append(index)
-
-    crossings = []
-    compared = set()
-    for indices in buckets.values():
-        for position, first_index in enumerate(indices):
-            for second_index in indices[position + 1:]:
-                pair = (min(first_index, second_index), max(first_index, second_index))
-                if pair in compared:
-                    continue
-                compared.add(pair)
-                first, second = segments[first_index], segments[second_index]
-                if first['level'] == second['level']:
-                    continue
-                if segments_cross(*first['path'], *second['path']):
-                    crossings.append((first, second))
-    return crossings
 
 
 def assert_contours_do_not_cross(segments):

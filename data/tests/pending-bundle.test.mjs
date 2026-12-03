@@ -15,7 +15,7 @@ import {
 } from '../tools/validate-pending-data.mjs';
 
 const repositoryRoot = fileURLToPath(new URL('../..', import.meta.url));
-const contractsDirectory = path.join(repositoryRoot, 'packages/contracts');
+const contractsDirectory = process.env.MAP_CONTRACTS_DIRECTORY ?? path.join(repositoryRoot, 'packages/contracts');
 const fixtureDirectory = path.join(repositoryRoot, 'data/tests/fixtures/pending-v6');
 const ledgerFilename = 'editor-corrections.json';
 
@@ -26,6 +26,13 @@ function pendingDirectory(t) {
   t.after(() => fs.rmSync(temporaryRoot, {recursive: true, force: true}));
   const directory = path.join(temporaryRoot, 'pending');
   fs.cpSync(fixtureDirectory, directory, {recursive: true});
+  return directory;
+}
+
+function contractsDirectoryCopy(t) {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'cg-map-contracts-'));
+  t.after(() => fs.rmSync(directory, {recursive: true, force: true}));
+  fs.cpSync(contractsDirectory, directory, {recursive: true});
   return directory;
 }
 
@@ -116,9 +123,285 @@ function assertContractSchemaFailure(name, validate, expectedError) {
   assert.throws(validate, expectedPattern, name);
 }
 
-test('a tiny pending-v6 bundle passes the published lineage and transit schemas', t => {
+test('a complete pending-v6 bundle passes its canonical schemas and transit checks', t => {
   const directory = pendingDirectory(t);
   assert.deepEqual(validatePendingBundle(directory, {contractsDirectory}), {stops: 2});
+});
+
+test('bundle schema, manifest and v6 rules must register the same canonical files', t => {
+  const directory = pendingDirectory(t);
+  const mismatchedContracts = contractsDirectoryCopy(t);
+  const editorLayersPath = path.join(mismatchedContracts, 'editor-layers.json');
+  const editorLayers = JSON.parse(fs.readFileSync(editorLayersPath, 'utf8'));
+  delete editorLayers.bundleRules['6'].layers['bridges.geojson'];
+  fs.writeFileSync(editorLayersPath, `${JSON.stringify(editorLayers, null, 2)}\n`);
+
+  assert.throws(
+    () => validatePendingBundle(directory, {contractsDirectory: mismatchedContracts}),
+    /editor-layers\.json bundleRules\["6"\]: canonical v6 filename mismatch/
+  );
+});
+
+test('pending bundle validation requires every canonical document', t => {
+  const directory = pendingDirectory(t);
+  fs.rmSync(path.join(directory, 'bridges.geojson'));
+
+  assert.throws(
+    () => validatePendingBundle(directory, {contractsDirectory}),
+    /missing canonical document bridges\.geojson/
+  );
+});
+
+test('each canonical filename selects its own schema and rejects cached properties', t => {
+  const directory = pendingDirectory(t);
+  const administrative = readDocument(directory, 'administrative.geojson');
+  administrative.features[0].properties.cachedCountryName = 'Montenegro';
+  writeDocument(directory, 'administrative.geojson', administrative);
+
+  assert.throws(
+    () => validatePendingBundle(directory, {contractsDirectory}),
+    /additional|unevaluated.*properties/i
+  );
+});
+
+test('canonical boundary kinds stay with their owning documents', t => {
+  const directory = pendingDirectory(t);
+  const administrative = readDocument(directory, 'administrative.geojson');
+  administrative.features[0].properties.kind = 'sea';
+  writeDocument(directory, 'administrative.geojson', administrative);
+  assert.throws(() => validatePendingBundle(directory, {contractsDirectory}), /allowed values/);
+
+  administrative.features[0].properties.kind = 'country';
+  writeDocument(directory, 'administrative.geojson', administrative);
+  const surface = readDocument(directory, 'surface.geojson');
+  surface.features[0].properties.kind = 'country';
+  writeDocument(directory, 'surface.geojson', surface);
+  assert.throws(() => validatePendingBundle(directory, {contractsDirectory}), /allowed values/);
+});
+
+test('road feature roles reject geometry owned by another kind', t => {
+  const invalidRoles = [
+    {kind: 'street', geometry: {type: 'Point', coordinates: [19.25, 42.43]}, properties: {name: 'Wrong point'}},
+    {
+      kind: 'junction',
+      geometry: {type: 'LineString', coordinates: [[19.25, 42.43], [19.26, 42.44]]},
+      properties: {level: 0, junctionKind: 'crossing'}
+    },
+    {kind: 'residential', geometry: {type: 'Point', coordinates: [19.25, 42.43]}, properties: {}},
+    {
+      kind: 'restriction',
+      geometry: {type: 'Point', coordinates: [19.255, 42.435]},
+      properties: {
+        restriction: 'no_left_turn',
+        from: 'way/501',
+        to: 'way/502',
+        viaNodes: ['node/502']
+      }
+    }
+  ];
+
+  for (const [index, invalidRole] of invalidRoles.entries()) {
+    const directory = pendingDirectory(t);
+    const roads = readDocument(directory, 'roads.geojson');
+    const entityId = invalidRole.kind === 'street'
+      ? `way/90${index}`
+      : invalidRole.kind === 'restriction' ? `relation/90${index}` : `node/90${index}`;
+    roads.features.push({
+      type: 'Feature',
+      geometry: invalidRole.geometry,
+      properties: {
+        entityId,
+        entityVersion: 1,
+        sourceMemberships: [{sourceEntityId: entityId, sourceEntityVersion: 1}],
+        kind: invalidRole.kind,
+        ...invalidRole.properties
+      }
+    });
+    writeDocument(directory, 'roads.geojson', roads);
+
+    assert.throws(
+      () => validatePendingBundle(directory, {contractsDirectory}),
+      /geometry/,
+      invalidRole.kind
+    );
+  }
+});
+
+test('road junction facts cannot be stored on a road feature', t => {
+  const directory = pendingDirectory(t);
+  const roads = readDocument(directory, 'roads.geojson');
+  roads.features.push({
+    type: 'Feature',
+    geometry: {type: 'LineString', coordinates: [[19.25, 42.43], [19.26, 42.44]]},
+    properties: {
+      entityId: 'way/901',
+      entityVersion: 1,
+      sourceMemberships: [{sourceEntityId: 'way/901', sourceEntityVersion: 1}],
+      kind: 'residential',
+      level: 0,
+      junctionKind: 'crossing'
+    }
+  });
+  writeDocument(directory, 'roads.geojson', roads);
+
+  assert.throws(
+    () => validatePendingBundle(directory, {contractsDirectory}),
+    /kind residential does not own this fact/
+  );
+});
+
+test('geometryless street and restriction records validate through the full bundle', t => {
+  const directory = pendingDirectory(t);
+  const roads = JSON.parse(fs.readFileSync(
+    path.join(repositoryRoot, 'data/tests/fixtures/pending-v6-road-graph.geojson'),
+    'utf8'
+  ));
+  writeDocument(directory, 'roads.geojson', roads);
+
+  const places = readDocument(directory, 'places.geojson');
+  places.features[0].properties['addr:streetEntityId'] = 'derived:fixture-street';
+  writeDocument(directory, 'places.geojson', places);
+
+  assert.deepEqual(validatePendingBundle(directory, {contractsDirectory}), {stops: 2});
+
+  const firstRoad = roads.features.find(feature => feature.properties.entityId === 'way/501');
+  firstRoad.properties.streetEntityId = 'way/999';
+  writeDocument(directory, 'roads.geojson', roads);
+  assert.throws(
+    () => validatePendingBundle(directory, {contractsDirectory}),
+    /unresolved_street/
+  );
+});
+
+test('cross-file references resolve to the right owner kind without geometry joins', t => {
+  const directory = pendingDirectory(t);
+  assert.doesNotThrow(() => validatePendingBundle(directory, {contractsDirectory}));
+
+  const buildings = readDocument(directory, 'buildings.geojson');
+  const building = buildings.features[0];
+  buildings.features.push({
+    type: 'Feature',
+    geometry: {type: 'Point', coordinates: [19.26, 42.441]},
+    properties: {
+      entityId: 'node/301',
+      entityVersion: 1,
+      sourceMemberships: [{sourceEntityId: 'node/301', sourceEntityVersion: 1}],
+      kind: 'entrance',
+      entrance: 'main',
+      buildingEntityId: building.properties.entityId
+    }
+  });
+  writeDocument(directory, 'buildings.geojson', buildings);
+
+  const places = readDocument(directory, 'places.geojson');
+  places.features[0].properties.buildingEntityId = 'node/301';
+  writeDocument(directory, 'places.geojson', places);
+  assert.throws(
+    () => validatePendingBundle(directory, {contractsDirectory}),
+    /unsupported kind/
+  );
+});
+
+test('cross-file references reject target IDs with ambiguous kinds', t => {
+  const directory = pendingDirectory(t);
+  const buildings = readDocument(directory, 'buildings.geojson');
+  const building = buildings.features[0];
+  building.properties.entityPart = 0;
+  buildings.features.push({
+    type: 'Feature',
+    geometry: {type: 'Point', coordinates: [19.26, 42.441]},
+    properties: {
+      entityId: building.properties.entityId,
+      entityVersion: building.properties.entityVersion,
+      entityPart: 1,
+      sourceMemberships: structuredClone(building.properties.sourceMemberships),
+      kind: 'entrance',
+      entrance: 'main',
+      buildingEntityId: building.properties.entityId
+    }
+  });
+  writeDocument(directory, 'buildings.geojson', buildings);
+
+  assert.throws(
+    () => validatePendingBundle(directory, {contractsDirectory}),
+    /ambiguous/
+  );
+});
+
+test('one canonical entity ID cannot be owned by two bundle files', t => {
+  const directory = pendingDirectory(t);
+  const greenAreas = readDocument(directory, 'green-areas.geojson');
+  greenAreas.features.push({
+    type: 'Feature',
+    geometry: {
+      type: 'Polygon',
+      coordinates: [[[19.27, 42.43], [19.271, 42.43], [19.271, 42.431], [19.27, 42.431], [19.27, 42.43]]]
+    },
+    properties: {
+      entityId: 'way/300',
+      entityVersion: 1,
+      sourceMemberships: [{sourceEntityId: 'way/300', sourceEntityVersion: 1}],
+      kind: 'park'
+    }
+  });
+  writeDocument(directory, 'green-areas.geojson', greenAreas);
+
+  assert.throws(
+    () => validatePendingBundle(directory, {contractsDirectory}),
+    /canonical entityId way\/300 is owned by multiple files/
+  );
+});
+
+test('green areas may overlap water and canyon rims need no river reference', t => {
+  const directory = pendingDirectory(t);
+  const rims = readDocument(directory, 'canyon-rims.geojson');
+  rims.features.push({
+    type: 'Feature',
+    geometry: {type: 'LineString', coordinates: [[19.251, 42.431], [19.252, 42.432]]},
+    properties: {
+      entityId: 'way/401',
+      entityVersion: 1,
+      sourceMemberships: [{sourceEntityId: 'way/401', sourceEntityVersion: 1}],
+      kind: 'canyon-rim',
+      method: 'editor-drawn'
+    }
+  });
+  writeDocument(directory, 'canyon-rims.geojson', rims);
+
+  assert.doesNotThrow(() => validatePendingBundle(directory, {contractsDirectory}));
+});
+
+test('local surface coverage and building ownership geometry are validated', t => {
+  const directory = pendingDirectory(t);
+  const surface = readDocument(directory, 'surface.geojson');
+  surface.coverageExtent = [19.25, 42.43, 19.28, 42.45];
+  writeDocument(directory, 'surface.geojson', surface);
+  assert.throws(
+    () => validatePendingBundle(directory, {contractsDirectory}),
+    /uncovered_coverage/
+  );
+
+  surface.coverageExtent = [19.25, 42.43, 19.27, 42.45];
+  writeDocument(directory, 'surface.geojson', surface);
+  const buildings = readDocument(directory, 'buildings.geojson');
+  const building = buildings.features[0];
+  buildings.features.push({
+    type: 'Feature',
+    geometry: {type: 'Point', coordinates: [19.261, 42.441]},
+    properties: {
+      entityId: 'node/302',
+      entityVersion: 1,
+      sourceMemberships: [{sourceEntityId: 'node/302', sourceEntityVersion: 1}],
+      kind: 'entrance',
+      entrance: 'main',
+      buildingEntityId: building.properties.entityId
+    }
+  });
+  writeDocument(directory, 'buildings.geojson', buildings);
+  assert.throws(
+    () => validatePendingBundle(directory, {contractsDirectory}),
+    /entrance_not_on_boundary/
+  );
 });
 
 test('changeset timestamps require valid RFC 3339 dates, times and timezones', t => {
@@ -503,7 +786,9 @@ test('replay restores an upstream-deleted edit and keeps local deletions deleted
 test('editing one part of a split source entity updates the shared version without touching other parts', t => {
   const directory = pendingDirectory(t);
   const sourceMemberships = [{sourceEntityId: 'way/700', sourceEntityVersion: 1}];
-  const baseProperties = {entityId: 'way/700', entityVersion: 1, sourceMemberships, kind: 'rail'};
+  const baseProperties = {
+    entityId: 'way/700', entityVersion: 1, sourceMemberships, kind: 'rail', osmTag: 'railway=rail'
+  };
   const part0 = {
     type: 'Feature',
     geometry: {type: 'LineString', coordinates: [[19.25, 42.43], [19.26, 42.43]]},
@@ -543,7 +828,9 @@ test('editing one part of a split source entity updates the shared version witho
 test('restoring one missing split part keeps the surviving part and shares one version', t => {
   const directory = pendingDirectory(t);
   const sourceMemberships = [{sourceEntityId: 'way/701', sourceEntityVersion: 1}];
-  const baseProperties = {entityId: 'way/701', entityVersion: 1, sourceMemberships, kind: 'rail'};
+  const baseProperties = {
+    entityId: 'way/701', entityVersion: 1, sourceMemberships, kind: 'rail', osmTag: 'railway=rail'
+  };
   const part0 = {
     type: 'Feature',
     geometry: {type: 'LineString', coordinates: [[19.27, 42.43], [19.28, 42.43]]},
@@ -593,7 +880,9 @@ test('restoring one missing split part keeps the surviving part and shares one v
 test('deleting one split part recomputes the remaining part version without changing its facts', t => {
   const directory = pendingDirectory(t);
   const sourceMemberships = [{sourceEntityId: 'way/702', sourceEntityVersion: 1}];
-  const baseProperties = {entityId: 'way/702', entityVersion: 1, sourceMemberships, kind: 'rail'};
+  const baseProperties = {
+    entityId: 'way/702', entityVersion: 1, sourceMemberships, kind: 'rail', osmTag: 'railway=rail'
+  };
   const part0 = {
     type: 'Feature',
     geometry: {type: 'LineString', coordinates: [[19.29, 42.43], [19.3, 42.43]]},

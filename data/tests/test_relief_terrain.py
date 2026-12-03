@@ -2,6 +2,8 @@
 import importlib.util
 import os
 from pathlib import Path
+import subprocess
+import sys
 import unittest
 
 import numpy as np
@@ -14,6 +16,22 @@ SPEC.loader.exec_module(TERRAIN)
 
 
 class ReliefTerrainTests(unittest.TestCase):
+    def test_import_does_not_load_shapely(self):
+        script = (
+            'import sys\n'
+            f'sys.path.insert(0, {str(Path(__file__).resolve().parents[1] / "tools")!r})\n'
+            'import relief.terrain\n'
+            "assert not any(name == 'shapely' or name.startswith('shapely.') for name in sys.modules)\n"
+        )
+        result = subprocess.run(
+            [sys.executable, '-c', script],
+            capture_output=True,
+            check=False,
+            text=True,
+        )
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_contour_levels_are_20_metres_apart_and_indexed_every_100(self):
         levels = TERRAIN.contour_levels(25, 255)
         self.assertEqual(levels, list(range(40, 241, 20)))

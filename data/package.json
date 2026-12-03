@@ -81,6 +81,9 @@
     "tools/ring-geometry.mjs",
     "tools/source-json.mjs",
     "tools/tile-layers.mjs",
-    "tools/validate-pending-data.mjs"
+    "tools/validate-pending-data.mjs",
+    "tools/canonical_geometry.py",
+    "tools/contour_geometry.py",
+    "tools/requirements.txt"
   ]
 }
