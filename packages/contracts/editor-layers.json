@@ -5527,18 +5527,6 @@
                 "summit"
               ]
             },
-            "natural": {
-              "enum": [
-                "peak",
-                "hill"
-              ],
-              "requiredForKinds": [
-                "summit"
-              ],
-              "allowedForKinds": [
-                "summit"
-              ]
-            },
             "name": {
               "maxLength": 120
             },
@@ -5793,16 +5781,6 @@
             },
             "name": {
               "maxLength": 128
-            },
-            "osmTag": {
-              "enum": [
-                "disused:railway=rail",
-                "railway=halt",
-                "railway=platform",
-                "railway=rail",
-                "railway=station"
-              ],
-              "addOnly": true
             },
             "gauge": {
               "maxLength": 128
