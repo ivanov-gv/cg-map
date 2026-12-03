@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/ivanov-gv/cg-map/contracts/transit-routes/v2",
   "title": "Transit lines, directions, variants and timing v2",
-  "description": "One normalized transit document. Lines own route facts, directions own line links, headsigns, municipality references and OSM source identities, variants own the ordered stop list exactly once, and timing profiles reference variants with offsets and sample provenance. Stop names and positions live only in the canonical stops file.",
+  "description": "One normalized transit document. Lines own route facts, directions own line links, headsigns and OSM source identities, variants own the ordered stop list exactly once, and timing profiles reference variants with one offset per served stop occurrence. Repeated stop IDs count each time; genuine turn or shaping points are not stops and receive no offset. Stop names and positions live only in the canonical stops file.",
   "type": "object",
   "required": [
     "version",
@@ -208,14 +208,6 @@
         "headsign": {
           "type": "string",
           "maxLength": 256
-        },
-        "fromMunicipality": {
-          "type": "string",
-          "pattern": "^ME-[0-9]{2}$"
-        },
-        "toMunicipality": {
-          "type": "string",
-          "pattern": "^ME-[0-9]{2}$"
         }
       }
     },
@@ -299,7 +291,7 @@
           "description": "Entity ID of the variant whose stop list these offsets time."
         },
         "offsets": {
-          "description": "Relative seconds from the first stop. Data checks the length matches the variant's stop count, the first value is zero and values never decrease.",
+          "description": "Relative seconds from the first served stop occurrence. There is one offset for each string stop ID occurrence in the referenced variant; a repeated ID counts each time, and turn shaping points have no offset. Data checks the length matches the number of served stop occurrences, the first value is zero and values never decrease.",
           "type": "array",
           "minItems": 2,
           "maxItems": 300,
