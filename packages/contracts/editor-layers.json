@@ -4662,7 +4662,6 @@
               ]
             },
             "cuisine": {
-              "maxLength": 128,
               "allowedForKinds": [
                 "building"
               ]
@@ -5924,9 +5923,7 @@
             "level": {
               "maxLength": 16
             },
-            "cuisine": {
-              "maxLength": 128
-            },
+            "cuisine": {},
             "wikidata": {
               "maxLength": 64
             },
