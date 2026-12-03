@@ -4400,6 +4400,22 @@
               "allowedForKinds": [
                 "settlement"
               ]
+            },
+            "wikidata": {
+              "allowedForKinds": [
+                "settlement"
+              ]
+            },
+            "capital": {
+              "allowedForKinds": [
+                "settlement"
+              ]
+            },
+            "admin_level": {
+              "type": "integer",
+              "allowedForKinds": [
+                "settlement"
+              ]
             }
           },
           "geometriesForKinds": {
