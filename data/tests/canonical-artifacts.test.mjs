@@ -120,6 +120,14 @@ test('canonical tile compilation keeps owner layers and only stored placements',
     ({properties}) => properties.entityId === 'way/5002'
   );
   assert.equal(buildingTileFeature.properties.visibilityOverride, 4);
+  const sportsBuildingFeatures = layers.get('buildings').features.filter(
+    ({properties}) => properties.entityId === 'way/5004'
+  );
+  assert.equal(sportsBuildingFeatures.length, 1, 'a sports building keeps one owner geometry');
+  assert.equal(sportsBuildingFeatures[0].properties.leisure, 'sports_centre');
+  assert.equal(layers.get('icon_points').features.some(
+    ({properties}) => properties.entityId === 'way/5004'
+  ), false, 'a building role does not require or generate an icon placement');
   const summitTileFeature = layers.get('relief').features.find(
     ({properties}) => properties.entityId === 'node/7001'
   );
@@ -180,6 +188,7 @@ test('canonical app data keeps one owner fact record per ID and normalized trans
   const appData = compileCanonicalAppData(documents);
   const playground = appData.entities.find(({entityId}) => entityId === 'way/1001');
   const hotel = appData.entities.find(({entityId}) => entityId === 'way/5001');
+  const sportsBuilding = appData.entities.find(({entityId}) => entityId === 'way/5004');
   const summit = appData.entities.find(({entityId}) => entityId === 'node/7001');
   const stop = appData.entities.find(({entityId}) => entityId === 'epodgorica:stop-1');
 
@@ -200,6 +209,10 @@ test('canonical app data keeps one owner fact record per ID and normalized trans
   assert.equal(Object.hasOwn(playground, 'sourceMemberships'), false);
   assert.equal(Object.hasOwn(playground, 'geometry'), false, 'editable geometry stays out of the card catalog');
   assert.equal(hotel.facts.tourism, 'hotel', 'host POI facts stay on the building owner');
+  assert.equal(appData.entities.filter(({entityId}) => entityId === 'way/5004').length, 1);
+  assert.equal(sportsBuilding.owner, 'buildings.geojson');
+  assert.equal(sportsBuilding.kind, 'building');
+  assert.equal(sportsBuilding.facts.leisure, 'sports_centre');
   assert.equal(summit.facts.tourism, 'viewpoint', 'summit facts are not copied into a place record');
   assert.equal(Object.hasOwn(summit.facts, 'natural'), false, 'summit kind replaces the natural classification alias');
   assert.equal(stop.facts.name, 'Main Stop');

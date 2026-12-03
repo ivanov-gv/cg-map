@@ -62,6 +62,11 @@ geometry intact, preserves a stored `entityPart` on split tile features, and use
 generated feature index. Label overlays retain selected owner text including `addr:housenumber` and authored
 `visibilityOverride`; icon overlays retain owner POI-role fields and the same visibility hint. Road names are joined
 only through `streetEntityId`; null graph records remain outside display layers.
+
+Shared POI-role scalars (`amenity`, `shop`, `tourism`, `historic`, `craft`, `office`, `healthcare`, `man_made`, and
+`leisure`) remain on owner tiles and catalog facts. A building's `leisure` value needs no saved `iconPoint`; no icon or
+duplicate geometry is inferred.
+
 `compileCanonicalTileLayers(documents, options)` returns `geojson-vt` indexes for those same layers; clipping,
 simplification and quantization happen in that index step.
 

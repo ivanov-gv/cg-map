@@ -26,7 +26,7 @@ export const CANONICAL_TILE_LAYER_IDS = Object.freeze(
 );
 
 export const CANONICAL_POI_ROLE_FIELDS = Object.freeze([
-  'amenity', 'shop', 'tourism', 'historic', 'craft', 'office', 'healthcare', 'man_made'
+  'amenity', 'shop', 'tourism', 'historic', 'craft', 'office', 'healthcare', 'man_made', 'leisure'
 ]);
 
 const TILE_PROPERTY_FIELDS = Object.freeze({

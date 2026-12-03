@@ -96,6 +96,11 @@ export function canonicalDocuments() {
         tourism: 'hotel',
         name: 'Hotel without a saved icon'
       }),
+      feature('way/5004', 'building', polygon(19.06, 42, 19.09, 42.03), {
+        building: 'sports_hall',
+        leisure: 'sports_centre',
+        name: 'Sports building without a saved icon'
+      }),
       feature('way/5002', 'building', polygon(19.1, 42, 19.15, 42.05), {
         building: 'commercial',
         amenity: 'cafe',
