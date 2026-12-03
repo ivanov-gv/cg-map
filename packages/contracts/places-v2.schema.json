@@ -107,18 +107,7 @@
           "allOf": [
             {"$ref": "https://github.com/ivanov-gv/cg-map/contracts/entity-lineage/v2"},
             {"$ref": "https://github.com/ivanov-gv/cg-map/contracts/poi-roles/v1#/$defs/roleFacts"},
-            {
-              "anyOf": [
-                {"required": ["amenity"]},
-                {"required": ["shop"]},
-                {"required": ["tourism"]},
-                {"required": ["historic"]},
-                {"required": ["craft"]},
-                {"required": ["office"]},
-                {"required": ["healthcare"]},
-                {"required": ["man_made"]}
-              ]
-            }
+            {"$ref": "https://github.com/ivanov-gv/cg-map/contracts/poi-roles/v1#/$defs/rolePresence"}
           ],
           "unevaluatedProperties": false
         }

@@ -48,3 +48,96 @@ adopted source GeoJSON files. The extractor writes one feature per line, sorted 
 extracted OSM coordinates use six decimals. Preserved snapshots keep their published precision and source-specific IDs.
 Importer-added features receive a `local:<uuid>` identity and a content version. See the contract for the ID namespaces
 and the meaning of a content version.
+
+## Canonical artifact compiler (not adopted by the build)
+
+`tools/canonical-tile-layers.mjs` and `tools/canonical-app-data.mjs` expose the Data-owned projections for the final
+12-GeoJSON + 1-JSON model. They accept a caller-supplied `Map` keyed by those canonical filenames; they do not read
+`data/sources`, choose a legacy fallback, or change the current archive build. Callers must validate the documents
+against the owning contracts first. The shared input check only enforces the closed filename set and document envelope.
+
+`projectCanonicalTileLayers(documents)` returns one `FeatureCollection` per owner layer, plus `label_points`,
+`label_lines`, and `icon_points` made only from saved `labelPoint`, `labelLine`, and `iconPoint` values. It keeps owner
+geometry intact, preserves a stored `entityPart` on split tile features, and uses `entityId` as a property rather than a
+generated feature index. Label overlays retain selected owner text including `addr:housenumber` and authored
+`visibilityOverride`; icon overlays retain owner POI-role fields and the same visibility hint. Road names are joined
+only through `streetEntityId`; null graph records remain outside display layers.
+
+Shared POI-role scalars (`amenity`, `shop`, `tourism`, `historic`, `craft`, `office`, `healthcare`, `man_made`, and
+`leisure`) remain on owner tiles and catalog facts. A building's `leisure` value needs no saved `iconPoint`; no icon or
+duplicate geometry is inferred.
+
+`compileCanonicalTileLayers(documents, options)` returns `geojson-vt` indexes for those same layers; clipping,
+simplification and quantization happen in that index step.
+
+`compileCanonicalAppData(documents)` returns `{entities, transitRoutes}`. `entities` is sorted by `entityId` and
+contains one `{entityId, owner, kind?, facts, links, parts?}` record per owner ID. Shared facts and links are present
+once at the entity root. When one source entity has several geometry parts, `parts` is an object keyed by each decimal
+`entityPart` value; each value is `{facts, links}` containing only the fields that vary or are present on that part
+rather than on every part. For example, split road endpoints and rim heights remain in their corresponding part.
+Repeated IDs must use distinct nonnegative safe-integer `entityPart` values; missing or invalid keys, different owner
+documents or kinds, and conflicting geometry, facts or links for the same part are rejected. An identical repeat of a
+part is deduplicated. The serialized catalog contains no geometry, lineage or `entityPart` inside the part records.
+
+For example, one split road is represented as one owner record with its common class and street link at the root and its
+different endpoint links by part:
+
+```json
+{
+  "entityId": "way/6001",
+  "owner": "roads.geojson",
+  "kind": "residential",
+  "facts": {"pathClass": "city"},
+  "links": {"streetEntityId": "way/6003"},
+  "parts": {
+    "0": {"facts": {}, "links": {"startNode": "node/6100", "endNode": "node/6101"}},
+    "1": {"facts": {}, "links": {"startNode": "node/6101", "endNode": "node/6102"}}
+  }
+}
+```
+
+`transitRoutes` keeps `version` and these normalized fields only: lines (`entityId`, `number`, `name`, `network`,
+`colour`), directions (`entityId`, `lineEntityId`, `headsign`), variants (`entityId`, `directionEntityId`, `stops`), and
+timing profiles (`entityId`, `variantEntityId`, `offsets`). It omits lineage, timing provenance and retired endpoint
+municipality caches. POI roles remain as source fields on their owner: no `poiKind`, `natural=peak` summit alias,
+category, inferred icon point, default visibility level, or reverse stop-to-route list is added. Both compilers expect
+the caller to validate the canonical source schemas before passing the complete document map. The catalog retains an
+authored `visibilityOverride` on relevant POI owners; it does not calculate a default from category or visibility rules.
+
+These APIs are not wired into `tools/build-tiles.mjs` or the published archive. Source adoption and switching defaults
+are separate work after the canonical inputs and contracts are ready.
+
+## Pending reviewed-data updates
+
+The pending-v6 tools operate on a separate staged bundle, never on `data/sources`. Run them from `data/` and pass the
+Contracts directory explicitly:
+
+```sh
+node tools/validate-pending-data.mjs <pending-directory> --contracts-directory ../packages/contracts
+node tools/pending-bundle.mjs <changeset.json> <pending-directory> --contracts-directory ../packages/contracts
+node tools/replay-pending-corrections.mjs <pending-directory> --contracts-directory ../packages/contracts
+```
+
+Validation requires all 13 canonical v6 documents; only the optional `editor-corrections.json` ledger may be an extra
+staged file. The published `canonical-bundle.schema.json` selects each file's own schema, and its registrations must
+match both the v6 editor manifest and `editor-layers.json` rules. Validation fails if the registry or a referenced
+schema is missing. All schema IDs in the Contracts inventory are registered, including shared schema dependencies.
+Transit timing offsets count each served stop-ID occurrence, including repeats, but do not count shaping turns. Geometry
+checks run in one Python batch using `PYTHON` or `python3` with the dependencies in `tools/requirements.txt`. If the
+default `python3` lacks Shapely, set `PYTHON` to the Data virtualenv interpreter. Ownership checks stay within their
+source file, and cross-file references resolve IDs/kinds without spatial joins. Road restrictions also require a
+directed same-file traversal through the ordered `from`, `viaWays`/`viaNodes`, and `to` references. Split road parts
+join only at exact source vertices; one-way direction applies, endpoint levels come from a matching junction owner
+(ground when none is declared), and `layer` describes the road span and its interior joins. The check does not snap near
+coordinates, route through unreferenced roads, or infer cross-file connections. `startNode` and `endNode` are local
+graph keys, not required Point features: IDs without a Point are ground-level, repeated IDs must keep one position, and
+optional junction Points must match. Unidentified endpoints without a matching junction Point do not connect different
+ways by coordinate, though exact same-entity split parts may join. A `viaNodes` ID must resolve to an actual graph
+vertex. Applying a v3 changeset records reviewed corrections in that bundle's ledger; replay applies those corrections
+after a refresh and leaves the ledger unchanged. Changeset timestamps require valid RFC 3339 dates and timezone offsets.
+On replay, a missing deletion target is reported as `upstreamObjectMissing`, while a repeated local deletion remains
+idempotent; addition collisions report the domain facts actually overridden. Restored split entities inherit source
+memberships from surviving parts, and split edits, deletions, and restorations recompute their shared logical version
+over parts. Neither command refreshes sources or publishes a release. Focused checks are
+`node --test tests/fact-merge.test.mjs tests/pending-bundle.test.mjs` and
+`npx --no-install eslint tools tests eslint.config.mjs`, also from `data/`.
