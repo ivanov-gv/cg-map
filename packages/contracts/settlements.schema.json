@@ -5,6 +5,7 @@
   "description": "Settlement points and optional areas. A point owns population, name, place and source; only an area carries the required settlementEntityId, and a settlement has at most one area. An area shows the linked settlement's name.",
   "type": "object",
   "required": ["type", "entitySchemaVersion", "features"],
+  "additionalProperties": false,
   "properties": {
     "type": {"const": "FeatureCollection"},
     "entitySchemaVersion": {"const": 2},
@@ -17,6 +18,7 @@
     "feature": {
       "type": "object",
       "required": ["type", "geometry", "properties"],
+      "additionalProperties": false,
       "properties": {
         "type": {"const": "Feature"},
         "geometry": {
@@ -38,8 +40,7 @@
             "population": {"type": "integer", "minimum": 0},
             "source": {"type": "string", "maxLength": 64},
             "settlementEntityId": {
-              "type": "string",
-              "pattern": "^((node|way|relation)/[1-9][0-9]*|local:[0-9a-f-]{36})$"
+              "$ref": "https://github.com/ivanov-gv/cg-map/contracts/entity-lineage/v2#/$defs/entityId"
             }
           },
           "allOf": [
@@ -61,13 +62,12 @@
               "then": {
                 "required": ["settlementEntityId"],
                 "properties": {
-                  "settlementEntityId": {
-                    "pattern": "^((node|way|relation)/[1-9][0-9]*|local:[0-9a-f-]{36})$"
-                  }
+                  "settlementEntityId": {"$ref": "https://github.com/ivanov-gv/cg-map/contracts/entity-lineage/v2#/$defs/entityId"}
                 }
               }
             }
-          ]
+          ],
+          "unevaluatedProperties": false
         }
       }
     }

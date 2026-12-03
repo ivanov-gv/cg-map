@@ -5,6 +5,7 @@
   "description": "Contours and summits with their own POI facts. Contours never cross, and a summit is higher than the contours around it. A summit that is a POI keeps its poiKind and iconPoint; only a contour states elevation. No cached comparison results. Ridge/slope derivation is retired; canyon rims are in their own file.",
   "type": "object",
   "required": ["type", "entitySchemaVersion", "features"],
+  "additionalProperties": false,
   "properties": {
     "type": {"const": "FeatureCollection"},
     "entitySchemaVersion": {"const": 2},
@@ -14,9 +15,21 @@
     }
   },
   "$defs": {
+    "position": {
+      "description": "WGS84 [longitude, latitude].",
+      "type": "array",
+      "prefixItems": [
+        {"type": "number", "minimum": 17.8, "maximum": 21},
+        {"type": "number", "minimum": 41.3, "maximum": 44.1}
+      ],
+      "items": false,
+      "minItems": 2,
+      "maxItems": 2
+    },
     "feature": {
       "type": "object",
       "required": ["type", "geometry", "properties"],
+      "additionalProperties": false,
       "properties": {
         "type": {"const": "Feature"},
         "geometry": {
@@ -38,22 +51,7 @@
             "name": {"type": "string", "maxLength": 120},
             "name:en": {"type": "string", "maxLength": 120},
             "name:sr-Latn": {"type": "string", "maxLength": 120},
-            "iconPoint": {
-              "type": "object",
-              "required": ["type", "coordinates"],
-              "properties": {
-                "type": {"const": "Point"},
-                "coordinates": {
-                  "type": "array",
-                  "prefixItems": [
-                    {"type": "number", "minimum": 17.8, "maximum": 21},
-                    {"type": "number", "minimum": 41.3, "maximum": 44.1}
-                  ],
-                  "minItems": 2,
-                  "maxItems": 2
-                }
-              }
-            },
+            "iconPoint": {"$ref": "#/$defs/position"},
             "poiKind": {
               "type": "string",
               "enum": [
@@ -80,8 +78,7 @@
               ]
             },
             "addr:streetEntityId": {
-              "type": "string",
-              "pattern": "^((node|way|relation)/[1-9][0-9]*|local:[0-9a-f-]{36})$"
+              "$ref": "https://github.com/ivanov-gv/cg-map/contracts/entity-lineage/v2#/$defs/entityId"
             },
             "addr:housenumber": {"type": "string", "maxLength": 128},
             "phone": {"type": "string", "maxLength": 64},
@@ -119,27 +116,12 @@
             {
               "if": {"properties": {"poiKind": {}}, "required": ["poiKind"]},
               "then": {
-                "properties": {
-                  "iconPoint": {
-                    "type": "object",
-                    "required": ["type", "coordinates"],
-                    "properties": {
-                      "type": {"const": "Point"},
-                      "coordinates": {
-                        "type": "array",
-                        "prefixItems": [
-                          {"type": "number", "minimum": 17.8, "maximum": 21},
-                          {"type": "number", "minimum": 41.3, "maximum": 44.1}
-                        ],
-                        "minItems": 2,
-                        "maxItems": 2
-                      }
-                    }
-                  }
-                }
+                "required": ["iconPoint"],
+                "properties": {"iconPoint": {"$ref": "#/$defs/position"}}
               }
             }
-          ]
+          ],
+          "unevaluatedProperties": false
         }
       }
     }

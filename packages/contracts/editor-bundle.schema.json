@@ -24,19 +24,21 @@
   },
   "oneOf": [
     {
-      "$comment": "Version 6 is the next model: version 5 without the separate transit network. It is declared, not emitted.",
+      "$comment": "Version 6 is the next model: 13 canonical files (administrative, surface, green-areas, settlements, buildings, roads, relief, canyon-rims, bridges, railways, places, transport-stops, transit-routes). It is declared, not emitted.",
       "properties": {
         "version": {"const": 6},
         "layers": {
-          "minItems": 11,
-          "maxItems": 11,
+          "minItems": 13,
+          "maxItems": 13,
           "items": {
             "properties": {
               "filename": {
                 "enum": [
+                  "administrative.geojson",
                   "bridges.geojson",
                   "buildings.geojson",
                   "canyon-rims.geojson",
+                  "green-areas.geojson",
                   "places.geojson",
                   "railways.geojson",
                   "relief.geojson",
@@ -50,9 +52,11 @@
             }
           },
           "allOf": [
+            {"contains": {"properties": {"filename": {"const": "administrative.geojson"}}}, "minContains": 1, "maxContains": 1},
             {"contains": {"properties": {"filename": {"const": "bridges.geojson"}}}, "minContains": 1, "maxContains": 1},
             {"contains": {"properties": {"filename": {"const": "buildings.geojson"}}}, "minContains": 1, "maxContains": 1},
             {"contains": {"properties": {"filename": {"const": "canyon-rims.geojson"}}}, "minContains": 1, "maxContains": 1},
+            {"contains": {"properties": {"filename": {"const": "green-areas.geojson"}}}, "minContains": 1, "maxContains": 1},
             {"contains": {"properties": {"filename": {"const": "places.geojson"}}}, "minContains": 1, "maxContains": 1},
             {"contains": {"properties": {"filename": {"const": "railways.geojson"}}}, "minContains": 1, "maxContains": 1},
             {"contains": {"properties": {"filename": {"const": "relief.geojson"}}}, "minContains": 1, "maxContains": 1},
