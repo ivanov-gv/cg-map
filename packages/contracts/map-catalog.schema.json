@@ -59,6 +59,12 @@
           "traffic_signals", "junctionKind", "restriction"
         ]
       },
+      "roadJunctions": {
+        "anyOf": [
+          {"$ref": "#/$defs/factNames/roads"},
+          {"const": "entrance"}
+        ]
+      },
       "streets": {"enum": ["name", "name:en"]},
       "relief": {
         "anyOf": [
@@ -77,6 +83,7 @@
       },
       "transportStops": {"enum": ["name", "name:en"]}
     },
+    "roadJunctionEntrance": {"type": "string", "minLength": 1, "maxLength": 64},
     "factValues": {
       "type": "object",
       "additionalProperties": false,
@@ -334,7 +341,7 @@
           "if": {
             "properties": {
               "owner": {"const": "roads.geojson"},
-              "kind": {"not": {"const": "street"}}
+              "kind": {"not": {"enum": ["street", "junction"]}}
             },
             "required": ["owner", "kind"]
           },
@@ -344,6 +351,33 @@
               "parts": {
                 "additionalProperties": {
                   "properties": {"facts": {"propertyNames": {"$ref": "#/$defs/factNames/roads"}}}
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "owner": {"const": "roads.geojson"},
+              "kind": {"const": "junction"}
+            },
+            "required": ["owner", "kind"]
+          },
+          "then": {
+            "properties": {
+              "facts": {
+                "propertyNames": {"$ref": "#/$defs/factNames/roadJunctions"},
+                "properties": {"entrance": {"$ref": "#/$defs/roadJunctionEntrance"}}
+              },
+              "parts": {
+                "additionalProperties": {
+                  "properties": {
+                    "facts": {
+                      "propertyNames": {"$ref": "#/$defs/factNames/roadJunctions"},
+                      "properties": {"entrance": {"$ref": "#/$defs/roadJunctionEntrance"}}
+                    }
+                  }
                 }
               }
             }

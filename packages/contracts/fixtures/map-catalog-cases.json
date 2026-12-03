@@ -72,6 +72,45 @@
           "name": "Central"
         },
         "links": {}
+      },
+      {
+        "entityId": "node/10963657727",
+        "owner": "roads.geojson",
+        "kind": "junction",
+        "facts": {
+          "entrance": "yes"
+        },
+        "links": {}
+      },
+      {
+        "entityId": "node/14",
+        "owner": "roads.geojson",
+        "kind": "junction",
+        "facts": {
+          "junctionKind": "crossing"
+        },
+        "links": {}
+      },
+      {
+        "entityId": "way/606",
+        "owner": "roads.geojson",
+        "kind": "street",
+        "facts": {
+          "name": "Market Street"
+        },
+        "links": {}
+      },
+      {
+        "entityId": "relation/607",
+        "owner": "roads.geojson",
+        "kind": "restriction",
+        "facts": {
+          "restriction": "no_left_turn"
+        },
+        "links": {
+          "from": "way/303",
+          "to": "way/303"
+        }
       }
     ],
     "transitRoutes": {
@@ -222,6 +261,36 @@
       "name": "road level facts remain integers",
       "path": ["entities", 1, "facts", "level"],
       "value": "2"
+    },
+    {
+      "name": "roadline entrance facts are not projected",
+      "path": ["entities", 1, "facts", "entrance"],
+      "value": "yes"
+    },
+    {
+      "name": "roadline part entrance facts are not projected",
+      "path": ["entities", 1, "parts", "0", "facts", "entrance"],
+      "value": "yes"
+    },
+    {
+      "name": "street records do not own junction entrance facts",
+      "path": ["entities", 6, "facts", "entrance"],
+      "value": "yes"
+    },
+    {
+      "name": "turn restrictions do not own junction entrance facts",
+      "path": ["entities", 7, "facts", "entrance"],
+      "value": "yes"
+    },
+    {
+      "name": "road-junction entrance strings cannot be empty",
+      "path": ["entities", 4, "facts", "entrance"],
+      "value": ""
+    },
+    {
+      "name": "road-junction entrance strings respect the source length limit",
+      "path": ["entities", 4, "facts", "entrance"],
+      "value": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
     },
     {
       "name": "list links contain canonical IDs",
