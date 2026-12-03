@@ -5,6 +5,7 @@
   "description": "Road ways with stored pathClass, no-geometry street objects with one stored name, junction Points only where a level, crossing, signal or turn restriction is stated, and restriction Points at their junction. A junction Point lies on a road point; joins are exact; roads meeting at one junction share its level; no feature means ground. A restriction's from, to, viaNodes and viaWays resolve to road or junction objects in this file.",
   "type": "object",
   "required": ["type", "entitySchemaVersion", "features"],
+  "additionalProperties": false,
   "properties": {
     "type": {"const": "FeatureCollection"},
     "entitySchemaVersion": {"const": 2},
@@ -17,6 +18,7 @@
     "feature": {
       "type": "object",
       "required": ["type", "geometry", "properties"],
+      "additionalProperties": false,
       "properties": {
         "type": {"const": "Feature"},
         "geometry": {
@@ -116,8 +118,7 @@
             "ref": {"type": "string", "maxLength": 120},
             "pathClass": {"enum": ["park", "city", "trail"]},
             "streetEntityId": {
-              "type": "string",
-              "pattern": "^((node|way|relation)/[1-9][0-9]*|local:[0-9a-f-]{36})$"
+              "$ref": "https://github.com/ivanov-gv/cg-map/contracts/entity-lineage/v2#/$defs/entityId"
             },
             "level": {"type": "integer", "minimum": -5, "maximum": 5},
             "crossing": {"enum": ["uncontrolled", "traffic_signals", "zebra", "marked", "unmarked", "island", "no"]},
@@ -138,29 +139,21 @@
               ]
             },
             "from": {
-              "type": "string",
-              "pattern": "^((node|way|relation)/[1-9][0-9]*|local:[0-9a-f-]{36})$"
+              "$ref": "https://github.com/ivanov-gv/cg-map/contracts/entity-lineage/v2#/$defs/entityId"
             },
             "to": {
-              "type": "string",
-              "pattern": "^((node|way|relation)/[1-9][0-9]*|local:[0-9a-f-]{36})$"
+              "$ref": "https://github.com/ivanov-gv/cg-map/contracts/entity-lineage/v2#/$defs/entityId"
             },
             "viaNodes": {
               "type": "array",
-              "items": {"type": "string", "pattern": "^(node/[1-9][0-9]*|local:[0-9a-f-]{36})$"}
+              "items": {"$ref": "https://github.com/ivanov-gv/cg-map/contracts/entity-lineage/v2#/$defs/entityId"}
             },
             "viaWays": {
               "type": "array",
-              "items": {"type": "string", "pattern": "^(way/[1-9][0-9]*|local:[0-9a-f-]{36})$"}
+              "items": {"$ref": "https://github.com/ivanov-gv/cg-map/contracts/entity-lineage/v2#/$defs/entityId"}
             },
-            "startNode": {
-              "type": "string",
-              "pattern": "^((node|way|relation)/[1-9][0-9]*|local:[0-9a-f-]{36})$"
-            },
-            "endNode": {
-              "type": "string",
-              "pattern": "^((node|way|relation)/[1-9][0-9]*|local:[0-9a-f-]{36})$"
-            },
+            "startNode": {"$ref": "https://github.com/ivanov-gv/cg-map/contracts/entity-lineage/v2#/$defs/entityId"},
+            "endNode": {"$ref": "https://github.com/ivanov-gv/cg-map/contracts/entity-lineage/v2#/$defs/entityId"},
             "parking:lane:left": {
               "enum": [
                 "parallel", "diagonal", "perpendicular", "marked", "no", "no_parking", "no_stopping", "fire_lane",
@@ -221,17 +214,16 @@
                     ]
                   },
                   "from": {
-                    "type": "string",
-                    "pattern": "^((node|way|relation)/[1-9][0-9]*|local:[0-9a-f-]{36})$"
+                    "$ref": "https://github.com/ivanov-gv/cg-map/contracts/entity-lineage/v2#/$defs/entityId"
                   },
                   "to": {
-                    "type": "string",
-                    "pattern": "^((node|way|relation)/[1-9][0-9]*|local:[0-9a-f-]{36})$"
+                    "$ref": "https://github.com/ivanov-gv/cg-map/contracts/entity-lineage/v2#/$defs/entityId"
                   }
                 }
               }
             }
-          ]
+          ],
+          "unevaluatedProperties": false
         }
       }
     }

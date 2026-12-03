@@ -5,6 +5,7 @@
   "description": "Independent rims and their direct optional height/width/attributes. No required river or river-based bank/orientation check. Height is 0–2600 m and width is 0–2000 m. An omitted width means 0 m, a vertical edge.",
   "type": "object",
   "required": ["type", "entitySchemaVersion", "features"],
+  "additionalProperties": false,
   "properties": {
     "type": {"const": "FeatureCollection"},
     "entitySchemaVersion": {"const": 2},
@@ -17,6 +18,7 @@
     "feature": {
       "type": "object",
       "required": ["type", "geometry", "properties"],
+      "additionalProperties": false,
       "properties": {
         "type": {"const": "Feature"},
         "geometry": {
@@ -37,27 +39,15 @@
             "width": {"type": "integer", "minimum": 0, "maximum": 2000, "default": 0, "description": "Horizontal distance seen from above, from the rim to the slope foot, in whole metres. An omitted width means 0 m: a vertical edge."},
             "bank": {"enum": ["left", "right"]},
             "riverEntityId": {
-              "type": "string",
-              "pattern": "^((node|way|relation)/[1-9][0-9]*|local:[0-9a-f-]{36})$"
+              "$ref": "https://github.com/ivanov-gv/cg-map/contracts/entity-lineage/v2#/$defs/entityId"
             },
             "name": {"type": "string", "maxLength": 120},
             "name:en": {"type": "string", "maxLength": 120}
           },
           "allOf": [
-            {"$ref": "https://github.com/ivanov-gv/cg-map/contracts/entity-lineage/v2"},
-            {
-              "if": {"properties": {"method": {"const": "editor-drawn"}}, "required": ["method"]},
-              "then": {
-                "properties": {
-                  "bank": false,
-                  "riverEntityId": false
-                }
-              },
-              "else": {
-                "required": ["bank", "riverEntityId"]
-              }
-            }
-          ]
+            {"$ref": "https://github.com/ivanov-gv/cg-map/contracts/entity-lineage/v2"}
+          ],
+          "unevaluatedProperties": false
         }
       }
     }

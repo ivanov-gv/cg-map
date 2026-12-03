@@ -471,13 +471,29 @@ model without reinterpreting released versions:
   Identity/version/provenance fields are never facts. Independent objects and independent facts merge; competing local
   values for one fact conflict. An editor value always wins over an upstream change or deletion, emitting a non-blocking
   warning. `editor-merge-report.schema.json` publishes the structured result (`applied`, `conflicts`, `warnings`).
-- **Normalized transit**: the canonical stop file (`transport-stops.geojson` v2) owns name and position; a stop whose
-  upstream publishes no name omits `name`, and a present name contains a non-whitespace character. Serving lines are
-  derived by following variants. `transit-routes.json` v2 has flat arrays `lines`, `directions`, `variants`,
-  `timingProfiles` — no `transit-network.json`. Variants own the ordered stop list exactly once; timing profiles
-  reference variants with offsets and sample provenance. Turn points `{turn:[lon,lat]}` and repeated stops (loops) are
-  allowed. `editor-layers.json` bundle version 6 lists 11 files (v5 minus `transit-network.json`), `transport-stops`
-  keeps `name` (optional when upstream publishes none) and `name:en` and no `stopId`, and `transit-routes` adds
-  `records` for `line`/`direction`/`variant` with `timingProfile` read-only.
-- **Administrative water**: a municipality gap stays `lake`/`water`/`river`, never a false `sea`; the retired
-  `unassigned-water` kind is not reintroduced.
+- **Canonical file set**: bundle version 6 contains exactly 13 files: `administrative.geojson`, `bridges.geojson`,
+  `buildings.geojson`, `canyon-rims.geojson`, `green-areas.geojson`, `places.geojson`, `railways.geojson`,
+  `relief.geojson`, `roads.geojson`, `settlements.geojson`, `surface.geojson`, `transit-routes.json` and
+  `transport-stops.geojson`. The version-6 manifest and editing-rule map use this exact set, with a registered source
+  schema for each entry; `buildings-v2`, `places-v2` and `relief-v2` add schemas without replacing their originals.
+- **Single ownership**: `administrative.geojson` stores country and municipality polygons; country extent is not a land
+  mask. `surface.geojson` stores physical `land`, `ocean`, coastline and water features, with its own required
+  `coverageExtent` rectangle `[west, south, east, north]`; no administrative or green-area geometry is borrowed to fill
+  that extent. Water kinds use their actual area/line roles, a water-area `riverEntityId` optionally links to a river,
+  stream or canal line in the same file, and waterbody POI facts stay on that object. `green-areas.geojson` owns parks,
+  other green/protected areas, destination flags, position-array `labelLine`s and explicit shades. A shade is a
+  `MultiPolygon` with a required `greenAreaEntityId` to one area in that file; it is not part of surface geometry.
+- **Layer records**: `settlements.geojson` owns settlement points and optionally linked areas. `buildings.geojson` v2
+  owns building polygons, entrance points, address facts and direct `[longitude, latitude]` label/icon positions.
+  `roads.geojson` owns road, street, junction and restriction records. `relief.geojson` v2 owns contours and summits;
+  `canyon-rims.geojson` owns independent line rims with required `method` (`osm-cliff`, `dem-canyon-bank` or
+  `editor-drawn`) and optional `bank`/`riverEntityId`. Bridges and railways keep their reviewed source facts.
+  `places.geojson` v2 owns independent POIs; `transport-stops.geojson` owns canonical stops; normalized
+  `transit-routes.json` v2 has flat arrays `lines`, `directions`, `variants`, `timingProfiles`, with one ordered stop
+  list per variant and offsets/provenance on timing profiles. Turn points `{turn:[lon,lat]}` and repeated loop stops are
+  allowed; there is no `transit-network.json`.
+- **References and patches**: optional entity links use the shared `entity-lineage/v2` ID definition, including OSM,
+  Natural Earth, ePodgorica, derived, local and `cg-map-id` namespaces. `addr:streetEntityId` resolves to a `street` in
+  `roads.geojson`; `buildingEntityId` resolves to a building; settlement-area, shade and water links retain their
+  declared local targets. Version 3 changesets allow filenames only from the same 13-file set in bases, operations and
+  field-item targets. Version 2 changesets and all released bundle/rule versions remain unchanged.

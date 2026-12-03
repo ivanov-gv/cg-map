@@ -5,6 +5,7 @@
   "description": "Building polygons with addresses, label/icon placements, entrances and whole-building business facts. An entrance lies on its building's outline and names a building in this file; label and icon points lie inside the building. poiKind holds the POI's kind whenever an iconPoint or business tag is present. Address links its street with addr:streetEntityId.",
   "type": "object",
   "required": ["type", "entitySchemaVersion", "features"],
+  "additionalProperties": false,
   "properties": {
     "type": {"const": "FeatureCollection"},
     "entitySchemaVersion": {"const": 2},
@@ -14,9 +15,21 @@
     }
   },
   "$defs": {
+    "position": {
+      "description": "WGS84 [longitude, latitude].",
+      "type": "array",
+      "prefixItems": [
+        {"type": "number", "minimum": 17.8, "maximum": 21},
+        {"type": "number", "minimum": 41.3, "maximum": 44.1}
+      ],
+      "items": false,
+      "minItems": 2,
+      "maxItems": 2
+    },
     "feature": {
       "type": "object",
       "required": ["type", "geometry", "properties"],
+      "additionalProperties": false,
       "properties": {
         "type": {"const": "Feature"},
         "geometry": {
@@ -88,42 +101,11 @@
             "addr:floor": {"type": "string", "maxLength": 128},
             "nohousenumber": {"enum": ["yes"]},
             "addr:streetEntityId": {
-              "type": "string",
-              "pattern": "^((node|way|relation)/[1-9][0-9]*|local:[0-9a-f-]{36})$"
+              "$ref": "https://github.com/ivanov-gv/cg-map/contracts/entity-lineage/v2#/$defs/entityId"
             },
-            "labelPoint": {
-              "type": "object",
-              "required": ["type", "coordinates"],
-              "properties": {
-                "type": {"const": "Point"},
-                "coordinates": {
-                  "type": "array",
-                  "prefixItems": [
-                    {"type": "number", "minimum": 17.8, "maximum": 21},
-                    {"type": "number", "minimum": 41.3, "maximum": 44.1}
-                  ],
-                  "minItems": 2,
-                  "maxItems": 2
-                }
-              }
-            },
+            "labelPoint": {"$ref": "#/$defs/position"},
             "labelBearing": {"type": "number", "minimum": 0, "exclusiveMaximum": 360},
-            "iconPoint": {
-              "type": "object",
-              "required": ["type", "coordinates"],
-              "properties": {
-                "type": {"const": "Point"},
-                "coordinates": {
-                  "type": "array",
-                  "prefixItems": [
-                    {"type": "number", "minimum": 17.8, "maximum": 21},
-                    {"type": "number", "minimum": 41.3, "maximum": 44.1}
-                  ],
-                  "minItems": 2,
-                  "maxItems": 2
-                }
-              }
-            },
+            "iconPoint": {"$ref": "#/$defs/position"},
             "phone": {"type": "string", "maxLength": 64},
             "website": {"type": "string", "maxLength": 512},
             "email": {"type": "string", "maxLength": 128},
@@ -137,8 +119,7 @@
             "entrance": {"enum": ["main", "service", "garage", "emergency", "staircase", "home", "yes"]},
             "ref": {"type": "string", "maxLength": 128},
             "buildingEntityId": {
-              "type": "string",
-              "pattern": "^((node|way|relation)/[1-9][0-9]*|local:[0-9a-f-]{36})$"
+              "$ref": "https://github.com/ivanov-gv/cg-map/contracts/entity-lineage/v2#/$defs/entityId"
             },
             "door": {"enum": ["yes", "no", "hinged", "sliding", "automatic", "revolving", "folding", "overhead", "swinging"]},
             "opens_onto": {"enum": ["street", "courtyard", "passage", "parking"]}
@@ -168,9 +149,7 @@
                 "required": ["entrance", "buildingEntityId"],
                 "properties": {
                   "entrance": {"enum": ["main", "service", "garage", "emergency", "staircase", "home", "yes"]},
-                  "buildingEntityId": {
-                    "pattern": "^((node|way|relation)/[1-9][0-9]*|local:[0-9a-f-]{36})$"
-                  },
+                  "buildingEntityId": {"$ref": "https://github.com/ivanov-gv/cg-map/contracts/entity-lineage/v2#/$defs/entityId"},
                   "labelBearing": {"type": "number", "minimum": 0, "exclusiveMaximum": 360}
                 }
               }
@@ -178,27 +157,12 @@
             {
               "if": {"properties": {"poiKind": {}}, "required": ["poiKind"]},
               "then": {
-                "properties": {
-                  "iconPoint": {
-                    "type": "object",
-                    "required": ["type", "coordinates"],
-                    "properties": {
-                      "type": {"const": "Point"},
-                      "coordinates": {
-                        "type": "array",
-                        "prefixItems": [
-                          {"type": "number", "minimum": 17.8, "maximum": 21},
-                          {"type": "number", "minimum": 41.3, "maximum": 44.1}
-                        ],
-                        "minItems": 2,
-                        "maxItems": 2
-                      }
-                    }
-                  }
-                }
+                "required": ["iconPoint"],
+                "properties": {"iconPoint": {"$ref": "#/$defs/position"}}
               }
             }
-          ]
+          ],
+          "unevaluatedProperties": false
         }
       }
     }

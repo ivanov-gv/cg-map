@@ -5,6 +5,7 @@
   "description": "Countries and municipalities with their polygons, label points and ISO codes. Municipality gaps are allowed and are not mapped as sea. Country extent is not a land mask and may include water. No geometry dependency on surface.geojson or green-areas.geojson.",
   "type": "object",
   "required": ["type", "entitySchemaVersion", "features"],
+  "additionalProperties": false,
   "properties": {
     "type": {"const": "FeatureCollection"},
     "entitySchemaVersion": {"const": 2},
@@ -14,9 +15,21 @@
     }
   },
   "$defs": {
+    "position": {
+      "description": "WGS84 [longitude, latitude].",
+      "type": "array",
+      "prefixItems": [
+        {"type": "number", "minimum": 17.8, "maximum": 21},
+        {"type": "number", "minimum": 41.3, "maximum": 44.1}
+      ],
+      "items": false,
+      "minItems": 2,
+      "maxItems": 2
+    },
     "feature": {
       "type": "object",
       "required": ["type", "geometry", "properties"],
+      "additionalProperties": false,
       "properties": {
         "type": {"const": "Feature"},
         "geometry": {
@@ -34,36 +47,22 @@
             "entityPart": {"type": "integer", "minimum": 0},
             "name": {"type": "string", "maxLength": 120},
             "name:en": {"type": "string", "maxLength": 120},
-            "ISO3166-2": {"type": "string", "pattern": "^ME-[0-9]{2}$"},
+            "ISO3166-2": {"type": "string", "pattern": "^(ME|AL|BA|HR|RS|XK)(?:-[0-9]{2})?$"},
             "population": {"type": "integer", "minimum": 0},
-            "labelPoint": {
-              "type": "object",
-              "required": ["type", "coordinates"],
-              "properties": {
-                "type": {"const": "Point"},
-                "coordinates": {
-                  "type": "array",
-                  "prefixItems": [
-                    {"type": "number", "minimum": 17.8, "maximum": 21},
-                    {"type": "number", "minimum": 41.3, "maximum": 44.1}
-                  ],
-                  "minItems": 2,
-                  "maxItems": 2
-                }
-              }
-            }
+            "labelPoint": {"$ref": "#/$defs/position"}
           },
           "allOf": [
             {"$ref": "https://github.com/ivanov-gv/cg-map/contracts/entity-lineage/v2"},
             {
               "if": {"properties": {"kind": {"const": "country"}}, "required": ["kind"]},
-              "then": {"required": ["name", "ISO3166-2"]}
+              "then": {"required": ["name"], "properties": {"ISO3166-2": {"pattern": "^(ME|AL|BA|HR|RS|XK)$"}}}
             },
             {
               "if": {"properties": {"kind": {"const": "municipality"}}, "required": ["kind"]},
-              "then": {"required": ["name", "ISO3166-2", "labelPoint"]}
+              "then": {"required": ["name", "ISO3166-2", "labelPoint"], "properties": {"ISO3166-2": {"pattern": "^ME-[0-9]{2}$"}}}
             }
-          ]
+          ],
+          "unevaluatedProperties": false
         }
       }
     }
