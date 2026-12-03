@@ -46,7 +46,7 @@ const TILE_PROPERTY_FIELDS = Object.freeze({
   ],
   roads: [
     'entityId', 'kind', 'pathClass', 'bridge', 'tunnel', 'layer', 'oneway', 'lit', 'level', 'crossing',
-    'traffic_signals', 'junctionKind', 'streetEntityId'
+    'traffic_signals', 'junctionKind', 'entrance', 'streetEntityId'
   ],
   relief: [
     'entityId', 'kind', 'name', 'name:en', 'name:sr-Latn', 'elevation', 'ele',

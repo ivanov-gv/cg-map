@@ -131,6 +131,11 @@ export function canonicalDocuments() {
         type: 'LineString',
         coordinates: [[19, 42.3], [19.2, 42.3]]
       }, {pathClass: 'trail'}),
+      feature('node/6101', 'junction', {type: 'Point', coordinates: [19.2, 42.2]}, {
+        level: 0,
+        junctionKind: 'crossing',
+        entrance: 'yes'
+      }),
       feature('way/6003', 'street', null, {
         name: 'Cetinjska',
         'name:en': 'Cetinje Street'

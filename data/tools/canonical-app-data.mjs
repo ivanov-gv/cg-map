@@ -31,7 +31,7 @@ const FACT_FIELDS_BY_FILE = Object.freeze({
   'roads.geojson': [
     'bridge', 'tunnel', 'layer', 'oneway', 'access', 'motor_vehicle', 'foot', 'bicycle', 'maxspeed',
     'surface', 'lit', 'sac_scale', 'smoothness', 'ref', 'pathClass', 'level', 'crossing', 'traffic_signals',
-    'junctionKind', 'restriction'
+    'junctionKind', 'entrance', 'restriction'
   ],
   'relief.geojson': [
     'name', 'name:en', 'name:sr-Latn', 'ele', 'elevation', 'addr:housenumber',

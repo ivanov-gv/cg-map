@@ -67,7 +67,8 @@ test('canonical tile compilation keeps owner layers and only stored placements',
   const roadFeatures = layers.get('roads').features;
   const namedRoad = roadFeatures.find(({properties}) => properties.entityId === 'way/6001');
   const unnamedRoad = roadFeatures.find(({properties}) => properties.entityId === 'way/6002');
-  assert.equal(roadFeatures.length, 3, 'null street and restriction records have no display geometry');
+  const roadJunction = roadFeatures.find(({properties}) => properties.entityId === 'node/6101');
+  assert.equal(roadFeatures.length, 4, 'null street and restriction records have no display geometry');
   assert.deepEqual(roadFeatures.filter(({properties}) => properties.entityId === 'way/6001')
     .map(({properties}) => properties.entityPart), [0, 1]);
   assert.equal(namedRoad.properties.name, 'Cetinjska', 'road text comes from the linked street ID');
@@ -75,6 +76,18 @@ test('canonical tile compilation keeps owner layers and only stored placements',
   assert.equal(unnamedRoad.properties.name, undefined, 'names are not copied from unmatched records');
   assert.equal(namedRoad.properties.pathClass, 'city', 'stored road class is preserved');
   assert.equal(unnamedRoad.properties.pathClass, 'trail', 'an unlinked path remains valid and unnamed');
+  assert.deepEqual(roadJunction.geometry, {type: 'Point', coordinates: [19.2, 42.2]});
+  assert.equal(roadJunction.properties.entrance, 'yes', 'junction entrance stays on its road owner');
+  assert.equal(Object.hasOwn(namedRoad.properties, 'entrance'), false, 'absent entrance stays absent');
+  assert.equal(layers.get('buildings').features.some(
+    ({properties}) => properties.entityId === 'node/6101'
+  ), false, 'a road junction does not gain a building owner');
+  assert.equal(layers.get('label_points').features.some(
+    ({properties}) => properties.entityId === 'node/6101'
+  ), false, 'a road junction does not gain a label placement');
+  assert.equal(layers.get('icon_points').features.some(
+    ({properties}) => properties.entityId === 'node/6101'
+  ), false, 'a road junction does not gain an icon placement');
 
   const labelPoints = layers.get('label_points').features;
   assert.deepEqual(labelPoints.map(({properties}) => properties.entityId), [
@@ -209,14 +222,20 @@ test('canonical app data keeps one owner fact record per ID and normalized trans
   assert.equal(entrance.facts.labelBearing, 180);
   assert.equal(Object.hasOwn(entrance.facts, 'footprintIndex'), false);
   const road = appData.entities.find(({entityId}) => entityId === 'way/6001');
+  const roadJunction = appData.entities.find(({entityId}) => entityId === 'node/6101');
   assert.equal(appData.entities.filter(({entityId}) => entityId === 'way/6001').length, 1);
   assert.equal(Object.hasOwn(road.facts, 'name'), false, 'road names remain on linked street entities');
   assert.equal(Object.hasOwn(road.facts, 'inGreenArea'), false, 'no derived road cache enters the catalog');
+  assert.equal(Object.hasOwn(road.facts, 'entrance'), false, 'absent road entrance stays absent');
   assert.deepEqual(road.links, {streetEntityId: 'way/6003'});
   assert.deepEqual(road.parts, {
     0: {facts: {}, links: {startNode: 'node/6100', endNode: 'node/6101'}},
     1: {facts: {}, links: {startNode: 'node/6101', endNode: 'node/6102'}}
   });
+  assert.equal(roadJunction.owner, 'roads.geojson');
+  assert.equal(roadJunction.kind, 'junction');
+  assert.equal(roadJunction.facts.entrance, 'yes');
+  assert.deepEqual(roadJunction.links, {});
   const canyonRim = appData.entities.find(({entityId}) => entityId === 'derived:canyon-rim-1');
   assert.equal(appData.entities.filter(({entityId}) => entityId === 'derived:canyon-rim-1').length, 1);
   assert.equal(canyonRim.facts.height, undefined, 'part-specific heights are not collapsed into the owner facts');
