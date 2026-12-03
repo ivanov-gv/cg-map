@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {writeStaged} from './apply-changeset.mjs';
-import {defaultIdentityFields, mergeOperation, sameValue} from './fact-merge.mjs';
+import {changedFactNames, defaultIdentityFields, mergeOperation, sameValue} from './fact-merge.mjs';
 import {
   pendingModel,
   validateEditorChangeset,
@@ -15,15 +15,18 @@ import {
 } from './validate-pending-data.mjs';
 import {contractsDirectoryFrom} from './contracts.mjs';
 
-const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const currentSourcesDirectory = path.join(repositoryRoot, 'data/sources');
+// The protected snapshot is this data package's own sources directory. In the monorepo that is data/sources;
+// in a published package it is ../sources, not a monorepo-shaped sibling directory.
+const packageSourcesDirectory = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../sources');
 const ledgerFilename = 'editor-corrections.json';
 const localIdPattern = /^local:[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
 const warningCodes = new Map([
   ['editor-wins-over-upstream-change', 'editorWinsOverUpstreamChange'],
-  ['upstream-deleted-object', 'upstreamObjectMissing'],
-  ['editor-deletion-wins-over-upstream-change', 'editorWinsOverUpstreamDeletion'],
-  ['editor-object-wins-over-upstream-object', 'editorWinsOverUpstreamChange']
+  ['editor-wins-over-upstream-deletion', 'editorWinsOverUpstreamDeletion'],
+  ['upstream-deleted-object', 'editorWinsOverUpstreamDeletion'],
+  ['editor-deletion-wins-over-upstream-change', 'editorWinsOverUpstreamChange'],
+  ['editor-object-wins-over-upstream-object', 'editorWinsOverUpstreamChange'],
+  ['upstream-object-missing', 'upstreamObjectMissing']
 ]);
 
 const sha256 = value => crypto.createHash('sha256').update(value).digest('hex');
@@ -70,24 +73,14 @@ function objectFacts(value, feature) {
   return feature ? {geometry: value.geometry, ...withoutIdentity(value.properties)} : withoutIdentity(value);
 }
 
-function changedFactNames(before, after, feature) {
-  const facts = [];
-  if (feature && !sameValue(before.geometry, after.geometry)) facts.push('geometry');
-  const beforeProperties = feature ? before.properties : before;
-  const afterProperties = feature ? after.properties : after;
-  const names = new Set([...Object.keys(beforeProperties), ...Object.keys(afterProperties)]);
-  for (const name of names) {
-    if (defaultIdentityFields.has(name)) continue;
-    if (!sameValue(beforeProperties[name], afterProperties[name])) facts.push(name);
-  }
-  return facts;
-}
+// changedFactNames imported from fact-merge.
 
 function locationsIn(document, model) {
   if (isFeatureCollection(document)) {
     return document.features.map((value, index) => ({
       collection: 'features',
       index,
+      locationKey: `features:${index}`,
       value,
       entityId: value?.properties?.entityId,
       entityPart: value?.properties?.entityPart
@@ -96,7 +89,14 @@ function locationsIn(document, model) {
   const locations = [];
   for (const collectionName of model.recordCollections.values()) {
     for (const [index, value] of (document[collectionName] ?? []).entries()) {
-      locations.push({collection: collectionName, index, value, entityId: value.entityId, entityPart: value.entityPart});
+      locations.push({
+        collection: collectionName,
+        index,
+        locationKey: `${collectionName}:${index}`,
+        value,
+        entityId: value.entityId,
+        entityPart: value.entityPart
+      });
     }
   }
   return locations;
@@ -183,6 +183,38 @@ function withIdentity(value, feature, localId, isNew) {
   const version = contentVersion(result, feature);
   properties.entityVersion = version;
   return feature ? {...result, properties} : properties;
+}
+
+// A split entity has one logical content version across every part. Changing one part must update all parts together,
+// but must not alter their source memberships or domain facts.
+function allPartsOf(document, entityId, model) {
+  return locationsIn(document, model).filter(location => location.entityId === entityId);
+}
+
+function setEntityVersion(value, feature, version) {
+  if (feature) return {...value, properties: {...value.properties, entityVersion: version}};
+  return {...value, entityVersion: version};
+}
+
+function updateSplitEntityVersions(document, entityId, editedValue, feature, model) {
+  const parts = allPartsOf(document, entityId, model);
+  if (parts.length < 2) return editedValue;
+  const partsByKey = new Map(parts.map(part => [part.locationKey, part.value]));
+  const editedPart = parts.find(part => sameValue(part.value, editedValue) || part.value === editedValue);
+  if (editedPart === undefined) return editedValue;
+  partsByKey.set(editedPart.locationKey, editedValue);
+  const sortedParts = [...partsByKey.values()].sort((first, second) =>
+    (identityProperties(first, feature).entityPart ?? 0) - (identityProperties(second, feature).entityPart ?? 0)
+  );
+  const logicalVersion = `sha256:${sha256(JSON.stringify(stableValue(sortedParts.map(part =>
+    valueWithoutVersion(part, feature)))))}`;
+  let result = editedValue;
+  for (const part of parts) {
+    const updated = setEntityVersion(partsByKey.get(part.locationKey), feature, logicalVersion);
+    document[part.collection][part.index] = updated;
+    if (part.locationKey === editedPart.locationKey) result = updated;
+  }
+  return result;
 }
 
 function positionProblem(value) {
@@ -342,6 +374,10 @@ function checkFeatureOperation(operation, layerRules) {
   }
   if (operation.operation === 'add') newObjectProperties(afterFeature, true, operation.reference.localId, operation.filename);
   checkFeatureProperties(operation, layerRules, beforeFeature, afterFeature);
+  if (operation.operation === 'modify') {
+    requireThat(changedFactNames(beforeFeature, afterFeature, true).length > 0,
+      `${operation.filename}: a modify must change at least one domain fact`);
+  }
 }
 
 function checkTransitOperation(operation, model) {
@@ -369,6 +405,8 @@ function checkTransitOperation(operation, model) {
     }
     requireThat(recordKindFor(after, model) === recordKind,
       `${operation.filename}: an edit cannot change a transit record kind`);
+    requireThat(changedFactNames(before, after, false).length > 0,
+      `${operation.filename}: a modify must change at least one domain fact`);
   }
   return {recordKind, collectionName};
 }
@@ -439,9 +477,7 @@ function applyModify(document, operation, {mode, filename, model, collectionName
   if (merged.conflicts.length > 0 || merged.feature === null || sameValue(merged.feature, current)) {
     return {merged, current, applied: false, location: currentLocation};
   }
-  const factsChanged = !sameValue(objectFacts(before, feature), objectFacts(after, feature));
-  let value = merged.feature;
-  if (factsChanged || currentLocation === null) value = withIdentity(value, feature, operation.reference.entityId, false);
+  let value = withIdentity(merged.feature, feature, operation.reference.entityId, false);
   if (currentLocation === null) {
     const recordKind = feature ? null : recordKindFor(after, model);
     const collectionName = feature ? 'features' : model.recordCollections.get(recordKind);
@@ -449,6 +485,8 @@ function applyModify(document, operation, {mode, filename, model, collectionName
   } else {
     replaceAt(document, currentLocation, value);
   }
+  // A restored split part and an edited existing part both need the same logical version across every part.
+  value = updateSplitEntityVersions(document, operation.reference.entityId, value, feature, model);
   return {merged: {...merged, feature: value}, current, applied: true, location: currentLocation};
 }
 
@@ -460,15 +498,27 @@ function applyAdd(document, operation, {mode, filename, model, collectionName}) 
     requireThat(currentLocation.collection === collectionName, `${localId} already exists in another transit record collection`);
   }
   const after = normalizeObject(document, operation.after, filename);
-  const value = withIdentity(after, feature, localId, true);
   const current = currentLocation?.value ?? null;
-  const merged = mergeOperation({operation: 'add', after: value, current, mode, identityFields: defaultIdentityFields});
+  const isNewObject = current === null;
+  // A replayed addition over an existing local entity keeps that entity's upstream lineage; only new objects start
+  // with empty memberships.
+  const reviewedValue = isNewObject ? withIdentity(after, feature, localId, true) : after;
+  const merged = mergeOperation({
+    operation: 'add',
+    after: reviewedValue,
+    current,
+    mode,
+    identityFields: defaultIdentityFields
+  });
   if (merged.conflicts.length > 0 || !merged.applied) {
     return {merged, current, applied: false, location: currentLocation};
   }
-  if (currentLocation) replaceAt(document, currentLocation, merged.feature);
-  else addToDocument(document, merged.feature, feature ? 'features' : collectionName);
-  return {merged, current, applied: true, location: currentLocation};
+  // The version must describe the merged object: current lineage plus reviewed domain facts.
+  let value = withIdentity(merged.feature, feature, localId, isNewObject);
+  if (currentLocation) replaceAt(document, currentLocation, value);
+  else addToDocument(document, value, feature ? 'features' : collectionName);
+  value = updateSplitEntityVersions(document, localId, value, feature, model);
+  return {merged: {...merged, feature: value}, current, applied: true, location: currentLocation};
 }
 
 function applyDelete(document, operation, {mode, filename, model, collectionName}) {
@@ -526,11 +576,12 @@ function factsApplied(operation, result, document) {
     const before = normalizeObject(document, operation.before, operation.filename);
     return Object.keys(objectFacts(before, feature));
   }
-  if (operation.operation === 'add' || result.current === null) {
-    const value = operation.operation === 'add'
-      ? withIdentity(normalizeObject(document, operation.after, operation.filename), feature, operation.reference.localId, true)
-      : result.merged.feature;
+  if (operation.operation === 'add') {
+    const value = withIdentity(normalizeObject(document, operation.after, operation.filename), feature, operation.reference.localId, true);
     return Object.keys(objectFacts(value, feature));
+  }
+  if (result.current === null) {
+    return changedFactNames(operation.before, operation.after, feature);
   }
   return changedFactNames(result.current, result.merged.feature, feature);
 }
@@ -574,10 +625,9 @@ function ledgerWrite(directory, changeset, appliedOperations, appliedAt, contrac
 
 function guardDirectory(directory) {
   const actual = fs.realpathSync(directory);
-  requireThat(
-    actual !== currentSourcesDirectory && !actual.startsWith(`${currentSourcesDirectory}${path.sep}`),
-    'a pending-bundle changeset writes a pending directory, not data/sources'
-  );
+  const protectedSources = fs.realpathSync(packageSourcesDirectory);
+  const isProtected = actual === protectedSources || actual.startsWith(`${protectedSources}${path.sep}`);
+  requireThat(!isProtected, 'a pending-bundle changeset writes a pending directory, not the current source snapshot');
 }
 
 function reportFrom(applied, conflicts, warnings, contractsDirectory) {
