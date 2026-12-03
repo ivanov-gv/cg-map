@@ -47,7 +47,6 @@
             "entityPart": {"type": "integer", "minimum": 0},
             "elevation": {"type": "integer", "minimum": 0, "maximum": 2600, "multipleOf": 20},
             "ele": {"type": "number", "minimum": -10, "maximum": 2600},
-            "natural": {"enum": ["peak", "hill"]},
             "name": {"type": "string", "maxLength": 120},
             "name:en": {"type": "string", "maxLength": 120},
             "name:sr-Latn": {"type": "string", "maxLength": 120},
@@ -82,11 +81,7 @@
             {
               "if": {"properties": {"kind": {"const": "summit"}}, "required": ["kind"]},
               "then": {
-                "required": ["natural"],
-                "properties": {
-                  "natural": {"enum": ["peak", "hill"]},
-                  "ele": {"type": "number", "minimum": -10, "maximum": 2600}
-                }
+                "properties": {"ele": {"type": "number", "minimum": -10, "maximum": 2600}}
               }
             },
             {
