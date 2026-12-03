@@ -1,0 +1,303 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {copyMapData} from '../tools/app-data.mjs';
+
+const repositoryRoot = fileURLToPath(new URL('../..', import.meta.url));
+const dataRoot = path.join(repositoryRoot, 'data');
+const contractsDirectory = path.join(repositoryRoot, 'packages/contracts');
+const canonicalFixtureDirectory = path.join(dataRoot, 'tests/fixtures/pending-v6');
+const canonicalBundleTools = await import('../tools/editor-bundle.mjs');
+
+function temporaryDirectory(t) {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'map-data-canonical-'));
+  t.after(() => fs.rmSync(directory, {recursive: true, force: true}));
+  return directory;
+}
+
+function copyCanonicalFixture(directory) {
+  fs.cpSync(canonicalFixtureDirectory, directory, {recursive: true});
+  return directory;
+}
+
+function addGeometrylessRoadRecords(directory) {
+  const roadsPath = path.join(directory, 'roads.geojson');
+  const roadGraphPath = path.join(dataRoot, 'tests/fixtures/pending-v6-road-graph.geojson');
+  fs.copyFileSync(roadGraphPath, roadsPath);
+
+  const placesPath = path.join(directory, 'places.geojson');
+  const places = JSON.parse(fs.readFileSync(placesPath, 'utf8'));
+  places.features[0].properties['addr:streetEntityId'] = 'derived:fixture-street';
+  fs.writeFileSync(placesPath, JSON.stringify(places, null, 2) + '\n');
+}
+
+function documentRecordCount(document) {
+  if (Array.isArray(document.features)) return document.features.length;
+  return Object.values(document)
+    .filter(Array.isArray)
+    .reduce((recordCount, records) => recordCount + records.length, 0);
+}
+
+function directoryContents(directory) {
+  return new Map(fs.readdirSync(directory).sort().map(filename => [
+    filename,
+    fs.readFileSync(path.join(directory, filename))
+  ]));
+}
+
+function dataRootWithVerifiedArchive(directory, dataRootName = 'release') {
+  const dataRootDirectory = path.join(directory, dataRootName);
+  const archive = 'montenegro-0123456789abcdef.pmtiles';
+  const archiveBytes = Buffer.from('reviewed archive bytes');
+  const archiveHash = crypto.createHash('sha256').update(archiveBytes).digest('hex');
+
+  fs.mkdirSync(path.join(dataRootDirectory, 'artifacts'), {recursive: true});
+  fs.mkdirSync(path.join(dataRootDirectory, 'imagery/podgorica'), {recursive: true});
+  fs.writeFileSync(path.join(dataRootDirectory, 'artifacts', archive), archiveBytes);
+  fs.writeFileSync(
+    path.join(dataRootDirectory, 'artifacts/release.json'),
+    JSON.stringify({archive: {file: archive, bytes: archiveBytes.length, sha256: archiveHash}})
+  );
+  fs.writeFileSync(path.join(dataRootDirectory, 'imagery/podgorica/manifest.json'), '{"local":true}');
+  fs.writeFileSync(path.join(dataRootDirectory, 'imagery/podgorica/sample.png'), Buffer.from('local imagery'));
+  return {dataRootDirectory, archive, archiveBytes};
+}
+
+test('canonical v6 bundle pins exact bytes and counts normalized transit records', async t => {
+  const directory = temporaryDirectory(t);
+  const sourceDirectory = copyCanonicalFixture(path.join(directory, 'sources'));
+  addGeometrylessRoadRecords(sourceDirectory);
+  const transitPath = path.join(sourceDirectory, 'transit-routes.json');
+  const transitBytes = Buffer.concat([Buffer.from('\n '), fs.readFileSync(transitPath)]);
+  fs.writeFileSync(transitPath, transitBytes);
+
+  const outputDirectory = path.join(directory, 'bundle');
+  fs.mkdirSync(outputDirectory);
+  fs.writeFileSync(path.join(outputDirectory, 'stale.txt'), 'old bundle');
+  assert.equal(typeof canonicalBundleTools.writeCanonicalBundle, 'function');
+  const manifest = await canonicalBundleTools.writeCanonicalBundle(
+    sourceDirectory,
+    outputDirectory,
+    contractsDirectory
+  );
+
+  const editorBundleSchema = JSON.parse(
+    fs.readFileSync(path.join(contractsDirectory, 'editor-bundle.schema.json'), 'utf8')
+  );
+  const versionSix = editorBundleSchema.oneOf.find(branch => branch.properties.version.const === 6);
+  const canonicalFilenames = versionSix.properties.layers.items.properties.filename.enum;
+  assert.equal(manifest.version, 6);
+  assert.deepEqual(manifest.layers.map(layer => layer.filename), canonicalFilenames);
+  assert.equal(manifest.layers.length, 13);
+  for (const layer of manifest.layers) {
+    const sourceBytes = fs.readFileSync(path.join(sourceDirectory, layer.filename));
+    const bundledBytes = fs.readFileSync(path.join(outputDirectory, layer.filename));
+    const document = JSON.parse(bundledBytes);
+    assert.deepEqual(bundledBytes, sourceBytes, `${layer.filename} keeps its source bytes`);
+    assert.equal(layer.bytes, bundledBytes.length, `${layer.filename} byte count`);
+    assert.equal(layer.sha256, crypto.createHash('sha256').update(bundledBytes).digest('hex'));
+    assert.equal(layer.featureCount, documentRecordCount(document), `${layer.filename} record count`);
+  }
+
+  const transitLayer = manifest.layers.find(layer => layer.filename === 'transit-routes.json');
+  assert.equal(transitLayer.featureCount, 6, 'all normalized transit collections contribute records');
+  assert.deepEqual(
+    JSON.parse(fs.readFileSync(path.join(outputDirectory, 'roads.geojson'), 'utf8')).features
+      .filter(feature => feature.geometry === null)
+      .map(feature => feature.properties.kind),
+    ['street', 'restriction']
+  );
+  assert.deepEqual(
+    fs.readdirSync(outputDirectory).sort(),
+    [...canonicalFilenames, 'manifest.json'].sort()
+  );
+  assert.equal(fs.existsSync(path.join(outputDirectory, 'stale.txt')), false);
+});
+
+test('canonical copy emits the versioned owner catalog without legacy geometry copies', async t => {
+  const directory = temporaryDirectory(t);
+  const sourceDirectory = copyCanonicalFixture(path.join(directory, 'sources'));
+  addGeometrylessRoadRecords(sourceDirectory);
+  const bundleDirectory = path.join(directory, 'bundle');
+  assert.equal(typeof canonicalBundleTools.writeCanonicalBundle, 'function');
+  await canonicalBundleTools.writeCanonicalBundle(sourceDirectory, bundleDirectory, contractsDirectory);
+
+  const {dataRootDirectory, archive, archiveBytes} = dataRootWithVerifiedArchive(directory);
+  const outputDirectory = path.join(directory, 'artifact');
+  const assembledDataDirectory = path.join(outputDirectory, 'data');
+  fs.mkdirSync(assembledDataDirectory, {recursive: true});
+  fs.writeFileSync(path.join(assembledDataDirectory, 'stale.txt'), 'old artifact');
+  copyMapData(outputDirectory, {
+    mode: 'canonical-v6',
+    dataRoot: dataRootDirectory,
+    canonicalSourceDirectory: bundleDirectory,
+    contractsDirectory
+  });
+
+  const catalog = JSON.parse(fs.readFileSync(path.join(assembledDataDirectory, 'map-catalog.json'), 'utf8'));
+  const street = catalog.entities.find(entity => entity.entityId === 'derived:fixture-street');
+  assert.deepEqual(Object.keys(catalog), ['version', 'entities', 'transitRoutes']);
+  assert.equal(catalog.version, 1);
+  assert.equal(street.owner, 'roads.geojson');
+  assert.deepEqual(street.facts, {name: 'Fixture Street'});
+  assert.equal(Object.hasOwn(street, 'geometry'), false);
+  assert.equal(catalog.transitRoutes.version, 2);
+  assert.equal(Object.hasOwn(catalog.transitRoutes, 'source'), false);
+  assert.equal(fs.existsSync(path.join(assembledDataDirectory, 'stale.txt')), false);
+  assert.deepEqual(fs.readFileSync(path.join(assembledDataDirectory, archive)), archiveBytes);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(assembledDataDirectory, 'map.json'), 'utf8')), {archive});
+  assert.equal(fs.readFileSync(path.join(assembledDataDirectory, 'satellite/sample.png')).toString(), 'local imagery');
+  for (const legacyFilename of ['places.geojson', 'building-labels.geojson', 'place-visibility.json']) {
+    assert.equal(fs.existsSync(path.join(assembledDataDirectory, legacyFilename)), false, legacyFilename);
+  }
+});
+
+test('canonical tile build writes owner projections and their matching metadata only', async t => {
+  const directory = temporaryDirectory(t);
+  const sourceDirectory = copyCanonicalFixture(path.join(directory, 'sources'));
+  addGeometrylessRoadRecords(sourceDirectory);
+  const tileBuilder = await import('../tools/build-tiles.mjs');
+  assert.equal(typeof tileBuilder.buildCanonicalTiles, 'function');
+
+  const outputDirectory = path.join(directory, 'tiles');
+  fs.mkdirSync(outputDirectory);
+  fs.writeFileSync(path.join(outputDirectory, 'stale.txt'), 'old tiles');
+  tileBuilder.buildCanonicalTiles(sourceDirectory, outputDirectory, {
+    contractsDirectory,
+    tileBounds: [19.24, 42.42, 19.27, 42.45],
+    maxGeneratedZoom: 13
+  });
+
+  const metadata = JSON.parse(fs.readFileSync(path.join(outputDirectory, 'layer-metadata.json'), 'utf8'));
+  const layerIds = metadata.vector_layers.map(layer => layer.id);
+  assert.ok(layerIds.includes('label_lines'), 'stored label-line placements are published');
+  assert.ok(layerIds.includes('icon_points'), 'stored icon placements are published');
+  assert.equal(layerIds.includes('green_area_labels'), false);
+  const roadsLayer = metadata.vector_layers.find(layer => layer.id === 'roads');
+  assert.equal(Object.hasOwn(roadsLayer.fields, 'inGreenArea'), false);
+  assert.deepEqual(roadsLayer.fields.entityPart, '');
+  const stats = JSON.parse(fs.readFileSync(path.join(outputDirectory, 'layer-stats.json'), 'utf8'));
+  assert.ok(stats.layers.roads.bytes > 0, 'canonical road geometry reaches tiles at its detail zoom');
+  assert.ok(stats.layers.icon_points.bytes > 0, 'stored icon placements reach tiles');
+  const tiles = JSON.parse(fs.readFileSync(path.join(outputDirectory, 'tiles.json'), 'utf8'));
+  assert.ok(tiles.length > 0);
+  assert.ok(tiles.every(tile => fs.existsSync(path.join(outputDirectory, tile.file))));
+  assert.equal(fs.existsSync(path.join(outputDirectory, 'stale.txt')), false);
+});
+
+test('invalid canonical data preserves existing app-data output', t => {
+  const directory = temporaryDirectory(t);
+  const invalidSourceDirectory = copyCanonicalFixture(path.join(directory, 'invalid-sources'));
+  const placesPath = path.join(invalidSourceDirectory, 'places.geojson');
+  const places = JSON.parse(fs.readFileSync(placesPath, 'utf8'));
+  places.features[0].properties.cachedName = 'not a canonical fact';
+  fs.writeFileSync(placesPath, JSON.stringify(places, null, 2) + '\n');
+
+  const {dataRootDirectory} = dataRootWithVerifiedArchive(directory);
+  const outputDirectory = path.join(directory, 'artifact');
+  const assembledDataDirectory = path.join(outputDirectory, 'data');
+  fs.mkdirSync(assembledDataDirectory, {recursive: true});
+  fs.writeFileSync(path.join(assembledDataDirectory, 'preserved.txt'), 'previous artifact');
+  fs.writeFileSync(path.join(assembledDataDirectory, 'map.json'), '{"archive":"previous.pmtiles"}');
+  const previousFiles = directoryContents(assembledDataDirectory);
+
+  assert.throws(
+    () => copyMapData(outputDirectory, {
+      mode: 'canonical-v6',
+      dataRoot: dataRootDirectory,
+      canonicalSourceDirectory: invalidSourceDirectory,
+      contractsDirectory
+    }),
+    /additional propert|unevaluated/i
+  );
+  assert.deepEqual(directoryContents(assembledDataDirectory), previousFiles);
+});
+
+test('a staged imagery failure preserves existing app-data output', t => {
+  const directory = temporaryDirectory(t);
+  const sourceDirectory = copyCanonicalFixture(path.join(directory, 'sources'));
+  const {dataRootDirectory} = dataRootWithVerifiedArchive(directory);
+  fs.rmSync(path.join(dataRootDirectory, 'imagery'), {recursive: true});
+
+  const outputDirectory = path.join(directory, 'artifact');
+  const assembledDataDirectory = path.join(outputDirectory, 'data');
+  fs.mkdirSync(assembledDataDirectory, {recursive: true});
+  fs.writeFileSync(path.join(assembledDataDirectory, 'preserved.txt'), 'previous artifact');
+  const previousFiles = directoryContents(assembledDataDirectory);
+
+  assert.throws(
+    () => copyMapData(outputDirectory, {
+      mode: 'canonical-v6',
+      dataRoot: dataRootDirectory,
+      canonicalSourceDirectory: sourceDirectory,
+      contractsDirectory
+    }),
+    /ENOENT|no such file/
+  );
+  assert.deepEqual(directoryContents(assembledDataDirectory), previousFiles);
+});
+
+test('canonical app-data refuses output paths overlapping source and release roots', t => {
+  const directory = temporaryDirectory(t);
+  const sourceOutputDirectory = path.join(directory, 'source-artifact');
+  fs.mkdirSync(sourceOutputDirectory);
+  const overlappingSourceDirectory = copyCanonicalFixture(path.join(sourceOutputDirectory, 'data'));
+  const separateSourceDirectory = copyCanonicalFixture(path.join(directory, 'sources'));
+  const {dataRootDirectory} = dataRootWithVerifiedArchive(directory, 'data');
+  const previousReleaseFiles = directoryContents(path.join(dataRootDirectory, 'artifacts'));
+  const previousSourceFiles = directoryContents(overlappingSourceDirectory);
+  const previousSeparateSourceFiles = directoryContents(separateSourceDirectory);
+
+  assert.throws(
+    () => copyMapData(sourceOutputDirectory, {
+      mode: 'canonical-v6',
+      dataRoot: dataRootDirectory,
+      canonicalSourceDirectory: overlappingSourceDirectory,
+      contractsDirectory
+    }),
+    /Canonical app data: input and output directories must not overlap/
+  );
+  assert.deepEqual(directoryContents(overlappingSourceDirectory), previousSourceFiles);
+
+  assert.throws(
+    () => copyMapData(directory, {
+      mode: 'canonical-v6',
+      dataRoot: dataRootDirectory,
+      canonicalSourceDirectory: separateSourceDirectory,
+      contractsDirectory
+    }),
+    /Canonical app data: input and output directories must not overlap/
+  );
+  assert.deepEqual(directoryContents(path.join(dataRootDirectory, 'artifacts')), previousReleaseFiles);
+  assert.deepEqual(directoryContents(separateSourceDirectory), previousSeparateSourceFiles);
+});
+
+test('a mismatched canonical registry preserves an existing bundle', t => {
+  const directory = temporaryDirectory(t);
+  const validSourceDirectory = copyCanonicalFixture(path.join(directory, 'valid-sources'));
+  const bundleOutputDirectory = path.join(directory, 'existing-bundle');
+  fs.mkdirSync(bundleOutputDirectory);
+  fs.writeFileSync(path.join(bundleOutputDirectory, 'preserved.txt'), 'previous bundle');
+  const previousBundleFiles = directoryContents(bundleOutputDirectory);
+  const mismatchedContractsDirectory = path.join(directory, 'contracts');
+  fs.cpSync(contractsDirectory, mismatchedContractsDirectory, {recursive: true});
+  const editorLayersPath = path.join(mismatchedContractsDirectory, 'editor-layers.json');
+  const editorLayers = JSON.parse(fs.readFileSync(editorLayersPath, 'utf8'));
+  delete editorLayers.bundleRules['6'].layers['bridges.geojson'];
+  fs.writeFileSync(editorLayersPath, JSON.stringify(editorLayers, null, 2) + '\n');
+
+  assert.equal(typeof canonicalBundleTools.writeCanonicalBundle, 'function');
+  assert.throws(
+    () => canonicalBundleTools.writeCanonicalBundle(
+      validSourceDirectory,
+      bundleOutputDirectory,
+      mismatchedContractsDirectory
+    ),
+    /editor-layers\.json bundleRules\["6"\]: canonical v6 filename mismatch/
+  );
+  assert.deepEqual(directoryContents(bundleOutputDirectory), previousBundleFiles);
+});

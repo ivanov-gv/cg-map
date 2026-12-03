@@ -27,18 +27,18 @@ Viewing/building the web uses the committed reviewed archive instead. The review
 
 ## Published vector layers
 
-`data/tools/tile-layers.mjs` is the one definition of the archive's layers. The tile builder selects and filters source
-fields with it, writes the same table to `.build/tiles/layer-metadata.json`, and `data/tools/pack.py` copies that
-generated table into the archive's `vector_layers` metadata. No second layer list is maintained in Python.
+`data/tools/tile-layers.mjs` defines the layers for both the current legacy archive and the opt-in canonical v6 tile
+build. Each mode selects and filters source fields with its own table and emits matching layer metadata; the default
+build and pack path remain on the legacy table.
 
-The layers, their source files, zooms and fields are listed once, in the
+The current legacy archive's layers, source files, zooms and fields are listed in the
 [archive layers table](../docs/runbooks/data.md#archive-layers).
 
-Low zooms stay light: paths and footways are withheld below zoom 14, minor summits and unnamed settlements appear only
-at their detail zooms, and road nodes and entrances are detail-only. Turn restrictions are topological relations, and
-transit routes are ordered stop lists with directions; neither is display geometry, so both remain JSON sources rather
-than tile layers. Full building tags stay in `buildings.geojson` for the editor; the archive carries only `kind` and
-`building:levels`.
+The legacy archive keeps low zooms light: paths and footways are withheld below zoom 14, minor summits and unnamed
+settlements appear only at their detail zooms, and road nodes and entrances are detail-only. Turn restrictions are
+topological relations, and transit routes are ordered stop lists with directions; neither is display geometry, so both
+remain JSON sources rather than tile layers. Full building tags stay in `buildings.geojson` for the editor; the current
+archive carries only `kind` and `building:levels`.
 
 Source provenance is described in [PROVENANCE.md](PROVENANCE.md). The data validator uses
 [shared contracts](../packages/contracts/README.md), never web implementation.
@@ -49,12 +49,12 @@ extracted OSM coordinates use six decimals. Preserved snapshots keep their publi
 Importer-added features receive a `local:<uuid>` identity and a content version. See the contract for the ID namespaces
 and the meaning of a content version.
 
-## Canonical artifact compiler (not adopted by the build)
+## Explicit canonical-v6 assembly (legacy build remains the default)
 
 `tools/canonical-tile-layers.mjs` and `tools/canonical-app-data.mjs` expose the Data-owned projections for the final
-12-GeoJSON + 1-JSON model. They accept a caller-supplied `Map` keyed by those canonical filenames; they do not read
-`data/sources`, choose a legacy fallback, or change the current archive build. Callers must validate the documents
-against the owning contracts first. The shared input check only enforces the closed filename set and document envelope.
+12-GeoJSON + 1-JSON model. The projection functions accept a caller-supplied `Map` keyed by those canonical filenames;
+they do not read `data/sources` or choose a legacy fallback. `readCanonicalBundle` validates the complete v6 source set
+and current shared registry before either assembly path uses it.
 
 `projectCanonicalTileLayers(documents)` returns one `FeatureCollection` per owner layer, plus `label_points`,
 `label_lines`, and `icon_points` made only from saved `labelPoint`, `labelLine`, and `iconPoint` values. It keeps owner
@@ -104,8 +104,25 @@ category, inferred icon point, default visibility level, or reverse stop-to-rout
 the caller to validate the canonical source schemas before passing the complete document map. The catalog retains an
 authored `visibilityOverride` on relevant POI owners; it does not calculate a default from category or visibility rules.
 
-These APIs are not wired into `tools/build-tiles.mjs` or the published archive. Source adoption and switching defaults
-are separate work after the canonical inputs and contracts are ready.
+`writeCanonicalBundle` writes the exact 13-file v6 set plus a manifest containing source-byte SHA-256, byte size, and
+the shared `featureCount` (GeoJSON feature count, or the sum of normalized top-level transit record collections). It
+preserves each validated source file byte-for-byte. To assemble a staged bundle from an already prepared directory, run
+from `data/`:
+
+```sh
+node tools/editor-bundle.mjs --canonical-source <13-file-directory> --output-directory .build/canonical-bundle \
+  --contracts-directory ../packages/contracts
+node tools/build-tiles.mjs --canonical-bundle .build/canonical-bundle --output-directory .build/canonical-tiles \
+  --contracts-directory ../packages/contracts
+```
+
+The second command uses only canonical owner projections and stored placements, writes no positional feature IDs or
+legacy-derived geometry, and keeps its output separate from `.build/tiles`. `copyMapData` also accepts the explicit
+`mode: 'canonical-v6'` with `canonicalSourceDirectory` and `contractsDirectory`; it verifies the existing reviewed
+archive, then writes `map-catalog.json` with the exact `{version: 1, entities, transitRoutes}` envelope and local
+satellite assets. This mode does not emit legacy `places.geojson`, `building-labels.geojson`, or `place-visibility.json`
+copies. Default application builds, package behavior, and the reviewed release remain on the legacy path; this staging
+does not publish or finalize a canonical archive.
 
 ## Pending reviewed-data updates
 
