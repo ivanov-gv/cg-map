@@ -20,10 +20,38 @@
     },
     "poiFactName": {
       "enum": [
-        "amenity", "shop", "tourism", "historic", "craft", "office", "healthcare", "man_made",
+        "amenity", "shop", "tourism", "historic", "craft", "office", "healthcare", "man_made", "leisure",
         "visibilityOverride", "phone", "website", "email", "opening_hours", "wheelchair", "level",
         "cuisine", "wikidata", "wikipedia"
       ]
+    },
+    "poiRolePresence": {
+      "description": "At least one independent source POI role is present.",
+      "type": "object",
+      "anyOf": [
+        {"required": ["amenity"]},
+        {"required": ["shop"]},
+        {"required": ["tourism"]},
+        {"required": ["historic"]},
+        {"required": ["craft"]},
+        {"required": ["office"]},
+        {"required": ["healthcare"]},
+        {"required": ["man_made"]},
+        {"required": ["leisure"]}
+      ]
+    },
+    "factsWithoutPoiRoles": {
+      "not": {"$ref": "#/$defs/poiRolePresence"}
+    },
+    "entityWithoutPoiRoles": {
+      "properties": {
+        "facts": {"$ref": "#/$defs/factsWithoutPoiRoles"},
+        "parts": {
+          "additionalProperties": {
+            "properties": {"facts": {"$ref": "#/$defs/factsWithoutPoiRoles"}}
+          }
+        }
+      }
     },
     "factNames": {
       "administrative": {"enum": ["name", "name:en", "ISO3166-2", "population"]},
@@ -108,6 +136,7 @@
         "office": {"$ref": "https://github.com/ivanov-gv/cg-map/contracts/poi-roles/v1#/$defs/roleValue"},
         "healthcare": {"$ref": "https://github.com/ivanov-gv/cg-map/contracts/poi-roles/v1#/$defs/roleValue"},
         "man_made": {"$ref": "https://github.com/ivanov-gv/cg-map/contracts/poi-roles/v1#/$defs/roleValue"},
+        "leisure": {"$ref": "https://github.com/ivanov-gv/cg-map/contracts/poi-roles/v1#/$defs/roleValue"},
         "visibilityOverride": {"type": "integer", "minimum": 1, "maximum": 5},
         "phone": {"type": "string", "maxLength": 64},
         "website": {"type": "string", "maxLength": 512},
@@ -505,6 +534,116 @@
               "parts": {
                 "additionalProperties": {
                   "properties": {"facts": {"propertyNames": {"$ref": "#/$defs/factNames/transportStops"}}}
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "owner": {"const": "surface.geojson"},
+              "kind": {"not": {"const": "lake"}}
+            },
+            "required": ["owner", "kind"]
+          },
+          "then": {"$ref": "#/$defs/entityWithoutPoiRoles"}
+        },
+        {
+          "if": {
+            "properties": {
+              "owner": {"const": "green-areas.geojson"},
+              "kind": {
+                "not": {
+                  "enum": [
+                    "park", "garden", "woods", "meadow", "grass", "scrub", "sports", "cemetery", "playground",
+                    "protected-area"
+                  ]
+                }
+              }
+            },
+            "required": ["owner", "kind"]
+          },
+          "then": {"$ref": "#/$defs/entityWithoutPoiRoles"}
+        },
+        {
+          "if": {
+            "properties": {
+              "owner": {"const": "buildings.geojson"},
+              "kind": {"not": {"const": "building"}}
+            },
+            "required": ["owner", "kind"]
+          },
+          "then": {"$ref": "#/$defs/entityWithoutPoiRoles"}
+        },
+        {
+          "if": {
+            "properties": {
+              "owner": {"const": "relief.geojson"},
+              "kind": {"not": {"const": "summit"}}
+            },
+            "required": ["owner", "kind"]
+          },
+          "then": {"$ref": "#/$defs/entityWithoutPoiRoles"}
+        },
+        {
+          "if": {
+            "properties": {
+              "owner": {"const": "green-areas.geojson"},
+              "kind": {"const": "park"}
+            },
+            "required": ["owner", "kind"]
+          },
+          "then": {
+            "properties": {
+              "facts": {"properties": {"leisure": {"not": {"const": "park"}}}},
+              "parts": {
+                "additionalProperties": {
+                  "properties": {
+                    "facts": {"properties": {"leisure": {"not": {"const": "park"}}}}
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "owner": {"const": "green-areas.geojson"},
+              "kind": {"const": "garden"}
+            },
+            "required": ["owner", "kind"]
+          },
+          "then": {
+            "properties": {
+              "facts": {"properties": {"leisure": {"not": {"const": "garden"}}}},
+              "parts": {
+                "additionalProperties": {
+                  "properties": {
+                    "facts": {"properties": {"leisure": {"not": {"const": "garden"}}}}
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "owner": {"const": "green-areas.geojson"},
+              "kind": {"const": "playground"}
+            },
+            "required": ["owner", "kind"]
+          },
+          "then": {
+            "properties": {
+              "facts": {"properties": {"leisure": {"not": {"const": "playground"}}}},
+              "parts": {
+                "additionalProperties": {
+                  "properties": {
+                    "facts": {"properties": {"leisure": {"not": {"const": "playground"}}}}
+                  }
                 }
               }
             }

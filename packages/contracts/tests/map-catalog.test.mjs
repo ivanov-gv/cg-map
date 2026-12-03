@@ -18,7 +18,7 @@ for (const filename of [
 const validateCatalog = ajv.compile(readJSON('map-catalog.schema.json'));
 const cases = readJSON('fixtures/map-catalog-cases.json');
 
-test('runtime catalog accepts the normalized owner and transit projection', () => {
+test('runtime catalog accepts normalized owner roles and transit projection', () => {
   assert.equal(validateCatalog(cases.validCatalog), true, JSON.stringify(validateCatalog.errors));
 });
 

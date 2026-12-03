@@ -10,6 +10,7 @@
           "name": "Market House",
           "amenity": "cafe",
           "shop": "convenience",
+          "leisure": "dog_park",
           "addr:housenumber": "12A",
           "visibilityOverride": 3
         },
@@ -111,6 +112,70 @@
           "from": "way/303",
           "to": "way/303"
         }
+      },
+      {
+        "entityId": "way/708",
+        "owner": "surface.geojson",
+        "kind": "lake",
+        "facts": {
+          "leisure": "marina"
+        },
+        "links": {}
+      },
+      {
+        "entityId": "way/709",
+        "owner": "green-areas.geojson",
+        "kind": "park",
+        "facts": {},
+        "links": {},
+        "parts": {
+          "0": {
+            "facts": {
+              "leisure": "dog_park"
+            },
+            "links": {}
+          },
+          "1": {
+            "facts": {},
+            "links": {}
+          }
+        }
+      },
+      {
+        "entityId": "node/710",
+        "owner": "relief.geojson",
+        "kind": "summit",
+        "facts": {
+          "leisure": "bird_hide"
+        },
+        "links": {}
+      },
+      {
+        "entityId": "node/711",
+        "owner": "places.geojson",
+        "kind": "place",
+        "facts": {
+          "leisure": "fitness_centre"
+        },
+        "links": {}
+      },
+      {
+        "entityId": "way/712",
+        "owner": "green-areas.geojson",
+        "kind": "garden",
+        "facts": {
+          "leisure": "dog_park"
+        },
+        "links": {}
+      },
+      {
+        "entityId": "way/713",
+        "owner": "green-areas.geojson",
+        "kind": "playground",
+        "facts": {
+          "leisure": "dog_park"
+        },
+        "links": {}
       }
     ],
     "transitRoutes": {
@@ -331,6 +396,61 @@
       "name": "a stop source kind is not fabricated",
       "path": ["entities", 3, "kind"],
       "value": "stop"
+    },
+    {
+      "name": "leisure role values remain source scalars",
+      "path": ["entities", 0, "facts", "leisure"],
+      "value": 4
+    },
+    {
+      "name": "leisure role values cannot be empty",
+      "path": ["entities", 0, "facts", "leisure"],
+      "value": ""
+    },
+    {
+      "name": "leisure role values respect the shared length limit",
+      "path": ["entities", 0, "facts", "leisure"],
+      "value": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    {
+      "name": "building entrances cannot own POI role facts",
+      "path": ["entities", 0, "kind"],
+      "value": "entrance"
+    },
+    {
+      "name": "surface POI role facts belong to lakes",
+      "path": ["entities", 8, "kind"],
+      "value": "river"
+    },
+    {
+      "name": "green-area shades cannot own POI role facts",
+      "path": ["entities", 9, "kind"],
+      "value": "shade"
+    },
+    {
+      "name": "green-area leisure facts cannot duplicate the canonical kind",
+      "path": ["entities", 9, "parts", "0", "facts", "leisure"],
+      "value": "park"
+    },
+    {
+      "name": "garden leisure facts cannot duplicate the canonical kind",
+      "path": ["entities", 12, "facts", "leisure"],
+      "value": "garden"
+    },
+    {
+      "name": "playground leisure facts cannot duplicate the canonical kind",
+      "path": ["entities", 13, "facts", "leisure"],
+      "value": "playground"
+    },
+    {
+      "name": "relief POI role facts belong to summits",
+      "path": ["entities", 10, "kind"],
+      "value": "contour"
+    },
+    {
+      "name": "roads do not own POI leisure facts",
+      "path": ["entities", 4, "facts", "leisure"],
+      "value": "dog_park"
     }
   ]
 }
