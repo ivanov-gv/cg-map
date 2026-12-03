@@ -163,10 +163,10 @@ test('version-6 rules keep physical water, administration and green ownership se
   const administrative = layers['administrative.geojson'];
   const greenAreas = layers['green-areas.geojson'];
   const physicalKinds = [
-    'land', 'ocean', 'lake', 'river', 'reservoir', 'pond', 'basin', 'water', 'stream', 'canal', 'ditch', 'drain', 'coastline'
+    'land', 'sea', 'lake', 'river', 'reservoir', 'pond', 'basin', 'water', 'stream', 'canal', 'ditch', 'drain'
   ];
   const nonSurfaceKinds = [
-    'country', 'municipality', 'context', 'sea', 'park', 'garden', 'woods', 'meadow', 'grass', 'scrub',
+    'country', 'municipality', 'context', 'ocean', 'coastline', 'park', 'garden', 'woods', 'meadow', 'grass', 'scrub',
     'sports', 'cemetery', 'playground', 'shade', 'protected-area'
   ];
 

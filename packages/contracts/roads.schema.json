@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/ivanov-gv/cg-map/contracts/roads/v1",
   "title": "Roads, streets, junctions and restrictions v1",
-  "description": "Road ways with stored pathClass, no-geometry street objects with one stored name, junction Points only where a level, crossing, signal or turn restriction is stated, and restriction Points at their junction. A junction Point lies on a road point; joins are exact; roads meeting at one junction share its level; no feature means ground. A restriction's from, to, viaNodes and viaWays resolve to road or junction objects in this file.",
+  "description": "Road ways with stored pathClass, geometryless street and turn-restriction records, and junction Points only where a level, crossing or signal is stated. Restrictions refer to road and junction IDs rather than copying junction geometry. A junction Point lies on a road point; joins are exact; roads meeting at one junction share its level; no feature means ground. A restriction's from, to, viaNodes and viaWays resolve to road or junction objects in this file.",
   "type": "object",
   "required": ["type", "entitySchemaVersion", "features"],
   "additionalProperties": false,
@@ -22,11 +22,18 @@
       "properties": {
         "type": {"const": "Feature"},
         "geometry": {
-          "type": "object",
-          "required": ["type", "coordinates"],
-          "properties": {
-            "type": {"enum": ["LineString", "Point", "None"]}
-          }
+          "oneOf": [
+            {"type": "null"},
+            {
+              "type": "object",
+              "required": ["type", "coordinates"],
+              "additionalProperties": false,
+              "properties": {
+                "type": {"enum": ["LineString", "Point"]},
+                "coordinates": {"type": "array"}
+              }
+            }
+          ]
         },
         "properties": {
           "type": "object",
@@ -225,7 +232,48 @@
           ],
           "unevaluatedProperties": false
         }
-      }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "properties": {"properties": {"kind": {"const": "street"}}, "required": ["kind"]}
+            },
+            "required": ["properties"]
+          },
+          "then": {"properties": {"geometry": {"type": "null"}}}
+        },
+        {
+          "if": {
+            "properties": {
+              "properties": {"properties": {"kind": {"const": "junction"}}, "required": ["kind"]}
+            },
+            "required": ["properties"]
+          },
+          "then": {"properties": {"geometry": {"type": "object", "properties": {"type": {"const": "Point"}}}}}
+        },
+        {
+          "if": {
+            "properties": {
+              "properties": {"properties": {"kind": {"const": "restriction"}}, "required": ["kind"]}
+            },
+            "required": ["properties"]
+          },
+          "then": {"properties": {"geometry": {"type": "null"}}}
+        },
+        {
+          "if": {
+            "properties": {
+              "properties": {
+                "properties": {"kind": {"not": {"enum": ["street", "junction", "restriction"]}}},
+                "required": ["kind"]
+              }
+            },
+            "required": ["properties"]
+          },
+          "then": {"properties": {"geometry": {"type": "object", "properties": {"type": {"const": "LineString"}}}}}
+        }
+      ]
     }
   }
 }

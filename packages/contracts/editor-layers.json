@@ -3606,7 +3606,7 @@
           ],
           "editableKinds": [
             "land",
-            "ocean",
+            "sea",
             "lake",
             "river",
             "reservoir",
@@ -3616,8 +3616,7 @@
             "stream",
             "canal",
             "ditch",
-            "drain",
-            "coastline"
+            "drain"
           ],
           "geometriesForKinds": {
             "land": {
@@ -3626,7 +3625,7 @@
                 "MultiPolygon"
               ]
             },
-            "ocean": {
+            "sea": {
               "area": [
                 "Polygon",
                 "MultiPolygon"
@@ -3698,11 +3697,6 @@
               "line": [
                 "LineString"
               ]
-            },
-            "coastline": {
-              "line": [
-                "LineString"
-              ]
             }
           },
           "properties": {
@@ -3710,7 +3704,7 @@
               "required": true,
               "enum": [
                 "land",
-                "ocean",
+                "sea",
                 "lake",
                 "river",
                 "reservoir",
@@ -3720,8 +3714,7 @@
                 "stream",
                 "canal",
                 "ditch",
-                "drain",
-                "coastline"
+                "drain"
               ]
             },
             "poiKind": {
@@ -4110,6 +4103,332 @@
               "requiredForKinds": [
                 "protected-area"
               ]
+            },
+            "poiKind": {
+              "enum": [
+                "agrarian",
+                "alcohol",
+                "archaeological_site",
+                "art",
+                "artwork",
+                "atm",
+                "attraction",
+                "baby_goods",
+                "bag",
+                "bakery",
+                "bank",
+                "bar",
+                "bathroom_furnishing",
+                "beauty",
+                "bed",
+                "beverages",
+                "bicycle",
+                "bookmaker",
+                "books",
+                "boutique",
+                "butcher",
+                "cafe",
+                "camp_site",
+                "car",
+                "car_parts",
+                "car_repair",
+                "castle",
+                "chemist",
+                "chocolate",
+                "city_gate",
+                "clinic",
+                "clothes",
+                "coffee",
+                "computer",
+                "confectionery",
+                "convenience",
+                "copyshop",
+                "cosmetics",
+                "craft",
+                "curtain",
+                "deli",
+                "department_store",
+                "doityourself",
+                "drinking_water",
+                "electronics",
+                "estate_agent",
+                "farm",
+                "fast_food",
+                "fishing",
+                "florist",
+                "food",
+                "fort",
+                "fountain",
+                "frozen_food",
+                "fuel",
+                "funeral_directors",
+                "furniture",
+                "gallery",
+                "garden_centre",
+                "gift",
+                "grave_yard",
+                "grocery",
+                "guest_house",
+                "hairdresser",
+                "hardware",
+                "health_food",
+                "hifi",
+                "hospital",
+                "hostel",
+                "hotel",
+                "houseware",
+                "ice_cream",
+                "interior_decoration",
+                "jewelry",
+                "kiosk",
+                "laundry",
+                "leather",
+                "lighthouse",
+                "mall",
+                "massage",
+                "medical_supply",
+                "memorial",
+                "mobile_phone",
+                "monastery",
+                "monument",
+                "motorcycle",
+                "museum",
+                "music",
+                "music_school",
+                "musical_instrument",
+                "nutrition_supplements",
+                "optician",
+                "outdoor",
+                "paint",
+                "pastry",
+                "perfumery",
+                "pet",
+                "pet_grooming",
+                "pharmacy",
+                "photo",
+                "place_of_worship",
+                "post_office",
+                "pub",
+                "radiotechnics",
+                "restaurant",
+                "ruins",
+                "seafood",
+                "second_hand",
+                "security",
+                "sewing",
+                "shoes",
+                "sports",
+                "stationery",
+                "supermarket",
+                "tailor",
+                "telecommunication",
+                "theatre",
+                "ticket",
+                "tobacco",
+                "tower",
+                "toys",
+                "trade",
+                "travel_agency",
+                "truck_repair",
+                "tyres",
+                "viewpoint",
+                "wholesale",
+                "wine",
+                "yes"
+              ],
+              "allowedForKinds": [
+                "park",
+                "garden",
+                "woods",
+                "meadow",
+                "grass",
+                "scrub",
+                "sports",
+                "cemetery",
+                "playground",
+                "protected-area"
+              ],
+              "requiredWithAnyForKinds": {
+                "kinds": [
+                  "park",
+                  "garden",
+                  "woods",
+                  "meadow",
+                  "grass",
+                  "scrub",
+                  "sports",
+                  "cemetery",
+                  "playground",
+                  "protected-area"
+                ],
+                "any": [
+                  "iconPoint",
+                  "phone",
+                  "website",
+                  "email",
+                  "opening_hours",
+                  "wheelchair",
+                  "level",
+                  "cuisine",
+                  "wikidata",
+                  "wikipedia"
+                ]
+              }
+            },
+            "iconPoint": {
+              "type": "position",
+              "allowedForKinds": [
+                "park",
+                "garden",
+                "woods",
+                "meadow",
+                "grass",
+                "scrub",
+                "sports",
+                "cemetery",
+                "playground",
+                "protected-area"
+              ]
+            },
+            "phone": {
+              "maxLength": 64,
+              "allowedForKinds": [
+                "park",
+                "garden",
+                "woods",
+                "meadow",
+                "grass",
+                "scrub",
+                "sports",
+                "cemetery",
+                "playground",
+                "protected-area"
+              ]
+            },
+            "website": {
+              "maxLength": 512,
+              "allowedForKinds": [
+                "park",
+                "garden",
+                "woods",
+                "meadow",
+                "grass",
+                "scrub",
+                "sports",
+                "cemetery",
+                "playground",
+                "protected-area"
+              ]
+            },
+            "email": {
+              "maxLength": 128,
+              "allowedForKinds": [
+                "park",
+                "garden",
+                "woods",
+                "meadow",
+                "grass",
+                "scrub",
+                "sports",
+                "cemetery",
+                "playground",
+                "protected-area"
+              ]
+            },
+            "opening_hours": {
+              "maxLength": 256,
+              "allowedForKinds": [
+                "park",
+                "garden",
+                "woods",
+                "meadow",
+                "grass",
+                "scrub",
+                "sports",
+                "cemetery",
+                "playground",
+                "protected-area"
+              ]
+            },
+            "level": {
+              "maxLength": 16,
+              "allowedForKinds": [
+                "park",
+                "garden",
+                "woods",
+                "meadow",
+                "grass",
+                "scrub",
+                "sports",
+                "cemetery",
+                "playground",
+                "protected-area"
+              ]
+            },
+            "cuisine": {
+              "maxLength": 128,
+              "allowedForKinds": [
+                "park",
+                "garden",
+                "woods",
+                "meadow",
+                "grass",
+                "scrub",
+                "sports",
+                "cemetery",
+                "playground",
+                "protected-area"
+              ]
+            },
+            "wikidata": {
+              "maxLength": 64,
+              "allowedForKinds": [
+                "park",
+                "garden",
+                "woods",
+                "meadow",
+                "grass",
+                "scrub",
+                "sports",
+                "cemetery",
+                "playground",
+                "protected-area"
+              ]
+            },
+            "wikipedia": {
+              "maxLength": 128,
+              "allowedForKinds": [
+                "park",
+                "garden",
+                "woods",
+                "meadow",
+                "grass",
+                "scrub",
+                "sports",
+                "cemetery",
+                "playground",
+                "protected-area"
+              ]
+            },
+            "wheelchair": {
+              "enum": [
+                "yes",
+                "limited",
+                "no",
+                "designated"
+              ],
+              "allowedForKinds": [
+                "park",
+                "garden",
+                "woods",
+                "meadow",
+                "grass",
+                "scrub",
+                "sports",
+                "cemetery",
+                "playground",
+                "protected-area"
+              ]
             }
           },
           "geometriesForKinds": {
@@ -4195,11 +4514,25 @@
             },
             "source": {
               "maxLength": 64,
-              "requiredForKinds": [
-                "settlement"
-              ],
               "allowedForKinds": [
                 "settlement"
+              ]
+            }
+          },
+          "geometriesForKinds": {
+            "settlement": {
+              "point": [
+                "Point"
+              ],
+              "area": [
+                "Polygon",
+                "MultiPolygon"
+              ]
+            },
+            "settlement-area": {
+              "area": [
+                "Polygon",
+                "MultiPolygon"
               ]
             }
           }
@@ -5041,7 +5374,30 @@
               ],
               "allowedForKinds": [
                 "restriction"
-              ]
+              ],
+              "referenceKinds": {
+                "line": [
+                  "motorway",
+                  "motorway_link",
+                  "trunk",
+                  "trunk_link",
+                  "primary",
+                  "primary_link",
+                  "secondary",
+                  "secondary_link",
+                  "tertiary",
+                  "unclassified",
+                  "residential",
+                  "living_street",
+                  "service",
+                  "pedestrian",
+                  "footway",
+                  "path",
+                  "track",
+                  "cycleway",
+                  "steps"
+                ]
+              }
             },
             "to": {
               "pattern": "^(?![\\s\\S]*[\\r\\n])(?:(node|way|relation)/[1-9][0-9]*|ne:[A-Za-z0-9_-]+|epodgorica:[A-Za-z0-9_-]+|derived:[a-z][a-z0-9_-]*|(local|cg-map-id):[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$",
@@ -5051,7 +5407,30 @@
               ],
               "allowedForKinds": [
                 "restriction"
-              ]
+              ],
+              "referenceKinds": {
+                "line": [
+                  "motorway",
+                  "motorway_link",
+                  "trunk",
+                  "trunk_link",
+                  "primary",
+                  "primary_link",
+                  "secondary",
+                  "secondary_link",
+                  "tertiary",
+                  "unclassified",
+                  "residential",
+                  "living_street",
+                  "service",
+                  "pedestrian",
+                  "footway",
+                  "path",
+                  "track",
+                  "cycleway",
+                  "steps"
+                ]
+              }
             },
             "viaNodes": {
               "type": "identifiers",
@@ -5059,7 +5438,12 @@
               "reference": "roads.geojson",
               "allowedForKinds": [
                 "restriction"
-              ]
+              ],
+              "referenceKinds": {
+                "point": [
+                  "junction"
+                ]
+              }
             },
             "viaWays": {
               "type": "identifiers",
@@ -5067,7 +5451,30 @@
               "reference": "roads.geojson",
               "allowedForKinds": [
                 "restriction"
-              ]
+              ],
+              "referenceKinds": {
+                "line": [
+                  "motorway",
+                  "motorway_link",
+                  "trunk",
+                  "trunk_link",
+                  "primary",
+                  "primary_link",
+                  "secondary",
+                  "secondary_link",
+                  "tertiary",
+                  "unclassified",
+                  "residential",
+                  "living_street",
+                  "service",
+                  "pedestrian",
+                  "footway",
+                  "path",
+                  "track",
+                  "cycleway",
+                  "steps"
+                ]
+              }
             },
             "startNode": {
               "pattern": "^(?![\\s\\S]*[\\r\\n])(?:(node|way|relation)/[1-9][0-9]*|ne:[A-Za-z0-9_-]+|epodgorica:[A-Za-z0-9_-]+|derived:[a-z][a-z0-9_-]*|(local|cg-map-id):[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$",
@@ -5114,6 +5521,118 @@
                 "no_stopping",
                 "fire_lane",
                 "separate"
+              ]
+            }
+          },
+          "geometriesForKinds": {
+            "motorway": {
+              "line": [
+                "LineString"
+              ]
+            },
+            "motorway_link": {
+              "line": [
+                "LineString"
+              ]
+            },
+            "trunk": {
+              "line": [
+                "LineString"
+              ]
+            },
+            "trunk_link": {
+              "line": [
+                "LineString"
+              ]
+            },
+            "primary": {
+              "line": [
+                "LineString"
+              ]
+            },
+            "primary_link": {
+              "line": [
+                "LineString"
+              ]
+            },
+            "secondary": {
+              "line": [
+                "LineString"
+              ]
+            },
+            "secondary_link": {
+              "line": [
+                "LineString"
+              ]
+            },
+            "tertiary": {
+              "line": [
+                "LineString"
+              ]
+            },
+            "unclassified": {
+              "line": [
+                "LineString"
+              ]
+            },
+            "residential": {
+              "line": [
+                "LineString"
+              ]
+            },
+            "living_street": {
+              "line": [
+                "LineString"
+              ]
+            },
+            "service": {
+              "line": [
+                "LineString"
+              ]
+            },
+            "pedestrian": {
+              "line": [
+                "LineString"
+              ]
+            },
+            "footway": {
+              "line": [
+                "LineString"
+              ]
+            },
+            "path": {
+              "line": [
+                "LineString"
+              ]
+            },
+            "track": {
+              "line": [
+                "LineString"
+              ]
+            },
+            "cycleway": {
+              "line": [
+                "LineString"
+              ]
+            },
+            "steps": {
+              "line": [
+                "LineString"
+              ]
+            },
+            "street": {
+              "none": [
+                "None"
+              ]
+            },
+            "junction": {
+              "point": [
+                "Point"
+              ]
+            },
+            "restriction": {
+              "none": [
+                "None"
               ]
             }
           }
