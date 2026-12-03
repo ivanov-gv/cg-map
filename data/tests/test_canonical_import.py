@@ -426,6 +426,59 @@ class CanonicalImportTest(unittest.TestCase):
             candidates['green-areas'], independent_green['green-areas']
         )
 
+    def test_surface_and_green_preserve_distinct_leisure_roles(self):
+        """Keep leisure facts unless green kind equality makes them duplicate."""
+        sources = json.loads(json.dumps(SOURCES))
+        sources['water_area_sources'][0]['tags']['leisure'] = 'dog_park'
+
+        stadium_source = sources['green_area_sources'][0]
+        stadium_source['tags'] = {'leisure': 'stadium', 'name': 'Stadium'}
+        wooded_source = json.loads(json.dumps(stadium_source))
+        wooded_source['identity'] = {
+            'entityId': 'way/301',
+            'entityVersion': 2,
+            'sourceMemberships': [{
+                'sourceEntityId': 'way/301',
+                'sourceEntityVersion': 2,
+            }],
+        }
+        wooded_source['tags'] = {
+            'natural': 'wood', 'leisure': 'dog_park',
+            'name': 'Dog Park Woods',
+        }
+        sources['green_area_sources'].append(wooded_source)
+
+        candidates = build_canonical_candidates(sources, EXTENT)
+
+        lake = next(
+            feature['properties']
+            for feature in candidates['surface']['features']
+            if feature['properties']['entityId'] == 'way/200'
+        )
+        green_by_id = {
+            feature['properties']['entityId']: feature['properties']
+            for feature in candidates['green-areas']['features']
+        }
+        self.assertEqual(lake['kind'], 'lake')
+        self.assertEqual(lake['leisure'], 'dog_park')
+        self.assertEqual(green_by_id['way/300']['kind'], 'sports')
+        self.assertEqual(green_by_id['way/300']['leisure'], 'stadium')
+        self.assertEqual(green_by_id['way/301']['kind'], 'woods')
+        self.assertEqual(green_by_id['way/301']['leisure'], 'dog_park')
+
+    def test_green_leisure_matching_kind_is_not_duplicated(self):
+        """Omit only the green kind/leisure pair forbidden by the schema."""
+        candidates = build_canonical_candidates(SOURCES, EXTENT)
+
+        park = next(
+            feature['properties']
+            for feature in candidates['green-areas']['features']
+            if feature['properties']['entityId'] == 'way/300'
+        )
+
+        self.assertEqual(park['kind'], 'park')
+        self.assertNotIn('leisure', park)
+
     def test_cross_group_identity_ambiguity_fails_before_staging(self):
         """One OSM object cannot appear twice as incompatible canonical roles."""
         ambiguous_sources = json.loads(json.dumps(SOURCES))

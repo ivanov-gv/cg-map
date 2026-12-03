@@ -94,7 +94,13 @@ FEATURE_IDENTITY_PROPERTIES = frozenset({
 })
 POI_ROLE_PROPERTIES = frozenset({
     'amenity', 'shop', 'tourism', 'historic', 'craft', 'office',
-    'healthcare', 'man_made',
+    'healthcare', 'man_made', 'leisure',
+})
+# The green schema forbids only these exact kind/role combinations.
+FORBIDDEN_GREEN_KIND_LEISURE_PAIRS = frozenset({
+    ('park', 'park'),
+    ('garden', 'garden'),
+    ('playground', 'playground'),
 })
 COMMON_SOURCE_PROPERTIES = frozenset({
     'name', 'name:en', 'name:sr-Latn', 'phone', 'website', 'email',
@@ -125,7 +131,7 @@ SOURCE_TAG_PROPERTIES = {
     'surface': SURFACE_SOURCE_PROPERTIES,
     'green-areas': GREEN_SOURCE_PROPERTIES,
 }
-ROLE_FACT_PROPERTIES = POI_ROLE_PROPERTIES | frozenset({'leisure'})
+ROLE_FACT_PROPERTIES = POI_ROLE_PROPERTIES
 SOURCE_REPORT_NAMES = {
     'country_sources': 'country',
     'municipality_sources': 'municipality',
@@ -965,6 +971,7 @@ def _canonicalize_candidates(candidates, sources, shade_sources):
                         source['tags'],
                         source_properties['entityId'],
                         source_properties.get('osmTag'),
+                        source_properties.get('kind'),
                         group_name,
                     )
                 )
@@ -1026,7 +1033,9 @@ def _round_valid_geometry(
     return geometry, True
 
 
-def _mapped_source_facts(tags, entity_id, classification_tag, group_name):
+def _mapped_source_facts(
+    tags, entity_id, classification_tag, kind, group_name
+):
     """Map direct source facts allowed by one canonical document schema."""
     allowed_properties = SOURCE_TAG_PROPERTIES[group_name]
     classification_key, separator, classification_value = (
@@ -1044,8 +1053,17 @@ def _mapped_source_facts(tags, entity_id, classification_tag, group_name):
             and value == classification_value
             and separator
         )
-        if is_classification_alias:
+        is_forbidden_green_leisure_duplicate = (
+            group_name == 'green-areas'
+            and property_name == 'leisure'
+            and (kind, value) in FORBIDDEN_GREEN_KIND_LEISURE_PAIRS
+        )
+        if is_forbidden_green_leisure_duplicate:
             continue
+        # Leisure remains an independent role even when it classified the kind.
+        if is_classification_alias:
+            if property_name != 'leisure':
+                continue
         if property_name in ('name', 'name:en', 'name:sr-Latn'):
             if not isinstance(value, str) or not value.strip():
                 continue
