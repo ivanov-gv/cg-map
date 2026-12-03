@@ -6094,7 +6094,9 @@
             "delete"
           ],
           "geometries": [
-            "Point"
+            "Point",
+            "Polygon",
+            "MultiPolygon"
           ],
           "properties": {
             "name": {
