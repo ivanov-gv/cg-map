@@ -21,7 +21,7 @@ const FACT_FIELDS_BY_FILE = Object.freeze({
     'name', 'name:en', 'name:sr-Latn', 'destination',
     ...CANONICAL_POI_ROLE_FIELDS, ...DISPLAY_HINT_FIELDS, ...CONTACT_FIELDS
   ],
-  'settlements.geojson': ['name', 'name:en', 'place', 'population'],
+  'settlements.geojson': ['name', 'name:en', 'place', 'population', 'wikidata', 'capital', 'admin_level'],
   'buildings.geojson': [
     'name', 'name:en', 'name:sr-Latn', 'building', 'building:levels', 'building:material', 'start_date',
     'roof:levels', 'entrance', 'labelBearing', 'ref', 'door', 'opens_onto',
