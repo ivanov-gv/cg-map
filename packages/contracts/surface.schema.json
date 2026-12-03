@@ -1,0 +1,173 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/ivanov-gv/cg-map/contracts/surface/v1",
+  "title": "Physical land and water surface v1",
+  "description": "Physical land and water features with waterbody names and genuine area/line roles owned once. Coverage checks use this collection's declared rectangle; there is no administrative or green-area geometry dependency. A sea is one physical area kind; source coastlines are acquisition input, not separate canonical geometry. Waterway lines keep their intermittent and tunnel facts, and a lake POI keeps its iconPoint on the same object.",
+  "type": "object",
+  "required": ["type", "entitySchemaVersion", "coverageExtent", "features"],
+  "additionalProperties": false,
+  "properties": {
+    "type": {"const": "FeatureCollection"},
+    "entitySchemaVersion": {"const": 2},
+    "coverageExtent": {
+      "description": "The physical-surface coverage rectangle as [west, south, east, north].",
+      "type": "array",
+      "prefixItems": [
+        {"type": "number", "minimum": -180, "maximum": 180},
+        {"type": "number", "minimum": -90, "maximum": 90},
+        {"type": "number", "minimum": -180, "maximum": 180},
+        {"type": "number", "minimum": -90, "maximum": 90}
+      ],
+      "items": false,
+      "minItems": 4,
+      "maxItems": 4
+    },
+    "features": {
+      "type": "array",
+      "items": {"$ref": "#/$defs/feature"}
+    }
+  },
+  "$defs": {
+    "position": {
+      "description": "WGS84 [longitude, latitude].",
+      "type": "array",
+      "prefixItems": [
+        {"type": "number", "minimum": 17.8, "maximum": 21},
+        {"type": "number", "minimum": 41.3, "maximum": 44.1}
+      ],
+      "items": false,
+      "minItems": 2,
+      "maxItems": 2
+    },
+    "feature": {
+      "type": "object",
+      "required": ["type", "geometry", "properties"],
+      "additionalProperties": false,
+      "properties": {
+        "type": {"const": "Feature"},
+        "geometry": {
+          "type": "object",
+          "required": ["type", "coordinates"],
+          "properties": {
+            "type": {"enum": ["Polygon", "MultiPolygon", "LineString"]},
+            "coordinates": {"type": "array"}
+          }
+        },
+        "properties": {
+          "type": "object",
+          "required": ["entityId", "entityVersion", "sourceMemberships", "kind"],
+          "properties": {
+            "kind": {
+              "enum": [
+                "land",
+                "sea",
+                "lake",
+                "river",
+                "reservoir",
+                "pond",
+                "basin",
+                "water",
+                "stream",
+                "canal",
+                "ditch",
+                "drain"
+              ]
+            },
+            "entityPart": {"type": "integer", "minimum": 0},
+            "name": {"type": "string", "maxLength": 120},
+            "name:en": {"type": "string", "maxLength": 120},
+            "name:sr-Latn": {"type": "string", "maxLength": 120},
+            "riverEntityId": {
+              "$ref": "https://github.com/ivanov-gv/cg-map/contracts/entity-lineage/v2#/$defs/entityId"
+            },
+            "labelPoint": {"$ref": "#/$defs/position"},
+            "iconPoint": {"$ref": "#/$defs/position"},
+            "poiKind": {
+              "type": "string",
+              "enum": [
+                "agrarian", "alcohol", "archaeological_site", "art", "artwork", "atm", "attraction",
+                "baby_goods", "bag", "bakery", "bank", "bar", "bathroom_furnishing", "beauty",
+                "bed", "beverages", "bicycle", "bookmaker", "books", "boutique", "butcher",
+                "cafe", "camp_site", "car", "car_parts", "car_repair", "castle", "chemist",
+                "chocolate", "city_gate", "clinic", "clothes", "coffee", "computer", "confectionery",
+                "convenience", "copyshop", "cosmetics", "craft", "curtain", "deli", "department_store",
+                "doityourself", "drinking_water", "electronics", "estate_agent", "farm", "fast_food",
+                "fishing", "florist", "food", "fort", "fountain", "frozen_food", "fuel",
+                "funeral_directors", "furniture", "gallery", "garden_centre", "gift", "grave_yard",
+                "grocery", "guest_house", "hairdresser", "hardware", "health_food", "hifi",
+                "hospital", "hostel", "hotel", "houseware", "ice_cream", "interior_decoration",
+                "jewelry", "kiosk", "laundry", "leather", "lighthouse", "mall", "massage",
+                "medical_supply", "memorial", "mobile_phone", "monastery", "monument", "motorcycle",
+                "museum", "music", "music_school", "musical_instrument", "nutrition_supplements",
+                "optician", "outdoor", "paint", "pastry", "perfumery", "pet", "pet_grooming",
+                "pharmacy", "photo", "place_of_worship", "post_office", "pub", "radiotechnics",
+                "restaurant", "ruins", "seafood", "second_hand", "security", "sewing", "shoes",
+                "sports", "stationery", "supermarket", "tailor", "telecommunication", "theatre",
+                "ticket", "tobacco", "tower", "toys", "trade", "travel_agency", "truck_repair",
+                "tyres", "viewpoint", "wholesale", "wine", "yes"
+              ]
+            },
+            "addr:streetEntityId": {
+              "$ref": "https://github.com/ivanov-gv/cg-map/contracts/entity-lineage/v2#/$defs/entityId"
+            },
+            "addr:housenumber": {
+              "type": "string",
+              "maxLength": 128
+            },
+            "phone": {"type": "string", "maxLength": 64},
+            "website": {"type": "string", "maxLength": 512},
+            "email": {"type": "string", "maxLength": 128},
+            "opening_hours": {"type": "string", "maxLength": 256},
+            "wheelchair": {"enum": ["yes", "limited", "no", "designated"]},
+            "level": {"type": "string", "maxLength": 16},
+            "cuisine": {"type": "string", "maxLength": 128},
+            "wikidata": {"type": "string", "maxLength": 64},
+            "wikipedia": {"type": "string", "maxLength": 128},
+            "visibilityOverride": {"type": "integer", "minimum": 1, "maximum": 5},
+            "intermittent": {"enum": ["yes", "no"]},
+            "tunnel": {"enum": ["yes", "no", "culvert", "flooded"]},
+            "osmTag": {"type": "string", "maxLength": 64}
+          },
+          "allOf": [
+            {"$ref": "https://github.com/ivanov-gv/cg-map/contracts/entity-lineage/v2"},
+            {
+              "if": {"properties": {"poiKind": {}}, "required": ["poiKind"]},
+              "then": {"required": ["iconPoint"], "properties": {"kind": {"const": "lake"}}}
+            }
+          ],
+          "unevaluatedProperties": false
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "properties": {
+                "properties": {
+                  "kind": {"enum": ["land", "sea", "lake", "reservoir", "pond", "basin", "water"]}
+                },
+                "required": ["kind"]
+              }
+            },
+            "required": ["properties"]
+          },
+          "then": {"properties": {"geometry": {"properties": {"type": {"enum": ["Polygon", "MultiPolygon"]}}}}}
+        },
+        {
+          "if": {
+            "properties": {
+              "properties": {
+                "properties": {
+                  "kind": {"enum": ["ditch", "drain"]}
+                },
+                "required": ["kind"]
+              }
+            },
+            "required": ["properties"]
+          },
+          "then": {"properties": {"geometry": {"properties": {"type": {"const": "LineString"}}}}}
+        }
+      ]
+    }
+  }
+}
