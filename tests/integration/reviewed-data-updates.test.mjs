@@ -270,7 +270,7 @@ test('local edits merge independent facts, preserve lineage, and keep a conflict
   assert.equal(stopAfterConflict.properties.name, 'Renamed Stop A');
 });
 
-test('replay keeps reviewed facts over upstream changes and deletions and preserves stable transit identity', async testContext => {
+test('replay keeps reviewed facts over upstream changes and deletions and preserves stable line identity across reorder', async testContext => {
   const stopA = buildStopFeature({entityId: 'epodgorica:17', name: 'Stop A', 'name:en': 'Stop A'});
   const stopB = buildStopFeature({entityId: 'epodgorica:18', name: 'Stop B', 'name:en': 'Stop B'});
   const transitDocument = buildTransitDocument([stopA.properties.entityId, stopB.properties.entityId]);
@@ -351,7 +351,7 @@ test('replay keeps reviewed facts over upstream changes and deletions and preser
   const replayedLine = replayedTransit.lines.find(line => line.entityId === transitDocument.lines[0].entityId);
   assert.equal(replayedLine.name, 'Corrected Line 6');
 
-  // Reorder directions/variants/timing and move the edited line so identity, not index, wins.
+  // Move the edited line to index 1 so replay finds it by entityId, not array index.
   const reorderedTransit = buildTransitDocument(
     [stopA.properties.entityId, stopB.properties.entityId],
     {line: {name: 'Upstream Line 6'}}
@@ -417,8 +417,6 @@ test('replay keeps reviewed facts over upstream changes and deletions and preser
 
 test('canonical stops and typed transit inserts stay valid while producer rejects schema-bounded invalid data', async testContext => {
   const unnamedStop = buildStopFeature({entityId: 'epodgorica:17'});
-  delete unnamedStop.properties.name;
-  delete unnamedStop.properties['name:en'];
   const transitDocument = buildTransitDocument([unnamedStop.properties.entityId]);
   const pendingRoot = createPendingBundle(testContext, {
     'transport-stops.geojson': {type: 'FeatureCollection', entitySchemaVersion: 2, features: [unnamedStop]},
@@ -508,12 +506,10 @@ test('canonical stops and typed transit inserts stay valid while producer reject
     'transport-stops.geojson': latitudeOutOfBounds,
     'transit-routes.json': validTransit
   });
-  let latitudeError;
   assert.throws(
     () => validatePendingBundle(pendingSourcesDirectory(latitudeBundle), {contractsDirectory}),
-    error => { latitudeError = error; return error instanceof Error; }
+    /transport-stops\.geojson: \/features\/0\/geometry\/coordinates\/1 must be <= 44\.1/i
   );
-  assert.match(latitudeError.message, /transport-stops/);
 
   const invalidNetwork = structuredClone(validTransit);
   invalidNetwork.lines[0].network = 'flying_boat';
@@ -526,11 +522,8 @@ test('canonical stops and typed transit inserts stay valid while producer reject
     'transport-stops.geojson': validStops,
     'transit-routes.json': invalidNetwork
   });
-  let networkError;
   assert.throws(
     () => validatePendingBundle(pendingSourcesDirectory(networkBundle), {contractsDirectory}),
-    error => { networkError = error; return error instanceof Error; }
+    /transit-routes: \/lines\/0\/network must be equal to one of the allowed values/i
   );
-  assert.match(networkError.message, /transit-routes/);
-  assert.match(networkError.message, /network|enum|allowed/i);
 });
