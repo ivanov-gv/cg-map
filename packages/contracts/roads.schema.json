@@ -1,0 +1,239 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/ivanov-gv/cg-map/contracts/roads/v1",
+  "title": "Roads, streets, junctions and restrictions v1",
+  "description": "Road ways with stored pathClass, no-geometry street objects with one stored name, junction Points only where a level, crossing, signal or turn restriction is stated, and restriction Points at their junction. A junction Point lies on a road point; joins are exact; roads meeting at one junction share its level; no feature means ground. A restriction's from, to, viaNodes and viaWays resolve to road or junction objects in this file.",
+  "type": "object",
+  "required": ["type", "entitySchemaVersion", "features"],
+  "properties": {
+    "type": {"const": "FeatureCollection"},
+    "entitySchemaVersion": {"const": 2},
+    "features": {
+      "type": "array",
+      "items": {"$ref": "#/$defs/feature"}
+    }
+  },
+  "$defs": {
+    "feature": {
+      "type": "object",
+      "required": ["type", "geometry", "properties"],
+      "properties": {
+        "type": {"const": "Feature"},
+        "geometry": {
+          "type": "object",
+          "required": ["type", "coordinates"],
+          "properties": {
+            "type": {"enum": ["LineString", "Point", "None"]}
+          }
+        },
+        "properties": {
+          "type": "object",
+          "required": ["entityId", "entityVersion", "sourceMemberships", "kind"],
+          "properties": {
+            "kind": {
+              "enum": [
+                "motorway",
+                "motorway_link",
+                "trunk",
+                "trunk_link",
+                "primary",
+                "primary_link",
+                "secondary",
+                "secondary_link",
+                "tertiary",
+                "unclassified",
+                "residential",
+                "living_street",
+                "service",
+                "pedestrian",
+                "footway",
+                "path",
+                "track",
+                "cycleway",
+                "steps",
+                "street",
+                "junction",
+                "restriction"
+              ]
+            },
+            "entityPart": {"type": "integer", "minimum": 0},
+            "name": {"type": "string", "maxLength": 120},
+            "name:en": {"type": "string", "maxLength": 120},
+            "bridge": {"enum": ["yes", "no", "viaduct", "boardwalk", "cantilever", "covered", "movable", "aqueduct"]},
+            "tunnel": {"enum": ["yes", "no", "building_passage", "avalanche_protector", "passage", "culvert", "covered"]},
+            "layer": {"enum": ["-5", "-4", "-3", "-2", "-1", "0", "1", "2", "3", "4", "5"]},
+            "oneway": {"enum": ["yes", "no", "-1", "alternating", "reversible"]},
+            "access": {
+              "enum": [
+                "yes", "no", "designated", "permissive", "destination", "private", "customers", "delivery", "permit",
+                "agricultural", "forestry", "use_sidepath", "dismount", "discouraged"
+              ]
+            },
+            "motor_vehicle": {
+              "enum": [
+                "yes", "no", "designated", "permissive", "destination", "private", "customers", "delivery", "permit",
+                "agricultural", "forestry", "use_sidepath", "dismount", "discouraged"
+              ]
+            },
+            "foot": {
+              "enum": [
+                "yes", "no", "designated", "permissive", "destination", "private", "customers", "delivery", "permit",
+                "agricultural", "forestry", "use_sidepath", "dismount", "discouraged"
+              ]
+            },
+            "bicycle": {
+              "enum": [
+                "yes", "no", "designated", "permissive", "destination", "private", "customers", "delivery", "permit",
+                "agricultural", "forestry", "use_sidepath", "dismount", "discouraged"
+              ]
+            },
+            "maxspeed": {
+              "enum": [
+                "5", "8", "10", "15", "20", "30", "40", "50", "60", "70", "80", "90", "100", "110", "120", "130", "walk", "none", "RS:urban"
+              ]
+            },
+            "surface": {
+              "enum": [
+                "asphalt", "paved", "concrete", "concrete:plates", "concrete:lanes", "paving_stones", "sett", "cobblestone",
+                "unhewn_cobblestone", "brick", "metal", "wood", "rubber", "unpaved", "compacted", "fine_gravel", "gravel",
+                "pebblestone", "ground", "dirt", "earth", "grass", "grass_paver", "sand", "mud", "rock"
+              ]
+            },
+            "lit": {"enum": ["yes", "no", "24/7", "automatic", "limited"]},
+            "sac_scale": {
+              "enum": [
+                "hiking", "mountain_hiking", "demanding_mountain_hiking", "alpine_hiking", "demanding_alpine_hiking",
+                "difficult_alpine_hiking"
+              ]
+            },
+            "smoothness": {
+              "enum": ["excellent", "good", "intermediate", "bad", "very_bad", "horrible", "very_horrible", "impassable"]
+            },
+            "parking:left": {"enum": ["no", "yes", "lane", "street_side", "on_kerb", "half_on_kerb", "shoulder", "separate"]},
+            "parking:right": {"enum": ["no", "yes", "lane", "street_side", "on_kerb", "half_on_kerb", "shoulder", "separate"]},
+            "parking:both": {"enum": ["no", "yes", "lane", "street_side", "on_kerb", "half_on_kerb", "shoulder", "separate"]},
+            "junction": {"enum": ["roundabout", "circular", "jughandle", "intersection"]},
+            "ref": {"type": "string", "maxLength": 120},
+            "pathClass": {"enum": ["park", "city", "trail"]},
+            "streetEntityId": {
+              "type": "string",
+              "pattern": "^((node|way|relation)/[1-9][0-9]*|local:[0-9a-f-]{36})$"
+            },
+            "level": {"type": "integer", "minimum": -5, "maximum": 5},
+            "crossing": {"enum": ["uncontrolled", "traffic_signals", "zebra", "marked", "unmarked", "island", "no"]},
+            "traffic_signals": {
+              "enum": [
+                "signal", "traffic_lights", "pedestrian_crossing", "ramp_meter", "emergency", "blinker", "blink_mode",
+                "level_crossing"
+              ]
+            },
+            "junctionKind": {
+              "enum": ["crossing", "give_way", "mini_roundabout", "stop", "traffic_signals", "turning_circle"]
+            },
+            "restriction": {
+              "enum": [
+                "no_left_turn", "no_right_turn", "no_u_turn", "no_straight_on",
+                "only_left_turn", "only_right_turn", "only_u_turn", "only_straight_on",
+                "no_entry", "no_exit"
+              ]
+            },
+            "from": {
+              "type": "string",
+              "pattern": "^((node|way|relation)/[1-9][0-9]*|local:[0-9a-f-]{36})$"
+            },
+            "to": {
+              "type": "string",
+              "pattern": "^((node|way|relation)/[1-9][0-9]*|local:[0-9a-f-]{36})$"
+            },
+            "viaNodes": {
+              "type": "array",
+              "items": {"type": "string", "pattern": "^(node/[1-9][0-9]*|local:[0-9a-f-]{36})$"}
+            },
+            "viaWays": {
+              "type": "array",
+              "items": {"type": "string", "pattern": "^(way/[1-9][0-9]*|local:[0-9a-f-]{36})$"}
+            },
+            "startNode": {
+              "type": "string",
+              "pattern": "^((node|way|relation)/[1-9][0-9]*|local:[0-9a-f-]{36})$"
+            },
+            "endNode": {
+              "type": "string",
+              "pattern": "^((node|way|relation)/[1-9][0-9]*|local:[0-9a-f-]{36})$"
+            },
+            "parking:lane:left": {
+              "enum": [
+                "parallel", "diagonal", "perpendicular", "marked", "no", "no_parking", "no_stopping", "fire_lane",
+                "separate"
+              ]
+            },
+            "parking:lane:right": {
+              "enum": [
+                "parallel", "diagonal", "perpendicular", "marked", "no", "no_parking", "no_stopping", "fire_lane",
+                "separate"
+              ]
+            },
+            "parking:lane:both": {
+              "enum": [
+                "parallel", "diagonal", "perpendicular", "marked", "no", "no_parking", "no_stopping", "fire_lane",
+                "separate"
+              ]
+            }
+          },
+          "allOf": [
+            {"$ref": "https://github.com/ivanov-gv/cg-map/contracts/entity-lineage/v2"},
+            {
+              "if": {"properties": {"kind": {"const": "street"}}, "required": ["kind"]},
+              "then": {
+                "required": ["name"],
+                "properties": {
+                  "name": {"maxLength": 120},
+                  "name:en": {"maxLength": 120}
+                }
+              }
+            },
+            {
+              "if": {"properties": {"kind": {"const": "junction"}}, "required": ["kind"]},
+              "then": {
+                "required": ["level", "junctionKind"],
+                "properties": {
+                  "level": {"type": "integer", "minimum": -5, "maximum": 5},
+                  "crossing": {"enum": ["uncontrolled", "traffic_signals", "zebra", "marked", "unmarked", "island", "no"]},
+                  "traffic_signals": {
+                    "enum": [
+                      "signal", "traffic_lights", "pedestrian_crossing", "ramp_meter", "emergency", "blinker", "blink_mode",
+                      "level_crossing"
+                    ]
+                  }
+                }
+              }
+            },
+            {
+              "if": {"properties": {"kind": {"const": "restriction"}}, "required": ["kind"]},
+              "then": {
+                "required": ["restriction", "from", "to"],
+                "properties": {
+                  "restriction": {
+                    "enum": [
+                      "no_left_turn", "no_right_turn", "no_u_turn", "no_straight_on",
+                      "only_left_turn", "only_right_turn", "only_u_turn", "only_straight_on",
+                      "no_entry", "no_exit"
+                    ]
+                  },
+                  "from": {
+                    "type": "string",
+                    "pattern": "^((node|way|relation)/[1-9][0-9]*|local:[0-9a-f-]{36})$"
+                  },
+                  "to": {
+                    "type": "string",
+                    "pattern": "^((node|way|relation)/[1-9][0-9]*|local:[0-9a-f-]{36})$"
+                  }
+                }
+              }
+            }
+          ]
+        }
+      }
+    }
+  }
+}

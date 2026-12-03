@@ -1,0 +1,77 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/ivanov-gv/cg-map/contracts/railways/v1",
+  "title": "Railways v1",
+  "description": "Tracks, platforms and stations. Kind fits the geometry. No invented routing or proximity requirement.",
+  "type": "object",
+  "required": ["type", "entitySchemaVersion", "features"],
+  "properties": {
+    "type": {"const": "FeatureCollection"},
+    "entitySchemaVersion": {"const": 2},
+    "features": {
+      "type": "array",
+      "items": {"$ref": "#/$defs/feature"}
+    }
+  },
+  "$defs": {
+    "feature": {
+      "type": "object",
+      "required": ["type", "geometry", "properties"],
+      "properties": {
+        "type": {"const": "Feature"},
+        "geometry": {
+          "type": "object",
+          "required": ["type", "coordinates"],
+          "properties": {
+            "type": {"enum": ["Point", "LineString", "Polygon"]}
+          }
+        },
+        "properties": {
+          "type": "object",
+          "required": ["entityId", "entityVersion", "sourceMemberships", "kind"],
+          "properties": {
+            "kind": {
+              "enum": ["disused_rail", "halt", "platform", "rail", "station"]
+            },
+            "entityPart": {"type": "integer", "minimum": 0},
+            "name": {"type": "string", "maxLength": 128},
+            "osmTag": {
+              "enum": [
+                "disused:railway=rail",
+                "railway=halt",
+                "railway=platform",
+                "railway=rail",
+                "railway=station"
+              ]
+            },
+            "gauge": {"type": "string", "maxLength": 128},
+            "ref": {"type": "string", "maxLength": 128}
+          },
+          "allOf": [
+            {"$ref": "https://github.com/ivanov-gv/cg-map/contracts/entity-lineage/v2"},
+            {
+              "if": {"properties": {"kind": {"const": "disused_rail"}}, "required": ["kind"]},
+              "then": {"required": ["osmTag"]}
+            },
+            {
+              "if": {"properties": {"kind": {"const": "halt"}}, "required": ["kind"]},
+              "then": {"required": ["osmTag"]}
+            },
+            {
+              "if": {"properties": {"kind": {"const": "platform"}}, "required": ["kind"]},
+              "then": {"required": ["osmTag"]}
+            },
+            {
+              "if": {"properties": {"kind": {"const": "rail"}}, "required": ["kind"]},
+              "then": {"required": ["osmTag"]}
+            },
+            {
+              "if": {"properties": {"kind": {"const": "station"}}, "required": ["kind"]},
+              "then": {"required": ["osmTag"]}
+            }
+          ]
+        }
+      }
+    }
+  }
+}

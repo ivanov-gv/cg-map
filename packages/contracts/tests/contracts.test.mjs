@@ -620,3 +620,107 @@ test('shared fixtures are valid JSON', () => {
     assert.doesNotThrow(() => readJSON(`fixtures/${filename}`), filename);
   }
 });
+
+// Version 2 schema tests: buildings-v2, places-v2, relief-v2 adopt entitySchemaVersion: 2 and sourceMemberships
+test('buildings-v2 schema adopts version-2 identity and lineage', () => {
+  const schema = readJSON('buildings-v2.schema.json');
+  assert.equal(schema.$id, 'https://github.com/ivanov-gv/cg-map/contracts/buildings/v2');
+  assert.equal(schema.properties.entitySchemaVersion.const, 2);
+  const feature = schema.$defs.feature;
+  assert.ok(feature.properties.properties.allOf.some(ref => ref.$ref && ref.$ref.includes('entity-lineage/v2')));
+  // kind includes building and entrance
+  assert.deepEqual(feature.properties.properties.properties.kind.enum, ['building', 'entrance']);
+  // building enum includes grandstand
+  assert.ok(feature.properties.properties.properties.building.enum.includes('grandstand'));
+  // addr:streetEntityId uses entity ID pattern (matches node/way/relation or local:uuid)
+  assert.match(feature.properties.properties.properties['addr:streetEntityId'].pattern, /node\|way\|relation/);
+  // poiKind vocabulary matches places
+  const poiKind = feature.properties.properties.properties.poiKind;
+  assert.equal(poiKind.enum.length, 129);
+});
+
+test('places-v2 schema adopts version-2 identity and lineage', () => {
+  const schema = readJSON('places-v2.schema.json');
+  assert.equal(schema.$id, 'https://github.com/ivanov-gv/cg-map/contracts/places/v2');
+  assert.equal(schema.properties.entitySchemaVersion.const, 2);
+  const feature = schema.$defs.feature;
+  assert.ok(feature.properties.properties.allOf.some(ref => ref.$ref && ref.$ref.includes('entity-lineage/v2')));
+  // kind enum matches vocabulary
+  const kind = feature.properties.properties.properties.kind;
+  assert.equal(kind.enum.length, 129);
+  // buildingEntityId uses entity ID pattern
+  assert.match(feature.properties.properties.properties.buildingEntityId.pattern, /node\|way\|relation/);
+  // addr:streetEntityId uses entity ID pattern
+  assert.match(feature.properties.properties.properties['addr:streetEntityId'].pattern, /node\|way\|relation/);
+  // name is required in feature properties
+  assert.ok(feature.properties.properties.required.includes('name'));
+});
+
+test('relief-v2 schema adopts version-2 identity and lineage', () => {
+  const schema = readJSON('relief-v2.schema.json');
+  assert.equal(schema.$id, 'https://github.com/ivanov-gv/cg-map/contracts/relief/v2');
+  assert.equal(schema.properties.entitySchemaVersion.const, 2);
+  const feature = schema.$defs.feature;
+  assert.ok(feature.properties.properties.allOf.some(ref => ref.$ref && ref.$ref.includes('entity-lineage/v2')));
+  // kind enum is contour and summit only (no ridge, slope, canyon-rim)
+  assert.deepEqual(feature.properties.properties.properties.kind.enum, ['contour', 'summit']);
+  // elevation required for contour
+  const contourRule = feature.properties.properties.allOf.find(r => r.if?.properties?.kind?.const === 'contour');
+  assert.ok(contourRule);
+  assert.deepEqual(contourRule.then.required, ['elevation']);
+  // natural required for summit
+  const summitRule = feature.properties.properties.allOf.find(r => r.if?.properties?.kind?.const === 'summit');
+  assert.ok(summitRule);
+  assert.deepEqual(summitRule.then.required, ['natural']);
+  // poiKind vocabulary matches
+  const poiKind = feature.properties.properties.properties.poiKind;
+  assert.equal(poiKind.enum.length, 129);
+});
+
+test('new canonical schemas are valid and exported', () => {
+  const newSchemas = [
+    'administrative.schema.json',
+    'surface.schema.json',
+    'green-areas.schema.json',
+    'settlements.schema.json',
+    'roads.schema.json',
+    'canyon-rims.schema.json',
+    'bridges.schema.json',
+    'railways.schema.json',
+    'buildings-v2.schema.json',
+    'places-v2.schema.json',
+    'relief-v2.schema.json'
+  ];
+  for (const filename of newSchemas) {
+    const schema = readJSON(filename);
+    assert.ok(schema.$schema, `${filename} needs $schema`);
+    assert.ok(schema.$id, `${filename} needs $id`);
+    assert.ok(schema.title, `${filename} needs a title`);
+    assert.ok(schema.type || schema.properties, `${filename} needs a shape`);
+    assert.equal(schema.properties.entitySchemaVersion.const, 2, `${filename} must have entitySchemaVersion: 2`);
+    const feature = schema.$defs.feature;
+    assert.ok(feature, `${filename} must have $defs.feature`);
+    assert.ok(feature.properties.properties.allOf.some(ref => ref.$ref && ref.$ref.includes('entity-lineage/v2')),
+      `${filename} must reference entity-lineage/v2`);
+  }
+});
+
+test('editor-bundle version 6 lists exactly 11 canonical files', () => {
+  const schema = readJSON('editor-bundle.schema.json');
+  const v6Branch = schema.oneOf.find(b => b.properties.version.const === 6);
+  assert.ok(v6Branch, 'version 6 branch must exist');
+  const files = v6Branch.properties.layers.items.properties.filename.enum;
+  assert.deepEqual(files.sort(), [
+    'bridges.geojson',
+    'buildings.geojson',
+    'canyon-rims.geojson',
+    'places.geojson',
+    'railways.geojson',
+    'relief.geojson',
+    'roads.geojson',
+    'settlements.geojson',
+    'surface.geojson',
+    'transit-routes.json',
+    'transport-stops.geojson'
+  ]);
+});
