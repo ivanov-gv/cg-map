@@ -98,7 +98,7 @@ class CanonicalGeometryTests(unittest.TestCase):
 
         violations = validate_file(
             'surface.geojson',
-            collection(features, coverageExtent=[0, 0, 10, 10]),
+            collection(features, coverageExtent=[0, 0, 6, 4]),
         )
 
         self.assertEqual(violations, [])
@@ -112,11 +112,26 @@ class CanonicalGeometryTests(unittest.TestCase):
 
         violations = validate_file(
             'surface.geojson',
-            collection(features, coverageExtent=[0, 0, 10, 10]),
+            collection(features, coverageExtent=[0, 0, 4, 3]),
         )
         violation_codes = {violation['code'] for violation in violations}
 
         self.assertEqual(violation_codes, {'surface_overlap', 'outside_coverage'})
+
+    def test_surface_reports_uncovered_extent_even_when_a_water_line_crosses_gap(self):
+        features = [
+            feature('land-1', 'land', 'Polygon', [rectangle(0, 0, 1.5, 4)]),
+            feature('water-1', 'water-area', 'Polygon', [rectangle(2.5, 0, 4, 4)]),
+            feature('water-line-1', 'water-line', 'LineString', [[2, 0], [2, 4]]),
+        ]
+
+        violations = validate_file(
+            'surface.geojson',
+            collection(features, coverageExtent=[0, 0, 4, 4]),
+        )
+        violation_codes = {violation['code'] for violation in violations}
+
+        self.assertEqual(violation_codes, {'uncovered_coverage'})
 
     def test_green_area_shades_allow_shared_edges_and_protected_overlap(self):
         features = [
