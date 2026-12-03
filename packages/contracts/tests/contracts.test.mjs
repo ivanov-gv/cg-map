@@ -1860,7 +1860,7 @@ test('cuisine source contract preserves long strings on all five owners', () => 
       layerFilename: 'relief.geojson',
       entityId: 'node/26',
       geometry: pointGeometry,
-      properties: {kind: 'summit', natural: 'peak'},
+      properties: {kind: 'summit'},
       collectionProperties: {},
       expectedEditorCuisine: {allowedForKinds: ['summit']},
       wrongOwner: {geometry: lineGeometry, properties: {kind: 'contour', elevation: 100}}
