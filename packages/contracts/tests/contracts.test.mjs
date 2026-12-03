@@ -1788,3 +1788,125 @@ test('version 6 canyon rims accept every source method without a river or bank',
   assert.equal(properties.required.includes('bank'), false);
   assert.ok(validate(schema, collection), JSON.stringify(validate.errors));
 });
+
+test('cuisine source contract preserves long strings on all five owners', () => {
+  const genuineCuisine = 'coffee_shop;pizza;regional;sandwich;burger;italian;chicken;french;cake;juice;pasta;crepe;bakery;breakfast;italian_pizza;local;salad';
+  const invalidCuisineValues = [
+    {type: 'number', value: 123},
+    {type: 'boolean', value: true},
+    {type: 'null', value: null},
+    {type: 'array', value: []},
+    {type: 'object', value: {}}
+  ];
+  const sourceOwners = [
+    {
+      name: 'independent place',
+      schemaFilename: 'places-v2.schema.json',
+      layerFilename: 'places.geojson',
+      entityId: 'node/11016474949',
+      geometry: pointGeometry,
+      properties: {kind: 'place', name: 'La Parisienne', amenity: 'restaurant'},
+      collectionProperties: {},
+      expectedEditorCuisine: {},
+      wrongOwner: {
+        geometry: pointGeometry,
+        properties: {kind: 'building', name: 'Not a place', amenity: 'restaurant'}
+      }
+    },
+    {
+      name: 'hosted building business',
+      schemaFilename: 'buildings-v2.schema.json',
+      layerFilename: 'buildings.geojson',
+      entityId: 'way/702',
+      geometry: polygonGeometry,
+      properties: {kind: 'building', building: 'yes', name: 'Building with restaurant', iconPoint: [19.25, 42.44]},
+      collectionProperties: {},
+      expectedEditorCuisine: {allowedForKinds: ['building']},
+      wrongOwner: {
+        geometry: pointGeometry,
+        properties: {kind: 'entrance', entrance: 'yes', buildingEntityId: 'way/702'}
+      }
+    },
+    {
+      name: 'lake',
+      schemaFilename: 'surface.schema.json',
+      layerFilename: 'surface.geojson',
+      entityId: 'way/23',
+      geometry: polygonGeometry,
+      properties: {kind: 'lake', name: 'Lake'},
+      collectionProperties: {coverageExtent: [17.8, 41.3, 21, 44.1]},
+      expectedEditorCuisine: {allowedForKinds: ['lake']},
+      wrongOwner: {geometry: polygonGeometry, properties: {kind: 'land', name: 'Land'}}
+    },
+    {
+      name: 'green-area POI',
+      schemaFilename: 'green-areas.schema.json',
+      layerFilename: 'green-areas.geojson',
+      entityId: 'way/24',
+      geometry: polygonGeometry,
+      properties: {kind: 'grass', name: 'Park'},
+      collectionProperties: {},
+      expectedEditorCuisine: {
+        allowedForKinds: ['park', 'garden', 'woods', 'meadow', 'grass', 'scrub', 'sports', 'cemetery', 'playground', 'protected-area']
+      },
+      wrongOwner: {
+        geometry: multiPolygonGeometry,
+        properties: {kind: 'shade', greenAreaEntityId: 'way/25'}
+      }
+    },
+    {
+      name: 'summit',
+      schemaFilename: 'relief-v2.schema.json',
+      layerFilename: 'relief.geojson',
+      entityId: 'node/26',
+      geometry: pointGeometry,
+      properties: {kind: 'summit'},
+      collectionProperties: {},
+      expectedEditorCuisine: {allowedForKinds: ['summit']},
+      wrongOwner: {geometry: lineGeometry, properties: {kind: 'contour', elevation: 100}}
+    }
+  ];
+  const version6Rules = version6LayerRules();
+
+  assert.equal(genuineCuisine.length, 131, 'the source value must exceed 128 characters');
+  for (const owner of sourceOwners) {
+    const schema = readJSON(owner.schemaFilename);
+    const cuisineSchema = schema.$defs.feature.properties.properties.properties.cuisine;
+    const cuisineRule = version6Rules[owner.layerFilename].properties.cuisine;
+    const cuisineFeature = sourceFeature(owner.entityId, owner.geometry, {
+      ...owner.properties,
+      cuisine: genuineCuisine
+    });
+    const cuisineCollection = sourceCollection([cuisineFeature], owner.collectionProperties);
+
+    assert.ok(validate(schema, cuisineCollection), `${owner.name}: ${JSON.stringify(validate.errors)}`);
+    assert.deepEqual(cuisineSchema, {type: 'string'}, `${owner.name} schema keeps string typing without a length cap`);
+    assert.deepEqual(cuisineRule, owner.expectedEditorCuisine, `${owner.name} v6 editor rule preserves owner restrictions`);
+
+    for (const invalidCuisine of invalidCuisineValues) {
+      const invalidFeature = sourceFeature(owner.entityId, owner.geometry, {
+        ...owner.properties,
+        cuisine: invalidCuisine.value
+      });
+      const invalidCollection = sourceCollection([invalidFeature], owner.collectionProperties);
+
+      assert.equal(
+        validate(schema, invalidCollection),
+        false,
+        `${owner.name} must reject ${invalidCuisine.type} cuisine`
+      );
+    }
+
+    const wrongOwnerFeature = sourceFeature(owner.entityId, owner.wrongOwner.geometry, {
+      ...owner.wrongOwner.properties,
+      cuisine: genuineCuisine
+    });
+    const wrongOwnerCollection = sourceCollection([wrongOwnerFeature], owner.collectionProperties);
+    assert.equal(validate(schema, wrongOwnerCollection), false, `${owner.name} schema must retain its cuisine owner-kind restriction`);
+  }
+
+  const publishedPlacesSchema = readJSON('places.schema.json');
+  const publishedCuisine = publishedPlacesSchema.properties.properties.properties.cuisine;
+  assert.deepEqual(publishedCuisine, {type: 'string'},
+    'published places.schema.json must remain unchanged with no maxLength on cuisine');
+});

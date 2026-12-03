@@ -19,6 +19,14 @@ nonempty name, supported category, WGS84 longitude/latitude point, and a visibil
 categories agree with it. See [ADR 0027](../../docs/decisions/0027-place-categories-and-standalone-points.md) for which
 OSM kinds are extracted and which are excluded as category gaps.
 
+The unreleased canonical owner source schemas (`places-v2.schema.json`, `buildings-v2.schema.json`,
+`surface.schema.json`, `green-areas.schema.json`, and `relief-v2.schema.json`) and matching v6 editor rules
+(`editor-layers.json` bundleRules["6"]) preserve `cuisine` as an unbounded scalar string. A previous `maxLength: 128`
+constraint rejected genuine OSM values exceeding 128 characters, including the 131-character value on node/11016474949
+La Parisienne. Removing the unsupported limit restores prior source semantics: values pass through unchanged, without
+truncation, splitting, or ad-hoc caps. Non-string values remain rejected, and cuisine remains limited to genuine POI
+role owners. This is a source-contract regression fix, not a data correction.
+
 At released versions, `place-visibility.json` (shape in `place-visibility.schema.json`) is the one level-to-zoom table.
 Level 1 appears earliest; levels are consecutive and zooms strictly increase, so eligibility is cumulative. The producer
 requires a valid `visibilityLevel` on every published place. A consumer may read a missing value as
