@@ -101,7 +101,8 @@ different endpoint links by part:
 
 `transitRoutes` keeps `version` and these normalized fields only: lines (`entityId`, `number`, `name`, `network`,
 `colour`), directions (`entityId`, `lineEntityId`, `headsign`), variants (`entityId`, `directionEntityId`, `stops`), and
-timing profiles (`entityId`, `variantEntityId`, `offsets`). It omits lineage, timing provenance and retired endpoint
+timing profiles (`entityId`, `variantEntityId`, `offsets`). Required direction headsigns are copied exactly, including
+empty strings; unrelated optional empty strings remain omitted. It omits lineage, timing provenance and retired endpoint
 municipality caches. POI roles remain as source fields on their owner: no `poiKind`, `natural=peak` summit alias,
 category, inferred icon point, default visibility level, or reverse stop-to-route list is added. Both compilers expect
 the caller to validate the canonical source schemas before passing the complete document map. The catalog retains an

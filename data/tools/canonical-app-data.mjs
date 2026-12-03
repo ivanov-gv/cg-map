@@ -61,11 +61,13 @@ const TRANSIT_RUNTIME_FIELDS = Object.freeze({
   timingProfiles: ['entityId', 'variantEntityId', 'offsets']
 });
 
-function selectedProperties(properties, fields) {
+function selectedProperties(properties, fields, preserveEmptyFields = []) {
   const selected = {};
   for (const field of fields) {
     const value = properties[field];
-    if (value === undefined || value === null || value === '') continue;
+    const isEmptyString = value === '';
+    const shouldPreserveEmptyString = preserveEmptyFields.includes(field);
+    if (value === undefined || value === null || (isEmptyString && !shouldPreserveEmptyString)) continue;
     selected[field] = value;
   }
   return selected;
@@ -189,7 +191,10 @@ function catalogEntity(entityId, ownerRecord) {
 function projectTransitRoutes(document) {
   const projectedRoutes = {version: document.version};
   for (const [collection, fields] of Object.entries(TRANSIT_RUNTIME_FIELDS)) {
-    projectedRoutes[collection] = document[collection].map(record => selectedProperties(record, fields));
+    const preserveEmptyFields = collection === 'directions' ? ['headsign'] : [];
+    projectedRoutes[collection] = document[collection].map(record =>
+      selectedProperties(record, fields, preserveEmptyFields)
+    );
   }
   return projectedRoutes;
 }

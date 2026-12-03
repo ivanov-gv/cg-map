@@ -288,8 +288,16 @@ test('canonical app data keeps one owner fact record per ID and normalized trans
 
   assert.deepEqual(appData.transitRoutes.variants[0].stops, [
     'epodgorica:stop-1',
+    'epodgorica:stop-1',
     {turn: [19.6, 42.6]}
   ]);
+  assert.deepEqual(appData.transitRoutes.timingProfiles[0].offsets, [0, 45]);
+  assert.deepEqual(appData.transitRoutes.directions[0], {
+    entityId: 'relation/4505531',
+    lineEntityId: 'local:b9f079d1-d796-476d-b70c-32506f07fafe',
+    headsign: ''
+  });
+  assert.equal(Object.hasOwn(appData.transitRoutes.lines[0], 'name'), false, 'optional empty names stay omitted');
   assert.equal(Object.hasOwn(appData.transitRoutes, 'source'), false);
   assert.equal(Object.hasOwn(appData.transitRoutes.variants[0], 'sourceMemberships'), false);
   assert.equal(Object.hasOwn(appData.transitRoutes.variants[0], 'entityVersion'), false);
