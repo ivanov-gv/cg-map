@@ -39,6 +39,78 @@ def collection(features, **properties):
     return {'type': 'FeatureCollection', 'features': features, **properties}
 
 
+def junction(entity_id, coordinates, level=0):
+    """Build a junction with its owned level and crossing facts."""
+    return feature(
+        entity_id,
+        'junction',
+        'Point',
+        coordinates,
+        level=level,
+        junctionKind='crossing',
+    )
+
+
+def road(entity_id, coordinates, start_node, end_node, layer='0'):
+    """Build one line with its explicit graph endpoints and stored level."""
+    return feature(
+        entity_id,
+        'residential',
+        'LineString',
+        coordinates,
+        startNode=start_node,
+        endNode=end_node,
+        layer=layer,
+    )
+
+
+def restriction(entity_id, **properties):
+    """Build a geometryless road restriction that names its graph path once."""
+    return {
+        'type': 'Feature',
+        'geometry': None,
+        'properties': {'entityId': entity_id, 'kind': 'restriction', **properties},
+    }
+
+
+def road_graph_with_via_node():
+    """Build two connected roads and a restriction at their shared junction."""
+    restriction_properties = {
+        'restriction': 'no_left_turn',
+        'from': 'way/1',
+        'to': 'way/2',
+        'viaNodes': ['node/2'],
+    }
+    return [
+        junction('node/1', [0, 0]),
+        junction('node/2', [1, 0]),
+        junction('node/3', [2, 0]),
+        road('way/1', [[0, 0], [1, 0]], 'node/1', 'node/2'),
+        road('way/2', [[1, 0], [2, 0]], 'node/2', 'node/3'),
+        restriction('relation/1', **restriction_properties),
+    ]
+
+
+def road_graph_with_via_way():
+    """Build a restriction whose traversal passes through one linked road."""
+    restriction_properties = {
+        'restriction': 'no_left_turn',
+        'from': 'way/1',
+        'to': 'way/3',
+        'viaWays': ['way/2'],
+    }
+    return [
+        junction('node/1', [0, 0]),
+        junction('node/2', [1, 0]),
+        junction('node/3', [2, 0]),
+        junction('node/4', [3, 0]),
+        road('way/1', [[0, 0], [1, 0]], 'node/1', 'node/2'),
+        road('way/2', [[1, 0], [2, 0]], 'node/2', 'node/3'),
+        road('way/3', [[2, 0], [3, 0]], 'node/3', 'node/4'),
+        restriction('relation/2', **restriction_properties),
+    ]
+
+
 class CanonicalGeometryTests(unittest.TestCase):
     def test_administrative_allows_uncovered_country_areas(self):
         country = feature('country-1', 'country', 'Polygon', [rectangle(0, 0, 4, 4)])
@@ -53,6 +125,20 @@ class CanonicalGeometryTests(unittest.TestCase):
         )
 
         self.assertEqual(violations, [])
+
+    def test_administrative_label_point_stays_inside_its_municipality(self):
+        country = feature('country-1', 'country', 'Polygon', [rectangle(0, 0, 4, 4)])
+        municipality = feature(
+            'municipality-1', 'municipality', 'Polygon', [rectangle(1, 1, 3, 3)],
+            labelPoint=[2, 2],
+        )
+        self.assertEqual(validate_file('administrative.geojson', collection([country, municipality])), [])
+
+        municipality['properties']['labelPoint'] = [3.5, 2]
+        violations = validate_file('administrative.geojson', collection([country, municipality]))
+        violation_codes = {violation['code'] for violation in violations}
+
+        self.assertEqual(violation_codes, {'label_outside_municipality'})
 
     def test_administrative_reports_overlaps_and_invalid_country_ownership(self):
         features = [
@@ -133,12 +219,38 @@ class CanonicalGeometryTests(unittest.TestCase):
 
         self.assertEqual(violation_codes, {'uncovered_coverage'})
 
+    def test_surface_checks_local_river_targets_and_waterbody_icon_points(self):
+        features = [
+            feature('land-1', 'land', 'Polygon', [rectangle(0, 0, 2, 4)]),
+            feature(
+                'lake-1', 'lake', 'Polygon', [rectangle(2, 0, 4, 4)],
+                riverEntityId='river-1',
+                iconPoint=[3, 2],
+                labelPoint=[3, 3],
+            ),
+            feature('river-1', 'river', 'LineString', [[2.5, 1], [3.5, 1]]),
+        ]
+        collection_data = collection(features, coverageExtent=[0, 0, 4, 4])
+
+        self.assertEqual(validate_file('surface.geojson', collection_data), [])
+
+        features[1]['properties']['riverEntityId'] = 'land-1'
+        features[1]['properties']['iconPoint'] = [5, 2]
+        features[1]['properties']['labelPoint'] = [5, 3]
+        violations = validate_file('surface.geojson', collection_data)
+        violation_codes = {violation['code'] for violation in violations}
+
+        self.assertEqual(
+            violation_codes,
+            {'invalid_river_line', 'icon_outside_surface', 'label_outside_surface'},
+        )
+
     def test_green_area_shades_allow_shared_edges_and_protected_overlap(self):
         features = [
             feature('green-1', 'park', 'Polygon', [rectangle(0, 0, 2, 2)]),
             feature('protected-1', 'protected-area', 'Polygon', [rectangle(1, 0, 3, 2)]),
             feature(
-                'shade-1', 'shade', 'Polygon', [rectangle(1, 0, 2, 1)],
+                'shade-1', 'shade', 'MultiPolygon', [[rectangle(1, 0, 2, 1)]],
                 greenAreaEntityId='green-1',
             ),
         ]
@@ -147,15 +259,94 @@ class CanonicalGeometryTests(unittest.TestCase):
 
         self.assertEqual(violations, [])
 
+    def test_green_shade_allows_a_protected_area_owner(self):
+        features = [
+            feature(
+                'protected-1', 'protected-area', 'Polygon', [rectangle(0, 0, 3, 3)],
+                osmTag='leisure=nature_reserve',
+            ),
+            feature(
+                'shade-1', 'shade', 'MultiPolygon', [[rectangle(1, 1, 1.5, 2)]],
+                entityPart=0,
+                greenAreaEntityId='protected-1',
+            ),
+            feature(
+                'shade-1', 'shade', 'MultiPolygon', [[rectangle(1.5, 1, 2, 2)]],
+                entityPart=1,
+                greenAreaEntityId='protected-1',
+            ),
+        ]
+
+        violations = validate_file('green-areas.geojson', collection(features))
+
+        self.assertEqual(violations, [])
+
+    def test_green_area_icon_position_stays_on_its_own_geometry(self):
+        green_area_parts = [
+            feature(
+                'green-1', 'park', 'Polygon', [rectangle(0, 0, 1, 2)],
+                entityPart=0,
+                poiKind='archaeological_site',
+                iconPoint=[1.5, 1],
+            ),
+            feature(
+                'green-1', 'park', 'Polygon', [rectangle(1, 0, 2, 2)],
+                entityPart=1,
+            ),
+        ]
+
+        self.assertEqual(validate_file('green-areas.geojson', collection(green_area_parts)), [])
+
+        green_area_parts[0]['properties']['iconPoint'] = [3, 1]
+        violations = validate_file('green-areas.geojson', collection(green_area_parts))
+        violation_codes = {violation['code'] for violation in violations}
+
+        self.assertEqual(violation_codes, {'icon_outside_green_area'})
+
+    def test_green_area_label_line_stays_inside_its_own_geometry(self):
+        green_area = feature(
+            'green-1',
+            'park',
+            'Polygon',
+            [rectangle(0, 0, 2, 2)],
+            labelLine=[[0.5, 1], [1.5, 1]],
+        )
+
+        self.assertEqual(validate_file('green-areas.geojson', collection([green_area])), [])
+
+        green_area['properties']['labelLine'] = [[0.5, 1], [3, 1]]
+        violations = validate_file('green-areas.geojson', collection([green_area]))
+        violation_codes = {violation['code'] for violation in violations}
+
+        self.assertEqual(violation_codes, {'label_line_outside_green_area'})
+
+    def test_green_areas_allow_at_most_one_shade_per_owner(self):
+        features = [
+            feature('green-1', 'park', 'Polygon', [rectangle(0, 0, 3, 3)]),
+            feature(
+                'shade-1', 'shade', 'MultiPolygon', [[rectangle(0, 0, 1, 1)]],
+                greenAreaEntityId='green-1',
+            ),
+            feature(
+                'shade-2', 'shade', 'MultiPolygon', [[rectangle(2, 2, 3, 3)]],
+                greenAreaEntityId='green-1',
+            ),
+        ]
+
+        violations = validate_file('green-areas.geojson', collection(features))
+        violation_codes = {violation['code'] for violation in violations}
+
+        self.assertEqual(violation_codes, {'duplicate_shade_owner'})
+
     def test_green_area_reports_unresolved_owner_and_shade_outside_owner(self):
         features = [
             feature('green-1', 'park', 'Polygon', [rectangle(0, 0, 1, 1)]),
             feature(
-                'shade-1', 'shade', 'Polygon', [rectangle(0, 0, 2, 1)],
+                'shade-1', 'shade', 'MultiPolygon', [[rectangle(0, 0, 2, 1)]],
                 greenAreaEntityId='green-1',
             ),
             feature(
-                'shade-2', 'shade', 'Polygon', [rectangle(0, 0, 1, 1)],
+                'shade-2', 'shade', 'MultiPolygon', [[rectangle(0, 0, 1, 1)]],
                 greenAreaEntityId='missing-green',
             ),
         ]
@@ -171,15 +362,35 @@ class CanonicalGeometryTests(unittest.TestCase):
 
     def test_settlements_allow_isolated_points_and_check_linked_area(self):
         features = [
-            feature('settlement-1', 'settlement', 'Point', [1, 1]),
+            feature('settlement-1', 'settlement', 'Point', [1.5, 1]),
             feature('settlement-2', 'settlement', 'Point', [4, 4]),
             feature(
-                'area-1', 'settlement-area', 'Polygon', [rectangle(0, 0, 2, 2)],
+                'area-1', 'settlement-area', 'Polygon', [rectangle(0, 0, 1, 2)],
+                entityPart=0,
+                settlementEntityId='settlement-1',
+            ),
+            feature(
+                'area-1', 'settlement-area', 'Polygon', [rectangle(1, 0, 2, 2)],
+                entityPart=1,
                 settlementEntityId='settlement-1',
             ),
         ]
 
         violations = validate_file('settlements.geojson', collection(features))
+
+        self.assertEqual(violations, [])
+
+    def test_settlements_allow_area_only_records_without_unknown_facts(self):
+        settlement = feature(
+            'settlement-area-only',
+            'settlement',
+            'Polygon',
+            [rectangle(0, 0, 2, 2)],
+            name='Area-only village',
+            place='village',
+        )
+
+        violations = validate_file('settlements.geojson', collection([settlement]))
 
         self.assertEqual(violations, [])
 
@@ -220,6 +431,25 @@ class CanonicalGeometryTests(unittest.TestCase):
 
         self.assertEqual(violations, [])
 
+    def test_building_positions_use_the_union_of_split_footprints(self):
+        features = [
+            feature(
+                'building-1', 'building', 'Polygon', [rectangle(0, 0, 1, 2)],
+                entityPart=0,
+                labelPoint=[1.5, 1],
+            ),
+            feature(
+                'building-1', 'building', 'Polygon', [rectangle(1, 0, 2, 2)],
+                entityPart=1,
+            ),
+            feature(
+                'entrance-1', 'entrance', 'Point', [2, 1],
+                buildingEntityId='building-1',
+            ),
+        ]
+
+        self.assertEqual(validate_file('buildings.geojson', collection(features)), [])
+
     def test_buildings_report_outside_labels_and_interior_entrances(self):
         features = [
             feature(
@@ -249,16 +479,20 @@ class CanonicalGeometryTests(unittest.TestCase):
 
     def test_roads_accept_matching_local_junction_endpoints(self):
         features = [
-            feature('junction-1', 'junction', 'Point', [0, 0]),
-            feature('junction-2', 'junction', 'Point', [2, 0]),
+            junction('junction-1', [0, 0]),
+            junction('junction-2', [2, 0]),
             {
                 'type': 'Feature',
                 'geometry': None,
-                'properties': {'entityId': 'street-1', 'kind': 'street'},
+                'properties': {'entityId': 'street-1', 'kind': 'street', 'name': 'Fixture street'},
             },
-            feature('restriction-1', 'restriction', 'Point', [0, 0]),
+            restriction(
+                'restriction-1',
+                restriction='no_left_turn',
+                **{'from': 'road-1', 'to': 'road-1', 'viaNodes': ['junction-1']},
+            ),
             feature(
-                'road-1', 'road', 'LineString', [[0, 0], [1, 0], [2, 0]],
+                'road-1', 'residential', 'LineString', [[0, 0], [1, 0], [2, 0]],
                 startNode='junction-1', endNode='junction-2',
             ),
         ]
@@ -269,9 +503,9 @@ class CanonicalGeometryTests(unittest.TestCase):
 
     def test_roads_report_unresolved_or_misplaced_junction_references(self):
         features = [
-            feature('junction-1', 'junction', 'Point', [0, 1]),
+            junction('junction-1', [0, 1]),
             feature(
-                'road-1', 'road', 'LineString', [[0, 0], [2, 0]],
+                'road-1', 'residential', 'LineString', [[0, 0], [2, 0]],
                 startNode='junction-1', endNode='missing-junction',
             ),
         ]
@@ -283,6 +517,63 @@ class CanonicalGeometryTests(unittest.TestCase):
             violation_codes,
             {'junction_endpoint_mismatch', 'unresolved_junction'},
         )
+
+    def test_roads_accept_a_restriction_through_its_via_junction(self):
+        violations = validate_file('roads.geojson', collection(road_graph_with_via_node()))
+
+        self.assertEqual(violations, [])
+
+    def test_roads_reject_a_restriction_when_its_via_junction_disconnects(self):
+        features = road_graph_with_via_node()
+        to_road = next(item for item in features if item['properties']['entityId'] == 'way/2')
+        to_road['properties']['startNode'] = 'node/3'
+
+        violations = validate_file('roads.geojson', collection(features))
+        violation_codes = {violation['code'] for violation in violations}
+
+        self.assertIn('restriction_via_node_disconnected', violation_codes)
+
+    def test_roads_accept_and_validate_a_restriction_through_via_ways(self):
+        features = road_graph_with_via_way()
+
+        self.assertEqual(validate_file('roads.geojson', collection(features)), [])
+
+        restriction_feature = next(item for item in features if item['properties']['kind'] == 'restriction')
+        restriction_feature['properties']['viaNodes'] = ['node/3']
+        self.assertEqual(validate_file('roads.geojson', collection(features)), [])
+
+        restriction_feature['properties'].pop('viaNodes')
+        restriction_feature['properties']['viaWays'] = ['way/404']
+
+        violations = validate_file('roads.geojson', collection(features))
+        violation_codes = {violation['code'] for violation in violations}
+
+        self.assertIn('unresolved_road', violation_codes)
+
+    def test_roads_resolve_multiple_via_nodes_and_check_single_node_turns(self):
+        features = road_graph_with_via_node()
+        restriction_feature = next(item for item in features if item['properties']['kind'] == 'restriction')
+        restriction_feature['properties']['viaNodes'] = ['node/1', 'node/3']
+
+        self.assertEqual(validate_file('roads.geojson', collection(features)), [])
+
+    def test_roads_require_the_junction_level_to_match_road_layer(self):
+        features = road_graph_with_via_node()
+        first_road = next(item for item in features if item['properties']['entityId'] == 'way/1')
+        first_road['properties']['layer'] = '1'
+
+        violations = validate_file('roads.geojson', collection(features))
+        violation_codes = {violation['code'] for violation in violations}
+
+        self.assertIn('junction_level_mismatch', violation_codes)
+
+    def test_bridge_decks_may_overlap_without_a_cross_deck_rule(self):
+        features = [
+            feature('bridge-1', 'bridge', 'Polygon', [rectangle(0, 0, 2, 2)]),
+            feature('bridge-2', 'bridge', 'Polygon', [rectangle(1, 0, 3, 2)]),
+        ]
+
+        self.assertEqual(validate_file('bridges.geojson', collection(features)), [])
 
     def test_relief_accepts_oriented_contours_and_a_higher_summit(self):
         features = [
@@ -300,6 +591,17 @@ class CanonicalGeometryTests(unittest.TestCase):
         violations = validate_file('relief.geojson', collection(features))
 
         self.assertEqual(violations, [])
+
+    def test_relief_summit_icon_position_stays_on_its_own_geometry(self):
+        summit = feature('summit-1', 'summit', 'Point', [1, 1], iconPoint=[1, 1])
+
+        self.assertEqual(validate_file('relief.geojson', collection([summit])), [])
+
+        summit['properties']['iconPoint'] = [2, 2]
+        violations = validate_file('relief.geojson', collection([summit]))
+        violation_codes = {violation['code'] for violation in violations}
+
+        self.assertEqual(violation_codes, {'icon_outside_summit'})
 
     def test_relief_reports_crossings_orientation_and_summit_height(self):
         reversed_outer_ring = list(reversed(rectangle(0, 0, 4, 4)))
@@ -406,6 +708,41 @@ class CanonicalGeometryTests(unittest.TestCase):
         violations = json.loads(result.stdout)
         self.assertEqual(violations[0]['file'], 'surface.geojson')
         self.assertEqual(violations[0]['code'], 'outside_coverage')
+
+    def test_batch_cli_returns_file_scoped_findings_for_multiple_documents(self):
+        green_area = feature(
+            'park-1',
+            'park',
+            'Polygon',
+            [rectangle(19.24, 42.42, 19.26, 42.44)],
+            poiKind='archaeological_site',
+            iconPoint=[19.27, 42.43],
+        )
+        surface = feature('land-1', 'land', 'Polygon', [rectangle(19.25, 42.43, 19.26, 42.45)])
+        batch = {
+            'green-areas.geojson': collection([green_area]),
+            'surface.geojson': collection([surface], coverageExtent=[19.25, 42.43, 19.27, 42.45]),
+        }
+        validator_path = TOOLS_DIRECTORY / 'canonical_geometry.py'
+
+        result = subprocess.run(
+            [sys.executable, str(validator_path), '--batch'],
+            input=json.dumps(batch),
+            capture_output=True,
+            check=False,
+            text=True,
+        )
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        response = json.loads(result.stdout)
+        self.assertEqual(
+            {violation['file'] for violation in response['violations']},
+            {'green-areas.geojson', 'surface.geojson'},
+        )
+        self.assertEqual(
+            {violation['code'] for violation in response['violations']},
+            {'icon_outside_green_area', 'uncovered_coverage'},
+        )
 
 
 if __name__ == '__main__':

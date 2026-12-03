@@ -1,10 +1,9 @@
-// Structural validation for the pending version-6 lineage and normalized transit documents.
-// Published JSON Schemas (read from the caller-supplied contracts directory) are the authority for
-// every structural shape; this module adds only the cross-record checks JSON Schema cannot express
-// (reference existence, identity uniqueness, timing offsets). It never validates the current version-4
-// sources and never replaces check-data. See docs/runbooks/data.md.
+// Validate complete pending version-6 bundles. Published schemas own structural shapes; this module
+// adds stable-ID resolution, identity ownership and transit semantics, then delegates one local-geometry
+// batch to Python. It never compares spatial relationships across canonical files or current sources.
 import fs from 'node:fs';
 import path from 'node:path';
+import {execFileSync} from 'node:child_process';
 import crypto from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 import Ajv2020 from 'ajv/dist/2020.js';
@@ -14,6 +13,23 @@ import {sameValue} from './fact-merge.mjs';
 
 const stopFilename = 'transport-stops.geojson';
 const routesFilename = 'transit-routes.json';
+const canonicalBundleSchemaFilename = 'canonical-bundle.schema.json';
+const canonicalGeometryScript = fileURLToPath(new URL('./canonical_geometry.py', import.meta.url));
+const canonicalFilenames = [
+  'administrative.geojson',
+  'bridges.geojson',
+  'buildings.geojson',
+  'canyon-rims.geojson',
+  'green-areas.geojson',
+  'places.geojson',
+  'railways.geojson',
+  'relief.geojson',
+  'roads.geojson',
+  'settlements.geojson',
+  'surface.geojson',
+  routesFilename,
+  stopFilename
+];
 const monthsPerYear = 12;
 const hoursPerDay = 24;
 const minutesPerHour = 60;
@@ -34,11 +50,9 @@ const leapSecondUtcDates = new Set([
 
 const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 
-const schemaFiles = [
+const supportSchemaFiles = [
   'entity-lineage.schema.json',
   'source-entities-v2.schema.json',
-  'transport-stops-v2.schema.json',
-  'transit-routes-v2.schema.json',
   'editor-merge-report.schema.json',
   'editor-changeset-v3.schema.json'
 ];
@@ -89,9 +103,10 @@ function isValidLeapSecond(year, month, day, hour, minute, offsetInMinutes) {
     && leapSecondUtcDates.has(utcDate);
 }
 
-function buildAjv(contractsDirectory) {
+function buildAjv(contractsDirectory, additionalSchemas = []) {
   const ajv = new Ajv2020({strict: false, formats: {'date-time': isValidDateTime}});
-  for (const filename of schemaFiles) ajv.addSchema(readContract(contractsDirectory, filename));
+  for (const filename of supportSchemaFiles) ajv.addSchema(readContract(contractsDirectory, filename));
+  for (const schema of additionalSchemas) ajv.addSchema(schema);
   return ajv;
 }
 
@@ -104,9 +119,89 @@ function requireSchema(ajv, id, value, label) {
   throw new Error(`${label}: ${schemaErrors(ajv)}`);
 }
 
-// Select the pending model only from the published v6 rules; released rules are not a fallback.
+function assertFilenameSet(label, filenames, expectedFilenames) {
+  if (!Array.isArray(filenames)) throw new Error(`${label}: expected a filename array`);
+  const actualSet = new Set(filenames);
+  const expectedSet = new Set(expectedFilenames);
+  const missing = expectedFilenames.filter(filename => !actualSet.has(filename));
+  const unexpected = filenames.filter(filename => !expectedSet.has(filename));
+  const duplicates = filenames.filter((filename, index) => filenames.indexOf(filename) !== index);
+  if (missing.length === 0 && unexpected.length === 0 && duplicates.length === 0) return;
+  throw new Error(
+    `${label}: canonical v6 filename mismatch; missing ${missing.join(', ') || 'none'}, `
+    + `unexpected ${unexpected.join(', ') || 'none'}, duplicates ${duplicates.join(', ') || 'none'}`
+  );
+}
+
+function readContractSchemaInventory(contractsDirectory) {
+  const schemaInventory = new Map();
+  const schemaFilenames = fs.readdirSync(contractsDirectory).filter(filename => filename.endsWith('.schema.json'));
+  for (const filename of schemaFilenames) {
+    const schema = readContract(contractsDirectory, filename);
+    if (typeof schema.$id !== 'string') continue;
+    if (schemaInventory.has(schema.$id)) {
+      throw new Error(`Contract schema ID ${schema.$id} is registered more than once`);
+    }
+    schemaInventory.set(schema.$id, {filename, schema});
+  }
+  return schemaInventory;
+}
+
+function readCanonicalBundleSchema(contractsDirectory) {
+  const schemaPath = path.join(contractsDirectory, canonicalBundleSchemaFilename);
+  if (!fs.existsSync(schemaPath)) {
+    throw new Error(`${canonicalBundleSchemaFilename} is required by the committed Contracts registry`);
+  }
+  return readContract(contractsDirectory, canonicalBundleSchemaFilename);
+}
+
+function validateCanonicalBundleRegistry(schema, schemaInventory) {
+  if (typeof schema.$id !== 'string') {
+    throw new Error(`${canonicalBundleSchemaFilename} must declare a schema ID`);
+  }
+  const registeredSchema = schemaInventory.get(schema.$id);
+  if (registeredSchema?.filename !== canonicalBundleSchemaFilename) {
+    throw new Error(`${canonicalBundleSchemaFilename} is missing from the contract schema inventory`);
+  }
+  assertFilenameSet(
+    `${canonicalBundleSchemaFilename} properties`,
+    Object.keys(schema.properties ?? {}),
+    canonicalFilenames
+  );
+  assertFilenameSet(`${canonicalBundleSchemaFilename} required`, schema.required, canonicalFilenames);
+
+  const canonicalSchemas = new Map();
+  for (const filename of canonicalFilenames) {
+    const schemaReference = schema.properties[filename]?.$ref;
+    if (typeof schemaReference !== 'string') {
+      throw new Error(`${canonicalBundleSchemaFilename}: ${filename} must reference a registered source schema`);
+    }
+    const sourceSchemaId = schemaReference.split('#')[0];
+    const sourceSchema = schemaInventory.get(sourceSchemaId);
+    if (sourceSchema === undefined) {
+      throw new Error(`${canonicalBundleSchemaFilename}: ${filename} references unregistered schema ID ${sourceSchemaId}`);
+    }
+    canonicalSchemas.set(filename, {schemaId: schemaReference, schema: sourceSchema.schema});
+  }
+  return canonicalSchemas;
+}
+
+function filenamesFromEditorBundleSchema(schema) {
+  const version6 = schema.oneOf?.find(entry => entry.properties?.version?.const === 6);
+  const filenames = version6?.properties?.layers?.items?.properties?.filename?.enum;
+  if (!Array.isArray(filenames)) {
+    throw new Error('editor-bundle.schema.json has no version-6 filename registration');
+  }
+  return filenames;
+}
+
+// Select source schemas from Contracts' v6 registry and require matching manifest and rules.
 export function pendingModel(contractsDirectory) {
-  const ajv = buildAjv(contractsDirectory);
+  const canonicalBundleSchema = readCanonicalBundleSchema(contractsDirectory);
+  const schemaInventory = readContractSchemaInventory(contractsDirectory);
+  const canonicalSchemas = validateCanonicalBundleRegistry(canonicalBundleSchema, schemaInventory);
+  const canonicalSourceSchemas = [...canonicalSchemas.values()].map(({schema}) => schema);
+  const ajv = buildAjv(contractsDirectory, [...canonicalSourceSchemas, canonicalBundleSchema]);
   const editorLayers = readContract(contractsDirectory, 'editor-layers.json');
   const validateEditorLayers = ajv.compile(readContract(contractsDirectory, 'editor-layers.schema.json'));
   if (!validateEditorLayers(editorLayers)) {
@@ -114,11 +209,26 @@ export function pendingModel(contractsDirectory) {
   }
   const rules = editorLayers.bundleRules?.['6'];
   if (rules === undefined) throw new Error('editor-layers.json has no pending version-6 rules');
-  const transitSchema = readContract(contractsDirectory, 'transit-routes-v2.schema.json');
+  const editorBundleSchema = readContract(contractsDirectory, 'editor-bundle.schema.json');
+  assertFilenameSet(
+    'editor-bundle.schema.json version 6',
+    filenamesFromEditorBundleSchema(editorBundleSchema),
+    canonicalFilenames
+  );
+  assertFilenameSet(
+    'editor-layers.json bundleRules["6"]',
+    Object.keys(rules.layers ?? {}),
+    canonicalFilenames
+  );
+  const transitSchema = canonicalSchemas.get(routesFilename).schema;
   return {
     ajv,
     rules,
     transitSchema,
+    stopSchema: canonicalSchemas.get(stopFilename).schema,
+    canonicalBundleSchema,
+    canonicalSchemas,
+    canonicalFilenames,
     recordCollections: transitRecordCollections(transitSchema)
   };
 }
@@ -199,9 +309,11 @@ export function validateLineageCollection(collection, {contractsDirectory, label
   return collection.features.length;
 }
 
-export function validateCanonicalStops(collection, {contractsDirectory, label = stopFilename, ajv} = {}) {
-  const validator = ajv ?? buildAjv(contractsDirectory);
-  requireSchema(validator, 'https://github.com/ivanov-gv/cg-map/contracts/transport-stops/v2', collection, label);
+export function validateCanonicalStops(collection, {contractsDirectory, label = stopFilename, ajv, stopSchema} = {}) {
+  const defaultModel = ajv && stopSchema ? undefined : pendingModel(contractsDirectory);
+  const schema = stopSchema ?? defaultModel.stopSchema;
+  const validator = ajv ?? defaultModel.ajv;
+  requireSchema(validator, schema.$id, collection, label);
   const stopIds = new Set();
   for (const [index, feature] of collection.features.entries()) {
     const stopId = feature.properties.entityId;
@@ -286,7 +398,7 @@ function validateTransitSemantics(document, {stopIds, recordCollections}) {
 // Validate a normalized route document using its published schema and its contract-declared record collections.
 export function validateTransitDocument(document, {contractsDirectory, stopIds, ajv, transitSchema} = {}) {
   const model = ajv && transitSchema ? {ajv, transitSchema} : pendingModel(contractsDirectory);
-  requireSchema(model.ajv, 'https://github.com/ivanov-gv/cg-map/contracts/transit-routes/v2', document, 'transit-routes');
+  requireSchema(model.ajv, model.transitSchema.$id, document, 'transit-routes');
   const hasStopReferences = validateTransitSemantics(document, {
     stopIds,
     recordCollections: transitRecordCollections(model.transitSchema)
@@ -297,11 +409,17 @@ export function validateTransitDocument(document, {contractsDirectory, stopIds, 
   return document;
 }
 
+function geometryRoleOf(geometry) {
+  if (geometry === null) return 'none';
+  const geometryType = geometry?.type;
+  if (['Polygon', 'MultiPolygon'].includes(geometryType)) return 'area';
+  if (['LineString', 'MultiLineString'].includes(geometryType)) return 'line';
+  if (geometryType === 'Point') return 'point';
+  return undefined;
+}
+
 function geometryTypesForFeature(feature, layerRules) {
-  const geometryType = feature.geometry?.type;
-  const geometryRole = ['Polygon', 'MultiPolygon'].includes(geometryType)
-    ? 'area'
-    : geometryType === 'LineString' ? 'line' : undefined;
+  const geometryRole = geometryRoleOf(feature.geometry);
   const kindRule = layerRules.geometriesForKinds?.[feature.properties?.kind];
   return geometryRole === undefined ? layerRules.geometries : kindRule?.[geometryRole] ?? layerRules.geometries;
 }
@@ -311,6 +429,18 @@ function validateSourceGeometry(filename, feature, layerRules, index) {
   const findProblem = layerRules.derivedGeometry ? derivedGeometryProblem : geometryProblem;
   const problem = findProblem(feature.geometry, allowedTypes);
   if (problem !== null) throw new Error(`${filename}.features[${index}]: ${problem}`);
+}
+
+function validateSourceFeatureProperties(filename, feature, layerRules, index) {
+  for (const [propertyName, propertyRule] of Object.entries(layerRules.properties)) {
+    const allowedKinds = propertyRule.allowedForKinds;
+    if (feature.properties[propertyName] === undefined || !Array.isArray(allowedKinds)) continue;
+    if (!allowedKinds.includes(feature.properties.kind)) {
+      throw new Error(
+        `${filename}.features[${index}].properties.${propertyName}: kind ${feature.properties.kind} does not own this fact`
+      );
+    }
+  }
 }
 
 function parseJSONFile(directory, filename, overrides) {
@@ -328,9 +458,40 @@ function fileRecords(document) {
   return [];
 }
 
+function recordsByEntityId(document) {
+  const records = new Map();
+  for (const record of fileRecords(document)) {
+    const entityId = propertiesOf(record).entityId;
+    if (typeof entityId !== 'string') continue;
+    const matchingRecords = records.get(entityId) ?? [];
+    matchingRecords.push(record);
+    records.set(entityId, matchingRecords);
+  }
+  return records;
+}
+
+function validateCanonicalEntityOwners(documents) {
+  const ownersByEntityId = new Map();
+  for (const [filename, document] of documents) {
+    for (const entityId of recordsByEntityId(document).keys()) {
+      const ownerFilenames = ownersByEntityId.get(entityId) ?? new Set();
+      ownerFilenames.add(filename);
+      ownersByEntityId.set(entityId, ownerFilenames);
+    }
+  }
+
+  for (const [entityId, ownerFilenames] of ownersByEntityId) {
+    if (ownerFilenames.size > 1) {
+      throw new Error(
+        `canonical entityId ${entityId} is owned by multiple files: ${[...ownerFilenames].join(', ')}`
+      );
+    }
+  }
+}
+
 function validateCrossFileReferences(documents, rules) {
   const recordsByFile = new Map(
-    [...documents].map(([filename, document]) => [filename, fileRecords(document)])
+    [...documents].map(([filename, document]) => [filename, recordsByEntityId(document)])
   );
   for (const [filename, document] of documents) {
     const layerRules = rules.layers[filename];
@@ -338,22 +499,25 @@ function validateCrossFileReferences(documents, rules) {
     for (const [index, feature] of document.features.entries()) {
       for (const [propertyName, propertyRule] of Object.entries(layerRules.properties)) {
         if (propertyRule.reference === undefined || feature.properties[propertyName] === undefined) continue;
+        if (propertyRule.reference === filename) continue;
         const values = Array.isArray(feature.properties[propertyName])
           ? feature.properties[propertyName]
           : [feature.properties[propertyName]];
-        const targets = recordsByFile.get(propertyRule.reference) ?? [];
+        const targetsById = recordsByFile.get(propertyRule.reference) ?? new Map();
         for (const value of values) {
-          const matches = targets.filter(target => propertiesOf(target).entityId === value);
+          const matches = targetsById.get(value) ?? [];
           if (matches.length === 0) {
             throw new Error(`${filename}.features[${index}].properties.${propertyName}: reference ${value} does not exist in ${propertyRule.reference}`);
+          }
+          const matchingKinds = new Set(matches.map(target => propertiesOf(target).kind));
+          const matchingGeometryRoles = new Set(matches.map(target => geometryRoleOf(target.geometry)));
+          if (matchingKinds.size > 1 || matchingGeometryRoles.size > 1) {
+            throw new Error(`${filename}.features[${index}].properties.${propertyName}: reference ${value} is ambiguous in ${propertyRule.reference}`);
           }
           const kindRestrictions = propertyRule.referenceKinds;
           if (kindRestrictions !== undefined) {
             for (const target of matches) {
-              const geometryType = target.geometry?.type;
-              const geometryRole = ['Polygon', 'MultiPolygon'].includes(geometryType)
-                ? 'area'
-                : geometryType === 'LineString' ? 'line' : undefined;
+              const geometryRole = geometryRoleOf(target.geometry);
               const allowedKinds = geometryRole === undefined ? [] : kindRestrictions[geometryRole] ?? [];
               if (!allowedKinds.includes(propertiesOf(target).kind)) {
                 throw new Error(`${filename}.features[${index}].properties.${propertyName}: reference ${value} has an unsupported kind`);
@@ -366,9 +530,128 @@ function validateCrossFileReferences(documents, rules) {
   }
 }
 
-// A document is accepted only when the v6 rules name it and its published structural contract validates it.
+function requireCanonicalDocumentSet(documents, canonicalFilenames) {
+  if (!(documents instanceof Map)) throw new Error('Canonical documents must be supplied as a Map');
+  const missing = canonicalFilenames.filter(filename => !documents.has(filename));
+  if (missing.length > 0) {
+    throw new Error(`canonical bundle is missing canonical document ${missing[0]}`);
+  }
+  const unexpected = [...documents.keys()].filter(filename => !canonicalFilenames.includes(filename));
+  if (unexpected.length > 0) {
+    throw new Error(`canonical bundle has unexpected document ${unexpected[0]}`);
+  }
+}
+
+function validateCanonicalDocument(filename, document, model) {
+  const schema = model.canonicalSchemas.get(filename);
+  if (schema === undefined) throw new Error(`${filename}: no schema is registered in canonical v6`);
+  checkSplitEntities(document.features, filename);
+  const layerRules = model.rules.layers[filename];
+  for (const [index, feature] of document.features.entries()) {
+    validateSourceFeatureProperties(filename, feature, layerRules, index);
+    validateSourceGeometry(filename, feature, layerRules, index);
+  }
+}
+
+function canonicalGeometryFailure(error, pythonExecutable) {
+  const output = error.stdout?.toString().trim();
+  if (output) {
+    try {
+      const response = JSON.parse(output);
+      if (typeof response.error?.message === 'string') {
+        return new Error(`canonical geometry batch failed: ${response.error.message}`, {cause: error});
+      }
+    } catch {
+      // Include the process diagnostic below when stdout is not structured JSON.
+    }
+  }
+  const diagnostic = error.stderr?.toString().trim() || error.message;
+  return new Error(
+    `canonical geometry batch could not run with ${pythonExecutable}: ${diagnostic}. `
+    + 'Set PYTHON to an interpreter with the dependencies in data/tools/requirements.txt.',
+    {cause: error}
+  );
+}
+
+function validateCanonicalGeometryBatch(documents) {
+  const geometryCollections = Object.fromEntries(
+    [...documents].filter(([filename]) => filename.endsWith('.geojson'))
+  );
+  const pythonExecutable = process.env.PYTHON || 'python3';
+  let output;
+  try {
+    output = execFileSync(pythonExecutable, [canonicalGeometryScript, '--batch'], {
+      input: JSON.stringify(geometryCollections),
+      encoding: 'utf8',
+      maxBuffer: 32 * 1024 * 1024
+    });
+  } catch (error) {
+    throw canonicalGeometryFailure(error, pythonExecutable);
+  }
+
+  let response;
+  try {
+    response = JSON.parse(output);
+  } catch (error) {
+    throw new Error(`canonical geometry batch returned invalid JSON: ${error.message}`, {cause: error});
+  }
+  if (!Array.isArray(response.violations)) {
+    throw new Error('canonical geometry batch returned no structured violations array');
+  }
+  if (response.violations.length === 0) return;
+
+  const findings = response.violations.slice(0, 20).map(({file, entityId, code, message}) => {
+    const record = entityId ? `${file} (${entityId})` : file;
+    return `${record}: ${code}: ${message}`;
+  });
+  const remainingCount = response.violations.length - findings.length;
+  if (remainingCount > 0) findings.push(`${remainingCount} more geometry finding(s)`);
+  throw new Error(`canonical geometry validation failed: ${findings.join('; ')}`);
+}
+
+function validateCanonicalDocumentsWithModel(documents, model) {
+  requireCanonicalDocumentSet(documents, model.canonicalFilenames);
+  requireSchema(
+    model.ajv,
+    model.canonicalBundleSchema.$id,
+    Object.fromEntries(documents),
+    'canonical bundle v6'
+  );
+
+  let stopIds;
+  for (const [filename, document] of documents) {
+    if (!filename.endsWith('.geojson')) continue;
+    if (filename === stopFilename) {
+      stopIds = validateCanonicalStops(document, {
+        label: filename,
+        ajv: model.ajv,
+        stopSchema: model.stopSchema
+      });
+      for (const [index, feature] of document.features.entries()) {
+        validateSourceFeatureProperties(filename, feature, model.rules.layers[filename], index);
+        validateSourceGeometry(filename, feature, model.rules.layers[filename], index);
+      }
+      continue;
+    }
+    validateCanonicalDocument(filename, document, model);
+  }
+
+  validateCanonicalEntityOwners(documents);
+  validateCanonicalGeometryBatch(documents);
+  const routes = documents.get(routesFilename);
+  validateTransitDocument(routes, {stopIds, ajv: model.ajv, transitSchema: model.transitSchema});
+  validateCrossFileReferences(documents, model.rules);
+  return {stops: stopIds.size};
+}
+
+export function validateCanonicalDocuments(documents, {contractsDirectory} = {}) {
+  return validateCanonicalDocumentsWithModel(documents, pendingModel(contractsDirectory));
+}
+
+// A staged bundle may add only its optional correction ledger to the complete canonical file set.
 export function validatePendingBundle(directory, {contractsDirectory, documents = new Map()} = {}) {
-  const {ajv, rules, transitSchema} = pendingModel(contractsDirectory);
+  const model = pendingModel(contractsDirectory);
+  const {ajv, rules} = model;
   const entries = fs.readdirSync(directory, {withFileTypes: true});
   for (const entry of entries) {
     if (!entry.isFile()) throw new Error(`${entry.name}: pending bundle entries must be regular files`);
@@ -388,28 +671,7 @@ export function validatePendingBundle(directory, {contractsDirectory, documents 
     parsedDocuments.set(filename, document);
   }
 
-  let stopIds;
-  for (const [filename, document] of parsedDocuments) {
-    if (filename.endsWith('.geojson')) {
-      const layerRules = rules.layers[filename];
-      if (filename === stopFilename) {
-        stopIds = validateCanonicalStops(document, {contractsDirectory, label: filename, ajv});
-      } else {
-        validateLineageCollection(document, {contractsDirectory, label: filename, ajv});
-      }
-      for (const [index, feature] of document.features.entries()) {
-        validateSourceGeometry(filename, feature, layerRules, index);
-      }
-      continue;
-    }
-    if (filename !== routesFilename) throw new Error(`${filename}: no pending document schema is defined`);
-  }
-  const routes = parsedDocuments.get(routesFilename);
-  if (routes !== undefined) {
-    validateTransitDocument(routes, {contractsDirectory, stopIds, ajv, transitSchema});
-  }
-  validateCrossFileReferences(parsedDocuments, rules);
-  return {stops: stopIds?.size ?? 0};
+  return validateCanonicalDocumentsWithModel(parsedDocuments, model);
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
@@ -418,5 +680,5 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const directory = argv.find((argument, index) => !argument.startsWith('--') && argv[index - 1] !== '--contracts-directory');
   if (!directory) throw new Error('Usage: check-pending-data.mjs <pending-directory> --contracts-directory <directory>');
   const {stops} = validatePendingBundle(directory, {contractsDirectory});
-  console.log(`Validated pending lineage and normalized transit documents with ${stops} canonical stops.`);
+  console.log(`Validated all 13 canonical documents and normalized transit with ${stops} canonical stops.`);
 }

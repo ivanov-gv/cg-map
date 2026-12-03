@@ -11,7 +11,8 @@
         "sourceMemberships": [{"sourceEntityId": "node/100", "sourceEntityVersion": 4}],
         "name": "Old cafe",
         "kind": "cafe",
-        "phone": "+382 20 000 100"
+        "phone": "+382 20 000 100",
+        "buildingEntityId": "way/300"
       }
     }
   ]
