@@ -981,8 +981,15 @@ def _canonicalize_candidates(candidates, sources, shade_sources):
             if properties.get('kind') == 'ocean':
                 properties['kind'] = 'sea'
             feature['properties'] = properties
+            # Derived land/sea and source water share boundaries; avoid
+            # rounding each feature independently.
+            preserve_source_precision = group_name == 'surface'
             feature['geometry'], used_source_precision = (
-                _round_valid_geometry(feature['geometry'], entity_id)
+                _round_valid_geometry(
+                    feature['geometry'],
+                    entity_id,
+                    preserve_source_precision=preserve_source_precision,
+                )
             )
             if used_source_precision:
                 precision_fallback_ids.append(entity_id)
@@ -996,8 +1003,18 @@ def _canonicalize_candidates(candidates, sources, shade_sources):
     return precision_fallback_ids
 
 
-def _round_valid_geometry(geometry, entity_id):
-    """Round valid geometry unless rounding would invalidate its topology."""
+def _round_valid_geometry(
+    geometry, entity_id, preserve_source_precision=False
+):
+    """Round valid geometry unless its precision preserves topology."""
+    if preserve_source_precision:
+        source_shape = shape(geometry)
+        if source_shape.is_empty or not source_shape.is_valid:
+            raise ValueError(
+                f'{entity_id}: source geometry must be valid and nonempty'
+            )
+        return geometry, False
+
     rounded = rounded_geometry(geometry)
     rounded_shape = shape(rounded)
     if not rounded_shape.is_empty and rounded_shape.is_valid:

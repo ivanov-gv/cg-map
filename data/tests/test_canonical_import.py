@@ -10,6 +10,7 @@ from shapely.geometry import shape
 from shapely.ops import unary_union
 from osmium.osm.mutable import Node, Way
 
+from data.tools.canonical_geometry import validate_file
 from data.tools.osm_extract.canonical_import import (
     _canonicalize_candidates,
     build_canonical_candidates,
@@ -17,6 +18,7 @@ from data.tools.osm_extract.canonical_import import (
     make_source_report,
     stage_candidates,
 )
+from data.tools.osm_extract.canonical_surfaces import acquire_physical_surface
 from data.tools.osm_extract.canonical_pbf import (
     pbf_coverage_extent,
 )
@@ -716,8 +718,8 @@ class CanonicalImportTest(unittest.TestCase):
                 'raw',
             )
 
-    def test_geometry_rounding_falls_back_when_source_topology_is_lost(self):
-        """Invalid six-decimal rounding keeps the valid source coordinates."""
+    def test_geometry_serialization_preserves_topology_and_fallbacks(self):
+        """Keep source precision when rounding invalidates shapes or partitions."""
         geometry = {
             'type': 'Polygon',
             'coordinates': [[
@@ -727,10 +729,9 @@ class CanonicalImportTest(unittest.TestCase):
             ]],
         }
         candidates = {
-            'surface': {
+            'administrative': {
                 'type': 'FeatureCollection',
                 'entitySchemaVersion': 2,
-                'coverageExtent': [0, 0, 1, 1],
                 'features': [{
                     'type': 'Feature',
                     'geometry': geometry,
@@ -745,10 +746,70 @@ class CanonicalImportTest(unittest.TestCase):
         }
 
         fallback_ids = _canonicalize_candidates(candidates, SOURCES, [])
-        output_geometry = shape(candidates['surface']['features'][0]['geometry'])
+        output_geometry = shape(
+            candidates['administrative']['features'][0]['geometry']
+        )
 
         self.assertTrue(output_geometry.is_valid)
         self.assertEqual(fallback_ids, ['way/999'])
+
+        coastline_source = {
+            **SOURCES['coastline_sources'][0],
+            'geometry': {
+                'type': 'LineString',
+                'coordinates': [[2.0000001, 0], [2.0000001, 2]],
+            },
+        }
+        water_source = {
+            **SOURCES['water_area_sources'][0],
+            'geometry': {
+                'type': 'Polygon',
+                'coordinates': [[
+                    [2.0000001, 0.5], [2.0000004, 0.5],
+                    [2.0000004, 1.5], [2.0000001, 1.5],
+                    [2.0000001, 0.5],
+                ]],
+            },
+        }
+        surface_features = acquire_physical_surface(
+            [coastline_source],
+            [water_source],
+            [],
+            EXTENT,
+            {
+                'land': {
+                    'entityId': 'derived:land',
+                    'entityVersion': 'test-land-version',
+                    'sourceMemberships': [{
+                        'sourceEntityId': 'way/100',
+                        'sourceEntityVersion': 4,
+                    }],
+                },
+                'ocean': {
+                    'entityId': 'derived:ocean',
+                    'entityVersion': 'test-ocean-version',
+                    'sourceMemberships': [{
+                        'sourceEntityId': 'way/100',
+                        'sourceEntityVersion': 4,
+                    }],
+                },
+            },
+        )
+        surface_collection = {
+            'type': 'FeatureCollection',
+            'entitySchemaVersion': 2,
+            'coverageExtent': [0, 0, 4, 2],
+            'features': surface_features,
+        }
+        surface_candidates = {'surface': surface_collection}
+
+        self.assertEqual(validate_file('surface.geojson', surface_collection), [])
+
+        _canonicalize_candidates(surface_candidates, SOURCES, [])
+
+        self.assertEqual(
+            validate_file('surface.geojson', surface_collection), []
+        )
 
     def test_stage_refuses_reviewed_sources_and_nonempty_output(self):
         """Staging never replaces or writes beside reviewed source files."""
