@@ -3765,6 +3765,12 @@
                 "lake"
               ]
             },
+            "leisure": {
+              "maxLength": 64,
+              "allowedForKinds": [
+                "lake"
+              ]
+            },
             "name": {
               "maxLength": 120
             },
@@ -4136,6 +4142,21 @@
                 "protected-area"
               ]
             },
+            "leisure": {
+              "maxLength": 64,
+              "allowedForKinds": [
+                "park",
+                "garden",
+                "woods",
+                "meadow",
+                "grass",
+                "scrub",
+                "sports",
+                "cemetery",
+                "playground",
+                "protected-area"
+              ]
+            },
             "iconPoint": {
               "type": "position",
               "allowedForKinds": [
@@ -4377,6 +4398,22 @@
               "allowedForKinds": [
                 "settlement"
               ]
+            },
+            "wikidata": {
+              "allowedForKinds": [
+                "settlement"
+              ]
+            },
+            "capital": {
+              "allowedForKinds": [
+                "settlement"
+              ]
+            },
+            "admin_level": {
+              "type": "integer",
+              "allowedForKinds": [
+                "settlement"
+              ]
             }
           },
           "geometriesForKinds": {
@@ -4458,6 +4495,12 @@
               ]
             },
             "man_made": {
+              "maxLength": 64,
+              "allowedForKinds": [
+                "building"
+              ]
+            },
+            "leisure": {
               "maxLength": 64,
               "allowedForKinds": [
                 "building"
@@ -5504,6 +5547,12 @@
                 "summit"
               ]
             },
+            "leisure": {
+              "maxLength": 64,
+              "allowedForKinds": [
+                "summit"
+              ]
+            },
             "elevation": {
               "type": "integer",
               "minimum": 0,
@@ -5520,18 +5569,6 @@
               "type": "number",
               "minimum": -10,
               "maximum": 2600,
-              "allowedForKinds": [
-                "summit"
-              ]
-            },
-            "natural": {
-              "enum": [
-                "peak",
-                "hill"
-              ],
-              "requiredForKinds": [
-                "summit"
-              ],
               "allowedForKinds": [
                 "summit"
               ]
@@ -5790,16 +5827,6 @@
             "name": {
               "maxLength": 128
             },
-            "osmTag": {
-              "enum": [
-                "disused:railway=rail",
-                "railway=halt",
-                "railway=platform",
-                "railway=rail",
-                "railway=station"
-              ],
-              "addOnly": true
-            },
             "gauge": {
               "maxLength": 128
             },
@@ -5884,6 +5911,12 @@
                 "place"
               ]
             },
+            "leisure": {
+              "maxLength": 64,
+              "allowedForKinds": [
+                "place"
+              ]
+            },
             "addr:housenumber": {
               "maxLength": 128,
               "ignoredCharactersPattern": "[\\s./_-]",
@@ -5954,7 +5987,8 @@
             "craft",
             "office",
             "healthcare",
-            "man_made"
+            "man_made",
+            "leisure"
           ]
         },
         "transport-stops.geojson": {

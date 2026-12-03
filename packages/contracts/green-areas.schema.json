@@ -89,6 +89,24 @@
             {"$ref": "https://github.com/ivanov-gv/cg-map/contracts/entity-lineage/v2"},
             {"$ref": "https://github.com/ivanov-gv/cg-map/contracts/poi-roles/v1#/$defs/roleFacts"},
             {
+              "not": {
+                "anyOf": [
+                  {
+                    "properties": {"kind": {"const": "park"}, "leisure": {"const": "park"}},
+                    "required": ["kind", "leisure"]
+                  },
+                  {
+                    "properties": {"kind": {"const": "garden"}, "leisure": {"const": "garden"}},
+                    "required": ["kind", "leisure"]
+                  },
+                  {
+                    "properties": {"kind": {"const": "playground"}, "leisure": {"const": "playground"}},
+                    "required": ["kind", "leisure"]
+                  }
+                ]
+              }
+            },
+            {
               "if": {"properties": {"kind": {"const": "protected-area"}}, "required": ["kind"]},
               "then": {"required": ["osmTag"]}
             },
@@ -112,6 +130,7 @@
                   {"required": ["office"]},
                   {"required": ["healthcare"]},
                   {"required": ["man_made"]},
+                  {"required": ["leisure"]},
                   {"required": ["iconPoint"]},
                   {"required": ["phone"]},
                   {"required": ["website"]},
