@@ -63,21 +63,23 @@ node tools/replay-pending-corrections.mjs <pending-directory> --contracts-direct
 Validation requires all 13 canonical v6 documents; only the optional `editor-corrections.json` ledger may be an extra
 staged file. The published `canonical-bundle.schema.json` selects each file's own schema, and its registrations must
 match both the v6 editor manifest and `editor-layers.json` rules. Validation fails if the registry or a referenced
-schema is missing. Geometry checks run in one Python batch using `PYTHON` or `python3` with the dependencies in
-`tools/requirements.txt`. If the default `python3` lacks Shapely, set `PYTHON` to the Data virtualenv interpreter.
-Ownership checks stay within their source file, and cross-file references resolve IDs/kinds without spatial joins. Road
-restrictions also require a directed same-file traversal through the ordered `from`, `viaWays`/`viaNodes`, and `to`
-references. Split road parts join only at exact source vertices; one-way direction applies, endpoint levels come from a
-matching junction owner (ground when none is declared), and `layer` describes the road span and its interior joins. The
-check does not snap near coordinates, route through unreferenced roads, or infer cross-file connections. `startNode` and
-`endNode` are local graph keys, not required Point features: IDs without a Point are ground-level, repeated IDs must
-keep one position, and optional junction Points must match. Unidentified endpoints without a matching junction Point do
-not connect different ways by coordinate, though exact same-entity split parts may join. A `viaNodes` ID must resolve to
-an actual graph vertex. Applying a v3 changeset records reviewed corrections in that bundle's ledger; replay applies
-those corrections after a refresh and leaves the ledger unchanged. Changeset timestamps require valid RFC 3339 dates and
-timezone offsets. On replay, a missing deletion target is reported as `upstreamObjectMissing`, while a repeated local
-deletion remains idempotent; addition collisions report the domain facts actually overridden. Restored split entities
-inherit source memberships from surviving parts, and split edits, deletions, and restorations recompute their shared
-logical version over parts. Neither command refreshes sources or publishes a release. Focused checks are
+schema is missing. All schema IDs in the Contracts inventory are registered, including shared schema dependencies.
+Transit timing offsets count each served stop-ID occurrence, including repeats, but do not count shaping turns. Geometry
+checks run in one Python batch using `PYTHON` or `python3` with the dependencies in `tools/requirements.txt`. If the
+default `python3` lacks Shapely, set `PYTHON` to the Data virtualenv interpreter. Ownership checks stay within their
+source file, and cross-file references resolve IDs/kinds without spatial joins. Road restrictions also require a
+directed same-file traversal through the ordered `from`, `viaWays`/`viaNodes`, and `to` references. Split road parts
+join only at exact source vertices; one-way direction applies, endpoint levels come from a matching junction owner
+(ground when none is declared), and `layer` describes the road span and its interior joins. The check does not snap near
+coordinates, route through unreferenced roads, or infer cross-file connections. `startNode` and `endNode` are local
+graph keys, not required Point features: IDs without a Point are ground-level, repeated IDs must keep one position, and
+optional junction Points must match. Unidentified endpoints without a matching junction Point do not connect different
+ways by coordinate, though exact same-entity split parts may join. A `viaNodes` ID must resolve to an actual graph
+vertex. Applying a v3 changeset records reviewed corrections in that bundle's ledger; replay applies those corrections
+after a refresh and leaves the ledger unchanged. Changeset timestamps require valid RFC 3339 dates and timezone offsets.
+On replay, a missing deletion target is reported as `upstreamObjectMissing`, while a repeated local deletion remains
+idempotent; addition collisions report the domain facts actually overridden. Restored split entities inherit source
+memberships from surviving parts, and split edits, deletions, and restorations recompute their shared logical version
+over parts. Neither command refreshes sources or publishes a release. Focused checks are
 `node --test tests/fact-merge.test.mjs tests/pending-bundle.test.mjs` and
 `npx --no-install eslint tools tests eslint.config.mjs`, also from `data/`.

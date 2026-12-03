@@ -18,42 +18,6 @@
     },
     {
       "type": "Feature",
-      "geometry": {"type": "Point", "coordinates": [19.25, 42.43]},
-      "properties": {
-        "entityId": "node/501",
-        "entityVersion": 1,
-        "sourceMemberships": [{"sourceEntityId": "node/501", "sourceEntityVersion": 1}],
-        "kind": "junction",
-        "level": 0,
-        "junctionKind": "crossing"
-      }
-    },
-    {
-      "type": "Feature",
-      "geometry": {"type": "Point", "coordinates": [19.255, 42.435]},
-      "properties": {
-        "entityId": "node/502",
-        "entityVersion": 1,
-        "sourceMemberships": [{"sourceEntityId": "node/502", "sourceEntityVersion": 1}],
-        "kind": "junction",
-        "level": 0,
-        "junctionKind": "crossing"
-      }
-    },
-    {
-      "type": "Feature",
-      "geometry": {"type": "Point", "coordinates": [19.26, 42.44]},
-      "properties": {
-        "entityId": "node/503",
-        "entityVersion": 1,
-        "sourceMemberships": [{"sourceEntityId": "node/503", "sourceEntityVersion": 1}],
-        "kind": "junction",
-        "level": 0,
-        "junctionKind": "crossing"
-      }
-    },
-    {
-      "type": "Feature",
       "geometry": {"type": "LineString", "coordinates": [[19.25, 42.43], [19.255, 42.435]]},
       "properties": {
         "entityId": "way/501",
