@@ -596,6 +596,100 @@ class CanonicalRoadsTest(unittest.TestCase):
             'caller_identity_conflicts_with_approved_mapping',
         )
 
+    def test_street_identity_rejects_a_fabricated_current_source_version(self):
+        assignments = _street_identity_assignments(self.sources)
+        identity = copy.deepcopy(assignments[('way/104',)])
+        identity['sourceMemberships'][0]['sourceEntityVersion'] += 1
+        assignments[('way/104',)] = identity
+
+        with self.assertRaisesRegex(
+            ValueError, 'street source memberships do not match'
+        ):
+            normalize_roads(
+                self.sources, street_identity_assignments=assignments
+            )
+
+    def test_street_identity_rejects_duplicate_source_memberships(self):
+        for has_conflicting_version in (False, True):
+            with self.subTest(
+                has_conflicting_version=has_conflicting_version
+            ):
+                assignments = _street_identity_assignments(self.sources)
+                identity = copy.deepcopy(assignments[('way/104',)])
+                duplicate = copy.deepcopy(identity['sourceMemberships'][0])
+                if has_conflicting_version:
+                    duplicate['sourceEntityVersion'] += 1
+                identity['sourceMemberships'].append(duplicate)
+                assignments[('way/104',)] = identity
+
+                with self.assertRaisesRegex(
+                    ValueError, 'street source memberships do not match'
+                ):
+                    normalize_roads(
+                        self.sources,
+                        street_identity_assignments=assignments,
+                    )
+
+    def test_approved_street_identity_uses_current_source_versions(self):
+        approved_mapping = _street_identity(
+            self.sources,
+            ['way/102', 'way/110'],
+            ['way/109'],
+        )
+        updated_sources = copy.deepcopy(self.sources)
+        approved_source_ids = {
+            membership['sourceEntityId']
+            for membership in approved_mapping['sourceMemberships']
+        }
+        source_records = [
+            *updated_sources['roads'],
+            *updated_sources['road_node_identities'],
+            *updated_sources['junction_nodes'],
+        ]
+        source_identities = {
+            record['identity']['entityId']: record['identity']
+            for record in source_records
+        }
+        for source_id in approved_source_ids:
+            source_identity = source_identities[source_id]
+            updated_version = source_identity['entityVersion'] + 1
+            source_identity['entityVersion'] = updated_version
+            source_identity['sourceMemberships'][0][
+                'sourceEntityVersion'
+            ] = updated_version
+
+        assignments = _street_identity_assignments(updated_sources)
+        assignments.pop(('way/102', 'way/110'))
+        collection = normalize_roads(
+            updated_sources,
+            street_identity_assignments=assignments,
+            approved_street_mappings=[approved_mapping],
+        )
+        expected_identity = _street_identity(
+            updated_sources,
+            ['way/102', 'way/110'],
+            ['way/109'],
+        )
+        street_feature = next(
+            feature for feature in collection['features']
+            if feature['properties'].get('kind') == 'street'
+            and feature['properties']['entityId']
+            == approved_mapping['entityId']
+        )
+
+        self.assertNotEqual(
+            approved_mapping['sourceMemberships'],
+            expected_identity['sourceMemberships'],
+        )
+        self.assertEqual(
+            street_feature['properties']['entityId'],
+            approved_mapping['entityId'],
+        )
+        self.assertEqual(
+            street_feature['properties']['sourceMemberships'],
+            expected_identity['sourceMemberships'],
+        )
+
     def test_approved_membership_mappings_report_split_and_merge_conflicts(self):
         previously_joined = _street_identity(
             self.sources,

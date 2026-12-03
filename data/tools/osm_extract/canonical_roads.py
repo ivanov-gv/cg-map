@@ -844,7 +844,7 @@ def _assign_street_identities(groups, indexes, assignments, approved_mappings):
         )
         if caller_identity is not None:
             _validate_street_identity(
-                caller_identity, expected_source_ids, group_key
+                caller_identity, expected_memberships, group_key
             )
         selected_identity, identity_source = _select_street_identity(
             group,
@@ -859,6 +859,7 @@ def _assign_street_identities(groups, indexes, assignments, approved_mappings):
             group,
             selected_identity,
             expected_source_ids,
+            expected_memberships,
             group_key,
             identity_source,
             raw_entity_ids,
@@ -891,7 +892,10 @@ def _select_street_identity(
         return selected_identity, 'street_relation'
 
     if len(approved) == 1:
-        selected_identity = approved[0]
+        selected_identity = {
+            **approved[0],
+            'sourceMemberships': expected_memberships,
+        }
         if caller_identity and caller_identity['entityId'] != selected_identity['entityId']:
             group['ambiguityReasons'].append(
                 'caller_identity_conflicts_with_approved_mapping'
@@ -906,11 +910,11 @@ def _select_street_identity(
 
 
 def _record_street_identity(
-    group, identity, expected_source_ids, group_key, identity_source,
-    raw_entity_ids,
+    group, identity, expected_source_ids, expected_memberships, group_key,
+    identity_source, raw_entity_ids,
 ):
-    """Copy an approved identity unchanged and record raw-ID collisions."""
-    _validate_street_identity(identity, expected_source_ids, group_key)
+    """Keep the chosen street ID and attach current raw memberships."""
+    _validate_street_identity(identity, expected_memberships, group_key)
     entity_id = identity['entityId']
     if entity_id in raw_entity_ids:
         group['ambiguityReasons'].append(
@@ -923,8 +927,11 @@ def _record_street_identity(
     group['entityId'] = entity_id
     group['entityVersion'] = identity['entityVersion']
     group['identitySource'] = identity_source
-    group['identity'] = identity
-    group['sourceMemberships'] = identity['sourceMemberships']
+    group['identity'] = {
+        **identity,
+        'sourceMemberships': expected_memberships,
+    }
+    group['sourceMemberships'] = expected_memberships
 
 
 def _street_memberships(group, indexes):
@@ -1004,23 +1011,25 @@ def _validate_identity_shape(identity, source_group):
     memberships = identity.get('sourceMemberships')
     if not isinstance(memberships, list) or not memberships:
         raise ValueError(f'{entity_id}: street identity needs source memberships')
-    if any(
-        not isinstance(membership, dict)
-        or not isinstance(membership.get('sourceEntityId'), str)
-        or 'sourceEntityVersion' not in membership
-        for membership in memberships
-    ):
-        raise ValueError(f'{entity_id}: invalid street source membership')
+    for membership in memberships:
+        if not isinstance(membership, dict):
+            raise ValueError(f'{entity_id}: invalid street source membership')
+        source_id = membership.get('sourceEntityId')
+        source_version = membership.get('sourceEntityVersion')
+        if (
+            not isinstance(source_id, str)
+            or not source_id.strip()
+            or not isinstance(source_version, int)
+            or isinstance(source_version, bool)
+            or source_version < 1
+        ):
+            raise ValueError(f'{entity_id}: invalid street source membership')
 
 
-def _validate_street_identity(identity, expected_source_ids, source_group):
-    """Reject identities whose stored source memberships differ from the group."""
+def _validate_street_identity(identity, expected_memberships, source_group):
+    """Require exact current source IDs and versions for a street identity."""
     _validate_identity_shape(identity, source_group)
-    actual_source_ids = {
-        membership['sourceEntityId']
-        for membership in identity['sourceMemberships']
-    }
-    if actual_source_ids != expected_source_ids:
+    if identity['sourceMemberships'] != expected_memberships:
         raise ValueError(
             f"{identity['entityId']}: street source memberships do not match "
             f'{source_group}'
