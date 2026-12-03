@@ -49,6 +49,28 @@ extracted OSM coordinates use six decimals. Preserved snapshots keep their publi
 Importer-added features receive a `local:<uuid>` identity and a content version. See the contract for the ID namespaces
 and the meaning of a content version.
 
+## Canonical artifact compiler (not adopted by the build)
+
+`tools/canonical-tile-layers.mjs` and `tools/canonical-app-data.mjs` expose the Data-owned projections for the final
+12-GeoJSON + 1-JSON model. They accept a caller-supplied `Map` keyed by those canonical filenames; they do not read
+`data/sources`, choose a legacy fallback, or change the current archive build. Callers must validate the documents
+against the owning contracts first. The shared input check only enforces the closed filename set and document envelope.
+
+`projectCanonicalTileLayers(documents)` returns one `FeatureCollection` per owner layer, plus `label_points`,
+`label_lines`, and `icon_points` made only from saved `labelPoint`, `labelLine`, and `iconPoint` values. It keeps owner
+geometry intact and uses `entityId` as a property, not as a generated feature index. Road names are joined only through
+`streetEntityId`; null graph records remain outside display layers. `compileCanonicalTileLayers(documents, options)`
+returns `geojson-vt` indexes for those same layers; clipping, simplification and quantization happen in that index step.
+
+`compileCanonicalAppData(documents)` returns sorted `{entityId, owner, kind?, facts, links}` records and normalized
+transit route collections. Split owner parts collapse to one record only when their owner facts and links agree. The
+catalog omits editable geometry and lineage provenance; transit keeps route IDs, stop references, turn points and timing
+offsets without source lineage or timing provenance. POI roles stay as their source fields on the owner: no `poiKind`,
+category, inferred icon point, or reverse stop-to-route list is added.
+
+These APIs are not wired into `tools/build-tiles.mjs` or the published archive. Source adoption and switching defaults
+are separate work after the canonical inputs and contracts are ready.
+
 ## Pending reviewed-data updates
 
 The pending-v6 tools operate on a separate staged bundle, never on `data/sources`. Run them from `data/` and pass the
