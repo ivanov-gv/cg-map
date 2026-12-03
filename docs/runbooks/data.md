@@ -336,11 +336,11 @@ make -C data reapply-corrections
 Current implementation: an edit wins over upstream for exactly what it changed. The report names objects that are gone
 and facts that upstream changed too. The current replay can skip upstream-deleted edits.
 
-Pending model (Contracts #637, Data #638, Wiki
-[Data - 1.Layers](https://github.com/ivanov-gv/cg-map/wiki/Data---1.Layers), revision `1dc3025`): independent patches
-merge at fact granularity; same-fact local edits conflict. Editor changes win an external refresh, including upstream
-deletion, with a non-blocking warning. This is target-model guidance; the existing command behavior above remains the
-current implementation until the owning Data work lands.
+Pending-v6 tools implemented by Data #638 validate, apply, and replay corrections on a separate pending bundle; they do
+not change `data/sources`. Run the exact commands from `data/`, with an explicit contracts directory, in
+[Pending reviewed-data updates](../../data/README.md#pending-reviewed-data-updates). This workflow does not adopt
+pending data into published sources or create a release. The legacy `reapply-corrections` command above remains the
+current procedure for replaying corrections onto published sources; pending-bundle replay is separate.
 
 The command says whether a tile rebuild is needed. POI and label changes follow the source validation and web-build
 path; geometry changes need an intentional `make -C data build-data` and a release review. A drawn road changes the

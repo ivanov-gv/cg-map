@@ -62,6 +62,10 @@ node tools/replay-pending-corrections.mjs <pending-directory> --contracts-direct
 
 Validation uses the published schemas and `editor-layers.json` bundle rules for the supported v6 files. Applying a v3
 changeset records reviewed corrections in that bundle's ledger; replay applies those corrections after a refresh and
-leaves the ledger unchanged. Neither command refreshes sources or publishes a release. Focused checks are
+leaves the ledger unchanged. Changeset timestamps require valid RFC 3339 dates and timezone offsets. On replay, a
+missing deletion target is reported as `upstreamObjectMissing`, while a repeated local deletion remains idempotent;
+addition collisions report the domain facts actually overridden. Restored split entities inherit source memberships from
+surviving parts, and split edits, deletions, and restorations recompute their shared logical version over surviving
+parts. Neither command refreshes sources or publishes a release. Focused checks are
 `node --test tests/fact-merge.test.mjs tests/pending-bundle.test.mjs` and
 `npx --no-install eslint tools tests eslint.config.mjs`, also from `data/`.

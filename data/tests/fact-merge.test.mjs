@@ -147,6 +147,18 @@ test('a replayed add keeps current lineage while the reviewed domain fact wins',
   assert.equal(merged.feature.properties.name, 'Reviewed');
 });
 
+test('a replayed add reports the changed domain facts when an upstream object collides', () => {
+  const current = feature({name: 'Upstream', kind: 'cafe'});
+  const after = feature({name: 'Reviewed', kind: 'cafe'});
+
+  const merged = mergeOperation({operation: 'add', after, current, mode: 'upstream'});
+
+  assert.deepEqual(merged.warnings, [{
+    code: 'editor-object-wins-over-upstream-object',
+    path: 'name'
+  }]);
+});
+
 test('a locally missing target conflicts without applying the reviewed modification', () => {
   const before = feature({name: 'Old'});
   const after = feature({name: 'Reviewed'});
