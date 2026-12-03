@@ -207,6 +207,47 @@ test('canonical boundary kinds stay with their owning documents', t => {
   assert.throws(() => validatePendingBundle(directory, {contractsDirectory}), /allowed values/);
 });
 
+test('surface river links require an area geometry role', t => {
+  const directory = pendingDirectory(t);
+  const surface = readDocument(directory, 'surface.geojson');
+  const riverArea = surface.features[0];
+  riverArea.properties.kind = 'river';
+  riverArea.properties.riverEntityId = 'way/203';
+
+  const riverLineTarget = {
+    type: 'Feature',
+    geometry: {type: 'LineString', coordinates: [[19.25, 42.44], [19.26, 42.44]]},
+    properties: {
+      entityId: 'way/203',
+      entityVersion: 1,
+      sourceMemberships: [{sourceEntityId: 'way/203', sourceEntityVersion: 1}],
+      kind: 'river'
+    }
+  };
+  surface.features.push(riverLineTarget);
+  writeDocument(directory, 'surface.geojson', surface);
+
+  assert.deepEqual(validatePendingBundle(directory, {contractsDirectory}), {stops: 2});
+
+  surface.features.push({
+    type: 'Feature',
+    geometry: {type: 'LineString', coordinates: [[19.25, 42.445], [19.26, 42.445]]},
+    properties: {
+      entityId: 'way/204',
+      entityVersion: 1,
+      sourceMemberships: [{sourceEntityId: 'way/204', sourceEntityVersion: 1}],
+      kind: 'river',
+      riverEntityId: riverLineTarget.properties.entityId
+    }
+  });
+  writeDocument(directory, 'surface.geojson', surface);
+
+  assert.throws(
+    () => validatePendingBundle(directory, {contractsDirectory}),
+    /riverEntityId: geometry role line does not match allowed role area/
+  );
+});
+
 test('road feature roles reject geometry owned by another kind', t => {
   const invalidRoles = [
     {kind: 'street', geometry: {type: 'Point', coordinates: [19.25, 42.43]}, properties: {name: 'Wrong point'}},

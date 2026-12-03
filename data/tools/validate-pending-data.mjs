@@ -437,12 +437,20 @@ function validateSourceGeometry(filename, feature, layerRules, index) {
 }
 
 function validateSourceFeatureProperties(filename, feature, layerRules, index) {
+  const actualGeometryRole = geometryRoleOf(feature.geometry);
   for (const [propertyName, propertyRule] of Object.entries(layerRules.properties)) {
     const allowedKinds = propertyRule.allowedForKinds;
-    if (feature.properties[propertyName] === undefined || !Array.isArray(allowedKinds)) continue;
-    if (!allowedKinds.includes(feature.properties.kind)) {
+    if (feature.properties[propertyName] === undefined) continue;
+    if (Array.isArray(allowedKinds) && !allowedKinds.includes(feature.properties.kind)) {
       throw new Error(
         `${filename}.features[${index}].properties.${propertyName}: kind ${feature.properties.kind} does not own this fact`
+      );
+    }
+    const allowedGeometryRole = propertyRule.allowedGeometryRole;
+    if (allowedGeometryRole !== undefined && actualGeometryRole !== allowedGeometryRole) {
+      const geometryRole = actualGeometryRole ?? 'unknown';
+      throw new Error(
+        `${filename}.features[${index}].properties.${propertyName}: geometry role ${geometryRole} does not match allowed role ${allowedGeometryRole}`
       );
     }
   }
