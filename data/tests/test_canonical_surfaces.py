@@ -12,6 +12,7 @@ no network, no full rebuild. Verifies:
 import json
 import unittest
 from shapely.geometry import shape
+from shapely.ops import unary_union
 
 from data.tools.osm_extract.canonical_surfaces import (
     acquire_administrative,
@@ -110,7 +111,12 @@ WATER_AREA_SOURCES = [
                 [19.22, 42.42],
             ]],
         },
-        'identity': {'entityId': 'way/6001', 'entityVersion': 2},
+        'identity': {
+            'entityId': 'way/6001', 'entityVersion': 2,
+            'sourceMemberships': [
+                {'sourceEntityId': 'way/6001', 'sourceEntityVersion': 2},
+            ],
+        },
         'tags': {'water': 'lake', 'name': 'Test Lake', 'name:en': 'Test Lake EN'},
     },
     {
@@ -122,7 +128,12 @@ WATER_AREA_SOURCES = [
                 [19.26, 42.40],
             ]],
         },
-        'identity': {'entityId': 'way/6002', 'entityVersion': 1},
+        'identity': {
+            'entityId': 'way/6002', 'entityVersion': 1,
+            'sourceMemberships': [
+                {'sourceEntityId': 'way/6002', 'sourceEntityVersion': 1},
+            ],
+        },
         'tags': {'water': 'river', 'name': 'Test River Area'},
     },
 ]
@@ -136,7 +147,12 @@ WATER_LINE_SOURCES = [
                 [19.20, 42.41], [19.22, 42.42], [19.24, 42.43],
             ],
         },
-        'identity': {'entityId': 'way/7001', 'entityVersion': 4},
+        'identity': {
+            'entityId': 'way/7001', 'entityVersion': 4,
+            'sourceMemberships': [
+                {'sourceEntityId': 'way/7001', 'sourceEntityVersion': 4},
+            ],
+        },
         'tags': {'waterway': 'river', 'name': 'Test River', 'name:en': 'Test River EN'},
     },
 ]
@@ -145,10 +161,16 @@ DERIVED_IDENTITIES = {
     'land': {
         'entityId': 'derived:test-land',
         'entityVersion': 'sha256:test-land-version',
+        'sourceMemberships': [
+            {'sourceEntityId': 'way/8001', 'sourceEntityVersion': 3},
+        ],
     },
     'ocean': {
         'entityId': 'derived:test-ocean',
         'entityVersion': 'sha256:test-ocean-version',
+        'sourceMemberships': [
+            {'sourceEntityId': 'way/8001', 'sourceEntityVersion': 3},
+        ],
     },
 }
 
@@ -240,6 +262,22 @@ def serialized_features(features):
 
 class CanonicalSurfacesTest(unittest.TestCase):
     """Test the three independent acquisition helpers."""
+
+    def assert_source_tags_normalize_once(self, source, feature):
+        """Require normalized classification tags to appear only as osmTag."""
+        properties = feature['properties']
+        osm_tag = properties.get('osmTag')
+        normalized_tag = None
+        if isinstance(osm_tag, str):
+            tag_name, separator, tag_value = osm_tag.partition('=')
+            if separator:
+                normalized_tag = (tag_name, tag_value)
+
+        for tag_name, tag_value in source['tags'].items():
+            if normalized_tag == (tag_name, tag_value):
+                self.assertNotIn(tag_name, properties)
+            else:
+                self.assertEqual(properties.get(tag_name), tag_value)
 
     def test_acquire_administrative_returns_country_and_municipalities(self):
         """Basic administrative acquisition produces expected features."""
@@ -367,11 +405,9 @@ class CanonicalSurfacesTest(unittest.TestCase):
             and feature['geometry']['type'] == 'LineString'
         ]
         self.assertEqual(len(river_lines), 1)
-        coastline = next(
-            feature for feature in features
-            if feature['properties']['entityId'] == 'way/8001'
+        self.assertNotIn(
+            'coastline', {feature['properties']['kind'] for feature in features}
         )
-        self.assertEqual(coastline['properties']['natural'], 'coastline')
 
     def test_acquire_physical_surface_preserves_water_names(self):
         """Water area and line names are preserved."""
@@ -385,6 +421,7 @@ class CanonicalSurfacesTest(unittest.TestCase):
         )
         self.assertEqual(lake['properties']['name'], 'Test Lake')
         self.assertEqual(lake['properties']['name:en'], 'Test Lake EN')
+        self.assert_source_tags_normalize_once(WATER_AREA_SOURCES[0], lake)
         river_line = next(
             feature for feature in features
             if feature['properties'].get('kind') == 'river'
@@ -392,8 +429,9 @@ class CanonicalSurfacesTest(unittest.TestCase):
         )
         self.assertEqual(river_line['properties']['name'], 'Test River')
         self.assertEqual(river_line['properties']['name:en'], 'Test River EN')
-        for tag_name, tag_value in WATER_LINE_SOURCES[0]['tags'].items():
-            self.assertEqual(river_line['properties'].get(tag_name), tag_value)
+        self.assert_source_tags_normalize_once(
+            WATER_LINE_SOURCES[0], river_line
+        )
 
     def test_acquire_physical_surface_respects_coastline_direction(self):
         """Reversing a coastline swaps the land and sea sides."""
@@ -447,36 +485,58 @@ class CanonicalSurfacesTest(unittest.TestCase):
             )
 
     def test_acquire_physical_surface_keeps_each_source_feature(self):
-        """Raw water/coast sources remain separate from joined surfaces."""
+        """Coastlines inform surfaces without duplicating their geometry."""
         features = acquire_physical_surface(
             COASTLINE_SOURCES, WATER_AREA_SOURCES, WATER_LINE_SOURCES,
             EXTENT, DERIVED_IDENTITIES,
         )
-        land_feature = next(
-            feature for feature in features
-            if feature['properties']['kind'] == 'land'
-        )
-        self.assertEqual(
-            land_feature['properties']['entityId'], 'derived:test-land'
-        )
-        self.assertEqual(
-            set(land_feature['properties']),
-            {'kind', 'entityId', 'entityVersion'},
-        )
-        source_ids = {
-            source_feature['properties']['entityId']
-            for source_feature in features
+        features_by_id = {
+            feature['properties']['entityId']: feature for feature in features
         }
-        self.assertEqual(
-            source_ids & {'way/8001', 'way/6001', 'way/6002', 'way/7001'},
-            {'way/8001', 'way/6001', 'way/6002', 'way/7001'},
+        output_ids = set(features_by_id)
+        water_sources = [*WATER_AREA_SOURCES, *WATER_LINE_SOURCES]
+        water_ids = {
+            source['identity']['entityId'] for source in water_sources
+        }
+        output_kinds = {
+            feature['properties']['kind'] for feature in features
+        }
+        self.assertNotIn('way/8001', output_ids)
+        self.assertNotIn('coastline', output_kinds)
+        self.assertEqual(output_ids & water_ids, water_ids)
+
+        surface_features = [
+            feature for feature in features
+            if feature['geometry']['type'] in ('Polygon', 'MultiPolygon')
+        ]
+        physical_coverage = unary_union(
+            [shape(feature['geometry']) for feature in surface_features]
         )
-        lake_feature = next(
-            source_feature for source_feature in features
-            if source_feature['properties']['entityId'] == 'way/6001'
-        )
-        for tag_name, tag_value in WATER_AREA_SOURCES[0]['tags'].items():
-            self.assertEqual(lake_feature['properties'].get(tag_name), tag_value)
+        self.assertTrue(physical_coverage.equals(shape(EXTENT)))
+
+        for kind, identity in DERIVED_IDENTITIES.items():
+            derived_feature = features_by_id[identity['entityId']]
+            self.assertEqual(derived_feature['properties']['kind'], kind)
+            for identity_field, identity_value in identity.items():
+                self.assertEqual(
+                    derived_feature['properties'].get(identity_field),
+                    identity_value,
+                )
+
+        for source in water_sources:
+            source_id = source['identity']['entityId']
+            source_feature = features_by_id[source_id]
+            self.assertTrue(
+                shape(source_feature['geometry']).equals(
+                    shape(source['geometry'])
+                )
+            )
+            for identity_field, identity_value in source['identity'].items():
+                self.assertEqual(
+                    source_feature['properties'].get(identity_field),
+                    identity_value,
+                )
+            self.assert_source_tags_normalize_once(source, source_feature)
 
     def test_acquire_physical_surface_independent_of_admin_geometry(self):
         """Changing admin geometry leaves physical surface unchanged."""
@@ -688,8 +748,8 @@ class CanonicalSurfacesTest(unittest.TestCase):
             'way/5011', 'way/5101',
         }
         self.assertEqual(entity_ids, expected)
-        source_tags_by_id = {
-            source['identity']['entityId']: source['tags']
+        sources_by_id = {
+            source['identity']['entityId']: source
             for source in [
                 *GREEN_AREA_SOURCES, *PROTECTED_AREA_SOURCES, *SHADE_SOURCES
             ]
@@ -697,10 +757,9 @@ class CanonicalSurfacesTest(unittest.TestCase):
         for feature in features:
             properties = feature['properties']
             self.assertIn('entityVersion', properties)
-            for tag_name, tag_value in source_tags_by_id[
-                properties['entityId']
-            ].items():
-                self.assertEqual(properties.get(tag_name), tag_value)
+            self.assertIn('osmTag', properties)
+            source = sources_by_id[properties['entityId']]
+            self.assert_source_tags_normalize_once(source, feature)
 
     def test_acquire_green_areas_shade_requires_owner(self):
         """Shade without an owner ID is rejected, not silently discarded."""
