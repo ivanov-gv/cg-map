@@ -11,6 +11,7 @@
           "amenity": "cafe",
           "shop": "convenience",
           "leisure": "dog_park",
+          "cuisine": "coffee_shop;pizza;regional;sandwich;burger;italian;chicken;french;cake;juice;pasta;crepe;bakery;breakfast;italian_pizza;local;salad",
           "addr:housenumber": "12A",
           "visibilityOverride": 3
         },
@@ -176,6 +177,32 @@
           "leisure": "dog_park"
         },
         "links": {}
+      },
+      {
+        "entityId": "node/714",
+        "owner": "settlements.geojson",
+        "kind": "settlement",
+        "facts": {
+          "name": "Example settlement",
+          "place": "village",
+          "wikidata": "Q123",
+          "capital": "yes",
+          "admin_level": 8
+        },
+        "links": {}
+      },
+      {
+        "entityId": "relation/715",
+        "owner": "settlements.geojson",
+        "kind": "settlement-area",
+        "facts": {},
+        "links": {
+          "settlementEntityId": "node/714"
+        },
+        "parts": {
+          "0": {"facts": {}, "links": {}},
+          "1": {"facts": {}, "links": {}}
+        }
       }
     ],
     "transitRoutes": {
@@ -371,6 +398,51 @@
       "name": "role facts retain their source scalar type",
       "path": ["entities", 0, "facts", "amenity"],
       "value": 4
+    },
+    {
+      "name": "cuisine facts retain their source scalar type",
+      "path": ["entities", 0, "facts", "cuisine"],
+      "value": 4
+    },
+    {
+      "name": "non-settlement wikidata facts retain their source length limit",
+      "path": ["entities", 0, "facts", "wikidata"],
+      "value": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    {
+      "name": "settlement areas cannot copy common settlement facts",
+      "path": ["entities", 15, "facts", "name"],
+      "value": "Copied settlement name"
+    },
+    {
+      "name": "settlement areas cannot copy part settlement facts",
+      "path": ["entities", 15, "parts", "0", "facts", "population"],
+      "value": 100
+    },
+    {
+      "name": "settlement areas cannot copy common wikidata facts",
+      "path": ["entities", 15, "facts", "wikidata"],
+      "value": "Q456"
+    },
+    {
+      "name": "settlement areas cannot copy part admin_level facts",
+      "path": ["entities", 15, "parts", "0", "facts", "admin_level"],
+      "value": 8
+    },
+    {
+      "name": "settlement wikidata facts remain strings",
+      "path": ["entities", 14, "facts", "wikidata"],
+      "value": 123
+    },
+    {
+      "name": "settlement capital facts remain strings",
+      "path": ["entities", 14, "facts", "capital"],
+      "value": 1
+    },
+    {
+      "name": "settlement admin_level facts remain integers",
+      "path": ["entities", 14, "facts", "admin_level"],
+      "value": "8"
     },
     {
       "name": "transit stops do not include source names or coordinates",

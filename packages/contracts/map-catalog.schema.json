@@ -67,7 +67,10 @@
           {"$ref": "#/$defs/poiFactName"}
         ]
       },
-      "settlements": {"enum": ["name", "name:en", "place", "population"]},
+      "settlements": {
+        "description": "Settlement source facts; settlement-area records are constrained to empty facts.",
+        "enum": ["name", "name:en", "place", "population", "wikidata", "capital", "admin_level"]
+      },
       "buildings": {
         "anyOf": [
           {
@@ -149,9 +152,11 @@
             {"type": "integer", "minimum": -5, "maximum": 5}
           ]
         },
-        "cuisine": {"type": "string", "maxLength": 128},
-        "wikidata": {"type": "string", "maxLength": 64},
+        "cuisine": {"description": "Preserve the source scalar without an invented length limit.", "type": "string"},
+        "wikidata": {"type": "string"},
         "wikipedia": {"type": "string", "maxLength": 128},
+        "capital": {"type": "string"},
+        "admin_level": {"type": "integer"},
         "destination": {"type": "boolean"},
         "place": {"enum": ["city", "town", "village", "hamlet", "suburb", "quarter", "neighbourhood"]},
         "building": {"type": "string"},
@@ -321,6 +326,22 @@
           }
         },
         {
+          "if": {
+            "properties": {"owner": {"const": "settlements.geojson"}, "kind": {"const": "settlement-area"}},
+            "required": ["owner", "kind"]
+          },
+          "then": {
+            "properties": {
+              "facts": {"maxProperties": 0},
+              "parts": {
+                "additionalProperties": {
+                  "properties": {"facts": {"maxProperties": 0}}
+                }
+              }
+            }
+          }
+        },
+        {
           "if": {"properties": {"owner": {"const": "buildings.geojson"}}, "required": ["owner"]},
           "then": {
             "required": ["kind"],
@@ -427,6 +448,24 @@
                   "properties": {
                     "facts": {"properties": {"level": {"type": "string", "maxLength": 16}}}
                   }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "owner": {"enum": ["surface.geojson", "green-areas.geojson", "buildings.geojson", "relief.geojson", "places.geojson"]}
+            },
+            "required": ["owner"]
+          },
+          "then": {
+            "properties": {
+              "facts": {"properties": {"wikidata": {"maxLength": 64}}},
+              "parts": {
+                "additionalProperties": {
+                  "properties": {"facts": {"properties": {"wikidata": {"maxLength": 64}}}}
                 }
               }
             }
