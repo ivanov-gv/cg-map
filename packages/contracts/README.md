@@ -485,22 +485,35 @@ model without reinterpreting released versions:
   opaque while its one physical kind is `sea`. Water kinds use their actual area/line roles, a water-area
   `riverEntityId` optionally links to a river, stream or canal line in the same file, and waterbody POI facts stay on
   that object. `green-areas.geojson` owns parks, other green/protected areas, destination flags, position-array
-  `labelLine`s, explicit shades and genuine area POI facts. A green POI keeps its shared `poiKind` and contact/business
-  properties on that area; `iconPoint` is optional and is never fabricated. A shade is a `MultiPolygon` with a required
-  `greenAreaEntityId` to one area in that file; it is not part of surface geometry.
+  `labelLine`s, explicit shades and genuine area POI facts. The area owner keeps its direct role and contact/business
+  properties; an icon position is optional and is never fabricated. A shade is a `MultiPolygon` with a required
+  `greenAreaEntityId` to one area in that file; it is not part of surface geometry and cannot own POI roles.
 - **Layer records**: `settlements.geojson` owns settlement points and areas. A `settlement` record may use a sourced
   `Point` or polygon as its one geometry and owns its name/place plus any known population/source facts; unknown values
   stay absent rather than becoming placeholders. A separate `settlement-area` polygon links to a settlement point only
   when one is known and carries no copied settlement facts. No representative point is invented for an area-only
   settlement. `buildings.geojson` v2 owns building polygons, entrance points, address facts and direct
-  `[longitude, latitude]` label/icon positions. `roads.geojson` owns road, street, junction and geometryless restriction
-  records; restrictions refer to local road or junction identities instead of copying a junction Point. `relief.geojson`
-  v2 owns contours and summits; `canyon-rims.geojson` owns independent line rims with required `method` (`osm-cliff`,
-  `dem-canyon-bank` or `editor-drawn`) and optional `bank`/`riverEntityId`. Bridges and railways keep their reviewed
-  source facts. `places.geojson` v2 owns independent POIs; `transport-stops.geojson` owns canonical stops; normalized
+  `[longitude, latitude]` label/icon positions. Buildings own their sourced POI roles and business facts; entrances
+  cannot carry those unrelated facts. `roads.geojson` owns road, street, junction and geometryless restriction records;
+  a road with a known street relationship links by ID to the geometryless street record, which alone owns its names; a
+  road's `ref` remains its separate route-number fact. Unnamed roads need no fabricated street object or link.
+  Restrictions refer to local road or junction identities instead of copying a junction Point. `relief.geojson` v2 owns
+  contours and summits; only a summit can own POI roles or business facts, while contours own elevation and line
+  geometry. `canyon-rims.geojson` owns independent line rims with required `method` (`osm-cliff`, `dem-canyon-bank` or
+  `editor-drawn`) and optional `bank`/`riverEntityId`. Bridges and railways keep their reviewed source facts.
+  `places.geojson` v2 owns independent POIs with structural `kind: "place"` and at least one direct role fact, with no
+  cached category or visibility override; `transport-stops.geojson` owns canonical stops; normalized
   `transit-routes.json` v2 has flat arrays `lines`, `directions`, `variants`, `timingProfiles`, with one ordered stop
   list per variant and offsets/provenance on timing profiles. Turn points `{turn:[lon,lat]}` and repeated loop stops are
   allowed; there is no `transit-network.json`.
+- **POI role facts**: [poi-roles.schema.json](poi-roles.schema.json) defines the optional, independent OSM tag values
+  `amenity`, `shop`, `tourism`, `historic`, `craft`, `office`, `healthcare` and `man_made` as nonempty strings of at
+  most 64 characters. The field name maps directly to its source tag key; example values are `amenity=cafe`,
+  `shop=convenience`, `tourism=attraction`, `historic=monument`, `craft=tailor`, `office=government`,
+  `healthcare=clinic` and `man_made=tower`. Values are raw source strings, not a closed cross-key category list. Each
+  value stays on its actual owner and is preserved independently, so one feature may keep multiple role facts without
+  choosing a primary category. These fields are not normalized into `poiKind` or another cached category. An `iconPoint`
+  is a separately validated optional position and is never required just because a role or business fact exists.
 - **References and patches**: optional entity links use the shared `entity-lineage/v2` ID definition, including OSM,
   Natural Earth, ePodgorica, derived, local and `cg-map-id` namespaces. `addr:streetEntityId` resolves to a `street` in
   `roads.geojson`; `buildingEntityId` resolves to a building; settlement-area, shade and water links retain their
