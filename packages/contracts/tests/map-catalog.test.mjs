@@ -1,7 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 import Ajv2020 from 'ajv/dist/2020.js';
-import {readContractJSON} from './contracts-root.mjs';
+
+const contractsDirectory = new URL('../', import.meta.url);
+const readJSON = relativePath => JSON.parse(readFileSync(new URL(relativePath, contractsDirectory)));
 
 const ajv = new Ajv2020({strict: false, formats: {'date-time': /^\d{4}-\d{2}-\d{2}T/}});
 for (const filename of [
@@ -9,11 +12,11 @@ for (const filename of [
   'poi-roles.schema.json',
   'transit-routes-v2.schema.json'
 ]) {
-  ajv.addSchema(readContractJSON(filename));
+  ajv.addSchema(readJSON(filename));
 }
 
-const validateCatalog = ajv.compile(readContractJSON('map-catalog.schema.json'));
-const cases = readContractJSON('fixtures/map-catalog-cases.json');
+const validateCatalog = ajv.compile(readJSON('map-catalog.schema.json'));
+const cases = readJSON('fixtures/map-catalog-cases.json');
 
 test('runtime catalog accepts the normalized owner and transit projection', () => {
   assert.equal(validateCatalog(cases.validCatalog), true, JSON.stringify(validateCatalog.errors));
