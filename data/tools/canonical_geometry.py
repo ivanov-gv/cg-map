@@ -3,6 +3,7 @@
 import argparse
 import json
 import sys
+from collections import deque
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -641,9 +642,377 @@ def _features_by_entity_id(features):
     return features_by_id
 
 
-def _road_endpoint_ids(road):
-    """Return the graph node IDs stored at one road part's two endpoints."""
-    return [road.properties.get('startNode'), road.properties.get('endNode')]
+def _road_layer(road):
+    """Return the integer stacking layer for a road's interior span."""
+    return int(road.properties.get('layer', '0'))
+
+
+def _road_vertex(position, level):
+    """Return an exact, level-scoped source vertex without proximity snapping."""
+    return tuple(position[:2]), level
+
+
+def _record_road_arc(arcs_from_vertex, arcs_by_entity, arc):
+    """Index one permitted road direction by its origin and owning entity."""
+    origin, _, entity_id, _, _ = arc
+    arcs_from_vertex.setdefault(origin, []).append(arc)
+    arcs_by_entity.setdefault(entity_id, []).append(arc)
+
+
+def _road_junction_levels(features_by_id):
+    """Index optional junction-point positions and levels by their graph-node ID."""
+    levels_by_id = {}
+    levels_by_position = {}
+    for entity_id, features in features_by_id.items():
+        for feature in features:
+            is_junction_point = (
+                feature.properties.get('kind') == 'junction'
+                and feature.geometry is not None
+                and feature.geometry.geom_type == 'Point'
+                and feature.is_valid
+            )
+            if not is_junction_point:
+                continue
+            position = tuple(feature.geometry.coords[0][:2])
+            level = int(feature.properties.get('level', 0))
+            levels_by_id.setdefault(entity_id, []).append((position, level))
+            levels_by_position.setdefault(position, set()).add(level)
+    return levels_by_id, levels_by_position
+
+
+def _road_endpoint_level(
+    road,
+    endpoint_name,
+    position,
+    junction_levels_by_id,
+    junction_levels_by_position,
+):
+    """Return an endpoint's declared level or its implicit node default."""
+    junction_id = road.properties.get(endpoint_name)
+    endpoint_position = tuple(position[:2])
+    if junction_id is None:
+        matching_levels = junction_levels_by_position.get(endpoint_position, set())
+        return next(iter(matching_levels)) if len(matching_levels) == 1 else None
+
+    junction_positions = junction_levels_by_id.get(junction_id, [])
+    if not junction_positions:
+        return 0
+    matching_levels = {
+        level
+        for junction_position, level in junction_positions
+        if junction_position == endpoint_position
+    }
+    if not matching_levels:
+        return None
+    if len(matching_levels) > 1:
+        return None
+    return next(iter(matching_levels))
+
+
+def _road_endpoint_vertex(
+    road,
+    endpoint_name,
+    position,
+    road_index,
+    junction_levels_by_id,
+    junction_levels_by_position,
+):
+    """Build an endpoint vertex using its junction owner rather than span layer."""
+    level = _road_endpoint_level(
+        road,
+        endpoint_name,
+        position,
+        junction_levels_by_id,
+        junction_levels_by_position,
+    )
+    if level is None:
+        if road.properties.get(endpoint_name) is None:
+            level = ('unidentified-endpoint', road.entity_id, _road_layer(road))
+        else:
+            level = ('unresolved-endpoint', road_index, endpoint_name)
+    return _road_vertex(position, level)
+
+
+def _build_road_graph(roads, junction_levels_by_id, junction_levels_by_position):
+    """Build directed arcs using exact vertices, endpoint owners, and span layers."""
+    arcs_from_vertex = {}
+    arcs_by_entity = {}
+    graph_vertices = set()
+    for road_index, road in enumerate(roads):
+        coordinates = list(road.geometry.coords)
+        road_level = _road_layer(road)
+        start_node_id = road.properties.get('startNode')
+        end_node_id = road.properties.get('endNode')
+        oneway = road.properties.get('oneway')
+        if oneway == 'yes':
+            allowed_directions = (True,)
+        elif oneway == '-1':
+            allowed_directions = (False,)
+        else:
+            # Alternating and reversible roads have no static direction here.
+            allowed_directions = (True, False)
+
+        for coordinate_index, (first_coordinate, second_coordinate) in enumerate(
+            zip(coordinates, coordinates[1:])
+        ):
+            if coordinate_index == 0:
+                first_vertex = _road_endpoint_vertex(
+                    road,
+                    'startNode',
+                    first_coordinate,
+                    road_index,
+                    junction_levels_by_id,
+                    junction_levels_by_position,
+                )
+            else:
+                first_vertex = _road_vertex(first_coordinate, road_level)
+            is_last_segment = coordinate_index == len(coordinates) - 2
+            if is_last_segment:
+                second_vertex = _road_endpoint_vertex(
+                    road,
+                    'endNode',
+                    second_coordinate,
+                    road_index,
+                    junction_levels_by_id,
+                    junction_levels_by_position,
+                )
+            else:
+                second_vertex = _road_vertex(second_coordinate, road_level)
+            if first_vertex == second_vertex:
+                continue
+
+            for is_forward in allowed_directions:
+                if is_forward:
+                    origin = first_vertex
+                    destination = second_vertex
+                    departure_node_id = start_node_id if coordinate_index == 0 else None
+                    arrival_node_id = end_node_id if is_last_segment else None
+                else:
+                    origin = second_vertex
+                    destination = first_vertex
+                    departure_node_id = end_node_id if is_last_segment else None
+                    arrival_node_id = start_node_id if coordinate_index == 0 else None
+                road_arc = (
+                    origin,
+                    destination,
+                    road.entity_id,
+                    departure_node_id,
+                    arrival_node_id,
+                )
+                _record_road_arc(arcs_from_vertex, arcs_by_entity, road_arc)
+                graph_vertices.update((origin, destination))
+
+    return arcs_from_vertex, arcs_by_entity, graph_vertices
+
+
+def _road_graph_nodes(
+    roads,
+    junction_levels_by_id,
+    junction_levels_by_position,
+    graph_vertices,
+):
+    """Index implicit endpoint IDs and explicit junction points that are graph vertices."""
+    graph_nodes = {}
+    for road_index, road in enumerate(roads):
+        coordinates = list(road.geometry.coords)
+        for endpoint_name, coordinate_index in (('startNode', 0), ('endNode', -1)):
+            node_id = road.properties.get(endpoint_name)
+            if node_id is None:
+                continue
+            endpoint_position = coordinates[coordinate_index]
+            endpoint_vertex = _road_endpoint_vertex(
+                road,
+                endpoint_name,
+                endpoint_position,
+                road_index,
+                junction_levels_by_id,
+                junction_levels_by_position,
+            )
+            if endpoint_vertex in graph_vertices:
+                graph_nodes.setdefault(node_id, set()).add(endpoint_vertex)
+
+    for node_id, junction_positions in junction_levels_by_id.items():
+        for position, level in junction_positions:
+            junction_vertex = _road_vertex(position, level)
+            if junction_vertex in graph_vertices:
+                graph_nodes.setdefault(node_id, set()).add(junction_vertex)
+
+    return graph_nodes
+
+
+def _resolve_restriction_via_nodes(
+    restriction, via_node_ids, graph_nodes, filename, violations
+):
+    """Resolve ordered via-node IDs to actual local endpoints or explicit junction vertices."""
+    vertices_by_id = {}
+    are_all_resolved = True
+    for via_node_id in dict.fromkeys(via_node_ids):
+        vertices = graph_nodes.get(via_node_id, set())
+        if not vertices:
+            _add_violation(
+                violations,
+                filename,
+                restriction.entity_id,
+                'unresolved_junction',
+                f'viaNodes reference {via_node_id} is not a graph vertex in this roads file.',
+            )
+            are_all_resolved = False
+            continue
+        vertices_by_id[via_node_id] = vertices
+
+    return vertices_by_id, are_all_resolved
+
+
+def _resolve_restriction_via_ways(
+    restriction, via_way_ids, features_by_id, filename, violations
+):
+    """Resolve every ordered via-way ID to one or more local road parts."""
+    are_all_resolved = True
+    for via_way_id in via_way_ids:
+        matches = _resolve_road_target(
+            restriction,
+            'viaWays',
+            via_way_id,
+            'road',
+            features_by_id,
+            filename,
+            violations,
+        )
+        if not matches:
+            are_all_resolved = False
+    return are_all_resolved
+
+
+def _advance_via_node(via_node_ids, vertices_by_id, via_node_index, vertex, node_id):
+    """Advance one ordered via-node checkpoint when its stored vertex is reached."""
+    if via_node_index >= len(via_node_ids):
+        return via_node_index
+
+    via_node_id = via_node_ids[via_node_index]
+    is_at_via_vertex = vertex in vertices_by_id.get(via_node_id, set())
+    is_declared_node_consistent = node_id is None or node_id == via_node_id
+    if is_at_via_vertex and is_declared_node_consistent:
+        return via_node_index + 1
+    return via_node_index
+
+
+def _can_join_road_arcs(
+    current_node_id,
+    departure_node_id,
+    vertex,
+    via_node_ids,
+    vertices_by_id,
+    via_node_index,
+):
+    """Require exact vertex/level continuity and consistent named endpoint IDs."""
+    have_conflicting_node_ids = (
+        current_node_id is not None
+        and departure_node_id is not None
+        and current_node_id != departure_node_id
+    )
+    if have_conflicting_node_ids:
+        return False
+
+    if via_node_index == 0:
+        return True
+    previous_via_node_id = via_node_ids[via_node_index - 1]
+    is_at_previous_via_vertex = (
+        vertex in vertices_by_id.get(previous_via_node_id, set())
+    )
+    if not is_at_previous_via_vertex:
+        return True
+
+    named_node_ids = (current_node_id, departure_node_id)
+    return all(
+        node_id is None or node_id == previous_via_node_id
+        for node_id in named_node_ids
+    )
+
+
+def _has_directed_restriction_path(
+    road_entity_ids,
+    via_node_ids,
+    via_node_vertices,
+    arcs_from_vertex,
+    arcs_by_entity,
+):
+    """Return whether the ordered road and node references form a directed path."""
+    if any(not arcs_by_entity.get(entity_id) for entity_id in road_entity_ids):
+        return False
+
+    pending_states = deque()
+    visited_states = set()
+    for road_arc in arcs_by_entity[road_entity_ids[0]]:
+        origin, destination, _, departure_node_id, arrival_node_id = road_arc
+        via_node_index = _advance_via_node(
+            via_node_ids,
+            via_node_vertices,
+            0,
+            origin,
+            departure_node_id,
+        )
+        via_node_index = _advance_via_node(
+            via_node_ids,
+            via_node_vertices,
+            via_node_index,
+            destination,
+            arrival_node_id,
+        )
+        state = (destination, arrival_node_id, 0, via_node_index)
+        if state not in visited_states:
+            visited_states.add(state)
+            pending_states.append(state)
+
+    while pending_states:
+        vertex, current_node_id, road_index, via_node_index = pending_states.popleft()
+        has_reached_to_road = road_index == len(road_entity_ids) - 1
+        has_reached_all_via_nodes = via_node_index == len(via_node_ids)
+        if has_reached_to_road and has_reached_all_via_nodes:
+            return True
+
+        for road_arc in arcs_from_vertex.get(vertex, []):
+            _, next_vertex, next_entity_id, departure_node_id, arrival_node_id = road_arc
+            is_consistent_join = _can_join_road_arcs(
+                current_node_id,
+                departure_node_id,
+                vertex,
+                via_node_ids,
+                via_node_vertices,
+                via_node_index,
+            )
+            if not is_consistent_join:
+                continue
+
+            next_road_indices = []
+            if next_entity_id == road_entity_ids[road_index]:
+                next_road_indices.append(road_index)
+            next_road_index = road_index + 1
+            if (
+                next_road_index < len(road_entity_ids)
+                and next_entity_id == road_entity_ids[next_road_index]
+            ):
+                next_road_indices.append(next_road_index)
+
+            for path_road_index in next_road_indices:
+                next_via_node_index = _advance_via_node(
+                    via_node_ids,
+                    via_node_vertices,
+                    via_node_index,
+                    next_vertex,
+                    arrival_node_id,
+                )
+                state = (
+                    next_vertex,
+                    arrival_node_id,
+                    path_road_index,
+                    next_via_node_index,
+                )
+                if state in visited_states:
+                    continue
+                visited_states.add(state)
+                pending_states.append(state)
+
+    return False
 
 
 def _resolve_road_target(
@@ -707,79 +1076,32 @@ def _resolve_road_target(
     return matches
 
 
-def _validate_restriction_via_nodes(
-    restriction,
-    via_node_ids,
-    from_roads,
-    to_roads,
+def _validate_road_restrictions(
+    restrictions,
     features_by_id,
+    graph_nodes,
     filename,
     violations,
-    check_turn_junction,
+    arcs_from_vertex,
+    arcs_by_entity,
 ):
-    """Resolve via junction IDs and check a single-node turn against both road endpoints."""
-    valid_via_nodes = []
-    for via_node_id in via_node_ids:
-        matches = _resolve_road_target(
-            restriction,
-            'viaNodes',
-            via_node_id,
-            'junction',
-            features_by_id,
-            filename,
-            violations,
-        )
-        if matches:
-            valid_via_nodes.append(via_node_id)
-    if not check_turn_junction or len(valid_via_nodes) != len(via_node_ids) or not from_roads or not to_roads:
-        return
-    via_node_id = valid_via_nodes[0]
-    from_endpoints = {
-        node_id for road_feature in from_roads for node_id in _road_endpoint_ids(road_feature)
-    }
-    to_endpoints = {
-        node_id for road_feature in to_roads for node_id in _road_endpoint_ids(road_feature)
-    }
-    if via_node_id not in from_endpoints or via_node_id not in to_endpoints:
-        _add_violation(
-            violations,
-            filename,
-            restriction.entity_id,
-            'restriction_via_node_disconnected',
-            'Restriction viaNodes do not connect its from and to roads.',
-        )
-
-
-def _validate_restriction_via_ways(restriction, via_way_ids, features_by_id, filename, violations):
-    """Resolve every via road to a local road-line entity."""
-    for via_way_id in via_way_ids:
-        _resolve_road_target(
-            restriction,
-            'viaWays',
-            via_way_id,
-            'road',
-            features_by_id,
-            filename,
-            violations,
-        )
-
-
-def _validate_road_restrictions(restrictions, features_by_id, filename, violations):
-    """Check geometryless restrictions and resolve their local from/to/via targets."""
+    """Resolve restrictions and require their references to form a directed path."""
     for restriction in restrictions:
+        from_entity_id = restriction.properties.get('from')
         from_roads = _resolve_road_target(
             restriction,
             'from',
-            restriction.properties.get('from'),
+            from_entity_id,
             'road',
             features_by_id,
             filename,
             violations,
         )
+        to_entity_id = restriction.properties.get('to')
         to_roads = _resolve_road_target(
             restriction,
             'to',
-            restriction.properties.get('to'),
+            to_entity_id,
             'road',
             features_by_id,
             filename,
@@ -796,25 +1118,51 @@ def _validate_road_restrictions(restrictions, features_by_id, filename, violatio
                 'Road restriction must name at least one viaNodes or viaWays reference.',
             )
             continue
-        if via_node_ids:
-            _validate_restriction_via_nodes(
-                restriction,
-                via_node_ids,
-                from_roads,
-                to_roads,
-                features_by_id,
-                filename,
-                violations,
-                not via_way_ids and len(via_node_ids) == 1,
-            )
-        if via_way_ids:
-            _validate_restriction_via_ways(
-                restriction,
-                via_way_ids,
-                features_by_id,
-                filename,
-                violations,
-            )
+
+        via_node_vertices, are_via_nodes_resolved = _resolve_restriction_via_nodes(
+            restriction,
+            via_node_ids,
+            graph_nodes,
+            filename,
+            violations,
+        )
+        are_via_ways_resolved = _resolve_restriction_via_ways(
+            restriction,
+            via_way_ids,
+            features_by_id,
+            filename,
+            violations,
+        )
+        if (
+            not from_roads
+            or not to_roads
+            or not are_via_nodes_resolved
+            or not are_via_ways_resolved
+        ):
+            continue
+
+        road_entity_ids = [from_entity_id, *via_way_ids, to_entity_id]
+        has_directed_path = _has_directed_restriction_path(
+            road_entity_ids,
+            via_node_ids,
+            via_node_vertices,
+            arcs_from_vertex,
+            arcs_by_entity,
+        )
+        if has_directed_path:
+            continue
+
+        disconnection_code = (
+            'restriction_via_way_disconnected'
+            if via_way_ids else 'restriction_via_node_disconnected'
+        )
+        _add_violation(
+            violations,
+            filename,
+            restriction.entity_id,
+            disconnection_code,
+            'Restriction references do not form an ordered, level-consistent directed path.',
+        )
 
 
 def _validate_geometryless_road_records(streets, restrictions, filename, violations):
@@ -837,13 +1185,6 @@ def _validate_nonrestriction_road_references(features, features_by_id, filename,
             _resolve_road_target(
                 feature, 'streetEntityId', street_id, 'street', features_by_id, filename, violations
             )
-        if feature.properties.get('kind') in ROAD_RECORD_KINDS:
-            for reference_name in ('startNode', 'endNode'):
-                target_id = feature.properties.get(reference_name)
-                if target_id is not None:
-                    _resolve_road_target(
-                        feature, reference_name, target_id, 'junction', features_by_id, filename, violations
-                    )
         if feature.properties.get('kind') == 'restriction':
             continue
         for reference_name in ('from', 'to'):
@@ -859,54 +1200,47 @@ def _validate_nonrestriction_road_references(features, features_by_id, filename,
                 )
 
 
-def _validate_road_endpoints(roads, features_by_id, filename, violations):
-    """Match stored line endpoints to junction IDs, coordinates and levels."""
+def _validate_road_endpoints(roads, junction_levels_by_id, filename, violations):
+    """Validate shared graph-node positions and optional junction-point metadata."""
+    endpoint_positions_by_id = {}
     for road_feature in roads:
         road_coordinates = list(road_feature.geometry.coords)
-        road_layer = int(road_feature.properties.get('layer', '0'))
         for reference_name, coordinate_index in (('startNode', 0), ('endNode', -1)):
-            junction_id = road_feature.properties.get(reference_name)
-            if junction_id is None:
+            node_id = road_feature.properties.get(reference_name)
+            if node_id is None:
                 continue
-            junction_matches = _resolve_road_target(
-                road_feature,
-                reference_name,
-                junction_id,
-                'junction',
-                features_by_id,
-                filename,
-                violations,
-            )
-            if not junction_matches:
-                continue
-            junction = junction_matches[0]
             road_endpoint = tuple(road_coordinates[coordinate_index][:2])
+            first_position = endpoint_positions_by_id.setdefault(node_id, road_endpoint)
+            if first_position != road_endpoint:
+                _add_violation(
+                    violations,
+                    filename,
+                    road_feature.entity_id,
+                    'road_node_position_mismatch',
+                    f'Graph node {node_id} has different road endpoint positions.',
+                )
+
             junction_positions = {
-                tuple(match.geometry.coords[0][:2])
-                for match in junction_matches
+                position
+                for position, _ in junction_levels_by_id.get(node_id, [])
             }
-            if road_endpoint not in junction_positions:
+            has_explicit_junction = bool(junction_positions)
+            if has_explicit_junction and road_endpoint not in junction_positions:
                 _add_violation(
                     violations,
                     filename,
                     road_feature.entity_id,
                     'junction_endpoint_mismatch',
-                    f'{reference_name} does not match junction {junction_id} position.',
-                )
-            junction_level = junction.properties.get('level', 0)
-            if road_layer != junction_level:
-                _add_violation(
-                    violations,
-                    filename,
-                    road_feature.entity_id,
-                    'junction_level_mismatch',
-                    f'Road layer {road_layer} does not match junction {junction_id} level {junction_level}.',
+                    f'{reference_name} does not match junction {node_id} position.',
                 )
 
 
 def _validate_roads(features, filename, violations):
-    """Check local graph IDs, road levels and geometryless turn restrictions."""
+    """Check local graph vertices, road references and geometryless restrictions."""
     features_by_id = _features_by_entity_id(features)
+    junction_levels_by_id, junction_levels_by_position = _road_junction_levels(
+        features_by_id
+    )
     _features_with_geometry_types(
         _features_with_kind(features, 'junction'),
         {'Point'},
@@ -925,8 +1259,27 @@ def _validate_roads(features, filename, violations):
     restrictions = _features_with_kind(features, 'restriction')
     _validate_geometryless_road_records(streets, restrictions, filename, violations)
     _validate_nonrestriction_road_references(features, features_by_id, filename, violations)
-    _validate_road_endpoints(roads, features_by_id, filename, violations)
-    _validate_road_restrictions(restrictions, features_by_id, filename, violations)
+    _validate_road_endpoints(roads, junction_levels_by_id, filename, violations)
+    arcs_from_vertex, arcs_by_entity, graph_vertices = _build_road_graph(
+        roads,
+        junction_levels_by_id,
+        junction_levels_by_position,
+    )
+    graph_nodes = _road_graph_nodes(
+        roads,
+        junction_levels_by_id,
+        junction_levels_by_position,
+        graph_vertices,
+    )
+    _validate_road_restrictions(
+        restrictions,
+        features_by_id,
+        graph_nodes,
+        filename,
+        violations,
+        arcs_from_vertex,
+        arcs_by_entity,
+    )
 
 
 def _contour_features(features, filename, violations):
