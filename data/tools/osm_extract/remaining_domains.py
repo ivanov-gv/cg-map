@@ -1,5 +1,6 @@
 """Normalize reviewed remaining-domain sources without adopting them."""
 
+import base64
 import copy
 import hashlib
 import json
@@ -288,6 +289,7 @@ def _normalize_rims(source_collection, river_associations, report):
     source_ids = set()
     removed_names = 0
     removed_lengths = 0
+    retired_river_names = []
     unresolved_associations = []
     facts = ('method', 'height', 'width', 'bank', 'name', 'name:en')
     for source_feature in source_features:
@@ -301,19 +303,21 @@ def _normalize_rims(source_collection, river_associations, report):
         properties = _feature_identity(source)
         properties['kind'] = 'canyon-rim'
         _copy_facts(properties, source, facts)
-        removed_names += 'river' in source
+        if 'river' in source:
+            removed_names += 1
+            retired_name = {
+                'rimEntityId': entity_id,
+                'legacyRiverName': copy.deepcopy(source['river']),
+            }
+            if 'entityPart' in source:
+                retired_name['entityPart'] = source['entityPart']
+            retired_river_names.append(retired_name)
         removed_lengths += 'lengthMetres' in source
         river_id = associations.get(entity_id)
         if river_id is not None:
             if not isinstance(river_id, str) or not river_id.strip():
                 raise ValueError(f'invalid explicit river association for {entity_id}')
             properties['riverEntityId'] = river_id
-        elif source.get('river'):
-            unresolved_associations.append({
-                'rimEntityId': entity_id,
-                'legacyRiverName': source['river'],
-                'reason': 'no explicit source-identity association was supplied',
-            })
         output.append(_copy_feature(source_feature, properties))
     unresolved_associations.extend(
         {
@@ -324,6 +328,7 @@ def _normalize_rims(source_collection, river_associations, report):
     )
     report['unresolved']['riverAssociations'] = unresolved_associations
     report['retired']['rimRiverNames'] = removed_names
+    report['retired']['rimRiverNameValues'] = retired_river_names
     report['retired']['rimLengthValues'] = removed_lengths
     return _collection(output)
 
@@ -628,15 +633,11 @@ def _feed_patterns(feed_document):
 
 
 def _trip_source_entity_id(trip_id):
-    is_safe_source_key = (
-        isinstance(trip_id, str)
-        and trip_id
-        and re.fullmatch(r'[A-Za-z0-9_-]+', trip_id)
-    )
-    if not is_safe_source_key:
-        return None
-    entity_id = f'epodgorica:{trip_id}'
-    return entity_id
+    """Encode each exact provider key into a distinct, reversible source namespace."""
+    encoded_trip_id = base64.urlsafe_b64encode(
+        trip_id.encode('utf-8')
+    ).decode('ascii').rstrip('=')
+    return f'epodgorica:trip-{encoded_trip_id}'
 
 
 def _allocation_key(record_type, source_ids):
@@ -1325,11 +1326,6 @@ def _validate_output_identities(documents):
 
 
 def _new_inventory_report(sources, osm_source, input_inventory, source_provenance):
-    unrepresentable_trip_ids = [
-        pattern['sampleTrip']
-        for pattern in sources['transitNetwork']['patterns']
-        if _trip_source_entity_id(pattern['sampleTrip']) is None
-    ]
     report = {
         'complete': False,
         'sourceCounts': {
@@ -1353,17 +1349,7 @@ def _new_inventory_report(sources, osm_source, input_inventory, source_provenanc
         },
         'inputInventory': copy.deepcopy(input_inventory or {}),
         'sourceProvenance': copy.deepcopy(source_provenance or {}),
-        'sourceMembershipLimitations': [
-            {
-                'source': 'transitNetwork.patterns',
-                'sourceKey': trip_id,
-                'reason': (
-                    'Raw sampleTrip cannot be represented by the current entity ID '
-                    'contract; it remains verbatim in timing provenance and allocation keys.'
-                ),
-            }
-            for trip_id in sorted(unrepresentable_trip_ids)
-        ],
+        'sourceMembershipLimitations': [],
     }
     if osm_source.get('sha256') or osm_source.get('replicationTimestamp'):
         report['pinnedRawSource'] = {

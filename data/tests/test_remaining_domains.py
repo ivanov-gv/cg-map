@@ -1,12 +1,19 @@
 """Behavioral tests for explicit remaining-domain normalization."""
 
+import base64
 import copy
 import hashlib
+import json
 import tempfile
 import unittest
 from pathlib import Path
 
+from data.tools.osm_extract.identity import content_version
 from data.tools.osm_extract.remaining_domains import (
+    _build_feed_records,
+    _feed_patterns,
+    _feed_plan,
+    _trip_source_entity_id,
     normalize_and_write,
     normalize_remaining_domains,
     plan_remaining_identity_allocations,
@@ -283,6 +290,20 @@ def allocate_planned_ids(plan):
     return allocations
 
 
+def allocate_feed_ids(plan):
+    """Supply caller-owned IDs so reviewed feed records can be built in tests."""
+    allocations = {}
+    next_id = 1
+    for record_type in ('lines', 'directions', 'variants', 'timingProfiles'):
+        allocations[record_type] = {}
+        for key in sorted(plan[record_type]):
+            allocations[record_type][key] = (
+                f'local:{next_id:08x}-0000-4000-8000-000000000000'
+            )
+            next_id += 1
+    return allocations
+
+
 class TestRemainingDomainNormalization(unittest.TestCase):
     """Test source facts, lineage, and retirement behavior."""
 
@@ -348,14 +369,23 @@ class TestRemainingDomainNormalization(unittest.TestCase):
         self.assertNotIn('lengthMetres', linked_rim['properties'])
         self.assertNotIn('riverEntityId', unlinked_rim['properties'])
         self.assertEqual(unlinked_rim['properties']['height'], 12)
+        self.assertEqual(result['report']['unresolved']['riverAssociations'], [])
+        self.assertEqual(result['report']['retired']['rimRiverNames'], 2)
         self.assertEqual(
-            result['report']['unresolved']['riverAssociations'],
-            [{
-                'rimEntityId': 'way/201',
-                'legacyRiverName': 'No required river',
-                'reason': 'no explicit source-identity association was supplied',
-            }],
+            result['report']['retired']['rimRiverNameValues'],
+            [
+                {
+                    'rimEntityId': 'derived:canyon-rim-alpha',
+                    'legacyRiverName': 'Old river-name copy',
+                    'entityPart': 0,
+                },
+                {
+                    'rimEntityId': 'way/201',
+                    'legacyRiverName': 'No required river',
+                },
+            ],
         )
+        self.assertTrue(result['report']['complete'])
 
         bridges = documents['bridges.geojson']['features']
         self.assertEqual(len(bridges), 1)
@@ -432,11 +462,12 @@ class TestRemainingDomainNormalization(unittest.TestCase):
             profile for profile in routes['timingProfiles']
             if profile['provenance']['sampleTrip'] == 'R_AB_trip_one'
         )
-        self.assertEqual(direct_profile['entityId'], 'epodgorica:R_AB_trip_one')
+        trip_entity_id = _trip_source_entity_id('R_AB_trip_one')
+        self.assertEqual(direct_profile['entityId'], trip_entity_id)
         self.assertEqual(
             direct_profile['sourceMemberships'],
             [{
-                'sourceEntityId': 'epodgorica:R_AB_trip_one',
+                'sourceEntityId': trip_entity_id,
                 'sourceEntityVersion': direct_profile['entityVersion'],
             }],
         )
@@ -471,9 +502,9 @@ class TestRemainingDomainNormalization(unittest.TestCase):
             membership['sourceEntityId']
             for membership in feed_route['sourceMemberships']
         }
-        self.assertIn('epodgorica:R_AB_trip_one', feed_membership_ids)
+        self.assertIn(trip_entity_id, feed_membership_ids)
 
-    def test_unrepresentable_trip_key_stays_raw_without_false_source_membership(self):
+    def test_opaque_trip_key_stays_raw_and_has_content_version_membership(self):
         sources = copy.deepcopy(self.sources)
         raw_trip_id = '15/7_AB_trip_one'
         sources['transitNetwork']['patterns'][0]['sampleTrip'] = raw_trip_id
@@ -490,30 +521,111 @@ class TestRemainingDomainNormalization(unittest.TestCase):
             item for item in routes['timingProfiles']
             if item['provenance']['sampleTrip'] == raw_trip_id
         )
-        profile_key = f'timingProfile|{raw_trip_id}'
-        self.assertEqual(profile['entityId'], allocations['timingProfiles'][profile_key])
-        self.assertEqual(profile['sourceMemberships'], [])
-        self.assertEqual(profile['provenance']['sampleTrip'], raw_trip_id)
-        self.assertIn(
-            raw_trip_id,
-            next(
-                entry['sourceKeys']
-                for entry in result['report']['identityAllocationPlan']['timingProfiles']
-                if entry['key'] == profile_key
-            ),
-        )
+        trip_entity_id = _trip_source_entity_id(raw_trip_id)
+        source_pattern = sources['transitNetwork']['patterns'][0]
+        trip_version = content_version(source_pattern)
+        self.assertEqual(profile['entityId'], trip_entity_id)
+        self.assertEqual(profile['entityVersion'], trip_version)
         self.assertEqual(
-            result['report']['sourceMembershipLimitations'],
+            profile['sourceMemberships'],
             [{
-                'source': 'transitNetwork.patterns',
-                'sourceKey': raw_trip_id,
-                'reason': (
-                    'Raw sampleTrip cannot be represented by the current entity ID '
-                    'contract; it remains verbatim in timing provenance and allocation keys.'
-                ),
+                'sourceEntityId': trip_entity_id,
+                'sourceEntityVersion': trip_version,
             }],
         )
-        self.assertFalse(result['report']['complete'])
+        self.assertEqual(profile['provenance']['sampleTrip'], raw_trip_id)
+        self.assertEqual(result['report']['identityAllocationPlan']['timingProfiles'], [])
+        self.assertEqual(result['report']['sourceMembershipLimitations'], [])
+        self.assertTrue(result['report']['complete'])
+
+    def test_trip_identity_encoding_is_uniform_reversible_and_deterministic(self):
+        raw_trip_ids = (
+            'R_AB_trip_one',
+            '15/7_AB_sub_T01',
+            'Ž/š_Маршрут_AB',
+        )
+        identity_prefix = 'epodgorica:trip-'
+
+        for raw_trip_id in raw_trip_ids:
+            with self.subTest(raw_trip_id=raw_trip_id):
+                trip_entity_id = _trip_source_entity_id(raw_trip_id)
+                self.assertEqual(
+                    trip_entity_id,
+                    _trip_source_entity_id(raw_trip_id),
+                )
+                self.assertIsInstance(trip_entity_id, str)
+                self.assertTrue(trip_entity_id.startswith(identity_prefix))
+                encoded_key = trip_entity_id[len(identity_prefix):]
+                self.assertNotIn('=', encoded_key)
+                padding = '=' * (-len(encoded_key) % 4)
+                decoded_trip_id = base64.urlsafe_b64decode(
+                    encoded_key + padding
+                ).decode('utf-8')
+                self.assertEqual(decoded_trip_id, raw_trip_id)
+
+    def test_all_reviewed_feed_profiles_have_source_memberships(self):
+        data_directory = Path(__file__).resolve().parents[1]
+        source_path = data_directory / 'sources' / 'transit-network.json'
+        source_bytes = source_path.read_bytes()
+        feed_document = json.loads(source_bytes)
+        source_provenance = json.loads(
+            (data_directory / 'sources' / 'transit-network.provenance.json')
+            .read_text(encoding='utf-8')
+        )
+        self.assertEqual(
+            hashlib.sha256(source_bytes).hexdigest(),
+            source_provenance['sha256'],
+        )
+        self.assertEqual(
+            len(feed_document['patterns']),
+            source_provenance['patterns'],
+        )
+
+        feed_plan = _feed_plan(_feed_patterns(feed_document))
+        allocations = allocate_feed_ids(feed_plan)
+        lines, directions, variants, profiles = _build_feed_records(
+            feed_document,
+            allocations,
+        )
+        expected_patterns = {
+            pattern['sampleTrip']: pattern
+            for pattern in feed_document['patterns']
+        }
+        profiles_by_trip = {
+            profile['provenance']['sampleTrip']: profile
+            for profile in profiles
+        }
+        feed_stop_ids = {
+            f"epodgorica:{stop_id}"
+            for stop_id in feed_document['stops']
+        }
+        logical_entity_ids = {
+            record['entityId']
+            for record in lines + directions + variants
+        }
+        profile_entity_ids = {
+            profile['entityId']
+            for profile in profiles
+        }
+
+        self.assertEqual(len(profiles), source_provenance['patterns'])
+        self.assertEqual(set(profiles_by_trip), set(expected_patterns))
+        self.assertEqual(len(profile_entity_ids), len(profiles))
+        self.assertTrue(profile_entity_ids.isdisjoint(feed_stop_ids))
+        self.assertTrue(profile_entity_ids.isdisjoint(logical_entity_ids))
+        for raw_trip_id, source_pattern in expected_patterns.items():
+            profile = profiles_by_trip[raw_trip_id]
+            trip_entity_id = _trip_source_entity_id(raw_trip_id)
+            trip_version = content_version(source_pattern)
+            self.assertEqual(profile['entityId'], trip_entity_id)
+            self.assertEqual(profile['entityVersion'], trip_version)
+            self.assertEqual(
+                profile['sourceMemberships'],
+                [{
+                    'sourceEntityId': trip_entity_id,
+                    'sourceEntityVersion': trip_version,
+                }],
+            )
 
     def test_missing_allocation_reports_identity_gap_without_emitting_routes(self):
         result = normalize_remaining_domains(
