@@ -9,21 +9,24 @@ const CONTACT_FIELDS = Object.freeze([
   'phone', 'website', 'email', 'opening_hours', 'wheelchair', 'level', 'cuisine', 'wikidata', 'wikipedia'
 ]);
 
+const DISPLAY_HINT_FIELDS = Object.freeze(['visibilityOverride']);
+
 const FACT_FIELDS_BY_FILE = Object.freeze({
   'administrative.geojson': ['name', 'name:en', 'ISO3166-2', 'population'],
   'surface.geojson': [
     'name', 'name:en', 'name:sr-Latn', 'intermittent', 'tunnel',
-    'addr:housenumber', ...CANONICAL_POI_ROLE_FIELDS, ...CONTACT_FIELDS
+    'addr:housenumber', ...CANONICAL_POI_ROLE_FIELDS, ...DISPLAY_HINT_FIELDS, ...CONTACT_FIELDS
   ],
   'green-areas.geojson': [
-    'name', 'name:en', 'name:sr-Latn', 'destination', ...CANONICAL_POI_ROLE_FIELDS, ...CONTACT_FIELDS
+    'name', 'name:en', 'name:sr-Latn', 'destination',
+    ...CANONICAL_POI_ROLE_FIELDS, ...DISPLAY_HINT_FIELDS, ...CONTACT_FIELDS
   ],
   'settlements.geojson': ['name', 'name:en', 'place', 'population'],
   'buildings.geojson': [
     'name', 'name:en', 'name:sr-Latn', 'building', 'building:levels', 'building:material', 'start_date',
     'roof:levels', 'entrance', 'labelBearing', 'ref', 'door', 'opens_onto',
     'addr:housenumber', 'addr:city', 'addr:postcode', 'addr:flats', 'addr:floor',
-    ...CANONICAL_POI_ROLE_FIELDS, ...CONTACT_FIELDS
+    ...CANONICAL_POI_ROLE_FIELDS, ...DISPLAY_HINT_FIELDS, ...CONTACT_FIELDS
   ],
   'roads.geojson': [
     'bridge', 'tunnel', 'layer', 'oneway', 'access', 'motor_vehicle', 'foot', 'bicycle', 'maxspeed',
@@ -31,14 +34,15 @@ const FACT_FIELDS_BY_FILE = Object.freeze({
     'junctionKind', 'restriction'
   ],
   'relief.geojson': [
-    'name', 'name:en', 'name:sr-Latn', 'natural', 'ele', 'elevation', 'addr:housenumber',
-    ...CANONICAL_POI_ROLE_FIELDS, ...CONTACT_FIELDS
+    'name', 'name:en', 'name:sr-Latn', 'ele', 'elevation', 'addr:housenumber',
+    ...CANONICAL_POI_ROLE_FIELDS, ...DISPLAY_HINT_FIELDS, ...CONTACT_FIELDS
   ],
   'canyon-rims.geojson': ['name', 'name:en', 'bank', 'height', 'width'],
   'bridges.geojson': ['name', 'name:en'],
   'railways.geojson': ['name', 'ref', 'gauge'],
   'places.geojson': [
-    'name', 'name:en', 'name:sr-Latn', 'addr:housenumber', ...CANONICAL_POI_ROLE_FIELDS, ...CONTACT_FIELDS
+    'name', 'name:en', 'name:sr-Latn', 'addr:housenumber',
+    ...CANONICAL_POI_ROLE_FIELDS, ...DISPLAY_HINT_FIELDS, ...CONTACT_FIELDS
   ],
   'transport-stops.geojson': ['name', 'name:en']
 });
@@ -52,7 +56,7 @@ const LINK_FIELDS = Object.freeze([
 
 const TRANSIT_RUNTIME_FIELDS = Object.freeze({
   lines: ['entityId', 'number', 'name', 'network', 'colour'],
-  directions: ['entityId', 'lineEntityId', 'headsign', 'fromMunicipality', 'toMunicipality'],
+  directions: ['entityId', 'lineEntityId', 'headsign'],
   variants: ['entityId', 'directionEntityId', 'stops'],
   timingProfiles: ['entityId', 'variantEntityId', 'offsets']
 });
@@ -67,7 +71,7 @@ function selectedProperties(properties, fields) {
   return selected;
 }
 
-// Projects only owner facts and ID links, leaving geometry and lineage in their source documents.
+// Projects owner facts and links, retaining source geometry only for repeated-part consistency checks.
 function entityRecord(filename, feature) {
   const properties = feature.properties;
   if (typeof properties.entityId !== 'string' || properties.entityId.length === 0) {
@@ -83,6 +87,8 @@ function entityRecord(filename, feature) {
   const entity = {
     entityId: properties.entityId,
     owner: filename,
+    entityPart: properties.entityPart,
+    geometry: feature.geometry,
     facts: selectedProperties(properties, factFields),
     links: selectedProperties(properties, LINK_FIELDS)
   };
@@ -90,20 +96,93 @@ function entityRecord(filename, feature) {
   return entity;
 }
 
-// Multipart owner geometry may repeat an entity only when its projected facts and links agree.
+function partContent(entity) {
+  return {
+    geometry: entity.geometry,
+    facts: entity.facts,
+    links: entity.links
+  };
+}
+
+// Multipart owner parts require explicit distinct keys; exact repeated parts are harmless duplicates.
 function addEntity(entitiesById, entity) {
   const previousEntity = entitiesById.get(entity.entityId);
   if (!previousEntity) {
-    entitiesById.set(entity.entityId, entity);
+    entitiesById.set(entity.entityId, {
+      owner: entity.owner,
+      kind: entity.kind,
+      partsByEntityPart: new Map([[entity.entityPart, partContent(entity)]])
+    });
     return;
   }
 
   if (previousEntity.owner !== entity.owner) {
     throw new Error(`Canonical entity ${entity.entityId} has multiple owner documents`);
   }
-  if (!isDeepStrictEqual(previousEntity, entity)) {
-    throw new Error(`Canonical entity ${entity.entityId} has conflicting owner facts or links`);
+  if (previousEntity.kind !== entity.kind) {
+    throw new Error(`Canonical entity ${entity.entityId} has conflicting owner kinds`);
   }
+
+  const hasValidPartKeys = Number.isSafeInteger(entity.entityPart) && entity.entityPart >= 0 &&
+    [...previousEntity.partsByEntityPart.keys()].every(entityPart =>
+      Number.isSafeInteger(entityPart) && entityPart >= 0
+    );
+  if (!hasValidPartKeys) {
+    throw new Error(`Canonical entity ${entity.entityId} repeats without distinct entityPart values`);
+  }
+
+  const content = partContent(entity);
+  if (previousEntity.partsByEntityPart.has(entity.entityPart)) {
+    const previousContent = previousEntity.partsByEntityPart.get(entity.entityPart);
+    if (!isDeepStrictEqual(previousContent, content)) {
+      throw new Error(
+        `Canonical entity ${entity.entityId} part ${entity.entityPart} has conflicting facts, links, or geometry`
+      );
+    }
+    return;
+  }
+
+  previousEntity.partsByEntityPart.set(entity.entityPart, content);
+}
+
+// Facts shared by all geometry parts belong once on the owner record.
+function commonProperties(parts, property) {
+  const common = {};
+  const [firstPart, ...otherParts] = parts;
+
+  for (const [field, value] of Object.entries(firstPart[property])) {
+    const isShared = otherParts.every(part =>
+      Object.hasOwn(part[property], field) && isDeepStrictEqual(part[property][field], value)
+    );
+    if (isShared) common[field] = value;
+  }
+  return common;
+}
+
+function partProperties(properties, sharedProperties) {
+  const specific = {};
+  for (const [field, value] of Object.entries(properties)) {
+    if (!Object.hasOwn(sharedProperties, field)) specific[field] = value;
+  }
+  return specific;
+}
+
+function catalogEntity(entityId, ownerRecord) {
+  const parts = [...ownerRecord.partsByEntityPart.entries()]
+    .sort(([firstPart], [secondPart]) => firstPart - secondPart)
+    .map(([entityPart, content]) => ({entityPart, ...content}));
+  const facts = commonProperties(parts, 'facts');
+  const links = commonProperties(parts, 'links');
+  const entity = {entityId, owner: ownerRecord.owner, facts, links};
+  if (ownerRecord.kind !== undefined) entity.kind = ownerRecord.kind;
+
+  if (parts.length > 1) {
+    entity.parts = Object.fromEntries(parts.map(part => [part.entityPart, {
+      facts: partProperties(part.facts, facts),
+      links: partProperties(part.links, links)
+    }]));
+  }
+  return entity;
 }
 
 // Route references and turn points are runtime facts; source membership and sample provenance are not.
@@ -127,11 +206,11 @@ export function compileCanonicalAppData(documents) {
     }
   }
 
-  const entities = [...entitiesById.values()].sort((first, second) => {
-    if (first.entityId < second.entityId) return -1;
-    if (first.entityId > second.entityId) return 1;
+  const entities = [...entitiesById.entries()].sort(([firstId], [secondId]) => {
+    if (firstId < secondId) return -1;
+    if (firstId > secondId) return 1;
     return 0;
-  });
+  }).map(([entityId, entity]) => catalogEntity(entityId, entity));
   const transitRoutes = projectTransitRoutes(documents.get('transit-routes.json'));
   return {entities, transitRoutes};
 }

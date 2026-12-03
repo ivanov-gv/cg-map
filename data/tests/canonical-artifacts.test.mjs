@@ -8,6 +8,22 @@ import {
 import {compileCanonicalAppData} from '../tools/canonical-app-data.mjs';
 import {canonicalDocuments} from './fixtures/canonical-documents.mjs';
 
+function removeUnrelatedMultipartRecords(documents) {
+  for (const [filename, entityId] of [
+    ['roads.geojson', 'way/6001'],
+    ['canyon-rims.geojson', 'derived:canyon-rim-1']
+  ]) {
+    const document = documents.get(filename);
+    const primaryPart = document.features.find(({properties}) =>
+      properties.entityId === entityId && properties.entityPart === 0
+    );
+    document.features = document.features.filter(feature =>
+      feature.properties.entityId !== entityId || feature === primaryPart
+    );
+    delete primaryPart.properties.entityPart;
+  }
+}
+
 test('canonical tile compilation keeps owner layers and only stored placements', () => {
   const documents = canonicalDocuments();
   const originalDocuments = structuredClone(documents);
@@ -36,6 +52,8 @@ test('canonical tile compilation keeps owner layers and only stored placements',
   assert.equal(playgroundFeatures.length, 2, 'stored geometry parts remain distinct in tiles');
   assert.equal(playgroundFeatures[0].properties.amenity, 'fuel');
   assert.equal(playgroundFeatures[0].properties.shop, 'convenience');
+  assert.deepEqual(playgroundFeatures.map(({properties}) => properties.entityPart), [0, 1]);
+  assert.equal(playgroundFeatures[0].properties.visibilityOverride, 3);
   assert.equal(Object.hasOwn(playgroundFeatures[0].properties, 'poiKind'), false);
 
   const areaCafe = layers.get('places').features.find(
@@ -49,7 +67,9 @@ test('canonical tile compilation keeps owner layers and only stored placements',
   const roadFeatures = layers.get('roads').features;
   const namedRoad = roadFeatures.find(({properties}) => properties.entityId === 'way/6001');
   const unnamedRoad = roadFeatures.find(({properties}) => properties.entityId === 'way/6002');
-  assert.equal(roadFeatures.length, 2, 'null street and restriction records have no display geometry');
+  assert.equal(roadFeatures.length, 3, 'null street and restriction records have no display geometry');
+  assert.deepEqual(roadFeatures.filter(({properties}) => properties.entityId === 'way/6001')
+    .map(({properties}) => properties.entityPart), [0, 1]);
   assert.equal(namedRoad.properties.name, 'Cetinjska', 'road text comes from the linked street ID');
   assert.equal(namedRoad.properties['name:en'], 'Cetinje Street');
   assert.equal(unnamedRoad.properties.name, undefined, 'names are not copied from unmatched records');
@@ -66,10 +86,15 @@ test('canonical tile compilation keeps owner layers and only stored placements',
     type: 'Point',
     coordinates: [19.12, 42.02]
   });
+  const buildingLabel = labelPoints.find(({properties}) => properties.entityId === 'way/5002');
+  assert.equal(buildingLabel.properties['addr:housenumber'], '12');
+  assert.equal(buildingLabel.properties.visibilityOverride, 4);
+  assert.equal(Object.hasOwn(buildingLabel.properties, 'building_number'), false);
   assert.deepEqual(layers.get('label_lines').features[0].geometry, {
     type: 'LineString',
     coordinates: [[19.51, 42.31], [19.59, 42.39]]
   });
+  assert.equal(layers.get('label_lines').features[0].properties.visibilityOverride, 3);
   assert.deepEqual(layers.get('icon_points').features.map(({properties}) => properties.entityId), ['way/5002']);
   assert.equal(
     layers.get('icon_points').features[0].geometry.coordinates[0],
@@ -77,6 +102,15 @@ test('canonical tile compilation keeps owner layers and only stored placements',
     'an icon uses the stored owner placement'
   );
   assert.equal(layers.get('icon_points').features[0].properties.amenity, 'cafe');
+  assert.equal(layers.get('icon_points').features[0].properties.visibilityOverride, 4);
+  const buildingTileFeature = layers.get('buildings').features.find(
+    ({properties}) => properties.entityId === 'way/5002'
+  );
+  assert.equal(buildingTileFeature.properties.visibilityOverride, 4);
+  const summitTileFeature = layers.get('relief').features.find(
+    ({properties}) => properties.entityId === 'node/7001'
+  );
+  assert.equal(Object.hasOwn(summitTileFeature.properties, 'natural'), false);
   assert.equal(labelPoints.some(({properties}) => properties.entityId === 'way/5001'), false);
   assert.equal(layers.get('icon_points').features.some(
     ({properties}) => ['way/5001', 'way/1001', 'way/3002', 'node/7001'].includes(properties.entityId)
@@ -133,16 +167,21 @@ test('canonical app data keeps one owner fact record per ID and normalized trans
   assert.equal(playground.owner, 'green-areas.geojson');
   assert.equal(playground.facts.amenity, 'fuel');
   assert.equal(playground.facts.shop, 'convenience');
+  assert.equal(playground.facts.visibilityOverride, 3);
+  assert.deepEqual(playground.parts, {
+    0: {facts: {}, links: {}},
+    1: {facts: {}, links: {}}
+  });
   assert.equal(Object.hasOwn(playground.facts, 'poiKind'), false);
   assert.equal(Object.hasOwn(playground.facts, 'category'), false);
   assert.equal(Object.hasOwn(playground.facts, 'entityVersion'), false);
   assert.equal(Object.hasOwn(playground.facts, 'visibilityLevel'), false);
-  assert.equal(Object.hasOwn(playground.facts, 'visibilityOverride'), false);
   assert.equal(Object.hasOwn(playground.facts, 'priority'), false);
   assert.equal(Object.hasOwn(playground, 'sourceMemberships'), false);
   assert.equal(Object.hasOwn(playground, 'geometry'), false, 'editable geometry stays out of the card catalog');
   assert.equal(hotel.facts.tourism, 'hotel', 'host POI facts stay on the building owner');
   assert.equal(summit.facts.tourism, 'viewpoint', 'summit facts are not copied into a place record');
+  assert.equal(Object.hasOwn(summit.facts, 'natural'), false, 'summit kind replaces the natural classification alias');
   assert.equal(stop.facts.name, 'Main Stop');
   assert.equal(Object.hasOwn(stop, 'lines'), false, 'stops do not gain reverse route lists');
   assert.equal(Object.hasOwn(stop, 'kind'), false, 'the compiler does not invent a stop kind');
@@ -154,14 +193,30 @@ test('canonical app data keeps one owner fact record per ID and normalized trans
 
   const cafe = appData.entities.find(({entityId}) => entityId === 'way/5002');
   assert.deepEqual(cafe.links, {'addr:streetEntityId': 'way/6003'});
+  assert.equal(cafe.facts['addr:housenumber'], '12');
+  assert.equal(cafe.facts.visibilityOverride, 4);
+  assert.equal(Object.hasOwn(cafe.facts, 'building_number'), false);
   assert.equal(appData.entities.some(({entityId}) => entityId === 'way/6003'), true);
   const entrance = appData.entities.find(({entityId}) => entityId === 'node/5003');
   assert.equal(entrance.links.buildingEntityId, 'way/5002');
   assert.equal(entrance.facts.labelBearing, 180);
-  assert.equal(Object.hasOwn(entrance, 'footprintIndex'), false);
+  assert.equal(Object.hasOwn(entrance.facts, 'footprintIndex'), false);
   const road = appData.entities.find(({entityId}) => entityId === 'way/6001');
+  assert.equal(appData.entities.filter(({entityId}) => entityId === 'way/6001').length, 1);
   assert.equal(Object.hasOwn(road.facts, 'name'), false, 'road names remain on linked street entities');
   assert.equal(Object.hasOwn(road.facts, 'inGreenArea'), false, 'no derived road cache enters the catalog');
+  assert.deepEqual(road.links, {streetEntityId: 'way/6003'});
+  assert.deepEqual(road.parts, {
+    0: {facts: {}, links: {startNode: 'node/6100', endNode: 'node/6101'}},
+    1: {facts: {}, links: {startNode: 'node/6101', endNode: 'node/6102'}}
+  });
+  const canyonRim = appData.entities.find(({entityId}) => entityId === 'derived:canyon-rim-1');
+  assert.equal(appData.entities.filter(({entityId}) => entityId === 'derived:canyon-rim-1').length, 1);
+  assert.equal(canyonRim.facts.height, undefined, 'part-specific heights are not collapsed into the owner facts');
+  assert.deepEqual(canyonRim.parts, {
+    0: {facts: {height: 24}, links: {}},
+    1: {facts: {height: 31}, links: {}}
+  });
 
   assert.deepEqual(appData.transitRoutes.variants[0].stops, [
     'epodgorica:stop-1',
@@ -170,6 +225,8 @@ test('canonical app data keeps one owner fact record per ID and normalized trans
   assert.equal(Object.hasOwn(appData.transitRoutes, 'source'), false);
   assert.equal(Object.hasOwn(appData.transitRoutes.variants[0], 'sourceMemberships'), false);
   assert.equal(Object.hasOwn(appData.transitRoutes.variants[0], 'entityVersion'), false);
+  assert.equal(Object.hasOwn(appData.transitRoutes.directions[0], 'fromMunicipality'), false);
+  assert.equal(Object.hasOwn(appData.transitRoutes.directions[0], 'toMunicipality'), false);
   assert.equal(Object.hasOwn(appData.transitRoutes.timingProfiles[0], 'provenance'), false);
   assert.deepEqual(documents, originalDocuments, 'app-data projection leaves its canonical inputs unchanged');
 });
@@ -184,12 +241,39 @@ test('canonical compilers reject incomplete document maps instead of falling bac
   );
 });
 
-test('canonical app data rejects conflicting facts on parts of one owner entity', () => {
+test('canonical app data rejects inconsistent facts for a repeated entityPart', () => {
   const documents = canonicalDocuments();
-  documents.get('green-areas.geojson').features[1].properties.shop = 'retail';
+  removeUnrelatedMultipartRecords(documents);
+  const greenAreas = documents.get('green-areas.geojson');
+  const conflictingPart = structuredClone(greenAreas.features[0]);
+  conflictingPart.properties.amenity = 'retail';
+  greenAreas.features.push(conflictingPart);
 
   assert.throws(
     () => compileCanonicalAppData(documents),
-    /Canonical entity way\/1001 has conflicting owner facts or links/
+    /conflicting/
+  );
+});
+
+test('canonical app data rejects repeated IDs without distinct entityPart values', () => {
+  const documents = canonicalDocuments();
+  removeUnrelatedMultipartRecords(documents);
+  delete documents.get('green-areas.geojson').features[1].properties.entityPart;
+
+  assert.throws(
+    () => compileCanonicalAppData(documents),
+    /Canonical entity way\/1001 repeats without distinct entityPart values/
+  );
+});
+
+test('canonical app data rejects an entity ID owned by multiple documents', () => {
+  const documents = canonicalDocuments();
+  removeUnrelatedMultipartRecords(documents);
+  const duplicateBuilding = structuredClone(documents.get('buildings.geojson').features[0]);
+  documents.get('places.geojson').features.push(duplicateBuilding);
+
+  assert.throws(
+    () => compileCanonicalAppData(documents),
+    /Canonical entity way\/5001 has multiple owner documents/
   );
 });

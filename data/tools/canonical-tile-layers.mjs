@@ -33,44 +33,65 @@ const TILE_PROPERTY_FIELDS = Object.freeze({
   administrative: ['entityId', 'kind', 'name', 'name:en', 'ISO3166-2', 'population'],
   surface: [
     'entityId', 'kind', 'name', 'name:en', 'name:sr-Latn', 'intermittent', 'tunnel',
-    ...CANONICAL_POI_ROLE_FIELDS
+    ...CANONICAL_POI_ROLE_FIELDS, 'visibilityOverride'
   ],
   green_areas: [
-    'entityId', 'kind', 'name', 'name:en', 'name:sr-Latn', 'destination', ...CANONICAL_POI_ROLE_FIELDS
+    'entityId', 'kind', 'name', 'name:en', 'name:sr-Latn', 'destination',
+    ...CANONICAL_POI_ROLE_FIELDS, 'visibilityOverride'
   ],
   settlements: ['entityId', 'kind', 'name', 'name:en', 'place', 'population'],
   buildings: [
     'entityId', 'kind', 'name', 'name:en', 'name:sr-Latn', 'building', 'building:levels', 'building:material',
-    'labelBearing', ...CANONICAL_POI_ROLE_FIELDS, 'entrance'
+    'labelBearing', ...CANONICAL_POI_ROLE_FIELDS, 'visibilityOverride', 'entrance'
   ],
   roads: [
     'entityId', 'kind', 'pathClass', 'bridge', 'tunnel', 'layer', 'oneway', 'lit', 'level', 'crossing',
     'traffic_signals', 'junctionKind', 'streetEntityId'
   ],
   relief: [
-    'entityId', 'kind', 'name', 'name:en', 'name:sr-Latn', 'natural', 'elevation', 'ele',
-    ...CANONICAL_POI_ROLE_FIELDS
+    'entityId', 'kind', 'name', 'name:en', 'name:sr-Latn', 'elevation', 'ele',
+    ...CANONICAL_POI_ROLE_FIELDS, 'visibilityOverride'
   ],
   canyon_rims: ['entityId', 'kind', 'name', 'name:en', 'bank', 'height', 'width'],
   bridges: ['entityId', 'kind', 'name', 'name:en'],
   railways: ['entityId', 'kind', 'name', 'ref', 'gauge'],
   places: [
-    'entityId', 'kind', 'name', 'name:en', 'name:sr-Latn', ...CANONICAL_POI_ROLE_FIELDS
+    'entityId', 'kind', 'name', 'name:en', 'name:sr-Latn',
+    ...CANONICAL_POI_ROLE_FIELDS, 'visibilityOverride'
   ],
   transport_stops: ['entityId', 'kind', 'name', 'name:en']
 });
 
 const PLACEMENT_PROPERTY_FIELDS = Object.freeze([
-  'entityId', 'kind', 'name', 'name:en', 'name:sr-Latn', 'labelBearing'
+  'entityId', 'kind', 'name', 'name:en', 'name:sr-Latn', 'labelBearing', 'visibilityOverride'
+]);
+const LABEL_PLACEMENT_PROPERTY_FIELDS = Object.freeze([
+  ...PLACEMENT_PROPERTY_FIELDS,
+  'addr:housenumber'
 ]);
 const ICON_PLACEMENT_PROPERTY_FIELDS = Object.freeze([
   ...PLACEMENT_PROPERTY_FIELDS,
   ...CANONICAL_POI_ROLE_FIELDS
 ]);
 const PLACEMENT_FIELDS = Object.freeze([
-  {property: 'labelPoint', layer: 'label_points', geometryType: 'Point'},
-  {property: 'labelLine', layer: 'label_lines', geometryType: 'LineString'},
-  {property: 'iconPoint', layer: 'icon_points', geometryType: 'Point'}
+  {
+    property: 'labelPoint',
+    layer: 'label_points',
+    geometryType: 'Point',
+    properties: LABEL_PLACEMENT_PROPERTY_FIELDS
+  },
+  {
+    property: 'labelLine',
+    layer: 'label_lines',
+    geometryType: 'LineString',
+    properties: LABEL_PLACEMENT_PROPERTY_FIELDS
+  },
+  {
+    property: 'iconPoint',
+    layer: 'icon_points',
+    geometryType: 'Point',
+    properties: ICON_PLACEMENT_PROPERTY_FIELDS
+  }
 ]);
 
 function isRecord(value) {
@@ -162,6 +183,7 @@ function projectFeature(filename, layerId, feature, streetNames) {
 
   const entityId = requireEntityId(feature.properties, filename);
   const properties = selectedProperties(feature.properties, TILE_PROPERTY_FIELDS[layerId]);
+  if (feature.properties.entityPart !== undefined) properties.entityPart = feature.properties.entityPart;
   if (layerId === 'roads' && feature.properties.streetEntityId) {
     const linkedStreetNames = streetNames.get(feature.properties.streetEntityId);
     if (!linkedStreetNames) {
@@ -226,10 +248,7 @@ function projectStoredPlacements(documents) {
         const placementFeature = {
           type: 'Feature',
           geometry: placementGeometry(placement, field, filename, entityId),
-          properties: selectedProperties(
-            feature.properties,
-            field.property === 'iconPoint' ? ICON_PLACEMENT_PROPERTY_FIELDS : PLACEMENT_PROPERTY_FIELDS
-          )
+          properties: selectedProperties(feature.properties, field.properties)
         };
         addPlacement(placements.get(field.layer), placementFeature, filename, field);
       }

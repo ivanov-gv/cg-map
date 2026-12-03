@@ -47,6 +47,8 @@ export function canonicalDocuments() {
     {
       amenity: 'fuel',
       shop: 'convenience',
+      entityPart: 0,
+      visibilityOverride: 3,
       name: 'Playground',
       labelLine: [[19.51, 42.31], [19.59, 42.39]]
     }
@@ -100,18 +102,33 @@ export function canonicalDocuments() {
         name: 'Cafe with stored placements',
         labelPoint: [19.12, 42.02],
         iconPoint: [19.13, 42.03],
-        'addr:housenumber': '12'
+        'addr:housenumber': '12',
+        building_number: 'legacy-12',
+        visibilityOverride: 4
       }, {'addr:streetEntityId': 'way/6003'}),
       feature('node/5003', 'entrance', {type: 'Point', coordinates: [19.12, 42.02]}, {
         entrance: 'main',
-        labelBearing: 180
+        labelBearing: 180,
+        footprintIndex: 0
       }, {buildingEntityId: 'way/5002'})
     ])],
     ['roads.geojson', collection([
       feature('way/6001', 'residential', {
         type: 'LineString',
         coordinates: [[19, 42.2], [19.2, 42.2]]
-      }, {pathClass: 'city'}, {streetEntityId: 'way/6003'}),
+      }, {entityPart: 0, pathClass: 'city'}, {
+        streetEntityId: 'way/6003',
+        startNode: 'node/6100',
+        endNode: 'node/6101'
+      }),
+      feature('way/6001', 'residential', {
+        type: 'LineString',
+        coordinates: [[19.2, 42.2], [19.4, 42.2]]
+      }, {entityPart: 1, pathClass: 'city'}, {
+        streetEntityId: 'way/6003',
+        startNode: 'node/6101',
+        endNode: 'node/6102'
+      }),
       feature('way/6002', 'path', {
         type: 'LineString',
         coordinates: [[19, 42.3], [19.2, 42.3]]
@@ -141,7 +158,15 @@ export function canonicalDocuments() {
       feature('derived:canyon-rim-1', 'canyon-rim', {
         type: 'LineString',
         coordinates: [[19.3, 42.3], [19.35, 42.35]]
-      }, {method: 'editor-drawn', bank: 'left', height: 24, width: 8}, {riverEntityId: 'way/3003'})
+      }, {entityPart: 0, method: 'editor-drawn', bank: 'left', height: 24, width: 8}, {
+        riverEntityId: 'way/3003'
+      }),
+      feature('derived:canyon-rim-1', 'canyon-rim', {
+        type: 'LineString',
+        coordinates: [[19.35, 42.35], [19.4, 42.4]]
+      }, {entityPart: 1, method: 'editor-drawn', bank: 'left', height: 31, width: 8}, {
+        riverEntityId: 'way/3003'
+      })
     ])],
     ['bridges.geojson', collection([
       feature('way/9001', 'bridge', polygon(19.8, 42.7, 19.9, 42.8), {
@@ -189,7 +214,9 @@ export function canonicalDocuments() {
         entityVersion: `sha256:${'c'.repeat(64)}`,
         sourceMemberships: [],
         lineEntityId: 'local:00000000-0000-4000-8000-000000000001',
-        headsign: 'Main Stop'
+        headsign: 'Main Stop',
+        fromMunicipality: 'North Municipality',
+        toMunicipality: 'South Municipality'
       }],
       variants: [{
         entityId: 'local:00000000-0000-4000-8000-000000000003',
