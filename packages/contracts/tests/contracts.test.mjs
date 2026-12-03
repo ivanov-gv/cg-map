@@ -739,6 +739,92 @@ test('places-v2 schema adopts version-2 identity and lineage', () => {
   assert.ok(feature.properties.properties.required.includes('name'));
 });
 
+test('places-v2 preserves independent area POI geometry without fabricated positions', () => {
+  const schema = readJSON('places-v2.schema.json');
+  const fixture = readJSON('fixtures/places-area-poi-cases.json');
+  const placesRule = version6LayerRules()['places.geojson'];
+
+  assert.ok(validate(schema, fixture), `populated area POI fixture: ${JSON.stringify(validate.errors)}`);
+  assert.deepEqual(placesRule.geometries, ['Point', 'Polygon', 'MultiPolygon']);
+  assert.deepEqual(version5LayerRules()['places.geojson'].geometries, ['Point']);
+  assert.deepEqual(fixture.features.map(({geometry}) => geometry.type), ['Polygon', 'MultiPolygon']);
+  assert.equal(fixture.features[0].properties.buildingEntityId, 'way/702');
+  assert.equal(fixture.features[0].properties['addr:streetEntityId'], 'way/703');
+
+  for (const feature of fixture.features) {
+    assert.equal(Object.hasOwn(feature.properties, 'labelPoint'), false);
+    assert.equal(Object.hasOwn(feature.properties, 'iconPoint'), false);
+  }
+
+  const polygonFeature = fixture.features.find(({geometry}) => geometry.type === 'Polygon');
+  const multiPolygonFeature = fixture.features.find(({geometry}) => geometry.type === 'MultiPolygon');
+  const invalidGeometries = [
+    {
+      name: 'unsupported LineString',
+      feature: {...polygonFeature, geometry: lineGeometry}
+    },
+    {
+      name: 'legacy None pseudo-geometry',
+      feature: {...polygonFeature, geometry: {type: 'None', coordinates: []}}
+    },
+    {
+      name: 'Polygon coordinates without ring nesting',
+      feature: {
+        ...polygonFeature,
+        geometry: {
+          type: 'Polygon',
+          coordinates: polygonFeature.geometry.coordinates[0]
+        }
+      }
+    },
+    {
+      name: 'MultiPolygon coordinates without polygon nesting',
+      feature: {
+        ...multiPolygonFeature,
+        geometry: {
+          type: 'MultiPolygon',
+          coordinates: multiPolygonFeature.geometry.coordinates[0]
+        }
+      }
+    },
+    {
+      name: 'position with a third coordinate',
+      feature: {
+        ...polygonFeature,
+        geometry: {
+          ...polygonFeature.geometry,
+          coordinates: polygonFeature.geometry.coordinates.map(ring =>
+            ring.map(([longitude, latitude]) => [longitude, latitude, 0])
+          )
+        }
+      }
+    },
+    {
+      name: 'position outside the local coordinate bounds',
+      feature: {
+        ...polygonFeature,
+        geometry: {
+          ...polygonFeature.geometry,
+          coordinates: polygonFeature.geometry.coordinates.map(ring =>
+            ring.map((position, index) => index === 0 ? [190, position[1]] : position)
+          )
+        }
+      }
+    }
+  ];
+
+  for (const {name, feature} of invalidGeometries) {
+    assert.equal(validate(schema, sourceCollection([feature])), false, name);
+  }
+
+  const cacheAliases = {category: 'attraction', standalone: true, visibilityLevel: 3};
+  for (const [alias, value] of Object.entries(cacheAliases)) {
+    const featureWithCacheAlias = structuredClone(polygonFeature);
+    featureWithCacheAlias.properties[alias] = value;
+    assert.equal(validate(schema, sourceCollection([featureWithCacheAlias])), false, alias);
+  }
+});
+
 test('relief-v2 schema adopts version-2 identity and lineage', () => {
   const schema = readJSON('relief-v2.schema.json');
   assert.equal(schema.$id, 'https://github.com/ivanov-gv/cg-map/contracts/relief/v2');
