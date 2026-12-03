@@ -2,9 +2,10 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/ivanov-gv/cg-map/contracts/roads/v1",
   "title": "Roads, streets, junctions and restrictions v1",
-  "description": "Road ways with stored pathClass, no-geometry street objects with one stored name, junction Points only where a level, crossing, signal or turn restriction is stated, and restriction Points at their junction. A junction Point lies on a road point; joins are exact; roads meeting at one junction share its level; no feature means ground. A restriction's from, to, viaNodes and viaWays resolve to road or junction objects in this file.",
+  "description": "Road ways link to geometryless street records by ID; street records alone own names. Turn restrictions are geometryless and junction Points exist only where a level, crossing or signal is stated. Restrictions refer to road and junction IDs rather than copying junction geometry. A junction Point lies on a road point; joins are exact; roads meeting at one junction share its level; no feature means ground. A restriction's from, to, viaNodes and viaWays resolve to road or junction objects in this file.",
   "type": "object",
   "required": ["type", "entitySchemaVersion", "features"],
+  "additionalProperties": false,
   "properties": {
     "type": {"const": "FeatureCollection"},
     "entitySchemaVersion": {"const": 2},
@@ -17,14 +18,22 @@
     "feature": {
       "type": "object",
       "required": ["type", "geometry", "properties"],
+      "additionalProperties": false,
       "properties": {
         "type": {"const": "Feature"},
         "geometry": {
-          "type": "object",
-          "required": ["type", "coordinates"],
-          "properties": {
-            "type": {"enum": ["LineString", "Point", "None"]}
-          }
+          "oneOf": [
+            {"type": "null"},
+            {
+              "type": "object",
+              "required": ["type", "coordinates"],
+              "additionalProperties": false,
+              "properties": {
+                "type": {"enum": ["LineString", "Point"]},
+                "coordinates": {"type": "array"}
+              }
+            }
+          ]
         },
         "properties": {
           "type": "object",
@@ -116,8 +125,7 @@
             "ref": {"type": "string", "maxLength": 120},
             "pathClass": {"enum": ["park", "city", "trail"]},
             "streetEntityId": {
-              "type": "string",
-              "pattern": "^((node|way|relation)/[1-9][0-9]*|local:[0-9a-f-]{36})$"
+              "$ref": "https://github.com/ivanov-gv/cg-map/contracts/entity-lineage/v2#/$defs/entityId"
             },
             "level": {"type": "integer", "minimum": -5, "maximum": 5},
             "crossing": {"enum": ["uncontrolled", "traffic_signals", "zebra", "marked", "unmarked", "island", "no"]},
@@ -138,29 +146,21 @@
               ]
             },
             "from": {
-              "type": "string",
-              "pattern": "^((node|way|relation)/[1-9][0-9]*|local:[0-9a-f-]{36})$"
+              "$ref": "https://github.com/ivanov-gv/cg-map/contracts/entity-lineage/v2#/$defs/entityId"
             },
             "to": {
-              "type": "string",
-              "pattern": "^((node|way|relation)/[1-9][0-9]*|local:[0-9a-f-]{36})$"
+              "$ref": "https://github.com/ivanov-gv/cg-map/contracts/entity-lineage/v2#/$defs/entityId"
             },
             "viaNodes": {
               "type": "array",
-              "items": {"type": "string", "pattern": "^(node/[1-9][0-9]*|local:[0-9a-f-]{36})$"}
+              "items": {"$ref": "https://github.com/ivanov-gv/cg-map/contracts/entity-lineage/v2#/$defs/entityId"}
             },
             "viaWays": {
               "type": "array",
-              "items": {"type": "string", "pattern": "^(way/[1-9][0-9]*|local:[0-9a-f-]{36})$"}
+              "items": {"$ref": "https://github.com/ivanov-gv/cg-map/contracts/entity-lineage/v2#/$defs/entityId"}
             },
-            "startNode": {
-              "type": "string",
-              "pattern": "^((node|way|relation)/[1-9][0-9]*|local:[0-9a-f-]{36})$"
-            },
-            "endNode": {
-              "type": "string",
-              "pattern": "^((node|way|relation)/[1-9][0-9]*|local:[0-9a-f-]{36})$"
-            },
+            "startNode": {"$ref": "https://github.com/ivanov-gv/cg-map/contracts/entity-lineage/v2#/$defs/entityId"},
+            "endNode": {"$ref": "https://github.com/ivanov-gv/cg-map/contracts/entity-lineage/v2#/$defs/entityId"},
             "parking:lane:left": {
               "enum": [
                 "parallel", "diagonal", "perpendicular", "marked", "no", "no_parking", "no_stopping", "fire_lane",
@@ -189,6 +189,23 @@
                 "properties": {
                   "name": {"maxLength": 120},
                   "name:en": {"maxLength": 120}
+                }
+              },
+              "else": {"not": {"anyOf": [{"required": ["name"]}, {"required": ["name:en"]}]}}
+            },
+            {
+              "if": {
+                "required": ["streetEntityId"]
+              },
+              "then": {
+                "properties": {
+                  "kind": {
+                    "enum": [
+                      "motorway", "motorway_link", "trunk", "trunk_link", "primary", "primary_link", "secondary",
+                      "secondary_link", "tertiary", "unclassified", "residential", "living_street", "service",
+                      "pedestrian", "footway", "path", "track", "cycleway", "steps"
+                    ]
+                  }
                 }
               }
             },
@@ -221,19 +238,59 @@
                     ]
                   },
                   "from": {
-                    "type": "string",
-                    "pattern": "^((node|way|relation)/[1-9][0-9]*|local:[0-9a-f-]{36})$"
+                    "$ref": "https://github.com/ivanov-gv/cg-map/contracts/entity-lineage/v2#/$defs/entityId"
                   },
                   "to": {
-                    "type": "string",
-                    "pattern": "^((node|way|relation)/[1-9][0-9]*|local:[0-9a-f-]{36})$"
+                    "$ref": "https://github.com/ivanov-gv/cg-map/contracts/entity-lineage/v2#/$defs/entityId"
                   }
                 }
               }
             }
-          ]
+          ],
+          "unevaluatedProperties": false
         }
-      }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "properties": {"properties": {"kind": {"const": "street"}}, "required": ["kind"]}
+            },
+            "required": ["properties"]
+          },
+          "then": {"properties": {"geometry": {"type": "null"}}}
+        },
+        {
+          "if": {
+            "properties": {
+              "properties": {"properties": {"kind": {"const": "junction"}}, "required": ["kind"]}
+            },
+            "required": ["properties"]
+          },
+          "then": {"properties": {"geometry": {"type": "object", "properties": {"type": {"const": "Point"}}}}}
+        },
+        {
+          "if": {
+            "properties": {
+              "properties": {"properties": {"kind": {"const": "restriction"}}, "required": ["kind"]}
+            },
+            "required": ["properties"]
+          },
+          "then": {"properties": {"geometry": {"type": "null"}}}
+        },
+        {
+          "if": {
+            "properties": {
+              "properties": {
+                "properties": {"kind": {"not": {"enum": ["street", "junction", "restriction"]}}},
+                "required": ["kind"]
+              }
+            },
+            "required": ["properties"]
+          },
+          "then": {"properties": {"geometry": {"type": "object", "properties": {"type": {"const": "LineString"}}}}}
+        }
+      ]
     }
   }
 }

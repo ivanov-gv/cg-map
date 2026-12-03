@@ -6,6 +6,25 @@
   "type": "object",
   "required": ["version", "id", "createdAt", "author", "reason", "bases", "operations"],
   "additionalProperties": false,
+  "$defs": {
+    "canonicalFilename": {
+      "enum": [
+        "administrative.geojson",
+        "bridges.geojson",
+        "buildings.geojson",
+        "canyon-rims.geojson",
+        "green-areas.geojson",
+        "places.geojson",
+        "railways.geojson",
+        "relief.geojson",
+        "roads.geojson",
+        "settlements.geojson",
+        "surface.geojson",
+        "transit-routes.json",
+        "transport-stops.geojson"
+      ]
+    }
+  },
   "properties": {
     "version": {"const": 3},
     "id": {"type": "string", "minLength": 1},
@@ -15,6 +34,7 @@
     "bases": {
       "description": "SHA-256 of each changed source file when the changeset was exported. A base difference alone does not stop a patch: the importer compares before with the refreshed source. It stops only for competing local facts on one fact or object, or when the local target cannot be resolved. An upstream deletion does not stop it: the Editor object and its facts stay and a non-blocking warning is reported.",
       "type": "object",
+      "propertyNames": {"$ref": "#/$defs/canonicalFilename"},
       "additionalProperties": {"type": "string", "pattern": "^[a-f0-9]{64}$"}
     },
     "operations": {
@@ -24,7 +44,7 @@
         "required": ["filename", "operation", "reference", "beforeFingerprint", "before", "after"],
         "additionalProperties": false,
         "properties": {
-          "filename": {"type": "string", "pattern": "^[a-z][a-z-]*\\.(geojson|json)$"},
+          "filename": {"$ref": "#/$defs/canonicalFilename"},
           "operation": {"enum": ["add", "modify", "delete"]},
           "reference": {
             "description": "The stable identity of the target: entityId for an existing object, localId for a new one. A transit-routes.json add operation also states recordKind, which selects the record array that receives the new object.",
@@ -32,7 +52,7 @@
             "additionalProperties": false,
             "properties": {
               "localId": {"type": "string", "pattern": "^local:"},
-              "entityId": {"type": "string", "minLength": 1},
+              "entityId": {"$ref": "https://github.com/ivanov-gv/cg-map/contracts/entity-lineage/v2#/$defs/entityId"},
               "entityPart": {"type": "integer", "minimum": 0},
               "recordKind": {"enum": ["line", "direction", "variant", "timingProfile"]}
             },
@@ -51,7 +71,7 @@
                 "required": ["entityId"],
                 "additionalProperties": false,
                 "properties": {
-                  "entityId": {"type": "string", "minLength": 1},
+                  "entityId": {"$ref": "https://github.com/ivanov-gv/cg-map/contracts/entity-lineage/v2#/$defs/entityId"},
                   "entityPart": {"type": "integer", "minimum": 0}
                 }
               }
@@ -104,7 +124,7 @@
             "required": ["filename", "reference", "name"],
             "additionalProperties": false,
             "properties": {
-              "filename": {"type": "string"},
+              "filename": {"$ref": "#/$defs/canonicalFilename"},
               "reference": {"type": "object"},
               "name": {"type": "string"}
             }

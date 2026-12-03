@@ -22,3 +22,15 @@ acceptance project #640; it is history only, not a status tracker.
   are not duplicated across objects or files, transit uses canonical stops and ID-only route/pattern references, stop
   side is not a required model fact, and patches merge at fact granularity with Editor-priority external refresh
   warnings. (#639, Features #637 #638 #639, acceptance #640)
+- 2026-12-03: Created authoritative `docs/map-data/data-structure.md` documenting the canonical 13-file structure (12
+  GeoJSON + 1 JSON) with per-file ownership, local checks, cross-file ID resolution rules, and key architectural
+  principles (single-fact ownership, geometry vs ID vs graph/domain checks, valid municipality gaps, administrative vs
+  physical land independence, green/water independence, canyon without river, lineage/provenance, placements vs computed
+  caches, upstream acquisition vs tile-build derivatives, migration/release boundaries, retired files, caches). Updated
+  `docs/map-data/README.md` to link the new document. Reference names aligned with Contracts: `addr:streetEntityId` →
+  kind `street`, `buildingEntityId` for POI host link, `riverEntityId` for optional rim link. No `hostEntityId`,
+  `waterbodyEntityId`, or `summits` file invented. (#639)
+- 2026-12-03: Lead cross-check corrected the target page's height-check ownership, shade-owner field name, optional
+  river-link semantics, legacy derivation guidance, and current-versus-target release status. Legacy tools are now
+  explicitly context only; the target is not presented as implemented or assigned an unsupported bundle/schema version
+  or publication. (#639)
