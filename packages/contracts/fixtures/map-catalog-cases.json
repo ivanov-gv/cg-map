@@ -1,0 +1,267 @@
+{
+  "validCatalog": {
+    "version": 1,
+    "entities": [
+      {
+        "entityId": "way/101",
+        "owner": "buildings.geojson",
+        "kind": "building",
+        "facts": {
+          "name": "Market House",
+          "amenity": "cafe",
+          "shop": "convenience",
+          "addr:housenumber": "12A",
+          "visibilityOverride": 3
+        },
+        "links": {
+          "addr:streetEntityId": "way/202"
+        }
+      },
+      {
+        "entityId": "way/303",
+        "owner": "roads.geojson",
+        "kind": "primary",
+        "facts": {
+          "ref": "P-1"
+        },
+        "links": {},
+        "parts": {
+          "0": {
+            "facts": {},
+            "links": {
+              "startNode": "node/11"
+            }
+          },
+          "1": {
+            "facts": {},
+            "links": {
+              "endNode": "node/12"
+            }
+          }
+        }
+      },
+      {
+        "entityId": "way/404",
+        "owner": "canyon-rims.geojson",
+        "kind": "canyon-rim",
+        "facts": {
+          "name": "North rim"
+        },
+        "links": {
+          "riverEntityId": "way/505"
+        },
+        "parts": {
+          "0": {
+            "facts": {
+              "height": 10
+            },
+            "links": {}
+          },
+          "1": {
+            "facts": {
+              "height": 12
+            },
+            "links": {}
+          }
+        }
+      },
+      {
+        "entityId": "epodgorica:stop_1",
+        "owner": "transport-stops.geojson",
+        "facts": {
+          "name": "Central"
+        },
+        "links": {}
+      }
+    ],
+    "transitRoutes": {
+      "version": 2,
+      "lines": [
+        {
+          "entityId": "relation/601",
+          "number": "1",
+          "name": "Loop",
+          "network": "bus",
+          "colour": "#123456"
+        }
+      ],
+      "directions": [
+        {
+          "entityId": "relation/602",
+          "lineEntityId": "relation/601",
+          "headsign": "Centre"
+        }
+      ],
+      "variants": [
+        {
+          "entityId": "relation/603",
+          "directionEntityId": "relation/602",
+          "stops": [
+            "epodgorica:stop_1",
+            {
+              "turn": [19.26, 42.44]
+            },
+            "epodgorica:stop_1"
+          ]
+        }
+      ],
+      "timingProfiles": [
+        {
+          "entityId": "relation/604",
+          "variantEntityId": "relation/603",
+          "offsets": [0, 120]
+        }
+      ]
+    }
+  },
+  "invalidCases": [
+    {
+      "name": "the envelope version is fixed",
+      "path": ["version"],
+      "value": 2
+    },
+    {
+      "name": "owner geometry is not part of the catalog",
+      "path": ["entities", 0, "geometry"],
+      "value": {"type": "Polygon"}
+    },
+    {
+      "name": "source entity versions are not part of the catalog",
+      "path": ["entities", 0, "entityVersion"],
+      "value": 1
+    },
+    {
+      "name": "source lineage is not part of the catalog",
+      "path": ["entities", 0, "sourceMemberships"],
+      "value": []
+    },
+    {
+      "name": "identity aliases are not projected",
+      "path": ["entities", 0, "id"],
+      "value": "way/101"
+    },
+    {
+      "name": "owners are canonical GeoJSON filenames",
+      "path": ["entities", 0, "owner"],
+      "value": "transit-routes.json"
+    },
+    {
+      "name": "a source identity alias is not projected",
+      "path": ["entities", 0, "sourceEntityId"],
+      "value": "way/101"
+    },
+    {
+      "name": "POI category caches are not projected",
+      "path": ["entities", 0, "facts", "poiKind"],
+      "value": "cafe"
+    },
+    {
+      "name": "computed visibility levels are not projected",
+      "path": ["entities", 0, "facts", "visibilityLevel"],
+      "value": 3
+    },
+    {
+      "name": "height comparison caches are not projected",
+      "path": ["entities", 2, "facts", "heightCheck"],
+      "value": true
+    },
+    {
+      "name": "stop side caches are not projected",
+      "path": ["entities", 3, "facts", "side"],
+      "value": "left"
+    },
+    {
+      "name": "reverse stop line memberships are not projected",
+      "path": ["entities", 3, "facts", "lines"],
+      "value": ["1"]
+    },
+    {
+      "name": "municipality endpoint caches are not projected",
+      "path": ["transitRoutes", "directions", 0, "fromMunicipality"],
+      "value": "ME-16"
+    },
+    {
+      "name": "part keys use canonical decimal text",
+      "path": ["entities", 1, "parts"],
+      "value": {
+        "01": {"facts": {}, "links": {}},
+        "1": {"facts": {}, "links": {}}
+      }
+    },
+    {
+      "name": "a parts object contains multiple source parts",
+      "path": ["entities", 1, "parts"],
+      "value": {
+        "0": {"facts": {}, "links": {}}
+      }
+    },
+    {
+      "name": "part keys stay within safe integer range",
+      "path": ["entities", 1, "parts"],
+      "value": {
+        "9007199254740992": {"facts": {}, "links": {}},
+        "9007199254740993": {"facts": {}, "links": {}}
+      }
+    },
+    {
+      "name": "parts cannot contain geometry",
+      "path": ["entities", 1, "parts", "0", "geometry"],
+      "value": {"type": "LineString"}
+    },
+    {
+      "name": "scalar links use canonical IDs",
+      "path": ["entities", 1, "links", "startNode"],
+      "value": "11"
+    },
+    {
+      "name": "street facts use the compiler street projection",
+      "path": ["entities", 1, "kind"],
+      "value": "street"
+    },
+    {
+      "name": "road level facts remain integers",
+      "path": ["entities", 1, "facts", "level"],
+      "value": "2"
+    },
+    {
+      "name": "list links contain canonical IDs",
+      "path": ["entities", 1, "links", "viaWays"],
+      "value": [42]
+    },
+    {
+      "name": "list links remain arrays",
+      "path": ["entities", 1, "links", "viaNodes"],
+      "value": "node/11"
+    },
+    {
+      "name": "role facts retain their source scalar type",
+      "path": ["entities", 0, "facts", "amenity"],
+      "value": 4
+    },
+    {
+      "name": "transit stops do not include source names or coordinates",
+      "path": ["transitRoutes", "variants", 0, "stops", 1],
+      "value": {"name": "Central", "coordinates": [19.26, 42.44]}
+    },
+    {
+      "name": "transit endpoint municipalities are not projected",
+      "path": ["transitRoutes", "directions", 0, "toMunicipality"],
+      "value": "ME-16"
+    },
+    {
+      "name": "timing provenance is not projected",
+      "path": ["transitRoutes", "timingProfiles", 0, "provenance"],
+      "value": {"source": "fixture", "sampleTrip": "run-1"}
+    },
+    {
+      "name": "transit source metadata is not projected",
+      "path": ["transitRoutes", "source"],
+      "value": "fixture"
+    },
+    {
+      "name": "a stop source kind is not fabricated",
+      "path": ["entities", 3, "kind"],
+      "value": "stop"
+    }
+  ]
+}
