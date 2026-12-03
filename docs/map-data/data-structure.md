@@ -129,9 +129,9 @@ Across canonical map files, the only cross-file checks are:
 - **Declared ID resolution**: a reference `entityId` must resolve to an existing object in the target file.
 - **Allowed target kind/identity**: the resolved object must be of a permitted kind (e.g., an address
   `addr:streetEntityId` must resolve to a `roads.geojson` feature of kind `street`; an independent POI's
-  `buildingEntityId` must resolve to a `buildings.geojson` or `relief.geojson` feature; an optional rim `riverEntityId`
-  must resolve to a waterbody in `surface.geojson`; a route stop occurrence `stopEntityId` must resolve to a
-  `transport-stops.geojson` feature).
+  `buildingEntityId` must resolve to a `buildings.geojson` feature; an optional rim `riverEntityId` must resolve to a
+  waterbody in `surface.geojson`; a route stop occurrence `stopEntityId` must resolve to a `transport-stops.geojson`
+  feature).
 
 No cross-file geometry, containment, proximity, name/attribute equality, reverse-membership, or inferred-classification
 checks exist. If two objects must agree geometrically, they live in the same file (see ADR 0049).
@@ -149,8 +149,9 @@ it.
 - **Independent POI**: A POI that only _stands inside_ another object keeps its own feature and a link
   (`buildingEntityId`) to that object.
 
-This rule applies to: building businesses, summit POIs, waterbody POIs, and any other feature that is conceptually the
-same entity as its host geometry.
+This rule applies to: building businesses, waterbody POIs, and any other feature that is conceptually the same entity as
+its host geometry. Summit POIs are same-object (they live on the summit in `relief.geojson`); they are not independent
+POIs with a `buildingEntityId` link.
 
 ### Geometry vs ID vs graph/domain checks
 
