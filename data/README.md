@@ -107,6 +107,11 @@ authored `visibilityOverride` on relevant POI owners; it does not calculate a de
 These APIs are not wired into `tools/build-tiles.mjs` or the published archive. Source adoption and switching defaults
 are separate work after the canonical inputs and contracts are ready.
 
+Canonical surface validation temporarily defers overlaps only when both polygon kinds are recognized water surfaces;
+land-land and land-water overlaps, coverage, extent, geometry and owner checks remain enforced. The owner authorized
+this temporary status while [#676](https://github.com/ivanov-gv/cg-map/issues/676) investigates the water-water check;
+restore water-water rejection after that investigation. This does not claim that any water overlap is legitimate.
+
 ## Pending reviewed-data updates
 
 The pending-v6 tools operate on a separate staged bundle, never on `data/sources`. Run them from `data/` and pass the

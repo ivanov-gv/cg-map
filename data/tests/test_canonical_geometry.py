@@ -272,10 +272,25 @@ class CanonicalGeometryTests(unittest.TestCase):
 
         self.assertEqual(violations, [])
 
+    def test_surface_allows_overlapping_sea_and_inland_water_areas(self):
+        features = [
+            feature('sea-1', 'sea', 'Polygon', [rectangle(0, 0, 3, 4)]),
+            feature('lake-1', 'lake', 'Polygon', [rectangle(2, 0, 4, 4)]),
+        ]
+
+        violations = validate_file(
+            'surface.geojson',
+            collection(features, coverageExtent=[0, 0, 4, 4]),
+        )
+
+        self.assertEqual(violations, [])
+
     def test_surface_reports_area_overlap_and_geometry_outside_extent(self):
         features = [
-            feature('land-1', 'land', 'Polygon', [rectangle(0, 0, 3, 3)]),
-            feature('water-1', 'water-area', 'Polygon', [rectangle(2, 0, 4, 3)]),
+            feature('land-1', 'land', 'Polygon', [rectangle(0, 0, 2, 3)]),
+            feature('land-2', 'land', 'Polygon', [rectangle(0.5, 0, 1.5, 3)]),
+            feature('lake-1', 'lake', 'Polygon', [rectangle(1.5, 0, 3.5, 3)]),
+            feature('unknown-1', 'unknown', 'Polygon', [rectangle(3, 0, 4, 3)]),
             feature('water-line-1', 'water-line', 'LineString', [[9, 1], [11, 1]]),
         ]
 
@@ -284,8 +299,12 @@ class CanonicalGeometryTests(unittest.TestCase):
             collection(features, coverageExtent=[0, 0, 4, 3]),
         )
         violation_codes = {violation['code'] for violation in violations}
+        surface_overlap_count = sum(
+            violation['code'] == 'surface_overlap' for violation in violations
+        )
 
         self.assertEqual(violation_codes, {'surface_overlap', 'outside_coverage'})
+        self.assertEqual(surface_overlap_count, 3)
 
     def test_surface_reports_uncovered_extent_even_when_a_water_line_crosses_gap(self):
         features = [
