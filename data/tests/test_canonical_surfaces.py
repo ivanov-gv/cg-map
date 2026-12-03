@@ -387,8 +387,8 @@ class CanonicalSurfacesTest(unittest.TestCase):
             serialized_features(features1), serialized_features(features2)
         )
 
-    def test_acquire_physical_surface_returns_land_water_ocean(self):
-        """Physical surface produces land, water areas, water lines, and ocean."""
+    def test_acquire_physical_surface_returns_land_water_sea(self):
+        """Physical surface produces land, water areas, water lines, and sea."""
         features = acquire_physical_surface(
             COASTLINE_SOURCES, WATER_AREA_SOURCES, WATER_LINE_SOURCES,
             EXTENT, DERIVED_IDENTITIES,
@@ -397,7 +397,7 @@ class CanonicalSurfacesTest(unittest.TestCase):
         self.assertIn('land', kinds)
         self.assertIn('lake', kinds)
         self.assertIn('river', kinds)
-        self.assertIn('ocean', kinds)
+        self.assertIn('sea', kinds)
         # Water lines also have kind 'river'
         river_lines = [
             feature for feature in features
@@ -456,7 +456,7 @@ class CanonicalSurfacesTest(unittest.TestCase):
         )
         forward_ocean = next(
             shape(feature['geometry']) for feature in forward_features
-            if feature['properties']['kind'] == 'ocean'
+            if feature['properties']['kind'] == 'sea'
         )
         reverse_land = next(
             shape(feature['geometry']) for feature in reverse_features
@@ -464,7 +464,7 @@ class CanonicalSurfacesTest(unittest.TestCase):
         )
         reverse_ocean = next(
             shape(feature['geometry']) for feature in reverse_features
-            if feature['properties']['kind'] == 'ocean'
+            if feature['properties']['kind'] == 'sea'
         )
         north_point_geometry = shape(
             {'type': 'Point', 'coordinates': [19.25, 42.47]}
@@ -516,7 +516,10 @@ class CanonicalSurfacesTest(unittest.TestCase):
 
         for kind, identity in DERIVED_IDENTITIES.items():
             derived_feature = features_by_id[identity['entityId']]
-            self.assertEqual(derived_feature['properties']['kind'], kind)
+            expected_kind = 'sea' if kind == 'ocean' else kind
+            self.assertEqual(
+                derived_feature['properties']['kind'], expected_kind
+            )
             for identity_field, identity_value in identity.items():
                 self.assertEqual(
                     derived_feature['properties'].get(identity_field),

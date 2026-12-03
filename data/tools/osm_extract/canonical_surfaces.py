@@ -9,7 +9,7 @@ canonical document set, or write snapshots.
 Source metadata/identity is passed explicitly. No invented zero coordinates,
 missing names, geometry, fake sea, placeholder IDs, or forced municipality
 coverage. ID allocation and source memberships for joined surfaces are explicit
-caller input. Raw coastline geometry partitions land/ocean but is not emitted as
+caller input. Raw coastline geometry partitions land/sea but is not emitted as
 a second feature; source water features retain their identities and unmapped tags.
 """
 
@@ -93,7 +93,7 @@ def acquire_physical_surface(
     coverage_extent,
     derived_identities,
 ):
-    """Return land/ocean and water candidates from raw physical sources.
+    """Return land/sea and water candidates from raw physical sources.
 
     Each source record is a mapping with ``geometry``, ``identity`` and
     ``tags``. Identity mappings require a nonblank ``entityId`` and an
@@ -112,13 +112,14 @@ def acquire_physical_surface(
     unmapped tags; the classification tag is represented by ``kind`` and
     ``osmTag`` instead of being copied again.
 
-    ``derived_identities`` is a mapping keyed by ``land`` and ``ocean``. Each
-    nonempty derived polygon needs a value with the required identity fields
-    above. All supplied identity fields, including ``sourceMemberships``, are
-    passed through unchanged. Coastline memberships must be supplied by the
-    caller; they are never inferred or fabricated.
+    ``derived_identities`` is a mapping keyed by ``land`` and ``ocean``; the
+    latter is emitted with canonical kind ``sea`` while its identity is kept.
+    Each nonempty derived polygon needs a value with required identity fields.
+    All supplied identity fields, including ``sourceMemberships``, are passed
+    through unchanged. Coastline memberships must be supplied by the caller;
+    they are never inferred or fabricated.
 
-    Returns only land/ocean polygons and clipped source water-area/water-line
+    Returns only land/sea polygons and clipped source water-area/water-line
     features. Administrative and green-area sources are not included.
     """
     extent = _validated_extent(coverage_extent)
@@ -134,7 +135,6 @@ def acquire_physical_surface(
         raise ValueError(
             'Raw coastline geometry cannot define physical coverage extent'
         )
-
     land_cells, ocean_cells = _partition_surface(
         extent, coastline_geometries, coastline_segments
     )
@@ -198,7 +198,7 @@ def _collect_water_area_features(sources, extent):
 def _physical_surface_features(
     land_cells, ocean_cells, water_area_geometries, derived_identities
 ):
-    """Subtract source water areas and build caller-identified land/ocean."""
+    """Subtract source water areas and build caller-identified land/sea."""
     land_geometry = unary_union(land_cells) if land_cells else Polygon()
     ocean_geometry = unary_union(ocean_cells) if ocean_cells else Polygon()
     if water_area_geometries:
@@ -207,13 +207,13 @@ def _physical_surface_features(
         ocean_geometry = ocean_geometry.difference(water_union)
 
     features = []
-    for kind, geometry in (
-        ('land', land_geometry),
-        ('ocean', ocean_geometry),
+    for kind, identity_kind, geometry in (
+        ('land', 'land', land_geometry),
+        ('sea', 'ocean', ocean_geometry),
     ):
         if geometry.is_empty or geometry.area <= 0:
             continue
-        identity = _derived_identity(derived_identities, kind)
+        identity = _derived_identity(derived_identities, identity_kind)
         features.append(_derived_feature(geometry, kind, identity))
     return features
 
@@ -254,7 +254,7 @@ def _water_area_rule(tags):
         return water_kind, f'water={water_kind}'
     if tags.get('natural') == 'water':
         if water_kind:
-            return water_kind, f'water={water_kind}'
+            return 'water', f'water={water_kind}'
         return 'water', 'natural=water'
     if tags.get('landuse') == 'reservoir':
         return 'reservoir', 'landuse=reservoir'
