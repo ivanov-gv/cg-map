@@ -1,0 +1,21 @@
+{
+  "type": "FeatureCollection",
+  "entitySchemaVersion": 2,
+  "features": [
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[[19.2, 42.4], [19.3, 42.4], [19.3, 42.5], [19.2, 42.5], [19.2, 42.4]]]
+      },
+      "properties": {
+        "entityId": "relation/100",
+        "entityVersion": 1,
+        "sourceMemberships": [{"sourceEntityId": "relation/100", "sourceEntityVersion": 1}],
+        "kind": "country",
+        "name": "Montenegro",
+        "ISO3166-2": "ME"
+      }
+    }
+  ]
+}

@@ -5237,15 +5237,9 @@
             "viaNodes": {
               "type": "identifiers",
               "pattern": "^(?![\\s\\S]*[\\r\\n])(?:(node|way|relation)/[1-9][0-9]*|ne:[A-Za-z0-9_-]+|epodgorica:[A-Za-z0-9_-]+|derived:[a-z][a-z0-9_-]*|(local|cg-map-id):[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$",
-              "reference": "roads.geojson",
               "allowedForKinds": [
                 "restriction"
-              ],
-              "referenceKinds": {
-                "point": [
-                  "junction"
-                ]
-              }
+              ]
             },
             "viaWays": {
               "type": "identifiers",
@@ -5279,12 +5273,16 @@
               }
             },
             "startNode": {
-              "pattern": "^(?![\\s\\S]*[\\r\\n])(?:(node|way|relation)/[1-9][0-9]*|ne:[A-Za-z0-9_-]+|epodgorica:[A-Za-z0-9_-]+|derived:[a-z][a-z0-9_-]*|(local|cg-map-id):[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$",
-              "reference": "roads.geojson"
+              "pattern": "^(?![\\s\\S]*[\\r\\n])(?:(node|way|relation)/[1-9][0-9]*|ne:[A-Za-z0-9_-]+|epodgorica:[A-Za-z0-9_-]+|derived:[a-z][a-z0-9_-]*|(local|cg-map-id):[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$"
             },
             "endNode": {
-              "pattern": "^(?![\\s\\S]*[\\r\\n])(?:(node|way|relation)/[1-9][0-9]*|ne:[A-Za-z0-9_-]+|epodgorica:[A-Za-z0-9_-]+|derived:[a-z][a-z0-9_-]*|(local|cg-map-id):[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$",
-              "reference": "roads.geojson"
+              "pattern": "^(?![\\s\\S]*[\\r\\n])(?:(node|way|relation)/[1-9][0-9]*|ne:[A-Za-z0-9_-]+|epodgorica:[A-Za-z0-9_-]+|derived:[a-z][a-z0-9_-]*|(local|cg-map-id):[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$"
+            },
+            "entrance": {
+              "maxLength": 64,
+              "allowedForKinds": [
+                "junction"
+              ]
             },
             "parking:lane:left": {
               "enum": [
@@ -6034,12 +6032,6 @@
                 "headsign": {
                   "required": true,
                   "maxLength": 256
-                },
-                "fromMunicipality": {
-                  "pattern": "^ME-[0-9]{2}$"
-                },
-                "toMunicipality": {
-                  "pattern": "^ME-[0-9]{2}$"
                 }
               }
             },
