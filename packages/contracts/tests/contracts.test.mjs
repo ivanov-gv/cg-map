@@ -731,7 +731,7 @@ test('places-v2 schema adopts version-2 identity and lineage', () => {
   const kind = feature.properties.properties.properties.kind;
   assert.deepEqual(kind, {const: 'place'});
   assert.deepEqual(version6LayerRules()['places.geojson'].requiredAny, [
-    'amenity', 'shop', 'tourism', 'historic', 'craft', 'office', 'healthcare', 'man_made'
+    'amenity', 'shop', 'tourism', 'historic', 'craft', 'office', 'healthcare', 'man_made', 'leisure'
   ]);
   // Entity links use the shared canonical entity ID definition.
   assert.equal(feature.properties.properties.properties.buildingEntityId.$ref, entityIdSchemaReference);
@@ -1338,7 +1338,7 @@ test('version 6 gives physical surface, administrative and green-area facts sepa
   for (const name of ['category', 'visibilityLevel', 'addr:streetEntityId', 'addr:housenumber']) {
     assert.equal(Object.hasOwn(greenAreas.properties, name), false, name);
   }
-  for (const roleName of ['amenity', 'shop', 'tourism', 'historic', 'craft', 'office', 'healthcare', 'man_made']) {
+  for (const roleName of ['amenity', 'shop', 'tourism', 'historic', 'craft', 'office', 'healthcare', 'man_made', 'leisure']) {
     assert.ok(greenAreas.properties[roleName].allowedForKinds.includes('grass'), roleName);
     assert.equal(Object.hasOwn(greenAreas.properties, 'poiKind'), false);
   }
@@ -1486,7 +1486,7 @@ test('version 6 preserves direct POI role facts on their source owner', () => {
   };
   const roleNames = Object.keys(readJSON('poi-roles.schema.json').$defs.roleFacts.properties);
 
-  assert.deepEqual(roleNames, ['amenity', 'shop', 'tourism', 'historic', 'craft', 'office', 'healthcare', 'man_made']);
+  assert.deepEqual(roleNames, ['amenity', 'shop', 'tourism', 'historic', 'craft', 'office', 'healthcare', 'man_made', 'leisure']);
   for (const {name, schema: schemaFilename, entityId, geometry, properties} of cases.valid) {
     const schema = readJSON(schemaFilename);
     const feature = sourceFeature(entityId, geometries[geometry], properties);

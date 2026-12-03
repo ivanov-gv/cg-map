@@ -518,13 +518,14 @@ model without reinterpreting released versions:
   ID); repeated loop-stop IDs count each time, while genuine shaping points `{turn:[lon,lat]}` are not stops and receive
   no stored offset or interpolation. There is no `transit-network.json`.
 - **POI role facts**: [poi-roles.schema.json](poi-roles.schema.json) defines the optional, independent OSM tag values
-  `amenity`, `shop`, `tourism`, `historic`, `craft`, `office`, `healthcare` and `man_made` as nonempty strings of at
-  most 64 characters. The field name maps directly to its source tag key; example values are `amenity=cafe`,
-  `shop=convenience`, `tourism=attraction`, `historic=monument`, `craft=tailor`, `office=government`,
-  `healthcare=clinic` and `man_made=tower`. Values are raw source strings, not a closed cross-key category list. Each
-  value stays on its actual owner and is preserved independently, so one feature may keep multiple role facts without
-  choosing a primary category. These fields are not normalized into `poiKind` or another cached category. An `iconPoint`
-  is a separately validated optional position and is never required just because a role or business fact exists.
+  `amenity`, `shop`, `tourism`, `historic`, `craft`, `office`, `healthcare`, `man_made` and `leisure` as nonblank
+  strings of at most 64 characters. The field name maps directly to its source tag key; example values are
+  `amenity=cafe`, `shop=convenience`, `tourism=attraction`, `historic=monument`, `craft=tailor`, `office=government`,
+  `healthcare=clinic`, `man_made=tower` and `leisure=stadium`. Values are raw source strings, not a closed cross-key
+  category list. Each value stays on its actual owner and is preserved independently, so one feature may keep multiple
+  role facts without choosing a primary category. These fields are not normalized into `poiKind` or another cached
+  category. An `iconPoint` is a separately validated optional position and is never required just because a role or
+  business fact exists.
 - **References and patches**: optional entity links use the shared `entity-lineage/v2` ID definition, including OSM,
   Natural Earth, ePodgorica, derived, local and `cg-map-id` namespaces. `addr:streetEntityId` resolves to a `street` in
   `roads.geojson`; `buildingEntityId` resolves to a building; settlement-area, shade and water links retain their
