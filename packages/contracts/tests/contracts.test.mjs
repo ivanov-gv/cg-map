@@ -671,10 +671,8 @@ test('version 6 normalizes transit into line, direction, variant and timing reco
   assert.deepEqual(routes.records.line.properties.network, {required: true, enum: ['bus', 'intercity']});
   assert.deepEqual(Object.keys(routes.records.line.properties).sort(), ['colour', 'name', 'network', 'number']);
   assert.deepEqual(Object.keys(routes.records.direction.properties).sort(), [
-    'fromMunicipality',
     'headsign',
-    'lineEntityId',
-    'toMunicipality'
+    'lineEntityId'
   ]);
   assert.equal(routes.records.direction.properties.lineEntityId.required, true);
   assert.equal(routes.records.direction.properties.lineEntityId.reference, 'transit-routes.json');
@@ -1197,16 +1195,68 @@ test('version 6 stores turn restrictions without a duplicate junction geometry',
   assert.deepEqual(roadsRules.geometriesForKinds.junction.point, ['Point']);
   assert.deepEqual(roadsRules.geometriesForKinds.residential.line, ['LineString']);
   const roadLineKinds = roadsRules.properties.kind.enum.filter(kind => !['street', 'junction', 'restriction'].includes(kind));
-  for (const propertyName of ['from', 'to', 'viaNodes', 'viaWays']) {
+  for (const propertyName of ['from', 'to', 'viaWays']) {
     assert.equal(roadsRules.properties[propertyName].reference, 'roads.geojson');
   }
   assert.deepEqual(roadsRules.properties.from.referenceKinds.line, roadLineKinds);
   assert.deepEqual(roadsRules.properties.to.referenceKinds.line, roadLineKinds);
-  assert.deepEqual(roadsRules.properties.viaNodes.referenceKinds.point, ['junction']);
   assert.deepEqual(roadsRules.properties.viaWays.referenceKinds.line, roadLineKinds);
+  for (const propertyName of ['startNode', 'endNode', 'viaNodes']) {
+    assert.ok(roadsRules.properties[propertyName].pattern, `${propertyName} keeps its typed ID grammar`);
+    assert.equal(roadsRules.properties[propertyName].reference, undefined, `${propertyName} is a graph vertex key`);
+    assert.equal(roadsRules.properties[propertyName].referenceKinds, undefined, `${propertyName} need not name a Feature`);
+  }
+  assert.equal(roadsRules.properties.entrance.maxLength, 64);
+  assert.deepEqual(roadsRules.properties.entrance.allowedForKinds, ['junction']);
+  assert.equal(roadsRules.properties.entrance.enum, undefined, 'preserve raw entrance values');
   assert.equal(roadsRules.properties.streetEntityId.requiredForKinds, undefined);
   assert.deepEqual(roadsRules.properties.streetEntityId.allowedForKinds, roadLineKinds);
   assert.deepEqual(roadsRules.properties.streetEntityId.referenceKinds.none, ['street']);
+});
+
+test('version 6 keeps road graph vertices implicit and sourced entrance facts on junctions', () => {
+  const fixture = readJSON('fixtures/roads-graph-cases.json');
+  const schema = readJSON('roads.schema.json');
+  const implicitEndpoints = fixture.implicitEndpointCollection;
+  const entranceJunction = fixture.entranceJunctionCollection;
+  const roads = implicitEndpoints.features.filter(feature => feature.properties.kind === 'footway');
+  const firstRoad = roads[0];
+  const secondRoad = roads[1];
+  const restriction = implicitEndpoints.features.find(feature => feature.properties.kind === 'restriction');
+  const sharedVertexId = firstRoad.properties.endNode;
+  const sharedVertexPosition = firstRoad.geometry.coordinates.at(-1);
+
+  assert.ok(validate(schema, implicitEndpoints), JSON.stringify(validate.errors));
+  assert.equal(secondRoad.properties.startNode, sharedVertexId);
+  assert.deepEqual(secondRoad.geometry.coordinates[0], sharedVertexPosition);
+  assert.ok(restriction.properties.viaNodes.includes(sharedVertexId));
+  assert.equal(implicitEndpoints.features.some(feature => feature.properties.entityId === sharedVertexId), false);
+
+  assert.ok(validate(schema, entranceJunction), JSON.stringify(validate.errors));
+  const sourcedEntrance = entranceJunction.features[0];
+  assert.deepEqual(sourcedEntrance.geometry.coordinates, [19.2690573, 42.4318549]);
+  assert.equal(sourcedEntrance.properties.entityId, 'node/10963657727');
+  assert.equal(sourcedEntrance.properties.entrance, 'yes');
+  assert.equal(Object.hasOwn(sourcedEntrance.properties, 'buildingEntityId'), false);
+
+  for (const kind of fixture.invalidEntranceOwnerKinds) {
+    const invalidFeature = structuredClone(sourcedEntrance);
+    invalidFeature.properties.kind = kind;
+    if (kind === 'footway') invalidFeature.geometry = lineGeometry;
+    if (kind === 'street') {
+      invalidFeature.geometry = null;
+      invalidFeature.properties.name = 'Unrelated street';
+    }
+    if (kind === 'restriction') {
+      invalidFeature.geometry = null;
+      invalidFeature.properties.restriction = 'no_left_turn';
+      invalidFeature.properties.from = 'way/1180463529';
+      invalidFeature.properties.to = 'way/1180463531';
+    }
+    const invalidCollection = {...entranceJunction, features: [invalidFeature]};
+
+    assert.equal(validate(schema, invalidCollection), false, `${kind} cannot own an entrance fact`);
+  }
 });
 
 test('version 6 has one marine kind and no standalone coastline object', () => {

@@ -100,6 +100,34 @@ test('version-2 routes keep one ordered stop list per variant and reference reco
   // They are documented in the fixture for Data's producer tests; contracts only tests schema validation.
 });
 
+test('version-2 timing offsets count served stop occurrences but not shaping points', () => {
+  const routesFixture = readJSON('fixtures/transit-route-cases.json');
+  const timedLoop = routesFixture.validDocuments[0].document;
+  const variant = timedLoop.variants[0];
+  const profile = timedLoop.timingProfiles[0];
+  const servedStopOccurrences = variant.stops.filter(stop => typeof stop === 'string');
+  const offsetsSchema = readJSON('transit-routes-v2.schema.json').$defs.timingProfile.properties.offsets;
+
+  assert.deepEqual(servedStopOccurrences, ['epodgorica:17', 'epodgorica:18', 'epodgorica:17']);
+  assert.equal(variant.stops.length, 4, 'one genuine shaping point is also present');
+  assert.equal(profile.offsets.length, servedStopOccurrences.length);
+  assert.match(offsetsSchema.description, /served stop occurrences/i);
+  assert.match(offsetsSchema.description, /turn.*no offset/i);
+});
+
+test('version-2 directions reject retired endpoint municipality caches', () => {
+  const routesFixture = readJSON('fixtures/transit-route-cases.json');
+  const directionProperties = readJSON('transit-routes-v2.schema.json').$defs.direction.properties;
+
+  for (const propertyName of routesFixture.retiredDirectionProperties) {
+    assert.equal(Object.hasOwn(directionProperties, propertyName), false, `${propertyName} is retired`);
+
+    const document = structuredClone(routesFixture.validDocuments[0].document);
+    document.directions[0][propertyName] = 'ME-16';
+    assert.equal(validateRoutes(document), false, `${propertyName} is not a source transit fact`);
+  }
+});
+
 test('fact-level merge covers independent facts, conflicts and non-blocking warnings', () => {
   const fixture = readJSON('fixtures/patch-merge-cases.json');
   const reservedFacts = new Set(fixture.reservedFacts);
