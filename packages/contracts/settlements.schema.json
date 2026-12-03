@@ -39,6 +39,9 @@
             "place": {"enum": ["city", "town", "village", "hamlet", "suburb", "quarter", "neighbourhood"]},
             "population": {"type": "integer", "minimum": 0},
             "source": {"type": "string", "maxLength": 64},
+            "wikidata": {"type": "string"},
+            "capital": {"type": "string"},
+            "admin_level": {"type": "integer"},
             "settlementEntityId": {
               "$ref": "https://github.com/ivanov-gv/cg-map/contracts/entity-lineage/v2#/$defs/entityId"
             }
@@ -69,7 +72,10 @@
                     {"required": ["name:en"]},
                     {"required": ["place"]},
                     {"required": ["population"]},
-                    {"required": ["source"]}
+                    {"required": ["source"]},
+                    {"required": ["wikidata"]},
+                    {"required": ["capital"]},
+                    {"required": ["admin_level"]}
                   ]
                 }
               }
