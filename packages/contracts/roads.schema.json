@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/ivanov-gv/cg-map/contracts/roads/v1",
   "title": "Roads, streets, junctions and restrictions v1",
-  "description": "Road ways link to geometryless street records by ID; street records alone own names. Turn restrictions are geometryless and junction Points exist only where a level, crossing or signal is stated. Restrictions refer to road and junction IDs rather than copying junction geometry. A junction Point lies on a road point; joins are exact; roads meeting at one junction share its level; no feature means ground. A restriction's from, to, viaNodes and viaWays resolve to road or junction objects in this file.",
+  "description": "Road ways link to geometryless street records by ID; street records alone own names. Roads use typed startNode/endNode IDs as local graph vertex keys defined by their endpoint coordinates; endpoints sharing a key must have exactly the same position, and no separate junction Feature is required. Without explicit junction level metadata a vertex is ground. Optional junction Points retain source node metadata such as level, crossing, signal or entrance; entrance is allowed only on junctions. A road's layer describes its span and can differ from endpoint level at a bridge or tunnel transition. Turn restrictions are geometryless: from, to and viaWays resolve to road objects, while viaNodes names a real graph vertex, implicit or explicitly represented.",
   "type": "object",
   "required": ["type", "entitySchemaVersion", "features"],
   "additionalProperties": false,
@@ -138,6 +138,7 @@
             "junctionKind": {
               "enum": ["crossing", "give_way", "mini_roundabout", "stop", "traffic_signals", "turning_circle"]
             },
+            "entrance": {"type": "string", "minLength": 1, "maxLength": 64},
             "restriction": {
               "enum": [
                 "no_left_turn", "no_right_turn", "no_u_turn", "no_straight_on",
@@ -212,7 +213,13 @@
             {
               "if": {"properties": {"kind": {"const": "junction"}}, "required": ["kind"]},
               "then": {
-                "required": ["level", "junctionKind"],
+                "anyOf": [
+                  {"required": ["level"]},
+                  {"required": ["junctionKind"]},
+                  {"required": ["crossing"]},
+                  {"required": ["traffic_signals"]},
+                  {"required": ["entrance"]}
+                ],
                 "properties": {
                   "level": {"type": "integer", "minimum": -5, "maximum": 5},
                   "crossing": {"enum": ["uncontrolled", "traffic_signals", "zebra", "marked", "unmarked", "island", "no"]},
@@ -224,6 +231,10 @@
                   }
                 }
               }
+            },
+            {
+              "if": {"required": ["entrance"]},
+              "then": {"properties": {"kind": {"const": "junction"}}}
             },
             {
               "if": {"properties": {"kind": {"const": "restriction"}}, "required": ["kind"]},

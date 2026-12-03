@@ -497,15 +497,26 @@ model without reinterpreting released versions:
   cannot carry those unrelated facts. `roads.geojson` owns road, street, junction and geometryless restriction records;
   a road with a known street relationship links by ID to the geometryless street record, which alone owns its names; a
   road's `ref` remains its separate route-number fact. Unnamed roads need no fabricated street object or link.
-  Restrictions refer to local road or junction identities instead of copying a junction Point. `relief.geojson` v2 owns
-  contours and summits; only a summit can own POI roles or business facts, while contours own elevation and line
+  `startNode`/`endNode` are typed graph vertex IDs defined by the road's first/last coordinate, not links requiring a
+  separate junction Feature. All endpoints with the same vertex ID must have exactly equal positions. Without explicit
+  junction-level metadata, a vertex is ground; optional `junction` Points retain only source node metadata such as
+  `level`, `crossing`, `traffic_signals` or `entrance`. Raw `entrance` belongs on a `junction` only. For example,
+  `node/10963657727` has `entrance=yes` at `[19.2690573, 42.4318549]` and joins footways `way/1180463529` and
+  `way/1180463531`; it is not part of nearby building `way/211159790`, so its point is neither reassigned to that
+  building nor snapped to its boundary. No `buildingEntityId` is required. A building-owned entrance can still be an
+  implicit road vertex without a duplicate road Feature. The road-span `layer` is distinct from junction endpoint level
+  at a bridge/tunnel transition; do not force equality or invent a layer. Restriction `from`, `to` and `viaWays` resolve
+  actual road records; `viaNodes` names a real graph vertex, implicit or explicitly represented. `relief.geojson` v2
+  owns contours and summits; only a summit can own POI roles or business facts, while contours own elevation and line
   geometry. `canyon-rims.geojson` owns independent line rims with required `method` (`osm-cliff`, `dem-canyon-bank` or
   `editor-drawn`) and optional `bank`/`riverEntityId`. Bridges and railways keep their reviewed source facts.
   `places.geojson` v2 owns independent POIs with structural `kind: "place"` and at least one direct role fact, with no
   cached category or visibility override; `transport-stops.geojson` owns canonical stops; normalized
   `transit-routes.json` v2 has flat arrays `lines`, `directions`, `variants`, `timingProfiles`, with one ordered stop
-  list per variant and offsets/provenance on timing profiles. Turn points `{turn:[lon,lat]}` and repeated loop stops are
-  allowed; there is no `transit-network.json`.
+  list per variant and offsets/provenance on timing profiles. Directions own their line link, headsign and source
+  identity, not endpoint municipality/classification caches. Each offset corresponds to a served stop occurrence (string
+  ID); repeated loop-stop IDs count each time, while genuine shaping points `{turn:[lon,lat]}` are not stops and receive
+  no stored offset or interpolation. There is no `transit-network.json`.
 - **POI role facts**: [poi-roles.schema.json](poi-roles.schema.json) defines the optional, independent OSM tag values
   `amenity`, `shop`, `tourism`, `historic`, `craft`, `office`, `healthcare` and `man_made` as nonempty strings of at
   most 64 characters. The field name maps directly to its source tag key; example values are `amenity=cafe`,
