@@ -104,6 +104,7 @@ def building_entrance_sources():
                 'kind': 'entrance',
                 'buildingEntityId': 'way/1',
                 'entrance': 'main',
+                'nohousenumber': 'yes',
             },
         ),
     ]
@@ -114,7 +115,9 @@ def building_raw_entities():
     return {
         'way/1': raw_entity('way/1', {'building': 'house'}),
         'node/2': raw_entity('node/2', {'entrance': 'yes'}),
-        'node/3': raw_entity('node/3', {'entrance': 'main'}),
+        'node/3': raw_entity(
+            'node/3', {'entrance': 'main', 'nohousenumber': 'yes'}
+        ),
     }
 
 
@@ -434,6 +437,92 @@ def write_tiny_pbf(pbf_path):
         ))
 
 
+def settlement_metadata_documents():
+    point_geometry = {'type': 'Point', 'coordinates': [19.1, 42.1]}
+    area_geometry = {
+        'type': 'Polygon',
+        'coordinates': [[[19, 42], [20, 42], [20, 43], [19, 42]]],
+    }
+    points = collection([
+        feature('node/40', point_geometry, {
+            'kind': 'settlement',
+            'name': 'Point Owner',
+            'place': 'village',
+            'capital': 'yes',
+            'admin_level': 6,
+            'wikidata': 'Q40',
+        }),
+        feature('node/41', point_geometry, {
+            'kind': 'settlement', 'name': 'Area Owner', 'place': 'town',
+        }),
+    ])
+    areas = collection([
+        feature('relation/50', area_geometry, {
+            'kind': 'settlement-area',
+            'name': 'Point Owner',
+            'place': 'village',
+            'capital': 'no',
+            'admin_level': 8,
+            'wikidata': 'Q50',
+            'settlementEntityId': 'node/40',
+        }, version=2),
+        feature('relation/51', area_geometry, {
+            'kind': 'settlement-area',
+            'name': 'Area Owner',
+            'place': 'town',
+            'capital': 'yes',
+            'admin_level': 4,
+            'wikidata': 'Q51',
+            'settlementEntityId': 'node/41',
+        }, version=3),
+        feature('way/52', area_geometry, {
+            'kind': 'settlement-area',
+            'name': 'Area Only',
+            'place': 'hamlet',
+            'capital': 'yes',
+            'admin_level': 6,
+            'wikidata': 'Q52',
+        }, version=4),
+    ])
+    return points, areas
+
+
+def settlement_metadata_raw_entities():
+    return {
+        'node/40': raw_entity('node/40', {
+            'name': 'Point Owner',
+            'place': 'village',
+            'capital': 'yes',
+            'admin_level': '6',
+            'wikidata': 'Q40',
+        }),
+        'node/41': raw_entity('node/41', {
+            'name': 'Area Owner', 'place': 'town',
+        }),
+        'relation/50': raw_entity('relation/50', {
+            'name': 'Point Owner',
+            'place': 'village',
+            'capital': 'no',
+            'admin_level': '8',
+            'wikidata': 'Q50',
+        }, version=2),
+        'relation/51': raw_entity('relation/51', {
+            'name': 'Area Owner',
+            'place': 'town',
+            'capital': 'yes',
+            'admin_level': '4',
+            'wikidata': 'Q51',
+        }, version=3),
+        'way/52': raw_entity('way/52', {
+            'name': 'Area Only',
+            'place': 'hamlet',
+            'capital': 'yes',
+            'admin_level': '6',
+            'wikidata': 'Q52',
+        }, version=4),
+    }
+
+
 class CanonicalEntitiesTest(unittest.TestCase):
     def test_buildings_keep_stored_placement_and_dedupe_entrances(self):
         normalized, report = normalize_buildings(
@@ -457,6 +546,7 @@ class CanonicalEntitiesTest(unittest.TestCase):
         self.assertNotIn('footprintIndex', owner)
         self.assertEqual(len(normalized['features']), 3)
         self.assertEqual(by_id['node/2']['properties']['buildingEntityId'], 'way/1')
+        self.assertEqual(by_id['node/3']['properties']['nohousenumber'], 'yes')
         self.assertEqual(
             by_id['node/2']['geometry']['coordinates'], [0.5, 0.5]
         )
@@ -470,6 +560,67 @@ class CanonicalEntitiesTest(unittest.TestCase):
             'reviewed label placement annotation, not upstream OSM '
             'point geometry',
         )
+
+    def test_building_number_is_deduplicated_only_for_matching_footprint_fact(self):
+        building = building_owner_feature()
+        building['properties']['addr:housenumber'] = '1'
+        label = building_label_feature()
+        label['properties']['addr:housenumber'] = '1'
+        label['properties']['building_number'] = '1'
+        raw_entities = building_raw_entities()
+        raw_entities['way/1']['tags']['addr:housenumber'] = '1'
+        entrances = building_entrance_sources()
+        entrances['features'][0]['properties']['addr:housenumber'] = '2'
+        raw_entities['node/2']['tags']['addr:housenumber'] = '2'
+
+        normalized, report = normalize_buildings(
+            collection([building]),
+            collection([label]),
+            entrances,
+            raw_entities,
+        )
+
+        owner = next(
+            item['properties']
+            for item in normalized['features']
+            if item['properties']['entityId'] == 'way/1'
+        )
+        self.assertEqual(owner['addr:housenumber'], '1')
+        self.assertNotIn('building_number', owner)
+        entrance = next(
+            item['properties']
+            for item in normalized['features']
+            if item['properties']['entityId'] == 'node/2'
+        )
+        self.assertEqual(entrance['addr:housenumber'], '2')
+        self.assertEqual(report['deduplicatedSourceFacts'], [{
+            'sourceFile': 'building-labels.geojson',
+            'entityId': 'way/1',
+            'field': 'building_number',
+            'targetField': 'addr:housenumber',
+            'value': '1',
+            'reason': (
+                'same-ID footprint already owns the raw addr:housenumber'
+            ),
+        }])
+        self.assertNotIn(
+            'building_number',
+            {fact['field'] for fact in report['unmappedSourceFacts']},
+        )
+        label['properties']['building_number'] = '2'
+        _, mismatch_report = normalize_buildings(
+            collection([building]),
+            collection([label]),
+            entrances,
+            raw_entities,
+        )
+        mismatch = next(
+            conflict for conflict in mismatch_report['conflicts']
+            if conflict.get('field') == 'building_number'
+        )
+        self.assertEqual(mismatch['labelValue'], '2')
+        self.assertEqual(mismatch['rawFootprintValue'], '1')
+        self.assertEqual(mismatch['ownerValue'], '1')
 
     def test_audited_road_entrance_is_transferred_without_building_parent(self):
         entity_id = 'node/10963657727'
@@ -640,6 +791,36 @@ class CanonicalEntitiesTest(unittest.TestCase):
         self.assertEqual(orphan_properties['place'], 'hamlet')
         self.assertNotIn('population', orphan_properties)
         self.assertEqual(report['areaOnlySettlements'], 1)
+
+    def test_settlement_metadata_stays_with_explicit_settlement_owner(self):
+        points, areas = settlement_metadata_documents()
+        normalized, report = normalize_settlements(
+            points, areas, settlement_metadata_raw_entities()
+        )
+        by_id = {
+            item['properties']['entityId']: item['properties']
+            for item in normalized['features']
+        }
+        expected_facts = {
+            'node/40': {'capital': 'yes', 'admin_level': 6, 'wikidata': 'Q40'},
+            'node/41': {'capital': 'yes', 'admin_level': 4, 'wikidata': 'Q51'},
+            'way/52': {'capital': 'yes', 'admin_level': 6, 'wikidata': 'Q52'},
+        }
+        for entity_id, expected in expected_facts.items():
+            actual = {field: by_id[entity_id][field] for field in expected}
+            self.assertEqual(actual, expected)
+        for area_id in ('relation/50', 'relation/51'):
+            self.assertFalse(
+                {'capital', 'admin_level', 'wikidata'} & by_id[area_id].keys()
+            )
+        self.assertEqual(report['areaFactTransfers'], [{
+            'areaEntityId': 'relation/51',
+            'settlementEntityId': 'node/41',
+            'properties': {
+                'capital': 'yes', 'admin_level': 4, 'wikidata': 'Q51',
+            },
+        }])
+        self.assertEqual(report['conflicts'], [])
 
     def test_geometry_conflict_does_not_change_candidate_destination(self):
         place = feature(
