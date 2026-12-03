@@ -22,6 +22,7 @@ const validateLineage = ajv.getSchema('https://github.com/ivanov-gv/cg-map/contr
 const validateSourceEntities = ajv.getSchema('https://github.com/ivanov-gv/cg-map/contracts/source-entities/v2');
 const validateStops = ajv.getSchema('https://github.com/ivanov-gv/cg-map/contracts/transport-stops/v2');
 const validateRoutes = ajv.getSchema('https://github.com/ivanov-gv/cg-map/contracts/transit-routes/v2');
+const validateDirection = ajv.getSchema('https://github.com/ivanov-gv/cg-map/contracts/transit-routes/v2#/$defs/direction');
 const validateMergeReport = ajv.getSchema('https://github.com/ivanov-gv/cg-map/contracts/editor-merge-report/v1');
 const validateChangesetV2 = ajv.compile(readJSON('editor-changeset.schema.json'));
 const validateChangesetV3 = ajv.compile(readJSON('editor-changeset-v3.schema.json'));
@@ -138,9 +139,17 @@ test('fact-level merge covers independent facts, conflicts and non-blocking warn
   for (const {name, changeset, expectedError} of fixture.invalidChangesets.filter(c => c.changeset.version === 2)) {
     assert.equal(failureIsRejectedBy(validateChangesetV2, changeset, expectedError), true, name);
   }
+  let hasDirectionAddFixture = false;
   for (const {name, changeset} of fixture.validChangesets.filter(c => c.changeset.version === 3)) {
     assert.equal(validateChangesetV3(changeset), true, `${name}: ${JSON.stringify(validateChangesetV3.errors)}`);
+    const addedDirection = changeset.operations.find(({filename, operation, reference}) =>
+      filename === 'transit-routes.json' && operation === 'add' && reference.recordKind === 'direction'
+    );
+    if (!addedDirection) continue;
+    hasDirectionAddFixture = true;
+    assert.equal(validateDirection(addedDirection.after), true, `${name}: ${JSON.stringify(validateDirection.errors)}`);
   }
+  assert.equal(hasDirectionAddFixture, true, 'positive v3 changeset fixtures include a direction add');
   for (const {name, changeset, expectedError} of fixture.invalidChangesets.filter(c => c.changeset.version === 3)) {
     assert.equal(failureIsRejectedBy(validateChangesetV3, changeset, expectedError), true, name);
   }
