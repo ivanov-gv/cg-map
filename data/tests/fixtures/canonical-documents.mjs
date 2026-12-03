@@ -88,6 +88,30 @@ export function canonicalDocuments() {
         name: 'Town',
         place: 'town',
         population: 1200
+      }),
+      feature('way/4002', 'settlement', polygon(19.2, 42.15, 19.24, 42.19), {
+        entityPart: 0,
+        name: 'Area-only settlement',
+        place: 'village',
+        population: 75,
+        wikidata: 'Q12345',
+        capital: 'yes',
+        admin_level: 8
+      }),
+      feature('way/4002', 'settlement', polygon(19.24, 42.15, 19.28, 42.19), {
+        entityPart: 1,
+        name: 'Area-only settlement',
+        place: 'village',
+        population: 75,
+        wikidata: 'Q12345',
+        admin_level: 8
+      }),
+      feature('way/4003', 'settlement-area', polygon(19.25, 42.25, 19.3, 42.3), {}, {
+        settlementEntityId: 'node/4001'
+      }),
+      feature('node/4004', 'settlement', {type: 'Point', coordinates: [19.35, 42.35]}, {
+        name: 'Settlement with unknown source facts',
+        place: 'hamlet'
       })
     ])],
     ['buildings.geojson', collection([
