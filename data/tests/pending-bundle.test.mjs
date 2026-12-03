@@ -8,6 +8,7 @@ import {fileURLToPath, pathToFileURL} from 'node:url';
 import {applyPendingChangeset} from '../tools/pending-bundle.mjs';
 import {replayPendingCorrections} from '../tools/replay-pending-corrections.mjs';
 import {
+  validateEditorChangeset,
   validateLineageCollection,
   validatePendingBundle,
   validateTransitDocument
@@ -85,6 +86,16 @@ function placeById(directory, entityId = 'node/100') {
   return readDocument(directory, 'places.geojson').features.find(feature => feature.properties.entityId === entityId);
 }
 
+function changesetForTimestampValidation(directory) {
+  const before = placeById(directory);
+  const after = {...before, properties: {...before.properties, name: 'Valid timestamp test'}};
+  return makeChangeset(
+    directory,
+    [modifyOperation('places.geojson', before, after)],
+    'timestamp-validation'
+  );
+}
+
 function ledgerBytes(directory) {
   return readBytes(directory, ledgerFilename);
 }
@@ -108,6 +119,73 @@ function assertContractSchemaFailure(name, validate, expectedError) {
 test('a tiny pending-v6 bundle passes the published lineage and transit schemas', t => {
   const directory = pendingDirectory(t);
   assert.deepEqual(validatePendingBundle(directory, {contractsDirectory}), {stops: 2});
+});
+
+test('changeset timestamps require valid RFC 3339 dates, times and timezones', t => {
+  const directory = pendingDirectory(t);
+  const changeset = changesetForTimestampValidation(directory);
+
+  for (const createdAt of ['2026-12-03T07:27:00Z', '2024-02-29T23:59:59.125+05:30']) {
+    assert.doesNotThrow(
+      () => validateEditorChangeset({...changeset, createdAt}, {contractsDirectory}),
+      createdAt
+    );
+  }
+
+  const invalidTimestamps = [
+    '2026-02-30T12:00:00Z',
+    '2026-12-03T07:27:00',
+    '2026-12-03T24:00:00Z',
+    '2026-12-03T07:27:00+24:00',
+    '2026-12-03 07:27:00Z'
+  ];
+  for (const createdAt of invalidTimestamps) {
+    assert.throws(
+      () => validateEditorChangeset({...changeset, createdAt}, {contractsDirectory}),
+      /date-time/,
+      createdAt
+    );
+  }
+});
+
+test('changeset timestamps reject trailing line terminators', t => {
+  const directory = pendingDirectory(t);
+  const changeset = changesetForTimestampValidation(directory);
+  const createdAt = '2026-12-03T07:27:00Z\n';
+
+  assert.throws(
+    () => validateEditorChangeset({...changeset, createdAt}, {contractsDirectory}),
+    /date-time/
+  );
+});
+
+test('only valid UTC leap seconds pass changeset timestamp validation', t => {
+  const directory = pendingDirectory(t);
+  const changeset = changesetForTimestampValidation(directory);
+  const validLeapSeconds = [
+    '2016-12-31T23:59:60Z',
+    '2017-01-01T05:29:60+05:30'
+  ];
+  for (const createdAt of validLeapSeconds) {
+    assert.doesNotThrow(
+      () => validateEditorChangeset({...changeset, createdAt}, {contractsDirectory}),
+      createdAt
+    );
+  }
+
+  const invalidLeapSeconds = [
+    '2026-06-30T23:59:60Z',
+    '2017-01-01T05:30:60+05:30',
+    '2016-12-31T23:58:60Z',
+    '0072-06-30T23:59:60Z'
+  ];
+  for (const createdAt of invalidLeapSeconds) {
+    assert.throws(
+      () => validateEditorChangeset({...changeset, createdAt}, {contractsDirectory}),
+      /date-time/,
+      createdAt
+    );
+  }
 });
 
 test('published schemas reject invalid stop bounds, unknown stop properties and invalid transit structure', t => {
@@ -403,9 +481,23 @@ test('replay restores an upstream-deleted edit and keeps local deletions deleted
   applyPendingChangeset(makeChangeset(deletedDirectory, [deleteOperation], 'delete-place'), deletedDirectory, {
     contractsDirectory
   });
+
+  const repeatedDelete = makeChangeset(deletedDirectory, [deleteOperation], 'repeat-delete-place');
+  const localRepeat = applyPendingChangeset(repeatedDelete, deletedDirectory, {contractsDirectory});
+  assert.deepEqual(localRepeat.report.warnings, []);
+
   const replay = replayPendingCorrections(deletedDirectory, {contractsDirectory});
   assert.equal(placeById(deletedDirectory), undefined);
-  assert.deepEqual(replay.report.warnings, []);
+  const mergeCases = readDocument(contractsDirectory, 'fixtures/patch-merge-cases.json');
+  const expectedMissingTarget = mergeCases.validReports.find(({name}) =>
+    name === 'an upstream object named by a patch is missing'
+  ).report;
+  const expectedWarnings = expectedMissingTarget.warnings.map(warning => ({
+    ...warning,
+    filename: 'places.geojson',
+    entityId: deleted.properties.entityId
+  }));
+  assert.deepEqual(replay.report, {...expectedMissingTarget, warnings: expectedWarnings});
 });
 
 test('editing one part of a split source entity updates the shared version without touching other parts', t => {
@@ -479,6 +571,9 @@ test('restoring one missing split part keeps the surviving part and shares one v
 
   const missingPart = readDocument(directory, 'railways.geojson');
   missingPart.features = missingPart.features.filter(feature => feature.properties.entityPart !== 0);
+  const refreshedMemberships = [{sourceEntityId: 'way/701', sourceEntityVersion: 2}];
+  missingPart.features[0].properties.entityVersion = `sha256:${'d'.repeat(64)}`;
+  missingPart.features[0].properties.sourceMemberships = refreshedMemberships;
   writeDocument(directory, 'railways.geojson', missingPart);
   const replay = replayPendingCorrections(directory, {contractsDirectory});
 
@@ -488,9 +583,54 @@ test('restoring one missing split part keeps the surviving part and shares one v
   assert.equal(restoredPart0.properties.name, 'Reviewed west');
   assert.equal(survivingPart1.properties.name, 'Old east');
   assert.equal(restoredPart0.properties.entityVersion, survivingPart1.properties.entityVersion);
-  assert.deepEqual(restoredPart0.properties.sourceMemberships, sourceMemberships);
+  assert.deepEqual(restoredPart0.properties.sourceMemberships, refreshedMemberships);
+  assert.deepEqual(survivingPart1.properties.sourceMemberships, refreshedMemberships);
   assert.equal(replay.report.warnings[0].code, 'editorWinsOverUpstreamDeletion');
   assert.deepEqual(replay.report.warnings[0].facts, ['name']);
+  assert.deepEqual(validatePendingBundle(directory, {contractsDirectory}), {stops: 2});
+});
+
+test('deleting one split part recomputes the remaining part version without changing its facts', t => {
+  const directory = pendingDirectory(t);
+  const sourceMemberships = [{sourceEntityId: 'way/702', sourceEntityVersion: 1}];
+  const baseProperties = {entityId: 'way/702', entityVersion: 1, sourceMemberships, kind: 'rail'};
+  const part0 = {
+    type: 'Feature',
+    geometry: {type: 'LineString', coordinates: [[19.29, 42.43], [19.3, 42.43]]},
+    properties: {...baseProperties, entityPart: 0, name: 'Deleted west'}
+  };
+  const part1 = {
+    type: 'Feature',
+    geometry: {type: 'LineString', coordinates: [[19.29, 42.44], [19.3, 42.44]]},
+    properties: {...baseProperties, entityPart: 1, name: 'Surviving east'}
+  };
+  writeDocument(directory, 'railways.geojson', {
+    type: 'FeatureCollection',
+    entitySchemaVersion: 2,
+    features: [part0, part1]
+  });
+
+  const deleteOperation = {
+    filename: 'railways.geojson',
+    operation: 'delete',
+    reference: {entityId: 'way/702', entityPart: 0},
+    beforeFingerprint: sha256(JSON.stringify(part0)),
+    before: part0,
+    after: null
+  };
+  applyPendingChangeset(
+    makeChangeset(directory, [deleteOperation], 'delete-split-part'),
+    directory,
+    {contractsDirectory}
+  );
+
+  const [remainingPart] = readDocument(directory, 'railways.geojson').features;
+  assert.equal(remainingPart.properties.entityPart, 1);
+  assert.equal(remainingPart.properties.name, 'Surviving east');
+  assert.deepEqual(remainingPart.geometry, part1.geometry);
+  assert.deepEqual(remainingPart.properties.sourceMemberships, sourceMemberships);
+  assert.notEqual(remainingPart.properties.entityVersion, part0.properties.entityVersion);
+  assert.match(remainingPart.properties.entityVersion, /^sha256:[a-f0-9]{64}$/);
   assert.deepEqual(validatePendingBundle(directory, {contractsDirectory}), {stops: 2});
 });
 
@@ -616,6 +756,7 @@ test('replaying a local addition keeps current lineage and computes a new conten
   assert.notEqual(replayedPlace.properties.entityVersion, refreshedPlace.properties.entityVersion);
   assert.match(replayedPlace.properties.entityVersion, /^sha256:[a-f0-9]{64}$/);
   assert.equal(replay.report.warnings[0].code, 'editorWinsOverUpstreamChange');
+  assert.deepEqual(replay.report.warnings[0].facts, ['name']);
   assert.deepEqual(ledgerBytes(directory), originalLedger);
 });
 

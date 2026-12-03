@@ -198,11 +198,16 @@ function setEntityVersion(value, feature, version) {
 
 function updateSplitEntityVersions(document, entityId, editedValue, feature, model) {
   const parts = allPartsOf(document, entityId, model);
-  if (parts.length < 2) return editedValue;
+  const isSplitEntity = parts.length > 1 || parts.some(part =>
+    identityProperties(part.value, feature).entityPart !== undefined
+  );
+  if (!isSplitEntity) return editedValue;
+  const editedPart = editedValue === null
+    ? null
+    : parts.find(part => sameValue(part.value, editedValue) || part.value === editedValue);
+  if (editedValue !== null && editedPart === undefined) return editedValue;
   const partsByKey = new Map(parts.map(part => [part.locationKey, part.value]));
-  const editedPart = parts.find(part => sameValue(part.value, editedValue) || part.value === editedValue);
-  if (editedPart === undefined) return editedValue;
-  partsByKey.set(editedPart.locationKey, editedValue);
+  if (editedPart !== null) partsByKey.set(editedPart.locationKey, editedValue);
   const sortedParts = [...partsByKey.values()].sort((first, second) =>
     (identityProperties(first, feature).entityPart ?? 0) - (identityProperties(second, feature).entityPart ?? 0)
   );
@@ -212,9 +217,19 @@ function updateSplitEntityVersions(document, entityId, editedValue, feature, mod
   for (const part of parts) {
     const updated = setEntityVersion(partsByKey.get(part.locationKey), feature, logicalVersion);
     document[part.collection][part.index] = updated;
-    if (part.locationKey === editedPart.locationKey) result = updated;
+    if (editedPart !== null && part.locationKey === editedPart.locationKey) result = updated;
   }
   return result;
+}
+
+function withCurrentSourceMemberships(document, value, feature, entityId, model) {
+  const survivingPart = allPartsOf(document, entityId, model)[0];
+  if (survivingPart === undefined) return value;
+  const properties = {
+    ...identityProperties(value, feature),
+    sourceMemberships: identityProperties(survivingPart.value, feature).sourceMemberships
+  };
+  return feature ? {...value, properties} : properties;
 }
 
 function positionProblem(value) {
@@ -477,7 +492,10 @@ function applyModify(document, operation, {mode, filename, model, collectionName
   if (merged.conflicts.length > 0 || merged.feature === null || sameValue(merged.feature, current)) {
     return {merged, current, applied: false, location: currentLocation};
   }
-  let value = withIdentity(merged.feature, feature, operation.reference.entityId, false);
+  const mergedValue = currentLocation === null
+    ? withCurrentSourceMemberships(document, merged.feature, feature, operation.reference.entityId, model)
+    : merged.feature;
+  let value = withIdentity(mergedValue, feature, operation.reference.entityId, false);
   if (currentLocation === null) {
     const recordKind = feature ? null : recordKindFor(after, model);
     const collectionName = feature ? 'features' : model.recordCollections.get(recordKind);
@@ -532,6 +550,7 @@ function applyDelete(document, operation, {mode, filename, model, collectionName
   const merged = mergeOperation({operation: 'delete', before, current, mode, identityFields: defaultIdentityFields});
   if (merged.conflicts.length > 0 || !merged.applied) return {merged, current, applied: false, location};
   removeAt(document, location);
+  updateSplitEntityVersions(document, operation.reference.entityId, null, feature, model);
   return {merged, current, applied: true, location};
 }
 
@@ -560,14 +579,21 @@ function conflictRecords(report, operation, changesetId) {
 
 function warningRecords(report, operation) {
   const identity = reportIdentity(operation);
-  return report.warnings.map(warning => ({
-    filename: operation.filename,
-    ...identity,
-    code: warningCodes.get(warning.code),
-    facts: warning.path === 'object' ? [] : [warning.path],
-    message: `${warning.path === 'object' ? 'the object' : warning.path} keeps the editor's reviewed value`,
-    blocking: false
-  }));
+  return report.warnings.map(warning => {
+    const isMissingUpstreamObject = warning.code === 'upstream-object-missing';
+    const subject = warning.path === 'object' ? 'the object' : warning.path;
+    const message = isMissingUpstreamObject
+      ? 'The patch names an object that the current source does not hold.'
+      : `${subject} keeps the editor's reviewed value`;
+    return {
+      filename: operation.filename,
+      ...identity,
+      code: warningCodes.get(warning.code),
+      facts: warning.path === 'object' ? [] : [warning.path],
+      message,
+      blocking: false
+    };
+  });
 }
 
 function factsApplied(operation, result, document) {
@@ -649,6 +675,88 @@ function readChangeset(filename) {
   return JSON.parse(fs.readFileSync(filename, 'utf8'));
 }
 
+function readChangesetDocuments(directory, filenames) {
+  const documents = new Map();
+  const originalText = new Map();
+  for (const filename of filenames) {
+    const file = path.join(directory, filename);
+    requireThat(fs.existsSync(file), `${filename} does not exist in the pending bundle`);
+    const text = fs.readFileSync(file, 'utf8');
+    originalText.set(filename, text);
+    try {
+      const document = JSON.parse(text);
+      requireThat(isObject(document), `${filename} is not a JSON object`);
+      documents.set(filename, document);
+    } catch (error) {
+      if (error.message.startsWith('Changeset refused:')) throw error;
+      throw refuse(`${filename} is not valid JSON: ${error.message}`);
+    }
+  }
+  return {documents, originalText};
+}
+
+function mergeChangesetOperations(changeset, documents, operationRules, mode, model) {
+  const applied = [];
+  const conflicts = [];
+  const warnings = [];
+  const appliedOperations = [];
+  for (const operation of changeset.operations) {
+    const {filename} = operation;
+    const document = documents.get(filename);
+    const operationRule = operationRules.get(operation);
+    const result = applyOperation(document, operation, {mode, filename, model, ...operationRule});
+    conflicts.push(...conflictRecords(result.merged, operation, changeset.id));
+    warnings.push(...warningRecords(result.merged, operation));
+    if (!result.applied) continue;
+    const facts = factsApplied(operation, result, document);
+    applied.push({filename, ...reportIdentity(operation), facts: [...new Set(facts)]});
+    appliedOperations.push({operation, value: result.merged.feature});
+  }
+  return {applied, conflicts, warnings, appliedOperations};
+}
+
+function prepareChangesetWrites({
+  directory,
+  changeset,
+  filenames,
+  documents,
+  originalText,
+  appliedOperations,
+  now,
+  recordCorrections,
+  contractsDirectory
+}) {
+  const writes = [];
+  const changedFiles = [];
+  for (const filename of filenames) {
+    const bytes = `${JSON.stringify(documents.get(filename), null, 2)}\n`;
+    if (bytes === originalText.get(filename)) continue;
+    writes.push([filename, bytes]);
+    changedFiles.push(filename);
+  }
+  if (recordCorrections && appliedOperations.length > 0) {
+    const ledgerFile = ledgerWrite(directory, changeset, appliedOperations, now, contractsDirectory);
+    writes.push(ledgerFile);
+    documents.set(ledgerFile[0], JSON.parse(ledgerFile[1]));
+  }
+  return {writes, changedFiles};
+}
+
+function writeChangesetAndCheck(directory, writes, contractsDirectory, checkFinalData) {
+  const restore = writeStaged(directory, writes);
+  try {
+    const finalCheck = checkFinalData ?? ((target, options) =>
+      validatePendingBundle(target, {contractsDirectory: options.contractsDirectory}));
+    finalCheck(directory, {contractsDirectory});
+  } catch (error) {
+    const restoreNote = restore();
+    const outcome = restoreNote ? 'reviewed files not fully restored' : 'reviewed files restored';
+    const failure = refuse(`${outcome}: ${error.message}`, error);
+    failure.hasUnrestoredFiles = Boolean(restoreNote);
+    throw failure;
+  }
+}
+
 // A changeset is fully validated in memory before the first staged write; final disk validation remains a rollback guard.
 export function applyPendingChangeset(
   changeset,
@@ -666,78 +774,25 @@ export function applyPendingChangeset(
   const {model, operationRules} = checkChangeset(changeset, contractsDirectory, allowRepeatedTargets);
   guardDirectory(directory);
   const filenames = [...new Set(changeset.operations.map(({filename}) => filename))];
-  const documents = new Map();
-  const originalText = new Map();
-  for (const filename of filenames) {
-    const file = path.join(directory, filename);
-    requireThat(fs.existsSync(file), `${filename} does not exist in the pending bundle`);
-    const text = fs.readFileSync(file, 'utf8');
-    originalText.set(filename, text);
-    try {
-      const document = JSON.parse(text);
-      requireThat(isObject(document), `${filename} is not a JSON object`);
-      documents.set(filename, document);
-    } catch (error) {
-      if (error.message.startsWith('Changeset refused:')) throw error;
-      throw refuse(`${filename} is not valid JSON: ${error.message}`);
-    }
-  }
-
-  const applied = [];
-  const conflicts = [];
-  const warnings = [];
-  const appliedOperations = [];
-  for (const operation of changeset.operations) {
-    const filename = operation.filename;
-    const document = documents.get(filename);
-    const operationRule = operationRules.get(operation);
-    const result = applyOperation(document, operation, {mode, filename, model, ...operationRule});
-    const operationConflicts = conflictRecords(result.merged, operation, changeset.id);
-    const operationWarnings = warningRecords(result.merged, operation);
-    conflicts.push(...operationConflicts);
-    warnings.push(...operationWarnings);
-    if (!result.applied) continue;
-    const facts = factsApplied(operation, result, document);
-    applied.push({filename, ...reportIdentity(operation), facts: [...new Set(facts)]});
-    appliedOperations.push({operation, value: result.merged.feature});
-  }
+  const {documents, originalText} = readChangesetDocuments(directory, filenames);
+  const merged = mergeChangesetOperations(changeset, documents, operationRules, mode, model);
+  const {applied, conflicts, warnings, appliedOperations} = merged;
   if (conflicts.length > 0) throw conflictFailure(conflicts, warnings, changeset.id, contractsDirectory);
 
   const report = reportFrom(applied, conflicts, warnings, contractsDirectory);
-  const writes = [];
-  const changedFiles = [];
-  for (const filename of filenames) {
-    const bytes = `${JSON.stringify(documents.get(filename), null, 2)}\n`;
-    if (bytes === originalText.get(filename)) continue;
-    writes.push([filename, bytes]);
-    changedFiles.push(filename);
-  }
-  if (recordCorrections && appliedOperations.length > 0) {
-    const ledgerFile = ledgerWrite(directory, changeset, appliedOperations, now, contractsDirectory);
-    writes.push(ledgerFile);
-    documents.set(ledgerFile[0], JSON.parse(ledgerFile[1]));
-  }
-
+  const {writes, changedFiles} = prepareChangesetWrites({
+    directory,
+    changeset,
+    filenames,
+    documents,
+    originalText,
+    appliedOperations,
+    now,
+    recordCorrections,
+    contractsDirectory
+  });
   validatePendingBundle(directory, {contractsDirectory, documents});
-  if (writes.length === 0) return {
-    files: [],
-    operations: changeset.operations.length,
-    fieldItems: changeset.fieldItems?.length ?? 0,
-    report
-  };
-
-  const restore = writeStaged(directory, writes);
-  try {
-    const finalCheck = checkFinalData ?? ((target, options) =>
-      validatePendingBundle(target, {contractsDirectory: options.contractsDirectory}));
-    finalCheck(directory, {contractsDirectory});
-  } catch (error) {
-    const restoreNote = restore();
-    const outcome = restoreNote ? 'reviewed files not fully restored' : 'reviewed files restored';
-    const failure = refuse(`${outcome}: ${error.message}`, error);
-    failure.hasUnrestoredFiles = Boolean(restoreNote);
-    throw failure;
-  }
+  if (writes.length > 0) writeChangesetAndCheck(directory, writes, contractsDirectory, checkFinalData);
   return {
     files: changedFiles,
     operations: changeset.operations.length,

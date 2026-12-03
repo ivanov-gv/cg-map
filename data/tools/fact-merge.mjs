@@ -168,18 +168,25 @@ function mergeAddition(after, current, mode, report) {
   }
   const editorWins = reportConflict(report, 'object', mode);
   if (!editorWins) return {feature: current, applied: false};
-  report.warnings.push({code: 'editor-object-wins-over-upstream-object', fact: 'object'});
+  let mergedFeature;
   if (isFeature) {
     const properties = {...current.properties, ...domainProperties(after, true)};
-    return {feature: {...current, geometry: after.geometry, properties}, applied: true};
+    mergedFeature = {...current, geometry: after.geometry, properties};
+  } else {
+    mergedFeature = {...current, ...domainProperties(after, false)};
   }
-  const preserved = {...current, ...domainProperties(after, false)};
-  return {feature: preserved, applied: true};
+  for (const fact of changedFactNames(current, mergedFeature, isFeature)) {
+    report.warnings.push({code: 'editor-object-wins-over-upstream-object', fact});
+  }
+  return {feature: mergedFeature, applied: true};
 }
 
 // Merge a deletion
 function mergeDeletion(before, current, mode, report) {
-  if (current === null || current === undefined) return {feature: null, applied: false};
+  if (current === null || current === undefined) {
+    if (mode === 'upstream') report.warnings.push({code: 'upstream-object-missing', fact: 'object'});
+    return {feature: null, applied: false};
+  }
   const isFeature = (before?.type === 'Feature' && isObject(before.properties))
     || (current?.type === 'Feature' && isObject(current.properties));
   // Metadata-only drift is not a competing domain edit.

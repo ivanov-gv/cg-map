@@ -14,6 +14,23 @@ import {sameValue} from './fact-merge.mjs';
 
 const stopFilename = 'transport-stops.geojson';
 const routesFilename = 'transit-routes.json';
+const monthsPerYear = 12;
+const hoursPerDay = 24;
+const minutesPerHour = 60;
+const secondsPerMinute = 60;
+const millisecondsPerSecond = 1000;
+const millisecondsPerMinute = secondsPerMinute * millisecondsPerSecond;
+const leapYearDivisor = 4;
+const centuryYearDivisor = 100;
+const gregorianLeapYearDivisor = 400;
+const firstLeapSecondYear = 1972;
+const leapSecondUtcDates = new Set([
+  '1972-06-30', '1972-12-31', '1973-12-31', '1974-12-31', '1975-12-31', '1976-12-31',
+  '1977-12-31', '1978-12-31', '1979-12-31', '1981-06-30', '1982-06-30', '1983-06-30',
+  '1985-06-30', '1987-12-31', '1989-12-31', '1990-12-31', '1992-06-30', '1993-06-30',
+  '1994-06-30', '1995-12-31', '1997-06-30', '1998-12-31', '2005-12-31', '2008-12-31',
+  '2012-06-30', '2015-06-30', '2016-12-31'
+]);
 
 const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 
@@ -26,8 +43,54 @@ const schemaFiles = [
   'editor-changeset-v3.schema.json'
 ];
 
+function isValidDateTime(value) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})[Tt](\d{2}):(\d{2}):(\d{2})(?:\.\d+)?([Zz]|([+-])(\d{2}):(\d{2}))$/u.exec(value);
+  if (match === null || match[0] !== value) return false;
+
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const hour = Number(match[4]);
+  const minute = Number(match[5]);
+  const second = Number(match[6]);
+  const isLeapYear = year % leapYearDivisor === 0
+    && (year % centuryYearDivisor !== 0 || year % gregorianLeapYearDivisor === 0);
+  const daysInMonth = [31, isLeapYear ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+  if (month < 1 || month > monthsPerYear || day < 1 || day > daysInMonth[month - 1]) return false;
+  if (hour >= hoursPerDay || minute >= minutesPerHour || second > secondsPerMinute) return false;
+
+  let offsetInMinutes = 0;
+  if (match[8] !== undefined) {
+    const offsetHour = Number(match[9]);
+    const offsetMinute = Number(match[10]);
+    if (offsetHour >= hoursPerDay || offsetMinute >= minutesPerHour) return false;
+    const offsetDirection = match[8] === '+' ? 1 : -1;
+    offsetInMinutes = offsetDirection * (offsetHour * minutesPerHour + offsetMinute);
+  }
+
+  if (second === secondsPerMinute) {
+    return isValidLeapSecond(year, month, day, hour, minute, offsetInMinutes);
+  }
+  return true;
+}
+
+function isValidLeapSecond(year, month, day, hour, minute, offsetInMinutes) {
+  if (year < firstLeapSecondYear) return false;
+  const lastNormalSecond = secondsPerMinute - 1;
+  // Resolve the validated local timestamp's preceding second against the UTC insertion dates.
+  const utcSecondBeforeLeap = new Date(
+    Date.UTC(year, month - 1, day, hour, minute, lastNormalSecond)
+    - offsetInMinutes * millisecondsPerMinute
+  );
+  const utcDate = utcSecondBeforeLeap.toISOString().slice(0, 10);
+  return utcSecondBeforeLeap.getUTCHours() === hoursPerDay - 1
+    && utcSecondBeforeLeap.getUTCMinutes() === minutesPerHour - 1
+    && utcSecondBeforeLeap.getUTCSeconds() === secondsPerMinute - 1
+    && leapSecondUtcDates.has(utcDate);
+}
+
 function buildAjv(contractsDirectory) {
-  const ajv = new Ajv2020({strict: false, formats: {'date-time': /^\d{4}-\d{2}-\d{2}T/}});
+  const ajv = new Ajv2020({strict: false, formats: {'date-time': isValidDateTime}});
   for (const filename of schemaFiles) ajv.addSchema(readContract(contractsDirectory, filename));
   return ajv;
 }
