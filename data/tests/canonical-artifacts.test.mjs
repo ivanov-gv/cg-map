@@ -157,6 +157,13 @@ test('canonical tile indexes quantize stored geometry without generating feature
 test('canonical app data keeps one owner fact record per ID and normalized transit links', () => {
   const documents = canonicalDocuments();
   const originalDocuments = structuredClone(documents);
+  const buildingFeatures = documents.get('buildings.geojson').features;
+  const cafeFeature = buildingFeatures.find(({properties}) => properties.entityId === 'way/5002');
+  const entranceFeature = buildingFeatures.find(({properties}) => properties.entityId === 'node/5003');
+
+  assert.equal(Object.hasOwn(cafeFeature.properties, 'building_number'), false);
+  assert.equal(Object.hasOwn(entranceFeature.properties, 'footprintIndex'), false);
+
   const appData = compileCanonicalAppData(documents);
   const playground = appData.entities.find(({entityId}) => entityId === 'way/1001');
   const hotel = appData.entities.find(({entityId}) => entityId === 'way/5001');

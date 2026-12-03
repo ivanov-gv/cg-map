@@ -103,13 +103,11 @@ export function canonicalDocuments() {
         labelPoint: [19.12, 42.02],
         iconPoint: [19.13, 42.03],
         'addr:housenumber': '12',
-        building_number: 'legacy-12',
         visibilityOverride: 4
       }, {'addr:streetEntityId': 'way/6003'}),
       feature('node/5003', 'entrance', {type: 'Point', coordinates: [19.12, 42.02]}, {
         entrance: 'main',
-        labelBearing: 180,
-        footprintIndex: 0
+        labelBearing: 180
       }, {buildingEntityId: 'way/5002'})
     ])],
     ['roads.geojson', collection([
