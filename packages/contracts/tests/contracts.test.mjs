@@ -1564,9 +1564,10 @@ test('version 6 preserves direct POI role facts on their source owner', () => {
   const roleNames = Object.keys(readJSON('poi-roles.schema.json').$defs.roleFacts.properties);
 
   assert.deepEqual(roleNames, ['amenity', 'shop', 'tourism', 'historic', 'craft', 'office', 'healthcare', 'man_made', 'leisure']);
-  for (const {name, schema: schemaFilename, entityId, geometry, properties} of cases.valid) {
+  for (const {name, schema: schemaFilename, entityId, geometry, lineage, properties} of cases.valid) {
     const schema = readJSON(schemaFilename);
     const feature = sourceFeature(entityId, geometries[geometry], properties);
+    if (lineage) Object.assign(feature.properties, lineage);
     const collectionProperties = schemaFilename === 'surface.schema.json'
       ? {coverageExtent: [17.8, 41.3, 21, 44.1]}
       : {};
@@ -1576,14 +1577,33 @@ test('version 6 preserves direct POI role facts on their source owner', () => {
     assert.equal(Object.hasOwn(properties, 'iconPoint'), false, `${name} must not require a fabricated position`);
   }
 
-  for (const {name, schema: schemaFilename, entityId, geometry, properties} of cases.invalid) {
+  for (const {name, schema: schemaFilename, entityId, geometry, lineage, properties} of cases.invalid) {
     const schema = readJSON(schemaFilename);
     const feature = sourceFeature(entityId, geometries[geometry], properties);
+    if (lineage) Object.assign(feature.properties, lineage);
     const collectionProperties = schemaFilename === 'surface.schema.json'
       ? {coverageExtent: [17.8, 41.3, 21, 44.1]}
       : {};
 
     assert.equal(validate(schema, sourceCollection([feature], collectionProperties)), false, name);
+  }
+
+  const pivaCase = cases.valid.find(({entityId}) => entityId === 'relation/11538700');
+  assert.ok(pivaCase);
+  const pivaProperties = {...pivaCase.properties, ...pivaCase.lineage};
+  const pivaFeature = sourceFeature(pivaCase.entityId, geometries[pivaCase.geometry], pivaProperties);
+  const pivaCollection = sourceCollection([pivaFeature], {coverageExtent: [17.8, 41.3, 21, 44.1]});
+  const invalidIdentifierValues = [
+    {name: 'waterbody Wikidata remains a string', property: 'wikidata', value: 123},
+    {name: 'waterbody Wikipedia remains a string', property: 'wikipedia', value: 123},
+    {name: 'waterbody Wikidata keeps its maximum length', property: 'wikidata', value: 'a'.repeat(65)},
+    {name: 'waterbody Wikipedia keeps its maximum length', property: 'wikipedia', value: 'a'.repeat(129)}
+  ];
+  for (const {name, property, value} of invalidIdentifierValues) {
+    const invalidCollection = structuredClone(pivaCollection);
+    invalidCollection.features[0].properties[property] = value;
+
+    assert.equal(validate(readJSON('surface.schema.json'), invalidCollection), false, name);
   }
 
   const version6Rules = version6LayerRules();
@@ -1602,6 +1622,17 @@ test('version 6 preserves direct POI role facts on their source owner', () => {
       assert.equal(roleRule.type, undefined, `${filename}.${roleName} uses the existing text property shape`);
     }
     assert.equal(Object.hasOwn(version6Rules[filename].properties, 'poiKind'), false, filename);
+  }
+  const waterbodyKinds = [
+    'lake', 'river', 'reservoir', 'pond', 'basin', 'water', 'stream', 'canal', 'ditch', 'drain'
+  ];
+  for (const [propertyName, maxLength] of [['wikidata', 64], ['wikipedia', 128]]) {
+    const identifierRule = version6Rules['surface.geojson'].properties[propertyName];
+    assert.deepEqual(identifierRule.allowedForKinds, waterbodyKinds, propertyName);
+    assert.equal(identifierRule.maxLength, maxLength, propertyName);
+  }
+  for (const propertyName of ['phone', 'website', 'email', 'opening_hours', 'wheelchair', 'level', 'cuisine']) {
+    assert.deepEqual(version6Rules['surface.geojson'].properties[propertyName].allowedForKinds, ['lake'], propertyName);
   }
   assert.deepEqual(version6Rules['places.geojson'].requiredAny, roleNames);
   assert.deepEqual(version6Rules['places.geojson'].properties.kind.enum, ['place']);
