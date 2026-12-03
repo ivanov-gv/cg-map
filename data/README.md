@@ -49,6 +49,64 @@ extracted OSM coordinates use six decimals. Preserved snapshots keep their publi
 Importer-added features receive a `local:<uuid>` identity and a content version. See the contract for the ID namespaces
 and the meaning of a content version.
 
+## Canonical artifact compiler (not adopted by the build)
+
+`tools/canonical-tile-layers.mjs` and `tools/canonical-app-data.mjs` expose the Data-owned projections for the final
+12-GeoJSON + 1-JSON model. They accept a caller-supplied `Map` keyed by those canonical filenames; they do not read
+`data/sources`, choose a legacy fallback, or change the current archive build. Callers must validate the documents
+against the owning contracts first. The shared input check only enforces the closed filename set and document envelope.
+
+`projectCanonicalTileLayers(documents)` returns one `FeatureCollection` per owner layer, plus `label_points`,
+`label_lines`, and `icon_points` made only from saved `labelPoint`, `labelLine`, and `iconPoint` values. It keeps owner
+geometry intact, preserves a stored `entityPart` on split tile features, and uses `entityId` as a property rather than a
+generated feature index. Label overlays retain selected owner text including `addr:housenumber` and authored
+`visibilityOverride`; icon overlays retain owner POI-role fields and the same visibility hint. Road names are joined
+only through `streetEntityId`; null graph records remain outside display layers.
+
+Shared POI-role scalars (`amenity`, `shop`, `tourism`, `historic`, `craft`, `office`, `healthcare`, `man_made`, and
+`leisure`) remain on owner tiles and catalog facts. A building's `leisure` value needs no saved `iconPoint`; no icon or
+duplicate geometry is inferred.
+
+`compileCanonicalTileLayers(documents, options)` returns `geojson-vt` indexes for those same layers; clipping,
+simplification and quantization happen in that index step.
+
+`compileCanonicalAppData(documents)` returns `{entities, transitRoutes}`. `entities` is sorted by `entityId` and
+contains one `{entityId, owner, kind?, facts, links, parts?}` record per owner ID. Shared facts and links are present
+once at the entity root. When one source entity has several geometry parts, `parts` is an object keyed by each decimal
+`entityPart` value; each value is `{facts, links}` containing only the fields that vary or are present on that part
+rather than on every part. For example, split road endpoints and rim heights remain in their corresponding part.
+Repeated IDs must use distinct nonnegative safe-integer `entityPart` values; missing or invalid keys, different owner
+documents or kinds, and conflicting geometry, facts or links for the same part are rejected. An identical repeat of a
+part is deduplicated. The serialized catalog contains no geometry, lineage or `entityPart` inside the part records.
+
+For example, one split road is represented as one owner record with its common class and street link at the root and its
+different endpoint links by part:
+
+```json
+{
+  "entityId": "way/6001",
+  "owner": "roads.geojson",
+  "kind": "residential",
+  "facts": {"pathClass": "city"},
+  "links": {"streetEntityId": "way/6003"},
+  "parts": {
+    "0": {"facts": {}, "links": {"startNode": "node/6100", "endNode": "node/6101"}},
+    "1": {"facts": {}, "links": {"startNode": "node/6101", "endNode": "node/6102"}}
+  }
+}
+```
+
+`transitRoutes` keeps `version` and these normalized fields only: lines (`entityId`, `number`, `name`, `network`,
+`colour`), directions (`entityId`, `lineEntityId`, `headsign`), variants (`entityId`, `directionEntityId`, `stops`), and
+timing profiles (`entityId`, `variantEntityId`, `offsets`). It omits lineage, timing provenance and retired endpoint
+municipality caches. POI roles remain as source fields on their owner: no `poiKind`, `natural=peak` summit alias,
+category, inferred icon point, default visibility level, or reverse stop-to-route list is added. Both compilers expect
+the caller to validate the canonical source schemas before passing the complete document map. The catalog retains an
+authored `visibilityOverride` on relevant POI owners; it does not calculate a default from category or visibility rules.
+
+These APIs are not wired into `tools/build-tiles.mjs` or the published archive. Source adoption and switching defaults
+are separate work after the canonical inputs and contracts are ready.
+
 ## Pending reviewed-data updates
 
 The pending-v6 tools operate on a separate staged bundle, never on `data/sources`. Run them from `data/` and pass the

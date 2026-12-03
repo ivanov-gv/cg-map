@@ -37,40 +37,11 @@
             },
             "entityPart": {"type": "integer", "minimum": 0},
             "name": {"type": "string", "maxLength": 128},
-            "osmTag": {
-              "enum": [
-                "disused:railway=rail",
-                "railway=halt",
-                "railway=platform",
-                "railway=rail",
-                "railway=station"
-              ]
-            },
             "gauge": {"type": "string", "maxLength": 128},
             "ref": {"type": "string", "maxLength": 128}
           },
           "allOf": [
-            {"$ref": "https://github.com/ivanov-gv/cg-map/contracts/entity-lineage/v2"},
-            {
-              "if": {"properties": {"kind": {"const": "disused_rail"}}, "required": ["kind"]},
-              "then": {"required": ["osmTag"]}
-            },
-            {
-              "if": {"properties": {"kind": {"const": "halt"}}, "required": ["kind"]},
-              "then": {"required": ["osmTag"]}
-            },
-            {
-              "if": {"properties": {"kind": {"const": "platform"}}, "required": ["kind"]},
-              "then": {"required": ["osmTag"]}
-            },
-            {
-              "if": {"properties": {"kind": {"const": "rail"}}, "required": ["kind"]},
-              "then": {"required": ["osmTag"]}
-            },
-            {
-              "if": {"properties": {"kind": {"const": "station"}}, "required": ["kind"]},
-              "then": {"required": ["osmTag"]}
-            }
+            {"$ref": "https://github.com/ivanov-gv/cg-map/contracts/entity-lineage/v2"}
           ],
           "unevaluatedProperties": false
         }
