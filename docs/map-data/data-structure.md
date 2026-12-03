@@ -1,11 +1,12 @@
 # Canonical map data structure
 
-This document describes the authoritative ownership, checks, and relationships of every canonical map file. It reflects
-the owner-approved canonical structure (2026-12-03) and aligns with the
+This document describes the owner-approved target ownership, checks, and relationships of every canonical map file. It
+reflects the canonical structure (2026-12-03) and aligns with the
 [Wiki Data - 1.Layers](https://github.com/ivanov-gv/cg-map/wiki/Data---1.Layers) revision `1dc3025`,
 [ADR 0049](../decisions/0049-data-stored-as-shown.md), and the
-[reviewed data model plan](../plans/reviewed-data-model.md). Current code and data may not yet implement the full target
-model; this document records the canonical target.
+[reviewed data model plan](../plans/reviewed-data-model.md). This is target guidance, not a claim that current sources,
+schemas, or pipeline implement the model. The current formats remain in place until the reviewed migration is complete;
+this document does not assert a future bundle/schema version or publication.
 
 ## Canonical map files (12 GeoJSON + 1 JSON)
 
@@ -46,7 +47,7 @@ in the per-file sections.
 
 #### `green-areas.geojson`
 
-- Geometry: shade containment/shared boundaries with its owner (`shadeOwnerEntityId`)
+- Geometry: shade containment/shared boundaries with its owner (`greenAreaEntityId`)
 - IDs/domain: shade ownership/cardinality
 - No blanket green-area non-overlap check
 - No water comparison checks
@@ -189,16 +190,16 @@ live in the same file").
 - `green-areas.geojson` has **no water comparison checks**. Green areas and water bodies are independent; overlap or
   adjacency is not validated across files.
 - `surface.geojson` owns waterbody names and area/line roles. Green areas do not own waterbody facts.
-- Shades in `green-areas.geojson` are stored as polygons linked to their green area (`shadeOwnerEntityId`). They have
+- Shades in `green-areas.geojson` are stored as polygons linked to their green area (`greenAreaEntityId`). They have
   containment/shared-boundary checks with their owner, and shade ownership/cardinality checks. There is **no blanket
   green-area non-overlap check** — distinct green areas may overlap; only shades are constrained relative to their
   owner.
 
-### Canyon without river
+### Canyon rims and optional river links
 
-`canyon-rims.geojson` owns independent rims with optional height/width/attributes. **No required river or river-based
-bank/orientation check exists**. A rim without a river is valid and not compared with a centreline. The "river on the
-right" orientation rule applies only when a river is explicitly linked.
+`canyon-rims.geojson` owns independent rims with optional height/width/attributes. A rim may have an optional
+`riverEntityId`, but the reference is resolved by ID only. No river-bank or orientation geometry is inferred or checked,
+whether or not a river is linked.
 
 ### Lineage and provenance
 
@@ -206,8 +207,8 @@ right" orientation rule applies only when a river is explicitly linked.
   parameters, Natural Earth, or local `local:<uuid>` with base `sha256:` version.
 - Editor changesets record author, reason, and both values in `data/sources/editor-corrections.json` (see
   [PROVENANCE.md](../../data/PROVENANCE.md)).
-- Upstream refresh replays corrections via `make -C data reapply-corrections` (current) or the pending-bundle workflow
-  (pending-v6, Data #638).
+- Upstream refresh replays corrections via `make -C data reapply-corrections` (current) or the planned pending-bundle
+  workflow (Data #638).
 - Provenance hashes (`places_facts_sha256`, footprint SHA-256, layer checksums, lifecycle counts) are stored in
   `data/sources/provenance.json` and `data/artifacts/release.json`.
 - Source memberships are validated per file; lineage is not used for cross-file geometry inference.
@@ -216,57 +217,66 @@ right" orientation rule applies only when a river is explicitly linked.
 
 - **Placements are stored**: Label points, label lines, icon points, entrance positions — stored values the owner can
   move. Never computed by the build.
-- **No cached comparison results**: Contour crossing checks, summit/contour relations, height mismatches — validated at
-  release, not stored as cached booleans. The per-summit `heightCheck` (`missing`/`mismatch`/`ok`) is a domain fact
-  stored on the feature; the full mismatch list lives in the build report (`.build/relief-report.json`), not in the
-  canonical sources.
-- **No derived geometry caches**: Ridge/slope derivation, road-buffer geometry, derived ocean polygon, inferred
-  restriction/junction geometry — retired. If it must be shown, it is stored; if it is styling, it is in map-core style
-  rules.
+- **No cached comparison results**: Contour crossings, summit/contour relations, and summit-height comparisons are
+  validation results, not canonical facts. In the target, validation details (including the full mismatch list) belong
+  in reports outside canonical sources. The current legacy relief source still has per-summit `heightCheck` values;
+  these are not target feature properties.
+- **No derived geometry caches**: Terrain-generated ridge/slope geometry, road-buffer bridge geometry, current
+  tile-build ocean polygons, and inferred restriction/junction geometry do not belong in target canonical files. Styling
+  belongs in map-core style rules.
 
-### Acquisition from upstream vs derivatives of current map
+### Acquisition boundary and legacy implementation
 
-| Source                   | Acquired from upstream                                                       | Derived from current map                                                   |
-| ------------------------ | ---------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
-| OSM (geometry, tags)     | `data/tools/extract-osm.py` with reviewed PBF                                | —                                                                          |
-| ePodgorica (transit)     | `data/tools/enrich_stops.py`, `build_transit_routes.py`                      | —                                                                          |
-| Copernicus DEM           | `make -C data build-relief` (contours, summits, slopes, ridges, canyon rims) | —                                                                          |
-| Natural Earth            | Context country outlines (preserved input)                                   | —                                                                          |
-| Local editor changes     | `make -C data apply-changeset`                                               | —                                                                          |
-| Building labels          | `data/tools/build-building-labels.py` (from OSM PBF)                         | —                                                                          |
-| Place visibility levels  | `data/tools/apply-place-visibility.mjs` (policy applied to places)           | —                                                                          |
-| Bridge outlines (traced) | `data/tools/seed_bridge_outlines.py` (seeded once from OSM + roads)          | —                                                                          |
-| Green area labels        | —                                                                            | Derived at tile build (`data/tools/green-area-labels.mjs`)                 |
-| Roads `inGreenArea`      | —                                                                            | Derived at tile build (`data/tools/green-areas.mjs`)                       |
-| Derived ocean polygon    | —                                                                            | Computed at tile build from land outline + OSM coastline                   |
-| Ridge/slope (retired)    | —                                                                            | Was derived; now shades in `green-areas.geojson`, ridges/rims in own files |
+The following tools and derivations describe legacy implementation only; they are not target rules. The target stores
+canonical facts with their owning objects and does not create map geometry or classifications by joining independent
+files at tile-build time.
 
-**Rule**: Derived values that must be shown or validated are seeded once into canonical files (bridge outlines, shades,
-rims). Transient tile-build derivations (green area labels, `inGreenArea`, ocean polygon) are not in canonical sources
-and are recomputed at every build.
+- **OSM extraction (legacy):** `data/tools/extract-osm.py` extracts geometry and tags from reviewed PBF. **Target:**
+  Acquire upstream source geometry and attributes with their lineage; do not derive canonical facts from other current
+  map files.
+- **Transit enrichment (legacy):** `data/tools/enrich_stops.py` and `build_transit_routes.py` enrich transit data.
+  **Target:** Keep canonical stops and transit records; cross-file relationships are ID references, not copied stop
+  facts or geometry checks.
+- **Relief build (legacy):** `make -C data build-relief` creates contours, summits, and terrain-derived geometry.
+  **Target:** Genuine upstream relief data may be acquired; terrain-generated ridge and slope geometry is not canonical
+  target data.
+- **Building labels (legacy):** `data/tools/build-building-labels.py` generates labels from OSM PBF. **Target:** Store
+  label points, label lines, icon points, and entrance positions as owner-controlled placements; do not generate fresh
+  label geometry at tile build.
+- **Bridge outlines (legacy):** `data/tools/seed_bridge_outlines.py` seeded outlines once from OSM geometry and roads.
+  **Target:** Include only actually mapped/source-provided or authored deck geometry. Road-buffer bridge geometry is not
+  allowed, including as a one-time seed.
+- **Green-area labels (legacy):** `data/tools/green-area-labels.mjs` derives labels at tile build. **Target:** Store
+  owner placements; do not generate label geometry at tile build.
+- **Road classification (legacy):** `data/tools/green-areas.mjs` derives `inGreenArea` at tile build. **Target:** Do not
+  derive `inGreenArea` by classifying roads against green areas across independent files.
+- **Ocean polygon (legacy):** Tile build derives it from a land outline and OSM coastline. **Target:** Derive physical
+  dryland only from raw upstream coastline at the acquisition boundary, never from current administrative or land
+  geometry or at tile build.
+- **Ridge and slope geometry (legacy):** The pipeline derives them from terrain. **Target:** Terrain-generated
+  ridge/slope geometry is not canonical target data; retain genuine relief source data as acquired from upstream.
 
 ### Migration and release boundaries
 
-- **Released schemas/pins are immutable**: Published `@ivanov-gv/map-data`, `@ivanov-gv/map-contracts`,
-  `@ivanov-gv/map-core` versions never change. Consumers pin exact versions.
-- **Unreleased bundle (bundle6) is editable**: The canonical 13-file structure (`editor-bundle.schema.json` version 2)
-  is the target for the pending-v6 work (Data #638, Contracts #637). Current released data uses the legacy 8/14-file
-  structure.
-- **Migration path**:
-  1. Pending-v6 tools validate, apply, and replay corrections on a separate pending bundle (`data/tools/pending/`); they
-     do not change `data/sources`.
-  2. Owner reviews the pending bundle against the canonical structure above.
-  3. On approval, the pending bundle replaces `data/sources` in a single reviewed change, `make -C data build-data`
-     regenerates the archive, and a new `@ivanov-gv/map-data` release is published.
-  4. Consumers bump their pins in separate reviewed changes.
+- **Current status**: The target above is not implemented end to end in current sources, schemas, or pipeline. Existing
+  published formats and consumer pins remain unchanged; no exact future bundle/schema version or release is claimed
+  here.
+- **Released interfaces**: Published schema and package versions are immutable. Consumers adopt a new format only after
+  producer and consumer validation and a separately reviewed release.
+- **Migration path (planned)**:
+  1. Define and validate the exact schemas and fixtures for the target before source adoption.
+  2. Migrate current sources to the target in a reviewed change and verify them against those schemas and rules.
+  3. Publish a data package only after validation; consumers update their pins in separate reviewed changes.
 - **No adapter sidecars, override fields, cached derived facts, or fake empty data** preserve old shape. The canonical
   structure replaces the legacy structure directly.
 - **Legacy geometry identity**: OSM IDs are preserved where available; `local:<uuid>` for editor-created objects. Legacy
   geometry without reliable upstream identity is documented in provenance, not forced into a false identity.
 
-## Retired files (folded into canonical owners)
+## Legacy file mapping in the target
 
-| Retired file                                             | Folded into                                       | Notes                                                                                          |
+This mapping describes the target ownership of legacy file responsibilities; it does not mean the migration is complete.
+
+| Legacy file                                              | Target owner                                      | Notes                                                                                          |
 | -------------------------------------------------------- | ------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
 | `border-edges.geojson`                                   | `administrative.geojson`                          | Shared municipality edges stored as polygon boundaries; topology check keeps them equal.       |
 | `context-countries.geojson`                              | `administrative.geojson`                          | Country polygon owned there; context copy removed.                                             |

@@ -30,3 +30,7 @@ acceptance project #640; it is history only, not a status tracker.
   `docs/map-data/README.md` to link the new document. Reference names aligned with Contracts: `addr:streetEntityId` →
   kind `street`, `buildingEntityId` for POI host link, `riverEntityId` for optional rim link. No `hostEntityId`,
   `waterbodyEntityId`, or `summits` file invented. (#639)
+- 2026-12-03: Lead cross-check corrected the target page's height-check ownership, shade-owner field name, optional
+  river-link semantics, legacy derivation guidance, and current-versus-target release status. Legacy tools are now
+  explicitly context only; the target is not presented as implemented or assigned an unsupported bundle/schema version
+  or publication. (#639)
