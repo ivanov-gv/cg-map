@@ -25,8 +25,10 @@
             "sourceEntityVersion": 1
           }
         ],
-        "kind": "attraction",
+        "kind": "place",
         "name": "Old town fortress",
+        "tourism": "attraction",
+        "historic": "castle",
         "buildingEntityId": "way/702",
         "addr:streetEntityId": "way/703"
       }
@@ -65,8 +67,9 @@
             "sourceEntityVersion": 1
           }
         ],
-        "kind": "place_of_worship",
-        "name": "Church grounds"
+        "kind": "place",
+        "name": "Church grounds",
+        "amenity": "place_of_worship"
       }
     }
   ]

@@ -3717,158 +3717,52 @@
                 "drain"
               ]
             },
-            "poiKind": {
+            "amenity": {
+              "maxLength": 64,
               "allowedForKinds": [
                 "lake"
-              ],
-              "requiredWithAnyForKinds": {
-                "kinds": [
-                  "lake"
-                ],
-                "any": [
-                  "iconPoint",
-                  "name:sr-Latn",
-                  "phone",
-                  "website",
-                  "email",
-                  "opening_hours",
-                  "wheelchair",
-                  "cuisine",
-                  "wikidata",
-                  "wikipedia",
-                  "level"
-                ]
-              },
-              "enum": [
-                "agrarian",
-                "alcohol",
-                "archaeological_site",
-                "art",
-                "artwork",
-                "atm",
-                "attraction",
-                "baby_goods",
-                "bag",
-                "bakery",
-                "bank",
-                "bar",
-                "bathroom_furnishing",
-                "beauty",
-                "bed",
-                "beverages",
-                "bicycle",
-                "bookmaker",
-                "books",
-                "boutique",
-                "butcher",
-                "cafe",
-                "camp_site",
-                "car",
-                "car_parts",
-                "car_repair",
-                "castle",
-                "chemist",
-                "chocolate",
-                "city_gate",
-                "clinic",
-                "clothes",
-                "coffee",
-                "computer",
-                "confectionery",
-                "convenience",
-                "copyshop",
-                "cosmetics",
-                "craft",
-                "curtain",
-                "deli",
-                "department_store",
-                "doityourself",
-                "drinking_water",
-                "electronics",
-                "estate_agent",
-                "farm",
-                "fast_food",
-                "fishing",
-                "florist",
-                "food",
-                "fort",
-                "fountain",
-                "frozen_food",
-                "fuel",
-                "funeral_directors",
-                "furniture",
-                "gallery",
-                "garden_centre",
-                "gift",
-                "grave_yard",
-                "grocery",
-                "guest_house",
-                "hairdresser",
-                "hardware",
-                "health_food",
-                "hifi",
-                "hospital",
-                "hostel",
-                "hotel",
-                "houseware",
-                "ice_cream",
-                "interior_decoration",
-                "jewelry",
-                "kiosk",
-                "laundry",
-                "leather",
-                "lighthouse",
-                "mall",
-                "massage",
-                "medical_supply",
-                "memorial",
-                "mobile_phone",
-                "monastery",
-                "monument",
-                "motorcycle",
-                "museum",
-                "music",
-                "music_school",
-                "musical_instrument",
-                "nutrition_supplements",
-                "optician",
-                "outdoor",
-                "paint",
-                "pastry",
-                "perfumery",
-                "pet",
-                "pet_grooming",
-                "pharmacy",
-                "photo",
-                "place_of_worship",
-                "post_office",
-                "pub",
-                "radiotechnics",
-                "restaurant",
-                "ruins",
-                "seafood",
-                "second_hand",
-                "security",
-                "sewing",
-                "shoes",
-                "sports",
-                "stationery",
-                "supermarket",
-                "tailor",
-                "telecommunication",
-                "theatre",
-                "ticket",
-                "tobacco",
-                "tower",
-                "toys",
-                "trade",
-                "travel_agency",
-                "truck_repair",
-                "tyres",
-                "viewpoint",
-                "wholesale",
-                "wine",
-                "yes"
+              ]
+            },
+            "shop": {
+              "maxLength": 64,
+              "allowedForKinds": [
+                "lake"
+              ]
+            },
+            "tourism": {
+              "maxLength": 64,
+              "allowedForKinds": [
+                "lake"
+              ]
+            },
+            "historic": {
+              "maxLength": 64,
+              "allowedForKinds": [
+                "lake"
+              ]
+            },
+            "craft": {
+              "maxLength": 64,
+              "allowedForKinds": [
+                "lake"
+              ]
+            },
+            "office": {
+              "maxLength": 64,
+              "allowedForKinds": [
+                "lake"
+              ]
+            },
+            "healthcare": {
+              "maxLength": 64,
+              "allowedForKinds": [
+                "lake"
+              ]
+            },
+            "man_made": {
+              "maxLength": 64,
+              "allowedForKinds": [
+                "lake"
               ]
             },
             "name": {
@@ -3901,15 +3795,7 @@
               "type": "position",
               "allowedForKinds": [
                 "lake"
-              ],
-              "requiredWithAnyForKinds": {
-                "kinds": [
-                  "lake"
-                ],
-                "any": [
-                  "poiKind"
-                ]
-              }
+              ]
             },
             "name:sr-Latn": {
               "maxLength": 120
@@ -3937,16 +3823,28 @@
               ]
             },
             "phone": {
-              "maxLength": 64
+              "maxLength": 64,
+              "allowedForKinds": [
+                "lake"
+              ]
             },
             "website": {
-              "maxLength": 512
+              "maxLength": 512,
+              "allowedForKinds": [
+                "lake"
+              ]
             },
             "email": {
-              "maxLength": 128
+              "maxLength": 128,
+              "allowedForKinds": [
+                "lake"
+              ]
             },
             "opening_hours": {
-              "maxLength": 256
+              "maxLength": 256,
+              "allowedForKinds": [
+                "lake"
+              ]
             },
             "wheelchair": {
               "enum": [
@@ -3954,19 +3852,34 @@
                 "limited",
                 "no",
                 "designated"
+              ],
+              "allowedForKinds": [
+                "lake"
               ]
             },
             "level": {
-              "maxLength": 16
+              "maxLength": 16,
+              "allowedForKinds": [
+                "lake"
+              ]
             },
             "cuisine": {
-              "maxLength": 128
+              "maxLength": 128,
+              "allowedForKinds": [
+                "lake"
+              ]
             },
             "wikidata": {
-              "maxLength": 64
+              "maxLength": 64,
+              "allowedForKinds": [
+                "lake"
+              ]
             },
             "wikipedia": {
-              "maxLength": 128
+              "maxLength": 128,
+              "allowedForKinds": [
+                "lake"
+              ]
             },
             "visibilityOverride": {
               "type": "integer",
@@ -4104,138 +4017,8 @@
                 "protected-area"
               ]
             },
-            "poiKind": {
-              "enum": [
-                "agrarian",
-                "alcohol",
-                "archaeological_site",
-                "art",
-                "artwork",
-                "atm",
-                "attraction",
-                "baby_goods",
-                "bag",
-                "bakery",
-                "bank",
-                "bar",
-                "bathroom_furnishing",
-                "beauty",
-                "bed",
-                "beverages",
-                "bicycle",
-                "bookmaker",
-                "books",
-                "boutique",
-                "butcher",
-                "cafe",
-                "camp_site",
-                "car",
-                "car_parts",
-                "car_repair",
-                "castle",
-                "chemist",
-                "chocolate",
-                "city_gate",
-                "clinic",
-                "clothes",
-                "coffee",
-                "computer",
-                "confectionery",
-                "convenience",
-                "copyshop",
-                "cosmetics",
-                "craft",
-                "curtain",
-                "deli",
-                "department_store",
-                "doityourself",
-                "drinking_water",
-                "electronics",
-                "estate_agent",
-                "farm",
-                "fast_food",
-                "fishing",
-                "florist",
-                "food",
-                "fort",
-                "fountain",
-                "frozen_food",
-                "fuel",
-                "funeral_directors",
-                "furniture",
-                "gallery",
-                "garden_centre",
-                "gift",
-                "grave_yard",
-                "grocery",
-                "guest_house",
-                "hairdresser",
-                "hardware",
-                "health_food",
-                "hifi",
-                "hospital",
-                "hostel",
-                "hotel",
-                "houseware",
-                "ice_cream",
-                "interior_decoration",
-                "jewelry",
-                "kiosk",
-                "laundry",
-                "leather",
-                "lighthouse",
-                "mall",
-                "massage",
-                "medical_supply",
-                "memorial",
-                "mobile_phone",
-                "monastery",
-                "monument",
-                "motorcycle",
-                "museum",
-                "music",
-                "music_school",
-                "musical_instrument",
-                "nutrition_supplements",
-                "optician",
-                "outdoor",
-                "paint",
-                "pastry",
-                "perfumery",
-                "pet",
-                "pet_grooming",
-                "pharmacy",
-                "photo",
-                "place_of_worship",
-                "post_office",
-                "pub",
-                "radiotechnics",
-                "restaurant",
-                "ruins",
-                "seafood",
-                "second_hand",
-                "security",
-                "sewing",
-                "shoes",
-                "sports",
-                "stationery",
-                "supermarket",
-                "tailor",
-                "telecommunication",
-                "theatre",
-                "ticket",
-                "tobacco",
-                "tower",
-                "toys",
-                "trade",
-                "travel_agency",
-                "truck_repair",
-                "tyres",
-                "viewpoint",
-                "wholesale",
-                "wine",
-                "yes"
-              ],
+            "amenity": {
+              "maxLength": 64,
               "allowedForKinds": [
                 "park",
                 "garden",
@@ -4247,33 +4030,112 @@
                 "cemetery",
                 "playground",
                 "protected-area"
-              ],
-              "requiredWithAnyForKinds": {
-                "kinds": [
-                  "park",
-                  "garden",
-                  "woods",
-                  "meadow",
-                  "grass",
-                  "scrub",
-                  "sports",
-                  "cemetery",
-                  "playground",
-                  "protected-area"
-                ],
-                "any": [
-                  "iconPoint",
-                  "phone",
-                  "website",
-                  "email",
-                  "opening_hours",
-                  "wheelchair",
-                  "level",
-                  "cuisine",
-                  "wikidata",
-                  "wikipedia"
-                ]
-              }
+              ]
+            },
+            "shop": {
+              "maxLength": 64,
+              "allowedForKinds": [
+                "park",
+                "garden",
+                "woods",
+                "meadow",
+                "grass",
+                "scrub",
+                "sports",
+                "cemetery",
+                "playground",
+                "protected-area"
+              ]
+            },
+            "tourism": {
+              "maxLength": 64,
+              "allowedForKinds": [
+                "park",
+                "garden",
+                "woods",
+                "meadow",
+                "grass",
+                "scrub",
+                "sports",
+                "cemetery",
+                "playground",
+                "protected-area"
+              ]
+            },
+            "historic": {
+              "maxLength": 64,
+              "allowedForKinds": [
+                "park",
+                "garden",
+                "woods",
+                "meadow",
+                "grass",
+                "scrub",
+                "sports",
+                "cemetery",
+                "playground",
+                "protected-area"
+              ]
+            },
+            "craft": {
+              "maxLength": 64,
+              "allowedForKinds": [
+                "park",
+                "garden",
+                "woods",
+                "meadow",
+                "grass",
+                "scrub",
+                "sports",
+                "cemetery",
+                "playground",
+                "protected-area"
+              ]
+            },
+            "office": {
+              "maxLength": 64,
+              "allowedForKinds": [
+                "park",
+                "garden",
+                "woods",
+                "meadow",
+                "grass",
+                "scrub",
+                "sports",
+                "cemetery",
+                "playground",
+                "protected-area"
+              ]
+            },
+            "healthcare": {
+              "maxLength": 64,
+              "allowedForKinds": [
+                "park",
+                "garden",
+                "woods",
+                "meadow",
+                "grass",
+                "scrub",
+                "sports",
+                "cemetery",
+                "playground",
+                "protected-area"
+              ]
+            },
+            "man_made": {
+              "maxLength": 64,
+              "allowedForKinds": [
+                "park",
+                "garden",
+                "woods",
+                "meadow",
+                "grass",
+                "scrub",
+                "sports",
+                "cemetery",
+                "playground",
+                "protected-area"
+              ]
             },
             "iconPoint": {
               "type": "position",
@@ -4555,158 +4417,52 @@
                 "entrance"
               ]
             },
-            "poiKind": {
+            "amenity": {
+              "maxLength": 64,
               "allowedForKinds": [
                 "building"
-              ],
-              "requiredWithAnyForKinds": {
-                "kinds": [
-                  "building"
-                ],
-                "any": [
-                  "iconPoint",
-                  "name:sr-Latn",
-                  "phone",
-                  "website",
-                  "email",
-                  "opening_hours",
-                  "wheelchair",
-                  "cuisine",
-                  "wikidata",
-                  "wikipedia",
-                  "level"
-                ]
-              },
-              "enum": [
-                "agrarian",
-                "alcohol",
-                "archaeological_site",
-                "art",
-                "artwork",
-                "atm",
-                "attraction",
-                "baby_goods",
-                "bag",
-                "bakery",
-                "bank",
-                "bar",
-                "bathroom_furnishing",
-                "beauty",
-                "bed",
-                "beverages",
-                "bicycle",
-                "bookmaker",
-                "books",
-                "boutique",
-                "butcher",
-                "cafe",
-                "camp_site",
-                "car",
-                "car_parts",
-                "car_repair",
-                "castle",
-                "chemist",
-                "chocolate",
-                "city_gate",
-                "clinic",
-                "clothes",
-                "coffee",
-                "computer",
-                "confectionery",
-                "convenience",
-                "copyshop",
-                "cosmetics",
-                "craft",
-                "curtain",
-                "deli",
-                "department_store",
-                "doityourself",
-                "drinking_water",
-                "electronics",
-                "estate_agent",
-                "farm",
-                "fast_food",
-                "fishing",
-                "florist",
-                "food",
-                "fort",
-                "fountain",
-                "frozen_food",
-                "fuel",
-                "funeral_directors",
-                "furniture",
-                "gallery",
-                "garden_centre",
-                "gift",
-                "grave_yard",
-                "grocery",
-                "guest_house",
-                "hairdresser",
-                "hardware",
-                "health_food",
-                "hifi",
-                "hospital",
-                "hostel",
-                "hotel",
-                "houseware",
-                "ice_cream",
-                "interior_decoration",
-                "jewelry",
-                "kiosk",
-                "laundry",
-                "leather",
-                "lighthouse",
-                "mall",
-                "massage",
-                "medical_supply",
-                "memorial",
-                "mobile_phone",
-                "monastery",
-                "monument",
-                "motorcycle",
-                "museum",
-                "music",
-                "music_school",
-                "musical_instrument",
-                "nutrition_supplements",
-                "optician",
-                "outdoor",
-                "paint",
-                "pastry",
-                "perfumery",
-                "pet",
-                "pet_grooming",
-                "pharmacy",
-                "photo",
-                "place_of_worship",
-                "post_office",
-                "pub",
-                "radiotechnics",
-                "restaurant",
-                "ruins",
-                "seafood",
-                "second_hand",
-                "security",
-                "sewing",
-                "shoes",
-                "sports",
-                "stationery",
-                "supermarket",
-                "tailor",
-                "telecommunication",
-                "theatre",
-                "ticket",
-                "tobacco",
-                "tower",
-                "toys",
-                "trade",
-                "travel_agency",
-                "truck_repair",
-                "tyres",
-                "viewpoint",
-                "wholesale",
-                "wine",
-                "yes"
+              ]
+            },
+            "shop": {
+              "maxLength": 64,
+              "allowedForKinds": [
+                "building"
+              ]
+            },
+            "tourism": {
+              "maxLength": 64,
+              "allowedForKinds": [
+                "building"
+              ]
+            },
+            "historic": {
+              "maxLength": 64,
+              "allowedForKinds": [
+                "building"
+              ]
+            },
+            "craft": {
+              "maxLength": 64,
+              "allowedForKinds": [
+                "building"
+              ]
+            },
+            "office": {
+              "maxLength": 64,
+              "allowedForKinds": [
+                "building"
+              ]
+            },
+            "healthcare": {
+              "maxLength": 64,
+              "allowedForKinds": [
+                "building"
+              ]
+            },
+            "man_made": {
+              "maxLength": 64,
+              "allowedForKinds": [
+                "building"
               ]
             },
             "building": {
@@ -4865,15 +4621,7 @@
               "type": "position",
               "allowedForKinds": [
                 "building"
-              ],
-              "requiredWithAnyForKinds": {
-                "kinds": [
-                  "building"
-                ],
-                "any": [
-                  "poiKind"
-                ]
-              }
+              ]
             },
             "name:en": {
               "maxLength": 120
@@ -4882,16 +4630,28 @@
               "maxLength": 120
             },
             "phone": {
-              "maxLength": 64
+              "maxLength": 64,
+              "allowedForKinds": [
+                "building"
+              ]
             },
             "website": {
-              "maxLength": 512
+              "maxLength": 512,
+              "allowedForKinds": [
+                "building"
+              ]
             },
             "email": {
-              "maxLength": 128
+              "maxLength": 128,
+              "allowedForKinds": [
+                "building"
+              ]
             },
             "opening_hours": {
-              "maxLength": 256
+              "maxLength": 256,
+              "allowedForKinds": [
+                "building"
+              ]
             },
             "wheelchair": {
               "enum": [
@@ -4902,13 +4662,22 @@
               ]
             },
             "cuisine": {
-              "maxLength": 128
+              "maxLength": 128,
+              "allowedForKinds": [
+                "building"
+              ]
             },
             "wikidata": {
-              "maxLength": 64
+              "maxLength": 64,
+              "allowedForKinds": [
+                "building"
+              ]
             },
             "wikipedia": {
-              "maxLength": 128
+              "maxLength": 128,
+              "allowedForKinds": [
+                "building"
+              ]
             },
             "visibilityOverride": {
               "type": "integer",
@@ -4972,6 +4741,18 @@
                 "courtyard",
                 "passage",
                 "parking"
+              ]
+            }
+          },
+          "geometriesForKinds": {
+            "building": {
+              "area": [
+                "Polygon"
+              ]
+            },
+            "entrance": {
+              "point": [
+                "Point"
               ]
             }
           }
@@ -5307,7 +5088,28 @@
                 "none": [
                   "street"
                 ]
-              }
+              },
+              "allowedForKinds": [
+                "motorway",
+                "motorway_link",
+                "trunk",
+                "trunk_link",
+                "primary",
+                "primary_link",
+                "secondary",
+                "secondary_link",
+                "tertiary",
+                "unclassified",
+                "residential",
+                "living_street",
+                "service",
+                "pedestrian",
+                "footway",
+                "path",
+                "track",
+                "cycleway",
+                "steps"
+              ]
             },
             "level": {
               "type": "integer",
@@ -5435,15 +5237,9 @@
             "viaNodes": {
               "type": "identifiers",
               "pattern": "^(?![\\s\\S]*[\\r\\n])(?:(node|way|relation)/[1-9][0-9]*|ne:[A-Za-z0-9_-]+|epodgorica:[A-Za-z0-9_-]+|derived:[a-z][a-z0-9_-]*|(local|cg-map-id):[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$",
-              "reference": "roads.geojson",
               "allowedForKinds": [
                 "restriction"
-              ],
-              "referenceKinds": {
-                "point": [
-                  "junction"
-                ]
-              }
+              ]
             },
             "viaWays": {
               "type": "identifiers",
@@ -5477,12 +5273,16 @@
               }
             },
             "startNode": {
-              "pattern": "^(?![\\s\\S]*[\\r\\n])(?:(node|way|relation)/[1-9][0-9]*|ne:[A-Za-z0-9_-]+|epodgorica:[A-Za-z0-9_-]+|derived:[a-z][a-z0-9_-]*|(local|cg-map-id):[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$",
-              "reference": "roads.geojson"
+              "pattern": "^(?![\\s\\S]*[\\r\\n])(?:(node|way|relation)/[1-9][0-9]*|ne:[A-Za-z0-9_-]+|epodgorica:[A-Za-z0-9_-]+|derived:[a-z][a-z0-9_-]*|(local|cg-map-id):[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$"
             },
             "endNode": {
-              "pattern": "^(?![\\s\\S]*[\\r\\n])(?:(node|way|relation)/[1-9][0-9]*|ne:[A-Za-z0-9_-]+|epodgorica:[A-Za-z0-9_-]+|derived:[a-z][a-z0-9_-]*|(local|cg-map-id):[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$",
-              "reference": "roads.geojson"
+              "pattern": "^(?![\\s\\S]*[\\r\\n])(?:(node|way|relation)/[1-9][0-9]*|ne:[A-Za-z0-9_-]+|epodgorica:[A-Za-z0-9_-]+|derived:[a-z][a-z0-9_-]*|(local|cg-map-id):[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$"
+            },
+            "entrance": {
+              "maxLength": 64,
+              "allowedForKinds": [
+                "junction"
+              ]
             },
             "parking:lane:left": {
               "enum": [
@@ -5659,158 +5459,52 @@
                 "summit"
               ]
             },
-            "poiKind": {
+            "amenity": {
+              "maxLength": 64,
               "allowedForKinds": [
                 "summit"
-              ],
-              "requiredWithAnyForKinds": {
-                "kinds": [
-                  "summit"
-                ],
-                "any": [
-                  "iconPoint",
-                  "name:sr-Latn",
-                  "phone",
-                  "website",
-                  "email",
-                  "opening_hours",
-                  "wheelchair",
-                  "cuisine",
-                  "wikidata",
-                  "wikipedia",
-                  "level"
-                ]
-              },
-              "enum": [
-                "agrarian",
-                "alcohol",
-                "archaeological_site",
-                "art",
-                "artwork",
-                "atm",
-                "attraction",
-                "baby_goods",
-                "bag",
-                "bakery",
-                "bank",
-                "bar",
-                "bathroom_furnishing",
-                "beauty",
-                "bed",
-                "beverages",
-                "bicycle",
-                "bookmaker",
-                "books",
-                "boutique",
-                "butcher",
-                "cafe",
-                "camp_site",
-                "car",
-                "car_parts",
-                "car_repair",
-                "castle",
-                "chemist",
-                "chocolate",
-                "city_gate",
-                "clinic",
-                "clothes",
-                "coffee",
-                "computer",
-                "confectionery",
-                "convenience",
-                "copyshop",
-                "cosmetics",
-                "craft",
-                "curtain",
-                "deli",
-                "department_store",
-                "doityourself",
-                "drinking_water",
-                "electronics",
-                "estate_agent",
-                "farm",
-                "fast_food",
-                "fishing",
-                "florist",
-                "food",
-                "fort",
-                "fountain",
-                "frozen_food",
-                "fuel",
-                "funeral_directors",
-                "furniture",
-                "gallery",
-                "garden_centre",
-                "gift",
-                "grave_yard",
-                "grocery",
-                "guest_house",
-                "hairdresser",
-                "hardware",
-                "health_food",
-                "hifi",
-                "hospital",
-                "hostel",
-                "hotel",
-                "houseware",
-                "ice_cream",
-                "interior_decoration",
-                "jewelry",
-                "kiosk",
-                "laundry",
-                "leather",
-                "lighthouse",
-                "mall",
-                "massage",
-                "medical_supply",
-                "memorial",
-                "mobile_phone",
-                "monastery",
-                "monument",
-                "motorcycle",
-                "museum",
-                "music",
-                "music_school",
-                "musical_instrument",
-                "nutrition_supplements",
-                "optician",
-                "outdoor",
-                "paint",
-                "pastry",
-                "perfumery",
-                "pet",
-                "pet_grooming",
-                "pharmacy",
-                "photo",
-                "place_of_worship",
-                "post_office",
-                "pub",
-                "radiotechnics",
-                "restaurant",
-                "ruins",
-                "seafood",
-                "second_hand",
-                "security",
-                "sewing",
-                "shoes",
-                "sports",
-                "stationery",
-                "supermarket",
-                "tailor",
-                "telecommunication",
-                "theatre",
-                "ticket",
-                "tobacco",
-                "tower",
-                "toys",
-                "trade",
-                "travel_agency",
-                "truck_repair",
-                "tyres",
-                "viewpoint",
-                "wholesale",
-                "wine",
-                "yes"
+              ]
+            },
+            "shop": {
+              "maxLength": 64,
+              "allowedForKinds": [
+                "summit"
+              ]
+            },
+            "tourism": {
+              "maxLength": 64,
+              "allowedForKinds": [
+                "summit"
+              ]
+            },
+            "historic": {
+              "maxLength": 64,
+              "allowedForKinds": [
+                "summit"
+              ]
+            },
+            "craft": {
+              "maxLength": 64,
+              "allowedForKinds": [
+                "summit"
+              ]
+            },
+            "office": {
+              "maxLength": 64,
+              "allowedForKinds": [
+                "summit"
+              ]
+            },
+            "healthcare": {
+              "maxLength": 64,
+              "allowedForKinds": [
+                "summit"
+              ]
+            },
+            "man_made": {
+              "maxLength": 64,
+              "allowedForKinds": [
+                "summit"
               ]
             },
             "elevation": {
@@ -5858,15 +5552,7 @@
               "type": "position",
               "allowedForKinds": [
                 "summit"
-              ],
-              "requiredWithAnyForKinds": {
-                "kinds": [
-                  "summit"
-                ],
-                "any": [
-                  "poiKind"
-                ]
-              }
+              ]
             },
             "addr:streetEntityId": {
               "pattern": "^(?![\\s\\S]*[\\r\\n])(?:(node|way|relation)/[1-9][0-9]*|ne:[A-Za-z0-9_-]+|epodgorica:[A-Za-z0-9_-]+|derived:[a-z][a-z0-9_-]*|(local|cg-map-id):[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$",
@@ -5891,16 +5577,28 @@
               ]
             },
             "phone": {
-              "maxLength": 64
+              "maxLength": 64,
+              "allowedForKinds": [
+                "summit"
+              ]
             },
             "website": {
-              "maxLength": 512
+              "maxLength": 512,
+              "allowedForKinds": [
+                "summit"
+              ]
             },
             "email": {
-              "maxLength": 128
+              "maxLength": 128,
+              "allowedForKinds": [
+                "summit"
+              ]
             },
             "opening_hours": {
-              "maxLength": 256
+              "maxLength": 256,
+              "allowedForKinds": [
+                "summit"
+              ]
             },
             "wheelchair": {
               "enum": [
@@ -5908,24 +5606,51 @@
                 "limited",
                 "no",
                 "designated"
+              ],
+              "allowedForKinds": [
+                "summit"
               ]
             },
             "level": {
-              "maxLength": 16
+              "maxLength": 16,
+              "allowedForKinds": [
+                "summit"
+              ]
             },
             "cuisine": {
-              "maxLength": 128
+              "maxLength": 128,
+              "allowedForKinds": [
+                "summit"
+              ]
             },
             "wikidata": {
-              "maxLength": 64
+              "maxLength": 64,
+              "allowedForKinds": [
+                "summit"
+              ]
             },
             "wikipedia": {
-              "maxLength": 128
+              "maxLength": 128,
+              "allowedForKinds": [
+                "summit"
+              ]
             },
             "visibilityOverride": {
               "type": "integer",
               "minimum": 1,
               "maximum": 5
+            }
+          },
+          "geometriesForKinds": {
+            "contour": {
+              "line": [
+                "LineString"
+              ]
+            },
+            "summit": {
+              "point": [
+                "Point"
+              ]
             }
           }
         },
@@ -6112,135 +5837,55 @@
             "kind": {
               "required": true,
               "enum": [
-                "agrarian",
-                "alcohol",
-                "archaeological_site",
-                "art",
-                "artwork",
-                "atm",
-                "attraction",
-                "baby_goods",
-                "bag",
-                "bakery",
-                "bank",
-                "bar",
-                "bathroom_furnishing",
-                "beauty",
-                "bed",
-                "beverages",
-                "bicycle",
-                "bookmaker",
-                "books",
-                "boutique",
-                "butcher",
-                "cafe",
-                "camp_site",
-                "car",
-                "car_parts",
-                "car_repair",
-                "castle",
-                "chemist",
-                "chocolate",
-                "city_gate",
-                "clinic",
-                "clothes",
-                "coffee",
-                "computer",
-                "confectionery",
-                "convenience",
-                "copyshop",
-                "cosmetics",
-                "craft",
-                "curtain",
-                "deli",
-                "department_store",
-                "doityourself",
-                "drinking_water",
-                "electronics",
-                "estate_agent",
-                "farm",
-                "fast_food",
-                "fishing",
-                "florist",
-                "food",
-                "fort",
-                "fountain",
-                "frozen_food",
-                "fuel",
-                "funeral_directors",
-                "furniture",
-                "gallery",
-                "garden_centre",
-                "gift",
-                "grave_yard",
-                "grocery",
-                "guest_house",
-                "hairdresser",
-                "hardware",
-                "health_food",
-                "hifi",
-                "hospital",
-                "hostel",
-                "hotel",
-                "houseware",
-                "ice_cream",
-                "interior_decoration",
-                "jewelry",
-                "kiosk",
-                "laundry",
-                "leather",
-                "lighthouse",
-                "mall",
-                "massage",
-                "medical_supply",
-                "memorial",
-                "mobile_phone",
-                "monastery",
-                "monument",
-                "motorcycle",
-                "museum",
-                "music",
-                "music_school",
-                "musical_instrument",
-                "nutrition_supplements",
-                "optician",
-                "outdoor",
-                "paint",
-                "pastry",
-                "perfumery",
-                "pet",
-                "pet_grooming",
-                "pharmacy",
-                "photo",
-                "place_of_worship",
-                "post_office",
-                "pub",
-                "radiotechnics",
-                "restaurant",
-                "ruins",
-                "seafood",
-                "second_hand",
-                "security",
-                "sewing",
-                "shoes",
-                "sports",
-                "stationery",
-                "supermarket",
-                "tailor",
-                "telecommunication",
-                "theatre",
-                "ticket",
-                "tobacco",
-                "tower",
-                "toys",
-                "trade",
-                "travel_agency",
-                "truck_repair",
-                "tyres",
-                "viewpoint",
-                "wholesale",
-                "wine",
-                "yes"
+                "place"
+              ]
+            },
+            "amenity": {
+              "maxLength": 64,
+              "allowedForKinds": [
+                "place"
+              ]
+            },
+            "shop": {
+              "maxLength": 64,
+              "allowedForKinds": [
+                "place"
+              ]
+            },
+            "tourism": {
+              "maxLength": 64,
+              "allowedForKinds": [
+                "place"
+              ]
+            },
+            "historic": {
+              "maxLength": 64,
+              "allowedForKinds": [
+                "place"
+              ]
+            },
+            "craft": {
+              "maxLength": 64,
+              "allowedForKinds": [
+                "place"
+              ]
+            },
+            "office": {
+              "maxLength": 64,
+              "allowedForKinds": [
+                "place"
+              ]
+            },
+            "healthcare": {
+              "maxLength": 64,
+              "allowedForKinds": [
+                "place"
+              ]
+            },
+            "man_made": {
+              "maxLength": 64,
+              "allowedForKinds": [
+                "place"
               ]
             },
             "addr:housenumber": {
@@ -6305,13 +5950,18 @@
                   "street"
                 ]
               }
-            },
-            "visibilityOverride": {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 5
             }
-          }
+          },
+          "requiredAny": [
+            "amenity",
+            "shop",
+            "tourism",
+            "historic",
+            "craft",
+            "office",
+            "healthcare",
+            "man_made"
+          ]
         },
         "transport-stops.geojson": {
           "operations": [
@@ -6382,12 +6032,6 @@
                 "headsign": {
                   "required": true,
                   "maxLength": 256
-                },
-                "fromMunicipality": {
-                  "pattern": "^ME-[0-9]{2}$"
-                },
-                "toMunicipality": {
-                  "pattern": "^ME-[0-9]{2}$"
                 }
               }
             },
