@@ -1,0 +1,766 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/ivanov-gv/cg-map/contracts/map-catalog/v1",
+  "title": "Canonical runtime owner catalog v1",
+  "description": "A versioned, non-spatial projection of canonical owner facts and normalized transit routes. Data validates entity uniqueness, owner resolution and cross-record semantics.",
+  "type": "object",
+  "required": ["version", "entities", "transitRoutes"],
+  "additionalProperties": false,
+  "properties": {
+    "version": {"const": 1},
+    "entities": {
+      "type": "array",
+      "items": {"$ref": "#/$defs/entity"}
+    },
+    "transitRoutes": {"$ref": "#/$defs/transitRoutes"}
+  },
+  "$defs": {
+    "entityId": {
+      "$ref": "https://github.com/ivanov-gv/cg-map/contracts/entity-lineage/v2#/$defs/entityId"
+    },
+    "poiFactName": {
+      "enum": [
+        "amenity", "shop", "tourism", "historic", "craft", "office", "healthcare", "man_made", "leisure",
+        "visibilityOverride", "phone", "website", "email", "opening_hours", "wheelchair", "level",
+        "cuisine", "wikidata", "wikipedia"
+      ]
+    },
+    "poiRolePresence": {
+      "description": "At least one independent source POI role is present.",
+      "type": "object",
+      "anyOf": [
+        {"required": ["amenity"]},
+        {"required": ["shop"]},
+        {"required": ["tourism"]},
+        {"required": ["historic"]},
+        {"required": ["craft"]},
+        {"required": ["office"]},
+        {"required": ["healthcare"]},
+        {"required": ["man_made"]},
+        {"required": ["leisure"]}
+      ]
+    },
+    "factsWithoutPoiRoles": {
+      "not": {"$ref": "#/$defs/poiRolePresence"}
+    },
+    "entityWithoutPoiRoles": {
+      "properties": {
+        "facts": {"$ref": "#/$defs/factsWithoutPoiRoles"},
+        "parts": {
+          "additionalProperties": {
+            "properties": {"facts": {"$ref": "#/$defs/factsWithoutPoiRoles"}}
+          }
+        }
+      }
+    },
+    "factNames": {
+      "administrative": {"enum": ["name", "name:en", "ISO3166-2", "population"]},
+      "surface": {
+        "anyOf": [
+          {"enum": ["name", "name:en", "name:sr-Latn", "intermittent", "tunnel", "addr:housenumber"]},
+          {"$ref": "#/$defs/poiFactName"}
+        ]
+      },
+      "greenAreas": {
+        "anyOf": [
+          {"enum": ["name", "name:en", "name:sr-Latn", "destination"]},
+          {"$ref": "#/$defs/poiFactName"}
+        ]
+      },
+      "settlements": {
+        "description": "Settlement source facts; settlement-area records are constrained to empty facts.",
+        "enum": ["name", "name:en", "place", "population", "wikidata", "capital", "admin_level"]
+      },
+      "buildings": {
+        "anyOf": [
+          {
+            "enum": [
+              "name", "name:en", "name:sr-Latn", "building", "building:levels", "building:material", "start_date",
+              "roof:levels", "entrance", "labelBearing", "ref", "door", "opens_onto", "addr:housenumber",
+              "addr:city", "addr:postcode", "addr:flats", "addr:floor"
+            ]
+          },
+          {"$ref": "#/$defs/poiFactName"}
+        ]
+      },
+      "roads": {
+        "enum": [
+          "bridge", "tunnel", "layer", "oneway", "access", "motor_vehicle", "foot", "bicycle", "maxspeed",
+          "surface", "lit", "sac_scale", "smoothness", "ref", "pathClass", "level", "crossing",
+          "traffic_signals", "junctionKind", "restriction"
+        ]
+      },
+      "roadJunctions": {
+        "anyOf": [
+          {"$ref": "#/$defs/factNames/roads"},
+          {"const": "entrance"}
+        ]
+      },
+      "streets": {"enum": ["name", "name:en"]},
+      "relief": {
+        "anyOf": [
+          {"enum": ["name", "name:en", "name:sr-Latn", "ele", "elevation", "addr:housenumber"]},
+          {"$ref": "#/$defs/poiFactName"}
+        ]
+      },
+      "canyonRims": {"enum": ["name", "name:en", "bank", "height", "width"]},
+      "bridges": {"enum": ["name", "name:en"]},
+      "railways": {"enum": ["name", "ref", "gauge"]},
+      "places": {
+        "anyOf": [
+          {"enum": ["name", "name:en", "name:sr-Latn", "addr:housenumber"]},
+          {"$ref": "#/$defs/poiFactName"}
+        ]
+      },
+      "transportStops": {"enum": ["name", "name:en"]}
+    },
+    "roadJunctionEntrance": {"type": "string", "minLength": 1, "maxLength": 64},
+    "factValues": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {"type": "string", "maxLength": 128},
+        "name:en": {"type": "string", "maxLength": 128},
+        "name:sr-Latn": {"type": "string", "maxLength": 120},
+        "ISO3166-2": {"type": "string"},
+        "population": {"type": "integer", "minimum": 0},
+        "intermittent": {"enum": ["yes", "no"]},
+        "tunnel": {
+          "enum": [
+            "yes", "no", "culvert", "flooded", "building_passage", "avalanche_protector", "passage", "covered"
+          ]
+        },
+        "addr:housenumber": {"type": "string", "maxLength": 128},
+        "amenity": {"$ref": "https://github.com/ivanov-gv/cg-map/contracts/poi-roles/v1#/$defs/roleValue"},
+        "shop": {"$ref": "https://github.com/ivanov-gv/cg-map/contracts/poi-roles/v1#/$defs/roleValue"},
+        "tourism": {"$ref": "https://github.com/ivanov-gv/cg-map/contracts/poi-roles/v1#/$defs/roleValue"},
+        "historic": {"$ref": "https://github.com/ivanov-gv/cg-map/contracts/poi-roles/v1#/$defs/roleValue"},
+        "craft": {"$ref": "https://github.com/ivanov-gv/cg-map/contracts/poi-roles/v1#/$defs/roleValue"},
+        "office": {"$ref": "https://github.com/ivanov-gv/cg-map/contracts/poi-roles/v1#/$defs/roleValue"},
+        "healthcare": {"$ref": "https://github.com/ivanov-gv/cg-map/contracts/poi-roles/v1#/$defs/roleValue"},
+        "man_made": {"$ref": "https://github.com/ivanov-gv/cg-map/contracts/poi-roles/v1#/$defs/roleValue"},
+        "leisure": {"$ref": "https://github.com/ivanov-gv/cg-map/contracts/poi-roles/v1#/$defs/roleValue"},
+        "visibilityOverride": {"type": "integer", "minimum": 1, "maximum": 5},
+        "phone": {"type": "string", "maxLength": 64},
+        "website": {"type": "string", "maxLength": 512},
+        "email": {"type": "string", "maxLength": 128},
+        "opening_hours": {"type": "string", "maxLength": 256},
+        "wheelchair": {"enum": ["yes", "limited", "no", "designated"]},
+        "level": {
+          "anyOf": [
+            {"type": "string", "maxLength": 16},
+            {"type": "integer", "minimum": -5, "maximum": 5}
+          ]
+        },
+        "cuisine": {"description": "Preserve the source scalar without an invented length limit.", "type": "string"},
+        "wikidata": {"type": "string"},
+        "wikipedia": {"type": "string", "maxLength": 128},
+        "capital": {"type": "string"},
+        "admin_level": {"type": "integer"},
+        "destination": {"type": "boolean"},
+        "place": {"enum": ["city", "town", "village", "hamlet", "suburb", "quarter", "neighbourhood"]},
+        "building": {"type": "string"},
+        "building:levels": {"type": "string", "maxLength": 32},
+        "building:material": {"type": "string"},
+        "start_date": {"type": "string", "maxLength": 32},
+        "roof:levels": {"type": "string", "maxLength": 32},
+        "entrance": {"type": "string"},
+        "labelBearing": {"type": "number", "minimum": 0, "exclusiveMaximum": 360},
+        "ref": {"type": "string", "maxLength": 128},
+        "door": {"type": "string"},
+        "opens_onto": {"type": "string"},
+        "addr:city": {"type": "string", "maxLength": 120},
+        "addr:postcode": {"type": "string", "maxLength": 32},
+        "addr:flats": {"type": "string", "maxLength": 128},
+        "addr:floor": {"type": "string", "maxLength": 128},
+        "bridge": {"type": "string"},
+        "layer": {"type": "string"},
+        "oneway": {"type": "string"},
+        "access": {"type": "string"},
+        "motor_vehicle": {"type": "string"},
+        "foot": {"type": "string"},
+        "bicycle": {"type": "string"},
+        "maxspeed": {"type": "string"},
+        "surface": {"type": "string"},
+        "lit": {"type": "string"},
+        "sac_scale": {"type": "string"},
+        "smoothness": {"type": "string"},
+        "pathClass": {"type": "string"},
+        "crossing": {"type": "string"},
+        "traffic_signals": {"type": "string"},
+        "junctionKind": {"type": "string"},
+        "restriction": {"type": "string"},
+        "ele": {"type": "number", "minimum": -10, "maximum": 2600},
+        "elevation": {"type": "integer", "minimum": 0, "maximum": 2600},
+        "bank": {"enum": ["left", "right"]},
+        "height": {"type": "integer", "minimum": 0, "maximum": 2600},
+        "width": {"type": "integer", "minimum": 0, "maximum": 2000},
+        "gauge": {"type": "string", "maxLength": 128}
+      }
+    },
+    "links": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "streetEntityId": {"$ref": "#/$defs/entityId"},
+        "addr:streetEntityId": {"$ref": "#/$defs/entityId"},
+        "buildingEntityId": {"$ref": "#/$defs/entityId"},
+        "settlementEntityId": {"$ref": "#/$defs/entityId"},
+        "greenAreaEntityId": {"$ref": "#/$defs/entityId"},
+        "riverEntityId": {"$ref": "#/$defs/entityId"},
+        "startNode": {"$ref": "#/$defs/entityId"},
+        "endNode": {"$ref": "#/$defs/entityId"},
+        "viaNodes": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/entityId"}
+        },
+        "viaWays": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/entityId"}
+        },
+        "from": {"$ref": "#/$defs/entityId"},
+        "to": {"$ref": "#/$defs/entityId"}
+      }
+    },
+    "part": {
+      "type": "object",
+      "required": ["facts", "links"],
+      "additionalProperties": false,
+      "properties": {
+        "facts": {"$ref": "#/$defs/factValues"},
+        "links": {"$ref": "#/$defs/links"}
+      }
+    },
+    "parts": {
+      "description": "Part-varying or part-missing facts and links, keyed by the source entityPart value.",
+      "type": "object",
+      "minProperties": 2,
+      "propertyNames": {
+        "type": "string",
+        "description": "Canonical decimal text for a nonnegative safe-integer source entityPart.",
+        "pattern": "^(0|[1-9][0-9]{0,14}|[1-8][0-9]{15}|90071992547409[0-8][0-9]|900719925474099[01])$",
+        "maxLength": 16,
+        "not": {"pattern": "[\\r\\n]"}
+      },
+      "additionalProperties": {"$ref": "#/$defs/part"}
+    },
+    "entity": {
+      "type": "object",
+      "required": ["entityId", "owner", "facts", "links"],
+      "additionalProperties": false,
+      "properties": {
+        "entityId": {"$ref": "#/$defs/entityId"},
+        "owner": {
+          "enum": [
+            "administrative.geojson", "surface.geojson", "green-areas.geojson", "settlements.geojson",
+            "buildings.geojson", "roads.geojson", "relief.geojson", "canyon-rims.geojson", "bridges.geojson",
+            "railways.geojson", "places.geojson", "transport-stops.geojson"
+          ]
+        },
+        "kind": {"type": "string", "minLength": 1},
+        "facts": {"$ref": "#/$defs/factValues"},
+        "links": {"$ref": "#/$defs/links"},
+        "parts": {"$ref": "#/$defs/parts"}
+      },
+      "allOf": [
+        {
+          "if": {"properties": {"owner": {"const": "administrative.geojson"}}, "required": ["owner"]},
+          "then": {
+            "required": ["kind"],
+            "properties": {
+              "kind": {"enum": ["country", "municipality"]},
+              "facts": {"propertyNames": {"$ref": "#/$defs/factNames/administrative"}},
+              "parts": {
+                "additionalProperties": {
+                  "properties": {"facts": {"propertyNames": {"$ref": "#/$defs/factNames/administrative"}}}
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {"properties": {"owner": {"const": "surface.geojson"}}, "required": ["owner"]},
+          "then": {
+            "required": ["kind"],
+            "properties": {
+              "kind": {"enum": ["land", "sea", "lake", "river", "reservoir", "pond", "basin", "water", "stream", "canal", "ditch", "drain"]},
+              "facts": {"propertyNames": {"$ref": "#/$defs/factNames/surface"}},
+              "parts": {
+                "additionalProperties": {
+                  "properties": {"facts": {"propertyNames": {"$ref": "#/$defs/factNames/surface"}}}
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {"properties": {"owner": {"const": "green-areas.geojson"}}, "required": ["owner"]},
+          "then": {
+            "required": ["kind"],
+            "properties": {
+              "kind": {
+                "enum": ["park", "garden", "woods", "meadow", "grass", "scrub", "sports", "cemetery", "playground", "shade", "protected-area"]
+              },
+              "facts": {"propertyNames": {"$ref": "#/$defs/factNames/greenAreas"}},
+              "parts": {
+                "additionalProperties": {
+                  "properties": {"facts": {"propertyNames": {"$ref": "#/$defs/factNames/greenAreas"}}}
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {"properties": {"owner": {"const": "settlements.geojson"}}, "required": ["owner"]},
+          "then": {
+            "required": ["kind"],
+            "properties": {
+              "kind": {"enum": ["settlement", "settlement-area"]},
+              "facts": {"propertyNames": {"$ref": "#/$defs/factNames/settlements"}},
+              "parts": {
+                "additionalProperties": {
+                  "properties": {"facts": {"propertyNames": {"$ref": "#/$defs/factNames/settlements"}}}
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {"owner": {"const": "settlements.geojson"}, "kind": {"const": "settlement-area"}},
+            "required": ["owner", "kind"]
+          },
+          "then": {
+            "properties": {
+              "facts": {"maxProperties": 0},
+              "parts": {
+                "additionalProperties": {
+                  "properties": {"facts": {"maxProperties": 0}}
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {"properties": {"owner": {"const": "buildings.geojson"}}, "required": ["owner"]},
+          "then": {
+            "required": ["kind"],
+            "properties": {
+              "kind": {"enum": ["building", "entrance"]},
+              "facts": {"propertyNames": {"$ref": "#/$defs/factNames/buildings"}},
+              "parts": {
+                "additionalProperties": {
+                  "properties": {"facts": {"propertyNames": {"$ref": "#/$defs/factNames/buildings"}}}
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {"properties": {"owner": {"const": "roads.geojson"}}, "required": ["owner"]},
+          "then": {
+            "required": ["kind"],
+            "properties": {
+              "kind": {
+                "enum": [
+                  "motorway", "motorway_link", "trunk", "trunk_link", "primary", "primary_link", "secondary",
+                  "secondary_link", "tertiary", "unclassified", "residential", "living_street", "service",
+                  "pedestrian", "footway", "path", "track", "cycleway", "steps", "street", "junction", "restriction"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {"owner": {"const": "roads.geojson"}, "kind": {"const": "street"}},
+            "required": ["owner", "kind"]
+          },
+          "then": {
+            "properties": {
+              "facts": {"propertyNames": {"$ref": "#/$defs/factNames/streets"}},
+              "parts": {
+                "additionalProperties": {
+                  "properties": {"facts": {"propertyNames": {"$ref": "#/$defs/factNames/streets"}}}
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "owner": {"const": "roads.geojson"},
+              "kind": {"not": {"enum": ["street", "junction"]}}
+            },
+            "required": ["owner", "kind"]
+          },
+          "then": {
+            "properties": {
+              "facts": {"propertyNames": {"$ref": "#/$defs/factNames/roads"}},
+              "parts": {
+                "additionalProperties": {
+                  "properties": {"facts": {"propertyNames": {"$ref": "#/$defs/factNames/roads"}}}
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "owner": {"const": "roads.geojson"},
+              "kind": {"const": "junction"}
+            },
+            "required": ["owner", "kind"]
+          },
+          "then": {
+            "properties": {
+              "facts": {
+                "propertyNames": {"$ref": "#/$defs/factNames/roadJunctions"},
+                "properties": {"entrance": {"$ref": "#/$defs/roadJunctionEntrance"}}
+              },
+              "parts": {
+                "additionalProperties": {
+                  "properties": {
+                    "facts": {
+                      "propertyNames": {"$ref": "#/$defs/factNames/roadJunctions"},
+                      "properties": {"entrance": {"$ref": "#/$defs/roadJunctionEntrance"}}
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "owner": {"enum": ["surface.geojson", "green-areas.geojson", "buildings.geojson", "relief.geojson", "places.geojson"]}
+            },
+            "required": ["owner"]
+          },
+          "then": {
+            "properties": {
+              "facts": {"properties": {"level": {"type": "string", "maxLength": 16}}},
+              "parts": {
+                "additionalProperties": {
+                  "properties": {
+                    "facts": {"properties": {"level": {"type": "string", "maxLength": 16}}}
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "owner": {"enum": ["surface.geojson", "green-areas.geojson", "buildings.geojson", "relief.geojson", "places.geojson"]}
+            },
+            "required": ["owner"]
+          },
+          "then": {
+            "properties": {
+              "facts": {"properties": {"wikidata": {"maxLength": 64}}},
+              "parts": {
+                "additionalProperties": {
+                  "properties": {"facts": {"properties": {"wikidata": {"maxLength": 64}}}}
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {"owner": {"const": "roads.geojson"}, "kind": {"not": {"const": "street"}}},
+            "required": ["owner", "kind"]
+          },
+          "then": {
+            "properties": {
+              "facts": {"properties": {"level": {"type": "integer", "minimum": -5, "maximum": 5}}},
+              "parts": {
+                "additionalProperties": {
+                  "properties": {
+                    "facts": {"properties": {"level": {"type": "integer", "minimum": -5, "maximum": 5}}}
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {"properties": {"owner": {"const": "relief.geojson"}}, "required": ["owner"]},
+          "then": {
+            "required": ["kind"],
+            "properties": {
+              "kind": {"enum": ["contour", "summit"]},
+              "facts": {"propertyNames": {"$ref": "#/$defs/factNames/relief"}},
+              "parts": {
+                "additionalProperties": {
+                  "properties": {"facts": {"propertyNames": {"$ref": "#/$defs/factNames/relief"}}}
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {"properties": {"owner": {"const": "canyon-rims.geojson"}}, "required": ["owner"]},
+          "then": {
+            "required": ["kind"],
+            "properties": {
+              "kind": {"const": "canyon-rim"},
+              "facts": {"propertyNames": {"$ref": "#/$defs/factNames/canyonRims"}},
+              "parts": {
+                "additionalProperties": {
+                  "properties": {"facts": {"propertyNames": {"$ref": "#/$defs/factNames/canyonRims"}}}
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {"properties": {"owner": {"const": "bridges.geojson"}}, "required": ["owner"]},
+          "then": {
+            "required": ["kind"],
+            "properties": {
+              "kind": {"const": "bridge"},
+              "facts": {"propertyNames": {"$ref": "#/$defs/factNames/bridges"}},
+              "parts": {
+                "additionalProperties": {
+                  "properties": {"facts": {"propertyNames": {"$ref": "#/$defs/factNames/bridges"}}}
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {"properties": {"owner": {"const": "railways.geojson"}}, "required": ["owner"]},
+          "then": {
+            "required": ["kind"],
+            "properties": {
+              "kind": {"enum": ["disused_rail", "halt", "platform", "rail", "station"]},
+              "facts": {"propertyNames": {"$ref": "#/$defs/factNames/railways"}},
+              "parts": {
+                "additionalProperties": {
+                  "properties": {"facts": {"propertyNames": {"$ref": "#/$defs/factNames/railways"}}}
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {"properties": {"owner": {"const": "places.geojson"}}, "required": ["owner"]},
+          "then": {
+            "required": ["kind"],
+            "properties": {
+              "kind": {"const": "place"},
+              "facts": {"propertyNames": {"$ref": "#/$defs/factNames/places"}},
+              "parts": {
+                "additionalProperties": {
+                  "properties": {"facts": {"propertyNames": {"$ref": "#/$defs/factNames/places"}}}
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {"properties": {"owner": {"const": "transport-stops.geojson"}}, "required": ["owner"]},
+          "then": {
+            "not": {"required": ["kind"]},
+            "properties": {
+              "facts": {"propertyNames": {"$ref": "#/$defs/factNames/transportStops"}},
+              "parts": {
+                "additionalProperties": {
+                  "properties": {"facts": {"propertyNames": {"$ref": "#/$defs/factNames/transportStops"}}}
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "owner": {"const": "surface.geojson"},
+              "kind": {"not": {"const": "lake"}}
+            },
+            "required": ["owner", "kind"]
+          },
+          "then": {"$ref": "#/$defs/entityWithoutPoiRoles"}
+        },
+        {
+          "if": {
+            "properties": {
+              "owner": {"const": "green-areas.geojson"},
+              "kind": {
+                "not": {
+                  "enum": [
+                    "park", "garden", "woods", "meadow", "grass", "scrub", "sports", "cemetery", "playground",
+                    "protected-area"
+                  ]
+                }
+              }
+            },
+            "required": ["owner", "kind"]
+          },
+          "then": {"$ref": "#/$defs/entityWithoutPoiRoles"}
+        },
+        {
+          "if": {
+            "properties": {
+              "owner": {"const": "buildings.geojson"},
+              "kind": {"not": {"const": "building"}}
+            },
+            "required": ["owner", "kind"]
+          },
+          "then": {"$ref": "#/$defs/entityWithoutPoiRoles"}
+        },
+        {
+          "if": {
+            "properties": {
+              "owner": {"const": "relief.geojson"},
+              "kind": {"not": {"const": "summit"}}
+            },
+            "required": ["owner", "kind"]
+          },
+          "then": {"$ref": "#/$defs/entityWithoutPoiRoles"}
+        },
+        {
+          "if": {
+            "properties": {
+              "owner": {"const": "green-areas.geojson"},
+              "kind": {"const": "park"}
+            },
+            "required": ["owner", "kind"]
+          },
+          "then": {
+            "properties": {
+              "facts": {"properties": {"leisure": {"not": {"const": "park"}}}},
+              "parts": {
+                "additionalProperties": {
+                  "properties": {
+                    "facts": {"properties": {"leisure": {"not": {"const": "park"}}}}
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "owner": {"const": "green-areas.geojson"},
+              "kind": {"const": "garden"}
+            },
+            "required": ["owner", "kind"]
+          },
+          "then": {
+            "properties": {
+              "facts": {"properties": {"leisure": {"not": {"const": "garden"}}}},
+              "parts": {
+                "additionalProperties": {
+                  "properties": {
+                    "facts": {"properties": {"leisure": {"not": {"const": "garden"}}}}
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "owner": {"const": "green-areas.geojson"},
+              "kind": {"const": "playground"}
+            },
+            "required": ["owner", "kind"]
+          },
+          "then": {
+            "properties": {
+              "facts": {"properties": {"leisure": {"not": {"const": "playground"}}}},
+              "parts": {
+                "additionalProperties": {
+                  "properties": {
+                    "facts": {"properties": {"leisure": {"not": {"const": "playground"}}}}
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "transitEntityId": {
+      "$ref": "#/$defs/entityId"
+    },
+    "line": {
+      "type": "object",
+      "required": ["entityId", "network"],
+      "additionalProperties": false,
+      "properties": {
+        "entityId": {"$ref": "#/$defs/transitEntityId"},
+        "number": {"$ref": "https://github.com/ivanov-gv/cg-map/contracts/transit-routes/v2#/$defs/line/properties/number"},
+        "name": {"$ref": "https://github.com/ivanov-gv/cg-map/contracts/transit-routes/v2#/$defs/line/properties/name"},
+        "network": {"$ref": "https://github.com/ivanov-gv/cg-map/contracts/transit-routes/v2#/$defs/line/properties/network"},
+        "colour": {"$ref": "https://github.com/ivanov-gv/cg-map/contracts/transit-routes/v2#/$defs/line/properties/colour"}
+      }
+    },
+    "direction": {
+      "type": "object",
+      "required": ["entityId", "lineEntityId", "headsign"],
+      "additionalProperties": false,
+      "properties": {
+        "entityId": {"$ref": "#/$defs/transitEntityId"},
+        "lineEntityId": {"$ref": "#/$defs/transitEntityId"},
+        "headsign": {"$ref": "https://github.com/ivanov-gv/cg-map/contracts/transit-routes/v2#/$defs/direction/properties/headsign"}
+      }
+    },
+    "variant": {
+      "type": "object",
+      "required": ["entityId", "directionEntityId", "stops"],
+      "additionalProperties": false,
+      "properties": {
+        "entityId": {"$ref": "#/$defs/transitEntityId"},
+        "directionEntityId": {"$ref": "#/$defs/transitEntityId"},
+        "stops": {"$ref": "https://github.com/ivanov-gv/cg-map/contracts/transit-routes/v2#/$defs/variant/properties/stops"}
+      }
+    },
+    "timingProfile": {
+      "type": "object",
+      "required": ["entityId", "variantEntityId", "offsets"],
+      "additionalProperties": false,
+      "properties": {
+        "entityId": {"$ref": "#/$defs/transitEntityId"},
+        "variantEntityId": {"$ref": "#/$defs/transitEntityId"},
+        "offsets": {"$ref": "https://github.com/ivanov-gv/cg-map/contracts/transit-routes/v2#/$defs/timingProfile/properties/offsets"}
+      }
+    },
+    "transitRoutes": {
+      "type": "object",
+      "required": ["version", "lines", "directions", "variants", "timingProfiles"],
+      "additionalProperties": false,
+      "properties": {
+        "version": {"$ref": "https://github.com/ivanov-gv/cg-map/contracts/transit-routes/v2#/properties/version"},
+        "lines": {
+          "type": "array",
+          "minItems": 1,
+          "items": {"$ref": "#/$defs/line"}
+        },
+        "directions": {
+          "type": "array",
+          "minItems": 1,
+          "items": {"$ref": "#/$defs/direction"}
+        },
+        "variants": {
+          "type": "array",
+          "minItems": 1,
+          "items": {"$ref": "#/$defs/variant"}
+        },
+        "timingProfiles": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/timingProfile"}
+        }
+      }
+    }
+  }
+}
