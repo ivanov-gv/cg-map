@@ -120,10 +120,11 @@ The second command uses only canonical owner projections and stored placements, 
 legacy-derived geometry, and keeps its output separate from `.build/tiles`. `copyMapData` also accepts the explicit
 `mode: 'canonical-v6'` with `canonicalSourceDirectory` and `contractsDirectory`; it verifies the existing reviewed
 archive, then writes `map-catalog.json` with the exact `{version: 1, entities, transitRoutes}` envelope and local
-satellite assets. This mode does not emit legacy `places.geojson`, `building-labels.geojson`, or `place-visibility.json`
-copies. The canonical commands are opt-in: default application builds, package behavior, and the reviewed release remain
-on the legacy path. Source adoption and switching defaults are separate work; this staging does not publish or finalize
-a canonical archive.
+satellite assets. Before replacing app-data output, it validates the compiled catalog against the caller's
+`map-catalog/v1` schema; a missing or incompatible schema fails while preserving the previous output. This mode does not
+emit legacy `places.geojson`, `building-labels.geojson`, or `place-visibility.json` copies. The canonical commands are
+opt-in: default application builds, package behavior, and the reviewed release remain on the legacy path. Source
+adoption and switching defaults are separate work; this staging does not publish or finalize a canonical archive.
 
 ## Pending reviewed-data updates
 

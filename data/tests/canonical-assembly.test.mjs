@@ -67,6 +67,25 @@ function dataRootWithVerifiedArchive(directory, dataRootName = 'release') {
   return {dataRootDirectory, archive, archiveBytes};
 }
 
+function copyContractsDirectory(directory) {
+  const copiedContractsDirectory = path.join(directory, 'contracts');
+  fs.cpSync(contractsDirectory, copiedContractsDirectory, {recursive: true});
+  return copiedContractsDirectory;
+}
+
+function appDataOutputWithPreviousFiles(directory) {
+  const outputDirectory = path.join(directory, 'artifact');
+  const assembledDataDirectory = path.join(outputDirectory, 'data');
+  fs.mkdirSync(assembledDataDirectory, {recursive: true});
+  fs.writeFileSync(path.join(assembledDataDirectory, 'preserved.txt'), 'previous artifact');
+  fs.writeFileSync(path.join(assembledDataDirectory, 'map.json'), '{"archive":"previous.pmtiles"}');
+  return {
+    outputDirectory,
+    assembledDataDirectory,
+    previousFiles: directoryContents(assembledDataDirectory)
+  };
+}
+
 test('canonical v6 bundle pins exact bytes and counts normalized transit records', async t => {
   const directory = temporaryDirectory(t);
   const sourceDirectory = copyCanonicalFixture(path.join(directory, 'sources'));
@@ -154,6 +173,49 @@ test('canonical copy emits the versioned owner catalog without legacy geometry c
   for (const legacyFilename of ['places.geojson', 'building-labels.geojson', 'place-visibility.json']) {
     assert.equal(fs.existsSync(path.join(assembledDataDirectory, legacyFilename)), false, legacyFilename);
   }
+});
+
+test('canonical assembly rejects a missing map-catalog output schema before replacing output', t => {
+  const directory = temporaryDirectory(t);
+  const sourceDirectory = copyCanonicalFixture(path.join(directory, 'sources'));
+  const {dataRootDirectory} = dataRootWithVerifiedArchive(directory);
+  const {outputDirectory, assembledDataDirectory, previousFiles} = appDataOutputWithPreviousFiles(directory);
+  const ownContractsDirectory = copyContractsDirectory(directory);
+  fs.rmSync(path.join(ownContractsDirectory, 'map-catalog.schema.json'));
+
+  assert.throws(
+    () => copyMapData(outputDirectory, {
+      mode: 'canonical-v6',
+      dataRoot: dataRootDirectory,
+      canonicalSourceDirectory: sourceDirectory,
+      contractsDirectory: ownContractsDirectory
+    }),
+    /map-catalog\.schema\.json is required/
+  );
+  assert.deepEqual(directoryContents(assembledDataDirectory), previousFiles);
+});
+
+test('canonical assembly rejects an incompatible map-catalog output schema before replacing output', t => {
+  const directory = temporaryDirectory(t);
+  const sourceDirectory = copyCanonicalFixture(path.join(directory, 'sources'));
+  const {dataRootDirectory} = dataRootWithVerifiedArchive(directory);
+  const {outputDirectory, assembledDataDirectory, previousFiles} = appDataOutputWithPreviousFiles(directory);
+  const ownContractsDirectory = copyContractsDirectory(directory);
+  const catalogSchemaPath = path.join(ownContractsDirectory, 'map-catalog.schema.json');
+  const catalogSchema = JSON.parse(fs.readFileSync(catalogSchemaPath, 'utf8'));
+  catalogSchema.properties.version.const = 2;
+  fs.writeFileSync(catalogSchemaPath, JSON.stringify(catalogSchema, null, 2) + '\n');
+
+  assert.throws(
+    () => copyMapData(outputDirectory, {
+      mode: 'canonical-v6',
+      dataRoot: dataRootDirectory,
+      canonicalSourceDirectory: sourceDirectory,
+      contractsDirectory: ownContractsDirectory
+    }),
+    /map-catalog\.json:.*version.*must be equal to constant/i
+  );
+  assert.deepEqual(directoryContents(assembledDataDirectory), previousFiles);
 });
 
 test('canonical tile build writes owner projections and their matching metadata only', async t => {

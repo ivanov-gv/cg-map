@@ -6,6 +6,7 @@ import {createHash} from 'node:crypto';
 import {compileCanonicalAppData} from './canonical-app-data.mjs';
 import {readCanonicalBundle} from './editor-bundle.mjs';
 import {assertDirectoriesDoNotOverlap, replaceDirectory} from './staged-directory.mjs';
+import {validateCanonicalMapCatalog} from './validate-pending-data.mjs';
 
 // This tool lives in data/tools/ in the repository and in the package root's tools/ once published. In both layouts
 // its parent holds artifacts/, sources/ and imagery/, so callers can pass another root without copying the tool.
@@ -71,6 +72,7 @@ function copyCanonicalMapData(outputDirectory, options) {
   const {release, archiveBytes} = readVerifiedRelease(resolvedDataRoot);
   const compiledData = compileCanonicalAppData(documents);
   const catalog = {version: 1, ...compiledData};
+  validateCanonicalMapCatalog(catalog, {contractsDirectory});
 
   replaceDirectory(dataDirectory, stagedDirectory => {
     fs.writeFileSync(path.join(stagedDirectory, release.archive.file), archiveBytes);
