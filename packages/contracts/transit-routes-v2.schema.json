@@ -83,8 +83,7 @@
       "description": "WGS84 [longitude, latitude]."
     },
     "stopReference": {
-      "type": "string",
-      "pattern": "^((node|way|relation)/[1-9][0-9]*|ne:[A-Za-z0-9_-]+|epodgorica:[A-Za-z0-9_-]+|derived:[a-z][a-z0-9_-]*|(local|cg-map-id):[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$",
+      "$ref": "https://github.com/ivanov-gv/cg-map/contracts/entity-lineage/v2#/$defs/entityId",
       "description": "Entity ID of a canonical stop in transport-stops.geojson. Repeated values are allowed for a loop."
     },
     "turn": {

@@ -2,9 +2,10 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/ivanov-gv/cg-map/contracts/buildings/v2",
   "title": "Buildings, entrances and business facts v2",
-  "description": "Building polygons with addresses, label/icon placements, entrances and whole-building business facts. An entrance lies on its building's outline and names a building in this file; label and icon points lie inside the building. poiKind holds the POI's kind whenever an iconPoint or business tag is present. Address links its street with addr:streetEntityId.",
+  "description": "Building polygons with addresses, label/icon placements, entrances and whole-building business facts. An entrance lies on its building's outline and names a building in this file; label and optional icon points lie inside the building. Sourced role and business facts stay on the building owner. Address links its street with addr:streetEntityId.",
   "type": "object",
   "required": ["type", "entitySchemaVersion", "features"],
+  "additionalProperties": false,
   "properties": {
     "type": {"const": "FeatureCollection"},
     "entitySchemaVersion": {"const": 2},
@@ -14,9 +15,21 @@
     }
   },
   "$defs": {
+    "position": {
+      "description": "WGS84 [longitude, latitude].",
+      "type": "array",
+      "prefixItems": [
+        {"type": "number", "minimum": 17.8, "maximum": 21},
+        {"type": "number", "minimum": 41.3, "maximum": 44.1}
+      ],
+      "items": false,
+      "minItems": 2,
+      "maxItems": 2
+    },
     "feature": {
       "type": "object",
       "required": ["type", "geometry", "properties"],
+      "additionalProperties": false,
       "properties": {
         "type": {"const": "Feature"},
         "geometry": {
@@ -32,31 +45,6 @@
           "properties": {
             "kind": {"enum": ["building", "entrance"]},
             "entityPart": {"type": "integer", "minimum": 0},
-            "poiKind": {
-              "type": "string",
-              "enum": [
-                "agrarian", "alcohol", "archaeological_site", "art", "artwork", "atm", "attraction",
-                "baby_goods", "bag", "bakery", "bank", "bar", "bathroom_furnishing", "beauty",
-                "bed", "beverages", "bicycle", "bookmaker", "books", "boutique", "butcher",
-                "cafe", "camp_site", "car", "car_parts", "car_repair", "castle", "chemist",
-                "chocolate", "city_gate", "clinic", "clothes", "coffee", "computer", "confectionery",
-                "convenience", "copyshop", "cosmetics", "craft", "curtain", "deli", "department_store",
-                "doityourself", "drinking_water", "electronics", "estate_agent", "farm", "fast_food",
-                "fishing", "florist", "food", "fort", "fountain", "frozen_food", "fuel",
-                "funeral_directors", "furniture", "gallery", "garden_centre", "gift", "grave_yard",
-                "grocery", "guest_house", "hairdresser", "hardware", "health_food", "hifi",
-                "hospital", "hostel", "hotel", "houseware", "ice_cream", "interior_decoration",
-                "jewelry", "kiosk", "laundry", "leather", "lighthouse", "mall", "massage",
-                "medical_supply", "memorial", "mobile_phone", "monastery", "monument", "motorcycle",
-                "museum", "music", "music_school", "musical_instrument", "nutrition_supplements",
-                "optician", "outdoor", "paint", "pastry", "perfumery", "pet", "pet_grooming",
-                "pharmacy", "photo", "place_of_worship", "post_office", "pub", "radiotechnics",
-                "restaurant", "ruins", "seafood", "second_hand", "security", "sewing", "shoes",
-                "sports", "stationery", "supermarket", "tailor", "telecommunication", "theatre",
-                "ticket", "tobacco", "tower", "toys", "trade", "travel_agency", "truck_repair",
-                "tyres", "viewpoint", "wholesale", "wine", "yes"
-              ]
-            },
             "building": {
               "type": "string",
               "enum": [
@@ -88,42 +76,11 @@
             "addr:floor": {"type": "string", "maxLength": 128},
             "nohousenumber": {"enum": ["yes"]},
             "addr:streetEntityId": {
-              "type": "string",
-              "pattern": "^((node|way|relation)/[1-9][0-9]*|local:[0-9a-f-]{36})$"
+              "$ref": "https://github.com/ivanov-gv/cg-map/contracts/entity-lineage/v2#/$defs/entityId"
             },
-            "labelPoint": {
-              "type": "object",
-              "required": ["type", "coordinates"],
-              "properties": {
-                "type": {"const": "Point"},
-                "coordinates": {
-                  "type": "array",
-                  "prefixItems": [
-                    {"type": "number", "minimum": 17.8, "maximum": 21},
-                    {"type": "number", "minimum": 41.3, "maximum": 44.1}
-                  ],
-                  "minItems": 2,
-                  "maxItems": 2
-                }
-              }
-            },
+            "labelPoint": {"$ref": "#/$defs/position"},
             "labelBearing": {"type": "number", "minimum": 0, "exclusiveMaximum": 360},
-            "iconPoint": {
-              "type": "object",
-              "required": ["type", "coordinates"],
-              "properties": {
-                "type": {"const": "Point"},
-                "coordinates": {
-                  "type": "array",
-                  "prefixItems": [
-                    {"type": "number", "minimum": 17.8, "maximum": 21},
-                    {"type": "number", "minimum": 41.3, "maximum": 44.1}
-                  ],
-                  "minItems": 2,
-                  "maxItems": 2
-                }
-              }
-            },
+            "iconPoint": {"$ref": "#/$defs/position"},
             "phone": {"type": "string", "maxLength": 64},
             "website": {"type": "string", "maxLength": 512},
             "email": {"type": "string", "maxLength": 128},
@@ -137,14 +94,14 @@
             "entrance": {"enum": ["main", "service", "garage", "emergency", "staircase", "home", "yes"]},
             "ref": {"type": "string", "maxLength": 128},
             "buildingEntityId": {
-              "type": "string",
-              "pattern": "^((node|way|relation)/[1-9][0-9]*|local:[0-9a-f-]{36})$"
+              "$ref": "https://github.com/ivanov-gv/cg-map/contracts/entity-lineage/v2#/$defs/entityId"
             },
             "door": {"enum": ["yes", "no", "hinged", "sliding", "automatic", "revolving", "folding", "overhead", "swinging"]},
             "opens_onto": {"enum": ["street", "courtyard", "passage", "parking"]}
           },
           "allOf": [
             {"$ref": "https://github.com/ivanov-gv/cg-map/contracts/entity-lineage/v2"},
+            {"$ref": "https://github.com/ivanov-gv/cg-map/contracts/poi-roles/v1#/$defs/roleFacts"},
             {
               "if": {"properties": {"kind": {"const": "building"}}, "required": ["kind"]},
               "then": {
@@ -168,39 +125,78 @@
                 "required": ["entrance", "buildingEntityId"],
                 "properties": {
                   "entrance": {"enum": ["main", "service", "garage", "emergency", "staircase", "home", "yes"]},
-                  "buildingEntityId": {
-                    "pattern": "^((node|way|relation)/[1-9][0-9]*|local:[0-9a-f-]{36})$"
-                  },
+                  "buildingEntityId": {"$ref": "https://github.com/ivanov-gv/cg-map/contracts/entity-lineage/v2#/$defs/entityId"},
                   "labelBearing": {"type": "number", "minimum": 0, "exclusiveMaximum": 360}
                 }
               }
             },
             {
-              "if": {"properties": {"poiKind": {}}, "required": ["poiKind"]},
+              "if": {
+                "anyOf": [
+                  {"required": ["amenity"]},
+                  {"required": ["shop"]},
+                  {"required": ["tourism"]},
+                  {"required": ["historic"]},
+                  {"required": ["craft"]},
+                  {"required": ["office"]},
+                  {"required": ["healthcare"]},
+                  {"required": ["man_made"]},
+                  {"required": ["iconPoint"]},
+                  {"required": ["phone"]},
+                  {"required": ["website"]},
+                  {"required": ["email"]},
+                  {"required": ["opening_hours"]},
+                  {"required": ["cuisine"]},
+                  {"required": ["wikidata"]},
+                  {"required": ["wikipedia"]}
+                ]
+              },
               "then": {
-                "properties": {
-                  "iconPoint": {
-                    "type": "object",
-                    "required": ["type", "coordinates"],
-                    "properties": {
-                      "type": {"const": "Point"},
-                      "coordinates": {
-                        "type": "array",
-                        "prefixItems": [
-                          {"type": "number", "minimum": 17.8, "maximum": 21},
-                          {"type": "number", "minimum": 41.3, "maximum": 44.1}
-                        ],
-                        "minItems": 2,
-                        "maxItems": 2
-                      }
-                    }
-                  }
-                }
+                "properties": {"kind": {"const": "building"}}
               }
             }
-          ]
+          ],
+          "unevaluatedProperties": false
         }
-      }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "properties": {
+                "properties": {"kind": {"const": "building"}},
+                "required": ["kind"]
+              }
+            },
+            "required": ["properties"]
+          },
+          "then": {
+            "properties": {
+              "geometry": {
+                "properties": {"type": {"const": "Polygon"}}
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "properties": {
+                "properties": {"kind": {"const": "entrance"}},
+                "required": ["kind"]
+              }
+            },
+            "required": ["properties"]
+          },
+          "then": {
+            "properties": {
+              "geometry": {
+                "properties": {"type": {"const": "Point"}}
+              }
+            }
+          }
+        }
+      ]
     }
   }
 }

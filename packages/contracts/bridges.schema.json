@@ -5,6 +5,7 @@
   "description": "Independently mapped or explicitly authored deck outlines. Decks are valid and do not overlap. Source road IDs are provenance, not a link.",
   "type": "object",
   "required": ["type", "entitySchemaVersion", "features"],
+  "additionalProperties": false,
   "properties": {
     "type": {"const": "FeatureCollection"},
     "entitySchemaVersion": {"const": 2},
@@ -17,6 +18,7 @@
     "feature": {
       "type": "object",
       "required": ["type", "geometry", "properties"],
+      "additionalProperties": false,
       "properties": {
         "type": {"const": "Feature"},
         "geometry": {
@@ -38,14 +40,15 @@
             "osmTag": {"enum": ["man_made=bridge"]},
             "sourceRoadIds": {
               "type": "array",
-              "items": {"type": "string", "pattern": "^(way|relation)/[1-9][0-9]*$"},
+              "items": {"$ref": "https://github.com/ivanov-gv/cg-map/contracts/entity-lineage/v2#/$defs/entityId"},
               "maxItems": 64,
               "uniqueItems": true
             }
           },
           "allOf": [
             {"$ref": "https://github.com/ivanov-gv/cg-map/contracts/entity-lineage/v2"}
-          ]
+          ],
+          "unevaluatedProperties": false
         }
       }
     }
