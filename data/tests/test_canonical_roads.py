@@ -1,0 +1,863 @@
+"""Raw road normalization tests using a locally generated tiny PBF."""
+
+import copy
+import hashlib
+import tempfile
+import unittest
+from pathlib import Path
+
+import osmium
+
+from osm_extract.identity import content_version
+from osm_extract.canonical_road_pbf import collect_road_sources
+from osm_extract.canonical_roads import (
+    RoadNormalizationError,
+    build_street_resolver,
+    inspect_road_inventory,
+    make_road_source_report,
+    normalize_roads,
+)
+
+DETAIL_BOUNDS = (0, 0, 10, 10)
+REVIEWED_RESTRICTION_IDS = (
+    'relation/900', 'relation/901', 'relation/902'
+)
+def _street_identity(sources, way_ids, connector_way_ids=()):
+    """Build a deterministic derived identity from exact raw source IDs."""
+    roads_by_id = {
+        road['identity']['entityId']: road for road in sources['roads']
+    }
+    node_identities_by_id = {
+        record['identity']['entityId']: record['identity']
+        for record in sources['road_node_identities']
+    }
+    memberships_by_id = {}
+    contributor_way_ids = [*way_ids, *connector_way_ids]
+    for way_id in contributor_way_ids:
+        road = roads_by_id[way_id]
+        node_identities = [
+            node_identities_by_id[f'node/{node_id}']
+            for node_id in set(road['nodeIds'])
+        ]
+        contributors = [road['identity'], *node_identities]
+        for contributor in contributors:
+            for membership in contributor['sourceMemberships']:
+                memberships_by_id[membership['sourceEntityId']] = membership
+    source_memberships = [
+        memberships_by_id[source_id]
+        for source_id in sorted(memberships_by_id)
+    ]
+    source_id_bytes = '\n'.join(sorted(memberships_by_id)).encode('utf-8')
+    source_id_digest = hashlib.sha256(source_id_bytes).hexdigest()
+    entity_id = f'derived:street-{source_id_digest}'
+    return {
+        'entityId': entity_id,
+        'entityVersion': content_version({
+            'entityId': entity_id,
+            'kind': 'street',
+            'sourceMemberships': source_memberships,
+        }),
+        'sourceMemberships': source_memberships,
+    }
+
+
+def _street_identity_assignments(sources):
+    """Assign fixture IDs only to the named groups without source relations."""
+    return {
+        ('way/102', 'way/110'): _street_identity(
+            sources,
+            ['way/102', 'way/110'],
+            ['way/109'],
+        ),
+        ('way/104',): _street_identity(
+            sources, ['way/104']
+        ),
+        ('way/106',): _street_identity(
+            sources, ['way/106']
+        ),
+        ('way/108',): _street_identity(
+            sources, ['way/108']
+        ),
+        ('way/111', 'way/113'): _street_identity(
+            sources,
+            ['way/111', 'way/113'],
+            ['way/112'],
+        ),
+        ('way/114',): _street_identity(
+            sources, ['way/114']
+        ),
+        ('way/115', 'way/116'): _street_identity(
+            sources,
+            ['way/115', 'way/116'],
+            ['way/114'],
+        ),
+    }
+
+
+class CanonicalRoadsTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary_directory = tempfile.TemporaryDirectory()
+        cls.pbf_path = Path(cls.temporary_directory.name) / 'roads.osm.pbf'
+        cls._write_pbf_fixture(cls.pbf_path)
+        cls.expected_sha256 = hashlib.sha256(
+            cls.pbf_path.read_bytes()
+        ).hexdigest()
+        cls.sources = collect_road_sources(
+            cls.pbf_path,
+            expected_sha256=cls.expected_sha256,
+            reviewed_restriction_ids=REVIEWED_RESTRICTION_IDS,
+            detail_bbox=DETAIL_BOUNDS,
+        )
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.temporary_directory.cleanup()
+
+    def test_collector_preserves_source_topology_and_detail_coverage(self):
+        roads_by_id = {
+            road['identity']['entityId']: road
+            for road in self.sources['roads']
+        }
+
+        self.assertEqual(
+            set(roads_by_id), {
+                'way/100', 'way/101', 'way/102', 'way/103', 'way/104',
+                'way/106', 'way/107', 'way/108', 'way/109', 'way/110',
+                'way/111', 'way/112', 'way/113', 'way/114', 'way/115',
+                'way/116',
+            }
+        )
+        self.assertEqual(roads_by_id['way/101']['tags']['layer'], '1')
+        self.assertEqual(roads_by_id['way/101']['nodeIds'], [2, 3])
+        self.assertEqual(roads_by_id['way/103']['nodeIds'], [2, 17, 3])
+        self.assertEqual(
+            roads_by_id['way/106']['geometry']['coordinates'],
+            [[-1.0, 7.0], [5.0, 7.0], [11.0, 7.0], [5.0, 8.0], [-1.0, 8.0]],
+        )
+        self.assertEqual(
+            self.sources['associated_streets'][0]['wayIds'], [100, 101]
+        )
+        self.assertEqual(
+            self.sources['associated_streets'][1]['wayIds'], [103]
+        )
+        restrictions_by_id = {
+            restriction['identity']['entityId']: restriction
+            for restriction in self.sources['restrictions']
+        }
+        self.assertEqual(restrictions_by_id['relation/900']['viaNodes'], [2])
+        self.assertEqual(restrictions_by_id['relation/901']['viaWays'], [103])
+        self.assertEqual(restrictions_by_id['relation/902']['viaNodes'], [3])
+        self.assertEqual(
+            [
+                restriction['identity']['entityId']
+                for restriction in self.sources['restrictions']
+            ],
+            list(REVIEWED_RESTRICTION_IDS),
+        )
+        self.assertEqual(self.sources['raw_restriction_count'], 4)
+        self.assertEqual(
+            [
+                relation['identity']['entityId']
+                for relation in self.sources['out_of_scope_restrictions']
+            ],
+            ['relation/903'],
+        )
+        self.assertEqual(
+            self.sources['out_of_scope_restrictions'][0]['reason'],
+            'outside_reviewed_restriction_id_inventory',
+        )
+        inventory = inspect_road_inventory(self.sources)
+        self.assertEqual(inventory['counts']['rawNamedSourceComponents'], 12)
+        self.assertEqual(inventory['counts']['uniqueRawNameSets'], 9)
+        self.assertEqual(inventory['counts']['rawAmbiguousSourceGroups'], 7)
+        self.assertEqual(inventory['counts']['logicalStreets'], 9)
+        self.assertEqual(inventory['counts']['initialStreetIdentityAllocations'], 7)
+        self.assertEqual(inventory['counts']['ambiguousSourceGroups'], 2)
+        self.assertEqual(inventory['counts']['junctionPointCandidates'], 3)
+        self.assertEqual(inventory['counts']['outOfScopeRestrictionRelations'], 1)
+        self.assertIn(2, {
+            node['id'] for node in self.sources['junction_nodes']
+        })
+        source_report = make_road_source_report(self.sources)
+        roads_in_report = source_report['sources']['roads']
+        self.assertEqual(roads_in_report[0]['tags']['name'], 'Main Street')
+        self.assertTrue(roads_in_report[0]['nodeIds'])
+        self.assertIn('node/1', source_report['roadNodeVersions'])
+        self.assertEqual(
+            source_report['roadNodeTags']['node/2']['level'], '0'
+        )
+        nodes_in_report = {
+            node['entityId']: node
+            for node in source_report['sources']['junctionNodes']
+        }
+        self.assertEqual(nodes_in_report['node/17']['coordinates'], [2.5, 2.5])
+        self.assertEqual(nodes_in_report['node/17']['tags']['entrance'], 'yes')
+        self.assertFalse(nodes_in_report['node/17']['buildingMember'])
+        self.assertTrue(nodes_in_report['node/18']['buildingMember'])
+        standalone_crossing = nodes_in_report['node/30']
+        self.assertEqual(standalone_crossing['tags']['crossing'], 'unmarked')
+        self.assertEqual(
+            source_report['sources']['outOfScopeRestrictions'][0]['entityId'],
+            'relation/903',
+        )
+
+    def test_collector_rejects_a_pbf_outside_the_pinned_digest(self):
+        with self.assertRaisesRegex(ValueError, 'SHA-256'):
+            collect_road_sources(
+                self.pbf_path,
+                expected_sha256='0' * 64,
+                reviewed_restriction_ids=REVIEWED_RESTRICTION_IDS,
+                detail_bbox=DETAIL_BOUNDS,
+            )
+
+    def test_missing_reviewed_restriction_id_blocks_normalization(self):
+        invalid_sources = collect_road_sources(
+            self.pbf_path,
+            expected_sha256=self.expected_sha256,
+            reviewed_restriction_ids=(
+                *REVIEWED_RESTRICTION_IDS, 'relation/904'
+            ),
+            detail_bbox=DETAIL_BOUNDS,
+        )
+        invalid_sources_before_normalization = copy.deepcopy(invalid_sources)
+
+        self.assertEqual(
+            invalid_sources['source_problems'], [{
+                'entityId': 'relation/904',
+                'message': 'reviewed restriction ID is missing from pinned PBF',
+            }],
+        )
+        with self.assertRaises(RoadNormalizationError) as error:
+            normalize_roads(
+                invalid_sources,
+                street_identity_assignments=(
+                    _street_identity_assignments(self.sources)
+                ),
+            )
+        self.assertEqual(
+            error.exception.report['sourceProblems'],
+            invalid_sources['source_problems'],
+        )
+        self.assertEqual(invalid_sources, invalid_sources_before_normalization)
+
+    def test_normalization_keeps_street_graph_and_restriction_facts_separate(self):
+        assignments = _street_identity_assignments(self.sources)
+        disconnected_street_id = assignments[('way/102', 'way/110')]['entityId']
+        roundabout_street_id = assignments[('way/114',)]['entityId']
+        north_street_id = assignments[('way/115', 'way/116')]['entityId']
+        side_street_id = assignments[('way/108',)]['entityId']
+        east_walk_street_id = assignments[('way/111', 'way/113')]['entityId']
+        raw_sources_before_normalization = copy.deepcopy(self.sources)
+        collection = normalize_roads(
+            self.sources, street_identity_assignments=assignments
+        )
+        features_by_id = {}
+        for feature in collection['features']:
+            properties = feature['properties']
+            features_by_id.setdefault(properties['entityId'], []).append(feature)
+
+        first_road = features_by_id['way/100'][0]
+        bridge_road = features_by_id['way/101'][0]
+        disconnected_road = features_by_id['way/102'][0]
+        relation_owned_road = features_by_id['way/103'][0]
+        building_entrance_road = features_by_id['way/107'][0]
+        language_collision_road = features_by_id['way/108'][0]
+        link_road = features_by_id['way/109'][0]
+        linked_main_road = features_by_id['way/110'][0]
+        crossing_road = features_by_id['way/112'][0]
+        roundabout_road = features_by_id['way/114'][0]
+        north_road = features_by_id['way/115'][0]
+        other_north_road = features_by_id['way/116'][0]
+        street = features_by_id['relation/500'][0]
+        relation_street = features_by_id['relation/501'][0]
+
+        self.assertEqual(first_road['properties']['streetEntityId'], 'relation/500')
+        self.assertEqual(bridge_road['properties']['streetEntityId'], 'relation/500')
+        self.assertEqual(first_road['properties']['kind'], 'residential')
+        self.assertEqual(bridge_road['properties']['layer'], '1')
+        self.assertEqual(first_road['properties']['startNode'], 'node/1')
+        self.assertEqual(first_road['properties']['endNode'], 'node/2')
+        first_road_members = {
+            member['sourceEntityId']
+            for member in first_road['properties']['sourceMemberships']
+        }
+        self.assertEqual(
+            first_road_members, {'way/100', 'node/1', 'node/2'}
+        )
+        self.assertNotIn('startLevel', bridge_road['properties'])
+        self.assertNotIn('endLevel', bridge_road['properties'])
+        self.assertNotIn('name', first_road['properties'])
+        self.assertNotIn('name:en', bridge_road['properties'])
+        self.assertEqual(first_road['properties']['ref'], 'R-1')
+        self.assertEqual(
+            disconnected_road['properties']['streetEntityId'],
+            disconnected_street_id,
+        )
+        self.assertEqual(
+            linked_main_road['properties']['streetEntityId'],
+            disconnected_street_id,
+        )
+        self.assertNotIn('streetEntityId', link_road['properties'])
+        self.assertNotIn('streetEntityId', crossing_road['properties'])
+        self.assertEqual(
+            roundabout_road['properties']['streetEntityId'],
+            roundabout_street_id,
+        )
+        self.assertEqual(
+            north_road['properties']['streetEntityId'], north_street_id
+        )
+        self.assertEqual(
+            other_north_road['properties']['streetEntityId'],
+            north_street_id,
+        )
+        self.assertEqual(
+            relation_owned_road['properties']['streetEntityId'], 'relation/501'
+        )
+        self.assertNotIn('name', relation_owned_road['properties'])
+        self.assertEqual(relation_street['properties']['name'], 'Footway Road')
+        self.assertEqual(
+            building_entrance_road['properties']['startNode'], 'node/18'
+        )
+        self.assertNotIn('streetEntityId', building_entrance_road['properties'])
+        self.assertEqual(
+            language_collision_road['properties']['streetEntityId'],
+            side_street_id,
+        )
+        self.assertNotIn('name', language_collision_road['properties'])
+        self.assertNotIn('name:en', language_collision_road['properties'])
+        relation_owned_road_members = {
+            member['sourceEntityId']
+            for member in relation_owned_road['properties']['sourceMemberships']
+        }
+        self.assertEqual(
+            relation_owned_road_members,
+            {'way/103', 'node/2', 'node/17', 'node/3'},
+        )
+        self.assertNotIn('streetEntityId', building_entrance_road['properties'])
+        self.assertIsNone(street['geometry'])
+        self.assertEqual(street['properties']['name'], 'Main Street')
+        self.assertEqual(street['properties']['name:en'], 'Main Street EN')
+        street_members = {
+            member['sourceEntityId']
+            for member in street['properties']['sourceMemberships']
+        }
+        self.assertEqual(
+            street_members, {
+                'relation/500', 'way/100', 'way/101',
+                'node/1', 'node/2', 'node/3',
+            }
+        )
+        disconnected_street = features_by_id[
+            disconnected_street_id
+        ][0]
+        disconnected_members = {
+            member['sourceEntityId']
+            for member in disconnected_street['properties']['sourceMemberships']
+        }
+        self.assertIn('way/109', disconnected_members)
+        self.assertEqual(
+            features_by_id[east_walk_street_id][0]['properties']['name'],
+            'East Walk',
+        )
+        self.assertEqual(
+            features_by_id[roundabout_street_id][0]['properties']['name'],
+            'Roundabout Circle',
+        )
+        north_street_members = {
+            member['sourceEntityId']
+            for member in features_by_id[north_street_id][0]
+            ['properties']['sourceMemberships']
+        }
+        self.assertIn('way/114', north_street_members)
+        self.assertEqual(self.sources, raw_sources_before_normalization)
+
+        junction = features_by_id['node/2'][0]
+        self.assertEqual(junction['geometry']['coordinates'], [2.0, 2.0])
+        self.assertEqual(junction['properties']['level'], 0)
+        self.assertNotIn('name', junction['properties'])
+        junction_members = {
+            member['sourceEntityId']
+            for member in junction['properties']['sourceMemberships']
+        }
+        self.assertEqual(
+            junction_members, {
+                'node/2', 'way/100', 'way/101', 'way/103', 'way/108',
+            }
+        )
+        self.assertNotIn('node/1', features_by_id)
+        self.assertNotIn('node/3', features_by_id)
+        self.assertNotIn('node/18', features_by_id)
+        entrance = features_by_id['node/17'][0]
+        self.assertEqual(entrance['properties']['entrance'], 'yes')
+        self.assertEqual(entrance['geometry']['coordinates'], [2.5, 2.5])
+        self.assertNotIn('buildingEntityId', entrance['properties'])
+        standalone_crossing = features_by_id['node/30'][0]
+        self.assertEqual(
+            standalone_crossing['geometry']['coordinates'], [9.0, 9.0]
+        )
+        self.assertEqual(standalone_crossing['properties']['junctionKind'], 'crossing')
+        self.assertEqual(standalone_crossing['properties']['crossing'], 'unmarked')
+        self.assertEqual(
+            [
+                member['sourceEntityId']
+                for member in standalone_crossing['properties']['sourceMemberships']
+            ],
+            ['node/30'],
+        )
+
+        restrictions = {
+            feature['properties']['entityId']: feature
+            for feature in collection['features']
+            if feature['properties']['kind'] == 'restriction'
+        }
+        node_restriction = restrictions['relation/900']
+        way_restriction = restrictions['relation/901']
+        self.assertEqual(
+            node_restriction['geometry'],
+            None,
+        )
+        self.assertEqual(node_restriction['properties']['from'], 'way/100')
+        self.assertEqual(node_restriction['properties']['to'], 'way/101')
+        self.assertEqual(node_restriction['properties']['viaNodes'], ['node/2'])
+        self.assertEqual(way_restriction['properties']['viaWays'], ['way/103'])
+        restriction_members = {
+            member['sourceEntityId']
+            for member in node_restriction['properties']['sourceMemberships']
+        }
+        self.assertEqual(
+            restriction_members, {
+                'relation/900', 'way/100', 'way/101',
+                'node/1', 'node/2', 'node/3',
+            }
+        )
+        implicit_via_restriction = restrictions['relation/902']
+        self.assertEqual(
+            implicit_via_restriction['properties']['viaNodes'], ['node/3']
+        )
+
+        clipped_parts = features_by_id['way/106']
+        self.assertEqual(
+            [part['properties']['entityPart'] for part in clipped_parts],
+            [0, 1],
+        )
+        self.assertEqual(
+            {part['properties']['entityId'] for part in clipped_parts},
+            {'way/106'},
+        )
+        expected_split_members = {
+            'way/106', 'node/12', 'node/13', 'node/14', 'node/15', 'node/16',
+        }
+        self.assertEqual(
+            {
+                frozenset(
+                    member['sourceEntityId']
+                    for member in part['properties']['sourceMemberships']
+                )
+                for part in clipped_parts
+            },
+            {frozenset(expected_split_members)},
+        )
+        self.assertEqual(
+            {part['properties']['entityVersion'] for part in clipped_parts},
+            {1},
+        )
+
+    def test_disconnected_same_name_groups_require_distinct_explicit_ids(self):
+        inventory = inspect_road_inventory(self.sources)
+
+        ambiguous_groups = inventory['ambiguousSourceGroups']
+        same_name_groups = [
+            group for group in ambiguous_groups
+            if 'Main Street' in group['sourceNames'].get('name', [])
+        ]
+        self.assertEqual(len(same_name_groups), 2)
+        connector_group = next(
+            group for group in same_name_groups
+            if group['sourceWayIds'] == ['way/102', 'way/110']
+        )
+        self.assertEqual(
+            connector_group['topologyConnectorWayIds'], ['way/109']
+        )
+        with self.assertRaises(RoadNormalizationError) as error:
+            normalize_roads(self.sources)
+        self.assertIn(
+            ['way/102', 'way/110'],
+            error.exception.report['requiredStreetIdentities'],
+        )
+
+    def test_street_resolver_uses_relation_or_unique_raw_name_only(self):
+        assignments = _street_identity_assignments(self.sources)
+        disconnected_street_id = assignments[('way/102', 'way/110')]['entityId']
+        major_street_id = assignments[('way/104',)]['entityId']
+        side_street_id = assignments[('way/108',)]['entityId']
+        east_walk_street_id = assignments[('way/111', 'way/113')]['entityId']
+        roundabout_street_id = assignments[('way/114',)]['entityId']
+        north_street_id = assignments[('way/115', 'way/116')]['entityId']
+        collection = normalize_roads(
+            self.sources, street_identity_assignments=assignments
+        )
+        reversed_sources = copy.deepcopy(self.sources)
+        reversed_sources['roads'].reverse()
+        reordered_collection = normalize_roads(
+            reversed_sources, street_identity_assignments=assignments
+        )
+        self.assertEqual(collection, reordered_collection)
+        resolver = build_street_resolver(collection, self.sources)
+
+        self.assertEqual(
+            resolver.resolve(address_relation_id=500),
+            {'streetEntityId': 'relation/500'},
+        )
+        self.assertEqual(
+            resolver.resolve(address_relation_id='relation/501'),
+            {'streetEntityId': 'relation/501'},
+        )
+        self.assertEqual(
+            resolver.resolve(address_name='National Road'),
+            {'streetEntityId': major_street_id},
+        )
+        self.assertEqual(
+            resolver.resolve(address_name='East Walk'),
+            {'streetEntityId': east_walk_street_id},
+        )
+        self.assertEqual(
+            resolver.resolve(address_name='North Avenue'),
+            {'streetEntityId': north_street_id},
+        )
+        self.assertEqual(
+            resolver.resolve(address_name='Roundabout Circle'),
+            {'streetEntityId': roundabout_street_id},
+        )
+        self.assertEqual(
+            resolver.resolve(address_name='Main Street'),
+            {
+                'conflict': 'ambiguous_source_name',
+                'sourceName': 'Main Street',
+                'candidateStreetEntityIds': sorted([
+                    disconnected_street_id,
+                    side_street_id,
+                    'relation/500',
+                ]),
+            },
+        )
+        self.assertEqual(
+            resolver.resolve(address_name='Unmatched Street'),
+            {
+                'conflict': 'unresolved_source_name',
+                'sourceName': 'Unmatched Street',
+                'candidateStreetEntityIds': [],
+            },
+        )
+
+    def test_approved_street_identity_requires_exact_source_memberships(self):
+        approved_mapping = _street_identity(
+            self.sources,
+            ['way/102', 'way/110'],
+            ['way/109'],
+        )
+        assignments = _street_identity_assignments(self.sources)
+        assignments.pop(('way/102', 'way/110'))
+        collection = normalize_roads(
+            self.sources,
+            street_identity_assignments=assignments,
+            approved_street_mappings=[approved_mapping],
+        )
+        roads_by_id = {
+            feature['properties']['entityId']: feature
+            for feature in collection['features']
+            if feature['properties']['entityId'].startswith('way/')
+        }
+        self.assertEqual(
+            roads_by_id['way/102']['properties']['streetEntityId'],
+            approved_mapping['entityId'],
+        )
+
+        wrong_membership = _street_identity(
+            self.sources, ['way/104']
+        )
+        wrong_membership['entityId'] = 'derived:street-' + 'f' * 64
+        wrong_membership['entityVersion'] = content_version({
+            'entityId': wrong_membership['entityId'],
+            'kind': 'street',
+            'sourceMemberships': wrong_membership['sourceMemberships'],
+        })
+        assignments = _street_identity_assignments(self.sources)
+        assignments[('way/104',)] = _street_identity(self.sources, ['way/104'])
+        with self.assertRaises(RoadNormalizationError) as error:
+            normalize_roads(
+                self.sources,
+                street_identity_assignments=assignments,
+                approved_street_mappings=[wrong_membership],
+            )
+        conflicts = error.exception.report['identityConflicts']
+        self.assertEqual(
+            conflicts[0]['reason'],
+            'caller_identity_conflicts_with_approved_mapping',
+        )
+
+    def test_approved_membership_mappings_report_split_and_merge_conflicts(self):
+        previously_joined = _street_identity(
+            self.sources,
+            ['way/102', 'way/110'],
+            ['way/109'],
+        )
+        split_sources = copy.deepcopy(self.sources)
+        split_sources['roads'] = [
+            road for road in split_sources['roads']
+            if road['identity']['entityId'] != 'way/109'
+        ]
+        split_report = inspect_road_inventory(
+            split_sources,
+            approved_street_mappings=[previously_joined],
+        )
+        split_conflict = next(
+            conflict
+            for conflict in split_report['approvedStreetMappingConflicts']
+            if conflict['entityId'] == previously_joined['entityId']
+        )
+        self.assertEqual(
+            split_conflict['reason'],
+            'approved_identity_split_across_current_street_groups',
+        )
+
+        previously_separate = [
+            _street_identity(
+                self.sources, ['way/102']
+            ),
+            _street_identity(
+                self.sources, ['way/110']
+            ),
+        ]
+        merge_report = inspect_road_inventory(
+            self.sources,
+            approved_street_mappings=previously_separate,
+        )
+        merge_reasons = {
+            conflict['reason']
+            for conflict in merge_report['approvedStreetMappingConflicts']
+        }
+        self.assertIn(
+            'approved_identities_merge_into_current_street_group',
+            merge_reasons,
+        )
+
+    def test_missing_restriction_targets_are_reported_and_refused(self):
+        invalid_sources = copy.deepcopy(self.sources)
+        invalid_sources['restrictions'][0]['toWays'] = [9999]
+        invalid_sources_before_normalization = copy.deepcopy(invalid_sources)
+
+        inventory = inspect_road_inventory(invalid_sources)
+        self.assertEqual(
+            inventory['unresolvedRestrictionReferences'][0]['missingWayIds'],
+            [9999],
+        )
+        with self.assertRaises(RoadNormalizationError) as error:
+            normalize_roads(
+                invalid_sources,
+                street_identity_assignments=(
+                    _street_identity_assignments(self.sources)
+                ),
+            )
+        self.assertIn(
+            'unresolvedRestrictionReferences', error.exception.report
+        )
+        self.assertEqual(invalid_sources, invalid_sources_before_normalization)
+
+    def test_unconnected_restriction_via_node_is_reported_and_refused(self):
+        invalid_sources = copy.deepcopy(self.sources)
+        restriction = next(
+            source for source in invalid_sources['restrictions']
+            if source['identity']['entityId'] == 'relation/900'
+        )
+        restriction['viaNodes'] = [3]
+        invalid_sources_before_normalization = copy.deepcopy(invalid_sources)
+
+        inventory = inspect_road_inventory(invalid_sources)
+        self.assertEqual(
+            inventory['impossibleRestrictionReferences'], [{
+                'entityId': 'relation/900',
+                'unconnectedViaNodeIds': [3],
+                'disconnectedWayTransitions': [],
+            }],
+        )
+        with self.assertRaises(RoadNormalizationError) as error:
+            normalize_roads(
+                invalid_sources,
+                street_identity_assignments=(
+                    _street_identity_assignments(self.sources)
+                ),
+            )
+        self.assertIn(
+            'impossibleRestrictionReferences', error.exception.report
+        )
+        self.assertEqual(invalid_sources, invalid_sources_before_normalization)
+
+    def test_inconsistent_source_node_position_is_refused_without_mutation(self):
+        invalid_sources = copy.deepcopy(self.sources)
+        node = next(
+            source for source in invalid_sources['junction_nodes']
+            if source['identity']['entityId'] == 'node/2'
+        )
+        node['coordinates'] = [0.0, 0.0]
+        invalid_sources_before_normalization = copy.deepcopy(invalid_sources)
+
+        with self.assertRaisesRegex(ValueError, 'position disagrees'):
+            normalize_roads(
+                invalid_sources,
+                street_identity_assignments=(
+                    _street_identity_assignments(self.sources)
+                ),
+            )
+        self.assertEqual(invalid_sources, invalid_sources_before_normalization)
+
+    def test_selected_road_without_a_line_part_fails_without_partial_collection(self):
+        invalid_sources = copy.deepcopy(self.sources)
+        road = next(
+            source for source in invalid_sources['roads']
+            if source['identity']['entityId'] == 'way/107'
+        )
+        road['nodeIds'] = [18, 18]
+        road['geometry']['coordinates'] = [[4.0, 4.0], [4.0, 4.0]]
+        invalid_sources_before_normalization = copy.deepcopy(invalid_sources)
+
+        with self.assertRaises(RoadNormalizationError) as error:
+            normalize_roads(
+                invalid_sources,
+                street_identity_assignments=(
+                    _street_identity_assignments(self.sources)
+                ),
+            )
+        self.assertEqual(error.exception.report['unemittedRoadGeometry'], ['way/107'])
+        self.assertEqual(invalid_sources, invalid_sources_before_normalization)
+
+    @staticmethod
+    def _write_pbf_fixture(path):
+        writer = osmium.SimpleWriter(str(path))
+        nodes = [
+            (1, (1, 1), {}),
+            (2, (2, 2), {'highway': 'traffic_signals', 'level': '0'}),
+            (3, (3, 3), {}),
+            (4, (4, 4), {}),
+            (5, (5, 5), {}),
+            (6, (6, 6), {}),
+            (7, (7, 7), {}),
+            (8, (20, 20), {}),
+            (9, (21, 21), {}),
+            (12, (-1, 7), {}),
+            (13, (5, 7), {}),
+            (14, (11, 7), {}),
+            (15, (5, 8), {}),
+            (16, (-1, 8), {}),
+            (17, (2.5, 2.5), {'entrance': 'yes'}),
+            (18, (4, 4), {'entrance': 'yes'}),
+            (19, (4, 4.2), {}),
+            (20, (4.2, 4.2), {}),
+            (21, (4.2, 4), {}),
+            (22, (5, 4), {}),
+            (23, (5.5, 4), {}),
+            (24, (5.5, 4.5), {}),
+            (25, (5.5, 5), {}),
+            (30, (9, 9), {
+                'highway': 'crossing', 'crossing': 'unmarked',
+                'crossing:markings': 'no',
+            }),
+            (31, (8, 1), {}),
+            (32, (8.1, 1), {}),
+            (33, (8.1, 1.1), {}),
+            (34, (8, 1.1), {}),
+            (35, (7.9, 1), {}),
+            (36, (8.2, 1), {}),
+        ]
+        for node_id, position, tags in nodes:
+            writer.add_node(osmium.osm.mutable.Node(
+                id=node_id, version=1, location=position, tags=tags
+            ))
+
+        ways = [
+            (100, [1, 2], {'highway': 'residential', 'name': 'Main Street', 'ref': 'R-1'}),
+            (101, [2, 3], {'highway': 'residential', 'name': 'Main Street', 'bridge': 'yes', 'layer': '1'}),
+            (102, [4, 5], {'highway': 'residential', 'name': 'Main Street'}),
+            (103, [2, 17, 3], {'highway': 'path'}),
+            (104, [8, 9], {'highway': 'primary', 'name': 'National Road'}),
+            (105, [8, 9], {'highway': 'residential', 'name': 'Outside Road'}),
+            (106, [12, 13, 14, 15, 16], {'highway': 'residential', 'name': 'Cut Road'}),
+            (107, [18, 22], {'highway': 'residential'}),
+            (108, [2, 4], {
+                'highway': 'residential', 'name': 'Side Avenue',
+                'name:en': 'Main Street',
+            }),
+            (109, [5, 6], {'highway': 'primary_link'}),
+            (110, [6, 7], {
+                'highway': 'residential', 'name': 'Main Street',
+            }),
+            (111, [22, 23], {'highway': 'footway', 'name': 'East Walk'}),
+            (112, [23, 24], {
+                'highway': 'footway', 'footway': 'crossing',
+            }),
+            (113, [24, 25], {'highway': 'footway', 'name': 'East Walk'}),
+            (114, [31, 32, 33, 34, 31], {
+                'highway': 'residential', 'junction': 'roundabout',
+                'name': 'Roundabout Circle',
+            }),
+            (115, [35, 31], {
+                'highway': 'residential', 'name': 'North Avenue',
+            }),
+            (116, [33, 36], {
+                'highway': 'residential', 'name': 'North Avenue',
+            }),
+            (2000, [18, 19, 20, 21, 18], {'building': 'yes'}),
+        ]
+        for way_id, node_ids, tags in ways:
+            writer.add_way(osmium.osm.mutable.Way(
+                id=way_id, version=1, nodes=node_ids, tags=tags
+            ))
+
+        relations = [
+            osmium.osm.mutable.Relation(
+                id=500,
+                version=1,
+                members=[('w', 100, 'street'), ('w', 101, 'street')],
+                tags={
+                    'type': 'associatedStreet', 'name': 'Main Street',
+                    'name:en': 'Main Street EN',
+                },
+            ),
+            osmium.osm.mutable.Relation(
+                id=501,
+                version=1,
+                members=[('w', 103, 'street')],
+                tags={'type': 'street', 'name': 'Footway Road'},
+            ),
+            osmium.osm.mutable.Relation(
+                id=900,
+                version=1,
+                members=[('w', 100, 'from'), ('n', 2, 'via'), ('w', 101, 'to')],
+                tags={'type': 'restriction', 'restriction': 'no_u_turn'},
+            ),
+            osmium.osm.mutable.Relation(
+                id=901,
+                version=1,
+                members=[('w', 100, 'from'), ('w', 103, 'via'), ('w', 101, 'to')],
+                tags={'type': 'restriction', 'restriction': 'no_left_turn'},
+            ),
+            osmium.osm.mutable.Relation(
+                id=902,
+                version=1,
+                members=[('w', 101, 'from'), ('n', 3, 'via'), ('w', 103, 'to')],
+                tags={'type': 'restriction', 'restriction': 'no_u_turn'},
+            ),
+            osmium.osm.mutable.Relation(
+                id=903,
+                version=1,
+                members=[('w', 100, 'from'), ('n', 999, 'via'), ('w', 9999, 'to')],
+                tags={'type': 'restriction', 'restriction': 'no_left_turn'},
+            ),
+        ]
+        for relation in relations:
+            writer.add_relation(relation)
+        writer.close()
+
+
+if __name__ == '__main__':
+    unittest.main()
