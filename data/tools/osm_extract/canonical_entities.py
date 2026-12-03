@@ -23,6 +23,11 @@ PLACE_FACT_TAGS = (
     'wikidata', 'wikipedia',
 )
 PLACE_FACT_FIELDS = frozenset(PLACE_FACT_TAGS)
+SETTLEMENT_SOURCE_FACT_FIELDS = ('capital', 'admin_level', 'wikidata')
+SETTLEMENT_TRANSFER_FIELDS = (
+    'name', 'name:en', 'place', 'population',
+    *SETTLEMENT_SOURCE_FACT_FIELDS,
+)
 BUILDING_FACT_FIELDS = frozenset({
     'building', 'building:levels', 'building:material', 'start_date',
     'roof:levels', 'name', 'name:en', 'name:sr-Latn',
@@ -35,12 +40,16 @@ BUILDING_FACT_FIELDS = frozenset({
 ENTRANCE_FACT_FIELDS = frozenset({
     'addr:housenumber', 'addr:city', 'addr:postcode', 'addr:flats',
     'addr:floor', 'level', 'entrance', 'ref', 'buildingEntityId', 'door',
-    'opens_onto', 'wheelchair',
+    'nohousenumber', 'opens_onto', 'wheelchair',
 })
 CONTACT_TAGS = {
     'contact:phone': 'phone',
     'contact:website': 'website',
     'contact:email': 'email',
+}
+CONTACT_TAGS_BY_OUTPUT_FIELD = {
+    output_field: contact_field
+    for contact_field, output_field in CONTACT_TAGS.items()
 }
 STRUCTURAL_TAGS_BY_OWNER = {
     'buildings.geojson': frozenset({'building', 'building:part'}),
@@ -293,7 +302,9 @@ def _normalize_building_feature(
     output_properties.update(identity)
     output_properties['kind'] = 'building'
     _merge_osm_role_fields(output_properties, entity_id, raw_entities, report)
-    _merge_label_facts(output_properties, label, building, entity_id, report)
+    _merge_label_facts(
+        output_properties, label, building, entity_id, raw_entities, report
+    )
     for key, value in owner_transfer.items():
         _merge_fact(
             output_properties,
@@ -328,7 +339,9 @@ def _merge_osm_role_fields(properties, entity_id, raw_entities, report):
             )
 
 
-def _merge_label_facts(output_properties, label, building, entity_id, report):
+def _merge_label_facts(
+    output_properties, label, building, entity_id, raw_entities, report
+):
     """Attach stored placement and supported label facts to its owner."""
     if label is None:
         return
@@ -363,7 +376,11 @@ def _merge_label_facts(output_properties, label, building, entity_id, report):
                 report,
                 'building label',
             )
-        elif key in ('addr:street', 'building_number'):
+        elif key == 'building_number':
+            _record_building_number_deduplication(
+                building, entity_id, value, raw_entities, report
+            )
+        elif key == 'addr:street':
             _record_unmapped(
                 report, 'building-labels.geojson', entity_id, key, value
             )
@@ -376,6 +393,40 @@ def _merge_label_facts(output_properties, label, building, entity_id, report):
             _record_unmapped(
                 report, 'building-labels.geojson', entity_id, key, value
             )
+
+
+def _record_building_number_deduplication(
+    building, entity_id, value, raw_entities, report
+):
+    """Deduplicate a label alias only when the footprint owns the same fact."""
+    owner_value = building['properties'].get('addr:housenumber')
+    raw_entity = raw_entities.get(entity_id)
+    raw_value = (
+        raw_entity.get('tags', {}).get('addr:housenumber')
+        if raw_entity else None
+    )
+    if value != owner_value or value != raw_value:
+        _record_conflict(
+            report,
+            'fact',
+            entity_id,
+            'label building_number is not already owned by its footprint',
+            {
+                'field': 'building_number',
+                'labelValue': value,
+                'rawFootprintValue': raw_value,
+                'ownerValue': owner_value,
+            },
+        )
+        return
+    report['deduplicatedSourceFacts'].append({
+        'sourceFile': 'building-labels.geojson',
+        'entityId': entity_id,
+        'field': 'building_number',
+        'targetField': 'addr:housenumber',
+        'value': value,
+        'reason': 'same-ID footprint already owns the raw addr:housenumber',
+    })
 
 
 def _normalize_entrance_feature(
@@ -665,7 +716,7 @@ def _settlement_area_properties(
         )
         owner_facts = {
             key: area_facts[key]
-            for key in ('name', 'name:en', 'place', 'population')
+            for key in SETTLEMENT_TRANSFER_FIELDS
             if key in area_facts
         }
         area_properties = {
@@ -1049,6 +1100,9 @@ def _build_normalization_report(
     report['unmappedSourceFacts'] = _combine_unmapped_facts(
         buildings_report, settlements_report, places_report
     )
+    report['deduplicatedSourceFacts'] = (
+        buildings_report['deduplicatedSourceFacts']
+    )
     report['settlementAreaFactTransfers'] = (
         settlements_report['areaFactTransfers']
     )
@@ -1221,6 +1275,7 @@ def _new_report():
     return {
         'conflicts': [],
         'unmappedSourceFacts': [],
+        'deduplicatedSourceFacts': [],
         'retiredFieldCounts': {},
         'roadNodeFactTransfers': [],
         'resolvedOwnerCollisions': [],
@@ -1479,22 +1534,22 @@ def _place_facts(properties, raw_entity, entity_id, report):
             'addr:street',
             tags['addr:street'],
         )
-    for key in LEGACY_CACHE_FIELDS | {
-        'buildingEntityId', 'source',
-    }:
+    retired_fields = LEGACY_CACHE_FIELDS | {'buildingEntityId', 'source'}
+    for key in retired_fields:
         if key in properties:
             _record_retired(report, 'places.geojson', key)
-    retired_fields = LEGACY_CACHE_FIELDS | {'buildingEntityId', 'source'}
+    identity_fields = {
+        'entityId', 'entityVersion', 'entityPart', 'kind',
+        'sourceMemberships',
+    }
+    ignored_fields = (
+        PLACE_FACT_FIELDS
+        | frozenset(OSM_ROLE_FIELDS)
+        | retired_fields
+        | identity_fields
+    )
     for key, value in properties.items():
-        if (
-            key in PLACE_FACT_FIELDS
-            or key in OSM_ROLE_FIELDS
-            or key in retired_fields
-            or key in {
-                'entityId', 'entityVersion', 'entityPart', 'kind',
-                'sourceMemberships',
-            }
-        ):
+        if key in ignored_fields:
             continue
         _record_unmapped(report, 'places.geojson', entity_id, key, value)
     return facts
@@ -1505,11 +1560,8 @@ def _mapped_place_fact_values(tags, properties, entity_id, report):
     facts = {}
     for output_key in PLACE_FACT_TAGS:
         raw_value = tags.get(output_key)
-        contact_key, contact_value = next((
-            (contact_key, tags[contact_key])
-            for contact_key, plain_key in CONTACT_TAGS.items()
-            if plain_key == output_key and tags.get(contact_key)
-        ), (None, None))
+        contact_key = CONTACT_TAGS_BY_OUTPUT_FIELD.get(output_key)
+        contact_value = tags.get(contact_key)
         if raw_value and contact_value and raw_value != contact_value:
             _record_conflict(
                 report,
@@ -1584,6 +1636,7 @@ def _settlement_facts(
         properties, tags, entity_id, report
     )
     facts.update(_settlement_population_fact(properties, tags, entity_id, report))
+    facts.update(_settlement_source_facts(properties, tags, entity_id, report))
     source = properties.get('source')
     if source:
         facts['source'] = source
@@ -1614,6 +1667,37 @@ def _settlement_name_place_facts(properties, tags, entity_id, report):
             )
         value = source_value or legacy_value
         if value:
+            facts[key] = value
+    return facts
+
+
+def _settlement_source_facts(properties, tags, entity_id, report):
+    facts = {}
+    for key in SETTLEMENT_SOURCE_FACT_FIELDS:
+        source_value = tags.get(key)
+        if key == 'admin_level' and isinstance(source_value, str):
+            source_value = int(source_value) if source_value.isdigit() else None
+        if source_value == '':
+            source_value = None
+        legacy_value = properties.get(key)
+        if (
+            source_value is not None
+            and legacy_value not in (None, '')
+            and source_value != legacy_value
+        ):
+            _record_conflict(
+                report,
+                'fact',
+                entity_id,
+                f'pinned PBF and reviewed {key!r} values differ',
+                {
+                    'field': key,
+                    'pinnedPbfValue': source_value,
+                    'reviewedValue': legacy_value,
+                },
+            )
+        value = source_value if source_value is not None else legacy_value
+        if value not in (None, ''):
             facts[key] = value
     return facts
 
@@ -1659,7 +1743,10 @@ def _report_settlement_extra_fields(properties, source_file, entity_id, report):
             continue
         if key in ('municipality', 'rank'):
             _record_retired(report, source_file, key)
-        elif key in ('name', 'name:en', 'place', 'population', 'source'):
+        elif (
+            key in ('name', 'name:en', 'place', 'population', 'source')
+            or key in SETTLEMENT_SOURCE_FACT_FIELDS
+        ):
             continue
         else:
             _record_unmapped(report, source_file, entity_id, key, value)
