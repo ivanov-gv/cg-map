@@ -1154,6 +1154,69 @@ test('version 6 accepts an area-only settlement without a fabricated point', () 
   assert.equal(settlementRules.properties.source.requiredForKinds, undefined);
 });
 
+test('version 6 keeps copied settlement source facts on the settlement owner', () => {
+  const schema = readJSON('settlements.schema.json');
+  const pointSettlement = sourceFeature('node/24', pointGeometry, {
+    kind: 'settlement',
+    name: 'Point settlement',
+    place: 'city',
+    wikidata: 'Q3421461',
+    capital: '6',
+    admin_level: 8
+  });
+  const areaSettlement = sourceFeature('way/25', polygonGeometry, {
+    kind: 'settlement',
+    name: 'Area settlement',
+    place: 'village',
+    wikidata: 'Q3042604',
+    capital: 'yes',
+    admin_level: 2
+  });
+  const linkedArea = sourceFeature('way/26', polygonGeometry, {
+    kind: 'settlement-area',
+    settlementEntityId: 'node/24'
+  });
+  const collection = sourceCollection([pointSettlement, areaSettlement, linkedArea]);
+
+  assert.ok(validate(schema, collection), JSON.stringify(validate.errors));
+
+  const invalidValues = [
+    ['wikidata', 42],
+    ['capital', true],
+    ['admin_level', '8']
+  ];
+  for (const [propertyName, invalidValue] of invalidValues) {
+    const invalidCollection = structuredClone(collection);
+    invalidCollection.features[0].properties[propertyName] = invalidValue;
+    assert.equal(validate(schema, invalidCollection), false, `${propertyName} must keep its source type`);
+  }
+
+  const linkedAreaFacts = [
+    ['wikidata', 'Q3421461'],
+    ['capital', '6'],
+    ['admin_level', 8]
+  ];
+  for (const [propertyName, value] of linkedAreaFacts) {
+    const linkedAreaWithCopiedFact = structuredClone(collection);
+    linkedAreaWithCopiedFact.features[2].properties[propertyName] = value;
+    assert.equal(validate(schema, linkedAreaWithCopiedFact), false, `${propertyName} must not be copied`);
+  }
+
+  const schemaProperties = schema.$defs.feature.properties.properties.properties;
+  const settlementRules = version6LayerRules()['settlements.geojson'].properties;
+  const expectedTypes = [
+    ['wikidata', 'string'],
+    ['capital', 'string'],
+    ['admin_level', 'integer']
+  ];
+  for (const [propertyName, expectedType] of expectedTypes) {
+    assert.equal(schemaProperties[propertyName].type, expectedType, propertyName);
+    assert.equal(settlementRules[propertyName].type ?? 'string', expectedType, propertyName);
+    assert.deepEqual(settlementRules[propertyName].allowedForKinds, ['settlement'], propertyName);
+    assert.equal(settlementRules[propertyName].requiredForKinds, undefined, propertyName);
+  }
+});
+
 test('version 6 stores turn restrictions without a duplicate junction geometry', () => {
   const firstRoadId = 'local:550e8400-e29b-41d4-a716-446655440001';
   const secondRoadId = 'local:550e8400-e29b-41d4-a716-446655440002';
