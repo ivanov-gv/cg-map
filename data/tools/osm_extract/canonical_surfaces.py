@@ -24,13 +24,12 @@ from shapely.geometry import shape
 from shapely.geometry.polygon import orient
 from shapely.ops import polygonize, unary_union
 
-from .geometry import rounded_geometry
-
 
 def acquire_administrative(
     country_sources,
     municipality_sources,
     coverage_extent,
+    annotations_by_entity_id=None,
 ):
     """Return administrative candidate features from raw OSM relations.
 
@@ -53,6 +52,11 @@ def acquire_administrative(
     extent = _validated_extent(coverage_extent)
     country_sources = _source_list(country_sources, 'country')
     municipality_sources = _source_list(municipality_sources, 'municipality')
+    annotations_by_entity_id = (
+        {} if annotations_by_entity_id is None else annotations_by_entity_id
+    )
+    if not isinstance(annotations_by_entity_id, dict):
+        raise ValueError('Administrative annotations must be keyed by entity ID')
     features = []
 
     for source in country_sources:
@@ -67,6 +71,7 @@ def acquire_administrative(
     if not features:
         raise ValueError('No valid country geometry within coverage extent')
 
+    municipality_ids = set()
     for source in municipality_sources:
         tags, identity = _source_metadata(source, 'municipality')
         geometry = _clip_area_geometry(
@@ -79,11 +84,35 @@ def acquire_administrative(
             raise ValueError(
                 f"{identity['entityId']}: municipality is missing ISO3166-2"
             )
-        features.append(
-            _source_feature(geometry, tags, identity, 'municipality')
+        municipality_ids.add(identity['entityId'])
+        feature = _source_feature(geometry, tags, identity, 'municipality')
+        feature['properties'].update(
+            _municipality_annotations(
+                annotations_by_entity_id, identity['entityId']
+            )
+        )
+        features.append(feature)
+
+    unknown_annotation_ids = set(annotations_by_entity_id) - municipality_ids
+    if unknown_annotation_ids:
+        entity_id = sorted(unknown_annotation_ids)[0]
+        raise ValueError(
+            f'{entity_id}: administrative annotation has no municipality owner'
         )
 
     return _sorted_features(features)
+
+
+def _municipality_annotations(annotations_by_entity_id, entity_id):
+    """Keep only caller-reviewed annotations on their exact municipality."""
+    annotations = annotations_by_entity_id.get(entity_id, {})
+    if not isinstance(annotations, dict):
+        raise ValueError(f'{entity_id}: municipality annotations must be a mapping')
+    unsupported = set(annotations) - {'labelPoint'}
+    if unsupported:
+        fields = ', '.join(sorted(unsupported))
+        raise ValueError(f'{entity_id}: unsupported administrative annotations: {fields}')
+    return dict(annotations)
 
 
 def acquire_physical_surface(
@@ -354,6 +383,8 @@ def _shade_features(sources, extent, owner_ids):
         if geometry is None:
             continue
         kind, osm_tag = _shade_rule(tags)
+        if geometry.geom_type == 'Polygon':
+            geometry = MultiPolygon([geometry])
         features.append(
             _source_feature(
                 geometry,
@@ -749,7 +780,7 @@ def _source_feature(
     properties.update(identity)
     return {
         'type': 'Feature',
-        'geometry': rounded_geometry(mapping(geometry)),
+        'geometry': mapping(geometry),
         'properties': properties,
     }
 
@@ -775,9 +806,7 @@ def _derived_feature(geometry, kind, identity):
     }
     return {
         'type': 'Feature',
-        'geometry': rounded_geometry(
-            mapping(_oriented_polygonal(polygonal))
-        ),
+        'geometry': mapping(_oriented_polygonal(polygonal)),
         'properties': properties,
     }
 
