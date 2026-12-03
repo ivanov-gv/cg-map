@@ -3,11 +3,14 @@
 This module provides pure functions that transform already-collected raw upstream
 geometries, tags, and identities into normalized candidate features for three
 independent canonical documents: administrative, physical surface, green-areas.
+It does not collect from PBF, integrate the OSM CLI, validate the complete
+canonical document set, or write snapshots.
 
 Source metadata/identity is passed explicitly. No invented zero coordinates,
 missing names, geometry, fake sea, placeholder IDs, or forced municipality
-coverage. ID allocation for genuinely new joined objects is explicit caller input.
-All raw source contributors are preserved; no factual tags are silently dropped.
+coverage. ID allocation and source memberships for joined surfaces are explicit
+caller input. Raw coastline geometry partitions land/ocean but is not emitted as
+a second feature; source water features retain their identities and unmapped tags.
 """
 
 import json
@@ -90,11 +93,33 @@ def acquire_physical_surface(
     coverage_extent,
     derived_identities,
 ):
-    """Acquire physical candidates without depending on administrative geometry.
+    """Return land/ocean and water candidates from raw physical sources.
 
-    Raw coastline direction marks land on the left and must partition the
-    coverage extent. Every nonempty derived land/ocean polygon requires an
-    explicit caller-assigned identity in ``derived_identities``.
+    Each source record is a mapping with ``geometry``, ``identity`` and
+    ``tags``. Identity mappings require a nonblank ``entityId`` and an
+    ``entityVersion`` that is a positive integer or nonblank string. Geometry
+    must be valid, nonempty WGS84 GeoJSON; coastline and water-line geometry is
+    LineString or MultiLineString, and water-area geometry is Polygon or
+    MultiPolygon.
+
+    ``coastline_sources`` require ``natural=coastline``. Directed coastline
+    geometry marks land on the left and partitions ``coverage_extent``, a
+    valid Polygon or MultiPolygon, but is input only and is never emitted.
+    ``water_area_sources`` require ``waterway=riverbank``, ``water`` in
+    lake/reservoir/pond/basin/river/canal, ``natural=water``, or
+    ``landuse=reservoir``. ``water_line_sources`` require a nonblank
+    ``waterway`` tag. Clipped source water features retain their identity and
+    unmapped tags; the classification tag is represented by ``kind`` and
+    ``osmTag`` instead of being copied again.
+
+    ``derived_identities`` is a mapping keyed by ``land`` and ``ocean``. Each
+    nonempty derived polygon needs a value with the required identity fields
+    above. All supplied identity fields, including ``sourceMemberships``, are
+    passed through unchanged. Coastline memberships must be supplied by the
+    caller; they are never inferred or fabricated.
+
+    Returns only land/ocean polygons and clipped source water-area/water-line
+    features. Administrative and green-area sources are not included.
     """
     extent = _validated_extent(coverage_extent)
     coastline_sources = _source_list(coastline_sources, 'coastline')
@@ -102,8 +127,8 @@ def acquire_physical_surface(
     water_line_sources = _source_list(water_line_sources, 'water line')
     if not isinstance(derived_identities, dict):
         raise ValueError('Derived identities must be a mapping')
-    coastline_features, coastline_geometries, coastline_segments = (
-        _collect_coastline_features(coastline_sources, extent)
+    coastline_geometries, coastline_segments = _collect_coastline_geometry(
+        coastline_sources, extent
     )
     if not coastline_geometries:
         raise ValueError(
@@ -122,14 +147,13 @@ def acquire_physical_surface(
         water_area_geometries,
         derived_identities,
     )
-    features = [*coastline_features, *surface_features, *water_area_features]
+    features = [*surface_features, *water_area_features]
     features.extend(_water_line_features(water_line_sources, extent))
     return _sorted_features(features)
 
 
-def _collect_coastline_features(sources, extent):
-    """Clip directed coastlines and retain their raw source features."""
-    features = []
+def _collect_coastline_geometry(sources, extent):
+    """Clip directed coastlines for partitioning without publishing them."""
     coastline_geometries = []
     coastline_segments = []
     for source in sources:
@@ -147,16 +171,7 @@ def _collect_coastline_features(sources, extent):
         line_parts = _line_components(geometry)
         coastline_geometries.extend(line_parts)
         coastline_segments.extend(_line_segments(line_parts))
-        features.append(
-            _source_feature(
-                geometry,
-                tags,
-                identity,
-                'coastline',
-                {'osmTag': 'natural=coastline'},
-            )
-        )
-    return features, coastline_geometries, coastline_segments
+    return coastline_geometries, coastline_segments
 
 
 def _collect_water_area_features(sources, extent):
@@ -338,10 +353,14 @@ def _shade_features(sources, extent, owner_ids):
         )
         if geometry is None:
             continue
-        kind = _shade_kind(tags)
+        kind, osm_tag = _shade_rule(tags)
         features.append(
             _source_feature(
-                geometry, tags, identity, kind, {'ownerId': owner_id}
+                geometry,
+                tags,
+                identity,
+                kind,
+                {'ownerId': owner_id, 'osmTag': osm_tag},
             )
         )
     return features
@@ -659,16 +678,20 @@ def _protected_area_rule(tags, entity_id):
     raise ValueError(f'{entity_id}: protected area source has no supported tag')
 
 
-def _shade_kind(tags):
-    """Return a mapped shade kind or reject an unsupported explicit source."""
-    if tags.get('natural') == 'wood' or tags.get('landuse') == 'forest':
-        return 'woods'
-    if tags.get('landuse') == 'meadow' or tags.get('natural') == 'grassland':
-        return 'meadow'
-    if tags.get('landuse') == 'grass' or tags.get('leisure') == 'common':
-        return 'grass'
-    if tags.get('natural') == 'scrub':
-        return 'scrub'
+def _shade_rule(tags):
+    """Return a shade kind and its source tag, or reject unsupported tags."""
+    rules = (
+        (('natural', 'wood'), 'woods'),
+        (('landuse', 'forest'), 'woods'),
+        (('landuse', 'meadow'), 'meadow'),
+        (('natural', 'grassland'), 'meadow'),
+        (('landuse', 'grass'), 'grass'),
+        (('leisure', 'common'), 'grass'),
+        (('natural', 'scrub'), 'scrub'),
+    )
+    for (tag_key, tag_value), kind in rules:
+        if tags.get(tag_key) == tag_value:
+            return kind, f'{tag_key}={tag_value}'
     raise ValueError('Shade source has no supported land-cover tags')
 
 
@@ -677,7 +700,18 @@ def _source_feature(
 ):
     """Build one clipped source feature without overwriting conflicting facts."""
     properties = {}
+    osm_tag = (
+        additional_properties.get('osmTag')
+        if additional_properties else None
+    )
+    normalized_tag = None
+    if isinstance(osm_tag, str):
+        tag_name, separator, tag_value = osm_tag.partition('=')
+        if separator:
+            normalized_tag = (tag_name, tag_value)
     for tag_name, tag_value in tags.items():
+        if (tag_name, tag_value) == normalized_tag:
+            continue
         if tag_name in ('name', 'name:en'):
             if not isinstance(tag_value, str) or not tag_value.strip():
                 continue
