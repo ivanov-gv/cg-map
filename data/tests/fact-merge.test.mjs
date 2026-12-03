@@ -98,8 +98,53 @@ test('an object deleted upstream is kept with the reviewed facts and a warning',
   const after = feature({name: 'Reviewed'});
   const merged = modify(before, after, null, {mode: 'upstream'});
   assert.deepEqual(merged.conflicts, []);
-  assert.deepEqual(merged.warnings, [{code: 'upstream-deleted-object', path: 'object'}]);
+  assert.deepEqual(merged.warnings, [{code: 'editor-wins-over-upstream-deletion', path: 'name'}]);
   assert.deepEqual(merged.feature, after);
+});
+
+test('a no-op modification does not resurrect an object deleted upstream', () => {
+  const unchanged = feature({name: 'Same'});
+  const merged = modify(unchanged, clone(unchanged), null, {mode: 'upstream'});
+  assert.deepEqual(merged.conflicts, []);
+  assert.deepEqual(merged.warnings, []);
+  assert.equal(merged.feature, null);
+  assert.equal(merged.applied, false);
+});
+
+test('metadata-only drift is not a competing deletion edit', () => {
+  const before = feature({entityId: 'way/10', entityVersion: 1, name: 'Old'});
+  const current = feature({
+    entityId: 'way/10',
+    entityVersion: 2,
+    sourceMemberships: [{sourceEntityId: 'way/10', sourceEntityVersion: 2}],
+    name: 'Old'
+  });
+  const merged = mergeOperation({operation: 'delete', before, current, mode: 'upstream'});
+  assert.deepEqual(merged.conflicts, []);
+  assert.deepEqual(merged.warnings, []);
+  assert.equal(merged.feature, null);
+  assert.equal(merged.applied, true);
+});
+
+test('a replayed add keeps current lineage while the reviewed domain fact wins', () => {
+  const current = feature({
+    entityId: 'local:aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+    entityVersion: 'sha256:current',
+    sourceMemberships: [{sourceEntityId: 'epodgorica:23', sourceEntityVersion: 'sha256:source'}],
+    name: 'Upstream'
+  });
+  const after = feature({
+    entityId: current.properties.entityId,
+    entityVersion: 'sha256:reviewed',
+    sourceMemberships: [],
+    name: 'Reviewed'
+  });
+  const merged = mergeOperation({operation: 'add', after, current, mode: 'upstream'});
+  assert.deepEqual(merged.conflicts, []);
+  assert.equal(merged.applied, true);
+  assert.equal(merged.feature.properties.entityId, current.properties.entityId);
+  assert.deepEqual(merged.feature.properties.sourceMemberships, current.properties.sourceMemberships);
+  assert.equal(merged.feature.properties.name, 'Reviewed');
 });
 
 test('a locally missing target conflicts without applying the reviewed modification', () => {

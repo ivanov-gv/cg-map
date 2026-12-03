@@ -33,6 +33,30 @@ export const defaultIdentityFields = new Set([
   'stopId'
 ]);
 
+function domainProperties(value, feature) {
+  const properties = feature ? value.properties : value;
+  return Object.fromEntries(Object.entries(properties).filter(([name]) => !defaultIdentityFields.has(name)));
+}
+
+function domainFacts(value, feature) {
+  const facts = domainProperties(value, feature);
+  if (feature) facts.geometry = value.geometry;
+  return facts;
+}
+
+export function changedFactNames(before, after, feature) {
+  const facts = [];
+  if (feature && !sameValue(before.geometry, after.geometry)) facts.push('geometry');
+  const beforeProperties = feature ? before.properties : before;
+  const afterProperties = feature ? after.properties : after;
+  const names = new Set([...Object.keys(beforeProperties), ...Object.keys(afterProperties)]);
+  for (const name of names) {
+    if (defaultIdentityFields.has(name)) continue;
+    if (!sameValue(beforeProperties[name], afterProperties[name])) facts.push(name);
+  }
+  return facts;
+}
+
 // In local mode a differing current value is another local change, so it is a conflict.
 // In upstream mode the current value came from the refreshed extract, so the caller
 // records a warning and the reviewed value wins.
@@ -80,23 +104,30 @@ function mergeRecordProperties(before, after, current, mode, report, identityFie
 // Merge a modification: before/after are full objects (GeoJSON Feature or identified record)
 function mergeModification(before, after, current, mode, report, identityFields) {
   const isFeature = before?.type === 'Feature' && isObject(before.properties);
-  const beforeProps = isFeature ? before.properties : before;
-  const afterProps = isFeature ? after.properties : after;
+  const beforeProperties = isFeature ? before.properties : before;
+  const afterProperties = isFeature ? after.properties : after;
   const reservedFields = new Set([...defaultIdentityFields, ...identityFields]);
-  assertReservedMetadataUnchanged(beforeProps, afterProps, reservedFields);
+  assertReservedMetadataUnchanged(beforeProperties, afterProperties, reservedFields);
+
+  const editedFacts = changedFactNames(before, after, isFeature);
+  if (editedFacts.length === 0) {
+    // A no-op modify must not resurrect an upstream-deleted object or fabricate applied facts.
+    return {feature: current ?? null, applied: false};
+  }
 
   if (current === null || current === undefined) {
     if (mode === 'local') {
       report.conflicts.push({code: 'object-missing', fact: 'object'});
       return {feature: null, applied: false};
     }
-    report.warnings.push({code: 'upstream-deleted-object', fact: 'object'});
+    for (const fact of editedFacts) {
+      report.warnings.push({code: 'editor-wins-over-upstream-deletion', fact});
+    }
     return {feature: after, applied: true};
   }
 
-  const currentProps = isFeature ? current.properties : current;
+  const currentProperties = isFeature ? current.properties : current;
 
-  // Merge geometry as a single atomic fact (only for GeoJSON Features)
   let mergedGeometry = current?.geometry;
   if (isFeature && !sameValue(before.geometry, after.geometry)
     && !sameValue(current.geometry, after.geometry)) {
@@ -111,17 +142,17 @@ function mergeModification(before, after, current, mode, report, identityFields)
     }
   }
 
-  // Merge top-level properties as atomic facts
-  const mergedProps = mergeRecordProperties(beforeProps, afterProps, currentProps, mode, report, reservedFields);
-
-  // Build result
-  let mergedFeature;
-  if (isFeature) {
-    mergedFeature = {...current, geometry: mergedGeometry, properties: mergedProps};
-  } else {
-    mergedFeature = mergedProps;
-  }
-
+  const mergedProperties = mergeRecordProperties(
+    beforeProperties,
+    afterProperties,
+    currentProperties,
+    mode,
+    report,
+    reservedFields
+  );
+  const mergedFeature = isFeature
+    ? {...current, geometry: mergedGeometry, properties: mergedProperties}
+    : mergedProperties;
   const applied = !sameValue(mergedFeature, current);
   return {feature: mergedFeature, applied};
 }
@@ -129,17 +160,32 @@ function mergeModification(before, after, current, mode, report, identityFields)
 // Merge an addition: after is the new object
 function mergeAddition(after, current, mode, report) {
   if (current === null || current === undefined) return {feature: after, applied: true};
-  if (sameValue(current, after)) return {feature: current, applied: false};
+  const isFeature = (after?.type === 'Feature' && isObject(after.properties))
+    || (current?.type === 'Feature' && isObject(current.properties));
+  // Metadata is not a domain fact; existing source lineage must survive an editor replay.
+  if (sameValue(domainFacts(current, isFeature), domainFacts(after, isFeature))) {
+    return {feature: current, applied: false};
+  }
   const editorWins = reportConflict(report, 'object', mode);
   if (!editorWins) return {feature: current, applied: false};
   report.warnings.push({code: 'editor-object-wins-over-upstream-object', fact: 'object'});
-  return {feature: after, applied: true};
+  if (isFeature) {
+    const properties = {...current.properties, ...domainProperties(after, true)};
+    return {feature: {...current, geometry: after.geometry, properties}, applied: true};
+  }
+  const preserved = {...current, ...domainProperties(after, false)};
+  return {feature: preserved, applied: true};
 }
 
 // Merge a deletion
 function mergeDeletion(before, current, mode, report) {
   if (current === null || current === undefined) return {feature: null, applied: false};
-  if (sameValue(current, before)) return {feature: null, applied: true};
+  const isFeature = (before?.type === 'Feature' && isObject(before.properties))
+    || (current?.type === 'Feature' && isObject(current.properties));
+  // Metadata-only drift is not a competing domain edit.
+  if (sameValue(domainFacts(current, isFeature), domainFacts(before, isFeature))) {
+    return {feature: null, applied: true};
+  }
   const editorWins = reportConflict(report, 'object', mode);
   if (!editorWins) return {feature: current, applied: false};
   report.warnings.push({code: 'editor-deletion-wins-over-upstream-change', fact: 'object'});
@@ -170,7 +216,7 @@ export function mergeOperation({
     throw new Error(`Unknown operation ${operation}`);
   }
   // Transform internal report format to match editor-merge-report schema
-  const conflicts = report.conflicts.map(c => ({code: c.code, path: c.fact}));
-  const warnings = report.warnings.map(w => ({code: w.code, path: w.fact}));
+  const conflicts = report.conflicts.map(conflict => ({code: conflict.code, path: conflict.fact}));
+  const warnings = report.warnings.map(warning => ({code: warning.code, path: warning.fact}));
   return {...merged, conflicts, warnings};
 }
