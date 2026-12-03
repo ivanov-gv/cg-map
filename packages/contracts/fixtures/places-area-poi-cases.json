@@ -1,0 +1,73 @@
+{
+  "type": "FeatureCollection",
+  "entitySchemaVersion": 2,
+  "features": [
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [19.25, 42.44],
+            [19.26, 42.44],
+            [19.26, 42.45],
+            [19.25, 42.45],
+            [19.25, 42.44]
+          ]
+        ]
+      },
+      "properties": {
+        "entityId": "way/700",
+        "entityVersion": 1,
+        "sourceMemberships": [
+          {
+            "sourceEntityId": "way/700",
+            "sourceEntityVersion": 1
+          }
+        ],
+        "kind": "attraction",
+        "name": "Old town fortress",
+        "buildingEntityId": "way/702",
+        "addr:streetEntityId": "way/703"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "MultiPolygon",
+        "coordinates": [
+          [
+            [
+              [19.27, 42.44],
+              [19.28, 42.44],
+              [19.28, 42.45],
+              [19.27, 42.45],
+              [19.27, 42.44]
+            ]
+          ],
+          [
+            [
+              [19.29, 42.44],
+              [19.3, 42.44],
+              [19.3, 42.45],
+              [19.29, 42.45],
+              [19.29, 42.44]
+            ]
+          ]
+        ]
+      },
+      "properties": {
+        "entityId": "way/701",
+        "entityVersion": 1,
+        "sourceMemberships": [
+          {
+            "sourceEntityId": "way/701",
+            "sourceEntityVersion": 1
+          }
+        ],
+        "kind": "place_of_worship",
+        "name": "Church grounds"
+      }
+    }
+  ]
+}

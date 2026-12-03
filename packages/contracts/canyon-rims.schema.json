@@ -1,0 +1,55 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/ivanov-gv/cg-map/contracts/canyon-rims/v1",
+  "title": "Canyon rims v1",
+  "description": "Independent rims and their direct optional height/width/attributes. No required river or river-based bank/orientation check. Height is 0–2600 m and width is 0–2000 m. An omitted width means 0 m, a vertical edge.",
+  "type": "object",
+  "required": ["type", "entitySchemaVersion", "features"],
+  "additionalProperties": false,
+  "properties": {
+    "type": {"const": "FeatureCollection"},
+    "entitySchemaVersion": {"const": 2},
+    "features": {
+      "type": "array",
+      "items": {"$ref": "#/$defs/feature"}
+    }
+  },
+  "$defs": {
+    "feature": {
+      "type": "object",
+      "required": ["type", "geometry", "properties"],
+      "additionalProperties": false,
+      "properties": {
+        "type": {"const": "Feature"},
+        "geometry": {
+          "type": "object",
+          "required": ["type", "coordinates"],
+          "properties": {
+            "type": {"const": "LineString"}
+          }
+        },
+        "properties": {
+          "type": "object",
+          "required": ["entityId", "entityVersion", "sourceMemberships", "kind", "method"],
+          "properties": {
+            "kind": {"const": "canyon-rim"},
+            "entityPart": {"type": "integer", "minimum": 0},
+            "method": {"enum": ["osm-cliff", "dem-canyon-bank", "editor-drawn"]},
+            "height": {"type": "integer", "minimum": 0, "maximum": 2600},
+            "width": {"type": "integer", "minimum": 0, "maximum": 2000, "default": 0, "description": "Horizontal distance seen from above, from the rim to the slope foot, in whole metres. An omitted width means 0 m: a vertical edge."},
+            "bank": {"enum": ["left", "right"]},
+            "riverEntityId": {
+              "$ref": "https://github.com/ivanov-gv/cg-map/contracts/entity-lineage/v2#/$defs/entityId"
+            },
+            "name": {"type": "string", "maxLength": 120},
+            "name:en": {"type": "string", "maxLength": 120}
+          },
+          "allOf": [
+            {"$ref": "https://github.com/ivanov-gv/cg-map/contracts/entity-lineage/v2"}
+          ],
+          "unevaluatedProperties": false
+        }
+      }
+    }
+  }
+}
