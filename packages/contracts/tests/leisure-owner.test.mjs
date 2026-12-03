@@ -104,6 +104,14 @@ test('leisure is a shared role and permits an independent leisure-only place', (
   assert.equal(Object.hasOwn(place.properties, 'iconPoint'), false);
   assert.equal(place.properties.phone, '+382 20 000 000', 'contact facts remain independent');
 
+  const placeWithUnexpectedRole = structuredClone(place);
+  placeWithUnexpectedRole.properties.unexpected_role = 'raw-tag';
+  assert.equal(
+    validateCollection('places-v2.schema.json', [placeWithUnexpectedRole]),
+    false,
+    'arbitrary unknown role fields are rejected'
+  );
+
   for (const field of ['poiKind', 'category', 'visibilityLevel']) {
     const placeWithCachedField = structuredClone(place);
     placeWithCachedField.properties[field] = 'water_park';
