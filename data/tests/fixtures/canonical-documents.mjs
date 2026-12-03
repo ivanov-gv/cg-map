@@ -229,7 +229,7 @@ export function canonicalDocuments() {
         entityVersion: `sha256:${'d'.repeat(64)}`,
         sourceMemberships: [],
         directionEntityId: 'relation/4505531',
-        stops: ['epodgorica:stop-1', {turn: [19.6, 42.6]}]
+        stops: ['epodgorica:stop-1', 'epodgorica:stop-1', {turn: [19.6, 42.6]}]
       }],
       timingProfiles: [{
         entityId: 'local:00000000-0000-4000-8000-000000000004',
