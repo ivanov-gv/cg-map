@@ -4,7 +4,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {fileURLToPath} from 'node:url';
+import {fileURLToPath, pathToFileURL} from 'node:url';
 import {applyPendingChangeset} from '../tools/pending-bundle.mjs';
 import {replayPendingCorrections} from '../tools/replay-pending-corrections.mjs';
 import {
@@ -269,7 +269,7 @@ test('transit semantic checks enforce unique IDs, references and timing alignmen
   routes.directions[0].entityId = 'relation/200';
   routes.directions[0].lineEntityId = 'relation/999';
   writeDocument(directory, 'transit-routes.json', routes);
-  assert.throws(() => validatePendingBundle(directory, {contractsDirectory}), /line reference relation\/999 does not resolve uniquely/);
+  assert.throws(() => validatePendingBundle(directory, {contractsDirectory}), /line reference relation\/999 does not resolve to that kind/);
 
   routes.directions[0].lineEntityId = routes.lines[0].entityId;
   routes.variants[0].stops[1] = 'epodgorica:999';
@@ -386,7 +386,8 @@ test('replay restores an upstream-deleted edit and keeps local deletions deleted
 
   const restored = replayPendingCorrections(restoredDirectory, {contractsDirectory});
   assert.equal(placeById(restoredDirectory).properties.name, 'Reviewed cafe');
-  assert.equal(restored.report.warnings[0].code, 'upstreamObjectMissing');
+  assert.equal(restored.report.warnings[0].code, 'editorWinsOverUpstreamDeletion');
+  assert.deepEqual(restored.report.warnings[0].facts, ['name']);
   assert.equal(restored.report.warnings[0].blocking, false);
 
   const deletedDirectory = pendingDirectory(t);
@@ -405,6 +406,286 @@ test('replay restores an upstream-deleted edit and keeps local deletions deleted
   const replay = replayPendingCorrections(deletedDirectory, {contractsDirectory});
   assert.equal(placeById(deletedDirectory), undefined);
   assert.deepEqual(replay.report.warnings, []);
+});
+
+test('editing one part of a split source entity updates the shared version without touching other parts', t => {
+  const directory = pendingDirectory(t);
+  const sourceMemberships = [{sourceEntityId: 'way/700', sourceEntityVersion: 1}];
+  const baseProperties = {entityId: 'way/700', entityVersion: 1, sourceMemberships, kind: 'rail'};
+  const part0 = {
+    type: 'Feature',
+    geometry: {type: 'LineString', coordinates: [[19.25, 42.43], [19.26, 42.43]]},
+    properties: {...baseProperties, entityPart: 0, name: 'Old north'}
+  };
+  const part1 = {
+    type: 'Feature',
+    geometry: {type: 'LineString', coordinates: [[19.25, 42.44], [19.26, 42.44]]},
+    properties: {...baseProperties, entityPart: 1, name: 'Old south'}
+  };
+  writeDocument(directory, 'railways.geojson', {
+    type: 'FeatureCollection',
+    entitySchemaVersion: 2,
+    features: [part0, part1]
+  });
+
+  const after = structuredClone(part0);
+  after.properties.name = 'Reviewed north';
+  applyPendingChangeset(
+    makeChangeset(directory, [
+      modifyOperation('railways.geojson', part0, after, {entityId: 'way/700', entityPart: 0})
+    ], 'split-part-edit'),
+    directory,
+    {contractsDirectory}
+  );
+
+  const [updatedPart0, updatedPart1] = readDocument(directory, 'railways.geojson').features;
+  assert.equal(updatedPart0.properties.name, 'Reviewed north');
+  assert.equal(updatedPart1.properties.name, 'Old south');
+  assert.equal(updatedPart0.properties.entityVersion, updatedPart1.properties.entityVersion);
+  assert.notEqual(updatedPart0.properties.entityVersion, 1);
+  assert.deepEqual(updatedPart0.properties.sourceMemberships, sourceMemberships);
+  assert.deepEqual(updatedPart1.properties.sourceMemberships, sourceMemberships);
+  assert.deepEqual(validatePendingBundle(directory, {contractsDirectory}), {stops: 2});
+});
+
+test('restoring one missing split part keeps the surviving part and shares one version', t => {
+  const directory = pendingDirectory(t);
+  const sourceMemberships = [{sourceEntityId: 'way/701', sourceEntityVersion: 1}];
+  const baseProperties = {entityId: 'way/701', entityVersion: 1, sourceMemberships, kind: 'rail'};
+  const part0 = {
+    type: 'Feature',
+    geometry: {type: 'LineString', coordinates: [[19.27, 42.43], [19.28, 42.43]]},
+    properties: {...baseProperties, entityPart: 0, name: 'Old west'}
+  };
+  const part1 = {
+    type: 'Feature',
+    geometry: {type: 'LineString', coordinates: [[19.27, 42.44], [19.28, 42.44]]},
+    properties: {...baseProperties, entityPart: 1, name: 'Old east'}
+  };
+  writeDocument(directory, 'railways.geojson', {
+    type: 'FeatureCollection',
+    entitySchemaVersion: 2,
+    features: [part0, part1]
+  });
+  const reviewed = structuredClone(part0);
+  reviewed.properties.name = 'Reviewed west';
+  applyPendingChangeset(
+    makeChangeset(directory, [
+      modifyOperation('railways.geojson', part0, reviewed, {entityId: 'way/701', entityPart: 0})
+    ], 'split-restore-review'),
+    directory,
+    {contractsDirectory}
+  );
+
+  const missingPart = readDocument(directory, 'railways.geojson');
+  missingPart.features = missingPart.features.filter(feature => feature.properties.entityPart !== 0);
+  writeDocument(directory, 'railways.geojson', missingPart);
+  const replay = replayPendingCorrections(directory, {contractsDirectory});
+
+  const restoredFeatures = readDocument(directory, 'railways.geojson').features;
+  const restoredPart0 = restoredFeatures.find(feature => feature.properties.entityPart === 0);
+  const survivingPart1 = restoredFeatures.find(feature => feature.properties.entityPart === 1);
+  assert.equal(restoredPart0.properties.name, 'Reviewed west');
+  assert.equal(survivingPart1.properties.name, 'Old east');
+  assert.equal(restoredPart0.properties.entityVersion, survivingPart1.properties.entityVersion);
+  assert.deepEqual(restoredPart0.properties.sourceMemberships, sourceMemberships);
+  assert.equal(replay.report.warnings[0].code, 'editorWinsOverUpstreamDeletion');
+  assert.deepEqual(replay.report.warnings[0].facts, ['name']);
+  assert.deepEqual(validatePendingBundle(directory, {contractsDirectory}), {stops: 2});
+});
+
+test('editing one part of a split normalized transit record updates every part version', t => {
+  const directory = pendingDirectory(t);
+  const routes = readDocument(directory, 'transit-routes.json');
+  const originalLine = routes.lines[0];
+  const part0 = {...originalLine, entityPart: 0};
+  const part1 = {...originalLine, entityPart: 1, name: 'Route 6 south'};
+  routes.lines = [part0, part1];
+  writeDocument(directory, 'transit-routes.json', routes);
+
+  const reviewed = {...part0, name: 'Reviewed line'};
+  const operation = modifyOperation(
+    'transit-routes.json',
+    part0,
+    reviewed,
+    {entityId: part0.entityId, entityPart: 0}
+  );
+  applyPendingChangeset(
+    makeChangeset(directory, [operation], 'split-line-edit'),
+    directory,
+    {contractsDirectory}
+  );
+
+  const updatedLines = readDocument(directory, 'transit-routes.json').lines;
+  const updatedPart0 = updatedLines.find(line => line.entityPart === 0);
+  const updatedPart1 = updatedLines.find(line => line.entityPart === 1);
+  assert.equal(updatedPart0.name, 'Reviewed line');
+  assert.equal(updatedPart1.name, 'Route 6 south');
+  assert.equal(updatedPart0.entityVersion, updatedPart1.entityVersion);
+  assert.notEqual(updatedPart0.entityVersion, originalLine.entityVersion);
+  assert.deepEqual(updatedPart0.sourceMemberships, originalLine.sourceMemberships);
+  assert.deepEqual(updatedPart1.sourceMemberships, originalLine.sourceMemberships);
+  assert.deepEqual(validatePendingBundle(directory, {contractsDirectory}), {stops: 2});
+});
+
+test('a no-op modify is refused before any file write', t => {
+  const directory = pendingDirectory(t);
+  const before = placeById(directory);
+  const originalFiles = directoryBytes(directory);
+  const changeset = makeChangeset(
+    directory,
+    [modifyOperation('places.geojson', before, structuredClone(before))],
+    'no-op-modify'
+  );
+  assert.throws(
+    () => applyPendingChangeset(changeset, directory, {contractsDirectory}),
+    /a modify must change at least one domain fact/
+  );
+  assert.deepEqual(directoryBytes(directory), originalFiles);
+});
+
+test('a metadata-only deletion is not a false local conflict', t => {
+  const directory = pendingDirectory(t);
+  const before = placeById(directory);
+  const currentDocument = readDocument(directory, 'places.geojson');
+  const current = currentDocument.features.find(feature =>
+    feature.properties.entityId === before.properties.entityId
+  );
+  current.properties.entityVersion = `sha256:${'9'.repeat(64)}`;
+  current.properties.sourceMemberships = [{sourceEntityId: 'node/100', sourceEntityVersion: 9}];
+  writeDocument(directory, 'places.geojson', currentDocument);
+
+  const deleteOperation = {
+    filename: 'places.geojson',
+    operation: 'delete',
+    reference: {entityId: before.properties.entityId},
+    beforeFingerprint: sha256(JSON.stringify(before)),
+    before,
+    after: null
+  };
+  applyPendingChangeset(
+    makeChangeset(directory, [deleteOperation], 'metadata-delete'),
+    directory,
+    {contractsDirectory}
+  );
+  assert.equal(placeById(directory), undefined);
+});
+
+test('replaying a local addition keeps current lineage and computes a new content version', t => {
+  const directory = pendingDirectory(t);
+  const localId = 'local:aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  const added = {
+    type: 'Feature',
+    geometry: {type: 'Point', coordinates: [19.3, 42.4]},
+    properties: {
+      kind: 'cafe',
+      name: 'Reviewed bench',
+      entityId: localId,
+      entityVersion: `sha256:${'a'.repeat(64)}`,
+      sourceMemberships: []
+    }
+  };
+  const addOperation = {
+    filename: 'places.geojson',
+    operation: 'add',
+    reference: {localId},
+    beforeFingerprint: null,
+    before: null,
+    after: added
+  };
+  applyPendingChangeset(makeChangeset(directory, [addOperation], 'add-bench'), directory, {contractsDirectory});
+  const originalLedger = ledgerBytes(directory);
+
+  const refreshed = readDocument(directory, 'places.geojson');
+  const refreshedPlace = refreshed.features.find(feature => feature.properties.entityId === localId);
+  const sourceMemberships = [{
+    sourceEntityId: 'epodgorica:23',
+    sourceEntityVersion: `sha256:${'b'.repeat(64)}`
+  }];
+  refreshedPlace.properties.name = 'Upstream bench';
+  refreshedPlace.properties.entityVersion = `sha256:${'c'.repeat(64)}`;
+  refreshedPlace.properties.sourceMemberships = sourceMemberships;
+  writeDocument(directory, 'places.geojson', refreshed);
+
+  const replay = replayPendingCorrections(directory, {contractsDirectory});
+  const replayedPlace = readDocument(directory, 'places.geojson').features.find(feature =>
+    feature.properties.entityId === localId
+  );
+  assert.equal(replayedPlace.properties.name, 'Reviewed bench');
+  assert.deepEqual(replayedPlace.properties.sourceMemberships, sourceMemberships);
+  assert.notEqual(replayedPlace.properties.entityVersion, refreshedPlace.properties.entityVersion);
+  assert.match(replayedPlace.properties.entityVersion, /^sha256:[a-f0-9]{64}$/);
+  assert.equal(replay.report.warnings[0].code, 'editorWinsOverUpstreamChange');
+  assert.deepEqual(ledgerBytes(directory), originalLedger);
+});
+
+test('a local deletion over an upstream change reports editorWinsOverUpstreamChange', t => {
+  const directory = pendingDirectory(t);
+  const before = placeById(directory);
+  const deleteOperation = {
+    filename: 'places.geojson',
+    operation: 'delete',
+    reference: {entityId: before.properties.entityId},
+    beforeFingerprint: sha256(JSON.stringify(before)),
+    before,
+    after: null
+  };
+  applyPendingChangeset(
+    makeChangeset(directory, [deleteOperation], 'delete-before-refresh'),
+    directory,
+    {contractsDirectory}
+  );
+
+  const refreshed = readDocument(directory, 'places.geojson');
+  refreshed.features.push({
+    ...structuredClone(before),
+    properties: {
+      ...before.properties,
+      name: 'Upstream cafe',
+      entityVersion: `sha256:${'d'.repeat(64)}`,
+      sourceMemberships: [{sourceEntityId: 'node/100', sourceEntityVersion: 9}]
+    }
+  });
+  writeDocument(directory, 'places.geojson', refreshed);
+
+  const replay = replayPendingCorrections(directory, {contractsDirectory});
+  assert.equal(placeById(directory), undefined);
+  assert.equal(replay.report.warnings[0].code, 'editorWinsOverUpstreamChange');
+  assert.equal(replay.report.warnings[0].blocking, false);
+});
+
+test('the packaged tools refuse to edit their own sources through a direct, descendant or symlink path', async t => {
+  const temporaryRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'cg-map-published-'));
+  t.after(() => fs.rmSync(temporaryRoot, {recursive: true, force: true}));
+  const packageRoot = path.join(temporaryRoot, 'package');
+  const packageTools = path.join(packageRoot, 'tools');
+  const packageSources = path.join(packageRoot, 'sources');
+  const packageDescendant = path.join(packageSources, 'nested');
+  const packageAlias = path.join(packageRoot, 'sources-alias');
+  fs.cpSync(path.join(repositoryRoot, 'data/tools'), packageTools, {recursive: true});
+  fs.cpSync(fixtureDirectory, packageSources, {recursive: true});
+  fs.symlinkSync(path.join(repositoryRoot, 'node_modules'), path.join(packageRoot, 'node_modules'), 'dir');
+  fs.symlinkSync(packageSources, packageAlias, 'dir');
+
+  const packaged = await import(pathToFileURL(path.join(packageTools, 'pending-bundle.mjs')).href);
+  const before = placeById(packageSources);
+  const after = {...before, properties: {...before.properties, name: 'Packaged edit'}};
+  const changeset = makeChangeset(packageSources, [modifyOperation('places.geojson', before, after)], 'package-guard');
+  const original = directoryBytes(packageSources);
+
+  for (const targetDirectory of [packageSources, packageAlias]) {
+    assert.throws(
+      () => packaged.applyPendingChangeset(changeset, targetDirectory, {contractsDirectory}),
+      /writes a pending directory, not the current source snapshot/
+    );
+  }
+  fs.mkdirSync(packageDescendant);
+  assert.throws(
+    () => packaged.applyPendingChangeset(changeset, packageDescendant, {contractsDirectory}),
+    /writes a pending directory, not the current source snapshot/
+  );
+  fs.rmSync(packageDescendant, {recursive: true});
+  assert.deepEqual(directoryBytes(packageSources), original);
 });
 
 test('stable transit identities survive reordering and explicit recordKind inserts into an empty array', t => {
