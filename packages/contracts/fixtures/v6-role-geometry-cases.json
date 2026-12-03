@@ -42,7 +42,6 @@
       "geometry": "Point",
       "properties": {
         "kind": "summit",
-        "natural": "peak",
         "tourism": "viewpoint"
       }
     },
@@ -257,8 +256,7 @@
       "entityId": "node/1019",
       "geometry": "LineString",
       "properties": {
-        "kind": "summit",
-        "natural": "peak"
+        "kind": "summit"
       }
     },
     {
@@ -269,6 +267,26 @@
       "properties": {
         "kind": "river",
         "amenity": "cafe"
+      }
+    },
+    {
+      "name": "a summit cannot repeat its classification as natural=peak",
+      "schema": "relief-v2.schema.json",
+      "entityId": "node/1021",
+      "geometry": "Point",
+      "properties": {
+        "kind": "summit",
+        "natural": "peak"
+      }
+    },
+    {
+      "name": "a railway cannot repeat its classification as osmTag",
+      "schema": "railways.schema.json",
+      "entityId": "way/1022",
+      "geometry": "LineString",
+      "properties": {
+        "kind": "rail",
+        "osmTag": "railway=rail"
       }
     }
   ]
