@@ -91,6 +91,19 @@ def road_graph_with_via_node():
     ]
 
 
+def road_graph_with_implicit_via_node():
+    """Build a via-node traversal without separate Point records for endpoints."""
+    return [
+        road('way/1', [[0, 0], [1, 0]], 'node/1', 'node/2'),
+        road('way/2', [[1, 0], [2, 0]], 'node/2', 'node/3'),
+        restriction(
+            'relation/6',
+            restriction='no_left_turn',
+            **{'from': 'way/1', 'to': 'way/2', 'viaNodes': ['node/2']},
+        ),
+    ]
+
+
 def road_graph_with_via_way():
     """Build a restriction whose traversal passes through one linked road."""
     restriction_properties = {
@@ -109,6 +122,76 @@ def road_graph_with_via_way():
         road('way/3', [[2, 0], [3, 0]], 'node/3', 'node/4'),
         restriction('relation/2', **restriction_properties),
     ]
+
+
+def road_graph_with_disconnected_via_way():
+    """Build valid references connected only through unreferenced road entities."""
+    return [
+        junction('node/1', [0, 0]),
+        junction('node/2', [0.001, 0]),
+        junction('node/3', [0.001001, 0]),
+        junction('node/4', [0.002, 0]),
+        junction('node/5', [0.002001, 0]),
+        junction('node/6', [0.003, 0]),
+        road('way/1', [[0, 0], [0.001, 0]], 'node/1', 'node/2'),
+        road('way/2', [[0.001001, 0], [0.002, 0]], 'node/3', 'node/4'),
+        road('way/3', [[0.002001, 0], [0.003, 0]], 'node/5', 'node/6'),
+        road('way/4', [[0.001, 0], [0.001001, 0]], 'node/2', 'node/3'),
+        road('way/5', [[0.002, 0], [0.002001, 0]], 'node/4', 'node/5'),
+        restriction(
+            'relation/3',
+            restriction='no_left_turn',
+            **{'from': 'way/1', 'to': 'way/3', 'viaWays': ['way/2']},
+        ),
+    ]
+
+
+def road_graph_with_two_via_ways():
+    """Build an ordered four-road traversal with one-way geometry."""
+    features = [
+        junction(f'node/{node_number}', [node_number - 1, 0])
+        for node_number in range(1, 6)
+    ]
+    features.extend([
+        road(f'way/{way_number}', [[way_number - 1, 0], [way_number, 0]],
+             f'node/{way_number}', f'node/{way_number + 1}')
+        for way_number in range(1, 5)
+    ])
+    for feature_record in features:
+        if feature_record['properties']['kind'] != 'junction':
+            feature_record['properties']['oneway'] = 'yes'
+    features.append(restriction(
+        'relation/4',
+        restriction='no_left_turn',
+        **{'from': 'way/1', 'to': 'way/4', 'viaWays': ['way/2', 'way/3']},
+    ))
+    return features
+
+
+def road_graph_with_split_via_way():
+    """Build a split via road joining interior vertices of its from/to roads."""
+    features = [
+        junction('node/1', [0, 0]),
+        junction('node/2', [2, 0]),
+        junction('node/3', [1, 0]),
+        junction('node/4', [4, 0]),
+        junction('node/6', [3, 0]),
+        road('way/1', [[0, 0], [1, 0], [2, 0]], 'node/1', 'node/2'),
+        road('way/3', [[2, 0], [3, 0], [4, 0]], 'node/2', 'node/4'),
+        restriction(
+            'relation/2',
+            restriction='no_left_turn',
+            **{'from': 'way/1', 'to': 'way/3', 'viaWays': ['way/2']},
+        ),
+    ]
+    first_part = road('way/2', [[1, 0], [1.5, 0]], 'node/3', 'node/5')
+    first_part['properties']['entityPart'] = 0
+    first_part['properties'].pop('endNode')
+    second_part = road('way/2', [[1.5, 0], [3, 0]], 'node/5', 'node/6')
+    second_part['properties']['entityPart'] = 1
+    second_part['properties'].pop('startNode')
+    features.extend([first_part, second_part])
+    return features
 
 
 class CanonicalGeometryTests(unittest.TestCase):
@@ -501,7 +584,7 @@ class CanonicalGeometryTests(unittest.TestCase):
 
         self.assertEqual(violations, [])
 
-    def test_roads_report_unresolved_or_misplaced_junction_references(self):
+    def test_roads_allow_implicit_endpoints_and_report_misplaced_junction_metadata(self):
         features = [
             junction('junction-1', [0, 1]),
             feature(
@@ -515,8 +598,64 @@ class CanonicalGeometryTests(unittest.TestCase):
 
         self.assertEqual(
             violation_codes,
-            {'junction_endpoint_mismatch', 'unresolved_junction'},
+            {'junction_endpoint_mismatch'},
         )
+
+    def test_roads_accept_connected_implicit_ground_endpoints_as_via_nodes(self):
+        violations = validate_file(
+            'roads.geojson',
+            collection(road_graph_with_implicit_via_node()),
+        )
+
+        self.assertEqual(violations, [])
+
+    def test_roads_accept_an_explicit_point_at_unidentified_shared_endpoints(self):
+        features = [
+            feature('way/1', 'residential', 'LineString', [[0, 0], [1, 0]]),
+            feature('way/2', 'residential', 'LineString', [[1, 0], [2, 0]]),
+            junction('node/2', [1, 0]),
+            restriction(
+                'relation/9',
+                restriction='no_left_turn',
+                **{'from': 'way/1', 'to': 'way/2', 'viaNodes': ['node/2']},
+            ),
+        ]
+
+        self.assertEqual(validate_file('roads.geojson', collection(features)), [])
+
+    def test_roads_reject_a_via_point_that_is_not_a_graph_vertex(self):
+        features = road_graph_with_implicit_via_node()
+        restriction_feature = next(
+            item for item in features if item['properties']['kind'] == 'restriction'
+        )
+        restriction_feature['properties']['viaNodes'] = ['node/404']
+        features.append(junction('node/404', [4, 0]))
+
+        violations = validate_file('roads.geojson', collection(features))
+        restriction_codes = {
+            violation['code']
+            for violation in violations
+            if violation['entityId'] == 'relation/6'
+        }
+
+        self.assertIn('unresolved_junction', restriction_codes)
+
+    def test_roads_reject_a_graph_node_id_used_at_different_positions(self):
+        features = [
+            road('way/1', [[0, 0], [1, 0]], 'node/1', 'node/2'),
+            road('way/2', [[1.001, 0], [2, 0]], 'node/2', 'node/3'),
+            restriction(
+                'relation/7',
+                restriction='no_left_turn',
+                **{'from': 'way/1', 'to': 'way/2', 'viaNodes': ['node/2']},
+            ),
+        ]
+
+        violations = validate_file('roads.geojson', collection(features))
+        violation_codes = {violation['code'] for violation in violations}
+
+        self.assertIn('road_node_position_mismatch', violation_codes)
+        self.assertIn('restriction_via_node_disconnected', violation_codes)
 
     def test_roads_accept_a_restriction_through_its_via_junction(self):
         violations = validate_file('roads.geojson', collection(road_graph_with_via_node()))
@@ -550,22 +689,126 @@ class CanonicalGeometryTests(unittest.TestCase):
 
         self.assertIn('unresolved_road', violation_codes)
 
-    def test_roads_resolve_multiple_via_nodes_and_check_single_node_turns(self):
+    def test_roads_accept_a_restriction_through_split_via_way_parts(self):
+        features = road_graph_with_split_via_way()
+
+        self.assertEqual(validate_file('roads.geojson', collection(features)), [])
+
+    def test_roads_reject_a_restriction_with_a_disconnected_via_way(self):
+        features = road_graph_with_disconnected_via_way()
+
+        violations = validate_file('roads.geojson', collection(features))
+        violation_codes = {violation['code'] for violation in violations}
+
+        self.assertIn('restriction_via_way_disconnected', violation_codes)
+
+    def test_roads_do_not_connect_unidentified_endpoints_across_entities(self):
+        features = [
+            feature('way/1', 'residential', 'LineString', [[0, 0], [1, 0]]),
+            feature('way/2', 'residential', 'LineString', [[1, 0], [2, 0]]),
+            feature('way/3', 'residential', 'LineString', [[2, 0], [3, 0]]),
+            restriction(
+                'relation/8',
+                restriction='no_left_turn',
+                **{'from': 'way/1', 'to': 'way/3', 'viaWays': ['way/2']},
+            ),
+        ]
+
+        violations = validate_file('roads.geojson', collection(features))
+        violation_codes = {violation['code'] for violation in violations}
+
+        self.assertIn('restriction_via_way_disconnected', violation_codes)
+
+    def test_roads_require_via_ways_in_their_order(self):
+        features = road_graph_with_two_via_ways()
+
+        self.assertEqual(validate_file('roads.geojson', collection(features)), [])
+
+        restriction_feature = next(
+            item for item in features if item['properties']['kind'] == 'restriction'
+        )
+        restriction_feature['properties']['viaWays'].reverse()
+        violations = validate_file('roads.geojson', collection(features))
+        violation_codes = {violation['code'] for violation in violations}
+
+        self.assertIn('restriction_via_way_disconnected', violation_codes)
+
+    def test_roads_reject_a_via_way_path_against_oneway_direction(self):
+        features = road_graph_with_via_way()
+        via_road = next(
+            item for item in features if item['properties']['entityId'] == 'way/2'
+        )
+        via_road['properties']['oneway'] = '-1'
+
+        violations = validate_file('roads.geojson', collection(features))
+        violation_codes = {violation['code'] for violation in violations}
+
+        self.assertIn('restriction_via_way_disconnected', violation_codes)
+
+    def test_roads_reject_a_via_node_path_against_oneway_direction(self):
+        features = road_graph_with_via_node()
+        to_road = next(
+            item for item in features if item['properties']['entityId'] == 'way/2'
+        )
+        to_road['properties']['oneway'] = '-1'
+
+        violations = validate_file('roads.geojson', collection(features))
+        violation_codes = {violation['code'] for violation in violations}
+
+        self.assertIn('restriction_via_node_disconnected', violation_codes)
+
+    def test_roads_reject_a_restriction_path_across_different_levels(self):
+        features = [
+            junction('node/1', [0, 0]),
+            junction('node/2', [2, 0]),
+            junction('node/3', [1, -1]),
+            junction('node/4', [1, 1]),
+            junction('node/5', [2, 1]),
+            feature(
+                'way/1', 'residential', 'LineString', [[0, 0], [1, 0], [2, 0]],
+                layer='0', startNode='node/1', endNode='node/2',
+            ),
+            feature(
+                'way/2', 'residential', 'LineString', [[1, -1], [1, 0], [1, 1]],
+                layer='1', startNode='node/3', endNode='node/4',
+            ),
+            feature(
+                'way/3', 'residential', 'LineString', [[1, 1], [2, 1]],
+                layer='0', startNode='node/4', endNode='node/5',
+            ),
+            restriction(
+                'relation/5',
+                restriction='no_left_turn',
+                **{'from': 'way/1', 'to': 'way/3', 'viaWays': ['way/2']},
+            ),
+        ]
+
+        violations = validate_file('roads.geojson', collection(features))
+        violation_codes = {violation['code'] for violation in violations}
+
+        self.assertIn('restriction_via_way_disconnected', violation_codes)
+
+    def test_roads_respect_the_order_of_multiple_via_nodes(self):
         features = road_graph_with_via_node()
         restriction_feature = next(item for item in features if item['properties']['kind'] == 'restriction')
         restriction_feature['properties']['viaNodes'] = ['node/1', 'node/3']
 
         self.assertEqual(validate_file('roads.geojson', collection(features)), [])
 
-    def test_roads_require_the_junction_level_to_match_road_layer(self):
-        features = road_graph_with_via_node()
-        first_road = next(item for item in features if item['properties']['entityId'] == 'way/1')
-        first_road['properties']['layer'] = '1'
-
+        restriction_feature['properties']['viaNodes'].reverse()
         violations = validate_file('roads.geojson', collection(features))
         violation_codes = {violation['code'] for violation in violations}
 
-        self.assertIn('junction_level_mismatch', violation_codes)
+        self.assertIn('restriction_via_node_disconnected', violation_codes)
+
+    def test_roads_allow_a_bridge_span_to_meet_a_ground_junction(self):
+        features = road_graph_with_via_node()
+        first_road = next(item for item in features if item['properties']['entityId'] == 'way/1')
+        first_road['geometry']['coordinates'] = [[0, 0], [0.5, 0], [1, 0]]
+        first_road['properties']['layer'] = '1'
+        first_road['properties']['oneway'] = 'yes'
+
+        self.assertEqual(validate_file('roads.geojson', collection(features)), [])
 
     def test_bridge_decks_may_overlap_without_a_cross_deck_rule(self):
         features = [
