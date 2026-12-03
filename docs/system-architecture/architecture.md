@@ -170,7 +170,9 @@ uses external car/foot routing and local dated bus patterns; see [routing behavi
 - apps/editor: separately built source editor. It exports reviewable changesets and never writes sources itself.
 - apps/core-demo: minimal consumer exposing shared capabilities without importing either application.
 - services/backend: server implementation; future editorial/auth/search capabilities when required.
-- data: acquisition, source snapshots, imagery/provenance, quality, tile generation, data releases.
+- data: acquisition, source snapshots, imagery/provenance, quality, tile generation, data releases. Canonical map-data
+  structure (13 files, per-file ownership, checks, cross-file ID resolution) is documented in
+  [docs/map-data/data-structure.md](../map-data/data-structure.md).
 - packages/contracts: formats shared across producers and consumers.
 - platform: hosting, CI/deployment, local infrastructure, repository enforcement.
 - tests: cross-component contract and artifact integration. Each browser app owns its browser acceptance; unit tests

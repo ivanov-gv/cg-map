@@ -1,0 +1,275 @@
+{
+  "valid": [
+    {
+      "name": "green playground keeps amenity and shop facts independently",
+      "schema": "green-areas.schema.json",
+      "entityId": "way/1001",
+      "geometry": "Polygon",
+      "properties": {
+        "kind": "playground",
+        "name": "Playground",
+        "amenity": "fuel",
+        "shop": "convenience"
+      }
+    },
+    {
+      "name": "independent area cafe keeps its polygon geometry",
+      "schema": "places-v2.schema.json",
+      "entityId": "way/1002",
+      "geometry": "Polygon",
+      "properties": {
+        "kind": "place",
+        "name": "Area cafe",
+        "amenity": "cafe"
+      }
+    },
+    {
+      "name": "building hotel role needs no icon position",
+      "schema": "buildings-v2.schema.json",
+      "entityId": "way/1003",
+      "geometry": "Polygon",
+      "properties": {
+        "kind": "building",
+        "building": "hotel",
+        "name": "Hotel",
+        "tourism": "hotel"
+      }
+    },
+    {
+      "name": "summit viewpoint role needs no extra position",
+      "schema": "relief-v2.schema.json",
+      "entityId": "node/1004",
+      "geometry": "Point",
+      "properties": {
+        "kind": "summit",
+        "natural": "peak",
+        "tourism": "viewpoint"
+      }
+    },
+    {
+      "name": "lake attraction role needs no icon position",
+      "schema": "surface.schema.json",
+      "entityId": "way/1005",
+      "geometry": "Polygon",
+      "properties": {
+        "kind": "lake",
+        "name": "Lake",
+        "tourism": "attraction"
+      }
+    },
+    {
+      "name": "independent historic role value",
+      "schema": "places-v2.schema.json",
+      "entityId": "way/1006",
+      "geometry": "Point",
+      "properties": {
+        "kind": "place",
+        "name": "Monument",
+        "historic": "monument"
+      }
+    },
+    {
+      "name": "independent craft role value",
+      "schema": "places-v2.schema.json",
+      "entityId": "node/1007",
+      "geometry": "Point",
+      "properties": {
+        "kind": "place",
+        "name": "Tailor",
+        "craft": "tailor"
+      }
+    },
+    {
+      "name": "independent office role value",
+      "schema": "places-v2.schema.json",
+      "entityId": "node/1008",
+      "geometry": "Point",
+      "properties": {
+        "kind": "place",
+        "name": "Office",
+        "office": "government"
+      }
+    },
+    {
+      "name": "independent healthcare role value",
+      "schema": "places-v2.schema.json",
+      "entityId": "node/1009",
+      "geometry": "Point",
+      "properties": {
+        "kind": "place",
+        "name": "Clinic",
+        "healthcare": "clinic"
+      }
+    },
+    {
+      "name": "independent man_made role value",
+      "schema": "places-v2.schema.json",
+      "entityId": "node/1010",
+      "geometry": "Point",
+      "properties": {
+        "kind": "place",
+        "name": "Tower",
+        "man_made": "tower"
+      }
+    }
+  ],
+  "invalid": [
+    {
+      "name": "poiKind is not a canonical source fact",
+      "schema": "places-v2.schema.json",
+      "entityId": "node/1011",
+      "geometry": "Point",
+      "properties": {
+        "kind": "place",
+        "name": "Cafe",
+        "amenity": "cafe",
+        "poiKind": "cafe"
+      }
+    },
+    {
+      "name": "cached category is not a canonical source fact",
+      "schema": "places-v2.schema.json",
+      "entityId": "node/1012",
+      "geometry": "Point",
+      "properties": {
+        "kind": "place",
+        "name": "Cafe",
+        "amenity": "cafe",
+        "category": "food"
+      }
+    },
+    {
+      "name": "an independent place has no visibility override",
+      "schema": "places-v2.schema.json",
+      "entityId": "node/1022",
+      "geometry": "Point",
+      "properties": {
+        "kind": "place",
+        "name": "Viewpoint",
+        "tourism": "viewpoint",
+        "visibilityOverride": 4
+      }
+    },
+    {
+      "name": "an independent place has no priority field",
+      "schema": "places-v2.schema.json",
+      "entityId": "node/1023",
+      "geometry": "Point",
+      "properties": {
+        "kind": "place",
+        "name": "Viewpoint",
+        "tourism": "viewpoint",
+        "priority": 3
+      }
+    },
+    {
+      "name": "an independent place cannot own fabricated label or icon points",
+      "schema": "places-v2.schema.json",
+      "entityId": "node/1024",
+      "geometry": "Point",
+      "properties": {
+        "kind": "place",
+        "name": "Viewpoint",
+        "tourism": "viewpoint",
+        "labelPoint": [19.25, 42.44],
+        "iconPoint": [19.26, 42.45]
+      }
+    },
+    {
+      "name": "an independent place requires a genuine role fact",
+      "schema": "places-v2.schema.json",
+      "entityId": "node/1013",
+      "geometry": "Point",
+      "properties": {
+        "kind": "place",
+        "name": "Unclassified place"
+      }
+    },
+    {
+      "name": "role facts cannot contain empty tag values",
+      "schema": "places-v2.schema.json",
+      "entityId": "node/1021",
+      "geometry": "Point",
+      "properties": {
+        "kind": "place",
+        "name": "Empty role",
+        "amenity": ""
+      }
+    },
+    {
+      "name": "a building kind requires polygon geometry",
+      "schema": "buildings-v2.schema.json",
+      "entityId": "way/1014",
+      "geometry": "Point",
+      "properties": {
+        "kind": "building",
+        "building": "hotel",
+        "tourism": "hotel"
+      }
+    },
+    {
+      "name": "an entrance cannot own business role facts",
+      "schema": "buildings-v2.schema.json",
+      "entityId": "node/1015",
+      "geometry": "Point",
+      "properties": {
+        "kind": "entrance",
+        "entrance": "main",
+        "buildingEntityId": "way/1003",
+        "amenity": "cafe"
+      }
+    },
+    {
+      "name": "a shade cannot own business role facts",
+      "schema": "green-areas.schema.json",
+      "entityId": "way/1016",
+      "geometry": "MultiPolygon",
+      "properties": {
+        "kind": "shade",
+        "greenAreaEntityId": "way/1001",
+        "shop": "convenience"
+      }
+    },
+    {
+      "name": "a contour cannot own business role facts",
+      "schema": "relief-v2.schema.json",
+      "entityId": "way/1017",
+      "geometry": "LineString",
+      "properties": {
+        "kind": "contour",
+        "elevation": 100,
+        "tourism": "viewpoint"
+      }
+    },
+    {
+      "name": "a contour requires line geometry",
+      "schema": "relief-v2.schema.json",
+      "entityId": "way/1018",
+      "geometry": "Point",
+      "properties": {
+        "kind": "contour",
+        "elevation": 100
+      }
+    },
+    {
+      "name": "a summit requires point geometry",
+      "schema": "relief-v2.schema.json",
+      "entityId": "node/1019",
+      "geometry": "LineString",
+      "properties": {
+        "kind": "summit",
+        "natural": "peak"
+      }
+    },
+    {
+      "name": "waterway lines cannot own lake POI roles",
+      "schema": "surface.schema.json",
+      "entityId": "way/1020",
+      "geometry": "LineString",
+      "properties": {
+        "kind": "river",
+        "amenity": "cafe"
+      }
+    }
+  ]
+}

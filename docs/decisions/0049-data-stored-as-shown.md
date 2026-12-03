@@ -59,3 +59,17 @@ previewed at once. If the Editor has a copy, the two can disagree. The owner dec
 - Shared borders store the same line in two polygons. The edits and the checks keep them equal; that is the accepted
   cost of instant previews without a derivation.
 - Checks stay in data, in the language they are written in. Sharing them with the Editor is left for later.
+
+## Outcome notes
+
+### 2026-12-03: Canonical map-data structure documented
+
+Owner approved the canonical 13-file structure (12 GeoJSON + 1 JSON) with per-file ownership, local checks, cross-file
+ID resolution rules, and key architectural principles (single-fact ownership, geometry vs ID vs graph/domain checks,
+valid municipality gaps, administrative vs physical land independence, green/water independence, canyon without river,
+lineage/provenance, placements vs computed caches, upstream acquisition vs tile-build derivatives, migration/release
+boundaries, retired files, caches). Documented in [docs/map-data/data-structure.md](../map-data/data-structure.md).
+Reference names aligned with Contracts: `addr:streetEntityId` targets kind `street`; `buildingEntityId` targets
+`buildings.geojson` (not `relief.geojson`); summit POIs are same-object on the summit in `relief.geojson`;
+`riverEntityId` targets waterbody in `surface.geojson`. No `hostEntityId`, `waterbodyEntityId`, or separate `summits`
+file.
