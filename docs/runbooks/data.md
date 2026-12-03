@@ -8,6 +8,8 @@
 - Source context: [PROVENANCE.md](../../data/PROVENANCE.md).
 - Imagery: [Podgorica sample](../../data/imagery/podgorica/README.md).
 - Reviewed basemap: data/artifacts/, selected by release.json with bytes and SHA-256.
+- Canonical map-data structure (13 files, per-file ownership, checks, cross-file ID resolution):
+  [docs/map-data/data-structure.md](../map-data/data-structure.md).
 
 make -C data check validates supported geometry structure, WGS84 ranges, polygon closure, place
 IDs/names/categories/levels, provenance, and the recorded release checksum. It is not GIS topology validation or a

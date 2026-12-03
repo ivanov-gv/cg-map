@@ -20,8 +20,45 @@ const poiBusinessTags = [
   'level'
 ];
 const ajv = new Ajv2020({strict: false, formats: {'date-time': /^\d{4}-\d{2}-\d{2}T/}});
-const validate = (schema, value) => ajv.compile(schema)(value);
+ajv.addSchema(readJSON('entity-lineage.schema.json'));
+ajv.addSchema(readJSON('poi-roles.schema.json'));
+const validate = (schema, value) => {
+  const registeredSchema = schema.$id ? ajv.getSchema(schema.$id) : undefined;
+  const compiledSchema = registeredSchema ?? ajv.compile(schema);
+  const isValid = compiledSchema(value);
+  validate.errors = compiledSchema.errors;
+  return isValid;
+};
 const manifestEntry = filename => ({filename, sha256: '0'.repeat(64), bytes: 1, featureCount: 0});
+const entityIdSchemaReference = 'https://github.com/ivanov-gv/cg-map/contracts/entity-lineage/v2#/$defs/entityId';
+const canonicalEntityIds = [
+  'node/17',
+  'way/42',
+  'relation/86',
+  'ne:AL',
+  'epodgorica:stop_17',
+  'derived:waterbody',
+  'local:550e8400-e29b-41d4-a716-446655440000',
+  'cg-map-id:550e8400-e29b-41d4-a716-446655440000'
+];
+const canonicalSchemasByFile = new Map([
+  ['administrative.geojson', 'administrative.schema.json'],
+  ['surface.geojson', 'surface.schema.json'],
+  ['green-areas.geojson', 'green-areas.schema.json'],
+  ['settlements.geojson', 'settlements.schema.json'],
+  ['buildings.geojson', 'buildings-v2.schema.json'],
+  ['roads.geojson', 'roads.schema.json'],
+  ['relief.geojson', 'relief-v2.schema.json'],
+  ['canyon-rims.geojson', 'canyon-rims.schema.json'],
+  ['bridges.geojson', 'bridges.schema.json'],
+  ['railways.geojson', 'railways.schema.json'],
+  ['places.geojson', 'places-v2.schema.json'],
+  ['transport-stops.geojson', 'transport-stops-v2.schema.json'],
+  ['transit-routes.json', 'transit-routes-v2.schema.json']
+]);
+for (const schemaFilename of new Set(canonicalSchemasByFile.values())) {
+  ajv.addSchema(readJSON(schemaFilename));
+}
 const poiProperties = [
   'name:sr-Latn',
   'addr:streetEntityId',
@@ -40,6 +77,40 @@ const readEditorLayers = () => readJSON('editor-layers.json');
 const releasedLayerRules = () => readEditorLayers().layers;
 const version5LayerRules = () => readEditorLayers().bundleRules['5'].layers;
 const version6LayerRules = () => readEditorLayers().bundleRules['6'].layers;
+const entityLineageProperties = entityId => {
+  const isOSMEntity = /^(node|way|relation)\//.test(entityId);
+  const entityVersion = isOSMEntity ? 1 : `sha256:${'a'.repeat(64)}`;
+  const sourceMemberships = entityId.startsWith('local:')
+    ? []
+    : [{sourceEntityId: entityId, sourceEntityVersion: entityVersion}];
+  return {entityId, entityVersion, sourceMemberships};
+};
+const sourceFeature = (entityId, geometry, properties = {}) => ({
+  type: 'Feature',
+  geometry,
+  properties: {...entityLineageProperties(entityId), ...properties}
+});
+const sourceCollection = (features, collectionProperties = {}) => ({
+  type: 'FeatureCollection',
+  entitySchemaVersion: 2,
+  ...collectionProperties,
+  features
+});
+const pointGeometry = {type: 'Point', coordinates: [19.25, 42.44]};
+const lineGeometry = {type: 'LineString', coordinates: [[19.2, 42.4], [19.3, 42.5]]};
+const polygonGeometry = {
+  type: 'Polygon',
+  coordinates: [[[19.2, 42.4], [19.3, 42.4], [19.3, 42.5], [19.2, 42.4]]]
+};
+const multiPolygonGeometry = {type: 'MultiPolygon', coordinates: [polygonGeometry.coordinates]};
+const landGeometry = {
+  type: 'Polygon',
+  coordinates: [[[18.1, 42.1], [18.2, 42.1], [18.2, 42.2], [18.1, 42.1]]]
+};
+const oceanGeometry = {
+  type: 'Polygon',
+  coordinates: [[[20.4, 42.3], [20.5, 42.3], [20.5, 42.4], [20.4, 42.3]]]
+};
 
 // Producers and consumers test their own use of these files; this project only guards the files themselves.
 test('every published schema declares its dialect, title and shape', () => {
@@ -107,7 +178,7 @@ test('editor bundle versions freeze each version and add to the one before', () 
     ],
     [4, ['bridges.geojson', 'railways.geojson']],
     [5, ['relief.geojson', 'surface.geojson', 'transit-network.json']],
-    [6, []]
+    [6, ['administrative.geojson', 'green-areas.geojson']]
   ]);
   const removals = new Map([
     [4, ['slopes.geojson']],
@@ -537,7 +608,7 @@ test('released stop facts stay in the top-level rules while version 5 drops them
   assert.deepEqual(Object.keys(version5Properties).sort(), ['name', 'name:en', 'stopId']);
 });
 
-// A lake, summit or building that is itself a POI stores the same kind a stand-alone place stores.
+// Published version 5 keeps its original shared POI-kind vocabulary.
 test('version 5 shares one POI-kind vocabulary with every object that is a POI', () => {
   const layers = version5LayerRules();
   const vocabulary = layers['places.geojson'].properties.kind.enum;
@@ -570,9 +641,23 @@ test('version 5 transit rules keep routes released and the network read-only', (
 test('version 6 keeps version-5 rules for files the model does not change', () => {
   const version5 = version5LayerRules();
   const version6 = version6LayerRules();
-  const transitFiles = new Set(['transit-routes.json', 'transit-network.json', 'transport-stops.geojson']);
+  const changedModelFiles = new Set([
+    'administrative.geojson',
+    'bridges.geojson',
+    'buildings.geojson',
+    'canyon-rims.geojson',
+    'green-areas.geojson',
+    'places.geojson',
+    'relief.geojson',
+    'roads.geojson',
+    'settlements.geojson',
+    'surface.geojson',
+    'transit-routes.json',
+    'transit-network.json',
+    'transport-stops.geojson'
+  ]);
   for (const filename of Object.keys(version5)) {
-    if (transitFiles.has(filename)) continue;
+    if (changedModelFiles.has(filename)) continue;
     assert.deepEqual(version6[filename], version5[filename], filename);
   }
 });
@@ -586,10 +671,8 @@ test('version 6 normalizes transit into line, direction, variant and timing reco
   assert.deepEqual(routes.records.line.properties.network, {required: true, enum: ['bus', 'intercity']});
   assert.deepEqual(Object.keys(routes.records.line.properties).sort(), ['colour', 'name', 'network', 'number']);
   assert.deepEqual(Object.keys(routes.records.direction.properties).sort(), [
-    'fromMunicipality',
     'headsign',
-    'lineEntityId',
-    'toMunicipality'
+    'lineEntityId'
   ]);
   assert.equal(routes.records.direction.properties.lineEntityId.required, true);
   assert.equal(routes.records.direction.properties.lineEntityId.reference, 'transit-routes.json');
@@ -619,4 +702,993 @@ test('shared fixtures are valid JSON', () => {
   for (const filename of readdirSync(new URL('fixtures/', contractsDirectory))) {
     assert.doesNotThrow(() => readJSON(`fixtures/${filename}`), filename);
   }
+});
+
+// Version 2 schema tests: buildings-v2, places-v2, relief-v2 adopt entitySchemaVersion: 2 and sourceMemberships
+test('buildings-v2 schema adopts version-2 identity and lineage', () => {
+  const schema = readJSON('buildings-v2.schema.json');
+  assert.equal(schema.$id, 'https://github.com/ivanov-gv/cg-map/contracts/buildings/v2');
+  assert.equal(schema.properties.entitySchemaVersion.const, 2);
+  const feature = schema.$defs.feature;
+  assert.ok(feature.properties.properties.allOf.some(ref => ref.$ref && ref.$ref.includes('entity-lineage/v2')));
+  // kind includes building and entrance
+  assert.deepEqual(feature.properties.properties.properties.kind.enum, ['building', 'entrance']);
+  // building enum includes grandstand
+  assert.ok(feature.properties.properties.properties.building.enum.includes('grandstand'));
+  // addr:streetEntityId reuses the shared canonical entity ID definition.
+  assert.equal(feature.properties.properties.properties['addr:streetEntityId'].$ref, entityIdSchemaReference);
+  assert.ok(feature.properties.properties.allOf.some(ref => ref.$ref && ref.$ref.includes('poi-roles/v1')));
+  assert.equal(Object.hasOwn(feature.properties.properties.properties, 'poiKind'), false);
+});
+
+test('places-v2 schema adopts version-2 identity and lineage', () => {
+  const schema = readJSON('places-v2.schema.json');
+  assert.equal(schema.$id, 'https://github.com/ivanov-gv/cg-map/contracts/places/v2');
+  assert.equal(schema.properties.entitySchemaVersion.const, 2);
+  const feature = schema.$defs.feature;
+  assert.ok(feature.properties.properties.allOf.some(ref => ref.$ref && ref.$ref.includes('entity-lineage/v2')));
+  // Independent places use one structural kind and at least one source role.
+  const kind = feature.properties.properties.properties.kind;
+  assert.deepEqual(kind, {const: 'place'});
+  assert.deepEqual(version6LayerRules()['places.geojson'].requiredAny, [
+    'amenity', 'shop', 'tourism', 'historic', 'craft', 'office', 'healthcare', 'man_made'
+  ]);
+  // Entity links use the shared canonical entity ID definition.
+  assert.equal(feature.properties.properties.properties.buildingEntityId.$ref, entityIdSchemaReference);
+  assert.equal(feature.properties.properties.properties['addr:streetEntityId'].$ref, entityIdSchemaReference);
+  // name is required in feature properties
+  assert.ok(feature.properties.properties.required.includes('name'));
+});
+
+test('places-v2 preserves independent area POI geometry without fabricated positions', () => {
+  const schema = readJSON('places-v2.schema.json');
+  const fixture = readJSON('fixtures/places-area-poi-cases.json');
+  const placesRule = version6LayerRules()['places.geojson'];
+
+  assert.ok(validate(schema, fixture), `populated area POI fixture: ${JSON.stringify(validate.errors)}`);
+  assert.deepEqual(placesRule.geometries, ['Point', 'Polygon', 'MultiPolygon']);
+  assert.deepEqual(version5LayerRules()['places.geojson'].geometries, ['Point']);
+  assert.deepEqual(fixture.features.map(({geometry}) => geometry.type), ['Polygon', 'MultiPolygon']);
+  assert.equal(fixture.features[0].properties.buildingEntityId, 'way/702');
+  assert.equal(fixture.features[0].properties['addr:streetEntityId'], 'way/703');
+
+  for (const feature of fixture.features) {
+    assert.equal(Object.hasOwn(feature.properties, 'labelPoint'), false);
+    assert.equal(Object.hasOwn(feature.properties, 'iconPoint'), false);
+  }
+
+  const polygonFeature = fixture.features.find(({geometry}) => geometry.type === 'Polygon');
+  const multiPolygonFeature = fixture.features.find(({geometry}) => geometry.type === 'MultiPolygon');
+  const invalidGeometries = [
+    {
+      name: 'unsupported LineString',
+      feature: {...polygonFeature, geometry: lineGeometry}
+    },
+    {
+      name: 'legacy None pseudo-geometry',
+      feature: {...polygonFeature, geometry: {type: 'None', coordinates: []}}
+    },
+    {
+      name: 'Polygon coordinates without ring nesting',
+      feature: {
+        ...polygonFeature,
+        geometry: {
+          type: 'Polygon',
+          coordinates: polygonFeature.geometry.coordinates[0]
+        }
+      }
+    },
+    {
+      name: 'MultiPolygon coordinates without polygon nesting',
+      feature: {
+        ...multiPolygonFeature,
+        geometry: {
+          type: 'MultiPolygon',
+          coordinates: multiPolygonFeature.geometry.coordinates[0]
+        }
+      }
+    },
+    {
+      name: 'position with a third coordinate',
+      feature: {
+        ...polygonFeature,
+        geometry: {
+          ...polygonFeature.geometry,
+          coordinates: polygonFeature.geometry.coordinates.map(ring =>
+            ring.map(([longitude, latitude]) => [longitude, latitude, 0])
+          )
+        }
+      }
+    },
+    {
+      name: 'position outside the local coordinate bounds',
+      feature: {
+        ...polygonFeature,
+        geometry: {
+          ...polygonFeature.geometry,
+          coordinates: polygonFeature.geometry.coordinates.map(ring =>
+            ring.map((position, index) => index === 0 ? [190, position[1]] : position)
+          )
+        }
+      }
+    }
+  ];
+
+  for (const {name, feature} of invalidGeometries) {
+    assert.equal(validate(schema, sourceCollection([feature])), false, name);
+  }
+
+  const cacheAliases = {category: 'attraction', standalone: true, visibilityLevel: 3};
+  for (const [alias, value] of Object.entries(cacheAliases)) {
+    const featureWithCacheAlias = structuredClone(polygonFeature);
+    featureWithCacheAlias.properties[alias] = value;
+    assert.equal(validate(schema, sourceCollection([featureWithCacheAlias])), false, alias);
+  }
+});
+
+test('relief-v2 schema adopts version-2 identity and lineage', () => {
+  const schema = readJSON('relief-v2.schema.json');
+  assert.equal(schema.$id, 'https://github.com/ivanov-gv/cg-map/contracts/relief/v2');
+  assert.equal(schema.properties.entitySchemaVersion.const, 2);
+  const feature = schema.$defs.feature;
+  assert.ok(feature.properties.properties.allOf.some(ref => ref.$ref && ref.$ref.includes('entity-lineage/v2')));
+  // kind enum is contour and summit only (no ridge, slope, canyon-rim)
+  assert.deepEqual(feature.properties.properties.properties.kind.enum, ['contour', 'summit']);
+  // elevation required for contour
+  const contourRule = feature.properties.properties.allOf.find(r => r.if?.properties?.kind?.const === 'contour');
+  assert.ok(contourRule);
+  assert.deepEqual(contourRule.then.required, ['elevation']);
+  // natural required for summit
+  const summitRule = feature.properties.properties.allOf.find(r => r.if?.properties?.kind?.const === 'summit');
+  assert.ok(summitRule);
+  assert.deepEqual(summitRule.then.required, ['natural']);
+  assert.ok(feature.properties.properties.allOf.some(ref => ref.$ref && ref.$ref.includes('poi-roles/v1')));
+  assert.equal(Object.hasOwn(feature.properties.properties.properties, 'poiKind'), false);
+});
+
+test('new canonical schemas are valid and exported', () => {
+  const newSchemas = [
+    'administrative.schema.json',
+    'surface.schema.json',
+    'green-areas.schema.json',
+    'settlements.schema.json',
+    'roads.schema.json',
+    'canyon-rims.schema.json',
+    'bridges.schema.json',
+    'railways.schema.json',
+    'buildings-v2.schema.json',
+    'places-v2.schema.json',
+    'relief-v2.schema.json'
+  ];
+  for (const filename of newSchemas) {
+    const schema = readJSON(filename);
+    assert.ok(schema.$schema, `${filename} needs $schema`);
+    assert.ok(schema.$id, `${filename} needs $id`);
+    assert.ok(schema.title, `${filename} needs a title`);
+    assert.ok(schema.type || schema.properties, `${filename} needs a shape`);
+    assert.equal(schema.properties.entitySchemaVersion.const, 2, `${filename} must have entitySchemaVersion: 2`);
+    const feature = schema.$defs.feature;
+    assert.ok(feature, `${filename} must have $defs.feature`);
+    assert.ok(feature.properties.properties.allOf.some(ref => ref.$ref && ref.$ref.includes('entity-lineage/v2')),
+      `${filename} must reference entity-lineage/v2`);
+  }
+});
+
+test('editor-bundle version 6 lists exactly 13 canonical files', () => {
+  const schema = readJSON('editor-bundle.schema.json');
+  const v6Branch = schema.oneOf.find(b => b.properties.version.const === 6);
+  assert.ok(v6Branch, 'version 6 branch must exist');
+  const files = v6Branch.properties.layers.items.properties.filename.enum;
+  assert.deepEqual(files.sort(), [
+    'administrative.geojson',
+    'bridges.geojson',
+    'buildings.geojson',
+    'canyon-rims.geojson',
+    'green-areas.geojson',
+    'places.geojson',
+    'railways.geojson',
+    'relief.geojson',
+    'roads.geojson',
+    'settlements.geojson',
+    'surface.geojson',
+    'transit-routes.json',
+    'transport-stops.geojson'
+  ]);
+});
+
+test('canyon-rims schema allows optional bank and riverEntityId for all methods', () => {
+  const schema = readJSON('canyon-rims.schema.json');
+  const feature = schema.$defs.feature;
+  const propSchema = feature.properties.properties;
+  const propRequired = propSchema.required;
+  // bank and riverEntityId are not required at top level
+  assert.equal(propRequired.includes('bank'), false);
+  assert.equal(propRequired.includes('riverEntityId'), false);
+  // method enum includes all three
+  assert.deepEqual(propSchema.properties.method.enum, ['osm-cliff', 'dem-canyon-bank', 'editor-drawn']);
+  // No conditional requirement for bank/riverEntityId based on method
+  const conditionalRules = propSchema.allOf.filter(r => r.if?.properties?.method);
+  assert.equal(conditionalRules.length, 0, 'no conditional requirement for bank/riverEntityId');
+});
+
+test('administrative schema has correct ISO3166-2 requirements per kind', () => {
+  const schema = readJSON('administrative.schema.json');
+  const feature = schema.$defs.feature;
+  const propSchema = feature.properties.properties;
+  const props = propSchema.properties;
+  // Country kind requires name, ISO3166-2 is just country code (ME, AL, BA, HR, RS, XK)
+  const countryRule = propSchema.allOf.find(r => r.if?.properties?.kind?.const === 'country');
+  assert.ok(countryRule);
+  assert.deepEqual(countryRule.then.required, ['name']);
+  // Municipality kind requires name, ISO3166-2 (ME-XX), labelPoint
+  const municipalityRule = propSchema.allOf.find(r => r.if?.properties?.kind?.const === 'municipality');
+  assert.ok(municipalityRule);
+  assert.deepEqual(municipalityRule.then.required, ['name', 'ISO3166-2', 'labelPoint']);
+  // ISO3166-2 pattern allows both country codes and municipality codes
+  assert.match(props['ISO3166-2'].pattern, /ME\|AL\|BA\|HR\|RS\|XK/);
+});
+
+test('all canonical schemas reject unknown and legacy feature properties', () => {
+  const schemas = [
+    'administrative.schema.json',
+    'surface.schema.json',
+    'green-areas.schema.json',
+    'settlements.schema.json',
+    'roads.schema.json',
+    'canyon-rims.schema.json',
+    'bridges.schema.json',
+    'railways.schema.json',
+    'buildings-v2.schema.json',
+    'places-v2.schema.json',
+    'relief-v2.schema.json'
+  ];
+  for (const filename of schemas) {
+    const schema = readJSON(filename);
+    const feature = schema.$defs.feature;
+    const propSchema = feature.properties.properties;
+    assert.equal(propSchema.unevaluatedProperties, false, `${filename} must reject unevaluated feature properties`);
+    // Check that entity-lineage/v2 is referenced
+    const hasLineageRef = propSchema.allOf.some(ref => ref.$ref && ref.$ref.includes('entity-lineage/v2'));
+    assert.ok(hasLineageRef, `${filename} must reference entity-lineage/v2`);
+  }
+});
+
+test('surface schema rejects legacy fields through its closed property allowlist', () => {
+  const schema = readJSON('surface.schema.json');
+  const feature = schema.$defs.feature;
+  const propSchema = feature.properties.properties;
+  assert.equal(propSchema.unevaluatedProperties, false);
+  // Check that id/osm_id/footprintIndex are not in properties
+  const props = propSchema.properties;
+  assert.equal(Object.hasOwn(props, 'id'), false);
+  assert.equal(Object.hasOwn(props, 'osm_id'), false);
+  assert.equal(Object.hasOwn(props, 'footprintIndex'), false);
+  assert.equal(Object.hasOwn(props, 'lengthMetres'), false);
+  assert.equal(Object.hasOwn(props, 'areaSquareMetres'), false);
+});
+
+test('green-areas schema rejects legacy fields and validates shade ownership', () => {
+  const schema = readJSON('green-areas.schema.json');
+  const feature = schema.$defs.feature;
+  const propSchema = feature.properties.properties;
+  assert.equal(propSchema.unevaluatedProperties, false);
+  const props = propSchema.properties;
+  assert.equal(Object.hasOwn(props, 'id'), false);
+  assert.equal(Object.hasOwn(props, 'osm_id'), false);
+  // Shade requires greenAreaEntityId
+  const shadeRule = propSchema.allOf.find(r => r.if?.properties?.kind?.const === 'shade');
+  assert.ok(shadeRule);
+  assert.deepEqual(shadeRule.then.required, ['greenAreaEntityId']);
+});
+
+test('settlements schema rejects legacy rank/municipality/minzoom', () => {
+  const schema = readJSON('settlements.schema.json');
+  const feature = schema.$defs.feature;
+  const propSchema = feature.properties.properties;
+  assert.equal(propSchema.unevaluatedProperties, false);
+  const props = propSchema.properties;
+  assert.equal(Object.hasOwn(props, 'rank'), false);
+  assert.equal(Object.hasOwn(props, 'municipality'), false);
+  assert.equal(Object.hasOwn(props, 'minzoom'), false);
+  assert.equal(Object.hasOwn(props, 'id'), false);
+  assert.equal(Object.hasOwn(props, 'osm_id'), false);
+});
+
+test('roads schema rejects legacy startLevel/endLevel/inGreenArea', () => {
+  const schema = readJSON('roads.schema.json');
+  const feature = schema.$defs.feature;
+  const propSchema = feature.properties.properties;
+  assert.equal(propSchema.unevaluatedProperties, false);
+  const props = propSchema.properties;
+  assert.equal(Object.hasOwn(props, 'startLevel'), false);
+  assert.equal(Object.hasOwn(props, 'endLevel'), false);
+  assert.equal(Object.hasOwn(props, 'inGreenArea'), false);
+  assert.equal(Object.hasOwn(props, 'id'), false);
+  assert.equal(Object.hasOwn(props, 'osm_id'), false);
+  assert.equal(Object.hasOwn(props, 'footprintIndex'), false);
+});
+
+test('relief-v2 schema rejects legacy ridge/slope/canyon-rim/index/demElevation', () => {
+  const schema = readJSON('relief-v2.schema.json');
+  const feature = schema.$defs.feature;
+  const propSchema = feature.properties.properties;
+  assert.equal(propSchema.unevaluatedProperties, false);
+  const props = propSchema.properties;
+  // Only contour and summit kinds allowed
+  assert.deepEqual(props.kind.enum, ['contour', 'summit']);
+  // Legacy fields not in properties
+  assert.equal(Object.hasOwn(props, 'index'), false);
+  assert.equal(Object.hasOwn(props, 'demElevation'), false);
+  assert.equal(Object.hasOwn(props, 'ridge'), false);
+  assert.equal(Object.hasOwn(props, 'slope'), false);
+  assert.equal(Object.hasOwn(props, 'canyon-rim'), false);
+  assert.equal(Object.hasOwn(props, 'id'), false);
+  assert.equal(Object.hasOwn(props, 'osm_id'), false);
+  assert.equal(Object.hasOwn(props, 'heightCheck'), false);
+  assert.equal(Object.hasOwn(props, 'mismatch'), false);
+  assert.equal(Object.hasOwn(props, 'minzoom'), false);
+});
+
+test('buildings-v2 schema rejects legacy osm_id/footprintIndex/energy_class/addr:street', () => {
+  const schema = readJSON('buildings-v2.schema.json');
+  const feature = schema.$defs.feature;
+  const propSchema = feature.properties.properties;
+  assert.equal(propSchema.unevaluatedProperties, false);
+  const props = propSchema.properties;
+  assert.equal(Object.hasOwn(props, 'osm_id'), false);
+  assert.equal(Object.hasOwn(props, 'footprintIndex'), false);
+  assert.equal(Object.hasOwn(props, 'energy_class'), false);
+  assert.equal(Object.hasOwn(props, 'addr:street'), false);
+  assert.equal(Object.hasOwn(props, 'id'), false);
+  assert.equal(Object.hasOwn(props, 'addr:streetEntityIds'), false);
+});
+
+test('places-v2 schema rejects legacy id/category/standalone/visibilityLevel/addr:street', () => {
+  const schema = readJSON('places-v2.schema.json');
+  const feature = schema.$defs.feature;
+  const propSchema = feature.properties.properties;
+  assert.equal(propSchema.unevaluatedProperties, false);
+  const props = propSchema.properties;
+  assert.equal(Object.hasOwn(props, 'id'), false);
+  assert.equal(Object.hasOwn(props, 'category'), false);
+  assert.equal(Object.hasOwn(props, 'standalone'), false);
+  assert.equal(Object.hasOwn(props, 'visibilityLevel'), false);
+  assert.equal(Object.hasOwn(props, 'addr:street'), false);
+  assert.equal(Object.hasOwn(props, 'osm_id'), false);
+});
+
+test('version 6 source registry maps exactly the bundle files to their source schemas', () => {
+  const registry = readJSON('canonical-bundle.schema.json');
+  const bundleSchema = readJSON('editor-bundle.schema.json');
+  const version6 = bundleSchema.oneOf.find(branch => branch.properties.version.const === 6);
+  const manifestFiles = version6.properties.layers.items.properties.filename.enum;
+  const expectedFiles = [...canonicalSchemasByFile.keys()].sort();
+  const schemaReferences = Object.fromEntries(
+    [...canonicalSchemasByFile].map(([filename, schemaFilename]) => [filename, {$ref: readJSON(schemaFilename).$id}])
+  );
+
+  assert.deepEqual([...manifestFiles].sort(), expectedFiles);
+  assert.deepEqual(Object.keys(version6LayerRules()).sort(), expectedFiles);
+  assert.deepEqual([...registry.required].sort(), expectedFiles);
+  assert.deepEqual(registry.properties, schemaReferences);
+  assert.equal(registry.additionalProperties, false);
+  assert.equal(typeof ajv.compile(registry), 'function');
+});
+
+test('version 6 keeps real green-area POI facts on the area without inventing a point', () => {
+  const greenSchema = readJSON('green-areas.schema.json');
+  const localizedAreaName = sourceFeature('way/961707115', polygonGeometry, {
+    kind: 'grass',
+    'name:sr-Latn': 'Lokalni naziv'
+  });
+  const realAreaPoi = sourceFeature('way/961707114', polygonGeometry, {
+    kind: 'grass',
+    name: 'Duklja',
+    historic: 'archaeological_site',
+    phone: '+382 20 000 000'
+  });
+  const collection = sourceCollection([localizedAreaName, realAreaPoi]);
+
+  assert.ok(validate(greenSchema, collection), JSON.stringify(validate.errors));
+  assert.equal(Object.hasOwn(localizedAreaName.properties, 'poiKind'), false);
+  assert.equal(Object.hasOwn(realAreaPoi.properties, 'iconPoint'), false);
+
+  const cachedClassification = structuredClone(collection);
+  cachedClassification.features[0].properties.category = 'archaeological_site';
+  cachedClassification.features[0].properties.visibilityLevel = 3;
+  assert.equal(validate(greenSchema, cachedClassification), false);
+
+  const rules = version6LayerRules()['green-areas.geojson'];
+  const greenProperties = greenSchema.$defs.feature.properties.properties.properties;
+  const poiBusinessFields = ['phone', 'website', 'email', 'opening_hours', 'wheelchair', 'level', 'cuisine', 'wikidata', 'wikipedia'];
+  const roleNames = Object.keys(readJSON('poi-roles.schema.json').$defs.roleFacts.properties);
+  assert.equal(Object.hasOwn(greenProperties, 'poiKind'), false);
+  for (const roleName of roleNames) {
+    assert.deepEqual(rules.properties[roleName].allowedForKinds, rules.properties.iconPoint.allowedForKinds, roleName);
+    assert.deepEqual(greenProperties[roleName], undefined, `${roleName} is provided by the shared role schema`);
+  }
+  for (const field of poiBusinessFields) {
+    assert.ok(Object.hasOwn(greenProperties, field), `schema field ${field}`);
+    assert.ok(Object.hasOwn(rules.properties, field), `editing rule ${field}`);
+    assert.ok(rules.properties[field].allowedForKinds.includes('grass'), `allowed kind for ${field}`);
+  }
+  assert.equal(rules.properties.iconPoint.type, 'position');
+  assert.equal(rules.properties.iconPoint.requiredWithAnyForKinds, undefined);
+  assert.equal(rules.properties.category, undefined);
+  assert.equal(rules.properties.visibilityLevel, undefined);
+});
+
+test('version 6 accepts an area-only settlement without a fabricated point', () => {
+  const areaSettlement = sourceFeature('way/383768698', polygonGeometry, {
+    kind: 'settlement',
+    name: 'Area-only settlement',
+    place: 'village'
+  });
+  const pointSettlement = sourceFeature('node/23', pointGeometry, {
+    kind: 'settlement',
+    name: 'Town',
+    place: 'town'
+  });
+  const linkedArea = sourceFeature('way/24', polygonGeometry, {
+    kind: 'settlement-area',
+    settlementEntityId: 'node/23'
+  });
+  const collection = sourceCollection([areaSettlement, pointSettlement, linkedArea]);
+
+  assert.ok(validate(readJSON('settlements.schema.json'), collection), JSON.stringify(validate.errors));
+  assert.equal(areaSettlement.geometry.type, 'Polygon');
+  assert.equal(Object.hasOwn(areaSettlement.properties, 'settlementEntityId'), false);
+  assert.equal(Object.hasOwn(areaSettlement.properties, 'population'), false);
+  assert.equal(Object.hasOwn(areaSettlement.properties, 'source'), false);
+
+  const linkedAreaWithDuplicateFacts = structuredClone(collection);
+  linkedAreaWithDuplicateFacts.features[2].properties.name = 'Town';
+  assert.equal(validate(readJSON('settlements.schema.json'), linkedAreaWithDuplicateFacts), false);
+
+  const settlementRules = version6LayerRules()['settlements.geojson'];
+  assert.deepEqual(settlementRules.geometriesForKinds.settlement, {
+    point: ['Point'],
+    area: ['Polygon', 'MultiPolygon']
+  });
+  assert.equal(settlementRules.properties.population.requiredForKinds, undefined);
+  assert.equal(settlementRules.properties.source.requiredForKinds, undefined);
+});
+
+test('version 6 stores turn restrictions without a duplicate junction geometry', () => {
+  const firstRoadId = 'local:550e8400-e29b-41d4-a716-446655440001';
+  const secondRoadId = 'local:550e8400-e29b-41d4-a716-446655440002';
+  const junctionId = 'local:550e8400-e29b-41d4-a716-446655440005';
+  const streetId = 'local:550e8400-e29b-41d4-a716-446655440006';
+  const restriction = sourceFeature('local:550e8400-e29b-41d4-a716-446655440003', null, {
+    kind: 'restriction',
+    restriction: 'no_left_turn',
+    from: firstRoadId,
+    to: secondRoadId,
+    viaNodes: [junctionId],
+    viaWays: [firstRoadId]
+  });
+  const collection = sourceCollection([
+    sourceFeature(firstRoadId, lineGeometry, {kind: 'residential', streetEntityId: streetId}),
+    sourceFeature(secondRoadId, lineGeometry, {kind: 'residential', streetEntityId: streetId}),
+    sourceFeature(streetId, null, {kind: 'street', name: 'Local street'}),
+    sourceFeature(junctionId, pointGeometry, {kind: 'junction', level: 0, junctionKind: 'crossing'}),
+    restriction
+  ]);
+  const schema = readJSON('roads.schema.json');
+
+  assert.ok(validate(schema, collection), JSON.stringify(validate.errors));
+  assert.equal(restriction.geometry, null);
+  const wrongGeometryByRole = [
+    [0, pointGeometry],
+    [2, pointGeometry],
+    [3, lineGeometry],
+    [4, pointGeometry]
+  ];
+  for (const [featureIndex, wrongGeometry] of wrongGeometryByRole) {
+    const invalidCollection = structuredClone(collection);
+    invalidCollection.features[featureIndex].geometry = wrongGeometry;
+    assert.equal(validate(schema, invalidCollection), false, `feature ${featureIndex} must keep its geometry role`);
+  }
+  const roadsRules = version6LayerRules()['roads.geojson'];
+  assert.deepEqual(roadsRules.geometriesForKinds.restriction.none, ['None']);
+  assert.deepEqual(roadsRules.geometriesForKinds.street.none, ['None']);
+  assert.deepEqual(roadsRules.geometriesForKinds.junction.point, ['Point']);
+  assert.deepEqual(roadsRules.geometriesForKinds.residential.line, ['LineString']);
+  const roadLineKinds = roadsRules.properties.kind.enum.filter(kind => !['street', 'junction', 'restriction'].includes(kind));
+  for (const propertyName of ['from', 'to', 'viaWays']) {
+    assert.equal(roadsRules.properties[propertyName].reference, 'roads.geojson');
+  }
+  assert.deepEqual(roadsRules.properties.from.referenceKinds.line, roadLineKinds);
+  assert.deepEqual(roadsRules.properties.to.referenceKinds.line, roadLineKinds);
+  assert.deepEqual(roadsRules.properties.viaWays.referenceKinds.line, roadLineKinds);
+  for (const propertyName of ['startNode', 'endNode', 'viaNodes']) {
+    assert.ok(roadsRules.properties[propertyName].pattern, `${propertyName} keeps its typed ID grammar`);
+    assert.equal(roadsRules.properties[propertyName].reference, undefined, `${propertyName} is a graph vertex key`);
+    assert.equal(roadsRules.properties[propertyName].referenceKinds, undefined, `${propertyName} need not name a Feature`);
+  }
+  assert.equal(roadsRules.properties.entrance.maxLength, 64);
+  assert.deepEqual(roadsRules.properties.entrance.allowedForKinds, ['junction']);
+  assert.equal(roadsRules.properties.entrance.enum, undefined, 'preserve raw entrance values');
+  assert.equal(roadsRules.properties.streetEntityId.requiredForKinds, undefined);
+  assert.deepEqual(roadsRules.properties.streetEntityId.allowedForKinds, roadLineKinds);
+  assert.deepEqual(roadsRules.properties.streetEntityId.referenceKinds.none, ['street']);
+});
+
+test('version 6 keeps road graph vertices implicit and sourced entrance facts on junctions', () => {
+  const fixture = readJSON('fixtures/roads-graph-cases.json');
+  const schema = readJSON('roads.schema.json');
+  const implicitEndpoints = fixture.implicitEndpointCollection;
+  const entranceJunction = fixture.entranceJunctionCollection;
+  const roads = implicitEndpoints.features.filter(feature => feature.properties.kind === 'footway');
+  const firstRoad = roads[0];
+  const secondRoad = roads[1];
+  const restriction = implicitEndpoints.features.find(feature => feature.properties.kind === 'restriction');
+  const sharedVertexId = firstRoad.properties.endNode;
+  const sharedVertexPosition = firstRoad.geometry.coordinates.at(-1);
+
+  assert.ok(validate(schema, implicitEndpoints), JSON.stringify(validate.errors));
+  assert.equal(secondRoad.properties.startNode, sharedVertexId);
+  assert.deepEqual(secondRoad.geometry.coordinates[0], sharedVertexPosition);
+  assert.ok(restriction.properties.viaNodes.includes(sharedVertexId));
+  assert.equal(implicitEndpoints.features.some(feature => feature.properties.entityId === sharedVertexId), false);
+
+  assert.ok(validate(schema, entranceJunction), JSON.stringify(validate.errors));
+  const sourcedEntrance = entranceJunction.features[0];
+  assert.deepEqual(sourcedEntrance.geometry.coordinates, [19.2690573, 42.4318549]);
+  assert.equal(sourcedEntrance.properties.entityId, 'node/10963657727');
+  assert.equal(sourcedEntrance.properties.entrance, 'yes');
+  assert.equal(Object.hasOwn(sourcedEntrance.properties, 'buildingEntityId'), false);
+
+  for (const kind of fixture.invalidEntranceOwnerKinds) {
+    const invalidFeature = structuredClone(sourcedEntrance);
+    invalidFeature.properties.kind = kind;
+    if (kind === 'footway') invalidFeature.geometry = lineGeometry;
+    if (kind === 'street') {
+      invalidFeature.geometry = null;
+      invalidFeature.properties.name = 'Unrelated street';
+    }
+    if (kind === 'restriction') {
+      invalidFeature.geometry = null;
+      invalidFeature.properties.restriction = 'no_left_turn';
+      invalidFeature.properties.from = 'way/1180463529';
+      invalidFeature.properties.to = 'way/1180463531';
+    }
+    const invalidCollection = {...entranceJunction, features: [invalidFeature]};
+
+    assert.equal(validate(schema, invalidCollection), false, `${kind} cannot own an entrance fact`);
+  }
+});
+
+test('version 6 has one marine kind and no standalone coastline object', () => {
+  const surfaceSchema = readJSON('surface.schema.json');
+  const surfaceKinds = surfaceSchema.$defs.feature.properties.properties.properties.kind.enum;
+  const surfaceRules = version6LayerRules()['surface.geojson'];
+
+  assert.ok(surfaceKinds.includes('sea'));
+  assert.equal(surfaceKinds.includes('ocean'), false);
+  assert.equal(surfaceKinds.includes('coastline'), false);
+  assert.deepEqual(surfaceRules.geometriesForKinds.sea.area, ['Polygon', 'MultiPolygon']);
+  assert.equal(surfaceRules.geometriesForKinds.coastline, undefined);
+
+  const sea = sourceFeature('derived:ocean', polygonGeometry, {
+    kind: 'sea',
+    sourceMemberships: [{sourceEntityId: 'way/34', sourceEntityVersion: 1}]
+  });
+  const collection = sourceCollection([sea], {coverageExtent: [17.8, 41.3, 21, 44.1]});
+  assert.ok(validate(surfaceSchema, collection), JSON.stringify(validate.errors));
+  for (const kind of ['ocean', 'coastline']) {
+    const legacyKind = structuredClone(collection);
+    legacyKind.features[0].properties.kind = kind;
+    assert.equal(validate(surfaceSchema, legacyKind), false, `${kind} is not a canonical surface kind`);
+  }
+});
+
+test('version 6 aligns its manifest, editing rules and source schemas on the canonical 13 files', () => {
+  const bundleSchema = readJSON('editor-bundle.schema.json');
+  const version6 = bundleSchema.oneOf.find(branch => branch.properties.version.const === 6);
+  const manifestFiles = version6.properties.layers.items.properties.filename.enum;
+  const expectedFiles = [...canonicalSchemasByFile.keys()].sort();
+  const version6Rules = version6LayerRules();
+
+  assert.deepEqual([...manifestFiles].sort(), expectedFiles);
+  assert.deepEqual(Object.keys(version6Rules).sort(), expectedFiles);
+  for (const [filename, schemaFilename] of canonicalSchemasByFile) {
+    const schema = readJSON(schemaFilename);
+    assert.ok(schema.$id, `${filename} needs a published schema ID in ${schemaFilename}`);
+  }
+});
+
+test('version 6 gives physical surface, administrative and green-area facts separate owners', () => {
+  const layers = version6LayerRules();
+  const surface = layers['surface.geojson'];
+  const administrative = layers['administrative.geojson'];
+  const greenAreas = layers['green-areas.geojson'];
+  const physicalSurfaceKinds = [
+    'land', 'sea', 'lake', 'river', 'reservoir', 'pond', 'basin', 'water', 'stream', 'canal', 'ditch', 'drain'
+  ];
+  const nonSurfaceKinds = [
+    'country', 'municipality', 'context', 'ocean', 'coastline', 'park', 'garden', 'woods', 'meadow', 'grass', 'scrub',
+    'sports', 'cemetery', 'playground', 'shade', 'protected-area'
+  ];
+
+  for (const kind of physicalSurfaceKinds) {
+    assert.ok(surface.editableKinds.includes(kind), kind);
+    assert.ok(surface.properties.kind.enum.includes(kind), kind);
+  }
+  for (const kind of nonSurfaceKinds) assert.equal(surface.properties.kind.enum.includes(kind), false, kind);
+  assert.equal(surface.limitedKinds, undefined);
+  for (const name of ['greenAreaEntityId', 'destination', 'labelLine', 'ISO3166-2', 'population']) {
+    assert.equal(Object.hasOwn(surface.properties, name), false, name);
+  }
+  assert.deepEqual(surface.geometriesForKinds.land.area, ['Polygon', 'MultiPolygon']);
+  assert.deepEqual(surface.geometriesForKinds.sea.area, ['Polygon', 'MultiPolygon']);
+  assert.equal(surface.properties.riverEntityId.requiredForKinds, undefined);
+  assert.equal(surface.properties.riverEntityId.reference, 'surface.geojson');
+  assert.deepEqual(surface.properties.riverEntityId.referenceKinds.line, ['river', 'stream', 'canal']);
+
+  assert.deepEqual(administrative.properties.kind.enum, ['country', 'municipality']);
+  assert.deepEqual(Object.keys(administrative.limitedKinds).sort(), ['country', 'municipality']);
+  assert.ok(greenAreas.properties.kind.enum.includes('shade'));
+  assert.deepEqual(greenAreas.properties.greenAreaEntityId.requiredForKinds, ['shade']);
+  assert.deepEqual(greenAreas.properties.greenAreaEntityId.allowedForKinds, ['shade']);
+  assert.equal(greenAreas.properties.greenAreaEntityId.reference, 'green-areas.geojson');
+  assert.deepEqual(greenAreas.properties.greenAreaEntityId.referenceKinds.area, [
+    'park', 'garden', 'woods', 'meadow', 'grass', 'scrub', 'sports', 'cemetery', 'playground', 'protected-area'
+  ]);
+  for (const name of ['category', 'visibilityLevel', 'addr:streetEntityId', 'addr:housenumber']) {
+    assert.equal(Object.hasOwn(greenAreas.properties, name), false, name);
+  }
+  for (const roleName of ['amenity', 'shop', 'tourism', 'historic', 'craft', 'office', 'healthcare', 'man_made']) {
+    assert.ok(greenAreas.properties[roleName].allowedForKinds.includes('grass'), roleName);
+    assert.equal(Object.hasOwn(greenAreas.properties, 'poiKind'), false);
+  }
+  assert.deepEqual(greenAreas.properties.iconPoint, {
+    type: 'position',
+    allowedForKinds: ['park', 'garden', 'woods', 'meadow', 'grass', 'scrub', 'sports', 'cemetery', 'playground', 'protected-area']
+  });
+  assert.deepEqual(greenAreas.geometriesForKinds.shade.area, ['MultiPolygon']);
+});
+
+test('version 6 source schemas accept lineage-bearing records and reject aliases and caches', () => {
+  const areaFeature = sourceFeature('way/20', polygonGeometry, {
+    kind: 'park',
+    labelLine: [[19.2, 42.4], [19.3, 42.5]]
+  });
+  const shadeFeature = sourceFeature('way/21', multiPolygonGeometry, {
+    kind: 'shade',
+    greenAreaEntityId: 'way/20'
+  });
+  const surfaceCollection = sourceCollection([
+    sourceFeature('derived:land', landGeometry, {
+      kind: 'land',
+      sourceMemberships: [{sourceEntityId: 'relation/33', sourceEntityVersion: 1}]
+    }),
+    sourceFeature('derived:ocean', oceanGeometry, {
+      kind: 'sea',
+      sourceMemberships: [{sourceEntityId: 'way/34', sourceEntityVersion: 1}]
+    }),
+    sourceFeature('way/22', polygonGeometry, {
+      kind: 'lake',
+      name: 'Lake',
+      amenity: 'drinking_water'
+    }),
+    sourceFeature('way/23', lineGeometry, {kind: 'river'})
+  ], {coverageExtent: [17.8, 41.3, 21, 44.1]});
+  const collections = new Map([
+    ['administrative.schema.json', sourceCollection([
+      sourceFeature('ne:AL', polygonGeometry, {
+        kind: 'country',
+        name: 'Albania',
+        'ISO3166-2': 'AL',
+        labelPoint: [19.25, 42.44]
+      })
+    ])],
+    ['surface.schema.json', surfaceCollection],
+    ['green-areas.schema.json', sourceCollection([areaFeature, shadeFeature])],
+    ['settlements.schema.json', sourceCollection([
+      sourceFeature('node/23', pointGeometry, {
+        kind: 'settlement',
+        name: 'Town',
+        place: 'village',
+        population: 200,
+        source: 'survey'
+      })
+    ])],
+    ['buildings-v2.schema.json', sourceCollection([
+      sourceFeature('way/24', polygonGeometry, {
+        kind: 'building',
+        building: 'house',
+        name: 'House',
+        labelPoint: [19.25, 42.44],
+        tourism: 'hotel'
+      })
+    ])],
+    ['roads.schema.json', sourceCollection([
+      sourceFeature('way/25', lineGeometry, {kind: 'residential', streetEntityId: 'way/250'})
+    ])],
+    ['relief-v2.schema.json', sourceCollection([
+      sourceFeature('node/26', pointGeometry, {
+        kind: 'summit',
+        natural: 'peak',
+        tourism: 'viewpoint'
+      })
+    ])],
+    ['canyon-rims.schema.json', sourceCollection(
+      ['osm-cliff', 'dem-canyon-bank', 'editor-drawn'].map((method, index) =>
+        sourceFeature(`way/${27 + index}`, lineGeometry, {kind: 'canyon-rim', method})
+      )
+    )],
+    ['bridges.schema.json', sourceCollection([
+      sourceFeature('way/30', polygonGeometry, {kind: 'bridge', method: 'traced'})
+    ])],
+    ['railways.schema.json', sourceCollection([
+      sourceFeature('way/31', lineGeometry, {kind: 'rail', osmTag: 'railway=rail'})
+    ])],
+    ['places-v2.schema.json', sourceCollection([
+      sourceFeature('node/32', pointGeometry, {kind: 'place', name: 'Cafe', amenity: 'cafe'})
+    ])],
+    ['transport-stops-v2.schema.json', sourceCollection([
+      sourceFeature('epodgorica:stop_17', pointGeometry)
+    ])]
+  ]);
+  const geoJSONSchemaFiles = [...canonicalSchemasByFile.values()]
+    .filter(filename => filename !== 'transit-routes-v2.schema.json')
+    .sort();
+
+  assert.deepEqual([...collections.keys()].sort(), geoJSONSchemaFiles);
+  for (const [filename, collection] of collections) {
+    const schema = readJSON(filename);
+    assert.ok(validate(schema, collection), `${filename}: ${JSON.stringify(validate.errors)}`);
+
+    const withAlias = structuredClone(collection);
+    withAlias.features[0].properties.osm_id = 'way/999';
+    assert.equal(validate(schema, withAlias), false, `${filename} must reject the osm_id alias`);
+  }
+
+  const countryWithoutMunicipalityCode = structuredClone(collections.get('administrative.schema.json'));
+  delete countryWithoutMunicipalityCode.features[0].properties['ISO3166-2'];
+  assert.ok(validate(readJSON('administrative.schema.json'), countryWithoutMunicipalityCode));
+  const countryWithMunicipalityCode = structuredClone(collections.get('administrative.schema.json'));
+  countryWithMunicipalityCode.features[0].properties['ISO3166-2'] = 'ME-12';
+  assert.equal(validate(readJSON('administrative.schema.json'), countryWithMunicipalityCode), false);
+
+  const surfaceSchema = readJSON('surface.schema.json');
+  const surfaceWithFeatureId = structuredClone(surfaceCollection);
+  surfaceWithFeatureId.features[0].id = 'way/22';
+  assert.equal(validate(surfaceSchema, surfaceWithFeatureId), false, 'feature identity belongs in properties.entityId');
+  const surfaceWithCache = {...surfaceCollection, cachedAreaSquareMetres: 5};
+  assert.equal(validate(surfaceSchema, surfaceWithCache), false, 'surface rejects uncontracted collection fields');
+
+  const buildingsWithWrappedLabel = structuredClone(collections.get('buildings-v2.schema.json'));
+  buildingsWithWrappedLabel.features[0].properties.labelPoint = {type: 'Point', coordinates: [19.25, 42.44]};
+  assert.equal(validate(readJSON('buildings-v2.schema.json'), buildingsWithWrappedLabel), false);
+  const greenAreasWithWrappedLabel = structuredClone(collections.get('green-areas.schema.json'));
+  greenAreasWithWrappedLabel.features[0].properties.labelLine = {
+    type: 'MultiLineString',
+    coordinates: [[[19.2, 42.4], [19.3, 42.5]]]
+  };
+  assert.equal(validate(readJSON('green-areas.schema.json'), greenAreasWithWrappedLabel), false);
+  const shadeWithPolygonGeometry = structuredClone(collections.get('green-areas.schema.json'));
+  shadeWithPolygonGeometry.features[1].geometry = polygonGeometry;
+  assert.equal(validate(readJSON('green-areas.schema.json'), shadeWithPolygonGeometry), false);
+  const landWithLineGeometry = structuredClone(surfaceCollection);
+  landWithLineGeometry.features[0].geometry = lineGeometry;
+  assert.equal(validate(surfaceSchema, landWithLineGeometry), false);
+});
+
+test('version 6 preserves direct POI role facts on their source owner', () => {
+  const cases = readJSON('fixtures/v6-role-geometry-cases.json');
+  const geometries = {
+    Point: pointGeometry,
+    LineString: lineGeometry,
+    Polygon: polygonGeometry,
+    MultiPolygon: multiPolygonGeometry
+  };
+  const roleNames = Object.keys(readJSON('poi-roles.schema.json').$defs.roleFacts.properties);
+
+  assert.deepEqual(roleNames, ['amenity', 'shop', 'tourism', 'historic', 'craft', 'office', 'healthcare', 'man_made']);
+  for (const {name, schema: schemaFilename, entityId, geometry, properties} of cases.valid) {
+    const schema = readJSON(schemaFilename);
+    const feature = sourceFeature(entityId, geometries[geometry], properties);
+    const collectionProperties = schemaFilename === 'surface.schema.json'
+      ? {coverageExtent: [17.8, 41.3, 21, 44.1]}
+      : {};
+    const collection = sourceCollection([feature], collectionProperties);
+
+    assert.ok(validate(schema, collection), `${name}: ${JSON.stringify(validate.errors)}`);
+    assert.equal(Object.hasOwn(properties, 'iconPoint'), false, `${name} must not require a fabricated position`);
+  }
+
+  for (const {name, schema: schemaFilename, entityId, geometry, properties} of cases.invalid) {
+    const schema = readJSON(schemaFilename);
+    const feature = sourceFeature(entityId, geometries[geometry], properties);
+    const collectionProperties = schemaFilename === 'surface.schema.json'
+      ? {coverageExtent: [17.8, 41.3, 21, 44.1]}
+      : {};
+
+    assert.equal(validate(schema, sourceCollection([feature], collectionProperties)), false, name);
+  }
+
+  const version6Rules = version6LayerRules();
+  const roleOwnerKinds = {
+    'surface.geojson': ['lake'],
+    'green-areas.geojson': version6Rules['green-areas.geojson'].properties.iconPoint.allowedForKinds,
+    'buildings.geojson': ['building'],
+    'relief.geojson': ['summit'],
+    'places.geojson': ['place']
+  };
+  for (const [filename, allowedKinds] of Object.entries(roleOwnerKinds)) {
+    for (const roleName of roleNames) {
+      const roleRule = version6Rules[filename].properties[roleName];
+      assert.deepEqual(roleRule.allowedForKinds, allowedKinds, `${filename}.${roleName}`);
+      assert.equal(roleRule.maxLength, 64, `${filename}.${roleName}`);
+      assert.equal(roleRule.type, undefined, `${filename}.${roleName} uses the existing text property shape`);
+    }
+    assert.equal(Object.hasOwn(version6Rules[filename].properties, 'poiKind'), false, filename);
+  }
+  assert.deepEqual(version6Rules['places.geojson'].requiredAny, roleNames);
+  assert.deepEqual(version6Rules['places.geojson'].properties.kind.enum, ['place']);
+  for (const propertyName of ['category', 'priority', 'visibilityLevel', 'visibilityOverride']) {
+    assert.equal(Object.hasOwn(version6Rules['places.geojson'].properties, propertyName), false, propertyName);
+  }
+  assert.deepEqual(version6Rules['buildings.geojson'].geometriesForKinds, {
+    building: {area: ['Polygon']},
+    entrance: {point: ['Point']}
+  });
+  assert.deepEqual(version6Rules['relief.geojson'].geometriesForKinds, {
+    contour: {line: ['LineString']},
+    summit: {point: ['Point']}
+  });
+  for (const filename of ['surface.geojson', 'buildings.geojson', 'relief.geojson']) {
+    assert.equal(version6Rules[filename].properties.iconPoint.requiredWithAnyForKinds, undefined, filename);
+  }
+});
+
+test('version 6 stores street names once and links roads when a street is known', () => {
+  const schema = readJSON('roads.schema.json');
+  const streetId = 'way/200';
+  const roadId = 'way/201';
+  const validCollection = sourceCollection([
+    sourceFeature(streetId, null, {kind: 'street', name: 'Main Street', 'name:en': 'Main Street'}),
+    sourceFeature(roadId, lineGeometry, {kind: 'residential', streetEntityId: streetId, ref: 'R-2'})
+  ]);
+
+  assert.ok(validate(schema, validCollection), JSON.stringify(validate.errors));
+
+  const roadWithCopiedName = structuredClone(validCollection);
+  roadWithCopiedName.features[1].properties.name = 'Main Street';
+  assert.equal(validate(schema, roadWithCopiedName), false, 'road line cannot duplicate a street name');
+
+  const roadWithCopiedEnglishName = structuredClone(validCollection);
+  roadWithCopiedEnglishName.features[1].properties['name:en'] = 'Main Street';
+  assert.equal(validate(schema, roadWithCopiedEnglishName), false, 'road line cannot duplicate a localized street name');
+
+  const unnamedRoad = sourceFeature('way/202', lineGeometry, {kind: 'path'});
+  const unnamedRoadCollection = sourceCollection([unnamedRoad]);
+  assert.ok(validate(schema, unnamedRoadCollection), 'an unnamed road without a known street object needs no link');
+
+  const streetWithRoadLink = structuredClone(validCollection);
+  streetWithRoadLink.features[0].properties.streetEntityId = roadId;
+  assert.equal(validate(schema, streetWithRoadLink), false, 'a street owner cannot carry a road-to-street link');
+});
+
+test('optional entity ID fields use the shared lineage namespace definition', () => {
+  const lineageSchema = readJSON('entity-lineage.schema.json');
+  for (const entityId of canonicalEntityIds) {
+    assert.ok(validate(lineageSchema, entityLineageProperties(entityId)), entityId);
+  }
+
+  const optionalIdFields = [
+    ['surface.schema.json', ['riverEntityId', 'addr:streetEntityId']],
+    ['green-areas.schema.json', ['greenAreaEntityId']],
+    ['settlements.schema.json', ['settlementEntityId']],
+    ['roads.schema.json', ['streetEntityId', 'from', 'to', 'startNode', 'endNode']],
+    ['canyon-rims.schema.json', ['riverEntityId']],
+    ['buildings-v2.schema.json', ['addr:streetEntityId', 'buildingEntityId']],
+    ['places-v2.schema.json', ['buildingEntityId', 'addr:streetEntityId']],
+    ['relief-v2.schema.json', ['addr:streetEntityId']]
+  ];
+  for (const [filename, names] of optionalIdFields) {
+    const schema = readJSON(filename);
+    const properties = schema.$defs.feature.properties.properties.properties;
+    for (const name of names) {
+      assert.deepEqual(properties[name], {$ref: entityIdSchemaReference}, `${filename}.${name}`);
+    }
+  }
+  const roadProperties = readJSON('roads.schema.json').$defs.feature.properties.properties.properties;
+  for (const name of ['viaNodes', 'viaWays']) {
+    assert.deepEqual(roadProperties[name].items, {$ref: entityIdSchemaReference}, `roads.geojson.${name}`);
+  }
+  assert.deepEqual(readJSON('bridges.schema.json').$defs.feature.properties.properties.properties.sourceRoadIds.items, {
+    $ref: entityIdSchemaReference
+  });
+  assert.equal(readJSON('transit-routes-v2.schema.json').$defs.stopReference.$ref, entityIdSchemaReference);
+
+  const version6Rules = version6LayerRules();
+  const ruleIdFields = [
+    ['surface.geojson', ['riverEntityId', 'addr:streetEntityId']],
+    ['green-areas.geojson', ['greenAreaEntityId']],
+    ['settlements.geojson', ['settlementEntityId']],
+    ['roads.geojson', ['streetEntityId', 'from', 'to', 'startNode', 'endNode']],
+    ['canyon-rims.geojson', ['riverEntityId']],
+    ['buildings.geojson', ['addr:streetEntityId', 'buildingEntityId']],
+    ['places.geojson', ['buildingEntityId', 'addr:streetEntityId']],
+    ['relief.geojson', ['addr:streetEntityId']]
+  ];
+  for (const [filename, names] of ruleIdFields) {
+    for (const name of names) {
+      const propertyRule = version6Rules[filename].properties[name];
+      assert.ok(propertyRule?.pattern, `${filename}.${name} needs an entity ID pattern`);
+      const entityIdPattern = new RegExp(propertyRule.pattern);
+      for (const entityId of canonicalEntityIds) {
+        assert.equal(entityIdPattern.test(entityId), true, `${filename}.${name} must allow ${entityId}`);
+      }
+    }
+  }
+  const roadRules = version6Rules['roads.geojson'].properties;
+  const viaNodePattern = new RegExp(roadRules.viaNodes.pattern);
+  const viaWayPattern = new RegExp(roadRules.viaWays.pattern);
+  const bridgeRoadIdPattern = new RegExp(version6Rules['bridges.geojson'].properties.sourceRoadIds.pattern);
+  for (const entityId of canonicalEntityIds) {
+    assert.equal(viaNodePattern.test(entityId), true, `roads.geojson.viaNodes must allow ${entityId}`);
+    assert.equal(viaWayPattern.test(entityId), true, `roads.geojson.viaWays must allow ${entityId}`);
+    assert.equal(bridgeRoadIdPattern.test(entityId), true, `bridges.geojson.sourceRoadIds must allow ${entityId}`);
+  }
+
+  const streetReferenceFields = [
+    ['surface.geojson', 'addr:streetEntityId'],
+    ['roads.geojson', 'streetEntityId'],
+    ['buildings.geojson', 'addr:streetEntityId'],
+    ['places.geojson', 'addr:streetEntityId'],
+    ['relief.geojson', 'addr:streetEntityId']
+  ];
+  for (const [filename, name] of streetReferenceFields) {
+    const propertyRule = version6Rules[filename].properties[name];
+    assert.equal(propertyRule.reference, 'roads.geojson', `${filename}.${name}`);
+    assert.deepEqual(propertyRule.referenceKinds, {none: ['street']}, `${filename}.${name}`);
+  }
+  assert.equal(version6Rules['places.geojson'].properties.buildingEntityId.reference, 'buildings.geojson');
+  assert.deepEqual(version6Rules['places.geojson'].properties.buildingEntityId.referenceKinds, {area: ['building']});
+  assert.equal(version6Rules['settlements.geojson'].properties.settlementEntityId.reference, 'settlements.geojson');
+  assert.deepEqual(version6Rules['settlements.geojson'].properties.settlementEntityId.referenceKinds, {point: ['settlement']});
+});
+
+test('version 6 editing rules and source schemas agree on positional property shapes', () => {
+  const rules = version6LayerRules();
+  assert.equal(rules['surface.geojson'].properties.labelPoint.type, 'position');
+  assert.equal(rules['surface.geojson'].properties.iconPoint.type, 'position');
+  assert.equal(rules['green-areas.geojson'].properties.labelLine.type, 'positions');
+  assert.equal(rules['buildings.geojson'].properties.labelPoint.type, 'position');
+  assert.equal(rules['buildings.geojson'].properties.iconPoint.type, 'position');
+  assert.equal(rules['relief.geojson'].properties.iconPoint.type, 'position');
+
+  for (const filename of ['administrative.schema.json', 'surface.schema.json', 'buildings-v2.schema.json']) {
+    const schema = readJSON(filename);
+    const featureProperties = schema.$defs.feature.properties.properties.properties;
+    assert.deepEqual(featureProperties.labelPoint, {$ref: '#/$defs/position'}, filename);
+  }
+  for (const filename of ['surface.schema.json', 'buildings-v2.schema.json', 'relief-v2.schema.json']) {
+    const schema = readJSON(filename);
+    const featureProperties = schema.$defs.feature.properties.properties.properties;
+    assert.deepEqual(featureProperties.iconPoint, {$ref: '#/$defs/position'}, filename);
+  }
+  const greenSchema = readJSON('green-areas.schema.json');
+  assert.deepEqual(
+    greenSchema.$defs.feature.properties.properties.properties.labelLine,
+    {$ref: '#/$defs/positions'}
+  );
+});
+
+test('version 6 canyon rims accept every source method without a river or bank', () => {
+  const schema = readJSON('canyon-rims.schema.json');
+  const properties = schema.$defs.feature.properties.properties;
+  const methods = ['osm-cliff', 'dem-canyon-bank', 'editor-drawn'];
+  const collection = sourceCollection(methods.map((method, index) =>
+    sourceFeature(`way/${40 + index}`, lineGeometry, {kind: 'canyon-rim', method})
+  ));
+
+  assert.deepEqual(properties.properties.method.enum, methods);
+  assert.equal(properties.required.includes('riverEntityId'), false);
+  assert.equal(properties.required.includes('bank'), false);
+  assert.ok(validate(schema, collection), JSON.stringify(validate.errors));
 });

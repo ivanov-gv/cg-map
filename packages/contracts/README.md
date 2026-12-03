@@ -148,8 +148,8 @@ source files. Version 5 declares the agreed data model in twelve files: `surface
 `transport-stops.geojson`, `transit-network.json`, `transit-routes.json`, `bridges.geojson` and `railways.geojson`.
 Every version lists each filename exactly once: a duplicate or missing entry is invalid. Versions 1–5 are released and
 frozen; version 5 shipped in `0.3.1`, and the producer and the Editor still write and read version 3 here while their
-own adoption changes land. Version 6 is a pending declaration, not an emitted bundle: it lists the eleven version-5
-files without `transit-network.json`, because canonical stops and the normalized route records replace it. The Editor
+own adoption changes land. Version 6 is a pending declaration, not an emitted bundle: it contains the exact 13-file
+canonical model, including independent administrative and green-area files, and no `transit-network.json`. The Editor
 first pins that release and reads version 6, then data seeds the new files once from today's data and emits it.
 Data-owned assembly preserves bytes, and the Editor verifies every listed file. It is built into dist/editor only. See
 [decision 0024](../../docs/decisions/0024-editor-bundle-versions.md),
@@ -244,14 +244,16 @@ released bundle versions 1–4. While the producer still emits version 3, it kee
 places' `category`, `visibilityLevel` and `addr:street`, settlement `rank`, `municipality` and `minzoom`, roads'
 `startLevel`, `endLevel` and `pathClass: main`, stops' `lines` and `side`, and summits' `minzoom`. `bundleRules["5"]` is
 the complete rule set for released version 5 and lists exactly the version-5 model's fields above. `bundleRules["6"]` is
-the complete rule set for pending version 6: it is version 5 with normalized transit. `transit-routes.json` adds
-`records` for `line`, `direction` and `variant` and leaves `timingProfile` read-only, the canonical stop rule makes
-`name` optional when upstream publishes none and drops `stopId`, whose `epodgorica:<stopId>` identity already lives in
-`sourceMemberships`, and `transit-network.json` has no entry. The `version` inside a rule set is the editing-rules
-format version (2), not the bundle version; the key names the bundle version. An Editor that loads a bundle must select
-the rules for that bundle version — `bundleRules[version]` when present, otherwise the top-level set — and validate and
-export every edit with the selected set. It must not apply released-only top-level fields to versions 5 or 6. This
-contract step states that requirement; the Editor's own step implements it.
+the complete rule set for pending version 6 and reflects its separate canonical owners. `canonical-bundle.schema.json`
+maps each of the 13 filenames to that file's source schema by `$ref`; the bundle manifest, registry and editing-rule
+keys are checked together. `transit-routes.json` adds `records` for `line`, `direction` and `variant` and leaves
+`timingProfile` read-only, the canonical stop rule makes `name` optional when upstream publishes none and drops
+`stopId`, whose `epodgorica:<stopId>` identity already lives in `sourceMemberships`, and `transit-network.json` has no
+entry. The `version` inside a rule set is the editing-rules format version (2), not the bundle version; the key names
+the bundle version. An Editor that loads a bundle must select the rules for that bundle version — `bundleRules[version]`
+when present, otherwise the top-level set — and validate and export every edit with the selected set. It must not apply
+released-only top-level fields to versions 5 or 6. This contract step states that requirement; the Editor's own step
+implements it.
 
 ### Links across files
 
@@ -471,13 +473,60 @@ model without reinterpreting released versions:
   Identity/version/provenance fields are never facts. Independent objects and independent facts merge; competing local
   values for one fact conflict. An editor value always wins over an upstream change or deletion, emitting a non-blocking
   warning. `editor-merge-report.schema.json` publishes the structured result (`applied`, `conflicts`, `warnings`).
-- **Normalized transit**: the canonical stop file (`transport-stops.geojson` v2) owns name and position; a stop whose
-  upstream publishes no name omits `name`, and a present name contains a non-whitespace character. Serving lines are
-  derived by following variants. `transit-routes.json` v2 has flat arrays `lines`, `directions`, `variants`,
-  `timingProfiles` — no `transit-network.json`. Variants own the ordered stop list exactly once; timing profiles
-  reference variants with offsets and sample provenance. Turn points `{turn:[lon,lat]}` and repeated stops (loops) are
-  allowed. `editor-layers.json` bundle version 6 lists 11 files (v5 minus `transit-network.json`), `transport-stops`
-  keeps `name` (optional when upstream publishes none) and `name:en` and no `stopId`, and `transit-routes` adds
-  `records` for `line`/`direction`/`variant` with `timingProfile` read-only.
-- **Administrative water**: a municipality gap stays `lake`/`water`/`river`, never a false `sea`; the retired
-  `unassigned-water` kind is not reintroduced.
+- **Canonical file set**: bundle version 6 contains exactly 13 files: `administrative.geojson`, `bridges.geojson`,
+  `buildings.geojson`, `canyon-rims.geojson`, `green-areas.geojson`, `places.geojson`, `railways.geojson`,
+  `relief.geojson`, `roads.geojson`, `settlements.geojson`, `surface.geojson`, `transit-routes.json` and
+  `transport-stops.geojson`. The version-6 manifest and editing-rule map use this exact set, with a registered source
+  schema for each entry; `buildings-v2`, `places-v2` and `relief-v2` add schemas without replacing their originals.
+- **Single ownership**: `administrative.geojson` stores country and municipality polygons; country extent is not a land
+  mask. `surface.geojson` stores physical `land`, `sea` and water features, with its own required `coverageExtent`
+  rectangle `[west, south, east, north]`; no administrative or green-area geometry is borrowed to fill that extent.
+  Source coastlines are acquisition input, not a separate canonical object; a legacy `derived:ocean` ID may remain
+  opaque while its one physical kind is `sea`. Water kinds use their actual area/line roles, a water-area
+  `riverEntityId` optionally links to a river, stream or canal line in the same file, and waterbody POI facts stay on
+  that object. `green-areas.geojson` owns parks, other green/protected areas, destination flags, position-array
+  `labelLine`s, explicit shades and genuine area POI facts. The area owner keeps its direct role and contact/business
+  properties; an icon position is optional and is never fabricated. A shade is a `MultiPolygon` with a required
+  `greenAreaEntityId` to one area in that file; it is not part of surface geometry and cannot own POI roles.
+- **Layer records**: `settlements.geojson` owns settlement points and areas. A `settlement` record may use a sourced
+  `Point` or polygon as its one geometry and owns its name/place plus any known population/source facts; unknown values
+  stay absent rather than becoming placeholders. A separate `settlement-area` polygon links to a settlement point only
+  when one is known and carries no copied settlement facts. No representative point is invented for an area-only
+  settlement. `buildings.geojson` v2 owns building polygons, entrance points, address facts and direct
+  `[longitude, latitude]` label/icon positions. Buildings own their sourced POI roles and business facts; entrances
+  cannot carry those unrelated facts. `roads.geojson` owns road, street, junction and geometryless restriction records;
+  a road with a known street relationship links by ID to the geometryless street record, which alone owns its names; a
+  road's `ref` remains its separate route-number fact. Unnamed roads need no fabricated street object or link.
+  `startNode`/`endNode` are typed graph vertex IDs defined by the road's first/last coordinate, not links requiring a
+  separate junction Feature. All endpoints with the same vertex ID must have exactly equal positions. Without explicit
+  junction-level metadata, a vertex is ground; optional `junction` Points retain only source node metadata such as
+  `level`, `crossing`, `traffic_signals` or `entrance`. Raw `entrance` belongs on a `junction` only. For example,
+  `node/10963657727` has `entrance=yes` at `[19.2690573, 42.4318549]` and joins footways `way/1180463529` and
+  `way/1180463531`; it is not part of nearby building `way/211159790`, so its point is neither reassigned to that
+  building nor snapped to its boundary. No `buildingEntityId` is required. A building-owned entrance can still be an
+  implicit road vertex without a duplicate road Feature. The road-span `layer` is distinct from junction endpoint level
+  at a bridge/tunnel transition; do not force equality or invent a layer. Restriction `from`, `to` and `viaWays` resolve
+  actual road records; `viaNodes` names a real graph vertex, implicit or explicitly represented. `relief.geojson` v2
+  owns contours and summits; only a summit can own POI roles or business facts, while contours own elevation and line
+  geometry. `canyon-rims.geojson` owns independent line rims with required `method` (`osm-cliff`, `dem-canyon-bank` or
+  `editor-drawn`) and optional `bank`/`riverEntityId`. Bridges and railways keep their reviewed source facts.
+  `places.geojson` v2 owns independent POIs with structural `kind: "place"` and at least one direct role fact, with no
+  cached category or visibility override; `transport-stops.geojson` owns canonical stops; normalized
+  `transit-routes.json` v2 has flat arrays `lines`, `directions`, `variants`, `timingProfiles`, with one ordered stop
+  list per variant and offsets/provenance on timing profiles. Directions own their line link, headsign and source
+  identity, not endpoint municipality/classification caches. Each offset corresponds to a served stop occurrence (string
+  ID); repeated loop-stop IDs count each time, while genuine shaping points `{turn:[lon,lat]}` are not stops and receive
+  no stored offset or interpolation. There is no `transit-network.json`.
+- **POI role facts**: [poi-roles.schema.json](poi-roles.schema.json) defines the optional, independent OSM tag values
+  `amenity`, `shop`, `tourism`, `historic`, `craft`, `office`, `healthcare` and `man_made` as nonempty strings of at
+  most 64 characters. The field name maps directly to its source tag key; example values are `amenity=cafe`,
+  `shop=convenience`, `tourism=attraction`, `historic=monument`, `craft=tailor`, `office=government`,
+  `healthcare=clinic` and `man_made=tower`. Values are raw source strings, not a closed cross-key category list. Each
+  value stays on its actual owner and is preserved independently, so one feature may keep multiple role facts without
+  choosing a primary category. These fields are not normalized into `poiKind` or another cached category. An `iconPoint`
+  is a separately validated optional position and is never required just because a role or business fact exists.
+- **References and patches**: optional entity links use the shared `entity-lineage/v2` ID definition, including OSM,
+  Natural Earth, ePodgorica, derived, local and `cg-map-id` namespaces. `addr:streetEntityId` resolves to a `street` in
+  `roads.geojson`; `buildingEntityId` resolves to a building; settlement-area, shade and water links retain their
+  declared local targets. Version 3 changesets allow filenames only from the same 13-file set in bases, operations and
+  field-item targets. Version 2 changesets and all released bundle/rule versions remain unchanged.

@@ -207,9 +207,7 @@
               "entityVersion": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
               "sourceMemberships": [],
               "lineEntityId": "local:aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
-              "headsign": "Centre",
-              "fromMunicipality": "ME-16",
-              "toMunicipality": "ME-16"
+              "headsign": "Centre"
             }
           }
         ]

@@ -1,0 +1,139 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/ivanov-gv/cg-map/contracts/relief/v2",
+  "title": "Relief v2",
+  "description": "Contours and summits own their source facts. Contours never cross, and a summit is higher than the contours around it. Summit role and business facts remain on the summit; iconPoint is optional. Only a contour states elevation. No cached comparison results. Ridge/slope derivation is retired; canyon rims are in their own file.",
+  "type": "object",
+  "required": ["type", "entitySchemaVersion", "features"],
+  "additionalProperties": false,
+  "properties": {
+    "type": {"const": "FeatureCollection"},
+    "entitySchemaVersion": {"const": 2},
+    "features": {
+      "type": "array",
+      "items": {"$ref": "#/$defs/feature"}
+    }
+  },
+  "$defs": {
+    "position": {
+      "description": "WGS84 [longitude, latitude].",
+      "type": "array",
+      "prefixItems": [
+        {"type": "number", "minimum": 17.8, "maximum": 21},
+        {"type": "number", "minimum": 41.3, "maximum": 44.1}
+      ],
+      "items": false,
+      "minItems": 2,
+      "maxItems": 2
+    },
+    "feature": {
+      "type": "object",
+      "required": ["type", "geometry", "properties"],
+      "additionalProperties": false,
+      "properties": {
+        "type": {"const": "Feature"},
+        "geometry": {
+          "type": "object",
+          "required": ["type", "coordinates"],
+          "properties": {
+            "type": {"enum": ["LineString", "Point"]}
+          }
+        },
+        "properties": {
+          "type": "object",
+          "required": ["entityId", "entityVersion", "sourceMemberships", "kind"],
+          "properties": {
+            "kind": {"enum": ["contour", "summit"]},
+            "entityPart": {"type": "integer", "minimum": 0},
+            "elevation": {"type": "integer", "minimum": 0, "maximum": 2600, "multipleOf": 20},
+            "ele": {"type": "number", "minimum": -10, "maximum": 2600},
+            "natural": {"enum": ["peak", "hill"]},
+            "name": {"type": "string", "maxLength": 120},
+            "name:en": {"type": "string", "maxLength": 120},
+            "name:sr-Latn": {"type": "string", "maxLength": 120},
+            "iconPoint": {"$ref": "#/$defs/position"},
+            "addr:streetEntityId": {
+              "$ref": "https://github.com/ivanov-gv/cg-map/contracts/entity-lineage/v2#/$defs/entityId"
+            },
+            "addr:housenumber": {"type": "string", "maxLength": 128},
+            "phone": {"type": "string", "maxLength": 64},
+            "website": {"type": "string", "maxLength": 512},
+            "email": {"type": "string", "maxLength": 128},
+            "opening_hours": {"type": "string", "maxLength": 256},
+            "wheelchair": {"enum": ["yes", "limited", "no", "designated"]},
+            "level": {"type": "string", "maxLength": 16},
+            "cuisine": {"type": "string", "maxLength": 128},
+            "wikidata": {"type": "string", "maxLength": 64},
+            "wikipedia": {"type": "string", "maxLength": 128},
+            "visibilityOverride": {"type": "integer", "minimum": 1, "maximum": 5}
+          },
+          "allOf": [
+            {"$ref": "https://github.com/ivanov-gv/cg-map/contracts/entity-lineage/v2"},
+            {"$ref": "https://github.com/ivanov-gv/cg-map/contracts/poi-roles/v1#/$defs/roleFacts"},
+            {
+              "if": {"properties": {"kind": {"const": "contour"}}, "required": ["kind"]},
+              "then": {
+                "required": ["elevation"],
+                "properties": {
+                  "elevation": {"type": "integer", "minimum": 0, "maximum": 2600, "multipleOf": 20}
+                }
+              }
+            },
+            {
+              "if": {"properties": {"kind": {"const": "summit"}}, "required": ["kind"]},
+              "then": {
+                "required": ["natural"],
+                "properties": {
+                  "natural": {"enum": ["peak", "hill"]},
+                  "ele": {"type": "number", "minimum": -10, "maximum": 2600}
+                }
+              }
+            },
+            {
+              "if": {
+                "anyOf": [
+                  {"required": ["amenity"]},
+                  {"required": ["shop"]},
+                  {"required": ["tourism"]},
+                  {"required": ["historic"]},
+                  {"required": ["craft"]},
+                  {"required": ["office"]},
+                  {"required": ["healthcare"]},
+                  {"required": ["man_made"]},
+                  {"required": ["iconPoint"]},
+                  {"required": ["phone"]},
+                  {"required": ["website"]},
+                  {"required": ["email"]},
+                  {"required": ["opening_hours"]},
+                  {"required": ["wheelchair"]},
+                  {"required": ["level"]},
+                  {"required": ["cuisine"]},
+                  {"required": ["wikidata"]},
+                  {"required": ["wikipedia"]}
+                ]
+              },
+              "then": {"properties": {"kind": {"const": "summit"}}}
+            }
+          ],
+          "unevaluatedProperties": false
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {"properties": {"properties": {"kind": {"const": "contour"}}, "required": ["kind"]}},
+            "required": ["properties"]
+          },
+          "then": {"properties": {"geometry": {"properties": {"type": {"const": "LineString"}}}}}
+        },
+        {
+          "if": {
+            "properties": {"properties": {"properties": {"kind": {"const": "summit"}}, "required": ["kind"]}},
+            "required": ["properties"]
+          },
+          "then": {"properties": {"geometry": {"properties": {"type": {"const": "Point"}}}}}
+        }
+      ]
+    }
+  }
+}

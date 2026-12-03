@@ -1,0 +1,66 @@
+{
+  "implicitEndpointCollection": {
+    "type": "FeatureCollection",
+    "entitySchemaVersion": 2,
+    "features": [
+      {
+        "type": "Feature",
+        "geometry": {"type": "LineString", "coordinates": [[0, 0], [1, 1]]},
+        "properties": {
+          "entityId": "local:550e8400-e29b-41d4-a716-446655440011",
+          "entityVersion": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "sourceMemberships": [],
+          "kind": "footway",
+          "startNode": "node/9001",
+          "endNode": "node/9002"
+        }
+      },
+      {
+        "type": "Feature",
+        "geometry": {"type": "LineString", "coordinates": [[1, 1], [2, 2]]},
+        "properties": {
+          "entityId": "local:550e8400-e29b-41d4-a716-446655440012",
+          "entityVersion": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "sourceMemberships": [],
+          "kind": "footway",
+          "startNode": "node/9002",
+          "endNode": "node/9003"
+        }
+      },
+      {
+        "type": "Feature",
+        "geometry": null,
+        "properties": {
+          "entityId": "local:550e8400-e29b-41d4-a716-446655440013",
+          "entityVersion": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+          "sourceMemberships": [],
+          "kind": "restriction",
+          "restriction": "no_left_turn",
+          "from": "local:550e8400-e29b-41d4-a716-446655440011",
+          "to": "local:550e8400-e29b-41d4-a716-446655440012",
+          "viaNodes": ["node/9002"]
+        }
+      }
+    ]
+  },
+  "entranceJunctionCollection": {
+    "type": "FeatureCollection",
+    "entitySchemaVersion": 2,
+    "features": [
+      {
+        "type": "Feature",
+        "geometry": {"type": "Point", "coordinates": [19.2690573, 42.4318549]},
+        "properties": {
+          "entityId": "node/10963657727",
+          "entityVersion": 1,
+          "sourceMemberships": [
+            {"sourceEntityId": "node/10963657727", "sourceEntityVersion": 1}
+          ],
+          "kind": "junction",
+          "entrance": "yes"
+        }
+      }
+    ]
+  },
+  "invalidEntranceOwnerKinds": ["footway", "street", "restriction"]
+}

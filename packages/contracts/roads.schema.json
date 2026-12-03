@@ -1,0 +1,307 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/ivanov-gv/cg-map/contracts/roads/v1",
+  "title": "Roads, streets, junctions and restrictions v1",
+  "description": "Road ways link to geometryless street records by ID; street records alone own names. Roads use typed startNode/endNode IDs as local graph vertex keys defined by their endpoint coordinates; endpoints sharing a key must have exactly the same position, and no separate junction Feature is required. Without explicit junction level metadata a vertex is ground. Optional junction Points retain source node metadata such as level, crossing, signal or entrance; entrance is allowed only on junctions. A road's layer describes its span and can differ from endpoint level at a bridge or tunnel transition. Turn restrictions are geometryless: from, to and viaWays resolve to road objects, while viaNodes names a real graph vertex, implicit or explicitly represented.",
+  "type": "object",
+  "required": ["type", "entitySchemaVersion", "features"],
+  "additionalProperties": false,
+  "properties": {
+    "type": {"const": "FeatureCollection"},
+    "entitySchemaVersion": {"const": 2},
+    "features": {
+      "type": "array",
+      "items": {"$ref": "#/$defs/feature"}
+    }
+  },
+  "$defs": {
+    "feature": {
+      "type": "object",
+      "required": ["type", "geometry", "properties"],
+      "additionalProperties": false,
+      "properties": {
+        "type": {"const": "Feature"},
+        "geometry": {
+          "oneOf": [
+            {"type": "null"},
+            {
+              "type": "object",
+              "required": ["type", "coordinates"],
+              "additionalProperties": false,
+              "properties": {
+                "type": {"enum": ["LineString", "Point"]},
+                "coordinates": {"type": "array"}
+              }
+            }
+          ]
+        },
+        "properties": {
+          "type": "object",
+          "required": ["entityId", "entityVersion", "sourceMemberships", "kind"],
+          "properties": {
+            "kind": {
+              "enum": [
+                "motorway",
+                "motorway_link",
+                "trunk",
+                "trunk_link",
+                "primary",
+                "primary_link",
+                "secondary",
+                "secondary_link",
+                "tertiary",
+                "unclassified",
+                "residential",
+                "living_street",
+                "service",
+                "pedestrian",
+                "footway",
+                "path",
+                "track",
+                "cycleway",
+                "steps",
+                "street",
+                "junction",
+                "restriction"
+              ]
+            },
+            "entityPart": {"type": "integer", "minimum": 0},
+            "name": {"type": "string", "maxLength": 120},
+            "name:en": {"type": "string", "maxLength": 120},
+            "bridge": {"enum": ["yes", "no", "viaduct", "boardwalk", "cantilever", "covered", "movable", "aqueduct"]},
+            "tunnel": {"enum": ["yes", "no", "building_passage", "avalanche_protector", "passage", "culvert", "covered"]},
+            "layer": {"enum": ["-5", "-4", "-3", "-2", "-1", "0", "1", "2", "3", "4", "5"]},
+            "oneway": {"enum": ["yes", "no", "-1", "alternating", "reversible"]},
+            "access": {
+              "enum": [
+                "yes", "no", "designated", "permissive", "destination", "private", "customers", "delivery", "permit",
+                "agricultural", "forestry", "use_sidepath", "dismount", "discouraged"
+              ]
+            },
+            "motor_vehicle": {
+              "enum": [
+                "yes", "no", "designated", "permissive", "destination", "private", "customers", "delivery", "permit",
+                "agricultural", "forestry", "use_sidepath", "dismount", "discouraged"
+              ]
+            },
+            "foot": {
+              "enum": [
+                "yes", "no", "designated", "permissive", "destination", "private", "customers", "delivery", "permit",
+                "agricultural", "forestry", "use_sidepath", "dismount", "discouraged"
+              ]
+            },
+            "bicycle": {
+              "enum": [
+                "yes", "no", "designated", "permissive", "destination", "private", "customers", "delivery", "permit",
+                "agricultural", "forestry", "use_sidepath", "dismount", "discouraged"
+              ]
+            },
+            "maxspeed": {
+              "enum": [
+                "5", "8", "10", "15", "20", "30", "40", "50", "60", "70", "80", "90", "100", "110", "120", "130", "walk", "none", "RS:urban"
+              ]
+            },
+            "surface": {
+              "enum": [
+                "asphalt", "paved", "concrete", "concrete:plates", "concrete:lanes", "paving_stones", "sett", "cobblestone",
+                "unhewn_cobblestone", "brick", "metal", "wood", "rubber", "unpaved", "compacted", "fine_gravel", "gravel",
+                "pebblestone", "ground", "dirt", "earth", "grass", "grass_paver", "sand", "mud", "rock"
+              ]
+            },
+            "lit": {"enum": ["yes", "no", "24/7", "automatic", "limited"]},
+            "sac_scale": {
+              "enum": [
+                "hiking", "mountain_hiking", "demanding_mountain_hiking", "alpine_hiking", "demanding_alpine_hiking",
+                "difficult_alpine_hiking"
+              ]
+            },
+            "smoothness": {
+              "enum": ["excellent", "good", "intermediate", "bad", "very_bad", "horrible", "very_horrible", "impassable"]
+            },
+            "parking:left": {"enum": ["no", "yes", "lane", "street_side", "on_kerb", "half_on_kerb", "shoulder", "separate"]},
+            "parking:right": {"enum": ["no", "yes", "lane", "street_side", "on_kerb", "half_on_kerb", "shoulder", "separate"]},
+            "parking:both": {"enum": ["no", "yes", "lane", "street_side", "on_kerb", "half_on_kerb", "shoulder", "separate"]},
+            "junction": {"enum": ["roundabout", "circular", "jughandle", "intersection"]},
+            "ref": {"type": "string", "maxLength": 120},
+            "pathClass": {"enum": ["park", "city", "trail"]},
+            "streetEntityId": {
+              "$ref": "https://github.com/ivanov-gv/cg-map/contracts/entity-lineage/v2#/$defs/entityId"
+            },
+            "level": {"type": "integer", "minimum": -5, "maximum": 5},
+            "crossing": {"enum": ["uncontrolled", "traffic_signals", "zebra", "marked", "unmarked", "island", "no"]},
+            "traffic_signals": {
+              "enum": [
+                "signal", "traffic_lights", "pedestrian_crossing", "ramp_meter", "emergency", "blinker", "blink_mode",
+                "level_crossing"
+              ]
+            },
+            "junctionKind": {
+              "enum": ["crossing", "give_way", "mini_roundabout", "stop", "traffic_signals", "turning_circle"]
+            },
+            "entrance": {"type": "string", "minLength": 1, "maxLength": 64},
+            "restriction": {
+              "enum": [
+                "no_left_turn", "no_right_turn", "no_u_turn", "no_straight_on",
+                "only_left_turn", "only_right_turn", "only_u_turn", "only_straight_on",
+                "no_entry", "no_exit"
+              ]
+            },
+            "from": {
+              "$ref": "https://github.com/ivanov-gv/cg-map/contracts/entity-lineage/v2#/$defs/entityId"
+            },
+            "to": {
+              "$ref": "https://github.com/ivanov-gv/cg-map/contracts/entity-lineage/v2#/$defs/entityId"
+            },
+            "viaNodes": {
+              "type": "array",
+              "items": {"$ref": "https://github.com/ivanov-gv/cg-map/contracts/entity-lineage/v2#/$defs/entityId"}
+            },
+            "viaWays": {
+              "type": "array",
+              "items": {"$ref": "https://github.com/ivanov-gv/cg-map/contracts/entity-lineage/v2#/$defs/entityId"}
+            },
+            "startNode": {"$ref": "https://github.com/ivanov-gv/cg-map/contracts/entity-lineage/v2#/$defs/entityId"},
+            "endNode": {"$ref": "https://github.com/ivanov-gv/cg-map/contracts/entity-lineage/v2#/$defs/entityId"},
+            "parking:lane:left": {
+              "enum": [
+                "parallel", "diagonal", "perpendicular", "marked", "no", "no_parking", "no_stopping", "fire_lane",
+                "separate"
+              ]
+            },
+            "parking:lane:right": {
+              "enum": [
+                "parallel", "diagonal", "perpendicular", "marked", "no", "no_parking", "no_stopping", "fire_lane",
+                "separate"
+              ]
+            },
+            "parking:lane:both": {
+              "enum": [
+                "parallel", "diagonal", "perpendicular", "marked", "no", "no_parking", "no_stopping", "fire_lane",
+                "separate"
+              ]
+            }
+          },
+          "allOf": [
+            {"$ref": "https://github.com/ivanov-gv/cg-map/contracts/entity-lineage/v2"},
+            {
+              "if": {"properties": {"kind": {"const": "street"}}, "required": ["kind"]},
+              "then": {
+                "required": ["name"],
+                "properties": {
+                  "name": {"maxLength": 120},
+                  "name:en": {"maxLength": 120}
+                }
+              },
+              "else": {"not": {"anyOf": [{"required": ["name"]}, {"required": ["name:en"]}]}}
+            },
+            {
+              "if": {
+                "required": ["streetEntityId"]
+              },
+              "then": {
+                "properties": {
+                  "kind": {
+                    "enum": [
+                      "motorway", "motorway_link", "trunk", "trunk_link", "primary", "primary_link", "secondary",
+                      "secondary_link", "tertiary", "unclassified", "residential", "living_street", "service",
+                      "pedestrian", "footway", "path", "track", "cycleway", "steps"
+                    ]
+                  }
+                }
+              }
+            },
+            {
+              "if": {"properties": {"kind": {"const": "junction"}}, "required": ["kind"]},
+              "then": {
+                "anyOf": [
+                  {"required": ["level"]},
+                  {"required": ["junctionKind"]},
+                  {"required": ["crossing"]},
+                  {"required": ["traffic_signals"]},
+                  {"required": ["entrance"]}
+                ],
+                "properties": {
+                  "level": {"type": "integer", "minimum": -5, "maximum": 5},
+                  "crossing": {"enum": ["uncontrolled", "traffic_signals", "zebra", "marked", "unmarked", "island", "no"]},
+                  "traffic_signals": {
+                    "enum": [
+                      "signal", "traffic_lights", "pedestrian_crossing", "ramp_meter", "emergency", "blinker", "blink_mode",
+                      "level_crossing"
+                    ]
+                  }
+                }
+              }
+            },
+            {
+              "if": {"required": ["entrance"]},
+              "then": {"properties": {"kind": {"const": "junction"}}}
+            },
+            {
+              "if": {"properties": {"kind": {"const": "restriction"}}, "required": ["kind"]},
+              "then": {
+                "required": ["restriction", "from", "to"],
+                "properties": {
+                  "restriction": {
+                    "enum": [
+                      "no_left_turn", "no_right_turn", "no_u_turn", "no_straight_on",
+                      "only_left_turn", "only_right_turn", "only_u_turn", "only_straight_on",
+                      "no_entry", "no_exit"
+                    ]
+                  },
+                  "from": {
+                    "$ref": "https://github.com/ivanov-gv/cg-map/contracts/entity-lineage/v2#/$defs/entityId"
+                  },
+                  "to": {
+                    "$ref": "https://github.com/ivanov-gv/cg-map/contracts/entity-lineage/v2#/$defs/entityId"
+                  }
+                }
+              }
+            }
+          ],
+          "unevaluatedProperties": false
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "properties": {"properties": {"kind": {"const": "street"}}, "required": ["kind"]}
+            },
+            "required": ["properties"]
+          },
+          "then": {"properties": {"geometry": {"type": "null"}}}
+        },
+        {
+          "if": {
+            "properties": {
+              "properties": {"properties": {"kind": {"const": "junction"}}, "required": ["kind"]}
+            },
+            "required": ["properties"]
+          },
+          "then": {"properties": {"geometry": {"type": "object", "properties": {"type": {"const": "Point"}}}}}
+        },
+        {
+          "if": {
+            "properties": {
+              "properties": {"properties": {"kind": {"const": "restriction"}}, "required": ["kind"]}
+            },
+            "required": ["properties"]
+          },
+          "then": {"properties": {"geometry": {"type": "null"}}}
+        },
+        {
+          "if": {
+            "properties": {
+              "properties": {
+                "properties": {"kind": {"not": {"enum": ["street", "junction", "restriction"]}}},
+                "required": ["kind"]
+              }
+            },
+            "required": ["properties"]
+          },
+          "then": {"properties": {"geometry": {"type": "object", "properties": {"type": {"const": "LineString"}}}}}
+        }
+      ]
+    }
+  }
+}

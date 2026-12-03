@@ -22,6 +22,7 @@ const validateLineage = ajv.getSchema('https://github.com/ivanov-gv/cg-map/contr
 const validateSourceEntities = ajv.getSchema('https://github.com/ivanov-gv/cg-map/contracts/source-entities/v2');
 const validateStops = ajv.getSchema('https://github.com/ivanov-gv/cg-map/contracts/transport-stops/v2');
 const validateRoutes = ajv.getSchema('https://github.com/ivanov-gv/cg-map/contracts/transit-routes/v2');
+const validateDirection = ajv.getSchema('https://github.com/ivanov-gv/cg-map/contracts/transit-routes/v2#/$defs/direction');
 const validateMergeReport = ajv.getSchema('https://github.com/ivanov-gv/cg-map/contracts/editor-merge-report/v1');
 const validateChangesetV2 = ajv.compile(readJSON('editor-changeset.schema.json'));
 const validateChangesetV3 = ajv.compile(readJSON('editor-changeset-v3.schema.json'));
@@ -60,6 +61,24 @@ test('version-2 source collections adopt lineage and reject version 1', () => {
   }
 });
 
+test('version-2 source collections accept a legitimate null geometry', () => {
+  const collection = {
+    type: 'FeatureCollection',
+    entitySchemaVersion: 2,
+    features: [{
+      type: 'Feature',
+      geometry: null,
+      properties: {
+        entityId: 'way/87',
+        entityVersion: 1,
+        sourceMemberships: [{sourceEntityId: 'way/87', sourceEntityVersion: 1}]
+      }
+    }]
+  };
+
+  assert.equal(validateSourceEntities(collection), true, JSON.stringify(validateSourceEntities.errors));
+});
+
 test('version-2 stops allow optional name; require a non-whitespace character when present', () => {
   const cases = readJSON('fixtures/transit-stop-cases.json');
   for (const {name, collection} of cases.validCollections) {
@@ -82,6 +101,34 @@ test('version-2 routes keep one ordered stop list per variant and reference reco
   // They are documented in the fixture for Data's producer tests; contracts only tests schema validation.
 });
 
+test('version-2 timing offsets count served stop occurrences but not shaping points', () => {
+  const routesFixture = readJSON('fixtures/transit-route-cases.json');
+  const timedLoop = routesFixture.validDocuments[0].document;
+  const variant = timedLoop.variants[0];
+  const profile = timedLoop.timingProfiles[0];
+  const servedStopOccurrences = variant.stops.filter(stop => typeof stop === 'string');
+  const offsetsSchema = readJSON('transit-routes-v2.schema.json').$defs.timingProfile.properties.offsets;
+
+  assert.deepEqual(servedStopOccurrences, ['epodgorica:17', 'epodgorica:18', 'epodgorica:17']);
+  assert.equal(variant.stops.length, 4, 'one genuine shaping point is also present');
+  assert.equal(profile.offsets.length, servedStopOccurrences.length);
+  assert.match(offsetsSchema.description, /served stop occurrences/i);
+  assert.match(offsetsSchema.description, /turn.*no offset/i);
+});
+
+test('version-2 directions reject retired endpoint municipality caches', () => {
+  const routesFixture = readJSON('fixtures/transit-route-cases.json');
+  const directionProperties = readJSON('transit-routes-v2.schema.json').$defs.direction.properties;
+
+  for (const propertyName of routesFixture.retiredDirectionProperties) {
+    assert.equal(Object.hasOwn(directionProperties, propertyName), false, `${propertyName} is retired`);
+
+    const document = structuredClone(routesFixture.validDocuments[0].document);
+    document.directions[0][propertyName] = 'ME-16';
+    assert.equal(validateRoutes(document), false, `${propertyName} is not a source transit fact`);
+  }
+});
+
 test('fact-level merge covers independent facts, conflicts and non-blocking warnings', () => {
   const fixture = readJSON('fixtures/patch-merge-cases.json');
   const reservedFacts = new Set(fixture.reservedFacts);
@@ -92,9 +139,17 @@ test('fact-level merge covers independent facts, conflicts and non-blocking warn
   for (const {name, changeset, expectedError} of fixture.invalidChangesets.filter(c => c.changeset.version === 2)) {
     assert.equal(failureIsRejectedBy(validateChangesetV2, changeset, expectedError), true, name);
   }
+  let hasDirectionAddFixture = false;
   for (const {name, changeset} of fixture.validChangesets.filter(c => c.changeset.version === 3)) {
     assert.equal(validateChangesetV3(changeset), true, `${name}: ${JSON.stringify(validateChangesetV3.errors)}`);
+    const addedDirection = changeset.operations.find(({filename, operation, reference}) =>
+      filename === 'transit-routes.json' && operation === 'add' && reference.recordKind === 'direction'
+    );
+    if (!addedDirection) continue;
+    hasDirectionAddFixture = true;
+    assert.equal(validateDirection(addedDirection.after), true, `${name}: ${JSON.stringify(validateDirection.errors)}`);
   }
+  assert.equal(hasDirectionAddFixture, true, 'positive v3 changeset fixtures include a direction add');
   for (const {name, changeset, expectedError} of fixture.invalidChangesets.filter(c => c.changeset.version === 3)) {
     assert.equal(failureIsRejectedBy(validateChangesetV3, changeset, expectedError), true, name);
   }
@@ -118,16 +173,71 @@ test('fact-level merge covers independent facts, conflicts and non-blocking warn
   }
 });
 
-test('version-6 administrative water schema allows lake/water kinds and rejects sea/unassigned-water in editableKinds', () => {
-  const surface = readJSON('editor-layers.json').bundleRules['6'].layers['surface.geojson'];
-  const allowedGapKinds = ['lake', 'river', 'reservoir', 'pond', 'basin', 'water', 'stream', 'canal', 'ditch', 'drain'];
-  for (const kind of allowedGapKinds) {
+test('version-3 changeset filenames match the canonical version-6 bundle only', () => {
+  const changesetSchema = readJSON('editor-changeset-v3.schema.json');
+  const bundleSchema = readJSON('editor-bundle.schema.json');
+  const bundle6 = bundleSchema.oneOf.find(branch => branch.properties.version.const === 6);
+  const bundleFiles = bundle6.properties.layers.items.properties.filename.enum;
+  const allowedFilenames = changesetSchema.$defs.canonicalFilename.enum;
+  const validChangeset = readJSON('fixtures/patch-merge-cases.json').validChangesets.find(
+    entry => entry.changeset.version === 3
+  ).changeset;
+
+  assert.equal(allowedFilenames.length, 13);
+  assert.deepEqual([...allowedFilenames].sort(), [...bundleFiles].sort());
+  assert.ok(validateChangesetV3(validChangeset), JSON.stringify(validateChangesetV3.errors));
+
+  const unknownOperationFilename = structuredClone(validChangeset);
+  unknownOperationFilename.operations[0].filename = 'transit-network.json';
+  assert.equal(validateChangesetV3(unknownOperationFilename), false);
+
+  const unknownBaseFilename = structuredClone(validChangeset);
+  unknownBaseFilename.bases['transit-network.json'] = '0'.repeat(64);
+  assert.equal(validateChangesetV3(unknownBaseFilename), false);
+
+  const fieldItemsOnlyChangeset = {
+    ...validChangeset,
+    operations: [],
+    bases: {'roads.geojson': '0'.repeat(64)},
+    fieldItems: [{
+      id: 'local:field-note',
+      type: 'note',
+      createdAt: '2026-12-03T10:00:00Z',
+      layer: 'roads.geojson',
+      target: {filename: 'roads.geojson', reference: {entityId: 'way/1'}, name: 'Road'}
+    }]
+  };
+  assert.ok(validateChangesetV3(fieldItemsOnlyChangeset), JSON.stringify(validateChangesetV3.errors));
+  fieldItemsOnlyChangeset.fieldItems[0].target.filename = 'transit-network.json';
+  assert.equal(validateChangesetV3(fieldItemsOnlyChangeset), false);
+});
+
+test('version-6 rules keep physical water, administration and green ownership separate', () => {
+  const layers = readJSON('editor-layers.json').bundleRules['6'].layers;
+  const surface = layers['surface.geojson'];
+  const administrative = layers['administrative.geojson'];
+  const greenAreas = layers['green-areas.geojson'];
+  const physicalKinds = [
+    'land', 'sea', 'lake', 'river', 'reservoir', 'pond', 'basin', 'water', 'stream', 'canal', 'ditch', 'drain'
+  ];
+  const nonSurfaceKinds = [
+    'country', 'municipality', 'context', 'ocean', 'coastline', 'park', 'garden', 'woods', 'meadow', 'grass', 'scrub',
+    'sports', 'cemetery', 'playground', 'shade', 'protected-area'
+  ];
+
+  for (const kind of physicalKinds) {
     assert.ok(surface.editableKinds.includes(kind), kind);
     assert.ok(surface.properties.kind.enum.includes(kind), kind);
   }
-  assert.ok(Object.hasOwn(surface.limitedKinds, 'sea'));
-  assert.equal(surface.editableKinds.includes('sea'), false);
+  for (const kind of nonSurfaceKinds) assert.equal(surface.properties.kind.enum.includes(kind), false, kind);
+  assert.equal(surface.limitedKinds, undefined);
   assert.equal(surface.properties.kind.enum.includes('unassigned-water'), false);
-  assert.equal(Object.hasOwn(surface.limitedKinds, 'unassigned-water'), false);
   assert.equal(JSON.stringify(surface).includes('unassigned-water'), false);
+
+  assert.deepEqual(administrative.properties.kind.enum, ['country', 'municipality']);
+  assert.deepEqual(Object.keys(administrative.limitedKinds).sort(), ['country', 'municipality']);
+  assert.ok(greenAreas.properties.kind.enum.includes('shade'));
+  assert.deepEqual(greenAreas.properties.greenAreaEntityId.requiredForKinds, ['shade']);
+  assert.deepEqual(greenAreas.properties.greenAreaEntityId.allowedForKinds, ['shade']);
+  assert.equal(greenAreas.properties.greenAreaEntityId.reference, 'green-areas.geojson');
 });
