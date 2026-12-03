@@ -1693,58 +1693,122 @@ test('version 6 canyon rims accept every source method without a river or bank',
   assert.ok(validate(schema, collection), JSON.stringify(validate.errors));
 });
 
-test('cuisine source contract accepts original scalar wire value without maxLength regression', () => {
-  // The genuine OSM cuisine value from node/11016474949 La Parisienne that exceeds 128 chars
+test('cuisine source contract preserves long strings on all five owners', () => {
   const genuineCuisine = 'coffee_shop;pizza;regional;sandwich;burger;italian;chicken;french;cake;juice;pasta;crepe;bakery;breakfast;italian_pizza;local;salad';
-  assert.equal(genuineCuisine.length, 131, 'test value must exceed 128 chars to prove regression fix');
-
-  const placesV2Schema = readJSON('places-v2.schema.json');
-  const buildingsV2Schema = readJSON('buildings-v2.schema.json');
+  const invalidCuisineValues = [
+    {type: 'number', value: 123},
+    {type: 'boolean', value: true},
+    {type: 'null', value: null},
+    {type: 'array', value: []},
+    {type: 'object', value: {}}
+  ];
+  const sourceOwners = [
+    {
+      name: 'independent place',
+      schemaFilename: 'places-v2.schema.json',
+      layerFilename: 'places.geojson',
+      entityId: 'node/11016474949',
+      geometry: pointGeometry,
+      properties: {kind: 'place', name: 'La Parisienne', amenity: 'restaurant'},
+      collectionProperties: {},
+      expectedEditorCuisine: {},
+      wrongOwner: {
+        geometry: pointGeometry,
+        properties: {kind: 'building', name: 'Not a place', amenity: 'restaurant'}
+      }
+    },
+    {
+      name: 'hosted building business',
+      schemaFilename: 'buildings-v2.schema.json',
+      layerFilename: 'buildings.geojson',
+      entityId: 'way/702',
+      geometry: polygonGeometry,
+      properties: {kind: 'building', building: 'yes', name: 'Building with restaurant', iconPoint: [19.25, 42.44]},
+      collectionProperties: {},
+      expectedEditorCuisine: {allowedForKinds: ['building']},
+      wrongOwner: {
+        geometry: pointGeometry,
+        properties: {kind: 'entrance', entrance: 'yes', buildingEntityId: 'way/702'}
+      }
+    },
+    {
+      name: 'lake',
+      schemaFilename: 'surface.schema.json',
+      layerFilename: 'surface.geojson',
+      entityId: 'way/23',
+      geometry: polygonGeometry,
+      properties: {kind: 'lake', name: 'Lake'},
+      collectionProperties: {coverageExtent: [17.8, 41.3, 21, 44.1]},
+      expectedEditorCuisine: {allowedForKinds: ['lake']},
+      wrongOwner: {geometry: polygonGeometry, properties: {kind: 'land', name: 'Land'}}
+    },
+    {
+      name: 'green-area POI',
+      schemaFilename: 'green-areas.schema.json',
+      layerFilename: 'green-areas.geojson',
+      entityId: 'way/24',
+      geometry: polygonGeometry,
+      properties: {kind: 'grass', name: 'Park'},
+      collectionProperties: {},
+      expectedEditorCuisine: {
+        allowedForKinds: ['park', 'garden', 'woods', 'meadow', 'grass', 'scrub', 'sports', 'cemetery', 'playground', 'protected-area']
+      },
+      wrongOwner: {
+        geometry: multiPolygonGeometry,
+        properties: {kind: 'shade', greenAreaEntityId: 'way/25'}
+      }
+    },
+    {
+      name: 'summit',
+      schemaFilename: 'relief-v2.schema.json',
+      layerFilename: 'relief.geojson',
+      entityId: 'node/26',
+      geometry: pointGeometry,
+      properties: {kind: 'summit', natural: 'peak'},
+      collectionProperties: {},
+      expectedEditorCuisine: {allowedForKinds: ['summit']},
+      wrongOwner: {geometry: lineGeometry, properties: {kind: 'contour', elevation: 100}}
+    }
+  ];
   const version6Rules = version6LayerRules();
 
-  // 1. Independent place (amenity=restaurant) accepts the genuine cuisine value unchanged
-  const independentPlace = sourceFeature('node/11016474949', pointGeometry, {
-    kind: 'place',
-    name: 'La Parisienne',
-    amenity: 'restaurant',
-    cuisine: genuineCuisine
-  });
-  const independentCollection = sourceCollection([independentPlace]);
-  assert.ok(validate(placesV2Schema, independentCollection),
-    'places-v2 schema must accept genuine cuisine value on independent place');
+  assert.equal(genuineCuisine.length, 131, 'the source value must exceed 128 characters');
+  for (const owner of sourceOwners) {
+    const schema = readJSON(owner.schemaFilename);
+    const cuisineSchema = schema.$defs.feature.properties.properties.properties.cuisine;
+    const cuisineRule = version6Rules[owner.layerFilename].properties.cuisine;
+    const cuisineFeature = sourceFeature(owner.entityId, owner.geometry, {
+      ...owner.properties,
+      cuisine: genuineCuisine
+    });
+    const cuisineCollection = sourceCollection([cuisineFeature], owner.collectionProperties);
 
-  // 2. Hosted business owner (building with POI tags like cuisine) accepts the genuine cuisine value unchanged
-  // The buildings-v2 schema uses presence of POI tags (cuisine, iconPoint, etc.) to imply POI role, not poiKind
-  const hostedBusiness = sourceFeature('way/702', polygonGeometry, {
-    kind: 'building',
-    building: 'yes',
-    name: 'Building with restaurant',
-    iconPoint: [19.25, 42.44],
-    cuisine: genuineCuisine
-  });
-  const hostedCollection = sourceCollection([hostedBusiness]);
-  assert.ok(validate(buildingsV2Schema, hostedCollection),
-    'buildings-v2 schema must accept genuine cuisine value on hosted business owner');
+    assert.ok(validate(schema, cuisineCollection), `${owner.name}: ${JSON.stringify(validate.errors)}`);
+    assert.deepEqual(cuisineSchema, {type: 'string'}, `${owner.name} schema keeps string typing without a length cap`);
+    assert.deepEqual(cuisineRule, owner.expectedEditorCuisine, `${owner.name} v6 editor rule preserves owner restrictions`);
 
-  // 3. Non-string cuisine values are rejected (type validation preserved)
-  const nonStringPlace = sourceFeature('node/11016474950', pointGeometry, {
-    kind: 'place',
-    name: 'Invalid Place',
-    amenity: 'cafe',
-    cuisine: 123 // number, not string
-  });
-  const nonStringCollection = sourceCollection([nonStringPlace]);
-  assert.equal(validate(placesV2Schema, nonStringCollection), false,
-    'places-v2 schema must reject non-string cuisine');
+    for (const invalidCuisine of invalidCuisineValues) {
+      const invalidFeature = sourceFeature(owner.entityId, owner.geometry, {
+        ...owner.properties,
+        cuisine: invalidCuisine.value
+      });
+      const invalidCollection = sourceCollection([invalidFeature], owner.collectionProperties);
 
-  // 4. v6 editor rules parity: both places.geojson and buildings.geojson editing rules accept unlimited cuisine string
-  const placesRules = version6Rules['places.geojson'].properties;
-  const buildingsRules = version6Rules['buildings.geojson'].properties;
-  assert.deepEqual(placesRules.cuisine, {}, 'v6 places editing rule must have no maxLength on cuisine');
-  assert.deepEqual(buildingsRules.cuisine, {allowedForKinds: ['building']},
-    'v6 buildings editing rule must have no maxLength on cuisine, only allowedForKinds');
+      assert.equal(
+        validate(schema, invalidCollection),
+        false,
+        `${owner.name} must reject ${invalidCuisine.type} cuisine`
+      );
+    }
 
-  // 5. Published format v1 (places.schema.json) unchanged: no maxLength on cuisine
+    const wrongOwnerFeature = sourceFeature(owner.entityId, owner.wrongOwner.geometry, {
+      ...owner.wrongOwner.properties,
+      cuisine: genuineCuisine
+    });
+    const wrongOwnerCollection = sourceCollection([wrongOwnerFeature], owner.collectionProperties);
+    assert.equal(validate(schema, wrongOwnerCollection), false, `${owner.name} schema must retain its cuisine owner-kind restriction`);
+  }
+
   const publishedPlacesSchema = readJSON('places.schema.json');
   const publishedCuisine = publishedPlacesSchema.properties.properties.properties.cuisine;
   assert.deepEqual(publishedCuisine, {type: 'string'},

@@ -3864,7 +3864,6 @@
               ]
             },
             "cuisine": {
-              "maxLength": 128,
               "allowedForKinds": [
                 "lake"
               ]
@@ -4228,7 +4227,6 @@
               ]
             },
             "cuisine": {
-              "maxLength": 128,
               "allowedForKinds": [
                 "park",
                 "garden",
@@ -5617,7 +5615,6 @@
               ]
             },
             "cuisine": {
-              "maxLength": 128,
               "allowedForKinds": [
                 "summit"
               ]
