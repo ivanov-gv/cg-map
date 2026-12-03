@@ -14,7 +14,7 @@
         "sourceMemberships": [{"sourceEntityId": "way/301", "sourceEntityVersion": 1}],
         "kind": "park",
         "name": "Fixture park",
-        "poiKind": "archaeological_site",
+        "historic": "archaeological_site",
         "iconPoint": [19.26, 42.44]
       }
     }

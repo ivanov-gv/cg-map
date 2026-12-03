@@ -50,13 +50,6 @@ const leapSecondUtcDates = new Set([
 
 const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 
-const supportSchemaFiles = [
-  'entity-lineage.schema.json',
-  'source-entities-v2.schema.json',
-  'editor-merge-report.schema.json',
-  'editor-changeset-v3.schema.json'
-];
-
 function isValidDateTime(value) {
   const match = /^(\d{4})-(\d{2})-(\d{2})[Tt](\d{2}):(\d{2}):(\d{2})(?:\.\d+)?([Zz]|([+-])(\d{2}):(\d{2}))$/u.exec(value);
   if (match === null || match[0] !== value) return false;
@@ -105,8 +98,18 @@ function isValidLeapSecond(year, month, day, hour, minute, offsetInMinutes) {
 
 function buildAjv(contractsDirectory, additionalSchemas = []) {
   const ajv = new Ajv2020({strict: false, formats: {'date-time': isValidDateTime}});
-  for (const filename of supportSchemaFiles) ajv.addSchema(readContract(contractsDirectory, filename));
-  for (const schema of additionalSchemas) ajv.addSchema(schema);
+  const schemasById = new Map();
+  const supportSchemas = [
+    'entity-lineage.schema.json',
+    'source-entities-v2.schema.json',
+    'editor-merge-report.schema.json',
+    'editor-changeset-v3.schema.json'
+  ].map(filename => readContract(contractsDirectory, filename));
+  for (const schema of [...supportSchemas, ...additionalSchemas]) {
+    if (typeof schema.$id !== 'string' || schemasById.has(schema.$id)) continue;
+    schemasById.set(schema.$id, schema);
+  }
+  for (const schema of schemasById.values()) ajv.addSchema(schema);
   return ajv;
 }
 
@@ -200,10 +203,11 @@ export function pendingModel(contractsDirectory) {
   const canonicalBundleSchema = readCanonicalBundleSchema(contractsDirectory);
   const schemaInventory = readContractSchemaInventory(contractsDirectory);
   const canonicalSchemas = validateCanonicalBundleRegistry(canonicalBundleSchema, schemaInventory);
-  const canonicalSourceSchemas = [...canonicalSchemas.values()].map(({schema}) => schema);
-  const ajv = buildAjv(contractsDirectory, [...canonicalSourceSchemas, canonicalBundleSchema]);
+  const inventorySchemas = [...schemaInventory.values()].map(({schema}) => schema);
+  const ajv = buildAjv(contractsDirectory, inventorySchemas);
   const editorLayers = readContract(contractsDirectory, 'editor-layers.json');
-  const validateEditorLayers = ajv.compile(readContract(contractsDirectory, 'editor-layers.schema.json'));
+  const editorLayersSchema = readContract(contractsDirectory, 'editor-layers.schema.json');
+  const validateEditorLayers = ajv.compile(editorLayersSchema);
   if (!validateEditorLayers(editorLayers)) {
     throw new Error(`editor-layers.json: ${schemaErrors(validateEditorLayers)}`);
   }
@@ -381,7 +385,8 @@ function validateTransitSemantics(document, {stopIds, recordCollections}) {
       `transit-routes timing profile ${timing.entityId}`
     );
     for (const variant of variants) {
-      if (timing.offsets.length !== variant.stops.length) {
+      const servedStopOccurrences = variant.stops.filter(stop => typeof stop === 'string').length;
+      if (timing.offsets.length !== servedStopOccurrences) {
         throw new Error(`transit-routes: timing profile ${timing.entityId}: offsets must align with the variant stop occurrences`);
       }
       if (timing.offsets[0] !== 0) throw new Error(`transit-routes: timing profile ${timing.entityId}: offsets must start at zero`);
@@ -432,12 +437,20 @@ function validateSourceGeometry(filename, feature, layerRules, index) {
 }
 
 function validateSourceFeatureProperties(filename, feature, layerRules, index) {
+  const actualGeometryRole = geometryRoleOf(feature.geometry);
   for (const [propertyName, propertyRule] of Object.entries(layerRules.properties)) {
     const allowedKinds = propertyRule.allowedForKinds;
-    if (feature.properties[propertyName] === undefined || !Array.isArray(allowedKinds)) continue;
-    if (!allowedKinds.includes(feature.properties.kind)) {
+    if (feature.properties[propertyName] === undefined) continue;
+    if (Array.isArray(allowedKinds) && !allowedKinds.includes(feature.properties.kind)) {
       throw new Error(
         `${filename}.features[${index}].properties.${propertyName}: kind ${feature.properties.kind} does not own this fact`
+      );
+    }
+    const allowedGeometryRole = propertyRule.allowedGeometryRole;
+    if (allowedGeometryRole !== undefined && actualGeometryRole !== allowedGeometryRole) {
+      const geometryRole = actualGeometryRole ?? 'unknown';
+      throw new Error(
+        `${filename}.features[${index}].properties.${propertyName}: geometry role ${geometryRole} does not match allowed role ${allowedGeometryRole}`
       );
     }
   }

@@ -8,6 +8,7 @@ import {fileURLToPath, pathToFileURL} from 'node:url';
 import {applyPendingChangeset} from '../tools/pending-bundle.mjs';
 import {replayPendingCorrections} from '../tools/replay-pending-corrections.mjs';
 import {
+  pendingModel,
   validateEditorChangeset,
   validateLineageCollection,
   validatePendingBundle,
@@ -128,6 +129,33 @@ test('a complete pending-v6 bundle passes its canonical schemas and transit chec
   assert.deepEqual(validatePendingBundle(directory, {contractsDirectory}), {stops: 2});
 });
 
+test('canonical source schemas resolve shared role facts from the Contracts inventory', () => {
+  const model = pendingModel(contractsDirectory);
+  const placesSchema = model.canonicalSchemas.get('places.geojson');
+  const validatePlaces = model.ajv.getSchema(placesSchema.schemaId);
+  const placeDocument = {
+    type: 'FeatureCollection',
+    entitySchemaVersion: 2,
+    features: [{
+      type: 'Feature',
+      geometry: {type: 'Point', coordinates: [19.25, 42.43]},
+      properties: {
+        entityId: 'node/9001',
+        entityVersion: 1,
+        sourceMemberships: [{sourceEntityId: 'node/9001', sourceEntityVersion: 1}],
+        kind: 'place',
+        name: 'Source-schema cafe',
+        amenity: 'cafe'
+      }
+    }]
+  };
+
+  assert.equal(validatePlaces(placeDocument), true);
+
+  placeDocument.features[0].properties.amenity = ['cafe'];
+  assert.equal(validatePlaces(placeDocument), false);
+});
+
 test('bundle schema, manifest and v6 rules must register the same canonical files', t => {
   const directory = pendingDirectory(t);
   const mismatchedContracts = contractsDirectoryCopy(t);
@@ -177,6 +205,47 @@ test('canonical boundary kinds stay with their owning documents', t => {
   surface.features[0].properties.kind = 'country';
   writeDocument(directory, 'surface.geojson', surface);
   assert.throws(() => validatePendingBundle(directory, {contractsDirectory}), /allowed values/);
+});
+
+test('surface river links require an area geometry role', t => {
+  const directory = pendingDirectory(t);
+  const surface = readDocument(directory, 'surface.geojson');
+  const riverArea = surface.features[0];
+  riverArea.properties.kind = 'river';
+  riverArea.properties.riverEntityId = 'way/203';
+
+  const riverLineTarget = {
+    type: 'Feature',
+    geometry: {type: 'LineString', coordinates: [[19.25, 42.44], [19.26, 42.44]]},
+    properties: {
+      entityId: 'way/203',
+      entityVersion: 1,
+      sourceMemberships: [{sourceEntityId: 'way/203', sourceEntityVersion: 1}],
+      kind: 'river'
+    }
+  };
+  surface.features.push(riverLineTarget);
+  writeDocument(directory, 'surface.geojson', surface);
+
+  assert.deepEqual(validatePendingBundle(directory, {contractsDirectory}), {stops: 2});
+
+  surface.features.push({
+    type: 'Feature',
+    geometry: {type: 'LineString', coordinates: [[19.25, 42.445], [19.26, 42.445]]},
+    properties: {
+      entityId: 'way/204',
+      entityVersion: 1,
+      sourceMemberships: [{sourceEntityId: 'way/204', sourceEntityVersion: 1}],
+      kind: 'river',
+      riverEntityId: riverLineTarget.properties.entityId
+    }
+  });
+  writeDocument(directory, 'surface.geojson', surface);
+
+  assert.throws(
+    () => validatePendingBundle(directory, {contractsDirectory}),
+    /riverEntityId: geometry role line does not match allowed role area/
+  );
 });
 
 test('road feature roles reject geometry owned by another kind', t => {
@@ -651,9 +720,31 @@ test('route loops and genuine turn points remain valid ordered occurrences', t =
   const directory = pendingDirectory(t);
   const routes = readDocument(directory, 'transit-routes.json');
   routes.variants[0].stops = ['epodgorica:17', {turn: [19.255, 42.435]}, 'epodgorica:18', 'epodgorica:17'];
-  routes.timingProfiles[0].offsets = [0, 120, 240, 360];
+  routes.timingProfiles[0].offsets = [0, 120, 240];
   writeDocument(directory, 'transit-routes.json', routes);
   assert.deepEqual(validatePendingBundle(directory, {contractsDirectory}), {stops: 2});
+});
+
+test('timing offsets count served stop IDs and preserve timing constraints', () => {
+  const transitCases = readDocument(contractsDirectory, 'fixtures/transit-route-cases.json');
+  const document = structuredClone(transitCases.validDocuments[0].document);
+  const stopIds = new Set(transitCases.knownStopEntityIds);
+  const timing = document.timingProfiles[0];
+  const validate = () => validateTransitDocument(document, {contractsDirectory, stopIds});
+
+  assert.doesNotThrow(validate);
+
+  timing.offsets = [0, 120, 240, 360];
+  assert.throws(validate, /offsets must align with the variant stop occurrences/);
+
+  timing.offsets = [0, 120];
+  assert.throws(validate, /offsets must align with the variant stop occurrences/);
+
+  timing.offsets = [30, 120, 240];
+  assert.throws(validate, /offsets must start at zero/);
+
+  timing.offsets = [0, 240, 120];
+  assert.throws(validate, /offsets must never decrease/);
 });
 
 test('independent facts merge despite unrelated file whitespace drift', t => {
@@ -1007,8 +1098,9 @@ test('replaying a local addition keeps current lineage and computes a new conten
     type: 'Feature',
     geometry: {type: 'Point', coordinates: [19.3, 42.4]},
     properties: {
-      kind: 'cafe',
+      kind: 'place',
       name: 'Reviewed bench',
+      amenity: 'bench',
       entityId: localId,
       entityVersion: `sha256:${'a'.repeat(64)}`,
       sourceMemberships: []

@@ -19,6 +19,23 @@ test('independent facts of one object combine across two reviewed changes', () =
   assert.deepEqual(second.feature.properties, {name: 'New name', height: 20, kind: 'building'});
 });
 
+test('independent source POI role facts remain separately mergeable', () => {
+  const before = feature({kind: 'place', name: 'Old name', amenity: 'cafe', tourism: 'museum'});
+  const amenityAfter = feature({...before.properties, amenity: 'restaurant'});
+  const tourismAfter = feature({...before.properties, tourism: 'artwork'});
+
+  const amenityMerge = modify(before, amenityAfter, before);
+  const tourismMerge = modify(before, tourismAfter, amenityMerge.feature);
+
+  assert.deepEqual(tourismMerge.conflicts, []);
+  assert.deepEqual(tourismMerge.feature.properties, {
+    kind: 'place',
+    name: 'Old name',
+    amenity: 'restaurant',
+    tourism: 'artwork'
+  });
+});
+
 test('the same fact changed by two local edits is a conflict and keeps the current value', () => {
   const before = feature({name: 'Old name', height: 10});
   const firstAfter = feature({name: 'First name', height: 10});
