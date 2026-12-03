@@ -52,9 +52,9 @@ and the meaning of a content version.
 ## Explicit canonical-v6 assembly (legacy build remains the default)
 
 `tools/canonical-tile-layers.mjs` and `tools/canonical-app-data.mjs` expose the Data-owned projections for the final
-12-GeoJSON + 1-JSON model. The projection functions accept a caller-supplied `Map` keyed by those canonical filenames;
-they do not read `data/sources` or choose a legacy fallback. `readCanonicalBundle` validates the complete v6 source set
-and current shared registry before either assembly path uses it.
+12-GeoJSON + 1-JSON model. They accept a caller-supplied `Map` keyed by those canonical filenames; they do not read
+`data/sources` or choose a legacy fallback. `readCanonicalBundle` validates the complete v6 source set against its
+shared schemas and registry before either assembly path uses it.
 
 `projectCanonicalTileLayers(documents)` returns one `FeatureCollection` per owner layer, plus `label_points`,
 `label_lines`, and `icon_points` made only from saved `labelPoint`, `labelLine`, and `iconPoint` values. It keeps owner
@@ -121,8 +121,9 @@ legacy-derived geometry, and keeps its output separate from `.build/tiles`. `cop
 `mode: 'canonical-v6'` with `canonicalSourceDirectory` and `contractsDirectory`; it verifies the existing reviewed
 archive, then writes `map-catalog.json` with the exact `{version: 1, entities, transitRoutes}` envelope and local
 satellite assets. This mode does not emit legacy `places.geojson`, `building-labels.geojson`, or `place-visibility.json`
-copies. Default application builds, package behavior, and the reviewed release remain on the legacy path; this staging
-does not publish or finalize a canonical archive.
+copies. The canonical commands are opt-in: default application builds, package behavior, and the reviewed release remain
+on the legacy path. Source adoption and switching defaults are separate work; this staging does not publish or finalize
+a canonical archive.
 
 ## Pending reviewed-data updates
 

@@ -878,7 +878,7 @@ test('editing one part of a split source entity updates the shared version witho
   const directory = pendingDirectory(t);
   const sourceMemberships = [{sourceEntityId: 'way/700', sourceEntityVersion: 1}];
   const baseProperties = {
-    entityId: 'way/700', entityVersion: 1, sourceMemberships, kind: 'rail', osmTag: 'railway=rail'
+    entityId: 'way/700', entityVersion: 1, sourceMemberships, kind: 'rail'
   };
   const part0 = {
     type: 'Feature',
@@ -920,7 +920,7 @@ test('restoring one missing split part keeps the surviving part and shares one v
   const directory = pendingDirectory(t);
   const sourceMemberships = [{sourceEntityId: 'way/701', sourceEntityVersion: 1}];
   const baseProperties = {
-    entityId: 'way/701', entityVersion: 1, sourceMemberships, kind: 'rail', osmTag: 'railway=rail'
+    entityId: 'way/701', entityVersion: 1, sourceMemberships, kind: 'rail'
   };
   const part0 = {
     type: 'Feature',
@@ -972,7 +972,7 @@ test('deleting one split part recomputes the remaining part version without chan
   const directory = pendingDirectory(t);
   const sourceMemberships = [{sourceEntityId: 'way/702', sourceEntityVersion: 1}];
   const baseProperties = {
-    entityId: 'way/702', entityVersion: 1, sourceMemberships, kind: 'rail', osmTag: 'railway=rail'
+    entityId: 'way/702', entityVersion: 1, sourceMemberships, kind: 'rail'
   };
   const part0 = {
     type: 'Feature',
@@ -1012,6 +1012,37 @@ test('deleting one split part recomputes the remaining part version without chan
   assert.notEqual(remainingPart.properties.entityVersion, part0.properties.entityVersion);
   assert.match(remainingPart.properties.entityVersion, /^sha256:[a-f0-9]{64}$/);
   assert.deepEqual(validatePendingBundle(directory, {contractsDirectory}), {stops: 2});
+});
+
+test('a railway cannot repeat its kind as osmTag in a pending changeset', t => {
+  const directory = pendingDirectory(t);
+  const before = {
+    type: 'Feature',
+    geometry: {type: 'LineString', coordinates: [[19.25, 42.43], [19.26, 42.43]]},
+    properties: {
+      entityId: 'way/703',
+      entityVersion: 1,
+      sourceMemberships: [{sourceEntityId: 'way/703', sourceEntityVersion: 1}],
+      kind: 'rail'
+    }
+  };
+  const railways = readDocument(directory, 'railways.geojson');
+  railways.features.push(before);
+  writeDocument(directory, 'railways.geojson', railways);
+  const after = structuredClone(before);
+  after.properties.osmTag = 'railway=rail';
+  const changeset = makeChangeset(
+    directory,
+    [modifyOperation('railways.geojson', before, after)],
+    'duplicate-rail-classification'
+  );
+  const originalFiles = directoryBytes(directory);
+
+  assert.throws(
+    () => applyPendingChangeset(changeset, directory, {contractsDirectory}),
+    /railways\.geojson: osmTag is not editable/
+  );
+  assert.deepEqual(directoryBytes(directory), originalFiles);
 });
 
 test('editing one part of a split normalized transit record updates every part version', t => {
