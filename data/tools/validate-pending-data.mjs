@@ -1,13 +1,14 @@
 // Validate complete pending version-6 bundles. Published schemas own structural shapes; this module
-// adds stable-ID resolution, identity ownership and transit semantics, then delegates one local-geometry
-// batch to Python. It never compares spatial relationships across canonical files or current sources.
+// adds stable-ID resolution, identity ownership, source geometry structure and transit semantics, then
+// delegates one local-geometry topology batch to Python. It never compares spatial relationships across
+// canonical files or current sources.
 import fs from 'node:fs';
 import path from 'node:path';
 import {execFileSync} from 'node:child_process';
 import crypto from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 import Ajv2020 from 'ajv/dist/2020.js';
-import {derivedGeometryProblem, geometryProblem} from './changeset-geometry.mjs';
+import {canonicalSourceGeometryProblem} from './changeset-geometry.mjs';
 import {contractsDirectoryFrom, readContract} from './contracts.mjs';
 import {sameValue} from './fact-merge.mjs';
 
@@ -433,8 +434,7 @@ function geometryTypesForFeature(feature, layerRules) {
 
 function validateSourceGeometry(filename, feature, layerRules, index) {
   const allowedTypes = geometryTypesForFeature(feature, layerRules);
-  const findProblem = layerRules.derivedGeometry ? derivedGeometryProblem : geometryProblem;
-  const problem = findProblem(feature.geometry, allowedTypes);
+  const problem = canonicalSourceGeometryProblem(feature.geometry, allowedTypes);
   if (problem !== null) throw new Error(`${filename}.features[${index}]: ${problem}`);
 }
 
