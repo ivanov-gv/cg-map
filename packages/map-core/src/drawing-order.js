@@ -12,7 +12,6 @@ export const drawingGroups = [
   'buildings',
   'meadows',
   'contour-lines',
-  'boundaries',
   // The tile contract carries no bridge or layer tag for railways, so tracks keep their one ground level. Ground
   // roads stay above them, as they did before the bridge split.
   'railways',

@@ -47,8 +47,5 @@ export const basemapColors = {
   streetLabel: '#7b7b69',
   streetLabelHalo: '#f8f8ee',
   houseNumber: '#514d44',
-  houseNumberHalo: '#fffef8',
-  municipalityBorder: '#7d6a8f',
-  municipalityLabel: '#304c3e',
-  municipalityLabelHalo: '#fffff9'
+  houseNumberHalo: '#fffef8'
 };

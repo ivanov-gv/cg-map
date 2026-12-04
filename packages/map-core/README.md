@@ -15,11 +15,11 @@ service worker, editor modes or writes. See [architecture](../../docs/system-arc
 [src/basemap-palette.js](src/basemap-palette.js) holds one colour token per primitive part.
 [src/drawing-order.js](src/drawing-order.js) lists the drawing groups bottom to top; every basemap layer records its
 group in `metadata`, and a unit test fails when a layer is out of order. The final order is `land` → `shades` →
-`canyon-walls` → `canyon-rims` → `water` → `buildings` → `meadows` → `contour-lines` → `boundaries` → `railways` →
-`streets` → `trails` → `main-routes` → `stairways` → `bridges` → `bridge-streets` → `bridge-trails` →
-`bridge-main-routes` → `bridge-stairways` → `labels` → `points-of-interest`. Ground roads stay above railways and below
-decks; roads on bridges stay above decks. Applications install points of interest after the style; both apps place them
-below street labels today.
+`canyon-walls` → `canyon-rims` → `water` → `buildings` → `meadows` → `contour-lines` → `railways` → `streets` → `trails`
+→ `main-routes` → `stairways` → `bridges` → `bridge-streets` → `bridge-trails` → `bridge-main-routes` →
+`bridge-stairways` → `labels` → `points-of-interest`. Ground roads stay above railways and below decks; roads on bridges
+stay above decks. Applications install points of interest after the style; both apps place them below street labels
+today.
 
 Canyon walls are nested bands offset to the right of each canyon rim. The old river-right orientation is not guaranteed
 for independent canonical rims, so the bands can point away from the water and need visual review. A painted `width` is
@@ -53,12 +53,9 @@ archive. The pre-v1 minor version bump is deferred to the final API step.
 
 The `surface` owner supplies the land fill, sea and inland-water polygons, and waterway lines. `green_areas` supplies
 green and protected polygons, destination meadows, and stored shades. Filters select geometry and kinds explicitly, so
-land is not water, protected areas stay transparent and hit-testable, and shade does not become ordinary green.
-Administrative municipality polygon outlines draw the boundaries; stored `label_points` draw their names. There was no
-v5 core border style: the boundary uses the existing Editor inspection look (purple, 1.5 px, dashes 4/2) and its label
-uses the Editor's name treatment. Shared polygon edges can be drawn twice; polygon clipping and overlapping outlines
-need visual review. The placement layer carries kind but no owner name, so filters cannot distinguish owners that share
-a kind.
+land is not water, protected areas stay transparent and hit-testable, and shade does not become ordinary green. As
+before, map-core does not draw administrative areas, borders or municipality labels. The placement layer carries kind
+but no owner name, so filters cannot distinguish owners that share a kind.
 
 Hills use stored shade polygons (`green_areas.kind=shade`) with the shaded tone and a summit triangle from
 `relief.kind=summit`, with "Name · height m" from the summit's own stored `ele` rounded to whole metres. A summit
@@ -87,8 +84,8 @@ Canonical projection does not supply these former v5 visuals or facts, so core d
 - Derived green-area name lines: names need a stored `labelLine`.
 - Separate coastline strokes and a `display_number` override on building labels; the sea polygon and stored house number
   are used instead.
-- Earlier appearances where canonical tiles start later: stored label points and lines start at zoom 13, including
-  municipality names; relief contours start at zoom 14. Railways project `name` but not `name:en`.
+- Earlier appearances where canonical tiles start later: stored label points and lines start at zoom 13; relief contours
+  start at zoom 14. Railways project `name` but not `name:en`.
 
 POI symbols always follow the feature's own `kind`, with the kind-to-category table in
 [src/place-category.js](src/place-category.js). A stored `category` is ignored even for `fuel`, `hotel` and `yes`, the

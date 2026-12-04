@@ -51,7 +51,6 @@ const cases = [
   ownerCase('buildings', 'buildings', polygon, 'building', 'fill-color', colors.building, 13),
   ownerCase('meadows', 'green_areas', polygon, 'meadow', 'fill-color', colors.meadow, 13, {destination: true}),
   ownerCase('contour-lines', 'relief', line, 'contour', 'line-color', colors.contour, 15),
-  ownerCase('municipality-borders', 'administrative', polygon, 'municipality', 'line-color', colors.municipalityBorder, 6),
   ownerCase('platform-areas', 'railways', polygon, 'platform', 'fill-color', colors.railwayPlatform, 12),
   ownerCase('platform-lines', 'railways', line, 'platform', 'line-color', colors.railwayPlatform, 12),
   ownerCase('rail-casing', 'railways', line, 'rail', 'line-color', colors.railwayTrack, 12),
@@ -64,7 +63,6 @@ const cases = [
   ownerCase('contour-labels', 'relief', line, 'contour', 'text-color', colors.contour, 15),
   ownerCase('road-labels', 'roads', line, 'residential', 'text-color', colors.streetLabel, 13, {name: 'Street'}),
   ownerCase('building-numbers', 'label_points', point, 'building', 'text-color', colors.houseNumber, 13),
-  ownerCase('municipality-labels', 'label_points', point, 'municipality', 'text-color', colors.municipalityLabel, 13),
   ownerCase('railway-halts', 'railways', point, 'halt', 'text-color', colors.streetLabel, 12),
   ownerCase('railway-stations', 'railways', point, 'station', 'text-color', colors.streetLabel, 12),
   ownerCase('park-names', 'label_lines', line, 'park', 'text-color', colors.parkName, 14),
@@ -93,15 +91,8 @@ test('every basemap layer selects canonical owner geometry in drawing order', ()
   assert.deepEqual(validateStyleMin(style), []);
 });
 
-test('administrative outlines and stored label points retain their display rules', () => {
+test('stored building label points retain their display rules', () => {
   const style = mapStyle('pmtiles://archive', 'https://local.test/');
-  const border = style.layers.find(layer => layer.id === 'municipality-borders');
-  const label = style.layers.find(layer => layer.id === 'municipality-labels');
-  assert.deepEqual(border.paint, {'line-color': '#7d6a8f', 'line-width': 1.5, 'line-dasharray': [4, 2]});
-  assert.deepEqual(label.layout, {
-    'text-field': ['get', 'name'], 'text-font': ['Open Sans Semibold'], 'text-size': 11
-  });
-  assert.deepEqual(label.paint, {'text-color': '#304c3e', 'text-halo-color': '#fffff9', 'text-halo-width': 2});
   const numbers = style.layers.find(layer => layer.id === 'building-numbers');
   assert.deepEqual(numbers.layout['text-field'], ['get', 'addr:housenumber']);
   assert.equal(numbers.layout.visibility, 'none');

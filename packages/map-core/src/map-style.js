@@ -222,21 +222,6 @@ function meadowLayers() {
   ];
 }
 
-// Polygon outlines are the stored administrative geometry; no derived shared-edge source is needed.
-function boundaryLayers() {
-  return [
-    inDrawingGroup('boundaries', {
-      id: 'municipality-borders',
-      type: 'line',
-      source,
-      'source-layer': 'administrative',
-      minzoom: 6,
-      filter: ['all', polygon, kindIs('municipality')],
-      paint: {'line-color': colors.municipalityBorder, 'line-width': 1.5, 'line-dasharray': [4, 2]}
-    })
-  ];
-}
-
 // Casings come first so every street fill covers the casing of the streets it crosses.
 function streetLayers() {
   const minorStreetWidth = [
@@ -465,20 +450,6 @@ function labelLayers() {
         'text-halo-color': colors.houseNumberHalo,
         'text-halo-width': 1
       }
-    }),
-    inDrawingGroup('labels', {
-      id: 'municipality-labels',
-      type: 'symbol',
-      source,
-      'source-layer': 'label_points',
-      minzoom: 13,
-      filter: ['all', ['==', ['geometry-type'], 'Point'], kindIs('municipality')],
-      layout: {
-        'text-field': ['get', 'name'],
-        'text-font': ['Open Sans Semibold'],
-        'text-size': 11
-      },
-      paint: {'text-color': colors.municipalityLabel, 'text-halo-color': colors.municipalityLabelHalo, 'text-halo-width': 2}
     })
   ];
 }
@@ -506,7 +477,6 @@ export function mapStyle(basemapURL, assetBaseURL) {
       ...buildingLayers(),
       ...meadowLayers(),
       ...contourLayers(),
-      ...boundaryLayers(),
       ...railwayLayers(),
       ...roads.groundRoads,
       ...bridgeLayers(),
