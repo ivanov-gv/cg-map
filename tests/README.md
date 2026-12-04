@@ -14,9 +14,9 @@ storage retention.
 Integration tests run Data's producer geometry checks, which require Python with the dependencies in
 `data/tools/requirements.txt` (notably `shapely`).
 
-- **Locally**: ensure the interpreter from `data/tools/requirements.txt` is on `PATH`, e.g.:
-  `PATH=$HOME/.cache/cg-map/venv/bin:$PATH node --test tests/integration/reviewed-data-updates.test.mjs` (the venv is
-  created by `make -C data setup-tools`).
+- **Locally**: install the pinned requirements in a virtualenv as described in the
+  [Data runbook](../docs/runbooks/data.md#geometry-edits-or-refreshes). Then ensure that interpreter is on `PATH` (e.g.
+  `PATH=$HOME/.cache/cg-map/venv/bin:$PATH node --test tests/integration/reviewed-data-updates.test.mjs`).
 - **CI**: the tests workflow installs Python 3.12 and the pinned dependencies automatically.
 
 ## Data version
