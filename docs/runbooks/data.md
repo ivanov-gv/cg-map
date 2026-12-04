@@ -178,7 +178,8 @@ document hashes, and any reused stages. Attribution comes from the shared archiv
 it includes a source only when the candidate records it (for example, transport-stop provenance or contour/summit
 sources), so Natural Earth is not attributed without a matching candidate source. Comparison JSON contains layer names,
 tile-record feature counts and encoded MVT layer bytes by zoom, plus full archive byte totals and deltas. Counts are
-tile occurrences, not unique source entities.
+tile occurrences, not unique source entities. The packer zeroes gzip modification-time fields in PMTiles internal
+directories and metadata so the archive hash does not vary with the Python runtime's gzip defaults.
 
 This target never writes the candidate, `data/sources`, `.build`, or `data/artifacts`; the default
 `make -C data build-data` pipeline and reviewed archive remain unchanged. Review this output separately; it is not

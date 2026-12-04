@@ -5,7 +5,13 @@ import gzip
 import json
 from pathlib import Path
 
-from pmtiles.tile import Compression, TileType, zxy_to_tileid
+from pmtiles.tile import (
+    Compression,
+    TileType,
+    deserialize_directory,
+    deserialize_header,
+    zxy_to_tileid,
+)
 from pmtiles.writer import write
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -22,6 +28,12 @@ MAX_LATITUDE_E7 = 436000000
 CENTER_ZOOM = 14
 CENTER_LONGITUDE_E7 = 192600000
 CENTER_LATITUDE_E7 = 424370000
+PMTILES_HEADER_SIZE = 127
+GZIP_HEADER_SIZE = 10
+GZIP_TIMESTAMP_OFFSET = 4
+GZIP_TIMESTAMP_SIZE = 4
+GZIP_TIMESTAMP_END = GZIP_TIMESTAMP_OFFSET + GZIP_TIMESTAMP_SIZE
+ZERO_GZIP_TIMESTAMP = b'\x00' * GZIP_TIMESTAMP_SIZE
 
 
 def read_provenance(path=DEFAULT_PROVENANCE_PATH):
@@ -69,6 +81,46 @@ def read_canonical_archive_metadata(path):
     return metadata
 
 
+def normalize_archive_gzip_timestamps(archive_path):
+    """Zero gzip timestamps in the archive's metadata and internal directories."""
+    with archive_path.open('r+b') as archive_file:
+        header_bytes = archive_file.read(PMTILES_HEADER_SIZE)
+        header = deserialize_header(header_bytes)
+        if header['internal_compression'] != Compression.GZIP:
+            raise ValueError('PMTiles internal compression must be gzip')
+
+        archive_file.seek(header['root_offset'])
+        root_directory = archive_file.read(header['root_length'])
+        if len(root_directory) != header['root_length']:
+            raise ValueError('PMTiles root directory is truncated')
+        root_entries = deserialize_directory(root_directory)
+
+        compressed_sections = [
+            (header['root_offset'], header['root_length']),
+            (header['metadata_offset'], header['metadata_length']),
+        ]
+        for entry in root_entries:
+            if entry.run_length == 0:
+                leaf_offset = header['leaf_directory_offset'] + entry.offset
+                compressed_sections.append((leaf_offset, entry.length))
+
+        for offset, length in sorted(compressed_sections):
+            if length < GZIP_HEADER_SIZE:
+                raise ValueError('PMTiles gzip section is truncated')
+            archive_file.seek(offset)
+            gzip_header = archive_file.read(GZIP_HEADER_SIZE)
+            is_gzip_header = (
+                len(gzip_header) == GZIP_HEADER_SIZE
+                and gzip_header[:3] == b'\x1f\x8b\x08'
+            )
+            if not is_gzip_header:
+                raise ValueError('PMTiles internal section is not gzip-compressed')
+            gzip_timestamp = gzip_header[GZIP_TIMESTAMP_OFFSET:GZIP_TIMESTAMP_END]
+            if gzip_timestamp != ZERO_GZIP_TIMESTAMP:
+                archive_file.seek(offset + GZIP_TIMESTAMP_OFFSET)
+                archive_file.write(ZERO_GZIP_TIMESTAMP)
+
+
 def pack_archive(tiles_directory, archive_path, canonical_metadata_path=None):
     """Package either tile mode through one writer while preserving legacy metadata defaults."""
     tiles_path = tiles_directory / 'tiles.json'
@@ -107,6 +159,8 @@ def pack_archive(tiles_directory, archive_path, canonical_metadata_path=None):
             },
             metadata,
         )
+    # The PMTiles writer leaves gzip timestamps implicit, which varies across Python versions.
+    normalize_archive_gzip_timestamps(archive_path)
     print('PMTiles bytes', archive_path.stat().st_size)
 
 
