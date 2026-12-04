@@ -153,13 +153,6 @@ test('fixture archives are deterministic, validated and refused by release consu
   fs.mkdirSync(fakeDataRoot);
   fs.cpSync(outputs[0], path.join(fakeDataRoot, 'artifacts'), {recursive: true});
   assert.throws(() => readVerifiedRelease(fakeDataRoot), /fixture/i);
-  const validationRoot = path.join(directory, 'validation');
-  fs.mkdirSync(path.join(validationRoot, 'data'), {recursive: true});
-  fs.symlinkSync(path.join(dataRoot, 'sources'), path.join(validationRoot, 'data/sources'));
-  fs.symlinkSync(path.join(fakeDataRoot, 'artifacts'), path.join(validationRoot, 'data/artifacts'));
-  assert.throws(() => checkData(validationRoot, {
-    contractsDirectory: path.join(repositoryRoot, 'packages/contracts')
-  }), /fixture/i);
   assert.throws(() => copyMapData(path.join(directory, 'legacy'), {
     dataRoot: fakeDataRoot, contractPath: 'unused'
   }), /fixture/i);
@@ -168,13 +161,6 @@ test('fixture archives are deterministic, validated and refused by release consu
     canonicalSourceDirectory: archiveFixtureDirectory,
     contractsDirectory: path.join(repositoryRoot, 'packages/contracts')
   }), /fixture/i);
-  assert.throws(() => copyMapData(path.join(directory, 'preview'), {
-    mode: 'canonical-v6',
-    canonicalArchiveDirectory: outputs[0],
-    canonicalBundleDirectory: archiveFixtureDirectory,
-    contractsDirectory: path.join(repositoryRoot, 'packages/contracts')
-  }), /fixture/i);
-
   const invalidBundle = path.join(directory, 'invalid-bundle');
   fs.cpSync(archiveFixtureDirectory, invalidBundle, {recursive: true});
   fs.writeFileSync(path.join(invalidBundle, 'buildings.geojson'), '{}');
@@ -185,6 +171,48 @@ test('fixture archives are deterministic, validated and refused by release consu
   ], {encoding: 'utf8'});
   assert.notEqual(invalidRun.status, 0);
   assert.deepEqual(fs.readdirSync(invalidOutput), []);
+});
+
+test('canonical preview refuses a fixture archive', t => {
+  const directory = temporaryDirectory(t);
+  const archiveDirectory = path.join(directory, 'archive');
+  fs.mkdirSync(archiveDirectory);
+  const bytes = Buffer.from('fixture archive');
+  const hash = crypto.createHash('sha256').update(bytes).digest('hex');
+  const filename = `montenegro-${hash.slice(0, 16)}.pmtiles`;
+  const canonicalDocumentHashes = {};
+  for (const document of fs.readdirSync(archiveFixtureDirectory)) {
+    const contents = fs.readFileSync(path.join(archiveFixtureDirectory, document));
+    canonicalDocumentHashes[document] = crypto.createHash('sha256').update(contents).digest('hex');
+  }
+  fs.writeFileSync(path.join(archiveDirectory, filename), bytes);
+  fs.writeFileSync(path.join(archiveDirectory, 'release.json'), JSON.stringify({
+    fixture: true, archive: {file: filename, sha256: hash, bytes: bytes.length},
+    source: {canonicalDocumentHashes}
+  }));
+
+  assert.throws(() => copyMapData(path.join(directory, 'preview'), {
+    mode: 'canonical-v6',
+    canonicalArchiveDirectory: archiveDirectory,
+    canonicalBundleDirectory: archiveFixtureDirectory,
+    contractsDirectory: path.join(repositoryRoot, 'packages/contracts')
+  }), /Canonical preview refuses fixture archives/);
+});
+
+test('data validation refuses a fixture release even with reviewed archive metadata', t => {
+  const directory = temporaryDirectory(t);
+  const validationData = path.join(directory, 'data');
+  const artifactDirectory = path.join(validationData, 'artifacts');
+  fs.mkdirSync(artifactDirectory, {recursive: true});
+  fs.symlinkSync(path.join(dataRoot, 'sources'), path.join(validationData, 'sources'));
+  const reviewedRelease = JSON.parse(fs.readFileSync(path.join(dataRoot, 'artifacts/release.json')));
+  fs.symlinkSync(path.join(dataRoot, 'artifacts', reviewedRelease.archive.file),
+    path.join(artifactDirectory, reviewedRelease.archive.file));
+  fs.writeFileSync(path.join(artifactDirectory, 'release.json'), JSON.stringify({...reviewedRelease, fixture: true}));
+
+  assert.throws(() => checkData(directory, {
+    contractsDirectory: path.join(repositoryRoot, 'packages/contracts')
+  }), /Fixture archive is not a reviewed release/);
 });
 
 test('canonical archive build is repeatable and compares against the committed archive', t => {
