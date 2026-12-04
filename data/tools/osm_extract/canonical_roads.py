@@ -1269,22 +1269,8 @@ def _record_street_identity(
 def _street_memberships(group, indexes):
     """Retain each raw way and relation that contributed to one street."""
     source_way_ids = group['sourceWayIds']
-    contributors = []
-    for way_id in source_way_ids:
-        way_identity = indexes['roads'][way_id]['identity']
-        # Only include the way itself, not its constituent nodes
-        contributors.append({
-            'sourceMemberships': [
-                {'sourceEntityId': way_identity['entityId'], 'sourceEntityVersion': way_identity['entityVersion']}
-            ]
-        })
-    for relation in group['streetRelations']:
-        relation_identity = relation['identity']
-        contributors.append({
-            'sourceMemberships': [
-                {'sourceEntityId': relation_identity['entityId'], 'sourceEntityVersion': relation_identity['entityVersion']}
-            ]
-        })
+    contributors = [indexes['roads'][way_id]['identity'] for way_id in source_way_ids]
+    contributors.extend(relation['identity'] for relation in group['streetRelations'])
     return merge_source_memberships(contributors)
 
 

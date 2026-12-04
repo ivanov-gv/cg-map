@@ -165,21 +165,8 @@ def _write_transactional(output_path, file_texts):
 def _street_group_memberships(group, indexes):
     """Build current raw source memberships for a road street group."""
     source_way_ids = group['sourceWayIds']
-    contributors = []
-    for way_id in source_way_ids:
-        way_identity = indexes['roads'][way_id]['identity']
-        contributors.append({
-            'sourceMemberships': [
-                {'sourceEntityId': way_identity['entityId'], 'sourceEntityVersion': way_identity['entityVersion']}
-            ]
-        })
-    for relation in group['streetRelations']:
-        relation_identity = relation['identity']
-        contributors.append({
-            'sourceMemberships': [
-                {'sourceEntityId': relation_identity['entityId'], 'sourceEntityVersion': relation_identity['entityVersion']}
-            ]
-        })
+    contributors = [indexes['roads'][way_id]['identity'] for way_id in source_way_ids]
+    contributors.extend(relation['identity'] for relation in group['streetRelations'])
     return merge_source_memberships(contributors)
 
 
