@@ -11,29 +11,30 @@ service worker, editor modes or writes. See [architecture](../../docs/system-arc
 ## Cartography
 
 `mapStyle` draws the basemap as designed on the wiki page
-[UI 3.Core](https://github.com/ivanov-gv/cg-map/wiki/UI---3.Core) and the Penpot card "7 · Map primitives (Core)".
+[UI 2.Core](https://github.com/ivanov-gv/cg-map/wiki/UI---2.Core) and the Penpot card "7 · Map primitives (Core)".
 [src/basemap-palette.js](src/basemap-palette.js) holds one colour token per primitive part.
 [src/drawing-order.js](src/drawing-order.js) lists the drawing groups bottom to top; every basemap layer records its
 group in `metadata`, and a unit test fails when a layer is out of order. The final order is `land` → `shades` →
-`shaded-slopes` → `sunlit-slopes` → `canyon-walls` → `canyon-rims` → `water` → `buildings` → `meadows` → `contour-lines`
-→ `railways` → `streets` → `trails` → `main-routes` → `stairways` → `bridges` → `bridge-streets` → `bridge-trails` →
+`canyon-walls` → `canyon-rims` → `water` → `buildings` → `meadows` → `contour-lines` → `boundaries` → `railways` →
+`streets` → `trails` → `main-routes` → `stairways` → `bridges` → `bridge-streets` → `bridge-trails` →
 `bridge-main-routes` → `bridge-stairways` → `labels` → `points-of-interest`. Ground roads stay above railways and below
 decks; roads on bridges stay above decks. Applications install points of interest after the style; both apps place them
 below street labels today.
 
-Canyon walls are nested bands offset from each canyon rim toward the water, using the relief rule that rims run with the
-river on their right. A painted `width` is ground metres at one constant scale, 1.1393 px/m at zoom 16, doubling at each
-zoom. An empty or zero width draws as 10 px at zoom 16 with the same doubling, but never thinner than 2 px for the whole
-wall at low zoom; a painted width narrower than that no-width edge draws as the no-width edge. Their colour goes from
-lightest at the rim to darkest at the foot, using the full depth range at 9 m or more, a shorter lighter range below,
-and the full range when `height` is absent. Each outline in the `bridges` tile layer draws one grey deck for that
-crossing, with a dark line on its edge. Decks sit above water, canyon, railways, ground and roads at or below ground
-level, including roads passing under the bridge. Only roads whose own `bridge` tag or positive `layer` puts them on a
-bridge are drawn above the deck. Tunnels stay below decks even with a positive `layer`, and a negative `layer` keeps a
-bridge-tagged road with ground roads; the style has no tunnel-specific drawing. Each road kind has a ground layer and a
-matching `-on-bridge` layer above the decks. An application that hit-tests roads by layer id must pass its base
-line-layer ids to `roadLayerIds([...])`, which returns each id and its `-on-bridge` copy; a hardcoded list misses roads
-on bridges. Label layers and already-suffixed ids fail with `Unknown road layer` rather than being added twice.
+Canyon walls are nested bands offset to the right of each canyon rim. The old river-right orientation is not guaranteed
+for independent canonical rims, so the bands can point away from the water and need visual review. A painted `width` is
+ground metres at one constant scale, 1.1393 px/m at zoom 16, doubling at each zoom. An empty or zero width draws as 10
+px at zoom 16 with the same doubling, but never thinner than 2 px for the whole wall at low zoom; a painted width
+narrower than that no-width edge draws as the no-width edge. Their colour goes from lightest at the rim to darkest at
+the foot, using the full depth range at 9 m or more, a shorter lighter range below, and the full range when `height` is
+absent. Each outline in the `bridges` tile layer draws one grey deck for that crossing, with a dark line on its edge.
+Decks sit above water, canyon, railways, ground and roads at or below ground level, including roads passing under the
+bridge. Only roads whose own `bridge` tag or positive `layer` puts them on a bridge are drawn above the deck. Tunnels
+stay below decks even with a positive `layer`, and a negative `layer` keeps a bridge-tagged road with ground roads; the
+style has no tunnel-specific drawing. Each road kind has a ground layer and a matching `-on-bridge` layer above the
+decks. An application that hit-tests roads by layer id must pass its base line-layer ids to `roadLayerIds([...])`, which
+returns each id and its `-on-bridge` copy; a hardcoded list misses roads on bridges. Label layers and already-suffixed
+ids fail with `Unknown road layer` rather than being added twice.
 
 The `railways` tile layer draws platforms as light fills or narrow strokes, active tracks as a thin, soft grey bed with
 fine dashed ties, and disused tracks as one faint dashed line. Their greys sit near land and minor-road casings, so
@@ -43,34 +44,51 @@ installs the badge on demand. Railways sit above land use but below ground roads
 road crossing a track covers it. The tile layer carries no `bridge` or `layer` field, so the style has no `-on-bridge`
 railway copy and no way to raise a track above a deck. Station names remain in the labels group above roads.
 
-The `water` fill paints every polygon in the `water` tile layer with the open-water tone, including the stored sea
-polygon with `kind: sea` from the version-5 surface data. Its filter is already kind-agnostic, so publishing the sea
-needs no style change; coastline lines stay separate and get no river stroke.
+**Breaking, unreleased cartography change:** HEAD `mapStyle` and `createMap` now expect canonical v6 owner tile layers,
+not the released v5 archive. `building-labels.geojson` is no longer a style source: house numbers come from stored
+`label_points` for building, entrance or address kinds, using `addr:housenumber`. Labels appear only where a placement
+and number were stored. The current POI installer still uses its existing inputs until the separate POI step. Web and
+Editor retain their pinned releases; local HEAD-core builds and the HEAD-based Pages build need coordination with a v6
+archive. The pre-v1 minor version bump is deferred to the final API step.
 
-Hills use the relief layers inside green areas: a shaded and a sunlit tone, a summit triangle with "Name · height m"
-taken from the summit's own stored `ele` rounded to whole metres, and park names along the `green_area_labels` lines. A
-summit without `ele` shows its name alone: the terrain model's `demElevation` is never substituted
-([ADR 0049](../../docs/decisions/0049-data-stored-as-shown.md)). The `shades` layer paints stored shade polygons from
-the `shades` tile layer (`kind: shade`) with the shaded tone, over green areas and below roads. The `slopes` and
-`ridges` layers stay while today's archive still publishes them; no shade feature exists yet, so the map looks unchanged
-until data switches. `createMap` adds the summit triangle when the style first asks for it, since the style has no
-sprite.
+The `surface` owner supplies the land fill, sea and inland-water polygons, and waterway lines. `green_areas` supplies
+green and protected polygons, destination meadows, and stored shades. Filters select geometry and kinds explicitly, so
+land is not water, protected areas stay transparent and hit-testable, and shade does not become ordinary green.
+Administrative municipality polygon outlines draw the boundaries; stored `label_points` draw their names. There was no
+v5 core border style: the boundary uses the existing Editor inspection look (purple, 1.5 px, dashes 4/2) and its label
+uses the Editor's name treatment. Shared polygon edges can be drawn twice; polygon clipping and overlapping outlines
+need visual review. The placement layer carries kind but no owner name, so filters cannot distinguish owners that share
+a kind.
 
-Contour lines stay one faint type every 20 m in data's `contours` tile layer. map-core reads no stored `index` flag:
-that flag belongs to data's tile build, where it decides which lines survive low zoom. Their heights are labels along
-each line, kept un-flipped: the relief contract runs every contour with higher ground on its left, so the digits face
-uphill. MapLibre spaces the labels along each line; the wiki's single column down a hill's sunlit slope is not
-reproduced.
+Hills use stored shade polygons (`green_areas.kind=shade`) with the shaded tone and a summit triangle from
+`relief.kind=summit`, with "Name · height m" from the summit's own stored `ele` rounded to whole metres. A summit
+without `ele` shows its name alone: `demElevation` is never substituted
+([ADR 0049](../../docs/decisions/0049-data-stored-as-shown.md)). Park names use the owner's stored `label_lines` rather
+than derived lines. `createMap` adds the summit triangle on demand, since the style has no sprite.
+
+Contour lines stay one faint type every 20 m in `relief.kind=contour`. map-core reads no stored `index` flag: that flag
+belongs to data's tile build, where it decides which lines survive low zoom. Their heights are labels along each line,
+kept un-flipped: the relief contract runs every contour with higher ground on its left, so the digits face uphill.
+MapLibre spaces the labels along each line; the wiki's single column down a hill's sunlit slope is not reproduced.
 
 Settlement names stay with the applications: Web draws its city names today. map-core has no settlement label layer;
 drawing them there is Feature #534, outside this task.
 
 Walking paths are drawn by what they are to a walker: stored `pathClass: park` as a cream path over a casing,
 `pathClass: trail` and `pathClass: city` as quiet round dots, and stairways with a step pattern. The stored classes also
-apply to tracks. Today's tiles store `main` instead of `park`/`city`, so a main path still uses `inGreenArea` to pick
-its pattern, and a path with no class still uses the trail pattern; those are the only legacy fallbacks. Meadows fill
-only land areas with the `destination` flag. The park routes are new layers, `park-route-casing` and `park-routes`: an
-application that hit-tests walking paths by layer id adds them when it upgrades.
+apply to tracks. A path with no class still uses the trail pattern. The park routes are `park-route-casing` and
+`park-routes`: an application that hit-tests walking paths by layer id adds them when it upgrades.
+
+Canonical projection does not supply these former v5 visuals or facts, so core does not invent them:
+
+- Derived shaded and sunlit slope polygons and ridges; only explicitly stored shade polygons remain.
+- The `inGreenArea` fallback for legacy `pathClass: main`. A main-class footway or track has no pattern; canonical
+  classes are `park`, `city`, and `trail`. Cycleways retain their own pattern.
+- Derived green-area name lines: names need a stored `labelLine`.
+- Separate coastline strokes and a `display_number` override on building labels; the sea polygon and stored house number
+  are used instead.
+- Earlier appearances where canonical tiles start later: stored label points and lines start at zoom 13, including
+  municipality names; relief contours start at zoom 14. Railways project `name` but not `name:en`.
 
 POI symbols always follow the feature's own `kind`, with the kind-to-category table in
 [src/place-category.js](src/place-category.js). A stored `category` is ignored even for `fuel`, `hotel` and `yes`, the
@@ -90,13 +108,13 @@ mutation cannot bypass that validation. An invalid POI level fails with the POI'
 
 ### Canonical identity and placements
 
-`createCanonicalEntityResolver({entities, layers}, config)` is a pure, opt-in step toward canonical data; it does not
-change the existing style or POI installer. Supply the catalog's `entities` array, a parsed visibility config, and
-optionally arrays of projected GeoJSON features in `layers.icon_points`, `layers.label_points`, and
-`layers.label_lines`. `resolve(entityId, entityPart?)` returns the catalog owner, facts and ID links, ordered `roles`,
-`visibilityLevel`, and stored `iconPoint`, `labelPoint`, and `labelLine` coordinates (or `null` when absent). Resolve a
-linked street or building by its ID; no name or spatial matching is performed. For multipart owners pass the part number
-to merge its differing facts and links with common values; omitting it returns only common facts.
+`createCanonicalEntityResolver({entities, layers}, config)` is a pure resolver; it does not install POIs. Supply the
+catalog's `entities` array, a parsed visibility config, and optionally arrays of projected GeoJSON features in
+`layers.icon_points`, `layers.label_points`, and `layers.label_lines`. `resolve(entityId, entityPart?)` returns the
+catalog owner, facts and ID links, ordered `roles`, `visibilityLevel`, and stored `iconPoint`, `labelPoint`, and
+`labelLine` coordinates (or `null` when absent). Resolve a linked street or building by its ID; no name or spatial
+matching is performed. For multipart owners pass the part number to merge its differing facts and links with common
+values; omitting it returns only common facts.
 
 Roles are nonempty string values of the owner's own fields, in this precedence: `amenity`, `shop`, `tourism`,
 `historic`, `craft`, `office`, `healthcare`, `man_made`, `leisure`. All roles are returned; the first, even if unknown,

@@ -92,7 +92,7 @@ function stopLayer(id, kind, iconSize, sizeStops) {
     source,
     'source-layer': 'railways',
     minzoom: railwayMinZoom,
-    filter: ['==', railwayKind, kind],
+    filter: ['all', ['==', ['geometry-type'], 'Point'], ['==', railwayKind, kind]],
     layout: {
       'icon-image': railwayIconId,
       'icon-size': iconSize,

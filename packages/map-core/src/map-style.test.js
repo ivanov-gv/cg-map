@@ -3,6 +3,24 @@ import assert from 'node:assert/strict';
 import {featureFilter} from '@maplibre/maplibre-gl-style-spec';
 import {mapStyle, basemapColors, drawingGroups, drawingGroupKey, roadLayerIds} from './index.js';
 
+test('canonical owner layers separate water, relief and building placements', () => {
+  const style = mapStyle('pmtiles://archive', 'https://local.test/');
+  const layers = Object.fromEntries(style.layers.map(layer => [layer.id, layer]));
+  for (const [id, sourceLayer] of Object.entries({
+    water: 'surface',
+    rivers: 'surface',
+    shades: 'green_areas',
+    'contour-lines': 'relief',
+    summits: 'relief',
+    'building-numbers': 'label_points'
+  })) {
+    assert.equal(layers[id]['source-layer'], sourceLayer, id);
+  }
+  const water = featureFilter(layers.water.filter).filter;
+  assert.equal(water({zoom: 16}, {type: 3, properties: {kind: 'sea'}}), true);
+  assert.equal(water({zoom: 16}, {type: 3, properties: {kind: 'land'}}), false);
+});
+
 const walkingLayerIds = ['paths', 'footways', 'park-routes', 'cycleways', 'steps'];
 const walkingStyle = mapStyle('pmtiles://archive', 'https://local.test/');
 const filters = walkingLayerIds.map(id => ({id, filter: featureFilter(walkingStyle.layers.find(layer => layer.id === id).filter)}));
@@ -12,9 +30,8 @@ function walkingLayersFor(properties) {
   return filters.filter(({filter}) => filter.filter({zoom: 16}, feature)).map(({id}) => id);
 }
 
-// Version 5 stores the walker's class on each path, including tracks. Today's `main` and unclassified fixtures stay
-// in this regression test, so reverting the stored-class rule makes the whole test fail.
-test('walking patterns come from stored pathClass with legacy fixtures', () => {
+// Canonical path classes are stored facts; the old derived green-area flag cannot classify a main path.
+test('walking patterns come from canonical stored pathClass', () => {
   const cases = [
     [{kind: 'footway', pathClass: 'park'}, 'park-routes'],
     [{kind: 'cycleway', pathClass: 'park'}, 'park-routes'],
@@ -27,10 +44,6 @@ test('walking patterns come from stored pathClass with legacy fixtures', () => {
     [{kind: 'cycleway', pathClass: 'city'}, 'cycleways'],
     [{kind: 'cycleway', pathClass: 'trail'}, 'cycleways'],
     [{kind: 'steps', pathClass: 'trail'}, 'steps'],
-    [{kind: 'footway', pathClass: 'main', inGreenArea: true}, 'park-routes'],
-    [{kind: 'cycleway', pathClass: 'main', inGreenArea: true}, 'park-routes'],
-    [{kind: 'footway', pathClass: 'main'}, 'footways'],
-    [{kind: 'path', pathClass: 'main'}, 'footways'],
     [{kind: 'footway'}, 'paths'],
     [{kind: 'path', inGreenArea: true}, 'paths'],
     [{kind: 'track', pathClass: 'trail', inGreenArea: true}, 'paths'],
@@ -40,6 +53,14 @@ test('walking patterns come from stored pathClass with legacy fixtures', () => {
   for (const [properties, expectedLayer] of cases) {
     assert.deepEqual(walkingLayersFor(properties), [expectedLayer], JSON.stringify(properties));
   }
+  for (const properties of [
+    {kind: 'footway', pathClass: 'main', inGreenArea: true},
+    {kind: 'footway', pathClass: 'main'},
+    {kind: 'path', pathClass: 'main'}
+  ]) {
+    assert.deepEqual(walkingLayersFor(properties), [], JSON.stringify(properties));
+  }
+  assert.deepEqual(walkingLayersFor({kind: 'cycleway', pathClass: 'main', inGreenArea: true}), ['cycleways']);
   assert.deepEqual(
     walkingLayersFor({kind: 'pedestrian', pathClass: 'city'}),
     [],
@@ -52,7 +73,8 @@ for (const prefix of ['/', '/cg-map/']) {
     const baseURL = `https://local.test${prefix}`;
     const style = mapStyle('pmtiles://archive', baseURL);
     assert.equal(style.glyphs, baseURL + 'fonts/{fontstack}/{range}.pbf');
-    assert.equal(style.sources['building-addresses'].data, baseURL + 'data/building-labels.geojson');
+    assert.equal(style.layers.find(layer => layer.id === 'building-numbers')['source-layer'], 'label_points');
+    assert.equal(style.layers.find(layer => layer.id === 'building-numbers').source, 'basemap');
     assert.equal(style.sources.basemap.url, 'pmtiles://archive');
     assert.ok(style.layers.some(layer => layer.id === 'steps'));
   });
@@ -72,15 +94,17 @@ test('every extracted green kind keeps the park fill', () => {
   ]);
 });
 
-// Data will publish stored shades in their own tile layer. Until then no feature matches, so today's map is unchanged.
+// Canonical green-area owners include stored shade polygons.
 test('stored shades use the shaded tone over green areas and below roads', () => {
   const style = mapStyle('pmtiles://archive', 'https://local.test/');
   const shade = style.layers.find(layer => layer.id === 'shades');
   assert.ok(shade, 'shades is missing');
   assert.equal(shade.type, 'fill');
   assert.equal(shade.source, 'basemap');
-  assert.equal(shade['source-layer'], 'shades');
-  assert.deepEqual(shade.filter, ['==', ['get', 'kind'], 'shade']);
+  assert.equal(shade['source-layer'], 'green_areas');
+  assert.deepEqual(shade.filter, [
+    'all', ['==', ['geometry-type'], 'Polygon'], ['==', ['get', 'kind'], 'shade']
+  ]);
   assert.deepEqual(shade.paint, {'fill-color': basemapColors.shadedSlope, 'fill-antialias': false});
   assert.equal(shade.minzoom, 12);
   assert.equal(shade.metadata[drawingGroupKey], 'shades');
@@ -94,7 +118,7 @@ test('stored shades use the shaded tone over green areas and below roads', () =>
   const groundRoadPositions = groundRoadIds.map(positionOf);
   assert.ok(positionOf('land') < shadePosition, 'shades must cover green areas');
   assert.ok(shadePosition < Math.min(...groundRoadPositions), 'shades must stay below ground roads');
-  assert.ok(shadePosition < positionOf('shaded-slopes'), 'shades must not move above the slope tones');
+  assert.ok(shadePosition < positionOf('canyon-wall-0'), 'shades stay below canyon walls');
 });
 
 // The wiki's bottom-to-top order is a design rule: a layer moved or added out of order breaks this test.
@@ -115,17 +139,18 @@ test('coastline lines are not styled as waterways', () => {
   assert.deepEqual(rivers.filter, [
     'all',
     ['==', ['geometry-type'], 'LineString'],
-    ['!=', ['get', 'kind'], 'coastline']
+    ['in', ['get', 'kind'], ['literal', ['river', 'stream', 'canal', 'ditch', 'drain']]]
   ]);
 });
 
-// The water fill's polygon filter already includes every water kind, so a stored sea polygon needs no style change.
+// The canonical surface layer also contains land, which must not be painted as water.
 test('the stored sea polygon passes the water fill filter', () => {
   const style = mapStyle('pmtiles://archive', 'https://local.test/');
   const water = style.layers.find(layer => layer.id === 'water');
   const matches = featureFilter(water.filter).filter;
   assert.equal(matches({zoom: 16}, {type: 3, properties: {kind: 'sea'}}), true);
-  assert.equal(matches({zoom: 16}, {type: 3, properties: {kind: 'lake'}}), true, 'the filter is kind-agnostic');
+  assert.equal(matches({zoom: 16}, {type: 3, properties: {kind: 'lake'}}), true);
+  assert.equal(matches({zoom: 16}, {type: 3, properties: {kind: 'land'}}), false);
   assert.equal(water.paint['fill-color'], basemapColors.water);
 });
 
@@ -237,7 +262,9 @@ test('bridge drawing uses outlines instead of bridge-tagged road strokes', () =>
   assert.deepEqual(bridgeGroup, ['bridge-decks', 'bridge-deck-edges']);
   assert.deepEqual(deckLayers.map(layer => layer.id), ['bridge-decks', 'bridge-deck-edges']);
   for (const layer of deckLayers) {
-    assert.ok(!JSON.stringify(layer.filter ?? []).includes('"bridge"'), `${layer.id} still selects bridge roads`);
+    const matches = featureFilter(layer.filter).filter;
+    assert.equal(matches({zoom: 16}, {type: 3, properties: {kind: 'bridge'}}), true, layer.id);
+    assert.equal(matches({zoom: 16}, {type: 2, properties: {kind: 'primary', bridge: 'yes'}}), false, layer.id);
   }
 });
 

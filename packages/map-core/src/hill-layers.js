@@ -7,20 +7,6 @@ export const summitIconId = 'summit-triangle';
 const summitIconSizePixels = 9;
 const summitIconPixelRatio = 2;
 
-// Slopes come from the relief layer, published only inside green areas, so built-up areas stay flat. The two tones
-// mean volume only: sunlit faces south (east through west), shaded faces north.
-function slopeLayer(aspect, group, color) {
-  return inDrawingGroup(group, {
-    id: `${aspect}-slopes`,
-    type: 'fill',
-    source,
-    'source-layer': 'slopes',
-    minzoom: reliefMinZoom,
-    filter: ['==', ['get', 'aspect'], aspect],
-    paint: {'fill-color': color, 'fill-antialias': false}
-  });
-}
-
 // Only the summit's own stored OSM height is shown, rounded to whole metres like a printed map. The terrain
 // model's height never stands in for a missing one (ADR 0049).
 const hasElevation = ['!=', ['get', 'ele'], null];
@@ -44,9 +30,10 @@ function summitLayer() {
     id: 'summits',
     type: 'symbol',
     source,
-    'source-layer': 'summits',
+    'source-layer': 'relief',
     minzoom: reliefMinZoom,
-    filter: ['any', hasName, ['>=', ['zoom'], 15]],
+    filter: ['all', ['==', ['geometry-type'], 'Point'], ['==', ['get', 'kind'], 'summit'],
+      ['any', hasName, ['>=', ['zoom'], 15]]],
     layout: {
       'icon-image': summitIconId,
       'icon-allow-overlap': false,
@@ -65,13 +52,16 @@ function summitLayer() {
   });
 }
 
-// Park names run along the long side of the area (green_area_labels lines from the tile builder).
+// Park names use only their owner's stored label line.
 function parkNameLayer() {
   return inDrawingGroup('labels', {
     id: 'park-names',
     type: 'symbol',
     source,
-    'source-layer': 'green_area_labels',
+    'source-layer': 'label_lines',
+    filter: ['all', ['==', ['geometry-type'], 'LineString'], ['in', ['get', 'kind'], ['literal', [
+      'park', 'garden', 'woods', 'meadow', 'grass', 'scrub', 'sports', 'cemetery', 'playground', 'protected-area'
+    ]]]],
     minzoom: 14,
     layout: {
       'symbol-placement': 'line-center',
@@ -90,26 +80,18 @@ function parkNameLayer() {
   });
 }
 
-// Stored shades will replace derived shaded slopes. Data publishes them in their own tile layer, so the style reads
-// only the polygon's own kind and paints it with the same tone and zoom as today's shaded slope.
+// Stored shade polygons use the former shaded-slope tone, without synthesizing sunlit faces.
 export function shadeLayers() {
   return [
     inDrawingGroup('shades', {
       id: 'shades',
       type: 'fill',
       source,
-      'source-layer': 'shades',
+      'source-layer': 'green_areas',
       minzoom: reliefMinZoom,
-      filter: ['==', ['get', 'kind'], 'shade'],
+      filter: ['all', ['==', ['geometry-type'], 'Polygon'], ['==', ['get', 'kind'], 'shade']],
       paint: {'fill-color': colors.shadedSlope, 'fill-antialias': false}
     })
-  ];
-}
-
-export function slopeLayers() {
-  return [
-    slopeLayer('shaded', 'shaded-slopes', colors.shadedSlope),
-    slopeLayer('sunlit', 'sunlit-slopes', colors.sunlitSlope)
   ];
 }
 
