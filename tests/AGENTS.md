@@ -20,5 +20,5 @@ Read [README.md](README.md), [JavaScript](../docs/engineering/javascript.md) and
 - Integration tests run Data's producer geometry checks via Python (`data/tools/canonical_geometry.py`); they require
   the interpreter with dependencies from `data/tools/requirements.txt` (notably `shapely`). See the
   [Python dependency for integration tests](README.md#python-dependency-for-integration-tests) section in README.md.
-- The Web build in this suite uses Web's pinned map-core (temporary until the Web Feature migrates Web to the canonical
-  map-core).
+- The Web build uses Web's pinned map-core; integration imports outside the built artifact use the same pin through
+  [core-root.mjs](core-root.mjs). This is temporary until the Web Feature migrates Web to the canonical map-core.

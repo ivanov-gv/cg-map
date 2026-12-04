@@ -1,12 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import {mapStyle, roadLayerIds} from '../../packages/map-core/src/map-style.js';
+import {coreModuleURL} from '../core-root.mjs';
 import {selectTappedFeature} from '../../apps/web/src/selection/map-selection.js';
 import {describePoint} from '../../apps/web/src/selection/point-selection.js';
 import {readContractJSON} from '../contracts-root.mjs';
 import {dataSourcePath} from '../data-root.mjs';
 
+const {mapStyle, roadLayerIds} = await import(coreModuleURL('map-style.js'));
 const preservedLandKinds = new Set(['country', 'context']);
 const derivedWaterKinds = new Set(['ocean']);
 // Integration reads sibling sources at HEAD, so mirror the road layers app.js passes to selection.
