@@ -126,6 +126,12 @@ candidate. Address-binding conflicts also block. A reviewed binding that differs
 and reported. The report counts reviewed-link and scope bindings, new address-only streets, and unresolved bindings by
 reason. The command does not parse `associatedStreet` relations to infer missing address links.
 
+The importer and candidate stage share reviewed entity inventory and geometry selection: they read the reviewed
+building, label, entrance, settlement, settlement-area, and place IDs, plus the raw address nodes referenced by derived
+building labels and the two audited adjacent road ways. They request geometry for reviewed place, building-footprint,
+entrance, and label address-source IDs. Both paths audit the adjacent ways against the reviewed versions, road-node
+membership, and required tags, so transferred road-node memberships and conflicts agree.
+
 Do not treat a successful candidate stage as source adoption or archive completion. Review the candidate and its full
 report before any later source replacement or default switch.
 

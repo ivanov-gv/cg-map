@@ -18,7 +18,11 @@ from .address_bindings import (
     apply_address_bindings,
     build_address_binding_report,
 )
-from .canonical_entities import normalize_reviewed_entities
+from .canonical_entities import (
+    collect_reviewed_entity_pbf_inventory,
+    merge_reviewed_pbf_inventory_report,
+    normalize_reviewed_entities,
+)
 from .canonical_import import (
     DEFAULT_CONTRACTS_DIRECTORY,
     DEFAULT_REVIEWED_SOURCES,
@@ -165,14 +169,7 @@ def _write_transactional(output_path, file_texts):
 def _street_group_memberships(group, indexes):
     """Build current raw source memberships for a road street group."""
     source_way_ids = group['sourceWayIds']
-    contributors = [
-        indexes['roads'][way_id]['identity'] for way_id in source_way_ids
-    ]
-    contributors.extend(
-        indexes['road_node_identities'][f'node/{node_id}']['identity']
-        for way_id in source_way_ids
-        for node_id in set(indexes['roads'][way_id]['nodeIds'])
-    )
+    contributors = [indexes['roads'][way_id]['identity'] for way_id in source_way_ids]
     contributors.extend(relation['identity'] for relation in group['streetRelations'])
     return merge_source_memberships(contributors)
 
@@ -885,25 +882,9 @@ def _load_reviewed_sources(sources_directory):
 def _collect_entity_raw_entities(
     pbf_path, reviewed_sources, source_corrections=None
 ):
-    from .canonical_entities import collect_reviewed_pbf_inventory
-    inventory = {}
-    for filename, document in reviewed_sources.items():
-        if not isinstance(document, dict):
-            continue
-        for feature in document.get('features', []):
-            properties = feature.get('properties', {})
-            entity_id = properties.get('entityId')
-            if isinstance(entity_id, str):
-                inventory.setdefault(filename, set()).add(entity_id)
-    # also collect geometry for place owners and audited refs as normalizer expects
-    geometry_ids = set()
-    for filename in ('places.geojson', 'buildings.geojson'):
-        for feature in reviewed_sources.get(filename, {}).get('features', []):
-            entity_id = feature.get('properties', {}).get('entityId')
-            if isinstance(entity_id, str):
-                geometry_ids.add(entity_id)
-    raw_entities = collect_reviewed_pbf_inventory(
-        pbf_path, inventory, geometry_ids=geometry_ids
+    """Collect raw entities and their shared reviewed-PBF audit report."""
+    raw_entities, inventory_report = collect_reviewed_entity_pbf_inventory(
+        pbf_path, reviewed_sources
     )
     if source_corrections is not None:
         for entity_id, raw_entity in raw_entities.items():
@@ -915,7 +896,7 @@ def _collect_entity_raw_entities(
             )
             if correction_entries:
                 raw_entity['sourceCorrections'] = correction_entries
-    return raw_entities
+    return raw_entities, inventory_report
 
 
 def _pbf_input_report(pbf_path, expected_sha256, readers):
@@ -1022,8 +1003,9 @@ def load_candidate_inputs(
     producer_reports['surfaces'] = surface_report
     staged_input_hashes['surfaces'] = surface_hashes
     raw_entities = None
+    inventory_report = None
     if staged_entity_directory is None:
-        raw_entities = _collect_entity_raw_entities(
+        raw_entities, inventory_report = _collect_entity_raw_entities(
             pbf_path, reviewed_sources, source_corrections
         )
     entity_documents, entity_report, entity_hashes = load_entity_documents(
@@ -1031,6 +1013,8 @@ def load_candidate_inputs(
         reviewed_sources=reviewed_sources if staged_entity_directory is None else None,
         raw_entities=raw_entities,
     )
+    if inventory_report is not None:
+        merge_reviewed_pbf_inventory_report(entity_report, inventory_report)
     producer_reports['entities'] = entity_report
     staged_input_hashes['entities'] = entity_hashes
     road_document, road_report, road_hashes, prior_roads_report = load_road_documents(
