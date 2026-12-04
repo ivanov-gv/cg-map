@@ -59,9 +59,21 @@ shared schemas and registry before either assembly path uses it.
 `projectCanonicalTileLayers(documents)` returns one `FeatureCollection` per owner layer, plus `label_points`,
 `label_lines`, and `icon_points` made only from saved `labelPoint`, `labelLine`, and `iconPoint` values. It keeps owner
 geometry intact, preserves a stored `entityPart` on split tile features, and uses `entityId` as a property rather than a
-generated feature index. Label overlays retain selected owner text including `addr:housenumber` and authored
-`visibilityOverride`; icon overlays retain owner POI-role fields and the same visibility hint. Road names are joined
-only through `streetEntityId`; null graph records remain outside display layers.
+generated feature index. Label overlays retain selected building-owner text, including an `addr:housenumber` only when
+the building owns it, and authored `visibilityOverride`; icon overlays retain owner POI-role fields and the same
+visibility hint. Road names are joined only through `streetEntityId`; null graph records remain outside display layers.
+
+Canonical address normalization keeps each address fact on its exact source owner: a building's direct raw number stays
+on its Polygon, existing place and entrance owners keep their source-node facts, and an unowned address node is a
+`kind:address` Point in `buildings.geojson` at its pinned PBF coordinates. Label-derived number aggregates are retired;
+the separately stored building `labelPoint` remains a placement annotation and is never substituted for a source Point.
+Role-classified POIs may omit a primary `name`; supported localized names remain on that place owner and are never
+copied into a fabricated primary name. An optional address-to-building link comes only from a reviewed keyed label
+association, is noted as an annotation, and must resolve within `buildings.geojson` to building Polygon parts whose
+union covers the Point. Raw `addr:street` text is not projected or joined: a caller may supply a reviewed ID binding to
+`addr:streetEntityId`, otherwise the normalization report records the unresolved street name and owner as an adoption
+blocker. This candidate address kind awaits separate Contracts issue #681; the canonical compilers remain opt-in and do
+not migrate or replace the published archive.
 
 Shared POI-role scalars (`amenity`, `shop`, `tourism`, `historic`, `craft`, `office`, `healthcare`, `man_made`, and
 `leisure`) remain on owner tiles and catalog facts. A building's `leisure` value needs no saved `iconPoint`; no icon or
@@ -150,20 +162,24 @@ Validation requires all 13 canonical v6 documents; only the optional `editor-cor
 staged file. The published `canonical-bundle.schema.json` selects each file's own schema, and its registrations must
 match both the v6 editor manifest and `editor-layers.json` rules. Validation fails if the registry or a referenced
 schema is missing. All schema IDs in the Contracts inventory are registered, including shared schema dependencies.
-Transit timing offsets count each served stop-ID occurrence, including repeats, but do not count shaping turns. Geometry
-checks run in one Python batch using `PYTHON` or `python3` with the dependencies in `tools/requirements.txt`. If the
-default `python3` lacks Shapely, set `PYTHON` to the Data virtualenv interpreter. Ownership checks stay within their
-source file, and cross-file references resolve IDs/kinds without spatial joins. Road restrictions also require a
-directed same-file traversal through the ordered `from`, `viaWays`/`viaNodes`, and `to` references. Split road parts
-join only at exact source vertices; one-way direction applies, endpoint levels come from a matching junction owner
-(ground when none is declared), and `layer` describes the road span and its interior joins. The check does not snap near
-coordinates, route through unreferenced roads, or infer cross-file connections. `startNode` and `endNode` are local
-graph keys, not required Point features: IDs without a Point are ground-level, repeated IDs must keep one position, and
-optional junction Points must match. Unidentified endpoints without a matching junction Point do not connect different
-ways by coordinate, though exact same-entity split parts may join. A `viaNodes` ID must resolve to an actual graph
-vertex. Applying a v3 changeset records reviewed corrections in that bundle's ledger; replay applies those corrections
-after a refresh and leaves the ledger unchanged. Changeset timestamps require valid RFC 3339 dates and timezone offsets.
-On replay, a missing deletion target is reported as `upstreamObjectMissing`, while a repeated local deletion remains
+Transit timing offsets count each served stop-ID occurrence, including repeats, but do not count shaping turns. Source
+geometry structure is checked in Node before the GIS batch: allowed geometry types, finite WGS84 positions, required
+cardinality, closed polygon rings, and geometryless records only where the file rules allow one. Adjacent repeated
+corners and rings that touch at a point are valid source encodings; the Python batch remains authoritative for topology
+and ownership, so a self-crossing ring, a hole outside its shell or an ambiguous owner still fails. The GIS checks run
+in one batch using `PYTHON` or `python3` with the dependencies in `tools/requirements.txt`. If the default `python3`
+lacks Shapely, set `PYTHON` to the Data virtualenv interpreter. Ownership checks stay within their source file, and
+cross-file references resolve IDs/kinds without spatial joins. Road restrictions also require a directed same-file
+traversal through the ordered `from`, `viaWays`/`viaNodes`, and `to` references. Split road parts join only at exact
+source vertices; one-way direction applies, endpoint levels come from a matching junction owner (ground when none is
+declared), and `layer` describes the road span and its interior joins. The check does not snap near coordinates, route
+through unreferenced roads, or infer cross-file connections. `startNode` and `endNode` are local graph keys, not
+required Point features: IDs without a Point are ground-level, repeated IDs must keep one position, and optional
+junction Points must match. Unidentified endpoints without a matching junction Point do not connect different ways by
+coordinate, though exact same-entity split parts may join. A `viaNodes` ID must resolve to an actual graph vertex.
+Applying a v3 changeset records reviewed corrections in that bundle's ledger; replay applies those corrections after a
+refresh and leaves the ledger unchanged. Changeset timestamps require valid RFC 3339 dates and timezone offsets. On
+replay, a missing deletion target is reported as `upstreamObjectMissing`, while a repeated local deletion remains
 idempotent; addition collisions report the domain facts actually overridden. Restored split entities inherit source
 memberships from surviving parts, and split edits, deletions, and restorations recompute their shared logical version
 over parts. Neither command refreshes sources or publishes a release. Focused checks are

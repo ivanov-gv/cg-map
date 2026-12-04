@@ -8,6 +8,7 @@ from pathlib import Path
 import osmium
 from osmium.osm.mutable import Node, Way
 
+from data.tools.osm_extract import canonical_entities
 from data.tools.osm_extract.canonical_entities import (
     EntityNormalizationError,
     collect_reviewed_pbf_inventory,
@@ -75,7 +76,6 @@ def building_label_feature():
             'kind': 'building',
             'footprintIndex': 7,
             'address_sources': ['way/1'],
-            'addr:housenumber': '12',
             'entrances': [{
                 'id': 'node/2',
                 'coordinates': [0.8, 0.8],
@@ -119,6 +119,352 @@ def building_raw_entities():
             'node/3', {'entrance': 'main', 'nohousenumber': 'yes'}
         ),
     }
+
+
+def building_address_sources():
+    building = building_owner_feature()
+    building['geometry'] = {
+        'type': 'Polygon',
+        'coordinates': [[
+            [19.23, 42.43], [19.28, 42.43], [19.28, 42.46],
+            [19.23, 42.46], [19.23, 42.43],
+        ]],
+    }
+    label = building_label_feature()
+    label['geometry'] = {'type': 'Point', 'coordinates': [19.25, 42.45]}
+    label['properties']['addr:housenumber'] = '12; 13; 18; 2'
+    label['properties']['address_sources'] = [
+        'node/2', 'node/4', 'node/5', 'node/10125015318',
+    ]
+
+    entrance = feature(
+        'node/2',
+        {'type': 'Point', 'coordinates': [19.255, 42.445]},
+        {'kind': 'entrance', 'buildingEntityId': 'way/1', 'entrance': 'yes'},
+        version=2,
+    )
+    existing_place = feature(
+        'node/10125015318',
+        {'type': 'Point', 'coordinates': [19.2348451, 42.4405747]},
+        {
+            'kind': 'place',
+            'name': 'Arabian Tea House',
+            'amenity': 'cafe',
+            'addr:housenumber': '18',
+            'cuisine': 'emirati',
+            'opening_hours': 'Mo-Su 08:00-24:00',
+        },
+        version=2,
+    )
+    sources = {
+        'buildings.geojson': collection([building]),
+        'building-labels.geojson': collection([label]),
+        'building-entrances.geojson': collection([entrance]),
+        'places.geojson': collection([existing_place]),
+        'settlements.geojson': collection([]),
+        'settlement-areas.geojson': collection([]),
+    }
+    raw_entities = {
+        'way/1': raw_entity('way/1', {'building': 'house'}),
+        'node/2': raw_entity(
+            'node/2',
+            {
+                'entrance': 'yes',
+                'addr:housenumber': '2',
+                'addr:city': 'Podgorica',
+                'addr:postcode': '81000',
+                'addr:street': 'Entrance Street',
+            },
+            {'type': 'Point', 'coordinates': [19.255, 42.445]},
+            version=2,
+        ),
+        'node/4': raw_entity(
+            'node/4',
+            {
+                'amenity': 'cafe',
+                'name': 'Corner Cafe',
+                'addr:housenumber': '12',
+                'addr:city': 'Podgorica',
+                'addr:postcode': '81000',
+                'addr:street': 'Cafe Street',
+            },
+            {'type': 'Point', 'coordinates': [19.24, 42.45]},
+            version=4,
+        ),
+        'node/5': raw_entity(
+            'node/5',
+            {
+                'addr:housenumber': '13',
+                'addr:city': 'Podgorica',
+                'addr:postcode': '81000',
+                'addr:flats': '4-6',
+                'addr:floor': '2',
+                'addr:street': 'Address Street',
+            },
+            {'type': 'Point', 'coordinates': [19.26, 42.44]},
+            version=5,
+        ),
+        'node/10125015318': raw_entity(
+            'node/10125015318',
+            {
+                'amenity': 'cafe',
+                'name': 'Arabian Tea House',
+                'addr:housenumber': '18',
+                'addr:city': 'Podgorica',
+                'addr:postcode': '81000',
+                'addr:street': 'Vojvode Maša Đurovića',
+                'cuisine': 'emirati',
+                'opening_hours': 'Mo-Su 08:00-24:00',
+            },
+            {'type': 'Point', 'coordinates': [19.2348451, 42.4405747]},
+            version=2,
+        ),
+    }
+    return sources, raw_entities
+
+
+def unnamed_poi_address_sources():
+    building = feature(
+        'way/900',
+        {
+            'type': 'Polygon',
+            'coordinates': [[
+                [19.23, 42.43], [19.28, 42.43], [19.28, 42.46],
+                [19.23, 42.46], [19.23, 42.43],
+            ]],
+        },
+        {'kind': 'building', 'building': 'yes'},
+    )
+    label = feature(
+        'way/900',
+        {'type': 'Point', 'coordinates': [19.25, 42.45]},
+        {
+            'kind': 'building',
+            'addr:housenumber': '13; 21; 24',
+            'address_sources': [
+                'node/11445836869', 'node/12888259962', 'node/5209068321',
+                'node/6898846885',
+            ],
+        },
+    )
+    sources = {
+        'buildings.geojson': collection([building]),
+        'building-labels.geojson': collection([label]),
+        'building-entrances.geojson': collection([]),
+        'places.geojson': collection([]),
+        'settlements.geojson': collection([]),
+        'settlement-areas.geojson': collection([]),
+    }
+    raw_entities = {
+        'way/900': raw_entity('way/900', {'building': 'yes'}),
+        'node/11445836869': raw_entity(
+            'node/11445836869',
+            {
+                'amenity': 'cafe',
+                'name:en': 'Gloria Jean’s Coffee Podgorica',
+                'cuisine': 'coffee_shop',
+                'addr:housenumber': '13',
+                'addr:postcode': '81000',
+                'addr:street': 'Zgrada Oaza, Sasa Capital, 13, 1 Cetinjski Put',
+            },
+            {'type': 'Point', 'coordinates': [19.2420478, 42.4403866]},
+            version=1,
+        ),
+        'node/12888259962': raw_entity(
+            'node/12888259962',
+            {
+                'shop': 'laundry',
+                'opening_hours': 'Mo-Su 08:00-20:00',
+                'addr:housenumber': '24',
+            },
+            {'type': 'Point', 'coordinates': [19.2337916, 42.4509475]},
+            version=2,
+        ),
+        'node/5209068321': raw_entity(
+            'node/5209068321',
+            {
+                'amenity': 'dentist',
+                'healthcare': 'dentist',
+                'addr:housenumber': '21',
+                'addr:postcode': '81000',
+                'addr:street': 'Atinska',
+            },
+            {'type': 'Point', 'coordinates': [19.2737709, 42.4443981]},
+            version=4,
+        ),
+        'node/6898846885': raw_entity(
+            'node/6898846885',
+            {
+                'tourism': 'apartment',
+                'addr:housenumber': '13',
+                'addr:street': 'Bulevar Jovana Tomaševića',
+            },
+            {'type': 'Point', 'coordinates': [19.2551932, 42.4423838]},
+            version=3,
+        ),
+    }
+    return sources, raw_entities
+
+
+def disused_address_owner_sources():
+    building_specs = [
+        (
+            'way/172458093',
+            (19.275, 42.434, 19.278, 42.437),
+            [19.27589, 42.435569],
+            '35; Zgrada Celebica',
+            ['node/12009177621', 'node/5924286686'],
+        ),
+        (
+            'way/197031552',
+            (19.263, 42.442, 19.265, 42.444),
+            [19.264053, 42.442706],
+            '75; 79',
+            ['node/4616002891', 'node/5485265732'],
+        ),
+        (
+            'way/197032921',
+            (19.260, 42.442, 19.262, 42.445),
+            [19.261133, 42.443341],
+            '30',
+            ['node/2430543958'],
+        ),
+    ]
+    buildings = []
+    labels = []
+    for building_id, bounds, label_point, number, source_ids in building_specs:
+        minimum_longitude, minimum_latitude, maximum_longitude, maximum_latitude = bounds
+        ring = [
+            [minimum_longitude, minimum_latitude],
+            [maximum_longitude, minimum_latitude],
+            [maximum_longitude, maximum_latitude],
+            [minimum_longitude, maximum_latitude],
+            [minimum_longitude, minimum_latitude],
+        ]
+        buildings.append(feature(
+            building_id,
+            {'type': 'Polygon', 'coordinates': [ring]},
+            {'kind': 'building', 'building': 'house'},
+        ))
+        labels.append(feature(
+            building_id,
+            {'type': 'Point', 'coordinates': label_point},
+            {
+                'kind': 'building',
+                'addr:housenumber': number,
+                'address_sources': source_ids,
+            },
+        ))
+
+    meridianbet = feature(
+        'node/12009177621',
+        {'type': 'Point', 'coordinates': [19.2762081, 42.4354331]},
+        {
+            'kind': 'place',
+            'name': 'Meridianbet',
+            'shop': 'bookmaker',
+            'addr:housenumber': 'Zgrada Celebica',
+        },
+        version=3,
+    )
+    telecom = feature(
+        'node/5485265732',
+        {'type': 'Point', 'coordinates': [19.2641177, 42.4427041]},
+        {
+            'kind': 'place',
+            'name': 'Crnogorski Telekom',
+            'shop': 'mobile_phone',
+            'addr:housenumber': '75',
+        },
+        version=4,
+    )
+    sources = {
+        'buildings.geojson': collection(buildings),
+        'building-labels.geojson': collection(labels),
+        'building-entrances.geojson': collection([]),
+        'places.geojson': collection([meridianbet, telecom]),
+        'settlements.geojson': collection([]),
+        'settlement-areas.geojson': collection([]),
+    }
+    raw_entities = {
+        'way/172458093': raw_entity(
+            'way/172458093', {'building': 'house'}
+        ),
+        'way/197031552': raw_entity(
+            'way/197031552', {'building': 'house'}
+        ),
+        'way/197032921': raw_entity(
+            'way/197032921', {'building': 'house'}
+        ),
+        'node/12009177621': raw_entity(
+            'node/12009177621',
+            {
+                'shop': 'bookmaker',
+                'name': 'Meridianbet',
+                'addr:housenumber': 'Zgrada Celebica',
+                'addr:city': 'Podgorica',
+                'addr:postcode': '81000',
+                'addr:street': 'Bulevar Pera Ćetkovića',
+            },
+            {'type': 'Point', 'coordinates': [19.2762081, 42.4354331]},
+            version=3,
+        ),
+        'node/5924286686': raw_entity(
+            'node/5924286686',
+            {
+                'addr:housenumber': '35',
+                'addr:street': 'Bulevar Pera Ćetkovića',
+                'check_date': '2025-06-13',
+                'disused:amenity': 'fast_food',
+                'name:en': 'Stari Buregdzinica Pizzeria',
+                'phone': '067 011-112',
+            },
+            {'type': 'Point', 'coordinates': [19.2766619, 42.4352924]},
+            version=2,
+        ),
+        'node/4616002891': raw_entity(
+            'node/4616002891',
+            {
+                'addr:housenumber': '79',
+                'addr:postcode': '81000',
+                'addr:street': 'Slobode',
+                'description': 'Najstarija poslastičara u gradu',
+                'description:en': 'Oldest bakery in the town',
+                'disused:shop': 'bakery',
+                'internet_access': 'wlan',
+                'name:en': 'Korzo',
+                'name:sr': 'Korzo',
+            },
+            {'type': 'Point', 'coordinates': [19.2641545, 42.4427532]},
+            version=4,
+        ),
+        'node/5485265732': raw_entity(
+            'node/5485265732',
+            {
+                'shop': 'mobile_phone',
+                'name': 'Crnogorski Telekom',
+                'addr:housenumber': '75',
+                'addr:city': 'Podgorica',
+                'addr:postcode': '81000',
+                'addr:street': 'Slobode',
+            },
+            {'type': 'Point', 'coordinates': [19.2641177, 42.4427041]},
+            version=4,
+        ),
+        'node/2430543958': raw_entity(
+            'node/2430543958',
+            {
+                'addr:city': 'Podgorica',
+                'addr:housenumber': '30',
+                'addr:postcode': '81000',
+                'addr:street': 'Bulevar Stanka Dragojevića',
+                'disused:shop': 'yes',
+            },
+            {'type': 'Point', 'coordinates': [19.26108, 42.4433197]},
+            version=4,
+        ),
+    }
+    return sources, raw_entities
 
 
 def place_geometry_pair():
@@ -406,6 +752,12 @@ def write_tiny_pbf(pbf_path):
             location=(19.2690573, 42.4318549),
             tags={'entrance': 'yes'},
         ))
+        writer.add_node(Node(
+            id=4,
+            version=7,
+            location=(19.4, 42.4),
+            tags={'addr:housenumber': '12', 'addr:city': 'Podgorica'},
+        ))
         writer.add_node(Node(id=30, version=1, location=(19.3, 42.4)))
         writer.add_node(Node(id=31, version=1, location=(19.4, 42.4)))
         ring = [
@@ -524,6 +876,330 @@ def settlement_metadata_raw_entities():
 
 
 class CanonicalEntitiesTest(unittest.TestCase):
+    def test_address_sources_keep_facts_on_their_raw_identity_owners(self):
+        sources, raw_entities = building_address_sources()
+
+        candidates, report = normalize_reviewed_entities(sources, raw_entities)
+
+        building_features = candidates['buildings.geojson']['features']
+        buildings_by_id = {
+            item['properties']['entityId']: item for item in building_features
+        }
+        building = buildings_by_id['way/1']
+        self.assertNotIn('addr:housenumber', building['properties'])
+        self.assertEqual(building['properties']['labelPoint'], [19.25, 42.45])
+
+        address = buildings_by_id['node/5']
+        self.assertEqual(address['properties']['kind'], 'address')
+        self.assertEqual(address['geometry']['coordinates'], [19.26, 42.44])
+        self.assertEqual(address['properties']['entityVersion'], 5)
+        self.assertEqual(address['properties']['addr:housenumber'], '13')
+        self.assertEqual(address['properties']['addr:city'], 'Podgorica')
+        self.assertEqual(address['properties']['addr:postcode'], '81000')
+        self.assertEqual(address['properties']['addr:flats'], '4-6')
+        self.assertEqual(address['properties']['addr:floor'], '2')
+        self.assertEqual(address['properties']['buildingEntityId'], 'way/1')
+        self.assertNotIn('addr:streetEntityId', address['properties'])
+        self.assertNotIn('addr:street', address['properties'])
+        self.assertNotIn('disused:shop', address['properties'])
+        self.assertNotIn('labelPoint', address['properties'])
+        self.assertNotIn('iconPoint', address['properties'])
+
+        entrance = buildings_by_id['node/2']
+        self.assertEqual(entrance['properties']['kind'], 'entrance')
+        self.assertEqual(entrance['properties']['addr:housenumber'], '2')
+        self.assertEqual(entrance['properties']['addr:city'], 'Podgorica')
+        self.assertEqual(entrance['properties']['addr:postcode'], '81000')
+
+        places_by_id = {
+            item['properties']['entityId']: item
+            for item in candidates['places.geojson']['features']
+        }
+        new_poi = places_by_id['node/4']
+        self.assertEqual(new_poi['properties']['kind'], 'place')
+        self.assertEqual(new_poi['properties']['name'], 'Corner Cafe')
+        self.assertEqual(new_poi['properties']['amenity'], 'cafe')
+        self.assertEqual(new_poi['geometry']['coordinates'], [19.24, 42.45])
+        self.assertEqual(new_poi['properties']['addr:housenumber'], '12')
+        existing_place = places_by_id['node/10125015318']
+        self.assertEqual(existing_place['properties']['addr:housenumber'], '18')
+        self.assertEqual(existing_place['properties']['addr:city'], 'Podgorica')
+        self.assertEqual(existing_place['properties']['addr:postcode'], '81000')
+
+        output_owner_ids = [
+            item['properties']['entityId']
+            for document in candidates.values()
+            for item in document['features']
+        ]
+        self.assertEqual(output_owner_ids.count('node/2'), 1)
+        self.assertEqual(output_owner_ids.count('node/4'), 1)
+        self.assertEqual(output_owner_ids.count('node/5'), 1)
+        self.assertEqual(output_owner_ids.count('node/10125015318'), 1)
+
+        retired_aggregate = report['retiredAddressAggregates'][0]
+        self.assertEqual(retired_aggregate['entityId'], 'way/1')
+        self.assertEqual(retired_aggregate['value'], '12; 13; 18; 2')
+        self.assertEqual(
+            {
+                (source['entityId'], source['entityVersion'], source['number'])
+                for source in retired_aggregate['sourceAddresses']
+            },
+            {
+                ('node/2', 2, '2'),
+                ('node/4', 4, '12'),
+                ('node/5', 5, '13'),
+                ('node/10125015318', 2, '18'),
+            },
+        )
+        association = next(
+            item for item in report['addressBuildingAssociationAnnotations']
+            if item['entityId'] == 'node/5'
+        )
+        self.assertEqual(association['buildingEntityId'], 'way/1')
+        self.assertIn('legacy', association['evidence'].lower())
+        self.assertIn({
+            'sourceFile': 'pinned-pbf',
+            'entityId': 'node/5',
+            'field': 'addr:street',
+            'value': 'Address Street',
+        }, report['unmappedSourceFacts'])
+        self.assertEqual(report['conflicts'], [])
+
+    def test_audited_disused_nodes_stay_address_points_with_provenance(self):
+        sources, raw_entities = disused_address_owner_sources()
+        address_buildings = {
+            'node/2430543958': 'way/197032921',
+            'node/4616002891': 'way/197031552',
+            'node/5924286686': 'way/172458093',
+        }
+
+        candidates, report = normalize_reviewed_entities(sources, raw_entities)
+
+        building_features = candidates['buildings.geojson']['features']
+        address_features = {
+            item['properties']['entityId']: item
+            for item in building_features
+            if item['properties']['kind'] == 'address'
+        }
+        self.assertEqual(set(address_features), set(address_buildings))
+        for entity_id, building_id in address_buildings.items():
+            address = address_features[entity_id]
+            source = raw_entities[entity_id]
+            self.assertEqual(address['geometry'], source['geometry'])
+            self.assertEqual(
+                address['properties']['entityVersion'],
+                source['entityVersion'],
+            )
+            self.assertEqual(
+                address['properties']['addr:housenumber'],
+                source['tags']['addr:housenumber'],
+            )
+            self.assertEqual(
+                address['properties']['buildingEntityId'], building_id
+            )
+            self.assertEqual(
+                address['properties']['sourceMemberships'],
+                [{
+                    'sourceEntityId': entity_id,
+                    'sourceEntityVersion': source['entityVersion'],
+                }],
+            )
+            self.assertNotIn('addr:street', address['properties'])
+            self.assertFalse(any(
+                key.startswith('disused:') for key in address['properties']
+            ))
+
+        place_features = {
+            item['properties']['entityId']: item
+            for item in candidates['places.geojson']['features']
+        }
+        self.assertEqual(
+            place_features['node/12009177621']['properties']['addr:city'],
+            'Podgorica',
+        )
+        self.assertEqual(
+            place_features['node/12009177621']['properties']['addr:postcode'],
+            '81000',
+        )
+        self.assertEqual(
+            place_features['node/5485265732']['properties']['addr:city'],
+            'Podgorica',
+        )
+        self.assertEqual(
+            place_features['node/5485265732']['properties']['addr:postcode'],
+            '81000',
+        )
+
+        unmapped_facts = {
+            (fact['entityId'], fact['field'], fact['value'])
+            for fact in report['unmappedSourceFacts']
+        }
+        self.assertTrue({
+            ('node/2430543958', 'disused:shop', 'yes'),
+            ('node/4616002891', 'disused:shop', 'bakery'),
+            ('node/5924286686', 'disused:amenity', 'fast_food'),
+        }.issubset(unmapped_facts))
+        self.assertEqual(report['summary']['buildings']['addressPoints'], 3)
+        self.assertEqual(report['conflicts'], [])
+
+    def test_address_street_ids_require_explicit_bindings(self):
+        sources, raw_entities = building_address_sources()
+
+        candidates, report = normalize_reviewed_entities(
+            sources,
+            raw_entities,
+            address_street_bindings={'node/5': 'way/90'},
+        )
+
+        address = next(
+            item for item in candidates['buildings.geojson']['features']
+            if item['properties']['entityId'] == 'node/5'
+        )
+        self.assertEqual(address['properties']['addr:streetEntityId'], 'way/90')
+        unresolved_ids = {
+            item['entityId'] for item in report['unresolvedAddressStreetNames']
+        }
+        self.assertEqual(
+            unresolved_ids,
+            {'node/2', 'node/4', 'node/10125015318'},
+        )
+        self.assertIn(
+            {
+                'entityId': 'node/5',
+                'streetEntityId': 'way/90',
+                'evidence': 'caller-reviewed keyed ID mapping; no street-text join',
+            },
+            report['addressStreetBindingAnnotations'],
+        )
+        self.assertNotIn(
+            'node/5',
+            {blocker['entityId'] for blocker in report['adoptionBlockers']},
+        )
+
+    def test_unnamed_role_places_keep_supported_address_and_localized_facts(self):
+        sources, raw_entities = unnamed_poi_address_sources()
+
+        candidates, report = normalize_reviewed_entities(sources, raw_entities)
+
+        places_by_id = {
+            item['properties']['entityId']: item
+            for item in candidates['places.geojson']['features']
+        }
+        laundry = places_by_id['node/12888259962']
+        self.assertEqual(laundry['properties']['shop'], 'laundry')
+        self.assertEqual(laundry['properties']['addr:housenumber'], '24')
+        self.assertEqual(
+            laundry['properties']['opening_hours'], 'Mo-Su 08:00-20:00'
+        )
+        self.assertNotIn('name', laundry['properties'])
+
+        dentist = places_by_id['node/5209068321']
+        self.assertEqual(dentist['properties']['amenity'], 'dentist')
+        self.assertEqual(dentist['properties']['healthcare'], 'dentist')
+        self.assertEqual(dentist['properties']['addr:housenumber'], '21')
+        self.assertEqual(dentist['properties']['addr:postcode'], '81000')
+        self.assertNotIn('name', dentist['properties'])
+
+        cafe = places_by_id['node/11445836869']
+        self.assertEqual(cafe['properties']['amenity'], 'cafe')
+        self.assertEqual(
+            cafe['properties']['name:en'],
+            'Gloria Jean’s Coffee Podgorica',
+        )
+        self.assertEqual(cafe['properties']['addr:housenumber'], '13')
+        self.assertEqual(cafe['properties']['addr:postcode'], '81000')
+        self.assertNotIn('name', cafe['properties'])
+
+        apartment = places_by_id['node/6898846885']
+        self.assertEqual(apartment['properties']['tourism'], 'apartment')
+        self.assertEqual(apartment['properties']['addr:housenumber'], '13')
+        self.assertNotIn('name', apartment['properties'])
+
+        unresolved_street_ids = {
+            item['entityId'] for item in report['unresolvedAddressStreetNames']
+        }
+        self.assertEqual(
+            unresolved_street_ids,
+            {
+                'node/11445836869',
+                'node/5209068321',
+                'node/6898846885',
+            },
+        )
+        self.assertEqual(len(report['adoptionBlockers']), 3)
+        self.assertEqual(report['conflicts'], [])
+
+    def test_blank_primary_name_is_reported_without_emitting_an_empty_fact(self):
+        sources, raw_entities = unnamed_poi_address_sources()
+        raw_entities['node/12888259962']['tags']['name'] = '   '
+
+        candidates, report = normalize_reviewed_entities(sources, raw_entities)
+
+        laundry = next(
+            item for item in candidates['places.geojson']['features']
+            if item['properties']['entityId'] == 'node/12888259962'
+        )
+        self.assertNotIn('name', laundry['properties'])
+        self.assertTrue(any(
+            conflict['entityId'] == 'node/12888259962'
+            and conflict['category'] == 'fact'
+            and conflict.get('field') == 'name'
+            for conflict in report['conflicts']
+        ))
+
+    def test_missing_address_source_identity_refuses_candidate_write(self):
+        sources, raw_entities = building_address_sources()
+        del raw_entities['node/5']
+
+        candidates, report = normalize_reviewed_entities(sources, raw_entities)
+
+        self.assertTrue(any(
+            conflict['entityId'] == 'node/5'
+            and conflict['category'] == 'identity'
+            for conflict in report['conflicts']
+        ))
+        self.assertFalse(any(
+            item['properties']['entityId'] == 'node/5'
+            for item in candidates['buildings.geojson']['features']
+        ))
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            destination = Path(temporary_directory) / 'candidate-stage'
+            with self.assertRaises(EntityNormalizationError):
+                write_entity_candidates(candidates, report, destination)
+            self.assertFalse(destination.exists())
+
+    def test_address_source_inventory_uses_raw_ids_and_geometry(self):
+        sources, _ = building_address_sources()
+        direct_building = building_owner_feature()
+        direct_building['properties']['entityId'] = 'way/8'
+        direct_building['properties']['addr:housenumber'] = '99'
+        direct_label = building_label_feature()
+        direct_label['properties']['entityId'] = 'way/8'
+        direct_label['properties']['addr:housenumber'] = '99'
+        direct_label['properties']['address_sources'] = ['node/8']
+        sources['buildings.geojson']['features'].append(direct_building)
+        sources['building-labels.geojson']['features'].append(direct_label)
+
+        inventory = canonical_entities._pbf_inventory(sources)
+
+        self.assertEqual(
+            inventory['buildingAddressSources'],
+            {'node/2', 'node/4', 'node/5', 'node/10125015318'},
+        )
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            pbf_path = Path(temporary_directory) / 'tiny.osm.pbf'
+            write_tiny_pbf(pbf_path)
+            raw_entities = collect_reviewed_pbf_inventory(
+                pbf_path,
+                {'buildingAddressSources': {'node/4'}},
+                geometry_ids={'node/4'},
+            )
+
+        source = raw_entities['node/4']
+        self.assertEqual(source['entityVersion'], 7)
+        self.assertEqual(source['tags']['addr:housenumber'], '12')
+        self.assertEqual(source['geometry']['coordinates'], [19.4, 42.4])
+
     def test_buildings_keep_stored_placement_and_dedupe_entrances(self):
         normalized, report = normalize_buildings(
             collection([building_owner_feature()]),
@@ -538,7 +1214,7 @@ class CanonicalEntitiesTest(unittest.TestCase):
         }
         owner = by_id['way/1']['properties']
         self.assertEqual(owner['labelPoint'], [0.25, 0.75])
-        self.assertEqual(owner['addr:housenumber'], '12')
+        self.assertNotIn('addr:housenumber', owner)
         self.assertNotIn('osm_id', owner)
         self.assertNotIn('addr:street', owner)
         self.assertNotIn('addr:streetEntityId', owner)

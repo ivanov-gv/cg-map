@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/ivanov-gv/cg-map/contracts/buildings/v2",
-  "title": "Buildings, entrances and business facts v2",
-  "description": "Building polygons with addresses, label/icon placements, entrances and whole-building business facts. An entrance lies on its building's outline and names a building in this file; label and optional icon points lie inside the building. Sourced role and business facts stay on the building owner. Address links its street with addr:streetEntityId.",
+  "title": "Buildings, entrances, address points and business facts v2",
+  "description": "Building polygons with addresses, label/icon placements, entrance points, address points and whole-building business facts. An entrance lies on its building's outline and names a building in this file; label and optional icon points lie inside the building. Sourced role and business facts stay on the building owner. Address points retain their own postal facts and may use explicit street and building entity-ID links.",
   "type": "object",
   "required": ["type", "entitySchemaVersion", "features"],
   "additionalProperties": false,
@@ -43,7 +43,7 @@
           "type": "object",
           "required": ["entityId", "entityVersion", "sourceMemberships", "kind"],
           "properties": {
-            "kind": {"enum": ["building", "entrance"]},
+            "kind": {"enum": ["building", "entrance", "address"]},
             "entityPart": {"type": "integer", "minimum": 0},
             "building": {
               "type": "string",
@@ -131,6 +131,26 @@
               }
             },
             {
+              "if": {"properties": {"kind": {"const": "address"}}, "required": ["kind"]},
+              "then": {
+                "required": ["addr:housenumber"],
+                "propertyNames": {
+                  "enum": [
+                    "entityId", "entityVersion", "sourceMemberships", "entityPart", "kind",
+                    "addr:housenumber", "addr:city", "addr:postcode", "addr:flats", "addr:floor",
+                    "addr:streetEntityId", "buildingEntityId"
+                  ]
+                },
+                "properties": {
+                  "addr:housenumber": {
+                    "minLength": 1,
+                    "pattern": "[^\\s./_-]",
+                    "not": {"enum": ["", "bb", "бб", "bezbroja", "безброја", "na", "?"]}
+                  }
+                }
+              }
+            },
+            {
               "if": {
                 "anyOf": [
                   {"required": ["amenity"]},
@@ -184,6 +204,24 @@
             "properties": {
               "properties": {
                 "properties": {"kind": {"const": "entrance"}},
+                "required": ["kind"]
+              }
+            },
+            "required": ["properties"]
+          },
+          "then": {
+            "properties": {
+              "geometry": {
+                "properties": {"type": {"const": "Point"}}
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "properties": {
+                "properties": {"kind": {"const": "address"}},
                 "required": ["kind"]
               }
             },
