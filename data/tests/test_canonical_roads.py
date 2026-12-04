@@ -49,21 +49,11 @@ def _street_identity(sources, way_ids):
     roads_by_id = {
         road['identity']['entityId']: road for road in sources['roads']
     }
-    node_identities_by_id = {
-        record['identity']['entityId']: record['identity']
-        for record in sources['road_node_identities']
-    }
     memberships_by_id = {}
     for way_id in way_ids:
         road = roads_by_id[way_id]
-        node_identities = [
-            node_identities_by_id[f'node/{node_id}']
-            for node_id in set(road['nodeIds'])
-        ]
-        contributors = [road['identity'], *node_identities]
-        for contributor in contributors:
-            for membership in contributor['sourceMemberships']:
-                memberships_by_id[membership['sourceEntityId']] = membership
+        for membership in road['identity']['sourceMemberships']:
+            memberships_by_id[membership['sourceEntityId']] = membership
     source_memberships = [
         memberships_by_id[source_id]
         for source_id in sorted(memberships_by_id)
@@ -1045,8 +1035,6 @@ class CanonicalRoadsTest(unittest.TestCase):
         self.assertEqual(
             street_members, {
                 'relation/500', 'way/100', 'way/101', 'way/102', 'way/110',
-                'node/1', 'node/2', 'node/3', 'node/4', 'node/5',
-                'node/6', 'node/7',
             }
         )
         self.assertNotIn(
