@@ -17,6 +17,7 @@ const archiveFilenamePattern = /^montenegro-[a-f0-9]{16}\.pmtiles$/;
 export function readVerifiedRelease(dataRoot = localDataRoot) {
   const root = path.resolve(dataRoot);
   const release = JSON.parse(fs.readFileSync(path.join(root, 'artifacts/release.json')));
+  if (release.fixture === true) throw new Error('Fixture archive is not a reviewed release');
   if (!archiveFilenamePattern.test(release.archive.file)) throw new Error('Unsafe archive release path');
   const archiveBytes = fs.readFileSync(path.join(root, 'artifacts', release.archive.file));
   const digest = createHash('sha256').update(archiveBytes).digest('hex');
@@ -109,6 +110,7 @@ function copyCanonicalMapData(outputDirectory, options) {
 // Binds the preview archive to the exact bytes validated and used to compile the catalog.
 function readCanonicalPreviewArchive(archiveDirectory, sourceBytes) {
   const release = JSON.parse(fs.readFileSync(path.join(archiveDirectory, 'release.json'), 'utf8'));
+  if (release.fixture === true) throw new Error('Canonical preview refuses fixture archives');
   if (!archiveFilenamePattern.test(release.archive?.file ?? '')) {
     throw new Error('Canonical preview: unsafe archive release path');
   }

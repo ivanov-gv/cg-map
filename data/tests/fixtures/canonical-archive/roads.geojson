@@ -1,0 +1,62 @@
+{
+  "type": "FeatureCollection",
+  "entitySchemaVersion": 2,
+  "features": [
+    {
+      "type": "Feature",
+      "geometry": null,
+      "properties": {
+        "entityId": "derived:fixture-street",
+        "entityVersion": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+        "sourceMemberships": [{
+          "sourceEntityId": "derived:fixture-street",
+          "sourceEntityVersion": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+        }],
+        "kind": "street",
+        "name": "Fixture Street"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {"type": "LineString", "coordinates": [[19.25, 42.43], [19.255, 42.435]]},
+      "properties": {
+        "entityId": "way/501",
+        "entityVersion": 1,
+        "sourceMemberships": [{"sourceEntityId": "way/501", "sourceEntityVersion": 1}],
+        "kind": "residential",
+        "surface": "asphalt",
+        "layer": "0",
+        "streetEntityId": "derived:fixture-street",
+        "startNode": "node/501",
+        "endNode": "node/502"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {"type": "LineString", "coordinates": [[19.255, 42.435], [19.26, 42.44]]},
+      "properties": {
+        "entityId": "way/502",
+        "entityVersion": 1,
+        "sourceMemberships": [{"sourceEntityId": "way/502", "sourceEntityVersion": 1}],
+        "kind": "residential",
+        "layer": "0",
+        "startNode": "node/502",
+        "endNode": "node/503"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": null,
+      "properties": {
+        "entityId": "relation/501",
+        "entityVersion": 1,
+        "sourceMemberships": [{"sourceEntityId": "relation/501", "sourceEntityVersion": 1}],
+        "kind": "restriction",
+        "restriction": "no_left_turn",
+        "from": "way/501",
+        "to": "way/502",
+        "viaNodes": ["node/502"]
+      }
+    }
+  ]
+}
