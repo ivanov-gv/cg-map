@@ -88,19 +88,9 @@ the canonical compilers remain opt-in and do not migrate or replace the publishe
 
 ### Producing a canonical candidate
 
-`tools/stage-canonical-candidate.py` assembles the exact 13 canonical documents from validated producer-stage
-directories and writes them only when shared validation passes and every producer, address-binding, road-inventory and
-remaining-domain blocker is clear. It requires the prepared six-document remaining stage; a PBF road build also requires
-the reviewed restriction inventory (all 286 IDs for the pinned PBF). Address binding uses existing reviewed/explicit
-links first, then exact folded street names within the owner's highest-ranked containing settlement scope; without a
-containing polygon, only a unique exact folded `addr:city` settlement-name match is used. Owners with no or ambiguous
-settlement scope remain unbound and reported with their source facts; these scope gaps do not by themselves block the
-stage. An address-only street spelling tie or address-binding conflict remains a blocker and is printed as JSON on
-stderr. The report retains binding counts, unresolved reasons, full producer diagnostics and exact staged-input hashes.
-If all source stages are reused, `pbfInput.verified` is false because the runner did not read or re-hash the PBF; a
-declared digest alone is not verification. See the
-[canonical candidate staging procedure](../docs/runbooks/data.md#canonical-candidate-staging) for the command and output
-semantics. Candidate staging does not adopt sources, replace the archive or switch the default build.
+`tools/stage-canonical-candidate.py` builds a separate candidate without adopting sources or replacing the reviewed
+archive; see the [canonical candidate staging procedure](../docs/runbooks/data.md#canonical-candidate-staging) for its
+inputs, behavior and report semantics.
 
 The required `sources/source-corrections.json` ledger applies reviewed raw-tag values only when source ID, version, and
 raw value match exactly; stale entries block staging, and reports retain both values.

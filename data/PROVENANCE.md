@@ -50,6 +50,10 @@ ID, version and raw value. The original value remains in the ledger and correcti
 values with source lineage. Corrections apply only to matching source facts; missing objects, changed versions or
 changed raw values make candidate staging fail rather than applying a stale decision to a different fact.
 
+`sources/green-resolutions.json` records the lead re-review of same-ID green exclusions and owner-fact transfers for
+Task #711, bound to the inspected PBF snapshot. Stale PBF bindings, source versions or transferred raw values block the
+stage. This ledger is a reviewed input, not a generated candidate or an adoption of the staged data.
+
 `visibilityLevel` on each place is editorial product metadata from `sources/place-visibility-policy.json`, not an OSM
 fact or a measure of significance. `places_facts_sha256` in `sources/provenance.json` covers the snapshot without that
 field and still equals the hash of the pre-level snapshot. See the
