@@ -9,6 +9,16 @@ the pre-push hook runs the checks selected by the pushed diff (no browser suites
 tests pipeline and `CI gate` are the merge gate. Browser tests do not establish phone GPU performance or long-term
 storage retention.
 
+## Python dependency for integration tests
+
+Integration tests run Data's producer geometry checks, which require Python with the dependencies in
+`data/tools/requirements.txt` (notably `shapely`).
+
+- **Locally**: install the pinned requirements in a virtualenv as described in the
+  [Data runbook](../docs/runbooks/data.md#geometry-edits-or-refreshes). Then ensure that interpreter is on `PATH` (e.g.
+  `PATH=$HOME/.cache/cg-map/venv/bin:$PATH node --test tests/integration/reviewed-data-updates.test.mjs`).
+- **CI**: the tests workflow installs Python 3.12 and the pinned dependencies automatically.
+
 ## Data version
 
 [data-root.mjs](data-root.mjs) is the only data path resolver in this project. It reads repository `data/` at HEAD by
