@@ -20,8 +20,10 @@ eight without `building-entrances.geojson` or the later settlement and border fi
 
 The opt-in canonical-v6 assembly is a separate staged input, not a change to this inventory or the current release. Its
 bundle manifest hashes the exact validated canonical source bytes; it does not add, replace, or infer provenance. The
-canonical app-data mode copies the existing reviewed archive, so that archive must not be described as built from the
-staged v6 bundle.
+explicit canonical archive build records the staged PBF hash, reviewed-source hashes, and canonical document hashes in
+its temporary release metadata, and derives its snapshot, coverage, and attribution from the committed provenance. It
+does not change this inventory, the reviewed archive, or the default v5 build. The canonical app-data mode still copies
+the existing reviewed archive, so that archive must not be described as built from the staged v6 bundle.
 
 `sources/building-entrances.geojson` is an OSM extract of 157 tagged entrance nodes on or within one metre of a
 published footprint, with 28 nearby candidates left unjoined. The refreshed `sources/buildings.geojson` carries 43,978
