@@ -1459,12 +1459,12 @@ class CanonicalStageTest(unittest.TestCase):
 
             with (
                 mock.patch.object(
-                    canonical_stage,
+                    canonical_import,
                     'collect_pbf_sources',
                     side_effect=AssertionError('surface reader ran before digest verification'),
                 ) as collect_sources,
                 mock.patch.object(
-                    canonical_stage,
+                    canonical_import,
                     'pbf_coverage_extent',
                     side_effect=AssertionError('coverage reader ran before digest verification'),
                 ) as coverage_reader,
@@ -1595,33 +1595,33 @@ class CanonicalStageTest(unittest.TestCase):
             )
 
     def test_surface_fallback_selects_reviewed_sources_and_committed_resolutions(self):
-        source_directory = Path(__file__).resolve().parents[1] / 'sources'
-        resolutions_path = source_directory / 'green-resolutions.json'
-        green_exclusions, owner_fact_transfers = (
-            canonical_import._read_green_resolutions(resolutions_path)
+        committed_sources_directory = Path(__file__).resolve().parents[1] / 'sources'
+        resolutions_path = committed_sources_directory / 'green-resolutions.json'
+        read_resolutions = canonical_import.read_green_resolutions
+        (
+            green_exclusions,
+            owner_fact_transfers,
+            resolution_pbf_sha256,
+            resolution_pbf_timestamp,
+        ) = read_resolutions(resolutions_path)
+        self.assertEqual(
+            resolution_pbf_sha256,
+            canonical_stage.PINNED_PBF_SHA256,
         )
-        expected_green_versions = {
-            'way/28139599': 6,
-            'way/28160061': 6,
-            'way/28666010': 4,
-            'way/383768698': 6,
-            'way/570769018': 4,
-            'way/727888224': 3,
-        }
-        actual_green_versions = {
-            exclusion['entityId']: exclusion['entityVersion']
-            for exclusion in green_exclusions
-        }
-        self.assertEqual(actual_green_versions, expected_green_versions)
-        for exclusion in green_exclusions:
-            self.assertEqual(
-                exclusion['pbfReplicationTimestamp'],
-                '2026-11-20T21:21:21Z',
-            )
-            self.assertEqual(
-                exclusion['pbfSha256'],
-                canonical_stage.PINNED_PBF_SHA256,
-            )
+        self.assertEqual(
+            resolution_pbf_timestamp,
+            remaining_domains.PINNED_OSM_TIMESTAMP,
+        )
+        temporary_directory = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary_directory.cleanup)
+        source_directory = Path(temporary_directory.name) / 'reviewed-sources'
+        source_directory.mkdir()
+        (source_directory / 'green-resolutions.json').write_bytes(
+            resolutions_path.read_bytes()
+        )
+        (source_directory / 'context-countries.geojson').write_text(
+            '[]\n', encoding='utf-8'
+        )
         raw_green_sources = []
         reviewed_green_ids = {}
         for exclusion in green_exclusions:
@@ -1681,12 +1681,12 @@ class CanonicalStageTest(unittest.TestCase):
         }
         with (
             mock.patch.object(
-                canonical_stage,
+                canonical_import,
                 'collect_pbf_sources',
                 return_value=raw_sources,
             ),
             mock.patch.object(
-                canonical_stage,
+                canonical_import,
                 'read_context_sources',
                 return_value=[],
             ) as read_context,
@@ -1696,31 +1696,38 @@ class CanonicalStageTest(unittest.TestCase):
                 return_value=reviewed_inputs,
             ) as read_reviewed,
             mock.patch.object(
-                canonical_stage,
+                canonical_import,
                 'pbf_coverage_extent',
                 return_value=coverage_extent,
             ),
             mock.patch.object(
-                canonical_stage,
+                canonical_import,
                 'build_canonical_candidates',
                 return_value=empty_documents,
             ) as build_candidates,
             mock.patch.object(
-                canonical_stage,
+                canonical_import,
                 'make_source_report',
                 return_value={},
             ),
+            mock.patch.object(
+                canonical_import,
+                'read_green_resolutions',
+                side_effect=read_resolutions,
+            ) as read_green_resolutions,
         ):
             canonical_stage.load_surface_documents(
                 staged_surface_directory=None,
                 pbf_path='pinned.osm.pbf',
                 expected_sha256=canonical_stage.PINNED_PBF_SHA256,
-                context_path=canonical_import.DEFAULT_CONTEXT_SOURCES,
                 reviewed_sources_directory=source_directory,
             )
 
         read_context.assert_called_once_with(
-            canonical_import.DEFAULT_CONTEXT_SOURCES
+            source_directory / 'context-countries.geojson'
+        )
+        read_green_resolutions.assert_called_once_with(
+            source_directory / 'green-resolutions.json'
         )
         read_reviewed.assert_called_once_with(source_directory)
         selected_sources = build_candidates.call_args.args[0]
@@ -1737,6 +1744,39 @@ class CanonicalStageTest(unittest.TestCase):
             build_candidates.call_args.kwargs['owner_fact_transfers'],
             owner_fact_transfers,
         )
+        self.assertEqual(
+            build_candidates.call_args.kwargs['expected_pbf_sha256'],
+            canonical_stage.PINNED_PBF_SHA256,
+        )
+        self.assertEqual(
+            build_candidates.call_args.kwargs[
+                'expected_pbf_replication_timestamp'
+            ],
+            remaining_domains.PINNED_OSM_TIMESTAMP,
+        )
+
+    def test_reviewed_source_hashes_include_surface_control_inputs(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            source_directory = Path(temporary_directory)
+            expected_hashes = {}
+            for filename in (
+                'green-resolutions.json',
+                'context-countries.geojson',
+                'turn-restrictions.json',
+            ):
+                source_bytes = json.dumps({'source': filename}).encode('utf-8')
+                (source_directory / filename).write_bytes(source_bytes)
+                expected_hashes[filename] = hashlib.sha256(
+                    source_bytes
+                ).hexdigest()
+
+            reviewed_sources, source_hashes = canonical_stage._load_reviewed_sources(
+                source_directory
+            )
+
+        self.assertEqual(set(reviewed_sources), set(expected_hashes))
+        for filename, expected_hash in expected_hashes.items():
+            self.assertEqual(source_hashes[filename], expected_hash)
 
     def test_cli_defaults_to_committed_pbf_and_reviewed_inputs(self):
         cli, cli_path = load_stage_cli()
@@ -1756,10 +1796,7 @@ class CanonicalStageTest(unittest.TestCase):
             arguments.expected_sha256,
             canonical_stage.PINNED_PBF_SHA256,
         )
-        self.assertEqual(
-            arguments.green_resolutions,
-            str(source_directory / 'green-resolutions.json'),
-        )
+        self.assertIsNone(arguments.green_resolutions)
         self.assertEqual(
             arguments.reviewed_restriction_ids_file,
             str(source_directory / 'turn-restrictions.json'),

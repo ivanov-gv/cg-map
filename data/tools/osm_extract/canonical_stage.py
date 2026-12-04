@@ -25,31 +25,9 @@ from .canonical_entities import (
 )
 from .canonical_import import (
     DEFAULT_CONTRACTS_DIRECTORY,
-    DEFAULT_CONTEXT_SOURCES,
-    DEFAULT_GREEN_RESOLUTIONS,
     DEFAULT_REVIEWED_SOURCES,
     SCHEMA_VALIDATION_SCRIPT,
-    acquire_administrative,
-    acquire_green_areas,
-    acquire_physical_surface,
-    build_canonical_candidates,
-    collect_pbf_sources,
-    make_source_report,
-    pbf_coverage_extent,
-    read_context_sources,
-    _canonicalize_candidates,
-    _feature_collection,
-    _physical_memberships,
-    _derived_identity,
-    _assign_derived_memberships,
-    _normalize_green_resolutions,
-    _read_green_resolutions,
-    select_reviewed_surface_inputs,
-    _validate_raw_sources,
-    _validate_shade_sources,
-    _validate_unique_source_roles,
-    _acquire_canonical_feature_groups,
-    validate_canonical_candidates,
+    build_surface_candidates,
 )
 from .canonical_road_pbf import collect_road_sources
 from .canonical_roads import (
@@ -344,6 +322,7 @@ def load_surface_documents(
     green_exclusions=None,
     owner_fact_transfers=None,
     reviewed_sources_directory=None,
+    green_resolutions_path=None,
 ):
     """Reuse staged admin/surface/green docs or build them from the pinned PBF."""
     if staged_surface_directory is not None:
@@ -355,57 +334,27 @@ def load_surface_documents(
 
     if pbf_path is None or expected_sha256 is None:
         raise ValueError('Surface stage requires staged directory or pinned PBF inputs')
-    if green_exclusions is None and owner_fact_transfers is None:
-        green_exclusions, owner_fact_transfers = _read_green_resolutions(
-            DEFAULT_GREEN_RESOLUTIONS
-        )
-    reviewed_sources_directory = (
+    source_directory = Path(
         reviewed_sources_directory or DEFAULT_REVIEWED_SOURCES
     )
-    context_path = context_path or DEFAULT_CONTEXT_SOURCES
-    raw_sources = collect_pbf_sources(pbf_path)
-    context_sources = read_context_sources(context_path)
-    coverage_extent = pbf_coverage_extent(pbf_path)
-    (
-        sources,
-        context_sources,
-        selection_report,
-        reviewed,
-    ) = select_reviewed_surface_inputs(
-        raw_sources,
-        context_sources,
-        reviewed_sources_directory,
-    )
-    stage_report = {}
-    candidates = build_canonical_candidates(
-        sources,
-        coverage_extent,
-        context_sources=context_sources,
-        shade_sources=[],
-        source_extent=coverage_extent,
-        administrative_annotations=reviewed['administrativeAnnotations'],
-        green_exclusions=green_exclusions,
-        owner_fact_transfers=owner_fact_transfers,
-        report=stage_report,
-        validate_geometry=False,
-    )
-    source_report = make_source_report(
-        sources,
-        context_sources=context_sources,
-        coverage_extent=coverage_extent,
-        source_selection=selection_report,
-        reviewed_source_files=reviewed['reviewedSourceFiles'],
-        retirements=reviewed['retirements'],
+    surface_stage = build_surface_candidates(
+        pbf_path,
+        reviewed_sources_directory=source_directory,
+        context_path=context_path,
+        expected_pbf_sha256=expected_sha256,
+        expected_pbf_replication_timestamp=(
+            remaining_domains.PINNED_OSM_TIMESTAMP
+        ),
+        resolutions_path=green_resolutions_path,
         green_exclusions=green_exclusions,
         owner_fact_transfers=owner_fact_transfers,
     )
-    source_report.update(stage_report)
     documents = {
-        'administrative.geojson': candidates['administrative'],
-        'surface.geojson': candidates['surface'],
-        'green-areas.geojson': candidates['green-areas'],
+        'administrative.geojson': surface_stage['candidates']['administrative'],
+        'surface.geojson': surface_stage['candidates']['surface'],
+        'green-areas.geojson': surface_stage['candidates']['green-areas'],
     }
-    return documents, source_report, {}
+    return documents, surface_stage['report'], {}
 
 
 def load_remaining_documents(
@@ -424,6 +373,26 @@ def load_remaining_documents(
         )
         return documents, producer_report, input_hashes, None
 
+    prior_document, prior_transit_report = _load_prior_transit_document(
+        prior_transit_document
+    )
+    return _normalize_remaining_sources(
+        pbf_path,
+        expected_sha256,
+        reviewed_sources_directory,
+        prior_document,
+        prior_transit_report,
+    )
+
+
+def _normalize_remaining_sources(
+    pbf_path,
+    expected_sha256,
+    reviewed_sources_directory,
+    prior_document,
+    prior_transit_report,
+):
+    """Normalize committed remaining inputs and retain prior transit IDs."""
     if pbf_path is None or expected_sha256 is None:
         raise ValueError(
             'Remaining stage requires a staged directory or pinned PBF inputs'
@@ -439,10 +408,6 @@ def load_remaining_documents(
         source_name: source_directory / filename
         for source_name, filename in REMAINING_PROVENANCE_FILES.items()
     }
-    prior_document, prior_transit_report = _load_prior_transit_document(
-        prior_transit_document
-    )
-
     with tempfile.TemporaryDirectory(prefix='cg-map-remaining-stage-') as temporary_directory:
         output_directory = Path(temporary_directory) / 'normalized'
         normalization_result = remaining_domains.load_sources_and_normalize(
@@ -525,6 +490,7 @@ def _load_prior_roads_mappings(prior_roads_document):
 
 
 def _load_prior_transit_document(prior_transit_document):
+    """Read an optional prior transit document and record its provenance."""
     if prior_transit_document is None:
         return None, None
     if isinstance(prior_transit_document, dict):
@@ -994,6 +960,8 @@ def _load_reviewed_sources(sources_directory):
         'municipalities.geojson', 'contours.geojson', 'summits.geojson',
         'canyon-rims.geojson', 'bridges.geojson', 'railways.geojson',
         'transport-stops.geojson', 'transit-routes.json', 'transit-network.json',
+        'green-resolutions.json', 'context-countries.geojson',
+        'turn-restrictions.json',
     ]
     sources = {}
     source_hashes = {}
@@ -1100,6 +1068,7 @@ def load_candidate_inputs(
     staged_remaining_directory,
     green_exclusions,
     owner_fact_transfers,
+    green_resolutions_path,
     prior_roads_document,
     prior_transit_document,
     reviewed_restriction_ids,
@@ -1128,6 +1097,7 @@ def load_candidate_inputs(
         green_exclusions=green_exclusions_data,
         owner_fact_transfers=owner_transfers_data,
         reviewed_sources_directory=reviewed_sources_directory,
+        green_resolutions_path=green_resolutions_path,
     )
     producer_reports['surfaces'] = surface_report
     staged_input_hashes['surfaces'] = surface_hashes
@@ -1259,6 +1229,7 @@ def run_stage(
     staged_roads_directory=None,
     green_exclusions=None,
     owner_fact_transfers=None,
+    green_resolutions_path=None,
     explicit_address_bindings_path=None,
     prior_roads_document=None,
     prior_transit_document=None,
@@ -1303,6 +1274,7 @@ def run_stage(
             staged_remaining_directory=staged_remaining_directory,
             green_exclusions=green_exclusions,
             owner_fact_transfers=owner_fact_transfers,
+            green_resolutions_path=green_resolutions_path,
             prior_roads_document=prior_roads_document,
             prior_transit_document=prior_transit_document,
             reviewed_restriction_ids=reviewed_restriction_ids,

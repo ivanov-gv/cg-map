@@ -1,4 +1,6 @@
 {
+  "pbfSha256": "70de54274bad52be8452852995f34280b5cbf37f2bbb207dcf56cb90410a3a5b",
+  "pbfReplicationTimestamp": "2026-11-20T21:21:21Z",
   "greenExclusions": [
     {
       "entityId": "way/28139599",
@@ -7,10 +9,7 @@
       "resolution": "Lead re-review excludes this same-ID green-area copy and transfers only raw PBF facts represented by the same-ID building owner's v6 schema; unmodeled facts, including sport, are not imported.",
       "decidedBy": "lead re-review",
       "decidedOn": "2026-12-04",
-      "issue": "#711",
-      "rule": "Transfer only raw PBF facts represented by the same-ID building owner's v6 schema; unmodeled facts, including sport, are not imported.",
-      "pbfReplicationTimestamp": "2026-11-20T21:21:21Z",
-      "pbfSha256": "70de54274bad52be8452852995f34280b5cbf37f2bbb207dcf56cb90410a3a5b"
+      "issue": "#711"
     },
     {
       "entityId": "way/28160061",
@@ -19,10 +18,7 @@
       "resolution": "Lead re-review excludes this same-ID green-area copy and transfers only raw PBF facts represented by the same-ID building owner's v6 schema; unmodeled facts, including sport, are not imported.",
       "decidedBy": "lead re-review",
       "decidedOn": "2026-12-04",
-      "issue": "#711",
-      "rule": "Transfer only raw PBF facts represented by the same-ID building owner's v6 schema; unmodeled facts, including sport, are not imported.",
-      "pbfReplicationTimestamp": "2026-11-20T21:21:21Z",
-      "pbfSha256": "70de54274bad52be8452852995f34280b5cbf37f2bbb207dcf56cb90410a3a5b"
+      "issue": "#711"
     },
     {
       "entityId": "way/28666010",
@@ -31,10 +27,7 @@
       "resolution": "Lead re-review excludes this same-ID green-area copy and transfers only raw PBF facts represented by the same-ID building owner's v6 schema; unmodeled facts, including sport, are not imported.",
       "decidedBy": "lead re-review",
       "decidedOn": "2026-12-04",
-      "issue": "#711",
-      "rule": "Transfer only raw PBF facts represented by the same-ID building owner's v6 schema; unmodeled facts, including sport, are not imported.",
-      "pbfReplicationTimestamp": "2026-11-20T21:21:21Z",
-      "pbfSha256": "70de54274bad52be8452852995f34280b5cbf37f2bbb207dcf56cb90410a3a5b"
+      "issue": "#711"
     },
     {
       "entityId": "way/383768698",
@@ -43,10 +36,7 @@
       "resolution": "Lead re-review excludes this same-ID green-area copy and transfers only raw PBF facts represented by the same-ID building owner's v6 schema; unmodeled facts, including sport, are not imported.",
       "decidedBy": "lead re-review",
       "decidedOn": "2026-12-04",
-      "issue": "#711",
-      "rule": "Transfer only raw PBF facts represented by the same-ID building owner's v6 schema; unmodeled facts, including sport, are not imported.",
-      "pbfReplicationTimestamp": "2026-11-20T21:21:21Z",
-      "pbfSha256": "70de54274bad52be8452852995f34280b5cbf37f2bbb207dcf56cb90410a3a5b"
+      "issue": "#711"
     },
     {
       "entityId": "way/570769018",
@@ -55,10 +45,7 @@
       "resolution": "Lead re-review excludes this same-ID green-area copy and transfers only raw PBF facts represented by the same-ID building owner's v6 schema; unmodeled facts, including sport, are not imported.",
       "decidedBy": "lead re-review",
       "decidedOn": "2026-12-04",
-      "issue": "#711",
-      "rule": "Transfer only raw PBF facts represented by the same-ID building owner's v6 schema; unmodeled facts, including sport, are not imported.",
-      "pbfReplicationTimestamp": "2026-11-20T21:21:21Z",
-      "pbfSha256": "70de54274bad52be8452852995f34280b5cbf37f2bbb207dcf56cb90410a3a5b"
+      "issue": "#711"
     },
     {
       "entityId": "way/727888224",
@@ -67,10 +54,7 @@
       "resolution": "Lead re-review excludes this same-ID green-area copy and transfers only raw PBF facts represented by the same-ID building owner's v6 schema; unmodeled facts, including sport, are not imported.",
       "decidedBy": "lead re-review",
       "decidedOn": "2026-12-04",
-      "issue": "#711",
-      "rule": "Transfer only raw PBF facts represented by the same-ID building owner's v6 schema; unmodeled facts, including sport, are not imported.",
-      "pbfReplicationTimestamp": "2026-11-20T21:21:21Z",
-      "pbfSha256": "70de54274bad52be8452852995f34280b5cbf37f2bbb207dcf56cb90410a3a5b"
+      "issue": "#711"
     }
   ],
   "ownerFactTransfers": {

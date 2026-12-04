@@ -2,11 +2,11 @@
 
 import uuid
 
-STREET_ID_NAMESPACE = uuid.UUID('d8f4d7d2-6db4-4e56-9ed4-59b5d3d4f5a1')
+LOCAL_ID_NAMESPACE = uuid.UUID('d8f4d7d2-6db4-4e56-9ed4-59b5d3d4f5a1')
 
 
 def _local_entity_id(canonical_key):
-    return f'local:{uuid.uuid5(STREET_ID_NAMESPACE, canonical_key)}'
+    return f'local:{uuid.uuid5(LOCAL_ID_NAMESPACE, canonical_key)}'
 
 
 def deterministic_local_entity_id(source_entity_ids, identity_type):

@@ -88,20 +88,9 @@ the canonical compilers remain opt-in and do not migrate or replace the publishe
 
 ### Producing a canonical candidate
 
-`tools/stage-canonical-candidate.py` assembles the exact 13 canonical documents from validated producer-stage
-directories and builds omitted stages from committed sources and the pinned PBF. It writes only when shared validation
-passes and every producer, address-binding, road-inventory and remaining-domain blocker is clear. When the remaining
-stage is omitted, it normalizes the eight remaining source files and recovers missing stop and route facts from the
-verified PBF. Initial transit line, direction and variant IDs are deterministic from their source memberships; an
-optional prior canonical transit document reuses IDs for matching memberships. A PBF road build also requires the
-reviewed restriction inventory (all 286 IDs for the pinned PBF). If `--staged-surface-directory` is omitted, the surface
-fallback uses the same reviewed entity selection and context as `canonical_import.stage_pbf()`, plus the committed
-`sources/green-resolutions.json` decisions. The CLI defaults to the pinned PBF path and checksum, that resolution
-ledger, and `sources/turn-restrictions.json`; it derives restriction IDs from that source's `restrictions[].entityId`
-records. The `stage-canonical` Make target requires an explicit `OUTPUT` directory under the system temp directory and
-never adopts sources or rebuilds the archive. See the
-[canonical candidate staging procedure](../docs/runbooks/data.md#canonical-candidate-staging) for the command, output
-and report semantics.
+`tools/stage-canonical-candidate.py` builds a separate candidate without adopting sources or replacing the reviewed
+archive; see the [canonical candidate staging procedure](../docs/runbooks/data.md#canonical-candidate-staging) for its
+inputs, behavior and report semantics.
 
 The required `sources/source-corrections.json` ledger applies reviewed raw-tag values only when source ID, version, and
 raw value match exactly; stale entries block staging, and reports retain both values.

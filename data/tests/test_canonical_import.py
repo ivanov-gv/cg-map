@@ -709,6 +709,33 @@ class CanonicalImportTest(unittest.TestCase):
                 SOURCES, [green_exclusion], stale_value_transfers
             )
 
+    def test_green_resolution_root_binding_must_match_stage_pbf_inputs(self):
+        expected_sha256 = 'a' * 64
+        expected_timestamp = '2026-11-20T21:21:21Z'
+        green_exclusions = []
+        owner_fact_transfers = {}
+        with self.assertRaisesRegex(ValueError, 'SHA-256 mismatch'):
+            _normalize_green_resolutions(
+                SOURCES,
+                green_exclusions,
+                owner_fact_transfers,
+                expected_pbf_sha256=expected_sha256,
+                expected_pbf_replication_timestamp=expected_timestamp,
+                resolution_pbf_sha256='b' * 64,
+                resolution_pbf_replication_timestamp=expected_timestamp,
+            )
+
+        with self.assertRaisesRegex(ValueError, 'timestamp mismatch'):
+            _normalize_green_resolutions(
+                SOURCES,
+                green_exclusions,
+                owner_fact_transfers,
+                expected_pbf_sha256=expected_sha256,
+                expected_pbf_replication_timestamp=expected_timestamp,
+                resolution_pbf_sha256=expected_sha256,
+                resolution_pbf_replication_timestamp='2026-11-19T00:00:00Z',
+            )
+
     def test_reviewed_source_selection_requires_exact_identity_versions(self):
         """Only reviewed IDs at their recorded versions reach acquisition."""
         from data.tools.osm_extract.canonical_import import (

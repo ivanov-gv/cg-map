@@ -85,15 +85,17 @@ attribution.
 
 `data/tools/stage-canonical-candidate.py` builds a separate 13-file candidate from prepared producer stages, committed
 sources and the pinned PBF. When `--staged-surface-directory` is omitted, its surface fallback applies the same
-reviewed-source selection and context as `canonical_import.stage_pbf()`, plus the committed
-`data/sources/green-resolutions.json` decisions. When `--staged-remaining-directory` is omitted, it normalizes the eight
-remaining source files and their provenance sidecars, recovering missing stops and route relations from the verified
-PBF. Transit lines, directions and variants receive deterministic local IDs from source memberships; an optional
-`--prior-transit-document` reuses IDs for matching memberships and reports added or removed membership sets. It never
-derives IDs from names, ordering or coordinates. The CLI defaults the PBF path and checksum to the pinned values, and
-reads restriction IDs from the committed `data/sources/turn-restrictions.json`. It does not promote or replace
-`data/sources`, rebuild the reviewed archive, or change the default data build. Run it from the repository root with the
-pinned Data Python environment and an explicit new empty output directory under the system temp directory:
+reviewed-source selection and context as `canonical_import.stage_pbf()`, plus the reviewed
+`data/sources/green-resolutions.json` decisions, whose single root binding to the PBF SHA-256 and replication timestamp
+is checked against the stage inputs. Both the context collection and resolution ledger come from the selected reviewed
+sources directory. When `--staged-remaining-directory` is omitted, it normalizes the eight remaining source files and
+their provenance sidecars, recovering missing stops and route relations from the verified PBF. Transit lines, directions
+and variants receive deterministic local IDs from source memberships; an optional `--prior-transit-document` reuses IDs
+for matching memberships and reports added or removed membership sets. It never derives IDs from names, ordering or
+coordinates. The CLI defaults the PBF path and checksum to the pinned values, and reads restriction IDs from the
+committed `data/sources/turn-restrictions.json`. It does not promote or replace `data/sources`, rebuild the reviewed
+archive, or change the default data build. Run it from the repository root with the pinned Data Python environment and
+an explicit new empty output directory under the system temp directory:
 
 ```sh
 PATH=$HOME/.cache/cg-map/venv/bin:$PATH make -C data stage-canonical \

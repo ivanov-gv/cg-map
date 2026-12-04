@@ -669,6 +669,40 @@ class TestRemainingDomainNormalization(unittest.TestCase):
             for record in local_records:
                 self.assertTrue(record['sourceMemberships'])
 
+    def test_incomplete_explicit_allocations_block_transit_document(self):
+        result = normalize_remaining_domains(
+            self.sources,
+            identity_allocations={},
+            osm_source=self.osm_source,
+        )
+
+        self.assertNotIn('transit-routes.json', result['documents'])
+        self.assertIn('transit-routes.json', result['report']['missingDocuments'])
+        self.assertTrue(result['report']['unresolved']['identityAllocations'])
+        self.assertFalse(result['report']['complete'])
+
+    def test_prior_identity_conflict_with_explicit_allocation_blocks_transit(self):
+        prior_routes = self.normalize_without_explicit_ids()['documents'][
+            'transit-routes.json'
+        ]
+        result = normalize_remaining_domains(
+            self.sources,
+            identity_allocations=self.allocations,
+            osm_source=self.osm_source,
+            prior_transit_document=prior_routes,
+        )
+        allocation_conflicts = result['report']['unresolved'][
+            'identityAllocations'
+        ]
+
+        self.assertNotIn('transit-routes.json', result['documents'])
+        self.assertTrue(any(
+            conflict['reason']
+            == 'explicit identity allocation conflicts with prior membership identity'
+            for conflict in allocation_conflicts
+        ))
+        self.assertFalse(result['report']['complete'])
+
     def test_local_transit_ids_are_reproducible_across_runs(self):
         first_routes = self.normalize_without_explicit_ids()['documents'][
             'transit-routes.json'

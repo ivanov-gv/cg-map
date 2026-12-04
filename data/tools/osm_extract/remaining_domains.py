@@ -813,12 +813,7 @@ def _validate_allocations(allocations, plans):
             raise ValueError(f'identity allocation has unknown {record_type} keys: {sorted(extra_keys)}')
         checked[record_type] = {}
         for key, entity_id in supplied.items():
-            is_local_identity = (
-                isinstance(entity_id, str)
-                and entity_id.startswith(('local:', 'cg-map-id:'))
-                and entity_id.partition(':')[2]
-            )
-            if not is_local_identity:
+            if not _is_local_identity(entity_id):
                 raise ValueError(f'identity allocation for {key} needs an explicit local ID')
             if entity_id in seen_ids:
                 raise ValueError(f'duplicate identity allocation: {entity_id}')
@@ -827,11 +822,21 @@ def _validate_allocations(allocations, plans):
     return checked
 
 
+def _is_local_identity(entity_id):
+    """Return whether an identity uses one of the explicit local namespaces."""
+    return (
+        isinstance(entity_id, str)
+        and entity_id.startswith(('local:', 'cg-map-id:'))
+        and bool(entity_id.partition(':')[2])
+    )
+
+
 def _source_membership_key(source_entity_ids):
     return tuple(sorted(set(source_entity_ids)))
 
 
 def _prior_transit_allocations(prior_transit_document):
+    """Index prior local transit IDs by record type and exact memberships."""
     if prior_transit_document is None:
         return {}
     if (
@@ -854,12 +859,7 @@ def _prior_transit_allocations(prior_transit_document):
                     f'prior canonical transit {record_type} contain an invalid record'
                 )
             entity_id = record.get('entityId')
-            is_local_identity = (
-                isinstance(entity_id, str)
-                and entity_id.startswith(('local:', 'cg-map-id:'))
-                and entity_id.partition(':')[2]
-            )
-            if not is_local_identity:
+            if not _is_local_identity(entity_id):
                 continue
             memberships = record.get('sourceMemberships')
             if not isinstance(memberships, list) or not memberships:
@@ -895,6 +895,7 @@ def _prior_transit_allocations(prior_transit_document):
 
 
 def _deterministic_identity_allocations(plans, prior_allocations):
+    """Assign prior or deterministic local IDs to source-backed records."""
     allocations = {record_type: {} for record_type in plans}
     for record_type in ('lines', 'directions', 'variants'):
         for entry in plans[record_type]:
@@ -902,22 +903,24 @@ def _deterministic_identity_allocations(plans, prior_allocations):
             if not source_entity_ids:
                 continue
             membership_key = _source_membership_key(source_entity_ids)
-            prior_entity_id = prior_allocations.get(
+            entity_id = prior_allocations.get(
                 (record_type, membership_key)
             )
-            if prior_entity_id is None:
-                prior_entity_id = deterministic_local_entity_id(
+            if entity_id is None:
+                entity_id = deterministic_local_entity_id(
                     source_entity_ids,
                     record_type[:-1],
                 )
-            allocations[record_type][entry['key']] = prior_entity_id
+            allocations[record_type][entry['key']] = entity_id
     return allocations
 
 
 def _reuse_prior_allocations(allocations, plans, prior_allocations):
+    """Reuse matching prior IDs and report conflicts with explicit IDs."""
     if not isinstance(allocations, dict):
-        return allocations
+        return allocations, []
     reused_allocations = copy.deepcopy(allocations)
+    conflicts = []
     for record_type in ('lines', 'directions', 'variants'):
         for entry in plans[record_type]:
             source_entity_ids = entry.get('sourceEntityIds', [])
@@ -927,13 +930,27 @@ def _reuse_prior_allocations(allocations, plans, prior_allocations):
             )
             if prior_entity_id is None:
                 continue
-            reused_allocations.setdefault(record_type, {})[
-                entry['key']
-            ] = prior_entity_id
-    return reused_allocations
+            supplied = reused_allocations.setdefault(record_type, {})
+            explicit_entity_id = supplied.get(entry['key'])
+            if explicit_entity_id is None:
+                supplied[entry['key']] = prior_entity_id
+            elif explicit_entity_id != prior_entity_id:
+                conflicts.append({
+                    'recordType': record_type[:-1],
+                    'key': entry['key'],
+                    'entityId': explicit_entity_id,
+                    'priorEntityId': prior_entity_id,
+                    'sourceEntityIds': list(membership_key),
+                    'reason': (
+                        'explicit identity allocation conflicts with prior '
+                        'membership identity'
+                    ),
+                })
+    return reused_allocations, conflicts
 
 
 def _identity_membership_changes(plans, allocations, prior_allocations):
+    """Describe source-membership identities added to or removed from transit."""
     current_memberships = set()
     added_memberships = []
     for record_type in ('lines', 'directions', 'variants'):
@@ -1438,6 +1455,7 @@ def _normalize_transit(
 ):
     plans, plan_errors = _planned_allocations(sources, osm_source)
     prior_allocations = _prior_transit_allocations(prior_transit_document)
+    allocation_conflicts = []
     if plan_errors:
         report['identityAllocationPlan'] = plans
         report['unresolved']['sourceMappings'].extend(plan_errors)
@@ -1448,7 +1466,7 @@ def _normalize_transit(
             prior_allocations,
         )
     else:
-        resolved_allocations = _reuse_prior_allocations(
+        resolved_allocations, allocation_conflicts = _reuse_prior_allocations(
             allocations,
             plans,
             prior_allocations,
@@ -1461,6 +1479,11 @@ def _normalize_transit(
             prior_allocations,
         )
     _record_identity_plan(plans, checked_allocations, report)
+    if allocation_conflicts:
+        report['unresolved']['identityAllocations'].extend(
+            allocation_conflicts
+        )
+        return None
     missing_allocations = _missing_allocation_entries(plans, checked_allocations)
     if missing_allocations:
         report['unresolved']['identityAllocations'].extend(missing_allocations)

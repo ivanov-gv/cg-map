@@ -13,10 +13,6 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from data.tools.build_transit_routes import DEFAULT_PBF
-from data.tools.osm_extract.canonical_import import (
-    DEFAULT_GREEN_RESOLUTIONS,
-    _read_green_resolutions,
-)
 from data.tools.osm_extract.canonical_stage import (
     PINNED_PBF_SHA256,
     run_stage,
@@ -41,7 +37,6 @@ def parse_args():
     parser.add_argument('--staged-roads-directory')
     parser.add_argument(
         '--green-resolutions',
-        default=str(DEFAULT_GREEN_RESOLUTIONS),
     )
     parser.add_argument('--explicit-address-bindings')
     parser.add_argument('--prior-roads-document')
@@ -66,6 +61,7 @@ def load_json_file(path):
 
 
 def load_reviewed_restriction_ids(path):
+    """Load reviewed restriction IDs from a ledger or restriction inventory."""
     if path is None:
         return None
     payload = load_json_file(path)
@@ -100,9 +96,6 @@ def main():
         detail_bbox = None
         if args.detail_bbox:
             detail_bbox = [float(part) for part in args.detail_bbox.split(',')]
-        green_exclusions, owner_fact_transfers = _read_green_resolutions(
-            args.green_resolutions
-        )
         written, report = run_stage(
             output_directory=args.output_directory,
             pbf_path=args.pbf_path,
@@ -113,8 +106,7 @@ def main():
             staged_entity_directory=args.staged_entity_directory,
             staged_remaining_directory=args.staged_remaining_directory,
             staged_roads_directory=args.staged_roads_directory,
-            green_exclusions=green_exclusions,
-            owner_fact_transfers=owner_fact_transfers,
+            green_resolutions_path=args.green_resolutions,
             explicit_address_bindings_path=args.explicit_address_bindings,
             prior_roads_document=args.prior_roads_document,
             prior_transit_document=args.prior_transit_document,
