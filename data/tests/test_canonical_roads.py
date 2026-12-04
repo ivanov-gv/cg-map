@@ -128,17 +128,19 @@ def _scope_polygon(minimum_x, minimum_y, maximum_x, maximum_y):
     }
 
 
-def _settlement_scope_document(shared_boundary=4.0):
+def _settlement_scope_document(
+    shared_boundary=4.0, left_place='city', right_place='town'
+):
     return {
         'type': 'FeatureCollection',
         'features': [
             _settlement_scope_feature(
                 'node/300', 'settlement',
-                _scope_polygon(0, 6, shared_boundary, 8), 'city',
+                _scope_polygon(0, 6, shared_boundary, 8), left_place,
             ),
             _settlement_scope_feature(
                 'node/301', 'settlement',
-                _scope_polygon(shared_boundary, 6, 10, 8), 'town',
+                _scope_polygon(shared_boundary, 6, 10, 8), right_place,
             ),
             _settlement_scope_feature(
                 'relation/302', 'settlement',
@@ -192,6 +194,15 @@ def _settlement_scope_road_sources(sources):
     return selected_sources
 
 
+def _single_cross_settlement_road_sources(sources):
+    road_sources = _settlement_scope_road_sources(sources)
+    road_sources['roads'] = [
+        road for road in road_sources['roads']
+        if road['identity']['entityId'] == 'way/102'
+    ]
+    return road_sources
+
+
 class CanonicalRoadsTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -207,6 +218,10 @@ class CanonicalRoadsTest(unittest.TestCase):
             reviewed_restriction_ids=REVIEWED_RESTRICTION_IDS,
             detail_bbox=DETAIL_BOUNDS,
         )
+        cls.empty_scope_index = build_settlement_scope_index({
+            'type': 'FeatureCollection',
+            'features': [],
+        })
 
     @classmethod
     def tearDownClass(cls):
@@ -230,7 +245,11 @@ class CanonicalRoadsTest(unittest.TestCase):
             street_identity_assignments=assignments,
             settlement_scope_index=scope_index,
         )
-        road_report = make_road_source_report(road_sources, inventory)
+        road_report = make_road_source_report(
+            road_sources,
+            inventory,
+            settlement_scope_index=scope_index,
+        )
         features_by_id = {
             feature['properties']['entityId']: feature
             for feature in collection['features']
@@ -259,7 +278,7 @@ class CanonicalRoadsTest(unittest.TestCase):
                 for member in main_streets['node/301']['properties']['sourceMemberships']
                 if member['sourceEntityId'].startswith('way/')
             },
-            {'way/102', 'way/104'},
+            {'way/104'},
         )
         self.assertNotEqual(
             main_streets['node/300']['properties']['entityId'],
@@ -267,7 +286,7 @@ class CanonicalRoadsTest(unittest.TestCase):
         )
         self.assertEqual(
             features_by_id['way/102']['properties']['streetEntityId'],
-            main_streets['node/301']['properties']['entityId'],
+            main_streets['node/300']['properties']['entityId'],
         )
 
         remote_street = next(
@@ -296,6 +315,7 @@ class CanonicalRoadsTest(unittest.TestCase):
         self.assertEqual(counts['unscopedStreets'], 1)
         self.assertEqual(counts['waysInSeveralScopes'], 1)
         self.assertEqual(counts['scopeTies'], 0)
+        self.assertEqual(counts['waysResolvedByRank'], 1)
 
         approved_mappings = approved_street_mappings_from_roads(collection)
         reused_collection = normalize_roads(
@@ -305,20 +325,154 @@ class CanonicalRoadsTest(unittest.TestCase):
         )
         self.assertEqual(reused_collection, collection)
 
-    def test_equal_cross_settlement_shares_are_reported_as_blockers(self):
-        road_sources = _settlement_scope_road_sources(self.sources)
-        road_sources['roads'] = [
-            road for road in road_sources['roads']
-            if road['identity']['entityId'] == 'way/102'
+    def test_nested_hamlet_is_scoped_by_its_village(self):
+        road_sources = _single_cross_settlement_road_sources(self.sources)
+        settlement_document = {
+            'type': 'FeatureCollection',
+            'features': [
+                _settlement_scope_feature(
+                    'node/320', 'settlement',
+                    _scope_polygon(0, 6, 10, 8), 'village',
+                ),
+                _settlement_scope_feature(
+                    'node/321', 'settlement',
+                    _scope_polygon(3, 6.5, 7, 7.5), 'hamlet',
+                ),
+            ],
+        }
+        scope_index = build_settlement_scope_index(settlement_document)
+        assignments = allocate_initial_street_identities(
+            road_sources, settlement_scope_index=scope_index
+        )
+
+        collection = normalize_roads(
+            road_sources,
+            street_identity_assignments=assignments,
+            settlement_scope_index=scope_index,
+        )
+        inventory = inspect_road_inventory(
+            road_sources,
+            street_identity_assignments=assignments,
+            settlement_scope_index=scope_index,
+        )
+        scoped_streets = [
+            feature for feature in collection['features']
+            if feature['properties'].get('kind') == 'street'
         ]
+
+        self.assertEqual(
+            [feature['properties']['settlementEntityId'] for feature in scoped_streets],
+            ['node/320'],
+        )
+        self.assertEqual(
+            next(
+                feature['properties']['streetEntityId']
+                for feature in collection['features']
+                if feature['properties']['entityId'] == 'way/102'
+            ),
+            scoped_streets[0]['properties']['entityId'],
+        )
+        self.assertEqual(inventory['counts']['waysInSeveralScopes'], 1)
+        self.assertEqual(inventory['counts']['waysResolvedByRank'], 1)
+        self.assertEqual(inventory['counts']['scopeTies'], 0)
+
+    def test_stand_alone_hamlet_scopes_its_own_street(self):
+        road_sources = _single_cross_settlement_road_sources(self.sources)
+        settlement_document = {
+            'type': 'FeatureCollection',
+            'features': [
+                _settlement_scope_feature(
+                    'node/322', 'settlement',
+                    _scope_polygon(0, 6, 10, 8), 'hamlet',
+                ),
+            ],
+        }
+        scope_index = build_settlement_scope_index(settlement_document)
+        assignments = allocate_initial_street_identities(
+            road_sources, settlement_scope_index=scope_index
+        )
+
+        collection = normalize_roads(
+            road_sources,
+            street_identity_assignments=assignments,
+            settlement_scope_index=scope_index,
+        )
+        inventory = inspect_road_inventory(
+            road_sources,
+            street_identity_assignments=assignments,
+            settlement_scope_index=scope_index,
+        )
+        street = next(
+            feature for feature in collection['features']
+            if feature['properties'].get('kind') == 'street'
+        )
+
+        self.assertEqual(street['properties']['settlementEntityId'], 'node/322')
+        self.assertEqual(inventory['counts']['waysResolvedByRank'], 0)
+        self.assertEqual(inventory['counts']['scopeTies'], 0)
+
+    def test_equal_rank_villages_keep_both_groups_and_choose_longer_share(self):
+        road_sources = _single_cross_settlement_road_sources(self.sources)
         scope_index = build_settlement_scope_index(
-            _settlement_scope_document(shared_boundary=5.0)
+            _settlement_scope_document(
+                left_place='village', right_place='village'
+            )
+        )
+        assignments = allocate_initial_street_identities(
+            road_sources, settlement_scope_index=scope_index
+        )
+
+        collection = normalize_roads(
+            road_sources,
+            street_identity_assignments=assignments,
+            settlement_scope_index=scope_index,
+        )
+        inventory = inspect_road_inventory(
+            road_sources,
+            street_identity_assignments=assignments,
+            settlement_scope_index=scope_index,
+        )
+        streets_by_settlement = {
+            feature['properties']['settlementEntityId']: feature
+            for feature in collection['features']
+            if feature['properties'].get('kind') == 'street'
+        }
+        road = next(
+            feature for feature in collection['features']
+            if feature['properties']['entityId'] == 'way/102'
+        )
+
+        self.assertEqual(set(streets_by_settlement), {'node/300', 'node/301'})
+        for street in streets_by_settlement.values():
+            way_members = {
+                member['sourceEntityId']
+                for member in street['properties']['sourceMemberships']
+                if member['sourceEntityId'].startswith('way/')
+            }
+            self.assertEqual(way_members, {'way/102'})
+        self.assertEqual(
+            road['properties']['streetEntityId'],
+            streets_by_settlement['node/301']['properties']['entityId'],
+        )
+        self.assertEqual(inventory['counts']['waysInSeveralScopes'], 1)
+        self.assertEqual(inventory['counts']['waysResolvedByRank'], 0)
+        self.assertEqual(inventory['counts']['scopeTies'], 0)
+
+    def test_equal_cross_settlement_shares_are_reported_as_blockers(self):
+        road_sources = _single_cross_settlement_road_sources(self.sources)
+        scope_index = build_settlement_scope_index(
+            _settlement_scope_document(
+                shared_boundary=5.0,
+                left_place='village',
+                right_place='village',
+            )
         )
 
         inventory = inspect_road_inventory(
             road_sources, settlement_scope_index=scope_index
         )
         self.assertEqual(inventory['counts']['scopeTies'], 1)
+        self.assertEqual(inventory['counts']['waysResolvedByRank'], 0)
         self.assertEqual(inventory['scopeTies'][0]['wayId'], 'way/102')
         self.assertEqual(
             inventory['scopeTies'][0]['settlementEntityIds'],
@@ -376,7 +530,9 @@ class CanonicalRoadsTest(unittest.TestCase):
         roads_by_id['way/100']['tags']['name:en'] = 'Main Street East'
         roads_by_id['way/101']['tags']['name:en'] = 'Main Street West'
 
-        inventory = inspect_road_inventory(road_sources)
+        inventory = inspect_road_inventory(
+            road_sources, settlement_scope_index=self.empty_scope_index
+        )
 
         self.assertFalse(inventory['isComplete'])
         self.assertEqual(
@@ -441,7 +597,9 @@ class CanonicalRoadsTest(unittest.TestCase):
             self.sources['out_of_scope_restrictions'][0]['reason'],
             'outside_reviewed_restriction_id_inventory',
         )
-        inventory = inspect_road_inventory(self.sources)
+        inventory = inspect_road_inventory(
+            self.sources, settlement_scope_index=self.empty_scope_index
+        )
         self.assertEqual(inventory['counts']['rawNamedSourceComponents'], 8)
         self.assertEqual(inventory['counts']['uniqueRawNameSets'], 8)
         self.assertEqual(inventory['counts']['rawAmbiguousSourceGroups'], 0)
@@ -453,7 +611,9 @@ class CanonicalRoadsTest(unittest.TestCase):
         self.assertIn(2, {
             node['id'] for node in self.sources['junction_nodes']
         })
-        source_report = make_road_source_report(self.sources)
+        source_report = make_road_source_report(
+            self.sources, settlement_scope_index=self.empty_scope_index
+        )
         roads_in_report = source_report['sources']['roads']
         self.assertEqual(roads_in_report[0]['tags']['name'], 'Main Street')
         self.assertTrue(roads_in_report[0]['nodeIds'])
@@ -488,6 +648,14 @@ class CanonicalRoadsTest(unittest.TestCase):
 
         self.assertIn(26, junction_node_ids)
         self.assertIn(30, junction_node_ids)
+
+    def test_empty_scope_index_keeps_named_streets_unscoped(self):
+        inventory = inspect_road_inventory(
+            self.sources, settlement_scope_index=self.empty_scope_index
+        )
+
+        self.assertEqual(inventory['counts']['scopedStreets'], 0)
+        self.assertGreater(inventory['counts']['unscopedStreets'], 0)
 
     def test_collector_rejects_a_pbf_outside_the_pinned_digest(self):
         with self.assertRaisesRegex(ValueError, 'SHA-256'):
@@ -532,6 +700,7 @@ class CanonicalRoadsTest(unittest.TestCase):
             street_identity_assignments=(
                 _street_identity_assignments(self.sources)
             ),
+            settlement_scope_index=self.empty_scope_index,
         )
         feature_ids = {
             feature['properties']['entityId']
@@ -565,6 +734,7 @@ class CanonicalRoadsTest(unittest.TestCase):
                 street_identity_assignments=(
                     _street_identity_assignments(self.sources)
                 ),
+                settlement_scope_index=self.empty_scope_index,
             )
         self.assertEqual(
             error.exception.report['sourceProblems'],
@@ -580,7 +750,9 @@ class CanonicalRoadsTest(unittest.TestCase):
         east_walk_street_id = assignments[('way/111', 'way/113')]['entityId']
         raw_sources_before_normalization = copy.deepcopy(self.sources)
         collection = normalize_roads(
-            self.sources, street_identity_assignments=assignments
+            self.sources,
+            street_identity_assignments=assignments,
+            settlement_scope_index=self.empty_scope_index,
         )
         features_by_id = {}
         for feature in collection['features']:
@@ -801,7 +973,9 @@ class CanonicalRoadsTest(unittest.TestCase):
         )
 
     def test_disconnected_same_name_ways_share_a_group_without_connectors(self):
-        inventory = inspect_road_inventory(self.sources)
+        inventory = inspect_road_inventory(
+            self.sources, settlement_scope_index=self.empty_scope_index
+        )
 
         main_street = next(
             group for group in inventory['streetGroups']
@@ -814,7 +988,9 @@ class CanonicalRoadsTest(unittest.TestCase):
         self.assertEqual(main_street['entityId'], 'relation/500')
         self.assertEqual(inventory['ambiguousSourceGroups'], [])
         with self.assertRaises(RoadNormalizationError) as error:
-            normalize_roads(self.sources)
+            normalize_roads(
+                self.sources, settlement_scope_index=self.empty_scope_index
+            )
         self.assertIn(
             {'settlementEntityId': None, 'sourceWayIds': ['way/104']},
             error.exception.report['requiredStreetIdentities'],
@@ -828,12 +1004,16 @@ class CanonicalRoadsTest(unittest.TestCase):
         roundabout_street_id = assignments[('way/114',)]['entityId']
         north_street_id = assignments[('way/115', 'way/116')]['entityId']
         collection = normalize_roads(
-            self.sources, street_identity_assignments=assignments
+            self.sources,
+            street_identity_assignments=assignments,
+            settlement_scope_index=self.empty_scope_index,
         )
         reversed_sources = copy.deepcopy(self.sources)
         reversed_sources['roads'].reverse()
         reordered_collection = normalize_roads(
-            reversed_sources, street_identity_assignments=assignments
+            reversed_sources,
+            street_identity_assignments=assignments,
+            settlement_scope_index=self.empty_scope_index,
         )
         self.assertEqual(collection, reordered_collection)
         resolver = build_street_resolver(collection, self.sources)
@@ -890,6 +1070,7 @@ class CanonicalRoadsTest(unittest.TestCase):
             self.sources,
             street_identity_assignments=assignments,
             approved_street_mappings=[approved_mapping],
+            settlement_scope_index=self.empty_scope_index,
         )
         roads_by_id = {
             feature['properties']['entityId']: feature
@@ -917,6 +1098,7 @@ class CanonicalRoadsTest(unittest.TestCase):
                 self.sources,
                 street_identity_assignments=assignments,
                 approved_street_mappings=[wrong_membership],
+                settlement_scope_index=self.empty_scope_index,
             )
         conflicts = error.exception.report['identityConflicts']
         self.assertEqual(
@@ -934,7 +1116,9 @@ class CanonicalRoadsTest(unittest.TestCase):
             ValueError, 'street source memberships do not match'
         ):
             normalize_roads(
-                self.sources, street_identity_assignments=assignments
+                self.sources,
+                street_identity_assignments=assignments,
+                settlement_scope_index=self.empty_scope_index,
             )
 
     def test_street_identity_rejects_duplicate_source_memberships(self):
@@ -956,6 +1140,7 @@ class CanonicalRoadsTest(unittest.TestCase):
                     normalize_roads(
                         self.sources,
                         street_identity_assignments=assignments,
+                        settlement_scope_index=self.empty_scope_index,
                     )
 
     def test_approved_street_identity_uses_current_source_versions(self):
@@ -988,6 +1173,7 @@ class CanonicalRoadsTest(unittest.TestCase):
             updated_sources,
             street_identity_assignments=assignments,
             approved_street_mappings=[approved_mapping],
+            settlement_scope_index=self.empty_scope_index,
         )
         expected_identity = _street_identity(
             updated_sources, ['way/104']
@@ -1024,6 +1210,7 @@ class CanonicalRoadsTest(unittest.TestCase):
         split_report = inspect_road_inventory(
             split_sources,
             approved_street_mappings=[previously_joined],
+            settlement_scope_index=self.empty_scope_index,
         )
         split_conflict = next(
             conflict
@@ -1046,6 +1233,7 @@ class CanonicalRoadsTest(unittest.TestCase):
         merge_report = inspect_road_inventory(
             self.sources,
             approved_street_mappings=previously_separate,
+            settlement_scope_index=self.empty_scope_index,
         )
         merge_reasons = {
             conflict['reason']
@@ -1061,7 +1249,9 @@ class CanonicalRoadsTest(unittest.TestCase):
         invalid_sources['restrictions'][0]['toWays'] = [9999]
         invalid_sources_before_normalization = copy.deepcopy(invalid_sources)
 
-        inventory = inspect_road_inventory(invalid_sources)
+        inventory = inspect_road_inventory(
+            invalid_sources, settlement_scope_index=self.empty_scope_index
+        )
         self.assertEqual(
             inventory['unresolvedRestrictionReferences'][0]['missingWayIds'],
             [9999],
@@ -1072,6 +1262,7 @@ class CanonicalRoadsTest(unittest.TestCase):
                 street_identity_assignments=(
                     _street_identity_assignments(self.sources)
                 ),
+                settlement_scope_index=self.empty_scope_index,
             )
         self.assertIn(
             'unresolvedRestrictionReferences', error.exception.report
@@ -1087,7 +1278,9 @@ class CanonicalRoadsTest(unittest.TestCase):
         restriction['viaNodes'] = [3]
         invalid_sources_before_normalization = copy.deepcopy(invalid_sources)
 
-        inventory = inspect_road_inventory(invalid_sources)
+        inventory = inspect_road_inventory(
+            invalid_sources, settlement_scope_index=self.empty_scope_index
+        )
         self.assertEqual(
             inventory['impossibleRestrictionReferences'], [{
                 'entityId': 'relation/900',
@@ -1101,6 +1294,7 @@ class CanonicalRoadsTest(unittest.TestCase):
                 street_identity_assignments=(
                     _street_identity_assignments(self.sources)
                 ),
+                settlement_scope_index=self.empty_scope_index,
             )
         self.assertIn(
             'impossibleRestrictionReferences', error.exception.report
@@ -1122,6 +1316,7 @@ class CanonicalRoadsTest(unittest.TestCase):
                 street_identity_assignments=(
                     _street_identity_assignments(self.sources)
                 ),
+                settlement_scope_index=self.empty_scope_index,
             )
         self.assertEqual(invalid_sources, invalid_sources_before_normalization)
 
@@ -1141,6 +1336,7 @@ class CanonicalRoadsTest(unittest.TestCase):
                 street_identity_assignments=(
                     _street_identity_assignments(self.sources)
                 ),
+                settlement_scope_index=self.empty_scope_index,
             )
         self.assertEqual(error.exception.report['unemittedRoadGeometry'], ['way/107'])
         self.assertEqual(invalid_sources, invalid_sources_before_normalization)

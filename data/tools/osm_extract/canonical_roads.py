@@ -18,7 +18,12 @@ ROAD_TAGS = (
     'parking:lane:left', 'parking:lane:right', 'parking:lane:both',
     'junction', 'ref',
 )
-SETTLEMENT_PLACE_KINDS = frozenset({'city', 'town', 'village', 'hamlet'})
+SETTLEMENT_PLACE_RANKS = {
+    'city': 4,
+    'town': 3,
+    'village': 2,
+    'hamlet': 1,
+}
 
 
 class RoadNormalizationError(ValueError):
@@ -38,16 +43,21 @@ def build_settlement_scope_index(settlements_document):
     if not isinstance(features, list):
         raise ValueError('Canonical settlements document must contain features')
 
-    eligible_settlement_ids = set()
+    settlement_ranks_by_id = {}
     for feature in features:
         properties = feature.get('properties', {})
+        place = properties.get('place')
         if (
             properties.get('kind') == 'settlement'
-            and properties.get('place') in SETTLEMENT_PLACE_KINDS
+            and place in SETTLEMENT_PLACE_RANKS
         ):
             entity_id = properties.get('entityId')
             if isinstance(entity_id, str) and entity_id:
-                eligible_settlement_ids.add(entity_id)
+                settlement_ranks_by_id[entity_id] = (
+                    SETTLEMENT_PLACE_RANKS[place]
+                )
+
+    eligible_settlement_ids = set(settlement_ranks_by_id)
 
     geometries_by_settlement = defaultdict(list)
     for feature in features:
@@ -76,8 +86,13 @@ def build_settlement_scope_index(settlements_document):
         unary_union(geometries_by_settlement[settlement_id])
         for settlement_id in settlement_ids
     ]
+    scope_ranks = {
+        settlement_id: settlement_ranks_by_id[settlement_id]
+        for settlement_id in settlement_ids
+    }
     return {
         'settlementEntityIds': settlement_ids,
+        'settlementRanksByEntityId': scope_ranks,
         'geometries': scope_geometries,
         'tree': STRtree(scope_geometries),
     }
@@ -87,7 +102,8 @@ def inspect_road_inventory(
     sources,
     street_identity_assignments=None,
     approved_street_mappings=None,
-    settlement_scope_index=None,
+    *,
+    settlement_scope_index,
 ):
     """Report street identity needs, ambiguous names, and graph references."""
     indexes = _source_indexes(sources)
@@ -95,7 +111,7 @@ def inspect_road_inventory(
         indexes,
         street_identity_assignments,
         approved_street_mappings,
-        settlement_scope_index,
+        settlement_scope_index=settlement_scope_index,
     )
     diagnostics = _inventory_diagnostics(
         indexes,
@@ -158,6 +174,7 @@ def _inventory_diagnostics(
         'associatedStreetConflicts': indexes['associatedStreetConflicts'],
         'scopeTies': indexes['scopeTies'],
         'waysInSeveralScopes': indexes['waysInSeveralScopes'],
+        'waysResolvedByRank': indexes['waysResolvedByRank'],
         'rawGroupingSummary': raw_grouping_summary,
     }
 
@@ -177,6 +194,7 @@ def _road_inventory_report(sources, indexes, street_groups, diagnostics):
     unused_assignments = diagnostics['unusedStreetIdentityAssignments']
     associated_street_conflicts = diagnostics['associatedStreetConflicts']
     scope_ties = diagnostics['scopeTies']
+    ways_resolved_by_rank = diagnostics['waysResolvedByRank']
     raw_grouping_summary = diagnostics['rawGroupingSummary']
     out_of_scope_restrictions = sources.get('out_of_scope_restrictions', [])
     source_problems = [
@@ -213,6 +231,7 @@ def _road_inventory_report(sources, indexes, street_groups, diagnostics):
         'unusedStreetIdentityAssignments': unused_assignments,
         'associatedStreetConflicts': associated_street_conflicts,
         'scopeTies': scope_ties,
+        'waysResolvedByRank': ways_resolved_by_rank,
         'sourceProblems': source_problems,
     }
     report['isComplete'] = _inventory_has_no_blockers(diagnostics, source_problems)
@@ -250,6 +269,7 @@ def _road_inventory_counts(sources, indexes, street_groups, diagnostics):
         ),
         'waysInSeveralScopes': len(diagnostics['waysInSeveralScopes']),
         'scopeTies': len(diagnostics['scopeTies']),
+        'waysResolvedByRank': len(diagnostics['waysResolvedByRank']),
         'initialStreetIdentityAllocations': len(
             diagnostics['requiredStreetIdentities']
         ),
@@ -287,7 +307,8 @@ def normalize_roads(
     sources,
     street_identity_assignments=None,
     approved_street_mappings=None,
-    settlement_scope_index=None,
+    *,
+    settlement_scope_index,
 ):
     """Return canonical candidates only when every required fact is resolved.
 
@@ -299,7 +320,7 @@ def normalize_roads(
         sources,
         street_identity_assignments,
         approved_street_mappings,
-        settlement_scope_index,
+        settlement_scope_index=settlement_scope_index,
     )
     if not inventory['isComplete']:
         raise RoadNormalizationError(
@@ -387,10 +408,14 @@ def _street_entity_ids_by_way(indexes, street_groups):
     return entity_ids_by_way
 
 
-def make_road_source_report(sources, inventory=None):
+def make_road_source_report(
+    sources, inventory=None, *, settlement_scope_index
+):
     """Keep raw source tags and acquisition identity in report metadata."""
     if inventory is None:
-        inventory = inspect_road_inventory(sources)
+        inventory = inspect_road_inventory(
+            sources, settlement_scope_index=settlement_scope_index
+        )
     source_groups = (
         ('roads', 'roads'),
         ('junction_nodes', 'junctionNodes'),
@@ -708,22 +733,42 @@ def _validate_restriction_records(restrictions):
 
 
 def _street_groups(
-    indexes, assignments, approved_mappings, settlement_scope_index=None
+    indexes, assignments, approved_mappings, settlement_scope_index
 ):
-    """Group named ways by folded name and every intersected settlement."""
+    """Group named ways within their highest-ranked intersected settlements."""
     assignments = _normalized_assignments(assignments)
     approved_mappings = _normalized_approved_mappings(approved_mappings)
     roads = indexes['roads']
     way_group_keys = {}
     way_scope_lengths = {}
+    candidate_scope_lengths_by_way = {}
+    ways_resolved_by_rank = []
     group_way_ids = defaultdict(list)
     for way_id, road in roads.items():
         name = road['tags'].get('name')
         if not isinstance(name, str) or not name.strip():
             continue
-        scope_lengths = _settlement_intersection_lengths(
+        candidate_scope_lengths = _settlement_intersection_lengths(
             road, settlement_scope_index
         )
+        candidate_scope_lengths_by_way[way_id] = candidate_scope_lengths
+        if candidate_scope_lengths:
+            settlement_ranks_by_id = (
+                settlement_scope_index['settlementRanksByEntityId']
+            )
+            highest_place_rank = max(
+                settlement_ranks_by_id[settlement_id]
+                for settlement_id in candidate_scope_lengths
+            )
+            scope_lengths = {
+                settlement_id: length
+                for settlement_id, length in candidate_scope_lengths.items()
+                if settlement_ranks_by_id[settlement_id] == highest_place_rank
+            }
+        else:
+            scope_lengths = {}
+        if len(scope_lengths) < len(candidate_scope_lengths):
+            ways_resolved_by_rank.append(way_id)
         way_scope_lengths[way_id] = scope_lengths
         scope_ids = sorted(scope_lengths) or [None]
         group_keys = [
@@ -759,10 +804,11 @@ def _street_groups(
     _append_english_only_groups(groups, indexes)
     indexes['settlementIntersectionLengthsByWay'] = way_scope_lengths
     indexes['waysInSeveralScopes'] = sorted(
-        way_id for way_id, lengths in way_scope_lengths.items()
+        way_id for way_id, lengths in candidate_scope_lengths_by_way.items()
         if len(lengths) > 1
     )
     indexes['scopeTies'] = _settlement_scope_ties(way_scope_lengths)
+    indexes['waysResolvedByRank'] = sorted(ways_resolved_by_rank)
     indexes['associatedStreetConflicts'] = relation_conflicts
     raw_grouping_summary = _raw_grouping_summary(groups)
     _assign_street_identities(groups, indexes, assignments, approved_mappings)
@@ -771,8 +817,6 @@ def _street_groups(
 
 def _settlement_intersection_lengths(road, settlement_scope_index):
     """Return every geometry intersection length by settlement ID."""
-    if settlement_scope_index is None:
-        return {}
     road_geometry = shape(road['geometry'])
     candidate_indexes = settlement_scope_index['tree'].query(road_geometry)
     lengths = {}
@@ -842,7 +886,7 @@ def _append_english_only_groups(groups, indexes):
 
 
 def _settlement_scope_ties(way_scope_lengths):
-    """List named ways whose longest settlement intersections tie exactly."""
+    """List ways with equal longest intersections among top-ranked scopes."""
     ties = []
     for way_id, lengths in sorted(way_scope_lengths.items()):
         if len(lengths) < 2:

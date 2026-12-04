@@ -91,11 +91,13 @@ runner did not read or re-hash the PBF; a declared digest alone is not verificat
 [canonical candidate staging procedure](../docs/runbooks/data.md#canonical-candidate-staging) for the command and output
 semantics. Candidate staging does not adopt sources, replace the archive or switch the default build.
 
-When roads are built from the pinned PBF, named ways are grouped by normalized `name` within each eligible settlement
-polygon (`city`, `town`, `village`, or `hamlet`); disconnected ways with the same name share a street. Named ways
+When roads are built from the pinned PBF, named ways are grouped by normalized `name` within each intersected settlement
+polygon of the highest place rank (`city` > `town` > `village` > `hamlet`); disconnected ways with the same name share a
+street. Thus a hamlet inside a village does not create a second street scope for a way within both polygons. Named ways
 outside all eligible polygons are reported as unscoped streets, grouped by name without a nearest-settlement guess. A
-way crossing settlements belongs to each scoped street it intersects, while its road feature links to the street with
-the longer intersection; an exact tie blocks the candidate. Settlement geometry is transient import evidence: only the
+way crossing settlements of the same highest rank belongs to each scoped street it intersects, while its road feature
+links to the street with the longer intersection; an exact tie between equal-rank scopes blocks the candidate. The
+report counts ways whose lower-ranked scopes were discarded. Settlement geometry is transient import evidence: only the
 street's `settlementEntityId` is written, and no cross-file geometry validation is added.
 
 Shared POI-role scalars (`amenity`, `shop`, `tourism`, `historic`, `craft`, `office`, `healthcare`, `man_made`, and

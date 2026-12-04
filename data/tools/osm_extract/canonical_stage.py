@@ -178,14 +178,18 @@ def _street_group_memberships(group, indexes):
 def allocate_initial_street_identities(
     road_sources,
     approved_street_mappings=None,
-    settlement_scope_index=None,
+    *,
+    settlement_scope_index,
 ):
     """Create honest local street identities for required raw way groups."""
     from .canonical_roads import _source_indexes, _street_groups
 
     indexes = _source_indexes(road_sources)
     groups, _ = _street_groups(
-        indexes, None, approved_street_mappings, settlement_scope_index
+        indexes,
+        None,
+        approved_street_mappings,
+        settlement_scope_index=settlement_scope_index,
     )
     assignments = {}
     for group in groups:
@@ -243,7 +247,8 @@ def build_roads_document(
     road_sources,
     approved_street_mappings=None,
     street_identity_assignments=None,
-    settlement_scope_index=None,
+    *,
+    settlement_scope_index,
 ):
     """Normalize roads and return the document, resolver inputs, and report."""
     from .canonical_roads import _normalized_assignments
@@ -266,7 +271,11 @@ def build_roads_document(
         approved_street_mappings=approved_street_mappings,
         settlement_scope_index=settlement_scope_index,
     )
-    road_report = make_road_source_report(road_sources, inventory)
+    road_report = make_road_source_report(
+        road_sources,
+        inventory,
+        settlement_scope_index=settlement_scope_index,
+    )
     normalized_assignments = _normalized_assignments(
         street_identity_assignments
     )
