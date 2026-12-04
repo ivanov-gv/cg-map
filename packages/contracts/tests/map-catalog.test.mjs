@@ -87,6 +87,28 @@ test('runtime catalog accepts normalized owner roles and transit projection', ()
   assert.equal(validateCatalog(cases.validCatalog), true, JSON.stringify(validateCatalog.errors));
 });
 
+test('runtime catalog retains raw crossing facts only on junctions', () => {
+  const informalCrossing = cases.validCatalog.entities.find(entity => entity.entityId === 'node/14');
+
+  assert.ok(informalCrossing);
+  assert.deepEqual(informalCrossing.facts, {crossing: 'informal', junctionKind: 'crossing'});
+
+  for (const entity of cases.validCatalog.entities.filter(entity => entity.owner === 'roads.geojson')) {
+    if (entity.entityId === informalCrossing.entityId) continue;
+
+    assert.equal(Object.hasOwn(entity.facts, 'crossing'), false, `${entity.entityId} cannot copy a junction crossing`);
+    for (const part of Object.values(entity.parts ?? {})) {
+      assert.equal(Object.hasOwn(part.facts, 'crossing'), false, `${entity.entityId} part cannot copy a junction crossing`);
+    }
+  }
+
+  const crossingOnRoad = structuredClone(cases.validCatalog);
+  const road = crossingOnRoad.entities.find(entity => entity.entityId === 'way/303');
+  road.facts.crossing = 'informal';
+
+  assert.equal(validateCatalog(crossingOnRoad), false, 'road line records cannot own junction crossing facts');
+});
+
 test('runtime catalog keeps lake-only surface facts on lake owners', () => {
   const catalogTemplate = structuredClone(cases.validCatalog);
   const lake = catalogTemplate.entities.find(entity => entity.entityId === 'way/708');
