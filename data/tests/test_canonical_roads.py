@@ -49,21 +49,11 @@ def _street_identity(sources, way_ids):
     roads_by_id = {
         road['identity']['entityId']: road for road in sources['roads']
     }
-    node_identities_by_id = {
-        record['identity']['entityId']: record['identity']
-        for record in sources['road_node_identities']
-    }
     memberships_by_id = {}
     for way_id in way_ids:
         road = roads_by_id[way_id]
-        node_identities = [
-            node_identities_by_id[f'node/{node_id}']
-            for node_id in set(road['nodeIds'])
-        ]
-        contributors = [road['identity'], *node_identities]
-        for contributor in contributors:
-            for membership in contributor['sourceMemberships']:
-                memberships_by_id[membership['sourceEntityId']] = membership
+        for membership in road['identity']['sourceMemberships']:
+            memberships_by_id[membership['sourceEntityId']] = membership
     source_memberships = [
         memberships_by_id[source_id]
         for source_id in sorted(memberships_by_id)
@@ -1045,8 +1035,6 @@ class CanonicalRoadsTest(unittest.TestCase):
         self.assertEqual(
             street_members, {
                 'relation/500', 'way/100', 'way/101', 'way/102', 'way/110',
-                'node/1', 'node/2', 'node/3', 'node/4', 'node/5',
-                'node/6', 'node/7',
             }
         )
         self.assertNotIn(
@@ -1580,6 +1568,66 @@ class CanonicalRoadsTest(unittest.TestCase):
             ValueError, 'node memberships do not match raw way nodes'
         ):
             _validate_road_records(roads, NoScanMapping(['node/1']))
+
+    def test_street_memberships_are_contributing_sources_only(self):
+        """A street built from two named ways lists exactly those two ways;
+        the road ways still list their nodes."""
+        road_sources = _road_sources_with_way_ids(
+            self.sources, {'way/100', 'way/101'}
+        )
+        roads_by_id = {
+            road['identity']['entityId']: road
+            for road in road_sources['roads']
+        }
+        roads_by_id['way/100']['tags']['name'] = 'Main Street'
+        roads_by_id['way/101']['tags']['name'] = 'Main Street'
+        road_sources['roads'][0]['geometry']['coordinates'] = [[1, 1], [2, 2]]
+        road_sources['roads'][1]['geometry']['coordinates'] = [[2, 2], [3, 3]]
+
+        assignments = allocate_initial_street_identities(
+            road_sources, settlement_scope_index=self.empty_scope_index
+        )
+        collection = normalize_roads(
+            road_sources,
+            street_identity_assignments=assignments,
+            settlement_scope_index=self.empty_scope_index,
+        )
+
+        street = next(
+            feature for feature in collection['features']
+            if feature['properties'].get('kind') == 'street'
+        )
+        street_members = {
+            member['sourceEntityId']
+            for member in street['properties']['sourceMemberships']
+        }
+        self.assertEqual(
+            street_members,
+            {'way/100', 'way/101'},
+            'street memberships must be the contributing ways only'
+        )
+        self.assertNotIn('node/1', street_members)
+        self.assertNotIn('node/2', street_members)
+
+        # Road ways still list their nodes in the normalized collection
+        features_by_id = {
+            feature['properties']['entityId']: feature
+            for feature in collection['features']
+        }
+        way100_normalized = features_by_id['way/100']
+        way101_normalized = features_by_id['way/101']
+        way100_members = {
+            member['sourceEntityId']
+            for member in way100_normalized['properties']['sourceMemberships']
+        }
+        way101_members = {
+            member['sourceEntityId']
+            for member in way101_normalized['properties']['sourceMemberships']
+        }
+        self.assertIn('node/1', way100_members)
+        self.assertIn('node/2', way100_members)
+        self.assertIn('node/2', way101_members)
+        self.assertIn('node/3', way101_members)
 
     @staticmethod
     def _write_pbf_fixture(path, way_tag_overrides=None):
