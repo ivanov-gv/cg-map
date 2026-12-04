@@ -165,7 +165,11 @@
         "owner": "places.geojson",
         "kind": "place",
         "facts": {
-          "leisure": "fitness_centre"
+          "leisure": "fitness_centre",
+          "addr:city": "Podgorica",
+          "addr:postcode": "81000",
+          "addr:flats": "1",
+          "addr:floor": "2"
         },
         "links": {}
       },
@@ -268,6 +272,32 @@
           "man_made": "clarifier"
         },
         "links": {}
+      },
+      {
+        "entityId": "node/11900001",
+        "owner": "buildings.geojson",
+        "kind": "address",
+        "facts": {
+          "addr:housenumber": "42",
+          "addr:city": "Podgorica",
+          "addr:postcode": "81000",
+          "addr:flats": "1",
+          "addr:floor": "2"
+        },
+        "links": {
+          "addr:streetEntityId": "way/202",
+          "buildingEntityId": "way/101"
+        }
+      },
+      {
+        "entityId": "node/11445836869",
+        "owner": "places.geojson",
+        "kind": "place",
+        "facts": {
+          "name:en": "Gloria Jean’s Coffee Podgorica",
+          "amenity": "cafe"
+        },
+        "links": {}
       }
     ],
     "transitRoutes": {
@@ -310,7 +340,50 @@
       ]
     }
   },
+  "invalidAddressCases": [
+    {
+      "name": "address owners require a house number",
+      "property": "addr:housenumber",
+      "remove": true
+    },
+    {
+      "name": "address owners cannot have a blank house number",
+      "property": "addr:housenumber",
+      "value": ""
+    },
+    {
+      "name": "address owners cannot have a house-number placeholder",
+      "property": "addr:housenumber",
+      "value": "bb"
+    },
+    {
+      "name": "address owners cannot keep unresolved street text",
+      "property": "addr:street",
+      "value": "Ulica 6"
+    },
+    {
+      "name": "address owners cannot have unrelated links",
+      "section": "links",
+      "property": "riverEntityId",
+      "value": "way/716"
+    },
+    {
+      "name": "address owners cannot have POI roles",
+      "property": "amenity",
+      "value": "cafe"
+    },
+    {
+      "name": "address owners cannot have building facts",
+      "property": "building",
+      "value": "yes"
+    }
+  ],
   "invalidCases": [
+    {
+      "name": "raw address street text is never a canonical owner fact",
+      "path": ["entities", 0, "facts", "addr:street"],
+      "value": "Ulica 6"
+    },
     {
       "name": "the envelope version is fixed",
       "path": ["version"],

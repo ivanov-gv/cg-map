@@ -29,6 +29,10 @@
         "name": "Old town fortress",
         "tourism": "attraction",
         "historic": "castle",
+        "addr:city": "Podgorica",
+        "addr:postcode": "81000",
+        "addr:flats": "1",
+        "addr:floor": "2",
         "buildingEntityId": "way/702",
         "addr:streetEntityId": "way/703"
       }
