@@ -18,6 +18,8 @@ from data.tools.osm_extract.canonical_entities import (
     normalize_settlements,
     write_entity_candidates,
 )
+from data.tools.osm_extract.canonical_stage import _collect_entity_raw_entities
+from data.tools.osm_extract.source_corrections import SourceCorrectionTracker
 
 
 def feature(entity_id, geometry, properties, version=1):
@@ -736,7 +738,8 @@ def settlement_raw_entities():
     }
 
 
-def write_tiny_pbf(pbf_path):
+def write_tiny_pbf(pbf_path, way_tag_overrides=None):
+    way_tag_overrides = way_tag_overrides or {}
     header = osmium.io.Header()
     header.add_box(osmium.osm.Box(19, 42, 20, 43))
     with osmium.SimpleWriter(str(pbf_path), header=header) as writer:
@@ -770,7 +773,11 @@ def write_tiny_pbf(pbf_path):
             id=20,
             version=5,
             nodes=[10, 11, 12, 10],
-            tags={'tourism': 'attraction', 'name': 'Area POI'},
+            tags={
+                'tourism': 'attraction',
+                'name': 'Area POI',
+                **way_tag_overrides.get(20, {}),
+            },
         ))
         writer.add_way(Way(
             id=1180463529,
@@ -1726,6 +1733,58 @@ class CanonicalEntitiesTest(unittest.TestCase):
             audited_way['tags']['tunnel'], 'building_passage'
         )
         self.assertEqual(entities['way/1180463531']['entityVersion'], 2)
+
+    def test_entity_collection_applies_corrections_after_area_tag_merge(self):
+        correction = {
+            'sourceEntityId': 'way/20',
+            'sourceVersion': 5,
+            'tag': 'addr:street',
+            'rawValue': 'Trg Od Brašna',
+            'reviewedValue': 'Trg od Brašna',
+            'reason': 'Regression fixture',
+            'decidedBy': 'test owner',
+            'decidedOn': '2026-12-04',
+            'issue': '#696',
+        }
+        tracker = SourceCorrectionTracker({'corrections': [correction]})
+        reviewed_sources = {
+            'places.geojson': collection([
+                feature(
+                    'way/20',
+                    {'type': 'Point', 'coordinates': [19.15, 42.15]},
+                    {'kind': 'place', 'name': 'Area POI'},
+                    version=5,
+                ),
+            ]),
+        }
+
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            pbf_path = Path(temporary_directory) / 'corrected-entity.osm.pbf'
+            write_tiny_pbf(
+                pbf_path,
+                way_tag_overrides={20: {'addr:street': 'Trg Od Brašna'}},
+            )
+            raw_entities = _collect_entity_raw_entities(
+                pbf_path, reviewed_sources, source_corrections=tracker
+            )
+
+        self.assertEqual(
+            raw_entities['way/20']['tags']['addr:street'], 'Trg od Brašna'
+        )
+        lineage = canonical_entities._entity_source_correction_lineage(
+            raw_entities
+        )
+        self.assertEqual(lineage[0]['entityId'], 'way/20')
+        self.assertEqual(lineage[0]['where'], 'entities')
+        self.assertEqual(
+            lineage[0]['entry']['rawValue'], 'Trg Od Brašna'
+        )
+        self.assertEqual(
+            lineage[0]['entry']['reviewedValue'], 'Trg od Brašna'
+        )
+        correction_report = tracker.finalize()
+        self.assertEqual(correction_report['blockers'], [])
+        self.assertEqual(correction_report['applied'][0]['where'], 'entities')
 
 
 if __name__ == '__main__':

@@ -5,6 +5,7 @@ from pathlib import Path
 
 import osmium
 
+from .canonical_roads import ROAD_TAGS
 from .road_nodes import ROAD_NODE_KINDS
 from .roads import MAJOR_KINDS, SKIPPED_KINDS
 
@@ -14,7 +15,7 @@ ROAD_NODE_IDS = frozenset(ROAD_NODE_KINDS)
 
 def collect_road_sources(
     pbf_path, expected_sha256, reviewed_restriction_ids,
-    detail_bbox=DETAIL_BBOX, all_details=False
+    detail_bbox=DETAIL_BBOX, all_details=False, *, source_corrections=None
 ):
     """Collect selected raw OSM road records without writing any files.
 
@@ -26,7 +27,9 @@ def collect_road_sources(
     pbf_path, detail_bbox, input_metadata = _validate_pinned_pbf(
         pbf_path, expected_sha256, detail_bbox
     )
-    raw_sources = _read_raw_source_records(pbf_path, detail_bbox, all_details)
+    raw_sources = _read_raw_source_records(
+        pbf_path, detail_bbox, all_details, source_corrections
+    )
     reviewed_restriction_ids = _validated_restriction_ids(
         reviewed_restriction_ids
     )
@@ -79,7 +82,9 @@ def _validate_pinned_pbf(pbf_path, expected_sha256, detail_bbox):
     return pbf_path, detail_bbox, input_metadata
 
 
-def _read_raw_source_records(pbf_path, detail_bbox, all_details):
+def _read_raw_source_records(
+    pbf_path, detail_bbox, all_details, source_corrections=None
+):
     """Read candidate ways, relations, and raw building memberships once."""
     roads = []
     associated_streets = []
@@ -91,7 +96,9 @@ def _read_raw_source_records(pbf_path, detail_bbox, all_details):
         if entity.is_way():
             if _is_building_object(_tags(entity.tags)):
                 building_node_ids.update(node.ref for node in entity.nodes)
-            road, problem = _road_source(entity, detail_bbox, all_details)
+            road, problem = _road_source(
+                entity, detail_bbox, all_details, source_corrections
+            )
             if problem is not None:
                 geometry_problems.append(problem)
             if road is not None:
@@ -283,9 +290,18 @@ def _validated_bbox(detail_bbox):
     return tuple(detail_bbox)
 
 
-def _road_source(way, detail_bbox, all_details):
+def _road_source(way, detail_bbox, all_details, source_corrections=None):
     """Return one selected raw way and an error record for unusable geometry."""
     tags = _tags(way.tags)
+    correction_entries = []
+    if source_corrections is not None:
+        correction_entries = source_corrections.apply_to_tags(
+            f'way/{way.id}',
+            way.version,
+            tags,
+            where='roads',
+            eligible_tags=ROAD_TAGS,
+        )
     highway = tags.get('highway')
     if not highway or highway in SKIPPED_KINDS:
         return None, None
@@ -310,12 +326,15 @@ def _road_source(way, detail_bbox, all_details):
         return None, None
 
     identity = _source_identity('way', way.id, way.version)
-    return {
+    source = {
         'identity': identity,
         'geometry': {'type': 'LineString', 'coordinates': coordinates},
         'nodeIds': [node.ref for node in nodes],
         'tags': tags,
-    }, None
+    }
+    if correction_entries:
+        source['sourceCorrections'] = correction_entries
+    return source, None
 
 
 def _relation_source(relation):

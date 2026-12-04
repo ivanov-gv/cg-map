@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "corrections": [
+    {
+      "sourceEntityId": "way/1390521487",
+      "sourceVersion": 2,
+      "tag": "surface",
+      "rawValue": "asfaltww",
+      "reviewedValue": "asphalt",
+      "reason": "Owner-approved correction of a misspelled asphalt surface value.",
+      "decidedBy": "repository owner",
+      "decidedOn": "2026-12-04",
+      "issue": "#696"
+    },
+    {
+      "sourceEntityId": "way/165389713",
+      "sourceVersion": 17,
+      "tag": "addr:street",
+      "rawValue": "Trg Od Brašna",
+      "reviewedValue": "Trg od Brašna",
+      "reason": "Owner-approved capitalization correction to resolve the address-only street spelling tie.",
+      "decidedBy": "repository owner",
+      "decidedOn": "2026-12-04",
+      "issue": "#696"
+    }
+  ]
+}

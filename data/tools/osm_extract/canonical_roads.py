@@ -1,6 +1,11 @@
 """Pure normalization of raw road, street, junction, and restriction facts."""
 
 from collections import defaultdict
+from math import cos, isclose, radians
+
+from shapely.geometry import shape
+from shapely.ops import transform, unary_union
+from shapely.strtree import STRtree
 
 from .canonical_road_identity import merge_source_memberships
 from .geometry import clipped_features, geometry_features, rounded_geometry
@@ -14,6 +19,14 @@ ROAD_TAGS = (
     'parking:lane:left', 'parking:lane:right', 'parking:lane:both',
     'junction', 'ref',
 )
+SETTLEMENT_PLACE_RANKS = {
+    'city': 4,
+    'town': 3,
+    'village': 2,
+    'hamlet': 1,
+}
+EARTH_RADIUS_METRES = 6_371_008.8
+METRE_LENGTH_TOLERANCE = 1e-6
 
 
 class RoadNormalizationError(ValueError):
@@ -24,10 +37,119 @@ class RoadNormalizationError(ValueError):
         self.report = report
 
 
+def build_settlement_scope_index(settlements_document):
+    """Index eligible settlement polygons for import-time road scoping."""
+    features = (
+        settlements_document.get('features')
+        if isinstance(settlements_document, dict) else None
+    )
+    if not isinstance(features, list):
+        raise ValueError('Canonical settlements document must contain features')
+
+    settlement_metadata = _eligible_settlement_metadata(features)
+    geometries_by_settlement = _settlement_scope_geometries(
+        features, settlement_metadata
+    )
+    settlement_ids = sorted(geometries_by_settlement)
+    scope_geometries = [
+        unary_union(geometries_by_settlement[settlement_id])
+        for settlement_id in settlement_ids
+    ]
+    scope_ranks = {
+        settlement_id: settlement_metadata['ranksByEntityId'][settlement_id]
+        for settlement_id in settlement_ids
+    }
+    scope_names = settlement_metadata['namesByEntityId']
+    return {
+        'settlementEntityIds': settlement_ids,
+        'settlementRanksByEntityId': scope_ranks,
+        'settlementNamesByEntityId': scope_names,
+        'geometries': scope_geometries,
+        'tree': STRtree(scope_geometries),
+    }
+
+
+def _eligible_settlement_metadata(features):
+    """Return known place ranks and eligible settlement names by entity ID."""
+    settlement_ranks_by_id = {}
+    settlement_names_by_id = {}
+    settlement_places_by_id = {}
+    for feature in features:
+        properties = feature.get('properties', {})
+        if properties.get('kind') != 'settlement':
+            continue
+        place = properties.get('place')
+        entity_id = properties.get('entityId')
+        if isinstance(entity_id, str) and entity_id:
+            settlement_places_by_id[entity_id] = place
+        if (
+            place not in SETTLEMENT_PLACE_RANKS
+        ):
+            continue
+        if not isinstance(entity_id, str) or not entity_id.strip():
+            raise ValueError(
+                f'Eligible {place} settlement requires a string entityId'
+            )
+        settlement_places_by_id[entity_id] = place
+        settlement_ranks_by_id[entity_id] = SETTLEMENT_PLACE_RANKS[place]
+        name = properties.get('name')
+        if isinstance(name, str) and name.strip():
+            settlement_names_by_id[entity_id] = name
+
+    return {
+        'ranksByEntityId': settlement_ranks_by_id,
+        'namesByEntityId': settlement_names_by_id,
+        'placesByEntityId': settlement_places_by_id,
+    }
+
+
+def _settlement_scope_geometries(features, settlement_metadata):
+    """Group polygon geometries by their eligible settlement entity ID."""
+    eligible_settlement_ids = set(settlement_metadata['ranksByEntityId'])
+    geometries_by_settlement = defaultdict(list)
+    for feature in features:
+        properties = feature.get('properties', {})
+        settlement_id = _scope_settlement_id(
+            properties, eligible_settlement_ids,
+            settlement_metadata['placesByEntityId'],
+        )
+        if settlement_id is None:
+            continue
+
+        geometry = feature.get('geometry')
+        if not isinstance(geometry, dict) or geometry.get('type') not in (
+            'Polygon', 'MultiPolygon'
+        ):
+            continue
+        geometries_by_settlement[settlement_id].append(shape(geometry))
+    return geometries_by_settlement
+
+
+def _scope_settlement_id(properties, eligible_settlement_ids, known_places):
+    """Resolve a settlement feature or area to its eligible scope identity."""
+    feature_kind = properties.get('kind')
+    if feature_kind == 'settlement':
+        settlement_id = properties.get('entityId')
+        return settlement_id if settlement_id in eligible_settlement_ids else None
+    if feature_kind != 'settlement-area':
+        return None
+
+    settlement_id = properties.get('settlementEntityId')
+    if settlement_id not in known_places:
+        raise ValueError(
+            f'Settlement area links to unknown settlementEntityId {settlement_id!r}'
+        )
+    if settlement_id not in eligible_settlement_ids:
+        return None
+    return settlement_id
+
+
 def inspect_road_inventory(
     sources,
     street_identity_assignments=None,
     approved_street_mappings=None,
+    *,
+    settlement_scope_index,
 ):
     """Report street identity needs, ambiguous names, and graph references."""
     indexes = _source_indexes(sources)
@@ -35,6 +157,7 @@ def inspect_road_inventory(
         indexes,
         street_identity_assignments,
         approved_street_mappings,
+        settlement_scope_index=settlement_scope_index,
     )
     diagnostics = _inventory_diagnostics(
         indexes,
@@ -56,6 +179,7 @@ def _inventory_diagnostics(
     malformed_restrictions = _malformed_restrictions(indexes)
     source_name_conflicts = [
         {
+            'settlementEntityId': group['settlementEntityId'],
             'sourceWayIds': group['sourceWayIds'],
             'conflictingNames': group['conflictingNames'],
         }
@@ -68,7 +192,7 @@ def _inventory_diagnostics(
     )
     unused_assignments = _unused_identity_assignments(street_groups, assignments)
     required_identities = [
-        group['sourceWayIds'] for group in street_groups
+        _public_group_key(group) for group in street_groups
         if group['hasCanonicalName'] and group['entityId'] is None
     ]
     english_only_names = [
@@ -93,6 +217,10 @@ def _inventory_diagnostics(
         'identityConflicts': identity_conflicts,
         'approvedStreetMappingConflicts': approved_mapping_conflicts,
         'unusedStreetIdentityAssignments': unused_assignments,
+        'associatedStreetConflicts': indexes['associatedStreetConflicts'],
+        'scopeTies': indexes['scopeTies'],
+        'waysInSeveralScopes': indexes['waysInSeveralScopes'],
+        'waysResolvedByRank': indexes['waysResolvedByRank'],
         'rawGroupingSummary': raw_grouping_summary,
     }
 
@@ -110,6 +238,9 @@ def _road_inventory_report(sources, indexes, street_groups, diagnostics):
     identity_conflicts = diagnostics['identityConflicts']
     approved_mapping_conflicts = diagnostics['approvedStreetMappingConflicts']
     unused_assignments = diagnostics['unusedStreetIdentityAssignments']
+    associated_street_conflicts = diagnostics['associatedStreetConflicts']
+    scope_ties = diagnostics['scopeTies']
+    ways_resolved_by_rank = diagnostics['waysResolvedByRank']
     raw_grouping_summary = diagnostics['rawGroupingSummary']
     out_of_scope_restrictions = sources.get('out_of_scope_restrictions', [])
     source_problems = [
@@ -144,6 +275,9 @@ def _road_inventory_report(sources, indexes, street_groups, diagnostics):
         'identityConflicts': identity_conflicts,
         'approvedStreetMappingConflicts': approved_mapping_conflicts,
         'unusedStreetIdentityAssignments': unused_assignments,
+        'associatedStreetConflicts': associated_street_conflicts,
+        'scopeTies': scope_ties,
+        'waysResolvedByRank': ways_resolved_by_rank,
         'sourceProblems': source_problems,
     }
     report['isComplete'] = _inventory_has_no_blockers(diagnostics, source_problems)
@@ -169,6 +303,19 @@ def _road_inventory_counts(sources, indexes, street_groups, diagnostics):
         'logicalStreets': sum(
             group['hasCanonicalName'] for group in street_groups
         ),
+        'scopedStreets': sum(
+            group['hasCanonicalName']
+            and group['settlementEntityId'] is not None
+            for group in street_groups
+        ),
+        'unscopedStreets': sum(
+            group['hasCanonicalName']
+            and group['settlementEntityId'] is None
+            for group in street_groups
+        ),
+        'waysInSeveralScopes': len(diagnostics['waysInSeveralScopes']),
+        'scopeTies': len(diagnostics['scopeTies']),
+        'waysResolvedByRank': len(diagnostics['waysResolvedByRank']),
         'initialStreetIdentityAllocations': len(
             diagnostics['requiredStreetIdentities']
         ),
@@ -195,6 +342,8 @@ def _inventory_has_no_blockers(diagnostics, source_problems):
         diagnostics['identityConflicts'],
         diagnostics['approvedStreetMappingConflicts'],
         diagnostics['unusedStreetIdentityAssignments'],
+        diagnostics['associatedStreetConflicts'],
+        diagnostics['scopeTies'],
         source_problems,
     )
     return not any(blocking_findings)
@@ -204,6 +353,8 @@ def normalize_roads(
     sources,
     street_identity_assignments=None,
     approved_street_mappings=None,
+    *,
+    settlement_scope_index,
 ):
     """Return canonical candidates only when every required fact is resolved.
 
@@ -215,6 +366,7 @@ def normalize_roads(
         sources,
         street_identity_assignments,
         approved_street_mappings,
+        settlement_scope_index=settlement_scope_index,
     )
     if not inventory['isComplete']:
         raise RoadNormalizationError(
@@ -227,6 +379,7 @@ def normalize_roads(
         indexes,
         street_identity_assignments,
         approved_street_mappings,
+        settlement_scope_index,
     )
     features = _road_feature_candidates(
         indexes, street_groups, inventory
@@ -246,12 +399,9 @@ def normalize_roads(
 def _road_feature_candidates(indexes, street_groups, inventory):
     """Normalize ways and refuse selected roads without usable line parts."""
     features = []
-    street_entity_id_by_way = {
-        way_id: group['entityId']
-        for group in street_groups
-        if group['hasCanonicalName']
-        for way_id in group['sourceWayIds']
-    }
+    street_entity_id_by_way = _street_entity_ids_by_way(
+        indexes, street_groups
+    )
     for road in indexes['roads'].values():
         road_features = _road_features(
             road,
@@ -274,10 +424,49 @@ def _road_feature_candidates(indexes, street_groups, inventory):
     return features
 
 
-def make_road_source_report(sources, inventory=None):
+def _street_entity_ids_by_way(indexes, street_groups):
+    """Choose each way's street in its settlement with the longest share."""
+    groups_by_way = defaultdict(list)
+    for group in street_groups:
+        if not group['hasCanonicalName'] or group['entityId'] is None:
+            continue
+        for way_id in group['sourceWayIds']:
+            groups_by_way[way_id].append(group)
+
+    entity_ids_by_way = {}
+    scope_lengths_metres_by_way = indexes[
+        'settlementIntersectionLengthsMetresByWay'
+    ]
+    for way_id, groups in groups_by_way.items():
+        if len(groups) == 1:
+            entity_ids_by_way[way_id] = groups[0]['entityId']
+            continue
+        intersection_lengths_metres = scope_lengths_metres_by_way[way_id]
+        longest_length_metres = max(
+            intersection_lengths_metres[group['settlementEntityId']]
+            for group in groups
+        )
+        longest_groups = [
+            group for group in groups
+            if _same_length_metres(
+                intersection_lengths_metres[group['settlementEntityId']],
+                longest_length_metres,
+            )
+        ]
+        if len(longest_groups) != 1:
+            raise ValueError(f'{way_id}: settlement scope did not resolve uniquely')
+        entity_ids_by_way[way_id] = longest_groups[0]['entityId']
+    return entity_ids_by_way
+
+
+def make_road_source_report(
+    sources, inventory=None, *, settlement_scope_index
+):
     """Keep raw source tags and acquisition identity in report metadata."""
     if inventory is None:
-        inventory = inspect_road_inventory(sources)
+        inventory = inspect_road_inventory(
+            sources, settlement_scope_index=settlement_scope_index
+        )
     source_groups = (
         ('roads', 'roads'),
         ('junction_nodes', 'junctionNodes'),
@@ -337,7 +526,7 @@ def build_street_resolver(collection, sources):
         for property_name in ('name', 'name:en'):
             name = properties.get(property_name)
             if isinstance(name, str) and name.strip():
-                street_ids_by_name[_normalized_name(name)].add(street_id)
+                street_ids_by_name[normalized_street_name(name)].add(street_id)
     return StreetResolver(relation_street_ids, street_ids_by_name)
 
 
@@ -367,7 +556,7 @@ class StreetResolver:
                 'candidateStreetEntityIds': [],
             }
 
-        normalized_name = _normalized_name(address_name)
+        normalized_name = normalized_street_name(address_name)
         candidate_ids = sorted(self._street_ids_by_name.get(normalized_name, ()))
         if len(candidate_ids) == 1:
             return {'streetEntityId': candidate_ids[0]}
@@ -594,59 +783,240 @@ def _validate_restriction_records(restrictions):
                 raise ValueError(f'{entity_id}: restriction has invalid {field}')
 
 
-def _street_groups(indexes, assignments, approved_mappings):
-    """Group same-name ways by shared raw nodes and explicit relations."""
+def _street_groups(
+    indexes, assignments, approved_mappings, settlement_scope_index
+):
+    """Group named ways within their highest-ranked intersected settlements."""
     assignments = _normalized_assignments(assignments)
     approved_mappings = _normalized_approved_mappings(approved_mappings)
-    roads = indexes['roads']
-    parents, named_owners_by_node = _direct_named_components(indexes)
-    raw_groups = _component_street_groups(parents, {}, indexes)
-    _mark_ambiguous_names(raw_groups)
-    raw_grouping_summary = _raw_grouping_summary(raw_groups)
+    way_group_keys = {}
+    way_scope_lengths_metres = {}
+    candidate_scope_lengths_metres_by_way = {}
+    ways_resolved_by_rank = []
+    group_way_ids = defaultdict(list)
+    for way_id, road in indexes['roads'].items():
+        name = road['tags'].get('name')
+        if not isinstance(name, str) or not name.strip():
+            continue
+        candidate_lengths_metres = _settlement_intersection_lengths(
+            road, settlement_scope_index
+        )
+        candidate_scope_lengths_metres_by_way[way_id] = candidate_lengths_metres
+        scope_lengths_metres = _highest_rank_scope_lengths(
+            candidate_lengths_metres, settlement_scope_index
+        )
+        if len(scope_lengths_metres) < len(candidate_lengths_metres):
+            ways_resolved_by_rank.append(way_id)
+        way_scope_lengths_metres[way_id] = scope_lengths_metres
+        scope_ids = sorted(scope_lengths_metres) or [None]
+        normalized_name = normalized_street_name(name)
+        group_keys = [(scope_id, normalized_name) for scope_id in scope_ids]
+        way_group_keys[way_id] = group_keys
+        for group_key in group_keys:
+            group_way_ids[group_key].append(way_id)
 
-    connector_way_ids_by_member = _join_named_groups_through_connectors(
-        parents, roads, named_owners_by_node
+    groups, relation_conflicts = _build_named_street_groups(
+        indexes, group_way_ids, way_group_keys
     )
-    groups = _component_street_groups(
-        parents, connector_way_ids_by_member, indexes
+    _append_english_only_groups(groups, indexes)
+    indexes['settlementIntersectionLengthsMetresByWay'] = (
+        way_scope_lengths_metres
     )
-
-    _mark_ambiguous_names(groups)
+    indexes['waysInSeveralScopes'] = sorted(
+        way_id for way_id, lengths_metres in (
+            candidate_scope_lengths_metres_by_way.items()
+        )
+        if len(lengths_metres) > 1
+    )
+    indexes['scopeTies'] = _settlement_scope_ties(way_scope_lengths_metres)
+    indexes['waysResolvedByRank'] = sorted(ways_resolved_by_rank)
+    indexes['associatedStreetConflicts'] = relation_conflicts
+    raw_grouping_summary = _raw_grouping_summary(groups)
     _assign_street_identities(groups, indexes, assignments, approved_mappings)
     return groups, raw_grouping_summary
 
 
-def _direct_named_components(indexes):
-    """Join named ways only by explicit street relations or shared raw nodes."""
-    roads = indexes['roads']
-    parents = {}
-    named_owners_by_node = defaultdict(lambda: defaultdict(list))
-    for entity_id, road in roads.items():
-        name_keys = _normalized_names(road['tags'])
-        if not name_keys:
+def _highest_rank_scope_lengths(candidate_lengths_metres, scope_index):
+    """Keep intersections for only the highest-ranked eligible place."""
+    if not candidate_lengths_metres:
+        return {}
+    settlement_ranks_by_id = scope_index['settlementRanksByEntityId']
+    highest_rank = max(
+        settlement_ranks_by_id[settlement_id]
+        for settlement_id in candidate_lengths_metres
+    )
+    return {
+        settlement_id: length_metres
+        for settlement_id, length_metres in candidate_lengths_metres.items()
+        if settlement_ranks_by_id[settlement_id] == highest_rank
+    }
+
+
+def _build_named_street_groups(indexes, group_way_ids, way_group_keys):
+    """Build normalized groups and report relation assignment conflicts."""
+    relations_by_group, relation_conflicts = _associated_street_group_assignments(
+        indexes, way_group_keys
+    )
+    groups = []
+    for group_key, way_ids in sorted(
+        group_way_ids.items(), key=lambda item: _group_sort_key(item[0], item[1])
+    ):
+        settlement_id, _ = group_key
+        group = _street_group(
+            way_ids,
+            relations_by_group.get(group_key, []),
+            indexes,
+            settlement_id,
+        )
+        if len(group['streetRelationIds']) > 1:
+            relation_conflicts.append({
+                'entityId': group['streetRelationIds'][0],
+                'reason': 'multiple_associated_street_relations_for_group',
+                **_public_group_key(group),
+                'associatedStreetRelationIds': group['streetRelationIds'],
+            })
+        groups.append(group)
+    return groups, relation_conflicts
+
+
+def _settlement_intersection_lengths(road, settlement_scope_index):
+    """Return positive settlement intersection lengths in local metres."""
+    road_geometry = shape(road['geometry'])
+    candidate_indexes = settlement_scope_index['tree'].query(road_geometry)
+    intersection_lengths_metres = {}
+    reference_latitude = road_geometry.centroid.y
+    for candidate_index in candidate_indexes:
+        settlement_id = settlement_scope_index['settlementEntityIds'][candidate_index]
+        settlement_geometry = settlement_scope_index['geometries'][candidate_index]
+        intersection = road_geometry.intersection(settlement_geometry)
+        if intersection.is_empty:
             continue
-        parents[entity_id] = entity_id
-        for name_key in name_keys:
-            for node_id in set(road['nodeIds']):
-                named_owners_by_node[node_id][name_key].append(entity_id)
+        length_metres = _local_equirectangular_length_metres(
+            intersection, reference_latitude
+        )
+        if length_metres > 0:
+            intersection_lengths_metres[settlement_id] = length_metres
+    return dict(sorted(intersection_lengths_metres.items()))
 
+
+def _local_equirectangular_length_metres(geometry, reference_latitude):
+    """Project a nearby WGS84 geometry to local equirectangular metres."""
+    longitude_scale = cos(radians(reference_latitude))
+
+    def project_coordinates(longitude, latitude):
+        return (
+            EARTH_RADIUS_METRES * radians(longitude) * longitude_scale,
+            EARTH_RADIUS_METRES * radians(latitude),
+        )
+
+    return transform(project_coordinates, geometry).length
+
+
+def _associated_street_group_assignments(indexes, way_group_keys):
+    """Reuse a relation only when all its ways resolve to one street group."""
+    relations_by_group = defaultdict(list)
+    way_ids_by_group = defaultdict(list)
+    conflicts = []
+    for way_id, group_keys in way_group_keys.items():
+        for group_key in group_keys:
+            way_ids_by_group[group_key].append(way_id)
     for relation in indexes['associated_streets'].values():
-        selected_way_ids = [
-            f'way/{way_id}' for way_id in relation['wayIds']
-            if f'way/{way_id}' in roads
-        ]
-        for entity_id in selected_way_ids:
-            parents.setdefault(entity_id, entity_id)
-        _join_all(parents, selected_way_ids)
+        way_ids = [f'way/{way_id}' for way_id in relation['wayIds']]
+        group_keys = {
+            group_key
+            for way_id in way_ids
+            for group_key in way_group_keys.get(way_id, ())
+        }
+        if (
+            not way_ids
+            or any(way_id not in way_group_keys for way_id in way_ids)
+            or len(group_keys) != 1
+        ):
+            conflicts.append({
+                'entityId': relation['identity']['entityId'],
+                'reason': 'associated_street_spans_street_groups',
+                'sourceWayIds': way_ids,
+                'currentGroups': [
+                    {
+                        'settlementEntityId': group_key[0],
+                        'normalizedName': group_key[1],
+                        'sourceWayIds': sorted(
+                            way_ids_by_group[group_key], key=way_id_sort_key
+                        ),
+                    }
+                    for group_key in sorted(
+                        group_keys, key=lambda key: (key[0] or '', key[1])
+                    )
+                ],
+            })
+            continue
+        group_key = next(iter(group_keys))
+        relations_by_group[group_key].append(relation)
+    return relations_by_group, conflicts
 
-    for owners_by_name in named_owners_by_node.values():
-        for owners in owners_by_name.values():
-            _join_all(parents, owners)
-    return parents, named_owners_by_node
+
+def _append_english_only_groups(groups, indexes):
+    """Keep the existing adoption blocker for ways with no primary name."""
+    for way_id, road in indexes['roads'].items():
+        tags = road['tags']
+        if (
+            not isinstance(tags.get('name:en'), str)
+            or not tags['name:en'].strip()
+            or (isinstance(tags.get('name'), str) and tags['name'].strip())
+        ):
+            continue
+        groups.append(_street_group([way_id], [], indexes, None))
+
+
+def _settlement_scope_ties(way_scope_lengths_metres):
+    """List ways with equal longest intersections among top-ranked scopes."""
+    ties = []
+    for way_id, lengths_metres in sorted(way_scope_lengths_metres.items()):
+        if len(lengths_metres) < 2:
+            continue
+        longest_length_metres = max(lengths_metres.values())
+        longest_settlement_ids = [
+            settlement_id for settlement_id, length_metres in lengths_metres.items()
+            if _same_length_metres(length_metres, longest_length_metres)
+        ]
+        if len(longest_settlement_ids) < 2:
+            continue
+        ties.append({
+            'wayId': way_id,
+            'settlementEntityIds': longest_settlement_ids,
+            'intersectionLengthsMetres': [
+                {
+                    'settlementEntityId': settlement_id,
+                    'lengthMetres': lengths_metres[settlement_id],
+                }
+                for settlement_id in longest_settlement_ids
+            ],
+        })
+    return ties
+
+
+def _same_length_metres(first_length_metres, second_length_metres):
+    """Treat one micrometre or less of projection noise as an equal share."""
+    return isclose(
+        first_length_metres,
+        second_length_metres,
+        rel_tol=1e-12,
+        abs_tol=METRE_LENGTH_TOLERANCE,
+    )
+
+
+def _group_sort_key(group_key, way_ids):
+    """Sort scoped groups deterministically before source membership assembly."""
+    settlement_id, normalized_name = group_key
+    return (
+        settlement_id or '',
+        normalized_name,
+        tuple(way_id_sort_key(way_id) for way_id in way_ids),
+    )
 
 
 def _raw_grouping_summary(raw_groups):
-    """Count raw components and exact source name sets before connectors."""
+    """Count name groups and exact source name sets before identity allocation."""
     named_groups = [group for group in raw_groups if group['normalizedNameKeys']]
     unique_name_sets = {
         tuple(sorted(
@@ -669,43 +1039,15 @@ def _raw_grouping_summary(raw_groups):
     }
 
 
-def _component_street_groups(parents, connector_ids_by_member, indexes):
-    """Build stable street groups from the current raw way components."""
-    components = defaultdict(list)
-    for entity_id in parents:
-        components[_find_root(parents, entity_id)].append(entity_id)
-    groups = [
-        _street_group(way_ids, connector_ids_by_member, indexes)
-        for way_ids in components.values()
-    ]
-    groups.sort(key=lambda group: tuple(
-        _numeric_way_id(entity_id) for entity_id in group['sourceWayIds']
-    ))
-    return groups
-
-
-def _street_group(way_ids, connector_way_ids_by_member, indexes):
-    """Describe one raw-name/topology component and its contributors."""
-    source_way_ids = sorted(way_ids, key=_numeric_way_id)
-    topology_connector_way_ids = sorted({
-        connector_id
-        for way_id in source_way_ids
-        for connector_id in connector_way_ids_by_member.get(way_id, ())
-        if connector_id not in source_way_ids
-    }, key=_numeric_way_id)
-    source_way_set = set(source_way_ids)
-    relations = [
-        relation for relation in indexes['associated_streets'].values()
-        if any(
-            f'way/{way_id}' in source_way_set for way_id in relation['wayIds']
-        )
-    ]
+def _street_group(way_ids, relations, indexes, settlement_id):
+    """Describe one same-name street group and its source contributors."""
+    source_way_ids = sorted(way_ids, key=way_id_sort_key)
     relations.sort(key=lambda relation: _numeric_entity_id(
         relation['identity']['entityId']
     ))
     names = _group_names(source_way_ids, relations, indexes)
     normalized_name_keys = {
-        (property_name, _normalized_name(value))
+        (property_name, normalized_street_name(value))
         for property_name, values in names.items()
         for value in values
     }
@@ -718,7 +1060,7 @@ def _street_group(way_ids, connector_way_ids_by_member, indexes):
     ]
     return {
         'sourceWayIds': source_way_ids,
-        'topologyConnectorWayIds': topology_connector_way_ids,
+        'settlementEntityId': settlement_id,
         'sourceNames': names,
         'normalizedNameKeys': normalized_name_keys,
         'streetRelationIds': relation_ids,
@@ -767,7 +1109,7 @@ def _conflicting_names(source_way_ids, relations, indexes):
     return {
         property_name: sorted(values)
         for property_name, values in values_by_property.items()
-        if len({_normalized_name(value) for value in values}) > 1
+        if len({normalized_street_name(value) for value in values}) > 1
     }
 
 
@@ -797,30 +1139,18 @@ def _street_name_properties(source_way_ids, relations, indexes):
             ) and indexes['roads'][way_id]['tags'][property_name].strip()
         ]
         values = relation_values or way_values
-        normalized_values = {_normalized_name(value) for value in values}
+        normalized_values = {normalized_street_name(value) for value in values}
         if len(normalized_values) == 1:
             properties[property_name] = min(values)
     return properties
 
 
-def _mark_ambiguous_names(groups):
-    """Expose disconnected same-name groups and multi-relation ambiguity."""
-    groups_by_name = defaultdict(list)
-    for group_index, group in enumerate(groups):
-        for name_key in group['normalizedNameKeys']:
-            groups_by_name[name_key].append(group_index)
-        if len(group['streetRelationIds']) > 1:
-            group['ambiguityReasons'].append(
-                'multiple_street_relations'
-            )
-    for (property_name, name_key), group_indexes in groups_by_name.items():
-        if len(group_indexes) < 2:
-            continue
-        for group_index in group_indexes:
-            group = groups[group_index]
-            group['ambiguityReasons'].append(
-                f'disconnected_same_name:{property_name}:{name_key}'
-            )
+def _street_assignment_key(group):
+    """Address an identity assignment by scope and exact member ways."""
+    return (
+        group['settlementEntityId'],
+        tuple(group['sourceWayIds']),
+    )
 
 
 def _assign_street_identities(groups, indexes, assignments, approved_mappings):
@@ -832,15 +1162,16 @@ def _assign_street_identities(groups, indexes, assignments, approved_mappings):
     for group in groups:
         if not group['hasCanonicalName']:
             continue
-        group_key = tuple(group['sourceWayIds'])
-        relation_ids_for_group = group['streetRelationIds']
+        group_key = _street_assignment_key(group)
         caller_identity = assignments.get(group_key)
         expected_memberships = _street_memberships(group, indexes)
         expected_source_ids = {
             member['sourceEntityId'] for member in expected_memberships
         }
         approved = _matching_approved_mapping(
-            expected_source_ids, approved_mappings
+            expected_source_ids,
+            approved_mappings,
+            group['settlementEntityId'],
         )
         if caller_identity is not None:
             _validate_street_identity(
@@ -893,7 +1224,8 @@ def _select_street_identity(
 
     if len(approved) == 1:
         selected_identity = {
-            **approved[0],
+            'entityId': approved[0]['entityId'],
+            'entityVersion': approved[0]['entityVersion'],
             'sourceMemberships': expected_memberships,
         }
         if caller_identity and caller_identity['entityId'] != selected_identity['entityId']:
@@ -936,9 +1268,7 @@ def _record_street_identity(
 
 def _street_memberships(group, indexes):
     """Retain each raw way and relation that contributed to one street."""
-    source_way_ids = (
-        *group['sourceWayIds'], *group['topologyConnectorWayIds']
-    )
+    source_way_ids = group['sourceWayIds']
     contributors = [
         indexes['roads'][way_id]['identity']
         for way_id in source_way_ids
@@ -953,48 +1283,6 @@ def _street_memberships(group, indexes):
         for relation in group['streetRelations']
     )
     return merge_source_memberships(contributors)
-
-
-def _join_named_groups_through_connectors(
-    parents, roads, named_owners_by_node
-):
-    """Unify same-name groups only through explicitly tagged connector ways."""
-    connector_ids_by_member = defaultdict(set)
-    connector_links = []
-    connector_roads = sorted(
-        (
-            (connector_id, road)
-            for connector_id, road in roads.items()
-            if _is_street_connector(road['tags'])
-        ),
-        key=lambda item: _numeric_way_id(item[0]),
-    )
-    for connector_id, road in connector_roads:
-        owners_by_name = defaultdict(set)
-        for node_id in set(road['nodeIds']):
-            for name_key, owners in named_owners_by_node.get(node_id, {}).items():
-                owners_by_name[name_key].update(owners)
-        for owners in owners_by_name.values():
-            roots = {_find_root(parents, owner) for owner in owners}
-            if len(roots) < 2:
-                continue
-            connector_links.append((connector_id, owners))
-
-    for connector_id, owners in connector_links:
-        _join_all(parents, owners)
-        for owner in owners:
-            connector_ids_by_member[owner].add(connector_id)
-    return connector_ids_by_member
-
-
-def _is_street_connector(tags):
-    """Recognize only explicit links, roundabouts, and tagged crossings."""
-    highway = tags.get('highway', '')
-    return (
-        highway.endswith('_link')
-        or tags.get('junction') == 'roundabout'
-        or tags.get('footway') == 'crossing'
-    )
 
 
 def _validate_identity_shape(identity, source_group):
@@ -1037,25 +1325,45 @@ def _validate_street_identity(identity, expected_memberships, source_group):
 
 
 def _normalized_assignments(assignments):
-    """Validate explicit allocations keyed by exact sorted source memberships."""
+    """Normalize legacy and settlement-scoped assignment keys."""
     if assignments is None:
         return {}
     if not isinstance(assignments, dict):
         raise ValueError('Street identity assignments must be a mapping')
     normalized = {}
-    for raw_way_ids, identity in assignments.items():
-        if not isinstance(raw_way_ids, tuple) or not raw_way_ids:
+    for raw_key, identity in assignments.items():
+        settlement_id, raw_way_ids = _split_assignment_key(raw_key)
+        if not raw_way_ids:
             raise ValueError('Street assignment keys must be nonempty way-ID tuples')
         if any(not _is_way_entity_id(way_id) for way_id in raw_way_ids):
             raise ValueError('Street assignment keys must use typed way IDs')
         if len(set(raw_way_ids)) != len(raw_way_ids):
             raise ValueError('Street assignment keys must contain unique way IDs')
-        source_way_ids = tuple(sorted(raw_way_ids, key=_numeric_way_id))
-        if source_way_ids in normalized:
-            raise ValueError(f'{source_way_ids}: duplicate street identity assignment')
-        _validate_identity_shape(identity, source_way_ids)
-        normalized[source_way_ids] = identity
+        source_way_ids = tuple(sorted(raw_way_ids, key=way_id_sort_key))
+        group_key = (settlement_id, source_way_ids)
+        if group_key in normalized:
+            raise ValueError(f'{group_key}: duplicate street identity assignment')
+        _validate_identity_shape(identity, group_key)
+        normalized[group_key] = identity
     return normalized
+
+
+def _split_assignment_key(raw_key):
+    """Require the scoped settlement-ID and way-ID tuple shape."""
+    if (
+        isinstance(raw_key, tuple)
+        and len(raw_key) == 2
+        and isinstance(raw_key[1], tuple)
+    ):
+        settlement_id, way_ids = raw_key
+        if settlement_id is not None and not _is_typed_entity_id(settlement_id):
+            raise ValueError('Street assignment scope must be a typed entity ID')
+        if not way_ids:
+            raise ValueError('Street assignment keys must contain way IDs')
+        return settlement_id, way_ids
+    raise ValueError(
+        'Street assignment keys must be (settlementEntityId, way-ID tuple)'
+    )
 
 
 def _normalized_approved_mappings(approved_mappings):
@@ -1068,6 +1376,11 @@ def _normalized_approved_mappings(approved_mappings):
     for mapping in approved_mappings:
         identity = mapping
         _validate_identity_shape(identity, 'approved street mapping')
+        settlement_id = identity.get('settlementEntityId')
+        if settlement_id is not None and not _is_typed_entity_id(settlement_id):
+            raise ValueError(
+                f"{identity['entityId']}: invalid approved settlement identity"
+            )
         source_ids = [
             membership['sourceEntityId']
             for membership in identity['sourceMemberships']
@@ -1079,17 +1392,21 @@ def _normalized_approved_mappings(approved_mappings):
         normalized.append({
             'identity': identity,
             'sourceEntityIds': tuple(sorted(source_ids)),
+            'settlementEntityId': identity.get('settlementEntityId'),
         })
     return normalized
 
 
-def _matching_approved_mapping(source_entity_ids, approved_mappings):
+def _matching_approved_mapping(
+    source_entity_ids, approved_mappings, settlement_id
+):
     """Match exact stored source memberships, never geometry or names."""
     source_ids = tuple(sorted(source_entity_ids))
     return [
         mapping['identity']
         for mapping in approved_mappings
         if mapping['sourceEntityIds'] == source_ids
+        and mapping['settlementEntityId'] == settlement_id
     ]
 
 
@@ -1097,11 +1414,17 @@ def _unused_identity_assignments(groups, assignments):
     """Report assignments that do not match a discovered raw source group."""
     normalized = _normalized_assignments(assignments)
     known_groups = {
-        tuple(group['sourceWayIds']) for group in groups
+        _street_assignment_key(group) for group in groups
         if group['hasCanonicalName']
     }
     return [
-        list(group_key) for group_key in sorted(normalized)
+        _public_group_key({
+            'settlementEntityId': group_key[0],
+            'sourceWayIds': list(group_key[1]),
+        })
+        for group_key in sorted(
+            normalized, key=lambda key: (key[0] or '', key[1])
+        )
         if group_key not in known_groups
     ]
 
@@ -1118,10 +1441,11 @@ def _street_identity_conflicts(groups, indexes):
         entity_id = group['entityId']
         if entity_id is None:
             continue
-        owners[entity_id].append(group['sourceWayIds'])
+        owners[entity_id].append(_street_assignment_key(group))
         if entity_id in raw_ids:
             conflicts.append({
                 'entityId': entity_id,
+                'settlementEntityId': group['settlementEntityId'],
                 'sourceWayIds': group['sourceWayIds'],
                 'reason': 'canonical_street_id_collides_with_raw_entity',
             })
@@ -1134,6 +1458,7 @@ def _street_identity_conflicts(groups, indexes):
             )):
                 conflicts.append({
                     'entityId': entity_id,
+                    'settlementEntityId': group['settlementEntityId'],
                     'sourceWayIds': group['sourceWayIds'],
                     'reason': reason,
                 })
@@ -1141,7 +1466,7 @@ def _street_identity_conflicts(groups, indexes):
         if len(groups_for_id) > 1:
             conflicts.append({
                 'entityId': entity_id,
-                'sourceWayGroups': groups_for_id,
+                'streetGroups': groups_for_id,
                 'reason': 'canonical_street_id_is_reused',
             })
     return conflicts
@@ -1154,14 +1479,14 @@ def _approved_mapping_conflicts(groups, indexes, approved_mappings):
     mappings = _normalized_approved_mappings(approved_mappings)
     group_source_ids = []
     group_way_ids = []
+    group_settlement_ids = []
     for group in groups:
         memberships = _street_memberships(group, indexes)
         group_source_ids.append({
             member['sourceEntityId'] for member in memberships
         })
-        group_way_ids.append(
-            set(group['sourceWayIds']) | set(group['topologyConnectorWayIds'])
-        )
+        group_way_ids.append(set(group['sourceWayIds']))
+        group_settlement_ids.append(group['settlementEntityId'])
 
     unmatched_mappings = []
     mapping_matches_by_group = defaultdict(list)
@@ -1169,7 +1494,9 @@ def _approved_mapping_conflicts(groups, indexes, approved_mappings):
     for mapping in mappings:
         source_ids = set(mapping['sourceEntityIds'])
         exact_group_exists = any(
-            source_ids == group_ids for group_ids in group_source_ids
+            source_ids == group_ids
+            and mapping['settlementEntityId'] == group_settlement_ids[index]
+            for index, group_ids in enumerate(group_source_ids)
         )
         if exact_group_exists:
             continue
@@ -1181,6 +1508,7 @@ def _approved_mapping_conflicts(groups, indexes, approved_mappings):
         matching_group_indexes = [
             group_index for group_index, way_ids in enumerate(group_way_ids)
             if source_way_ids & way_ids
+            and mapping['settlementEntityId'] == group_settlement_ids[group_index]
         ]
         unmatched_mappings.append((mapping, matching_group_indexes))
         for group_index in matching_group_indexes:
@@ -1402,6 +1730,8 @@ def _street_features(street_groups):
             **group['identity'],
             **group['nameProperties'],
         }
+        if group['settlementEntityId'] is not None:
+            properties['settlementEntityId'] = group['settlementEntityId']
         features.append({
             'type': 'Feature',
             'geometry': None,
@@ -1566,7 +1896,7 @@ def _public_street_group(group):
     """Return JSON-ready street lineage and identity diagnostics."""
     return {
         'sourceWayIds': list(group['sourceWayIds']),
-        'topologyConnectorWayIds': list(group['topologyConnectorWayIds']),
+        'settlementEntityId': group['settlementEntityId'],
         'sourceNames': group['sourceNames'],
         'streetRelationIds': list(group['streetRelationIds']),
         'entityId': group['entityId'],
@@ -1574,6 +1904,17 @@ def _public_street_group(group):
         'ambiguityReasons': sorted(set(group['ambiguityReasons'])),
         'conflictingNames': group['conflictingNames'],
     }
+
+
+def _public_group_key(group):
+    """Return the scoped street key used in blockers and reports."""
+    public_key = {
+        'settlementEntityId': group.get('settlementEntityId'),
+        'sourceWayIds': list(group.get('sourceWayIds', [])),
+    }
+    if 'normalizedName' in group:
+        public_key['normalizedName'] = group['normalizedName']
+    return public_key
 
 
 def _reported_source(source):
@@ -1584,6 +1925,8 @@ def _reported_source(source):
         'sourceMemberships': source['identity']['sourceMemberships'],
         'tags': source['tags'],
     }
+    if 'sourceCorrections' in source:
+        report['sourceCorrections'] = source['sourceCorrections']
     if 'reason' in source:
         report['reason'] = source['reason']
     if 'nodeIds' in source:
@@ -1602,16 +1945,6 @@ def _reported_source(source):
         if field in source:
             report[field] = source[field]
     return report
-
-
-def _normalized_names(tags):
-    """Return comparable name facts without merging different language tags."""
-    return {
-        (key, _normalized_name(value))
-        for key in ('name', 'name:en')
-        for value in (tags.get(key),)
-        if isinstance(value, str) and value.strip()
-    }
 
 
 def _has_explicit_junction_point(
@@ -1653,42 +1986,12 @@ def _explicit_node_level(tags):
         return None
 
 
-def _normalized_name(name):
+def normalized_street_name(name):
     """Fold case and whitespace without transliteration or punctuation loss."""
-    return ' '.join(name.split()).casefold()
+    return ' '.join(name.split()).lower()
 
 
-def _join_all(parents, entity_ids):
-    """Join entities that share one actual relation or name-topology fact."""
-    entity_ids = [entity_id for entity_id in entity_ids if entity_id in parents]
-    if len(entity_ids) < 2:
-        return
-    first = entity_ids[0]
-    for entity_id in entity_ids[1:]:
-        _join_roots(parents, first, entity_id)
-
-
-def _find_root(parents, entity_id):
-    """Find one deterministic component root with path compression."""
-    while parents[entity_id] != entity_id:
-        parents[entity_id] = parents[parents[entity_id]]
-        entity_id = parents[entity_id]
-    return entity_id
-
-
-def _join_roots(parents, first, second):
-    """Join components under the numerically smallest raw way ID."""
-    first_root = _find_root(parents, first)
-    second_root = _find_root(parents, second)
-    if first_root == second_root:
-        return
-    if _numeric_way_id(first_root) < _numeric_way_id(second_root):
-        parents[second_root] = first_root
-    else:
-        parents[first_root] = second_root
-
-
-def _numeric_way_id(entity_id):
+def way_id_sort_key(entity_id):
     """Sort way identities by their numeric source ID."""
     return int(entity_id.split('/')[1])
 
@@ -1699,6 +2002,18 @@ def _is_way_entity_id(entity_id):
         return False
     prefix, separator, raw_id = entity_id.partition('/')
     return prefix == 'way' and bool(separator) and raw_id.isdecimal()
+
+
+def _is_typed_entity_id(entity_id):
+    """Recognize a typed raw OSM entity identity."""
+    if not isinstance(entity_id, str):
+        return False
+    prefix, separator, raw_id = entity_id.partition('/')
+    return (
+        prefix in {'node', 'way', 'relation'}
+        and bool(separator)
+        and raw_id.isdecimal()
+    )
 
 
 def _valid_osm_id(osm_id):
