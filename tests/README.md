@@ -52,8 +52,8 @@ and the web build at one package root.
 ## Web pinned map-core (temporary)
 
 The `build-web` target passes `MAP_CORE_ROOT` from Web's pinned `@ivanov-gv/map-core` (via
-`apps/web/tests/pinned-core.mjs`) so integration tests run against the exact core Web bundles. This is temporary until
-the Web Feature migrates Web to the canonical map-core.
+`apps/web/tests/pinned-core.mjs`). Integration imports outside the built artifact use [core-root.mjs](core-root.mjs) to
+resolve modules from that same pin. This is temporary until the Web Feature migrates Web to the canonical map-core.
 
 ```sh
 make -C tests verify MAP_CONTRACTS_VERSION=0.1.0

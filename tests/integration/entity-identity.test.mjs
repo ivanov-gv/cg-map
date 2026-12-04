@@ -6,11 +6,12 @@ import os from 'node:os';
 import {dataToolURL} from '../data-root.mjs';
 import {contractURL, contractsDirectory, readContractJSON} from '../contracts-root.mjs';
 import {decodeSource, validateBundleManifest} from '../../apps/editor/src/source-data/source-bundle.js';
-import {normalizePlaces, parseVisibilityConfig, markerKeys} from '@ivanov-gv/map-core';
+import {coreModuleURL} from '../core-root.mjs';
 import {matchesPlaceSearch, selectNearestPlaces} from '../../apps/web/src/shared/core.js';
 
 const {writeEditorBundle} = await import(dataToolURL('editor-bundle.mjs'));
 const {validateCollection, validateStops, validateBuildingLabels} = await import(dataToolURL('check-data.mjs'));
+const {normalizePlaces, parseVisibilityConfig, markerKeys} = await import(coreModuleURL('index.js'));
 
 // Run the same source features through domain validation, real byte-preserving assembly and both consumers.
 test('entity-aware sources pass producer validation and reach editor and web without identity loss', async testContext => {
