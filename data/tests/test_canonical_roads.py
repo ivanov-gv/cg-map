@@ -12,6 +12,7 @@ from osm_extract.identity import content_version
 from osm_extract.canonical_road_pbf import collect_road_sources
 from osm_extract.canonical_roads import (
     RoadNormalizationError,
+    _validate_road_records,
     build_street_resolver,
     inspect_road_inventory,
     make_road_source_report,
@@ -904,6 +905,44 @@ class CanonicalRoadsTest(unittest.TestCase):
             )
         self.assertEqual(error.exception.report['unemittedRoadGeometry'], ['way/107'])
         self.assertEqual(invalid_sources, invalid_sources_before_normalization)
+
+    def test_validate_road_records_checks_membership_without_global_scan(self):
+        roads = {
+            'way/1': {
+                'tags': {'highway': 'residential'},
+                'geometry': {
+                    'type': 'LineString',
+                    'coordinates': [[0.0, 0.0], [1.0, 1.0]],
+                },
+                'nodeIds': [1, 2],
+            },
+        }
+
+        class NoScanMapping:
+            def __init__(self, present):
+                self._present = set(present)
+
+            def __contains__(self, key):
+                return key in self._present
+
+            def __iter__(self):
+                raise AssertionError('road node membership must not scan all nodes')
+
+            def keys(self):
+                raise AssertionError('road node membership must not scan all nodes')
+
+            def items(self):
+                raise AssertionError('road node membership must not scan all nodes')
+
+            def values(self):
+                raise AssertionError('road node membership must not scan all nodes')
+
+        _validate_road_records(roads, NoScanMapping(['node/1', 'node/2']))
+
+        with self.assertRaisesRegex(
+            ValueError, 'node memberships do not match raw way nodes'
+        ):
+            _validate_road_records(roads, NoScanMapping(['node/1']))
 
     @staticmethod
     def _write_pbf_fixture(path):

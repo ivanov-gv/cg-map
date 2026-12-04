@@ -81,6 +81,46 @@ the versioned exact file set in `editor-bundle.schema.json` (version 2: thirteen
 not change browser editing tests. See [data licensing](../map-data/data-license.md) for the required Copernicus
 attribution.
 
+## Canonical candidate staging
+
+`data/tools/stage-canonical-candidate.py` builds a separate 13-file candidate from prepared producer stages. It does not
+promote or replace `data/sources`, rebuild the reviewed archive, or change the default data build. Run it from the
+repository root with the pinned Data Python environment and an empty output directory under `/tmp`:
+
+```sh
+PYTHONPATH=. /home/ivanov_gv/.cache/cg-map/venv/bin/python data/tools/stage-canonical-candidate.py \
+  --output-directory /tmp/cg-map-task682-candidate-stage \
+  --pbf-path /home/ivanov_gv/.cache/cg-map/montenegro-2026-11-21.osm.pbf \
+  --expected-sha256 70de54274bad52be8452852995f34280b5cbf37f2bbb207dcf56cb90410a3a5b \
+  --contracts-directory packages/contracts \
+  --reviewed-sources-directory data/sources \
+  --staged-surface-directory /tmp/cg-map-task660-final-r1-staged-surfaces \
+  --staged-entity-directory /tmp/cg-map-task678-real-stage \
+  --staged-remaining-directory /tmp/cg-map-canonical-remaining-import-task651-final3 \
+  --staged-roads-directory /tmp/cg-map-task682-lead-road-stage \
+  --owner-fact-transfers /tmp/cg-map-task660-precision-r1/owner-fact-transfers.json \
+  --reviewed-restriction-ids-file /tmp/cg-map-canonical-road-inventory-2026-12-03-final.json
+```
+
+The staged directories must contain the producer reports as well as their documents: `acquisition-report.json` for
+surfaces and roads, `entity-normalization-report.json` for entities, and `inventory-report.json` for the six remaining
+documents. The remaining stage is required. If roads are built from the PBF instead, omit `--staged-roads-directory`;
+the reviewed restriction inventory then becomes mandatory and must contain all 286 IDs for this pinned PBF. A prior
+canonical `roads.geojson` can be passed as `--prior-roads-document` to reuse its approved identities; do not supply a
+separate mapping file.
+
+The runner verifies the pinned PBF SHA-256 once before any PBF reader runs. When every producer stage is reused, the PBF
+is not read and the report correctly says `pbfInput.verified: false`; a declared digest is not evidence that bytes were
+checked. `stage-report.json` records exact hashes of the staged documents and producer reports, full producer reports,
+validation results, address-binding conflicts/unresolved facts, and top-level blockers. A candidate is written only if
+shared validation succeeds and the blockers are empty; otherwise the CLI exits nonzero and prints the structured report
+as JSON on stderr. No street names are matched or links guessed. Explicit keyed bindings may clear only facts with a
+valid exact canonical street target; unmatched and raw-node street facts remain blockers until resolved under the
+approved identity policy. The command does not parse `associatedStreet` relations to infer missing address links.
+
+Do not treat a successful candidate stage as source adoption or archive completion. Review the candidate and its full
+report before any later source replacement or default switch.
+
 ## Staged canonical-v6 assembly
 
 Canonical sources are assembled as a separate, validated bundle; they do not replace `data/sources`, regenerate the
