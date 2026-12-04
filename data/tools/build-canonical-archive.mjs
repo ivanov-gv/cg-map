@@ -9,6 +9,9 @@ import {CANONICAL_SOURCE_FILES} from './canonical-tile-layers.mjs';
 import {buildCanonicalTiles} from './build-tiles.mjs';
 import {assertDirectoriesDoNotOverlap, replaceDirectory} from './staged-directory.mjs';
 import {finalizeArchive} from './finalize-archive.mjs';
+import {readCanonicalBundle} from './editor-bundle.mjs';
+import {compileCanonicalAppData} from './canonical-app-data.mjs';
+import {validateCanonicalMapCatalog} from './validate-pending-data.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const provenancePath = path.join(root, 'data/sources/provenance.json');
@@ -320,13 +323,12 @@ function runPythonScript(pythonExecutable, scriptPath, args, description) {
   if (result.status !== 0) throw new Error(`${description} exited with status ${result.status}`);
 }
 
-function publishArchiveFiles(stagedArtifactDirectory, outputDirectory, release) {
+function publishArchiveFiles(stagedArtifactDirectory, outputDirectory, release, fixture) {
   // Publish only after packing, content-addressing and comparison have all succeeded.
   const filenames = [
     release.archive.file,
     'release.json',
-    'archive-comparison.json',
-    'archive-comparison.md'
+    ...(fixture ? ['map-catalog.json'] : ['archive-comparison.json', 'archive-comparison.md'])
   ];
   replaceDirectory(outputDirectory, stagedOutputDirectory => {
     for (const filename of filenames) {
@@ -338,22 +340,24 @@ function publishArchiveFiles(stagedArtifactDirectory, outputDirectory, release) 
   });
 }
 
-export function buildCanonicalArchive({candidateDirectory, outputDirectory, contractsDirectory, pythonExecutable = 'python3'}) {
+export function buildCanonicalArchive({candidateDirectory, fixtureBundleDirectory, outputDirectory, contractsDirectory, pythonExecutable = 'python3'}) {
   // Build from an immutable candidate in scratch, then publish the complete artifact set.
-  if (!candidateDirectory || !outputDirectory || !contractsDirectory) {
+  const fixture = Boolean(fixtureBundleDirectory);
+  if (Boolean(candidateDirectory) === fixture || !outputDirectory || !contractsDirectory) {
     throw new Error('Canonical archive build requires candidate, output, and contracts directories');
   }
-  if (!path.isAbsolute(candidateDirectory) || !path.isAbsolute(outputDirectory) || !path.isAbsolute(contractsDirectory)) {
+  const inputDirectory = fixture ? fixtureBundleDirectory : candidateDirectory;
+  if (!path.isAbsolute(inputDirectory) || !path.isAbsolute(outputDirectory) || !path.isAbsolute(contractsDirectory)) {
     throw new Error('Canonical archive candidate, output, and contracts paths must be absolute');
   }
 
-  const realCandidateDirectory = fs.realpathSync(candidateDirectory);
+  const realCandidateDirectory = fs.realpathSync(inputDirectory);
   if (!fs.statSync(realCandidateDirectory).isDirectory()) {
     throw new Error('CANDIDATE must be an existing directory');
   }
   const realOutputDirectory = assertOutputDirectory(outputDirectory);
   assertDirectoriesDoNotOverlap(realCandidateDirectory, realOutputDirectory, 'Canonical archive build');
-  assertCandidateFiles(realCandidateDirectory);
+  if (!fixture) assertCandidateFiles(realCandidateDirectory);
   if (!fs.statSync(contractsDirectory).isDirectory()) {
     throw new Error(`Contracts directory does not exist: ${contractsDirectory}`);
   }
@@ -362,8 +366,27 @@ export function buildCanonicalArchive({candidateDirectory, outputDirectory, cont
   try {
     const canonicalBundleDirectory = path.join(workspaceDirectory, 'canonical-bundle');
     const stageReportPath = path.join(workspaceDirectory, stageReportFilename);
-    copyCandidateFiles(realCandidateDirectory, canonicalBundleDirectory, stageReportPath);
-    const archiveMetadata = createArchiveMetadata(stageReportPath, canonicalBundleDirectory);
+    let archiveMetadata;
+    let catalog;
+    if (fixture) {
+      readCanonicalBundle(realCandidateDirectory, contractsDirectory);
+      fs.mkdirSync(canonicalBundleDirectory);
+      for (const filename of CANONICAL_SOURCE_FILES) {
+        fs.copyFileSync(path.join(realCandidateDirectory, filename), path.join(canonicalBundleDirectory, filename));
+      }
+      const {documents} = readCanonicalBundle(canonicalBundleDirectory, contractsDirectory);
+      archiveMetadata = {
+        fixture: true,
+        description: 'Synthetic canonical fixture',
+        attribution: 'Synthetic fixture',
+        source: {canonicalDocumentHashes: canonicalDocumentHashes(canonicalBundleDirectory)}
+      };
+      catalog = {version: 1, ...compileCanonicalAppData(documents)};
+      validateCanonicalMapCatalog(catalog, {contractsDirectory});
+    } else {
+      copyCandidateFiles(realCandidateDirectory, canonicalBundleDirectory, stageReportPath);
+      archiveMetadata = createArchiveMetadata(stageReportPath, canonicalBundleDirectory);
+    }
     const archiveMetadataPath = path.join(workspaceDirectory, 'archive-metadata.json');
     fs.writeFileSync(archiveMetadataPath, `${JSON.stringify(archiveMetadata, null, 2)}\n`);
 
@@ -380,13 +403,17 @@ export function buildCanonicalArchive({candidateDirectory, outputDirectory, cont
     ], 'Canonical PMTiles pack');
 
     const release = finalizeArchive({directory: stagedArtifactDirectory, archiveMetadataPath});
-    runPythonScript(pythonExecutable, comparisonScript, [
-      '--committed-release', committedReleasePath,
-      '--candidate-release', path.join(stagedArtifactDirectory, 'release.json'),
-      '--output-json', path.join(stagedArtifactDirectory, 'archive-comparison.json'),
-      '--output-markdown', path.join(stagedArtifactDirectory, 'archive-comparison.md')
-    ], 'Canonical archive comparison');
-    publishArchiveFiles(stagedArtifactDirectory, realOutputDirectory, release);
+    if (fixture) {
+      fs.writeFileSync(path.join(stagedArtifactDirectory, 'map-catalog.json'), JSON.stringify(catalog));
+    } else {
+      runPythonScript(pythonExecutable, comparisonScript, [
+        '--committed-release', committedReleasePath,
+        '--candidate-release', path.join(stagedArtifactDirectory, 'release.json'),
+        '--output-json', path.join(stagedArtifactDirectory, 'archive-comparison.json'),
+        '--output-markdown', path.join(stagedArtifactDirectory, 'archive-comparison.md')
+      ], 'Canonical archive comparison');
+    }
+    publishArchiveFiles(stagedArtifactDirectory, realOutputDirectory, release, fixture);
     return release;
   } finally {
     fs.rmSync(workspaceDirectory, {recursive: true, force: true});
@@ -400,16 +427,18 @@ function optionValue(argv, option) {
 
 function runBuild(argv) {
   const candidateDirectory = optionValue(argv, '--candidate');
+  const fixtureBundleDirectory = optionValue(argv, '--fixture-bundle');
   const outputDirectory = optionValue(argv, '--output-directory');
   const contractsDirectory = optionValue(argv, '--contracts-directory');
   const pythonExecutable = optionValue(argv, '--python') ?? 'python3';
-  if (!candidateDirectory || !outputDirectory || !contractsDirectory) {
+  if (Boolean(candidateDirectory) === Boolean(fixtureBundleDirectory) || !outputDirectory || !contractsDirectory) {
     throw new Error(
-      'Usage: node tools/build-canonical-archive.mjs --candidate <directory> --output-directory <empty temp directory> '
+      'Usage: node tools/build-canonical-archive.mjs (--candidate <directory> | --fixture-bundle <directory>) '
+      + '--output-directory <empty temp directory> '
       + '--contracts-directory <directory> [--python <executable>]'
     );
   }
-  buildCanonicalArchive({candidateDirectory, outputDirectory, contractsDirectory, pythonExecutable});
+  buildCanonicalArchive({candidateDirectory, fixtureBundleDirectory, outputDirectory, contractsDirectory, pythonExecutable});
 }
 
 if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url) {

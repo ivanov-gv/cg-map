@@ -1,0 +1,22 @@
+{
+  "type": "FeatureCollection",
+  "entitySchemaVersion": 2,
+  "features": [
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[[19.255, 42.435], [19.265, 42.435], [19.265, 42.445], [19.255, 42.445], [19.255, 42.435]]]
+      },
+      "properties": {
+        "entityId": "way/301",
+        "entityVersion": 1,
+        "sourceMemberships": [{"sourceEntityId": "way/301", "sourceEntityVersion": 1}],
+        "kind": "park",
+        "name": "Fixture park",
+        "historic": "archaeological_site",
+        "iconPoint": [19.26, 42.44]
+      }
+    }
+  ]
+}
