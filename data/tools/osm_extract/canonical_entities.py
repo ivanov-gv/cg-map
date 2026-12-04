@@ -2764,6 +2764,49 @@ def _pbf_inventory(sources):
     return inventory
 
 
+def collect_reviewed_entity_pbf_inventory(pbf_path, sources):
+    """Collect reviewed entity records and report shared inventory conflicts."""
+    required_files = {
+        filename
+        for filenames in GROUP_FILES.values()
+        for filename in filenames
+    }
+    missing_files = sorted(required_files - set(sources))
+    if missing_files:
+        raise ValueError(
+            'missing reviewed source files: ' + ', '.join(missing_files)
+        )
+
+    inventory = _pbf_inventory(sources)
+    geometry_ids = set()
+    for filename in (
+        'places.geojson', 'buildings.geojson', 'building-entrances.geojson',
+    ):
+        for feature_value in sources[filename].get('features', []):
+            entity_id = feature_value.get('properties', {}).get('entityId')
+            if isinstance(entity_id, str):
+                geometry_ids.add(entity_id)
+    geometry_ids.update(inventory['buildingAddressSources'])
+
+    road_audit_ids = set(ROAD_NODE_ADJACENT_WAYS)
+    acquisition_inventory = {
+        **inventory,
+        'roadNodeAudit': road_audit_ids,
+    }
+    raw_entities = collect_reviewed_pbf_inventory(
+        pbf_path, acquisition_inventory, geometry_ids=geometry_ids
+    )
+    inventory_report = {
+        'conflicts': [],
+        'pbfInventory': _inventory_report(inventory, raw_entities),
+        'roadNodeAudit': [],
+    }
+    _record_inventory_conflicts(
+        inventory_report, inventory, raw_entities, road_audit_ids
+    )
+    return raw_entities, inventory_report
+
+
 def _inventory_report(inventory, raw_entities):
     expected_ids = set().union(*inventory.values()) if inventory else set()
     acquired_ids = expected_ids & set(raw_entities)
@@ -2781,6 +2824,13 @@ def _inventory_report(inventory, raw_entities):
         'missingIds': missing_ids,
         'groups': group_counts,
     }
+
+
+def merge_reviewed_pbf_inventory_report(report, inventory_report):
+    """Add shared PBF inventory and audit findings to an entity report."""
+    report['pbfInventory'] = inventory_report['pbfInventory']
+    report['roadNodeAudit'] = inventory_report['roadNodeAudit']
+    report['conflicts'].extend(inventory_report['conflicts'])
 
 
 def _pbf_file_metadata(pbf_path):
@@ -2851,16 +2901,10 @@ def _write_conflict_report(report, report_path):
 
 
 def _run_inventory(args):
-    sources, inventory, raw_entities = _load_inventory_sources(args)
+    sources, raw_entities, inventory_report = _load_inventory_sources(args)
     candidates, report = normalize_reviewed_entities(sources, raw_entities)
     _attach_pbf_provenance(report, args)
-    report['pbfInventory'] = _inventory_report(inventory, raw_entities)
-    _record_inventory_conflicts(
-        report,
-        inventory,
-        raw_entities,
-        set(ROAD_NODE_ADJACENT_WAYS),
-    )
+    merge_reviewed_pbf_inventory_report(report, inventory_report)
     report['candidateOutputDirectory'] = str(Path(args.output))
     if report['conflicts']:
         report_path = Path(args.output).with_name(
@@ -2882,39 +2926,10 @@ def _run_inventory(args):
 def _load_inventory_sources(args):
     """Load reviewed IDs and collect only their exact pinned-PBF records."""
     sources = _read_sources(args.sources)
-    required_files = {
-        filename
-        for filenames in GROUP_FILES.values()
-        for filename in filenames
-    }
-    missing_files = sorted(required_files - set(sources))
-    if missing_files:
-        raise ValueError(
-            'missing reviewed source files: ' + ', '.join(missing_files)
-        )
-    inventory = _pbf_inventory(sources)
-    owner_ids = {
-        feature_value['properties']['entityId']
-        for target in PLACE_OWNER_FILES
-        for source_file in PLACE_OWNER_FILES[target]
-        for feature_value in sources.get(source_file, {}).get('features', [])
-        if isinstance(feature_value.get('properties', {}).get('entityId'), str)
-    }
-    geometry_ids = inventory['places'] - owner_ids
-    geometry_ids.update(inventory['buildingAddressSources'])
-    geometry_ids.update(
-        set(ROAD_NODE_ENTRANCE_PARENTS) & inventory['buildings']
+    raw_entities, inventory_report = collect_reviewed_entity_pbf_inventory(
+        args.pbf, sources
     )
-    acquisition_inventory = {
-        **inventory,
-        'roadNodeAudit': set(ROAD_NODE_ADJACENT_WAYS),
-    }
-    raw_entities = collect_reviewed_pbf_inventory(
-        args.pbf,
-        acquisition_inventory,
-        geometry_ids=geometry_ids,
-    )
-    return sources, inventory, raw_entities
+    return sources, raw_entities, inventory_report
 
 
 def _attach_pbf_provenance(report, args):

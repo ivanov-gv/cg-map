@@ -40,6 +40,23 @@ def collection(features):
     return {'type': 'FeatureCollection', 'features': features}
 
 
+def reviewed_group_sources(sources=None):
+    """Complete the required reviewed entity groups with empty collections."""
+    documents = {
+        filename: collection([])
+        for filename in (
+            'buildings.geojson',
+            'building-labels.geojson',
+            'building-entrances.geojson',
+            'settlements.geojson',
+            'settlement-areas.geojson',
+            'places.geojson',
+        )
+    }
+    documents.update(sources or {})
+    return documents
+
+
 def raw_entity(entity_id, tags, geometry=None, version=1):
     """Build a raw PBF record as returned by the exact-ID collector."""
     record = {
@@ -1757,15 +1774,15 @@ class CanonicalEntitiesTest(unittest.TestCase):
             },
             version=5,
         )
-        reviewed_sources = {
+        reviewed_sources = reviewed_group_sources({
             'buildings.geojson': collection([building]),
             'building-labels.geojson': collection([label]),
-        }
+        })
 
         with tempfile.TemporaryDirectory() as temporary_directory:
             pbf_path = Path(temporary_directory) / 'tiny.osm.pbf'
             write_tiny_pbf(pbf_path)
-            raw_entities = _collect_entity_raw_entities(
+            raw_entities, _ = _collect_entity_raw_entities(
                 pbf_path, reviewed_sources
             )
 
@@ -1796,19 +1813,51 @@ class CanonicalEntitiesTest(unittest.TestCase):
                 'entrance': 'yes',
             },
         )
+        reviewed_sources = reviewed_group_sources({
+            'building-entrances.geojson': collection([entrance]),
+        })
 
         with tempfile.TemporaryDirectory() as temporary_directory:
             pbf_path = Path(temporary_directory) / 'tiny.osm.pbf'
             write_tiny_pbf(pbf_path)
-            raw_entities = _collect_entity_raw_entities(
-                pbf_path,
-                {'building-entrances.geojson': collection([entrance])},
+            raw_entities, inventory_report = _collect_entity_raw_entities(
+                pbf_path, reviewed_sources
             )
 
         self.assertEqual(
             raw_entities[entity_id].get('geometry'),
             {'type': 'Point', 'coordinates': position},
         )
+        self.assertEqual(inventory_report['conflicts'], [])
+        audited_road_way_ids = [
+            record['entityId'] for record in inventory_report['roadNodeAudit']
+        ]
+        self.assertEqual(
+            audited_road_way_ids,
+            ['way/1180463529', 'way/1180463531'],
+        )
+        _, report = normalize_reviewed_entities(
+            reviewed_sources, raw_entities
+        )
+        transfer = report['roadNodeFactTransfers'][0]
+        self.assertEqual(
+            transfer['roadWayMemberships'],
+            [
+                {'entityId': 'way/1180463529', 'entityVersion': 3},
+                {'entityId': 'way/1180463531', 'entityVersion': 2},
+            ],
+        )
+
+    def test_entity_collection_requires_reviewed_group_files_before_pbf_read(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            missing_pbf_path = Path(temporary_directory) / 'missing.osm.pbf'
+            with self.assertRaisesRegex(
+                ValueError, '^missing reviewed source files: '
+            ):
+                _collect_entity_raw_entities(
+                    missing_pbf_path,
+                    {'building-entrances.geojson': collection([])},
+                )
 
     def test_entity_collection_applies_corrections_after_area_tag_merge(self):
         correction = {
@@ -1823,7 +1872,7 @@ class CanonicalEntitiesTest(unittest.TestCase):
             'issue': '#696',
         }
         tracker = SourceCorrectionTracker({'corrections': [correction]})
-        reviewed_sources = {
+        reviewed_sources = reviewed_group_sources({
             'places.geojson': collection([
                 feature(
                     'way/20',
@@ -1832,7 +1881,7 @@ class CanonicalEntitiesTest(unittest.TestCase):
                     version=5,
                 ),
             ]),
-        }
+        })
 
         with tempfile.TemporaryDirectory() as temporary_directory:
             pbf_path = Path(temporary_directory) / 'corrected-entity.osm.pbf'
@@ -1840,7 +1889,7 @@ class CanonicalEntitiesTest(unittest.TestCase):
                 pbf_path,
                 way_tag_overrides={20: {'addr:street': 'Trg Od Brašna'}},
             )
-            raw_entities = _collect_entity_raw_entities(
+            raw_entities, _ = _collect_entity_raw_entities(
                 pbf_path, reviewed_sources, source_corrections=tracker
             )
 
