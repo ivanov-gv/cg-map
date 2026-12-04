@@ -22,6 +22,17 @@ DETAIL_BOUNDS = (0, 0, 10, 10)
 REVIEWED_RESTRICTION_IDS = (
     'relation/900', 'relation/901', 'relation/902'
 )
+UNOWNED_NODE_FIXTURE = (
+    (40, (1.0, 1.0), {'amenity': 'bar', 'level': '8'}, False),
+    (41, (1.1, 1.1), {'office': 'diplomatic', 'level': '9'}, False),
+    (42, (1.2, 1.2), {'office': 'diplomatic', 'level': '9'}, False),
+    (43, (1.3, 1.3), {'entrance': 'main'}, False),
+    (44, (1.4, 1.4), {'ref': 'POI-1'}, False),
+    (45, (1.5, 1.5), {'layer': '1'}, False),
+    (46, (1.6, 1.6), {'entrance': 'yes', 'level': '1'}, True),
+)
+
+
 def _street_identity(sources, way_ids, connector_way_ids=()):
     """Build a deterministic derived identity from exact raw source IDs."""
     roads_by_id = {
@@ -174,7 +185,7 @@ class CanonicalRoadsTest(unittest.TestCase):
         self.assertEqual(inventory['counts']['logicalStreets'], 9)
         self.assertEqual(inventory['counts']['initialStreetIdentityAllocations'], 7)
         self.assertEqual(inventory['counts']['ambiguousSourceGroups'], 2)
-        self.assertEqual(inventory['counts']['junctionPointCandidates'], 3)
+        self.assertEqual(inventory['counts']['junctionPointCandidates'], 4)
         self.assertEqual(inventory['counts']['outOfScopeRestrictionRelations'], 1)
         self.assertIn(2, {
             node['id'] for node in self.sources['junction_nodes']
@@ -195,12 +206,25 @@ class CanonicalRoadsTest(unittest.TestCase):
         self.assertEqual(nodes_in_report['node/17']['tags']['entrance'], 'yes')
         self.assertFalse(nodes_in_report['node/17']['buildingMember'])
         self.assertTrue(nodes_in_report['node/18']['buildingMember'])
+        self.assertEqual(nodes_in_report['node/26']['tags']['level'], '7')
         standalone_crossing = nodes_in_report['node/30']
         self.assertEqual(standalone_crossing['tags']['crossing'], 'unmarked')
         self.assertEqual(
             source_report['sources']['outOfScopeRestrictions'][0]['entityId'],
             'relation/903',
         )
+
+    def test_collector_excludes_unowned_generic_node_metadata(self):
+        junction_node_ids = {
+            node['id'] for node in self.sources['junction_nodes']
+        }
+
+        for node_id, _, _, _ in UNOWNED_NODE_FIXTURE:
+            with self.subTest(node_id=node_id):
+                self.assertNotIn(node_id, junction_node_ids)
+
+        self.assertIn(26, junction_node_ids)
+        self.assertIn(30, junction_node_ids)
 
     def test_collector_rejects_a_pbf_outside_the_pinned_digest(self):
         with self.assertRaisesRegex(ValueError, 'SHA-256'):
@@ -210,6 +234,50 @@ class CanonicalRoadsTest(unittest.TestCase):
                 reviewed_restriction_ids=REVIEWED_RESTRICTION_IDS,
                 detail_bbox=DETAIL_BOUNDS,
             )
+
+    def test_normalizer_does_not_emit_unowned_generic_node_metadata(self):
+        normalization_sources = copy.deepcopy(self.sources)
+        unowned_node_ids = {
+            node_id for node_id, _, _, _ in UNOWNED_NODE_FIXTURE
+        }
+        normalization_sources['junction_nodes'] = [
+            node for node in normalization_sources['junction_nodes']
+            if node['id'] not in unowned_node_ids
+        ]
+        for (
+            node_id, coordinates, tags, building_member
+        ) in UNOWNED_NODE_FIXTURE:
+            entity_id = f'node/{node_id}'
+            identity = {
+                'entityId': entity_id,
+                'entityVersion': 1,
+                'sourceMemberships': [{
+                    'sourceEntityId': entity_id,
+                    'sourceEntityVersion': 1,
+                }],
+            }
+            normalization_sources['junction_nodes'].append({
+                'id': node_id,
+                'identity': identity,
+                'coordinates': list(coordinates),
+                'tags': copy.deepcopy(tags),
+                'buildingMember': building_member,
+            })
+
+        collection = normalize_roads(
+            normalization_sources,
+            street_identity_assignments=(
+                _street_identity_assignments(self.sources)
+            ),
+        )
+        feature_ids = {
+            feature['properties']['entityId']
+            for feature in collection['features']
+        }
+
+        for node_id, _, _, _ in UNOWNED_NODE_FIXTURE:
+            with self.subTest(node_id=node_id):
+                self.assertNotIn(f'node/{node_id}', feature_ids)
 
     def test_missing_reviewed_restriction_id_blocks_normalization(self):
         invalid_sources = collect_road_sources(
@@ -388,10 +456,22 @@ class CanonicalRoadsTest(unittest.TestCase):
         self.assertNotIn('node/1', features_by_id)
         self.assertNotIn('node/3', features_by_id)
         self.assertNotIn('node/18', features_by_id)
+        level_node = features_by_id['node/26'][0]
+        self.assertEqual(level_node['properties']['level'], 7)
+        level_node_memberships = {
+            member['sourceEntityId']
+            for member in level_node['properties']['sourceMemberships']
+        }
+        self.assertEqual(level_node_memberships, {'node/26', 'way/107'})
         entrance = features_by_id['node/17'][0]
         self.assertEqual(entrance['properties']['entrance'], 'yes')
         self.assertEqual(entrance['geometry']['coordinates'], [2.5, 2.5])
         self.assertNotIn('buildingEntityId', entrance['properties'])
+        entrance_memberships = {
+            member['sourceEntityId']
+            for member in entrance['properties']['sourceMemberships']
+        }
+        self.assertEqual(entrance_memberships, {'node/17', 'way/103'})
         standalone_crossing = features_by_id['node/30'][0]
         self.assertEqual(
             standalone_crossing['geometry']['coordinates'], [9.0, 9.0]
@@ -852,6 +932,7 @@ class CanonicalRoadsTest(unittest.TestCase):
             (23, (5.5, 4), {}),
             (24, (5.5, 4.5), {}),
             (25, (5.5, 5), {}),
+            (26, (4.5, 4), {'level': '7'}),
             (30, (9, 9), {
                 'highway': 'crossing', 'crossing': 'unmarked',
                 'crossing:markings': 'no',
@@ -862,7 +943,14 @@ class CanonicalRoadsTest(unittest.TestCase):
             (34, (8, 1.1), {}),
             (35, (7.9, 1), {}),
             (36, (8.2, 1), {}),
+            (47, (1.7, 1.6), {}),
+            (48, (1.7, 1.7), {}),
+            (49, (1.6, 1.7), {}),
         ]
+        nodes.extend(
+            (node_id, position, tags)
+            for node_id, position, tags, _ in UNOWNED_NODE_FIXTURE
+        )
         for node_id, position, tags in nodes:
             writer.add_node(osmium.osm.mutable.Node(
                 id=node_id, version=1, location=position, tags=tags
@@ -876,7 +964,7 @@ class CanonicalRoadsTest(unittest.TestCase):
             (104, [8, 9], {'highway': 'primary', 'name': 'National Road'}),
             (105, [8, 9], {'highway': 'residential', 'name': 'Outside Road'}),
             (106, [12, 13, 14, 15, 16], {'highway': 'residential', 'name': 'Cut Road'}),
-            (107, [18, 22], {'highway': 'residential'}),
+            (107, [18, 26, 22], {'highway': 'residential'}),
             (108, [2, 4], {
                 'highway': 'residential', 'name': 'Side Avenue',
                 'name:en': 'Main Street',
@@ -901,6 +989,7 @@ class CanonicalRoadsTest(unittest.TestCase):
                 'highway': 'residential', 'name': 'North Avenue',
             }),
             (2000, [18, 19, 20, 21, 18], {'building': 'yes'}),
+            (2001, [46, 47, 48, 49, 46], {'building': 'yes'}),
         ]
         for way_id, node_ids, tags in ways:
             writer.add_way(osmium.osm.mutable.Way(
