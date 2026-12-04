@@ -36,6 +36,84 @@
       }
     },
     {
+      "name": "address point keeps its own raw postal facts",
+      "schema": "buildings-v2.schema.json",
+      "entityId": "node/1101",
+      "geometry": "Point",
+      "properties": {
+        "kind": "address",
+        "addr:housenumber": "3",
+        "addr:city": "Podgorica",
+        "addr:postcode": "81000",
+        "addr:flats": "2",
+        "addr:floor": "1",
+        "addr:streetEntityId": "way/200",
+        "buildingEntityId": "way/1003"
+      }
+    },
+    {
+      "name": "unnamed laundry POI keeps its source address number",
+      "schema": "places-v2.schema.json",
+      "entityId": "node/12888259962",
+      "geometry": "Point",
+      "lineage": {
+        "entityVersion": 2,
+        "sourceMemberships": [{"sourceEntityId": "node/12888259962", "sourceEntityVersion": 2}]
+      },
+      "properties": {
+        "kind": "place",
+        "shop": "laundry",
+        "addr:housenumber": "24"
+      }
+    },
+    {
+      "name": "unnamed dentist POI keeps actual postal fields",
+      "schema": "places-v2.schema.json",
+      "entityId": "node/5209068321",
+      "geometry": "Point",
+      "lineage": {
+        "entityVersion": 4,
+        "sourceMemberships": [{"sourceEntityId": "node/5209068321", "sourceEntityVersion": 4}]
+      },
+      "properties": {
+        "kind": "place",
+        "amenity": "dentist",
+        "healthcare": "dentist",
+        "addr:housenumber": "21",
+        "addr:postcode": "81000"
+      }
+    },
+    {
+      "name": "unnamed apartment POI keeps its source address number",
+      "schema": "places-v2.schema.json",
+      "entityId": "node/6898846885",
+      "geometry": "Point",
+      "lineage": {
+        "entityVersion": 3,
+        "sourceMemberships": [{"sourceEntityId": "node/6898846885", "sourceEntityVersion": 3}]
+      },
+      "properties": {
+        "kind": "place",
+        "tourism": "apartment",
+        "addr:housenumber": "13"
+      }
+    },
+    {
+      "name": "localized-only cafe name remains independent from the primary name",
+      "schema": "places-v2.schema.json",
+      "entityId": "node/11445836869",
+      "geometry": "Point",
+      "lineage": {
+        "entityVersion": 1,
+        "sourceMemberships": [{"sourceEntityId": "node/11445836869", "sourceEntityVersion": 1}]
+      },
+      "properties": {
+        "kind": "place",
+        "amenity": "cafe",
+        "name:en": "Gloria Jean’s Coffee Podgorica"
+      }
+    },
+    {
       "name": "summit viewpoint role needs no extra position",
       "schema": "relief-v2.schema.json",
       "entityId": "node/1004",
@@ -282,6 +360,60 @@
       }
     },
     {
+      "name": "a localized name cannot replace a genuine source role",
+      "schema": "places-v2.schema.json",
+      "entityId": "node/1111",
+      "geometry": "Point",
+      "properties": {
+        "kind": "place",
+        "name:en": "Only localized"
+      }
+    },
+    {
+      "name": "a supplied primary place name stays nonempty",
+      "schema": "places-v2.schema.json",
+      "entityId": "node/1112",
+      "geometry": "Point",
+      "properties": {
+        "kind": "place",
+        "name": "",
+        "amenity": "cafe"
+      }
+    },
+    {
+      "name": "a supplied primary place name stays text",
+      "schema": "places-v2.schema.json",
+      "entityId": "node/1113",
+      "geometry": "Point",
+      "properties": {
+        "kind": "place",
+        "name": 42,
+        "amenity": "cafe"
+      }
+    },
+    {
+      "name": "place postal fields stay text",
+      "schema": "places-v2.schema.json",
+      "entityId": "node/1114",
+      "geometry": "Point",
+      "properties": {
+        "kind": "place",
+        "amenity": "cafe",
+        "addr:city": 42
+      }
+    },
+    {
+      "name": "a place cannot keep unresolved street text",
+      "schema": "places-v2.schema.json",
+      "entityId": "node/1115",
+      "geometry": "Point",
+      "properties": {
+        "kind": "place",
+        "amenity": "cafe",
+        "addr:street": "Ulica 6"
+      }
+    },
+    {
       "name": "role facts cannot contain empty tag values",
       "schema": "places-v2.schema.json",
       "entityId": "node/1021",
@@ -301,6 +433,113 @@
         "kind": "building",
         "building": "hotel",
         "tourism": "hotel"
+      }
+    },
+    {
+      "name": "an address kind requires point geometry",
+      "schema": "buildings-v2.schema.json",
+      "entityId": "node/1102",
+      "geometry": "Polygon",
+      "properties": {
+        "kind": "address",
+        "addr:housenumber": "3"
+      }
+    },
+    {
+      "name": "an address point requires an actual house number",
+      "schema": "buildings-v2.schema.json",
+      "entityId": "node/1103",
+      "geometry": "Point",
+      "properties": {
+        "kind": "address",
+        "addr:city": "Podgorica"
+      }
+    },
+    {
+      "name": "an address point cannot use a house-number placeholder",
+      "schema": "buildings-v2.schema.json",
+      "entityId": "node/1106",
+      "geometry": "Point",
+      "properties": {
+        "kind": "address",
+        "addr:housenumber": "bb"
+      }
+    },
+    {
+      "name": "an address point cannot contain only ignored house-number characters",
+      "schema": "buildings-v2.schema.json",
+      "entityId": "node/1107",
+      "geometry": "Point",
+      "properties": {
+        "kind": "address",
+        "addr:housenumber": " -./ "
+      }
+    },
+    {
+      "name": "an address point cannot own a POI role",
+      "schema": "buildings-v2.schema.json",
+      "entityId": "node/1104",
+      "geometry": "Point",
+      "properties": {
+        "kind": "address",
+        "addr:housenumber": "3",
+        "amenity": "cafe"
+      }
+    },
+    {
+      "name": "an address point cannot carry a building placement",
+      "schema": "buildings-v2.schema.json",
+      "entityId": "node/1105",
+      "geometry": "Point",
+      "properties": {
+        "kind": "address",
+        "addr:housenumber": "3",
+        "labelPoint": [19.25, 42.44]
+      }
+    },
+    {
+      "name": "an address point cannot carry an icon placement",
+      "schema": "buildings-v2.schema.json",
+      "entityId": "node/1108",
+      "geometry": "Point",
+      "properties": {
+        "kind": "address",
+        "addr:housenumber": "3",
+        "iconPoint": [19.25, 42.44]
+      }
+    },
+    {
+      "name": "an address point cannot carry unresolved street text",
+      "schema": "buildings-v2.schema.json",
+      "entityId": "node/1111",
+      "geometry": "Point",
+      "properties": {
+        "kind": "address",
+        "addr:housenumber": "3",
+        "addr:street": "Ulica 6"
+      }
+    },
+    {
+      "name": "a building cannot own raw address street text",
+      "schema": "buildings-v2.schema.json",
+      "entityId": "way/1109",
+      "geometry": "Polygon",
+      "properties": {
+        "kind": "building",
+        "building": "house",
+        "addr:street": "Ulica 6"
+      }
+    },
+    {
+      "name": "an entrance cannot own raw address street text",
+      "schema": "buildings-v2.schema.json",
+      "entityId": "node/1110",
+      "geometry": "Point",
+      "properties": {
+        "kind": "entrance",
+        "entrance": "main",
+        "buildingEntityId": "way/1003",
+        "addr:street": "Ulica 6"
       }
     },
     {
