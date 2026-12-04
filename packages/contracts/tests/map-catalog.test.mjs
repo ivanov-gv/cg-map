@@ -27,6 +27,7 @@ test('runtime catalog accepts normalized owner roles and transit projection', ()
   const reservoir = cases.validCatalog.entities.find(entity => entity.entityId === 'relation/11538700');
   const lake = cases.validCatalog.entities.find(entity => entity.entityId === 'way/708');
   const river = cases.validCatalog.entities.find(entity => entity.entityId === 'way/716');
+  const pond = cases.validCatalog.entities.find(entity => entity.entityId === 'way/1170590404');
 
   assert.equal(genuineCuisine.length, 131);
   assert.ok(building);
@@ -43,6 +44,9 @@ test('runtime catalog accepts normalized owner roles and transit projection', ()
   assert.equal(lake.facts.wikidata, 'Q1234');
   assert.ok(river);
   assert.equal(river.facts.wikipedia, 'en:Example_River');
+  assert.ok(pond);
+  assert.equal(pond.kind, 'pond');
+  assert.equal(pond.facts.amenity, 'watering_place');
   assert.equal(validateCatalog(cases.validCatalog), true, JSON.stringify(validateCatalog.errors));
 });
 

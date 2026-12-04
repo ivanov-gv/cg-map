@@ -1607,8 +1607,9 @@ test('version 6 preserves direct POI role facts on their source owner', () => {
   }
 
   const version6Rules = version6LayerRules();
+  const surfaceRoleOwnerKinds = ['lake', 'pond'];
   const roleOwnerKinds = {
-    'surface.geojson': ['lake'],
+    'surface.geojson': surfaceRoleOwnerKinds,
     'green-areas.geojson': version6Rules['green-areas.geojson'].properties.iconPoint.allowedForKinds,
     'buildings.geojson': ['building'],
     'relief.geojson': ['summit'],
@@ -1634,6 +1635,7 @@ test('version 6 preserves direct POI role facts on their source owner', () => {
   for (const propertyName of ['phone', 'website', 'email', 'opening_hours', 'wheelchair', 'level', 'cuisine']) {
     assert.deepEqual(version6Rules['surface.geojson'].properties[propertyName].allowedForKinds, ['lake'], propertyName);
   }
+  assert.deepEqual(version6Rules['surface.geojson'].properties.iconPoint.allowedForKinds, ['lake']);
   assert.deepEqual(version6Rules['places.geojson'].requiredAny, roleNames);
   assert.deepEqual(version6Rules['places.geojson'].properties.kind.enum, ['place']);
   for (const propertyName of ['category', 'priority', 'visibilityLevel', 'visibilityOverride']) {

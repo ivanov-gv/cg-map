@@ -3720,55 +3720,64 @@
             "amenity": {
               "maxLength": 64,
               "allowedForKinds": [
-                "lake"
+                "lake",
+                "pond"
               ]
             },
             "shop": {
               "maxLength": 64,
               "allowedForKinds": [
-                "lake"
+                "lake",
+                "pond"
               ]
             },
             "tourism": {
               "maxLength": 64,
               "allowedForKinds": [
-                "lake"
+                "lake",
+                "pond"
               ]
             },
             "historic": {
               "maxLength": 64,
               "allowedForKinds": [
-                "lake"
+                "lake",
+                "pond"
               ]
             },
             "craft": {
               "maxLength": 64,
               "allowedForKinds": [
-                "lake"
+                "lake",
+                "pond"
               ]
             },
             "office": {
               "maxLength": 64,
               "allowedForKinds": [
-                "lake"
+                "lake",
+                "pond"
               ]
             },
             "healthcare": {
               "maxLength": 64,
               "allowedForKinds": [
-                "lake"
+                "lake",
+                "pond"
               ]
             },
             "man_made": {
               "maxLength": 64,
               "allowedForKinds": [
-                "lake"
+                "lake",
+                "pond"
               ]
             },
             "leisure": {
               "maxLength": 64,
               "allowedForKinds": [
-                "lake"
+                "lake",
+                "pond"
               ]
             },
             "name": {

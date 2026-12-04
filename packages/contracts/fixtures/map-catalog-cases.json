@@ -225,6 +225,15 @@
           "wikipedia": "en:Example_River"
         },
         "links": {}
+      },
+      {
+        "entityId": "way/1170590404",
+        "owner": "surface.geojson",
+        "kind": "pond",
+        "facts": {
+          "amenity": "watering_place"
+        },
+        "links": {}
       }
     ],
     "transitRoutes": {
@@ -512,9 +521,24 @@
       "value": "entrance"
     },
     {
-      "name": "surface POI role facts belong to lakes",
+      "name": "surface POI role facts belong to lakes and ponds",
       "path": ["entities", 8, "kind"],
       "value": "river"
+    },
+    {
+      "name": "pond POI role values remain strings",
+      "path": ["entities", 18, "facts", "amenity"],
+      "value": 1
+    },
+    {
+      "name": "physical background land cannot own POI roles",
+      "path": ["entities", 18, "kind"],
+      "value": "land"
+    },
+    {
+      "name": "physical background sea cannot own POI roles",
+      "path": ["entities", 18, "kind"],
+      "value": "sea"
     },
     {
       "name": "physical background land cannot own waterbody identifiers",

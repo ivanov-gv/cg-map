@@ -149,6 +149,16 @@
         "wikidata": "Q5678",
         "wikipedia": "en:Example_River"
       }
+    },
+    {
+      "name": "pond owner keeps the distinct watering-place role",
+      "schema": "surface.schema.json",
+      "entityId": "way/1170590404",
+      "geometry": "Polygon",
+      "properties": {
+        "kind": "pond",
+        "amenity": "watering_place"
+      }
     }
   ],
   "invalid": [
@@ -306,6 +316,47 @@
       "properties": {
         "kind": "river",
         "amenity": "cafe"
+      }
+    },
+    {
+      "name": "pond role facts remain strings",
+      "schema": "surface.schema.json",
+      "entityId": "way/1170590404",
+      "geometry": "Polygon",
+      "properties": {
+        "kind": "pond",
+        "amenity": 1
+      }
+    },
+    {
+      "name": "pond owners cannot take lake-only contact facts",
+      "schema": "surface.schema.json",
+      "entityId": "way/1170590404",
+      "geometry": "Polygon",
+      "properties": {
+        "kind": "pond",
+        "amenity": "watering_place",
+        "phone": "+382123456"
+      }
+    },
+    {
+      "name": "physical background land cannot own POI roles",
+      "schema": "surface.schema.json",
+      "entityId": "derived:land",
+      "geometry": "Polygon",
+      "properties": {
+        "kind": "land",
+        "amenity": "watering_place"
+      }
+    },
+    {
+      "name": "physical background sea cannot own POI roles",
+      "schema": "surface.schema.json",
+      "entityId": "derived:ocean",
+      "geometry": "Polygon",
+      "properties": {
+        "kind": "sea",
+        "amenity": "watering_place"
       }
     },
     {

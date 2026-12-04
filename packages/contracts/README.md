@@ -493,7 +493,8 @@ model without reinterpreting released versions:
   opaque while its one physical kind is `sea`. Water kinds use their actual area/line roles, a water-area
   `riverEntityId` optionally links to a river, stream or canal line in the same file. `wikidata` and `wikipedia` are
   waterbody owner facts on genuine water kinds, including reservoirs and river lines; physical background `land` and
-  `sea` cannot own them. These identifiers do not grant POI roles, whose lake-only restriction remains unchanged.
+  `sea` cannot own them. Only surface lakes and ponds may own direct POI roles; other water kinds, land and sea may not.
+  Contact/business facts and `iconPoint` remain lake-only; icons are optional and never fabricated.
   `green-areas.geojson` owns parks, other green/protected areas, destination flags, position-array `labelLine`s,
   explicit shades and genuine area POI facts. The area owner keeps its direct role and contact/business properties; an
   icon position is optional and is never fabricated. A shade is a `MultiPolygon` with a required `greenAreaEntityId` to
