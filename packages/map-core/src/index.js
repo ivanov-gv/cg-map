@@ -18,4 +18,5 @@ export {installPlaces} from './places.js';
 export {placeColors} from './palette.js';
 export {installPlaceIcons, placeIconId, sharedPlaceIcon} from './poi-icons.js';
 export {placeCategory} from './place-category.js';
+export {createCanonicalEntityResolver} from './canonical-entities.js';
 export * from './place-visibility.js';

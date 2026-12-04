@@ -88,6 +88,25 @@ levels other than the individually reviewed level 1, and its two tables are copi
 mutation cannot bypass that validation. An invalid POI level fails with the POI's `entityId ?? id`, and
 `normalizePlaces` calls this same function so the Editor's single-POI preview cannot disagree with the directory.
 
+### Canonical identity and placements
+
+`createCanonicalEntityResolver({entities, layers}, config)` is a pure, opt-in step toward canonical data; it does not
+change the existing style or POI installer. Supply the catalog's `entities` array, a parsed visibility config, and
+optionally arrays of projected GeoJSON features in `layers.icon_points`, `layers.label_points`, and
+`layers.label_lines`. `resolve(entityId, entityPart?)` returns the catalog owner, facts and ID links, ordered `roles`,
+`visibilityLevel`, and stored `iconPoint`, `labelPoint`, and `labelLine` coordinates (or `null` when absent). Resolve a
+linked street or building by its ID; no name or spatial matching is performed. For multipart owners pass the part number
+to merge its differing facts and links with common values; omitting it returns only common facts.
+
+Roles are nonempty string values of the owner's own fields, in this precedence: `amenity`, `shop`, `tourism`,
+`historic`, `craft`, `office`, `healthcare`, `man_made`, `leisure`. All roles are returned; the first, even if unknown,
+alone selects the existing kind/category visibility policy. `visibilityOverride` takes priority; legacy `id`, `category`
+and `visibilityLevel` are not consulted. Missing and duplicate catalog IDs, duplicate placements, dangling placements,
+invalid geometry and invalid visibility overrides throw. Different owners can share coordinates. No placement is
+inferred from the owner geometry, even for an independent point; no stored `iconPoint` means no icon. Inputs and
+returned values are independent copies. Full canonical schema validation awaits a released contracts package with the
+canonical schemas.
+
 ## Lifecycle
 
 `createMap` installs navigation, scale, frame-scheduled resizing, house-number scale handling and the local satellite
