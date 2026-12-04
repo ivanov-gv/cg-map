@@ -1266,6 +1266,46 @@ test('version 6 keeps copied settlement source facts on the settlement owner', (
   }
 });
 
+test('version 6 preserves informal crossing subtypes only on junctions', () => {
+  const fixture = readJSON('fixtures/informal-crossing-cases.json');
+  const schema = readJSON('roads.schema.json');
+  const informalCrossing = fixture.validCollection.features[0];
+
+  assert.ok(validate(schema, fixture.validCollection), JSON.stringify(validate.errors));
+  assert.equal(informalCrossing.properties.crossing, 'informal');
+  assert.equal(informalCrossing.properties.junctionKind, 'crossing');
+
+  for (const value of fixture.invalidValues) {
+    const invalidCollection = structuredClone(fixture.validCollection);
+    invalidCollection.features[0].properties.crossing = value;
+
+    assert.equal(validate(schema, invalidCollection), false, `crossing value ${value} must be rejected`);
+  }
+
+  for (const value of fixture.invalidTypes) {
+    const invalidCollection = structuredClone(fixture.validCollection);
+    invalidCollection.features[0].properties.crossing = value;
+
+    assert.equal(validate(schema, invalidCollection), false, `crossing type ${value} must be rejected`);
+  }
+
+  for (const kind of fixture.invalidKinds) {
+    const wrongKindCrossing = sourceFeature('local:550e8400-e29b-41d4-a716-446655440032', lineGeometry, {
+      kind,
+      crossing: 'informal'
+    });
+    const invalidCollection = sourceCollection([wrongKindCrossing]);
+
+    assert.equal(validate(schema, invalidCollection), false, `${kind} cannot own a crossing fact`);
+  }
+
+  const version6RoadRules = version6LayerRules()['roads.geojson'];
+  assert.ok(version6RoadRules.properties.crossing.enum.includes('informal'));
+  assert.deepEqual(version6RoadRules.properties.crossing.allowedForKinds, ['junction']);
+  assert.equal(releasedLayerRules()['road-nodes.geojson'].properties.crossing.enum.includes('informal'), false);
+  assert.equal(version5LayerRules()['roads.geojson'].properties.crossing.enum.includes('informal'), false);
+});
+
 test('version 6 stores turn restrictions without a duplicate junction geometry', () => {
   const firstRoadId = 'local:550e8400-e29b-41d4-a716-446655440001';
   const secondRoadId = 'local:550e8400-e29b-41d4-a716-446655440002';

@@ -543,7 +543,8 @@ model without reinterpreting released versions:
   profiles. Directions own their line link, headsign and source identity, not endpoint municipality/classification
   caches. Each offset corresponds to a served stop occurrence (string ID); repeated loop-stop IDs count each time, while
   genuine shaping points `{turn:[lon,lat]}` are not stops and receive no stored offset or interpolation. There is no
-  `transit-network.json`.
+  `transit-network.json`. The source `crossing=informal` value stays verbatim on its junction and distinct from
+  `junctionKind: "crossing"`; it is not aliased to `unmarked` or copied to road spans.
 - **POI role facts**: [poi-roles.schema.json](poi-roles.schema.json) defines the optional, independent OSM tag values
   `amenity`, `shop`, `tourism`, `historic`, `craft`, `office`, `healthcare`, `man_made` and `leisure` as nonblank
   strings of at most 64 characters. The field name maps directly to its source tag key; example values are
