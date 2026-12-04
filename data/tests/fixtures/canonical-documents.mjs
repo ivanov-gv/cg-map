@@ -88,6 +88,30 @@ export function canonicalDocuments() {
         name: 'Town',
         place: 'town',
         population: 1200
+      }),
+      feature('way/4002', 'settlement', polygon(19.2, 42.15, 19.24, 42.19), {
+        entityPart: 0,
+        name: 'Area-only settlement',
+        place: 'village',
+        population: 75,
+        wikidata: 'Q12345',
+        capital: 'yes',
+        admin_level: 8
+      }),
+      feature('way/4002', 'settlement', polygon(19.24, 42.15, 19.28, 42.19), {
+        entityPart: 1,
+        name: 'Area-only settlement',
+        place: 'village',
+        population: 75,
+        wikidata: 'Q12345',
+        admin_level: 8
+      }),
+      feature('way/4003', 'settlement-area', polygon(19.25, 42.25, 19.3, 42.3), {}, {
+        settlementEntityId: 'node/4001'
+      }),
+      feature('node/4004', 'settlement', {type: 'Point', coordinates: [19.35, 42.35]}, {
+        name: 'Settlement with unknown source facts',
+        place: 'hamlet'
       })
     ])],
     ['buildings.geojson', collection([
@@ -210,28 +234,26 @@ export function canonicalDocuments() {
       retrievedAt: '2026-12-03T00:00:00Z',
       source: 'fixture-only provenance',
       lines: [{
-        entityId: 'local:00000000-0000-4000-8000-000000000001',
-        entityVersion: `sha256:${'b'.repeat(64)}`,
-        sourceMemberships: [],
+        entityId: 'local:b9f079d1-d796-476d-b70c-32506f07fafe',
+        entityVersion: 'sha256:bd2024b316b014c14e3c91d3752578c3fee9fe709838cf0687d3cf2076de806f',
+        sourceMemberships: [{sourceEntityId: 'relation/4505531', sourceEntityVersion: 47}],
         number: '1',
-        name: 'Line One',
+        name: '',
         network: 'bus'
       }],
       directions: [{
-        entityId: 'local:00000000-0000-4000-8000-000000000002',
-        entityVersion: `sha256:${'c'.repeat(64)}`,
-        sourceMemberships: [],
-        lineEntityId: 'local:00000000-0000-4000-8000-000000000001',
-        headsign: 'Main Stop',
-        fromMunicipality: 'North Municipality',
-        toMunicipality: 'South Municipality'
+        entityId: 'relation/4505531',
+        entityVersion: 47,
+        sourceMemberships: [{sourceEntityId: 'relation/4505531', sourceEntityVersion: 47}],
+        lineEntityId: 'local:b9f079d1-d796-476d-b70c-32506f07fafe',
+        headsign: ''
       }],
       variants: [{
         entityId: 'local:00000000-0000-4000-8000-000000000003',
         entityVersion: `sha256:${'d'.repeat(64)}`,
         sourceMemberships: [],
-        directionEntityId: 'local:00000000-0000-4000-8000-000000000002',
-        stops: ['epodgorica:stop-1', {turn: [19.6, 42.6]}]
+        directionEntityId: 'relation/4505531',
+        stops: ['epodgorica:stop-1', 'epodgorica:stop-1', {turn: [19.6, 42.6]}]
       }],
       timingProfiles: [{
         entityId: 'local:00000000-0000-4000-8000-000000000004',

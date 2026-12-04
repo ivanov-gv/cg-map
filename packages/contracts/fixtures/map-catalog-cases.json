@@ -119,7 +119,9 @@
         "owner": "surface.geojson",
         "kind": "lake",
         "facts": {
-          "leisure": "marina"
+          "leisure": "marina",
+          "wikidata": "Q1234",
+          "wikipedia": "en:Example_Lake"
         },
         "links": {}
       },
@@ -203,6 +205,26 @@
           "0": {"facts": {}, "links": {}},
           "1": {"facts": {}, "links": {}}
         }
+      },
+      {
+        "entityId": "relation/11538700",
+        "owner": "surface.geojson",
+        "kind": "reservoir",
+        "facts": {
+          "wikidata": "Q2097502",
+          "wikipedia": "sr:Пивско језеро"
+        },
+        "links": {}
+      },
+      {
+        "entityId": "way/716",
+        "owner": "surface.geojson",
+        "kind": "river",
+        "facts": {
+          "wikidata": "Q5678",
+          "wikipedia": "en:Example_River"
+        },
+        "links": {}
       }
     ],
     "transitRoutes": {
@@ -493,6 +515,16 @@
       "name": "surface POI role facts belong to lakes",
       "path": ["entities", 8, "kind"],
       "value": "river"
+    },
+    {
+      "name": "physical background land cannot own waterbody identifiers",
+      "path": ["entities", 16, "kind"],
+      "value": "land"
+    },
+    {
+      "name": "physical background sea cannot own waterbody identifiers",
+      "path": ["entities", 16, "kind"],
+      "value": "sea"
     },
     {
       "name": "green-area shades cannot own POI role facts",

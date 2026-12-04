@@ -95,7 +95,7 @@
             "opening_hours": {"type": "string", "maxLength": 256},
             "wheelchair": {"enum": ["yes", "limited", "no", "designated"]},
             "level": {"type": "string", "maxLength": 16},
-            "cuisine": {"type": "string", "maxLength": 128},
+            "cuisine": {"type": "string"},
             "wikidata": {"type": "string", "maxLength": 64},
             "wikipedia": {"type": "string", "maxLength": 128},
             "visibilityOverride": {"type": "integer", "minimum": 1, "maximum": 5},
@@ -125,12 +125,25 @@
                   {"required": ["opening_hours"]},
                   {"required": ["wheelchair"]},
                   {"required": ["level"]},
-                  {"required": ["cuisine"]},
+                  {"required": ["cuisine"]}
+                ]
+              },
+              "then": {"properties": {"kind": {"const": "lake"}}}
+            },
+            {
+              "if": {
+                "anyOf": [
                   {"required": ["wikidata"]},
                   {"required": ["wikipedia"]}
                 ]
               },
-              "then": {"properties": {"kind": {"const": "lake"}}}
+              "then": {
+                "properties": {
+                  "kind": {
+                    "enum": ["lake", "river", "reservoir", "pond", "basin", "water", "stream", "canal", "ditch", "drain"]
+                  }
+                }
+              }
             }
           ],
           "unevaluatedProperties": false

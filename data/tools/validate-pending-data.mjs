@@ -14,6 +14,8 @@ import {sameValue} from './fact-merge.mjs';
 const stopFilename = 'transport-stops.geojson';
 const routesFilename = 'transit-routes.json';
 const canonicalBundleSchemaFilename = 'canonical-bundle.schema.json';
+const mapCatalogSchemaFilename = 'map-catalog.schema.json';
+const mapCatalogSchemaId = 'https://github.com/ivanov-gv/cg-map/contracts/map-catalog/v1';
 const canonicalGeometryScript = fileURLToPath(new URL('./canonical_geometry.py', import.meta.url));
 const canonicalFilenames = [
   'administrative.geojson',
@@ -659,6 +661,24 @@ function validateCanonicalDocumentsWithModel(documents, model) {
 
 export function validateCanonicalDocuments(documents, {contractsDirectory} = {}) {
   return validateCanonicalDocumentsWithModel(documents, pendingModel(contractsDirectory));
+}
+
+export function validateCanonicalMapCatalog(catalog, {contractsDirectory} = {}) {
+  if (!contractsDirectory) {
+    throw new Error('validateCanonicalMapCatalog: contractsDirectory is required');
+  }
+  const catalogSchemaPath = path.join(contractsDirectory, mapCatalogSchemaFilename);
+  if (!fs.existsSync(catalogSchemaPath)) {
+    throw new Error(`${mapCatalogSchemaFilename} is required to validate canonical app output`);
+  }
+  const catalogSchema = readContract(contractsDirectory, mapCatalogSchemaFilename);
+  if (catalogSchema.$id !== mapCatalogSchemaId) {
+    throw new Error(`${mapCatalogSchemaFilename} must declare schema ID ${mapCatalogSchemaId}`);
+  }
+
+  const model = pendingModel(contractsDirectory);
+  requireSchema(model.ajv, mapCatalogSchemaId, catalog, 'map-catalog.json');
+  return catalog;
 }
 
 // A staged bundle may add only its optional correction ledger to the complete canonical file set.

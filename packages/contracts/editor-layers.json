@@ -3870,7 +3870,6 @@
               ]
             },
             "cuisine": {
-              "maxLength": 128,
               "allowedForKinds": [
                 "lake"
               ]
@@ -3878,13 +3877,31 @@
             "wikidata": {
               "maxLength": 64,
               "allowedForKinds": [
-                "lake"
+                "lake",
+                "river",
+                "reservoir",
+                "pond",
+                "basin",
+                "water",
+                "stream",
+                "canal",
+                "ditch",
+                "drain"
               ]
             },
             "wikipedia": {
               "maxLength": 128,
               "allowedForKinds": [
-                "lake"
+                "lake",
+                "river",
+                "reservoir",
+                "pond",
+                "basin",
+                "water",
+                "stream",
+                "canal",
+                "ditch",
+                "drain"
               ]
             },
             "visibilityOverride": {
@@ -4249,7 +4266,6 @@
               ]
             },
             "cuisine": {
-              "maxLength": 128,
               "allowedForKinds": [
                 "park",
                 "garden",
@@ -4705,7 +4721,6 @@
               ]
             },
             "cuisine": {
-              "maxLength": 128,
               "allowedForKinds": [
                 "building"
               ]
@@ -5655,7 +5670,6 @@
               ]
             },
             "cuisine": {
-              "maxLength": 128,
               "allowedForKinds": [
                 "summit"
               ]
@@ -5957,9 +5971,7 @@
             "level": {
               "maxLength": 16
             },
-            "cuisine": {
-              "maxLength": 128
-            },
+            "cuisine": {},
             "wikidata": {
               "maxLength": 64
             },

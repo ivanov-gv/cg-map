@@ -94,7 +94,7 @@
             "opening_hours": {"type": "string", "maxLength": 256},
             "wheelchair": {"enum": ["yes", "limited", "no", "designated"]},
             "level": {"type": "string", "maxLength": 16},
-            "cuisine": {"type": "string", "maxLength": 128},
+            "cuisine": {"type": "string"},
             "wikidata": {"type": "string", "maxLength": 64},
             "wikipedia": {"type": "string", "maxLength": 128},
             "buildingEntityId": {
