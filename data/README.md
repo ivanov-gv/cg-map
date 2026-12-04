@@ -67,6 +67,10 @@ Canonical address normalization keeps each address fact on its exact source owne
 on its Polygon, existing place and entrance owners keep their source-node facts, and an unowned address node is a
 `kind:address` Point in `buildings.geojson` at its pinned PBF coordinates. Label-derived number aggregates are retired;
 the separately stored building `labelPoint` remains a placement annotation and is never substituted for a source Point.
+Canonical road nodes keep their source identity and selected-way memberships. Selected-road membership can own a node's
+level or non-building passage entrance; required graph endpoints and restriction nodes remain in the road source
+lineage. A non-member point needs explicit road-control evidence (`highway` road-node kind, `crossing`, or
+`traffic_signals`): generic `floor`, `level`, `layer`, `ref`, or `entrance` tags alone do not establish road ownership.
 Role-classified POIs may omit a primary `name`; supported localized names remain on that place owner and are never
 copied into a fabricated primary name. An optional address-to-building link comes only from a reviewed keyed label
 association, is noted as an annotation, and must resolve within `buildings.geojson` to building Polygon parts whose
