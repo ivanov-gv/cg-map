@@ -295,8 +295,9 @@ files at tile-build time.
   structure replaces the legacy structure directly.
 - **Legacy geometry identity**: OSM IDs are preserved where available; `local:<uuid>` for editor-created objects. Legacy
   geometry without reliable upstream identity is documented in provenance, not forced into a false identity.
-- **Adoption state**: Candidate staging tools are implemented on Feature #630; source adoption, provenance, switching
-  validation/import/replay/default assembly, and the archive rebuild remain open in #682.
+- **Adoption state**: Candidate reproducible from committed inputs, reviewed archive buildable through an explicit
+  command, v5 stays the default, the swap lands with the consumer migrations (owner decision on #682). See
+  [data runbook](../runbooks/data.md) for commands.
 
 ## Legacy file mapping in the target
 
