@@ -126,14 +126,13 @@
       "roads": {
         "enum": [
           "bridge", "tunnel", "layer", "oneway", "access", "motor_vehicle", "foot", "bicycle", "maxspeed",
-          "surface", "lit", "sac_scale", "smoothness", "ref", "pathClass", "level", "crossing",
-          "traffic_signals", "junctionKind", "restriction"
+          "surface", "lit", "sac_scale", "smoothness", "ref", "pathClass", "level", "restriction"
         ]
       },
       "roadJunctions": {
         "anyOf": [
           {"$ref": "#/$defs/factNames/roads"},
-          {"const": "entrance"}
+          {"enum": ["crossing", "traffic_signals", "junctionKind", "entrance"]}
         ]
       },
       "streets": {"enum": ["name", "name:en"]},
