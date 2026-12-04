@@ -76,13 +76,7 @@ file.
 
 ### 2026-12-04: Street identity and reviewed corrections documented
 
-Owner decision: street identity is one `kind=street` record per `(settlementEntityId, normalized name)`; settlement
-scope is `place` = city, town, village, hamlet only; disconnected same-name roads in one settlement are one street; a
-road crossing two settlements belongs to both streets; address-only streets are valid; addresses bind by
-`addr:streetEntityId`; addresses outside every settlement bind via `addr:city` only when it names exactly one
-settlement; settlement polygons are import-time evidence only, never a cache or cross-file geometry check; names live
-only on the street. Documented in [docs/map-data/data-structure.md](../map-data/data-structure.md#street-identity).
-
-Owner decision: reviewed corrections are explicit ledger edits with author, reason, and both values, replayed over each
-import; no runtime override, no widened enum; raw value stays in ledger history. Documented in
-[docs/map-data/data-structure.md](../map-data/data-structure.md#lineage-and-provenance).
+Owner decision: settlement-scoped street identity (one `kind=street` per `(settlementEntityId, normalized name)`) and
+explicit reviewed ledger corrections (author, reason, both values, replayed on import). Documented in
+[docs/map-data/data-structure.md](../map-data/data-structure.md#street-identity) and
+[#lineage-and-provenance](../map-data/data-structure.md#lineage-and-provenance).

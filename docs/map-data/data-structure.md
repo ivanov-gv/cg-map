@@ -293,8 +293,7 @@ files at tile-build time.
 - **Legacy geometry identity**: OSM IDs are preserved where available; `local:<uuid>` for editor-created objects. Legacy
   geometry without reliable upstream identity is documented in provenance, not forced into a false identity.
 - **Adoption state**: Candidate staging tools are implemented on Feature #630; source adoption, provenance, switching
-  validation/import/replay/default assembly, and the archive rebuild remain open in #682. Nothing is described as
-  adopted.
+  validation/import/replay/default assembly, and the archive rebuild remain open in #682.
 
 ## Legacy file mapping in the target
 

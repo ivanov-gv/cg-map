@@ -34,12 +34,6 @@ acceptance project #640; it is history only, not a status tracker.
   river-link semantics, legacy derivation guidance, and current-versus-target release status. Legacy tools are now
   explicitly context only; the target is not presented as implemented or assigned an unsupported bundle/schema version
   or publication. (#639)
-- 2026-12-04: Owner decision recorded for street identity: one `kind=street` record per
-  `(settlementEntityId, normalized name)`; settlement scope is `place` = city, town, village, hamlet only; disconnected
-  same-name roads in one settlement are one street; a road crossing two settlements belongs to both streets;
-  address-only streets valid; addresses bind by `addr:streetEntityId`; addresses outside every settlement bind via
-  `addr:city` only when it names exactly one settlement; settlement polygons are import-time evidence only, never a
-  cache or cross-file geometry check; names live only on the street. Owner decision recorded for reviewed corrections:
-  an owner-approved fix of a bad source value (e.g., `way/1390521487` v2 `surface=asfaltww` → `asphalt`) is an explicit
-  ledger edit with author, reason, and both values, replayed over each import; no runtime override, no widened enum; raw
-  value stays in ledger history. (#699, #696, #637)
+- 2026-12-04: Owner decisions recorded for settlement-scoped street identity and explicit reviewed ledger corrections
+  (links: [data-structure.md#street-identity](../map-data/data-structure.md#street-identity),
+  [#lineage-and-provenance](../map-data/data-structure.md#lineage-and-provenance)). (#699, #696, #637)
