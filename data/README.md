@@ -173,3 +173,11 @@ memberships from surviving parts, and split edits, deletions, and restorations r
 over parts. Neither command refreshes sources or publishes a release. Focused checks are
 `node --test tests/fact-merge.test.mjs tests/pending-bundle.test.mjs` and
 `npx --no-install eslint tools tests eslint.config.mjs`, also from `data/`.
+
+`data/tools/osm_extract/canonical_import.py` is a separate, non-promoting three-document staging tool. It selects OSM
+identities and versions from the current reviewed land, water, municipality and protected-area files; records context,
+generated-ocean, coastline-copy and unassigned-water retirements; and accepts explicit same-ID green exclusions and
+owner-fact transfers. Its output directory must be empty and under the system temporary directory. The tool validates
+the three exact v6 schemas and Data's local geometry checks before writing any candidate or report; a validation failure
+returns non-zero without staging files. This partial stage is not a 13-document pending bundle and never adopts sources,
+publishes a release or changes the reviewed archive.
