@@ -1,19 +1,22 @@
 // Validate complete pending version-6 bundles. Published schemas own structural shapes; this module
-// adds stable-ID resolution, identity ownership and transit semantics, then delegates one local-geometry
-// batch to Python. It never compares spatial relationships across canonical files or current sources.
+// adds stable-ID resolution, identity ownership, source geometry structure and transit semantics, then
+// delegates one local-geometry topology batch to Python. It never compares spatial relationships across
+// canonical files or current sources.
 import fs from 'node:fs';
 import path from 'node:path';
 import {execFileSync} from 'node:child_process';
 import crypto from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 import Ajv2020 from 'ajv/dist/2020.js';
-import {derivedGeometryProblem, geometryProblem} from './changeset-geometry.mjs';
+import {canonicalSourceGeometryProblem} from './changeset-geometry.mjs';
 import {contractsDirectoryFrom, readContract} from './contracts.mjs';
 import {sameValue} from './fact-merge.mjs';
 
 const stopFilename = 'transport-stops.geojson';
 const routesFilename = 'transit-routes.json';
 const canonicalBundleSchemaFilename = 'canonical-bundle.schema.json';
+const mapCatalogSchemaFilename = 'map-catalog.schema.json';
+const mapCatalogSchemaId = 'https://github.com/ivanov-gv/cg-map/contracts/map-catalog/v1';
 const canonicalGeometryScript = fileURLToPath(new URL('./canonical_geometry.py', import.meta.url));
 const canonicalFilenames = [
   'administrative.geojson',
@@ -431,8 +434,7 @@ function geometryTypesForFeature(feature, layerRules) {
 
 function validateSourceGeometry(filename, feature, layerRules, index) {
   const allowedTypes = geometryTypesForFeature(feature, layerRules);
-  const findProblem = layerRules.derivedGeometry ? derivedGeometryProblem : geometryProblem;
-  const problem = findProblem(feature.geometry, allowedTypes);
+  const problem = canonicalSourceGeometryProblem(feature.geometry, allowedTypes);
   if (problem !== null) throw new Error(`${filename}.features[${index}]: ${problem}`);
 }
 
@@ -659,6 +661,24 @@ function validateCanonicalDocumentsWithModel(documents, model) {
 
 export function validateCanonicalDocuments(documents, {contractsDirectory} = {}) {
   return validateCanonicalDocumentsWithModel(documents, pendingModel(contractsDirectory));
+}
+
+export function validateCanonicalMapCatalog(catalog, {contractsDirectory} = {}) {
+  if (!contractsDirectory) {
+    throw new Error('validateCanonicalMapCatalog: contractsDirectory is required');
+  }
+  const catalogSchemaPath = path.join(contractsDirectory, mapCatalogSchemaFilename);
+  if (!fs.existsSync(catalogSchemaPath)) {
+    throw new Error(`${mapCatalogSchemaFilename} is required to validate canonical app output`);
+  }
+  const catalogSchema = readContract(contractsDirectory, mapCatalogSchemaFilename);
+  if (catalogSchema.$id !== mapCatalogSchemaId) {
+    throw new Error(`${mapCatalogSchemaFilename} must declare schema ID ${mapCatalogSchemaId}`);
+  }
+
+  const model = pendingModel(contractsDirectory);
+  requireSchema(model.ajv, mapCatalogSchemaId, catalog, 'map-catalog.json');
+  return catalog;
 }
 
 // A staged bundle may add only its optional correction ledger to the complete canonical file set.

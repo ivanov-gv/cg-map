@@ -24,6 +24,10 @@ from contour_geometry import contour_crossing_pairs, enclosing_contour
 ROAD_RECORD_KINDS = frozenset({'street', 'junction', 'restriction'})
 POLYGON_GEOMETRY_TYPES = {'Polygon', 'MultiPolygon'}
 LINE_GEOMETRY_TYPES = {'LineString', 'MultiLineString'}
+# The owner authorized this temporary water-water deferral while #676 investigates the overlap check.
+WATER_SURFACE_KINDS = frozenset({
+    'sea', 'lake', 'river', 'reservoir', 'pond', 'basin', 'water',
+})
 GEOMETRY_FILES = {
     'administrative.geojson',
     'surface.geojson',
@@ -148,9 +152,20 @@ def _overlapping_pairs(features):
     return overlapping_pairs
 
 
-def _report_overlaps(features, filename, violations, code, description):
-    """Report each positive-area overlap once with the other entity named."""
+def _report_overlaps(
+    features, filename, violations, code, description, deferred_pair_kinds=None
+):
+    """Report each positive-area overlap once unless both kinds are deferred."""
     for first, second in _overlapping_pairs(features):
+        if deferred_pair_kinds is not None:
+            first_kind = first.properties.get('kind')
+            second_kind = second.properties.get('kind')
+            is_deferred_pair = (
+                first_kind in deferred_pair_kinds
+                and second_kind in deferred_pair_kinds
+            )
+            if is_deferred_pair:
+                continue
         _add_violation(
             violations,
             filename,
@@ -290,6 +305,7 @@ def _validate_surface(features, collection, filename, violations):
         violations,
         'surface_overlap',
         'Physical surface area',
+        deferred_pair_kinds=WATER_SURFACE_KINDS,
     )
     _validate_surface_owners(features, filename, violations)
 
@@ -610,8 +626,52 @@ def _validate_entrances(entrances, features, filename, violations):
             )
 
 
+def _validate_address_building_links(addresses, features, filename, violations):
+    features_by_id = _features_by_entity_id(features)
+    for address in addresses:
+        building_id = address.properties.get('buildingEntityId')
+        if building_id is None:
+            continue
+        building_parts = features_by_id.get(building_id, [])
+        if not building_parts:
+            _add_violation(
+                violations,
+                filename,
+                address.entity_id,
+                'unresolved_address_building',
+                f'Building owner {building_id} is not in this file.',
+            )
+            continue
+        building_kinds = {part.properties.get('kind') for part in building_parts}
+        if building_kinds != {'building'} or any(
+            part.geometry is None
+            or part.geometry.geom_type not in POLYGON_GEOMETRY_TYPES
+            for part in building_parts
+        ):
+            _add_violation(
+                violations,
+                filename,
+                address.entity_id,
+                'address_link_not_building',
+                f'Building owner {building_id} does not resolve to building '
+                'Polygon parts.',
+            )
+            continue
+        building_geometry = unary_union(
+            [part.geometry for part in building_parts]
+        )
+        if not building_geometry.covers(address.geometry):
+            _add_violation(
+                violations,
+                filename,
+                address.entity_id,
+                'address_outside_building',
+                f'Address Point is outside building {building_id}.',
+            )
+
+
 def _validate_buildings(features, filename, violations):
-    """Check owner placements and entrances against their own building footprints."""
+    """Check saved placements, entrances, and optional address links."""
     buildings = _features_with_geometry_types(
         _features_with_kind(features, 'building'),
         POLYGON_GEOMETRY_TYPES,
@@ -619,10 +679,7 @@ def _validate_buildings(features, filename, violations):
         violations,
         'Building',
     )
-    entrance_features = [
-        feature for feature in features
-        if feature.geometry.geom_type not in POLYGON_GEOMETRY_TYPES
-    ]
+    entrance_features = _features_with_kind(features, 'entrance')
     entrances = _features_with_geometry_types(
         entrance_features,
         {'Point'},
@@ -630,8 +687,17 @@ def _validate_buildings(features, filename, violations):
         violations,
         'Entrance',
     )
+    address_features = _features_with_kind(features, 'address')
+    addresses = _features_with_geometry_types(
+        address_features,
+        {'Point'},
+        filename,
+        violations,
+        'Address',
+    )
     _validate_building_positions(buildings, filename, violations)
     _validate_entrances(entrances, features, filename, violations)
+    _validate_address_building_links(addresses, features, filename, violations)
 
 
 def _features_by_entity_id(features):

@@ -9,6 +9,7 @@ import {applyPendingChangeset} from '../tools/pending-bundle.mjs';
 import {replayPendingCorrections} from '../tools/replay-pending-corrections.mjs';
 import {
   pendingModel,
+  validateCanonicalDocuments,
   validateEditorChangeset,
   validateLineageCollection,
   validatePendingBundle,
@@ -52,6 +53,11 @@ function directoryBytes(directory) {
 
 function writeDocument(directory, filename, document) {
   fs.writeFileSync(path.join(directory, filename), `${JSON.stringify(document, null, 2)}\n`);
+}
+
+function canonicalDocuments(directory) {
+  const filenames = pendingModel(contractsDirectory).canonicalFilenames;
+  return new Map(filenames.map(filename => [filename, readDocument(directory, filename)]));
 }
 
 function makeChangeset(directory, operations, id = 'test-changeset') {
@@ -473,6 +479,82 @@ test('local surface coverage and building ownership geometry are validated', t =
   );
 });
 
+test('canonical source structure accepts repeated corners and point-touching rings that GIS finds valid', t => {
+  const directory = pendingDirectory(t);
+  const administrative = readDocument(directory, 'administrative.geojson');
+  administrative.features[0].geometry = {
+    type: 'Polygon',
+    coordinates: [
+      [[19.2, 42.4], [19.2, 42.4], [19.4, 42.4], [19.4, 42.6], [19.2, 42.6], [19.2, 42.4]],
+      [[19.25, 42.45], [19.3, 42.45], [19.3, 42.5], [19.25, 42.5], [19.25, 42.45]],
+      [[19.3, 42.5], [19.35, 42.5], [19.35, 42.55], [19.3, 42.55], [19.3, 42.5]]
+    ]
+  };
+  writeDocument(directory, 'administrative.geojson', administrative);
+
+  assert.deepEqual(
+    validateCanonicalDocuments(canonicalDocuments(directory), {contractsDirectory}),
+    {stops: 2}
+  );
+});
+
+test('canonical source structure rejects open rings and invalid coordinates', t => {
+  const directory = pendingDirectory(t);
+  const original = readDocument(directory, 'administrative.geojson');
+  const openRingCases = [
+    {
+      name: 'an open ring',
+      coordinates: [[19.2, 42.4], [19.3, 42.4], [19.3, 42.5], [19.2, 42.5]]
+    },
+    {
+      name: 'an invalid WGS84 coordinate',
+      coordinates: [[19.2, 42.4], [19.3, 42.4], [19.3, 95], [19.2, 42.5], [19.2, 42.4]]
+    }
+  ];
+
+  for (const {name, coordinates} of openRingCases) {
+    const administrative = structuredClone(original);
+    administrative.features[0].geometry = {type: 'Polygon', coordinates: [coordinates]};
+    writeDocument(directory, 'administrative.geojson', administrative);
+    assert.throws(
+      () => validateCanonicalDocuments(canonicalDocuments(directory), {contractsDirectory}),
+      /polygon has an open or invalid ring/,
+      name
+    );
+  }
+});
+
+test('canonical source GIS validation rejects self-crossing rings and holes outside their shell', t => {
+  const directory = pendingDirectory(t);
+  const original = readDocument(directory, 'administrative.geojson');
+  const invalidTopologyCases = [
+    {
+      name: 'a self-crossing ring',
+      coordinates: [
+        [[19.2, 42.4], [19.3, 42.5], [19.3, 42.4], [19.2, 42.5], [19.2, 42.4]]
+      ]
+    },
+    {
+      name: 'a hole outside its shell',
+      coordinates: [
+        [[19.2, 42.4], [19.4, 42.4], [19.4, 42.6], [19.2, 42.6], [19.2, 42.4]],
+        [[19.5, 42.4], [19.6, 42.4], [19.6, 42.5], [19.5, 42.5], [19.5, 42.4]]
+      ]
+    }
+  ];
+
+  for (const {name, coordinates} of invalidTopologyCases) {
+    const administrative = structuredClone(original);
+    administrative.features[0].geometry = {type: 'Polygon', coordinates};
+    writeDocument(directory, 'administrative.geojson', administrative);
+    assert.throws(
+      () => validateCanonicalDocuments(canonicalDocuments(directory), {contractsDirectory}),
+      /invalid_geometry/,
+      name
+    );
+  }
+});
+
 test('changeset timestamps require valid RFC 3339 dates, times and timezones', t => {
   const directory = pendingDirectory(t);
   const changeset = changesetForTimestampValidation(directory);
@@ -878,7 +960,7 @@ test('editing one part of a split source entity updates the shared version witho
   const directory = pendingDirectory(t);
   const sourceMemberships = [{sourceEntityId: 'way/700', sourceEntityVersion: 1}];
   const baseProperties = {
-    entityId: 'way/700', entityVersion: 1, sourceMemberships, kind: 'rail', osmTag: 'railway=rail'
+    entityId: 'way/700', entityVersion: 1, sourceMemberships, kind: 'rail'
   };
   const part0 = {
     type: 'Feature',
@@ -920,7 +1002,7 @@ test('restoring one missing split part keeps the surviving part and shares one v
   const directory = pendingDirectory(t);
   const sourceMemberships = [{sourceEntityId: 'way/701', sourceEntityVersion: 1}];
   const baseProperties = {
-    entityId: 'way/701', entityVersion: 1, sourceMemberships, kind: 'rail', osmTag: 'railway=rail'
+    entityId: 'way/701', entityVersion: 1, sourceMemberships, kind: 'rail'
   };
   const part0 = {
     type: 'Feature',
@@ -972,7 +1054,7 @@ test('deleting one split part recomputes the remaining part version without chan
   const directory = pendingDirectory(t);
   const sourceMemberships = [{sourceEntityId: 'way/702', sourceEntityVersion: 1}];
   const baseProperties = {
-    entityId: 'way/702', entityVersion: 1, sourceMemberships, kind: 'rail', osmTag: 'railway=rail'
+    entityId: 'way/702', entityVersion: 1, sourceMemberships, kind: 'rail'
   };
   const part0 = {
     type: 'Feature',
@@ -1012,6 +1094,37 @@ test('deleting one split part recomputes the remaining part version without chan
   assert.notEqual(remainingPart.properties.entityVersion, part0.properties.entityVersion);
   assert.match(remainingPart.properties.entityVersion, /^sha256:[a-f0-9]{64}$/);
   assert.deepEqual(validatePendingBundle(directory, {contractsDirectory}), {stops: 2});
+});
+
+test('a railway cannot repeat its kind as osmTag in a pending changeset', t => {
+  const directory = pendingDirectory(t);
+  const before = {
+    type: 'Feature',
+    geometry: {type: 'LineString', coordinates: [[19.25, 42.43], [19.26, 42.43]]},
+    properties: {
+      entityId: 'way/703',
+      entityVersion: 1,
+      sourceMemberships: [{sourceEntityId: 'way/703', sourceEntityVersion: 1}],
+      kind: 'rail'
+    }
+  };
+  const railways = readDocument(directory, 'railways.geojson');
+  railways.features.push(before);
+  writeDocument(directory, 'railways.geojson', railways);
+  const after = structuredClone(before);
+  after.properties.osmTag = 'railway=rail';
+  const changeset = makeChangeset(
+    directory,
+    [modifyOperation('railways.geojson', before, after)],
+    'duplicate-rail-classification'
+  );
+  const originalFiles = directoryBytes(directory);
+
+  assert.throws(
+    () => applyPendingChangeset(changeset, directory, {contractsDirectory}),
+    /railways\.geojson: osmTag is not editable/
+  );
+  assert.deepEqual(directoryBytes(directory), originalFiles);
 });
 
 test('editing one part of a split normalized transit record updates every part version', t => {

@@ -3720,49 +3720,91 @@
             "amenity": {
               "maxLength": 64,
               "allowedForKinds": [
-                "lake"
+                "lake",
+                "pond",
+                "basin",
+                "reservoir",
+                "water"
               ]
             },
             "shop": {
               "maxLength": 64,
               "allowedForKinds": [
-                "lake"
+                "lake",
+                "pond",
+                "basin",
+                "reservoir",
+                "water"
               ]
             },
             "tourism": {
               "maxLength": 64,
               "allowedForKinds": [
-                "lake"
+                "lake",
+                "pond",
+                "basin",
+                "reservoir",
+                "water"
               ]
             },
             "historic": {
               "maxLength": 64,
               "allowedForKinds": [
-                "lake"
+                "lake",
+                "pond",
+                "basin",
+                "reservoir",
+                "water"
               ]
             },
             "craft": {
               "maxLength": 64,
               "allowedForKinds": [
-                "lake"
+                "lake",
+                "pond",
+                "basin",
+                "reservoir",
+                "water"
               ]
             },
             "office": {
               "maxLength": 64,
               "allowedForKinds": [
-                "lake"
+                "lake",
+                "pond",
+                "basin",
+                "reservoir",
+                "water"
               ]
             },
             "healthcare": {
               "maxLength": 64,
               "allowedForKinds": [
-                "lake"
+                "lake",
+                "pond",
+                "basin",
+                "reservoir",
+                "water"
               ]
             },
             "man_made": {
               "maxLength": 64,
               "allowedForKinds": [
-                "lake"
+                "lake",
+                "pond",
+                "basin",
+                "reservoir",
+                "water"
+              ]
+            },
+            "leisure": {
+              "maxLength": 64,
+              "allowedForKinds": [
+                "lake",
+                "pond",
+                "basin",
+                "reservoir",
+                "water"
               ]
             },
             "name": {
@@ -3864,7 +3906,6 @@
               ]
             },
             "cuisine": {
-              "maxLength": 128,
               "allowedForKinds": [
                 "lake"
               ]
@@ -3872,13 +3913,31 @@
             "wikidata": {
               "maxLength": 64,
               "allowedForKinds": [
-                "lake"
+                "lake",
+                "river",
+                "reservoir",
+                "pond",
+                "basin",
+                "water",
+                "stream",
+                "canal",
+                "ditch",
+                "drain"
               ]
             },
             "wikipedia": {
               "maxLength": 128,
               "allowedForKinds": [
-                "lake"
+                "lake",
+                "river",
+                "reservoir",
+                "pond",
+                "basin",
+                "water",
+                "stream",
+                "canal",
+                "ditch",
+                "drain"
               ]
             },
             "visibilityOverride": {
@@ -4137,6 +4196,21 @@
                 "protected-area"
               ]
             },
+            "leisure": {
+              "maxLength": 64,
+              "allowedForKinds": [
+                "park",
+                "garden",
+                "woods",
+                "meadow",
+                "grass",
+                "scrub",
+                "sports",
+                "cemetery",
+                "playground",
+                "protected-area"
+              ]
+            },
             "iconPoint": {
               "type": "position",
               "allowedForKinds": [
@@ -4228,7 +4302,6 @@
               ]
             },
             "cuisine": {
-              "maxLength": 128,
               "allowedForKinds": [
                 "park",
                 "garden",
@@ -4379,6 +4452,22 @@
               "allowedForKinds": [
                 "settlement"
               ]
+            },
+            "wikidata": {
+              "allowedForKinds": [
+                "settlement"
+              ]
+            },
+            "capital": {
+              "allowedForKinds": [
+                "settlement"
+              ]
+            },
+            "admin_level": {
+              "type": "integer",
+              "allowedForKinds": [
+                "settlement"
+              ]
             }
           },
           "geometriesForKinds": {
@@ -4414,7 +4503,8 @@
               "required": true,
               "enum": [
                 "building",
-                "entrance"
+                "entrance",
+                "address"
               ]
             },
             "amenity": {
@@ -4460,6 +4550,12 @@
               ]
             },
             "man_made": {
+              "maxLength": 64,
+              "allowedForKinds": [
+                "building"
+              ]
+            },
+            "leisure": {
               "maxLength": 64,
               "allowedForKinds": [
                 "building"
@@ -4535,9 +4631,17 @@
               ]
             },
             "building:levels": {
-              "maxLength": 32
+              "maxLength": 32,
+              "allowedForKinds": [
+                "building",
+                "entrance"
+              ]
             },
             "building:material": {
+              "allowedForKinds": [
+                "building",
+                "entrance"
+              ],
               "enum": [
                 "brick",
                 "cement_block",
@@ -4558,13 +4662,25 @@
               ]
             },
             "start_date": {
-              "maxLength": 32
+              "maxLength": 32,
+              "allowedForKinds": [
+                "building",
+                "entrance"
+              ]
             },
             "roof:levels": {
-              "maxLength": 32
+              "maxLength": 32,
+              "allowedForKinds": [
+                "building",
+                "entrance"
+              ]
             },
             "name": {
-              "maxLength": 120
+              "maxLength": 120,
+              "allowedForKinds": [
+                "building",
+                "entrance"
+              ]
             },
             "addr:housenumber": {
               "maxLength": 128,
@@ -4577,23 +4693,55 @@
                 "безброја",
                 "na",
                 "?"
+              ],
+              "requiredForKinds": [
+                "address"
+              ],
+              "allowedForKinds": [
+                "building",
+                "entrance",
+                "address"
               ]
             },
             "addr:city": {
-              "maxLength": 120
+              "maxLength": 120,
+              "allowedForKinds": [
+                "building",
+                "entrance",
+                "address"
+              ]
             },
             "addr:postcode": {
-              "maxLength": 32
+              "maxLength": 32,
+              "allowedForKinds": [
+                "building",
+                "entrance",
+                "address"
+              ]
             },
             "addr:flats": {
-              "maxLength": 128
+              "maxLength": 128,
+              "allowedForKinds": [
+                "building",
+                "entrance",
+                "address"
+              ]
             },
             "addr:floor": {
-              "maxLength": 128
+              "maxLength": 128,
+              "allowedForKinds": [
+                "building",
+                "entrance",
+                "address"
+              ]
             },
             "nohousenumber": {
               "enum": [
                 "yes"
+              ],
+              "allowedForKinds": [
+                "building",
+                "entrance"
               ]
             },
             "addr:streetEntityId": {
@@ -4603,10 +4751,19 @@
                 "none": [
                   "street"
                 ]
-              }
+              },
+              "allowedForKinds": [
+                "building",
+                "entrance",
+                "address"
+              ]
             },
             "labelPoint": {
-              "type": "position"
+              "type": "position",
+              "allowedForKinds": [
+                "building",
+                "entrance"
+              ]
             },
             "labelBearing": {
               "type": "number",
@@ -4624,10 +4781,18 @@
               ]
             },
             "name:en": {
-              "maxLength": 120
+              "maxLength": 120,
+              "allowedForKinds": [
+                "building",
+                "entrance"
+              ]
             },
             "name:sr-Latn": {
-              "maxLength": 120
+              "maxLength": 120,
+              "allowedForKinds": [
+                "building",
+                "entrance"
+              ]
             },
             "phone": {
               "maxLength": 64,
@@ -4659,10 +4824,13 @@
                 "limited",
                 "no",
                 "designated"
+              ],
+              "allowedForKinds": [
+                "building",
+                "entrance"
               ]
             },
             "cuisine": {
-              "maxLength": 128,
               "allowedForKinds": [
                 "building"
               ]
@@ -4682,10 +4850,18 @@
             "visibilityOverride": {
               "type": "integer",
               "minimum": 1,
-              "maximum": 5
+              "maximum": 5,
+              "allowedForKinds": [
+                "building",
+                "entrance"
+              ]
             },
             "level": {
-              "maxLength": 16
+              "maxLength": 16,
+              "allowedForKinds": [
+                "building",
+                "entrance"
+              ]
             },
             "entrance": {
               "enum": [
@@ -4705,7 +4881,11 @@
               ]
             },
             "ref": {
-              "maxLength": 128
+              "maxLength": 128,
+              "allowedForKinds": [
+                "building",
+                "entrance"
+              ]
             },
             "buildingEntityId": {
               "pattern": "^(?![\\s\\S]*[\\r\\n])(?:(node|way|relation)/[1-9][0-9]*|ne:[A-Za-z0-9_-]+|epodgorica:[A-Za-z0-9_-]+|derived:[a-z][a-z0-9_-]*|(local|cg-map-id):[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$",
@@ -4714,7 +4894,8 @@
                 "entrance"
               ],
               "allowedForKinds": [
-                "entrance"
+                "entrance",
+                "address"
               ],
               "referenceKinds": {
                 "area": [
@@ -4733,6 +4914,10 @@
                 "folding",
                 "overhead",
                 "swinging"
+              ],
+              "allowedForKinds": [
+                "building",
+                "entrance"
               ]
             },
             "opens_onto": {
@@ -4741,6 +4926,10 @@
                 "courtyard",
                 "passage",
                 "parking"
+              ],
+              "allowedForKinds": [
+                "building",
+                "entrance"
               ]
             }
           },
@@ -4751,6 +4940,11 @@
               ]
             },
             "entrance": {
+              "point": [
+                "Point"
+              ]
+            },
+            "address": {
               "point": [
                 "Point"
               ]
@@ -5122,6 +5316,7 @@
             "crossing": {
               "enum": [
                 "uncontrolled",
+                "informal",
                 "traffic_signals",
                 "zebra",
                 "marked",
@@ -5507,6 +5702,12 @@
                 "summit"
               ]
             },
+            "leisure": {
+              "maxLength": 64,
+              "allowedForKinds": [
+                "summit"
+              ]
+            },
             "elevation": {
               "type": "integer",
               "minimum": 0,
@@ -5523,18 +5724,6 @@
               "type": "number",
               "minimum": -10,
               "maximum": 2600,
-              "allowedForKinds": [
-                "summit"
-              ]
-            },
-            "natural": {
-              "enum": [
-                "peak",
-                "hill"
-              ],
-              "requiredForKinds": [
-                "summit"
-              ],
               "allowedForKinds": [
                 "summit"
               ]
@@ -5618,7 +5807,6 @@
               ]
             },
             "cuisine": {
-              "maxLength": 128,
               "allowedForKinds": [
                 "summit"
               ]
@@ -5794,16 +5982,6 @@
             "name": {
               "maxLength": 128
             },
-            "osmTag": {
-              "enum": [
-                "disused:railway=rail",
-                "railway=halt",
-                "railway=platform",
-                "railway=rail",
-                "railway=station"
-              ],
-              "addOnly": true
-            },
             "gauge": {
               "maxLength": 128
             },
@@ -5825,8 +6003,11 @@
           ],
           "properties": {
             "name": {
-              "required": true,
-              "maxLength": 120
+              "maxLength": 120,
+              "pattern": "\\S",
+              "forbiddenValues": [
+                ""
+              ]
             },
             "name:en": {
               "maxLength": 120
@@ -5888,6 +6069,12 @@
                 "place"
               ]
             },
+            "leisure": {
+              "maxLength": 64,
+              "allowedForKinds": [
+                "place"
+              ]
+            },
             "addr:housenumber": {
               "maxLength": 128,
               "ignoredCharactersPattern": "[\\s./_-]",
@@ -5900,6 +6087,18 @@
                 "na",
                 "?"
               ]
+            },
+            "addr:city": {
+              "maxLength": 120
+            },
+            "addr:postcode": {
+              "maxLength": 32
+            },
+            "addr:flats": {
+              "maxLength": 128
+            },
+            "addr:floor": {
+              "maxLength": 128
             },
             "phone": {
               "maxLength": 64
@@ -5924,9 +6123,7 @@
             "level": {
               "maxLength": 16
             },
-            "cuisine": {
-              "maxLength": 128
-            },
+            "cuisine": {},
             "wikidata": {
               "maxLength": 64
             },
@@ -5960,7 +6157,8 @@
             "craft",
             "office",
             "healthcare",
-            "man_made"
+            "man_made",
+            "leisure"
           ]
         },
         "transport-stops.geojson": {

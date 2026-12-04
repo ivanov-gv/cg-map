@@ -81,17 +81,92 @@ the versioned exact file set in `editor-bundle.schema.json` (version 2: thirteen
 not change browser editing tests. See [data licensing](../map-data/data-license.md) for the required Copernicus
 attribution.
 
+## Canonical candidate staging
+
+`data/tools/stage-canonical-candidate.py` builds a separate 13-file candidate from prepared producer stages. It does not
+promote or replace `data/sources`, rebuild the reviewed archive, or change the default data build. Run it from the
+repository root with the pinned Data Python environment and an empty output directory under `/tmp`:
+
+```sh
+PYTHONPATH=. /home/ivanov_gv/.cache/cg-map/venv/bin/python data/tools/stage-canonical-candidate.py \
+  --output-directory /tmp/cg-map-task682-candidate-stage \
+  --pbf-path /home/ivanov_gv/.cache/cg-map/montenegro-2026-11-21.osm.pbf \
+  --expected-sha256 70de54274bad52be8452852995f34280b5cbf37f2bbb207dcf56cb90410a3a5b \
+  --contracts-directory packages/contracts \
+  --reviewed-sources-directory data/sources \
+  --staged-surface-directory /tmp/cg-map-task660-final-r1-staged-surfaces \
+  --staged-entity-directory /tmp/cg-map-task678-real-stage \
+  --staged-remaining-directory /tmp/cg-map-canonical-remaining-import-task651-final3 \
+  --staged-roads-directory /tmp/cg-map-task682-lead-road-stage \
+  --owner-fact-transfers /tmp/cg-map-task660-precision-r1/owner-fact-transfers.json \
+  --reviewed-restriction-ids-file /tmp/cg-map-canonical-road-inventory-2026-12-03-final.json
+```
+
+The staged directories must contain the producer reports as well as their documents: `acquisition-report.json` for
+surfaces and roads, `entity-normalization-report.json` for entities, and `inventory-report.json` for the six remaining
+documents. The remaining stage is required. If roads are built from the PBF instead, omit `--staged-roads-directory`;
+the reviewed restriction inventory then becomes mandatory and must contain all 286 IDs for this pinned PBF. A prior
+canonical `roads.geojson` can be passed as `--prior-roads-document` to reuse its approved identities; do not supply a
+separate mapping file.
+
+The runner verifies the pinned PBF SHA-256 once before any PBF reader runs. When every producer stage is reused, the PBF
+is not read and the report correctly says `pbfInput.verified: false`; a declared digest is not evidence that bytes were
+checked. `stage-report.json` records exact hashes of the staged documents and producer reports, full producer reports,
+validation results, address-binding conflicts/unresolved facts, and top-level blockers. A candidate is written only if
+shared validation succeeds and the blockers are empty; otherwise the CLI exits nonzero and prints the structured report
+as JSON on stderr. No street names are matched or links guessed. Explicit keyed bindings may clear only facts with a
+valid exact canonical street target; unmatched and raw-node street facts remain blockers until resolved under the
+approved identity policy. The command does not parse `associatedStreet` relations to infer missing address links.
+
+Do not treat a successful candidate stage as source adoption or archive completion. Review the candidate and its full
+report before any later source replacement or default switch.
+
+## Staged canonical-v6 assembly
+
+Canonical sources are assembled as a separate, validated bundle; they do not replace `data/sources`, regenerate the
+reviewed archive, or change the default `make -C data build-data` path. Start with a directory containing exactly the 12
+canonical GeoJSON owner files and normalized `transit-routes.json`, then run these commands from `data/`:
+
+```sh
+node tools/editor-bundle.mjs --canonical-source <13-file-directory> --output-directory .build/canonical-bundle \
+  --contracts-directory ../packages/contracts
+node tools/build-tiles.mjs --canonical-bundle .build/canonical-bundle --output-directory .build/canonical-tiles \
+  --contracts-directory ../packages/contracts
+```
+
+The bundle writer checks the shared v6 registry and source schemas, preserves every source byte, and records its
+SHA-256, byte length, and shared `featureCount` (GeoJSON features or summed normalized transit records). The tile build
+revalidates the bundle, uses owner projections and stored placements only, and writes canonical layer metadata beside
+its tiles. It keeps the existing tile extent, zoom limit, and Montenegro bounds by default; its output is not the
+`.build/tiles` input consumed by the legacy pack/finalize steps.
+
+An application or downstream assembler can opt into the validated catalog path explicitly:
+
+```js
+copyMapData(outputDirectory, {
+  mode: 'canonical-v6',
+  canonicalSourceDirectory: '.build/canonical-bundle',
+  contractsDirectory: '../packages/contracts'
+});
+```
+
+This mode verifies and copies the current reviewed archive/config and local satellite assets, plus one
+`map-catalog.json` with the exact `{version: 1, entities, transitRoutes}` envelope. It does not copy legacy places,
+building-label geometry, or place-visibility policy. Before replacing app-data output, the producer validates the
+compiled catalog against the caller's `map-catalog/v1` schema. A missing, incompatible, or wrong-version contract fails
+assembly without replacing the previous output. Since source adoption and runtime integration are separate work, this
+staged catalog must not be presented as a newly built canonical archive or a published release.
+
 ## Archive layers
 
-`make -C data build-data` encodes one vector layer per published source. `data/tools/tile-layers.mjs` is the single
-definition of each layer's source, fields and zoom ladder; the builder emits it to `.build/tiles/layer-metadata.json`,
-and `data/tools/pack.py` writes that table as the archive's `vector_layers` metadata. Do not add a second hand-written
-layer list to the packager. The builder derives one field that no source stores: `roads.inGreenArea` is `true` for a
-walking path whose midpoint lies inside a green land area (`data/tools/green-areas.mjs`, green kinds from the relief
-build parameters), so a style can draw park routes apart from city footpaths. The `green_area_labels` layer is derived
-too: one line along the long side of each named green area, from its smallest enclosing rectangle
-(`data/tools/green-area-labels.mjs`), for the area's name, plus one per named protected area whose name no green area
-already shows.
+`make -C data build-data` encodes one vector layer per published legacy source. `data/tools/tile-layers.mjs` keeps the
+legacy table used by the default pack/finalize pipeline and a separate canonical table for the opt-in v6 builder. Each
+builder emits metadata from its own layer table. The legacy builder derives one field that no source stores:
+`roads.inGreenArea` is `true` for a walking path whose midpoint lies inside a green land area
+(`data/tools/green-areas.mjs`, green kinds from the relief build parameters), so a style can draw park routes apart from
+city footpaths. The `green_area_labels` layer is derived too: one line along the long side of each named green area,
+from its smallest enclosing rectangle (`data/tools/green-area-labels.mjs`), for the area's name, plus one per named
+protected area whose name no green area already shows.
 
 | Layer             | Source file                                         | Zooms                                         | Fields                                                                                                                        |
 | ----------------- | --------------------------------------------------- | --------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
@@ -124,6 +199,31 @@ Change a source in this table, or a field or zoom rule, and rebuild the archive 
 reports encoded bytes per layer and zoom band; if the release exceeds 45 MB, raise the relevant minimum zoom or simplify
 that layer rather than dropping its metadata. Archive acceptance checks the zooms and fields against the same definition
 in `tests/integration/archive-layers.test.mjs`.
+
+The opt-in canonical builder instead writes these owner layers to its separate staging directory (all layers have a
+maximum zoom of 17):
+
+| Layer           | Canonical owner file      | Minimum zoom                      |
+| --------------- | ------------------------- | --------------------------------- |
+| administrative  | `administrative.geojson`  | 0                                 |
+| surface         | `surface.geojson`         | 0                                 |
+| green_areas     | `green-areas.geojson`     | 0                                 |
+| settlements     | `settlements.geojson`     | 5 (place-based; others 13)        |
+| buildings       | `buildings.geojson`       | 13                                |
+| roads           | `roads.geojson`           | 0 (road-class filtered)           |
+| relief          | `relief.geojson`          | 9 (contours 14; minor summits 13) |
+| canyon_rims     | `canyon-rims.geojson`     | 13                                |
+| bridges         | `bridges.geojson`         | 12                                |
+| railways        | `railways.geojson`        | 12                                |
+| places          | `places.geojson`          | 12                                |
+| transport_stops | `transport-stops.geojson` | 12                                |
+| label_points    | stored owner placements   | 13                                |
+| label_lines     | stored owner placements   | 13                                |
+| icon_points     | stored owner placements   | 13                                |
+
+Canonical layers use the selected properties from `canonical-tile-layers.mjs`; road names are linked by
+`streetEntityId`, and no legacy green-area or label geometry is generated. The metadata is emitted from this same table
+by `canonicalTileLayerMetadata()`.
 
 A rebuild writes a new content-hash archive and `data/artifacts/release.json`. Review `.build/tiles/layer-stats.json`
 and that release file, update the `archive` block of `data/sources/provenance.json` to match, and remove the superseded

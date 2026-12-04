@@ -10,12 +10,15 @@ from shapely.geometry import shape
 from shapely.ops import unary_union
 from osmium.osm.mutable import Node, Way
 
+from data.tools.canonical_geometry import validate_file
 from data.tools.osm_extract.canonical_import import (
+    _canonicalize_candidates,
     build_canonical_candidates,
     collect_pbf_sources,
     make_source_report,
     stage_candidates,
 )
+from data.tools.osm_extract.canonical_surfaces import acquire_physical_surface
 from data.tools.osm_extract.canonical_pbf import (
     pbf_coverage_extent,
 )
@@ -203,6 +206,46 @@ CONTEXT_SOURCES = [{
     },
     'tags': {'name': 'Albania'},
 }]
+STAGING_EXTENT = {
+    'type': 'Polygon',
+    'coordinates': [[
+        [19.15, 42.37], [19.34, 42.37], [19.34, 42.51],
+        [19.15, 42.51], [19.15, 42.37],
+    ]],
+}
+
+
+def build_staging_fixture():
+    """Project the small fixture into the schema's Montenegro bounds."""
+    sources = json.loads(json.dumps(SOURCES))
+    for collection in sources.values():
+        for source in collection:
+            source['geometry']['coordinates'] = _project_coordinates(
+                source['geometry']['coordinates']
+            )
+    annotations = {
+        'relation/11': {'labelPoint': [19.17375, 42.44]},
+    }
+    candidates = build_canonical_candidates(
+        sources,
+        STAGING_EXTENT,
+        administrative_annotations=annotations,
+    )
+    report = make_source_report(sources)
+    return candidates, report
+
+
+def _project_coordinates(value):
+    """Scale fixture coordinates into a valid WGS84 Montenegro rectangle."""
+    if (
+        isinstance(value, list)
+        and len(value) == 2
+        and all(isinstance(coordinate, (int, float)) for coordinate in value)
+    ):
+        longitude = round(19.15 + value[0] * 0.0475, 6)
+        latitude = round(42.37 + value[1] * 0.07, 6)
+        return [longitude, latitude]
+    return [_project_coordinates(item) for item in value]
 
 
 class CanonicalImportTest(unittest.TestCase):
@@ -267,6 +310,18 @@ class CanonicalImportTest(unittest.TestCase):
         self.assertEqual(
             set(candidates), {'administrative', 'surface', 'green-areas'}
         )
+        self.assertTrue(all(
+            collection['entitySchemaVersion'] == 2
+            for collection in candidates.values()
+        ))
+        self.assertEqual(
+            candidates['surface']['coverageExtent'], [0, 0, 4, 2]
+        )
+        administrative_ids = {
+            feature['properties']['entityId']
+            for feature in candidates['administrative']['features']
+        }
+        self.assertEqual(administrative_ids, {'relation/10', 'relation/11'})
         physical_features = candidates['surface']['features']
         properties = [feature['properties'] for feature in physical_features]
         self.assertNotIn('coastline', {item['kind'] for item in properties})
@@ -315,14 +370,16 @@ class CanonicalImportTest(unittest.TestCase):
         }
         self.assertEqual(green_ids, {'way/300'})
         green_feature = candidates['green-areas']['features'][0]
-        self.assertEqual(green_feature['properties']['poiKind'], 'drinking_water')
+        self.assertEqual(
+            green_feature['properties']['amenity'], 'drinking_water'
+        )
+        self.assertNotIn('poiKind', green_feature['properties'])
+        self.assertNotIn('osmTag', green_feature['properties'])
         admin_ids = {
             feature['properties']['entityId']
             for feature in candidates['administrative']['features']
         }
-        self.assertEqual(
-            admin_ids, {'relation/10', 'relation/11', 'ne:ALB'}
-        )
+        self.assertEqual(admin_ids, {'relation/10', 'relation/11'})
         admin_country = next(
             feature for feature in candidates['administrative']['features']
             if feature['properties']['entityId'] == 'relation/10'
@@ -369,6 +426,98 @@ class CanonicalImportTest(unittest.TestCase):
             candidates['green-areas'], independent_green['green-areas']
         )
 
+    def test_public_candidate_builder_allows_overlapping_water_sources(self):
+        """The pure candidate API shares the temporary water-overlap rule."""
+        overlapping_sources = json.loads(json.dumps(SOURCES))
+        pond_source = json.loads(json.dumps(
+            overlapping_sources['water_area_sources'][0]
+        ))
+        pond_source['geometry'] = {
+            'type': 'Polygon',
+            'coordinates': [[
+                [0.7, 0.6], [0.9, 0.6], [0.9, 0.9], [0.7, 0.9],
+                [0.7, 0.6],
+            ]],
+        }
+        pond_source['identity'] = {
+            'entityId': 'way/202',
+            'entityVersion': 1,
+            'sourceMemberships': [{
+                'sourceEntityId': 'way/202',
+                'sourceEntityVersion': 1,
+            }],
+        }
+        pond_source['tags']['water'] = 'pond'
+        overlapping_sources['water_area_sources'].append(pond_source)
+
+        candidates = build_canonical_candidates(overlapping_sources, EXTENT)
+        water_features_by_id = {
+            feature['properties']['entityId']: feature
+            for feature in candidates['surface']['features']
+            if feature['properties']['entityId'] in {'way/200', 'way/202'}
+        }
+        lake_geometry = shape(water_features_by_id['way/200']['geometry'])
+        pond_geometry = shape(water_features_by_id['way/202']['geometry'])
+        lake_properties = water_features_by_id['way/200']['properties']
+        pond_properties = water_features_by_id['way/202']['properties']
+
+        self.assertEqual(lake_properties['kind'], 'lake')
+        self.assertEqual(pond_properties['kind'], 'pond')
+        self.assertGreater(lake_geometry.intersection(pond_geometry).area, 0)
+
+    def test_surface_and_green_preserve_distinct_leisure_roles(self):
+        """Keep leisure facts unless green kind equality makes them duplicate."""
+        sources = json.loads(json.dumps(SOURCES))
+        sources['water_area_sources'][0]['tags']['leisure'] = 'dog_park'
+
+        stadium_source = sources['green_area_sources'][0]
+        stadium_source['tags'] = {'leisure': 'stadium', 'name': 'Stadium'}
+        wooded_source = json.loads(json.dumps(stadium_source))
+        wooded_source['identity'] = {
+            'entityId': 'way/301',
+            'entityVersion': 2,
+            'sourceMemberships': [{
+                'sourceEntityId': 'way/301',
+                'sourceEntityVersion': 2,
+            }],
+        }
+        wooded_source['tags'] = {
+            'natural': 'wood', 'leisure': 'dog_park',
+            'name': 'Dog Park Woods',
+        }
+        sources['green_area_sources'].append(wooded_source)
+
+        candidates = build_canonical_candidates(sources, EXTENT)
+
+        lake = next(
+            feature['properties']
+            for feature in candidates['surface']['features']
+            if feature['properties']['entityId'] == 'way/200'
+        )
+        green_by_id = {
+            feature['properties']['entityId']: feature['properties']
+            for feature in candidates['green-areas']['features']
+        }
+        self.assertEqual(lake['kind'], 'lake')
+        self.assertEqual(lake['leisure'], 'dog_park')
+        self.assertEqual(green_by_id['way/300']['kind'], 'sports')
+        self.assertEqual(green_by_id['way/300']['leisure'], 'stadium')
+        self.assertEqual(green_by_id['way/301']['kind'], 'woods')
+        self.assertEqual(green_by_id['way/301']['leisure'], 'dog_park')
+
+    def test_green_leisure_matching_kind_is_not_duplicated(self):
+        """Omit only the green kind/leisure pair forbidden by the schema."""
+        candidates = build_canonical_candidates(SOURCES, EXTENT)
+
+        park = next(
+            feature['properties']
+            for feature in candidates['green-areas']['features']
+            if feature['properties']['entityId'] == 'way/300'
+        )
+
+        self.assertEqual(park['kind'], 'park')
+        self.assertNotIn('leisure', park)
+
     def test_cross_group_identity_ambiguity_fails_before_staging(self):
         """One OSM object cannot appear twice as incompatible canonical roles."""
         ambiguous_sources = json.loads(json.dumps(SOURCES))
@@ -412,8 +561,8 @@ class CanonicalImportTest(unittest.TestCase):
                 )
             self.assertFalse(output.exists())
 
-    def test_unknown_water_and_ambiguous_poi_roles_are_refused(self):
-        """Unknown classes and unrepresentable multiple POI roles fail closed."""
+    def test_unknown_water_is_refused_and_multiple_roles_are_preserved(self):
+        """Unknown water classes fail while independent roles remain distinct."""
         unknown_water = json.loads(json.dumps(SOURCES))
         unknown_water['water_area_sources'][0]['tags'].pop('natural')
         unknown_water['water_area_sources'][0]['tags']['water'] = 'bay'
@@ -430,16 +579,147 @@ class CanonicalImportTest(unittest.TestCase):
             if feature['properties']['entityId'] == 'way/200'
         )
         self.assertEqual(subtype_feature['properties']['kind'], 'water')
-        self.assertEqual(
-            subtype_feature['properties']['osmTag'], 'water=stream'
-        )
+        self.assertNotIn('osmTag', subtype_feature['properties'])
 
-        ambiguous_poi = json.loads(json.dumps(SOURCES))
-        ambiguous_poi['green_area_sources'][0]['tags']['tourism'] = (
+        multiple_roles = json.loads(json.dumps(SOURCES))
+        multiple_roles['green_area_sources'][0]['tags']['tourism'] = (
             'attraction'
         )
-        with self.assertRaisesRegex(ValueError, 'ambiguous genuine POI roles'):
-            build_canonical_candidates(ambiguous_poi, EXTENT)
+        role_candidates = build_canonical_candidates(multiple_roles, EXTENT)
+        green_properties = next(
+            feature['properties']
+            for feature in role_candidates['green-areas']['features']
+            if feature['properties']['entityId'] == 'way/300'
+        )
+        self.assertEqual(green_properties['amenity'], 'drinking_water')
+        self.assertEqual(green_properties['tourism'], 'attraction')
+        self.assertNotIn('poiKind', green_properties)
+        self.assertNotIn('osmTag', green_properties)
+
+    def test_explicit_green_exclusion_keeps_keyed_owner_fact_transfer(self):
+        """Same-ID owner resolutions come from caller data, not inferred IDs."""
+        sources_with_remaining_green = json.loads(json.dumps(SOURCES))
+        remaining_green = json.loads(json.dumps(
+            sources_with_remaining_green['green_area_sources'][0]
+        ))
+        remaining_green['identity'] = {
+            'entityId': 'way/301',
+            'entityVersion': 2,
+            'sourceMemberships': [{
+                'sourceEntityId': 'way/301',
+                'sourceEntityVersion': 2,
+            }],
+        }
+        remaining_green['tags']['name'] = 'Remaining Green Area'
+        sources_with_remaining_green['green_area_sources'].append(
+            remaining_green
+        )
+        green_exclusions = [{
+            'entityId': 'way/300',
+            'ownerEntityId': 'way/300',
+            'resolution': 'same source entity is owned by buildings',
+        }]
+        owner_fact_transfers = {
+            'way/300': {
+                'ownerEntityId': 'way/300',
+                'facts': {
+                    'amenity': 'drinking_water',
+                    'leisure': 'park',
+                },
+            },
+        }
+
+        candidates = build_canonical_candidates(
+            sources_with_remaining_green,
+            EXTENT,
+            green_exclusions=green_exclusions,
+            owner_fact_transfers=owner_fact_transfers,
+        )
+        green_ids = {
+            feature['properties']['entityId']
+            for feature in candidates['green-areas']['features']
+        }
+        self.assertNotIn('way/300', green_ids)
+        self.assertIn('way/301', green_ids)
+
+        report = make_source_report(
+            sources_with_remaining_green,
+            green_exclusions=green_exclusions,
+            owner_fact_transfers=owner_fact_transfers,
+        )
+        self.assertEqual(
+            report['ownerFactTransfers'],
+            [{
+                'sourceEntityId': 'way/300',
+                'ownerEntityId': 'way/300',
+                'facts': {
+                    'amenity': 'drinking_water',
+                    'leisure': 'park',
+                },
+            }],
+        )
+        self.assertEqual(
+            report['retirements']['greenOwnerExclusions'], green_exclusions
+        )
+
+    def test_reviewed_source_selection_requires_exact_identity_versions(self):
+        """Only reviewed IDs at their recorded versions reach acquisition."""
+        from data.tools.osm_extract.canonical_import import (
+            select_reviewed_sources,
+        )
+
+        reviewed_selection = {
+            collection_name: {
+                source['identity']['entityId']:
+                    source['identity']['entityVersion']
+                for source in SOURCES[collection_name]
+            }
+            for collection_name in (
+                'country_sources', 'municipality_sources',
+                'coastline_sources', 'water_area_sources',
+                'water_line_sources', 'green_area_sources',
+                'protected_area_sources',
+            )
+        }
+        unreviewed_sources = json.loads(json.dumps(SOURCES))
+        unreviewed_green = json.loads(json.dumps(
+            unreviewed_sources['green_area_sources'][0]
+        ))
+        unreviewed_green['identity']['entityId'] = 'way/999'
+        unreviewed_green['identity']['sourceMemberships'][0][
+            'sourceEntityId'
+        ] = 'way/999'
+        unreviewed_sources['green_area_sources'].append(unreviewed_green)
+
+        selected, selection_report = select_reviewed_sources(
+            unreviewed_sources, reviewed_selection
+        )
+
+        self.assertEqual(
+            [source['identity']['entityId']
+             for source in selected['green_area_sources']],
+            ['way/300'],
+        )
+        self.assertEqual(
+            selection_report['unselectedCounts']['green_area_sources'], 1
+        )
+
+        missing_source_selection = json.loads(json.dumps(reviewed_selection))
+        missing_source_selection['green_area_sources']['way/998'] = 1
+        with self.assertRaisesRegex(ValueError, 'reviewed source is missing'):
+            select_reviewed_sources(SOURCES, missing_source_selection)
+
+        duplicate_sources = json.loads(json.dumps(SOURCES))
+        duplicate_sources['green_area_sources'].append(
+            json.loads(json.dumps(duplicate_sources['green_area_sources'][0]))
+        )
+        with self.assertRaisesRegex(ValueError, 'ambiguous'):
+            select_reviewed_sources(duplicate_sources, reviewed_selection)
+
+        wrong_versions = json.loads(json.dumps(reviewed_selection))
+        wrong_versions['green_area_sources']['way/300'] = 7
+        with self.assertRaisesRegex(ValueError, 'version mismatch'):
+            select_reviewed_sources(unreviewed_sources, wrong_versions)
 
     def test_missing_green_sources_do_not_create_empty_candidate_group(self):
         """An absent green input is an acquisition failure, not an empty file."""
@@ -502,17 +782,14 @@ class CanonicalImportTest(unittest.TestCase):
 
     def test_stage_outputs_are_deterministic_and_preserve_raw_tag_provenance(self):
         """Repeated runs write identical candidates and raw tags only to report."""
-        candidates = build_canonical_candidates(
-            SOURCES, EXTENT, context_sources=CONTEXT_SOURCES
-        )
-        report = make_source_report(SOURCES, context_sources=CONTEXT_SOURCES)
+        candidates, report = build_staging_fixture()
 
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             first = root / 'first'
             second = root / 'second'
-            stage_candidates(candidates, first, report, EXTENT)
-            stage_candidates(candidates, second, report, EXTENT)
+            stage_candidates(candidates, first, report, STAGING_EXTENT)
+            stage_candidates(candidates, second, report, STAGING_EXTENT)
 
             first_files = sorted(path.name for path in first.iterdir())
             second_files = sorted(path.name for path in second.iterdir())
@@ -532,6 +809,99 @@ class CanonicalImportTest(unittest.TestCase):
                 staged_report['sources']['country'][0]['tags']['source:note'],
                 'raw',
             )
+
+    def test_geometry_serialization_preserves_topology_and_fallbacks(self):
+        """Keep source precision when rounding invalidates shapes or partitions."""
+        geometry = {
+            'type': 'Polygon',
+            'coordinates': [[
+                [0, 0], [1, 0], [1, 1], [0.5000004, 1],
+                [0.5000004, 0.5], [0.5000002, 0.5],
+                [0.5000002, 1], [0, 1], [0, 0],
+            ]],
+        }
+        candidates = {
+            'administrative': {
+                'type': 'FeatureCollection',
+                'entitySchemaVersion': 2,
+                'features': [{
+                    'type': 'Feature',
+                    'geometry': geometry,
+                    'properties': {
+                        'kind': 'lake',
+                        'entityId': 'way/999',
+                        'entityVersion': 1,
+                        'sourceMemberships': [],
+                    },
+                }],
+            },
+        }
+
+        fallback_ids = _canonicalize_candidates(candidates, SOURCES, [])
+        output_geometry = shape(
+            candidates['administrative']['features'][0]['geometry']
+        )
+
+        self.assertTrue(output_geometry.is_valid)
+        self.assertEqual(fallback_ids, ['way/999'])
+
+        coastline_source = {
+            **SOURCES['coastline_sources'][0],
+            'geometry': {
+                'type': 'LineString',
+                'coordinates': [[2.0000001, 0], [2.0000001, 2]],
+            },
+        }
+        water_source = {
+            **SOURCES['water_area_sources'][0],
+            'geometry': {
+                'type': 'Polygon',
+                'coordinates': [[
+                    [2.0000001, 0.5], [2.0000004, 0.5],
+                    [2.0000004, 1.5], [2.0000001, 1.5],
+                    [2.0000001, 0.5],
+                ]],
+            },
+        }
+        surface_features = acquire_physical_surface(
+            [coastline_source],
+            [water_source],
+            [],
+            EXTENT,
+            {
+                'land': {
+                    'entityId': 'derived:land',
+                    'entityVersion': 'test-land-version',
+                    'sourceMemberships': [{
+                        'sourceEntityId': 'way/100',
+                        'sourceEntityVersion': 4,
+                    }],
+                },
+                'ocean': {
+                    'entityId': 'derived:ocean',
+                    'entityVersion': 'test-ocean-version',
+                    'sourceMemberships': [{
+                        'sourceEntityId': 'way/100',
+                        'sourceEntityVersion': 4,
+                    }],
+                },
+            },
+        )
+        surface_collection = {
+            'type': 'FeatureCollection',
+            'entitySchemaVersion': 2,
+            'coverageExtent': [0, 0, 4, 2],
+            'features': surface_features,
+        }
+        surface_candidates = {'surface': surface_collection}
+
+        self.assertEqual(validate_file('surface.geojson', surface_collection), [])
+
+        _canonicalize_candidates(surface_candidates, SOURCES, [])
+
+        self.assertEqual(
+            validate_file('surface.geojson', surface_collection), []
+        )
 
     def test_stage_refuses_reviewed_sources_and_nonempty_output(self):
         """Staging never replaces or writes beside reviewed source files."""

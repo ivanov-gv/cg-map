@@ -272,10 +272,25 @@ class CanonicalGeometryTests(unittest.TestCase):
 
         self.assertEqual(violations, [])
 
+    def test_surface_allows_overlapping_sea_and_inland_water_areas(self):
+        features = [
+            feature('sea-1', 'sea', 'Polygon', [rectangle(0, 0, 3, 4)]),
+            feature('lake-1', 'lake', 'Polygon', [rectangle(2, 0, 4, 4)]),
+        ]
+
+        violations = validate_file(
+            'surface.geojson',
+            collection(features, coverageExtent=[0, 0, 4, 4]),
+        )
+
+        self.assertEqual(violations, [])
+
     def test_surface_reports_area_overlap_and_geometry_outside_extent(self):
         features = [
-            feature('land-1', 'land', 'Polygon', [rectangle(0, 0, 3, 3)]),
-            feature('water-1', 'water-area', 'Polygon', [rectangle(2, 0, 4, 3)]),
+            feature('land-1', 'land', 'Polygon', [rectangle(0, 0, 2, 3)]),
+            feature('land-2', 'land', 'Polygon', [rectangle(0.5, 0, 1.5, 3)]),
+            feature('lake-1', 'lake', 'Polygon', [rectangle(1.5, 0, 3.5, 3)]),
+            feature('unknown-1', 'unknown', 'Polygon', [rectangle(3, 0, 4, 3)]),
             feature('water-line-1', 'water-line', 'LineString', [[9, 1], [11, 1]]),
         ]
 
@@ -284,8 +299,12 @@ class CanonicalGeometryTests(unittest.TestCase):
             collection(features, coverageExtent=[0, 0, 4, 3]),
         )
         violation_codes = {violation['code'] for violation in violations}
+        surface_overlap_count = sum(
+            violation['code'] == 'surface_overlap' for violation in violations
+        )
 
         self.assertEqual(violation_codes, {'surface_overlap', 'outside_coverage'})
+        self.assertEqual(surface_overlap_count, 3)
 
     def test_surface_reports_uncovered_extent_even_when_a_water_line_crosses_gap(self):
         features = [
@@ -532,6 +551,46 @@ class CanonicalGeometryTests(unittest.TestCase):
         ]
 
         self.assertEqual(validate_file('buildings.geojson', collection(features)), [])
+
+    def test_address_points_validate_optional_building_links(self):
+        features = [
+            feature(
+                'building-1', 'building', 'Polygon', [rectangle(0, 0, 1, 1)],
+                entityPart=0,
+            ),
+            feature(
+                'building-1', 'building', 'Polygon', [rectangle(1, 0, 2, 1)],
+                entityPart=1,
+            ),
+            feature(
+                'linked-address', 'address', 'Point', [1.5, 0.5],
+                buildingEntityId='building-1',
+            ),
+            feature('unlinked-address', 'address', 'Point', [5, 5]),
+            feature(
+                'outside-address', 'address', 'Point', [3, 3],
+                buildingEntityId='building-1',
+            ),
+            feature(
+                'wrong-owner-address', 'address', 'Point', [5, 5],
+                buildingEntityId='place-1',
+            ),
+            feature('place-1', 'place', 'Point', [5, 5]),
+            feature(
+                'polygon-address', 'address', 'Polygon', [rectangle(0, 0, 1, 1)],
+            ),
+        ]
+
+        violations = validate_file('buildings.geojson', collection(features))
+
+        self.assertEqual(
+            {violation['code'] for violation in violations},
+            {
+                'address_link_not_building',
+                'address_outside_building',
+                'unexpected_geometry_type',
+            },
+        )
 
     def test_buildings_report_outside_labels_and_interior_entrances(self):
         features = [

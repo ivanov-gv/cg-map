@@ -19,6 +19,14 @@ nonempty name, supported category, WGS84 longitude/latitude point, and a visibil
 categories agree with it. See [ADR 0027](../../docs/decisions/0027-place-categories-and-standalone-points.md) for which
 OSM kinds are extracted and which are excluded as category gaps.
 
+The unreleased canonical owner source schemas (`places-v2.schema.json`, `buildings-v2.schema.json`,
+`surface.schema.json`, `green-areas.schema.json`, and `relief-v2.schema.json`) and matching v6 editor rules
+(`editor-layers.json` bundleRules["6"]) preserve `cuisine` as an unbounded scalar string. A previous `maxLength: 128`
+constraint rejected genuine OSM values exceeding 128 characters, including the 131-character value on node/11016474949
+La Parisienne. Removing the unsupported limit restores prior source semantics: values pass through unchanged, without
+truncation, splitting, or ad-hoc caps. Non-string values remain rejected, and cuisine remains limited to genuine POI
+role owners. This is a source-contract regression fix, not a data correction.
+
 At released versions, `place-visibility.json` (shape in `place-visibility.schema.json`) is the one level-to-zoom table.
 Level 1 appears earliest; levels are consecutive and zooms strictly increase, so eligibility is cumulative. The producer
 requires a valid `visibilityLevel` on every published place. A consumer may read a missing value as
@@ -205,7 +213,7 @@ steps. Where that matters, the table names the rule the data step adds. Every fi
 | `railways.geojson`        | Tracks, platforms and stations.                                                                                                                                                                                                             | `kind` fits the geometry.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | `buildings.geojson`       | Building Polygons with addresses, `labelPoint`/`labelBearing`, business tags and `iconPoint` when the building is the POI, and entrance Points that require `buildingEntityId` and keep their displayed `labelBearing`.                     | An entrance lies on its building's outline and names a building in this file; label and icon points lie inside the building. `poiKind` holds the POI's kind from the places vocabulary whenever an `iconPoint` or business tag is present, and a building with `poiKind` stores `iconPoint`; entrances keep `addr:city`, `addr:postcode`, `addr:flats` and `addr:floor`. An address links its street with `addr:streetEntityId`. The version-5 `building` enum keeps the reviewed OSM values, including `grandstand`. `osm_id`, `footprintIndex`, `building-labels.geojson`, `building-entrances.geojson` and the street-name copy are gone.                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | `places.geojson`          | Stand-alone POIs and POIs inside another object, with the owner-set `buildingEntityId` link and an optional `visibilityOverride`.                                                                                                           | Typed tags are valid; a POI's shown level is its override or the kind's default in the policy table. A POI that is a building, summit or lake lives on that object with its tags and `iconPoint`, so one card opens for both outline and icon. `id`, `category`, the per-POI `visibilityLevel` copy and the street-name copy are gone.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| `settlements.geojson`     | Settlement points and settlement areas.                                                                                                                                                                                                     | A point owns `population`, `name`, `place` and `source`; only an area carries the required `settlementEntityId`, and a settlement has at most one area. An area shows the linked settlement's name. `rank`, `municipality` and `settlement-areas.geojson` are gone; rank is a style rule on `place` and `population`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `settlements.geojson`     | Settlement points and settlement areas.                                                                                                                                                                                                     | The settlement Point or area-only Polygon/MultiPolygon owns required `name`/`place` and optional `name:en`, `population`, `source`, and copied source facts `wikidata`/`capital` (strings) and `admin_level` (integer); a linked area carries only its required `settlementEntityId` and never copies owner facts. A settlement has at most one area. `rank`, `municipality` and `settlement-areas.geojson` are gone; rank is a style rule on `place` and `population`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | `relief.geojson`          | Contours with required `elevation`, and summits with `ele`, name and POI tags with `iconPoint` when a summit is the viewpoint.                                                                                                              | Contours never cross, and a summit is higher than the contours around it. A summit that is a POI keeps its `poiKind` and `iconPoint`; only a contour states `elevation`. `index`, `demElevation`, every height-check field, `contours.geojson` and `summits.geojson` are gone; a summit without an OSM height omits `ele` rather than storing null.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | `canyon-rims.geojson`     | Rims with owner-painted `height` and `width`, their `bank`, and a `riverEntityId` link.                                                                                                                                                     | Height is 0–2600 m and width is 0–2000 m; `lengthMetres` and the river's text name are gone.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | `transport-stops.geojson` | Stops with a unique `stopId` and name.                                                                                                                                                                                                      | `stopId` is unique in the file; `lines` and `side` are gone.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
@@ -483,48 +491,69 @@ model without reinterpreting released versions:
   rectangle `[west, south, east, north]`; no administrative or green-area geometry is borrowed to fill that extent.
   Source coastlines are acquisition input, not a separate canonical object; a legacy `derived:ocean` ID may remain
   opaque while its one physical kind is `sea`. Water kinds use their actual area/line roles, a water-area
-  `riverEntityId` optionally links to a river, stream or canal line in the same file, and waterbody POI facts stay on
-  that object. `green-areas.geojson` owns parks, other green/protected areas, destination flags, position-array
-  `labelLine`s, explicit shades and genuine area POI facts. The area owner keeps its direct role and contact/business
-  properties; an icon position is optional and is never fabricated. A shade is a `MultiPolygon` with a required
-  `greenAreaEntityId` to one area in that file; it is not part of surface geometry and cannot own POI roles.
+  `riverEntityId` optionally links to a river, stream or canal line in the same file. `wikidata` and `wikipedia` are
+  waterbody owner facts on genuine water kinds, including reservoirs and river lines; physical background `land` and
+  `sea` cannot own them. Surface lakes, ponds, basins, reservoirs and generic water areas may own direct POI roles;
+  `river`, `stream`, `canal`, `ditch`, `drain`, land and sea may not. Contact/business facts and `iconPoint` remain
+  lake-only; the runtime owner catalog enforces the contact/business facts on both common and part records. Icons are
+  optional and never fabricated. `green-areas.geojson` owns parks, other green/protected areas, destination flags,
+  position-array `labelLine`s, explicit shades and genuine area POI facts. The area owner keeps its direct role and
+  contact/business properties; an icon position is optional and is never fabricated. A shade is a `MultiPolygon` with a
+  required `greenAreaEntityId` to one area in that file; it is not part of surface geometry and cannot own POI roles.
 - **Layer records**: `settlements.geojson` owns settlement points and areas. A `settlement` record may use a sourced
   `Point` or polygon as its one geometry and owns its name/place plus any known population/source facts; unknown values
   stay absent rather than becoming placeholders. A separate `settlement-area` polygon links to a settlement point only
   when one is known and carries no copied settlement facts. No representative point is invented for an area-only
-  settlement. `buildings.geojson` v2 owns building polygons, entrance points, address facts and direct
-  `[longitude, latitude]` label/icon positions. Buildings own their sourced POI roles and business facts; entrances
-  cannot carry those unrelated facts. `roads.geojson` owns road, street, junction and geometryless restriction records;
-  a road with a known street relationship links by ID to the geometryless street record, which alone owns its names; a
-  road's `ref` remains its separate route-number fact. Unnamed roads need no fabricated street object or link.
-  `startNode`/`endNode` are typed graph vertex IDs defined by the road's first/last coordinate, not links requiring a
-  separate junction Feature. All endpoints with the same vertex ID must have exactly equal positions. Without explicit
-  junction-level metadata, a vertex is ground; optional `junction` Points retain only source node metadata such as
-  `level`, `crossing`, `traffic_signals` or `entrance`. Raw `entrance` belongs on a `junction` only. For example,
-  `node/10963657727` has `entrance=yes` at `[19.2690573, 42.4318549]` and joins footways `way/1180463529` and
-  `way/1180463531`; it is not part of nearby building `way/211159790`, so its point is neither reassigned to that
-  building nor snapped to its boundary. No `buildingEntityId` is required. A building-owned entrance can still be an
-  implicit road vertex without a duplicate road Feature. The road-span `layer` is distinct from junction endpoint level
-  at a bridge/tunnel transition; do not force equality or invent a layer. Restriction `from`, `to` and `viaWays` resolve
-  actual road records; `viaNodes` names a real graph vertex, implicit or explicitly represented. `relief.geojson` v2
-  owns contours and summits; only a summit can own POI roles or business facts, while contours own elevation and line
-  geometry. `canyon-rims.geojson` owns independent line rims with required `method` (`osm-cliff`, `dem-canyon-bank` or
-  `editor-drawn`) and optional `bank`/`riverEntityId`. Bridges and railways keep their reviewed source facts.
-  `places.geojson` v2 owns independent POIs with structural `kind: "place"` and at least one direct role fact, with no
-  cached category or visibility override; `transport-stops.geojson` owns canonical stops; normalized
-  `transit-routes.json` v2 has flat arrays `lines`, `directions`, `variants`, `timingProfiles`, with one ordered stop
-  list per variant and offsets/provenance on timing profiles. Directions own their line link, headsign and source
-  identity, not endpoint municipality/classification caches. Each offset corresponds to a served stop occurrence (string
-  ID); repeated loop-stop IDs count each time, while genuine shaping points `{turn:[lon,lat]}` are not stops and receive
-  no stored offset or interpolation. There is no `transit-network.json`.
+  settlement. `buildings.geojson` v2 owns building polygons, entrance points and separately typed address Points for
+  actual OSM address nodes. An address Point keeps its own lineage identity, requires a non-placeholder
+  `addr:housenumber`, and may carry the supported `addr:city`, `addr:postcode`, `addr:flats` and `addr:floor` facts. A
+  resolved street uses only an explicit `addr:streetEntityId` link; unresolved raw street names stay in
+  normalization/provenance reports and block full adoption, not canonical facts. An optional `buildingEntityId` link
+  also requires an explicit mapping. Neither link is inferred from text or containment. An address cannot carry
+  building, POI or business facts, or copied `labelPoint`/`iconPoint` placements; disused business metadata is never
+  promoted to an active role. Data's #678 producer must validate any explicit `buildingEntityId` against an in-file
+  `kind: "building"` whose polygon covers the Point; it must not infer the link from containment or introduce a
+  cross-file spatial join. Building polygons continue to own their direct facts and `[longitude, latitude]` label/icon
+  positions; entrances cannot carry POI or business facts. The nonspatial runtime catalog projects the address kind,
+  postal facts and links, while geometry remains in the source file. `roads.geojson` owns road, street, junction and
+  geometryless restriction records; a road with a known street relationship links by ID to the geometryless street
+  record, which alone owns its names; a road's `ref` remains its separate route-number fact. Unnamed roads need no
+  fabricated street object or link. `startNode`/`endNode` are typed graph vertex IDs defined by the road's first/last
+  coordinate, not links requiring a separate junction Feature. All endpoints with the same vertex ID must have exactly
+  equal positions. Without explicit junction-level metadata, a vertex is ground; optional `junction` Points retain only
+  source node metadata such as `level`, `crossing`, `traffic_signals` or `entrance`. Raw `entrance` belongs on a
+  `junction` only. For example, `node/10963657727` has `entrance=yes` at `[19.2690573, 42.4318549]` and joins footways
+  `way/1180463529` and `way/1180463531`; it is not part of nearby building `way/211159790`, so its point is neither
+  reassigned to that building nor snapped to its boundary. No `buildingEntityId` is required. A building-owned entrance
+  can still be an implicit road vertex without a duplicate road Feature. The road-span `layer` is distinct from junction
+  endpoint level at a bridge/tunnel transition; do not force equality or invent a layer. Restriction `from`, `to` and
+  `viaWays` resolve actual road records; `viaNodes` names a real graph vertex, implicit or explicitly represented.
+  `relief.geojson` v2 owns contours and summits; only a summit can own POI roles or business facts, while contours own
+  elevation and line geometry. `canyon-rims.geojson` owns independent line rims with required `method` (`osm-cliff`,
+  `dem-canyon-bank` or `editor-drawn`) and optional `bank`/`riverEntityId`. Bridges and railways keep their reviewed
+  source facts. `places.geojson` v2 owns independent POIs with structural `kind: "place"` and at least one direct role
+  fact. A primary `name` is optional, but when supplied must contain a non-whitespace character; localized names stay
+  independent and never fill it. Supported `addr:housenumber`, `addr:city`, `addr:postcode`, `addr:flats` and
+  `addr:floor` facts remain on their actual POI owner. Raw street names never enter canonical facts. Unresolved names
+  stay in normalization/provenance reports and block full adoption; resolved streets use `addr:streetEntityId`. Data's
+  #678 producer must preserve absent primary names, localized names and present postal facts. Acceptance #640 must
+  consume those records without inventing a name. There is no cached category or visibility override;
+  `transport-stops.geojson` owns canonical stops; normalized `transit-routes.json` v2 has flat arrays `lines`,
+  `directions`, `variants`, `timingProfiles`, with one ordered stop list per variant and offsets/provenance on timing
+  profiles. Directions own their line link, headsign and source identity, not endpoint municipality/classification
+  caches. Each offset corresponds to a served stop occurrence (string ID); repeated loop-stop IDs count each time, while
+  genuine shaping points `{turn:[lon,lat]}` are not stops and receive no stored offset or interpolation. There is no
+  `transit-network.json`. The source `crossing=informal` value stays verbatim on its junction and distinct from
+  `junctionKind: "crossing"`; it is not aliased to `unmarked` or copied to road spans.
 - **POI role facts**: [poi-roles.schema.json](poi-roles.schema.json) defines the optional, independent OSM tag values
-  `amenity`, `shop`, `tourism`, `historic`, `craft`, `office`, `healthcare` and `man_made` as nonempty strings of at
-  most 64 characters. The field name maps directly to its source tag key; example values are `amenity=cafe`,
-  `shop=convenience`, `tourism=attraction`, `historic=monument`, `craft=tailor`, `office=government`,
-  `healthcare=clinic` and `man_made=tower`. Values are raw source strings, not a closed cross-key category list. Each
-  value stays on its actual owner and is preserved independently, so one feature may keep multiple role facts without
-  choosing a primary category. These fields are not normalized into `poiKind` or another cached category. An `iconPoint`
-  is a separately validated optional position and is never required just because a role or business fact exists.
+  `amenity`, `shop`, `tourism`, `historic`, `craft`, `office`, `healthcare`, `man_made` and `leisure` as nonblank
+  strings of at most 64 characters. The field name maps directly to its source tag key; example values are
+  `amenity=cafe`, `shop=convenience`, `tourism=attraction`, `historic=monument`, `craft=tailor`, `office=government`,
+  `healthcare=clinic`, `man_made=tower` and `leisure=stadium`. Values are raw source strings, not a closed cross-key
+  category list. Each value stays on its actual owner and is preserved independently, so one feature may keep multiple
+  role facts without choosing a primary category. These fields are not normalized into `poiKind` or another cached
+  category. An `iconPoint` is a separately validated optional position and is never required just because a role or
+  business fact exists.
 - **References and patches**: optional entity links use the shared `entity-lineage/v2` ID definition, including OSM,
   Natural Earth, ePodgorica, derived, local and `cg-map-id` namespaces. `addr:streetEntityId` resolves to a `street` in
   `roads.geojson`; `buildingEntityId` resolves to a building; settlement-area, shade and water links retain their

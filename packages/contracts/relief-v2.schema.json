@@ -47,7 +47,6 @@
             "entityPart": {"type": "integer", "minimum": 0},
             "elevation": {"type": "integer", "minimum": 0, "maximum": 2600, "multipleOf": 20},
             "ele": {"type": "number", "minimum": -10, "maximum": 2600},
-            "natural": {"enum": ["peak", "hill"]},
             "name": {"type": "string", "maxLength": 120},
             "name:en": {"type": "string", "maxLength": 120},
             "name:sr-Latn": {"type": "string", "maxLength": 120},
@@ -62,7 +61,7 @@
             "opening_hours": {"type": "string", "maxLength": 256},
             "wheelchair": {"enum": ["yes", "limited", "no", "designated"]},
             "level": {"type": "string", "maxLength": 16},
-            "cuisine": {"type": "string", "maxLength": 128},
+            "cuisine": {"type": "string"},
             "wikidata": {"type": "string", "maxLength": 64},
             "wikipedia": {"type": "string", "maxLength": 128},
             "visibilityOverride": {"type": "integer", "minimum": 1, "maximum": 5}
@@ -82,11 +81,7 @@
             {
               "if": {"properties": {"kind": {"const": "summit"}}, "required": ["kind"]},
               "then": {
-                "required": ["natural"],
-                "properties": {
-                  "natural": {"enum": ["peak", "hill"]},
-                  "ele": {"type": "number", "minimum": -10, "maximum": 2600}
-                }
+                "properties": {"ele": {"type": "number", "minimum": -10, "maximum": 2600}}
               }
             },
             {
@@ -100,6 +95,7 @@
                   {"required": ["office"]},
                   {"required": ["healthcare"]},
                   {"required": ["man_made"]},
+                  {"required": ["leisure"]},
                   {"required": ["iconPoint"]},
                   {"required": ["phone"]},
                   {"required": ["website"]},

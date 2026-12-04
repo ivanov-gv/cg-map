@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/ivanov-gv/cg-map/contracts/surface/v1",
   "title": "Physical land and water surface v1",
-  "description": "Physical land and water features with waterbody names and genuine area/line roles owned once. Coverage checks use this collection's declared rectangle; there is no administrative or green-area geometry dependency. A sea is one physical area kind; source coastlines are acquisition input, not separate canonical geometry. Waterway lines keep their intermittent and tunnel facts, and a lake POI keeps its iconPoint on the same object.",
+  "description": "Physical land and water features with waterbody names and genuine area/line roles owned once. Coverage checks use this collection's declared rectangle; there is no administrative or green-area geometry dependency. A sea is one physical area kind; source coastlines are acquisition input, not separate canonical geometry. Waterway lines keep their intermittent and tunnel facts, and water-body POI roles stay on their lake, pond, basin, reservoir, or water owner.",
   "type": "object",
   "required": ["type", "entitySchemaVersion", "coverageExtent", "features"],
   "additionalProperties": false,
@@ -95,7 +95,7 @@
             "opening_hours": {"type": "string", "maxLength": 256},
             "wheelchair": {"enum": ["yes", "limited", "no", "designated"]},
             "level": {"type": "string", "maxLength": 16},
-            "cuisine": {"type": "string", "maxLength": 128},
+            "cuisine": {"type": "string"},
             "wikidata": {"type": "string", "maxLength": 64},
             "wikipedia": {"type": "string", "maxLength": 128},
             "visibilityOverride": {"type": "integer", "minimum": 1, "maximum": 5},
@@ -117,6 +117,18 @@
                   {"required": ["office"]},
                   {"required": ["healthcare"]},
                   {"required": ["man_made"]},
+                  {"required": ["leisure"]}
+                ]
+              },
+              "then": {
+                "properties": {
+                  "kind": {"enum": ["lake", "pond", "basin", "reservoir", "water"]}
+                }
+              }
+            },
+            {
+              "if": {
+                "anyOf": [
                   {"required": ["iconPoint"]},
                   {"required": ["phone"]},
                   {"required": ["website"]},
@@ -124,12 +136,25 @@
                   {"required": ["opening_hours"]},
                   {"required": ["wheelchair"]},
                   {"required": ["level"]},
-                  {"required": ["cuisine"]},
+                  {"required": ["cuisine"]}
+                ]
+              },
+              "then": {"properties": {"kind": {"const": "lake"}}}
+            },
+            {
+              "if": {
+                "anyOf": [
                   {"required": ["wikidata"]},
                   {"required": ["wikipedia"]}
                 ]
               },
-              "then": {"properties": {"kind": {"const": "lake"}}}
+              "then": {
+                "properties": {
+                  "kind": {
+                    "enum": ["lake", "river", "reservoir", "pond", "basin", "water", "stream", "canal", "ditch", "drain"]
+                  }
+                }
+              }
             }
           ],
           "unevaluatedProperties": false

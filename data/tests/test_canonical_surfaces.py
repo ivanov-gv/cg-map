@@ -304,8 +304,8 @@ class CanonicalSurfacesTest(unittest.TestCase):
         }
         self.assertEqual(iso_codes, {'ME-01', 'ME-02'})
 
-    def test_acquire_administrative_rounds_coordinates_and_closes_rings(self):
-        """Candidate polygons use the extractor's six-decimal precision."""
+    def test_acquire_administrative_preserves_source_precision_and_closes_rings(self):
+        """Source precision remains until canonicalization validates rounding."""
         country_with_unrounded_coordinates = {
             **COUNTRY_SOURCE,
             'geometry': {
@@ -323,8 +323,8 @@ class CanonicalSurfacesTest(unittest.TestCase):
             [country_with_unrounded_coordinates], [], EXTENT
         )
         ring_coordinates = features[0]['geometry']['coordinates'][0]
-        rounded_vertices = {tuple(coordinate) for coordinate in ring_coordinates}
-        self.assertIn((19.151235, 42.371235), rounded_vertices)
+        source_vertices = {tuple(coordinate) for coordinate in ring_coordinates}
+        self.assertIn((19.1512347, 42.3712347), source_vertices)
         self.assertEqual(ring_coordinates[0], ring_coordinates[-1])
 
     def test_acquire_administrative_preserves_all_source_tags(self):
@@ -828,6 +828,34 @@ class CanonicalSurfacesTest(unittest.TestCase):
         features = acquire_administrative([COUNTRY_SOURCE], [], EXTENT)
         self.assertEqual(len(features), 1)
         self.assertEqual(features[0]['properties']['kind'], 'country')
+
+    def test_acquire_administrative_preserves_reviewed_label_points(self):
+        """Existing municipality labels are copied, not recalculated."""
+        label_points = {
+            'relation/3001': {'labelPoint': [19.24, 42.44]},
+            'relation/3002': {'labelPoint': [19.31, 42.44]},
+        }
+
+        features = acquire_administrative(
+            [COUNTRY_SOURCE],
+            MUNICIPALITY_SOURCES,
+            EXTENT,
+            annotations_by_entity_id=label_points,
+        )
+        points_by_id = {
+            feature['properties']['entityId']:
+                feature['properties']['labelPoint']
+            for feature in features
+            if feature['properties']['kind'] == 'municipality'
+        }
+
+        self.assertEqual(
+            points_by_id,
+            {
+                'relation/3001': [19.24, 42.44],
+                'relation/3002': [19.31, 42.44],
+            },
+        )
 
     def test_acquire_green_areas_empty_inputs_return_no_fabricated_features(self):
         """Empty green source collections do not create placeholder geometry."""

@@ -27,18 +27,18 @@ Viewing/building the web uses the committed reviewed archive instead. The review
 
 ## Published vector layers
 
-`data/tools/tile-layers.mjs` is the one definition of the archive's layers. The tile builder selects and filters source
-fields with it, writes the same table to `.build/tiles/layer-metadata.json`, and `data/tools/pack.py` copies that
-generated table into the archive's `vector_layers` metadata. No second layer list is maintained in Python.
+`data/tools/tile-layers.mjs` defines the layers for both the current legacy archive and the opt-in canonical v6 tile
+build. Each mode selects and filters source fields with its own table and emits matching layer metadata; the default
+build and pack path remain on the legacy table.
 
-The layers, their source files, zooms and fields are listed once, in the
+The current legacy archive's layers, source files, zooms and fields are listed in the
 [archive layers table](../docs/runbooks/data.md#archive-layers).
 
-Low zooms stay light: paths and footways are withheld below zoom 14, minor summits and unnamed settlements appear only
-at their detail zooms, and road nodes and entrances are detail-only. Turn restrictions are topological relations, and
-transit routes are ordered stop lists with directions; neither is display geometry, so both remain JSON sources rather
-than tile layers. Full building tags stay in `buildings.geojson` for the editor; the archive carries only `kind` and
-`building:levels`.
+The legacy archive keeps low zooms light: paths and footways are withheld below zoom 14, minor summits and unnamed
+settlements appear only at their detail zooms, and road nodes and entrances are detail-only. Turn restrictions are
+topological relations, and transit routes are ordered stop lists with directions; neither is display geometry, so both
+remain JSON sources rather than tile layers. Full building tags stay in `buildings.geojson` for the editor; the current
+archive carries only `kind` and `building:levels`.
 
 Source provenance is described in [PROVENANCE.md](PROVENANCE.md). The data validator uses
 [shared contracts](../packages/contracts/README.md), never web implementation.
@@ -48,6 +48,120 @@ adopted source GeoJSON files. The extractor writes one feature per line, sorted 
 extracted OSM coordinates use six decimals. Preserved snapshots keep their published precision and source-specific IDs.
 Importer-added features receive a `local:<uuid>` identity and a content version. See the contract for the ID namespaces
 and the meaning of a content version.
+
+## Explicit canonical-v6 assembly (legacy build remains the default)
+
+`tools/canonical-tile-layers.mjs` and `tools/canonical-app-data.mjs` expose the Data-owned projections for the final
+12-GeoJSON + 1-JSON model. They accept a caller-supplied `Map` keyed by those canonical filenames; they do not read
+`data/sources` or choose a legacy fallback. `readCanonicalBundle` validates the complete v6 source set against its
+shared schemas and registry before either assembly path uses it.
+
+`projectCanonicalTileLayers(documents)` returns one `FeatureCollection` per owner layer, plus `label_points`,
+`label_lines`, and `icon_points` made only from saved `labelPoint`, `labelLine`, and `iconPoint` values. It keeps owner
+geometry intact, preserves a stored `entityPart` on split tile features, and uses `entityId` as a property rather than a
+generated feature index. Label overlays retain selected building-owner text, including an `addr:housenumber` only when
+the building owns it, and authored `visibilityOverride`; icon overlays retain owner POI-role fields and the same
+visibility hint. Road names are joined only through `streetEntityId`; null graph records remain outside display layers.
+
+Canonical address normalization keeps each address fact on its exact source owner: a building's direct raw number stays
+on its Polygon, existing place and entrance owners keep their source-node facts, and an unowned address node is a
+`kind:address` Point in `buildings.geojson` at its pinned PBF coordinates. Label-derived number aggregates are retired;
+the separately stored building `labelPoint` remains a placement annotation and is never substituted for a source Point.
+Canonical road nodes keep their source identity and selected-way memberships. Selected-road membership can own a node's
+level or non-building passage entrance; required graph endpoints and restriction nodes remain in the road source
+lineage. A non-member point needs explicit road-control evidence (`highway` road-node kind, `crossing`, or
+`traffic_signals`): generic `floor`, `level`, `layer`, `ref`, or `entrance` tags alone do not establish road ownership.
+Role-classified POIs may omit a primary `name`; supported localized names remain on that place owner and are never
+copied into a fabricated primary name. An optional address-to-building link comes only from a reviewed keyed label
+association, is noted as an annotation, and must resolve within `buildings.geojson` to building Polygon parts whose
+union covers the Point. Raw `addr:street` text is not projected or joined: a caller may supply a reviewed ID binding to
+`addr:streetEntityId`, otherwise the normalization report records the unresolved street name and owner as an adoption
+blocker. This candidate address kind is defined by the shared contract from #681, but the reviewed snapshot has not
+adopted it; the canonical compilers remain opt-in and do not migrate or replace the published archive.
+
+### Producing a canonical candidate
+
+`tools/stage-canonical-candidate.py` assembles the exact 13 canonical documents from validated producer-stage
+directories and writes them only when shared validation passes and every producer, address-binding, road-inventory and
+remaining-domain blocker is clear. It requires the prepared six-document remaining stage; a PBF road build also requires
+the reviewed restriction inventory (all 286 IDs for the pinned PBF). It never guesses an address-street link: unresolved
+source facts and conflicts make the stage incomplete and are printed as JSON on stderr. The report retains full producer
+diagnostics and exact staged-input hashes. If all source stages are reused, `pbfInput.verified` is false because the
+runner did not read or re-hash the PBF; a declared digest alone is not verification. See the
+[canonical candidate staging procedure](../docs/runbooks/data.md#canonical-candidate-staging) for the command and output
+semantics. Candidate staging does not adopt sources, replace the archive or switch the default build.
+
+Shared POI-role scalars (`amenity`, `shop`, `tourism`, `historic`, `craft`, `office`, `healthcare`, `man_made`, and
+`leisure`) remain on owner tiles and catalog facts. A building's `leisure` value needs no saved `iconPoint`; no icon or
+duplicate geometry is inferred.
+
+`compileCanonicalTileLayers(documents, options)` returns `geojson-vt` indexes for those same layers; clipping,
+simplification and quantization happen in that index step.
+
+`compileCanonicalAppData(documents)` returns `{entities, transitRoutes}`. `entities` is sorted by `entityId` and
+contains one `{entityId, owner, kind?, facts, links, parts?}` record per owner ID. Shared facts and links are present
+once at the entity root. When one source entity has several geometry parts, `parts` is an object keyed by each decimal
+`entityPart` value; each value is `{facts, links}` containing only the fields that vary or are present on that part
+rather than on every part. For example, split road endpoints and rim heights remain in their corresponding part.
+Repeated IDs must use distinct nonnegative safe-integer `entityPart` values; missing or invalid keys, different owner
+documents or kinds, and conflicting geometry, facts or links for the same part are rejected. An identical repeat of a
+part is deduplicated. The serialized catalog contains no geometry, lineage or `entityPart` inside the part records.
+Settlement owners retain optional `wikidata` and `capital` strings and integer `admin_level`, including polygon-only
+settlements; absent source values remain absent. A linked `settlement-area` retains its identity and settlement link
+without copied settlement facts.
+
+For example, one split road is represented as one owner record with its common class and street link at the root and its
+different endpoint links by part:
+
+```json
+{
+  "entityId": "way/6001",
+  "owner": "roads.geojson",
+  "kind": "residential",
+  "facts": {"pathClass": "city"},
+  "links": {"streetEntityId": "way/6003"},
+  "parts": {
+    "0": {"facts": {}, "links": {"startNode": "node/6100", "endNode": "node/6101"}},
+    "1": {"facts": {}, "links": {"startNode": "node/6101", "endNode": "node/6102"}}
+  }
+}
+```
+
+`transitRoutes` keeps `version` and these normalized fields only: lines (`entityId`, `number`, `name`, `network`,
+`colour`), directions (`entityId`, `lineEntityId`, `headsign`), variants (`entityId`, `directionEntityId`, `stops`), and
+timing profiles (`entityId`, `variantEntityId`, `offsets`). Required direction headsigns are copied exactly, including
+empty strings; unrelated optional empty strings remain omitted. It omits lineage, timing provenance and retired endpoint
+municipality caches. POI roles remain as source fields on their owner: no `poiKind`, `natural=peak` summit alias,
+category, inferred icon point, default visibility level, or reverse stop-to-route list is added. Both compilers expect
+the caller to validate the canonical source schemas before passing the complete document map. The catalog retains an
+authored `visibilityOverride` on relevant POI owners; it does not calculate a default from category or visibility rules.
+
+`writeCanonicalBundle` writes the exact 13-file v6 set plus a manifest containing source-byte SHA-256, byte size, and
+the shared `featureCount` (GeoJSON feature count, or the sum of normalized top-level transit record collections). It
+preserves each validated source file byte-for-byte. To assemble a staged bundle from an already prepared directory, run
+from `data/`:
+
+```sh
+node tools/editor-bundle.mjs --canonical-source <13-file-directory> --output-directory .build/canonical-bundle \
+  --contracts-directory ../packages/contracts
+node tools/build-tiles.mjs --canonical-bundle .build/canonical-bundle --output-directory .build/canonical-tiles \
+  --contracts-directory ../packages/contracts
+```
+
+The second command uses only canonical owner projections and stored placements, writes no positional feature IDs or
+legacy-derived geometry, and keeps its output separate from `.build/tiles`. `copyMapData` also accepts the explicit
+`mode: 'canonical-v6'` with `canonicalSourceDirectory` and `contractsDirectory`; it verifies the existing reviewed
+archive, then writes `map-catalog.json` with the exact `{version: 1, entities, transitRoutes}` envelope and local
+satellite assets. Before replacing app-data output, it validates the compiled catalog against the caller's
+`map-catalog/v1` schema; a missing or incompatible schema fails while preserving the previous output. This mode does not
+emit legacy `places.geojson`, `building-labels.geojson`, or `place-visibility.json` copies. The canonical commands are
+opt-in: default application builds, package behavior, and the reviewed release remain on the legacy path. Source
+adoption and switching defaults are separate work; this staging does not publish or finalize a canonical archive.
+
+Canonical surface validation temporarily defers overlaps only when both polygon kinds are recognized water surfaces;
+land-land and land-water overlaps, coverage, extent, geometry and owner checks remain enforced. The owner authorized
+this temporary status while [#676](https://github.com/ivanov-gv/cg-map/issues/676) investigates the water-water check;
+restore water-water rejection after that investigation. This does not claim that any water overlap is legitimate.
 
 ## Pending reviewed-data updates
 
@@ -64,22 +178,34 @@ Validation requires all 13 canonical v6 documents; only the optional `editor-cor
 staged file. The published `canonical-bundle.schema.json` selects each file's own schema, and its registrations must
 match both the v6 editor manifest and `editor-layers.json` rules. Validation fails if the registry or a referenced
 schema is missing. All schema IDs in the Contracts inventory are registered, including shared schema dependencies.
-Transit timing offsets count each served stop-ID occurrence, including repeats, but do not count shaping turns. Geometry
-checks run in one Python batch using `PYTHON` or `python3` with the dependencies in `tools/requirements.txt`. If the
-default `python3` lacks Shapely, set `PYTHON` to the Data virtualenv interpreter. Ownership checks stay within their
-source file, and cross-file references resolve IDs/kinds without spatial joins. Road restrictions also require a
-directed same-file traversal through the ordered `from`, `viaWays`/`viaNodes`, and `to` references. Split road parts
-join only at exact source vertices; one-way direction applies, endpoint levels come from a matching junction owner
-(ground when none is declared), and `layer` describes the road span and its interior joins. The check does not snap near
-coordinates, route through unreferenced roads, or infer cross-file connections. `startNode` and `endNode` are local
-graph keys, not required Point features: IDs without a Point are ground-level, repeated IDs must keep one position, and
-optional junction Points must match. Unidentified endpoints without a matching junction Point do not connect different
-ways by coordinate, though exact same-entity split parts may join. A `viaNodes` ID must resolve to an actual graph
-vertex. Applying a v3 changeset records reviewed corrections in that bundle's ledger; replay applies those corrections
-after a refresh and leaves the ledger unchanged. Changeset timestamps require valid RFC 3339 dates and timezone offsets.
-On replay, a missing deletion target is reported as `upstreamObjectMissing`, while a repeated local deletion remains
+Transit timing offsets count each served stop-ID occurrence, including repeats, but do not count shaping turns. Source
+geometry structure is checked in Node before the GIS batch: allowed geometry types, finite WGS84 positions, required
+cardinality, closed polygon rings, and geometryless records only where the file rules allow one. Adjacent repeated
+corners and rings that touch at a point are valid source encodings; the Python batch remains authoritative for topology
+and ownership, so a self-crossing ring, a hole outside its shell or an ambiguous owner still fails. The GIS checks run
+in one batch using `PYTHON` or `python3` with the dependencies in `tools/requirements.txt`. If the default `python3`
+lacks Shapely, set `PYTHON` to the Data virtualenv interpreter. Ownership checks stay within their source file, and
+cross-file references resolve IDs/kinds without spatial joins. Road restrictions also require a directed same-file
+traversal through the ordered `from`, `viaWays`/`viaNodes`, and `to` references. Split road parts join only at exact
+source vertices; one-way direction applies, endpoint levels come from a matching junction owner (ground when none is
+declared), and `layer` describes the road span and its interior joins. The check does not snap near coordinates, route
+through unreferenced roads, or infer cross-file connections. `startNode` and `endNode` are local graph keys, not
+required Point features: IDs without a Point are ground-level, repeated IDs must keep one position, and optional
+junction Points must match. Unidentified endpoints without a matching junction Point do not connect different ways by
+coordinate, though exact same-entity split parts may join. A `viaNodes` ID must resolve to an actual graph vertex.
+Applying a v3 changeset records reviewed corrections in that bundle's ledger; replay applies those corrections after a
+refresh and leaves the ledger unchanged. Changeset timestamps require valid RFC 3339 dates and timezone offsets. On
+replay, a missing deletion target is reported as `upstreamObjectMissing`, while a repeated local deletion remains
 idempotent; addition collisions report the domain facts actually overridden. Restored split entities inherit source
 memberships from surviving parts, and split edits, deletions, and restorations recompute their shared logical version
 over parts. Neither command refreshes sources or publishes a release. Focused checks are
 `node --test tests/fact-merge.test.mjs tests/pending-bundle.test.mjs` and
 `npx --no-install eslint tools tests eslint.config.mjs`, also from `data/`.
+
+`data/tools/osm_extract/canonical_import.py` is a separate, non-promoting three-document staging tool. It selects OSM
+identities and versions from the current reviewed land, water, municipality and protected-area files; records context,
+generated-ocean, coastline-copy and unassigned-water retirements; and accepts explicit same-ID green exclusions and
+owner-fact transfers. Its output directory must be empty and under the system temporary directory. The tool validates
+the three exact v6 schemas and Data's local geometry checks before writing any candidate or report; a validation failure
+returns non-zero without staging files. This partial stage is not a 13-document pending bundle and never adopts sources,
+publishes a release or changes the reviewed archive.
