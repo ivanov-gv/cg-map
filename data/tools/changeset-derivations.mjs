@@ -5,6 +5,7 @@ import crypto from 'node:crypto';
 import {entranceBearing} from './building-entrances.mjs';
 import {reversedClosedContours} from './relief-directions.mjs';
 import {requireThat} from './changeset-rules.mjs';
+import {normalizeStreetName} from './street-normalization.mjs';
 
 const buildingsFile = 'buildings.geojson';
 const labelsFile = 'building-labels.geojson';
@@ -78,15 +79,12 @@ export function labelsWithBearings(labels, previousLabels, buildings, changedBui
   return {...labels, features};
 }
 
-// Matches the extractor's case- and whitespace-only street fold.
-const normalizedStreet = value => value.trim().split(/\s+/u).join(' ').toLowerCase();
-
 function roadsByStreet(roads) {
   const groups = new Map();
   for (const road of roads.features) {
     const {name} = road.properties;
     if (typeof name !== 'string' || name.trim().length === 0) continue;
-    const street = normalizedStreet(name);
+    const street = normalizeStreetName(name);
     if (!groups.has(street)) groups.set(street, []);
     groups.get(street).push(road);
   }
@@ -137,7 +135,7 @@ export function buildingsFollowingStreets(buildings, previousBuildings, roads, p
     const {properties} = building;
     const previousStreet = previousByKey.get(entityKey(properties))?.properties['addr:street'];
     const streetName = properties['addr:street'];
-    const street = streetName === undefined ? null : normalizedStreet(streetName);
+    const street = streetName === undefined ? null : normalizeStreetName(streetName);
     const isSameStreet = previousStreet === streetName;
     const isSameGroup = streetSignature(groups.get(street)) === streetSignature(previousGroups.get(street));
     if (isSameStreet && isSameGroup) return building;

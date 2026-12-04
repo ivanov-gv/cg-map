@@ -18,6 +18,8 @@
     "./tools/apply-changeset.mjs": "./tools/apply-changeset.mjs",
     "./tools/apply-place-visibility.mjs": "./tools/apply-place-visibility.mjs",
     "./tools/building-entrances.mjs": "./tools/building-entrances.mjs",
+    "./tools/canonical-app-data.mjs": "./tools/canonical-app-data.mjs",
+    "./tools/canonical-tile-layers.mjs": "./tools/canonical-tile-layers.mjs",
     "./tools/changeset-derivations.mjs": "./tools/changeset-derivations.mjs",
     "./tools/changeset-geometry.mjs": "./tools/changeset-geometry.mjs",
     "./tools/changeset-rules.mjs": "./tools/changeset-rules.mjs",
@@ -27,14 +29,21 @@
     "./tools/contracts.mjs": "./tools/contracts.mjs",
     "./tools/editor-bundle.mjs": "./tools/editor-bundle.mjs",
     "./tools/entity-identity.mjs": "./tools/entity-identity.mjs",
+    "./tools/fact-merge.mjs": "./tools/fact-merge.mjs",
     "./tools/green-area-labels.mjs": "./tools/green-area-labels.mjs",
     "./tools/green-areas.mjs": "./tools/green-areas.mjs",
+    "./tools/pending-bundle.mjs": "./tools/pending-bundle.mjs",
+    "./tools/replay-pending-corrections.mjs": "./tools/replay-pending-corrections.mjs",
     "./tools/relief-directions.mjs": "./tools/relief-directions.mjs",
     "./tools/ring-geometry.mjs": "./tools/ring-geometry.mjs",
     "./tools/source-json.mjs": "./tools/source-json.mjs",
-    "./tools/tile-layers.mjs": "./tools/tile-layers.mjs"
+    "./tools/staged-directory.mjs": "./tools/staged-directory.mjs",
+    "./tools/street-normalization.mjs": "./tools/street-normalization.mjs",
+    "./tools/tile-layers.mjs": "./tools/tile-layers.mjs",
+    "./tools/validate-pending-data.mjs": "./tools/validate-pending-data.mjs"
   },
   "dependencies": {
+    "ajv": "8.18.0",
     "geojson-vt": "4.0.2",
     "vt-pbf": "3.1.3"
   },
@@ -58,6 +67,8 @@
     "tools/apply-changeset.mjs",
     "tools/apply-place-visibility.mjs",
     "tools/building-entrances.mjs",
+    "tools/canonical-app-data.mjs",
+    "tools/canonical-tile-layers.mjs",
     "tools/changeset-derivations.mjs",
     "tools/changeset-geometry.mjs",
     "tools/changeset-rules.mjs",
@@ -67,11 +78,20 @@
     "tools/contracts.mjs",
     "tools/editor-bundle.mjs",
     "tools/entity-identity.mjs",
+    "tools/fact-merge.mjs",
     "tools/green-area-labels.mjs",
     "tools/green-areas.mjs",
+    "tools/pending-bundle.mjs",
+    "tools/replay-pending-corrections.mjs",
     "tools/relief-directions.mjs",
     "tools/ring-geometry.mjs",
     "tools/source-json.mjs",
-    "tools/tile-layers.mjs"
+    "tools/staged-directory.mjs",
+    "tools/street-normalization.mjs",
+    "tools/tile-layers.mjs",
+    "tools/validate-pending-data.mjs",
+    "tools/canonical_geometry.py",
+    "tools/contour_geometry.py",
+    "tools/requirements.txt"
   ]
 }

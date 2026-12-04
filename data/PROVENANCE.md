@@ -17,6 +17,12 @@ bytes.
 
 The current version-2 reviewed source bundle has thirteen GeoJSON files; the frozen version-1 bundle has the original
 eight without `building-entrances.geojson` or the later settlement and border files.
+
+The opt-in canonical-v6 assembly is a separate staged input, not a change to this inventory or the current release. Its
+bundle manifest hashes the exact validated canonical source bytes; it does not add, replace, or infer provenance. The
+canonical app-data mode copies the existing reviewed archive, so that archive must not be described as built from the
+staged v6 bundle.
+
 `sources/building-entrances.geojson` is an OSM extract of 157 tagged entrance nodes on or within one metre of a
 published footprint, with 28 nearby candidates left unjoined. The refreshed `sources/buildings.geojson` carries 43,978
 `building` values, 445 `building:levels`, three `building:material`, one `start_date`, 265 `name`, 142 `roof:levels`,

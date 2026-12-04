@@ -1,0 +1,20 @@
+{
+  "type": "FeatureCollection",
+  "entitySchemaVersion": 2,
+  "features": [
+    {
+      "type": "Feature",
+      "geometry": {"type": "Point", "coordinates": [19.25, 42.43]},
+      "properties": {
+        "entityId": "node/100",
+        "entityVersion": 4,
+        "sourceMemberships": [{"sourceEntityId": "node/100", "sourceEntityVersion": 4}],
+        "name": "Old cafe",
+        "kind": "place",
+        "amenity": "cafe",
+        "phone": "+382 20 000 100",
+        "buildingEntityId": "way/300"
+      }
+    }
+  ]
+}

@@ -8,6 +8,7 @@ import {applyVisibility, placesProvenance, serializePlaces} from './apply-place-
 import {contractPath, contractsDirectoryFrom, readContract} from './contracts.mjs';
 import {compareRoadIds, isLocalId} from './changeset-derivations.mjs';
 import {reversedCanyonRims, reversedClosedContours} from './relief-directions.mjs';
+import {normalizeStreetName} from './street-normalization.mjs';
 const rootDirectory=path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const nameFields = new Set(['name', 'name:en']);
 
@@ -639,11 +640,6 @@ function noNumber(value, rule) {
 function addressText(value) {
   const maximumTextLength = 128;
   return typeof value === 'string' && value.trim().length > 0 && value.length <= maximumTextLength;
-}
-
-// Match the extractor's case- and whitespace-only street fold; no transliteration or punctuation removal.
-function normalizeStreetName(value) {
-  return value.trim().split(/\s+/u).join(' ').toLowerCase();
 }
 
 function roadNameGroups(roads) {
