@@ -426,6 +426,45 @@ class CanonicalImportTest(unittest.TestCase):
             candidates['green-areas'], independent_green['green-areas']
         )
 
+    def test_public_candidate_builder_allows_overlapping_water_sources(self):
+        """The pure candidate API shares the temporary water-overlap rule."""
+        overlapping_sources = json.loads(json.dumps(SOURCES))
+        pond_source = json.loads(json.dumps(
+            overlapping_sources['water_area_sources'][0]
+        ))
+        pond_source['geometry'] = {
+            'type': 'Polygon',
+            'coordinates': [[
+                [0.7, 0.6], [0.9, 0.6], [0.9, 0.9], [0.7, 0.9],
+                [0.7, 0.6],
+            ]],
+        }
+        pond_source['identity'] = {
+            'entityId': 'way/202',
+            'entityVersion': 1,
+            'sourceMemberships': [{
+                'sourceEntityId': 'way/202',
+                'sourceEntityVersion': 1,
+            }],
+        }
+        pond_source['tags']['water'] = 'pond'
+        overlapping_sources['water_area_sources'].append(pond_source)
+
+        candidates = build_canonical_candidates(overlapping_sources, EXTENT)
+        water_features_by_id = {
+            feature['properties']['entityId']: feature
+            for feature in candidates['surface']['features']
+            if feature['properties']['entityId'] in {'way/200', 'way/202'}
+        }
+        lake_geometry = shape(water_features_by_id['way/200']['geometry'])
+        pond_geometry = shape(water_features_by_id['way/202']['geometry'])
+        lake_properties = water_features_by_id['way/200']['properties']
+        pond_properties = water_features_by_id['way/202']['properties']
+
+        self.assertEqual(lake_properties['kind'], 'lake')
+        self.assertEqual(pond_properties['kind'], 'pond')
+        self.assertGreater(lake_geometry.intersection(pond_geometry).area, 0)
+
     def test_surface_and_green_preserve_distinct_leisure_roles(self):
         """Keep leisure facts unless green kind equality makes them duplicate."""
         sources = json.loads(json.dumps(SOURCES))

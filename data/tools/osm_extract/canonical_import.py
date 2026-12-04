@@ -13,7 +13,7 @@ from pathlib import Path
 from shapely.geometry import box, mapping, shape
 from shapely.ops import unary_union
 
-from ..canonical_geometry import validate_files
+from ..canonical_geometry import WATER_SURFACE_KINDS, validate_files
 from .canonical_pbf import (
     SOURCE_COLLECTIONS,
     WATER_AREA_KINDS,
@@ -1287,16 +1287,25 @@ def _validate_physical_geometry(collection, coverage_extent):
             raise ValueError(
                 f"{feature['properties']['entityId']}: surface exceeds extent"
             )
-        polygons.append((feature['properties']['entityId'], geometry))
+        polygons.append((
+            feature['properties']['entityId'],
+            feature['properties']['kind'],
+            geometry,
+        ))
     if not polygons:
         raise ValueError('Physical candidates contain no polygon geometry')
-    for index, (entity_id, geometry) in enumerate(polygons):
-        for other_id, other_geometry in polygons[index + 1:]:
-            if geometry.intersection(other_geometry).area > 1e-12:
+    for index, (entity_id, kind, geometry) in enumerate(polygons):
+        for other_id, other_kind, other_geometry in polygons[index + 1:]:
+            overlap_area = geometry.intersection(other_geometry).area
+            is_water_water_overlap = (
+                kind in WATER_SURFACE_KINDS
+                and other_kind in WATER_SURFACE_KINDS
+            )
+            if overlap_area > 1e-12 and not is_water_water_overlap:
                 raise ValueError(
                     f'{entity_id} overlaps surface candidate {other_id}'
                 )
-    covered = unary_union([geometry for _, geometry in polygons])
+    covered = unary_union([geometry for _, _, geometry in polygons])
     missing_area = extent.difference(covered).area
     excess_area = covered.difference(extent).area
     if not math.isclose(missing_area, 0, abs_tol=1e-12):
