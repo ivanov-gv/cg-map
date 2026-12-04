@@ -22,8 +22,10 @@ lint:
 	MAP_DATA_ROOT="$(DATA_ROOT)" MAP_CONTRACTS_ROOT="$(CONTRACTS_ROOT)" npx --no-install eslint .
 
 # Integration tests read the built web artifact, a listed contract. That build uses the same data and contracts roots.
+# Build Web with its pinned map-core (temporary until Web migrates to canonical map-core).
+PINNED_CORE_ROOT = $$(node $(abspath $(ROOT)/apps/web/tests/pinned-core.mjs))
 build-web:
-	MAP_DATA_ROOT="$(DATA_ROOT)" MAP_CONTRACTS_ROOT="$(CONTRACTS_ROOT)" $(MAKE) --no-print-directory -C $(ROOT)/apps/web build
+	MAP_DATA_ROOT="$(DATA_ROOT)" MAP_CONTRACTS_ROOT="$(CONTRACTS_ROOT)" MAP_CORE_ROOT="$(PINNED_CORE_ROOT)" $(MAKE) --no-print-directory -C $(ROOT)/apps/web build
 
 integration-test:
 	cd $(ROOT) && MAP_DATA_ROOT="$(DATA_ROOT)" MAP_CONTRACTS_ROOT="$(CONTRACTS_ROOT)" node --test tests/integration/*.test.mjs
