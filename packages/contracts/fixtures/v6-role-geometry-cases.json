@@ -110,6 +110,45 @@
         "name": "Tower",
         "man_made": "tower"
       }
+    },
+    {
+      "name": "Piva reservoir relation keeps its exact source identifiers and version",
+      "schema": "surface.schema.json",
+      "entityId": "relation/11538700",
+      "geometry": "Polygon",
+      "lineage": {
+        "entityVersion": 4,
+        "sourceMemberships": [
+          {"sourceEntityId": "relation/11538700", "sourceEntityVersion": 4}
+        ]
+      },
+      "properties": {
+        "kind": "reservoir",
+        "wikidata": "Q2097502",
+        "wikipedia": "sr:Пивско језеро"
+      }
+    },
+    {
+      "name": "lake owners keep waterbody identifiers",
+      "schema": "surface.schema.json",
+      "entityId": "way/1050",
+      "geometry": "Polygon",
+      "properties": {
+        "kind": "lake",
+        "wikidata": "Q1234",
+        "wikipedia": "en:Example_Lake"
+      }
+    },
+    {
+      "name": "river owners keep waterbody identifiers",
+      "schema": "surface.schema.json",
+      "entityId": "way/1051",
+      "geometry": "LineString",
+      "properties": {
+        "kind": "river",
+        "wikidata": "Q5678",
+        "wikipedia": "en:Example_River"
+      }
     }
   ],
   "invalid": [
@@ -267,6 +306,26 @@
       "properties": {
         "kind": "river",
         "amenity": "cafe"
+      }
+    },
+    {
+      "name": "physical background land cannot own waterbody identifiers",
+      "schema": "surface.schema.json",
+      "entityId": "derived:land",
+      "geometry": "Polygon",
+      "properties": {
+        "kind": "land",
+        "wikidata": "Q1"
+      }
+    },
+    {
+      "name": "physical background sea cannot own waterbody identifiers",
+      "schema": "surface.schema.json",
+      "entityId": "derived:ocean",
+      "geometry": "Polygon",
+      "properties": {
+        "kind": "sea",
+        "wikipedia": "en:Sea"
       }
     },
     {

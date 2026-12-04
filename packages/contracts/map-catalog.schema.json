@@ -22,8 +22,11 @@
       "enum": [
         "amenity", "shop", "tourism", "historic", "craft", "office", "healthcare", "man_made", "leisure",
         "visibilityOverride", "phone", "website", "email", "opening_hours", "wheelchair", "level",
-        "cuisine", "wikidata", "wikipedia"
+        "cuisine"
       ]
+    },
+    "ownerIdentifierFactName": {
+      "enum": ["wikidata", "wikipedia"]
     },
     "poiRolePresence": {
       "description": "At least one independent source POI role is present.",
@@ -43,6 +46,14 @@
     "factsWithoutPoiRoles": {
       "not": {"$ref": "#/$defs/poiRolePresence"}
     },
+    "factsWithoutWaterbodyIdentifiers": {
+      "not": {
+        "anyOf": [
+          {"required": ["wikidata"]},
+          {"required": ["wikipedia"]}
+        ]
+      }
+    },
     "entityWithoutPoiRoles": {
       "properties": {
         "facts": {"$ref": "#/$defs/factsWithoutPoiRoles"},
@@ -58,12 +69,14 @@
       "surface": {
         "anyOf": [
           {"enum": ["name", "name:en", "name:sr-Latn", "intermittent", "tunnel", "addr:housenumber"]},
+          {"$ref": "#/$defs/ownerIdentifierFactName"},
           {"$ref": "#/$defs/poiFactName"}
         ]
       },
       "greenAreas": {
         "anyOf": [
           {"enum": ["name", "name:en", "name:sr-Latn", "destination"]},
+          {"$ref": "#/$defs/ownerIdentifierFactName"},
           {"$ref": "#/$defs/poiFactName"}
         ]
       },
@@ -80,6 +93,7 @@
               "addr:city", "addr:postcode", "addr:flats", "addr:floor"
             ]
           },
+          {"$ref": "#/$defs/ownerIdentifierFactName"},
           {"$ref": "#/$defs/poiFactName"}
         ]
       },
@@ -100,6 +114,7 @@
       "relief": {
         "anyOf": [
           {"enum": ["name", "name:en", "name:sr-Latn", "ele", "elevation", "addr:housenumber"]},
+          {"$ref": "#/$defs/ownerIdentifierFactName"},
           {"$ref": "#/$defs/poiFactName"}
         ]
       },
@@ -109,6 +124,7 @@
       "places": {
         "anyOf": [
           {"enum": ["name", "name:en", "name:sr-Latn", "addr:housenumber"]},
+          {"$ref": "#/$defs/ownerIdentifierFactName"},
           {"$ref": "#/$defs/poiFactName"}
         ]
       },
@@ -427,6 +443,27 @@
                       "propertyNames": {"$ref": "#/$defs/factNames/roadJunctions"},
                       "properties": {"entrance": {"$ref": "#/$defs/roadJunctionEntrance"}}
                     }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "owner": {"const": "surface.geojson"},
+              "kind": {"enum": ["land", "sea"]}
+            },
+            "required": ["owner", "kind"]
+          },
+          "then": {
+            "properties": {
+              "facts": {"$ref": "#/$defs/factsWithoutWaterbodyIdentifiers"},
+              "parts": {
+                "additionalProperties": {
+                  "properties": {
+                    "facts": {"$ref": "#/$defs/factsWithoutWaterbodyIdentifiers"}
                   }
                 }
               }
