@@ -633,6 +633,15 @@ def _unique_building_address_associations(
     return associations
 
 
+def building_address_source_ids(buildings, labels):
+    """Return raw address nodes referenced by derived building labels."""
+    return set(
+        _building_address_associations(
+            buildings, labels, {}, _new_report()
+        )
+    )
+
+
 def _record_retired_address_aggregate(
     building_id,
     aggregate,
@@ -2749,13 +2758,8 @@ def _pbf_inventory(sources):
                 feature_value['properties']['entityId']
             )
         }
-    inventory['buildingAddressSources'] = set(
-        _building_address_associations(
-            sources['buildings.geojson'],
-            sources['building-labels.geojson'],
-            {},
-            _new_report(),
-        )
+    inventory['buildingAddressSources'] = building_address_source_ids(
+        sources['buildings.geojson'], sources['building-labels.geojson']
     )
     return inventory
 

@@ -1734,6 +1734,82 @@ class CanonicalEntitiesTest(unittest.TestCase):
         )
         self.assertEqual(entities['way/1180463531']['entityVersion'], 2)
 
+    def test_stage_collection_reconstructs_derived_label_from_source_node(self):
+        building = feature(
+            'way/20',
+            {
+                'type': 'Polygon',
+                'coordinates': [[
+                    [19.1, 42.1], [19.2, 42.1], [19.2, 42.2],
+                    [19.1, 42.1],
+                ]],
+            },
+            {'kind': 'building', 'building': 'yes'},
+            version=5,
+        )
+        label = feature(
+            'way/20',
+            {'type': 'Point', 'coordinates': [19.15, 42.15]},
+            {
+                'kind': 'building',
+                'addr:housenumber': '12',
+                'address_sources': ['node/4'],
+            },
+            version=5,
+        )
+        reviewed_sources = {
+            'buildings.geojson': collection([building]),
+            'building-labels.geojson': collection([label]),
+        }
+
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            pbf_path = Path(temporary_directory) / 'tiny.osm.pbf'
+            write_tiny_pbf(pbf_path)
+            raw_entities = _collect_entity_raw_entities(
+                pbf_path, reviewed_sources
+            )
+
+        _, report = normalize_buildings(
+            collection([building]),
+            collection([label]),
+            collection([]),
+            raw_entities,
+        )
+
+        self.assertEqual(report['conflicts'], [])
+        self.assertEqual(
+            report['retiredAddressAggregates'][0]['sourceAddresses'][0][
+                'number'
+            ],
+            '12',
+        )
+
+    def test_stage_collection_reads_building_entrance_point_geometry(self):
+        entity_id = 'node/10963657727'
+        position = [19.2690573, 42.4318549]
+        entrance = feature(
+            entity_id,
+            {'type': 'Point', 'coordinates': position},
+            {
+                'kind': 'entrance',
+                'buildingEntityId': 'way/211159790',
+                'entrance': 'yes',
+            },
+        )
+
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            pbf_path = Path(temporary_directory) / 'tiny.osm.pbf'
+            write_tiny_pbf(pbf_path)
+            raw_entities = _collect_entity_raw_entities(
+                pbf_path,
+                {'building-entrances.geojson': collection([entrance])},
+            )
+
+        self.assertEqual(
+            raw_entities[entity_id].get('geometry'),
+            {'type': 'Point', 'coordinates': position},
+        )
+
     def test_entity_collection_applies_corrections_after_area_tag_merge(self):
         correction = {
             'sourceEntityId': 'way/20',

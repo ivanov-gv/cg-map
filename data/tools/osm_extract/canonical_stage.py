@@ -18,7 +18,10 @@ from .address_bindings import (
     apply_address_bindings,
     build_address_binding_report,
 )
-from .canonical_entities import normalize_reviewed_entities
+from .canonical_entities import (
+    building_address_source_ids,
+    normalize_reviewed_entities,
+)
 from .canonical_import import (
     DEFAULT_CONTRACTS_DIRECTORY,
     DEFAULT_REVIEWED_SOURCES,
@@ -895,13 +898,20 @@ def _collect_entity_raw_entities(
             entity_id = properties.get('entityId')
             if isinstance(entity_id, str):
                 inventory.setdefault(filename, set()).add(entity_id)
-    # also collect geometry for place owners and audited refs as normalizer expects
+    inventory['buildingAddressSources'] = building_address_source_ids(
+        reviewed_sources.get('buildings.geojson', {'features': []}),
+        reviewed_sources.get('building-labels.geojson', {'features': []}),
+    )
+    # Collect geometry needed to create canonical owners and audited transfers.
     geometry_ids = set()
-    for filename in ('places.geojson', 'buildings.geojson'):
+    for filename in (
+        'places.geojson', 'buildings.geojson', 'building-entrances.geojson',
+    ):
         for feature in reviewed_sources.get(filename, {}).get('features', []):
             entity_id = feature.get('properties', {}).get('entityId')
             if isinstance(entity_id, str):
                 geometry_ids.add(entity_id)
+    geometry_ids.update(inventory['buildingAddressSources'])
     raw_entities = collect_reviewed_pbf_inventory(
         pbf_path, inventory, geometry_ids=geometry_ids
     )

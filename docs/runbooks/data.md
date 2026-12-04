@@ -126,6 +126,10 @@ candidate. Address-binding conflicts also block. A reviewed binding that differs
 and reported. The report counts reviewed-link and scope bindings, new address-only streets, and unresolved bindings by
 reason. The command does not parse `associatedStreet` relations to infer missing address links.
 
+Entity collection reads the raw address nodes referenced by derived building-label comparisons and requests their point
+geometry. It also requests point geometry for reviewed building-entrance nodes, including the audited road-node
+transfer, whose candidate position must come from the pinned PBF.
+
 Do not treat a successful candidate stage as source adoption or archive completion. Review the candidate and its full
 report before any later source replacement or default switch.
 
