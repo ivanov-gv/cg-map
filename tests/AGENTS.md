@@ -17,3 +17,6 @@ Read [README.md](README.md), [JavaScript](../docs/engineering/javascript.md) and
   including the web build, at it.
 - Local `make verify PKG=tests` is optional for iterating; the tests pipeline and `CI gate` on GitHub are the merge
   gate.
+- Integration tests run Data's producer geometry checks via Python (`data/tools/canonical_geometry.py`); they require
+  the interpreter with dependencies from `data/tools/requirements.txt` (notably `shapely`). Locally, use
+  `PATH=$HOME/.cache/cg-map/venv/bin:$PATH` (created by `make -C data setup-tools`) or set `PYTHON`.
