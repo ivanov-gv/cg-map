@@ -202,6 +202,7 @@
     },
     "invalidSettlementEntityIdToNonSettlement": {
       "version": 1,
+      "expectedProducerError": "street-settlementEntityId-target-kind",
       "entities": [
         {
           "entityId": "node/123",

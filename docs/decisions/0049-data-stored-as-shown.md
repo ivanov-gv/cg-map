@@ -73,3 +73,10 @@ Reference names aligned with Contracts: `addr:streetEntityId` targets kind `stre
 `buildings.geojson` (not `relief.geojson`); summit POIs are same-object on the summit in `relief.geojson`;
 `riverEntityId` targets waterbody in `surface.geojson`. No `hostEntityId`, `waterbodyEntityId`, or separate `summits`
 file.
+
+### 2026-12-04: Street identity and reviewed corrections documented
+
+Owner decision: settlement-scoped street identity (one `kind=street` per `(settlementEntityId, normalized name)`) and
+explicit reviewed ledger corrections (author, reason, both values, replayed on import). Documented in
+[docs/map-data/data-structure.md](../map-data/data-structure.md#street-identity) and
+[#lineage-and-provenance](../map-data/data-structure.md#lineage-and-provenance).
