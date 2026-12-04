@@ -42,7 +42,8 @@ const TILE_PROPERTY_FIELDS = Object.freeze({
   settlements: ['entityId', 'kind', 'name', 'name:en', 'place', 'population'],
   buildings: [
     'entityId', 'kind', 'name', 'name:en', 'name:sr-Latn', 'building', 'building:levels', 'building:material',
-    'labelBearing', ...CANONICAL_POI_ROLE_FIELDS, 'visibilityOverride', 'entrance'
+    'labelBearing', 'addr:housenumber', 'addr:city', 'addr:postcode', 'addr:flats', 'addr:floor',
+    ...CANONICAL_POI_ROLE_FIELDS, 'visibilityOverride', 'entrance'
   ],
   roads: [
     'entityId', 'kind', 'pathClass', 'bridge', 'tunnel', 'layer', 'oneway', 'lit', 'level', 'crossing',
@@ -57,6 +58,7 @@ const TILE_PROPERTY_FIELDS = Object.freeze({
   railways: ['entityId', 'kind', 'name', 'ref', 'gauge'],
   places: [
     'entityId', 'kind', 'name', 'name:en', 'name:sr-Latn',
+    'addr:housenumber', 'addr:city', 'addr:postcode', 'addr:flats', 'addr:floor',
     ...CANONICAL_POI_ROLE_FIELDS, 'visibilityOverride'
   ],
   transport_stops: ['entityId', 'kind', 'name', 'name:en']
