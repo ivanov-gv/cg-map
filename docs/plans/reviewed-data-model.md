@@ -34,3 +34,6 @@ acceptance project #640; it is history only, not a status tracker.
   river-link semantics, legacy derivation guidance, and current-versus-target release status. Legacy tools are now
   explicitly context only; the target is not presented as implemented or assigned an unsupported bundle/schema version
   or publication. (#639)
+- 2026-12-04: Owner decisions recorded for settlement-scoped street identity and explicit reviewed ledger corrections
+  (links: [data-structure.md#street-identity](../map-data/data-structure.md#street-identity),
+  [#lineage-and-provenance](../map-data/data-structure.md#lineage-and-provenance)). (#699, #696, #637)

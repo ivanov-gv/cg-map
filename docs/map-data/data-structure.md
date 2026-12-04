@@ -140,6 +140,24 @@ Across canonical map files, the only cross-file checks are:
 No cross-file geometry, containment, proximity, name/attribute equality, reverse-membership, or inferred-classification
 checks exist. If two objects must agree geometrically, they live in the same file (see ADR 0049).
 
+### Street identity
+
+A street is a `kind=street` feature in `roads.geojson`. There is exactly one street per
+`(settlementEntityId, normalized name)`. Normalized means case and whitespace folded, with no transliteration.
+Settlement scope uses only `place` = city, town, village, or hamlet; neighbourhood and quarter are parts of a settlement
+and never scope a street.
+
+- A street outside every settlement has no `settlementEntityId` and is unique per normalized name among such streets.
+- Disconnected same-name roads in one settlement belong to one street.
+- A road way crossing two settlements is a member of both settlements' streets (shared membership).
+- Road links may be incomplete; address-only streets (no road geometry) are valid.
+- Addresses bind by `addr:streetEntityId` to the street.
+- An address outside every settlement polygon binds through `addr:city` only when it names exactly one settlement;
+  otherwise it stays unbound and is reported.
+- Settlement polygons are import-time evidence only: never stored as a locality cache, never a cross-file geometry
+  check; cross-file validation stays IDs and allowed target kinds.
+- Names live only on the street, never copied to roads or addresses.
+
 ## Key architectural principles
 
 ### Single-fact ownership (one object, one feature, one identity)
@@ -212,6 +230,9 @@ whether or not a river is linked.
   [PROVENANCE.md](../../data/PROVENANCE.md)).
 - Upstream refresh replays corrections via `make -C data reapply-corrections` (current) or the planned pending-bundle
   workflow (Data #638).
+- **Reviewed corrections**: an owner-approved fix of a bad source value (e.g., `way/1390521487` v2 `surface=asfaltww` →
+  `asphalt`) is an explicit ledger edit with author, reason, and both values, replayed over each import. No runtime
+  override, no widened enum; the raw value stays visible in the ledger history.
 - Provenance hashes (`places_facts_sha256`, footprint SHA-256, layer checksums, lifecycle counts) are stored in
   `data/sources/provenance.json` and `data/artifacts/release.json`.
 - Source memberships are validated per file; lineage is not used for cross-file geometry inference.
@@ -274,6 +295,8 @@ files at tile-build time.
   structure replaces the legacy structure directly.
 - **Legacy geometry identity**: OSM IDs are preserved where available; `local:<uuid>` for editor-created objects. Legacy
   geometry without reliable upstream identity is documented in provenance, not forced into a false identity.
+- **Adoption state**: Candidate staging tools are implemented on Feature #630; source adoption, provenance, switching
+  validation/import/replay/default assembly, and the archive rebuild remain open in #682.
 
 ## Legacy file mapping in the target
 
