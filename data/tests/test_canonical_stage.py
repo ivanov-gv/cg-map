@@ -11,6 +11,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from data.tools.build_transit_routes import DEFAULT_PBF
+from data.tools.osm_extract import canonical_import, canonical_stage
 from data.tools.osm_extract.address_bindings import (
     _road_streets_by_scoped_name,
     _settlement_scope_for_address,
@@ -25,7 +27,7 @@ from data.tools.osm_extract.canonical_stage import (
     run_stage,
     stage_full_candidate,
 )
-from data.tools.osm_extract import canonical_stage
+from data.tools.osm_extract.canonical_pbf import SOURCE_COLLECTIONS
 from data.tools.osm_extract.canonical_roads import build_settlement_scope_index
 
 
@@ -35,6 +37,20 @@ def minimal_collection(features=None):
         'entitySchemaVersion': 2,
         'features': features or [],
     }
+
+
+def load_stage_cli():
+    cli_path = (
+        Path(__file__).resolve().parents[1]
+        / 'tools'
+        / 'stage-canonical-candidate.py'
+    )
+    specification = importlib.util.spec_from_file_location(
+        'stage_canonical_candidate', cli_path
+    )
+    cli = importlib.util.module_from_spec(specification)
+    specification.loader.exec_module(cli)
+    return cli, cli_path
 
 
 def street_feature(
@@ -1432,11 +1448,201 @@ class CanonicalStageTest(unittest.TestCase):
                 [],
             )
 
+    def test_surface_fallback_selects_reviewed_sources_and_committed_resolutions(self):
+        source_directory = Path(__file__).resolve().parents[1] / 'sources'
+        resolutions_path = source_directory / 'green-resolutions.json'
+        green_exclusions, owner_fact_transfers = (
+            canonical_import._read_green_resolutions(resolutions_path)
+        )
+        expected_green_versions = {
+            'way/28139599': 6,
+            'way/28160061': 6,
+            'way/28666010': 4,
+            'way/383768698': 6,
+            'way/570769018': 4,
+            'way/727888224': 3,
+        }
+        actual_green_versions = {
+            exclusion['entityId']: exclusion['entityVersion']
+            for exclusion in green_exclusions
+        }
+        self.assertEqual(actual_green_versions, expected_green_versions)
+        for exclusion in green_exclusions:
+            self.assertEqual(
+                exclusion['pbfReplicationTimestamp'],
+                '2026-11-20T21:21:21Z',
+            )
+            self.assertEqual(
+                exclusion['pbfSha256'],
+                canonical_stage.PINNED_PBF_SHA256,
+            )
+        raw_green_sources = []
+        reviewed_green_ids = {}
+        for exclusion in green_exclusions:
+            entity_id = exclusion['entityId']
+            entity_version = exclusion['entityVersion']
+            identity = {
+                'entityId': entity_id,
+                'entityVersion': entity_version,
+                'sourceMemberships': [{
+                    'sourceEntityId': entity_id,
+                    'sourceEntityVersion': entity_version,
+                }],
+            }
+            raw_green_sources.append({
+                'geometry': {
+                    'type': 'Polygon',
+                    'coordinates': [[[0, 0], [1, 0], [1, 1], [0, 0]]],
+                },
+                'identity': identity,
+                'tags': owner_fact_transfers[entity_id]['facts'],
+            })
+            reviewed_green_ids[entity_id] = entity_version
+
+        unreviewed_source = json.loads(json.dumps(raw_green_sources[0]))
+        unreviewed_source['identity']['entityId'] = 'way/999'
+        unreviewed_source['identity']['sourceMemberships'][0][
+            'sourceEntityId'
+        ] = 'way/999'
+        raw_sources = {name: [] for name in SOURCE_COLLECTIONS}
+        raw_sources['green_area_sources'] = [
+            *raw_green_sources,
+            unreviewed_source,
+        ]
+        reviewed_selection = {
+            name: {} for name in SOURCE_COLLECTIONS
+        }
+        reviewed_selection['green_area_sources'] = reviewed_green_ids
+        reviewed_inputs = {
+            'collections': reviewed_selection,
+            'administrativeAnnotations': {},
+            'retirements': {
+                'context': [],
+                'generatedOcean': [],
+                'coastlineFeatureCopies': [],
+                'unassignedWater': [],
+            },
+            'reviewedSourceFiles': [],
+        }
+        coverage_extent = {
+            'type': 'Polygon',
+            'coordinates': [[[0, 0], [1, 0], [1, 1], [0, 0]]],
+        }
+        empty_documents = {
+            'administrative': minimal_collection(),
+            'surface': minimal_collection(),
+            'green-areas': minimal_collection(),
+        }
+        with (
+            mock.patch.object(
+                canonical_stage,
+                'collect_pbf_sources',
+                return_value=raw_sources,
+            ),
+            mock.patch.object(
+                canonical_stage,
+                'read_context_sources',
+                return_value=[],
+            ) as read_context,
+            mock.patch.object(
+                canonical_import,
+                'read_reviewed_source_selection',
+                return_value=reviewed_inputs,
+            ) as read_reviewed,
+            mock.patch.object(
+                canonical_stage,
+                'pbf_coverage_extent',
+                return_value=coverage_extent,
+            ),
+            mock.patch.object(
+                canonical_stage,
+                'build_canonical_candidates',
+                return_value=empty_documents,
+            ) as build_candidates,
+            mock.patch.object(
+                canonical_stage,
+                'make_source_report',
+                return_value={},
+            ),
+        ):
+            canonical_stage.load_surface_documents(
+                staged_surface_directory=None,
+                pbf_path='pinned.osm.pbf',
+                expected_sha256=canonical_stage.PINNED_PBF_SHA256,
+                context_path=canonical_import.DEFAULT_CONTEXT_SOURCES,
+                reviewed_sources_directory=source_directory,
+            )
+
+        read_context.assert_called_once_with(
+            canonical_import.DEFAULT_CONTEXT_SOURCES
+        )
+        read_reviewed.assert_called_once_with(source_directory)
+        selected_sources = build_candidates.call_args.args[0]
+        selected_green_ids = [
+            source['identity']['entityId']
+            for source in selected_sources['green_area_sources']
+        ]
+        self.assertEqual(selected_green_ids, sorted(reviewed_green_ids))
+        self.assertEqual(
+            build_candidates.call_args.kwargs['green_exclusions'],
+            green_exclusions,
+        )
+        self.assertEqual(
+            build_candidates.call_args.kwargs['owner_fact_transfers'],
+            owner_fact_transfers,
+        )
+
+    def test_cli_defaults_to_committed_pbf_and_reviewed_inputs(self):
+        cli, cli_path = load_stage_cli()
+        with mock.patch.object(
+            sys,
+            'argv',
+            [str(cli_path), '--output-directory', 'candidate-output'],
+        ):
+            arguments = cli.parse_args()
+
+        source_directory = Path(__file__).resolve().parents[1] / 'sources'
+        self.assertEqual(
+            arguments.pbf_path,
+            str(DEFAULT_PBF),
+        )
+        self.assertEqual(
+            arguments.expected_sha256,
+            canonical_stage.PINNED_PBF_SHA256,
+        )
+        self.assertEqual(
+            arguments.green_resolutions,
+            str(source_directory / 'green-resolutions.json'),
+        )
+        self.assertEqual(
+            arguments.reviewed_restriction_ids_file,
+            str(source_directory / 'turn-restrictions.json'),
+        )
+        restriction_ids = cli.load_reviewed_restriction_ids(
+            arguments.reviewed_restriction_ids_file
+        )
+        self.assertEqual(
+            len(restriction_ids),
+            canonical_stage.PINNED_REVIEWED_RESTRICTION_COUNT,
+        )
+
+    def test_restriction_loader_reads_turn_restrictions_entity_ids(self):
+        cli, _ = load_stage_cli()
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            inventory_path = Path(temporary_directory) / 'turn-restrictions.json'
+            inventory_path.write_text(json.dumps({
+                'restrictions': [
+                    {'entityId': 'relation/12'},
+                    {'entityId': 'relation/34'},
+                ],
+            }), encoding='utf-8')
+
+            restriction_ids = cli.load_reviewed_restriction_ids(inventory_path)
+
+        self.assertEqual(restriction_ids, ['relation/12', 'relation/34'])
+
     def test_cli_prints_structured_value_error_report(self):
-        cli_path = Path(__file__).resolve().parents[1] / 'tools' / 'stage-canonical-candidate.py'
-        specification = importlib.util.spec_from_file_location('stage_canonical_candidate', cli_path)
-        cli = importlib.util.module_from_spec(specification)
-        specification.loader.exec_module(cli)
+        cli, cli_path = load_stage_cli()
 
         class StructuredFailure(ValueError):
             report = {'bindingConflicts': [{'entityId': 'way/1'}]}

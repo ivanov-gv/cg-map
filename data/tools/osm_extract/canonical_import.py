@@ -33,6 +33,8 @@ from .identity import content_version, feature_content_version
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_REVIEWED_SOURCES = REPOSITORY_ROOT / 'data/sources'
+DEFAULT_CONTEXT_SOURCES = DEFAULT_REVIEWED_SOURCES / 'context-countries.geojson'
+DEFAULT_GREEN_RESOLUTIONS = DEFAULT_REVIEWED_SOURCES / 'green-resolutions.json'
 DEFAULT_CONTRACTS_DIRECTORY = REPOSITORY_ROOT / 'packages/contracts'
 DOCUMENT_FILES = {
     'administrative': 'administrative.geojson',
@@ -322,6 +324,21 @@ def read_reviewed_source_selection(reviewed_sources_directory):
         'retirements': retirements,
         'reviewedSourceFiles': reviewed_source_files,
     }
+
+
+def select_reviewed_surface_inputs(
+    raw_sources,
+    context_sources,
+    reviewed_sources_directory,
+    reviewed=None,
+):
+    """Select reviewed surface inputs while retaining shared context sources."""
+    if reviewed is None:
+        reviewed = read_reviewed_source_selection(reviewed_sources_directory)
+    sources, selection_report = select_reviewed_sources(
+        raw_sources, reviewed['collections']
+    )
+    return sources, context_sources, selection_report, reviewed
 
 
 def _select_reviewed_land(collection, selection, retirements):
@@ -635,9 +652,22 @@ def _normalize_green_resolutions(
             raise ValueError(f'{entity_id}: excluded green source is not selected')
         if entity_id in exclusions_by_id:
             raise ValueError(f'{entity_id}: duplicate green exclusion')
+        entity_version = resolution.get('entityVersion')
+        selected_version = green_sources_by_id[entity_id]['identity'][
+            'entityVersion'
+        ]
+        if (
+            not _valid_version(entity_version)
+            or entity_version != selected_version
+        ):
+            raise ValueError(
+                f'{entity_id}: green exclusion version mismatch; reviewed '
+                f'{entity_version}, pinned PBF {selected_version}'
+            )
         exclusions_by_id[entity_id] = {
             'entityId': entity_id,
             'ownerEntityId': owner_entity_id,
+            'entityVersion': entity_version,
             'resolution': reason,
         }
 
@@ -660,6 +690,12 @@ def _normalize_green_resolutions(
             raise ValueError(
                 f'{entity_id}: owner fact transfer requires an explicit same-ID owner'
             )
+        if transfer.get('entityVersion') != exclusions_by_id[entity_id][
+            'entityVersion'
+        ]:
+            raise ValueError(
+                f'{entity_id}: owner fact transfer version mismatch'
+            )
         facts = transfer.get('facts')
         if not isinstance(facts, dict) or not facts:
             raise ValueError(f'{entity_id}: owner fact transfer has no facts')
@@ -674,6 +710,7 @@ def _normalize_green_resolutions(
                 )
         normalized_transfers[entity_id] = {
             'ownerEntityId': entity_id,
+            'entityVersion': transfer['entityVersion'],
             'facts': dict(sorted(facts.items())),
         }
 
@@ -1650,8 +1687,16 @@ def stage_pbf(
     )
     reviewed = read_reviewed_source_selection(reviewed_sources_directory)
     try:
-        sources, selection_report = select_reviewed_sources(
-            raw_sources, reviewed['collections']
+        (
+            sources,
+            context_sources,
+            selection_report,
+            reviewed,
+        ) = select_reviewed_surface_inputs(
+            raw_sources,
+            context_sources,
+            reviewed_sources_directory,
+            reviewed=reviewed,
         )
     except ValueError as error:
         report = make_source_report(

@@ -84,21 +84,19 @@ attribution.
 ## Canonical candidate staging
 
 `data/tools/stage-canonical-candidate.py` builds a separate 13-file candidate from prepared producer stages and the
-pinned PBF. It does not promote or replace `data/sources`, rebuild the reviewed archive, or change the default data
-build. Run it from the repository root with the pinned Data Python environment and an empty output directory under
-`/tmp`:
+pinned PBF. When `--staged-surface-directory` is omitted, its surface fallback applies the same reviewed-source
+selection and context as `canonical_import.stage_pbf()`, plus the committed `data/sources/green-resolutions.json`
+decisions. The CLI defaults the PBF path and checksum to the pinned values, and reads restriction IDs from the committed
+`data/sources/turn-restrictions.json`. It does not promote or replace `data/sources`, rebuild the reviewed archive, or
+change the default data build. Run it from the repository root with the pinned Data Python environment and an empty
+output directory under `/tmp`:
 
 ```sh
 PYTHONPATH=. /home/ivanov_gv/.cache/cg-map/venv/bin/python data/tools/stage-canonical-candidate.py \
   --output-directory /tmp/cg-map-task682-candidate-stage \
-  --pbf-path /home/ivanov_gv/.cache/cg-map/montenegro-2026-11-21.osm.pbf \
-  --expected-sha256 70de54274bad52be8452852995f34280b5cbf37f2bbb207dcf56cb90410a3a5b \
   --contracts-directory packages/contracts \
   --reviewed-sources-directory data/sources \
-  --staged-surface-directory /tmp/cg-map-task660-final-r1-staged-surfaces \
-  --staged-remaining-directory /tmp/cg-map-canonical-remaining-import-task651-final3 \
-  --owner-fact-transfers /tmp/cg-map-task660-precision-r1/owner-fact-transfers.json \
-  --reviewed-restriction-ids-file /tmp/cg-map-canonical-road-inventory-2026-12-03-final.json
+  --staged-remaining-directory /tmp/cg-map-canonical-remaining-import-task651-final3
 ```
 
 The committed `data/sources/source-corrections.json` ledger is the default `--source-corrections-file` input. It applies

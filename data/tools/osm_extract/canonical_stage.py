@@ -25,6 +25,8 @@ from .canonical_entities import (
 )
 from .canonical_import import (
     DEFAULT_CONTRACTS_DIRECTORY,
+    DEFAULT_CONTEXT_SOURCES,
+    DEFAULT_GREEN_RESOLUTIONS,
     DEFAULT_REVIEWED_SOURCES,
     SCHEMA_VALIDATION_SCRIPT,
     acquire_administrative,
@@ -41,6 +43,8 @@ from .canonical_import import (
     _derived_identity,
     _assign_derived_memberships,
     _normalize_green_resolutions,
+    _read_green_resolutions,
+    select_reviewed_surface_inputs,
     _validate_raw_sources,
     _validate_shade_sources,
     _validate_unique_source_roles,
@@ -323,6 +327,7 @@ def load_surface_documents(
     context_path=None,
     green_exclusions=None,
     owner_fact_transfers=None,
+    reviewed_sources_directory=None,
 ):
     """Reuse staged admin/surface/green docs or build them from the pinned PBF."""
     if staged_surface_directory is not None:
@@ -334,9 +339,27 @@ def load_surface_documents(
 
     if pbf_path is None or expected_sha256 is None:
         raise ValueError('Surface stage requires staged directory or pinned PBF inputs')
-    sources = collect_pbf_sources(pbf_path)
-    context_sources = read_context_sources(context_path) if context_path else []
+    if green_exclusions is None and owner_fact_transfers is None:
+        green_exclusions, owner_fact_transfers = _read_green_resolutions(
+            DEFAULT_GREEN_RESOLUTIONS
+        )
+    reviewed_sources_directory = (
+        reviewed_sources_directory or DEFAULT_REVIEWED_SOURCES
+    )
+    context_path = context_path or DEFAULT_CONTEXT_SOURCES
+    raw_sources = collect_pbf_sources(pbf_path)
+    context_sources = read_context_sources(context_path)
     coverage_extent = pbf_coverage_extent(pbf_path)
+    (
+        sources,
+        context_sources,
+        selection_report,
+        reviewed,
+    ) = select_reviewed_surface_inputs(
+        raw_sources,
+        context_sources,
+        reviewed_sources_directory,
+    )
     stage_report = {}
     candidates = build_canonical_candidates(
         sources,
@@ -344,12 +367,22 @@ def load_surface_documents(
         context_sources=context_sources,
         shade_sources=[],
         source_extent=coverage_extent,
+        administrative_annotations=reviewed['administrativeAnnotations'],
         green_exclusions=green_exclusions,
         owner_fact_transfers=owner_fact_transfers,
         report=stage_report,
         validate_geometry=False,
     )
-    source_report = make_source_report(sources, coverage_extent)
+    source_report = make_source_report(
+        sources,
+        context_sources=context_sources,
+        coverage_extent=coverage_extent,
+        source_selection=selection_report,
+        reviewed_source_files=reviewed['reviewedSourceFiles'],
+        retirements=reviewed['retirements'],
+        green_exclusions=green_exclusions,
+        owner_fact_transfers=owner_fact_transfers,
+    )
     source_report.update(stage_report)
     documents = {
         'administrative.geojson': candidates['administrative'],
@@ -947,6 +980,8 @@ def _validate_reviewed_restriction_inventory(restriction_ids, expected_sha256):
 
 
 def _surface_options(green_exclusions, owner_fact_transfers):
+    if green_exclusions is None and owner_fact_transfers is None:
+        return None, None
     green_exclusions_data = green_exclusions or []
     owner_transfers_data = owner_fact_transfers or {}
     if isinstance(green_exclusions_data, dict):
@@ -999,6 +1034,7 @@ def load_candidate_inputs(
         expected_sha256=expected_sha256,
         green_exclusions=green_exclusions_data,
         owner_fact_transfers=owner_transfers_data,
+        reviewed_sources_directory=reviewed_sources_directory,
     )
     producer_reports['surfaces'] = surface_report
     staged_input_hashes['surfaces'] = surface_hashes

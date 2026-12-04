@@ -12,28 +12,43 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from data.tools.osm_extract.canonical_stage import run_stage
+from data.tools.build_transit_routes import DEFAULT_PBF
+from data.tools.osm_extract.canonical_import import (
+    DEFAULT_GREEN_RESOLUTIONS,
+    _read_green_resolutions,
+)
+from data.tools.osm_extract.canonical_stage import (
+    PINNED_PBF_SHA256,
+    run_stage,
+)
 from data.tools.osm_extract.source_corrections import (
     DEFAULT_SOURCE_CORRECTIONS_PATH,
 )
+
+DEFAULT_RESTRICTION_IDS_PATH = REPO_ROOT / 'data/sources/turn-restrictions.json'
 
 
 def parse_args():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output-directory', required=True)
-    parser.add_argument('--pbf-path', required=True)
-    parser.add_argument('--expected-sha256', required=True)
+    parser.add_argument('--pbf-path', default=str(DEFAULT_PBF))
+    parser.add_argument('--expected-sha256', default=PINNED_PBF_SHA256)
     parser.add_argument('--contracts-directory')
     parser.add_argument('--reviewed-sources-directory')
     parser.add_argument('--staged-surface-directory')
     parser.add_argument('--staged-entity-directory')
     parser.add_argument('--staged-remaining-directory')
     parser.add_argument('--staged-roads-directory')
-    parser.add_argument('--green-exclusions')
-    parser.add_argument('--owner-fact-transfers')
+    parser.add_argument(
+        '--green-resolutions',
+        default=str(DEFAULT_GREEN_RESOLUTIONS),
+    )
     parser.add_argument('--explicit-address-bindings')
     parser.add_argument('--prior-roads-document')
-    parser.add_argument('--reviewed-restriction-ids-file')
+    parser.add_argument(
+        '--reviewed-restriction-ids-file',
+        default=str(DEFAULT_RESTRICTION_IDS_PATH),
+    )
     parser.add_argument('--detail-bbox', help='west,south,east,north')
     parser.add_argument('--all-details', action='store_true')
     parser.add_argument(
@@ -60,6 +75,12 @@ def load_reviewed_restriction_ids(path):
         inventory = payload.get('inventory')
         if restriction_ids is None and isinstance(inventory, dict):
             restriction_ids = inventory.get('reviewedRestrictionIds')
+        restriction_records = payload.get('restrictions')
+        if restriction_ids is None and isinstance(restriction_records, list):
+            restriction_ids = [
+                record.get('entityId') if isinstance(record, dict) else None
+                for record in restriction_records
+            ]
     else:
         restriction_ids = None
     if not isinstance(restriction_ids, list) or not restriction_ids:
@@ -78,8 +99,9 @@ def main():
         detail_bbox = None
         if args.detail_bbox:
             detail_bbox = [float(part) for part in args.detail_bbox.split(',')]
-        green_exclusions = load_json_file(args.green_exclusions)
-        owner_fact_transfers = load_json_file(args.owner_fact_transfers)
+        green_exclusions, owner_fact_transfers = _read_green_resolutions(
+            args.green_resolutions
+        )
         written, report = run_stage(
             output_directory=args.output_directory,
             pbf_path=args.pbf_path,
