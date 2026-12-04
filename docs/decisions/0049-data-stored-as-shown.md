@@ -73,3 +73,16 @@ Reference names aligned with Contracts: `addr:streetEntityId` targets kind `stre
 `buildings.geojson` (not `relief.geojson`); summit POIs are same-object on the summit in `relief.geojson`;
 `riverEntityId` targets waterbody in `surface.geojson`. No `hostEntityId`, `waterbodyEntityId`, or separate `summits`
 file.
+
+### 2026-12-04: Street identity and reviewed corrections documented
+
+Owner decision: street identity is one `kind=street` record per `(settlementEntityId, normalized name)`; settlement
+scope is `place` = city, town, village, hamlet only; disconnected same-name roads in one settlement are one street; a
+road crossing two settlements belongs to both streets; address-only streets are valid; addresses bind by
+`addr:streetEntityId`; addresses outside every settlement bind via `addr:city` only when it names exactly one
+settlement; settlement polygons are import-time evidence only, never a cache or cross-file geometry check; names live
+only on the street. Documented in [docs/map-data/data-structure.md](../map-data/data-structure.md#street-identity).
+
+Owner decision: reviewed corrections are explicit ledger edits with author, reason, and both values, replayed over each
+import; no runtime override, no widened enum; raw value stays in ledger history. Documented in
+[docs/map-data/data-structure.md](../map-data/data-structure.md#lineage-and-provenance).
