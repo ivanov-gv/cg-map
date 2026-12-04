@@ -167,9 +167,11 @@ legacy-derived geometry, and keeps its output separate from `.build/tiles`. `cop
 archive, then writes `map-catalog.json` with the exact `{version: 1, entities, transitRoutes}` envelope and local
 satellite assets. Before replacing app-data output, it validates the compiled catalog against the caller's
 `map-catalog/v1` schema; a missing or incompatible schema fails while preserving the previous output. This mode does not
-emit legacy `places.geojson`, `building-labels.geojson`, or `place-visibility.json` copies. The canonical commands are
-opt-in: default application builds, package behavior, and the reviewed release remain on the legacy path. Source
-adoption and switching defaults are separate work; staging alone does not finalize an archive.
+emit legacy `places.geojson`, `building-labels.geojson`, or `place-visibility.json` copies. A separate
+[explicit preview option](../docs/runbooks/data.md#build-an-isolated-canonical-archive-candidate) binds a built
+canonical archive to its bundle and includes visibility inputs. The canonical commands are opt-in: default application
+builds, package behavior, and the reviewed release remain on the legacy path. Source adoption and switching defaults are
+separate work; staging alone does not finalize an archive.
 
 ### Building an isolated canonical archive candidate
 
