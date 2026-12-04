@@ -369,9 +369,10 @@ not generated from this source file. See [building addresses](../map-data/buildi
 Review the counts in `provenance.json` under `building_details` and the footprint SHA-256 in
 `building-labels.provenance.json` after any building or place extraction. `make verify PKG=data` compares the reviewed
 counts and footprint SHA-256 in its data tests; `make -C data check` validates source structure, hashes, and that every
-street join lists every published road with the same name, with its lowest way ID as the representative. A geometry
-change still needs the full archive rebuild below; an attribute-only refresh leaves tile geometry unchanged and needs no
-archive rebuild.
+street join lists every published road with the same name, with its lowest way ID as the representative. The canonical
+import replaces this join per [data-structure.md](../map-data/data-structure.md#street-identity) once #682 adopts it. A
+geometry change still needs the full archive rebuild below; an attribute-only refresh leaves tile geometry unchanged and
+needs no archive rebuild.
 
 ## Settlements and shared municipality edges
 
