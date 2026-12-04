@@ -68,9 +68,7 @@ in the per-file sections.
 - Geometry: junction agreement
 - Graph topology: connectivity, levels, permitted/restricted traversals
 - Internal graph IDs
-- Street names are unique after trimming, collapsing whitespace, and case folding within each `settlementEntityId`;
-  unscoped streets use a separate scope. Punctuation and accents remain significant, and a street need not have linked
-  road geometry.
+- One street per settlement and folded name; see [street identity](#street-identity).
 - No extra restriction/junction geometry copies
 
 #### `relief.geojson`
