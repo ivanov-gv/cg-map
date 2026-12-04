@@ -29,6 +29,7 @@ Projects depend on each other only through these concrete contracts:
 | Published `@ivanov-gv/map-core` package        | packages/map-core  | apps/web and apps/editor tests, verify and release builds at a pin; platform via web's pin                                        |
 | Workspace map-core pin, `0.0.0-dev`            | packages/map-core  | apps/core-demo tests, verify and release builds                                                                                   |
 | Local map-core, unreleased                     | packages/map-core  | apps/core-demo dev, CI artifact and dev Pages builds; apps/web and apps/editor local builds and ci-publish dev-image/Pages builds |
+| Web pinned `@ivanov-gv/map-core` (temporary)   | packages/map-core  | tests/ integration build-web, via `apps/web/tests/pinned-core.mjs` until the Web Feature migrates Web to the canonical map-core   |
 | Published `@ivanov-gv/map-data` package        | data               | map application and platform hosting tests, pinned                                                                                |
 | Map data for an artifact, data/tools/app-data  | data               | dev and CI artifact builds on main                                                                                                |
 | Published `@ivanov-gv/map-contracts` package   | packages/contracts | app and map-core tests, backend generate-check and release generation, platform hosting tests, pinned                             |
