@@ -171,21 +171,13 @@ def normalize_buildings(
     existing_owner_ids=(),
     address_street_bindings=None,
 ):
-    """Co-locate reviewed footprints, stored placements, and entrances."""
+    """Normalize footprints while keeping address facts on their raw owners."""
     report = _new_report()
     owner_transfers = owner_transfers or {}
-    building_features = _features_by_id(buildings, 'buildings', report)
     excluded_owner_ids = set(excluded_owner_ids)
-    for entity_id in sorted(excluded_owner_ids):
-        if entity_id not in building_features:
-            _record_conflict(
-                report,
-                'identity',
-                entity_id,
-                'resolved green owner has no matching legacy building copy',
-            )
-        else:
-            del building_features[entity_id]
+    building_features = _building_features_without_excluded_owners(
+        buildings, excluded_owner_ids, report
+    )
     label_features = _features_by_id(labels, 'building labels', report)
     entrance_features = _features_by_id(entrances, 'building entrances', report)
     if address_source_associations is None:
@@ -196,19 +188,15 @@ def normalize_buildings(
     existing_owner_ids.update(building_features)
     existing_owner_ids.update(entrance_features)
     building_ids = set(building_features)
-    output = [
-        _normalize_building_feature(
-            entity_id,
-            building_features[entity_id],
-            label_features.get(entity_id),
-            owner_transfers.get(entity_id, {}),
-            raw_entities,
-            report,
-            address_source_associations,
-            address_street_bindings,
-        )
-        for entity_id in sorted(building_features)
-    ]
+    output = _normalize_building_owners(
+        building_features,
+        label_features,
+        owner_transfers,
+        raw_entities,
+        report,
+        address_source_associations,
+        address_street_bindings,
+    )
     entrances_output = _normalize_building_entrances(
         labels,
         entrance_features,
@@ -228,6 +216,68 @@ def normalize_buildings(
     )
     output.extend(address_output)
     _record_orphan_building_labels(label_features, building_features, report)
+    _record_building_normalization_counts(
+        report,
+        building_features,
+        excluded_owner_ids,
+        label_features,
+        address_output,
+    )
+    output.sort(key=_feature_sort_key)
+    return _feature_collection(output, 2), report
+
+
+def _building_features_without_excluded_owners(
+    buildings, excluded_owner_ids, report
+):
+    """Return retained building owners and report missing resolved copies."""
+    building_features = _features_by_id(buildings, 'buildings', report)
+    for entity_id in sorted(excluded_owner_ids):
+        if entity_id not in building_features:
+            _record_conflict(
+                report,
+                'identity',
+                entity_id,
+                'resolved green owner has no matching legacy building copy',
+            )
+        else:
+            del building_features[entity_id]
+    return building_features
+
+
+def _normalize_building_owners(
+    building_features,
+    label_features,
+    owner_transfers,
+    raw_entities,
+    report,
+    address_source_associations,
+    address_street_bindings,
+):
+    """Normalize retained footprints with their label and explicit transfers."""
+    return [
+        _normalize_building_feature(
+            entity_id,
+            building_features[entity_id],
+            label_features.get(entity_id),
+            owner_transfers.get(entity_id, {}),
+            raw_entities,
+            report,
+            address_source_associations,
+            address_street_bindings,
+        )
+        for entity_id in sorted(building_features)
+    ]
+
+
+def _record_building_normalization_counts(
+    report,
+    building_features,
+    excluded_owner_ids,
+    label_features,
+    address_output,
+):
+    """Record normalized owner counts and legacy placement provenance."""
     report['buildingCount'] = len(building_features)
     report['addressPointCount'] = len(address_output)
     report['excludedOwnerIds'] = sorted(excluded_owner_ids)
@@ -235,8 +285,6 @@ def normalize_buildings(
     report['legacyPlacementProvenance'] = (
         _legacy_placement_provenance(building_features, label_features)
     )
-    output.sort(key=_feature_sort_key)
-    return _feature_collection(output, 2), report
 
 
 def _legacy_placement_provenance(building_features, label_features):
@@ -484,6 +532,7 @@ def _merge_label_facts(
 def _building_address_associations(
     buildings, labels, raw_entities, report
 ):
+    """Return unique raw-node mappings from labels to building owners."""
     building_features = _features_by_id(buildings, 'buildings', report)
     label_features = _features_by_id(labels, 'building labels', report)
     candidate_buildings_by_source = {}
@@ -502,50 +551,73 @@ def _building_address_associations(
         if direct_number or not label_properties.get('addr:housenumber'):
             continue
         source_ids = label_properties.get('address_sources')
-        if not isinstance(source_ids, list) or not source_ids:
-            _record_conflict(
-                report,
-                'identity',
-                building_id,
-                'derived label number has no keyed address_sources list',
-            )
-            continue
-        seen_source_ids = set()
-        for source_id in source_ids:
-            if not isinstance(source_id, str) or not OSM_ID_PATTERN.fullmatch(
-                source_id
-            ):
-                _record_conflict(
-                    report,
-                    'identity',
-                    building_id,
-                    'address_sources contains an invalid OSM identity',
-                    {'addressSourceId': source_id},
-                )
-                continue
-            if not source_id.startswith('node/'):
-                _record_conflict(
-                    report,
-                    'identity',
-                    source_id,
-                    'building address sources must be raw OSM nodes',
-                    {'buildingEntityId': building_id},
-                )
-                continue
-            if source_id in seen_source_ids:
-                _record_conflict(
-                    report,
-                    'identity',
-                    source_id,
-                    'address_sources repeats a source identity',
-                    {'buildingEntityId': building_id},
-                )
-                continue
-            seen_source_ids.add(source_id)
+        valid_source_ids = _valid_building_address_source_ids(
+            building_id, source_ids, report
+        )
+        for source_id in valid_source_ids:
             candidate_buildings_by_source.setdefault(
                 source_id, set()
             ).add(building_id)
 
+    return _unique_building_address_associations(
+        candidate_buildings_by_source, report
+    )
+
+
+def _valid_building_address_source_ids(building_id, source_ids, report):
+    """Validate one label's keyed source IDs and retain distinct OSM nodes."""
+    if not isinstance(source_ids, list) or not source_ids:
+        _record_conflict(
+            report,
+            'identity',
+            building_id,
+            'derived label number has no keyed address_sources list',
+        )
+        return []
+
+    valid_source_ids = []
+    seen_source_ids = set()
+    for source_id in source_ids:
+        is_valid_osm_identity = (
+            isinstance(source_id, str)
+            and OSM_ID_PATTERN.fullmatch(source_id)
+        )
+        if not is_valid_osm_identity:
+            _record_conflict(
+                report,
+                'identity',
+                building_id,
+                'address_sources contains an invalid OSM identity',
+                {'addressSourceId': source_id},
+            )
+            continue
+        if not source_id.startswith('node/'):
+            _record_conflict(
+                report,
+                'identity',
+                source_id,
+                'building address sources must be raw OSM nodes',
+                {'buildingEntityId': building_id},
+            )
+            continue
+        if source_id in seen_source_ids:
+            _record_conflict(
+                report,
+                'identity',
+                source_id,
+                'address_sources repeats a source identity',
+                {'buildingEntityId': building_id},
+            )
+            continue
+        seen_source_ids.add(source_id)
+        valid_source_ids.append(source_id)
+    return valid_source_ids
+
+
+def _unique_building_address_associations(
+    candidate_buildings_by_source, report
+):
+    """Keep associations whose source node has exactly one label owner."""
     associations = {}
     for source_id, building_ids in sorted(candidate_buildings_by_source.items()):
         if len(building_ids) != 1:
@@ -568,49 +640,18 @@ def _record_retired_address_aggregate(
     raw_entities,
     report,
 ):
+    """Validate a retired label number against its keyed raw address nodes."""
     source_ids = label_properties.get('address_sources')
-    source_addresses = []
-    source_numbers = set()
     if not isinstance(source_ids, list):
         source_ids = []
+    source_addresses = []
+    source_numbers = set()
     for source_id in source_ids:
-        if not isinstance(source_id, str) or not source_id.startswith('node/'):
-            source_addresses.append({
-                'entityId': source_id,
-                'entityVersion': None,
-                'number': None,
-            })
-            continue
-        raw_entity = raw_entities.get(source_id)
-        if raw_entity is None:
-            _record_conflict(
-                report,
-                'identity',
-                source_id,
-                'derived address number source is absent from the pinned PBF',
-                {'buildingEntityId': building_id},
-            )
-            source_addresses.append({
-                'entityId': source_id,
-                'entityVersion': None,
-                'number': None,
-            })
-            continue
-        identity = _identity_properties(
-            {
-                'entityId': source_id,
-                'entityVersion': raw_entity.get('entityVersion'),
-            },
-            raw_entities,
-            report,
-            'building address source',
+        source_address = _retired_address_source(
+            building_id, source_id, raw_entities, report
         )
-        number = raw_entity.get('tags', {}).get('addr:housenumber')
-        source_addresses.append({
-            'entityId': source_id,
-            'entityVersion': identity['entityVersion'],
-            'number': number,
-        })
+        source_addresses.append(source_address)
+        number = source_address['number']
         if number:
             source_numbers.add(number)
 
@@ -642,6 +683,47 @@ def _record_retired_address_aggregate(
     _record_retired(report, 'building-labels.geojson', 'addr:housenumber')
 
 
+def _retired_address_source(building_id, source_id, raw_entities, report):
+    """Describe one keyed source node in a retired label aggregate report."""
+    if not isinstance(source_id, str) or not source_id.startswith('node/'):
+        return {
+            'entityId': source_id,
+            'entityVersion': None,
+            'number': None,
+        }
+
+    raw_entity = raw_entities.get(source_id)
+    if raw_entity is None:
+        _record_conflict(
+            report,
+            'identity',
+            source_id,
+            'derived address number source is absent from the pinned PBF',
+            {'buildingEntityId': building_id},
+        )
+        return {
+            'entityId': source_id,
+            'entityVersion': None,
+            'number': None,
+        }
+
+    identity = _identity_properties(
+        {
+            'entityId': source_id,
+            'entityVersion': raw_entity.get('entityVersion'),
+        },
+        raw_entities,
+        report,
+        'building address source',
+    )
+    tags = raw_entity.get('tags', {})
+    return {
+        'entityId': source_id,
+        'entityVersion': identity['entityVersion'],
+        'number': tags.get('addr:housenumber'),
+    }
+
+
 def _normalize_address_features(
     associations,
     existing_owner_ids,
@@ -650,31 +732,13 @@ def _normalize_address_features(
     address_street_bindings,
     report,
 ):
+    """Build address Point owners from uniquely keyed, unowned raw nodes."""
     address_features = []
     for entity_id, building_id in sorted(associations.items()):
-        if entity_id in existing_owner_ids:
-            continue
-        raw_entity = raw_entities.get(entity_id)
+        raw_entity = _unowned_address_source(
+            entity_id, existing_owner_ids, raw_entities, report
+        )
         if raw_entity is None:
-            _record_conflict(
-                report,
-                'identity',
-                entity_id,
-                'address source is absent from the pinned PBF',
-            )
-            continue
-        if not entity_id.startswith('node/'):
-            _record_conflict(
-                report,
-                'identity',
-                entity_id,
-                'address owner must retain a raw OSM node identity',
-            )
-            continue
-        tags = raw_entity.get('tags', {})
-        if any(tags.get(key) for key in OSM_ROLE_FIELDS):
-            continue
-        if not tags.get('addr:housenumber'):
             continue
 
         identity = _identity_properties(
@@ -686,17 +750,13 @@ def _normalize_address_features(
             report,
             'address owner',
         )
-        geometry = raw_entity.get('geometry')
-        _check_geometry(
-            {'geometry': geometry},
-            entity_id,
-            {'Point'},
-            report,
-            'pinned address source geometry',
+        geometry = _pinned_address_point_geometry(
+            entity_id, raw_entity, report
         )
-        if not isinstance(geometry, dict) or geometry.get('type') != 'Point':
+        if geometry is None:
             continue
 
+        tags = raw_entity.get('tags', {})
         properties = {
             key: tags[key] for key in ADDRESS_FACT_TAGS if tags.get(key)
         }
@@ -724,6 +784,55 @@ def _normalize_address_features(
             'properties': {**properties, **identity, 'kind': 'address'},
         })
     return address_features
+
+
+def _unowned_address_source(entity_id, existing_owner_ids, raw_entities, report):
+    """Return an eligible raw address node, reporting absent or invalid IDs."""
+    if entity_id in existing_owner_ids:
+        return None
+
+    raw_entity = raw_entities.get(entity_id)
+    if raw_entity is None:
+        _record_conflict(
+            report,
+            'identity',
+            entity_id,
+            'address source is absent from the pinned PBF',
+        )
+        return None
+    if not entity_id.startswith('node/'):
+        _record_conflict(
+            report,
+            'identity',
+            entity_id,
+            'address owner must retain a raw OSM node identity',
+        )
+        return None
+
+    tags = raw_entity.get('tags', {})
+    has_active_poi_role = any(tags.get(key) for key in OSM_ROLE_FIELDS)
+    has_address_number = bool(tags.get('addr:housenumber'))
+    if has_active_poi_role or not has_address_number:
+        return None
+    return raw_entity
+
+
+def _pinned_address_point_geometry(entity_id, raw_entity, report):
+    """Validate and return the original Point geometry for an address node."""
+    geometry = raw_entity.get('geometry')
+    _check_geometry(
+        {'geometry': geometry},
+        entity_id,
+        {'Point'},
+        report,
+        'pinned address source geometry',
+    )
+    is_point_geometry = (
+        isinstance(geometry, dict) and geometry.get('type') == 'Point'
+    )
+    if not is_point_geometry:
+        return None
+    return geometry
 
 
 def _record_building_number_deduplication(

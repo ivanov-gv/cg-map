@@ -192,6 +192,8 @@ test('address facts follow their source Point owners through runtime projections
       'addr:housenumber': '12',
       'addr:city': 'Podgorica',
       'addr:postcode': '81000',
+      'addr:flats': '4-6',
+      'addr:floor': '2',
       buildingEntityId: 'way/5002'
     }
   };
@@ -217,6 +219,8 @@ test('address facts follow their source Point owners through runtime projections
   assert.equal(addressTileFeature.properties['addr:housenumber'], '12');
   assert.equal(addressTileFeature.properties['addr:city'], 'Podgorica');
   assert.equal(addressTileFeature.properties['addr:postcode'], '81000');
+  assert.equal(addressTileFeature.properties['addr:flats'], '4-6');
+  assert.equal(addressTileFeature.properties['addr:floor'], '2');
   assert.deepEqual(addressTileFeature.geometry, address.geometry);
   assert.deepEqual(labelPoint.geometry, {
     type: 'Point',
@@ -237,6 +241,8 @@ test('address facts follow their source Point owners through runtime projections
   assert.equal(addressEntity.facts['addr:housenumber'], '12');
   assert.equal(addressEntity.facts['addr:city'], 'Podgorica');
   assert.equal(addressEntity.facts['addr:postcode'], '81000');
+  assert.equal(addressEntity.facts['addr:flats'], '4-6');
+  assert.equal(addressEntity.facts['addr:floor'], '2');
   assert.equal(addressEntity.links.buildingEntityId, 'way/5002');
   assert.equal(placeEntity.facts['addr:housenumber'], '8');
   assert.equal(placeEntity.facts['addr:city'], 'Podgorica');

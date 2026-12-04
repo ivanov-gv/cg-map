@@ -197,6 +197,8 @@ def building_address_sources():
                 'addr:housenumber': '13',
                 'addr:city': 'Podgorica',
                 'addr:postcode': '81000',
+                'addr:flats': '4-6',
+                'addr:floor': '2',
                 'addr:street': 'Address Street',
             },
             {'type': 'Point', 'coordinates': [19.26, 42.44]},
@@ -894,6 +896,8 @@ class CanonicalEntitiesTest(unittest.TestCase):
         self.assertEqual(address['properties']['addr:housenumber'], '13')
         self.assertEqual(address['properties']['addr:city'], 'Podgorica')
         self.assertEqual(address['properties']['addr:postcode'], '81000')
+        self.assertEqual(address['properties']['addr:flats'], '4-6')
+        self.assertEqual(address['properties']['addr:floor'], '2')
         self.assertEqual(address['properties']['buildingEntityId'], 'way/1')
         self.assertNotIn('addr:streetEntityId', address['properties'])
         self.assertNotIn('addr:street', address['properties'])
