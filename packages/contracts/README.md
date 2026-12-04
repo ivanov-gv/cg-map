@@ -493,11 +493,13 @@ model without reinterpreting released versions:
   opaque while its one physical kind is `sea`. Water kinds use their actual area/line roles, a water-area
   `riverEntityId` optionally links to a river, stream or canal line in the same file. `wikidata` and `wikipedia` are
   waterbody owner facts on genuine water kinds, including reservoirs and river lines; physical background `land` and
-  `sea` cannot own them. These identifiers do not grant POI roles, whose lake-only restriction remains unchanged.
-  `green-areas.geojson` owns parks, other green/protected areas, destination flags, position-array `labelLine`s,
-  explicit shades and genuine area POI facts. The area owner keeps its direct role and contact/business properties; an
-  icon position is optional and is never fabricated. A shade is a `MultiPolygon` with a required `greenAreaEntityId` to
-  one area in that file; it is not part of surface geometry and cannot own POI roles.
+  `sea` cannot own them. Surface lakes, ponds, basins, reservoirs and generic water areas may own direct POI roles;
+  `river`, `stream`, `canal`, `ditch`, `drain`, land and sea may not. Contact/business facts and `iconPoint` remain
+  lake-only; the runtime owner catalog enforces the contact/business facts on both common and part records. Icons are
+  optional and never fabricated. `green-areas.geojson` owns parks, other green/protected areas, destination flags,
+  position-array `labelLine`s, explicit shades and genuine area POI facts. The area owner keeps its direct role and
+  contact/business properties; an icon position is optional and is never fabricated. A shade is a `MultiPolygon` with a
+  required `greenAreaEntityId` to one area in that file; it is not part of surface geometry and cannot own POI roles.
 - **Layer records**: `settlements.geojson` owns settlement points and areas. A `settlement` record may use a sourced
   `Point` or polygon as its one geometry and owns its name/place plus any known population/source facts; unknown values
   stay absent rather than becoming placeholders. A separate `settlement-area` polygon links to a settlement point only

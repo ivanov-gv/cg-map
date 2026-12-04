@@ -3720,55 +3720,91 @@
             "amenity": {
               "maxLength": 64,
               "allowedForKinds": [
-                "lake"
+                "lake",
+                "pond",
+                "basin",
+                "reservoir",
+                "water"
               ]
             },
             "shop": {
               "maxLength": 64,
               "allowedForKinds": [
-                "lake"
+                "lake",
+                "pond",
+                "basin",
+                "reservoir",
+                "water"
               ]
             },
             "tourism": {
               "maxLength": 64,
               "allowedForKinds": [
-                "lake"
+                "lake",
+                "pond",
+                "basin",
+                "reservoir",
+                "water"
               ]
             },
             "historic": {
               "maxLength": 64,
               "allowedForKinds": [
-                "lake"
+                "lake",
+                "pond",
+                "basin",
+                "reservoir",
+                "water"
               ]
             },
             "craft": {
               "maxLength": 64,
               "allowedForKinds": [
-                "lake"
+                "lake",
+                "pond",
+                "basin",
+                "reservoir",
+                "water"
               ]
             },
             "office": {
               "maxLength": 64,
               "allowedForKinds": [
-                "lake"
+                "lake",
+                "pond",
+                "basin",
+                "reservoir",
+                "water"
               ]
             },
             "healthcare": {
               "maxLength": 64,
               "allowedForKinds": [
-                "lake"
+                "lake",
+                "pond",
+                "basin",
+                "reservoir",
+                "water"
               ]
             },
             "man_made": {
               "maxLength": 64,
               "allowedForKinds": [
-                "lake"
+                "lake",
+                "pond",
+                "basin",
+                "reservoir",
+                "water"
               ]
             },
             "leisure": {
               "maxLength": 64,
               "allowedForKinds": [
-                "lake"
+                "lake",
+                "pond",
+                "basin",
+                "reservoir",
+                "water"
               ]
             },
             "name": {
