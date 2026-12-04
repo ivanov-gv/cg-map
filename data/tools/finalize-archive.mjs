@@ -33,6 +33,7 @@ export function finalizeArchive({directory, archiveMetadataPath} = {}) {
   const releaseMetadata = archiveMetadata
     ? {
       version: 1,
+      ...(archiveMetadata.fixture === true ? {fixture: true} : {}),
       sourceTimestamp: archiveMetadata.sourceTimestamp,
       coverage: archiveMetadata.coverage,
       attribution: archiveMetadata.attribution,

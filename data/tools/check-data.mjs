@@ -1498,6 +1498,7 @@ export function checkData(root = rootDirectory, {contractsDirectory} = {}) {
     {requireAdopted: true, contractsDirectory}
   );
   const release=JSON.parse(fs.readFileSync(path.join(root,'data/artifacts/release.json')));
+  requireValue(release.fixture !== true, 'Fixture archive is not a reviewed release');
   requireValue(/^montenegro-[a-f0-9]{16}\.pmtiles$/.test(release.archive.file), 'Unsafe archive filename');
   const archive=fs.readFileSync(path.join(root,'data/artifacts',release.archive.file));
   requireValue(archive.length===release.archive.bytes && crypto.createHash('sha256').update(archive).digest('hex')===release.archive.sha256, 'Data release archive mismatch');

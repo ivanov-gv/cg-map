@@ -17,6 +17,7 @@ const archiveFilenamePattern = /^montenegro-[a-f0-9]{16}\.pmtiles$/;
 export function readVerifiedRelease(dataRoot = localDataRoot) {
   const root = path.resolve(dataRoot);
   const release = JSON.parse(fs.readFileSync(path.join(root, 'artifacts/release.json')));
+  if (release.fixture === true) throw new Error('Fixture archive is not a reviewed release');
   if (!archiveFilenamePattern.test(release.archive.file)) throw new Error('Unsafe archive release path');
   const archiveBytes = fs.readFileSync(path.join(root, 'artifacts', release.archive.file));
   const digest = createHash('sha256').update(archiveBytes).digest('hex');
@@ -34,6 +35,9 @@ export function copyMapData(outputDirectory, options = {}) {
   }
   if (mode !== 'legacy') {
     throw new Error(`copyMapData: unsupported mode ${mode}`);
+  }
+  if (options.canonicalArchiveDirectory || options.canonicalBundleDirectory) {
+    throw new Error('copyMapData: canonical archive options require canonical-v6 mode');
   }
   if (!contractPath)
     throw new Error('copyMapData: a contractPath is required; the published data package does not contain contracts');
@@ -53,10 +57,15 @@ export function copyMapData(outputDirectory, options = {}) {
   });
 }
 
-// Packages a validated canonical catalog beside the unchanged reviewed archive and local imagery.
+// Packages a validated canonical catalog with the reviewed archive or an explicitly bound preview archive.
 function copyCanonicalMapData(outputDirectory, options) {
-  const {dataRoot = localDataRoot, canonicalSourceDirectory, contractsDirectory} = options;
-  if (!canonicalSourceDirectory) {
+  const {dataRoot = localDataRoot, canonicalSourceDirectory, contractsDirectory,
+    canonicalArchiveDirectory, canonicalBundleDirectory} = options;
+  const isPreview = canonicalArchiveDirectory !== undefined || canonicalBundleDirectory !== undefined;
+  if (isPreview && (!canonicalArchiveDirectory || !canonicalBundleDirectory || canonicalSourceDirectory)) {
+    throw new Error('copyMapData: preview requires canonicalArchiveDirectory and canonicalBundleDirectory only');
+  }
+  if (!isPreview && !canonicalSourceDirectory) {
     throw new Error('copyMapData: canonicalSourceDirectory is required in canonical-v6 mode');
   }
   if (!contractsDirectory) {
@@ -65,11 +74,18 @@ function copyCanonicalMapData(outputDirectory, options) {
 
   const resolvedDataRoot = path.resolve(dataRoot);
   const dataDirectory = path.join(outputDirectory, 'data');
-  assertDirectoriesDoNotOverlap(canonicalSourceDirectory, dataDirectory, 'Canonical app data');
+  const bundleDirectory = isPreview ? canonicalBundleDirectory : canonicalSourceDirectory;
+  assertDirectoriesDoNotOverlap(bundleDirectory, dataDirectory, 'Canonical app data');
   assertDirectoriesDoNotOverlap(resolvedDataRoot, dataDirectory, 'Canonical app data');
+  if (isPreview) {
+    assertDirectoriesDoNotOverlap(canonicalArchiveDirectory, dataDirectory, 'Canonical app data');
+    assertDirectoriesDoNotOverlap(contractsDirectory, dataDirectory, 'Canonical app data');
+  }
 
-  const {documents} = readCanonicalBundle(canonicalSourceDirectory, contractsDirectory);
-  const {release, archiveBytes} = readVerifiedRelease(resolvedDataRoot);
+  const {documents, sourceBytes} = readCanonicalBundle(bundleDirectory, contractsDirectory);
+  const {release, archiveBytes} = isPreview
+    ? readCanonicalPreviewArchive(canonicalArchiveDirectory, sourceBytes)
+    : readVerifiedRelease(resolvedDataRoot);
   const compiledData = compileCanonicalAppData(documents);
   const catalog = {version: 1, ...compiledData};
   validateCanonicalMapCatalog(catalog, {contractsDirectory});
@@ -78,9 +94,43 @@ function copyCanonicalMapData(outputDirectory, options) {
     fs.writeFileSync(path.join(stagedDirectory, release.archive.file), archiveBytes);
     fs.writeFileSync(path.join(stagedDirectory, 'map.json'), JSON.stringify({archive: release.archive.file}));
     fs.writeFileSync(path.join(stagedDirectory, 'map-catalog.json'), JSON.stringify(catalog));
+    if (isPreview) {
+      fs.copyFileSync(path.join(resolvedDataRoot, 'sources/place-visibility-policy.json'),
+        path.join(stagedDirectory, 'place-visibility-policy.json'));
+      fs.copyFileSync(path.join(contractsDirectory, 'place-visibility.json'),
+        path.join(stagedDirectory, 'place-visibility.json'));
+    }
     fs.cpSync(path.join(resolvedDataRoot, 'imagery/podgorica'), path.join(stagedDirectory, 'satellite'), {
       recursive: true,
       filter: source => !source.endsWith('.md')
     });
   });
+}
+
+// Binds the preview archive to the exact bytes validated and used to compile the catalog.
+function readCanonicalPreviewArchive(archiveDirectory, sourceBytes) {
+  const release = JSON.parse(fs.readFileSync(path.join(archiveDirectory, 'release.json'), 'utf8'));
+  if (release.fixture === true) throw new Error('Canonical preview refuses fixture archives');
+  if (!archiveFilenamePattern.test(release.archive?.file ?? '')) {
+    throw new Error('Canonical preview: unsafe archive release path');
+  }
+  const archiveBytes = fs.readFileSync(path.join(archiveDirectory, release.archive.file));
+  const digest = createHash('sha256').update(archiveBytes).digest('hex');
+  if (digest !== release.archive.sha256 || archiveBytes.length !== release.archive.bytes) {
+    throw new Error('Canonical preview archive integrity check failed');
+  }
+  const hashes = release.source?.canonicalDocumentHashes;
+  if (!hashes || typeof hashes !== 'object' || Array.isArray(hashes)) {
+    throw new Error('Canonical preview release document hashes are required');
+  }
+  for (const [filename, bytes] of sourceBytes) {
+    const actualHash = createHash('sha256').update(bytes).digest('hex');
+    if (hashes[filename] !== actualHash) {
+      throw new Error(`Canonical preview document hash mismatch: ${filename}`);
+    }
+  }
+  if (Object.keys(hashes).length !== sourceBytes.size) {
+    throw new Error('Canonical preview release document hashes contain unexpected documents');
+  }
+  return {release, archiveBytes};
 }

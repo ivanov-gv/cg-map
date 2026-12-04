@@ -86,6 +86,63 @@ function appDataOutputWithPreviousFiles(directory) {
   };
 }
 
+test('explicit canonical preview verifies candidate bytes and preserves output on failures', t => {
+  const directory = temporaryDirectory(t);
+  const bundleDirectory = copyCanonicalFixture(path.join(directory, 'bundle'));
+  const {dataRootDirectory} = dataRootWithVerifiedArchive(directory);
+  const policyDirectory = path.join(dataRootDirectory, 'sources');
+  fs.mkdirSync(policyDirectory);
+  fs.writeFileSync(path.join(policyDirectory, 'place-visibility-policy.json'), '{"policy":true}');
+  const archiveDirectory = path.join(directory, 'candidate-archive');
+  fs.mkdirSync(archiveDirectory);
+  const archiveBytes = Buffer.from('canonical candidate archive');
+  const archiveHash = crypto.createHash('sha256').update(archiveBytes).digest('hex');
+  const archive = `montenegro-${archiveHash.slice(0, 16)}.pmtiles`;
+  fs.writeFileSync(path.join(archiveDirectory, archive), archiveBytes);
+  const hashes = Object.fromEntries(fs.readdirSync(bundleDirectory).map(filename => [
+    filename, crypto.createHash('sha256').update(fs.readFileSync(path.join(bundleDirectory, filename))).digest('hex')
+  ]));
+  const release = {archive: {file: archive, bytes: archiveBytes.length, sha256: archiveHash},
+    source: {canonicalDocumentHashes: {...hashes}}};
+  const releasePath = path.join(archiveDirectory, 'release.json');
+  fs.writeFileSync(releasePath, JSON.stringify(release));
+  const {outputDirectory, assembledDataDirectory} = appDataOutputWithPreviousFiles(directory);
+  const options = {
+    mode: 'canonical-v6', dataRoot: dataRootDirectory, contractsDirectory,
+    canonicalArchiveDirectory: archiveDirectory, canonicalBundleDirectory: bundleDirectory
+  };
+
+  copyMapData(outputDirectory, options);
+  assert.deepEqual(fs.readFileSync(path.join(assembledDataDirectory, archive)), archiveBytes);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(assembledDataDirectory, 'map.json'))), {archive});
+  assert.ok(JSON.parse(fs.readFileSync(path.join(assembledDataDirectory, 'map-catalog.json'))).entities.length);
+  assert.equal(fs.readFileSync(path.join(assembledDataDirectory, 'place-visibility-policy.json'), 'utf8'), '{"policy":true}');
+  assert.deepEqual(fs.readFileSync(path.join(assembledDataDirectory, 'place-visibility.json')),
+    fs.readFileSync(path.join(contractsDirectory, 'place-visibility.json')));
+  const previousCatalog = fs.readFileSync(path.join(assembledDataDirectory, 'map-catalog.json'));
+
+  fs.writeFileSync(path.join(archiveDirectory, archive), 'corrupt');
+  assert.throws(() => copyMapData(outputDirectory, options), /archive.*integrity/i);
+  fs.writeFileSync(path.join(archiveDirectory, archive), archiveBytes);
+  release.source.canonicalDocumentHashes['places.geojson'] = '0'.repeat(64);
+  fs.writeFileSync(releasePath, JSON.stringify(release));
+  assert.throws(() => copyMapData(outputDirectory, options), /document.*places\.geojson/i);
+  release.source.canonicalDocumentHashes = {...hashes};
+  delete release.source.canonicalDocumentHashes['places.geojson'];
+  fs.writeFileSync(releasePath, JSON.stringify(release));
+  assert.throws(() => copyMapData(outputDirectory, options), /document.*places\.geojson/i);
+  release.source.canonicalDocumentHashes = {...hashes, 'extra.json': '0'.repeat(64)};
+  fs.writeFileSync(releasePath, JSON.stringify(release));
+  assert.throws(() => copyMapData(outputDirectory, options), /document/i);
+  release.source.canonicalDocumentHashes = {...hashes};
+  fs.writeFileSync(releasePath, JSON.stringify(release));
+  fs.rmSync(path.join(policyDirectory, 'place-visibility-policy.json'));
+  assert.throws(() => copyMapData(outputDirectory, options), /place-visibility-policy\.json/);
+  assert.deepEqual(fs.readFileSync(path.join(assembledDataDirectory, 'map-catalog.json')), previousCatalog);
+  assert.deepEqual(fs.readFileSync(path.join(assembledDataDirectory, archive)), archiveBytes);
+  assert.throws(() => copyMapData(outputDirectory, {...options, canonicalBundleDirectory: undefined}), /canonicalBundleDirectory/);
+});
+
 test('canonical v6 bundle pins exact bytes and counts normalized transit records', async t => {
   const directory = temporaryDirectory(t);
   const sourceDirectory = copyCanonicalFixture(path.join(directory, 'sources'));
