@@ -12,7 +12,11 @@ from pathlib import Path
 from unittest import mock
 
 from data.tools.build_transit_routes import DEFAULT_PBF
-from data.tools.osm_extract import canonical_import, canonical_stage
+from data.tools.osm_extract import (
+    canonical_import,
+    canonical_stage,
+    remaining_domains,
+)
 from data.tools.osm_extract.address_bindings import (
     _road_streets_by_scoped_name,
     _settlement_scope_for_address,
@@ -291,6 +295,148 @@ def candidate_document_groups(documents):
 
 
 class CanonicalStageTest(unittest.TestCase):
+    def test_prior_transit_document_file_is_hashed(self):
+        prior_document = {
+            'version': 2,
+            'lines': [],
+            'directions': [],
+            'variants': [],
+            'timingProfiles': [],
+        }
+        prior_bytes = json.dumps(prior_document).encode('utf-8')
+
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            prior_path = Path(temporary_directory) / 'transit-routes.json'
+            prior_path.write_bytes(prior_bytes)
+            loaded_document, provenance = (
+                canonical_stage._load_prior_transit_document(prior_path)
+            )
+
+        self.assertEqual(loaded_document, prior_document)
+        self.assertEqual(provenance['source'], 'prior_transit_document')
+        self.assertEqual(
+            provenance['sha256'],
+            hashlib.sha256(prior_bytes).hexdigest(),
+        )
+
+    def test_missing_remaining_stage_normalizes_explicit_sources_and_pinned_pbf(self):
+        prior_transit_document = {
+            'version': 2,
+            'lines': [],
+            'directions': [],
+            'variants': [],
+            'timingProfiles': [],
+        }
+        remaining_documents = {
+            name: minimal_collection()
+            for name in canonical_stage.REMAINING_DOCUMENTS
+            if name.endswith('.geojson')
+        }
+        remaining_documents['transit-routes.json'] = prior_transit_document
+        producer_report = {
+            'complete': True,
+            'unresolved': {},
+            'missingDocuments': [],
+        }
+        result = {
+            'documents': remaining_documents,
+            'report': producer_report,
+        }
+        sources_directory = Path('/reviewed/data/sources')
+        source_filenames = {
+            'contours': 'contours.geojson',
+            'summits': 'summits.geojson',
+            'canyonRims': 'canyon-rims.geojson',
+            'bridges': 'bridges.geojson',
+            'railways': 'railways.geojson',
+            'transportStops': 'transport-stops.geojson',
+            'transitRoutes': 'transit-routes.json',
+            'transitNetwork': 'transit-network.json',
+        }
+        expected_source_paths = {
+            name: sources_directory / filename
+            for name, filename in source_filenames.items()
+        }
+        expected_provenance_paths = {
+            name: sources_directory / f'{filename}.provenance.json'
+            for name, filename in (
+                ('transportStops', 'transport-stops'),
+                ('transitRoutes', 'transit-routes'),
+                ('transitNetwork', 'transit-network'),
+            )
+        }
+
+        with mock.patch.object(
+            remaining_domains,
+            'load_sources_and_normalize',
+            return_value=result,
+        ) as normalize_sources:
+            (
+                documents,
+                report,
+                input_hashes,
+                prior_transit_report,
+            ) = canonical_stage.load_remaining_documents(
+                staged_remaining_directory=None,
+                pbf_path='/pinned/montenegro.osm.pbf',
+                expected_sha256=canonical_stage.PINNED_PBF_SHA256,
+                reviewed_sources_directory=sources_directory,
+                prior_transit_document=prior_transit_document,
+            )
+
+        self.assertEqual(documents, remaining_documents)
+        self.assertEqual(report, producer_report)
+        self.assertEqual(input_hashes, {})
+        self.assertEqual(prior_transit_report, {'source': 'provided_document'})
+        normalization_call = normalize_sources.call_args
+        self.assertEqual(normalization_call.args[0], expected_source_paths)
+        self.assertEqual(
+            normalization_call.kwargs['pbf_path'],
+            '/pinned/montenegro.osm.pbf',
+        )
+        self.assertEqual(
+            normalization_call.kwargs['expected_pbf_sha256'],
+            canonical_stage.PINNED_PBF_SHA256,
+        )
+        self.assertEqual(
+            normalization_call.kwargs['expected_pbf_replication_timestamp'],
+            remaining_domains.PINNED_OSM_TIMESTAMP,
+        )
+        self.assertEqual(
+            normalization_call.kwargs['provenance_paths'],
+            expected_provenance_paths,
+        )
+        self.assertIs(
+            normalization_call.kwargs['prior_transit_document'],
+            prior_transit_document,
+        )
+
+    def test_missing_remaining_stage_is_recorded_as_a_pbf_reader(self):
+        pbf_path = Path('/pinned/montenegro.osm.pbf')
+        expected_sha256 = canonical_stage.PINNED_PBF_SHA256
+
+        with mock.patch.object(
+            canonical_stage,
+            '_pbf_input_report',
+            return_value={'verified': True, 'readBy': ['remaining']},
+        ) as pbf_input_report:
+            report = canonical_stage._verify_stage_pbf_input(
+                pbf_path=pbf_path,
+                expected_sha256=expected_sha256,
+                staged_surface_directory='staged-surfaces',
+                staged_roads_directory='staged-roads',
+                staged_entity_directory='staged-entities',
+                staged_remaining_directory=None,
+                reviewed_restriction_ids=[],
+            )
+
+        self.assertEqual(report['readBy'], ['remaining'])
+        pbf_input_report.assert_called_once_with(
+            pbf_path,
+            expected_sha256,
+            ['remaining'],
+        )
+
     def test_apply_address_bindings_requires_entity_report(self):
         with self.assertRaisesRegex(TypeError, 'entity_report'):
             apply_address_bindings({}, {}, {})

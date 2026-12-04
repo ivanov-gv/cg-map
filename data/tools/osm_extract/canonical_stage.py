@@ -64,6 +64,7 @@ from .canonical_road_identity import (
     merge_source_memberships,
 )
 from .identity import content_version
+from . import remaining_domains
 from .remaining_domains import _validate_pbf_digest
 from .source_corrections import (
     DEFAULT_SOURCE_CORRECTIONS_PATH,
@@ -102,6 +103,21 @@ REMAINING_DOCUMENTS = (
     'relief.geojson', 'canyon-rims.geojson', 'bridges.geojson',
     'railways.geojson', 'transport-stops.geojson', 'transit-routes.json',
 )
+REMAINING_SOURCE_FILES = {
+    'contours': 'contours.geojson',
+    'summits': 'summits.geojson',
+    'canyonRims': 'canyon-rims.geojson',
+    'bridges': 'bridges.geojson',
+    'railways': 'railways.geojson',
+    'transportStops': 'transport-stops.geojson',
+    'transitRoutes': 'transit-routes.json',
+    'transitNetwork': 'transit-network.json',
+}
+REMAINING_PROVENANCE_FILES = {
+    'transportStops': 'transport-stops.provenance.json',
+    'transitRoutes': 'transit-routes.provenance.json',
+    'transitNetwork': 'transit-network.provenance.json',
+}
 
 
 class CanonicalStageError(ValueError):
@@ -392,15 +408,73 @@ def load_surface_documents(
     return documents, source_report, {}
 
 
-def load_remaining_documents(staged_remaining_directory):
-    """Require and reuse all six documents from the prepared remaining stage."""
-    if staged_remaining_directory is None:
-        raise ValueError('A prepared remaining-domain stage is required')
-    return _load_staged_document_set(
-        staged_remaining_directory,
-        REMAINING_DOCUMENTS,
-        'inventory-report.json',
+def load_remaining_documents(
+    staged_remaining_directory,
+    pbf_path=None,
+    expected_sha256=None,
+    reviewed_sources_directory=None,
+    prior_transit_document=None,
+):
+    """Reuse a staged remaining set or normalize the committed inputs and PBF."""
+    if staged_remaining_directory is not None:
+        documents, producer_report, input_hashes = _load_staged_document_set(
+            staged_remaining_directory,
+            REMAINING_DOCUMENTS,
+            'inventory-report.json',
+        )
+        return documents, producer_report, input_hashes, None
+
+    if pbf_path is None or expected_sha256 is None:
+        raise ValueError(
+            'Remaining stage requires a staged directory or pinned PBF inputs'
+        )
+    source_directory = Path(
+        reviewed_sources_directory or DEFAULT_REVIEWED_SOURCES
     )
+    source_paths = {
+        source_name: source_directory / filename
+        for source_name, filename in REMAINING_SOURCE_FILES.items()
+    }
+    provenance_paths = {
+        source_name: source_directory / filename
+        for source_name, filename in REMAINING_PROVENANCE_FILES.items()
+    }
+    prior_document, prior_transit_report = _load_prior_transit_document(
+        prior_transit_document
+    )
+
+    with tempfile.TemporaryDirectory(prefix='cg-map-remaining-stage-') as temporary_directory:
+        output_directory = Path(temporary_directory) / 'normalized'
+        normalization_result = remaining_domains.load_sources_and_normalize(
+            source_paths,
+            output_directory,
+            pbf_path=pbf_path,
+            expected_pbf_sha256=expected_sha256,
+            expected_pbf_replication_timestamp=(
+                remaining_domains.PINNED_OSM_TIMESTAMP
+            ),
+            provenance_paths=provenance_paths,
+            prior_transit_document=prior_document,
+        )
+
+    normalized_documents = normalization_result['documents']
+    producer_report = normalization_result['report']
+    missing_documents = [
+        filename
+        for filename in REMAINING_DOCUMENTS
+        if filename not in normalized_documents
+    ]
+    if missing_documents:
+        error = ValueError(
+            f'Remaining-domain normalization is missing documents: {missing_documents}'
+        )
+        error.report = producer_report
+        raise error
+    documents = {
+        filename: normalized_documents[filename]
+        for filename in REMAINING_DOCUMENTS
+    }
+    return documents, producer_report, {}, prior_transit_report
 
 
 def load_entity_documents(
@@ -448,6 +522,24 @@ def _load_prior_roads_mappings(prior_roads_document):
     mappings = approved_street_mappings_from_roads(road_document)
     provenance['approvedStreetMappingCount'] = len(mappings)
     return mappings, provenance
+
+
+def _load_prior_transit_document(prior_transit_document):
+    if prior_transit_document is None:
+        return None, None
+    if isinstance(prior_transit_document, dict):
+        return prior_transit_document, {'source': 'provided_document'}
+
+    path = Path(prior_transit_document)
+    if not path.is_file():
+        raise ValueError(f'Prior canonical transit document does not exist: {path}')
+    transit_document, digest = _read_json_with_hash(path)
+    provenance = {
+        'source': 'prior_transit_document',
+        'path': str(path.resolve()),
+        'sha256': digest,
+    }
+    return transit_document, provenance
 
 
 def load_road_documents(
@@ -1009,6 +1101,7 @@ def load_candidate_inputs(
     green_exclusions,
     owner_fact_transfers,
     prior_roads_document,
+    prior_transit_document,
     reviewed_restriction_ids,
     detail_bbox,
     all_details,
@@ -1067,11 +1160,21 @@ def load_candidate_inputs(
     producer_reports['roads'] = road_report
     staged_input_hashes['roads'] = road_hashes
     report['priorRoads'] = prior_roads_report
-    remaining_documents, remaining_report, remaining_hashes = load_remaining_documents(
-        staged_remaining_directory
+    (
+        remaining_documents,
+        remaining_report,
+        remaining_hashes,
+        prior_transit_report,
+    ) = load_remaining_documents(
+        staged_remaining_directory=staged_remaining_directory,
+        pbf_path=pbf_path,
+        expected_sha256=expected_sha256,
+        reviewed_sources_directory=reviewed_sources_directory,
+        prior_transit_document=prior_transit_document,
     )
     producer_reports['remaining'] = remaining_report
     staged_input_hashes['remaining'] = remaining_hashes
+    report['priorTransit'] = prior_transit_report
     report['sourceCorrections'] = source_corrections.finalize()
     source_corrections.raise_if_stale()
     return {
@@ -1102,8 +1205,6 @@ def _verify_stage_pbf_input(
     staged_remaining_directory,
     reviewed_restriction_ids,
 ):
-    if staged_remaining_directory is None:
-        raise ValueError('A prepared remaining-domain stage is required')
     if staged_roads_directory is None:
         _validate_reviewed_restriction_inventory(
             reviewed_restriction_ids,
@@ -1115,6 +1216,7 @@ def _verify_stage_pbf_input(
             ('surfaces', staged_surface_directory),
             ('roads', staged_roads_directory),
             ('entities', staged_entity_directory),
+            ('remaining', staged_remaining_directory),
         )
         if directory is None
     ]
@@ -1159,6 +1261,7 @@ def run_stage(
     owner_fact_transfers=None,
     explicit_address_bindings_path=None,
     prior_roads_document=None,
+    prior_transit_document=None,
     reviewed_restriction_ids=None,
     detail_bbox=None,
     all_details=False,
@@ -1201,6 +1304,7 @@ def run_stage(
             green_exclusions=green_exclusions,
             owner_fact_transfers=owner_fact_transfers,
             prior_roads_document=prior_roads_document,
+            prior_transit_document=prior_transit_document,
             reviewed_restriction_ids=reviewed_restriction_ids,
             detail_bbox=detail_bbox,
             all_details=all_details,

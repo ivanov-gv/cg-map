@@ -10,6 +10,7 @@ import shutil
 import tempfile
 from pathlib import Path
 
+from .canonical_road_identity import deterministic_local_entity_id
 from .identity import content_version
 
 
@@ -669,7 +670,14 @@ def _feed_plan(patterns_by_route):
     for patterns in patterns_by_route.values():
         line_source_keys = [record['sourceKey'] for record in patterns]
         line_key = _allocation_key('line', line_source_keys)
-        plans['lines'][line_key] = {'sourceKeys': sorted(set(line_source_keys))}
+        plans['lines'][line_key] = {
+            'sourceKeys': sorted(set(line_source_keys)),
+            'sourceEntityIds': sorted({
+                record['sourceEntityId']
+                for record in patterns
+                if record['sourceEntityId'] is not None
+            }),
+        }
         directions = {}
         for record in patterns:
             directions.setdefault((record['direction'], record['headsign']), []).append(record)
@@ -678,6 +686,11 @@ def _feed_plan(patterns_by_route):
             direction_key = _allocation_key('direction', direction_source_keys)
             plans['directions'][direction_key] = {
                 'sourceKeys': sorted(set(direction_source_keys)),
+                'sourceEntityIds': sorted({
+                    record['sourceEntityId']
+                    for record in direction_patterns
+                    if record['sourceEntityId'] is not None
+                }),
             }
             variants = {}
             for record in direction_patterns:
@@ -687,6 +700,11 @@ def _feed_plan(patterns_by_route):
                 variant_key = _allocation_key('variant', variant_source_keys)
                 plans['variants'][variant_key] = {
                     'sourceKeys': sorted(set(variant_source_keys)),
+                    'sourceEntityIds': sorted({
+                        record['sourceEntityId']
+                        for record in variant_patterns
+                        if record['sourceEntityId'] is not None
+                    }),
                 }
         for record in patterns:
             if record['sourceEntityId'] is None:
@@ -745,7 +763,9 @@ def _planned_allocations(sources, osm_source):
             continue
         if master is None:
             key = _allocation_key('line', relation_ids)
-            feed_plans['lines'][key] = {'sourceEntityIds': sorted(set(relation_ids))}
+            feed_plans['lines'][key] = {
+                'sourceEntityIds': sorted(set(relation_ids)),
+            }
         for direction in route['directions']:
             if direction.get('variants'):
                 unresolved.append({
@@ -805,6 +825,152 @@ def _validate_allocations(allocations, plans):
             seen_ids.add(entity_id)
             checked[record_type][key] = entity_id
     return checked
+
+
+def _source_membership_key(source_entity_ids):
+    return tuple(sorted(set(source_entity_ids)))
+
+
+def _prior_transit_allocations(prior_transit_document):
+    if prior_transit_document is None:
+        return {}
+    if (
+        not isinstance(prior_transit_document, dict)
+        or prior_transit_document.get('version') != 2
+    ):
+        raise ValueError('prior canonical transit document must be version 2')
+
+    allocations = {}
+    seen_entity_ids = set()
+    for record_type in ('lines', 'directions', 'variants'):
+        records = prior_transit_document.get(record_type)
+        if not isinstance(records, list):
+            raise ValueError(
+                f'prior canonical transit {record_type} must be a list'
+            )
+        for record in records:
+            if not isinstance(record, dict):
+                raise ValueError(
+                    f'prior canonical transit {record_type} contain an invalid record'
+                )
+            entity_id = record.get('entityId')
+            is_local_identity = (
+                isinstance(entity_id, str)
+                and entity_id.startswith(('local:', 'cg-map-id:'))
+                and entity_id.partition(':')[2]
+            )
+            if not is_local_identity:
+                continue
+            memberships = record.get('sourceMemberships')
+            if not isinstance(memberships, list) or not memberships:
+                raise ValueError(
+                    f'prior local transit identity {entity_id} needs source memberships'
+                )
+            try:
+                normalized_memberships = _merge_memberships(memberships)
+            except ValueError as error:
+                raise ValueError(
+                    f'prior transit identity {entity_id} has invalid memberships: {error}'
+                ) from error
+            source_entity_ids = [
+                membership['sourceEntityId']
+                for membership in normalized_memberships
+            ]
+            if not source_entity_ids:
+                raise ValueError(
+                    f'prior local transit identity {entity_id} needs source memberships'
+                )
+            membership_key = _source_membership_key(source_entity_ids)
+            allocation_key = (record_type, membership_key)
+            if allocation_key in allocations:
+                raise ValueError(
+                    f'duplicate prior {record_type} source memberships: '
+                    f'{list(membership_key)}'
+                )
+            if entity_id in seen_entity_ids:
+                raise ValueError(f'duplicate prior transit identity: {entity_id}')
+            allocations[allocation_key] = entity_id
+            seen_entity_ids.add(entity_id)
+    return allocations
+
+
+def _deterministic_identity_allocations(plans, prior_allocations):
+    allocations = {record_type: {} for record_type in plans}
+    for record_type in ('lines', 'directions', 'variants'):
+        for entry in plans[record_type]:
+            source_entity_ids = entry.get('sourceEntityIds', [])
+            if not source_entity_ids:
+                continue
+            membership_key = _source_membership_key(source_entity_ids)
+            prior_entity_id = prior_allocations.get(
+                (record_type, membership_key)
+            )
+            if prior_entity_id is None:
+                prior_entity_id = deterministic_local_entity_id(
+                    source_entity_ids,
+                    record_type[:-1],
+                )
+            allocations[record_type][entry['key']] = prior_entity_id
+    return allocations
+
+
+def _reuse_prior_allocations(allocations, plans, prior_allocations):
+    if not isinstance(allocations, dict):
+        return allocations
+    reused_allocations = copy.deepcopy(allocations)
+    for record_type in ('lines', 'directions', 'variants'):
+        for entry in plans[record_type]:
+            source_entity_ids = entry.get('sourceEntityIds', [])
+            membership_key = _source_membership_key(source_entity_ids)
+            prior_entity_id = prior_allocations.get(
+                (record_type, membership_key)
+            )
+            if prior_entity_id is None:
+                continue
+            reused_allocations.setdefault(record_type, {})[
+                entry['key']
+            ] = prior_entity_id
+    return reused_allocations
+
+
+def _identity_membership_changes(plans, allocations, prior_allocations):
+    current_memberships = set()
+    added_memberships = []
+    for record_type in ('lines', 'directions', 'variants'):
+        for entry in plans[record_type]:
+            source_entity_ids = entry.get('sourceEntityIds', [])
+            if not source_entity_ids:
+                continue
+            membership_key = _source_membership_key(source_entity_ids)
+            allocation_key = (record_type, membership_key)
+            current_memberships.add(allocation_key)
+            if allocation_key in prior_allocations:
+                continue
+            added_memberships.append({
+                'recordType': record_type[:-1],
+                'entityId': allocations.get(record_type, {}).get(entry['key']),
+                'sourceEntityIds': list(membership_key),
+            })
+
+    removed_memberships = [
+        {
+            'recordType': record_type[:-1],
+            'entityId': entity_id,
+            'sourceEntityIds': list(membership_key),
+        }
+        for (record_type, membership_key), entity_id in prior_allocations.items()
+        if (record_type, membership_key) not in current_memberships
+    ]
+    return {
+        'added': sorted(
+            added_memberships,
+            key=lambda item: (item['recordType'], item['sourceEntityIds']),
+        ),
+        'removed': sorted(
+            removed_memberships,
+            key=lambda item: (item['recordType'], item['sourceEntityIds']),
+        ),
+    }
 
 
 def _local_identity(entity_id, memberships, record):
@@ -1262,13 +1428,38 @@ def _make_transit_document(sources, feed_records, osm_records, report):
     }
 
 
-def _normalize_transit(sources, osm_source, stop_ids, allocations, report):
+def _normalize_transit(
+    sources,
+    osm_source,
+    stop_ids,
+    allocations,
+    report,
+    prior_transit_document=None,
+):
     plans, plan_errors = _planned_allocations(sources, osm_source)
+    prior_allocations = _prior_transit_allocations(prior_transit_document)
     if plan_errors:
         report['identityAllocationPlan'] = plans
         report['unresolved']['sourceMappings'].extend(plan_errors)
         return None
-    checked_allocations = _validate_allocations(allocations, plans)
+    if allocations is None:
+        resolved_allocations = _deterministic_identity_allocations(
+            plans,
+            prior_allocations,
+        )
+    else:
+        resolved_allocations = _reuse_prior_allocations(
+            allocations,
+            plans,
+            prior_allocations,
+        )
+    checked_allocations = _validate_allocations(resolved_allocations, plans)
+    if prior_transit_document is not None:
+        report['identityMembershipChanges'] = _identity_membership_changes(
+            plans,
+            checked_allocations,
+            prior_allocations,
+        )
     _record_identity_plan(plans, checked_allocations, report)
     missing_allocations = _missing_allocation_entries(plans, checked_allocations)
     if missing_allocations:
@@ -1414,6 +1605,7 @@ def normalize_remaining_domains(
     osm_source=None,
     river_associations=None,
     owner_fact_transfers=None,
+    prior_transit_document=None,
     input_inventory=None,
     source_provenance=None,
 ):
@@ -1450,6 +1642,7 @@ def normalize_remaining_domains(
         stop_ids,
         identity_allocations,
         report,
+        prior_transit_document=prior_transit_document,
     )
     if routes is not None:
         documents['transit-routes.json'] = routes
@@ -1514,6 +1707,7 @@ def load_sources_and_normalize(
     provenance_paths=None,
     river_associations=None,
     owner_fact_transfers=None,
+    prior_transit_document=None,
 ):
     """Read explicit files, optionally recover a verified PBF, and write output."""
     sources, inventory = load_source_documents(source_paths)
@@ -1536,6 +1730,7 @@ def load_sources_and_normalize(
         osm_source=osm_source,
         river_associations=river_associations,
         owner_fact_transfers=owner_fact_transfers,
+        prior_transit_document=prior_transit_document,
         input_inventory=inventory,
         source_provenance=provenance,
     )

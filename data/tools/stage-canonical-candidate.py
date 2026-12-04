@@ -45,6 +45,7 @@ def parse_args():
     )
     parser.add_argument('--explicit-address-bindings')
     parser.add_argument('--prior-roads-document')
+    parser.add_argument('--prior-transit-document')
     parser.add_argument(
         '--reviewed-restriction-ids-file',
         default=str(DEFAULT_RESTRICTION_IDS_PATH),
@@ -116,6 +117,7 @@ def main():
             owner_fact_transfers=owner_fact_transfers,
             explicit_address_bindings_path=args.explicit_address_bindings,
             prior_roads_document=args.prior_roads_document,
+            prior_transit_document=args.prior_transit_document,
             reviewed_restriction_ids=reviewed_restriction_ids,
             detail_bbox=tuple(detail_bbox) if detail_bbox else None,
             all_details=args.all_details,

@@ -341,6 +341,31 @@ class TestRemainingDomainNormalization(unittest.TestCase):
         options.update(overrides)
         return normalize_remaining_domains(self.sources, **options)
 
+    def normalize_without_explicit_ids(self, sources=None, **overrides):
+        normalization_sources = self.sources if sources is None else sources
+        options = {
+            'osm_source': self.osm_source,
+            'river_associations': {
+                'derived:canyon-rim-alpha': 'way/300',
+            },
+            'owner_fact_transfers': {
+                'node/10': {
+                    'facts': {
+                        'amenity': 'viewpoint',
+                        'tourism': 'attraction',
+                    },
+                    'sourceMemberships': [
+                        {
+                            'sourceEntityId': 'node/10',
+                            'sourceEntityVersion': 3,
+                        },
+                    ],
+                },
+            },
+        }
+        options.update(overrides)
+        return normalize_remaining_domains(normalization_sources, **options)
+
     def test_owner_features_keep_geometry_and_known_facts_only(self):
         result = self.normalize()
         documents = result['documents']
@@ -627,15 +652,192 @@ class TestRemainingDomainNormalization(unittest.TestCase):
                 }],
             )
 
-    def test_missing_allocation_reports_identity_gap_without_emitting_routes(self):
-        result = normalize_remaining_domains(
-            self.sources,
-            osm_source=self.osm_source,
+    def test_missing_allocation_uses_deterministic_source_membership_ids(self):
+        result = self.normalize_without_explicit_ids()
+        route_document = result['documents']['transit-routes.json']
+
+        self.assertTrue(result['report']['complete'])
+        self.assertEqual(result['report']['unresolved']['identityAllocations'], [])
+        self.assertNotIn('transit-routes.json', result['report']['missingDocuments'])
+        for record_type in ('lines', 'directions', 'variants'):
+            local_records = [
+                record
+                for record in route_document[record_type]
+                if record['entityId'].startswith('local:')
+            ]
+            self.assertTrue(local_records)
+            for record in local_records:
+                self.assertTrue(record['sourceMemberships'])
+
+    def test_local_transit_ids_are_reproducible_across_runs(self):
+        first_routes = self.normalize_without_explicit_ids()['documents'][
+            'transit-routes.json'
+        ]
+        second_routes = self.normalize_without_explicit_ids()['documents'][
+            'transit-routes.json'
+        ]
+
+        for record_type in ('lines', 'directions', 'variants'):
+            first_memberships = {
+                record['entityId']: record['sourceMemberships']
+                for record in first_routes[record_type]
+                if record['entityId'].startswith('local:')
+            }
+            second_memberships = {
+                record['entityId']: record['sourceMemberships']
+                for record in second_routes[record_type]
+                if record['entityId'].startswith('local:')
+            }
+            self.assertEqual(first_memberships, second_memberships)
+
+    def test_local_transit_ids_ignore_display_facts_and_input_order(self):
+        original_routes = self.normalize_without_explicit_ids()['documents'][
+            'transit-routes.json'
+        ]
+        changed_sources = copy.deepcopy(self.sources)
+        changed_sources['transitNetwork']['patterns'].reverse()
+        for pattern in changed_sources['transitNetwork']['patterns']:
+            pattern['name'] = 'Renamed route'
+            if '_AB_' in pattern['sampleTrip']:
+                pattern['headsign'] = 'Renamed outbound'
+            else:
+                pattern['headsign'] = 'Renamed inbound'
+        changed_sources['transitNetwork']['stops']['7']['coordinates'] = [
+            19.3,
+            42.3,
+        ]
+
+        changed_routes = self.normalize_without_explicit_ids(
+            changed_sources,
+        )['documents']['transit-routes.json']
+
+        for record_type in ('lines', 'directions', 'variants'):
+            original_ids_by_memberships = {
+                tuple(sorted(
+                    membership['sourceEntityId']
+                    for membership in record['sourceMemberships']
+                )): record['entityId']
+                for record in original_routes[record_type]
+                if record['entityId'].startswith('local:')
+            }
+            changed_ids_by_memberships = {
+                tuple(sorted(
+                    membership['sourceEntityId']
+                    for membership in record['sourceMemberships']
+                )): record['entityId']
+                for record in changed_routes[record_type]
+                if record['entityId'].startswith('local:')
+            }
+            self.assertEqual(
+                original_ids_by_memberships,
+                changed_ids_by_memberships,
+            )
+
+    def test_prior_transit_ids_win_for_matching_source_memberships(self):
+        original_routes = self.normalize_without_explicit_ids()['documents'][
+            'transit-routes.json'
+        ]
+        prior_routes = copy.deepcopy(original_routes)
+        prior_ids_by_memberships = {}
+        replaced_ids = {}
+        prior_id_number = 1
+        for record_type in ('lines', 'directions', 'variants'):
+            for record in prior_routes[record_type]:
+                if not record['entityId'].startswith('local:'):
+                    continue
+                membership_ids = tuple(sorted(
+                    membership['sourceEntityId']
+                    for membership in record['sourceMemberships']
+                ))
+                prior_entity_id = (
+                    'local:00000000-0000-4000-8000-'
+                    f'{prior_id_number:012x}'
+                )
+                prior_id_number += 1
+                prior_ids_by_memberships[(record_type, membership_ids)] = prior_entity_id
+                replaced_ids[record['entityId']] = prior_entity_id
+                record['entityId'] = prior_entity_id
+
+        for direction in prior_routes['directions']:
+            direction['lineEntityId'] = replaced_ids.get(
+                direction['lineEntityId'],
+                direction['lineEntityId'],
+            )
+        for variant in prior_routes['variants']:
+            variant['directionEntityId'] = replaced_ids.get(
+                variant['directionEntityId'],
+                variant['directionEntityId'],
+            )
+        for profile in prior_routes['timingProfiles']:
+            profile['variantEntityId'] = replaced_ids.get(
+                profile['variantEntityId'],
+                profile['variantEntityId'],
+            )
+
+        result = self.normalize_without_explicit_ids(
+            prior_transit_document=prior_routes,
+        )
+        normalized_routes = result['documents']['transit-routes.json']
+        reused_memberships = {}
+        for record_type in ('lines', 'directions', 'variants'):
+            for record in normalized_routes[record_type]:
+                membership_ids = tuple(sorted(
+                    membership['sourceEntityId']
+                    for membership in record['sourceMemberships']
+                ))
+                key = (record_type, membership_ids)
+                if key in prior_ids_by_memberships:
+                    reused_memberships[key] = record['entityId']
+
+        self.assertEqual(reused_memberships, prior_ids_by_memberships)
+        self.assertEqual(
+            result['report']['identityMembershipChanges'],
+            {'added': [], 'removed': []},
         )
 
-        self.assertNotIn('transit-routes.json', result['documents'])
-        self.assertTrue(result['report']['unresolved']['identityAllocations'])
-        self.assertIn('transit-routes.json', result['report']['missingDocuments'])
+    def test_changed_transit_membership_gets_new_id_and_is_reported(self):
+        prior_routes = self.normalize_without_explicit_ids()['documents'][
+            'transit-routes.json'
+        ]
+        changed_sources = copy.deepcopy(self.sources)
+        changed_sources['transitNetwork']['patterns'][0][
+            'sampleTrip'
+        ] = 'R_AB_replacement_trip'
+
+        result = self.normalize_without_explicit_ids(
+            changed_sources,
+            prior_transit_document=prior_routes,
+        )
+        updated_routes = result['documents']['transit-routes.json']
+        previous_line = next(
+            line for line in prior_routes['lines']
+            if line.get('number') == 'R'
+        )
+        updated_line = next(
+            line for line in updated_routes['lines']
+            if line.get('number') == 'R'
+        )
+        self.assertNotEqual(previous_line['entityId'], updated_line['entityId'])
+
+        changed_memberships = result['report']['identityMembershipChanges']
+        previous_source_ids = {
+            membership['sourceEntityId']
+            for membership in previous_line['sourceMemberships']
+        }
+        updated_source_ids = {
+            membership['sourceEntityId']
+            for membership in updated_line['sourceMemberships']
+        }
+        self.assertTrue(any(
+            change['recordType'] == 'line'
+            and set(change['sourceEntityIds']) == previous_source_ids
+            for change in changed_memberships['removed']
+        ))
+        self.assertTrue(any(
+            change['recordType'] == 'line'
+            and set(change['sourceEntityIds']) == updated_source_ids
+            for change in changed_memberships['added']
+        ))
 
     def test_split_source_parts_keep_parent_identity_and_distinct_parts(self):
         sources = copy.deepcopy(self.sources)
