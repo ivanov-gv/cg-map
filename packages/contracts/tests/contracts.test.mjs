@@ -734,7 +734,7 @@ test('places-v2 schema adopts version-2 identity and lineage', () => {
   assert.deepEqual(kind, {const: 'place'});
   const placeProperties = feature.properties.properties.properties;
   assert.equal(feature.properties.properties.required.includes('name'), false);
-  assert.deepEqual(placeProperties.name, {type: 'string', minLength: 1, maxLength: 120});
+  assert.deepEqual(placeProperties.name, {type: 'string', minLength: 1, maxLength: 120, pattern: '\\S'});
   assert.ok(feature.properties.properties.allOf.some(ref => ref.$ref && ref.$ref.includes('poi-roles/v1#/$defs/rolePresence')));
   assert.deepEqual(version6LayerRules()['places.geojson'].requiredAny, [
     'amenity', 'shop', 'tourism', 'historic', 'craft', 'office', 'healthcare', 'man_made', 'leisure'
@@ -750,6 +750,7 @@ test('places-v2 schema adopts version-2 identity and lineage', () => {
   assert.equal(version6PlaceRules.properties.name.required, undefined);
   assert.deepEqual(version6PlaceRules.properties.name.forbiddenValues, ['']);
   assert.equal(version5PlaceRules.properties.name.required, true);
+  assert.equal(version5PlaceRules.properties.name.pattern, undefined);
   for (const [propertyName, maxLength] of Object.entries(postalFieldLengths)) {
     assert.deepEqual(placeProperties[propertyName], {type: 'string', maxLength});
     assert.deepEqual(version6PlaceRules.properties[propertyName], {maxLength});
@@ -760,12 +761,29 @@ test('places-v2 schema adopts version-2 identity and lineage', () => {
   assert.equal(placeProperties['addr:streetEntityId'].$ref, entityIdSchemaReference);
 });
 
+test('version 6 rejects whitespace-only supplied place names', () => {
+  const version6NameRule = version6LayerRules()['places.geojson'].properties.name;
+  const version5NameRule = version5LayerRules()['places.geojson'].properties.name;
+  assert.equal(version6NameRule.pattern, '\\S');
+  assert.equal(version5NameRule.pattern, undefined);
+});
+
 test('places-v2 preserves independent area POI geometry without fabricated positions', () => {
   const schema = readJSON('places-v2.schema.json');
   const fixture = readJSON('fixtures/places-area-poi-cases.json');
   const placesRule = version6LayerRules()['places.geojson'];
 
   assert.ok(validate(schema, fixture), `populated area POI fixture: ${JSON.stringify(validate.errors)}`);
+  const placeWithoutName = structuredClone(fixture.features[0]);
+  delete placeWithoutName.properties.name;
+  assert.equal(validate(schema, sourceCollection([placeWithoutName])), true, 'primary name stays optional');
+  const placeWithWhitespaceOnlyName = structuredClone(fixture.features[0]);
+  placeWithWhitespaceOnlyName.properties.name = ' \t\n';
+  assert.equal(
+    validate(schema, sourceCollection([placeWithWhitespaceOnlyName])),
+    false,
+    'a supplied primary name must contain non-whitespace text'
+  );
   assert.deepEqual(placesRule.geometries, ['Point', 'Polygon', 'MultiPolygon']);
   assert.deepEqual(version5LayerRules()['places.geojson'].geometries, ['Point']);
   assert.deepEqual(fixture.features.map(({geometry}) => geometry.type), ['Polygon', 'MultiPolygon']);

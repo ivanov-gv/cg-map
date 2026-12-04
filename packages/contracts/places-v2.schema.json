@@ -84,7 +84,7 @@
           "properties": {
             "kind": {"const": "place"},
             "entityPart": {"type": "integer", "minimum": 0},
-            "name": {"type": "string", "minLength": 1, "maxLength": 120},
+            "name": {"type": "string", "minLength": 1, "maxLength": 120, "pattern": "\\S"},
             "name:en": {"type": "string", "maxLength": 120},
             "name:sr-Latn": {"type": "string", "maxLength": 120},
             "addr:housenumber": {"type": "string", "maxLength": 128},

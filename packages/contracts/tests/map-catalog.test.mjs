@@ -121,6 +121,23 @@ test('runtime catalog rejects unprojected fields and malformed projected shapes'
   placeWithBlankName.entities.find(entity => entity.entityId === 'node/711').facts.name = '';
   assert.equal(validateCatalog(placeWithBlankName), false, 'supplied place names must not be blank');
 
+  const whitespaceOnlyName = ' \t\n';
+  const placeWithWhitespaceOnlyName = structuredClone(catalogTemplate);
+  placeWithWhitespaceOnlyName.entities.find(entity => entity.entityId === 'node/711').facts.name = whitespaceOnlyName;
+  const commonNameIsAccepted = validateCatalog(placeWithWhitespaceOnlyName);
+
+  const placeWithWhitespaceOnlyPartName = structuredClone(catalogTemplate);
+  placeWithWhitespaceOnlyPartName.entities.find(entity => entity.entityId === 'node/711').parts = {
+    '0': {facts: {leisure: 'fitness_centre', name: whitespaceOnlyName}, links: {}},
+    '1': {facts: {leisure: 'fitness_centre'}, links: {}}
+  };
+  const partNameIsAccepted = validateCatalog(placeWithWhitespaceOnlyPartName);
+  assert.deepEqual(
+    {commonNameIsAccepted, partNameIsAccepted},
+    {commonNameIsAccepted: false, partNameIsAccepted: false},
+    'common and part place names must contain non-whitespace text'
+  );
+
   const placeWithRawStreet = structuredClone(catalogTemplate);
   placeWithRawStreet.entities.find(entity => entity.entityId === 'node/711').facts['addr:street'] = 'Ulica 6';
   assert.equal(validateCatalog(placeWithRawStreet), false, 'raw street names are not canonical place facts');

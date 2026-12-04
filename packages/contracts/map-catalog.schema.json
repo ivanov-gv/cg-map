@@ -652,7 +652,7 @@
                 "allOf": [{"$ref": "#/$defs/poiRolePresence"}],
                 "propertyNames": {"$ref": "#/$defs/factNames/places"},
                 "properties": {
-                  "name": {"minLength": 1, "maxLength": 120},
+                  "name": {"minLength": 1, "maxLength": 120, "pattern": "\\S"},
                   "name:en": {"maxLength": 120},
                   "name:sr-Latn": {"maxLength": 120}
                 }
@@ -664,7 +664,7 @@
                       "allOf": [{"$ref": "#/$defs/poiRolePresence"}],
                       "propertyNames": {"$ref": "#/$defs/factNames/places"},
                       "properties": {
-                        "name": {"minLength": 1, "maxLength": 120},
+                        "name": {"minLength": 1, "maxLength": 120, "pattern": "\\S"},
                         "name:en": {"maxLength": 120},
                         "name:sr-Latn": {"maxLength": 120}
                       }

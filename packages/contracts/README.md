@@ -530,17 +530,17 @@ model without reinterpreting released versions:
   elevation and line geometry. `canyon-rims.geojson` owns independent line rims with required `method` (`osm-cliff`,
   `dem-canyon-bank` or `editor-drawn`) and optional `bank`/`riverEntityId`. Bridges and railways keep their reviewed
   source facts. `places.geojson` v2 owns independent POIs with structural `kind: "place"` and at least one direct role
-  fact. A primary `name` is optional, but remains nonblank when supplied; localized names stay independent and never
-  fill it. Supported `addr:housenumber`, `addr:city`, `addr:postcode`, `addr:flats` and `addr:floor` facts remain on
-  their actual POI owner. Raw street names never enter canonical facts. Unresolved names stay in
-  normalization/provenance reports and block full adoption; resolved streets use `addr:streetEntityId`. Data's #678
-  producer must preserve absent primary names, localized names and present postal facts. Acceptance #640 must consume
-  those records without inventing a name. There is no cached category or visibility override; `transport-stops.geojson`
-  owns canonical stops; normalized `transit-routes.json` v2 has flat arrays `lines`, `directions`, `variants`,
-  `timingProfiles`, with one ordered stop list per variant and offsets/provenance on timing profiles. Directions own
-  their line link, headsign and source identity, not endpoint municipality/classification caches. Each offset
-  corresponds to a served stop occurrence (string ID); repeated loop-stop IDs count each time, while genuine shaping
-  points `{turn:[lon,lat]}` are not stops and receive no stored offset or interpolation. There is no
+  fact. A primary `name` is optional, but when supplied must contain a non-whitespace character; localized names stay
+  independent and never fill it. Supported `addr:housenumber`, `addr:city`, `addr:postcode`, `addr:flats` and
+  `addr:floor` facts remain on their actual POI owner. Raw street names never enter canonical facts. Unresolved names
+  stay in normalization/provenance reports and block full adoption; resolved streets use `addr:streetEntityId`. Data's
+  #678 producer must preserve absent primary names, localized names and present postal facts. Acceptance #640 must
+  consume those records without inventing a name. There is no cached category or visibility override;
+  `transport-stops.geojson` owns canonical stops; normalized `transit-routes.json` v2 has flat arrays `lines`,
+  `directions`, `variants`, `timingProfiles`, with one ordered stop list per variant and offsets/provenance on timing
+  profiles. Directions own their line link, headsign and source identity, not endpoint municipality/classification
+  caches. Each offset corresponds to a served stop occurrence (string ID); repeated loop-stop IDs count each time, while
+  genuine shaping points `{turn:[lon,lat]}` are not stops and receive no stored offset or interpolation. There is no
   `transit-network.json`.
 - **POI role facts**: [poi-roles.schema.json](poi-roles.schema.json) defines the optional, independent OSM tag values
   `amenity`, `shop`, `tourism`, `historic`, `craft`, `office`, `healthcare`, `man_made` and `leisure` as nonblank

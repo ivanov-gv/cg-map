@@ -5967,6 +5967,7 @@
           "properties": {
             "name": {
               "maxLength": 120,
+              "pattern": "\\S",
               "forbiddenValues": [
                 ""
               ]
