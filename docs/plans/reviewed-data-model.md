@@ -37,3 +37,6 @@ acceptance project #640; it is history only, not a status tracker.
 - 2026-12-04: Owner decisions recorded for settlement-scoped street identity and explicit reviewed ledger corrections
   (links: [data-structure.md#street-identity](../map-data/data-structure.md#street-identity),
   [#lineage-and-provenance](../map-data/data-structure.md#lineage-and-provenance)). (#699, #696, #637)
+- 2026-12-04: Owner decision: Data finishes adoption-ready; the source swap is deferred to the consumer-migration phase.
+  Candidate reproducible from committed inputs, reviewed archive buildable through an explicit command, v5 stays the
+  default. (#730, #682)
