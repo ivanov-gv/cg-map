@@ -1660,12 +1660,27 @@ def normalize_reviewed_entities(
         preflight_report,
         excluded_green_ids,
     )
+    report['sourceCorrections'] = _entity_source_correction_lineage(
+        raw_entities
+    )
     candidates = {
         'buildings.geojson': buildings,
         'settlements.geojson': settlements,
         'places.geojson': places,
     }
     return candidates, report
+
+
+def _entity_source_correction_lineage(raw_entities):
+    corrections = []
+    for entity_id, raw_entity in sorted(raw_entities.items()):
+        for correction in raw_entity.get('sourceCorrections', []):
+            corrections.append({
+                'entityId': entity_id,
+                'entityVersion': raw_entity.get('entityVersion'),
+                **correction,
+            })
+    return corrections
 
 
 def _build_normalization_report(

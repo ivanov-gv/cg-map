@@ -1837,6 +1837,8 @@ def _reported_source(source):
         'sourceMemberships': source['identity']['sourceMemberships'],
         'tags': source['tags'],
     }
+    if 'sourceCorrections' in source:
+        report['sourceCorrections'] = source['sourceCorrections']
     if 'reason' in source:
         report['reason'] = source['reason']
     if 'nodeIds' in source:

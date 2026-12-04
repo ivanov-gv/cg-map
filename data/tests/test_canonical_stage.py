@@ -183,6 +183,19 @@ def write_json(path, value):
     path.write_text(json.dumps(value), encoding='utf-8')
 
 
+def empty_source_corrections_file(root):
+    return source_corrections_file(root, [])
+
+
+def source_corrections_file(root, corrections):
+    corrections_path = root / 'source-corrections.json'
+    write_json(
+        corrections_path,
+        {'version': 1, 'corrections': corrections},
+    )
+    return corrections_path
+
+
 def create_staged_inputs(root, include_roads=True):
     stage_directories = {
         'surfaces': root / 'surfaces',
@@ -1153,6 +1166,7 @@ class CanonicalStageTest(unittest.TestCase):
             reviewed_sources_directory.mkdir()
             pbf_path = root / 'unused.osm.pbf'
             pbf_path.write_bytes(b'not read when every stage is reused')
+            source_corrections_path = empty_source_corrections_file(root)
 
             with mock.patch.object(
                 canonical_stage,
@@ -1169,11 +1183,14 @@ class CanonicalStageTest(unittest.TestCase):
                     staged_entity_directory=stage_directories['entities'],
                     staged_remaining_directory=stage_directories['remaining'],
                     staged_roads_directory=stage_directories['roads'],
+                    source_corrections_path=source_corrections_path,
                 )
 
             self.assertEqual(written, ['candidate-written'])
             self.assertFalse(report['pbfInput']['verified'])
             self.assertIsNone(report['pbfInput']['actualSha256'])
+            self.assertEqual(report['sourceCorrections']['applied'], [])
+            self.assertEqual(report['sourceCorrections']['blockers'], [])
             self.assertEqual(
                 report['producerReports']['entities']['adoptionBlockers'],
                 [],
@@ -1185,6 +1202,53 @@ class CanonicalStageTest(unittest.TestCase):
                         report['stagedInputHashes'][stage_name]['files'][filename.name],
                         expected_hash,
                     )
+
+    def test_run_stage_reports_missing_source_correction_as_blocker(self):
+        correction = {
+            'sourceEntityId': 'way/1',
+            'sourceVersion': 1,
+            'tag': 'surface',
+            'rawValue': 'asfaltww',
+            'reviewedValue': 'asphalt',
+            'reason': 'Regression fixture',
+            'decidedBy': 'test owner',
+            'decidedOn': '2026-12-04',
+            'issue': '#696',
+        }
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            stage_directories = create_staged_inputs(root)
+            reviewed_sources_directory = root / 'reviewed-sources'
+            reviewed_sources_directory.mkdir()
+            pbf_path = root / 'unused.osm.pbf'
+            pbf_path.write_bytes(b'not read when every stage is reused')
+            corrections_path = source_corrections_file(root, [correction])
+
+            with self.assertRaisesRegex(
+                ValueError, 'stale-source-correction'
+            ) as raised:
+                run_stage(
+                    output_directory=root / 'candidate',
+                    pbf_path=pbf_path,
+                    expected_sha256='0' * 64,
+                    reviewed_sources_directory=reviewed_sources_directory,
+                    staged_surface_directory=stage_directories['surfaces'],
+                    staged_entity_directory=stage_directories['entities'],
+                    staged_remaining_directory=stage_directories['remaining'],
+                    staged_roads_directory=stage_directories['roads'],
+                    source_corrections_path=corrections_path,
+                )
+
+        correction_blocker = raised.exception.report['blockers'][0]
+        self.assertEqual(correction_blocker['source'], 'sourceCorrections')
+        self.assertEqual(
+            correction_blocker['details']['entry']['sourceEntityId'],
+            'way/1',
+        )
+        self.assertEqual(
+            correction_blocker['details']['reason'],
+            'source-object-missing',
+        )
 
     def test_run_stage_rejects_wrong_pbf_digest_before_surface_reader(self):
         with tempfile.TemporaryDirectory() as temporary_directory:
@@ -1288,6 +1352,7 @@ class CanonicalStageTest(unittest.TestCase):
             ])
             write_json(prior_roads_path, prior_roads)
             expected_mappings = canonical_stage.approved_street_mappings_from_roads(prior_roads)
+            source_corrections_path = empty_source_corrections_file(root)
 
             with (
                 mock.patch.object(
@@ -1317,6 +1382,7 @@ class CanonicalStageTest(unittest.TestCase):
                     staged_remaining_directory=stage_directories['remaining'],
                     prior_roads_document=prior_roads_path,
                     reviewed_restriction_ids=['relation/50'],
+                    source_corrections_path=source_corrections_path,
                 )
 
             self.assertEqual(

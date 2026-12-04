@@ -102,6 +102,9 @@ declared digest alone is not verification. See the
 [canonical candidate staging procedure](../docs/runbooks/data.md#canonical-candidate-staging) for the command and output
 semantics. Candidate staging does not adopt sources, replace the archive or switch the default build.
 
+The required `sources/source-corrections.json` ledger applies reviewed raw-tag values only when source ID, version, and
+raw value match exactly; stale entries block staging, and reports retain both values.
+
 When roads are built from the pinned PBF, named ways are grouped by normalized `name` within each intersected settlement
 polygon of the highest place rank (`city` > `town` > `village` > `hamlet`); disconnected ways with the same name share a
 street. Thus a hamlet inside a village does not create a second street scope for a way within both polygons. Named ways

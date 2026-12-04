@@ -56,6 +56,11 @@ from .canonical_road_identity import (
 )
 from .identity import content_version
 from .remaining_domains import _validate_pbf_digest
+from .source_corrections import (
+    DEFAULT_SOURCE_CORRECTIONS_PATH,
+    SourceCorrectionTracker,
+    load_source_corrections,
+)
 
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[3]
@@ -423,6 +428,7 @@ def load_road_documents(
     all_details,
     prior_roads_document,
     settlements_document=None,
+    source_corrections=None,
 ):
     """Reuse staged roads or normalize the pinned PBF with reviewed identities."""
     if staged_roads_directory is not None:
@@ -446,6 +452,7 @@ def load_road_documents(
         reviewed_restriction_ids=reviewed_restriction_ids,
         detail_bbox=detail_bbox or DETAIL_BBOX,
         all_details=all_details,
+        source_corrections=source_corrections,
     )
     settlement_scope_index = build_settlement_scope_index(
         settlements_document
@@ -874,7 +881,9 @@ def _load_reviewed_sources(sources_directory):
     return sources, source_hashes
 
 
-def _collect_entity_raw_entities(pbf_path, reviewed_sources):
+def _collect_entity_raw_entities(
+    pbf_path, reviewed_sources, source_corrections=None
+):
     from .canonical_entities import collect_reviewed_pbf_inventory
     inventory = {}
     for filename, document in reviewed_sources.items():
@@ -892,7 +901,20 @@ def _collect_entity_raw_entities(pbf_path, reviewed_sources):
             entity_id = feature.get('properties', {}).get('entityId')
             if isinstance(entity_id, str):
                 geometry_ids.add(entity_id)
-    return collect_reviewed_pbf_inventory(pbf_path, inventory, geometry_ids=geometry_ids)
+    raw_entities = collect_reviewed_pbf_inventory(
+        pbf_path, inventory, geometry_ids=geometry_ids
+    )
+    if source_corrections is not None:
+        for entity_id, raw_entity in raw_entities.items():
+            correction_entries = source_corrections.apply_to_tags(
+                entity_id,
+                raw_entity.get('entityVersion'),
+                raw_entity.get('tags', {}),
+                where='entities',
+            )
+            if correction_entries:
+                raw_entity['sourceCorrections'] = correction_entries
+    return raw_entities
 
 
 def _pbf_input_report(pbf_path, expected_sha256, readers):
@@ -973,6 +995,7 @@ def load_candidate_inputs(
     reviewed_restriction_ids,
     detail_bbox,
     all_details,
+    source_corrections,
 ):
     """Load candidate documents and retain stage reports and input hashes."""
     reviewed_sources, reviewed_source_hashes = _load_reviewed_sources(
@@ -999,7 +1022,9 @@ def load_candidate_inputs(
     staged_input_hashes['surfaces'] = surface_hashes
     raw_entities = None
     if staged_entity_directory is None:
-        raw_entities = _collect_entity_raw_entities(pbf_path, reviewed_sources)
+        raw_entities = _collect_entity_raw_entities(
+            pbf_path, reviewed_sources, source_corrections
+        )
     entity_documents, entity_report, entity_hashes = load_entity_documents(
         staged_entity_directory=staged_entity_directory,
         reviewed_sources=reviewed_sources if staged_entity_directory is None else None,
@@ -1016,6 +1041,7 @@ def load_candidate_inputs(
         all_details=all_details,
         prior_roads_document=prior_roads_document,
         settlements_document=entity_documents['settlements.geojson'],
+        source_corrections=source_corrections,
     )
     producer_reports['roads'] = road_report
     staged_input_hashes['roads'] = road_hashes
@@ -1025,6 +1051,8 @@ def load_candidate_inputs(
     )
     producer_reports['remaining'] = remaining_report
     staged_input_hashes['remaining'] = remaining_hashes
+    report['sourceCorrections'] = source_corrections.finalize()
+    source_corrections.raise_if_stale()
     return {
         'reviewedSources': reviewed_sources,
         'documents': {
@@ -1081,6 +1109,18 @@ def _attach_stage_error_report(error, report):
     producer_report = getattr(error, 'report', None)
     if isinstance(producer_report, dict) and producer_report:
         report['producerErrorReport'] = producer_report
+    source_correction_report = getattr(
+        error, 'source_corrections_report', None
+    )
+    if isinstance(source_correction_report, dict):
+        report['sourceCorrections'] = source_correction_report
+        report['blockers'] = [
+            {
+                'source': 'sourceCorrections',
+                'details': blocker,
+            }
+            for blocker in source_correction_report['blockers']
+        ]
     error.report = report
 
 
@@ -1101,6 +1141,7 @@ def run_stage(
     reviewed_restriction_ids=None,
     detail_bbox=None,
     all_details=False,
+    source_corrections_path=DEFAULT_SOURCE_CORRECTIONS_PATH,
 ):
     """Run the full 13-file canonical candidate stage."""
     contracts_directory = str(Path(contracts_directory or DEFAULT_CONTRACTS_DIRECTORY).resolve())
@@ -1113,6 +1154,11 @@ def run_stage(
         'reviewedSourcesDirectory': reviewed_sources_directory,
     }
     try:
+        loaded_corrections = load_source_corrections(
+            source_corrections_path
+        )
+        source_corrections = SourceCorrectionTracker(loaded_corrections)
+        report['sourceCorrections'] = source_corrections.report()
         report['pbfInput'] = _verify_stage_pbf_input(
             pbf_path=pbf_path,
             expected_sha256=expected_sha256,
@@ -1137,6 +1183,7 @@ def run_stage(
             reviewed_restriction_ids=reviewed_restriction_ids,
             detail_bbox=detail_bbox,
             all_details=all_details,
+            source_corrections=source_corrections,
         )
         _record_reused_stages(
             report,

@@ -10,6 +10,7 @@ import osmium
 
 from data.tools.osm_extract.identity import content_version
 from data.tools.osm_extract.canonical_road_pbf import collect_road_sources
+from data.tools.osm_extract.source_corrections import SourceCorrectionTracker
 from data.tools.osm_extract.canonical_roads import (
     RoadNormalizationError,
     _validate_road_records,
@@ -375,6 +376,74 @@ class CanonicalRoadsTest(unittest.TestCase):
         self.assertEqual(inventory['counts']['waysInSeveralScopes'], 1)
         self.assertEqual(inventory['counts']['waysResolvedByRank'], 1)
         self.assertEqual(inventory['counts']['scopeTies'], 0)
+
+    def test_source_correction_is_applied_before_road_normalization(self):
+        correction = {
+            'sourceEntityId': 'way/100',
+            'sourceVersion': 1,
+            'tag': 'surface',
+            'rawValue': 'asfaltww',
+            'reviewedValue': 'asphalt',
+            'reason': 'Regression fixture',
+            'decidedBy': 'test owner',
+            'decidedOn': '2026-12-04',
+            'issue': '#696',
+        }
+        tracker = SourceCorrectionTracker({'corrections': [correction]})
+
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            pbf_path = Path(temporary_directory) / 'corrected-roads.osm.pbf'
+            self._write_pbf_fixture(
+                pbf_path,
+                way_tag_overrides={100: {'surface': 'asfaltww'}},
+            )
+            expected_sha256 = hashlib.sha256(pbf_path.read_bytes()).hexdigest()
+            road_sources = collect_road_sources(
+                pbf_path,
+                expected_sha256=expected_sha256,
+                reviewed_restriction_ids=REVIEWED_RESTRICTION_IDS,
+                detail_bbox=DETAIL_BOUNDS,
+                source_corrections=tracker,
+            )
+
+        selected_sources = _road_sources_with_way_ids(
+            road_sources, {'way/100'}
+        )
+        assignments = allocate_initial_street_identities(
+            selected_sources,
+            settlement_scope_index=self.empty_scope_index,
+        )
+        normalized = normalize_roads(
+            selected_sources,
+            street_identity_assignments=assignments,
+            settlement_scope_index=self.empty_scope_index,
+        )
+        road = next(
+            feature for feature in normalized['features']
+            if feature['properties']['entityId'] == 'way/100'
+        )
+        source_report = make_road_source_report(
+            road_sources,
+            settlement_scope_index=self.empty_scope_index,
+        )
+        reported_road = next(
+            source for source in source_report['sources']['roads']
+            if source['entityId'] == 'way/100'
+        )
+
+        self.assertEqual(road['properties']['surface'], 'asphalt')
+        self.assertEqual(
+            reported_road['sourceCorrections'][0]['entry']['rawValue'],
+            'asfaltww',
+        )
+        self.assertEqual(
+            reported_road['sourceCorrections'][0]['entry']['reviewedValue'],
+            'asphalt',
+        )
+        self.assertEqual(
+            reported_road['sourceCorrections'][0]['where'], 'roads'
+        )
+        self.assertEqual(tracker.finalize()['blockers'], [])
 
     def test_stand_alone_hamlet_scopes_its_own_street(self):
         road_sources = _single_cross_settlement_road_sources(self.sources)
@@ -1380,8 +1449,9 @@ class CanonicalRoadsTest(unittest.TestCase):
             _validate_road_records(roads, NoScanMapping(['node/1']))
 
     @staticmethod
-    def _write_pbf_fixture(path):
+    def _write_pbf_fixture(path, way_tag_overrides=None):
         writer = osmium.SimpleWriter(str(path))
+        way_tag_overrides = way_tag_overrides or {}
         nodes = [
             (1, (1, 1), {}),
             (2, (2, 2), {'highway': 'traffic_signals', 'level': '0'}),
@@ -1466,8 +1536,13 @@ class CanonicalRoadsTest(unittest.TestCase):
             (2001, [46, 47, 48, 49, 46], {'building': 'yes'}),
         ]
         for way_id, node_ids, tags in ways:
+            corrected_fixture_tags = {
+                **tags,
+                **way_tag_overrides.get(way_id, {}),
+            }
             writer.add_way(osmium.osm.mutable.Way(
-                id=way_id, version=1, nodes=node_ids, tags=tags
+                id=way_id, version=1, nodes=node_ids,
+                tags=corrected_fixture_tags,
             ))
 
         relations = [
