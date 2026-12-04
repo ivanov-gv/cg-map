@@ -167,9 +167,16 @@ class CanonicalStageTest(unittest.TestCase):
         first = deterministic_local_street_id(['way/10', 'way/20'])
         second = deterministic_local_street_id(['way/20', 'way/10'])
         other = deterministic_local_street_id(['way/10', 'way/21'])
+        scoped_to_city = deterministic_local_street_id(
+            ['way/10'], 'node/100'
+        )
+        scoped_to_town = deterministic_local_street_id(
+            ['way/10'], 'node/101'
+        )
         self.assertEqual(first, second)
         self.assertTrue(first.startswith('local:'))
         self.assertNotEqual(first, other)
+        self.assertNotEqual(scoped_to_city, scoped_to_town)
 
     def test_address_binding_uses_reviewed_link_through_exact_membership(self):
         road_collection = minimal_collection([
@@ -789,6 +796,12 @@ class CanonicalStageTest(unittest.TestCase):
             self.assertEqual(
                 build_roads.call_args.kwargs['approved_street_mappings'],
                 expected_mappings,
+            )
+            self.assertEqual(
+                build_roads.call_args.kwargs['settlement_scope_index'][
+                    'settlementEntityIds'
+                ],
+                [],
             )
 
     def test_cli_prints_structured_value_error_report(self):

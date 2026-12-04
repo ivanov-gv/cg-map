@@ -46,6 +46,7 @@ from .canonical_import import (
 )
 from .canonical_road_pbf import collect_road_sources
 from .canonical_roads import (
+    build_settlement_scope_index,
     inspect_road_inventory,
     make_road_source_report,
     normalize_roads,
@@ -151,16 +152,20 @@ def _write_transactional(output_path, file_texts):
     return [str(output_path / name) for name in sorted(file_texts)]
 
 
-def deterministic_local_street_id(source_way_ids):
-    """Allocate a stable local street ID from exact source way memberships."""
+def deterministic_local_street_id(source_way_ids, settlement_entity_id=None):
+    """Allocate a stable local street ID from scope and exact source ways."""
     canonical_key = '\n'.join(sorted(source_way_ids))
+    if settlement_entity_id is not None:
+        canonical_key = f'{settlement_entity_id}\n{canonical_key}'
     return f'local:{uuid.uuid5(STREET_ID_NAMESPACE, canonical_key)}'
 
 
 def _street_group_memberships(group, indexes):
     """Build current raw source memberships for a road street group."""
-    source_way_ids = (*group['sourceWayIds'], *group['topologyConnectorWayIds'])
-    contributors = [indexes['roads'][way_id]['identity'] for way_id in source_way_ids]
+    source_way_ids = group['sourceWayIds']
+    contributors = [
+        indexes['roads'][way_id]['identity'] for way_id in source_way_ids
+    ]
     contributors.extend(
         indexes['road_node_identities'][f'node/{node_id}']['identity']
         for way_id in source_way_ids
@@ -170,20 +175,32 @@ def _street_group_memberships(group, indexes):
     return merge_source_memberships(contributors)
 
 
-def allocate_initial_street_identities(road_sources, approved_street_mappings=None):
+def allocate_initial_street_identities(
+    road_sources,
+    approved_street_mappings=None,
+    settlement_scope_index=None,
+):
     """Create honest local street identities for required raw way groups."""
     from .canonical_roads import _source_indexes, _street_groups
 
     indexes = _source_indexes(road_sources)
-    groups, _ = _street_groups(indexes, None, approved_street_mappings)
+    groups, _ = _street_groups(
+        indexes, None, approved_street_mappings, settlement_scope_index
+    )
     assignments = {}
     for group in groups:
         if not group['hasCanonicalName'] or group['entityId'] is not None:
             continue
-        source_way_ids = tuple(sorted(group['sourceWayIds']))
-        entity_id = deterministic_local_street_id(source_way_ids)
+        source_way_ids = tuple(sorted(
+            group['sourceWayIds'], key=lambda way_id: int(way_id.split('/')[1])
+        ))
+        settlement_id = group['settlementEntityId']
+        assignment_key = (settlement_id, source_way_ids)
+        entity_id = deterministic_local_street_id(
+            source_way_ids, settlement_id
+        )
         source_memberships = _street_group_memberships(group, indexes)
-        assignments[source_way_ids] = {
+        assignments[assignment_key] = {
             'entityId': entity_id,
             'entityVersion': content_version({
                 'entityId': entity_id,
@@ -217,6 +234,7 @@ def approved_street_mappings_from_roads(road_collection):
             'entityId': entity_id,
             'entityVersion': properties.get('entityVersion'),
             'sourceMemberships': memberships,
+            'settlementEntityId': properties.get('settlementEntityId'),
         })
     return mappings
 
@@ -225,26 +243,42 @@ def build_roads_document(
     road_sources,
     approved_street_mappings=None,
     street_identity_assignments=None,
+    settlement_scope_index=None,
 ):
     """Normalize roads and return the document, resolver inputs, and report."""
+    from .canonical_roads import _normalized_assignments
+
     if street_identity_assignments is None:
         street_identity_assignments = allocate_initial_street_identities(
-            road_sources, approved_street_mappings=approved_street_mappings
+            road_sources,
+            approved_street_mappings=approved_street_mappings,
+            settlement_scope_index=settlement_scope_index,
         )
     road_collection = normalize_roads(
         road_sources,
         street_identity_assignments=street_identity_assignments,
         approved_street_mappings=approved_street_mappings,
+        settlement_scope_index=settlement_scope_index,
     )
     inventory = inspect_road_inventory(
         road_sources,
         street_identity_assignments=street_identity_assignments,
         approved_street_mappings=approved_street_mappings,
+        settlement_scope_index=settlement_scope_index,
     )
     road_report = make_road_source_report(road_sources, inventory)
+    normalized_assignments = _normalized_assignments(
+        street_identity_assignments
+    )
     road_report['streetIdentityAssignments'] = {
-        str(list(key)): value['entityId']
-        for key, value in sorted(street_identity_assignments.items())
+        json.dumps({
+            'settlementEntityId': key[0],
+            'sourceWayIds': list(key[1]),
+        }, sort_keys=True): value['entityId']
+        for key, value in sorted(
+            normalized_assignments.items(),
+            key=lambda item: (item[0][0] or '', item[0][1]),
+        )
     }
     road_report['approvedStreetMappingsUsed'] = len(approved_street_mappings or [])
     return road_collection, road_report, street_identity_assignments
@@ -383,6 +417,7 @@ def load_road_documents(
     detail_bbox,
     all_details,
     prior_roads_document,
+    settlements_document=None,
 ):
     """Reuse staged roads or normalize the pinned PBF with reviewed identities."""
     if staged_roads_directory is not None:
@@ -407,9 +442,13 @@ def load_road_documents(
         detail_bbox=detail_bbox or DETAIL_BBOX,
         all_details=all_details,
     )
+    settlement_scope_index = build_settlement_scope_index(
+        settlements_document
+    )
     road_document, road_report, _ = build_roads_document(
         road_sources,
         approved_street_mappings=approved_mappings,
+        settlement_scope_index=settlement_scope_index,
     )
     return road_document, road_report, {}, prior_roads_provenance
 
@@ -904,18 +943,6 @@ def load_candidate_inputs(
     )
     producer_reports['surfaces'] = surface_report
     staged_input_hashes['surfaces'] = surface_hashes
-    road_document, road_report, road_hashes, prior_roads_report = load_road_documents(
-        staged_roads_directory=staged_roads_directory,
-        pbf_path=pbf_path,
-        expected_sha256=expected_sha256,
-        reviewed_restriction_ids=reviewed_restriction_ids,
-        detail_bbox=detail_bbox,
-        all_details=all_details,
-        prior_roads_document=prior_roads_document,
-    )
-    producer_reports['roads'] = road_report
-    staged_input_hashes['roads'] = road_hashes
-    report['priorRoads'] = prior_roads_report
     raw_entities = None
     if staged_entity_directory is None:
         raw_entities = _collect_entity_raw_entities(pbf_path, reviewed_sources)
@@ -926,6 +953,19 @@ def load_candidate_inputs(
     )
     producer_reports['entities'] = entity_report
     staged_input_hashes['entities'] = entity_hashes
+    road_document, road_report, road_hashes, prior_roads_report = load_road_documents(
+        staged_roads_directory=staged_roads_directory,
+        pbf_path=pbf_path,
+        expected_sha256=expected_sha256,
+        reviewed_restriction_ids=reviewed_restriction_ids,
+        detail_bbox=detail_bbox,
+        all_details=all_details,
+        prior_roads_document=prior_roads_document,
+        settlements_document=entity_documents['settlements.geojson'],
+    )
+    producer_reports['roads'] = road_report
+    staged_input_hashes['roads'] = road_hashes
+    report['priorRoads'] = prior_roads_report
     remaining_documents, remaining_report, remaining_hashes = load_remaining_documents(
         staged_remaining_directory
     )

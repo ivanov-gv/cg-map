@@ -8,15 +8,21 @@ from pathlib import Path
 
 import osmium
 
-from osm_extract.identity import content_version
-from osm_extract.canonical_road_pbf import collect_road_sources
-from osm_extract.canonical_roads import (
+from data.tools.osm_extract.identity import content_version
+from data.tools.osm_extract.canonical_road_pbf import collect_road_sources
+from data.tools.osm_extract.canonical_roads import (
     RoadNormalizationError,
     _validate_road_records,
+    _normalized_name,
     build_street_resolver,
     inspect_road_inventory,
     make_road_source_report,
     normalize_roads,
+    build_settlement_scope_index,
+)
+from data.tools.osm_extract.canonical_stage import (
+    allocate_initial_street_identities,
+    approved_street_mappings_from_roads,
 )
 
 DETAIL_BOUNDS = (0, 0, 10, 10)
@@ -34,7 +40,7 @@ UNOWNED_NODE_FIXTURE = (
 )
 
 
-def _street_identity(sources, way_ids, connector_way_ids=()):
+def _street_identity(sources, way_ids):
     """Build a deterministic derived identity from exact raw source IDs."""
     roads_by_id = {
         road['identity']['entityId']: road for road in sources['roads']
@@ -44,8 +50,7 @@ def _street_identity(sources, way_ids, connector_way_ids=()):
         for record in sources['road_node_identities']
     }
     memberships_by_id = {}
-    contributor_way_ids = [*way_ids, *connector_way_ids]
-    for way_id in contributor_way_ids:
+    for way_id in way_ids:
         road = roads_by_id[way_id]
         node_identities = [
             node_identities_by_id[f'node/{node_id}']
@@ -76,11 +81,6 @@ def _street_identity(sources, way_ids, connector_way_ids=()):
 def _street_identity_assignments(sources):
     """Assign fixture IDs only to the named groups without source relations."""
     return {
-        ('way/102', 'way/110'): _street_identity(
-            sources,
-            ['way/102', 'way/110'],
-            ['way/109'],
-        ),
         ('way/104',): _street_identity(
             sources, ['way/104']
         ),
@@ -91,19 +91,105 @@ def _street_identity_assignments(sources):
             sources, ['way/108']
         ),
         ('way/111', 'way/113'): _street_identity(
-            sources,
-            ['way/111', 'way/113'],
-            ['way/112'],
+            sources, ['way/111', 'way/113']
         ),
         ('way/114',): _street_identity(
             sources, ['way/114']
         ),
         ('way/115', 'way/116'): _street_identity(
-            sources,
-            ['way/115', 'way/116'],
-            ['way/114'],
+            sources, ['way/115', 'way/116']
         ),
     }
+
+
+def _settlement_scope_feature(entity_id, kind, geometry, place=None, settlement_id=None):
+    properties = {'entityId': entity_id, 'kind': kind}
+    if place is not None:
+        properties['place'] = place
+    if settlement_id is not None:
+        properties['settlementEntityId'] = settlement_id
+    return {
+        'type': 'Feature',
+        'geometry': geometry,
+        'properties': properties,
+    }
+
+
+def _scope_polygon(minimum_x, minimum_y, maximum_x, maximum_y):
+    return {
+        'type': 'Polygon',
+        'coordinates': [[
+            [minimum_x, minimum_y],
+            [maximum_x, minimum_y],
+            [maximum_x, maximum_y],
+            [minimum_x, maximum_y],
+            [minimum_x, minimum_y],
+        ]],
+    }
+
+
+def _settlement_scope_document(shared_boundary=4.0):
+    return {
+        'type': 'FeatureCollection',
+        'features': [
+            _settlement_scope_feature(
+                'node/300', 'settlement',
+                _scope_polygon(0, 6, shared_boundary, 8), 'city',
+            ),
+            _settlement_scope_feature(
+                'node/301', 'settlement',
+                _scope_polygon(shared_boundary, 6, 10, 8), 'town',
+            ),
+            _settlement_scope_feature(
+                'relation/302', 'settlement',
+                _scope_polygon(4, 3, 7, 6), 'neighbourhood',
+            ),
+            _settlement_scope_feature(
+                'node/304', 'settlement',
+                {'type': 'Point', 'coordinates': [8, 1]}, 'hamlet',
+            ),
+            _settlement_scope_feature(
+                'relation/305', 'settlement-area',
+                _scope_polygon(7.8, 0.8, 8.3, 1.3),
+                settlement_id='node/304',
+            ),
+        ],
+    }
+
+
+def _road_sources_with_way_ids(sources, way_ids):
+    selected_sources = copy.deepcopy(sources)
+    selected_sources['roads'] = [
+        road for road in selected_sources['roads']
+        if road['identity']['entityId'] in way_ids
+    ]
+    selected_sources['junction_nodes'] = []
+    selected_sources['associated_streets'] = []
+    selected_sources['restrictions'] = []
+    return selected_sources
+
+
+def _settlement_scope_road_sources(sources):
+    selected_sources = _road_sources_with_way_ids(
+        sources,
+        {'way/100', 'way/102', 'way/104', 'way/111', 'way/113', 'way/114'},
+    )
+    roads_by_id = {
+        road['identity']['entityId']: road
+        for road in selected_sources['roads']
+    }
+    road_facts = {
+        'way/100': ('Main Street', [[1, 7], [1.5, 7]]),
+        'way/102': ('Main Street', [[2, 7], [8, 7]]),
+        'way/104': ('Main Street', [[6.5, 7], [7.5, 7]]),
+        'way/111': ('Remote Street', None),
+        'way/113': ('Remote Street', None),
+    }
+    for way_id, (name, coordinates) in road_facts.items():
+        roads_by_id[way_id]['tags']['name'] = name
+        if coordinates is not None:
+            roads_by_id[way_id]['geometry']['coordinates'] = coordinates
+    return selected_sources
 
 
 class CanonicalRoadsTest(unittest.TestCase):
@@ -125,6 +211,182 @@ class CanonicalRoadsTest(unittest.TestCase):
     @classmethod
     def tearDownClass(cls):
         cls.temporary_directory.cleanup()
+
+    def test_streets_are_grouped_by_name_and_settlement_scope(self):
+        road_sources = _settlement_scope_road_sources(self.sources)
+        settlement_document = _settlement_scope_document()
+        scope_index = build_settlement_scope_index(settlement_document)
+        assignments = allocate_initial_street_identities(
+            road_sources, settlement_scope_index=scope_index
+        )
+
+        collection = normalize_roads(
+            road_sources,
+            street_identity_assignments=assignments,
+            settlement_scope_index=scope_index,
+        )
+        inventory = inspect_road_inventory(
+            road_sources,
+            street_identity_assignments=assignments,
+            settlement_scope_index=scope_index,
+        )
+        road_report = make_road_source_report(road_sources, inventory)
+        features_by_id = {
+            feature['properties']['entityId']: feature
+            for feature in collection['features']
+        }
+        street_features = [
+            feature for feature in collection['features']
+            if feature['properties']['kind'] == 'street'
+        ]
+        main_streets = {
+            feature['properties']['settlementEntityId']: feature
+            for feature in street_features
+            if feature['properties'].get('name') == 'Main Street'
+        }
+        self.assertEqual(set(main_streets), {'node/300', 'node/301'})
+        self.assertEqual(
+            {
+                member['sourceEntityId']
+                for member in main_streets['node/300']['properties']['sourceMemberships']
+                if member['sourceEntityId'].startswith('way/')
+            },
+            {'way/100', 'way/102'},
+        )
+        self.assertEqual(
+            {
+                member['sourceEntityId']
+                for member in main_streets['node/301']['properties']['sourceMemberships']
+                if member['sourceEntityId'].startswith('way/')
+            },
+            {'way/102', 'way/104'},
+        )
+        self.assertNotEqual(
+            main_streets['node/300']['properties']['entityId'],
+            main_streets['node/301']['properties']['entityId'],
+        )
+        self.assertEqual(
+            features_by_id['way/102']['properties']['streetEntityId'],
+            main_streets['node/301']['properties']['entityId'],
+        )
+
+        remote_street = next(
+            feature for feature in street_features
+            if feature['properties'].get('name') == 'Remote Street'
+        )
+        self.assertNotIn('settlementEntityId', remote_street['properties'])
+        self.assertEqual(
+            {
+                member['sourceEntityId']
+                for member in remote_street['properties']['sourceMemberships']
+                if member['sourceEntityId'].startswith('way/')
+            },
+            {'way/111', 'way/113'},
+        )
+        area_scoped_street = next(
+            feature for feature in street_features
+            if feature['properties'].get('name') == 'Roundabout Circle'
+        )
+        self.assertEqual(
+            area_scoped_street['properties']['settlementEntityId'], 'node/304'
+        )
+
+        counts = road_report['inventory']['counts']
+        self.assertEqual(counts['scopedStreets'], 3)
+        self.assertEqual(counts['unscopedStreets'], 1)
+        self.assertEqual(counts['waysInSeveralScopes'], 1)
+        self.assertEqual(counts['scopeTies'], 0)
+
+        approved_mappings = approved_street_mappings_from_roads(collection)
+        reused_collection = normalize_roads(
+            road_sources,
+            approved_street_mappings=approved_mappings,
+            settlement_scope_index=scope_index,
+        )
+        self.assertEqual(reused_collection, collection)
+
+    def test_equal_cross_settlement_shares_are_reported_as_blockers(self):
+        road_sources = _settlement_scope_road_sources(self.sources)
+        road_sources['roads'] = [
+            road for road in road_sources['roads']
+            if road['identity']['entityId'] == 'way/102'
+        ]
+        scope_index = build_settlement_scope_index(
+            _settlement_scope_document(shared_boundary=5.0)
+        )
+
+        inventory = inspect_road_inventory(
+            road_sources, settlement_scope_index=scope_index
+        )
+        self.assertEqual(inventory['counts']['scopeTies'], 1)
+        self.assertEqual(inventory['scopeTies'][0]['wayId'], 'way/102')
+        self.assertEqual(
+            inventory['scopeTies'][0]['settlementEntityIds'],
+            ['node/300', 'node/301'],
+        )
+        assignments = allocate_initial_street_identities(
+            road_sources, settlement_scope_index=scope_index
+        )
+        with self.assertRaises(RoadNormalizationError) as error:
+            normalize_roads(
+                road_sources,
+                street_identity_assignments=assignments,
+                settlement_scope_index=scope_index,
+            )
+        self.assertEqual(error.exception.report['scopeTies'], inventory['scopeTies'])
+
+    def test_associated_street_spanning_groups_is_a_blocker(self):
+        road_sources = _road_sources_with_way_ids(
+            self.sources, {'way/100', 'way/101'}
+        )
+        road_sources['associated_streets'] = [
+            relation for relation in self.sources['associated_streets']
+            if relation['identity']['entityId'] == 'relation/500'
+        ]
+        settlement_document = {
+            'type': 'FeatureCollection',
+            'features': [
+                _settlement_scope_feature(
+                    'node/310', 'settlement', _scope_polygon(0, 0, 1.9, 4), 'city'
+                ),
+                _settlement_scope_feature(
+                    'node/311', 'settlement', _scope_polygon(2.1, 0, 4, 4), 'town'
+                ),
+            ],
+        }
+        scope_index = build_settlement_scope_index(settlement_document)
+
+        inventory = inspect_road_inventory(
+            road_sources, settlement_scope_index=scope_index
+        )
+
+        self.assertFalse(inventory['isComplete'])
+        self.assertEqual(
+            inventory['associatedStreetConflicts'][0]['entityId'], 'relation/500'
+        )
+
+    def test_conflicting_english_names_within_a_street_group_are_blockers(self):
+        road_sources = _road_sources_with_way_ids(
+            self.sources, {'way/100', 'way/101'}
+        )
+        roads_by_id = {
+            road['identity']['entityId']: road
+            for road in road_sources['roads']
+        }
+        roads_by_id['way/100']['tags']['name:en'] = 'Main Street East'
+        roads_by_id['way/101']['tags']['name:en'] = 'Main Street West'
+
+        inventory = inspect_road_inventory(road_sources)
+
+        self.assertFalse(inventory['isComplete'])
+        self.assertEqual(
+            inventory['sourceNameConflicts'][0]['sourceWayIds'],
+            ['way/100', 'way/101'],
+        )
+
+    def test_name_folding_matches_javascript_lowercase_without_casefolding(self):
+        self.assertNotEqual(_normalized_name('Straße'), _normalized_name('STRASSE'))
+        self.assertEqual(_normalized_name('  Main\t Street  '), 'main street')
 
     def test_collector_preserves_source_topology_and_detail_coverage(self):
         roads_by_id = {
@@ -180,12 +442,12 @@ class CanonicalRoadsTest(unittest.TestCase):
             'outside_reviewed_restriction_id_inventory',
         )
         inventory = inspect_road_inventory(self.sources)
-        self.assertEqual(inventory['counts']['rawNamedSourceComponents'], 12)
-        self.assertEqual(inventory['counts']['uniqueRawNameSets'], 9)
-        self.assertEqual(inventory['counts']['rawAmbiguousSourceGroups'], 7)
-        self.assertEqual(inventory['counts']['logicalStreets'], 9)
-        self.assertEqual(inventory['counts']['initialStreetIdentityAllocations'], 7)
-        self.assertEqual(inventory['counts']['ambiguousSourceGroups'], 2)
+        self.assertEqual(inventory['counts']['rawNamedSourceComponents'], 8)
+        self.assertEqual(inventory['counts']['uniqueRawNameSets'], 8)
+        self.assertEqual(inventory['counts']['rawAmbiguousSourceGroups'], 0)
+        self.assertEqual(inventory['counts']['logicalStreets'], 8)
+        self.assertEqual(inventory['counts']['initialStreetIdentityAllocations'], 6)
+        self.assertEqual(inventory['counts']['ambiguousSourceGroups'], 0)
         self.assertEqual(inventory['counts']['junctionPointCandidates'], 4)
         self.assertEqual(inventory['counts']['outOfScopeRestrictionRelations'], 1)
         self.assertIn(2, {
@@ -312,7 +574,6 @@ class CanonicalRoadsTest(unittest.TestCase):
 
     def test_normalization_keeps_street_graph_and_restriction_facts_separate(self):
         assignments = _street_identity_assignments(self.sources)
-        disconnected_street_id = assignments[('way/102', 'way/110')]['entityId']
         roundabout_street_id = assignments[('way/114',)]['entityId']
         north_street_id = assignments[('way/115', 'way/116')]['entityId']
         side_street_id = assignments[('way/108',)]['entityId']
@@ -360,12 +621,10 @@ class CanonicalRoadsTest(unittest.TestCase):
         self.assertNotIn('name:en', bridge_road['properties'])
         self.assertEqual(first_road['properties']['ref'], 'R-1')
         self.assertEqual(
-            disconnected_road['properties']['streetEntityId'],
-            disconnected_street_id,
+            disconnected_road['properties']['streetEntityId'], 'relation/500'
         )
         self.assertEqual(
-            linked_main_road['properties']['streetEntityId'],
-            disconnected_street_id,
+            linked_main_road['properties']['streetEntityId'], 'relation/500'
         )
         self.assertNotIn('streetEntityId', link_road['properties'])
         self.assertNotIn('streetEntityId', crossing_road['properties'])
@@ -413,18 +672,15 @@ class CanonicalRoadsTest(unittest.TestCase):
         }
         self.assertEqual(
             street_members, {
-                'relation/500', 'way/100', 'way/101',
-                'node/1', 'node/2', 'node/3',
+                'relation/500', 'way/100', 'way/101', 'way/102', 'way/110',
+                'node/1', 'node/2', 'node/3', 'node/4', 'node/5',
+                'node/6', 'node/7',
             }
         )
-        disconnected_street = features_by_id[
-            disconnected_street_id
-        ][0]
-        disconnected_members = {
-            member['sourceEntityId']
-            for member in disconnected_street['properties']['sourceMemberships']
-        }
-        self.assertIn('way/109', disconnected_members)
+        self.assertNotIn(
+            'way/109', street_members,
+            'connector ways must not become street members',
+        )
         self.assertEqual(
             features_by_id[east_walk_street_id][0]['properties']['name'],
             'East Walk',
@@ -438,7 +694,7 @@ class CanonicalRoadsTest(unittest.TestCase):
             for member in features_by_id[north_street_id][0]
             ['properties']['sourceMemberships']
         }
-        self.assertIn('way/114', north_street_members)
+        self.assertNotIn('way/114', north_street_members)
         self.assertEqual(self.sources, raw_sources_before_normalization)
 
         junction = features_by_id['node/2'][0]
@@ -544,32 +800,28 @@ class CanonicalRoadsTest(unittest.TestCase):
             {1},
         )
 
-    def test_disconnected_same_name_groups_require_distinct_explicit_ids(self):
+    def test_disconnected_same_name_ways_share_a_group_without_connectors(self):
         inventory = inspect_road_inventory(self.sources)
 
-        ambiguous_groups = inventory['ambiguousSourceGroups']
-        same_name_groups = [
-            group for group in ambiguous_groups
-            if 'Main Street' in group['sourceNames'].get('name', [])
-        ]
-        self.assertEqual(len(same_name_groups), 2)
-        connector_group = next(
-            group for group in same_name_groups
-            if group['sourceWayIds'] == ['way/102', 'way/110']
+        main_street = next(
+            group for group in inventory['streetGroups']
+            if group['sourceNames'].get('name') == ['Main Street']
         )
         self.assertEqual(
-            connector_group['topologyConnectorWayIds'], ['way/109']
+            main_street['sourceWayIds'],
+            ['way/100', 'way/101', 'way/102', 'way/110'],
         )
+        self.assertEqual(main_street['entityId'], 'relation/500')
+        self.assertEqual(inventory['ambiguousSourceGroups'], [])
         with self.assertRaises(RoadNormalizationError) as error:
             normalize_roads(self.sources)
         self.assertIn(
-            ['way/102', 'way/110'],
+            {'settlementEntityId': None, 'sourceWayIds': ['way/104']},
             error.exception.report['requiredStreetIdentities'],
         )
 
     def test_street_resolver_uses_relation_or_unique_raw_name_only(self):
         assignments = _street_identity_assignments(self.sources)
-        disconnected_street_id = assignments[('way/102', 'way/110')]['entityId']
         major_street_id = assignments[('way/104',)]['entityId']
         side_street_id = assignments[('way/108',)]['entityId']
         east_walk_street_id = assignments[('way/111', 'way/113')]['entityId']
@@ -616,7 +868,6 @@ class CanonicalRoadsTest(unittest.TestCase):
                 'conflict': 'ambiguous_source_name',
                 'sourceName': 'Main Street',
                 'candidateStreetEntityIds': sorted([
-                    disconnected_street_id,
                     side_street_id,
                     'relation/500',
                 ]),
@@ -632,13 +883,9 @@ class CanonicalRoadsTest(unittest.TestCase):
         )
 
     def test_approved_street_identity_requires_exact_source_memberships(self):
-        approved_mapping = _street_identity(
-            self.sources,
-            ['way/102', 'way/110'],
-            ['way/109'],
-        )
+        approved_mapping = _street_identity(self.sources, ['way/104'])
         assignments = _street_identity_assignments(self.sources)
-        assignments.pop(('way/102', 'way/110'))
+        assignments.pop(('way/104',))
         collection = normalize_roads(
             self.sources,
             street_identity_assignments=assignments,
@@ -650,7 +897,7 @@ class CanonicalRoadsTest(unittest.TestCase):
             if feature['properties']['entityId'].startswith('way/')
         }
         self.assertEqual(
-            roads_by_id['way/102']['properties']['streetEntityId'],
+            roads_by_id['way/104']['properties']['streetEntityId'],
             approved_mapping['entityId'],
         )
 
@@ -712,11 +959,7 @@ class CanonicalRoadsTest(unittest.TestCase):
                     )
 
     def test_approved_street_identity_uses_current_source_versions(self):
-        approved_mapping = _street_identity(
-            self.sources,
-            ['way/102', 'way/110'],
-            ['way/109'],
-        )
+        approved_mapping = _street_identity(self.sources, ['way/104'])
         updated_sources = copy.deepcopy(self.sources)
         approved_source_ids = {
             membership['sourceEntityId']
@@ -740,16 +983,14 @@ class CanonicalRoadsTest(unittest.TestCase):
             ] = updated_version
 
         assignments = _street_identity_assignments(updated_sources)
-        assignments.pop(('way/102', 'way/110'))
+        assignments.pop(('way/104',))
         collection = normalize_roads(
             updated_sources,
             street_identity_assignments=assignments,
             approved_street_mappings=[approved_mapping],
         )
         expected_identity = _street_identity(
-            updated_sources,
-            ['way/102', 'way/110'],
-            ['way/109'],
+            updated_sources, ['way/104']
         )
         street_feature = next(
             feature for feature in collection['features']
@@ -771,11 +1012,9 @@ class CanonicalRoadsTest(unittest.TestCase):
             expected_identity['sourceMemberships'],
         )
 
-    def test_approved_membership_mappings_report_split_and_merge_conflicts(self):
+    def test_approved_membership_mappings_report_change_and_merge_conflicts(self):
         previously_joined = _street_identity(
-            self.sources,
-            ['way/102', 'way/110'],
-            ['way/109'],
+            self.sources, ['way/102', 'way/110']
         )
         split_sources = copy.deepcopy(self.sources)
         split_sources['roads'] = [
@@ -793,7 +1032,7 @@ class CanonicalRoadsTest(unittest.TestCase):
         )
         self.assertEqual(
             split_conflict['reason'],
-            'approved_identity_split_across_current_street_groups',
+            'approved_identity_source_membership_changed',
         )
 
         previously_separate = [
@@ -999,7 +1238,7 @@ class CanonicalRoadsTest(unittest.TestCase):
             (100, [1, 2], {'highway': 'residential', 'name': 'Main Street', 'ref': 'R-1'}),
             (101, [2, 3], {'highway': 'residential', 'name': 'Main Street', 'bridge': 'yes', 'layer': '1'}),
             (102, [4, 5], {'highway': 'residential', 'name': 'Main Street'}),
-            (103, [2, 17, 3], {'highway': 'path'}),
+            (103, [2, 17, 3], {'highway': 'path', 'name': 'Footway Road'}),
             (104, [8, 9], {'highway': 'primary', 'name': 'National Road'}),
             (105, [8, 9], {'highway': 'residential', 'name': 'Outside Road'}),
             (106, [12, 13, 14, 15, 16], {'highway': 'residential', 'name': 'Cut Road'}),
