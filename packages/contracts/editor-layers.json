@@ -3877,13 +3877,31 @@
             "wikidata": {
               "maxLength": 64,
               "allowedForKinds": [
-                "lake"
+                "lake",
+                "river",
+                "reservoir",
+                "pond",
+                "basin",
+                "water",
+                "stream",
+                "canal",
+                "ditch",
+                "drain"
               ]
             },
             "wikipedia": {
               "maxLength": 128,
               "allowedForKinds": [
-                "lake"
+                "lake",
+                "river",
+                "reservoir",
+                "pond",
+                "basin",
+                "water",
+                "stream",
+                "canal",
+                "ditch",
+                "drain"
               ]
             },
             "visibilityOverride": {

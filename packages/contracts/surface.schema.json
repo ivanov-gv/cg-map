@@ -125,12 +125,25 @@
                   {"required": ["opening_hours"]},
                   {"required": ["wheelchair"]},
                   {"required": ["level"]},
-                  {"required": ["cuisine"]},
+                  {"required": ["cuisine"]}
+                ]
+              },
+              "then": {"properties": {"kind": {"const": "lake"}}}
+            },
+            {
+              "if": {
+                "anyOf": [
                   {"required": ["wikidata"]},
                   {"required": ["wikipedia"]}
                 ]
               },
-              "then": {"properties": {"kind": {"const": "lake"}}}
+              "then": {
+                "properties": {
+                  "kind": {
+                    "enum": ["lake", "river", "reservoir", "pond", "basin", "water", "stream", "canal", "ditch", "drain"]
+                  }
+                }
+              }
             }
           ],
           "unevaluatedProperties": false
