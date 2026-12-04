@@ -13,6 +13,9 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from data.tools.osm_extract.canonical_stage import run_stage
+from data.tools.osm_extract.source_corrections import (
+    DEFAULT_SOURCE_CORRECTIONS_PATH,
+)
 
 
 def parse_args():
@@ -33,6 +36,10 @@ def parse_args():
     parser.add_argument('--reviewed-restriction-ids-file')
     parser.add_argument('--detail-bbox', help='west,south,east,north')
     parser.add_argument('--all-details', action='store_true')
+    parser.add_argument(
+        '--source-corrections-file',
+        default=str(DEFAULT_SOURCE_CORRECTIONS_PATH),
+    )
     return parser.parse_args()
 
 
@@ -90,6 +97,7 @@ def main():
             reviewed_restriction_ids=reviewed_restriction_ids,
             detail_bbox=tuple(detail_bbox) if detail_bbox else None,
             all_details=args.all_details,
+            source_corrections_path=args.source_corrections_file,
         )
     except (OSError, ValueError) as error:
         report = getattr(error, 'report', None)

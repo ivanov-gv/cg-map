@@ -12,6 +12,8 @@ from pathlib import Path
 from unittest import mock
 
 from data.tools.osm_extract.address_bindings import (
+    _road_streets_by_scoped_name,
+    _settlement_scope_for_address,
     apply_address_bindings,
     build_address_binding_report,
 )
@@ -24,6 +26,7 @@ from data.tools.osm_extract.canonical_stage import (
     stage_full_candidate,
 )
 from data.tools.osm_extract import canonical_stage
+from data.tools.osm_extract.canonical_roads import build_settlement_scope_index
 
 
 def minimal_collection(features=None):
@@ -34,20 +37,25 @@ def minimal_collection(features=None):
     }
 
 
-def street_feature(entity_id, source_way_ids):
+def street_feature(
+    entity_id, source_way_ids, name='Test Street', settlement_entity_id=None
+):
+    properties = {
+        'kind': 'street',
+        'entityId': entity_id,
+        'entityVersion': 'sha256:' + '1' * 64,
+        'sourceMemberships': [
+            {'sourceEntityId': way_id, 'sourceEntityVersion': 1}
+            for way_id in source_way_ids
+        ],
+        'name': name,
+    }
+    if settlement_entity_id is not None:
+        properties['settlementEntityId'] = settlement_entity_id
     return {
         'type': 'Feature',
         'geometry': None,
-        'properties': {
-            'kind': 'street',
-            'entityId': entity_id,
-            'entityVersion': 'sha256:' + '1' * 64,
-            'sourceMemberships': [
-                {'sourceEntityId': way_id, 'sourceEntityVersion': 1}
-                for way_id in source_way_ids
-            ],
-            'name': 'Test Street',
-        },
+        'properties': properties,
     }
 
 
@@ -65,6 +73,97 @@ def building_feature(entity_id):
             ],
         },
     }
+
+
+def address_owner_feature(entity_id, coordinates, city=None):
+    properties = {
+        'kind': 'address',
+        'entityId': entity_id,
+        'entityVersion': 1,
+        'sourceMemberships': [
+            {'sourceEntityId': entity_id, 'sourceEntityVersion': 1}
+        ],
+    }
+    if city is not None:
+        properties['addr:city'] = city
+    return {
+        'type': 'Feature',
+        'geometry': {'type': 'Point', 'coordinates': coordinates},
+        'properties': properties,
+    }
+
+
+def address_source_feature(entity_id, street_name, city=None, street_id=None):
+    properties = {
+        'entityId': entity_id,
+        'addr:street': street_name,
+    }
+    if city is not None:
+        properties['addr:city'] = city
+    if street_id is not None:
+        properties['addr:streetEntityId'] = street_id
+    return {
+        'type': 'Feature',
+        'geometry': {'type': 'Point', 'coordinates': [0, 0]},
+        'properties': properties,
+    }
+
+
+def settlement_document(settlements):
+    features = []
+    for entity_id, name, place, bounds in settlements:
+        features.append({
+            'type': 'Feature',
+            'geometry': {'type': 'Point', 'coordinates': [0, 0]},
+            'properties': {
+                'entityId': entity_id,
+                'kind': 'settlement',
+                'name': name,
+                'place': place,
+            },
+        })
+        if bounds is None:
+            continue
+        minimum_x, minimum_y, maximum_x, maximum_y = bounds
+        features.append({
+            'type': 'Feature',
+            'geometry': {
+                'type': 'Polygon',
+                'coordinates': [[
+                    [minimum_x, minimum_y],
+                    [maximum_x, minimum_y],
+                    [maximum_x, maximum_y],
+                    [minimum_x, maximum_y],
+                    [minimum_x, minimum_y],
+                ]],
+            },
+            'properties': {
+                'kind': 'settlement-area',
+                'settlementEntityId': entity_id,
+            },
+        })
+    return minimal_collection(features)
+
+
+def address_binding_inputs(addresses, settlements, streets):
+    candidate_addresses = [
+        address_owner_feature(entity_id, coordinates, city)
+        for entity_id, coordinates, street_name, city, street_id in addresses
+    ]
+    reviewed_addresses = [
+        address_source_feature(entity_id, street_name, city, street_id)
+        for entity_id, coordinates, street_name, city, street_id in addresses
+    ]
+    candidate_documents = {
+        'buildings.geojson': minimal_collection(candidate_addresses),
+        'places.geojson': minimal_collection(),
+        'settlements.geojson': settlement_document(settlements),
+    }
+    reviewed_sources = {
+        'buildings.geojson': minimal_collection(reviewed_addresses),
+    }
+    road_collection = minimal_collection(streets)
+    return candidate_documents, reviewed_sources, road_collection
 
 
 def empty_candidate_documents():
@@ -85,6 +184,19 @@ def empty_candidate_documents():
 def write_json(path, value):
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(value), encoding='utf-8')
+
+
+def empty_source_corrections_file(root):
+    return source_corrections_file(root, [])
+
+
+def source_corrections_file(root, corrections):
+    corrections_path = root / 'source-corrections.json'
+    write_json(
+        corrections_path,
+        {'version': 1, 'corrections': corrections},
+    )
+    return corrections_path
 
 
 def create_staged_inputs(root, include_roads=True):
@@ -163,13 +275,53 @@ def candidate_document_groups(documents):
 
 
 class CanonicalStageTest(unittest.TestCase):
+    def test_apply_address_bindings_requires_entity_report(self):
+        with self.assertRaisesRegex(TypeError, 'entity_report'):
+            apply_address_bindings({}, {}, {})
+
+    def test_scoped_road_street_index_rejects_duplicate_name_keys(self):
+        road_collection = minimal_collection([
+            street_feature(
+                'local:street-a', [], name='Main Street',
+                settlement_entity_id='node/100',
+            ),
+            street_feature(
+                'local:street-b', [], name=' main street ',
+                settlement_entity_id='node/100',
+            ),
+        ])
+
+        with self.assertRaisesRegex(ValueError, 'duplicate'):
+            _road_streets_by_scoped_name(road_collection)
+
+    def test_address_scope_rejects_missing_or_non_object_geometry(self):
+        invalid_features = ({}, {'geometry': None}, {'geometry': 'invalid'})
+        empty_scope_index = build_settlement_scope_index({
+            'type': 'FeatureCollection',
+            'features': [],
+        })
+
+        for feature in invalid_features:
+            with self.subTest(feature=feature):
+                with self.assertRaisesRegex(ValueError, 'geometry'):
+                    _settlement_scope_for_address(
+                        feature, None, empty_scope_index
+                    )
+
     def test_deterministic_local_street_id_is_stable_and_local(self):
         first = deterministic_local_street_id(['way/10', 'way/20'])
         second = deterministic_local_street_id(['way/20', 'way/10'])
         other = deterministic_local_street_id(['way/10', 'way/21'])
+        scoped_to_city = deterministic_local_street_id(
+            ['way/10'], 'node/100'
+        )
+        scoped_to_town = deterministic_local_street_id(
+            ['way/10'], 'node/101'
+        )
         self.assertEqual(first, second)
         self.assertTrue(first.startswith('local:'))
         self.assertNotEqual(first, other)
+        self.assertNotEqual(scoped_to_city, scoped_to_town)
 
     def test_address_binding_uses_reviewed_link_through_exact_membership(self):
         road_collection = minimal_collection([
@@ -192,18 +344,27 @@ class CanonicalStageTest(unittest.TestCase):
         candidates = {
             'buildings.geojson': minimal_collection([building_feature('way/1')]),
             'places.geojson': minimal_collection(),
+            'settlements.geojson': minimal_collection(),
         }
-        report = apply_address_bindings(candidates, road_collection, reviewed_sources)
+        report = apply_address_bindings(
+            candidates, road_collection, reviewed_sources, entity_report={}
+        )
+        address_report = build_address_binding_report(
+            candidates, reviewed_sources, report, road_collection
+        )
         self.assertEqual(report['summary']['applied'], 1)
         self.assertEqual(report['summary']['conflicts'], 0)
+        self.assertEqual(address_report['summary']['boundByReviewedLink'], 1)
         props = candidates['buildings.geojson']['features'][0]['properties']
         self.assertEqual(props['addr:streetEntityId'], 'local:street-a')
         self.assertNotIn('addr:street', props)
 
     def test_address_binding_reports_ambiguous_reviewed_link(self):
         road_collection = minimal_collection([
-            street_feature('local:street-a', ['way/100']),
-            street_feature('local:street-b', ['way/100', 'way/200']),
+            street_feature('local:street-a', ['way/100'], name='Street A'),
+            street_feature(
+                'local:street-b', ['way/100', 'way/200'], name='Street B'
+            ),
         ])
         reviewed_sources = {
             'buildings.geojson': {
@@ -222,8 +383,11 @@ class CanonicalStageTest(unittest.TestCase):
         candidates = {
             'buildings.geojson': minimal_collection([building_feature('way/1')]),
             'places.geojson': minimal_collection(),
+            'settlements.geojson': minimal_collection(),
         }
-        report = apply_address_bindings(candidates, road_collection, reviewed_sources)
+        report = apply_address_bindings(
+            candidates, road_collection, reviewed_sources, entity_report={}
+        )
         self.assertEqual(report['summary']['applied'], 0)
         self.assertEqual(report['summary']['conflicts'], 1)
         self.assertEqual(report['conflicts'][0]['conflict'], 'reviewed_link_ambiguous')
@@ -231,6 +395,315 @@ class CanonicalStageTest(unittest.TestCase):
             'addr:streetEntityId',
             candidates['buildings.geojson']['features'][0]['properties'],
         )
+
+    def test_scoped_address_uses_road_or_creates_settlement_street(self):
+        candidate_documents, reviewed_sources, road_collection = (
+            address_binding_inputs(
+                [
+                    ('way/1', [5, 5], 'Main Street', None, None),
+                    ('node/2', [25, 5], 'Main Street', None, None),
+                ],
+                [
+                    ('node/100', 'First', 'town', (0, 0, 10, 10)),
+                    ('node/101', 'Second', 'town', (20, 0, 30, 10)),
+                ],
+                [street_feature(
+                    'local:main-first', ['way/100'], 'Main Street', 'node/100'
+                )],
+            )
+        )
+        candidate_documents['buildings.geojson']['features'][1]['properties'][
+            'sourceMemberships'
+        ] = [{
+            'sourceEntityId': 'node/200',
+            'sourceEntityVersion': 5,
+        }]
+
+        binding_report = apply_address_bindings(
+            candidate_documents, road_collection, reviewed_sources,
+            entity_report={},
+        )
+        address_report = build_address_binding_report(
+            candidate_documents, reviewed_sources, binding_report,
+            road_collection,
+        )
+        address_ids = {
+            feature['properties']['entityId']: feature['properties']
+            for feature in candidate_documents['buildings.geojson']['features']
+        }
+        address_only_streets = [
+            feature for feature in road_collection['features']
+            if feature['properties'].get('settlementEntityId') == 'node/101'
+        ]
+        self.assertEqual(len(address_only_streets), 1)
+        address_only_street = address_only_streets[0]
+
+        self.assertEqual(
+            address_ids['way/1']['addr:streetEntityId'], 'local:main-first'
+        )
+        self.assertEqual(
+            address_ids['node/2']['addr:streetEntityId'],
+            address_only_street['properties']['entityId'],
+        )
+        self.assertEqual(address_only_street['geometry'], None)
+        self.assertEqual(address_only_street['properties']['name'], 'Main Street')
+        self.assertEqual(
+            address_only_street['properties']['sourceMemberships'],
+            [{
+                'sourceEntityId': 'node/2',
+                'sourceEntityVersion': 1,
+            }],
+        )
+        self.assertEqual(address_report['summary']['boundByScope'], 2)
+        self.assertEqual(
+            address_report['summary']['addressOnlyStreetsCreated'], 1
+        )
+
+    def test_address_outside_polygons_uses_unique_exact_city_name(self):
+        candidate_documents, reviewed_sources, road_collection = (
+            address_binding_inputs(
+                [('node/1', [50, 50], 'Main Street', 'Podgorica', None)],
+                [('node/100', 'Podgorica', 'city', None)],
+                [],
+            )
+        )
+
+        binding_report = apply_address_bindings(
+            candidate_documents, road_collection, reviewed_sources,
+            entity_report={},
+        )
+        address_report = build_address_binding_report(
+            candidate_documents, reviewed_sources, binding_report,
+            road_collection,
+        )
+        address = candidate_documents['buildings.geojson']['features'][0]
+        street = road_collection['features'][0]
+
+        self.assertEqual(
+            address['properties']['addr:streetEntityId'],
+            street['properties']['entityId'],
+        )
+        self.assertEqual(street['properties']['settlementEntityId'], 'node/100')
+        self.assertEqual(address_report['summary']['boundByScope'], 1)
+
+    def test_entity_report_supplies_raw_street_name_without_copying_it(self):
+        candidate_documents, reviewed_sources, road_collection = (
+            address_binding_inputs(
+                [('node/1', [5, 5], 'Main Street', None, None)],
+                [('node/100', 'First', 'town', (0, 0, 10, 10))],
+                [],
+            )
+        )
+        reviewed_properties = reviewed_sources['buildings.geojson']['features'][0][
+            'properties'
+        ]
+        del reviewed_properties['addr:street']
+        entity_report = {
+            'unresolvedAddressStreetNames': [{
+                'entityId': 'node/1',
+                'streetName': 'Main Street',
+            }],
+        }
+
+        binding_report = apply_address_bindings(
+            candidate_documents,
+            road_collection,
+            reviewed_sources,
+            entity_report=entity_report,
+        )
+        address = candidate_documents['buildings.geojson']['features'][0]
+
+        self.assertIn('addr:streetEntityId', address['properties'])
+        self.assertNotIn('addr:street', address['properties'])
+        self.assertEqual(binding_report['summary']['boundByScope'], 1)
+
+    def test_outside_address_requires_one_exact_city_match(self):
+        candidate_documents, reviewed_sources, road_collection = (
+            address_binding_inputs(
+                [
+                    ('node/1', [50, 50], 'Main Street', 'Twin', None),
+                    ('node/2', [55, 50], 'Other Street', 'Podogrica', None),
+                ],
+                [
+                    ('node/100', 'Twin', 'town', None),
+                    ('node/101', 'Twin', 'town', None),
+                    ('node/102', 'Podgorica', 'city', None),
+                ],
+                [],
+            )
+        )
+
+        binding_report = apply_address_bindings(
+            candidate_documents, road_collection, reviewed_sources,
+            entity_report={},
+        )
+        address_report = build_address_binding_report(
+            candidate_documents, reviewed_sources, binding_report,
+            road_collection,
+        )
+
+        self.assertEqual(road_collection['features'], [])
+        self.assertEqual(
+            [item['reason'] for item in address_report['unresolvedAddressBindings']],
+            ['no-settlement', 'no-settlement'],
+        )
+        self.assertEqual(
+            address_report['summary']['unresolvedByReason'],
+            {'no-settlement': 2},
+        )
+
+    def test_equal_rank_settlements_use_only_a_unique_addr_city(self):
+        candidate_documents, reviewed_sources, road_collection = (
+            address_binding_inputs(
+                [
+                    ('node/1', [5, 5], 'Main Street', 'Second', None),
+                    ('node/2', [6, 5], 'Main Street', 'Unknown', None),
+                ],
+                [
+                    ('node/100', 'First', 'village', (0, 0, 10, 10)),
+                    ('node/101', 'Second', 'village', (0, 0, 10, 10)),
+                ],
+                [street_feature(
+                    'local:main-second', ['way/100'], 'Main Street', 'node/101'
+                )],
+            )
+        )
+
+        binding_report = apply_address_bindings(
+            candidate_documents, road_collection, reviewed_sources,
+            entity_report={},
+        )
+        address_report = build_address_binding_report(
+            candidate_documents, reviewed_sources, binding_report,
+            road_collection,
+        )
+        address_properties = [
+            feature['properties']
+            for feature in candidate_documents['buildings.geojson']['features']
+        ]
+
+        self.assertEqual(
+            address_properties[0]['addr:streetEntityId'], 'local:main-second'
+        )
+        self.assertNotIn('addr:streetEntityId', address_properties[1])
+        self.assertEqual(
+            address_report['unresolvedAddressBindings'][0]['reason'],
+            'ambiguous-settlement',
+        )
+
+    def test_reviewed_link_has_priority_over_a_different_scoped_road(self):
+        candidate_documents, reviewed_sources, road_collection = (
+            address_binding_inputs(
+                [('node/1', [25, 5], 'Main Street', None, 'way/100')],
+                [
+                    ('node/100', 'First', 'town', (0, 0, 10, 10)),
+                    ('node/101', 'Second', 'town', (20, 0, 30, 10)),
+                ],
+                [
+                    street_feature(
+                        'local:main-first', ['way/100'], 'Main Street', 'node/100'
+                    ),
+                    street_feature(
+                        'local:main-second', ['way/200'], 'Main Street', 'node/101'
+                    ),
+                ],
+            )
+        )
+
+        binding_report = apply_address_bindings(
+            candidate_documents, road_collection, reviewed_sources,
+            entity_report={},
+        )
+        address = candidate_documents['buildings.geojson']['features'][0]
+
+        self.assertEqual(
+            address['properties']['addr:streetEntityId'], 'local:main-first'
+        )
+        self.assertEqual(
+            binding_report['conflicts'][0]['conflict'],
+            'reviewed-binding-differs',
+        )
+
+    def test_address_only_street_uses_the_most_frequent_exact_spelling(self):
+        candidate_documents, reviewed_sources, road_collection = (
+            address_binding_inputs(
+                [
+                    ('node/1', [5, 5], 'Main Street', None, None),
+                    ('node/2', [6, 5], 'main street', None, None),
+                    ('node/3', [7, 5], 'Main Street', None, None),
+                ],
+                [('node/100', 'First', 'town', (0, 0, 10, 10))],
+                [],
+            )
+        )
+
+        binding_report = apply_address_bindings(
+            candidate_documents, road_collection, reviewed_sources,
+            entity_report={},
+        )
+        street = road_collection['features'][0]
+
+        self.assertEqual(street['properties']['name'], 'Main Street')
+        self.assertEqual(
+            len(street['properties']['sourceMemberships']), 3
+        )
+        self.assertEqual(binding_report['summary']['addressOnlyStreetsCreated'], 1)
+
+    def test_address_only_spelling_tie_is_a_blocker(self):
+        candidate_documents, reviewed_sources, road_collection = (
+            address_binding_inputs(
+                [
+                    ('node/1', [5, 5], 'Main Street', None, None),
+                    ('node/2', [6, 5], 'main street', None, None),
+                ],
+                [('node/100', 'First', 'town', (0, 0, 10, 10))],
+                [],
+            )
+        )
+
+        binding_report = apply_address_bindings(
+            candidate_documents, road_collection, reviewed_sources,
+            entity_report={},
+        )
+        address_report = build_address_binding_report(
+            candidate_documents, reviewed_sources, binding_report,
+            road_collection,
+        )
+
+        self.assertEqual(road_collection['features'], [])
+        self.assertEqual(
+            binding_report['conflicts'][0]['conflict'],
+            'address-only-street-spelling-tie',
+        )
+        self.assertEqual(
+            address_report['summary']['unresolvedByReason'],
+            {'address-only-street-spelling-tie': 2},
+        )
+
+    def test_address_in_nested_hamlet_uses_village_street(self):
+        candidate_documents, reviewed_sources, road_collection = (
+            address_binding_inputs(
+                [('node/1', [5, 5], 'Main Street', None, None)],
+                [
+                    ('node/100', 'Village', 'village', (0, 0, 10, 10)),
+                    ('node/101', 'Hamlet', 'hamlet', (4, 4, 6, 6)),
+                ],
+                [street_feature(
+                    'local:main-village', ['way/100'], 'Main Street', 'node/100'
+                )],
+            )
+        )
+
+        binding_report = apply_address_bindings(
+            candidate_documents, road_collection, reviewed_sources,
+            entity_report={},
+        )
+        address = candidate_documents['buildings.geojson']['features'][0]
+
+        self.assertEqual(
+            address['properties']['addr:streetEntityId'], 'local:main-village'
+        )
+        self.assertEqual(binding_report['summary']['unresolved'], 0)
 
     def test_assemble_candidate_documents_requires_all_thirteen_files(self):
         docs = {name: minimal_collection() for name in CANONICAL_FILE_NAMES if name.endswith('.geojson')}
@@ -276,8 +749,10 @@ class CanonicalStageTest(unittest.TestCase):
 
     def test_address_binding_conflicts_are_not_double_reported_as_unresolved(self):
         road_collection = minimal_collection([
-            street_feature('local:street-a', ['way/100']),
-            street_feature('local:street-b', ['way/100', 'way/200']),
+            street_feature('local:street-a', ['way/100'], name='Street A'),
+            street_feature(
+                'local:street-b', ['way/100', 'way/200'], name='Street B'
+            ),
         ])
         reviewed_sources = {
             'buildings.geojson': {
@@ -296,8 +771,11 @@ class CanonicalStageTest(unittest.TestCase):
         candidates = {
             'buildings.geojson': minimal_collection([building_feature('way/1')]),
             'places.geojson': minimal_collection(),
+            'settlements.geojson': minimal_collection(),
         }
-        binding_report = apply_address_bindings(candidates, road_collection, reviewed_sources)
+        binding_report = apply_address_bindings(
+            candidates, road_collection, reviewed_sources, entity_report={}
+        )
         address_report = build_address_binding_report(
             candidates, reviewed_sources, binding_report, road_collection
         )
@@ -320,12 +798,17 @@ class CanonicalStageTest(unittest.TestCase):
         candidates = {
             'buildings.geojson': minimal_collection([building_feature('way/1')]),
             'places.geojson': minimal_collection(),
+            'settlements.geojson': minimal_collection(),
         }
         with tempfile.TemporaryDirectory() as tmp:
             bindings_path = Path(tmp) / 'bindings.json'
             bindings_path.write_text(json.dumps({'way/1': 'local:street-z'}), encoding='utf-8')
             report = apply_address_bindings(
-                candidates, road_collection, reviewed_sources, explicit_bindings_path=bindings_path
+                candidates,
+                road_collection,
+                reviewed_sources,
+                explicit_bindings_path=bindings_path,
+                entity_report={},
             )
         self.assertEqual(report['summary']['applied'], 1)
         self.assertEqual(
@@ -360,8 +843,11 @@ class CanonicalStageTest(unittest.TestCase):
                     'sourceMemberships': [{'sourceEntityId': 'node/1', 'sourceEntityVersion': 1}],
                 },
             }]),
+            'settlements.geojson': minimal_collection(),
         }
-        report = apply_address_bindings(candidates, road_collection, reviewed_sources)
+        report = apply_address_bindings(
+            candidates, road_collection, reviewed_sources, entity_report={}
+        )
         self.assertEqual(report['summary']['applied'], 1)
         self.assertEqual(
             candidates['places.geojson']['features'][0]['properties']['addr:streetEntityId'],
@@ -459,6 +945,102 @@ class CanonicalStageTest(unittest.TestCase):
             self.assertFalse(raised.exception.report['isComplete'])
             self.assertTrue(raised.exception.report['blockers'])
             self.assertIn(entity_blocker, report['producerReports']['entities']['adoptionBlockers'])
+
+    def test_address_scope_gaps_are_reported_without_blocking_stage(self):
+        unresolved_streets = [
+            {'entityId': 'node/1', 'streetName': 'First Street'},
+            {'entityId': 'node/2', 'streetName': 'Second Street'},
+        ]
+        entity_report = {
+            'adoptionBlockers': [
+                {'code': 'unresolved_address_street', **row}
+                for row in unresolved_streets
+            ],
+            'unresolvedAddressStreetNames': unresolved_streets,
+            'conflicts': [],
+        }
+        producer_reports = {
+            'surfaces': {'classificationProblems': []},
+            'entities': entity_report,
+            'roads': {'inventory': {'isComplete': True}},
+            'remaining': {'complete': True, 'unresolved': {}},
+        }
+        unresolved_bindings = [
+            {'entityId': 'node/1', 'reason': 'no-settlement'},
+            {'entityId': 'node/2', 'reason': 'ambiguous-settlement'},
+        ]
+        address_report = {
+            'bindingConflicts': [],
+            'unresolvedAddressBindings': unresolved_bindings,
+        }
+
+        blockers = canonical_stage._collect_stage_blockers(
+            producer_reports,
+            address_report,
+            {},
+            minimal_collection(),
+        )
+
+        self.assertEqual(blockers, [])
+        self.assertEqual(
+            address_report['unresolvedAddressBindings'], unresolved_bindings
+        )
+        self.assertEqual(
+            entity_report['unresolvedAddressStreetNames'], unresolved_streets
+        )
+
+    def test_address_spelling_ties_and_conflicts_still_block_stage(self):
+        producer_reports = {
+            'surfaces': {'classificationProblems': []},
+            'entities': {
+                'adoptionBlockers': [],
+                'unresolvedAddressStreetNames': [],
+                'conflicts': [],
+            },
+            'roads': {'inventory': {'isComplete': True}},
+            'remaining': {'complete': True, 'unresolved': {}},
+        }
+        address_conflict = {'conflict': 'reviewed_link_unresolved'}
+        spelling_tie = {
+            'entityId': 'node/1',
+            'reason': 'address-only-street-spelling-tie',
+        }
+        address_report = {
+            'bindingConflicts': [address_conflict],
+            'unresolvedAddressBindings': [
+                {'entityId': 'node/2', 'reason': 'no-settlement'},
+                spelling_tie,
+            ],
+        }
+
+        blockers = canonical_stage._collect_stage_blockers(
+            producer_reports,
+            address_report,
+            {},
+            minimal_collection(),
+        )
+
+        self.assertIn(
+            {
+                'source': 'addressBindings.bindingConflicts',
+                'details': address_conflict,
+            },
+            blockers,
+        )
+        self.assertIn(
+            {
+                'source': 'addressBindings.unresolvedAddressBindings',
+                'details': spelling_tie,
+            },
+            blockers,
+        )
+        self.assertNotIn(
+            {
+                'source': 'addressBindings.unresolvedAddressBindings',
+                'details': address_report['unresolvedAddressBindings'][0],
+            },
+            blockers,
+        )
 
     def assert_surface_report_blocks_candidate_write(
         self,
@@ -620,6 +1202,7 @@ class CanonicalStageTest(unittest.TestCase):
             reviewed_sources_directory.mkdir()
             pbf_path = root / 'unused.osm.pbf'
             pbf_path.write_bytes(b'not read when every stage is reused')
+            source_corrections_path = empty_source_corrections_file(root)
 
             with mock.patch.object(
                 canonical_stage,
@@ -636,11 +1219,14 @@ class CanonicalStageTest(unittest.TestCase):
                     staged_entity_directory=stage_directories['entities'],
                     staged_remaining_directory=stage_directories['remaining'],
                     staged_roads_directory=stage_directories['roads'],
+                    source_corrections_path=source_corrections_path,
                 )
 
             self.assertEqual(written, ['candidate-written'])
             self.assertFalse(report['pbfInput']['verified'])
             self.assertIsNone(report['pbfInput']['actualSha256'])
+            self.assertEqual(report['sourceCorrections']['applied'], [])
+            self.assertEqual(report['sourceCorrections']['blockers'], [])
             self.assertEqual(
                 report['producerReports']['entities']['adoptionBlockers'],
                 [],
@@ -652,6 +1238,53 @@ class CanonicalStageTest(unittest.TestCase):
                         report['stagedInputHashes'][stage_name]['files'][filename.name],
                         expected_hash,
                     )
+
+    def test_run_stage_reports_missing_source_correction_as_blocker(self):
+        correction = {
+            'sourceEntityId': 'way/1',
+            'sourceVersion': 1,
+            'tag': 'surface',
+            'rawValue': 'asfaltww',
+            'reviewedValue': 'asphalt',
+            'reason': 'Regression fixture',
+            'decidedBy': 'test owner',
+            'decidedOn': '2026-12-04',
+            'issue': '#696',
+        }
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            stage_directories = create_staged_inputs(root)
+            reviewed_sources_directory = root / 'reviewed-sources'
+            reviewed_sources_directory.mkdir()
+            pbf_path = root / 'unused.osm.pbf'
+            pbf_path.write_bytes(b'not read when every stage is reused')
+            corrections_path = source_corrections_file(root, [correction])
+
+            with self.assertRaisesRegex(
+                ValueError, 'stale-source-correction'
+            ) as raised:
+                run_stage(
+                    output_directory=root / 'candidate',
+                    pbf_path=pbf_path,
+                    expected_sha256='0' * 64,
+                    reviewed_sources_directory=reviewed_sources_directory,
+                    staged_surface_directory=stage_directories['surfaces'],
+                    staged_entity_directory=stage_directories['entities'],
+                    staged_remaining_directory=stage_directories['remaining'],
+                    staged_roads_directory=stage_directories['roads'],
+                    source_corrections_path=corrections_path,
+                )
+
+        correction_blocker = raised.exception.report['blockers'][0]
+        self.assertEqual(correction_blocker['source'], 'sourceCorrections')
+        self.assertEqual(
+            correction_blocker['details']['entry']['sourceEntityId'],
+            'way/1',
+        )
+        self.assertEqual(
+            correction_blocker['details']['reason'],
+            'source-object-missing',
+        )
 
     def test_run_stage_rejects_wrong_pbf_digest_before_surface_reader(self):
         with tempfile.TemporaryDirectory() as temporary_directory:
@@ -755,6 +1388,7 @@ class CanonicalStageTest(unittest.TestCase):
             ])
             write_json(prior_roads_path, prior_roads)
             expected_mappings = canonical_stage.approved_street_mappings_from_roads(prior_roads)
+            source_corrections_path = empty_source_corrections_file(root)
 
             with (
                 mock.patch.object(
@@ -784,11 +1418,18 @@ class CanonicalStageTest(unittest.TestCase):
                     staged_remaining_directory=stage_directories['remaining'],
                     prior_roads_document=prior_roads_path,
                     reviewed_restriction_ids=['relation/50'],
+                    source_corrections_path=source_corrections_path,
                 )
 
             self.assertEqual(
                 build_roads.call_args.kwargs['approved_street_mappings'],
                 expected_mappings,
+            )
+            self.assertEqual(
+                build_roads.call_args.kwargs['settlement_scope_index'][
+                    'settlementEntityIds'
+                ],
+                [],
             )
 
     def test_cli_prints_structured_value_error_report(self):

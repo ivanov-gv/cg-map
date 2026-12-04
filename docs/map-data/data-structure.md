@@ -226,6 +226,8 @@ whether or not a river is linked.
   parameters, Natural Earth, or local `local:<uuid>` with base `sha256:` version.
 - Editor changesets record author, reason, and both values in `data/sources/editor-corrections.json` (see
   [PROVENANCE.md](../../data/PROVENANCE.md)).
+- Reviewed raw PBF tag corrections are recorded in `data/sources/source-corrections.json` and applied only on exact
+  source ID, version, and raw-value matches during candidate import.
 - Upstream refresh replays corrections via `make -C data reapply-corrections` (current) or the planned pending-bundle
   workflow (Data #638).
 - **Reviewed corrections**: an owner-approved fix of a bad source value (e.g., `way/1390521487` v2 `surface=asfaltww` →
