@@ -1,11 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  CANONICAL_TILE_PROPERTY_FIELDS,
   CANONICAL_TILE_LAYER_IDS,
   compileCanonicalTileLayers,
   projectCanonicalTileLayers
 } from '../tools/canonical-tile-layers.mjs';
 import {compileCanonicalAppData} from '../tools/canonical-app-data.mjs';
+import {CANONICAL_TILE_LAYERS, canonicalTileLayerMetadata} from '../tools/tile-layers.mjs';
 import {canonicalDocuments} from './fixtures/canonical-documents.mjs';
 
 function removeUnrelatedMultipartRecords(documents) {
@@ -23,6 +25,23 @@ function removeUnrelatedMultipartRecords(documents) {
     delete primaryPart.properties.entityPart;
   }
 }
+
+test('canonical TileJSON fields share the projection property definitions', () => {
+  const metadata = canonicalTileLayerMetadata();
+  const metadataByLayer = new Map(metadata.vector_layers.map(layer => [layer.id, layer]));
+
+  for (const layer of CANONICAL_TILE_LAYERS) {
+    assert.strictEqual(layer.fields, CANONICAL_TILE_PROPERTY_FIELDS[layer.name]);
+    assert.deepEqual(Object.keys(metadataByLayer.get(layer.name).fields), layer.fields);
+  }
+
+  for (const layerName of ['buildings', 'places']) {
+    const fields = CANONICAL_TILE_PROPERTY_FIELDS[layerName];
+    for (const addressField of ['addr:housenumber', 'addr:city', 'addr:postcode', 'addr:flats', 'addr:floor']) {
+      assert.ok(fields.includes(addressField), `${layerName} includes ${addressField}`);
+    }
+  }
+});
 
 test('canonical tile compilation keeps owner layers and only stored placements', () => {
   const documents = canonicalDocuments();

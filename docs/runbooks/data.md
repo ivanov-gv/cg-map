@@ -157,6 +157,34 @@ revalidates the bundle, uses owner projections and stored placements only, and w
 its tiles. It keeps the existing tile extent, zoom limit, and Montenegro bounds by default; its output is not the
 `.build/tiles` input consumed by the legacy pack/finalize steps.
 
+### Build an isolated canonical archive candidate
+
+After the full candidate stage succeeds, run the explicit archive target against its 13 documents and
+`stage-report.json`. The target requires an existing empty output directory under the system temp directory:
+
+```sh
+CANDIDATE=/tmp/cg-map-canonical-candidate
+OUTPUT="$(mktemp -d /tmp/cg-map-canonical-archive-XXXXXX)"
+PATH=$HOME/.cache/cg-map/venv/bin:$PATH make -C data build-canonical-archive \
+  CANDIDATE="$CANDIDATE" OUTPUT="$OUTPUT"
+```
+
+The command checks that staging is complete and blocker-free, the report's verified PBF hash matches committed
+provenance, and reviewed-source hashes and required attribution are present. It verifies every canonical document's
+recorded count and SHA-256 before copying the documents into a temporary workspace and validating them through the v6
+contracts. It writes the content-addressed PMTiles archive plus `release.json`, `archive-comparison.json`, and
+`archive-comparison.md` into `OUTPUT`. Release metadata records the PBF read domains, reviewed-source hashes, canonical
+document hashes, and any reused stages. Attribution comes from the shared archive definition and committed provenance;
+it includes a source only when the candidate records it (for example, transport-stop provenance or contour/summit
+sources), so Natural Earth is not attributed without a matching candidate source. Comparison JSON contains layer names,
+tile-record feature counts and encoded MVT layer bytes by zoom, plus full archive byte totals and deltas. Counts are
+tile occurrences, not unique source entities. The packer zeroes gzip modification-time fields in PMTiles internal
+directories and metadata so the archive hash does not vary with the Python runtime's gzip defaults.
+
+This target never writes the candidate, `data/sources`, `.build`, or `data/artifacts`; the default
+`make -C data build-data` pipeline and reviewed archive remain unchanged. Review this output separately; it is not
+source adoption or a published release.
+
 An application or downstream assembler can opt into the validated catalog path explicitly:
 
 ```js

@@ -169,7 +169,13 @@ satellite assets. Before replacing app-data output, it validates the compiled ca
 `map-catalog/v1` schema; a missing or incompatible schema fails while preserving the previous output. This mode does not
 emit legacy `places.geojson`, `building-labels.geojson`, or `place-visibility.json` copies. The canonical commands are
 opt-in: default application builds, package behavior, and the reviewed release remain on the legacy path. Source
-adoption and switching defaults are separate work; this staging does not publish or finalize a canonical archive.
+adoption and switching defaults are separate work; staging alone does not finalize an archive.
+
+### Building an isolated canonical archive candidate
+
+Build and compare a candidate archive without adopting it using the
+[isolated canonical archive procedure](../docs/runbooks/data.md#build-an-isolated-canonical-archive-candidate). The
+reviewed archive and `make -C data build-data` remain on the legacy path.
 
 Canonical surface validation temporarily defers overlaps only when both polygon kinds are recognized water surfaces;
 land-land and land-water overlaps, coverage, extent, geometry and owner checks remain enforced. The owner authorized

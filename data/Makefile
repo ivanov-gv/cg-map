@@ -1,7 +1,7 @@
 ROOT := ..
 PYTHON ?= python3
 
-.PHONY: verify lint check check-topology build-data build-relief apply-changeset reapply-corrections test python-test python-check transit-routes stage-canonical
+.PHONY: verify lint check check-topology build-data build-canonical-archive build-relief apply-changeset reapply-corrections test python-test python-check transit-routes stage-canonical
 
 verify: lint check test python-test python-check check-topology
 
@@ -17,6 +17,14 @@ check-topology:
 
 build-data:
 	npm run build
+
+# Build a separate canonical archive candidate and comparison report; never adopt it.
+build-canonical-archive:
+	$(if $(strip $(CANDIDATE)),,$(error Set CANDIDATE to a completed canonical staging directory))
+	$(if $(strip $(OUTPUT)),,$(error Set OUTPUT to a new empty directory under the system temp directory))
+	cd $(ROOT) && node data/tools/build-canonical-archive.mjs --candidate "$(abspath $(CANDIDATE))" \
+	  --output-directory "$(abspath $(OUTPUT))" --contracts-directory "$(abspath $(ROOT)/packages/contracts)" \
+	  --python $(PYTHON)
 
 # Rebuilds the five reviewed relief sources from external inputs outside Git.
 build-relief:

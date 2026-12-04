@@ -1295,6 +1295,12 @@ class CanonicalStageTest(unittest.TestCase):
                 self.assertEqual(report['blockers'], [])
                 self.assertTrue(output_directory.is_dir())
                 self.assertEqual(len(written_files), len(CANONICAL_FILE_NAMES) + 1)
+                saved_report = json.loads((output_directory / 'stage-report.json').read_text())
+                expected_hashes = {
+                    filename: hashlib.sha256((output_directory / filename).read_bytes()).hexdigest()
+                    for filename in CANONICAL_FILE_NAMES
+                }
+                self.assertEqual(saved_report['documentHashes'], expected_hashes)
 
     def test_valid_explicit_binding_resolves_only_its_stale_producer_blocker(self):
         documents = empty_candidate_documents()
