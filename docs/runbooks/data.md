@@ -185,6 +185,17 @@ This target never writes the candidate, `data/sources`, `.build`, or `data/artif
 `make -C data build-data` pipeline and reviewed archive remain unchanged. Review this output separately; it is not
 source adoption or a published release.
 
+To regenerate the small synthetic archive and catalog for app-owned tests, use an existing empty temporary directory:
+
+```sh
+OUTPUT="$(mktemp -d /tmp/cg-map-fixture-XXXXXX)"
+make -C data build-fixture-archive BUNDLE=tests/fixtures/canonical-archive OUTPUT="$OUTPUT"
+```
+
+The target validates all 13 fixture documents against the v6 contracts and writes a deterministic content-addressed
+archive, `map-catalog.json`, and `release.json` with `fixture: true` and document hashes, without PBF or reviewed-source
+claims. Reviewed-release and canonical-preview consumers refuse fixture releases; this output is only for tests.
+
 An application or downstream assembler can opt into the validated catalog path explicitly:
 
 ```js

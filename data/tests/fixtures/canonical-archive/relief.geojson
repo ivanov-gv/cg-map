@@ -1,0 +1,29 @@
+{
+  "type": "FeatureCollection",
+  "entitySchemaVersion": 2,
+  "features": [
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          19.255,
+          42.435
+        ]
+      },
+      "properties": {
+        "entityId": "node/900",
+        "entityVersion": 1,
+        "sourceMemberships": [
+          {
+            "sourceEntityId": "node/900",
+            "sourceEntityVersion": 1
+          }
+        ],
+        "kind": "summit",
+        "name": "Fixture peak",
+        "ele": 100
+      }
+    }
+  ]
+}

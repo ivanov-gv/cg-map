@@ -6,11 +6,14 @@ import os from 'node:os';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
+import {copyMapData, readVerifiedRelease} from '../tools/app-data.mjs';
+import {checkData} from '../tools/check-data.mjs';
 
 const repositoryRoot = fileURLToPath(new URL('../..', import.meta.url));
 const dataRoot = path.join(repositoryRoot, 'data');
 const buildScript = path.join(dataRoot, 'tools/build-canonical-archive.mjs');
 const canonicalFixtureDirectory = path.join(dataRoot, 'tests/fixtures/pending-v6');
+const archiveFixtureDirectory = path.join(dataRoot, 'tests/fixtures/canonical-archive');
 
 function temporaryDirectory(t) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'map-data-canonical-archive-'));
@@ -112,6 +115,77 @@ function archiveOutput(directory) {
   const archivePath = path.join(directory, release.archive.file);
   return {release, archiveBytes: fs.readFileSync(archivePath)};
 }
+
+test('fixture archives are deterministic, validated and refused by release consumers', t => {
+  const directory = temporaryDirectory(t);
+  const outputs = ['first', 'second'].map(name => {
+    const output = path.join(directory, name);
+    fs.mkdirSync(output);
+    const result = spawnSync('make', [
+      '-C', dataRoot, 'build-fixture-archive',
+      `BUNDLE=${archiveFixtureDirectory}`, `OUTPUT=${output}`
+    ], {encoding: 'utf8'});
+    assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
+    return output;
+  });
+  const first = archiveOutput(outputs[0]);
+  const second = archiveOutput(outputs[1]);
+  assert.deepEqual(first, second);
+  assert.equal(first.release.fixture, true);
+  assert.equal(Object.keys(first.release.source.canonicalDocumentHashes).length, 13);
+  assert.deepEqual(Object.keys(first.release.source), ['canonicalDocumentHashes']);
+  for (const [filename, hash] of Object.entries(first.release.source.canonicalDocumentHashes)) {
+    const bytes = fs.readFileSync(path.join(archiveFixtureDirectory, filename));
+    assert.equal(hash, crypto.createHash('sha256').update(bytes).digest('hex'));
+  }
+  assert.deepEqual(fs.readFileSync(path.join(outputs[0], 'map-catalog.json')),
+    fs.readFileSync(path.join(outputs[1], 'map-catalog.json')));
+  const catalog = JSON.parse(fs.readFileSync(path.join(outputs[0], 'map-catalog.json')));
+  assert.equal(catalog.entities.find(entity => entity.entityId === 'way/300').facts.amenity, 'cafe');
+  assert.equal(catalog.entities.find(entity => entity.entityId === 'node/900').kind, 'summit');
+  assert.equal(catalog.entities.find(entity => entity.entityId === 'way/202').kind, 'lake');
+  assert.equal(catalog.entities.find(entity => entity.entityId === 'node/100').facts.amenity, 'cafe');
+  assert.equal(catalog.entities.find(entity => entity.entityId === 'way/501').links.streetEntityId, 'derived:fixture-street');
+  assert.equal(catalog.entities.find(entity => entity.entityId === 'way/501').facts.surface, 'asphalt');
+  assert.equal(catalog.entities.find(entity => entity.entityId === 'way/520').kind, 'settlement');
+
+  const fakeDataRoot = path.join(directory, 'data-root');
+  fs.mkdirSync(fakeDataRoot);
+  fs.cpSync(outputs[0], path.join(fakeDataRoot, 'artifacts'), {recursive: true});
+  assert.throws(() => readVerifiedRelease(fakeDataRoot), /fixture/i);
+  const validationRoot = path.join(directory, 'validation');
+  fs.mkdirSync(path.join(validationRoot, 'data'), {recursive: true});
+  fs.symlinkSync(path.join(dataRoot, 'sources'), path.join(validationRoot, 'data/sources'));
+  fs.symlinkSync(path.join(fakeDataRoot, 'artifacts'), path.join(validationRoot, 'data/artifacts'));
+  assert.throws(() => checkData(validationRoot, {
+    contractsDirectory: path.join(repositoryRoot, 'packages/contracts')
+  }), /fixture/i);
+  assert.throws(() => copyMapData(path.join(directory, 'legacy'), {
+    dataRoot: fakeDataRoot, contractPath: 'unused'
+  }), /fixture/i);
+  assert.throws(() => copyMapData(path.join(directory, 'canonical'), {
+    mode: 'canonical-v6', dataRoot: fakeDataRoot,
+    canonicalSourceDirectory: archiveFixtureDirectory,
+    contractsDirectory: path.join(repositoryRoot, 'packages/contracts')
+  }), /fixture/i);
+  assert.throws(() => copyMapData(path.join(directory, 'preview'), {
+    mode: 'canonical-v6',
+    canonicalArchiveDirectory: outputs[0],
+    canonicalBundleDirectory: archiveFixtureDirectory,
+    contractsDirectory: path.join(repositoryRoot, 'packages/contracts')
+  }), /fixture/i);
+
+  const invalidBundle = path.join(directory, 'invalid-bundle');
+  fs.cpSync(archiveFixtureDirectory, invalidBundle, {recursive: true});
+  fs.writeFileSync(path.join(invalidBundle, 'buildings.geojson'), '{}');
+  const invalidOutput = path.join(directory, 'invalid-output');
+  fs.mkdirSync(invalidOutput);
+  const invalidRun = spawnSync('make', [
+    '-C', dataRoot, 'build-fixture-archive', `BUNDLE=${invalidBundle}`, `OUTPUT=${invalidOutput}`
+  ], {encoding: 'utf8'});
+  assert.notEqual(invalidRun.status, 0);
+  assert.deepEqual(fs.readdirSync(invalidOutput), []);
+});
 
 test('canonical archive build is repeatable and compares against the committed archive', t => {
   const directory = temporaryDirectory(t);
