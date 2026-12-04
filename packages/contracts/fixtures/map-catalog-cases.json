@@ -89,6 +89,7 @@
         "owner": "roads.geojson",
         "kind": "junction",
         "facts": {
+          "crossing": "informal",
           "junctionKind": "crossing"
         },
         "links": {}

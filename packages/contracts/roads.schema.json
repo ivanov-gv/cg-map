@@ -128,7 +128,7 @@
               "$ref": "https://github.com/ivanov-gv/cg-map/contracts/entity-lineage/v2#/$defs/entityId"
             },
             "level": {"type": "integer", "minimum": -5, "maximum": 5},
-            "crossing": {"enum": ["uncontrolled", "traffic_signals", "zebra", "marked", "unmarked", "island", "no"]},
+            "crossing": {"enum": ["uncontrolled", "informal", "traffic_signals", "zebra", "marked", "unmarked", "island", "no"]},
             "traffic_signals": {
               "enum": [
                 "signal", "traffic_lights", "pedestrian_crossing", "ramp_meter", "emergency", "blinker", "blink_mode",
@@ -222,7 +222,7 @@
                 ],
                 "properties": {
                   "level": {"type": "integer", "minimum": -5, "maximum": 5},
-                  "crossing": {"enum": ["uncontrolled", "traffic_signals", "zebra", "marked", "unmarked", "island", "no"]},
+                  "crossing": {"enum": ["uncontrolled", "informal", "traffic_signals", "zebra", "marked", "unmarked", "island", "no"]},
                   "traffic_signals": {
                     "enum": [
                       "signal", "traffic_lights", "pedestrian_crossing", "ramp_meter", "emergency", "blinker", "blink_mode",
@@ -231,6 +231,10 @@
                   }
                 }
               }
+            },
+            {
+              "if": {"required": ["crossing"]},
+              "then": {"properties": {"kind": {"const": "junction"}}}
             },
             {
               "if": {"required": ["entrance"]},

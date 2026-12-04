@@ -5316,6 +5316,7 @@
             "crossing": {
               "enum": [
                 "uncontrolled",
+                "informal",
                 "traffic_signals",
                 "zebra",
                 "marked",
