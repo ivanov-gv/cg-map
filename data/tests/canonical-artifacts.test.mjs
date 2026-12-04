@@ -175,6 +175,75 @@ test('canonical tile indexes quantize stored geometry without generating feature
   assert.deepEqual(documents, originalDocuments, 'indexing leaves its canonical inputs unchanged');
 });
 
+test('address facts follow their source Point owners through runtime projections', () => {
+  const documents = canonicalDocuments();
+  const building = documents.get('buildings.geojson').features.find(
+    ({properties}) => properties.entityId === 'way/5002'
+  );
+  delete building.properties['addr:housenumber'];
+  const address = {
+    type: 'Feature',
+    geometry: {type: 'Point', coordinates: [19.125, 42.025]},
+    properties: {
+      entityId: 'node/5005',
+      entityVersion: 4,
+      sourceMemberships: [{sourceEntityId: 'node/5005', sourceEntityVersion: 4}],
+      kind: 'address',
+      'addr:housenumber': '12',
+      'addr:city': 'Podgorica',
+      'addr:postcode': '81000',
+      buildingEntityId: 'way/5002'
+    }
+  };
+  documents.get('buildings.geojson').features.push(address);
+  const existingPlace = documents.get('places.geojson').features.find(
+    ({properties}) => properties.entityId === 'node/11001'
+  );
+  existingPlace.properties['addr:housenumber'] = '8';
+  existingPlace.properties['addr:city'] = 'Podgorica';
+  existingPlace.properties['addr:postcode'] = '81000';
+
+  const layers = projectCanonicalTileLayers(documents);
+  const addressTileFeature = layers.get('buildings').features.find(
+    ({properties}) => properties.entityId === 'node/5005'
+  );
+  const labelPoint = layers.get('label_points').features.find(
+    ({properties}) => properties.entityId === 'way/5002'
+  );
+  const placeTileFeature = layers.get('places').features.find(
+    ({properties}) => properties.entityId === 'node/11001'
+  );
+
+  assert.equal(addressTileFeature.properties['addr:housenumber'], '12');
+  assert.equal(addressTileFeature.properties['addr:city'], 'Podgorica');
+  assert.equal(addressTileFeature.properties['addr:postcode'], '81000');
+  assert.deepEqual(addressTileFeature.geometry, address.geometry);
+  assert.deepEqual(labelPoint.geometry, {
+    type: 'Point',
+    coordinates: [19.12, 42.02]
+  });
+  assert.equal(labelPoint.properties['addr:housenumber'], undefined);
+  assert.equal(placeTileFeature.properties['addr:housenumber'], '8');
+  assert.equal(placeTileFeature.properties['addr:city'], 'Podgorica');
+  assert.equal(placeTileFeature.properties['addr:postcode'], '81000');
+
+  const appData = compileCanonicalAppData(documents);
+  const addressEntity = appData.entities.find(({entityId}) => entityId === 'node/5005');
+  const placeEntity = appData.entities.find(({entityId}) => entityId === 'node/11001');
+  const addressNumberOwners = appData.entities.filter(
+    entity => entity.facts['addr:housenumber'] === '12'
+  );
+  assert.equal(addressEntity.owner, 'buildings.geojson');
+  assert.equal(addressEntity.facts['addr:housenumber'], '12');
+  assert.equal(addressEntity.facts['addr:city'], 'Podgorica');
+  assert.equal(addressEntity.facts['addr:postcode'], '81000');
+  assert.equal(addressEntity.links.buildingEntityId, 'way/5002');
+  assert.equal(placeEntity.facts['addr:housenumber'], '8');
+  assert.equal(placeEntity.facts['addr:city'], 'Podgorica');
+  assert.equal(placeEntity.facts['addr:postcode'], '81000');
+  assert.deepEqual(addressNumberOwners.map(({entityId}) => entityId), ['node/5005']);
+});
+
 test('canonical app data keeps one owner fact record per ID and normalized transit links', () => {
   const documents = canonicalDocuments();
   const originalDocuments = structuredClone(documents);

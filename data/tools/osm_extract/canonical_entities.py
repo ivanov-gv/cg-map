@@ -17,8 +17,12 @@ OSM_ROLE_FIELDS = (
     'amenity', 'shop', 'tourism', 'historic', 'craft', 'office', 'leisure',
     'healthcare', 'man_made',
 )
+ADDRESS_FACT_TAGS = (
+    'addr:housenumber', 'addr:city', 'addr:postcode', 'addr:flats',
+    'addr:floor',
+)
 PLACE_FACT_TAGS = (
-    'name', 'name:en', 'name:sr-Latn', 'addr:housenumber', 'phone',
+    'name', 'name:en', 'name:sr-Latn', *ADDRESS_FACT_TAGS, 'phone',
     'website', 'email', 'opening_hours', 'wheelchair', 'level', 'cuisine',
     'wikidata', 'wikipedia',
 )
@@ -163,6 +167,9 @@ def normalize_buildings(
     raw_entities,
     owner_transfers=None,
     excluded_owner_ids=(),
+    address_source_associations=None,
+    existing_owner_ids=(),
+    address_street_bindings=None,
 ):
     """Co-locate reviewed footprints, stored placements, and entrances."""
     report = _new_report()
@@ -181,6 +188,13 @@ def normalize_buildings(
             del building_features[entity_id]
     label_features = _features_by_id(labels, 'building labels', report)
     entrance_features = _features_by_id(entrances, 'building entrances', report)
+    if address_source_associations is None:
+        address_source_associations = _building_address_associations(
+            buildings, labels, raw_entities, report
+        )
+    existing_owner_ids = set(existing_owner_ids)
+    existing_owner_ids.update(building_features)
+    existing_owner_ids.update(entrance_features)
     building_ids = set(building_features)
     output = [
         _normalize_building_feature(
@@ -190,15 +204,32 @@ def normalize_buildings(
             owner_transfers.get(entity_id, {}),
             raw_entities,
             report,
+            address_source_associations,
+            address_street_bindings,
         )
         for entity_id in sorted(building_features)
     ]
     entrances_output = _normalize_building_entrances(
-        labels, entrance_features, building_ids, raw_entities, report
+        labels,
+        entrance_features,
+        building_ids,
+        raw_entities,
+        report,
+        address_street_bindings,
     )
     output.extend(entrances_output)
+    address_output = _normalize_address_features(
+        address_source_associations,
+        existing_owner_ids,
+        building_ids,
+        raw_entities,
+        address_street_bindings,
+        report,
+    )
+    output.extend(address_output)
     _record_orphan_building_labels(label_features, building_features, report)
     report['buildingCount'] = len(building_features)
+    report['addressPointCount'] = len(address_output)
     report['excludedOwnerIds'] = sorted(excluded_owner_ids)
     report['labelPlacementCount'] = len(label_features)
     report['legacyPlacementProvenance'] = (
@@ -233,7 +264,12 @@ def _legacy_placement_provenance(building_features, label_features):
 
 
 def _normalize_building_entrances(
-    labels, entrance_features, building_ids, raw_entities, report
+    labels,
+    entrance_features,
+    building_ids,
+    raw_entities,
+    report,
+    address_street_bindings,
 ):
     embedded_entrance_ids, embedded_copy_count = _embedded_entrance_ids(
         labels, report
@@ -250,6 +286,7 @@ def _normalize_building_entrances(
             building_ids,
             raw_entities,
             report,
+            address_street_bindings,
         )
         for entity_id in sorted(entrance_features)
     ]
@@ -285,7 +322,14 @@ def _record_orphan_building_labels(label_features, building_features, report):
 
 
 def _normalize_building_feature(
-    entity_id, building, label, owner_transfer, raw_entities, report
+    entity_id,
+    building,
+    label,
+    owner_transfer,
+    raw_entities,
+    report,
+    address_source_associations,
+    address_street_bindings,
 ):
     properties = building['properties']
     _check_geometry(
@@ -302,8 +346,23 @@ def _normalize_building_feature(
     output_properties.update(identity)
     output_properties['kind'] = 'building'
     _merge_osm_role_fields(output_properties, entity_id, raw_entities, report)
+    _merge_raw_address_facts(
+        output_properties,
+        properties,
+        raw_entities.get(entity_id),
+        entity_id,
+        'buildings.geojson',
+        'building',
+        report,
+        address_street_bindings,
+    )
     _merge_label_facts(
-        output_properties, label, building, entity_id, raw_entities, report
+        output_properties,
+        label,
+        building,
+        entity_id,
+        raw_entities,
+        report,
     )
     for key, value in owner_transfer.items():
         _merge_fact(
@@ -340,7 +399,12 @@ def _merge_osm_role_fields(properties, entity_id, raw_entities, report):
 
 
 def _merge_label_facts(
-    output_properties, label, building, entity_id, raw_entities, report
+    output_properties,
+    label,
+    building,
+    entity_id,
+    raw_entities,
+    report,
 ):
     """Attach stored placement and supported label facts to its owner."""
     if label is None:
@@ -367,7 +431,29 @@ def _merge_label_facts(
         'stored label placement',
     )
     for key, value in label_properties.items():
-        if key in BUILDING_FACT_FIELDS:
+        if key == 'addr:housenumber':
+            if output_properties.get('addr:housenumber'):
+                _merge_fact(
+                    output_properties,
+                    key,
+                    value,
+                    entity_id,
+                    report,
+                    'building label with direct building number',
+                )
+            else:
+                _record_retired_address_aggregate(
+                    entity_id,
+                    value,
+                    label_properties,
+                    raw_entities,
+                    report,
+                )
+        elif key in ADDRESS_FACT_TAGS:
+            _record_unmapped(
+                report, 'building-labels.geojson', entity_id, key, value
+            )
+        elif key in BUILDING_FACT_FIELDS:
             _merge_fact(
                 output_properties,
                 key,
@@ -393,6 +479,251 @@ def _merge_label_facts(
             _record_unmapped(
                 report, 'building-labels.geojson', entity_id, key, value
             )
+
+
+def _building_address_associations(
+    buildings, labels, raw_entities, report
+):
+    building_features = _features_by_id(buildings, 'buildings', report)
+    label_features = _features_by_id(labels, 'building labels', report)
+    candidate_buildings_by_source = {}
+    for building_id, label in sorted(label_features.items()):
+        building = building_features.get(building_id)
+        if building is None:
+            continue
+        building_properties = building['properties']
+        raw_building = raw_entities.get(building_id)
+        direct_number = building_properties.get('addr:housenumber')
+        if not direct_number and raw_building:
+            direct_number = raw_building.get('tags', {}).get(
+                'addr:housenumber'
+            )
+        label_properties = label['properties']
+        if direct_number or not label_properties.get('addr:housenumber'):
+            continue
+        source_ids = label_properties.get('address_sources')
+        if not isinstance(source_ids, list) or not source_ids:
+            _record_conflict(
+                report,
+                'identity',
+                building_id,
+                'derived label number has no keyed address_sources list',
+            )
+            continue
+        seen_source_ids = set()
+        for source_id in source_ids:
+            if not isinstance(source_id, str) or not OSM_ID_PATTERN.fullmatch(
+                source_id
+            ):
+                _record_conflict(
+                    report,
+                    'identity',
+                    building_id,
+                    'address_sources contains an invalid OSM identity',
+                    {'addressSourceId': source_id},
+                )
+                continue
+            if not source_id.startswith('node/'):
+                _record_conflict(
+                    report,
+                    'identity',
+                    source_id,
+                    'building address sources must be raw OSM nodes',
+                    {'buildingEntityId': building_id},
+                )
+                continue
+            if source_id in seen_source_ids:
+                _record_conflict(
+                    report,
+                    'identity',
+                    source_id,
+                    'address_sources repeats a source identity',
+                    {'buildingEntityId': building_id},
+                )
+                continue
+            seen_source_ids.add(source_id)
+            candidate_buildings_by_source.setdefault(
+                source_id, set()
+            ).add(building_id)
+
+    associations = {}
+    for source_id, building_ids in sorted(candidate_buildings_by_source.items()):
+        if len(building_ids) != 1:
+            _record_conflict(
+                report,
+                'identity',
+                source_id,
+                'address source is keyed to multiple building labels',
+                {'buildingEntityIds': sorted(building_ids)},
+            )
+            continue
+        associations[source_id] = next(iter(building_ids))
+    return associations
+
+
+def _record_retired_address_aggregate(
+    building_id,
+    aggregate,
+    label_properties,
+    raw_entities,
+    report,
+):
+    source_ids = label_properties.get('address_sources')
+    source_addresses = []
+    source_numbers = set()
+    if not isinstance(source_ids, list):
+        source_ids = []
+    for source_id in source_ids:
+        if not isinstance(source_id, str) or not source_id.startswith('node/'):
+            source_addresses.append({
+                'entityId': source_id,
+                'entityVersion': None,
+                'number': None,
+            })
+            continue
+        raw_entity = raw_entities.get(source_id)
+        if raw_entity is None:
+            _record_conflict(
+                report,
+                'identity',
+                source_id,
+                'derived address number source is absent from the pinned PBF',
+                {'buildingEntityId': building_id},
+            )
+            source_addresses.append({
+                'entityId': source_id,
+                'entityVersion': None,
+                'number': None,
+            })
+            continue
+        identity = _identity_properties(
+            {
+                'entityId': source_id,
+                'entityVersion': raw_entity.get('entityVersion'),
+            },
+            raw_entities,
+            report,
+            'building address source',
+        )
+        number = raw_entity.get('tags', {}).get('addr:housenumber')
+        source_addresses.append({
+            'entityId': source_id,
+            'entityVersion': identity['entityVersion'],
+            'number': number,
+        })
+        if number:
+            source_numbers.add(number)
+
+    reconstructed_aggregate = '; '.join(sorted(source_numbers))
+    if reconstructed_aggregate != aggregate:
+        _record_conflict(
+            report,
+            'fact',
+            building_id,
+            'derived label number does not match its pinned source nodes',
+            {
+                'labelValue': aggregate,
+                'sourceValue': reconstructed_aggregate,
+            },
+        )
+    report['retiredAddressAggregates'].append({
+        'entityId': building_id,
+        'field': 'addr:housenumber',
+        'value': aggregate,
+        'sourceAddresses': sorted(
+            source_addresses,
+            key=lambda source: str(source['entityId']),
+        ),
+        'reason': (
+            'derived label aggregate retired; raw address facts stay on '
+            'their source owners'
+        ),
+    })
+    _record_retired(report, 'building-labels.geojson', 'addr:housenumber')
+
+
+def _normalize_address_features(
+    associations,
+    existing_owner_ids,
+    building_ids,
+    raw_entities,
+    address_street_bindings,
+    report,
+):
+    address_features = []
+    for entity_id, building_id in sorted(associations.items()):
+        if entity_id in existing_owner_ids:
+            continue
+        raw_entity = raw_entities.get(entity_id)
+        if raw_entity is None:
+            _record_conflict(
+                report,
+                'identity',
+                entity_id,
+                'address source is absent from the pinned PBF',
+            )
+            continue
+        if not entity_id.startswith('node/'):
+            _record_conflict(
+                report,
+                'identity',
+                entity_id,
+                'address owner must retain a raw OSM node identity',
+            )
+            continue
+        tags = raw_entity.get('tags', {})
+        if any(tags.get(key) for key in OSM_ROLE_FIELDS):
+            continue
+        if not tags.get('addr:housenumber'):
+            continue
+
+        identity = _identity_properties(
+            {
+                'entityId': entity_id,
+                'entityVersion': raw_entity.get('entityVersion'),
+            },
+            raw_entities,
+            report,
+            'address owner',
+        )
+        geometry = raw_entity.get('geometry')
+        _check_geometry(
+            {'geometry': geometry},
+            entity_id,
+            {'Point'},
+            report,
+            'pinned address source geometry',
+        )
+        if not isinstance(geometry, dict) or geometry.get('type') != 'Point':
+            continue
+
+        properties = {
+            key: tags[key] for key in ADDRESS_FACT_TAGS if tags.get(key)
+        }
+        if building_id in building_ids:
+            properties['buildingEntityId'] = building_id
+            report['addressBuildingAssociationAnnotations'].append({
+                'entityId': entity_id,
+                'buildingEntityId': building_id,
+                'evidence': (
+                    'audited address_sources member of the legacy label, '
+                    'not a raw parent fact'
+                ),
+            })
+        _add_address_street_link(
+            properties,
+            entity_id,
+            tags,
+            address_street_bindings,
+            report,
+        )
+        _report_unmapped_address_tags(tags, entity_id, report)
+        address_features.append({
+            'type': 'Feature',
+            'geometry': geometry,
+            'properties': {**properties, **identity, 'kind': 'address'},
+        })
+    return address_features
 
 
 def _record_building_number_deduplication(
@@ -430,7 +761,12 @@ def _record_building_number_deduplication(
 
 
 def _normalize_entrance_feature(
-    entity_id, entrance, building_ids, raw_entities, report
+    entity_id,
+    entrance,
+    building_ids,
+    raw_entities,
+    report,
+    address_street_bindings,
 ):
     if entity_id in ROAD_NODE_ENTRANCE_PARENTS:
         _record_road_node_transfer(entity_id, entrance, raw_entities, report)
@@ -455,6 +791,21 @@ def _normalize_entrance_feature(
     )
     output_properties.update(identity)
     output_properties['kind'] = 'entrance'
+    raw_entity = raw_entities.get(entity_id)
+    _merge_raw_address_facts(
+        output_properties,
+        properties,
+        raw_entity,
+        entity_id,
+        'building-entrances.geojson',
+        'entrance',
+        report,
+        address_street_bindings,
+    )
+    if raw_entity is not None:
+        _report_unmapped_entrance_tags(
+            raw_entity.get('tags', {}), entity_id, report
+        )
     return {
         'type': 'Feature',
         'geometry': entrance['geometry'],
@@ -743,7 +1094,13 @@ def _settlement_area_properties(
     return area_properties, is_area_only, owner_facts
 
 
-def normalize_places(places, raw_entities, owners, owner_resolutions=None):
+def normalize_places(
+    places,
+    raw_entities,
+    owners,
+    owner_resolutions=None,
+    address_street_bindings=None,
+):
     """Restore raw POI geometry and transfer same-object facts to owners."""
     report = _new_report()
     owner_resolutions = owner_resolutions or {}
@@ -759,6 +1116,7 @@ def normalize_places(places, raw_entities, owners, owner_resolutions=None):
             owner_ids,
             owner_resolutions,
             report,
+            address_street_bindings,
         )
         if transfer:
             target, facts = transfer
@@ -786,7 +1144,13 @@ def normalize_places(places, raw_entities, owners, owner_resolutions=None):
 
 
 def _normalize_place_feature(
-    entity_id, place, raw_entities, owner_ids, owner_resolutions, report
+    entity_id,
+    place,
+    raw_entities,
+    owner_ids,
+    owner_resolutions,
+    report,
+    address_street_bindings,
 ):
     """Normalize one reviewed place as an independent fact or keyed transfer."""
     properties = place['properties']
@@ -813,7 +1177,13 @@ def _normalize_place_feature(
     identity = _identity_properties(
         properties, raw_entities, report, 'reviewed place'
     )
-    facts = _reviewed_place_facts(properties, raw_entity, entity_id, report)
+    facts = _reviewed_place_facts(
+        properties,
+        raw_entity,
+        entity_id,
+        report,
+        address_street_bindings,
+    )
     has_owner, transfer = _place_owner_transfer(
         entity_id, raw_entity, facts, owner_ids, owner_resolutions, report
     )
@@ -834,10 +1204,18 @@ def _normalize_place_feature(
     return candidate, None
 
 
-def _reviewed_place_facts(properties, raw_entity, entity_id, report):
+def _reviewed_place_facts(
+    properties, raw_entity, entity_id, report, address_street_bindings
+):
     if raw_entity is None:
         return _non_osm_place_facts(properties, entity_id, report)
-    return _place_facts(properties, raw_entity, entity_id, report)
+    return _place_facts(
+        properties,
+        raw_entity,
+        entity_id,
+        report,
+        address_street_bindings,
+    )
 
 
 def _report_unmapped_place_tags(tags, entity_id, owner_target, report):
@@ -1014,13 +1392,6 @@ def _independent_place(place, raw_entity, facts, identity, entity_id, report):
         report,
         'pinned POI geometry' if raw_entity else 'reviewed non-OSM place',
     )
-    if not facts.get('name'):
-        _record_conflict(
-            report,
-            'classification',
-            entity_id,
-            'independent POI has no sourced name',
-        )
     has_supported_role = any(facts.get(key) for key in OSM_ROLE_FIELDS)
     if not has_supported_role:
         _record_conflict(
@@ -1036,18 +1407,126 @@ def _independent_place(place, raw_entity, facts, identity, entity_id, report):
     }
 
 
-def normalize_reviewed_entities(sources, raw_entities):
+def _source_owner_ids(sources):
+    owner_ids = set()
+    for document in sources.values():
+        if not isinstance(document, dict):
+            continue
+        for feature_value in document.get('features', []):
+            entity_id = feature_value.get('properties', {}).get('entityId')
+            if isinstance(entity_id, str):
+                owner_ids.add(entity_id)
+    return owner_ids
+
+
+def _new_address_source_place_features(
+    associations, existing_owner_ids, raw_entities
+):
+    place_features = []
+    for entity_id in sorted(associations):
+        if entity_id in existing_owner_ids:
+            continue
+        raw_entity = raw_entities.get(entity_id)
+        if raw_entity is None:
+            continue
+        tags = raw_entity.get('tags', {})
+        if not any(tags.get(key) for key in OSM_ROLE_FIELDS):
+            continue
+        place_features.append({
+            'type': 'Feature',
+            'geometry': raw_entity.get('geometry'),
+            'properties': {
+                'entityId': entity_id,
+                'entityVersion': raw_entity.get('entityVersion'),
+                'kind': 'place',
+            },
+        })
+    return place_features
+
+
+def _validate_address_street_bindings(bindings, raw_entities, report):
+    if bindings is None:
+        return
+    if not isinstance(bindings, dict):
+        _record_conflict(
+            report,
+            'identity',
+            '',
+            'caller-reviewed address street bindings must be a mapping',
+        )
+        return
+    for entity_id, street_entity_id in sorted(
+        bindings.items(), key=lambda item: str(item[0])
+    ):
+        if not isinstance(entity_id, str) or not OSM_ID_PATTERN.fullmatch(
+            entity_id
+        ):
+            _record_conflict(
+                report,
+                'identity',
+                str(entity_id),
+                'street binding source has an invalid OSM identity',
+            )
+            continue
+        raw_entity = raw_entities.get(entity_id)
+        raw_tags = raw_entity.get('tags', {}) if raw_entity else {}
+        tags = raw_tags if isinstance(raw_tags, dict) else {}
+        if not tags.get('addr:street'):
+            _record_conflict(
+                report,
+                'identity',
+                entity_id,
+                'street binding has no matching raw addr:street source',
+            )
+        if not isinstance(street_entity_id, str) or not OSM_ID_PATTERN.fullmatch(
+            street_entity_id
+        ):
+            _record_conflict(
+                report,
+                'identity',
+                str(entity_id),
+                'street binding target has an invalid OSM identity',
+                {'streetEntityId': street_entity_id},
+            )
+
+
+def normalize_reviewed_entities(
+    sources, raw_entities, address_street_bindings=None
+):
     """Build three owner documents from fixed reviewed-source inventories."""
     preflight_report = _new_report()
+    address_source_associations = _building_address_associations(
+        sources['buildings.geojson'],
+        sources['building-labels.geojson'],
+        raw_entities,
+        preflight_report,
+    )
+    existing_owner_ids = _source_owner_ids(sources)
+    _validate_address_street_bindings(
+        address_street_bindings, raw_entities, preflight_report
+    )
     place_owners = _legacy_place_owners(sources, preflight_report)
     owner_resolutions, excluded_green_ids = _resolve_building_green_owners(
         place_owners, raw_entities, preflight_report
     )
+    additional_place_features = _new_address_source_place_features(
+        address_source_associations,
+        existing_owner_ids,
+        raw_entities,
+    )
+    places_source = {
+        **sources['places.geojson'],
+        'features': [
+            *sources['places.geojson'].get('features', []),
+            *additional_place_features,
+        ],
+    }
     places, transfers, places_report = normalize_places(
-        sources['places.geojson'],
+        places_source,
         raw_entities,
         place_owners,
         owner_resolutions,
+        address_street_bindings,
     )
     buildings, buildings_report = normalize_buildings(
         sources['buildings.geojson'],
@@ -1055,6 +1534,9 @@ def normalize_reviewed_entities(sources, raw_entities):
         sources['building-entrances.geojson'],
         raw_entities,
         transfers.get('buildings.geojson'),
+        address_source_associations=address_source_associations,
+        existing_owner_ids=existing_owner_ids,
+        address_street_bindings=address_street_bindings,
     )
     settlements, settlements_report = normalize_settlements(
         sources['settlements.geojson'],
@@ -1103,6 +1585,34 @@ def _build_normalization_report(
     report['deduplicatedSourceFacts'] = (
         buildings_report['deduplicatedSourceFacts']
     )
+    report['retiredAddressAggregates'] = (
+        buildings_report['retiredAddressAggregates']
+    )
+    if report['retiredAddressAggregates']:
+        label_counts = report['retiredFieldCounts'].setdefault(
+            'building-labels.geojson', {}
+        )
+        label_counts['addr:housenumber'] = len(
+            report['retiredAddressAggregates']
+        )
+    report['addressBuildingAssociationAnnotations'] = (
+        buildings_report['addressBuildingAssociationAnnotations']
+    )
+    report['unresolvedAddressStreetNames'] = (
+        buildings_report['unresolvedAddressStreetNames']
+        + places_report['unresolvedAddressStreetNames']
+    )
+    report['adoptionBlockers'] = [
+        {
+            'code': 'unresolved_address_street',
+            **unresolved_street,
+        }
+        for unresolved_street in report['unresolvedAddressStreetNames']
+    ]
+    report['addressStreetBindingAnnotations'] = (
+        buildings_report['addressStreetBindingAnnotations']
+        + places_report['addressStreetBindingAnnotations']
+    )
     report['settlementAreaFactTransfers'] = (
         settlements_report['areaFactTransfers']
     )
@@ -1142,6 +1652,14 @@ def _normalization_summary(
     return {
         'buildings': {
             'owners': buildings_report['buildingCount'],
+            'addressPoints': buildings_report['addressPointCount'],
+            'retiredAddressAggregates': len(
+                buildings_report['retiredAddressAggregates']
+            ),
+            'unresolvedAddressStreetNames': (
+                len(buildings_report['unresolvedAddressStreetNames'])
+                + len(places_report['unresolvedAddressStreetNames'])
+            ),
             'labels': buildings_report['labelPlacementCount'],
             'entrances': buildings_report['entranceCount'],
             'reviewedEntranceAssociations': (
@@ -1276,6 +1794,10 @@ def _new_report():
         'conflicts': [],
         'unmappedSourceFacts': [],
         'deduplicatedSourceFacts': [],
+        'retiredAddressAggregates': [],
+        'addressBuildingAssociationAnnotations': [],
+        'unresolvedAddressStreetNames': [],
+        'addressStreetBindingAnnotations': [],
         'retiredFieldCounts': {},
         'roadNodeFactTransfers': [],
         'resolvedOwnerCollisions': [],
@@ -1470,6 +1992,151 @@ def _merge_fact(properties, key, value, entity_id, report, source_name):
     properties[key] = value
 
 
+def _merge_raw_address_facts(
+    output_properties,
+    source_properties,
+    raw_entity,
+    entity_id,
+    source_file,
+    owner_kind,
+    report,
+    address_street_bindings,
+):
+    tags = raw_entity.get('tags', {}) if raw_entity else {}
+    for field in ADDRESS_FACT_TAGS:
+        raw_value = tags.get(field)
+        source_value = source_properties.get(field)
+        if source_value and not raw_value and OSM_ID_PATTERN.fullmatch(entity_id):
+            _record_conflict(
+                report,
+                'fact',
+                entity_id,
+                f'reviewed {field!r} is absent from pinned PBF tags',
+                {
+                    'field': field,
+                    'reviewedValue': source_value,
+                },
+            )
+        elif raw_value and source_value and raw_value != source_value:
+            _record_conflict(
+                report,
+                'fact',
+                entity_id,
+                f'pinned PBF and reviewed {field!r} values differ',
+                {
+                    'field': field,
+                    'pinnedPbfValue': raw_value,
+                    'reviewedValue': source_value,
+                },
+            )
+        if raw_value:
+            _merge_fact(
+                output_properties,
+                field,
+                raw_value,
+                entity_id,
+                report,
+                'pinned PBF address tag',
+            )
+
+    street_name = tags.get('addr:street')
+    if not street_name:
+        return
+    _record_unmapped(report, 'pinned-pbf', entity_id, 'addr:street', street_name)
+    street_entity_id = _street_entity_id_for_source(
+        entity_id, address_street_bindings, report
+    )
+    if street_entity_id:
+        _merge_fact(
+            output_properties,
+            'addr:streetEntityId',
+            street_entity_id,
+            entity_id,
+            report,
+            'caller-reviewed address street binding',
+        )
+    else:
+        _record_unresolved_address_street(
+            report, entity_id, street_name, source_file, owner_kind
+        )
+
+
+def _street_entity_id_for_source(entity_id, bindings, report):
+    if not isinstance(bindings, dict):
+        return None
+    street_entity_id = bindings.get(entity_id)
+    if street_entity_id is None:
+        return None
+    if not isinstance(street_entity_id, str) or not OSM_ID_PATTERN.fullmatch(
+        street_entity_id
+    ):
+        _record_conflict(
+            report,
+            'identity',
+            entity_id,
+            'caller-reviewed street binding has an invalid street entity ID',
+            {'streetEntityId': street_entity_id},
+        )
+        return None
+    annotation = {
+        'entityId': entity_id,
+        'streetEntityId': street_entity_id,
+        'evidence': 'caller-reviewed keyed ID mapping; no street-text join',
+    }
+    if annotation not in report['addressStreetBindingAnnotations']:
+        report['addressStreetBindingAnnotations'].append(annotation)
+    return street_entity_id
+
+
+def _record_unresolved_address_street(
+    report, entity_id, street_name, source_file, owner_kind
+):
+    unresolved = {
+        'entityId': entity_id,
+        'streetName': street_name,
+        'sourceFile': source_file,
+        'ownerKind': owner_kind,
+        'reason': 'no caller-reviewed addr:streetEntityId binding',
+    }
+    if unresolved not in report['unresolvedAddressStreetNames']:
+        report['unresolvedAddressStreetNames'].append(unresolved)
+
+
+def _add_address_street_link(
+    properties, entity_id, tags, address_street_bindings, report
+):
+    street_name = tags.get('addr:street')
+    if not street_name:
+        return
+    _record_unmapped(report, 'pinned-pbf', entity_id, 'addr:street', street_name)
+    street_entity_id = _street_entity_id_for_source(
+        entity_id, address_street_bindings, report
+    )
+    if street_entity_id:
+        properties['addr:streetEntityId'] = street_entity_id
+    else:
+        _record_unresolved_address_street(
+            report, entity_id, street_name, 'pinned-pbf', 'address'
+        )
+
+
+def _report_unmapped_address_tags(tags, entity_id, report):
+    mapped_tags = set(ADDRESS_FACT_TAGS) | {
+        'addr:street', 'source', 'created_by',
+    }
+    for key in sorted(set(tags) - mapped_tags):
+        _record_unmapped(report, 'pinned-pbf', entity_id, key, tags[key])
+
+
+def _report_unmapped_entrance_tags(tags, entity_id, report):
+    mapped_tags = set(ADDRESS_FACT_TAGS) | {
+        'addr:street', 'source', 'created_by', 'entrance', 'ref', 'level',
+        'door', 'nohousenumber', 'opens_onto', 'wheelchair',
+    }
+    for key in sorted(set(tags) - mapped_tags):
+        _record_unmapped(report, 'pinned-pbf', entity_id, key, tags[key])
+
+
 def _embedded_entrance_ids(labels, report):
     """Count nested legacy copies by typed ID without using their coordinates."""
     embedded_ids = set()
@@ -1519,13 +2186,28 @@ def _owner_index(owners):
     return owner_index
 
 
-def _place_facts(properties, raw_entity, entity_id, report):
+def _place_facts(
+    properties, raw_entity, entity_id, report, address_street_bindings=None
+):
     """Map genuine OSM role and supported business facts once."""
     tags = raw_entity.get('tags', {})
+    invalid_name_fields = _validate_place_name_tags(
+        tags, properties, entity_id, report
+    )
+    mapped_tags = {
+        key: value for key, value in tags.items()
+        if key not in invalid_name_fields
+    }
+    mapped_properties = {
+        key: value for key, value in properties.items()
+        if key not in invalid_name_fields
+    }
     facts = {
         key: tags[key] for key in OSM_ROLE_FIELDS if tags.get(key)
     }
-    facts.update(_mapped_place_fact_values(tags, properties, entity_id, report))
+    facts.update(_mapped_place_fact_values(
+        mapped_tags, mapped_properties, entity_id, report
+    ))
     if tags.get('addr:street'):
         _record_unmapped(
             report,
@@ -1534,6 +2216,19 @@ def _place_facts(properties, raw_entity, entity_id, report):
             'addr:street',
             tags['addr:street'],
         )
+        street_entity_id = _street_entity_id_for_source(
+            entity_id, address_street_bindings, report
+        )
+        if street_entity_id:
+            facts['addr:streetEntityId'] = street_entity_id
+        else:
+            _record_unresolved_address_street(
+                report,
+                entity_id,
+                tags['addr:street'],
+                'places.geojson',
+                'place',
+            )
     retired_fields = LEGACY_CACHE_FIELDS | {'buildingEntityId', 'source'}
     for key in retired_fields:
         if key in properties:
@@ -1553,6 +2248,37 @@ def _place_facts(properties, raw_entity, entity_id, report):
             continue
         _record_unmapped(report, 'places.geojson', entity_id, key, value)
     return facts
+
+
+def _validate_place_name_tags(tags, properties, entity_id, report):
+    invalid_fields = set()
+    for field in ('name', 'name:en', 'name:sr-Latn'):
+        tag_value = tags.get(field)
+        property_value = properties.get(field)
+        has_invalid_value = (
+            field in tags
+            and (not isinstance(tag_value, str) or not tag_value.strip())
+        ) or (
+            field in properties
+            and (
+                not isinstance(property_value, str)
+                or not property_value.strip()
+            )
+        )
+        if has_invalid_value:
+            _record_conflict(
+                report,
+                'fact',
+                entity_id,
+                f'{field!r} must be a nonblank string when supplied',
+                {
+                    'field': field,
+                    'pinnedPbfValue': tag_value,
+                    'reviewedValue': property_value,
+                },
+            )
+            invalid_fields.add(field)
+    return invalid_fields
 
 
 def _mapped_place_fact_values(tags, properties, entity_id, report):
@@ -1609,9 +2335,16 @@ def _mapped_place_fact_values(tags, properties, entity_id, report):
 
 def _non_osm_place_facts(properties, entity_id, report):
     """Keep reviewed non-OSM facts without inventing upstream lineage."""
+    invalid_name_fields = _validate_place_name_tags(
+        {}, properties, entity_id, report
+    )
+    supported_fields = PLACE_FACT_FIELDS | frozenset(OSM_ROLE_FIELDS)
     facts = {}
     for key, value in properties.items():
-        if key in PLACE_FACT_FIELDS or key in OSM_ROLE_FIELDS:
+        if (
+            key in supported_fields
+            and key not in invalid_name_fields
+        ):
             facts[key] = value
         elif key in (
             'entityId', 'entityVersion', 'entityPart', 'kind',
@@ -1891,6 +2624,14 @@ def _pbf_inventory(sources):
                 feature_value['properties']['entityId']
             )
         }
+    inventory['buildingAddressSources'] = set(
+        _building_address_associations(
+            sources['buildings.geojson'],
+            sources['building-labels.geojson'],
+            {},
+            _new_report(),
+        )
+    )
     return inventory
 
 
@@ -2031,6 +2772,7 @@ def _load_inventory_sources(args):
         if isinstance(feature_value.get('properties', {}).get('entityId'), str)
     }
     geometry_ids = inventory['places'] - owner_ids
+    geometry_ids.update(inventory['buildingAddressSources'])
     geometry_ids.update(
         set(ROAD_NODE_ENTRANCE_PARENTS) & inventory['buildings']
     )

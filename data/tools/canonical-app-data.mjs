@@ -41,7 +41,8 @@ const FACT_FIELDS_BY_FILE = Object.freeze({
   'bridges.geojson': ['name', 'name:en'],
   'railways.geojson': ['name', 'ref', 'gauge'],
   'places.geojson': [
-    'name', 'name:en', 'name:sr-Latn', 'addr:housenumber',
+    'name', 'name:en', 'name:sr-Latn', 'addr:housenumber', 'addr:city', 'addr:postcode',
+    'addr:flats', 'addr:floor',
     ...CANONICAL_POI_ROLE_FIELDS, ...DISPLAY_HINT_FIELDS, ...CONTACT_FIELDS
   ],
   'transport-stops.geojson': ['name', 'name:en']
