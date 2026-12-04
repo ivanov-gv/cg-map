@@ -18,6 +18,75 @@ import {
   stagedSourcePath
 } from './pending-bundle-fixtures.mjs';
 
+/** Shared test village settlement used by multiple tests. */
+const testVillage = {
+  type: 'Feature',
+  geometry: {type: 'Point', coordinates: [19.26, 42.44]},
+  properties: {
+    entityId: 'node/123',
+    entityVersion: `sha256:${sha256('settlement-123')}`,
+    sourceMemberships: [],
+    kind: 'settlement',
+    name: 'Test Village',
+    place: 'village'
+  }
+};
+
+/** Builds a settlement FeatureCollection. */
+function buildSettlement(feature) {
+  return {type: 'FeatureCollection', entitySchemaVersion: 2, features: [feature]};
+}
+
+/** Builds a building FeatureCollection. */
+function buildBuilding(feature) {
+  return {type: 'FeatureCollection', entitySchemaVersion: 2, features: [feature]};
+}
+
+/** Creates a street feature with given id and name. */
+function makeStreet(entityId, name, settlementEntityId) {
+  return {
+    type: 'Feature',
+    geometry: null,
+    properties: {
+      entityId,
+      entityVersion: `sha256:${sha256(entityId)}`,
+      sourceMemberships: [],
+      kind: 'street',
+      name,
+      ...(settlementEntityId ? {settlementEntityId} : {})
+    }
+  };
+}
+
+/** Creates a building feature bound to a street entity. */
+function makeBuilding(entityId, streetEntityId) {
+  return {
+    type: 'Feature',
+    geometry: {
+      type: 'Polygon',
+      coordinates: [[
+        [19.261, 42.441],
+        [19.262, 42.441],
+        [19.262, 42.442],
+        [19.261, 42.442],
+        [19.261, 42.441]
+      ]]
+    },
+    properties: {
+      entityId,
+      entityVersion: `sha256:${sha256(entityId)}`,
+      sourceMemberships: [],
+      kind: 'building',
+      building: 'house',
+      'addr:streetEntityId': streetEntityId
+    }
+  };
+}
+
+/**
+ * Builds a complete v6 pending source set with the given roads.
+ * Includes minimal valid transit (1 stop, 1 line) so the 13-document bundle passes schema.
+ */
 function buildPendingSources(roads) {
   const sources = Object.fromEntries(
     canonicalFilenamesV6.map(filename => [filename, emptyCanonicalCollection()])
@@ -101,94 +170,11 @@ function buildPendingSources(roads) {
   return sources;
 }
 
-function buildSettlement(feature) {
-  return {
-    type: 'FeatureCollection',
-    entitySchemaVersion: 2,
-    features: [feature]
-  };
-}
-
-function buildBuilding(feature) {
-  return {
-    type: 'FeatureCollection',
-    entitySchemaVersion: 2,
-    features: [feature]
-  };
-}
-
-test('pending bundle with scoped street, unscoped street, address-only street and bound building validates', async testContext => {
-  const settlement = {
-    type: 'Feature',
-    geometry: {type: 'Point', coordinates: [19.26, 42.44]},
-    properties: {
-      entityId: 'node/123',
-      entityVersion: `sha256:${sha256('settlement-123')}`,
-      sourceMemberships: [],
-      kind: 'settlement',
-      name: 'Test Village',
-      place: 'village'
-    }
-  };
-
-  const scopedStreet = {
-    type: 'Feature',
-    geometry: null,
-    properties: {
-      entityId: 'local:550e8400-e29b-41d4-a716-446655440001',
-      entityVersion: `sha256:${sha256('scoped-street')}`,
-      sourceMemberships: [],
-      kind: 'street',
-      name: 'Main Street',
-      settlementEntityId: 'node/123'
-    }
-  };
-
-  const unscopedStreet = {
-    type: 'Feature',
-    geometry: null,
-    properties: {
-      entityId: 'local:550e8400-e29b-41d4-a716-446655440002',
-      entityVersion: `sha256:${sha256('unscoped-street')}`,
-      sourceMemberships: [],
-      kind: 'street',
-      name: 'Country Road'
-    }
-  };
-
-  const addressOnlyStreet = {
-    type: 'Feature',
-    geometry: null,
-    properties: {
-      entityId: 'local:550e8400-e29b-41d4-a716-446655440003',
-      entityVersion: `sha256:${sha256('address-only-street')}`,
-      sourceMemberships: [],
-      kind: 'street',
-      name: 'Address Only Street'
-    }
-  };
-
-  const building = {
-    type: 'Feature',
-    geometry: {
-      type: 'Polygon',
-      coordinates: [[
-        [19.261, 42.441],
-        [19.262, 42.441],
-        [19.262, 42.442],
-        [19.261, 42.442],
-        [19.261, 42.441]
-      ]]
-    },
-    properties: {
-      entityId: 'local:aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
-      entityVersion: `sha256:${sha256('building-fixture')}`,
-      sourceMemberships: [],
-      kind: 'building',
-      building: 'house',
-      'addr:streetEntityId': 'local:550e8400-e29b-41d4-a716-446655440003'
-    }
-  };
+test('pending bundle with scoped street, unscoped street, address-only street and bound building validates', testContext => {
+  const scopedStreet = makeStreet('local:550e8400-e29b-41d4-a716-446655440001', 'Main Street', 'node/123');
+  const unscopedStreet = makeStreet('local:550e8400-e29b-41d4-a716-446655440002', 'Country Road');
+  const addressOnlyStreet = makeStreet('local:550e8400-e29b-41d4-a716-446655440003', 'Address Only Street');
+  const building = makeBuilding('local:aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', addressOnlyStreet.properties.entityId);
 
   const roads = {
     type: 'FeatureCollection',
@@ -197,63 +183,27 @@ test('pending bundle with scoped street, unscoped street, address-only street an
   };
 
   const sources = buildPendingSources(roads);
-  sources['settlements.geojson'] = buildSettlement(settlement);
+  sources['settlements.geojson'] = buildSettlement(testVillage);
   sources['buildings.geojson'] = buildBuilding(building);
 
   const pendingRoot = createPendingBundle(testContext, sources);
   const sourcesDirectory = pendingSourcesDirectory(pendingRoot);
 
-  // This should not throw
   validatePendingBundle(sourcesDirectory, {contractsDirectory});
 });
 
-test('producer rejects duplicate scoped street name', async testContext => {
-  const settlement = {
-    type: 'Feature',
-    geometry: {type: 'Point', coordinates: [19.26, 42.44]},
-    properties: {
-      entityId: 'node/123',
-      entityVersion: `sha256:${sha256('settlement-123')}`,
-      sourceMemberships: [],
-      kind: 'settlement',
-      name: 'Test Village',
-      place: 'village'
-    }
-  };
-
+test('producer rejects duplicate scoped street name', testContext => {
   const streets = {
     type: 'FeatureCollection',
     entitySchemaVersion: 2,
     features: [
-      {
-        type: 'Feature',
-        geometry: null,
-        properties: {
-          entityId: 'local:550e8400-e29b-41d4-a716-446655440004',
-          entityVersion: `sha256:${sha256('street-1')}`,
-          sourceMemberships: [],
-          kind: 'street',
-          name: 'Main Street',
-          settlementEntityId: 'node/123'
-        }
-      },
-      {
-        type: 'Feature',
-        geometry: null,
-        properties: {
-          entityId: 'local:550e8400-e29b-41d4-a716-446655440005',
-          entityVersion: `sha256:${sha256('street-2')}`,
-          sourceMemberships: [],
-          kind: 'street',
-          name: 'Main Street',
-          settlementEntityId: 'node/123'
-        }
-      }
+      makeStreet('local:550e8400-e29b-41d4-a716-446655440004', 'Main Street', 'node/123'),
+      makeStreet('local:550e8400-e29b-41d4-a716-446655440005', 'Main Street', 'node/123')
     ]
   };
 
   const sources = buildPendingSources(streets);
-  sources['settlements.geojson'] = buildSettlement(settlement);
+  sources['settlements.geojson'] = buildSettlement(testVillage);
 
   const pendingRoot = createPendingBundle(testContext, sources);
   const sourcesDirectory = pendingSourcesDirectory(pendingRoot);
@@ -268,37 +218,16 @@ test('producer rejects duplicate scoped street name', async testContext => {
     }
   );
 
-  // Source bytes unchanged after rejection
   assert.deepEqual(snapshotSourceBytes(pendingRoot), bytesBefore);
 });
 
-test('producer rejects duplicate unscoped street name', async testContext => {
+test('producer rejects duplicate unscoped street name', testContext => {
   const streets = {
     type: 'FeatureCollection',
     entitySchemaVersion: 2,
     features: [
-      {
-        type: 'Feature',
-        geometry: null,
-        properties: {
-          entityId: 'local:550e8400-e29b-41d4-a716-446655440006',
-          entityVersion: `sha256:${sha256('street-3')}`,
-          sourceMemberships: [],
-          kind: 'street',
-          name: 'Country Road'
-        }
-      },
-      {
-        type: 'Feature',
-        geometry: null,
-        properties: {
-          entityId: 'local:550e8400-e29b-41d4-a716-446655440007',
-          entityVersion: `sha256:${sha256('street-4')}`,
-          sourceMemberships: [],
-          kind: 'street',
-          name: 'Country Road'
-        }
-      }
+      makeStreet('local:550e8400-e29b-41d4-a716-446655440006', 'Country Road'),
+      makeStreet('local:550e8400-e29b-41d4-a716-446655440007', 'Country Road')
     ]
   };
 
@@ -319,22 +248,12 @@ test('producer rejects duplicate unscoped street name', async testContext => {
   assert.deepEqual(snapshotSourceBytes(pendingRoot), bytesBefore);
 });
 
-test('producer rejects blank street name', async testContext => {
+test('producer rejects blank street name', testContext => {
   const streets = {
     type: 'FeatureCollection',
     entitySchemaVersion: 2,
     features: [
-      {
-        type: 'Feature',
-        geometry: null,
-        properties: {
-          entityId: 'local:550e8400-e29b-41d4-a716-446655440008',
-          entityVersion: `sha256:${sha256('street-5')}`,
-          sourceMemberships: [],
-          kind: 'street',
-          name: ''
-        }
-      }
+      makeStreet('local:550e8400-e29b-41d4-a716-446655440008', '')
     ]
   };
 
@@ -354,7 +273,7 @@ test('producer rejects blank street name', async testContext => {
   assert.deepEqual(snapshotSourceBytes(pendingRoot), bytesBefore);
 });
 
-test('producer rejects street settlementEntityId naming a settlement-area', async testContext => {
+test('producer rejects street settlementEntityId naming a settlement-area', testContext => {
   const settlementPoint = {
     type: 'Feature',
     geometry: {type: 'Point', coordinates: [19.265, 42.445]},
@@ -393,18 +312,7 @@ test('producer rejects street settlementEntityId naming a settlement-area', asyn
     type: 'FeatureCollection',
     entitySchemaVersion: 2,
     features: [
-      {
-        type: 'Feature',
-        geometry: null,
-        properties: {
-          entityId: 'local:550e8400-e29b-41d4-a716-446655440009',
-          entityVersion: `sha256:${sha256('street-6')}`,
-          sourceMemberships: [],
-          kind: 'street',
-          name: 'Main Street',
-          settlementEntityId: 'relation/715'
-        }
-      }
+      makeStreet('local:550e8400-e29b-41d4-a716-446655440009', 'Main Street', 'relation/715')
     ]
   };
 
@@ -430,7 +338,7 @@ test('producer rejects street settlementEntityId naming a settlement-area', asyn
   assert.deepEqual(snapshotSourceBytes(pendingRoot), bytesBefore);
 });
 
-test('producer rejects settlementEntityId on a non-street road', async testContext => {
+test('producer rejects settlementEntityId on a non-street road', testContext => {
   const streets = {
     type: 'FeatureCollection',
     entitySchemaVersion: 2,
@@ -449,31 +357,18 @@ test('producer rejects settlementEntityId on a non-street road', async testConte
     ]
   };
 
-  const settlement = {
-    type: 'Feature',
-    geometry: {type: 'Point', coordinates: [19.26, 42.44]},
-    properties: {
-      entityId: 'node/123',
-      entityVersion: `sha256:${sha256('settlement-123')}`,
-      sourceMemberships: [],
-      kind: 'settlement',
-      name: 'Test Village',
-      place: 'village'
-    }
-  };
-
   const sources = buildPendingSources(streets);
-  sources['settlements.geojson'] = buildSettlement(settlement);
+  sources['settlements.geojson'] = buildSettlement(testVillage);
 
   const pendingRoot = createPendingBundle(testContext, sources);
   const sourcesDirectory = pendingSourcesDirectory(pendingRoot);
   const bytesBefore = snapshotSourceBytes(pendingRoot);
 
-  // Schema validation rejects this before producer check: settlementEntityId requires kind=street
+  // Schema validation rejects this: settlementEntityId requires kind=street (const in schema).
   assert.throws(
     () => validatePendingBundle(sourcesDirectory, {contractsDirectory}),
     error => {
-      assert.match(error.message, /canonical bundle v6: \/roads\.geojson\/features\/0\/properties\/kind must be equal to constant/);
+      assert.match(error.message, /^canonical bundle v6: \/roads\.geojson\/features\/0\/properties\/kind must be equal to constant$/);
       return true;
     }
   );
@@ -482,77 +377,11 @@ test('producer rejects settlementEntityId on a non-street road', async testConte
 });
 
 test('local edit on bound building and replay keeps addr:streetEntityId and address-only street', async testContext => {
-  const settlement = {
-    type: 'Feature',
-    geometry: {type: 'Point', coordinates: [19.26, 42.44]},
-    properties: {
-      entityId: 'node/123',
-      entityVersion: `sha256:${sha256('settlement-123')}`,
-      sourceMemberships: [],
-      kind: 'settlement',
-      name: 'Test Village',
-      place: 'village'
-    }
-  };
-
-  const scopedStreet = {
-    type: 'Feature',
-    geometry: null,
-    properties: {
-      entityId: 'local:550e8400-e29b-41d4-a716-446655440011',
-      entityVersion: `sha256:${sha256('scoped-street-2')}`,
-      sourceMemberships: [],
-      kind: 'street',
-      name: 'Main Street',
-      settlementEntityId: 'node/123'
-    }
-  };
-
-  const unscopedStreet = {
-    type: 'Feature',
-    geometry: null,
-    properties: {
-      entityId: 'local:550e8400-e29b-41d4-a716-446655440012',
-      entityVersion: `sha256:${sha256('unscoped-street-2')}`,
-      sourceMemberships: [],
-      kind: 'street',
-      name: 'Country Road'
-    }
-  };
-
-  const addressOnlyStreet = {
-    type: 'Feature',
-    geometry: null,
-    properties: {
-      entityId: 'local:550e8400-e29b-41d4-a716-446655440013',
-      entityVersion: `sha256:${sha256('address-only-street-2')}`,
-      sourceMemberships: [],
-      kind: 'street',
-      name: 'Address Only Street'
-    }
-  };
-
-  const building = {
-    type: 'Feature',
-    geometry: {
-      type: 'Polygon',
-      coordinates: [[
-        [19.261, 42.441],
-        [19.262, 42.441],
-        [19.262, 42.442],
-        [19.261, 42.442],
-        [19.261, 42.441]
-      ]]
-    },
-    properties: {
-      entityId: 'local:bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
-      entityVersion: `sha256:${sha256('building-fixture-2')}`,
-      sourceMemberships: [],
-      kind: 'building',
-      building: 'house',
-      'addr:streetEntityId': 'local:550e8400-e29b-41d4-a716-446655440013'
-    }
-  };
+  // Build the same valid bundle as test 1
+  const scopedStreet = makeStreet('local:550e8400-e29b-41d4-a716-446655440011', 'Main Street', 'node/123');
+  const unscopedStreet = makeStreet('local:550e8400-e29b-41d4-a716-446655440012', 'Country Road');
+  const addressOnlyStreet = makeStreet('local:550e8400-e29b-41d4-a716-446655440013', 'Address Only Street');
+  const building = makeBuilding('local:bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', addressOnlyStreet.properties.entityId);
 
   const roads = {
     type: 'FeatureCollection',
@@ -561,7 +390,7 @@ test('local edit on bound building and replay keeps addr:streetEntityId and addr
   };
 
   const sources = buildPendingSources(roads);
-  sources['settlements.geojson'] = buildSettlement(settlement);
+  sources['settlements.geojson'] = buildSettlement(testVillage);
   sources['buildings.geojson'] = buildBuilding(building);
 
   const pendingRoot = createPendingBundle(testContext, sources);
@@ -589,22 +418,26 @@ test('local edit on bound building and replay keeps addr:streetEntityId and addr
   assert.equal(editResult.report.conflicts.length, 0);
   assert.equal(editResult.report.applied.length, 1);
 
-  // Verify the edit was applied
+  // Verify the edit was applied and building has no addr:street (name only on street record)
   const buildingAfterEdit = readPendingSource(pendingRoot, 'buildings.geojson').features[0];
   assert.equal(buildingAfterEdit.properties['building:levels'], '2');
   assert.equal(buildingAfterEdit.properties['addr:streetEntityId'], addressOnlyStreet.properties.entityId);
+  assert.ok(!('addr:street' in buildingAfterEdit.properties), 'building must not carry addr:street copy');
 
-  // Refresh upstream: change the scoped street name, remove the unscoped street
-  const refreshedScopedStreet = {
-    ...scopedStreet,
-    properties: {...scopedStreet.properties, name: 'Renamed Main Street'}
-  };
+  // Refresh upstream: upstream building has NO local edit (no building:levels) but KEEPS addr:streetEntityId.
+  // Upstream roads: scoped street renamed, unscoped street removed, address-only street kept.
+  const upstreamBuilding = {...buildingBefore, properties: {...buildingBefore.properties}};
+  fs.writeFileSync(
+    stagedSourcePath(pendingRoot, 'buildings.geojson'),
+    JSON.stringify(buildBuilding(upstreamBuilding), null, 2) + '\n'
+  );
+
+  const refreshedScopedStreet = {...scopedStreet, properties: {...scopedStreet.properties, name: 'Renamed Main Street'}};
   const refreshedRoads = {
     type: 'FeatureCollection',
     entitySchemaVersion: 2,
     features: [refreshedScopedStreet, addressOnlyStreet]
   };
-
   fs.writeFileSync(
     stagedSourcePath(pendingRoot, 'roads.geojson'),
     JSON.stringify(refreshedRoads, null, 2) + '\n'
@@ -613,27 +446,31 @@ test('local edit on bound building and replay keeps addr:streetEntityId and addr
   // Replay corrections
   const replayResult = replayPendingCorrections(sourcesDirectory, {contractsDirectory});
 
-  // Verify replay succeeded
+  // Replay should apply 1 operation: restore the local building:levels edit
   assert.equal(replayResult.report.conflicts.length, 0);
+  assert.equal(replayResult.report.applied.length, 1);
+  assert.equal(replayResult.report.applied[0].entityId, building.properties.entityId);
+  assert.deepEqual(replayResult.report.applied[0].facts, ['building:levels']);
 
   // Verify the building still has addr:streetEntityId pointing to the address-only street
   const buildingAfterReplay = readPendingSource(pendingRoot, 'buildings.geojson').features[0];
   assert.equal(buildingAfterReplay.properties['addr:streetEntityId'], addressOnlyStreet.properties.entityId);
   assert.equal(buildingAfterReplay.properties['building:levels'], '2');
+  assert.ok(!('addr:street' in buildingAfterReplay.properties), 'building must not carry addr:street copy after replay');
 
   // Verify the address-only street still exists with its name only on the street record
   const roadsAfterReplay = readPendingSource(pendingRoot, 'roads.geojson');
-  const addressStreetAfterReplay = roadsAfterReplay.features.find(f => f.properties.entityId === addressOnlyStreet.properties.entityId);
+  const addressStreetAfterReplay = roadsAfterReplay.features.find(feature => feature.properties.entityId === addressOnlyStreet.properties.entityId);
   assert.ok(addressStreetAfterReplay, 'address-only street should be preserved');
   assert.equal(addressStreetAfterReplay.properties.name, 'Address Only Street');
 
   // Verify the scoped street was updated with upstream name
-  const scopedStreetAfterReplay = roadsAfterReplay.features.find(f => f.properties.entityId === scopedStreet.properties.entityId);
+  const scopedStreetAfterReplay = roadsAfterReplay.features.find(feature => feature.properties.entityId === scopedStreet.properties.entityId);
   assert.ok(scopedStreetAfterReplay, 'scoped street should be preserved');
   assert.equal(scopedStreetAfterReplay.properties.name, 'Renamed Main Street');
 
   // Verify the unscoped street was removed (upstream deletion, no local edit to preserve it)
-  const unscopedStreetAfterReplay = roadsAfterReplay.features.find(f => f.properties.entityId === unscopedStreet.properties.entityId);
+  const unscopedStreetAfterReplay = roadsAfterReplay.features.find(feature => feature.properties.entityId === unscopedStreet.properties.entityId);
   assert.ok(!unscopedStreetAfterReplay, 'unscoped street should be removed by upstream');
 
   // Validate the final bundle
