@@ -11,6 +11,12 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from data.tools.build_transit_routes import DEFAULT_PBF
+from data.tools.osm_extract import (
+    canonical_import,
+    canonical_stage,
+    remaining_domains,
+)
 from data.tools.osm_extract.address_bindings import (
     _road_streets_by_scoped_name,
     _settlement_scope_for_address,
@@ -25,7 +31,7 @@ from data.tools.osm_extract.canonical_stage import (
     run_stage,
     stage_full_candidate,
 )
-from data.tools.osm_extract import canonical_stage
+from data.tools.osm_extract.canonical_pbf import SOURCE_COLLECTIONS
 from data.tools.osm_extract.canonical_roads import build_settlement_scope_index
 
 
@@ -35,6 +41,20 @@ def minimal_collection(features=None):
         'entitySchemaVersion': 2,
         'features': features or [],
     }
+
+
+def load_stage_cli():
+    cli_path = (
+        Path(__file__).resolve().parents[1]
+        / 'tools'
+        / 'stage-canonical-candidate.py'
+    )
+    specification = importlib.util.spec_from_file_location(
+        'stage_canonical_candidate', cli_path
+    )
+    cli = importlib.util.module_from_spec(specification)
+    specification.loader.exec_module(cli)
+    return cli, cli_path
 
 
 def street_feature(
@@ -275,6 +295,148 @@ def candidate_document_groups(documents):
 
 
 class CanonicalStageTest(unittest.TestCase):
+    def test_prior_transit_document_file_is_hashed(self):
+        prior_document = {
+            'version': 2,
+            'lines': [],
+            'directions': [],
+            'variants': [],
+            'timingProfiles': [],
+        }
+        prior_bytes = json.dumps(prior_document).encode('utf-8')
+
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            prior_path = Path(temporary_directory) / 'transit-routes.json'
+            prior_path.write_bytes(prior_bytes)
+            loaded_document, provenance = (
+                canonical_stage._load_prior_transit_document(prior_path)
+            )
+
+        self.assertEqual(loaded_document, prior_document)
+        self.assertEqual(provenance['source'], 'prior_transit_document')
+        self.assertEqual(
+            provenance['sha256'],
+            hashlib.sha256(prior_bytes).hexdigest(),
+        )
+
+    def test_missing_remaining_stage_normalizes_explicit_sources_and_pinned_pbf(self):
+        prior_transit_document = {
+            'version': 2,
+            'lines': [],
+            'directions': [],
+            'variants': [],
+            'timingProfiles': [],
+        }
+        remaining_documents = {
+            name: minimal_collection()
+            for name in canonical_stage.REMAINING_DOCUMENTS
+            if name.endswith('.geojson')
+        }
+        remaining_documents['transit-routes.json'] = prior_transit_document
+        producer_report = {
+            'complete': True,
+            'unresolved': {},
+            'missingDocuments': [],
+        }
+        result = {
+            'documents': remaining_documents,
+            'report': producer_report,
+        }
+        sources_directory = Path('/reviewed/data/sources')
+        source_filenames = {
+            'contours': 'contours.geojson',
+            'summits': 'summits.geojson',
+            'canyonRims': 'canyon-rims.geojson',
+            'bridges': 'bridges.geojson',
+            'railways': 'railways.geojson',
+            'transportStops': 'transport-stops.geojson',
+            'transitRoutes': 'transit-routes.json',
+            'transitNetwork': 'transit-network.json',
+        }
+        expected_source_paths = {
+            name: sources_directory / filename
+            for name, filename in source_filenames.items()
+        }
+        expected_provenance_paths = {
+            name: sources_directory / f'{filename}.provenance.json'
+            for name, filename in (
+                ('transportStops', 'transport-stops'),
+                ('transitRoutes', 'transit-routes'),
+                ('transitNetwork', 'transit-network'),
+            )
+        }
+
+        with mock.patch.object(
+            remaining_domains,
+            'load_sources_and_normalize',
+            return_value=result,
+        ) as normalize_sources:
+            (
+                documents,
+                report,
+                input_hashes,
+                prior_transit_report,
+            ) = canonical_stage.load_remaining_documents(
+                staged_remaining_directory=None,
+                pbf_path='/pinned/montenegro.osm.pbf',
+                expected_sha256=canonical_stage.PINNED_PBF_SHA256,
+                reviewed_sources_directory=sources_directory,
+                prior_transit_document=prior_transit_document,
+            )
+
+        self.assertEqual(documents, remaining_documents)
+        self.assertEqual(report, producer_report)
+        self.assertEqual(input_hashes, {})
+        self.assertEqual(prior_transit_report, {'source': 'provided_document'})
+        normalization_call = normalize_sources.call_args
+        self.assertEqual(normalization_call.args[0], expected_source_paths)
+        self.assertEqual(
+            normalization_call.kwargs['pbf_path'],
+            '/pinned/montenegro.osm.pbf',
+        )
+        self.assertEqual(
+            normalization_call.kwargs['expected_pbf_sha256'],
+            canonical_stage.PINNED_PBF_SHA256,
+        )
+        self.assertEqual(
+            normalization_call.kwargs['expected_pbf_replication_timestamp'],
+            remaining_domains.PINNED_OSM_TIMESTAMP,
+        )
+        self.assertEqual(
+            normalization_call.kwargs['provenance_paths'],
+            expected_provenance_paths,
+        )
+        self.assertIs(
+            normalization_call.kwargs['prior_transit_document'],
+            prior_transit_document,
+        )
+
+    def test_missing_remaining_stage_is_recorded_as_a_pbf_reader(self):
+        pbf_path = Path('/pinned/montenegro.osm.pbf')
+        expected_sha256 = canonical_stage.PINNED_PBF_SHA256
+
+        with mock.patch.object(
+            canonical_stage,
+            '_pbf_input_report',
+            return_value={'verified': True, 'readBy': ['remaining']},
+        ) as pbf_input_report:
+            report = canonical_stage._verify_stage_pbf_input(
+                pbf_path=pbf_path,
+                expected_sha256=expected_sha256,
+                staged_surface_directory='staged-surfaces',
+                staged_roads_directory='staged-roads',
+                staged_entity_directory='staged-entities',
+                staged_remaining_directory=None,
+                reviewed_restriction_ids=[],
+            )
+
+        self.assertEqual(report['readBy'], ['remaining'])
+        pbf_input_report.assert_called_once_with(
+            pbf_path,
+            expected_sha256,
+            ['remaining'],
+        )
+
     def test_apply_address_bindings_requires_entity_report(self):
         with self.assertRaisesRegex(TypeError, 'entity_report'):
             apply_address_bindings({}, {}, {})
@@ -1133,6 +1295,12 @@ class CanonicalStageTest(unittest.TestCase):
                 self.assertEqual(report['blockers'], [])
                 self.assertTrue(output_directory.is_dir())
                 self.assertEqual(len(written_files), len(CANONICAL_FILE_NAMES) + 1)
+                saved_report = json.loads((output_directory / 'stage-report.json').read_text())
+                expected_hashes = {
+                    filename: hashlib.sha256((output_directory / filename).read_bytes()).hexdigest()
+                    for filename in CANONICAL_FILE_NAMES
+                }
+                self.assertEqual(saved_report['documentHashes'], expected_hashes)
 
     def test_valid_explicit_binding_resolves_only_its_stale_producer_blocker(self):
         documents = empty_candidate_documents()
@@ -1297,12 +1465,12 @@ class CanonicalStageTest(unittest.TestCase):
 
             with (
                 mock.patch.object(
-                    canonical_stage,
+                    canonical_import,
                     'collect_pbf_sources',
                     side_effect=AssertionError('surface reader ran before digest verification'),
                 ) as collect_sources,
                 mock.patch.object(
-                    canonical_stage,
+                    canonical_import,
                     'pbf_coverage_extent',
                     side_effect=AssertionError('coverage reader ran before digest verification'),
                 ) as coverage_reader,
@@ -1432,11 +1600,238 @@ class CanonicalStageTest(unittest.TestCase):
                 [],
             )
 
+    def test_surface_fallback_selects_reviewed_sources_and_committed_resolutions(self):
+        committed_sources_directory = Path(__file__).resolve().parents[1] / 'sources'
+        resolutions_path = committed_sources_directory / 'green-resolutions.json'
+        read_resolutions = canonical_import.read_green_resolutions
+        (
+            green_exclusions,
+            owner_fact_transfers,
+            resolution_pbf_sha256,
+            resolution_pbf_timestamp,
+        ) = read_resolutions(resolutions_path)
+        self.assertEqual(
+            resolution_pbf_sha256,
+            canonical_stage.PINNED_PBF_SHA256,
+        )
+        self.assertEqual(
+            resolution_pbf_timestamp,
+            remaining_domains.PINNED_OSM_TIMESTAMP,
+        )
+        temporary_directory = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary_directory.cleanup)
+        source_directory = Path(temporary_directory.name) / 'reviewed-sources'
+        source_directory.mkdir()
+        (source_directory / 'green-resolutions.json').write_bytes(
+            resolutions_path.read_bytes()
+        )
+        (source_directory / 'context-countries.geojson').write_text(
+            '[]\n', encoding='utf-8'
+        )
+        raw_green_sources = []
+        reviewed_green_ids = {}
+        for exclusion in green_exclusions:
+            entity_id = exclusion['entityId']
+            entity_version = exclusion['entityVersion']
+            identity = {
+                'entityId': entity_id,
+                'entityVersion': entity_version,
+                'sourceMemberships': [{
+                    'sourceEntityId': entity_id,
+                    'sourceEntityVersion': entity_version,
+                }],
+            }
+            raw_green_sources.append({
+                'geometry': {
+                    'type': 'Polygon',
+                    'coordinates': [[[0, 0], [1, 0], [1, 1], [0, 0]]],
+                },
+                'identity': identity,
+                'tags': owner_fact_transfers[entity_id]['facts'],
+            })
+            reviewed_green_ids[entity_id] = entity_version
+
+        unreviewed_source = json.loads(json.dumps(raw_green_sources[0]))
+        unreviewed_source['identity']['entityId'] = 'way/999'
+        unreviewed_source['identity']['sourceMemberships'][0][
+            'sourceEntityId'
+        ] = 'way/999'
+        raw_sources = {name: [] for name in SOURCE_COLLECTIONS}
+        raw_sources['green_area_sources'] = [
+            *raw_green_sources,
+            unreviewed_source,
+        ]
+        reviewed_selection = {
+            name: {} for name in SOURCE_COLLECTIONS
+        }
+        reviewed_selection['green_area_sources'] = reviewed_green_ids
+        reviewed_inputs = {
+            'collections': reviewed_selection,
+            'administrativeAnnotations': {},
+            'retirements': {
+                'context': [],
+                'generatedOcean': [],
+                'coastlineFeatureCopies': [],
+                'unassignedWater': [],
+            },
+            'reviewedSourceFiles': [],
+        }
+        coverage_extent = {
+            'type': 'Polygon',
+            'coordinates': [[[0, 0], [1, 0], [1, 1], [0, 0]]],
+        }
+        empty_documents = {
+            'administrative': minimal_collection(),
+            'surface': minimal_collection(),
+            'green-areas': minimal_collection(),
+        }
+        with (
+            mock.patch.object(
+                canonical_import,
+                'collect_pbf_sources',
+                return_value=raw_sources,
+            ),
+            mock.patch.object(
+                canonical_import,
+                'read_context_sources',
+                return_value=[],
+            ) as read_context,
+            mock.patch.object(
+                canonical_import,
+                'read_reviewed_source_selection',
+                return_value=reviewed_inputs,
+            ) as read_reviewed,
+            mock.patch.object(
+                canonical_import,
+                'pbf_coverage_extent',
+                return_value=coverage_extent,
+            ),
+            mock.patch.object(
+                canonical_import,
+                'build_canonical_candidates',
+                return_value=empty_documents,
+            ) as build_candidates,
+            mock.patch.object(
+                canonical_import,
+                'make_source_report',
+                return_value={},
+            ),
+            mock.patch.object(
+                canonical_import,
+                'read_green_resolutions',
+                side_effect=read_resolutions,
+            ) as read_green_resolutions,
+        ):
+            canonical_stage.load_surface_documents(
+                staged_surface_directory=None,
+                pbf_path='pinned.osm.pbf',
+                expected_sha256=canonical_stage.PINNED_PBF_SHA256,
+                reviewed_sources_directory=source_directory,
+            )
+
+        read_context.assert_called_once_with(
+            source_directory / 'context-countries.geojson'
+        )
+        read_green_resolutions.assert_called_once_with(
+            source_directory / 'green-resolutions.json'
+        )
+        read_reviewed.assert_called_once_with(source_directory)
+        selected_sources = build_candidates.call_args.args[0]
+        selected_green_ids = [
+            source['identity']['entityId']
+            for source in selected_sources['green_area_sources']
+        ]
+        self.assertEqual(selected_green_ids, sorted(reviewed_green_ids))
+        self.assertEqual(
+            build_candidates.call_args.kwargs['green_exclusions'],
+            green_exclusions,
+        )
+        self.assertEqual(
+            build_candidates.call_args.kwargs['owner_fact_transfers'],
+            owner_fact_transfers,
+        )
+        self.assertEqual(
+            build_candidates.call_args.kwargs['expected_pbf_sha256'],
+            canonical_stage.PINNED_PBF_SHA256,
+        )
+        self.assertEqual(
+            build_candidates.call_args.kwargs[
+                'expected_pbf_replication_timestamp'
+            ],
+            remaining_domains.PINNED_OSM_TIMESTAMP,
+        )
+
+    def test_reviewed_source_hashes_include_surface_control_inputs(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            source_directory = Path(temporary_directory)
+            expected_hashes = {}
+            for filename in (
+                'green-resolutions.json',
+                'context-countries.geojson',
+                'turn-restrictions.json',
+            ):
+                source_bytes = json.dumps({'source': filename}).encode('utf-8')
+                (source_directory / filename).write_bytes(source_bytes)
+                expected_hashes[filename] = hashlib.sha256(
+                    source_bytes
+                ).hexdigest()
+
+            reviewed_sources, source_hashes = canonical_stage._load_reviewed_sources(
+                source_directory
+            )
+
+        self.assertEqual(set(reviewed_sources), set(expected_hashes))
+        for filename, expected_hash in expected_hashes.items():
+            self.assertEqual(source_hashes[filename], expected_hash)
+
+    def test_cli_defaults_to_committed_pbf_and_reviewed_inputs(self):
+        cli, cli_path = load_stage_cli()
+        with mock.patch.object(
+            sys,
+            'argv',
+            [str(cli_path), '--output-directory', 'candidate-output'],
+        ):
+            arguments = cli.parse_args()
+
+        source_directory = Path(__file__).resolve().parents[1] / 'sources'
+        self.assertEqual(
+            arguments.pbf_path,
+            str(DEFAULT_PBF),
+        )
+        self.assertEqual(
+            arguments.expected_sha256,
+            canonical_stage.PINNED_PBF_SHA256,
+        )
+        self.assertIsNone(arguments.green_resolutions)
+        self.assertEqual(
+            arguments.reviewed_restriction_ids_file,
+            str(source_directory / 'turn-restrictions.json'),
+        )
+        restriction_ids = cli.load_reviewed_restriction_ids(
+            arguments.reviewed_restriction_ids_file
+        )
+        self.assertEqual(
+            len(restriction_ids),
+            canonical_stage.PINNED_REVIEWED_RESTRICTION_COUNT,
+        )
+
+    def test_restriction_loader_reads_turn_restrictions_entity_ids(self):
+        cli, _ = load_stage_cli()
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            inventory_path = Path(temporary_directory) / 'turn-restrictions.json'
+            inventory_path.write_text(json.dumps({
+                'restrictions': [
+                    {'entityId': 'relation/12'},
+                    {'entityId': 'relation/34'},
+                ],
+            }), encoding='utf-8')
+
+            restriction_ids = cli.load_reviewed_restriction_ids(inventory_path)
+
+        self.assertEqual(restriction_ids, ['relation/12', 'relation/34'])
+
     def test_cli_prints_structured_value_error_report(self):
-        cli_path = Path(__file__).resolve().parents[1] / 'tools' / 'stage-canonical-candidate.py'
-        specification = importlib.util.spec_from_file_location('stage_canonical_candidate', cli_path)
-        cli = importlib.util.module_from_spec(specification)
-        specification.loader.exec_module(cli)
+        cli, cli_path = load_stage_cli()
 
         class StructuredFailure(ValueError):
             report = {'bindingConflicts': [{'entityId': 'way/1'}]}

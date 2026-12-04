@@ -9,18 +9,18 @@ Each project stands on its own: its own Makefile, build, run, lint and tests, it
 pipeline. A change to one project runs only that project's pipeline, plus those of projects that consume a contract it
 changed.
 
-| Project                | Own Makefile targets                             | CI pipeline       |
-| ---------------------- | ------------------------------------------------ | ----------------- |
-| apps/web               | verify, build, build-release, dev, dev-mock, e2e | ci-apps-web       |
-| apps/editor            | verify, build, build-release, dev, e2e           | ci-apps-editor    |
-| apps/core-demo         | verify, build, build-release, dev, e2e           | ci-apps-core-demo |
-| packages/map-core      | verify                                           | ci-map-core       |
-| packages/contracts     | verify                                           | ci-contracts      |
-| data                   | verify, check, build-data                        | ci-data           |
-| services/backend       | verify, check, build, generate                   | ci-backend        |
-| services/transit-relay | verify                                           | ci-transit-relay  |
-| platform               | verify, agent-rules, worktree                    | ci-platform       |
-| tests                  | verify                                           | ci-tests          |
+| Project                | Own Makefile targets                               | CI pipeline       |
+| ---------------------- | -------------------------------------------------- | ----------------- |
+| apps/web               | verify, build, build-release, dev, dev-mock, e2e   | ci-apps-web       |
+| apps/editor            | verify, build, build-release, dev, e2e             | ci-apps-editor    |
+| apps/core-demo         | verify, build, build-release, dev, e2e             | ci-apps-core-demo |
+| packages/map-core      | verify                                             | ci-map-core       |
+| packages/contracts     | verify                                             | ci-contracts      |
+| data                   | verify, check, build-data, build-canonical-archive | ci-data           |
+| services/backend       | verify, check, build, generate                     | ci-backend        |
+| services/transit-relay | verify                                             | ci-transit-relay  |
+| platform               | verify, agent-rules, worktree                      | ci-platform       |
+| tests                  | verify                                             | ci-tests          |
 
 Projects depend on each other only through these concrete contracts:
 
@@ -103,6 +103,10 @@ Map data reaches an application or its integration tests in four distinct ways:
 4. Cross-project integration tests read repository data and tools at HEAD through one helper, which honours
    `MAP_DATA_ROOT`. Before promoting a release, the same suite installs the exact data package and points that helper at
    it, so the release is tested as published.
+
+Data also owns an explicit temporary archive-candidate target documented in the
+[data runbook](../runbooks/data.md#build-an-isolated-canonical-archive-candidate); it does not replace the reviewed
+archive or change the default build.
 
 App and platform test modes read the installed package; dev, CI artifact builds and default integration tests read
 repository data and its tools together. The published package ships every tool those modes import. Tools that validate

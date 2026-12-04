@@ -13,6 +13,7 @@ from osmium.osm.mutable import Node, Way
 from data.tools.canonical_geometry import validate_file
 from data.tools.osm_extract.canonical_import import (
     _canonicalize_candidates,
+    _normalize_green_resolutions,
     build_canonical_candidates,
     collect_pbf_sources,
     make_source_report,
@@ -617,11 +618,13 @@ class CanonicalImportTest(unittest.TestCase):
         green_exclusions = [{
             'entityId': 'way/300',
             'ownerEntityId': 'way/300',
+            'entityVersion': 6,
             'resolution': 'same source entity is owned by buildings',
         }]
         owner_fact_transfers = {
             'way/300': {
                 'ownerEntityId': 'way/300',
+                'entityVersion': 6,
                 'facts': {
                     'amenity': 'drinking_water',
                     'leisure': 'park',
@@ -652,6 +655,7 @@ class CanonicalImportTest(unittest.TestCase):
             [{
                 'sourceEntityId': 'way/300',
                 'ownerEntityId': 'way/300',
+                'entityVersion': 6,
                 'facts': {
                     'amenity': 'drinking_water',
                     'leisure': 'park',
@@ -661,6 +665,76 @@ class CanonicalImportTest(unittest.TestCase):
         self.assertEqual(
             report['retirements']['greenOwnerExclusions'], green_exclusions
         )
+
+    def test_green_resolutions_reject_stale_versions_and_source_values(self):
+        green_exclusion = {
+            'entityId': 'way/300',
+            'ownerEntityId': 'way/300',
+            'entityVersion': 6,
+            'resolution': 'same source entity is owned by buildings',
+        }
+        owner_fact_transfers = {
+            'way/300': {
+                'ownerEntityId': 'way/300',
+                'entityVersion': 6,
+                'facts': {'leisure': 'park'},
+            },
+        }
+
+        stale_version = dict(green_exclusion, entityVersion=5)
+        with self.assertRaisesRegex(ValueError, 'version mismatch'):
+            _normalize_green_resolutions(
+                SOURCES, [stale_version], owner_fact_transfers
+            )
+
+        stale_transfer_version = {
+            'way/300': {
+                **owner_fact_transfers['way/300'],
+                'entityVersion': 5,
+            },
+        }
+        with self.assertRaisesRegex(ValueError, 'transfer version mismatch'):
+            _normalize_green_resolutions(
+                SOURCES, [green_exclusion], stale_transfer_version
+            )
+
+        stale_value_transfers = {
+            'way/300': {
+                **owner_fact_transfers['way/300'],
+                'facts': {'leisure': 'sports_centre'},
+            },
+        }
+        with self.assertRaisesRegex(ValueError, 'does not match'):
+            _normalize_green_resolutions(
+                SOURCES, [green_exclusion], stale_value_transfers
+            )
+
+    def test_green_resolution_root_binding_must_match_stage_pbf_inputs(self):
+        expected_sha256 = 'a' * 64
+        expected_timestamp = '2026-11-20T21:21:21Z'
+        green_exclusions = []
+        owner_fact_transfers = {}
+        with self.assertRaisesRegex(ValueError, 'SHA-256 mismatch'):
+            _normalize_green_resolutions(
+                SOURCES,
+                green_exclusions,
+                owner_fact_transfers,
+                expected_pbf_sha256=expected_sha256,
+                expected_pbf_replication_timestamp=expected_timestamp,
+                resolution_pbf_sha256='b' * 64,
+                resolution_pbf_replication_timestamp=expected_timestamp,
+            )
+
+        with self.assertRaisesRegex(ValueError, 'timestamp mismatch'):
+            _normalize_green_resolutions(
+                SOURCES,
+                green_exclusions,
+                owner_fact_transfers,
+                expected_pbf_sha256=expected_sha256,
+                expected_pbf_replication_timestamp=expected_timestamp,
+                resolution_pbf_sha256=expected_sha256,
+                resolution_pbf_replication_timestamp='2026-11-19T00:00:00Z',
+            )
 
     def test_reviewed_source_selection_requires_exact_identity_versions(self):
         """Only reviewed IDs at their recorded versions reach acquisition."""
