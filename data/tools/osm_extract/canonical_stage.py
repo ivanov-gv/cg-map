@@ -1,0 +1,1072 @@
+"""Orchestrate a full 13-file canonical candidate stage from reviewed inputs.
+
+This module invokes existing normalizers, applies explicit identity bindings,
+validates the complete candidate with Data's shared validators, and writes
+the stage transactionally only when validation passes.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import subprocess
+import tempfile
+import uuid
+from pathlib import Path
+
+from .address_bindings import (
+    apply_address_bindings,
+    build_address_binding_report,
+)
+from .canonical_entities import normalize_reviewed_entities
+from .canonical_import import (
+    DEFAULT_CONTRACTS_DIRECTORY,
+    DEFAULT_REVIEWED_SOURCES,
+    SCHEMA_VALIDATION_SCRIPT,
+    acquire_administrative,
+    acquire_green_areas,
+    acquire_physical_surface,
+    build_canonical_candidates,
+    collect_pbf_sources,
+    make_source_report,
+    pbf_coverage_extent,
+    read_context_sources,
+    _canonicalize_candidates,
+    _feature_collection,
+    _physical_memberships,
+    _derived_identity,
+    _assign_derived_memberships,
+    _normalize_green_resolutions,
+    _validate_raw_sources,
+    _validate_shade_sources,
+    _validate_unique_source_roles,
+    _acquire_canonical_feature_groups,
+    validate_canonical_candidates,
+)
+from .canonical_road_pbf import collect_road_sources
+from .canonical_roads import (
+    inspect_road_inventory,
+    make_road_source_report,
+    normalize_roads,
+)
+from .canonical_road_identity import merge_source_memberships
+from .identity import content_version
+from .remaining_domains import _validate_pbf_digest
+
+
+REPOSITORY_ROOT = Path(__file__).resolve().parents[3]
+CANONICAL_FILE_NAMES = (
+    'administrative.geojson',
+    'surface.geojson',
+    'green-areas.geojson',
+    'settlements.geojson',
+    'buildings.geojson',
+    'roads.geojson',
+    'relief.geojson',
+    'canyon-rims.geojson',
+    'bridges.geojson',
+    'railways.geojson',
+    'places.geojson',
+    'transport-stops.geojson',
+    'transit-routes.json',
+)
+STREET_ID_NAMESPACE = uuid.UUID('d8f4d7d2-6db4-4e56-9ed4-59b5d3d4f5a1')
+HASH_CHUNK_SIZE = 1024 * 1024
+PINNED_PBF_SHA256 = '70de54274bad52be8452852995f34280b5cbf37f2bbb207dcf56cb90410a3a5b'
+PINNED_REVIEWED_RESTRICTION_COUNT = 286
+SURFACE_DOCUMENTS = (
+    'administrative.geojson', 'surface.geojson', 'green-areas.geojson',
+)
+ENTITY_DOCUMENTS = ('buildings.geojson', 'settlements.geojson', 'places.geojson')
+REMAINING_DOCUMENTS = (
+    'relief.geojson', 'canyon-rims.geojson', 'bridges.geojson',
+    'railways.geojson', 'transport-stops.geojson', 'transit-routes.json',
+)
+
+
+class CanonicalStageError(ValueError):
+    """A refused 13-file stage with a structured report."""
+
+    def __init__(self, message, report=None):
+        super().__init__(message)
+        self.report = report or {}
+
+
+def _json_text(value):
+    return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(',', ':')) + '\n'
+
+
+def _read_json_with_hash(path):
+    contents = Path(path).read_bytes()
+    document = json.loads(contents)
+    digest = hashlib.sha256(contents).hexdigest()
+    return document, digest
+
+
+def _sha256_file(path):
+    digest = hashlib.sha256()
+    with Path(path).open('rb') as source_file:
+        while chunk := source_file.read(HASH_CHUNK_SIZE):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _is_under_tmp(path):
+    resolved = Path(path).resolve()
+    tmp_root = Path(tempfile.gettempdir()).resolve()
+    return resolved == tmp_root or tmp_root in resolved.parents
+
+
+def _ensure_empty_stage_directory(output_directory):
+    output_path = Path(output_directory).resolve()
+    if not _is_under_tmp(output_path):
+        raise ValueError('Canonical stage output must be under the system temp directory')
+    if output_path.exists():
+        if not output_path.is_dir():
+            raise ValueError('Stage output must be a directory')
+        if any(output_path.iterdir()):
+            raise ValueError('Stage output directory must be empty')
+    output_path.mkdir(parents=True, exist_ok=True)
+    return output_path
+
+
+def _write_transactional(output_path, file_texts):
+    temporary_paths = []
+    created_paths = []
+    try:
+        for filename, text in sorted(file_texts.items()):
+            temporary_path = output_path / f'.{filename}.new'
+            temporary_paths.append(temporary_path)
+            temporary_path.write_text(text, encoding='utf-8')
+        for filename in sorted(file_texts):
+            temporary_path = output_path / f'.{filename}.new'
+            destination = output_path / filename
+            os.replace(temporary_path, destination)
+            created_paths.append(destination)
+    except Exception:
+        for path in [*created_paths, *temporary_paths]:
+            path.unlink(missing_ok=True)
+        raise
+    return [str(output_path / name) for name in sorted(file_texts)]
+
+
+def deterministic_local_street_id(source_way_ids):
+    """Allocate a stable local street ID from exact source way memberships."""
+    canonical_key = '\n'.join(sorted(source_way_ids))
+    return f'local:{uuid.uuid5(STREET_ID_NAMESPACE, canonical_key)}'
+
+
+def _street_group_memberships(group, indexes):
+    """Build current raw source memberships for a road street group."""
+    source_way_ids = (*group['sourceWayIds'], *group['topologyConnectorWayIds'])
+    contributors = [indexes['roads'][way_id]['identity'] for way_id in source_way_ids]
+    contributors.extend(
+        indexes['road_node_identities'][f'node/{node_id}']['identity']
+        for way_id in source_way_ids
+        for node_id in set(indexes['roads'][way_id]['nodeIds'])
+    )
+    contributors.extend(relation['identity'] for relation in group['streetRelations'])
+    return merge_source_memberships(contributors)
+
+
+def allocate_initial_street_identities(road_sources, approved_street_mappings=None):
+    """Create honest local street identities for required raw way groups."""
+    from .canonical_roads import _source_indexes, _street_groups
+
+    indexes = _source_indexes(road_sources)
+    groups, _ = _street_groups(indexes, None, approved_street_mappings)
+    assignments = {}
+    for group in groups:
+        if not group['hasCanonicalName'] or group['entityId'] is not None:
+            continue
+        source_way_ids = tuple(sorted(group['sourceWayIds']))
+        entity_id = deterministic_local_street_id(source_way_ids)
+        source_memberships = _street_group_memberships(group, indexes)
+        assignments[source_way_ids] = {
+            'entityId': entity_id,
+            'entityVersion': content_version({
+                'entityId': entity_id,
+                'kind': 'street',
+                'sourceMemberships': source_memberships,
+            }),
+            'sourceMemberships': source_memberships,
+        }
+    return assignments
+
+
+def approved_street_mappings_from_roads(road_collection):
+    """Extract stored street identities for reuse on subsequent imports."""
+    features = road_collection.get('features') if isinstance(road_collection, dict) else None
+    if not isinstance(features, list):
+        raise ValueError('Prior canonical roads document must contain a feature list')
+    mappings = []
+    for feature in features:
+        if not isinstance(feature, dict):
+            raise ValueError('Prior canonical roads document contains an invalid feature')
+        properties = feature.get('properties', {})
+        if not isinstance(properties, dict):
+            raise ValueError('Prior canonical roads feature properties must be an object')
+        if properties.get('kind') != 'street':
+            continue
+        entity_id = properties.get('entityId')
+        memberships = properties.get('sourceMemberships')
+        if not isinstance(entity_id, str) or not isinstance(memberships, list):
+            raise ValueError('Prior canonical street is missing its identity memberships')
+        mappings.append({
+            'entityId': entity_id,
+            'entityVersion': properties.get('entityVersion'),
+            'sourceMemberships': memberships,
+        })
+    return mappings
+
+
+def build_roads_document(
+    road_sources,
+    approved_street_mappings=None,
+    street_identity_assignments=None,
+):
+    """Normalize roads and return the document, resolver inputs, and report."""
+    if street_identity_assignments is None:
+        street_identity_assignments = allocate_initial_street_identities(
+            road_sources, approved_street_mappings=approved_street_mappings
+        )
+    road_collection = normalize_roads(
+        road_sources,
+        street_identity_assignments=street_identity_assignments,
+        approved_street_mappings=approved_street_mappings,
+    )
+    inventory = inspect_road_inventory(
+        road_sources,
+        street_identity_assignments=street_identity_assignments,
+        approved_street_mappings=approved_street_mappings,
+    )
+    road_report = make_road_source_report(road_sources, inventory)
+    road_report['streetIdentityAssignments'] = {
+        str(list(key)): value['entityId']
+        for key, value in sorted(street_identity_assignments.items())
+    }
+    road_report['approvedStreetMappingsUsed'] = len(approved_street_mappings or [])
+    return road_collection, road_report, street_identity_assignments
+
+
+def _load_staged_document_set(directory, filenames, report_filename):
+    root = Path(directory)
+    documents = {}
+    file_hashes = {}
+    for filename in filenames:
+        file_path = root / filename
+        if not file_path.is_file():
+            raise ValueError(f'Staged input directory missing {filename}: {root}')
+        documents[filename], file_hashes[filename] = _read_json_with_hash(file_path)
+
+    report_path = root / report_filename
+    producer_report = None
+    if report_path.is_file():
+        producer_report, file_hashes[report_filename] = _read_json_with_hash(report_path)
+        if not isinstance(producer_report, dict):
+            raise ValueError(f'Staged producer report must be a JSON object: {report_path}')
+
+    input_hashes = {
+        'directory': str(root.resolve()),
+        'files': file_hashes,
+    }
+    return documents, producer_report, input_hashes
+
+
+def load_surface_documents(
+    staged_surface_directory,
+    pbf_path=None,
+    expected_sha256=None,
+    context_path=None,
+    green_exclusions=None,
+    owner_fact_transfers=None,
+):
+    """Reuse staged admin/surface/green docs or build them from the pinned PBF."""
+    if staged_surface_directory is not None:
+        return _load_staged_document_set(
+            staged_surface_directory,
+            SURFACE_DOCUMENTS,
+            'acquisition-report.json',
+        )
+
+    if pbf_path is None or expected_sha256 is None:
+        raise ValueError('Surface stage requires staged directory or pinned PBF inputs')
+    sources = collect_pbf_sources(pbf_path)
+    context_sources = read_context_sources(context_path) if context_path else []
+    coverage_extent = pbf_coverage_extent(pbf_path)
+    stage_report = {}
+    candidates = build_canonical_candidates(
+        sources,
+        coverage_extent,
+        context_sources=context_sources,
+        shade_sources=[],
+        source_extent=coverage_extent,
+        green_exclusions=green_exclusions,
+        owner_fact_transfers=owner_fact_transfers,
+        report=stage_report,
+        validate_geometry=False,
+    )
+    source_report = make_source_report(sources, coverage_extent)
+    source_report.update(stage_report)
+    documents = {
+        'administrative.geojson': candidates['administrative'],
+        'surface.geojson': candidates['surface'],
+        'green-areas.geojson': candidates['green-areas'],
+    }
+    return documents, source_report, {}
+
+
+def load_remaining_documents(staged_remaining_directory):
+    """Require and reuse all six documents from the prepared remaining stage."""
+    if staged_remaining_directory is None:
+        raise ValueError('A prepared remaining-domain stage is required')
+    return _load_staged_document_set(
+        staged_remaining_directory,
+        REMAINING_DOCUMENTS,
+        'inventory-report.json',
+    )
+
+
+def load_entity_documents(
+    staged_entity_directory,
+    reviewed_sources=None,
+    raw_entities=None,
+):
+    """Reuse staged entity docs or normalize reviewed building/settlement/place sources."""
+    if staged_entity_directory is not None:
+        return _load_staged_document_set(
+            staged_entity_directory,
+            ENTITY_DOCUMENTS,
+            'entity-normalization-report.json',
+        )
+
+    if reviewed_sources is None or raw_entities is None:
+        raise ValueError('Entity stage requires staged directory or reviewed sources and raw entities')
+    documents, producer_report = normalize_reviewed_entities(reviewed_sources, raw_entities)
+    return documents, producer_report, {}
+
+
+def _load_prior_roads_mappings(prior_roads_document):
+    if prior_roads_document is None:
+        return [], None
+    if isinstance(prior_roads_document, dict):
+        road_document = prior_roads_document
+        provenance = {'source': 'provided_document'}
+    else:
+        path = Path(prior_roads_document)
+        if not path.is_file():
+            raise ValueError(f'Prior canonical roads document does not exist: {path}')
+        road_document, digest = _read_json_with_hash(path)
+        provenance = {
+            'source': 'prior_roads_document',
+            'path': str(path.resolve()),
+            'sha256': digest,
+        }
+
+    if (
+        not isinstance(road_document, dict)
+        or road_document.get('type') != 'FeatureCollection'
+        or not isinstance(road_document.get('features'), list)
+    ):
+        raise ValueError('Prior canonical roads document must be a FeatureCollection')
+    mappings = approved_street_mappings_from_roads(road_document)
+    provenance['approvedStreetMappingCount'] = len(mappings)
+    return mappings, provenance
+
+
+def load_road_documents(
+    staged_roads_directory,
+    pbf_path,
+    expected_sha256,
+    reviewed_restriction_ids,
+    detail_bbox,
+    all_details,
+    prior_roads_document,
+):
+    """Reuse staged roads or normalize the pinned PBF with reviewed identities."""
+    if staged_roads_directory is not None:
+        documents, producer_report, input_hashes = _load_staged_document_set(
+            staged_roads_directory,
+            ('roads.geojson',),
+            'acquisition-report.json',
+        )
+        return documents['roads.geojson'], producer_report, input_hashes, None
+
+    _validate_reviewed_restriction_inventory(reviewed_restriction_ids, expected_sha256)
+
+    approved_mappings, prior_roads_provenance = _load_prior_roads_mappings(
+        prior_roads_document
+    )
+    from .canonical_road_pbf import DETAIL_BBOX
+
+    road_sources = collect_road_sources(
+        pbf_path,
+        expected_sha256=expected_sha256,
+        reviewed_restriction_ids=reviewed_restriction_ids,
+        detail_bbox=detail_bbox or DETAIL_BBOX,
+        all_details=all_details,
+    )
+    road_document, road_report, _ = build_roads_document(
+        road_sources,
+        approved_street_mappings=approved_mappings,
+    )
+    return road_document, road_report, {}, prior_roads_provenance
+
+
+def validate_full_candidate(documents, contracts_directory=None):
+    """Validate all 13 canonical docs with shared schema, geometry, and cross-file checks."""
+    contracts_directory = str(
+        Path(contracts_directory or DEFAULT_CONTRACTS_DIRECTORY).resolve()
+    )
+    file_map = {name: documents[name] for name in CANONICAL_FILE_NAMES}
+    validator_path = REPOSITORY_ROOT / 'data/tools/validate-pending-data.mjs'
+    script = r"""
+import {readFileSync} from 'node:fs';
+import {pathToFileURL} from 'node:url';
+const payload = JSON.parse(readFileSync(0, 'utf8'));
+const {validateCanonicalDocuments} = await import(pathToFileURL(payload.validatorPath).href);
+try {
+  const result = validateCanonicalDocuments(new Map(Object.entries(payload.documents)), {
+    contractsDirectory: payload.contractsDirectory,
+  });
+  console.log(JSON.stringify({passed: true, result}));
+} catch (error) {
+  console.log(JSON.stringify({
+    passed: false,
+    error: {
+      message: error.message,
+      name: error.name,
+    },
+  }));
+  process.exitCode = 1;
+}
+"""
+    payload = {
+        'contractsDirectory': contracts_directory,
+        'validatorPath': str(validator_path),
+        'documents': file_map,
+    }
+    env = os.environ.copy()
+    env.setdefault('PYTHON', str(Path.home() / '.cache/cg-map/venv/bin/python'))
+    result = subprocess.run(
+        ['node', '--input-type=module', '--eval', script],
+        input=json.dumps(payload, ensure_ascii=False),
+        capture_output=True,
+        check=False,
+        cwd=REPOSITORY_ROOT,
+        text=True,
+        env=env,
+    )
+    try:
+        parsed = json.loads(result.stdout) if result.stdout.strip() else {}
+    except json.JSONDecodeError:
+        parsed = {
+            'passed': False,
+            'error': {
+                'message': (result.stderr.strip() or result.stdout.strip() or 'validator produced no JSON'),
+                'name': 'ValidatorOutputError',
+            },
+        }
+    parsed['exitCode'] = result.returncode
+    if result.stderr.strip():
+        parsed['stderr'] = result.stderr.strip()
+    if result.returncode == 0 and parsed.get('passed') is True:
+        return parsed
+    return parsed
+
+
+def assemble_candidate_documents(
+    surface_documents,
+    entity_documents,
+    road_document,
+    remaining_documents,
+):
+    """Assemble the full 13-file candidate document map."""
+    documents = {}
+    documents.update(surface_documents)
+    documents.update(entity_documents)
+    documents['roads.geojson'] = road_document
+    documents.update(remaining_documents)
+    missing = [name for name in CANONICAL_FILE_NAMES if name not in documents]
+    if missing:
+        raise ValueError(f'Candidate stage is missing documents: {missing}')
+    extra = [name for name in documents if name not in CANONICAL_FILE_NAMES]
+    if extra:
+        raise ValueError(f'Candidate stage has unexpected documents: {extra}')
+    return {name: documents[name] for name in CANONICAL_FILE_NAMES}
+
+
+def _valid_address_binding_entity_ids(documents, road_document):
+    if not isinstance(road_document, dict):
+        return set()
+    street_entity_ids = set()
+    road_features = road_document.get('features')
+    if not isinstance(road_features, list):
+        return set()
+    for feature in road_features:
+        if not isinstance(feature, dict):
+            continue
+        properties = feature.get('properties', {})
+        if not isinstance(properties, dict) or properties.get('kind') != 'street':
+            continue
+        street_entity_id = properties.get('entityId')
+        if isinstance(street_entity_id, str):
+            street_entity_ids.add(street_entity_id)
+    target_ids_by_entity = {}
+    for filename in ('buildings.geojson', 'places.geojson'):
+        document = documents.get(filename)
+        if not isinstance(document, dict):
+            continue
+        candidate_features = document.get('features')
+        if not isinstance(candidate_features, list):
+            continue
+        for feature in candidate_features:
+            if not isinstance(feature, dict):
+                continue
+            properties = feature.get('properties', {})
+            if not isinstance(properties, dict):
+                continue
+            entity_id = properties.get('entityId')
+            if not isinstance(entity_id, str):
+                continue
+            target_id = properties.get('addr:streetEntityId')
+            if target_id not in street_entity_ids:
+                target_id = None
+            target_ids_by_entity.setdefault(entity_id, set()).add(target_id)
+    return {
+        entity_id
+        for entity_id, target_ids in target_ids_by_entity.items()
+        if len(target_ids) == 1 and None not in target_ids
+    }
+
+
+def _has_report_items(value):
+    if isinstance(value, dict):
+        return any(_has_report_items(item) for item in value.values())
+    if isinstance(value, (list, tuple, set)):
+        return bool(value)
+    return bool(value)
+
+
+def _append_producer_rows(blockers, report_name, producer_report, field_name, resolved_ids=None):
+    rows = producer_report.get(field_name)
+    if not isinstance(rows, list):
+        blockers.append({
+            'source': report_name,
+            'reason': f'{field_name} is missing or not a list',
+        })
+        return
+
+    resolved_ids = resolved_ids or set()
+    for row in rows:
+        entity_id = row.get('entityId') if isinstance(row, dict) else None
+        is_resolved_street_blocker = (
+            entity_id in resolved_ids
+            and (
+                field_name == 'unresolvedAddressStreetNames'
+                or row.get('code') == 'unresolved_address_street'
+            )
+        )
+        if is_resolved_street_blocker:
+            continue
+        blockers.append({'source': f'{report_name}.{field_name}', 'details': row})
+
+
+def _road_inventory_blockers(producer_reports):
+    road_report = producer_reports.get('roads')
+    road_inventory = road_report.get('inventory') if isinstance(road_report, dict) else None
+    if isinstance(road_inventory, dict) and road_inventory.get('isComplete') is True:
+        return []
+    return [{
+        'source': 'roads.inventory',
+        'details': road_inventory if road_inventory is not None else {
+            'reason': 'road inventory report is missing',
+        },
+    }]
+
+
+def _surface_stage_blockers(producer_reports):
+    """Return blockers when surface classification evidence is missing or unresolved."""
+    surface_report = producer_reports.get('surfaces')
+    if not isinstance(surface_report, dict) or not surface_report:
+        return [{'source': 'surfaces', 'reason': 'producer report is missing'}]
+
+    classification_field = 'classificationProblems'
+    classification_source = f'surfaces.{classification_field}'
+    if classification_field not in surface_report:
+        return [{
+            'source': classification_source,
+            'reason': 'required report field is missing',
+        }]
+
+    classification_problems = surface_report[classification_field]
+    if not isinstance(classification_problems, list):
+        return [{
+            'source': classification_source,
+            'reason': 'report field must be a list',
+            'details': classification_problems,
+        }]
+    if not classification_problems:
+        return []
+    return [{
+        'source': classification_source,
+        'details': classification_problems,
+    }]
+
+
+def _remaining_domain_blockers(producer_reports):
+    remaining_report = producer_reports.get('remaining')
+    if not isinstance(remaining_report, dict):
+        return [{'source': 'remaining', 'reason': 'producer report is missing'}]
+
+    unresolved_items = remaining_report.get('unresolved', {})
+    is_complete = remaining_report.get('complete') is True
+    if is_complete and not _has_report_items(unresolved_items):
+        return []
+    return [{
+        'source': 'remaining',
+        'details': {
+            'complete': remaining_report.get('complete'),
+            'unresolved': unresolved_items,
+            'missingDocuments': remaining_report.get('missingDocuments', []),
+            'sourceMembershipLimitations': remaining_report.get(
+                'sourceMembershipLimitations', []
+            ),
+        },
+    }]
+
+
+def _collect_stage_blockers(producer_reports, address_report, documents, road_document):
+    blockers = _surface_stage_blockers(producer_reports)
+    entity_report = producer_reports.get('entities')
+    if not isinstance(entity_report, dict):
+        blockers.append({'source': 'entities', 'reason': 'producer report is missing'})
+    else:
+        resolved_entity_ids = _valid_address_binding_entity_ids(documents, road_document)
+        _append_producer_rows(
+            blockers,
+            'entities',
+            entity_report,
+            'adoptionBlockers',
+            resolved_entity_ids,
+        )
+        _append_producer_rows(
+            blockers,
+            'entities',
+            entity_report,
+            'unresolvedAddressStreetNames',
+            resolved_entity_ids,
+        )
+        _append_producer_rows(
+            blockers,
+            'entities',
+            entity_report,
+            'conflicts',
+        )
+
+    for conflict in address_report.get('bindingConflicts', []):
+        blockers.append({'source': 'addressBindings.bindingConflicts', 'details': conflict})
+    for unresolved in address_report.get('unresolvedAddressBindings', []):
+        blockers.append({'source': 'addressBindings.unresolvedAddressBindings', 'details': unresolved})
+    blockers.extend(_road_inventory_blockers(producer_reports))
+    blockers.extend(_remaining_domain_blockers(producer_reports))
+    return blockers
+
+
+def write_candidate(
+    output_directory,
+    surface_documents,
+    entity_documents,
+    road_document,
+    remaining_documents,
+    report,
+    contracts_directory=None,
+    reviewed_sources=None,
+    road_collection_for_bindings=None,
+    explicit_address_bindings_path=None,
+):
+    """Validate and write the complete 13-file candidate stage transactionally."""
+    documents = assemble_candidate_documents(
+        surface_documents, entity_documents, road_document, remaining_documents
+    )
+
+    binding_report = {
+        'applied': [],
+        'conflicts': [],
+        'summary': {'applied': 0, 'conflicts': 0, 'unresolved': 0},
+    }
+    address_report = {
+        'bindingConflicts': [],
+        'unresolvedAddressBindings': [],
+    }
+    road_for_bindings = road_collection_for_bindings or road_document
+    if reviewed_sources is not None:
+        binding_report = apply_address_bindings(
+            documents,
+            road_for_bindings,
+            reviewed_sources,
+            explicit_bindings_path=explicit_address_bindings_path,
+        )
+        address_report = build_address_binding_report(
+            documents, reviewed_sources, binding_report, road_for_bindings
+        )
+        report['addressBindings'] = address_report
+
+    producer_reports = report.get('producerReports', {})
+    if not isinstance(producer_reports, dict):
+        producer_reports = {}
+    blockers = _collect_stage_blockers(
+        producer_reports,
+        address_report,
+        documents,
+        road_document,
+    )
+    validation = validate_full_candidate(documents, contracts_directory=contracts_directory)
+    report['validation'] = validation
+    report['blockers'] = blockers
+    report['isComplete'] = validation.get('passed') is True and not blockers
+    report['documentCounts'] = {
+        name: (
+            len(documents[name].get('features', []))
+            if isinstance(documents[name], dict) and 'features' in documents[name]
+            else {k: len(v) for k, v in documents[name].items() if isinstance(v, list)}
+        )
+        for name in CANONICAL_FILE_NAMES
+    }
+
+    if not validation.get('passed'):
+        raise CanonicalStageError(
+            'Full canonical candidate validation failed: '
+            + str(validation.get('error', {}).get('message', 'unknown error')),
+            report=report,
+        )
+    if blockers:
+        raise CanonicalStageError(
+            f'Full canonical candidate has {len(blockers)} adoption blockers',
+            report=report,
+        )
+
+    output_path = _ensure_empty_stage_directory(output_directory)
+    file_texts = {name: _json_text(documents[name]) for name in CANONICAL_FILE_NAMES}
+    report['stageOutputDirectory'] = str(output_path)
+    report['writtenFiles'] = [
+        str(output_path / filename)
+        for filename in sorted((*CANONICAL_FILE_NAMES, 'stage-report.json'))
+    ]
+    file_texts['stage-report.json'] = _json_text(report)
+    written = _write_transactional(output_path, file_texts)
+    return written
+
+
+stage_full_candidate = write_candidate
+
+
+def _load_reviewed_sources(sources_directory):
+    directory = Path(sources_directory)
+    names = [
+        'buildings.geojson', 'building-labels.geojson', 'building-entrances.geojson',
+        'settlements.geojson', 'settlement-areas.geojson', 'places.geojson',
+        'land.geojson', 'water.geojson', 'protected-areas.geojson',
+        'municipalities.geojson', 'contours.geojson', 'summits.geojson',
+        'canyon-rims.geojson', 'bridges.geojson', 'railways.geojson',
+        'transport-stops.geojson', 'transit-routes.json', 'transit-network.json',
+    ]
+    sources = {}
+    source_hashes = {}
+    for name in names:
+        file_path = directory / name
+        if file_path.is_file():
+            sources[name], source_hashes[name] = _read_json_with_hash(file_path)
+    return sources, source_hashes
+
+
+def _collect_entity_raw_entities(pbf_path, reviewed_sources):
+    from .canonical_entities import collect_reviewed_pbf_inventory
+    inventory = {}
+    for filename, document in reviewed_sources.items():
+        if not isinstance(document, dict):
+            continue
+        for feature in document.get('features', []):
+            properties = feature.get('properties', {})
+            entity_id = properties.get('entityId')
+            if isinstance(entity_id, str):
+                inventory.setdefault(filename, set()).add(entity_id)
+    # also collect geometry for place owners and audited refs as normalizer expects
+    geometry_ids = set()
+    for filename in ('places.geojson', 'buildings.geojson'):
+        for feature in reviewed_sources.get(filename, {}).get('features', []):
+            entity_id = feature.get('properties', {}).get('entityId')
+            if isinstance(entity_id, str):
+                geometry_ids.add(entity_id)
+    return collect_reviewed_pbf_inventory(pbf_path, inventory, geometry_ids=geometry_ids)
+
+
+def _pbf_input_report(pbf_path, expected_sha256, readers):
+    input_report = {
+        'path': str(Path(pbf_path).resolve()) if pbf_path is not None else None,
+        'expectedSha256': expected_sha256,
+        'actualSha256': None,
+        'verified': False,
+        'readBy': readers,
+    }
+    if not readers:
+        return input_report
+    if pbf_path is None or not Path(pbf_path).is_file():
+        raise ValueError(f'Pinned PBF does not exist: {pbf_path}')
+
+    actual_sha256 = _sha256_file(pbf_path)
+    input_report['actualSha256'] = actual_sha256
+    try:
+        _validate_pbf_digest(actual_sha256, expected_sha256)
+    except ValueError as error:
+        error.pbf_input_report = input_report
+        raise
+    input_report['verified'] = True
+    return input_report
+
+
+def _validate_reviewed_restriction_inventory(restriction_ids, expected_sha256):
+    if not isinstance(restriction_ids, (list, tuple)) or not restriction_ids:
+        raise ValueError('PBF roads require the nonempty reviewed restriction IDs inventory')
+    if any(
+        not isinstance(relation_id, str)
+        or not relation_id.startswith('relation/')
+        or not relation_id.removeprefix('relation/').isdigit()
+        for relation_id in restriction_ids
+    ):
+        raise ValueError('Reviewed restriction IDs must be typed relation/N IDs')
+    if len(set(restriction_ids)) != len(restriction_ids):
+        raise ValueError('Reviewed restriction IDs must be unique')
+    if (
+        isinstance(expected_sha256, str)
+        and expected_sha256.lower() == PINNED_PBF_SHA256
+        and len(restriction_ids) != PINNED_REVIEWED_RESTRICTION_COUNT
+    ):
+        raise ValueError(
+            'The pinned PBF requires all 286 reviewed restriction IDs; '
+            f'received {len(restriction_ids)}'
+        )
+
+
+def _surface_options(green_exclusions, owner_fact_transfers):
+    green_exclusions_data = green_exclusions or []
+    owner_transfers_data = owner_fact_transfers or {}
+    if isinstance(green_exclusions_data, dict):
+        owner_transfers_data = green_exclusions_data.get(
+            'ownerFactTransfers', owner_transfers_data
+        )
+        green_exclusions_data = green_exclusions_data.get('greenExclusions', [])
+    if isinstance(owner_transfers_data, dict) and 'ownerFactTransfers' in owner_transfers_data:
+        green_exclusions_data = owner_transfers_data.get(
+            'greenExclusions', green_exclusions_data
+        )
+        owner_transfers_data = owner_transfers_data.get('ownerFactTransfers', {})
+    return green_exclusions_data, owner_transfers_data
+
+
+def load_candidate_inputs(
+    report,
+    pbf_path,
+    expected_sha256,
+    reviewed_sources_directory,
+    staged_surface_directory,
+    staged_roads_directory,
+    staged_entity_directory,
+    staged_remaining_directory,
+    green_exclusions,
+    owner_fact_transfers,
+    prior_roads_document,
+    reviewed_restriction_ids,
+    detail_bbox,
+    all_details,
+):
+    """Load candidate documents and retain stage reports and input hashes."""
+    reviewed_sources, reviewed_source_hashes = _load_reviewed_sources(
+        reviewed_sources_directory
+    )
+    report['reviewedSourceFiles'] = sorted(reviewed_sources)
+    report['reviewedSourceHashes'] = reviewed_source_hashes
+    producer_reports = {}
+    staged_input_hashes = {}
+    report['producerReports'] = producer_reports
+    report['stagedInputHashes'] = staged_input_hashes
+
+    green_exclusions_data, owner_transfers_data = _surface_options(
+        green_exclusions, owner_fact_transfers
+    )
+    surface_documents, surface_report, surface_hashes = load_surface_documents(
+        staged_surface_directory=staged_surface_directory,
+        pbf_path=pbf_path,
+        expected_sha256=expected_sha256,
+        green_exclusions=green_exclusions_data,
+        owner_fact_transfers=owner_transfers_data,
+    )
+    producer_reports['surfaces'] = surface_report
+    staged_input_hashes['surfaces'] = surface_hashes
+    road_document, road_report, road_hashes, prior_roads_report = load_road_documents(
+        staged_roads_directory=staged_roads_directory,
+        pbf_path=pbf_path,
+        expected_sha256=expected_sha256,
+        reviewed_restriction_ids=reviewed_restriction_ids,
+        detail_bbox=detail_bbox,
+        all_details=all_details,
+        prior_roads_document=prior_roads_document,
+    )
+    producer_reports['roads'] = road_report
+    staged_input_hashes['roads'] = road_hashes
+    report['priorRoads'] = prior_roads_report
+    raw_entities = None
+    if staged_entity_directory is None:
+        raw_entities = _collect_entity_raw_entities(pbf_path, reviewed_sources)
+    entity_documents, entity_report, entity_hashes = load_entity_documents(
+        staged_entity_directory=staged_entity_directory,
+        reviewed_sources=reviewed_sources if staged_entity_directory is None else None,
+        raw_entities=raw_entities,
+    )
+    producer_reports['entities'] = entity_report
+    staged_input_hashes['entities'] = entity_hashes
+    remaining_documents, remaining_report, remaining_hashes = load_remaining_documents(
+        staged_remaining_directory
+    )
+    producer_reports['remaining'] = remaining_report
+    staged_input_hashes['remaining'] = remaining_hashes
+    return {
+        'reviewedSources': reviewed_sources,
+        'documents': {
+            'surfaces': surface_documents,
+            'entities': entity_documents,
+            'roads': road_document,
+            'remaining': remaining_documents,
+        },
+    }
+
+
+def _record_reused_stages(report, stage_directories):
+    report['reusedStages'] = [
+        stage_name
+        for stage_name, directory in stage_directories.items()
+        if directory is not None
+    ]
+
+
+def _verify_stage_pbf_input(
+    pbf_path,
+    expected_sha256,
+    staged_surface_directory,
+    staged_roads_directory,
+    staged_entity_directory,
+    staged_remaining_directory,
+    reviewed_restriction_ids,
+):
+    if staged_remaining_directory is None:
+        raise ValueError('A prepared remaining-domain stage is required')
+    if staged_roads_directory is None:
+        _validate_reviewed_restriction_inventory(
+            reviewed_restriction_ids,
+            expected_sha256,
+        )
+    pbf_readers = [
+        stage_name
+        for stage_name, directory in (
+            ('surfaces', staged_surface_directory),
+            ('roads', staged_roads_directory),
+            ('entities', staged_entity_directory),
+        )
+        if directory is None
+    ]
+    return _pbf_input_report(pbf_path, expected_sha256, pbf_readers)
+
+
+def _attach_stage_error_report(error, report):
+    if isinstance(error, CanonicalStageError):
+        return
+    pbf_input_report = getattr(error, 'pbf_input_report', None)
+    if isinstance(pbf_input_report, dict):
+        report['pbfInput'] = pbf_input_report
+    producer_report = getattr(error, 'report', None)
+    if isinstance(producer_report, dict) and producer_report:
+        report['producerErrorReport'] = producer_report
+    error.report = report
+
+
+def run_stage(
+    output_directory,
+    pbf_path,
+    expected_sha256,
+    contracts_directory=None,
+    reviewed_sources_directory=None,
+    staged_surface_directory=None,
+    staged_entity_directory=None,
+    staged_remaining_directory=None,
+    staged_roads_directory=None,
+    green_exclusions=None,
+    owner_fact_transfers=None,
+    explicit_address_bindings_path=None,
+    prior_roads_document=None,
+    reviewed_restriction_ids=None,
+    detail_bbox=None,
+    all_details=False,
+):
+    """Run the full 13-file canonical candidate stage."""
+    contracts_directory = str(Path(contracts_directory or DEFAULT_CONTRACTS_DIRECTORY).resolve())
+    reviewed_sources_directory = str(
+        Path(reviewed_sources_directory or DEFAULT_REVIEWED_SOURCES).resolve()
+    )
+    report = {
+        'format': 'cg-map canonical full-stage report v1',
+        'contractsDirectory': contracts_directory,
+        'reviewedSourcesDirectory': reviewed_sources_directory,
+    }
+    try:
+        report['pbfInput'] = _verify_stage_pbf_input(
+            pbf_path=pbf_path,
+            expected_sha256=expected_sha256,
+            staged_surface_directory=staged_surface_directory,
+            staged_roads_directory=staged_roads_directory,
+            staged_entity_directory=staged_entity_directory,
+            staged_remaining_directory=staged_remaining_directory,
+            reviewed_restriction_ids=reviewed_restriction_ids,
+        )
+        candidate_inputs = load_candidate_inputs(
+            report=report,
+            pbf_path=pbf_path,
+            expected_sha256=expected_sha256,
+            reviewed_sources_directory=reviewed_sources_directory,
+            staged_surface_directory=staged_surface_directory,
+            staged_roads_directory=staged_roads_directory,
+            staged_entity_directory=staged_entity_directory,
+            staged_remaining_directory=staged_remaining_directory,
+            green_exclusions=green_exclusions,
+            owner_fact_transfers=owner_fact_transfers,
+            prior_roads_document=prior_roads_document,
+            reviewed_restriction_ids=reviewed_restriction_ids,
+            detail_bbox=detail_bbox,
+            all_details=all_details,
+        )
+        _record_reused_stages(
+            report,
+            {
+                'surfaces': staged_surface_directory,
+                'roads': staged_roads_directory,
+                'entities': staged_entity_directory,
+                'remaining': staged_remaining_directory,
+            },
+        )
+        documents = candidate_inputs['documents']
+        written = write_candidate(
+            output_directory=output_directory,
+            surface_documents=documents['surfaces'],
+            entity_documents=documents['entities'],
+            road_document=documents['roads'],
+            remaining_documents=documents['remaining'],
+            report=report,
+            contracts_directory=contracts_directory,
+            reviewed_sources=candidate_inputs['reviewedSources'],
+            road_collection_for_bindings=documents['roads'],
+            explicit_address_bindings_path=explicit_address_bindings_path,
+        )
+        return written, report
+    except ValueError as error:
+        _attach_stage_error_report(error, report)
+        raise
