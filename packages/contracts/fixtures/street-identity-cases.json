@@ -232,6 +232,27 @@
         }
       ],
       "transitRoutes": {"version": 2, "lines": [{"entityId": "relation/1", "network": "bus"}], "directions": [{"entityId": "relation/2", "lineEntityId": "relation/1", "headsign": "Test"}], "variants": [{"entityId": "relation/3", "directionEntityId": "relation/2", "stops": ["epodgorica:stop_1", "epodgorica:stop_2"]}], "timingProfiles": []}
+    },
+    "invalidSettlementEntityIdToSettlementArea": {
+      "version": 1,
+      "expectedProducerError": "street-settlementEntityId-target-kind",
+      "entities": [
+        {
+          "entityId": "relation/715",
+          "owner": "settlements.geojson",
+          "kind": "settlement-area",
+          "facts": {},
+          "links": {"settlementEntityId": "node/714"}
+        },
+        {
+          "entityId": "way/207",
+          "owner": "roads.geojson",
+          "kind": "street",
+          "facts": {"name": "Main Street"},
+          "links": {"settlementEntityId": "relation/715"}
+        }
+      ],
+      "transitRoutes": {"version": 2, "lines": [{"entityId": "relation/1", "network": "bus"}], "directions": [{"entityId": "relation/2", "lineEntityId": "relation/1", "headsign": "Test"}], "variants": [{"entityId": "relation/3", "directionEntityId": "relation/2", "stops": ["epodgorica:stop_1", "epodgorica:stop_2"]}], "timingProfiles": []}
     }
   }
 }

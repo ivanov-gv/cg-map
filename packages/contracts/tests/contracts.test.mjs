@@ -1105,8 +1105,8 @@ test('editor-layers version 6 declares street settlementEntityId with correct re
   assert.equal(settlementEntityIdRule.reference, 'settlements.geojson', 'reference must be settlements.geojson');
   assert.deepEqual(settlementEntityIdRule.referenceKinds, {
     point: ['settlement'],
-    area: ['settlement-area']
-  }, 'referenceKinds must list settlement point and settlement-area area');
+    area: ['settlement']
+  }, 'referenceKinds must list settlement point and settlement area (both kind settlement)');
   assert.deepEqual(settlementEntityIdRule.allowedForKinds, ['street'], 'allowedForKinds must be street only');
   // Pattern matches entity-lineage/v2 entityId
   assert.ok(settlementEntityIdRule.pattern, 'pattern must exist');
