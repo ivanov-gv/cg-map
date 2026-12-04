@@ -76,8 +76,8 @@ copied into a fabricated primary name. An optional address-to-building link come
 association, is noted as an annotation, and must resolve within `buildings.geojson` to building Polygon parts whose
 union covers the Point. Raw `addr:street` text is not projected or joined: a caller may supply a reviewed ID binding to
 `addr:streetEntityId`, otherwise the normalization report records the unresolved street name and owner as an adoption
-blocker. This candidate address kind awaits separate Contracts issue #681; the canonical compilers remain opt-in and do
-not migrate or replace the published archive.
+blocker. This candidate address kind is defined by the shared contract from #681, but the reviewed snapshot has not
+adopted it; the canonical compilers remain opt-in and do not migrate or replace the published archive.
 
 ### Producing a canonical candidate
 

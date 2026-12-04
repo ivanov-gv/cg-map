@@ -460,6 +460,98 @@ class CanonicalStageTest(unittest.TestCase):
             self.assertTrue(raised.exception.report['blockers'])
             self.assertIn(entity_blocker, report['producerReports']['entities']['adoptionBlockers'])
 
+    def assert_surface_report_blocks_candidate_write(
+        self,
+        output_root,
+        groups,
+        producer_reports,
+        case_name,
+        surface_report,
+        blocker_detail,
+    ):
+        """Assert surface evidence blocks candidate writes and reports the cause."""
+        with self.subTest(case_name=case_name):
+            report = {
+                'producerReports': {
+                    **producer_reports,
+                    'surfaces': surface_report,
+                },
+            }
+            output_directory = output_root / case_name
+
+            with self.assertRaises(CanonicalStageError) as raised:
+                stage_full_candidate(
+                    output_directory=output_directory,
+                    report=report,
+                    **groups,
+                )
+
+            stage_report = raised.exception.report
+            self.assertFalse(output_directory.exists())
+            self.assertFalse(stage_report['isComplete'])
+            surface_blockers = [
+                blocker
+                for blocker in stage_report['blockers']
+                if blocker['source'] == 'surfaces.classificationProblems'
+            ]
+            self.assertEqual(len(surface_blockers), 1)
+            self.assertIn(blocker_detail, surface_blockers[0])
+
+    def test_surface_classification_report_gates_candidate_writes(self):
+        documents = empty_candidate_documents()
+        groups = candidate_document_groups(documents)
+        producer_reports = {
+            'roads': {'inventory': {'isComplete': True}},
+            'entities': {
+                'adoptionBlockers': [],
+                'unresolvedAddressStreetNames': [],
+                'conflicts': [],
+            },
+            'remaining': {'complete': True, 'unresolved': {}},
+        }
+        blocked_surface_reports = (
+            ('missing', {'sources': []}, 'reason'),
+            ('null', {'classificationProblems': None}, 'reason'),
+            ('string', {'classificationProblems': 'invalid'}, 'reason'),
+            ('object', {'classificationProblems': {'problem': 'invalid'}}, 'reason'),
+            ('findings', {'classificationProblems': [{'kind': 'unclassified'}]}, 'details'),
+        )
+
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            output_root = Path(temporary_directory)
+            with mock.patch.object(
+                canonical_stage,
+                'validate_full_candidate',
+                return_value={'passed': True},
+            ):
+                for case_name, surface_report, blocker_detail in blocked_surface_reports:
+                    self.assert_surface_report_blocks_candidate_write(
+                        output_root,
+                        groups,
+                        producer_reports,
+                        case_name,
+                        surface_report,
+                        blocker_detail,
+                    )
+
+                report = {
+                    'producerReports': {
+                        **producer_reports,
+                        'surfaces': {'classificationProblems': []},
+                    },
+                }
+                output_directory = output_root / 'explicit-empty'
+                written_files = stage_full_candidate(
+                    output_directory=output_directory,
+                    report=report,
+                    **groups,
+                )
+
+                self.assertTrue(report['isComplete'])
+                self.assertEqual(report['blockers'], [])
+                self.assertTrue(output_directory.is_dir())
+                self.assertEqual(len(written_files), len(CANONICAL_FILE_NAMES) + 1)
+
     def test_valid_explicit_binding_resolves_only_its_stale_producer_blocker(self):
         documents = empty_candidate_documents()
         documents['roads.geojson'] = minimal_collection([

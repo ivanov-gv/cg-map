@@ -587,14 +587,30 @@ def _road_inventory_blockers(producer_reports):
 
 
 def _surface_stage_blockers(producer_reports):
+    """Return blockers when surface classification evidence is missing or unresolved."""
     surface_report = producer_reports.get('surfaces')
     if not isinstance(surface_report, dict) or not surface_report:
         return [{'source': 'surfaces', 'reason': 'producer report is missing'}]
-    classification_problems = surface_report.get('classificationProblems', [])
-    if not _has_report_items(classification_problems):
+
+    classification_field = 'classificationProblems'
+    classification_source = f'surfaces.{classification_field}'
+    if classification_field not in surface_report:
+        return [{
+            'source': classification_source,
+            'reason': 'required report field is missing',
+        }]
+
+    classification_problems = surface_report[classification_field]
+    if not isinstance(classification_problems, list):
+        return [{
+            'source': classification_source,
+            'reason': 'report field must be a list',
+            'details': classification_problems,
+        }]
+    if not classification_problems:
         return []
     return [{
-        'source': 'surfaces.classificationProblems',
+        'source': classification_source,
         'details': classification_problems,
     }]
 
