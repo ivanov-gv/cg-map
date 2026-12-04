@@ -1,8 +1,8 @@
 """Orchestrate a full 13-file canonical candidate stage from reviewed inputs.
 
-This module invokes existing normalizers, applies explicit identity bindings,
-validates the complete candidate with Data's shared validators, and writes
-the stage transactionally only when validation passes.
+This module invokes existing normalizers, applies reviewed street and address
+bindings, validates the complete candidate with Data's shared validators, and
+writes the stage transactionally only when validation passes.
 """
 
 from __future__ import annotations
@@ -12,7 +12,6 @@ import json
 import os
 import subprocess
 import tempfile
-import uuid
 from pathlib import Path
 
 from .address_bindings import (
@@ -46,13 +45,23 @@ from .canonical_import import (
 )
 from .canonical_road_pbf import collect_road_sources
 from .canonical_roads import (
+    build_settlement_scope_index,
     inspect_road_inventory,
     make_road_source_report,
     normalize_roads,
+    way_id_sort_key,
 )
-from .canonical_road_identity import merge_source_memberships
+from .canonical_road_identity import (
+    deterministic_local_street_id,
+    merge_source_memberships,
+)
 from .identity import content_version
 from .remaining_domains import _validate_pbf_digest
+from .source_corrections import (
+    DEFAULT_SOURCE_CORRECTIONS_PATH,
+    SourceCorrectionTracker,
+    load_source_corrections,
+)
 
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[3]
@@ -71,10 +80,12 @@ CANONICAL_FILE_NAMES = (
     'transport-stops.geojson',
     'transit-routes.json',
 )
-STREET_ID_NAMESPACE = uuid.UUID('d8f4d7d2-6db4-4e56-9ed4-59b5d3d4f5a1')
 HASH_CHUNK_SIZE = 1024 * 1024
 PINNED_PBF_SHA256 = '70de54274bad52be8452852995f34280b5cbf37f2bbb207dcf56cb90410a3a5b'
 PINNED_REVIEWED_RESTRICTION_COUNT = 286
+NON_BLOCKING_ADDRESS_SCOPE_REASONS = frozenset({
+    'no-settlement', 'ambiguous-settlement',
+})
 SURFACE_DOCUMENTS = (
     'administrative.geojson', 'surface.geojson', 'green-areas.geojson',
 )
@@ -151,16 +162,12 @@ def _write_transactional(output_path, file_texts):
     return [str(output_path / name) for name in sorted(file_texts)]
 
 
-def deterministic_local_street_id(source_way_ids):
-    """Allocate a stable local street ID from exact source way memberships."""
-    canonical_key = '\n'.join(sorted(source_way_ids))
-    return f'local:{uuid.uuid5(STREET_ID_NAMESPACE, canonical_key)}'
-
-
 def _street_group_memberships(group, indexes):
     """Build current raw source memberships for a road street group."""
-    source_way_ids = (*group['sourceWayIds'], *group['topologyConnectorWayIds'])
-    contributors = [indexes['roads'][way_id]['identity'] for way_id in source_way_ids]
+    source_way_ids = group['sourceWayIds']
+    contributors = [
+        indexes['roads'][way_id]['identity'] for way_id in source_way_ids
+    ]
     contributors.extend(
         indexes['road_node_identities'][f'node/{node_id}']['identity']
         for way_id in source_way_ids
@@ -170,20 +177,36 @@ def _street_group_memberships(group, indexes):
     return merge_source_memberships(contributors)
 
 
-def allocate_initial_street_identities(road_sources, approved_street_mappings=None):
+def allocate_initial_street_identities(
+    road_sources,
+    approved_street_mappings=None,
+    *,
+    settlement_scope_index,
+):
     """Create honest local street identities for required raw way groups."""
     from .canonical_roads import _source_indexes, _street_groups
 
     indexes = _source_indexes(road_sources)
-    groups, _ = _street_groups(indexes, None, approved_street_mappings)
+    groups, _ = _street_groups(
+        indexes,
+        None,
+        approved_street_mappings,
+        settlement_scope_index=settlement_scope_index,
+    )
     assignments = {}
     for group in groups:
         if not group['hasCanonicalName'] or group['entityId'] is not None:
             continue
-        source_way_ids = tuple(sorted(group['sourceWayIds']))
-        entity_id = deterministic_local_street_id(source_way_ids)
+        source_way_ids = tuple(sorted(
+            group['sourceWayIds'], key=way_id_sort_key
+        ))
+        settlement_id = group['settlementEntityId']
+        assignment_key = (settlement_id, source_way_ids)
+        entity_id = deterministic_local_street_id(
+            source_way_ids, settlement_id
+        )
         source_memberships = _street_group_memberships(group, indexes)
-        assignments[source_way_ids] = {
+        assignments[assignment_key] = {
             'entityId': entity_id,
             'entityVersion': content_version({
                 'entityId': entity_id,
@@ -217,6 +240,7 @@ def approved_street_mappings_from_roads(road_collection):
             'entityId': entity_id,
             'entityVersion': properties.get('entityVersion'),
             'sourceMemberships': memberships,
+            'settlementEntityId': properties.get('settlementEntityId'),
         })
     return mappings
 
@@ -225,26 +249,47 @@ def build_roads_document(
     road_sources,
     approved_street_mappings=None,
     street_identity_assignments=None,
+    *,
+    settlement_scope_index,
 ):
     """Normalize roads and return the document, resolver inputs, and report."""
+    from .canonical_roads import _normalized_assignments
+
     if street_identity_assignments is None:
         street_identity_assignments = allocate_initial_street_identities(
-            road_sources, approved_street_mappings=approved_street_mappings
+            road_sources,
+            approved_street_mappings=approved_street_mappings,
+            settlement_scope_index=settlement_scope_index,
         )
     road_collection = normalize_roads(
         road_sources,
         street_identity_assignments=street_identity_assignments,
         approved_street_mappings=approved_street_mappings,
+        settlement_scope_index=settlement_scope_index,
     )
     inventory = inspect_road_inventory(
         road_sources,
         street_identity_assignments=street_identity_assignments,
         approved_street_mappings=approved_street_mappings,
+        settlement_scope_index=settlement_scope_index,
     )
-    road_report = make_road_source_report(road_sources, inventory)
+    road_report = make_road_source_report(
+        road_sources,
+        inventory,
+        settlement_scope_index=settlement_scope_index,
+    )
+    normalized_assignments = _normalized_assignments(
+        street_identity_assignments
+    )
     road_report['streetIdentityAssignments'] = {
-        str(list(key)): value['entityId']
-        for key, value in sorted(street_identity_assignments.items())
+        json.dumps({
+            'settlementEntityId': key[0],
+            'sourceWayIds': list(key[1]),
+        }, sort_keys=True): value['entityId']
+        for key, value in sorted(
+            normalized_assignments.items(),
+            key=lambda item: (item[0][0] or '', item[0][1]),
+        )
     }
     road_report['approvedStreetMappingsUsed'] = len(approved_street_mappings or [])
     return road_collection, road_report, street_identity_assignments
@@ -383,6 +428,8 @@ def load_road_documents(
     detail_bbox,
     all_details,
     prior_roads_document,
+    settlements_document=None,
+    source_corrections=None,
 ):
     """Reuse staged roads or normalize the pinned PBF with reviewed identities."""
     if staged_roads_directory is not None:
@@ -406,10 +453,15 @@ def load_road_documents(
         reviewed_restriction_ids=reviewed_restriction_ids,
         detail_bbox=detail_bbox or DETAIL_BBOX,
         all_details=all_details,
+        source_corrections=source_corrections,
+    )
+    settlement_scope_index = build_settlement_scope_index(
+        settlements_document
     )
     road_document, road_report, _ = build_roads_document(
         road_sources,
         approved_street_mappings=approved_mappings,
+        settlement_scope_index=settlement_scope_index,
     )
     return road_document, road_report, {}, prior_roads_provenance
 
@@ -549,7 +601,14 @@ def _has_report_items(value):
     return bool(value)
 
 
-def _append_producer_rows(blockers, report_name, producer_report, field_name, resolved_ids=None):
+def _append_producer_rows(
+    blockers,
+    report_name,
+    producer_report,
+    field_name,
+    resolved_ids=None,
+    report_only_scope_entity_ids=None,
+):
     rows = producer_report.get(field_name)
     if not isinstance(rows, list):
         blockers.append({
@@ -559,6 +618,7 @@ def _append_producer_rows(blockers, report_name, producer_report, field_name, re
         return
 
     resolved_ids = resolved_ids or set()
+    report_only_scope_entity_ids = report_only_scope_entity_ids or set()
     for row in rows:
         entity_id = row.get('entityId') if isinstance(row, dict) else None
         is_resolved_street_blocker = (
@@ -568,9 +628,39 @@ def _append_producer_rows(blockers, report_name, producer_report, field_name, re
                 or row.get('code') == 'unresolved_address_street'
             )
         )
-        if is_resolved_street_blocker:
+        is_report_only_scope_street = (
+            entity_id in report_only_scope_entity_ids
+            and (
+                field_name == 'unresolvedAddressStreetNames'
+                or (
+                    field_name == 'adoptionBlockers'
+                    and row.get('code') == 'unresolved_address_street'
+                )
+            )
+        )
+        if is_resolved_street_blocker or is_report_only_scope_street:
             continue
         blockers.append({'source': f'{report_name}.{field_name}', 'details': row})
+
+
+def _report_only_scope_entity_ids(address_report):
+    """Return owners with address bindings unresolved for lack of settlement scope."""
+    unresolved_bindings = address_report.get('unresolvedAddressBindings', [])
+    if not isinstance(unresolved_bindings, list):
+        return set()
+
+    entity_ids = set()
+    for unresolved in unresolved_bindings:
+        if not isinstance(unresolved, dict):
+            continue
+        entity_id = unresolved.get('entityId')
+        reason = unresolved.get('reason')
+        if (
+            isinstance(entity_id, str)
+            and reason in NON_BLOCKING_ADDRESS_SCOPE_REASONS
+        ):
+            entity_ids.add(entity_id)
+    return entity_ids
 
 
 def _road_inventory_blockers(producer_reports):
@@ -639,6 +729,7 @@ def _remaining_domain_blockers(producer_reports):
 
 def _collect_stage_blockers(producer_reports, address_report, documents, road_document):
     blockers = _surface_stage_blockers(producer_reports)
+    report_only_scope_entity_ids = _report_only_scope_entity_ids(address_report)
     entity_report = producer_reports.get('entities')
     if not isinstance(entity_report, dict):
         blockers.append({'source': 'entities', 'reason': 'producer report is missing'})
@@ -650,6 +741,7 @@ def _collect_stage_blockers(producer_reports, address_report, documents, road_do
             entity_report,
             'adoptionBlockers',
             resolved_entity_ids,
+            report_only_scope_entity_ids,
         )
         _append_producer_rows(
             blockers,
@@ -657,6 +749,7 @@ def _collect_stage_blockers(producer_reports, address_report, documents, road_do
             entity_report,
             'unresolvedAddressStreetNames',
             resolved_entity_ids,
+            report_only_scope_entity_ids,
         )
         _append_producer_rows(
             blockers,
@@ -668,6 +761,12 @@ def _collect_stage_blockers(producer_reports, address_report, documents, road_do
     for conflict in address_report.get('bindingConflicts', []):
         blockers.append({'source': 'addressBindings.bindingConflicts', 'details': conflict})
     for unresolved in address_report.get('unresolvedAddressBindings', []):
+        is_report_only_scope_gap = (
+            isinstance(unresolved, dict)
+            and unresolved.get('reason') in NON_BLOCKING_ADDRESS_SCOPE_REASONS
+        )
+        if is_report_only_scope_gap:
+            continue
         blockers.append({'source': 'addressBindings.unresolvedAddressBindings', 'details': unresolved})
     blockers.extend(_road_inventory_blockers(producer_reports))
     blockers.extend(_remaining_domain_blockers(producer_reports))
@@ -690,10 +789,14 @@ def write_candidate(
     documents = assemble_candidate_documents(
         surface_documents, entity_documents, road_document, remaining_documents
     )
+    producer_reports = report.get('producerReports', {})
+    if not isinstance(producer_reports, dict):
+        producer_reports = {}
 
     binding_report = {
         'applied': [],
         'conflicts': [],
+        'addressOnlyStreets': [],
         'summary': {'applied': 0, 'conflicts': 0, 'unresolved': 0},
     }
     address_report = {
@@ -707,15 +810,13 @@ def write_candidate(
             road_for_bindings,
             reviewed_sources,
             explicit_bindings_path=explicit_address_bindings_path,
+            entity_report=producer_reports.get('entities'),
         )
         address_report = build_address_binding_report(
             documents, reviewed_sources, binding_report, road_for_bindings
         )
         report['addressBindings'] = address_report
 
-    producer_reports = report.get('producerReports', {})
-    if not isinstance(producer_reports, dict):
-        producer_reports = {}
     blockers = _collect_stage_blockers(
         producer_reports,
         address_report,
@@ -781,7 +882,9 @@ def _load_reviewed_sources(sources_directory):
     return sources, source_hashes
 
 
-def _collect_entity_raw_entities(pbf_path, reviewed_sources):
+def _collect_entity_raw_entities(
+    pbf_path, reviewed_sources, source_corrections=None
+):
     from .canonical_entities import collect_reviewed_pbf_inventory
     inventory = {}
     for filename, document in reviewed_sources.items():
@@ -799,7 +902,20 @@ def _collect_entity_raw_entities(pbf_path, reviewed_sources):
             entity_id = feature.get('properties', {}).get('entityId')
             if isinstance(entity_id, str):
                 geometry_ids.add(entity_id)
-    return collect_reviewed_pbf_inventory(pbf_path, inventory, geometry_ids=geometry_ids)
+    raw_entities = collect_reviewed_pbf_inventory(
+        pbf_path, inventory, geometry_ids=geometry_ids
+    )
+    if source_corrections is not None:
+        for entity_id, raw_entity in raw_entities.items():
+            correction_entries = source_corrections.apply_to_tags(
+                entity_id,
+                raw_entity.get('entityVersion'),
+                raw_entity.get('tags', {}),
+                where='entities',
+            )
+            if correction_entries:
+                raw_entity['sourceCorrections'] = correction_entries
+    return raw_entities
 
 
 def _pbf_input_report(pbf_path, expected_sha256, readers):
@@ -880,6 +996,7 @@ def load_candidate_inputs(
     reviewed_restriction_ids,
     detail_bbox,
     all_details,
+    source_corrections,
 ):
     """Load candidate documents and retain stage reports and input hashes."""
     reviewed_sources, reviewed_source_hashes = _load_reviewed_sources(
@@ -904,6 +1021,18 @@ def load_candidate_inputs(
     )
     producer_reports['surfaces'] = surface_report
     staged_input_hashes['surfaces'] = surface_hashes
+    raw_entities = None
+    if staged_entity_directory is None:
+        raw_entities = _collect_entity_raw_entities(
+            pbf_path, reviewed_sources, source_corrections
+        )
+    entity_documents, entity_report, entity_hashes = load_entity_documents(
+        staged_entity_directory=staged_entity_directory,
+        reviewed_sources=reviewed_sources if staged_entity_directory is None else None,
+        raw_entities=raw_entities,
+    )
+    producer_reports['entities'] = entity_report
+    staged_input_hashes['entities'] = entity_hashes
     road_document, road_report, road_hashes, prior_roads_report = load_road_documents(
         staged_roads_directory=staged_roads_directory,
         pbf_path=pbf_path,
@@ -912,25 +1041,19 @@ def load_candidate_inputs(
         detail_bbox=detail_bbox,
         all_details=all_details,
         prior_roads_document=prior_roads_document,
+        settlements_document=entity_documents['settlements.geojson'],
+        source_corrections=source_corrections,
     )
     producer_reports['roads'] = road_report
     staged_input_hashes['roads'] = road_hashes
     report['priorRoads'] = prior_roads_report
-    raw_entities = None
-    if staged_entity_directory is None:
-        raw_entities = _collect_entity_raw_entities(pbf_path, reviewed_sources)
-    entity_documents, entity_report, entity_hashes = load_entity_documents(
-        staged_entity_directory=staged_entity_directory,
-        reviewed_sources=reviewed_sources if staged_entity_directory is None else None,
-        raw_entities=raw_entities,
-    )
-    producer_reports['entities'] = entity_report
-    staged_input_hashes['entities'] = entity_hashes
     remaining_documents, remaining_report, remaining_hashes = load_remaining_documents(
         staged_remaining_directory
     )
     producer_reports['remaining'] = remaining_report
     staged_input_hashes['remaining'] = remaining_hashes
+    report['sourceCorrections'] = source_corrections.finalize()
+    source_corrections.raise_if_stale()
     return {
         'reviewedSources': reviewed_sources,
         'documents': {
@@ -987,6 +1110,18 @@ def _attach_stage_error_report(error, report):
     producer_report = getattr(error, 'report', None)
     if isinstance(producer_report, dict) and producer_report:
         report['producerErrorReport'] = producer_report
+    source_correction_report = getattr(
+        error, 'source_corrections_report', None
+    )
+    if isinstance(source_correction_report, dict):
+        report['sourceCorrections'] = source_correction_report
+        report['blockers'] = [
+            {
+                'source': 'sourceCorrections',
+                'details': blocker,
+            }
+            for blocker in source_correction_report['blockers']
+        ]
     error.report = report
 
 
@@ -1007,6 +1142,7 @@ def run_stage(
     reviewed_restriction_ids=None,
     detail_bbox=None,
     all_details=False,
+    source_corrections_path=DEFAULT_SOURCE_CORRECTIONS_PATH,
 ):
     """Run the full 13-file canonical candidate stage."""
     contracts_directory = str(Path(contracts_directory or DEFAULT_CONTRACTS_DIRECTORY).resolve())
@@ -1019,6 +1155,11 @@ def run_stage(
         'reviewedSourcesDirectory': reviewed_sources_directory,
     }
     try:
+        loaded_corrections = load_source_corrections(
+            source_corrections_path
+        )
+        source_corrections = SourceCorrectionTracker(loaded_corrections)
+        report['sourceCorrections'] = source_corrections.report()
         report['pbfInput'] = _verify_stage_pbf_input(
             pbf_path=pbf_path,
             expected_sha256=expected_sha256,
@@ -1043,6 +1184,7 @@ def run_stage(
             reviewed_restriction_ids=reviewed_restriction_ids,
             detail_bbox=detail_bbox,
             all_details=all_details,
+            source_corrections=source_corrections,
         )
         _record_reused_stages(
             report,

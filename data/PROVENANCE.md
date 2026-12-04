@@ -45,6 +45,11 @@ before and after values. It is what tells a local correction from an imported up
 upstream attribution, so read the ledger to see what changed locally. Its references are bound to one snapshot and do
 not survive a re-extract, which replaces the source files.
 
+`sources/source-corrections.json` records reviewed corrections to raw PBF tag values, bound to an exact source entity
+ID, version and raw value. The original value remains in the ledger and correction reports retain both raw and reviewed
+values with source lineage. Corrections apply only to matching source facts; missing objects, changed versions or
+changed raw values make candidate staging fail rather than applying a stale decision to a different fact.
+
 `visibilityLevel` on each place is editorial product metadata from `sources/place-visibility-policy.json`, not an OSM
 fact or a measure of significance. `places_facts_sha256` in `sources/provenance.json` covers the snapshot without that
 field and still equals the hash of the pre-level snapshot. See the
