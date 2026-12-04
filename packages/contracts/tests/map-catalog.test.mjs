@@ -59,6 +59,35 @@ test('runtime catalog accepts normalized owner roles and transit projection', ()
   assert.equal(validateCatalog(cases.validCatalog), true, JSON.stringify(validateCatalog.errors));
 });
 
+test('runtime catalog keeps lake-only surface facts on lake owners', () => {
+  const catalogTemplate = structuredClone(cases.validCatalog);
+  const lake = catalogTemplate.entities.find(entity => entity.entityId === 'way/708');
+  const pond = catalogTemplate.entities.find(entity => entity.entityId === 'way/1170590404');
+  const lakeOnlyFactNames = [
+    'phone', 'website', 'email', 'opening_hours', 'wheelchair', 'level', 'cuisine'
+  ];
+
+  assert.ok(lake);
+  assert.ok(pond);
+  pond.parts = {
+    '0': {facts: {}, links: {}},
+    '1': {facts: {}, links: {}}
+  };
+  assert.equal(validateCatalog(catalogTemplate), true, JSON.stringify(validateCatalog.errors));
+
+  for (const factName of lakeOnlyFactNames) {
+    const commonFactCatalog = structuredClone(catalogTemplate);
+    const commonFactPond = commonFactCatalog.entities.find(entity => entity.entityId === pond.entityId);
+    commonFactPond.facts[factName] = lake.facts[factName];
+    assert.equal(validateCatalog(commonFactCatalog), false, `non-lake common facts cannot own ${factName}`);
+
+    const partFactCatalog = structuredClone(catalogTemplate);
+    const partFactPond = partFactCatalog.entities.find(entity => entity.entityId === pond.entityId);
+    partFactPond.parts['0'].facts[factName] = lake.facts[factName];
+    assert.equal(validateCatalog(partFactCatalog), false, `non-lake part facts cannot own ${factName}`);
+  }
+});
+
 test('runtime catalog rejects unprojected fields and malformed projected shapes', () => {
   const catalogTemplate = structuredClone(cases.validCatalog);
   const building = catalogTemplate.entities.find(entity => entity.kind === 'building');

@@ -120,6 +120,13 @@
         "kind": "lake",
         "facts": {
           "leisure": "marina",
+          "phone": "+382 20 123 456",
+          "website": "https://example.test/lake",
+          "email": "lake@example.test",
+          "opening_hours": "Mo-Su 09:00-17:00",
+          "wheelchair": "yes",
+          "level": "0",
+          "cuisine": "regional",
           "wikidata": "Q1234",
           "wikipedia": "en:Example_Lake"
         },

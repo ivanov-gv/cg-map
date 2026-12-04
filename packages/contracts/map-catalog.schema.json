@@ -54,12 +54,35 @@
         ]
       }
     },
+    "factsWithoutLakeOnlyFields": {
+      "not": {
+        "anyOf": [
+          {"required": ["phone"]},
+          {"required": ["website"]},
+          {"required": ["email"]},
+          {"required": ["opening_hours"]},
+          {"required": ["wheelchair"]},
+          {"required": ["level"]},
+          {"required": ["cuisine"]}
+        ]
+      }
+    },
     "entityWithoutPoiRoles": {
       "properties": {
         "facts": {"$ref": "#/$defs/factsWithoutPoiRoles"},
         "parts": {
           "additionalProperties": {
             "properties": {"facts": {"$ref": "#/$defs/factsWithoutPoiRoles"}}
+          }
+        }
+      }
+    },
+    "entityWithoutLakeOnlyFields": {
+      "properties": {
+        "facts": {"$ref": "#/$defs/factsWithoutLakeOnlyFields"},
+        "parts": {
+          "additionalProperties": {
+            "properties": {"facts": {"$ref": "#/$defs/factsWithoutLakeOnlyFields"}}
           }
         }
       }
@@ -624,6 +647,16 @@
             "required": ["owner", "kind"]
           },
           "then": {"$ref": "#/$defs/entityWithoutPoiRoles"}
+        },
+        {
+          "if": {
+            "properties": {
+              "owner": {"const": "surface.geojson"},
+              "kind": {"not": {"const": "lake"}}
+            },
+            "required": ["owner", "kind"]
+          },
+          "then": {"$ref": "#/$defs/entityWithoutLakeOnlyFields"}
         },
         {
           "if": {
