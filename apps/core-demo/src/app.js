@@ -1,13 +1,14 @@
 import {
   archiveFilenamePattern,
   createGeoJSONOverlay,
+  createCanonicalEntityResolver,
   createMap,
   defaultCenter,
   hitTest,
   installPlaces,
+  listingsAtHits,
   offsetCoordinate,
   parseVisibilityConfig,
-  placeVisibilityLevel,
   registerArchiveProtocol,
   satelliteBounds,
   setSatelliteVisible,
@@ -18,6 +19,7 @@ const elementById = id => document.getElementById(id);
 let map;
 let overlay;
 let places;
+let installedPlaces;
 let visibilityConfig;
 let archiveURL;
 let overlayFeature;
@@ -26,35 +28,32 @@ let isOverlayVisible = true;
 let isOverlayEditable = false;
 const overlayShiftPixels = 20;
 
-// Version-5 samples have a stable local identity and content version, but no stored level: the policy or an override
-// must resolve them. They sit outside the default view, so today's map looks unchanged until a button is used.
+// Explicit sample placements sit outside the fixture's view and exercise policy and override separately.
 export const demoVisibilitySamples = [
   {
     id: 'kind-band',
     label: 'Kind rule · museum',
-    feature: {
-      type: 'Feature',
-      properties: {
+    entity: {
         entityId: 'local:7c9e6679-7425-4f5d-9e8b-8f1b0d3a2c41',
         entityVersion: 'sha256:29b088dea7f03528cf7cce8d0e3207955073d27da72ed35293b713d2b0c883fb',
-        kind: 'museum',
-        name: 'Kind-band sample'
-      },
+        owner: 'places.geojson', kind: 'place', facts: {tourism: 'museum', name: 'Kind-band sample'}, links: {}
+    },
+    iconPoint: {
+      type: 'Feature', properties: {entityId: 'local:7c9e6679-7425-4f5d-9e8b-8f1b0d3a2c41'},
       geometry: {type: 'Point', coordinates: [19.56, 42.11]}
     }
   },
   {
     id: 'override-band',
     label: 'visibilityOverride · 4',
-    feature: {
-      type: 'Feature',
-      properties: {
+    entity: {
         entityId: 'local:2f8b1c4d-6a7e-4b3f-8c2d-5e9a0f1b7d63',
         entityVersion: 'sha256:542759f9156598cb6a34227545b8c6c41a020f4326884a321818bdeca18d4730',
-        kind: 'museum',
-        name: 'Override-band sample',
-        visibilityOverride: 4
-      },
+        owner: 'places.geojson', kind: 'place',
+        facts: {tourism: 'museum', name: 'Override-band sample', visibilityOverride: 4}, links: {}
+    },
+    iconPoint: {
+      type: 'Feature', properties: {entityId: 'local:2f8b1c4d-6a7e-4b3f-8c2d-5e9a0f1b7d63'},
       geometry: {type: 'Point', coordinates: [19.58, 42.11]}
     }
   }
@@ -83,14 +82,19 @@ async function loadJSON(url) {
 // Parses the data-owned policy once, then states the level each sample POI will use when it is installed.
 export function resolveDemoVisibility(rawConfig, policy) {
   const config = parseVisibilityConfig(rawConfig, policy);
+  const resolver = createCanonicalEntityResolver({
+    entities: demoVisibilitySamples.map(sample => sample.entity),
+    layers: {icon_points: demoVisibilitySamples.map(sample => sample.iconPoint)}
+  }, config);
   const samples = demoVisibilitySamples.map(sample => {
-    const level = placeVisibilityLevel(sample.feature, config);
+    const entity = resolver.resolve(sample.entity.entityId);
+    const level = entity.visibilityLevel;
     return {
       id: sample.id,
       label: sample.label,
       level,
       zoom: config.thresholds.get(level),
-      coordinates: [...sample.feature.geometry.coordinates]
+      coordinates: entity.iconPoint
     };
   });
   return {config, samples};
@@ -127,7 +131,17 @@ function updateMapReadouts() {
     .layers.filter(layer => layer.id.startsWith('place-icons-'))
     .map(layer => layer.id);
   const visiblePlaces = hitTest(map, canvasCenter, placeIconLayers, Math.max(clientWidth, clientHeight));
-  elementById('pois').textContent = `${places.features.length} source POIs · ${visiblePlaces.length} visible markers`;
+  elementById('pois').textContent = `${installedPlaces.directory.length} source POIs · ${visiblePlaces.length} visible markers`;
+}
+
+// Source features are tile-clipped and can repeat, so install each visible stored placement once.
+function visibleIconPlacements() {
+  const placements = new Map();
+  for (const feature of map.querySourceFeatures('basemap', {sourceLayer: 'icon_points'})) {
+    const entityId = feature.properties.entityId;
+    if (!placements.has(entityId)) placements.set(entityId, feature);
+  }
+  return [...placements.values()];
 }
 
 // Recreating exercises the core's teardown without creating simultaneous maps or app dependencies.
@@ -153,8 +167,11 @@ async function createConceptMap() {
   };
   map.on('error', event => showError(event.error ?? new Error('Map asset failed.')));
   await whenMapReady(map);
-  const sampleFeatures = demoVisibilitySamples.map(sample => sample.feature);
-  installPlaces(map, [...places.features, ...sampleFeatures], visibilityConfig);
+  await new Promise(resolve => map.once('idle', resolve));
+  installedPlaces = installPlaces(map, {
+    entities: [...places.entities, ...demoVisibilitySamples.map(sample => sample.entity)],
+    layers: {icon_points: [...visibleIconPlacements(), ...demoVisibilitySamples.map(sample => sample.iconPoint)]}
+  }, visibilityConfig);
   overlayFeature = {
     type: 'Feature',
     id: 'concept',
@@ -183,7 +200,13 @@ async function recreateConceptMap() {
 function selectOverlayAtClick(event) {
   const feature = hitTest(map, event.point, overlay.layerIds)[0];
   overlay.setSelection(feature);
-  elementById('selection').textContent = feature ? 'Concept overlay selected' : 'Nothing selected';
+  if (feature) {
+    elementById('selection').textContent = 'Concept overlay selected';
+    return;
+  }
+  const hits = hitTest(map, event.point, [...installedPlaces.layerIds, 'buildings']);
+  const selected = listingsAtHits(hits, installedPlaces.resolver)[0];
+  elementById('selection').textContent = selected ? `Selected ${selected.entityId}` : 'Nothing selected';
 }
 
 // Selection refers to the previous geometry, so any overlay change clears it.
@@ -268,7 +291,7 @@ function registerConceptControls(samples) {
 async function start() {
   const [mapMetadata, sourcePlaces, rawVisibilityConfig, rawVisibilityPolicy] = await Promise.all([
     loadJSON('data/map.json'),
-    loadJSON('data/places.geojson'),
+    loadJSON('data/map-catalog.json'),
     loadJSON('data/place-visibility.json'),
     loadJSON('data/place-visibility-policy.json')
   ]);
