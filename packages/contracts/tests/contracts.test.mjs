@@ -1056,6 +1056,83 @@ test('roads schema rejects legacy startLevel/endLevel/inGreenArea', () => {
   assert.equal(Object.hasOwn(props, 'footprintIndex'), false);
 });
 
+test('roads schema allows settlementEntityId only on street kind', () => {
+  const schema = readJSON('roads.schema.json');
+  const streetCases = readJSON('fixtures/street-identity-cases.json').roadsSchemaCases;
+
+  // Valid scoped street
+  assert.equal(validate(schema, streetCases.validScopedStreet), true, 'scoped street valid: ' + JSON.stringify(validate.errors));
+
+  // Valid unscoped street
+  assert.equal(validate(schema, streetCases.validUnscopedStreet), true, 'unscoped street valid: ' + JSON.stringify(validate.errors));
+
+  // Valid address-only street
+  assert.equal(validate(schema, streetCases.validAddressOnlyStreet), true, 'address-only street valid: ' + JSON.stringify(validate.errors));
+
+  // Invalid: settlementEntityId on road (not street)
+  assert.equal(validate(schema, streetCases.invalidSettlementEntityIdOnRoad), false, 'road must not have settlementEntityId');
+});
+
+test('map-catalog schema declares street settlementEntityId link to settlement', () => {
+  const catalogSchema = readJSON('map-catalog.schema.json');
+  const catalogCases = readJSON('fixtures/street-identity-cases.json').mapCatalogCases;
+
+  // Valid scoped street
+  assert.equal(validate(catalogSchema, catalogCases.validScopedStreet), true, 'scoped street valid: ' + JSON.stringify(validate.errors));
+
+  // Valid unscoped street
+  assert.equal(validate(catalogSchema, catalogCases.validUnscopedStreet), true, 'unscoped street valid: ' + JSON.stringify(validate.errors));
+
+  // Valid address-only street
+  assert.equal(validate(catalogSchema, catalogCases.validAddressOnlyStreet), true, 'address-only street valid: ' + JSON.stringify(validate.errors));
+
+  // Schema declares settlementEntityId as allowed link for streets (target validation is producer responsibility)
+  const streetRule = catalogSchema.$defs.entity.allOf.find(r =>
+    r.if?.properties?.owner?.const === 'roads.geojson' && r.if?.properties?.kind?.const === 'street'
+  );
+  assert.ok(streetRule, 'street rule must exist');
+  assert.deepEqual(streetRule.then.properties.links.propertyNames.enum, ['settlementEntityId'], 'street links must allow only settlementEntityId');
+
+  // Invalid: settlementEntityId on road (not street) - road kind has no links propertyNames restriction for settlementEntityId
+  assert.equal(validate(catalogSchema, catalogCases.invalidSettlementEntityIdOnRoad), false, 'road must not have settlementEntityId in catalog');
+});
+
+test('editor-layers version 6 declares street settlementEntityId with correct reference and kinds', () => {
+  const editorLayers = readJSON('editor-layers.json');
+  const v6Roads = editorLayers.bundleRules['6'].layers['roads.geojson'];
+  const settlementEntityIdRule = v6Roads.properties.settlementEntityId;
+  assert.ok(settlementEntityIdRule, 'settlementEntityId rule must exist');
+  assert.equal(settlementEntityIdRule.reference, 'settlements.geojson', 'reference must be settlements.geojson');
+  assert.deepEqual(settlementEntityIdRule.referenceKinds, {
+    point: ['settlement'],
+    area: ['settlement']
+  }, 'referenceKinds must list settlement point and settlement area (both kind settlement)');
+  assert.deepEqual(settlementEntityIdRule.allowedForKinds, ['street'], 'allowedForKinds must be street only');
+  // Pattern matches entity-lineage/v2 entityId
+  assert.ok(settlementEntityIdRule.pattern, 'pattern must exist');
+});
+
+test('uniqueness fixture cases are schema-valid (producer enforces uniqueness)', () => {
+  const schema = readJSON('roads.schema.json');
+  const cases = readJSON('fixtures/street-identity-cases.json').roadsSchemaCases;
+
+  // Strip expectedProducerError from collections for schema validation
+  const stripExpectedError = collection => {
+    const copy = {...collection};
+    delete copy.expectedProducerError;
+    return copy;
+  };
+
+  // Duplicate scoped name - valid per schema, producer rejects
+  assert.equal(validate(schema, stripExpectedError(cases.invalidDuplicateScopedName)), true, 'duplicate scoped name valid per schema: ' + JSON.stringify(validate.errors));
+
+  // Duplicate unscoped name - valid per schema, producer rejects
+  assert.equal(validate(schema, stripExpectedError(cases.invalidDuplicateUnscopedName)), true, 'duplicate unscoped name valid per schema: ' + JSON.stringify(validate.errors));
+
+  // Same name in two settlements - valid per schema
+  assert.equal(validate(schema, stripExpectedError(cases.validSameNameTwoSettlements)), true, 'same name two settlements valid per schema: ' + JSON.stringify(validate.errors));
+});
+
 test('relief-v2 schema rejects legacy ridge/slope/canyon-rim/index/demElevation', () => {
   const schema = readJSON('relief-v2.schema.json');
   const feature = schema.$defs.feature;
