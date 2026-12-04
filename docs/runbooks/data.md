@@ -185,6 +185,17 @@ This target never writes the candidate, `data/sources`, `.build`, or `data/artif
 `make -C data build-data` pipeline and reviewed archive remain unchanged. Review this output separately; it is not
 source adoption or a published release.
 
+To regenerate the small synthetic archive and catalog for app-owned tests, use an existing empty temporary directory:
+
+```sh
+OUTPUT="$(mktemp -d /tmp/cg-map-fixture-XXXXXX)"
+make -C data build-fixture-archive BUNDLE=tests/fixtures/canonical-archive OUTPUT="$OUTPUT"
+```
+
+The target validates all 13 fixture documents against the v6 contracts and writes a deterministic content-addressed
+archive, `map-catalog.json`, and `release.json` with `fixture: true` and document hashes, without PBF or reviewed-source
+claims. Reviewed-release and canonical-preview consumers refuse fixture releases; this output is only for tests.
+
 An application or downstream assembler can opt into the validated catalog path explicitly:
 
 ```js
@@ -201,6 +212,29 @@ building-label geometry, or place-visibility policy. Before replacing app-data o
 compiled catalog against the caller's `map-catalog/v1` schema. A missing, incompatible, or wrong-version contract fails
 assembly without replacing the previous output. Since source adoption and runtime integration are separate work, this
 staged catalog must not be presented as a newly built canonical archive or a published release.
+
+For an isolated preview of the separately built archive, first produce a canonical bundle from the same candidate's 13
+documents using `editor-bundle.mjs` above (the candidate's `stage-report.json` is not part of the bundle). Then use:
+
+```js
+copyMapData(outputDirectory, {
+  mode: 'canonical-v6',
+  canonicalArchiveDirectory: '/tmp/cg-map-canonical-archive',
+  canonicalBundleDirectory: '/tmp/cg-map-canonical-bundle',
+  contractsDirectory: '../packages/contracts'
+});
+```
+
+Both directories are required together, instead of `canonicalSourceDirectory`. The archive directory is the output of
+`build-canonical-archive`; the bundle must contain the identical document bytes. Assembly checks the release's archive
+SHA-256 and size and its complete per-document hash set against the validated bundle before writing the catalog. It also
+copies `sources/place-visibility-policy.json` from the selected Data root and `place-visibility.json` from the caller's
+contracts root, alongside the archive, catalog and local imagery. Missing files or mismatches fail without replacing
+previous output. These checks establish consistency, not independent provenance or release approval.
+
+Only a dedicated, explicitly requested preview build may pass these options. App release and pinned test build callers
+must never pass them; their existing pinned data paths remain unchanged. The helper itself does not identify a caller's
+build mode, so that restriction is the caller's responsibility. This preview does not adopt or publish the candidate.
 
 ## Archive layers
 

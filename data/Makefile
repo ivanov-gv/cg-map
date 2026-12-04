@@ -1,7 +1,7 @@
 ROOT := ..
 PYTHON ?= python3
 
-.PHONY: verify lint check check-topology build-data build-canonical-archive build-relief apply-changeset reapply-corrections test python-test python-check transit-routes stage-canonical
+.PHONY: verify lint check check-topology build-data build-canonical-archive build-fixture-archive build-relief apply-changeset reapply-corrections test python-test python-check transit-routes stage-canonical
 
 verify: lint check test python-test python-check check-topology
 
@@ -23,6 +23,13 @@ build-canonical-archive:
 	$(if $(strip $(CANDIDATE)),,$(error Set CANDIDATE to a completed canonical staging directory))
 	$(if $(strip $(OUTPUT)),,$(error Set OUTPUT to a new empty directory under the system temp directory))
 	cd $(ROOT) && node data/tools/build-canonical-archive.mjs --candidate "$(abspath $(CANDIDATE))" \
+	  --output-directory "$(abspath $(OUTPUT))" --contracts-directory "$(abspath $(ROOT)/packages/contracts)" \
+	  --python $(PYTHON)
+
+build-fixture-archive:
+	$(if $(strip $(BUNDLE)),,$(error Set BUNDLE to a canonical fixture directory))
+	$(if $(strip $(OUTPUT)),,$(error Set OUTPUT to a new empty directory under the system temp directory))
+	cd $(ROOT) && node data/tools/build-canonical-archive.mjs --fixture-bundle "$(abspath $(BUNDLE))" \
 	  --output-directory "$(abspath $(OUTPUT))" --contracts-directory "$(abspath $(ROOT)/packages/contracts)" \
 	  --python $(PYTHON)
 
