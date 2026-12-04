@@ -434,7 +434,9 @@ def _collect_junction_nodes(
         tags = _tags(node.tags)
         if is_on_selected_road and tags:
             road_node_tags[f'node/{node.id}'] = tags
-        is_road_tagged = _has_road_node_metadata(tags)
+        is_road_tagged = _has_road_node_metadata(
+            tags, is_on_selected_road
+        )
         is_location_valid = node.location.valid()
         if not is_location_valid:
             if is_required or is_on_selected_road:
@@ -519,15 +521,17 @@ def _tags(tag_list):
     return {tag.k: tag.v for tag in tag_list}
 
 
-def _has_road_node_metadata(tags):
-    """Keep node-owned road controls, levels, refs, and passage entrances."""
-    return (
+def _has_road_node_metadata(tags, is_on_selected_road):
+    """Keep explicit road controls and selected-road node attributes."""
+    has_explicit_road_control = (
         tags.get('highway', '') in ROAD_NODE_IDS
-        or any(tags.get(tag) for tag in (
-            'crossing', 'crossing:signals', 'traffic_signals', 'level',
-            'layer', 'entrance', 'junction', 'ref',
-        ))
+        or any(tags.get(tag) for tag in ('crossing', 'traffic_signals'))
     )
+    if has_explicit_road_control:
+        return True
+    return is_on_selected_road and any(tags.get(tag) for tag in (
+        'crossing:signals', 'level', 'layer', 'entrance', 'junction', 'ref',
+    ))
 
 
 def _is_building_object(tags):

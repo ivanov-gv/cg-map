@@ -1410,18 +1410,29 @@ def _street_features(street_groups):
     return features
 
 
-def _junction_features(indexes):
-    """Emit actual PBF graph nodes with node-owned tags and lineage."""
-    way_memberships_by_node = defaultdict(list)
+def _road_node_memberships_by_node(indexes):
+    """Index selected-way ownership for each raw graph node."""
+    memberships_by_node = defaultdict(list)
     for road in indexes['roads'].values():
         for node_id in set(road['nodeIds']):
-            way_memberships_by_node[node_id].append(road['identity'])
+            memberships_by_node[node_id].append(road['identity'])
+    return memberships_by_node
+
+
+def _junction_features(indexes):
+    """Emit actual PBF graph nodes with node-owned tags and lineage."""
+    way_memberships_by_node = _road_node_memberships_by_node(indexes)
 
     features = []
     for node in indexes['junction_nodes'].values():
         identity = node['identity']
         road_memberships = way_memberships_by_node.get(node['id'], ())
-        if not _has_explicit_junction_point(node['tags'], node['buildingMember']):
+        has_selected_road_membership = bool(road_memberships)
+        if not _has_explicit_junction_point(
+            node['tags'],
+            node['buildingMember'],
+            has_selected_road_membership,
+        ):
             continue
         properties = {
             'kind': 'junction',
@@ -1457,11 +1468,14 @@ def _junction_features(indexes):
 
 def _junction_point_ids(indexes):
     """List nodes with explicit source metadata owned by the road file."""
+    way_memberships_by_node = _road_node_memberships_by_node(indexes)
     return {
         entity_id
         for entity_id, node in indexes['junction_nodes'].items()
         if _has_explicit_junction_point(
-            node['tags'], node['buildingMember']
+            node['tags'],
+            node['buildingMember'],
+            bool(way_memberships_by_node.get(node['id'])),
         )
     }
 
@@ -1600,14 +1614,19 @@ def _normalized_names(tags):
     }
 
 
-def _has_explicit_junction_point(tags, is_building_member=False):
+def _has_explicit_junction_point(
+    tags, is_building_member=False, has_selected_road_membership=False
+):
     """Emit points only for node facts the road contract gives point ownership."""
     return (
         _junction_kind(tags) is not None
-        or _explicit_node_level(tags) is not None
-        or bool(tags.get('crossing'))
-        or bool(tags.get('traffic_signals'))
-        or (bool(tags.get('entrance')) and not is_building_member)
+        or (
+            has_selected_road_membership
+            and (
+                _explicit_node_level(tags) is not None
+                or (bool(tags.get('entrance')) and not is_building_member)
+            )
+        )
     )
 
 
