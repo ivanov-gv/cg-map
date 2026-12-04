@@ -502,31 +502,46 @@ model without reinterpreting released versions:
   `Point` or polygon as its one geometry and owns its name/place plus any known population/source facts; unknown values
   stay absent rather than becoming placeholders. A separate `settlement-area` polygon links to a settlement point only
   when one is known and carries no copied settlement facts. No representative point is invented for an area-only
-  settlement. `buildings.geojson` v2 owns building polygons, entrance points, address facts and direct
-  `[longitude, latitude]` label/icon positions. Buildings own their sourced POI roles and business facts; entrances
-  cannot carry those unrelated facts. `roads.geojson` owns road, street, junction and geometryless restriction records;
-  a road with a known street relationship links by ID to the geometryless street record, which alone owns its names; a
-  road's `ref` remains its separate route-number fact. Unnamed roads need no fabricated street object or link.
-  `startNode`/`endNode` are typed graph vertex IDs defined by the road's first/last coordinate, not links requiring a
-  separate junction Feature. All endpoints with the same vertex ID must have exactly equal positions. Without explicit
-  junction-level metadata, a vertex is ground; optional `junction` Points retain only source node metadata such as
-  `level`, `crossing`, `traffic_signals` or `entrance`. Raw `entrance` belongs on a `junction` only. For example,
-  `node/10963657727` has `entrance=yes` at `[19.2690573, 42.4318549]` and joins footways `way/1180463529` and
-  `way/1180463531`; it is not part of nearby building `way/211159790`, so its point is neither reassigned to that
-  building nor snapped to its boundary. No `buildingEntityId` is required. A building-owned entrance can still be an
-  implicit road vertex without a duplicate road Feature. The road-span `layer` is distinct from junction endpoint level
-  at a bridge/tunnel transition; do not force equality or invent a layer. Restriction `from`, `to` and `viaWays` resolve
-  actual road records; `viaNodes` names a real graph vertex, implicit or explicitly represented. `relief.geojson` v2
-  owns contours and summits; only a summit can own POI roles or business facts, while contours own elevation and line
-  geometry. `canyon-rims.geojson` owns independent line rims with required `method` (`osm-cliff`, `dem-canyon-bank` or
-  `editor-drawn`) and optional `bank`/`riverEntityId`. Bridges and railways keep their reviewed source facts.
-  `places.geojson` v2 owns independent POIs with structural `kind: "place"` and at least one direct role fact, with no
-  cached category or visibility override; `transport-stops.geojson` owns canonical stops; normalized
-  `transit-routes.json` v2 has flat arrays `lines`, `directions`, `variants`, `timingProfiles`, with one ordered stop
-  list per variant and offsets/provenance on timing profiles. Directions own their line link, headsign and source
-  identity, not endpoint municipality/classification caches. Each offset corresponds to a served stop occurrence (string
-  ID); repeated loop-stop IDs count each time, while genuine shaping points `{turn:[lon,lat]}` are not stops and receive
-  no stored offset or interpolation. There is no `transit-network.json`.
+  settlement. `buildings.geojson` v2 owns building polygons, entrance points and separately typed address Points for
+  actual OSM address nodes. An address Point keeps its own lineage identity, requires a non-placeholder
+  `addr:housenumber`, and may carry the supported `addr:city`, `addr:postcode`, `addr:flats` and `addr:floor` facts. A
+  resolved street uses only an explicit `addr:streetEntityId` link; unresolved raw street names stay in
+  normalization/provenance reports and block full adoption, not canonical facts. An optional `buildingEntityId` link
+  also requires an explicit mapping. Neither link is inferred from text or containment. An address cannot carry
+  building, POI or business facts, or copied `labelPoint`/`iconPoint` placements; disused business metadata is never
+  promoted to an active role. Data's #678 producer must validate any explicit `buildingEntityId` against an in-file
+  `kind: "building"` whose polygon covers the Point; it must not infer the link from containment or introduce a
+  cross-file spatial join. Building polygons continue to own their direct facts and `[longitude, latitude]` label/icon
+  positions; entrances cannot carry POI or business facts. The nonspatial runtime catalog projects the address kind,
+  postal facts and links, while geometry remains in the source file. `roads.geojson` owns road, street, junction and
+  geometryless restriction records; a road with a known street relationship links by ID to the geometryless street
+  record, which alone owns its names; a road's `ref` remains its separate route-number fact. Unnamed roads need no
+  fabricated street object or link. `startNode`/`endNode` are typed graph vertex IDs defined by the road's first/last
+  coordinate, not links requiring a separate junction Feature. All endpoints with the same vertex ID must have exactly
+  equal positions. Without explicit junction-level metadata, a vertex is ground; optional `junction` Points retain only
+  source node metadata such as `level`, `crossing`, `traffic_signals` or `entrance`. Raw `entrance` belongs on a
+  `junction` only. For example, `node/10963657727` has `entrance=yes` at `[19.2690573, 42.4318549]` and joins footways
+  `way/1180463529` and `way/1180463531`; it is not part of nearby building `way/211159790`, so its point is neither
+  reassigned to that building nor snapped to its boundary. No `buildingEntityId` is required. A building-owned entrance
+  can still be an implicit road vertex without a duplicate road Feature. The road-span `layer` is distinct from junction
+  endpoint level at a bridge/tunnel transition; do not force equality or invent a layer. Restriction `from`, `to` and
+  `viaWays` resolve actual road records; `viaNodes` names a real graph vertex, implicit or explicitly represented.
+  `relief.geojson` v2 owns contours and summits; only a summit can own POI roles or business facts, while contours own
+  elevation and line geometry. `canyon-rims.geojson` owns independent line rims with required `method` (`osm-cliff`,
+  `dem-canyon-bank` or `editor-drawn`) and optional `bank`/`riverEntityId`. Bridges and railways keep their reviewed
+  source facts. `places.geojson` v2 owns independent POIs with structural `kind: "place"` and at least one direct role
+  fact. A primary `name` is optional, but remains nonblank when supplied; localized names stay independent and never
+  fill it. Supported `addr:housenumber`, `addr:city`, `addr:postcode`, `addr:flats` and `addr:floor` facts remain on
+  their actual POI owner. Raw street names never enter canonical facts. Unresolved names stay in
+  normalization/provenance reports and block full adoption; resolved streets use `addr:streetEntityId`. Data's #678
+  producer must preserve absent primary names, localized names and present postal facts. Acceptance #640 must consume
+  those records without inventing a name. There is no cached category or visibility override; `transport-stops.geojson`
+  owns canonical stops; normalized `transit-routes.json` v2 has flat arrays `lines`, `directions`, `variants`,
+  `timingProfiles`, with one ordered stop list per variant and offsets/provenance on timing profiles. Directions own
+  their line link, headsign and source identity, not endpoint municipality/classification caches. Each offset
+  corresponds to a served stop occurrence (string ID); repeated loop-stop IDs count each time, while genuine shaping
+  points `{turn:[lon,lat]}` are not stops and receive no stored offset or interpolation. There is no
+  `transit-network.json`.
 - **POI role facts**: [poi-roles.schema.json](poi-roles.schema.json) defines the optional, independent OSM tag values
   `amenity`, `shop`, `tourism`, `historic`, `craft`, `office`, `healthcare`, `man_made` and `leisure` as nonblank
   strings of at most 64 characters. The field name maps directly to its source tag key; example values are

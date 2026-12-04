@@ -97,6 +97,9 @@
           {"$ref": "#/$defs/poiFactName"}
         ]
       },
+      "address": {
+        "enum": ["addr:housenumber", "addr:city", "addr:postcode", "addr:flats", "addr:floor"]
+      },
       "roads": {
         "enum": [
           "bridge", "tunnel", "layer", "oneway", "access", "motor_vehicle", "foot", "bicycle", "maxspeed",
@@ -123,7 +126,12 @@
       "railways": {"enum": ["name", "ref", "gauge"]},
       "places": {
         "anyOf": [
-          {"enum": ["name", "name:en", "name:sr-Latn", "addr:housenumber"]},
+          {
+            "enum": [
+              "name", "name:en", "name:sr-Latn", "addr:housenumber", "addr:city", "addr:postcode", "addr:flats",
+              "addr:floor"
+            ]
+          },
           {"$ref": "#/$defs/ownerIdentifierFactName"},
           {"$ref": "#/$defs/poiFactName"}
         ]
@@ -131,6 +139,12 @@
       "transportStops": {"enum": ["name", "name:en"]}
     },
     "roadJunctionEntrance": {"type": "string", "minLength": 1, "maxLength": 64},
+    "addressHouseNumber": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "[^\\s./_-]",
+      "not": {"enum": ["", "bb", "бб", "bezbroja", "безброја", "na", "?"]}
+    },
     "factValues": {
       "type": "object",
       "additionalProperties": false,
@@ -358,7 +372,13 @@
           }
         },
         {
-          "if": {"properties": {"owner": {"const": "buildings.geojson"}}, "required": ["owner"]},
+          "if": {
+            "properties": {
+              "owner": {"const": "buildings.geojson"},
+              "kind": {"not": {"const": "address"}}
+            },
+            "required": ["owner"]
+          },
           "then": {
             "required": ["kind"],
             "properties": {
@@ -367,6 +387,42 @@
               "parts": {
                 "additionalProperties": {
                   "properties": {"facts": {"propertyNames": {"$ref": "#/$defs/factNames/buildings"}}}
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "owner": {"const": "buildings.geojson"},
+              "kind": {"const": "address"}
+            },
+            "required": ["owner", "kind"]
+          },
+          "then": {
+            "properties": {
+              "facts": {
+                "required": ["addr:housenumber"],
+                "propertyNames": {"$ref": "#/$defs/factNames/address"},
+                "properties": {
+                  "addr:housenumber": {"$ref": "#/$defs/addressHouseNumber"}
+                }
+              },
+              "links": {
+                "propertyNames": {"enum": ["addr:streetEntityId", "buildingEntityId"]}
+              },
+              "parts": {
+                "additionalProperties": {
+                  "properties": {
+                    "facts": {
+                      "propertyNames": {"$ref": "#/$defs/factNames/address"},
+                      "properties": {
+                        "addr:housenumber": {"$ref": "#/$defs/addressHouseNumber"}
+                      }
+                    },
+                    "links": {"propertyNames": {"enum": ["addr:streetEntityId", "buildingEntityId"]}}
+                  }
                 }
               }
             }
@@ -592,10 +648,28 @@
             "required": ["kind"],
             "properties": {
               "kind": {"const": "place"},
-              "facts": {"propertyNames": {"$ref": "#/$defs/factNames/places"}},
+              "facts": {
+                "allOf": [{"$ref": "#/$defs/poiRolePresence"}],
+                "propertyNames": {"$ref": "#/$defs/factNames/places"},
+                "properties": {
+                  "name": {"minLength": 1, "maxLength": 120},
+                  "name:en": {"maxLength": 120},
+                  "name:sr-Latn": {"maxLength": 120}
+                }
+              },
               "parts": {
                 "additionalProperties": {
-                  "properties": {"facts": {"propertyNames": {"$ref": "#/$defs/factNames/places"}}}
+                  "properties": {
+                    "facts": {
+                      "allOf": [{"$ref": "#/$defs/poiRolePresence"}],
+                      "propertyNames": {"$ref": "#/$defs/factNames/places"},
+                      "properties": {
+                        "name": {"minLength": 1, "maxLength": 120},
+                        "name:en": {"maxLength": 120},
+                        "name:sr-Latn": {"maxLength": 120}
+                      }
+                    }
+                  }
                 }
               }
             }
