@@ -75,7 +75,7 @@ export function createCanonicalEntityResolver({entities, layers = {}}, config) {
       const roles = roleFields
         .filter(field => typeof selected.facts[field] === 'string' && selected.facts[field].trim())
         .map(field => ({field, value: selected.facts[field]}));
-      const properties = {entityId, kind: roles[0]?.value, visibilityOverride: selected.facts.visibilityOverride};
+      const properties = {entityId, role: roles[0]?.value, visibilityOverride: selected.facts.visibilityOverride};
       const visibilityLevel = placeVisibilityLevel({properties}, config);
       return {
         ...selected,

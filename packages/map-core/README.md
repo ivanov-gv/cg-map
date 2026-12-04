@@ -47,9 +47,9 @@ railway copy and no way to raise a track above a deck. Station names remain in t
 **Breaking, unreleased cartography change:** HEAD `mapStyle` and `createMap` now expect canonical v6 owner tile layers,
 not the released v5 archive. `building-labels.geojson` is no longer a style source: house numbers come from stored
 `label_points` for building, entrance or address kinds, using `addr:housenumber`. Labels appear only where a placement
-and number were stored. The current POI installer still uses its existing inputs until the separate POI step. Web and
-Editor retain their pinned releases; local HEAD-core builds and the HEAD-based Pages build need coordination with a v6
-archive. The pre-v1 minor version bump is deferred to the final API step.
+and number were stored. The POI installer also requires canonical input. Web and Editor retain their pinned releases;
+local HEAD-core builds and the HEAD-based Pages build need coordination with a v6 archive. The pre-v1 minor version bump
+is deferred to the final API step.
 
 The `surface` owner supplies the land fill, sea and inland-water polygons, and waterway lines. `green_areas` supplies
 green and protected polygons, destination meadows, and stored shades. Filters select geometry and kinds explicitly, so
@@ -87,21 +87,19 @@ Canonical projection does not supply these former v5 visuals or facts, so core d
 - Earlier appearances where canonical tiles start later: stored label points and lines start at zoom 13; relief contours
   start at zoom 14. Railways project `name` but not `name:en`.
 
-POI symbols always follow the feature's own `kind`, with the kind-to-category table in
-[src/place-category.js](src/place-category.js). A stored `category` is ignored even for `fuel`, `hotel` and `yes`, the
-three kinds that occur in two categories today (owner decision on #517, 2026-11-28); the five POIs with conflicting
-values therefore change icon. Marker identity, co-location groups, tap hits and `activeIds` use `entityId`; apps/web and
-apps/core-demo still pin data 0.1.0, whose places have no `entityId`, so a POI without one uses its legacy `id`.
-apps/editor pins 0.2.0, which already publishes `entityId`.
+POI symbols and visibility follow the owner's first genuine role, never its geometry `kind` or a stored `category`.
+`placeVisibilityLevel(feature, config)` takes `feature.properties.entityId`, `role` (the selected role value), and
+optional `visibilityOverride`. The override wins, then the policy's exact `kinds` rule for the role value, its category
+default, and finally the fallback. Legacy `id` and `visibilityLevel` are not source inputs. `normalizePlaces` adds a
+transient `visibilityLevel` for grouping. `parseVisibilityConfig(rawConfig, policy)` validates and copies policy tables;
+policy defaults and fallback cannot use individually reviewed level 1.
 
-A POI's zoom-band level comes from `placeVisibilityLevel(feature, config)`: its own `visibilityOverride`, then a stored
-`visibilityLevel` (today's released places), then the policy's exact `kinds` rule, then the `categories` default for the
-kind resolved by `placeCategory`, then the fallback. `parseVisibilityConfig(rawConfig, policy)` accepts the data-owned
-policy table: a supplied policy's `fallbackLevel` replaces the contract's `legacyFallbackLevel`, while a caller without
-a policy keeps the legacy fallback. The policy's fallback and its `kinds` and `categories` rules must all name supported
-levels other than the individually reviewed level 1, and its two tables are copied at parse time so later caller
-mutation cannot bypass that validation. An invalid POI level fails with the POI's `entityId ?? id`, and
-`normalizePlaces` calls this same function so the Editor's single-POI preview cannot disagree with the directory.
+`installPlaces(map, {entities, layers}, config)` accepts catalog entities and stored `layers.icon_points` features. It
+joins each placement through the canonical resolver, emits one marker per owner (or a shared marker for co-located
+owners), and returns `{directory, resolver, layerIds}`. Missing placements never get fabricated coordinates. Duplicate,
+dangling or invalid placements and invalid overrides throw. `listingsAtHits(hits, resolver)` resolves both outline hits
+with `entityId` and marker hits with `activeIds`, deduplicating by owner and retaining `entityPart` when supplied.
+Application code owns cards and must supply the matching catalog and stored placements.
 
 ### Canonical identity and placements
 
@@ -115,12 +113,12 @@ values; omitting it returns only common facts.
 
 Roles are nonempty string values of the owner's own fields, in this precedence: `amenity`, `shop`, `tourism`,
 `historic`, `craft`, `office`, `healthcare`, `man_made`, `leisure`. All roles are returned; the first, even if unknown,
-alone selects the existing kind/category visibility policy. `visibilityOverride` takes priority; legacy `id`, `category`
-and `visibilityLevel` are not consulted. Missing and duplicate catalog IDs, duplicate placements, dangling placements,
-invalid geometry and invalid visibility overrides throw. Different owners can share coordinates. No placement is
-inferred from the owner geometry, even for an independent point; no stored `iconPoint` means no icon. Inputs and
-returned values are independent copies. Full canonical schema validation awaits a released contracts package with the
-canonical schemas.
+alone selects the existing role-value/category visibility policy. `visibilityOverride` takes priority; legacy `id`,
+`category` and `visibilityLevel` are not consulted. Missing and duplicate catalog IDs, duplicate placements, dangling
+placements, invalid geometry and invalid visibility overrides throw. Different owners can share coordinates. No
+placement is inferred from the owner geometry, even for an independent point; no stored `iconPoint` means no icon.
+Inputs and returned values are independent copies. Full canonical schema validation awaits a released contracts package
+with the canonical schemas.
 
 ## Lifecycle
 

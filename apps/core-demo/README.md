@@ -12,25 +12,22 @@ this app's own `eslint.config.mjs`, so its source, tools, unit tests, journeys a
 
 ## Build inputs
 
-Plain `make -C apps/core-demo build`, `dev` and the ci-publish image/Pages builds take map-core, data and contracts from
-the checked-out commit, so `/core-demo/` previews everything on main. `make verify PKG=apps/core-demo`, its test targets
-and `make -C apps/core-demo e2e` build from the exact pins in [package.json](package.json); the browser configuration
-sets the same core, data and contracts pins. `make -C apps/core-demo build-release` takes exactly those pins and refuses
-another core, data or contracts root. Core-demo pins map-core's workspace `0.0.0-dev` because it is core's dev
-environment, so its tests and release build follow core HEAD until a core release is published
-([ADR 0046](../../docs/decisions/0046-editor-builds-take-their-own-core.md)).
+All builds and tests use the app-owned [canonical fixture](tests/fixtures/canonical/README.md) for the archive and
+catalog. The fixture keeps CI independent of Data HEAD while core and demo migrate together. Core, visibility policy,
+thresholds and satellite assets still come from the selected roots; verification targets use the declared pins. A
+`build-release` refuses the synthetic fixture until a reviewed canonical release is available. The real-archive preview
+is separate work in #714.
 
 Use the street/overview buttons to compare POI thresholds; select the green overlay, shift its point by 20 screen
 pixels, replace it with a polygon, toggle it, switch it to the Editable state, then recreate the map. Errors and stalled
 startup remain visible. This app has no service worker, search, live transport, source editing or export. Its purpose is
 to keep shared features independently visible and reviewable, not to be another product interface.
 
-The POI visibility card resolves two version-5 samples that have no stored level. One follows the exact kind rule in the
-data-owned [place visibility policy](../../data/sources/place-visibility-policy.json), and one carries a
-`visibilityOverride`. Each sample has a distinct, stable `local` identity and content version, checked against the
-pinned identity contract. The card states each resolved level and zoom threshold; each button moves the map to its
-sample at that threshold. If the policy cannot load, the card reports `Zoom bands unavailable` beside the page error.
-The samples sit outside the default view, so today's map looks unchanged until a button is used.
+The POI visibility card resolves two canonical samples with stored icon placements: one follows the museum role's policy
+rule and one has a `visibilityOverride`. The card shows their level and threshold; each button moves to its sample.
+Fixture placements visible in the initial archive tiles are joined to catalog owners. Selecting a marker or building
+outline shows its canonical entity ID. The demo does not claim to enumerate placements outside those tiles. If the
+policy cannot load, the card reports `Zoom bands unavailable` beside the page error.
 
 Add a simple control here whenever core gains a capability. Assets retain their single source in packages/map-core and
 data; the build copies them into separate artifacts. See [map-core](../../packages/map-core/README.md).
