@@ -505,14 +505,17 @@ function validateCanonicalEntityOwners(documents) {
   }
 }
 
-// A settlement ID scopes a street name; null keeps unscoped streets in their own namespace.
+// Throws on the first pair sharing a folded name within one settlement or among unscoped streets; road geometry is
+// irrelevant, so address-only streets are valid.
 function validateStreetIdentity(roads) {
   const streetIdsBySettlement = new Map();
   for (const feature of roads.features) {
     const properties = feature.properties;
     if (properties.kind !== 'street') continue;
     const name = properties.name;
-    if (typeof name !== 'string' || name.trim().length === 0) continue;
+    if (name.trim().length === 0) {
+      throw new Error(`blank-street-name: street ${properties.entityId} has no name`);
+    }
     const foldedName = normalizeStreetName(name);
     const settlementEntityId = properties.settlementEntityId ?? null;
     let streetIdsByName = streetIdsBySettlement.get(settlementEntityId);
@@ -525,10 +528,12 @@ function validateStreetIdentity(roads) {
     if (existingEntityId !== undefined) {
       const isScoped = settlementEntityId !== null;
       const errorCode = isScoped ? 'duplicate-scoped-street-name' : 'duplicate-unscoped-street-name';
-      const settlementLabel = settlementEntityId ?? 'no settlement';
+      const settlementContext = settlementEntityId === null
+        ? 'outside every settlement'
+        : `in settlement ${settlementEntityId}`;
       throw new Error(
         `${errorCode}: streets ${existingEntityId} and ${properties.entityId} ` +
-        `share folded name "${foldedName}" in settlement ${settlementLabel}`
+        `share folded name "${foldedName}" ${settlementContext}`
       );
     }
     streetIdsByName.set(foldedName, properties.entityId);
