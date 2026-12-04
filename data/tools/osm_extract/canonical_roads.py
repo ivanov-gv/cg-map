@@ -44,6 +44,7 @@ def build_settlement_scope_index(settlements_document):
         raise ValueError('Canonical settlements document must contain features')
 
     settlement_ranks_by_id = {}
+    settlement_names_by_id = {}
     for feature in features:
         properties = feature.get('properties', {})
         place = properties.get('place')
@@ -56,6 +57,9 @@ def build_settlement_scope_index(settlements_document):
                 settlement_ranks_by_id[entity_id] = (
                     SETTLEMENT_PLACE_RANKS[place]
                 )
+                name = properties.get('name')
+                if isinstance(name, str) and name.strip():
+                    settlement_names_by_id[entity_id] = name
 
     eligible_settlement_ids = set(settlement_ranks_by_id)
 
@@ -93,6 +97,7 @@ def build_settlement_scope_index(settlements_document):
     return {
         'settlementEntityIds': settlement_ids,
         'settlementRanksByEntityId': scope_ranks,
+        'settlementNamesByEntityId': settlement_names_by_id,
         'geometries': scope_geometries,
         'tree': STRtree(scope_geometries),
     }

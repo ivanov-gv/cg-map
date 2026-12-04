@@ -1,8 +1,8 @@
 """Orchestrate a full 13-file canonical candidate stage from reviewed inputs.
 
-This module invokes existing normalizers, applies explicit identity bindings,
-validates the complete candidate with Data's shared validators, and writes
-the stage transactionally only when validation passes.
+This module invokes existing normalizers, applies reviewed street and address
+bindings, validates the complete candidate with Data's shared validators, and
+writes the stage transactionally only when validation passes.
 """
 
 from __future__ import annotations
@@ -12,7 +12,6 @@ import json
 import os
 import subprocess
 import tempfile
-import uuid
 from pathlib import Path
 
 from .address_bindings import (
@@ -51,7 +50,10 @@ from .canonical_roads import (
     make_road_source_report,
     normalize_roads,
 )
-from .canonical_road_identity import merge_source_memberships
+from .canonical_road_identity import (
+    deterministic_local_street_id,
+    merge_source_memberships,
+)
 from .identity import content_version
 from .remaining_domains import _validate_pbf_digest
 
@@ -72,7 +74,6 @@ CANONICAL_FILE_NAMES = (
     'transport-stops.geojson',
     'transit-routes.json',
 )
-STREET_ID_NAMESPACE = uuid.UUID('d8f4d7d2-6db4-4e56-9ed4-59b5d3d4f5a1')
 HASH_CHUNK_SIZE = 1024 * 1024
 PINNED_PBF_SHA256 = '70de54274bad52be8452852995f34280b5cbf37f2bbb207dcf56cb90410a3a5b'
 PINNED_REVIEWED_RESTRICTION_COUNT = 286
@@ -150,14 +151,6 @@ def _write_transactional(output_path, file_texts):
             path.unlink(missing_ok=True)
         raise
     return [str(output_path / name) for name in sorted(file_texts)]
-
-
-def deterministic_local_street_id(source_way_ids, settlement_entity_id=None):
-    """Allocate a stable local street ID from scope and exact source ways."""
-    canonical_key = '\n'.join(sorted(source_way_ids))
-    if settlement_entity_id is not None:
-        canonical_key = f'{settlement_entity_id}\n{canonical_key}'
-    return f'local:{uuid.uuid5(STREET_ID_NAMESPACE, canonical_key)}'
 
 
 def _street_group_memberships(group, indexes):
@@ -738,10 +731,14 @@ def write_candidate(
     documents = assemble_candidate_documents(
         surface_documents, entity_documents, road_document, remaining_documents
     )
+    producer_reports = report.get('producerReports', {})
+    if not isinstance(producer_reports, dict):
+        producer_reports = {}
 
     binding_report = {
         'applied': [],
         'conflicts': [],
+        'addressOnlyStreets': [],
         'summary': {'applied': 0, 'conflicts': 0, 'unresolved': 0},
     }
     address_report = {
@@ -755,15 +752,13 @@ def write_candidate(
             road_for_bindings,
             reviewed_sources,
             explicit_bindings_path=explicit_address_bindings_path,
+            entity_report=producer_reports.get('entities'),
         )
         address_report = build_address_binding_report(
             documents, reviewed_sources, binding_report, road_for_bindings
         )
         report['addressBindings'] = address_report
 
-    producer_reports = report.get('producerReports', {})
-    if not isinstance(producer_reports, dict):
-        producer_reports = {}
     blockers = _collect_stage_blockers(
         producer_reports,
         address_report,

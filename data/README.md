@@ -75,21 +75,31 @@ Role-classified POIs may omit a primary `name`; supported localized names remain
 copied into a fabricated primary name. An optional address-to-building link comes only from a reviewed keyed label
 association, is noted as an annotation, and must resolve within `buildings.geojson` to building Polygon parts whose
 union covers the Point. Raw `addr:street` text is not projected or joined: a caller may supply a reviewed ID binding to
-`addr:streetEntityId`, otherwise the normalization report records the unresolved street name and owner as an adoption
-blocker. This candidate address kind is defined by the shared contract from #681, but the reviewed snapshot has not
-adopted it; the canonical compilers remain opt-in and do not migrate or replace the published archive.
+`addr:streetEntityId`; candidate staging reads the raw name transiently and applies exact settlement-scoped matching to
+remaining address owners without copying it onto the canonical owner. It uses the highest-ranked containing settlement
+polygon and resolves equal-rank overlaps only when folded `addr:city` matches exactly one settlement name. Outside all
+polygons, only one exact folded `addr:city` match among eligible settlements can establish scope; there is no default
+city, fuzzy match, or accent stripping. A matching road street is reused, otherwise one geometryless address-only street
+is created for the settlement and folded street name, using the most frequent exact address spelling; a spelling tie is
+a blocker. Existing reviewed bindings take priority and a different scoped match is reported without replacing them. The
+address report counts reviewed-link and scope bindings, created address-only streets, and unresolved bindings by reason.
+This candidate address kind is defined by the shared contract from #681, but the reviewed snapshot has not adopted it;
+the canonical compilers remain opt-in and do not migrate or replace the published archive.
 
 ### Producing a canonical candidate
 
 `tools/stage-canonical-candidate.py` assembles the exact 13 canonical documents from validated producer-stage
 directories and writes them only when shared validation passes and every producer, address-binding, road-inventory and
 remaining-domain blocker is clear. It requires the prepared six-document remaining stage; a PBF road build also requires
-the reviewed restriction inventory (all 286 IDs for the pinned PBF). It never guesses an address-street link: unresolved
-source facts and conflicts make the stage incomplete and are printed as JSON on stderr. The report retains full producer
-diagnostics and exact staged-input hashes. If all source stages are reused, `pbfInput.verified` is false because the
-runner did not read or re-hash the PBF; a declared digest alone is not verification. See the
-[canonical candidate staging procedure](../docs/runbooks/data.md#canonical-candidate-staging) for the command and output
-semantics. Candidate staging does not adopt sources, replace the archive or switch the default build.
+the reviewed restriction inventory (all 286 IDs for the pinned PBF). Address binding uses existing reviewed/explicit
+links first, then exact folded street names within the owner's highest-ranked containing settlement scope; without a
+containing polygon, only a unique exact folded `addr:city` settlement-name match is used. Missing or ambiguous scopes,
+and address-only street spelling ties, make the stage incomplete and are printed as JSON on stderr. The report retains
+binding counts, unresolved reasons, full producer diagnostics and exact staged-input hashes. If all source stages are
+reused, `pbfInput.verified` is false because the runner did not read or re-hash the PBF; a declared digest alone is not
+verification. See the [canonical candidate staging procedure](../docs/runbooks/data.md#canonical-candidate-staging) for
+the command and output semantics. Candidate staging does not adopt sources, replace the archive or switch the default
+build.
 
 When roads are built from the pinned PBF, named ways are grouped by normalized `name` within each intersected settlement
 polygon of the highest place rank (`city` > `town` > `village` > `hamlet`); disconnected ways with the same name share a

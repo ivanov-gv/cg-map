@@ -114,9 +114,14 @@ is not read and the report correctly says `pbfInput.verified: false`; a declared
 checked. `stage-report.json` records exact hashes of the staged documents and producer reports, full producer reports,
 validation results, address-binding conflicts/unresolved facts, and top-level blockers. A candidate is written only if
 shared validation succeeds and the blockers are empty; otherwise the CLI exits nonzero and prints the structured report
-as JSON on stderr. No street names are matched or links guessed. Explicit keyed bindings may clear only facts with a
-valid exact canonical street target; unmatched and raw-node street facts remain blockers until resolved under the
-approved identity policy. The command does not parse `associatedStreet` relations to infer missing address links.
+as JSON on stderr. Address binding preserves existing reviewed and explicit links, then matches folded `addr:street`
+names within the owner's highest-ranked containing settlement polygon. Equal-rank overlaps require an exact unique
+folded `addr:city` match; owners outside all polygons require one exact city-name match across eligible settlements.
+There is no default city, fuzzy match, or accent stripping. A missing road street creates a geometryless address-only
+street for the settlement/name key, with the most frequent exact spelling; a frequency tie blocks the candidate. A
+reviewed binding that differs from a scoped road match is retained and reported. The report counts reviewed-link and
+scope bindings, new address-only streets, and unresolved bindings by reason. The command does not parse
+`associatedStreet` relations to infer missing address links.
 
 Do not treat a successful candidate stage as source adoption or archive completion. Review the candidate and its full
 report before any later source replacement or default switch.
