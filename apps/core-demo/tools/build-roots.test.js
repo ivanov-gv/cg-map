@@ -39,6 +39,11 @@ function createFixture(t) {
   const environment = {...process.env, MAP_DATA_ROOT: pinnedDataRoot, MAP_CONTRACTS_ROOT: pinnedContractsRoot};
   delete environment.MAP_CORE_ROOT;
   delete environment.CORE_DEMO_RELEASE;
+  delete environment.CORE_DEMO_VERIFY;
+  delete environment.CORE_DEMO_PREVIEW;
+  delete environment.CANONICAL_ARCHIVE;
+  delete environment.CANONICAL_BUNDLE;
+  delete environment.OUTPUT;
   return {app, environment, localCore, output: path.join(root, 'dist/core-demo'), root};
 }
 
@@ -106,4 +111,70 @@ test('test targets and the browser suite build from every pin', () => {
   const buildSource = fileSystem.readFileSync(path.join(applicationRoot, 'tools/build.mjs'), 'utf8');
   assert.match(buildSource, /importCoreModule\('tools\/assemble\.mjs', coreRoot\)/);
   assert.doesNotMatch(buildSource, /from '@ivanov-gv\/map-core\/tools\/assemble\.mjs'/);
+});
+
+test('preview requires both inputs, isolates output, and is refused by release builds', t => {
+  const fixture = createFixture(t);
+  const preview = {CORE_DEMO_PREVIEW: '1', CANONICAL_ARCHIVE: '/missing/archive', CANONICAL_BUNDLE: '/missing/bundle'};
+  for (const missing of ['CANONICAL_ARCHIVE', 'CANONICAL_BUNDLE']) {
+    const result = runFixtureBuild(fixture, {...preview, [missing]: ''});
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /preview requires CANONICAL_ARCHIVE and CANONICAL_BUNDLE/);
+  }
+  const release = runFixtureBuild(fixture, {...preview, CORE_DEMO_RELEASE: '1'});
+  assert.notEqual(release.status, 0);
+  assert.match(release.stderr, /release build cannot use preview inputs/);
+  const unsafeOutput = runFixtureBuild(fixture, {...preview, OUTPUT: fixture.output});
+  assert.notEqual(unsafeOutput.status, 0);
+  assert.match(unsafeOutput.stderr, /preview output must be separate/);
+  const implicit = runFixtureBuild(fixture, {CANONICAL_ARCHIVE: '/missing/archive'});
+  assert.notEqual(implicit.status, 0);
+  assert.match(implicit.stderr, /preview inputs require an explicit preview build/);
+  const verification = runFixtureBuild(fixture, {...preview, CORE_DEMO_VERIFY: '1'});
+  assert.notEqual(verification.status, 0);
+  assert.match(verification.stderr, /Verification cannot use preview inputs/);
+  const makefile = fileSystem.readFileSync(path.join(applicationRoot, 'Makefile'), 'utf8');
+  assert.match(makefile, /^preview:\n/m);
+  assert.doesNotMatch(makefile, /^verify:.*\bpreview\b/m);
+  const target = spawnSync('make', ['preview', 'CANONICAL_ARCHIVE=', 'CANONICAL_BUNDLE=/missing/bundle'], {
+    cwd: applicationRoot, encoding: 'utf8', env: fixture.environment
+  });
+  assert.notEqual(target.status, 0);
+  assert.match(target.stderr, /preview requires CANONICAL_ARCHIVE and CANONICAL_BUNDLE/);
+});
+
+test('preview passes an explicit archive and candidate documents to Data without using the fixture', t => {
+  const fixture = createFixture(t);
+  const dataRoot = path.join(fixture.root, 'data');
+  const archive = path.join(fixture.root, 'archive');
+  const bundle = path.join(fixture.root, 'candidate');
+  fileSystem.mkdirSync(path.join(dataRoot, 'tools'), {recursive: true});
+  fileSystem.mkdirSync(archive);
+  fileSystem.mkdirSync(bundle);
+  fileSystem.writeFileSync(path.join(bundle, 'stage-report.json'), '{}');
+  fileSystem.writeFileSync(path.join(bundle, 'places.geojson'), 'candidate bytes');
+  fileSystem.writeFileSync(path.join(dataRoot, 'tools/app-data.mjs'), `
+    import fs from 'node:fs';
+    import path from 'node:path';
+    export function copyMapData(output, options) {
+      fs.writeFileSync(path.join(output, 'preview-options.json'), JSON.stringify({
+        ...options, source: fs.readFileSync(path.join(options.canonicalBundleDirectory, 'places.geojson'), 'utf8'),
+        files: fs.readdirSync(options.canonicalBundleDirectory)
+      }));
+    }
+  `);
+  const result = runFixtureBuild(fixture, {
+    CORE_DEMO_PREVIEW: '1', CANONICAL_ARCHIVE: archive, CANONICAL_BUNDLE: bundle, MAP_DATA_ROOT: dataRoot
+  });
+  assert.equal(result.status, 0, `${result.stdout ?? ''}${result.stderr ?? ''}`);
+  const output = path.join(fixture.root, '.build/core-demo-previews/current');
+  const options = JSON.parse(fileSystem.readFileSync(path.join(output, 'preview-options.json'), 'utf8'));
+  assert.equal(options.mode, 'canonical-v6');
+  assert.equal(options.canonicalArchiveDirectory, archive);
+  assert.equal(options.contractsDirectory, pinnedContractsRoot);
+  assert.equal(options.source, 'candidate bytes');
+  assert.deepEqual(options.files, ['places.geojson']);
+  assert.equal(fileSystem.existsSync(options.canonicalBundleDirectory), false);
+  assert.equal(fileSystem.existsSync(fixture.output), false);
+  assert.equal(fileSystem.existsSync(path.join(bundle, 'stage-report.json')), true);
 });
