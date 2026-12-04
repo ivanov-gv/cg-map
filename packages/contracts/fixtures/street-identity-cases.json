@@ -1,0 +1,237 @@
+{
+  "roadsSchemaCases": {
+    "validScopedStreet": {
+      "type": "FeatureCollection",
+      "entitySchemaVersion": 2,
+      "features": [{
+        "type": "Feature",
+        "geometry": null,
+        "properties": {
+          "entityId": "local:550e8400-e29b-41d4-a716-446655440001",
+          "entityVersion": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "sourceMemberships": [],
+          "kind": "street",
+          "name": "Main Street",
+          "settlementEntityId": "node/123"
+        }
+      }]
+    },
+    "validUnscopedStreet": {
+      "type": "FeatureCollection",
+      "entitySchemaVersion": 2,
+      "features": [{
+        "type": "Feature",
+        "geometry": null,
+        "properties": {
+          "entityId": "local:550e8400-e29b-41d4-a716-446655440002",
+          "entityVersion": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "sourceMemberships": [],
+          "kind": "street",
+          "name": "Country Road"
+        }
+      }]
+    },
+    "validAddressOnlyStreet": {
+      "type": "FeatureCollection",
+      "entitySchemaVersion": 2,
+      "features": [{
+        "type": "Feature",
+        "geometry": null,
+        "properties": {
+          "entityId": "local:550e8400-e29b-41d4-a716-446655440003",
+          "entityVersion": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+          "sourceMemberships": [],
+          "kind": "street",
+          "name": "Address Only Street"
+        }
+      }]
+    },
+    "invalidDuplicateScopedName": {
+      "type": "FeatureCollection",
+      "entitySchemaVersion": 2,
+      "expectedProducerError": "duplicate-scoped-street-name",
+      "features": [
+        {
+          "type": "Feature",
+          "geometry": null,
+          "properties": {
+            "entityId": "local:550e8400-e29b-41d4-a716-446655440004",
+            "entityVersion": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+            "sourceMemberships": [],
+            "kind": "street",
+            "name": "Main Street",
+            "settlementEntityId": "node/123"
+          }
+        },
+        {
+          "type": "Feature",
+          "geometry": null,
+          "properties": {
+            "entityId": "local:550e8400-e29b-41d4-a716-446655440005",
+            "entityVersion": "sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+            "sourceMemberships": [],
+            "kind": "street",
+            "name": "Main Street",
+            "settlementEntityId": "node/123"
+          }
+        }
+      ]
+    },
+    "invalidDuplicateUnscopedName": {
+      "type": "FeatureCollection",
+      "entitySchemaVersion": 2,
+      "expectedProducerError": "duplicate-unscoped-street-name",
+      "features": [
+        {
+          "type": "Feature",
+          "geometry": null,
+          "properties": {
+            "entityId": "local:550e8400-e29b-41d4-a716-446655440006",
+            "entityVersion": "sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+            "sourceMemberships": [],
+            "kind": "street",
+            "name": "Country Road"
+          }
+        },
+        {
+          "type": "Feature",
+          "geometry": null,
+          "properties": {
+            "entityId": "local:550e8400-e29b-41d4-a716-446655440007",
+            "entityVersion": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+            "sourceMemberships": [],
+            "kind": "street",
+            "name": "Country Road"
+          }
+        }
+      ]
+    },
+    "validSameNameTwoSettlements": {
+      "type": "FeatureCollection",
+      "entitySchemaVersion": 2,
+      "expectedProducerError": null,
+      "features": [
+        {
+          "type": "Feature",
+          "geometry": null,
+          "properties": {
+            "entityId": "local:550e8400-e29b-41d4-a716-446655440008",
+            "entityVersion": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+            "sourceMemberships": [],
+            "kind": "street",
+            "name": "Main Street",
+            "settlementEntityId": "node/123"
+          }
+        },
+        {
+          "type": "Feature",
+          "geometry": null,
+          "properties": {
+            "entityId": "local:550e8400-e29b-41d4-a716-446655440009",
+            "entityVersion": "sha256:3333333333333333333333333333333333333333333333333333333333333333",
+            "sourceMemberships": [],
+            "kind": "street",
+            "name": "Main Street",
+            "settlementEntityId": "node/456"
+          }
+        }
+      ]
+    },
+    "invalidSettlementEntityIdOnRoad": {
+      "type": "FeatureCollection",
+      "entitySchemaVersion": 2,
+      "features": [{
+        "type": "Feature",
+        "geometry": {"type": "LineString", "coordinates": [[0, 0], [1, 1]]},
+        "properties": {
+          "entityId": "local:550e8400-e29b-41d4-a716-446655440010",
+          "entityVersion": "sha256:4444444444444444444444444444444444444444444444444444444444444444",
+          "sourceMemberships": [],
+          "kind": "footway",
+          "settlementEntityId": "node/123"
+        }
+      }]
+    }
+  },
+  "mapCatalogCases": {
+    "validScopedStreet": {
+      "version": 1,
+      "entities": [
+        {
+          "entityId": "node/123",
+          "owner": "settlements.geojson",
+          "kind": "settlement",
+          "facts": {"name": "Settlement One", "place": "village"},
+          "links": {}
+        },
+        {
+          "entityId": "way/202",
+          "owner": "roads.geojson",
+          "kind": "street",
+          "facts": {"name": "Main Street"},
+          "links": {"settlementEntityId": "node/123"}
+        }
+      ],
+      "transitRoutes": {"version": 2, "lines": [{"entityId": "relation/1", "network": "bus"}], "directions": [{"entityId": "relation/2", "lineEntityId": "relation/1", "headsign": "Test"}], "variants": [{"entityId": "relation/3", "directionEntityId": "relation/2", "stops": ["epodgorica:stop_1", "epodgorica:stop_2"]}], "timingProfiles": []}
+    },
+    "validUnscopedStreet": {
+      "version": 1,
+      "entities": [
+        {
+          "entityId": "way/203",
+          "owner": "roads.geojson",
+          "kind": "street",
+          "facts": {"name": "Country Road"},
+          "links": {}
+        }
+      ],
+      "transitRoutes": {"version": 2, "lines": [{"entityId": "relation/1", "network": "bus"}], "directions": [{"entityId": "relation/2", "lineEntityId": "relation/1", "headsign": "Test"}], "variants": [{"entityId": "relation/3", "directionEntityId": "relation/2", "stops": ["epodgorica:stop_1", "epodgorica:stop_2"]}], "timingProfiles": []}
+    },
+    "validAddressOnlyStreet": {
+      "version": 1,
+      "entities": [
+        {
+          "entityId": "way/204",
+          "owner": "roads.geojson",
+          "kind": "street",
+          "facts": {"name": "Address Only Street"},
+          "links": {}
+        }
+      ],
+      "transitRoutes": {"version": 2, "lines": [{"entityId": "relation/1", "network": "bus"}], "directions": [{"entityId": "relation/2", "lineEntityId": "relation/1", "headsign": "Test"}], "variants": [{"entityId": "relation/3", "directionEntityId": "relation/2", "stops": ["epodgorica:stop_1", "epodgorica:stop_2"]}], "timingProfiles": []}
+    },
+    "invalidSettlementEntityIdToNonSettlement": {
+      "version": 1,
+      "entities": [
+        {
+          "entityId": "node/123",
+          "owner": "roads.geojson",
+          "kind": "street",
+          "facts": {"name": "Main Street"},
+          "links": {}
+        },
+        {
+          "entityId": "way/205",
+          "owner": "roads.geojson",
+          "kind": "street",
+          "facts": {"name": "Main Street"},
+          "links": {"settlementEntityId": "node/123"}
+        }
+      ],
+      "transitRoutes": {"version": 2, "lines": [{"entityId": "relation/1", "network": "bus"}], "directions": [{"entityId": "relation/2", "lineEntityId": "relation/1", "headsign": "Test"}], "variants": [{"entityId": "relation/3", "directionEntityId": "relation/2", "stops": ["epodgorica:stop_1", "epodgorica:stop_2"]}], "timingProfiles": []}
+    },
+    "invalidSettlementEntityIdOnRoad": {
+      "version": 1,
+      "entities": [
+        {
+          "entityId": "way/206",
+          "owner": "roads.geojson",
+          "kind": "primary",
+          "facts": {"ref": "P-1"},
+          "links": {"settlementEntityId": "node/123"}
+        }
+      ],
+      "transitRoutes": {"version": 2, "lines": [{"entityId": "relation/1", "network": "bus"}], "directions": [{"entityId": "relation/2", "lineEntityId": "relation/1", "headsign": "Test"}], "variants": [{"entityId": "relation/3", "directionEntityId": "relation/2", "stops": ["epodgorica:stop_1", "epodgorica:stop_2"]}], "timingProfiles": []}
+    }
+  }
+}

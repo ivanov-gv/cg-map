@@ -5305,6 +5305,21 @@
                 "steps"
               ]
             },
+            "settlementEntityId": {
+              "pattern": "^(?!\\s*[\\r\\n])(?:(node|way|relation)/[1-9][0-9]*|ne:[A-Za-z0-9_-]+|epodgorica:[A-Za-z0-9_-]+|derived:[a-z][a-z0-9_-]*|(local|cg-map-id):[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$",
+              "reference": "settlements.geojson",
+              "referenceKinds": {
+                "point": [
+                  "settlement"
+                ],
+                "area": [
+                  "settlement-area"
+                ]
+              },
+              "allowedForKinds": [
+                "street"
+              ]
+            },
             "level": {
               "type": "integer",
               "minimum": -5,
