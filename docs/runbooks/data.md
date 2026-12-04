@@ -83,22 +83,23 @@ attribution.
 
 ## Canonical candidate staging
 
-`data/tools/stage-canonical-candidate.py` builds a separate 13-file candidate from prepared producer stages and the
-pinned PBF. It does not promote or replace `data/sources`, rebuild the reviewed archive, or change the default data
-build. Run it from the repository root with the pinned Data Python environment and an empty output directory under
-`/tmp`:
+`data/tools/stage-canonical-candidate.py` builds a separate 13-file candidate from prepared producer stages, committed
+sources and the pinned PBF. When `--staged-surface-directory` is omitted, its surface fallback applies the same
+reviewed-source selection and context as `canonical_import.stage_pbf()`, plus the reviewed
+`data/sources/green-resolutions.json` decisions, whose single root binding to the PBF SHA-256 and replication timestamp
+is checked against the stage inputs. Both the context collection and resolution ledger come from the selected reviewed
+sources directory. When `--staged-remaining-directory` is omitted, it normalizes the eight remaining source files and
+their provenance sidecars, recovering missing stops and route relations from the verified PBF. Transit lines, directions
+and variants receive deterministic local IDs from source memberships; an optional `--prior-transit-document` reuses IDs
+for matching memberships and reports added or removed membership sets. It never derives IDs from names, ordering or
+coordinates. The CLI defaults the PBF path and checksum to the pinned values, and reads restriction IDs from the
+committed `data/sources/turn-restrictions.json`. It does not promote or replace `data/sources`, rebuild the reviewed
+archive, or change the default data build. Run it from the repository root with the pinned Data Python environment and
+an explicit new empty output directory under the system temp directory:
 
 ```sh
-PYTHONPATH=. /home/ivanov_gv/.cache/cg-map/venv/bin/python data/tools/stage-canonical-candidate.py \
-  --output-directory /tmp/cg-map-task682-candidate-stage \
-  --pbf-path /home/ivanov_gv/.cache/cg-map/montenegro-2026-11-21.osm.pbf \
-  --expected-sha256 70de54274bad52be8452852995f34280b5cbf37f2bbb207dcf56cb90410a3a5b \
-  --contracts-directory packages/contracts \
-  --reviewed-sources-directory data/sources \
-  --staged-surface-directory /tmp/cg-map-task660-final-r1-staged-surfaces \
-  --staged-remaining-directory /tmp/cg-map-canonical-remaining-import-task651-final3 \
-  --owner-fact-transfers /tmp/cg-map-task660-precision-r1/owner-fact-transfers.json \
-  --reviewed-restriction-ids-file /tmp/cg-map-canonical-road-inventory-2026-12-03-final.json
+PATH=$HOME/.cache/cg-map/venv/bin:$PATH make -C data stage-canonical \
+  OUTPUT=/tmp/cg-map-task711-candidate-stage
 ```
 
 The committed `data/sources/source-corrections.json` ledger is the default `--source-corrections-file` input. It applies
@@ -106,25 +107,27 @@ only during raw entity and road imports, so this command deliberately omits `--s
 `--staged-roads-directory`; reusing those earlier stages would bypass correction application and fail stale-correction
 validation. Other staged directories must contain their producer reports as well as their documents:
 `acquisition-report.json` for surfaces and `inventory-report.json` for the six remaining documents. The remaining stage
-is required. The reviewed restriction inventory must contain all 286 IDs for this pinned PBF. A prior canonical
-`roads.geojson` can be passed as `--prior-roads-document` to reuse its approved identities; do not supply a separate
-mapping file.
+is optional; the fallback records source-byte hashes and its pinned-PBF recovery in the remaining producer report. The
+reviewed restriction inventory must contain all 286 IDs for this pinned PBF. Prior canonical `roads.geojson` and
+`transit-routes.json` documents can be passed as `--prior-roads-document` and `--prior-transit-document` to reuse their
+approved identities; do not supply separate mapping files.
 
-The runner verifies the pinned PBF SHA-256 once before any PBF reader runs. If every producer stage is reused, the PBF
-is not read and the report says `pbfInput.verified: false`; with the committed correction ledger, the stage then fails
-because its entries were not verified against raw sources. A declared digest is not evidence that bytes were checked.
-`stage-report.json` records exact hashes of the staged documents and producer reports, full producer reports, validation
-results, address-binding conflicts/unresolved facts, and top-level blockers. A candidate is written only if shared
-validation succeeds and the blockers are empty; otherwise the CLI exits nonzero and prints the structured report as JSON
-on stderr. Address binding preserves existing reviewed and explicit links, then matches folded `addr:street` names
-within the owner's highest-ranked containing settlement polygon. Equal-rank overlaps require an exact unique folded
-`addr:city` match; owners outside all polygons require one exact city-name match across eligible settlements. There is
-no default city, fuzzy match, or accent stripping. An owner with no or ambiguous settlement scope stays unbound and is
-reported with its source facts, but does not by itself block the candidate. A missing road street creates a geometryless
-address-only street for the settlement/name key, with the most frequent exact spelling; a frequency tie blocks the
-candidate. Address-binding conflicts also block. A reviewed binding that differs from a scoped road match is retained
-and reported. The report counts reviewed-link and scope bindings, new address-only streets, and unresolved bindings by
-reason. The command does not parse `associatedStreet` relations to infer missing address links.
+The runner verifies the pinned PBF SHA-256 once before any PBF reader runs. Missing surface, road, entity and remaining
+stages appear by name in `pbfInput.readBy`. If every producer stage is reused, the PBF is not read and the report says
+`pbfInput.verified: false`; with the committed correction ledger, the stage then fails because its entries were not
+verified against raw sources. A declared digest is not evidence that bytes were checked. `stage-report.json` records
+exact hashes of the staged documents and producer reports, full producer reports, validation results, address-binding
+conflicts/unresolved facts, and top-level blockers. A candidate is written only if shared validation succeeds and the
+blockers are empty; otherwise the CLI exits nonzero and prints the structured report as JSON on stderr. Address binding
+preserves existing reviewed and explicit links, then matches folded `addr:street` names within the owner's
+highest-ranked containing settlement polygon. Equal-rank overlaps require an exact unique folded `addr:city` match;
+owners outside all polygons require one exact city-name match across eligible settlements. There is no default city,
+fuzzy match, or accent stripping. An owner with no or ambiguous settlement scope stays unbound and is reported with its
+source facts, but does not by itself block the candidate. A missing road street creates a geometryless address-only
+street for the settlement/name key, with the most frequent exact spelling; a frequency tie blocks the candidate.
+Address-binding conflicts also block. A reviewed binding that differs from a scoped road match is retained and reported.
+The report counts reviewed-link and scope bindings, new address-only streets, and unresolved bindings by reason. The
+command does not parse `associatedStreet` relations to infer missing address links.
 
 The importer and candidate stage share reviewed entity inventory and geometry selection: they read the reviewed
 building, label, entrance, settlement, settlement-area, and place IDs, plus the raw address nodes referenced by derived
