@@ -137,7 +137,11 @@ test('leisure source text is nonblank and no longer than the shared role limit',
 
 test('version 6 exposes leisure only on the shared-role owners with matching source rules', () => {
   const owners = [
-    {filename: 'surface.geojson', schemaFilename: 'surface.schema.json', allowedKinds: ['lake']},
+    {
+      filename: 'surface.geojson',
+      schemaFilename: 'surface.schema.json',
+      allowedKinds: ['lake', 'pond', 'basin', 'reservoir', 'water']
+    },
     {
       filename: 'green-areas.geojson',
       schemaFilename: 'green-areas.schema.json',
@@ -168,7 +172,7 @@ test('version 6 exposes leisure only on the shared-role owners with matching sou
   }
 });
 
-test('leisure cannot move to entrances, contours, shades or non-lake surface features', () => {
+test('leisure cannot move to entrances, contours, shades or unsupported surface kinds', () => {
   const invalidOwners = [
     {
       schema: 'buildings-v2.schema.json',
@@ -194,6 +198,11 @@ test('leisure cannot move to entrances, contours, shades or non-lake surface fea
     {
       schema: 'surface.schema.json',
       feature: sourceFeature('way/1214', polygonGeometry, {kind: 'land', leisure: 'park'}),
+      collectionProperties: {coverageExtent: [17.8, 41.3, 21, 44.1]}
+    },
+    {
+      schema: 'surface.schema.json',
+      feature: sourceFeature('way/1215', lineGeometry, {kind: 'river', leisure: 'park'}),
       collectionProperties: {coverageExtent: [17.8, 41.3, 21, 44.1]}
     }
   ];
