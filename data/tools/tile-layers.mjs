@@ -212,8 +212,8 @@ export const CANONICAL_TILE_LAYERS = [
     name: 'buildings', minZoom: 13,
     fields: [
       'entityId', 'entityPart', 'kind', 'name', 'name:en', 'name:sr-Latn', 'building', 'building:levels', 'building:material',
-      'labelBearing', 'amenity', 'shop', 'tourism', 'historic', 'craft', 'office', 'healthcare', 'man_made', 'leisure',
-      'visibilityOverride', 'entrance'
+      'labelBearing', 'addr:housenumber', 'addr:city', 'addr:postcode', 'addr:flats', 'addr:floor', 'amenity', 'shop',
+      'tourism', 'historic', 'craft', 'office', 'healthcare', 'man_made', 'leisure', 'visibilityOverride', 'entrance'
     ]
   },
   {
@@ -243,8 +243,9 @@ export const CANONICAL_TILE_LAYERS = [
   {
     name: 'places', minZoom: 12,
     fields: [
-      'entityId', 'entityPart', 'kind', 'name', 'name:en', 'name:sr-Latn', 'amenity', 'shop', 'tourism', 'historic', 'craft', 'office',
-      'healthcare', 'man_made', 'leisure', 'visibilityOverride'
+      'entityId', 'entityPart', 'kind', 'name', 'name:en', 'name:sr-Latn', 'addr:housenumber', 'addr:city', 'addr:postcode',
+      'addr:flats', 'addr:floor', 'amenity', 'shop', 'tourism', 'historic', 'craft', 'office', 'healthcare', 'man_made',
+      'leisure', 'visibilityOverride'
     ]
   },
   {name: 'transport_stops', minZoom: 12, fields: ['entityId', 'entityPart', 'kind', 'name', 'name:en']},
