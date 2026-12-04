@@ -712,12 +712,13 @@ test('buildings-v2 schema adopts version-2 identity and lineage', () => {
   assert.equal(schema.properties.entitySchemaVersion.const, 2);
   const feature = schema.$defs.feature;
   assert.ok(feature.properties.properties.allOf.some(ref => ref.$ref && ref.$ref.includes('entity-lineage/v2')));
-  // kind includes building and entrance
-  assert.deepEqual(feature.properties.properties.properties.kind.enum, ['building', 'entrance']);
+  // kind includes building, entrance and the separately owned address point
+  assert.deepEqual(feature.properties.properties.properties.kind.enum, ['building', 'entrance', 'address']);
   // building enum includes grandstand
   assert.ok(feature.properties.properties.properties.building.enum.includes('grandstand'));
   // addr:streetEntityId reuses the shared canonical entity ID definition.
   assert.equal(feature.properties.properties.properties['addr:streetEntityId'].$ref, entityIdSchemaReference);
+  assert.equal(feature.properties.properties.properties.buildingEntityId.$ref, entityIdSchemaReference);
   assert.ok(feature.properties.properties.allOf.some(ref => ref.$ref && ref.$ref.includes('poi-roles/v1')));
   assert.equal(Object.hasOwn(feature.properties.properties.properties, 'poiKind'), false);
 });
@@ -728,17 +729,43 @@ test('places-v2 schema adopts version-2 identity and lineage', () => {
   assert.equal(schema.properties.entitySchemaVersion.const, 2);
   const feature = schema.$defs.feature;
   assert.ok(feature.properties.properties.allOf.some(ref => ref.$ref && ref.$ref.includes('entity-lineage/v2')));
-  // Independent places use one structural kind and at least one source role.
+  // Independent places use one structural kind and at least one source role; primary names stay optional.
   const kind = feature.properties.properties.properties.kind;
   assert.deepEqual(kind, {const: 'place'});
+  const placeProperties = feature.properties.properties.properties;
+  assert.equal(feature.properties.properties.required.includes('name'), false);
+  assert.deepEqual(placeProperties.name, {type: 'string', minLength: 1, maxLength: 120, pattern: '\\S'});
+  assert.ok(feature.properties.properties.allOf.some(ref => ref.$ref && ref.$ref.includes('poi-roles/v1#/$defs/rolePresence')));
   assert.deepEqual(version6LayerRules()['places.geojson'].requiredAny, [
     'amenity', 'shop', 'tourism', 'historic', 'craft', 'office', 'healthcare', 'man_made', 'leisure'
   ]);
+  const postalFieldLengths = {
+    'addr:city': 120,
+    'addr:postcode': 32,
+    'addr:flats': 128,
+    'addr:floor': 128
+  };
+  const version6PlaceRules = version6LayerRules()['places.geojson'];
+  const version5PlaceRules = version5LayerRules()['places.geojson'];
+  assert.equal(version6PlaceRules.properties.name.required, undefined);
+  assert.deepEqual(version6PlaceRules.properties.name.forbiddenValues, ['']);
+  assert.equal(version5PlaceRules.properties.name.required, true);
+  assert.equal(version5PlaceRules.properties.name.pattern, undefined);
+  for (const [propertyName, maxLength] of Object.entries(postalFieldLengths)) {
+    assert.deepEqual(placeProperties[propertyName], {type: 'string', maxLength});
+    assert.deepEqual(version6PlaceRules.properties[propertyName], {maxLength});
+    assert.equal(Object.hasOwn(version5PlaceRules.properties, propertyName), false, propertyName);
+  }
   // Entity links use the shared canonical entity ID definition.
-  assert.equal(feature.properties.properties.properties.buildingEntityId.$ref, entityIdSchemaReference);
-  assert.equal(feature.properties.properties.properties['addr:streetEntityId'].$ref, entityIdSchemaReference);
-  // name is required in feature properties
-  assert.ok(feature.properties.properties.required.includes('name'));
+  assert.equal(placeProperties.buildingEntityId.$ref, entityIdSchemaReference);
+  assert.equal(placeProperties['addr:streetEntityId'].$ref, entityIdSchemaReference);
+});
+
+test('version 6 rejects whitespace-only supplied place names', () => {
+  const version6NameRule = version6LayerRules()['places.geojson'].properties.name;
+  const version5NameRule = version5LayerRules()['places.geojson'].properties.name;
+  assert.equal(version6NameRule.pattern, '\\S');
+  assert.equal(version5NameRule.pattern, undefined);
 });
 
 test('places-v2 preserves independent area POI geometry without fabricated positions', () => {
@@ -747,11 +774,28 @@ test('places-v2 preserves independent area POI geometry without fabricated posit
   const placesRule = version6LayerRules()['places.geojson'];
 
   assert.ok(validate(schema, fixture), `populated area POI fixture: ${JSON.stringify(validate.errors)}`);
+  const placeWithoutName = structuredClone(fixture.features[0]);
+  delete placeWithoutName.properties.name;
+  assert.equal(validate(schema, sourceCollection([placeWithoutName])), true, 'primary name stays optional');
+  const placeWithWhitespaceOnlyName = structuredClone(fixture.features[0]);
+  placeWithWhitespaceOnlyName.properties.name = ' \t\n';
+  assert.equal(
+    validate(schema, sourceCollection([placeWithWhitespaceOnlyName])),
+    false,
+    'a supplied primary name must contain non-whitespace text'
+  );
   assert.deepEqual(placesRule.geometries, ['Point', 'Polygon', 'MultiPolygon']);
   assert.deepEqual(version5LayerRules()['places.geojson'].geometries, ['Point']);
   assert.deepEqual(fixture.features.map(({geometry}) => geometry.type), ['Polygon', 'MultiPolygon']);
   assert.equal(fixture.features[0].properties.buildingEntityId, 'way/702');
   assert.equal(fixture.features[0].properties['addr:streetEntityId'], 'way/703');
+  const placePostalFacts = fixture.features[0].properties;
+  assert.deepEqual({
+    'addr:city': placePostalFacts['addr:city'],
+    'addr:postcode': placePostalFacts['addr:postcode'],
+    'addr:flats': placePostalFacts['addr:flats'],
+    'addr:floor': placePostalFacts['addr:floor']
+  }, {'addr:city': 'Podgorica', 'addr:postcode': '81000', 'addr:flats': '1', 'addr:floor': '2'});
 
   for (const feature of fixture.features) {
     assert.equal(Object.hasOwn(feature.properties, 'labelPoint'), false);
@@ -1553,7 +1597,7 @@ test('version 6 source schemas accept lineage-bearing records and reject aliases
   assert.equal(validate(surfaceSchema, landWithLineGeometry), false);
 });
 
-test('version 6 preserves direct POI role facts on their source owner', () => {
+test('version 6 preserves direct owner roles and address point geometry', () => {
   const cases = readJSON('fixtures/v6-role-geometry-cases.json');
   const geometries = {
     Point: pointGeometry,
@@ -1641,10 +1685,39 @@ test('version 6 preserves direct POI role facts on their source owner', () => {
   for (const propertyName of ['category', 'priority', 'visibilityLevel', 'visibilityOverride']) {
     assert.equal(Object.hasOwn(version6Rules['places.geojson'].properties, propertyName), false, propertyName);
   }
-  assert.deepEqual(version6Rules['buildings.geojson'].geometriesForKinds, {
+  const buildingRules = version6Rules['buildings.geojson'];
+  assert.equal(Object.hasOwn(buildingRules.properties, 'addr:street'), false);
+  assert.deepEqual(buildingRules.geometriesForKinds, {
     building: {area: ['Polygon']},
-    entrance: {point: ['Point']}
+    entrance: {point: ['Point']},
+    address: {point: ['Point']}
   });
+  assert.deepEqual(buildingRules.properties.kind.enum, ['building', 'entrance', 'address']);
+  assert.deepEqual(buildingRules.properties['addr:housenumber'].requiredForKinds, ['address']);
+  assert.deepEqual(buildingRules.properties['addr:housenumber'].allowedForKinds, ['building', 'entrance', 'address']);
+  assert.deepEqual(buildingRules.properties.buildingEntityId.requiredForKinds, ['entrance']);
+  assert.deepEqual(buildingRules.properties.buildingEntityId.allowedForKinds, ['entrance', 'address']);
+  assert.deepEqual(buildingRules.properties.buildingEntityId.referenceKinds, {area: ['building']});
+  assert.deepEqual(buildingRules.properties['addr:streetEntityId'].allowedForKinds, ['building', 'entrance', 'address']);
+  assert.deepEqual(buildingRules.properties['addr:streetEntityId'].referenceKinds, {none: ['street']});
+  for (const propertyName of ['addr:city', 'addr:postcode', 'addr:flats', 'addr:floor']) {
+    assert.ok(buildingRules.properties[propertyName].allowedForKinds.includes('address'), propertyName);
+  }
+  const addressFields = new Set([
+    'addr:housenumber',
+    'addr:city',
+    'addr:postcode',
+    'addr:flats',
+    'addr:floor',
+    'addr:streetEntityId',
+    'buildingEntityId'
+  ]);
+  for (const [propertyName, propertyRule] of Object.entries(buildingRules.properties)) {
+    if (propertyName === 'kind' || addressFields.has(propertyName)) continue;
+
+    assert.ok(Array.isArray(propertyRule.allowedForKinds), `${propertyName} must be excluded from address owners`);
+    assert.equal(propertyRule.allowedForKinds.includes('address'), false, propertyName);
+  }
   assert.deepEqual(version6Rules['relief.geojson'].geometriesForKinds, {
     contour: {line: ['LineString']},
     summit: {point: ['Point']}
@@ -1664,6 +1737,8 @@ test('version 6 editing rules retire duplicate classifications without changing 
 
   assert.equal(Object.hasOwn(version6Layers['relief.geojson'].properties, 'natural'), false);
   assert.equal(Object.hasOwn(version6Layers['railways.geojson'].properties, 'osmTag'), false);
+  assert.deepEqual(editorRules.layers['buildings.geojson'].properties.kind.enum, ['building']);
+  assert.deepEqual(editorRules.bundleRules['5'].layers['buildings.geojson'].properties.kind.enum, ['building', 'entrance']);
   for (const propertyName of ['name', 'gauge', 'ref']) {
     assert.ok(Object.hasOwn(version6Layers['railways.geojson'].properties, propertyName), propertyName);
   }
