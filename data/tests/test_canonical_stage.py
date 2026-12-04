@@ -12,6 +12,8 @@ from pathlib import Path
 from unittest import mock
 
 from data.tools.osm_extract.address_bindings import (
+    _road_streets_by_scoped_name,
+    _settlement_scope_for_address,
     apply_address_bindings,
     build_address_binding_report,
 )
@@ -24,6 +26,7 @@ from data.tools.osm_extract.canonical_stage import (
     stage_full_candidate,
 )
 from data.tools.osm_extract import canonical_stage
+from data.tools.osm_extract.canonical_roads import build_settlement_scope_index
 
 
 def minimal_collection(features=None):
@@ -276,6 +279,35 @@ class CanonicalStageTest(unittest.TestCase):
         with self.assertRaisesRegex(TypeError, 'entity_report'):
             apply_address_bindings({}, {}, {})
 
+    def test_scoped_road_street_index_rejects_duplicate_name_keys(self):
+        road_collection = minimal_collection([
+            street_feature(
+                'local:street-a', [], name='Main Street',
+                settlement_entity_id='node/100',
+            ),
+            street_feature(
+                'local:street-b', [], name=' main street ',
+                settlement_entity_id='node/100',
+            ),
+        ])
+
+        with self.assertRaisesRegex(ValueError, 'duplicate'):
+            _road_streets_by_scoped_name(road_collection)
+
+    def test_address_scope_rejects_missing_or_non_object_geometry(self):
+        invalid_features = ({}, {'geometry': None}, {'geometry': 'invalid'})
+        empty_scope_index = build_settlement_scope_index({
+            'type': 'FeatureCollection',
+            'features': [],
+        })
+
+        for feature in invalid_features:
+            with self.subTest(feature=feature):
+                with self.assertRaisesRegex(ValueError, 'geometry'):
+                    _settlement_scope_for_address(
+                        feature, None, empty_scope_index
+                    )
+
     def test_deterministic_local_street_id_is_stable_and_local(self):
         first = deterministic_local_street_id(['way/10', 'way/20'])
         second = deterministic_local_street_id(['way/20', 'way/10'])
@@ -329,8 +361,10 @@ class CanonicalStageTest(unittest.TestCase):
 
     def test_address_binding_reports_ambiguous_reviewed_link(self):
         road_collection = minimal_collection([
-            street_feature('local:street-a', ['way/100']),
-            street_feature('local:street-b', ['way/100', 'way/200']),
+            street_feature('local:street-a', ['way/100'], name='Street A'),
+            street_feature(
+                'local:street-b', ['way/100', 'way/200'], name='Street B'
+            ),
         ])
         reviewed_sources = {
             'buildings.geojson': {
@@ -715,8 +749,10 @@ class CanonicalStageTest(unittest.TestCase):
 
     def test_address_binding_conflicts_are_not_double_reported_as_unresolved(self):
         road_collection = minimal_collection([
-            street_feature('local:street-a', ['way/100']),
-            street_feature('local:street-b', ['way/100', 'way/200']),
+            street_feature('local:street-a', ['way/100'], name='Street A'),
+            street_feature(
+                'local:street-b', ['way/100', 'way/200'], name='Street B'
+            ),
         ])
         reviewed_sources = {
             'buildings.geojson': {

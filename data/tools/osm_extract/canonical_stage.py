@@ -49,6 +49,7 @@ from .canonical_roads import (
     inspect_road_inventory,
     make_road_source_report,
     normalize_roads,
+    way_id_sort_key,
 )
 from .canonical_road_identity import (
     deterministic_local_street_id,
@@ -197,7 +198,7 @@ def allocate_initial_street_identities(
         if not group['hasCanonicalName'] or group['entityId'] is not None:
             continue
         source_way_ids = tuple(sorted(
-            group['sourceWayIds'], key=lambda way_id: int(way_id.split('/')[1])
+            group['sourceWayIds'], key=way_id_sort_key
         ))
         settlement_id = group['settlementEntityId']
         assignment_key = (settlement_id, source_way_ids)

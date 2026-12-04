@@ -124,7 +124,6 @@ class SourceCorrectionTracker:
             key = (correction['sourceEntityId'], correction['tag'])
             self._corrections_by_source[key] = correction
         self._applied = []
-        self._applied_keys = set()
         self._applied_locations = set()
         self._blockers = []
         self._blocked_keys = set()
@@ -161,12 +160,12 @@ class SourceCorrectionTracker:
             tags[correction['tag']] = correction['reviewedValue']
             applied_entry = {'entry': correction, 'where': where}
             self._applied.append(applied_entry)
-            self._applied_keys.add(correction_key)
             self._applied_locations.add(applied_location)
             applied_entries.append(applied_entry)
         return applied_entries
 
     def _record_blocker(self, correction, reason):
+        """Record one stale correction blocker only once."""
         correction_key = (
             correction['sourceEntityId'], correction['tag']
         )
@@ -197,6 +196,7 @@ class SourceCorrectionTracker:
             raise SourceCorrectionError(self.report())
 
     def report(self):
+        """Return ledger provenance, corrections applied, and stale blockers."""
         return {
             'path': self.path,
             'sha256': self.sha256,

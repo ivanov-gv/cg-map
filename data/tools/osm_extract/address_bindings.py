@@ -20,8 +20,8 @@ from .canonical_road_identity import (
 )
 from .canonical_roads import (
     _feature_sort_key,
-    _normalized_name,
     build_settlement_scope_index,
+    normalized_street_name,
 )
 from .identity import content_version
 
@@ -35,6 +35,7 @@ REVIEWED_ADDRESS_FILES = (
 
 @dataclass(frozen=True)
 class _AddressBindingContext:
+    """Hold the evidence indexes used to resolve address-owner street IDs."""
     explicit_bindings: dict
     street_way_index: dict
     street_entity_ids: set
@@ -210,6 +211,7 @@ def _build_address_binding_context(
     explicit_bindings_path,
     entity_report,
 ):
+    """Prepare street, settlement, and reviewed-evidence indexes for binding."""
     settlements_document = candidate_documents.get('settlements.geojson')
     if not isinstance(settlements_document, dict):
         raise ValueError('Address binding requires canonical settlements')
@@ -272,6 +274,7 @@ def _bind_address_owner(
     address_only_groups,
     report,
 ):
+    """Bind one address owner or record why no street can be selected."""
     properties = feature.get('properties', {})
     entity_id = properties.get('entityId')
     if not isinstance(entity_id, str):
@@ -332,7 +335,7 @@ def _bind_scoped_address(
     report,
 ):
     """Use a scoped road street or queue the owner for an address-only street."""
-    normalized_name = _normalized_name(street_name)
+    normalized_name = normalized_street_name(street_name)
     street_key = (settlement_id, normalized_name)
     scoped_street_id = street_ids_by_scoped_name.get(street_key)
     if existing_binding is not None:
@@ -369,6 +372,7 @@ def _report_reviewed_scope_difference(
     scoped_street_id,
     report,
 ):
+    """Record when a reviewed street differs from its current scoped match."""
     if (
         scoped_street_id is None
         or existing_binding['streetEntityId'] == scoped_street_id
@@ -455,9 +459,12 @@ def _road_streets_by_scoped_name(road_collection):
         if not isinstance(name, str) or not name.strip():
             continue
         settlement_id = properties.get('settlementEntityId')
-        street_ids[(settlement_id, _normalized_name(name))] = (
-            properties.get('entityId')
-        )
+        street_key = (settlement_id, normalized_street_name(name))
+        if street_key in street_ids:
+            raise ValueError(
+                f'{street_key}: duplicate scoped street name in road collection'
+            )
+        street_ids[street_key] = properties.get('entityId')
     return street_ids
 
 
@@ -497,22 +504,26 @@ def _entity_report_address_streets(entity_report):
 def _settlement_scope_for_address(feature, city_name, settlement_scope_index):
     """Resolve an owner point to one top-ranked settlement or report why not."""
     containing_scopes = {}
+    if not isinstance(feature, dict):
+        raise ValueError('Address owner feature must contain a geometry object')
     geometry_value = feature.get('geometry')
-    if isinstance(geometry_value, dict):
-        owner_point = shape(geometry_value).representative_point()
-        scope_tree = settlement_scope_index['tree']
-        scope_geometries = settlement_scope_index['geometries']
-        for geometry_index in scope_tree.query(owner_point):
-            settlement_id = settlement_scope_index['settlementEntityIds'][
-                geometry_index
-            ]
-            settlement_geometry = scope_geometries[geometry_index]
-            if settlement_geometry.covers(owner_point):
-                containing_scopes[settlement_id] = (
-                    settlement_scope_index['settlementRanksByEntityId'][
-                        settlement_id
-                    ]
-                )
+    if not isinstance(geometry_value, dict):
+        raise ValueError('Address owner feature must contain a geometry object')
+
+    owner_point = shape(geometry_value).representative_point()
+    scope_tree = settlement_scope_index['tree']
+    scope_geometries = settlement_scope_index['geometries']
+    for geometry_index in scope_tree.query(owner_point):
+        settlement_id = settlement_scope_index['settlementEntityIds'][
+            geometry_index
+        ]
+        settlement_geometry = scope_geometries[geometry_index]
+        if settlement_geometry.covers(owner_point):
+            containing_scopes[settlement_id] = (
+                settlement_scope_index['settlementRanksByEntityId'][
+                    settlement_id
+                ]
+            )
 
     if containing_scopes:
         highest_rank = max(containing_scopes.values())
@@ -545,12 +556,12 @@ def _settlement_city_matches(city_name, settlement_ids, settlement_names):
     """Return exact folded settlement-name matches in stable entity-ID order."""
     if not isinstance(city_name, str) or not city_name.strip():
         return []
-    city_key = _normalized_name(city_name)
+    city_key = normalized_street_name(city_name)
     matching_ids = [
         settlement_id
         for settlement_id in settlement_ids
         if settlement_id in settlement_names
-        and _normalized_name(settlement_names[settlement_id]) == city_key
+        and normalized_street_name(settlement_names[settlement_id]) == city_key
     ]
     return sorted(matching_ids)
 
@@ -563,6 +574,7 @@ def _record_unresolved_binding(
     settlement_ids,
     report,
 ):
+    """Append one owner that has no safe street binding."""
     unresolved = {
         'entityId': entity_id,
         'file': filename,
@@ -602,6 +614,7 @@ def _create_address_only_streets(address_groups, road_collection, report):
 def _record_address_only_spelling_tie(
     settlement_id, normalized_name, owners, spelling_counts, report
 ):
+    """Report competing spellings and leave their owners unresolved."""
     report['conflicts'].append({
         'conflict': 'address-only-street-spelling-tie',
         'settlementEntityId': settlement_id,
@@ -626,6 +639,7 @@ def _record_address_only_spelling_tie(
 def _append_address_only_street(
     settlement_id, name, owners, road_collection, report
 ):
+    """Create a geometryless street from owner memberships and spelling."""
     owner_memberships = [
         {'sourceMemberships': [{
             'sourceEntityId': owner['entityId'],
@@ -675,6 +689,7 @@ def _append_address_only_street(
 
 
 def _count_unresolved_reasons(unresolved):
+    """Count unresolved address bindings by reason."""
     return dict(sorted(Counter(
         record['reason'] for record in unresolved
     ).items()))
@@ -715,6 +730,7 @@ def build_address_binding_report(
 def _collect_unresolved_address_bindings(
     candidate_documents, reviewed_sources, binding_report, road_collection
 ):
+    """Collect unresolved address facts from candidate owner documents."""
     street_ids = {
         feature.get('properties', {}).get('entityId')
         for feature in road_collection.get('features', [])
@@ -769,6 +785,7 @@ def _unresolved_candidate_address_binding(
     binding_unresolved,
     reviewed_address_sources,
 ):
+    """Build a report entry for one address owner without a valid street ID."""
     properties = feature.get('properties', {})
     entity_id = properties.get('entityId')
     if not isinstance(entity_id, str) or entity_id in conflicted_entity_ids:

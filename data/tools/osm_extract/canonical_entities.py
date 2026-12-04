@@ -1672,6 +1672,7 @@ def normalize_reviewed_entities(
 
 
 def _entity_source_correction_lineage(raw_entities):
+    """Return applied raw-tag corrections with entity ID and source version."""
     corrections = []
     for entity_id, raw_entity in sorted(raw_entities.items()):
         for correction in raw_entity.get('sourceCorrections', []):

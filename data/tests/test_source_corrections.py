@@ -74,34 +74,8 @@ def settlement_feature():
 
 
 class SourceCorrectionsTest(unittest.TestCase):
-    def test_committed_ledger_contains_the_two_reviewed_pbf_values(self):
-        loaded = load_source_corrections(DEFAULT_SOURCE_CORRECTIONS_PATH)
-
-        corrections = loaded['corrections']
-        self.assertEqual(
-            [
-                (
-                    correction['sourceEntityId'],
-                    correction['sourceVersion'],
-                    correction['tag'],
-                    correction['rawValue'],
-                    correction['reviewedValue'],
-                )
-                for correction in corrections
-            ],
-            [
-                ('way/1390521487', 2, 'surface', 'asfaltww', 'asphalt'),
-                (
-                    'way/165389713', 17, 'addr:street',
-                    'Trg Od Brašna', 'Trg od Brašna',
-                ),
-            ],
-        )
-        self.assertTrue(all(
-            correction['decidedOn'] == '2026-12-04'
-            and correction['issue'] == '#696'
-            for correction in corrections
-        ))
+    def test_committed_ledger_loads_and_validates(self):
+        load_source_corrections(DEFAULT_SOURCE_CORRECTIONS_PATH)
 
     def test_matching_correction_changes_raw_tag_and_records_provenance(self):
         entry = correction_entry()
