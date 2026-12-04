@@ -163,7 +163,7 @@ def apply_address_bindings(
     reviewed_sources,
     explicit_bindings_path=None,
     *,
-    entity_report=None,
+    entity_report,
 ):
     """Bind address owners by reviewed evidence or exact settlement-scoped name."""
     binding_context = _build_address_binding_context(

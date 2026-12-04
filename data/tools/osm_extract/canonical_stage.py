@@ -77,6 +77,9 @@ CANONICAL_FILE_NAMES = (
 HASH_CHUNK_SIZE = 1024 * 1024
 PINNED_PBF_SHA256 = '70de54274bad52be8452852995f34280b5cbf37f2bbb207dcf56cb90410a3a5b'
 PINNED_REVIEWED_RESTRICTION_COUNT = 286
+NON_BLOCKING_ADDRESS_SCOPE_REASONS = frozenset({
+    'no-settlement', 'ambiguous-settlement',
+})
 SURFACE_DOCUMENTS = (
     'administrative.geojson', 'surface.geojson', 'green-areas.geojson',
 )
@@ -590,7 +593,14 @@ def _has_report_items(value):
     return bool(value)
 
 
-def _append_producer_rows(blockers, report_name, producer_report, field_name, resolved_ids=None):
+def _append_producer_rows(
+    blockers,
+    report_name,
+    producer_report,
+    field_name,
+    resolved_ids=None,
+    report_only_scope_entity_ids=None,
+):
     rows = producer_report.get(field_name)
     if not isinstance(rows, list):
         blockers.append({
@@ -600,6 +610,7 @@ def _append_producer_rows(blockers, report_name, producer_report, field_name, re
         return
 
     resolved_ids = resolved_ids or set()
+    report_only_scope_entity_ids = report_only_scope_entity_ids or set()
     for row in rows:
         entity_id = row.get('entityId') if isinstance(row, dict) else None
         is_resolved_street_blocker = (
@@ -609,9 +620,39 @@ def _append_producer_rows(blockers, report_name, producer_report, field_name, re
                 or row.get('code') == 'unresolved_address_street'
             )
         )
-        if is_resolved_street_blocker:
+        is_report_only_scope_street = (
+            entity_id in report_only_scope_entity_ids
+            and (
+                field_name == 'unresolvedAddressStreetNames'
+                or (
+                    field_name == 'adoptionBlockers'
+                    and row.get('code') == 'unresolved_address_street'
+                )
+            )
+        )
+        if is_resolved_street_blocker or is_report_only_scope_street:
             continue
         blockers.append({'source': f'{report_name}.{field_name}', 'details': row})
+
+
+def _report_only_scope_entity_ids(address_report):
+    """Return owners with address bindings unresolved for lack of settlement scope."""
+    unresolved_bindings = address_report.get('unresolvedAddressBindings', [])
+    if not isinstance(unresolved_bindings, list):
+        return set()
+
+    entity_ids = set()
+    for unresolved in unresolved_bindings:
+        if not isinstance(unresolved, dict):
+            continue
+        entity_id = unresolved.get('entityId')
+        reason = unresolved.get('reason')
+        if (
+            isinstance(entity_id, str)
+            and reason in NON_BLOCKING_ADDRESS_SCOPE_REASONS
+        ):
+            entity_ids.add(entity_id)
+    return entity_ids
 
 
 def _road_inventory_blockers(producer_reports):
@@ -680,6 +721,7 @@ def _remaining_domain_blockers(producer_reports):
 
 def _collect_stage_blockers(producer_reports, address_report, documents, road_document):
     blockers = _surface_stage_blockers(producer_reports)
+    report_only_scope_entity_ids = _report_only_scope_entity_ids(address_report)
     entity_report = producer_reports.get('entities')
     if not isinstance(entity_report, dict):
         blockers.append({'source': 'entities', 'reason': 'producer report is missing'})
@@ -691,6 +733,7 @@ def _collect_stage_blockers(producer_reports, address_report, documents, road_do
             entity_report,
             'adoptionBlockers',
             resolved_entity_ids,
+            report_only_scope_entity_ids,
         )
         _append_producer_rows(
             blockers,
@@ -698,6 +741,7 @@ def _collect_stage_blockers(producer_reports, address_report, documents, road_do
             entity_report,
             'unresolvedAddressStreetNames',
             resolved_entity_ids,
+            report_only_scope_entity_ids,
         )
         _append_producer_rows(
             blockers,
@@ -709,6 +753,12 @@ def _collect_stage_blockers(producer_reports, address_report, documents, road_do
     for conflict in address_report.get('bindingConflicts', []):
         blockers.append({'source': 'addressBindings.bindingConflicts', 'details': conflict})
     for unresolved in address_report.get('unresolvedAddressBindings', []):
+        is_report_only_scope_gap = (
+            isinstance(unresolved, dict)
+            and unresolved.get('reason') in NON_BLOCKING_ADDRESS_SCOPE_REASONS
+        )
+        if is_report_only_scope_gap:
+            continue
         blockers.append({'source': 'addressBindings.unresolvedAddressBindings', 'details': unresolved})
     blockers.extend(_road_inventory_blockers(producer_reports))
     blockers.extend(_remaining_domain_blockers(producer_reports))

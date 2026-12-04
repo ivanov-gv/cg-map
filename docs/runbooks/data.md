@@ -117,11 +117,12 @@ shared validation succeeds and the blockers are empty; otherwise the CLI exits n
 as JSON on stderr. Address binding preserves existing reviewed and explicit links, then matches folded `addr:street`
 names within the owner's highest-ranked containing settlement polygon. Equal-rank overlaps require an exact unique
 folded `addr:city` match; owners outside all polygons require one exact city-name match across eligible settlements.
-There is no default city, fuzzy match, or accent stripping. A missing road street creates a geometryless address-only
-street for the settlement/name key, with the most frequent exact spelling; a frequency tie blocks the candidate. A
-reviewed binding that differs from a scoped road match is retained and reported. The report counts reviewed-link and
-scope bindings, new address-only streets, and unresolved bindings by reason. The command does not parse
-`associatedStreet` relations to infer missing address links.
+There is no default city, fuzzy match, or accent stripping. An owner with no or ambiguous settlement scope stays unbound
+and is reported with its source facts, but does not by itself block the candidate. A missing road street creates a
+geometryless address-only street for the settlement/name key, with the most frequent exact spelling; a frequency tie
+blocks the candidate. Address-binding conflicts also block. A reviewed binding that differs from a scoped road match is
+retained and reported. The report counts reviewed-link and scope bindings, new address-only streets, and unresolved
+bindings by reason. The command does not parse `associatedStreet` relations to infer missing address links.
 
 Do not treat a successful candidate stage as source adoption or archive completion. Review the candidate and its full
 report before any later source replacement or default switch.

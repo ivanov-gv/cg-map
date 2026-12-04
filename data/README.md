@@ -93,13 +93,14 @@ directories and writes them only when shared validation passes and every produce
 remaining-domain blocker is clear. It requires the prepared six-document remaining stage; a PBF road build also requires
 the reviewed restriction inventory (all 286 IDs for the pinned PBF). Address binding uses existing reviewed/explicit
 links first, then exact folded street names within the owner's highest-ranked containing settlement scope; without a
-containing polygon, only a unique exact folded `addr:city` settlement-name match is used. Missing or ambiguous scopes,
-and address-only street spelling ties, make the stage incomplete and are printed as JSON on stderr. The report retains
-binding counts, unresolved reasons, full producer diagnostics and exact staged-input hashes. If all source stages are
-reused, `pbfInput.verified` is false because the runner did not read or re-hash the PBF; a declared digest alone is not
-verification. See the [canonical candidate staging procedure](../docs/runbooks/data.md#canonical-candidate-staging) for
-the command and output semantics. Candidate staging does not adopt sources, replace the archive or switch the default
-build.
+containing polygon, only a unique exact folded `addr:city` settlement-name match is used. Owners with no or ambiguous
+settlement scope remain unbound and reported with their source facts; these scope gaps do not by themselves block the
+stage. An address-only street spelling tie or address-binding conflict remains a blocker and is printed as JSON on
+stderr. The report retains binding counts, unresolved reasons, full producer diagnostics and exact staged-input hashes.
+If all source stages are reused, `pbfInput.verified` is false because the runner did not read or re-hash the PBF; a
+declared digest alone is not verification. See the
+[canonical candidate staging procedure](../docs/runbooks/data.md#canonical-candidate-staging) for the command and output
+semantics. Candidate staging does not adopt sources, replace the archive or switch the default build.
 
 When roads are built from the pinned PBF, named ways are grouped by normalized `name` within each intersected settlement
 polygon of the highest place rank (`city` > `town` > `village` > `hamlet`); disconnected ways with the same name share a

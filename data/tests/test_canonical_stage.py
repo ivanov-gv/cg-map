@@ -259,6 +259,10 @@ def candidate_document_groups(documents):
 
 
 class CanonicalStageTest(unittest.TestCase):
+    def test_apply_address_bindings_requires_entity_report(self):
+        with self.assertRaisesRegex(TypeError, 'entity_report'):
+            apply_address_bindings({}, {}, {})
+
     def test_deterministic_local_street_id_is_stable_and_local(self):
         first = deterministic_local_street_id(['way/10', 'way/20'])
         second = deterministic_local_street_id(['way/20', 'way/10'])
@@ -297,7 +301,9 @@ class CanonicalStageTest(unittest.TestCase):
             'places.geojson': minimal_collection(),
             'settlements.geojson': minimal_collection(),
         }
-        report = apply_address_bindings(candidates, road_collection, reviewed_sources)
+        report = apply_address_bindings(
+            candidates, road_collection, reviewed_sources, entity_report={}
+        )
         address_report = build_address_binding_report(
             candidates, reviewed_sources, report, road_collection
         )
@@ -332,7 +338,9 @@ class CanonicalStageTest(unittest.TestCase):
             'places.geojson': minimal_collection(),
             'settlements.geojson': minimal_collection(),
         }
-        report = apply_address_bindings(candidates, road_collection, reviewed_sources)
+        report = apply_address_bindings(
+            candidates, road_collection, reviewed_sources, entity_report={}
+        )
         self.assertEqual(report['summary']['applied'], 0)
         self.assertEqual(report['summary']['conflicts'], 1)
         self.assertEqual(report['conflicts'][0]['conflict'], 'reviewed_link_ambiguous')
@@ -365,7 +373,8 @@ class CanonicalStageTest(unittest.TestCase):
         }]
 
         binding_report = apply_address_bindings(
-            candidate_documents, road_collection, reviewed_sources
+            candidate_documents, road_collection, reviewed_sources,
+            entity_report={},
         )
         address_report = build_address_binding_report(
             candidate_documents, reviewed_sources, binding_report,
@@ -413,7 +422,8 @@ class CanonicalStageTest(unittest.TestCase):
         )
 
         binding_report = apply_address_bindings(
-            candidate_documents, road_collection, reviewed_sources
+            candidate_documents, road_collection, reviewed_sources,
+            entity_report={},
         )
         address_report = build_address_binding_report(
             candidate_documents, reviewed_sources, binding_report,
@@ -477,7 +487,8 @@ class CanonicalStageTest(unittest.TestCase):
         )
 
         binding_report = apply_address_bindings(
-            candidate_documents, road_collection, reviewed_sources
+            candidate_documents, road_collection, reviewed_sources,
+            entity_report={},
         )
         address_report = build_address_binding_report(
             candidate_documents, reviewed_sources, binding_report,
@@ -512,7 +523,8 @@ class CanonicalStageTest(unittest.TestCase):
         )
 
         binding_report = apply_address_bindings(
-            candidate_documents, road_collection, reviewed_sources
+            candidate_documents, road_collection, reviewed_sources,
+            entity_report={},
         )
         address_report = build_address_binding_report(
             candidate_documents, reviewed_sources, binding_report,
@@ -552,7 +564,8 @@ class CanonicalStageTest(unittest.TestCase):
         )
 
         binding_report = apply_address_bindings(
-            candidate_documents, road_collection, reviewed_sources
+            candidate_documents, road_collection, reviewed_sources,
+            entity_report={},
         )
         address = candidate_documents['buildings.geojson']['features'][0]
 
@@ -578,7 +591,8 @@ class CanonicalStageTest(unittest.TestCase):
         )
 
         binding_report = apply_address_bindings(
-            candidate_documents, road_collection, reviewed_sources
+            candidate_documents, road_collection, reviewed_sources,
+            entity_report={},
         )
         street = road_collection['features'][0]
 
@@ -601,7 +615,8 @@ class CanonicalStageTest(unittest.TestCase):
         )
 
         binding_report = apply_address_bindings(
-            candidate_documents, road_collection, reviewed_sources
+            candidate_documents, road_collection, reviewed_sources,
+            entity_report={},
         )
         address_report = build_address_binding_report(
             candidate_documents, reviewed_sources, binding_report,
@@ -633,7 +648,8 @@ class CanonicalStageTest(unittest.TestCase):
         )
 
         binding_report = apply_address_bindings(
-            candidate_documents, road_collection, reviewed_sources
+            candidate_documents, road_collection, reviewed_sources,
+            entity_report={},
         )
         address = candidate_documents['buildings.geojson']['features'][0]
 
@@ -708,7 +724,9 @@ class CanonicalStageTest(unittest.TestCase):
             'places.geojson': minimal_collection(),
             'settlements.geojson': minimal_collection(),
         }
-        binding_report = apply_address_bindings(candidates, road_collection, reviewed_sources)
+        binding_report = apply_address_bindings(
+            candidates, road_collection, reviewed_sources, entity_report={}
+        )
         address_report = build_address_binding_report(
             candidates, reviewed_sources, binding_report, road_collection
         )
@@ -737,7 +755,11 @@ class CanonicalStageTest(unittest.TestCase):
             bindings_path = Path(tmp) / 'bindings.json'
             bindings_path.write_text(json.dumps({'way/1': 'local:street-z'}), encoding='utf-8')
             report = apply_address_bindings(
-                candidates, road_collection, reviewed_sources, explicit_bindings_path=bindings_path
+                candidates,
+                road_collection,
+                reviewed_sources,
+                explicit_bindings_path=bindings_path,
+                entity_report={},
             )
         self.assertEqual(report['summary']['applied'], 1)
         self.assertEqual(
@@ -774,7 +796,9 @@ class CanonicalStageTest(unittest.TestCase):
             }]),
             'settlements.geojson': minimal_collection(),
         }
-        report = apply_address_bindings(candidates, road_collection, reviewed_sources)
+        report = apply_address_bindings(
+            candidates, road_collection, reviewed_sources, entity_report={}
+        )
         self.assertEqual(report['summary']['applied'], 1)
         self.assertEqual(
             candidates['places.geojson']['features'][0]['properties']['addr:streetEntityId'],
@@ -872,6 +896,102 @@ class CanonicalStageTest(unittest.TestCase):
             self.assertFalse(raised.exception.report['isComplete'])
             self.assertTrue(raised.exception.report['blockers'])
             self.assertIn(entity_blocker, report['producerReports']['entities']['adoptionBlockers'])
+
+    def test_address_scope_gaps_are_reported_without_blocking_stage(self):
+        unresolved_streets = [
+            {'entityId': 'node/1', 'streetName': 'First Street'},
+            {'entityId': 'node/2', 'streetName': 'Second Street'},
+        ]
+        entity_report = {
+            'adoptionBlockers': [
+                {'code': 'unresolved_address_street', **row}
+                for row in unresolved_streets
+            ],
+            'unresolvedAddressStreetNames': unresolved_streets,
+            'conflicts': [],
+        }
+        producer_reports = {
+            'surfaces': {'classificationProblems': []},
+            'entities': entity_report,
+            'roads': {'inventory': {'isComplete': True}},
+            'remaining': {'complete': True, 'unresolved': {}},
+        }
+        unresolved_bindings = [
+            {'entityId': 'node/1', 'reason': 'no-settlement'},
+            {'entityId': 'node/2', 'reason': 'ambiguous-settlement'},
+        ]
+        address_report = {
+            'bindingConflicts': [],
+            'unresolvedAddressBindings': unresolved_bindings,
+        }
+
+        blockers = canonical_stage._collect_stage_blockers(
+            producer_reports,
+            address_report,
+            {},
+            minimal_collection(),
+        )
+
+        self.assertEqual(blockers, [])
+        self.assertEqual(
+            address_report['unresolvedAddressBindings'], unresolved_bindings
+        )
+        self.assertEqual(
+            entity_report['unresolvedAddressStreetNames'], unresolved_streets
+        )
+
+    def test_address_spelling_ties_and_conflicts_still_block_stage(self):
+        producer_reports = {
+            'surfaces': {'classificationProblems': []},
+            'entities': {
+                'adoptionBlockers': [],
+                'unresolvedAddressStreetNames': [],
+                'conflicts': [],
+            },
+            'roads': {'inventory': {'isComplete': True}},
+            'remaining': {'complete': True, 'unresolved': {}},
+        }
+        address_conflict = {'conflict': 'reviewed_link_unresolved'}
+        spelling_tie = {
+            'entityId': 'node/1',
+            'reason': 'address-only-street-spelling-tie',
+        }
+        address_report = {
+            'bindingConflicts': [address_conflict],
+            'unresolvedAddressBindings': [
+                {'entityId': 'node/2', 'reason': 'no-settlement'},
+                spelling_tie,
+            ],
+        }
+
+        blockers = canonical_stage._collect_stage_blockers(
+            producer_reports,
+            address_report,
+            {},
+            minimal_collection(),
+        )
+
+        self.assertIn(
+            {
+                'source': 'addressBindings.bindingConflicts',
+                'details': address_conflict,
+            },
+            blockers,
+        )
+        self.assertIn(
+            {
+                'source': 'addressBindings.unresolvedAddressBindings',
+                'details': spelling_tie,
+            },
+            blockers,
+        )
+        self.assertNotIn(
+            {
+                'source': 'addressBindings.unresolvedAddressBindings',
+                'details': address_report['unresolvedAddressBindings'][0],
+            },
+            blockers,
+        )
 
     def assert_surface_report_blocks_candidate_write(
         self,
