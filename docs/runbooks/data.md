@@ -202,6 +202,29 @@ compiled catalog against the caller's `map-catalog/v1` schema. A missing, incomp
 assembly without replacing the previous output. Since source adoption and runtime integration are separate work, this
 staged catalog must not be presented as a newly built canonical archive or a published release.
 
+For an isolated preview of the separately built archive, first produce a canonical bundle from the same candidate's 13
+documents using `editor-bundle.mjs` above (the candidate's `stage-report.json` is not part of the bundle). Then use:
+
+```js
+copyMapData(outputDirectory, {
+  mode: 'canonical-v6',
+  canonicalArchiveDirectory: '/tmp/cg-map-canonical-archive',
+  canonicalBundleDirectory: '/tmp/cg-map-canonical-bundle',
+  contractsDirectory: '../packages/contracts'
+});
+```
+
+Both directories are required together, instead of `canonicalSourceDirectory`. The archive directory is the output of
+`build-canonical-archive`; the bundle must contain the identical document bytes. Assembly checks the release's archive
+SHA-256 and size and its complete per-document hash set against the validated bundle before writing the catalog. It also
+copies `sources/place-visibility-policy.json` from the selected Data root and `place-visibility.json` from the caller's
+contracts root, alongside the archive, catalog and local imagery. Missing files or mismatches fail without replacing
+previous output. These checks establish consistency, not independent provenance or release approval.
+
+Only a dedicated, explicitly requested preview build may pass these options. App release and pinned test build callers
+must never pass them; their existing pinned data paths remain unchanged. The helper itself does not identify a caller's
+build mode, so that restriction is the caller's responsibility. This preview does not adopt or publish the candidate.
+
 ## Archive layers
 
 `make -C data build-data` encodes one vector layer per published legacy source. `data/tools/tile-layers.mjs` keeps the
