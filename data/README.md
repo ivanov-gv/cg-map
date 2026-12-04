@@ -130,6 +130,11 @@ emit legacy `places.geojson`, `building-labels.geojson`, or `place-visibility.js
 opt-in: default application builds, package behavior, and the reviewed release remain on the legacy path. Source
 adoption and switching defaults are separate work; this staging does not publish or finalize a canonical archive.
 
+Canonical surface validation temporarily defers overlaps only when both polygon kinds are recognized water surfaces;
+land-land and land-water overlaps, coverage, extent, geometry and owner checks remain enforced. The owner authorized
+this temporary status while [#676](https://github.com/ivanov-gv/cg-map/issues/676) investigates the water-water check;
+restore water-water rejection after that investigation. This does not claim that any water overlap is legitimate.
+
 ## Pending reviewed-data updates
 
 The pending-v6 tools operate on a separate staged bundle, never on `data/sources`. Run them from `data/` and pass the

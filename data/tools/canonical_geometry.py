@@ -24,6 +24,10 @@ from contour_geometry import contour_crossing_pairs, enclosing_contour
 ROAD_RECORD_KINDS = frozenset({'street', 'junction', 'restriction'})
 POLYGON_GEOMETRY_TYPES = {'Polygon', 'MultiPolygon'}
 LINE_GEOMETRY_TYPES = {'LineString', 'MultiLineString'}
+# The owner authorized this temporary water-water deferral while #676 investigates the overlap check.
+WATER_SURFACE_KINDS = frozenset({
+    'sea', 'lake', 'river', 'reservoir', 'pond', 'basin', 'water',
+})
 GEOMETRY_FILES = {
     'administrative.geojson',
     'surface.geojson',
@@ -148,9 +152,20 @@ def _overlapping_pairs(features):
     return overlapping_pairs
 
 
-def _report_overlaps(features, filename, violations, code, description):
-    """Report each positive-area overlap once with the other entity named."""
+def _report_overlaps(
+    features, filename, violations, code, description, deferred_pair_kinds=None
+):
+    """Report each positive-area overlap once unless both kinds are deferred."""
     for first, second in _overlapping_pairs(features):
+        if deferred_pair_kinds is not None:
+            first_kind = first.properties.get('kind')
+            second_kind = second.properties.get('kind')
+            is_deferred_pair = (
+                first_kind in deferred_pair_kinds
+                and second_kind in deferred_pair_kinds
+            )
+            if is_deferred_pair:
+                continue
         _add_violation(
             violations,
             filename,
@@ -290,6 +305,7 @@ def _validate_surface(features, collection, filename, violations):
         violations,
         'surface_overlap',
         'Physical surface area',
+        deferred_pair_kinds=WATER_SURFACE_KINDS,
     )
     _validate_surface_owners(features, filename, violations)
 
