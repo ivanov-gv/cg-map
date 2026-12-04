@@ -522,7 +522,7 @@ def _validate_road_records(roads, road_node_identities):
         expected_node_ids = {
             f'node/{node_id}' for node_id in node_ids
         }
-        if not expected_node_ids.issubset(road_node_identities):
+        if any(node_id not in road_node_identities for node_id in expected_node_ids):
             raise ValueError(
                 f'{entity_id}: node memberships do not match raw way nodes'
             )
