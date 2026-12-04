@@ -151,7 +151,7 @@ def _write_transactional(output_path, file_texts):
         for filename, text in sorted(file_texts.items()):
             temporary_path = output_path / f'.{filename}.new'
             temporary_paths.append(temporary_path)
-            temporary_path.write_text(text, encoding='utf-8')
+            temporary_path.write_bytes(text.encode('utf-8'))
         for filename in sorted(file_texts):
             temporary_path = output_path / f'.{filename}.new'
             destination = output_path / filename
@@ -938,6 +938,10 @@ def write_candidate(
 
     output_path = _ensure_empty_stage_directory(output_directory)
     file_texts = {name: _json_text(documents[name]) for name in CANONICAL_FILE_NAMES}
+    report['documentHashes'] = {
+        filename: hashlib.sha256(file_texts[filename].encode('utf-8')).hexdigest()
+        for filename in CANONICAL_FILE_NAMES
+    }
     report['stageOutputDirectory'] = str(output_path)
     report['writtenFiles'] = [
         str(output_path / filename)

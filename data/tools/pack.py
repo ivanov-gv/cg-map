@@ -12,6 +12,7 @@ ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_TILES_DIRECTORY = ROOT / '.build/tiles'
 DEFAULT_ARCHIVE_PATH = ROOT / 'data/artifacts/montenegro.pmtiles'
 DEFAULT_PROVENANCE_PATH = ROOT / 'data/sources/provenance.json'
+ATTRIBUTION_DEFINITIONS_PATH = ROOT / 'data/tools/archive-attribution.json'
 MIN_ZOOM = 0
 MAX_ZOOM = 17
 MIN_LONGITUDE_E7 = 183500000
@@ -42,9 +43,20 @@ def archive_description(provenance):
 
 
 def archive_attribution(provenance):
-    """Keep the adapted-product notice required for vectors derived from Copernicus DEM."""
-    relief_notice = provenance['relief']['license']['adaptedProductNotice']
-    return '© OpenStreetMap contributors · ODbL; Natural Earth public domain; ' + relief_notice
+    """Read the legacy archive's shared attribution set and required notices from provenance."""
+    definitions = json.loads(ATTRIBUTION_DEFINITIONS_PATH.read_text(encoding='utf-8'))
+    attribution_parts = []
+    for source in definitions.values():
+        if source.get('legacy') is not True:
+            continue
+        attribution = source.get('attribution')
+        if attribution is None:
+            source_provenance = provenance
+            for provenance_field in source['provenanceFields'][0]:
+                source_provenance = source_provenance[provenance_field]
+            attribution = source_provenance
+        attribution_parts.append(attribution)
+    return '; '.join(attribution_parts)
 
 
 def read_canonical_archive_metadata(path):

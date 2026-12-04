@@ -13,6 +13,14 @@ from pmtiles.tile import Compression, TileType
 
 SHA256_PATTERN = re.compile(r'^[a-f0-9]{64}$')
 CHUNK_SIZE = 1024 * 1024
+# Protobuf wire types and vector-tile field numbers follow protobuf encoding and the MVT 2.1 schema.
+PROTOBUF_VARINT = 0
+PROTOBUF_FIXED64 = 1
+PROTOBUF_LENGTH_DELIMITED = 2
+PROTOBUF_FIXED32 = 5
+MVT_LAYER_NAME_FIELD = 1
+MVT_LAYER_FEATURE_FIELD = 2
+MVT_TILE_LAYER_FIELD = 3
 
 
 def read_json(path, description):
@@ -86,13 +94,13 @@ def iter_protobuf_fields(message):
         if field_number == 0:
             raise ValueError('MVT protobuf field number cannot be zero')
 
-        if wire_type == 0:
+        if wire_type == PROTOBUF_VARINT:
             value, offset = read_varint(message, offset)
-        elif wire_type == 1:
+        elif wire_type == PROTOBUF_FIXED64:
             value, offset = read_fixed_field(message, offset, 8)
-        elif wire_type == 2:
+        elif wire_type == PROTOBUF_LENGTH_DELIMITED:
             value, offset = read_length_delimited_field(message, offset)
-        elif wire_type == 5:
+        elif wire_type == PROTOBUF_FIXED32:
             value, offset = read_fixed_field(message, offset, 4)
         else:
             raise ValueError(f'Unsupported MVT protobuf wire type: {wire_type}')
@@ -121,11 +129,11 @@ def read_layer_summary(layer_message):
     layer_name = None
     feature_count = 0
     for field_number, wire_type, value, _ in iter_protobuf_fields(layer_message):
-        if field_number == 1 and wire_type == 2:
+        if field_number == MVT_LAYER_NAME_FIELD and wire_type == PROTOBUF_LENGTH_DELIMITED:
             if layer_name is not None:
                 raise ValueError('MVT layer contains multiple names')
             layer_name = value.decode('utf-8')
-        elif field_number == 2 and wire_type == 2:
+        elif field_number == MVT_LAYER_FEATURE_FIELD and wire_type == PROTOBUF_LENGTH_DELIMITED:
             feature_count += 1
     if not layer_name:
         raise ValueError('MVT layer has no name')
@@ -186,7 +194,7 @@ def count_archive_layers(release_path):
         for (zoom, _tile_x, _tile_y), compressed_tile in all_tiles(byte_source):
             tile = tile_payload(compressed_tile, header['tile_compression'])
             for field_number, wire_type, layer_message, encoded_layer_bytes in iter_protobuf_fields(tile):
-                if field_number != 3 or wire_type != 2:
+                if field_number != MVT_TILE_LAYER_FIELD or wire_type != PROTOBUF_LENGTH_DELIMITED:
                     continue
                 layer_name, feature_count = read_layer_summary(layer_message)
                 if layer_name not in layers:
@@ -263,9 +271,9 @@ def markdown_report(comparison):
     committed = comparison['archives']['committed']
     canonical = comparison['archives']['canonical']
     differences = comparison['differences']
-    changed_layer_names = sorted(set(committed['layers']) | set(canonical['layers']))
+    all_layer_names = sorted(set(committed['layers']) | set(canonical['layers']))
     changed_layer_names = [
-        name for name in changed_layer_names
+        name for name in all_layer_names
         if committed['layers'].get(name, {}).get('featureCount', 0)
         != canonical['layers'].get(name, {}).get('featureCount', 0)
     ]

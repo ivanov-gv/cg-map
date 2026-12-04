@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -26,7 +27,16 @@ function addAddressProperties(directory, filename, addressProperties) {
   fs.writeFileSync(documentPath, `${JSON.stringify(document)}\n`);
 }
 
-function createCandidate(directory, {omitPbfHash = false} = {}) {
+function documentCount(filename, document) {
+  if (filename.endsWith('.geojson')) return document.features.length;
+  const counts = {};
+  for (const [key, value] of Object.entries(document)) {
+    if (Array.isArray(value)) counts[key] = value.length;
+  }
+  return counts;
+}
+
+function createCandidate(directory, {omitPbfHash = false, reusedStages = []} = {}) {
   fs.mkdirSync(directory);
   const canonicalFilenames = fs.readdirSync(canonicalFixtureDirectory);
   for (const filename of canonicalFilenames) {
@@ -58,12 +68,25 @@ function createCandidate(directory, {omitPbfHash = false} = {}) {
   };
   if (omitPbfHash) delete pbfInput.actualSha256;
 
+  const documentCounts = {};
+  const documentHashes = {};
+  for (const filename of canonicalFilenames) {
+    const filePath = path.join(directory, filename);
+    const bytes = fs.readFileSync(filePath);
+    const document = JSON.parse(bytes.toString('utf8'));
+    documentCounts[filename] = documentCount(filename, document);
+    documentHashes[filename] = crypto.createHash('sha256').update(bytes).digest('hex');
+  }
+
   const stageReport = {
     format: 'cg-map canonical full-stage report v1',
     isComplete: true,
     blockers: [],
     pbfInput,
-    reviewedSourceHashes: {'fixture-source.geojson': 'a'.repeat(64)}
+    reviewedSourceHashes: {'fixture-source.geojson': 'a'.repeat(64)},
+    documentCounts,
+    documentHashes,
+    reusedStages
   };
   fs.writeFileSync(
     path.join(directory, 'stage-report.json'),
@@ -95,7 +118,7 @@ test('canonical archive build is repeatable and compares against the committed a
   const candidateDirectory = path.join(directory, 'candidate');
   const firstOutputDirectory = path.join(directory, 'first-output');
   const secondOutputDirectory = path.join(directory, 'second-output');
-  createCandidate(candidateDirectory);
+  createCandidate(candidateDirectory, {reusedStages: ['surfaces']});
   fs.mkdirSync(firstOutputDirectory);
   fs.mkdirSync(secondOutputDirectory);
 
@@ -117,8 +140,9 @@ test('canonical archive build is repeatable and compares against the committed a
     'fixture-source.geojson': 'a'.repeat(64)
   });
   assert.equal(Object.keys(firstArchive.release.source.canonicalDocumentHashes).length, 13);
-  assert.ok(firstArchive.release.attribution.includes('ePodgorica'));
-  assert.ok(firstArchive.release.attribution.includes('COPERNICUS'));
+  assert.ok(firstArchive.release.attribution.includes('OpenStreetMap'));
+  assert.doesNotMatch(firstArchive.release.attribution, /Natural Earth|ePodgorica|COPERNICUS/);
+  assert.deepEqual(firstArchive.release.source.reusedStages, ['surfaces']);
 
   const comparisonPath = path.join(firstOutputDirectory, 'archive-comparison.json');
   const comparison = JSON.parse(fs.readFileSync(comparisonPath, 'utf8'));
@@ -135,6 +159,42 @@ test('canonical archive build is repeatable and compares against the committed a
     fs.readFileSync(comparisonPath),
     fs.readFileSync(path.join(secondOutputDirectory, 'archive-comparison.json'))
   );
+});
+
+test('canonical archive rejects a document edited after staging', t => {
+  const directory = temporaryDirectory(t);
+  const candidateDirectory = path.join(directory, 'candidate');
+  const outputDirectory = path.join(directory, 'output');
+  createCandidate(candidateDirectory);
+  const buildingsPath = path.join(candidateDirectory, 'buildings.geojson');
+  const buildings = JSON.parse(fs.readFileSync(buildingsPath, 'utf8'));
+  buildings.features[0].properties.name = 'Edited after staging';
+  fs.writeFileSync(buildingsPath, `${JSON.stringify(buildings)}\n`);
+  fs.mkdirSync(outputDirectory);
+
+  const result = runCanonicalArchive(candidateDirectory, outputDirectory);
+
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /stage-report\.json.*documentHashes/);
+  assert.deepEqual(fs.readdirSync(outputDirectory), []);
+});
+
+test('canonical archive rejects document counts that differ from the stage report', t => {
+  const directory = temporaryDirectory(t);
+  const candidateDirectory = path.join(directory, 'candidate');
+  const outputDirectory = path.join(directory, 'output');
+  createCandidate(candidateDirectory);
+  const stageReportPath = path.join(candidateDirectory, 'stage-report.json');
+  const stageReport = JSON.parse(fs.readFileSync(stageReportPath, 'utf8'));
+  stageReport.documentCounts['buildings.geojson'] += 1;
+  fs.writeFileSync(stageReportPath, `${JSON.stringify(stageReport, null, 2)}\n`);
+  fs.mkdirSync(outputDirectory);
+
+  const result = runCanonicalArchive(candidateDirectory, outputDirectory);
+
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /stage-report\.json.*documentCounts/);
+  assert.deepEqual(fs.readdirSync(outputDirectory), []);
 });
 
 test('canonical archive rejects missing pinned PBF metadata before writing output', t => {

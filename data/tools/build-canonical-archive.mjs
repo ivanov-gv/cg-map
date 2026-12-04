@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
+import {isDeepStrictEqual} from 'node:util';
 import {fileURLToPath, pathToFileURL} from 'node:url';
 import {CANONICAL_SOURCE_FILES} from './canonical-tile-layers.mjs';
 import {buildCanonicalTiles} from './build-tiles.mjs';
@@ -11,7 +12,7 @@ import {finalizeArchive} from './finalize-archive.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const provenancePath = path.join(root, 'data/sources/provenance.json');
-const transportStopsProvenancePath = path.join(root, 'data/sources/transport-stops.provenance.json');
+const attributionDefinitionsPath = path.join(root, 'data/tools/archive-attribution.json');
 const packScript = path.join(root, 'data/tools/pack.py');
 const comparisonScript = path.join(root, 'data/tools/compare-archives.py');
 const committedReleasePath = path.join(root, 'data/artifacts/release.json');
@@ -112,7 +113,49 @@ function readVerifiedPbfInput(stageReport) {
   return {sha256: actualPbfSha256, readBy: pbfReadBy};
 }
 
-function readCommittedArchiveMetadata(pbfSha256) {
+function readProvenanceValue(record, fieldPath, description) {
+  let value = record;
+  for (const field of fieldPath) value = value?.[field];
+  if (typeof value !== 'string' || value.trim() === '') {
+    throw new Error(`${description} must be a non-empty string`);
+  }
+  return value;
+}
+
+function canonicalCandidateAttribution(provenance, pbfSha256, reviewedSourceHashes) {
+  // Share the fixed attribution strings with the legacy packer and gate source notices on stage inputs.
+  const definitions = readJsonFile(attributionDefinitionsPath, 'Archive attribution definitions');
+  const attributionParts = [];
+  for (const [sourceName, definition] of Object.entries(definitions)) {
+    const sourceFiles = definition.candidateReviewedSources ?? [];
+    const isPbfSource = definition.candidateInput === 'pbf' && Boolean(pbfSha256);
+    const isReviewedSource = sourceFiles.some(filename => Object.hasOwn(reviewedSourceHashes, filename));
+    if (!isPbfSource && !isReviewedSource) continue;
+
+    let attribution = definition.attribution;
+    if (Array.isArray(definition.provenanceFields)) {
+      const sourceProvenance = definition.provenanceFile === 'data/sources/provenance.json'
+        ? provenance
+        : readJsonFile(path.join(root, definition.provenanceFile), `${sourceName} attribution provenance`);
+      const sourceDetails = definition.provenanceFields.map(fieldPath =>
+        readProvenanceValue(sourceProvenance, fieldPath, `${sourceName} attribution provenance`)
+      );
+      attribution = definition.label
+        ? `${definition.label} (${sourceDetails.join('; ')})`
+        : sourceDetails.join('; ');
+    }
+    if (typeof attribution !== 'string' || attribution.trim() === '') {
+      throw new Error(`Archive attribution definition ${sourceName} is missing attribution text`);
+    }
+    attributionParts.push(attribution);
+  }
+  if (attributionParts.length === 0) {
+    throw new Error('Archive attribution has no source recorded by this candidate');
+  }
+  return attributionParts.join('; ');
+}
+
+function readCommittedArchiveMetadata(pbfSha256, reviewedSourceHashes) {
   // Bind the candidate's verified PBF to the snapshot and licences used by the current release.
   const provenance = readJsonFile(provenancePath, 'Committed data provenance');
   const committedPbfSha256 = requireSha256(provenance.input_pbf_sha256, 'Committed data provenance.input_pbf_sha256');
@@ -125,21 +168,7 @@ function readCommittedArchiveMetadata(pbfSha256) {
   }
   const coverage = requireString(provenance, 'coverage', 'Committed data provenance');
   const reliefSource = requireString(provenance.relief?.sources, 'contour', 'Committed relief provenance.sources');
-  const copernicusNotice = requireString(
-    provenance.relief?.license,
-    'adaptedProductNotice',
-    'Committed relief provenance.license'
-  );
-
-  const stopsProvenance = readJsonFile(transportStopsProvenancePath, 'Committed transport-stops provenance');
-  const stopSource = requireString(stopsProvenance, 'source_ui', 'Committed transport-stops provenance');
-  const stopLicense = requireString(stopsProvenance, 'license', 'Committed transport-stops provenance');
-  const attribution = [
-    '© OpenStreetMap contributors · ODbL',
-    'Natural Earth public domain',
-    `ePodgorica (${stopSource}; ${stopLicense})`,
-    copernicusNotice
-  ].join('; ');
+  const attribution = canonicalCandidateAttribution(provenance, pbfSha256, reviewedSourceHashes);
   const description = `${coverage} OSM ${sourceTimestamp.slice(0, 10)}. Relief: ${reliefSource}.`;
 
   return {sourceTimestamp, coverage, description, attribution};
@@ -155,6 +184,65 @@ function canonicalDocumentHashes(canonicalBundleDirectory) {
   return canonicalDocumentHashes;
 }
 
+function canonicalDocumentCounts(canonicalBundleDirectory) {
+  // Match stage-report semantics while measuring the exact copied canonical document set.
+  const documentCounts = {};
+  for (const filename of CANONICAL_SOURCE_FILES) {
+    const document = readJsonFile(path.join(canonicalBundleDirectory, filename), filename);
+    if (filename.endsWith('.geojson')) {
+      if (!Array.isArray(document?.features)) {
+        throw new Error(`${filename} must contain a GeoJSON feature array`);
+      }
+      documentCounts[filename] = document.features.length;
+      continue;
+    }
+
+    if (!isRecord(document)) throw new Error(`${filename} must contain a JSON object`);
+    const arrays = Object.entries(document)
+      .filter(([, value]) => Array.isArray(value))
+      .sort(([firstKey], [secondKey]) => firstKey.localeCompare(secondKey));
+    documentCounts[filename] = Object.fromEntries(arrays.map(([key, value]) => [key, value.length]));
+  }
+  return documentCounts;
+}
+
+function assertStageDocumentCounts(stageReport, actualCounts) {
+  const reportedCounts = stageReport.documentCounts;
+  if (!isRecord(reportedCounts)) {
+    throw new Error(`${stageReportFilename}: documentCounts must record every canonical document`);
+  }
+  for (const [filename, actualCount] of Object.entries(actualCounts)) {
+    if (!isDeepStrictEqual(reportedCounts[filename], actualCount)) {
+      throw new Error(`${stageReportFilename}: documentCounts do not match ${filename}`);
+    }
+  }
+  const unexpectedDocuments = Object.keys(reportedCounts).filter(filename =>
+    !CANONICAL_SOURCE_FILES.includes(filename)
+  );
+  if (unexpectedDocuments.length > 0) {
+    throw new Error(`${stageReportFilename}: documentCounts contain unexpected documents`);
+  }
+}
+
+function assertStageDocumentHashes(stageReport, actualHashes) {
+  const reportedHashes = stageReport.documentHashes;
+  if (!isRecord(reportedHashes)) {
+    throw new Error(`${stageReportFilename}: documentHashes must record every canonical document`);
+  }
+  for (const [filename, actualHash] of Object.entries(actualHashes)) {
+    const reportedHash = requireSha256(reportedHashes[filename], `${stageReportFilename}: documentHashes.${filename}`);
+    if (reportedHash !== actualHash) {
+      throw new Error(`${stageReportFilename}: documentHashes do not match ${filename}`);
+    }
+  }
+  const unexpectedDocuments = Object.keys(reportedHashes).filter(filename =>
+    !CANONICAL_SOURCE_FILES.includes(filename)
+  );
+  if (unexpectedDocuments.length > 0) {
+    throw new Error(`${stageReportFilename}: documentHashes contain unexpected documents`);
+  }
+}
+
 function createArchiveMetadata(stageReportPath, canonicalBundleDirectory) {
   // Assemble stable archive metadata only from verified candidate and committed provenance facts.
   const stageReport = readJsonFile(stageReportPath, stageReportFilename);
@@ -164,20 +252,33 @@ function createArchiveMetadata(stageReportPath, canonicalBundleDirectory) {
   if (stageReport.isComplete !== true || !Array.isArray(stageReport.blockers) || stageReport.blockers.length > 0) {
     throw new Error(`${stageReportFilename}: candidate is incomplete or has blockers`);
   }
+  const reusedStages = stageReport.reusedStages;
+  const hasValidReusedStages = Array.isArray(reusedStages)
+    && reusedStages.every(stage => typeof stage === 'string' && stage.trim() !== '')
+    && new Set(reusedStages).size === reusedStages.length;
+  if (!hasValidReusedStages) {
+    throw new Error(`${stageReportFilename}: reusedStages must list the stages reused by this candidate`);
+  }
 
   const pbfInput = readVerifiedPbfInput(stageReport);
-  const archiveMetadata = readCommittedArchiveMetadata(pbfInput.sha256);
+  const reviewedSourceHashes = sortedSha256Map(
+    stageReport.reviewedSourceHashes,
+    `${stageReportFilename}: reviewedSourceHashes`
+  );
+  const archiveMetadata = readCommittedArchiveMetadata(pbfInput.sha256, reviewedSourceHashes);
+  const documentCounts = canonicalDocumentCounts(canonicalBundleDirectory);
+  assertStageDocumentCounts(stageReport, documentCounts);
+  const documentHashes = canonicalDocumentHashes(canonicalBundleDirectory);
+  assertStageDocumentHashes(stageReport, documentHashes);
 
   return {
     ...archiveMetadata,
     source: {
       pbfSha256: pbfInput.sha256,
       pbfReadBy: pbfInput.readBy,
-      reviewedSourceHashes: sortedSha256Map(
-        stageReport.reviewedSourceHashes,
-        `${stageReportFilename}: reviewedSourceHashes`
-      ),
-      canonicalDocumentHashes: canonicalDocumentHashes(canonicalBundleDirectory)
+      reviewedSourceHashes,
+      canonicalDocumentHashes: documentHashes,
+      reusedStages
     }
   };
 }

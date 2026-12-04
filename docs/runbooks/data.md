@@ -170,13 +170,15 @@ PATH=$HOME/.cache/cg-map/venv/bin:$PATH make -C data build-canonical-archive \
 ```
 
 The command checks that staging is complete and blocker-free, the report's verified PBF hash matches committed
-provenance, and reviewed-source hashes and required attribution are present. It copies only the canonical documents into
-a temporary workspace, validates them through the v6 contracts, and writes the content-addressed PMTiles archive plus
-`release.json`, `archive-comparison.json`, and `archive-comparison.md` into `OUTPUT`. The release metadata records the
-PBF read domains, reviewed-source hashes and canonical document hashes; the archive attribution retains OpenStreetMap,
-Natural Earth, ePodgorica and the Copernicus adapted-product notice. Comparison JSON contains layer names, tile-record
-feature counts and encoded MVT layer bytes by zoom, plus full archive byte totals and deltas. Counts are tile
-occurrences, not unique source entities.
+provenance, and reviewed-source hashes and required attribution are present. It verifies every canonical document's
+recorded count and SHA-256 before copying the documents into a temporary workspace and validating them through the v6
+contracts. It writes the content-addressed PMTiles archive plus `release.json`, `archive-comparison.json`, and
+`archive-comparison.md` into `OUTPUT`. Release metadata records the PBF read domains, reviewed-source hashes, canonical
+document hashes, and any reused stages. Attribution comes from the shared archive definition and committed provenance;
+it includes a source only when the candidate records it (for example, transport-stop provenance or contour/summit
+sources), so Natural Earth is not attributed without a matching candidate source. Comparison JSON contains layer names,
+tile-record feature counts and encoded MVT layer bytes by zoom, plus full archive byte totals and deltas. Counts are
+tile occurrences, not unique source entities.
 
 This target never writes the candidate, `data/sources`, `.build`, or `data/artifacts`; the default
 `make -C data build-data` pipeline and reviewed archive remain unchanged. Review this output separately; it is not
