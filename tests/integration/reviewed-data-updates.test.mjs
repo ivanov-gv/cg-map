@@ -1,88 +1,31 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import crypto from 'node:crypto';
 import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
 import Ajv2020 from 'ajv/dist/2020.js';
-import {dataToolURL, stagedSourcePath} from '../data-root.mjs';
-import {contractsDirectory, readContractJSON} from '../contracts-root.mjs';
-
-const {applyPendingChangeset} = await import(dataToolURL('pending-bundle.mjs'));
-const {replayPendingCorrections} = await import(dataToolURL('replay-pending-corrections.mjs'));
-const {validatePendingBundle} = await import(dataToolURL('validate-pending-data.mjs'));
+import {
+  baseCanonicalFilenames,
+  createChangeset,
+  createPendingBundle,
+  emptyCanonicalCollection,
+  fingerprint,
+  pendingSourcesDirectory,
+  readPendingSource,
+  snapshotSourceBytes,
+  sha256,
+  validatePendingBundle,
+  applyPendingChangeset,
+  replayPendingCorrections,
+  contractsDirectory,
+  readContractJSON,
+  stagedSourcePath
+} from './pending-bundle-fixtures.mjs';
 
 const ajv = new Ajv2020({strict: false, formats: {'date-time': /^\d{4}-\d{2}-\d{2}T/}});
 ajv.addSchema(readContractJSON('entity-lineage.schema.json'));
 const validateStopCollection = ajv.compile(readContractJSON('transport-stops-v2.schema.json'));
 const validateTransitDocument = ajv.compile(readContractJSON('transit-routes-v2.schema.json'));
 const validateMergeReport = ajv.compile(readContractJSON('editor-merge-report.schema.json'));
-const validateChangesetV3 = ajv.compile(readContractJSON('editor-changeset-v3.schema.json'));
 const patchMergeCases = readContractJSON('fixtures/patch-merge-cases.json');
-
-const sha256 = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
-const fingerprint = value => sha256(JSON.stringify(value));
-const emptyCanonicalFilenames = [
-  'administrative.geojson',
-  'bridges.geojson',
-  'buildings.geojson',
-  'canyon-rims.geojson',
-  'green-areas.geojson',
-  'places.geojson',
-  'railways.geojson',
-  'relief.geojson',
-  'roads.geojson',
-  'settlements.geojson'
-];
-
-function pendingSourcesDirectory(pendingRoot) {
-  return path.dirname(stagedSourcePath(pendingRoot, 'placeholder.json'));
-}
-
-function createPendingBundle(testContext, sources) {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'cg-map-pending-bundle-'));
-  testContext.after(() => fs.rmSync(root, {recursive: true, force: true}));
-  fs.mkdirSync(pendingSourcesDirectory(root), {recursive: true});
-  for (const [filename, content] of Object.entries(sources)) {
-    fs.writeFileSync(stagedSourcePath(root, filename), JSON.stringify(content, null, 2) + '\n');
-  }
-  return root;
-}
-
-function readPendingSource(pendingRoot, filename) {
-  return JSON.parse(fs.readFileSync(stagedSourcePath(pendingRoot, filename), 'utf8'));
-}
-
-function snapshotSourceBytes(pendingRoot) {
-  const directory = pendingSourcesDirectory(pendingRoot);
-  return Object.fromEntries(
-    fs.readdirSync(directory).sort().map(filename => [filename, fs.readFileSync(path.join(directory, filename))])
-  );
-}
-
-function baseHash(pendingRoot, filename) {
-  return sha256(fs.readFileSync(stagedSourcePath(pendingRoot, filename)));
-}
-
-function createChangeset(options) {
-  const bases = {};
-  const baseHashes = options.baseHashes ?? {};
-  for (const filename of new Set(options.operations.map(operation => operation.filename))) {
-    bases[filename] = baseHashes[filename] ?? baseHash(options.pendingRoot, filename);
-  }
-  const changeset = {
-    version: 3,
-    id: options.id ?? 'test-changeset',
-    createdAt: options.createdAt ?? '2026-12-03T00:00:00Z',
-    author: options.author ?? 'Test Author',
-    reason: options.reason ?? 'Test reason',
-    bases,
-    operations: options.operations,
-    fieldItems: options.fieldItems ?? []
-  };
-  assert.equal(validateChangesetV3(changeset), true, JSON.stringify(validateChangesetV3.errors));
-  return changeset;
-}
 
 function buildStopFeature(overrides = {}) {
   const entityId = overrides.entityId ?? 'epodgorica:17';
@@ -106,14 +49,10 @@ function buildStopFeature(overrides = {}) {
   };
 }
 
-function emptyCanonicalCollection() {
-  return {type: 'FeatureCollection', entitySchemaVersion: 2, features: []};
-}
-
 // Other layers stay empty so every scenario exercises the full canonical v6 document set without borrowing live data.
 function buildPendingSources(stopCollection, transitDocument) {
   const sources = Object.fromEntries(
-    emptyCanonicalFilenames.map(filename => [filename, emptyCanonicalCollection()])
+    baseCanonicalFilenames.map(filename => [filename, emptyCanonicalCollection()])
   );
   sources['surface.geojson'] = {
     ...emptyCanonicalCollection(),
