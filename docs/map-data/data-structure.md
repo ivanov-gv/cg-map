@@ -25,7 +25,7 @@ in the per-file sections.
 | `canyon-rims.geojson`     | Independent rims with optional height/width/attributes                      | Own geometry and value constraints only                                                               |
 | `bridges.geojson`         | Independently mapped or explicitly authored decks                           | Own geometry only                                                                                     |
 | `railways.geojson`        | Tracks, platforms and stations                                              | Own geometry and declared internal relations                                                          |
-| `places.geojson`          | Independent POIs with authoritative geometry                                | Own geometry/domain checks; same-object facts remain on host object                                   |
+| `places.geojson`          | Independent POIs with optional reviewed icon points                         | Own geometry/domain checks; same-object facts remain on host object                                   |
 | `transport-stops.geojson` | Canonical feed/OSM/local stops                                              | Own positions/identities; optional nonblank names; valid lineage                                      |
 | `transit-routes.json`     | Lines, directions, variants, stop occurrences, turnpoints, timing profiles  | Internal IDs; domain/sequence (ownership, offset count = occurrence count, zero start, nondecreasing) |
 
@@ -97,6 +97,7 @@ in the per-file sections.
 #### `places.geojson`
 
 - Own geometry/domain checks
+- A non-Point area POI may retain its reviewed source Point as `iconPoint`; no position is computed from its area
 - Same-object building/summit/waterbody POI facts remain on that object
 
 #### `transport-stops.geojson`

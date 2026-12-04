@@ -135,6 +135,12 @@ building labels and the two audited adjacent road ways. They request geometry fo
 entrance, and label address-source IDs. Both paths audit the adjacent ways against the reviewed versions, road-node
 membership, and required tags, so transferred road-node memberships and conflicts agree.
 
+When a reviewed v5 `places.geojson` Point becomes a non-Point canonical owner, including a POI transferred to its
+building owner, normalization stores its reviewed coordinates as `iconPoint`, rounded to six decimals. It never derives
+the placement from area geometry. Candidate assembly applies exact-ID transfers to their final owners before validation;
+role-bearing owners without a reviewed Point receive no inferred position. The entity producer report records
+`iconPointsFromReviewedPoints` from final candidate writes and `ownersWithRolesButNoReviewedPoint` for review.
+
 Do not treat a successful candidate stage as source adoption or archive completion. Review the candidate and its full
 report before any later source replacement or default switch.
 

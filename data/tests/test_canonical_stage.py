@@ -881,6 +881,195 @@ class CanonicalStageTest(unittest.TestCase):
         )
         self.assertEqual(tuple(assembled.keys()), CANONICAL_FILE_NAMES)
 
+    def test_candidate_applies_reviewed_icon_point_to_same_id_area_owner(self):
+        documents = empty_candidate_documents()
+        entity_id = 'way/42'
+        area_geometry = {
+            'type': 'Polygon',
+            'coordinates': [[
+                [19.2, 42.4], [19.3, 42.4], [19.3, 42.5],
+                [19.2, 42.5], [19.2, 42.4],
+            ]],
+        }
+        documents['surface.geojson']['features'] = [{
+            'type': 'Feature',
+            'geometry': area_geometry,
+            'properties': {
+                'kind': 'lake',
+                'entityId': entity_id,
+                'entityVersion': 5,
+                'sourceMemberships': [{
+                    'sourceEntityId': entity_id,
+                    'sourceEntityVersion': 5,
+                }],
+            },
+        }]
+        independent_entity_id = 'way/43'
+        independent_icon_point = [19.25, 42.45]
+        documents['places.geojson']['features'] = [{
+            'type': 'Feature',
+            'geometry': area_geometry,
+            'properties': {
+                'kind': 'place',
+                'entityId': independent_entity_id,
+                'entityVersion': 5,
+                'sourceMemberships': [{
+                    'sourceEntityId': independent_entity_id,
+                    'sourceEntityVersion': 5,
+                }],
+                'tourism': 'attraction',
+                'iconPoint': independent_icon_point,
+            },
+        }]
+        reviewed_sources = {
+            'places.geojson': minimal_collection([{
+                'type': 'Feature',
+                'geometry': {
+                    'type': 'Point',
+                    'coordinates': independent_icon_point,
+                },
+                'properties': {'entityId': independent_entity_id},
+            }]),
+        }
+        report = {
+            'producerReports': {
+                'surfaces': {'classificationProblems': []},
+                'roads': {'inventory': {'isComplete': True}},
+                'entities': {
+                    'adoptionBlockers': [],
+                    'unresolvedAddressStreetNames': [],
+                    'conflicts': [],
+                    'ownerFactTransfers': [{
+                        'targetCollection': 'surface.geojson',
+                        'entityId': entity_id,
+                        'properties': {
+                            'iconPoint': [19.251235, 42.401235],
+                        },
+                    }],
+                },
+                'remaining': {'complete': True, 'unresolved': {}},
+            },
+        }
+
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            output_directory = Path(temporary_directory) / 'candidate'
+            with mock.patch.object(
+                canonical_stage,
+                'validate_full_candidate',
+                return_value={'passed': True},
+            ):
+                stage_full_candidate(
+                    output_directory=output_directory,
+                    report=report,
+                    reviewed_sources=reviewed_sources,
+                    **candidate_document_groups(documents),
+                )
+
+            surface_candidate = json.loads(
+                (output_directory / 'surface.geojson').read_text()
+            )
+            owner = surface_candidate['features'][0]
+            entity_report = report['producerReports']['entities']
+            self.assertEqual(owner['geometry'], area_geometry)
+            self.assertEqual(
+                owner['properties']['iconPoint'], [19.251235, 42.401235]
+            )
+            self.assertEqual(
+                entity_report['iconPointsFromReviewedPoints'], 2
+            )
+            self.assertEqual(
+                entity_report['ownerIconPointTransfers']['applied'],
+                [{
+                    'targetCollection': 'surface.geojson',
+                    'entityId': entity_id,
+                }],
+            )
+            place_candidate = json.loads(
+                (output_directory / 'places.geojson').read_text()
+            )['features'][0]
+            self.assertEqual(
+                place_candidate['properties']['iconPoint'],
+                independent_icon_point,
+            )
+            self.assertEqual(place_candidate['geometry'], area_geometry)
+            self.assertEqual(entity_report['conflicts'], [])
+
+    def test_candidate_blocks_missing_and_misrouted_icon_point_transfers(self):
+        documents = empty_candidate_documents()
+        entity_id = 'way/42'
+        misrouted_entity_id = 'way/43'
+        documents['places.geojson']['features'] = [{
+            'type': 'Feature',
+            'geometry': {
+                'type': 'Polygon',
+                'coordinates': [[
+                    [19.2, 42.4], [19.3, 42.4], [19.3, 42.5],
+                    [19.2, 42.4],
+                ]],
+            },
+            'properties': {'entityId': misrouted_entity_id},
+        }]
+        report = {
+            'producerReports': {
+                'surfaces': {'classificationProblems': []},
+                'roads': {'inventory': {'isComplete': True}},
+                'entities': {
+                    'adoptionBlockers': [],
+                    'unresolvedAddressStreetNames': [],
+                    'conflicts': [],
+                    'ownerFactTransfers': [{
+                        'targetCollection': 'surface.geojson',
+                        'entityId': entity_id,
+                        'properties': {'iconPoint': [19.25, 42.45]},
+                    }, {
+                        'targetCollection': 'places.geojson',
+                        'entityId': misrouted_entity_id,
+                        'properties': {'iconPoint': [19.25, 42.45]},
+                    }],
+                },
+                'remaining': {'complete': True, 'unresolved': {}},
+            },
+        }
+
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            output_directory = Path(temporary_directory) / 'candidate'
+            with mock.patch.object(
+                canonical_stage,
+                'validate_full_candidate',
+                return_value={'passed': True},
+            ):
+                with self.assertRaises(CanonicalStageError) as raised:
+                    stage_full_candidate(
+                        output_directory=output_directory,
+                        report=report,
+                        **candidate_document_groups(documents),
+                    )
+
+        self.assertFalse(output_directory.exists())
+        self.assertEqual(
+            raised.exception.report['producerReports']['entities'][
+                'iconPointsFromReviewedPoints'
+            ],
+            0,
+        )
+        self.assertEqual(
+            raised.exception.report['blockers'][0]['source'],
+            'entities.conflicts',
+        )
+        entity_conflicts = raised.exception.report['producerReports'][
+            'entities'
+        ]['conflicts']
+        self.assertEqual(
+            {
+                (conflict['entityId'], conflict['targetCollection'])
+                for conflict in entity_conflicts
+            },
+            {
+                (entity_id, 'surface.geojson'),
+                (misrouted_entity_id, 'places.geojson'),
+            },
+        )
+
     def test_stage_full_candidate_writes_nothing_when_validation_fails(self):
         docs = {name: minimal_collection() for name in CANONICAL_FILE_NAMES if name.endswith('.geojson')}
         docs['transit-routes.json'] = {'lines': [], 'directions': [], 'variants': [], 'timingProfiles': []}
