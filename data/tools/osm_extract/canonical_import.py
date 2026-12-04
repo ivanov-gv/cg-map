@@ -33,6 +33,8 @@ from .identity import content_version, feature_content_version
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_REVIEWED_SOURCES = REPOSITORY_ROOT / 'data/sources'
+DEFAULT_CONTEXT_SOURCES = DEFAULT_REVIEWED_SOURCES / 'context-countries.geojson'
+DEFAULT_GREEN_RESOLUTIONS = DEFAULT_REVIEWED_SOURCES / 'green-resolutions.json'
 DEFAULT_CONTRACTS_DIRECTORY = REPOSITORY_ROOT / 'packages/contracts'
 DOCUMENT_FILES = {
     'administrative': 'administrative.geojson',
@@ -154,6 +156,10 @@ def build_canonical_candidates(
     owner_fact_transfers=None,
     report=None,
     validate_geometry=True,
+    expected_pbf_sha256=None,
+    expected_pbf_replication_timestamp=None,
+    resolution_pbf_sha256=None,
+    resolution_pbf_replication_timestamp=None,
 ):
     """Group raw source records into three independently validated documents."""
     _validate_raw_sources(sources)
@@ -171,7 +177,17 @@ def build_canonical_candidates(
         {} if owner_fact_transfers is None else owner_fact_transfers
     )
     green_exclusions, owner_fact_transfers = _normalize_green_resolutions(
-        sources, green_exclusions, owner_fact_transfers
+        sources,
+        green_exclusions,
+        owner_fact_transfers,
+        expected_pbf_sha256=expected_pbf_sha256,
+        expected_pbf_replication_timestamp=(
+            expected_pbf_replication_timestamp
+        ),
+        resolution_pbf_sha256=resolution_pbf_sha256,
+        resolution_pbf_replication_timestamp=(
+            resolution_pbf_replication_timestamp
+        ),
     )
     _validate_shade_sources(shade_sources)
     _validate_unique_source_roles(sources, shade_sources)
@@ -322,6 +338,21 @@ def read_reviewed_source_selection(reviewed_sources_directory):
         'retirements': retirements,
         'reviewedSourceFiles': reviewed_source_files,
     }
+
+
+def select_reviewed_surface_inputs(
+    raw_sources,
+    context_sources,
+    reviewed_sources_directory,
+    reviewed=None,
+):
+    """Select reviewed surface inputs while retaining shared context sources."""
+    if reviewed is None:
+        reviewed = read_reviewed_source_selection(reviewed_sources_directory)
+    sources, selection_report = select_reviewed_sources(
+        raw_sources, reviewed['collections']
+    )
+    return sources, context_sources, selection_report, reviewed
 
 
 def _select_reviewed_land(collection, selection, retirements):
@@ -602,12 +633,23 @@ def _normalize_green_resolutions(
     sources,
     green_exclusions,
     owner_fact_transfers,
+    expected_pbf_sha256=None,
+    expected_pbf_replication_timestamp=None,
+    resolution_pbf_sha256=None,
+    resolution_pbf_replication_timestamp=None,
 ):
     """Validate explicit same-ID exclusions and their raw source fact transfers."""
     if not isinstance(green_exclusions, list):
         raise ValueError('Green exclusions must be a list of resolution records')
     if not isinstance(owner_fact_transfers, dict):
         raise ValueError('ownerFactTransfers must be keyed by source entity ID')
+    _validate_green_resolution_pbf_binding(
+        green_exclusions,
+        expected_pbf_sha256,
+        expected_pbf_replication_timestamp,
+        resolution_pbf_sha256,
+        resolution_pbf_replication_timestamp,
+    )
 
     green_sources_by_id = {}
     for source in sources.get('green_area_sources', []):
@@ -635,9 +677,22 @@ def _normalize_green_resolutions(
             raise ValueError(f'{entity_id}: excluded green source is not selected')
         if entity_id in exclusions_by_id:
             raise ValueError(f'{entity_id}: duplicate green exclusion')
+        entity_version = resolution.get('entityVersion')
+        selected_version = green_sources_by_id[entity_id]['identity'][
+            'entityVersion'
+        ]
+        if (
+            not _valid_version(entity_version)
+            or entity_version != selected_version
+        ):
+            raise ValueError(
+                f'{entity_id}: green exclusion version mismatch; reviewed '
+                f'{entity_version}, pinned PBF {selected_version}'
+            )
         exclusions_by_id[entity_id] = {
             'entityId': entity_id,
             'ownerEntityId': owner_entity_id,
+            'entityVersion': entity_version,
             'resolution': reason,
         }
 
@@ -660,6 +715,12 @@ def _normalize_green_resolutions(
             raise ValueError(
                 f'{entity_id}: owner fact transfer requires an explicit same-ID owner'
             )
+        if transfer.get('entityVersion') != exclusions_by_id[entity_id][
+            'entityVersion'
+        ]:
+            raise ValueError(
+                f'{entity_id}: owner fact transfer version mismatch'
+            )
         facts = transfer.get('facts')
         if not isinstance(facts, dict) or not facts:
             raise ValueError(f'{entity_id}: owner fact transfer has no facts')
@@ -674,6 +735,7 @@ def _normalize_green_resolutions(
                 )
         normalized_transfers[entity_id] = {
             'ownerEntityId': entity_id,
+            'entityVersion': transfer['entityVersion'],
             'facts': dict(sorted(facts.items())),
         }
 
@@ -681,6 +743,45 @@ def _normalize_green_resolutions(
         exclusions_by_id[entity_id] for entity_id in sorted(exclusions_by_id)
     ]
     return normalized_exclusions, normalized_transfers
+
+
+def _validate_green_resolution_pbf_binding(
+    green_exclusions,
+    expected_pbf_sha256,
+    expected_pbf_replication_timestamp,
+    resolution_pbf_sha256,
+    resolution_pbf_replication_timestamp,
+):
+    """Refuse reviewed exclusions when their ledger PBF binding is stale."""
+    has_binding = (
+        resolution_pbf_sha256 is not None
+        or resolution_pbf_replication_timestamp is not None
+    )
+    has_expected_pbf = (
+        expected_pbf_sha256 is not None
+        or expected_pbf_replication_timestamp is not None
+    )
+    if not has_binding and (not green_exclusions or not has_expected_pbf):
+        return
+    if not isinstance(resolution_pbf_sha256, str) or not isinstance(
+        resolution_pbf_replication_timestamp, str
+    ):
+        raise ValueError('Green resolution ledger needs a PBF hash and timestamp')
+    if not isinstance(expected_pbf_sha256, str) or not isinstance(
+        expected_pbf_replication_timestamp, str
+    ):
+        raise ValueError('Green resolution validation needs expected PBF inputs')
+    if resolution_pbf_sha256.lower() != expected_pbf_sha256.lower():
+        raise ValueError(
+            'Green resolution PBF SHA-256 mismatch; '
+            f'reviewed {resolution_pbf_sha256}, expected {expected_pbf_sha256}'
+        )
+    if resolution_pbf_replication_timestamp != expected_pbf_replication_timestamp:
+        raise ValueError(
+            'Green resolution PBF replication timestamp mismatch; '
+            f'reviewed {resolution_pbf_replication_timestamp}, expected '
+            f'{expected_pbf_replication_timestamp}'
+        )
 
 
 def _validate_raw_sources(sources):
@@ -1599,6 +1700,179 @@ def _canonical_numbers(value):
     return value
 
 
+def build_surface_candidates(
+    input_pbf,
+    *,
+    reviewed_sources_directory,
+    context_path=None,
+    expected_pbf_sha256=None,
+    expected_pbf_replication_timestamp=None,
+    coverage_extent=None,
+    shade_path=None,
+    resolutions_path=None,
+    green_exclusions=None,
+    owner_fact_transfers=None,
+    metadata=None,
+):
+    """Collect, select, build, and report a reviewed surface candidate.
+
+    Full candidate staging uses the complete PBF header bounds and no shade
+    sources; both choices preserve its reproducible 13-document output. The
+    standalone importer may instead provide a reviewed coverage rectangle and
+    explicit shade sources.
+    """
+    pbf_path = Path(input_pbf).resolve()
+    source_directory = Path(reviewed_sources_directory).resolve()
+    if context_path is None or (
+        Path(context_path).resolve() == DEFAULT_CONTEXT_SOURCES.resolve()
+        and source_directory != DEFAULT_REVIEWED_SOURCES.resolve()
+    ):
+        context_path = source_directory / DEFAULT_CONTEXT_SOURCES.name
+    else:
+        context_path = Path(context_path)
+    resolutions_path = Path(
+        resolutions_path
+        or source_directory / DEFAULT_GREEN_RESOLUTIONS.name
+    )
+
+    source_extent = pbf_coverage_extent(pbf_path)
+    if coverage_extent is None:
+        reviewed_bounds = (
+            metadata.get('physical_coverage_bbox')
+            if metadata is not None
+            else None
+        )
+        if reviewed_bounds is not None:
+            coverage_extent = _extent_from_bbox(
+                reviewed_bounds, 'reviewed physical_coverage_bbox'
+            )
+            coverage_extent_source = (
+                'reviewed provenance physical_coverage_bbox'
+            )
+        else:
+            coverage_extent = source_extent
+            coverage_extent_source = 'pinned PBF header bounds'
+    else:
+        coverage_extent_source = 'caller-supplied physical rectangle'
+
+    raw_sources = collect_pbf_sources(pbf_path)
+    context_sources = read_context_sources(context_path)
+    shade_sources = _read_shade_sources(shade_path)
+    resolution_pbf_sha256 = None
+    resolution_pbf_replication_timestamp = None
+    if green_exclusions is None and owner_fact_transfers is None:
+        (
+            green_exclusions,
+            owner_fact_transfers,
+            resolution_pbf_sha256,
+            resolution_pbf_replication_timestamp,
+        ) = read_green_resolutions(resolutions_path)
+    reviewed = read_reviewed_source_selection(source_directory)
+
+    try:
+        (
+            sources,
+            context_sources,
+            selection_report,
+            reviewed,
+        ) = select_reviewed_surface_inputs(
+            raw_sources,
+            context_sources,
+            source_directory,
+            reviewed=reviewed,
+        )
+    except ValueError as error:
+        report = make_source_report(
+            raw_sources,
+            context_sources,
+            metadata,
+            coverage_extent,
+            shade_sources,
+            retirements=reviewed['retirements'],
+        )
+        _add_surface_stage_context(
+            report,
+            metadata,
+            source_extent,
+            coverage_extent_source,
+        )
+        report['stageError'] = str(error)
+        report['stageErrorSources'] = _stage_error_sources(
+            raw_sources, context_sources, shade_sources, str(error)
+        )
+        raise CanonicalStageError(str(error), report) from error
+
+    stage_report = {}
+    report = make_source_report(
+        sources,
+        context_sources,
+        metadata,
+        coverage_extent,
+        shade_sources,
+        source_selection=selection_report,
+        reviewed_source_files=reviewed['reviewedSourceFiles'],
+        retirements=reviewed['retirements'],
+        green_exclusions=green_exclusions,
+        owner_fact_transfers=owner_fact_transfers,
+    )
+    _add_surface_stage_context(
+        report,
+        metadata,
+        source_extent,
+        coverage_extent_source,
+    )
+    try:
+        candidates = build_canonical_candidates(
+            sources,
+            coverage_extent,
+            context_sources=context_sources,
+            shade_sources=shade_sources,
+            source_extent=source_extent,
+            administrative_annotations=reviewed['administrativeAnnotations'],
+            green_exclusions=green_exclusions,
+            owner_fact_transfers=owner_fact_transfers,
+            report=stage_report,
+            validate_geometry=False,
+            expected_pbf_sha256=expected_pbf_sha256,
+            expected_pbf_replication_timestamp=(
+                expected_pbf_replication_timestamp
+            ),
+            resolution_pbf_sha256=resolution_pbf_sha256,
+            resolution_pbf_replication_timestamp=(
+                resolution_pbf_replication_timestamp
+            ),
+        )
+        report.update(stage_report)
+    except ValueError as error:
+        report['stageError'] = str(error)
+        report['stageErrorSources'] = _stage_error_sources(
+            sources, context_sources, shade_sources, str(error)
+        )
+        raise CanonicalStageError(str(error), report) from error
+
+    return {
+        'candidates': candidates,
+        'report': report,
+        'coverageExtent': coverage_extent,
+        'sources': sources,
+        'contextSources': context_sources,
+        'shadeSources': shade_sources,
+    }
+
+
+def _add_surface_stage_context(
+    report,
+    metadata,
+    source_extent,
+    coverage_extent_source,
+):
+    if metadata is None:
+        return
+    report['sourceCoverageExtent'] = source_extent
+    report['coverageExtentSource'] = coverage_extent_source
+    report['reviewedDetailBbox'] = metadata.get('detail_bbox')
+
+
 def stage_pbf(
     input_pbf,
     output_directory,
@@ -1627,78 +1901,24 @@ def stage_pbf(
         **metadata,
         'input_size_bytes': pbf_path.stat().st_size,
     }
-    source_extent = pbf_coverage_extent(pbf_path)
-    coverage_extent_source = 'pinned PBF header bounds'
-    if coverage_extent is None:
-        reviewed_bounds = metadata.get('physical_coverage_bbox')
-        if reviewed_bounds is None:
-            coverage_extent = source_extent
-        else:
-            coverage_extent = _extent_from_bbox(
-                reviewed_bounds, 'reviewed physical_coverage_bbox'
-            )
-            coverage_extent_source = (
-                'reviewed provenance physical_coverage_bbox'
-            )
-    else:
-        coverage_extent_source = 'caller-supplied physical rectangle'
-    raw_sources = collect_pbf_sources(pbf_path)
-    context_sources = read_context_sources(context_path)
-    shade_sources = _read_shade_sources(shade_path)
-    green_exclusions, owner_fact_transfers = _read_green_resolutions(
-        resolutions_path
-    )
-    reviewed = read_reviewed_source_selection(reviewed_sources_directory)
+    report = {}
+    surface_stage = None
     try:
-        sources, selection_report = select_reviewed_sources(
-            raw_sources, reviewed['collections']
+        surface_stage = build_surface_candidates(
+            pbf_path,
+            reviewed_sources_directory=reviewed_sources_directory,
+            context_path=context_path,
+            expected_pbf_sha256=input_hash,
+            expected_pbf_replication_timestamp=metadata.get(
+                'upstream_snapshot'
+            ),
+            coverage_extent=coverage_extent,
+            shade_path=shade_path,
+            resolutions_path=resolutions_path,
+            metadata=metadata,
         )
-    except ValueError as error:
-        report = make_source_report(
-            raw_sources,
-            context_sources,
-            metadata,
-            coverage_extent,
-            shade_sources,
-            retirements=reviewed['retirements'],
-        )
-        report['sourceCoverageExtent'] = source_extent
-        report['coverageExtentSource'] = coverage_extent_source
-        report['reviewedDetailBbox'] = metadata.get('detail_bbox')
-        report['stageError'] = str(error)
-        report['stageErrorSources'] = _stage_error_sources(
-            raw_sources, context_sources, shade_sources, str(error)
-        )
-        raise CanonicalStageError(str(error), report) from error
-
-    report = make_source_report(
-        sources,
-        context_sources,
-        metadata,
-        coverage_extent,
-        shade_sources,
-        source_selection=selection_report,
-        reviewed_source_files=reviewed['reviewedSourceFiles'],
-        retirements=reviewed['retirements'],
-        green_exclusions=green_exclusions,
-        owner_fact_transfers=owner_fact_transfers,
-    )
-    report['sourceCoverageExtent'] = source_extent
-    report['coverageExtentSource'] = coverage_extent_source
-    report['reviewedDetailBbox'] = metadata.get('detail_bbox')
-    try:
-        candidates = build_canonical_candidates(
-            sources,
-            coverage_extent,
-            context_sources,
-            shade_sources,
-            source_extent,
-            reviewed['administrativeAnnotations'],
-            green_exclusions,
-            owner_fact_transfers,
-            report=report,
-            validate_geometry=False,
-        )
+        report = surface_stage['report']
+        candidates = surface_stage['candidates']
         report['candidateCounts'] = {
             DOCUMENT_FILES[group_name]: len(collection['features'])
             for group_name, collection in candidates.items()
@@ -1707,27 +1927,41 @@ def stage_pbf(
             candidates,
             output_directory,
             report,
-            coverage_extent=coverage_extent,
+            coverage_extent=surface_stage['coverageExtent'],
             reviewed_sources_directory=reviewed_sources_directory,
             contracts_directory=contracts_directory,
         )
     except ValueError as error:
+        report = getattr(error, 'report', report)
         report['stageError'] = str(error)
-        report['stageErrorSources'] = _stage_error_sources(
-            sources, context_sources, shade_sources, str(error)
-        )
+        if not isinstance(error, CanonicalStageError):
+            if surface_stage is None:
+                report['stageErrorSources'] = []
+            else:
+                report['stageErrorSources'] = _stage_error_sources(
+                    surface_stage['sources'],
+                    surface_stage['contextSources'],
+                    surface_stage['shadeSources'],
+                    str(error),
+                )
         raise CanonicalStageError(str(error), report) from error
     return report
 
 
-def _read_green_resolutions(resolutions_path):
-    """Read caller-reviewed same-ID exclusions and owner fact transfers."""
+def read_green_resolutions(resolutions_path):
+    """Read reviewed green decisions and their single root-level PBF binding."""
     if resolutions_path is None:
-        return [], {}
+        return [], {}, None, None
     value = json.loads(Path(resolutions_path).read_text(encoding='utf-8'))
     if not isinstance(value, dict):
         raise ValueError('Green resolution input must be an object')
-    unsupported = set(value) - {'greenExclusions', 'ownerFactTransfers'}
+    supported_fields = {
+        'pbfSha256',
+        'pbfReplicationTimestamp',
+        'greenExclusions',
+        'ownerFactTransfers',
+    }
+    unsupported = set(value) - supported_fields
     if unsupported:
         names = ', '.join(sorted(unsupported))
         raise ValueError(f'Unsupported green resolution fields: {names}')
@@ -1735,7 +1969,22 @@ def _read_green_resolutions(resolutions_path):
     transfers = value.get('ownerFactTransfers', {})
     if not isinstance(exclusions, list) or not isinstance(transfers, dict):
         raise ValueError('Green resolution input has invalid collection types')
-    return exclusions, transfers
+    resolution_pbf_sha256 = value.get('pbfSha256')
+    resolution_pbf_timestamp = value.get('pbfReplicationTimestamp')
+    has_valid_pbf_binding = (
+        isinstance(resolution_pbf_sha256, str)
+        and bool(resolution_pbf_sha256.strip())
+        and isinstance(resolution_pbf_timestamp, str)
+        and bool(resolution_pbf_timestamp.strip())
+    )
+    if exclusions and not has_valid_pbf_binding:
+        raise ValueError('Green resolution ledger needs a PBF hash and timestamp')
+    return (
+        exclusions,
+        transfers,
+        resolution_pbf_sha256,
+        resolution_pbf_timestamp,
+    )
 
 
 def _read_shade_sources(shade_path):
@@ -1831,7 +2080,7 @@ def parse_args(argv=None):
     parser.add_argument(
         '--context',
         type=Path,
-        default=DEFAULT_REVIEWED_SOURCES / 'context-countries.geojson',
+        default=DEFAULT_CONTEXT_SOURCES,
     )
     parser.add_argument('--explicit-shades', type=Path)
     parser.add_argument(

@@ -9,18 +9,18 @@ Each project stands on its own: its own Makefile, build, run, lint and tests, it
 pipeline. A change to one project runs only that project's pipeline, plus those of projects that consume a contract it
 changed.
 
-| Project                | Own Makefile targets                             | CI pipeline       |
-| ---------------------- | ------------------------------------------------ | ----------------- |
-| apps/web               | verify, build, build-release, dev, dev-mock, e2e | ci-apps-web       |
-| apps/editor            | verify, build, build-release, dev, e2e           | ci-apps-editor    |
-| apps/core-demo         | verify, build, build-release, dev, e2e           | ci-apps-core-demo |
-| packages/map-core      | verify                                           | ci-map-core       |
-| packages/contracts     | verify                                           | ci-contracts      |
-| data                   | verify, check, build-data                        | ci-data           |
-| services/backend       | verify, check, build, generate                   | ci-backend        |
-| services/transit-relay | verify                                           | ci-transit-relay  |
-| platform               | verify, agent-rules, worktree                    | ci-platform       |
-| tests                  | verify                                           | ci-tests          |
+| Project                | Own Makefile targets                               | CI pipeline       |
+| ---------------------- | -------------------------------------------------- | ----------------- |
+| apps/web               | verify, build, build-release, dev, dev-mock, e2e   | ci-apps-web       |
+| apps/editor            | verify, build, build-release, dev, e2e             | ci-apps-editor    |
+| apps/core-demo         | verify, build, build-release, dev, e2e             | ci-apps-core-demo |
+| packages/map-core      | verify                                             | ci-map-core       |
+| packages/contracts     | verify                                             | ci-contracts      |
+| data                   | verify, check, build-data, build-canonical-archive | ci-data           |
+| services/backend       | verify, check, build, generate                     | ci-backend        |
+| services/transit-relay | verify                                             | ci-transit-relay  |
+| platform               | verify, agent-rules, worktree                      | ci-platform       |
+| tests                  | verify                                             | ci-tests          |
 
 Projects depend on each other only through these concrete contracts:
 
@@ -29,7 +29,7 @@ Projects depend on each other only through these concrete contracts:
 | Published `@ivanov-gv/map-core` package        | packages/map-core  | apps/web and apps/editor tests, verify and release builds at a pin; platform via web's pin                                        |
 | Workspace map-core pin, `0.0.0-dev`            | packages/map-core  | apps/core-demo tests, verify and release builds                                                                                   |
 | Local map-core, unreleased                     | packages/map-core  | apps/core-demo dev, CI artifact and dev Pages builds; apps/web and apps/editor local builds and ci-publish dev-image/Pages builds |
-| Web pinned `@ivanov-gv/map-core` (temporary)   | packages/map-core  | tests/ integration build-web, via `apps/web/tests/pinned-core.mjs` until the Web Feature migrates Web to the canonical map-core   |
+| Web pinned `@ivanov-gv/map-core` (temporary)   | packages/map-core  | tests/ integration build-web and direct core imports, via `apps/web/tests/pinned-core.mjs` until Web migrates to canonical core   |
 | Published `@ivanov-gv/map-data` package        | data               | map application and platform hosting tests, pinned                                                                                |
 | Map data for an artifact, data/tools/app-data  | data               | dev and CI artifact builds on main                                                                                                |
 | Published `@ivanov-gv/map-contracts` package   | packages/contracts | app and map-core tests, backend generate-check and release generation, platform hosting tests, pinned                             |
@@ -83,9 +83,10 @@ each app's pinned `@ivanov-gv/map-core`; Web's `test`, `test-built`, `offline-ch
 `build-release`, Editor's `test`, `e2e`, `e2e-built` and `build-release`, and Core-demo's `test`, `e2e`, `e2e-built` and
 `build-release`, use that pin too. A release refuses any other core root. Core-demo pins the workspace `0.0.0-dev` core
 because it is core's dev environment, so its tests and release build follow core HEAD until a release exists. Platform's
-hosting-test web build calls apps/web's `build-pinned-core` target for its pin, while tests/ keeps its documented HEAD
-default. The same split governs data and contracts: non-release builds read repository roots, while tests and releases
-read pins. See [ADR 0046](../decisions/0046-editor-builds-take-their-own-core.md).
+hosting-test web build calls apps/web's `build-pinned-core` target for its pin. The tests/ integration build and direct
+core imports use Web's pin temporarily. Data and contracts have separate modes: non-release builds read repository
+roots, while app tests and releases read pins and integration tests default to HEAD. See
+[ADR 0046](../decisions/0046-editor-builds-take-their-own-core.md).
 
 ### Map data modes
 
@@ -102,6 +103,10 @@ Map data reaches an application or its integration tests in four distinct ways:
 4. Cross-project integration tests read repository data and tools at HEAD through one helper, which honours
    `MAP_DATA_ROOT`. Before promoting a release, the same suite installs the exact data package and points that helper at
    it, so the release is tested as published.
+
+Data also owns an explicit temporary archive-candidate target documented in the
+[data runbook](../runbooks/data.md#build-an-isolated-canonical-archive-candidate); it does not replace the reviewed
+archive or change the default build.
 
 App and platform test modes read the installed package; dev, CI artifact builds and default integration tests read
 repository data and its tools together. The published package ships every tool those modes import. Tools that validate

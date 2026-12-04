@@ -29,70 +29,69 @@ export const CANONICAL_POI_ROLE_FIELDS = Object.freeze([
   'amenity', 'shop', 'tourism', 'historic', 'craft', 'office', 'healthcare', 'man_made', 'leisure'
 ]);
 
-const TILE_PROPERTY_FIELDS = Object.freeze({
-  administrative: ['entityId', 'kind', 'name', 'name:en', 'ISO3166-2', 'population'],
+export const CANONICAL_TILE_PROPERTY_FIELDS = Object.freeze({
+  administrative: ['entityId', 'kind', 'name', 'name:en', 'ISO3166-2', 'population', 'entityPart'],
   surface: [
     'entityId', 'kind', 'name', 'name:en', 'name:sr-Latn', 'intermittent', 'tunnel',
-    ...CANONICAL_POI_ROLE_FIELDS, 'visibilityOverride'
+    ...CANONICAL_POI_ROLE_FIELDS, 'visibilityOverride', 'entityPart'
   ],
   green_areas: [
     'entityId', 'kind', 'name', 'name:en', 'name:sr-Latn', 'destination',
-    ...CANONICAL_POI_ROLE_FIELDS, 'visibilityOverride'
+    ...CANONICAL_POI_ROLE_FIELDS, 'visibilityOverride', 'entityPart'
   ],
-  settlements: ['entityId', 'kind', 'name', 'name:en', 'place', 'population'],
+  settlements: ['entityId', 'kind', 'name', 'name:en', 'place', 'population', 'entityPart'],
   buildings: [
     'entityId', 'kind', 'name', 'name:en', 'name:sr-Latn', 'building', 'building:levels', 'building:material',
     'labelBearing', 'addr:housenumber', 'addr:city', 'addr:postcode', 'addr:flats', 'addr:floor',
-    ...CANONICAL_POI_ROLE_FIELDS, 'visibilityOverride', 'entrance'
+    ...CANONICAL_POI_ROLE_FIELDS, 'visibilityOverride', 'entrance', 'entityPart'
   ],
   roads: [
     'entityId', 'kind', 'pathClass', 'bridge', 'tunnel', 'layer', 'oneway', 'lit', 'level', 'crossing',
-    'traffic_signals', 'junctionKind', 'entrance', 'streetEntityId'
+    'traffic_signals', 'junctionKind', 'entrance', 'streetEntityId', 'name', 'name:en', 'entityPart'
   ],
   relief: [
     'entityId', 'kind', 'name', 'name:en', 'name:sr-Latn', 'elevation', 'ele',
-    ...CANONICAL_POI_ROLE_FIELDS, 'visibilityOverride'
+    ...CANONICAL_POI_ROLE_FIELDS, 'visibilityOverride', 'entityPart'
   ],
-  canyon_rims: ['entityId', 'kind', 'name', 'name:en', 'bank', 'height', 'width'],
-  bridges: ['entityId', 'kind', 'name', 'name:en'],
-  railways: ['entityId', 'kind', 'name', 'ref', 'gauge'],
+  canyon_rims: ['entityId', 'kind', 'name', 'name:en', 'bank', 'height', 'width', 'entityPart'],
+  bridges: ['entityId', 'kind', 'name', 'name:en', 'entityPart'],
+  railways: ['entityId', 'kind', 'name', 'ref', 'gauge', 'entityPart'],
   places: [
     'entityId', 'kind', 'name', 'name:en', 'name:sr-Latn',
     'addr:housenumber', 'addr:city', 'addr:postcode', 'addr:flats', 'addr:floor',
-    ...CANONICAL_POI_ROLE_FIELDS, 'visibilityOverride'
+    ...CANONICAL_POI_ROLE_FIELDS, 'visibilityOverride', 'entityPart'
   ],
-  transport_stops: ['entityId', 'kind', 'name', 'name:en']
+  transport_stops: ['entityId', 'kind', 'name', 'name:en', 'entityPart'],
+  label_points: [
+    'entityId', 'kind', 'name', 'name:en', 'name:sr-Latn', 'labelBearing', 'visibilityOverride', 'addr:housenumber'
+  ],
+  label_lines: [
+    'entityId', 'kind', 'name', 'name:en', 'name:sr-Latn', 'labelBearing', 'visibilityOverride', 'addr:housenumber'
+  ],
+  icon_points: [
+    'entityId', 'kind', 'name', 'name:en', 'name:sr-Latn', 'labelBearing', 'visibilityOverride',
+    ...CANONICAL_POI_ROLE_FIELDS
+  ]
 });
 
-const PLACEMENT_PROPERTY_FIELDS = Object.freeze([
-  'entityId', 'kind', 'name', 'name:en', 'name:sr-Latn', 'labelBearing', 'visibilityOverride'
-]);
-const LABEL_PLACEMENT_PROPERTY_FIELDS = Object.freeze([
-  ...PLACEMENT_PROPERTY_FIELDS,
-  'addr:housenumber'
-]);
-const ICON_PLACEMENT_PROPERTY_FIELDS = Object.freeze([
-  ...PLACEMENT_PROPERTY_FIELDS,
-  ...CANONICAL_POI_ROLE_FIELDS
-]);
 const PLACEMENT_FIELDS = Object.freeze([
   {
     property: 'labelPoint',
     layer: 'label_points',
     geometryType: 'Point',
-    properties: LABEL_PLACEMENT_PROPERTY_FIELDS
+    properties: CANONICAL_TILE_PROPERTY_FIELDS.label_points
   },
   {
     property: 'labelLine',
     layer: 'label_lines',
     geometryType: 'LineString',
-    properties: LABEL_PLACEMENT_PROPERTY_FIELDS
+    properties: CANONICAL_TILE_PROPERTY_FIELDS.label_lines
   },
   {
     property: 'iconPoint',
     layer: 'icon_points',
     geometryType: 'Point',
-    properties: ICON_PLACEMENT_PROPERTY_FIELDS
+    properties: CANONICAL_TILE_PROPERTY_FIELDS.icon_points
   }
 ]);
 
@@ -184,8 +183,7 @@ function projectFeature(filename, layerId, feature, streetNames) {
   if (feature.geometry === null) return null;
 
   const entityId = requireEntityId(feature.properties, filename);
-  const properties = selectedProperties(feature.properties, TILE_PROPERTY_FIELDS[layerId]);
-  if (feature.properties.entityPart !== undefined) properties.entityPart = feature.properties.entityPart;
+  const properties = selectedProperties(feature.properties, CANONICAL_TILE_PROPERTY_FIELDS[layerId]);
   if (layerId === 'roads' && feature.properties.streetEntityId) {
     const linkedStreetNames = streetNames.get(feature.properties.streetEntityId);
     if (!linkedStreetNames) {
