@@ -120,6 +120,13 @@
         "kind": "lake",
         "facts": {
           "leisure": "marina",
+          "phone": "+382 20 123 456",
+          "website": "https://example.test/lake",
+          "email": "lake@example.test",
+          "opening_hours": "Mo-Su 09:00-17:00",
+          "wheelchair": "yes",
+          "level": "0",
+          "cuisine": "regional",
           "wikidata": "Q1234",
           "wikipedia": "en:Example_Lake"
         },
@@ -223,6 +230,42 @@
         "facts": {
           "wikidata": "Q5678",
           "wikipedia": "en:Example_River"
+        },
+        "links": {}
+      },
+      {
+        "entityId": "way/1170590404",
+        "owner": "surface.geojson",
+        "kind": "pond",
+        "facts": {
+          "amenity": "watering_place"
+        },
+        "links": {}
+      },
+      {
+        "entityId": "way/153735974",
+        "owner": "surface.geojson",
+        "kind": "basin",
+        "facts": {
+          "man_made": "tailings_pond"
+        },
+        "links": {}
+      },
+      {
+        "entityId": "way/212703561",
+        "owner": "surface.geojson",
+        "kind": "reservoir",
+        "facts": {
+          "man_made": "storage_tank"
+        },
+        "links": {}
+      },
+      {
+        "entityId": "way/1304538452",
+        "owner": "surface.geojson",
+        "kind": "water",
+        "facts": {
+          "man_made": "clarifier"
         },
         "links": {}
       }
@@ -512,9 +555,24 @@
       "value": "entrance"
     },
     {
-      "name": "surface POI role facts belong to lakes",
+      "name": "surface POI role facts belong to water-area owners",
       "path": ["entities", 8, "kind"],
       "value": "river"
+    },
+    {
+      "name": "pond POI role values remain strings",
+      "path": ["entities", 18, "facts", "amenity"],
+      "value": 1
+    },
+    {
+      "name": "physical background land cannot own POI roles",
+      "path": ["entities", 18, "kind"],
+      "value": "land"
+    },
+    {
+      "name": "physical background sea cannot own POI roles",
+      "path": ["entities", 18, "kind"],
+      "value": "sea"
     },
     {
       "name": "physical background land cannot own waterbody identifiers",
