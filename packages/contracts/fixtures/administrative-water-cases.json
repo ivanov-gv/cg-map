@@ -1,0 +1,54 @@
+{
+  "description": "Administrative water that lies outside every municipality stays a normal water surface. A municipality gap is never mapped to the sea, and the retired unassigned-water kind is not reintroduced. The actual sea keeps the sea kind and is not an editable kind.",
+  "surfaceFilename": "surface.geojson",
+  "municipalityGap": {
+    "name": "a gap between municipalities remains a normal water surface",
+    "properties": {
+      "kind": "water",
+      "name": "Unassigned bay",
+      "entityId": "derived:water-gap-1",
+      "entityVersion": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+  },
+  "lakeGap": {
+    "name": "a lake outside every municipality remains a lake",
+    "properties": {
+      "kind": "lake",
+      "name": "Mountain lake",
+      "entityId": "derived:lake-gap-1",
+      "entityVersion": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    }
+  },
+  "seaSurface": {
+    "name": "the actual sea keeps the sea kind",
+    "properties": {
+      "kind": "sea",
+      "entityId": "derived:ocean",
+      "entityVersion": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+    }
+  },
+  "waterKindsAllowedInAGap": [
+    "lake",
+    "river",
+    "reservoir",
+    "pond",
+    "basin",
+    "water",
+    "stream",
+    "canal",
+    "ditch",
+    "drain"
+  ],
+  "invalid": [
+    {
+      "name": "a municipality gap mapped to the sea",
+      "kind": "sea",
+      "expectedError": "sea"
+    },
+    {
+      "name": "the retired unassigned-water kind",
+      "kind": "unassigned-water",
+      "expectedError": "unassigned-water"
+    }
+  ]
+}

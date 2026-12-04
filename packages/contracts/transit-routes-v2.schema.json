@@ -1,0 +1,329 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/ivanov-gv/cg-map/contracts/transit-routes/v2",
+  "title": "Transit lines, directions, variants and timing v2",
+  "description": "One normalized transit document. Lines own route facts, directions own line links, headsigns and OSM source identities, variants own the ordered stop list exactly once, and timing profiles reference variants with one offset per served stop occurrence. Repeated stop IDs count each time; genuine turn or shaping points are not stops and receive no offset. Stop names and positions live only in the canonical stops file.",
+  "type": "object",
+  "required": [
+    "version",
+    "retrievedAt",
+    "source",
+    "lines",
+    "directions",
+    "variants",
+    "timingProfiles"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "version": {
+      "const": 2
+    },
+    "retrievedAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "source": {
+      "type": "string",
+      "minLength": 1
+    },
+    "lines": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/line"
+      }
+    },
+    "directions": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/direction"
+      }
+    },
+    "variants": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/variant"
+      }
+    },
+    "timingProfiles": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/timingProfile"
+      }
+    }
+  },
+  "$defs": {
+    "entityId": {
+      "$ref": "https://github.com/ivanov-gv/cg-map/contracts/entity-lineage/v2#/$defs/entityId"
+    },
+    "entityVersion": {
+      "oneOf": [
+        {
+          "$ref": "https://github.com/ivanov-gv/cg-map/contracts/entity-lineage/v2#/$defs/osmVersion"
+        },
+        {
+          "$ref": "https://github.com/ivanov-gv/cg-map/contracts/entity-lineage/v2#/$defs/contentVersion"
+        }
+      ]
+    },
+    "position": {
+      "type": "array",
+      "prefixItems": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "number"
+        }
+      ],
+      "minItems": 2,
+      "maxItems": 2,
+      "description": "WGS84 [longitude, latitude]."
+    },
+    "stopReference": {
+      "$ref": "https://github.com/ivanov-gv/cg-map/contracts/entity-lineage/v2#/$defs/entityId",
+      "description": "Entity ID of a canonical stop in transport-stops.geojson. Repeated values are allowed for a loop."
+    },
+    "turn": {
+      "type": "object",
+      "required": [
+        "turn"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "turn": {
+          "$ref": "#/$defs/position"
+        }
+      },
+      "description": "A genuine turn or shaping point the route passes, not a stop."
+    },
+    "identity": {
+      "type": "object",
+      "required": [
+        "entityId",
+        "entityVersion",
+        "sourceMemberships"
+      ],
+      "properties": {
+        "entityId": {
+          "$ref": "#/$defs/entityId"
+        },
+        "entityVersion": {
+          "$ref": "#/$defs/entityVersion"
+        },
+        "entityPart": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "sourceMemberships": {
+          "$ref": "https://github.com/ivanov-gv/cg-map/contracts/entity-lineage/v2#/properties/sourceMemberships"
+        }
+      },
+      "allOf": [
+        {
+          "$ref": "https://github.com/ivanov-gv/cg-map/contracts/entity-lineage/v2"
+        }
+      ]
+    },
+    "line": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/identity"
+        }
+      ],
+      "required": [
+        "network"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "entityId": {
+          "$ref": "#/$defs/entityId"
+        },
+        "entityVersion": {
+          "$ref": "#/$defs/entityVersion"
+        },
+        "entityPart": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "sourceMemberships": {
+          "$ref": "https://github.com/ivanov-gv/cg-map/contracts/entity-lineage/v2#/properties/sourceMemberships"
+        },
+        "number": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32,
+          "description": "The published line number; omitted when the source does not publish one."
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "network": {
+          "enum": [
+            "bus",
+            "intercity"
+          ]
+        },
+        "colour": {
+          "type": "string",
+          "pattern": "^#[0-9a-fA-F]{6}$"
+        }
+      }
+    },
+    "direction": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/identity"
+        }
+      ],
+      "required": [
+        "lineEntityId",
+        "headsign"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "entityId": {
+          "$ref": "#/$defs/entityId"
+        },
+        "entityVersion": {
+          "$ref": "#/$defs/entityVersion"
+        },
+        "entityPart": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "sourceMemberships": {
+          "$ref": "https://github.com/ivanov-gv/cg-map/contracts/entity-lineage/v2#/properties/sourceMemberships"
+        },
+        "lineEntityId": {
+          "$ref": "#/$defs/entityId",
+          "description": "Entity ID of the line this direction belongs to."
+        },
+        "headsign": {
+          "type": "string",
+          "maxLength": 256
+        }
+      }
+    },
+    "variant": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/identity"
+        }
+      ],
+      "required": [
+        "directionEntityId",
+        "stops"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "entityId": {
+          "$ref": "#/$defs/entityId"
+        },
+        "entityVersion": {
+          "$ref": "#/$defs/entityVersion"
+        },
+        "entityPart": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "sourceMemberships": {
+          "$ref": "https://github.com/ivanov-gv/cg-map/contracts/entity-lineage/v2#/properties/sourceMemberships"
+        },
+        "directionEntityId": {
+          "$ref": "#/$defs/entityId",
+          "description": "Entity ID of the direction this variant belongs to."
+        },
+        "stops": {
+          "description": "The one ordered stop list of this variant. Stop IDs repeat for a loop; turn objects are points the route passes, not stops.",
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 300,
+          "items": {
+            "oneOf": [
+              {
+                "$ref": "#/$defs/stopReference"
+              },
+              {
+                "$ref": "#/$defs/turn"
+              }
+            ]
+          }
+        }
+      }
+    },
+    "timingProfile": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/identity"
+        }
+      ],
+      "required": [
+        "variantEntityId",
+        "offsets",
+        "provenance"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "entityId": {
+          "$ref": "#/$defs/entityId"
+        },
+        "entityVersion": {
+          "$ref": "#/$defs/entityVersion"
+        },
+        "entityPart": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "sourceMemberships": {
+          "$ref": "https://github.com/ivanov-gv/cg-map/contracts/entity-lineage/v2#/properties/sourceMemberships"
+        },
+        "variantEntityId": {
+          "$ref": "#/$defs/entityId",
+          "description": "Entity ID of the variant whose stop list these offsets time."
+        },
+        "offsets": {
+          "description": "Relative seconds from the first served stop occurrence. There is one offset for each string stop ID occurrence in the referenced variant; a repeated ID counts each time, and turn shaping points have no offset. Data checks the length matches the number of served stop occurrences, the first value is zero and values never decrease.",
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 300,
+          "items": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 172800
+          }
+        },
+        "provenance": {
+          "type": "object",
+          "required": [
+            "source",
+            "sampleTrip"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "source": {
+              "type": "string",
+              "minLength": 1
+            },
+            "sampleTrip": {
+              "type": "string",
+              "minLength": 1
+            },
+            "retrievedAt": {
+              "type": "string",
+              "format": "date-time"
+            }
+          }
+        }
+      }
+    }
+  }
+}

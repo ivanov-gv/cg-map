@@ -3,154 +3,531 @@
   "localPlaceSource": "Local correction",
   "layers": {
     "places.geojson": {
-      "operations": ["add", "modify", "delete"],
-      "geometries": ["Point"],
+      "operations": [
+        "add",
+        "modify",
+        "delete"
+      ],
+      "geometries": [
+        "Point"
+      ],
       "properties": {
-        "name": {"required": true, "maxLength": 120},
-        "name:en": {"maxLength": 120},
-        "name:sr-Latn": {"maxLength": 120},
-        "category": {"required": true, "enum": ["food", "sights", "shops", "stay", "essentials"]},
-        "kind": {"required": true, "maxLength": 64},
-        "standalone": {"type": "boolean"},
-        "visibilityLevel": {"required": true, "isLevel": true, "landmarkLevel": 1, "landmarkCategory": "sights"},
-        "addr:street": {"maxLength": 120},
+        "name": {
+          "required": true,
+          "maxLength": 120
+        },
+        "name:en": {
+          "maxLength": 120
+        },
+        "name:sr-Latn": {
+          "maxLength": 120
+        },
+        "category": {
+          "required": true,
+          "enum": [
+            "food",
+            "sights",
+            "shops",
+            "stay",
+            "essentials"
+          ]
+        },
+        "kind": {
+          "required": true,
+          "maxLength": 64
+        },
+        "standalone": {
+          "type": "boolean"
+        },
+        "visibilityLevel": {
+          "required": true,
+          "isLevel": true,
+          "landmarkLevel": 1,
+          "landmarkCategory": "sights"
+        },
+        "addr:street": {
+          "maxLength": 120
+        },
         "addr:housenumber": {
           "maxLength": 128,
           "ignoredCharactersPattern": "[\\s./_-]",
-          "forbiddenValues": ["", "bb", "бб", "bezbroja", "безброја", "na", "?"]
+          "forbiddenValues": [
+            "",
+            "bb",
+            "бб",
+            "bezbroja",
+            "безброја",
+            "na",
+            "?"
+          ]
         },
-        "phone": {"maxLength": 64},
-        "website": {"maxLength": 512},
-        "email": {"maxLength": 128},
-        "opening_hours": {"maxLength": 256},
-        "wheelchair": {"enum": ["yes", "limited", "no", "designated"]},
-        "level": {"maxLength": 16},
-        "cuisine": {"maxLength": 128},
-        "wikidata": {"maxLength": 64},
-        "wikipedia": {"maxLength": 128},
-        "buildingEntityId": {"maxLength": 64, "reference": "buildings.geojson"}
+        "phone": {
+          "maxLength": 64
+        },
+        "website": {
+          "maxLength": 512
+        },
+        "email": {
+          "maxLength": 128
+        },
+        "opening_hours": {
+          "maxLength": 256
+        },
+        "wheelchair": {
+          "enum": [
+            "yes",
+            "limited",
+            "no",
+            "designated"
+          ]
+        },
+        "level": {
+          "maxLength": 16
+        },
+        "cuisine": {
+          "maxLength": 128
+        },
+        "wikidata": {
+          "maxLength": 64
+        },
+        "wikipedia": {
+          "maxLength": 128
+        },
+        "buildingEntityId": {
+          "maxLength": 64,
+          "reference": "buildings.geojson"
+        }
       }
     },
     "building-entrances.geojson": {
-      "operations": ["add", "modify", "delete"],
-      "geometries": ["Point"],
+      "operations": [
+        "add",
+        "modify",
+        "delete"
+      ],
+      "geometries": [
+        "Point"
+      ],
       "properties": {
-        "kind": {"requiredOnAdd": true, "enum": ["entrance"]},
-        "entrance": {"required": true, "enum": ["main", "service", "garage", "emergency", "staircase", "home", "yes"]},
-        "buildingEntityId": {"required": true, "maxLength": 64, "reference": "buildings.geojson"},
-        "ref": {"maxLength": 128},
-        "level": {"maxLength": 64},
-        "wheelchair": {"enum": ["yes", "limited", "no"]},
-        "door": {"enum": [
-          "yes", "no", "hinged", "sliding", "automatic", "revolving", "folding", "overhead", "swinging"
-        ]},
-        "opens_onto": {"enum": ["street", "courtyard", "passage", "parking"]},
-        "addr:street": {"maxLength": 120},
+        "kind": {
+          "requiredOnAdd": true,
+          "enum": [
+            "entrance"
+          ]
+        },
+        "entrance": {
+          "required": true,
+          "enum": [
+            "main",
+            "service",
+            "garage",
+            "emergency",
+            "staircase",
+            "home",
+            "yes"
+          ]
+        },
+        "buildingEntityId": {
+          "required": true,
+          "maxLength": 64,
+          "reference": "buildings.geojson"
+        },
+        "ref": {
+          "maxLength": 128
+        },
+        "level": {
+          "maxLength": 64
+        },
+        "wheelchair": {
+          "enum": [
+            "yes",
+            "limited",
+            "no"
+          ]
+        },
+        "door": {
+          "enum": [
+            "yes",
+            "no",
+            "hinged",
+            "sliding",
+            "automatic",
+            "revolving",
+            "folding",
+            "overhead",
+            "swinging"
+          ]
+        },
+        "opens_onto": {
+          "enum": [
+            "street",
+            "courtyard",
+            "passage",
+            "parking"
+          ]
+        },
+        "addr:street": {
+          "maxLength": 120
+        },
         "addr:housenumber": {
           "maxLength": 128,
           "ignoredCharactersPattern": "[\\s./_-]",
-          "forbiddenValues": ["", "bb", "бб", "bezbroja", "безброја", "na", "?"]
+          "forbiddenValues": [
+            "",
+            "bb",
+            "бб",
+            "bezbroja",
+            "безброја",
+            "na",
+            "?"
+          ]
         },
-        "nohousenumber": {"enum": ["yes"]}
+        "nohousenumber": {
+          "enum": [
+            "yes"
+          ]
+        }
       }
     },
     "settlements.geojson": {
-      "operations": ["add", "modify", "delete"],
-      "geometries": ["Point"],
+      "operations": [
+        "add",
+        "modify",
+        "delete"
+      ],
+      "geometries": [
+        "Point"
+      ],
       "properties": {
-        "kind": {"requiredOnAdd": true, "enum": ["settlement"]},
-        "name": {"required": true, "maxLength": 120},
-        "name:en": {"maxLength": 120},
-        "rank": {"required": true, "enum": ["capital", "city", "town", "village"]},
-        "place": {"required": true, "enum": ["city", "town", "village", "hamlet", "suburb", "quarter", "neighbourhood"]},
-        "municipality": {"required": true, "pattern": "^ME-[0-9]+$"},
-        "source": {"required": true, "maxLength": 64},
-        "minzoom": {"type": "integer", "minimum": 4, "maximum": 16}
+        "kind": {
+          "requiredOnAdd": true,
+          "enum": [
+            "settlement"
+          ]
+        },
+        "name": {
+          "required": true,
+          "maxLength": 120
+        },
+        "name:en": {
+          "maxLength": 120
+        },
+        "rank": {
+          "required": true,
+          "enum": [
+            "capital",
+            "city",
+            "town",
+            "village"
+          ]
+        },
+        "place": {
+          "required": true,
+          "enum": [
+            "city",
+            "town",
+            "village",
+            "hamlet",
+            "suburb",
+            "quarter",
+            "neighbourhood"
+          ]
+        },
+        "municipality": {
+          "required": true,
+          "pattern": "^ME-[0-9]+$"
+        },
+        "source": {
+          "required": true,
+          "maxLength": 64
+        },
+        "minzoom": {
+          "type": "integer",
+          "minimum": 4,
+          "maximum": 16
+        }
       }
     },
     "settlement-areas.geojson": {
-      "operations": ["add", "modify", "delete"],
-      "geometries": ["Polygon", "MultiPolygon"],
+      "operations": [
+        "add",
+        "modify",
+        "delete"
+      ],
+      "geometries": [
+        "Polygon",
+        "MultiPolygon"
+      ],
       "properties": {
-        "kind": {"requiredOnAdd": true, "enum": ["settlement-area"]},
-        "name": {"required": true, "maxLength": 120},
-        "name:en": {"maxLength": 120},
-        "settlementEntityId": {"maxLength": 64, "reference": "settlements.geojson"}
+        "kind": {
+          "requiredOnAdd": true,
+          "enum": [
+            "settlement-area"
+          ]
+        },
+        "name": {
+          "required": true,
+          "maxLength": 120
+        },
+        "name:en": {
+          "maxLength": 120
+        },
+        "settlementEntityId": {
+          "maxLength": 64,
+          "reference": "settlements.geojson"
+        }
       }
     },
     "border-edges.geojson": {
-      "operations": ["modify"],
-      "geometries": ["LineString"],
+      "operations": [
+        "modify"
+      ],
+      "geometries": [
+        "LineString"
+      ],
       "properties": {}
     },
     "municipalities.geojson": {
-      "operations": ["modify"],
+      "operations": [
+        "modify"
+      ],
       "derivedGeometry": true,
-      "geometries": ["Polygon", "MultiPolygon"],
+      "geometries": [
+        "Polygon",
+        "MultiPolygon"
+      ],
       "properties": {
-        "name": {"maxLength": 120},
-        "name:en": {"maxLength": 120}
+        "name": {
+          "maxLength": 120
+        },
+        "name:en": {
+          "maxLength": 120
+        }
       }
     },
     "buildings.geojson": {
-      "operations": ["add", "modify", "delete"],
-      "geometries": ["Polygon"],
+      "operations": [
+        "add",
+        "modify",
+        "delete"
+      ],
+      "geometries": [
+        "Polygon"
+      ],
       "properties": {
-        "kind": {"requiredOnAdd": true, "enum": ["building"]},
-        "building": {"required": true, "enum": [
-          "yes", "apartments", "barn", "bunker", "carport", "cathedral", "chapel", "church", "civic", "clinic",
-          "clock_tower", "college", "commercial", "construction", "detached", "dormitory", "fire_station", "garage",
-          "garages", "government", "greenhouse", "guardhouse", "hangar", "hospital", "hotel", "house", "hut",
-          "industrial", "kindergarten", "kiosk", "manufacture", "monastery", "mosque", "office", "parking", "public",
-          "residential", "retail", "roof", "ruins", "school", "semidetached_house", "service", "shed", "sport",
-          "sports_hall", "stable", "stadium", "supermarket", "synagogue", "temple", "terrace", "toilets",
-          "train_station", "transformer_tower", "transportation", "university", "warehouse"
-        ]},
-        "building:levels": {"maxLength": 32},
-        "building:material": {"enum": [
-          "brick", "cement_block", "concrete", "glass", "limestone", "metal", "metal_plates", "mud", "plaster",
-          "plastic", "reinforced_concrete", "sandstone", "steel", "stone", "timber_framing", "wood"
-        ]},
-        "start_date": {"maxLength": 32},
-        "roof:levels": {"maxLength": 32},
-        "energy_class": {"enum": ["A+", "A", "B", "C", "D", "E", "F", "G"]},
-        "name": {"maxLength": 120},
-        "addr:street": {"maxLength": 120},
+        "kind": {
+          "requiredOnAdd": true,
+          "enum": [
+            "building"
+          ]
+        },
+        "building": {
+          "required": true,
+          "enum": [
+            "yes",
+            "apartments",
+            "barn",
+            "bunker",
+            "carport",
+            "cathedral",
+            "chapel",
+            "church",
+            "civic",
+            "clinic",
+            "clock_tower",
+            "college",
+            "commercial",
+            "construction",
+            "detached",
+            "dormitory",
+            "fire_station",
+            "garage",
+            "garages",
+            "government",
+            "greenhouse",
+            "guardhouse",
+            "hangar",
+            "hospital",
+            "hotel",
+            "house",
+            "hut",
+            "industrial",
+            "kindergarten",
+            "kiosk",
+            "manufacture",
+            "monastery",
+            "mosque",
+            "office",
+            "parking",
+            "public",
+            "residential",
+            "retail",
+            "roof",
+            "ruins",
+            "school",
+            "semidetached_house",
+            "service",
+            "shed",
+            "sport",
+            "sports_hall",
+            "stable",
+            "stadium",
+            "supermarket",
+            "synagogue",
+            "temple",
+            "terrace",
+            "toilets",
+            "train_station",
+            "transformer_tower",
+            "transportation",
+            "university",
+            "warehouse"
+          ]
+        },
+        "building:levels": {
+          "maxLength": 32
+        },
+        "building:material": {
+          "enum": [
+            "brick",
+            "cement_block",
+            "concrete",
+            "glass",
+            "limestone",
+            "metal",
+            "metal_plates",
+            "mud",
+            "plaster",
+            "plastic",
+            "reinforced_concrete",
+            "sandstone",
+            "steel",
+            "stone",
+            "timber_framing",
+            "wood"
+          ]
+        },
+        "start_date": {
+          "maxLength": 32
+        },
+        "roof:levels": {
+          "maxLength": 32
+        },
+        "energy_class": {
+          "enum": [
+            "A+",
+            "A",
+            "B",
+            "C",
+            "D",
+            "E",
+            "F",
+            "G"
+          ]
+        },
+        "name": {
+          "maxLength": 120
+        },
+        "addr:street": {
+          "maxLength": 120
+        },
         "addr:housenumber": {
           "maxLength": 128,
           "ignoredCharactersPattern": "[\\s./_-]",
-          "forbiddenValues": ["", "bb", "бб", "bezbroja", "безброја", "na", "?"]
+          "forbiddenValues": [
+            "",
+            "bb",
+            "бб",
+            "bezbroja",
+            "безброја",
+            "na",
+            "?"
+          ]
         },
-        "nohousenumber": {"enum": ["yes"]}
+        "nohousenumber": {
+          "enum": [
+            "yes"
+          ]
+        }
       }
     },
     "building-labels.geojson": {
-      "operations": ["add", "modify", "delete"],
-      "geometries": ["Point"],
+      "operations": [
+        "add",
+        "modify",
+        "delete"
+      ],
+      "geometries": [
+        "Point"
+      ],
       "properties": {
-        "kind": {"requiredOnAdd": true, "enum": ["building"]},
+        "kind": {
+          "requiredOnAdd": true,
+          "enum": [
+            "building"
+          ]
+        },
         "addr:housenumber": {
           "maxLength": 128,
           "ignoredCharactersPattern": "[\\s./_-]",
-          "forbiddenValues": ["", "bb", "бб", "bezbroja", "безброја", "na", "?"]
+          "forbiddenValues": [
+            "",
+            "bb",
+            "бб",
+            "bezbroja",
+            "безброја",
+            "na",
+            "?"
+          ]
         },
         "building_number": {
           "maxLength": 128,
           "ignoredCharactersPattern": "[\\s./_-]",
-          "forbiddenValues": ["", "bb", "бб", "bezbroja", "безброја", "na", "?"]
+          "forbiddenValues": [
+            "",
+            "bb",
+            "бб",
+            "bezbroja",
+            "безброја",
+            "na",
+            "?"
+          ]
         },
-        "addr:street": {"maxLength": 120},
-        "buildingEntityId": {"maxLength": 64, "reference": "buildings.geojson", "requiredOnAdd": true, "addOnly": true},
-        "entrances": {"type": "entrances"}
+        "addr:street": {
+          "maxLength": 120
+        },
+        "buildingEntityId": {
+          "maxLength": 64,
+          "reference": "buildings.geojson",
+          "requiredOnAdd": true,
+          "addOnly": true
+        },
+        "entrances": {
+          "type": "entrances"
+        }
       },
-      "requiredAny": ["addr:housenumber", "building_number", "entrances"]
+      "requiredAny": [
+        "addr:housenumber",
+        "building_number",
+        "entrances"
+      ]
     },
     "roads.geojson": {
-      "operations": ["add", "modify", "delete"],
-      "geometries": ["LineString"],
+      "operations": [
+        "add",
+        "modify",
+        "delete"
+      ],
+      "geometries": [
+        "LineString"
+      ],
       "properties": {
-        "name": {"maxLength": 120},
-        "name:en": {"maxLength": 120},
+        "name": {
+          "maxLength": 120
+        },
+        "name:en": {
+          "maxLength": 120
+        },
         "kind": {
           "required": true,
           "enum": [
@@ -175,84 +552,387 @@
             "steps"
           ]
         },
-        "bridge": {"enum": ["yes", "no", "viaduct", "boardwalk", "cantilever", "covered", "movable", "aqueduct"]},
-        "tunnel": {"enum": ["yes", "no", "building_passage", "avalanche_protector", "passage", "culvert", "covered"]},
-        "layer": {"enum": ["-5", "-4", "-3", "-2", "-1", "0", "1", "2", "3", "4", "5"]},
-        "oneway": {"enum": ["yes", "no", "-1", "alternating", "reversible"]},
-        "access": {"enum": [
-          "yes", "no", "designated", "permissive", "destination", "private", "customers", "delivery", "permit",
-          "agricultural", "forestry", "use_sidepath", "dismount", "discouraged"
-        ]},
-        "motor_vehicle": {"enum": [
-          "yes", "no", "designated", "permissive", "destination", "private", "customers", "delivery", "permit",
-          "agricultural", "forestry", "use_sidepath", "dismount", "discouraged"
-        ]},
-        "foot": {"enum": [
-          "yes", "no", "designated", "permissive", "destination", "private", "customers", "delivery", "permit",
-          "agricultural", "forestry", "use_sidepath", "dismount", "discouraged"
-        ]},
-        "bicycle": {"enum": [
-          "yes", "no", "designated", "permissive", "destination", "private", "customers", "delivery", "permit",
-          "agricultural", "forestry", "use_sidepath", "dismount", "discouraged"
-        ]},
-        "maxspeed": {"enum": [
-          "5", "8", "10", "15", "20", "30", "40", "50", "60", "70", "80", "90", "100", "110", "120", "130", "walk", "none", "RS:urban"
-        ]},
-        "surface": {"enum": [
-          "asphalt", "paved", "concrete", "concrete:plates", "concrete:lanes", "paving_stones", "sett", "cobblestone",
-          "unhewn_cobblestone", "brick", "metal", "wood", "rubber", "unpaved", "compacted", "fine_gravel", "gravel",
-          "pebblestone", "ground", "dirt", "earth", "grass", "grass_paver", "sand", "mud", "rock"
-        ]},
-        "lit": {"enum": ["yes", "no", "24/7", "automatic", "limited"]},
-        "sac_scale": {"enum": [
-          "hiking", "mountain_hiking", "demanding_mountain_hiking", "alpine_hiking", "demanding_alpine_hiking",
-          "difficult_alpine_hiking"
-        ]},
-        "smoothness": {"enum": [
-          "excellent", "good", "intermediate", "bad", "very_bad", "horrible", "very_horrible", "impassable"
-        ]},
-        "parking:left": {"enum": ["no", "yes", "lane", "street_side", "on_kerb", "half_on_kerb", "shoulder", "separate"]},
-        "parking:right": {"enum": ["no", "yes", "lane", "street_side", "on_kerb", "half_on_kerb", "shoulder", "separate"]},
-        "parking:both": {"enum": ["no", "yes", "lane", "street_side", "on_kerb", "half_on_kerb", "shoulder", "separate"]},
-        "junction": {"enum": ["roundabout", "circular", "jughandle", "intersection"]},
-        "ref": {"maxLength": 120},
-        "pathClass": {"enum": ["main", "trail"]},
-        "startLevel": {"type": "integer", "minimum": -5, "maximum": 5},
-        "endLevel": {"type": "integer", "minimum": -5, "maximum": 5},
-        "startNode": {"type": "identifier"},
-        "endNode": {"type": "identifier"},
-        "parking:lane:left": {"enum": [
-          "parallel", "diagonal", "perpendicular", "marked", "no", "no_parking", "no_stopping", "fire_lane",
-          "separate"
-        ]},
-        "parking:lane:right": {"enum": [
-          "parallel", "diagonal", "perpendicular", "marked", "no", "no_parking", "no_stopping", "fire_lane",
-          "separate"
-        ]},
-        "parking:lane:both": {"enum": [
-          "parallel", "diagonal", "perpendicular", "marked", "no", "no_parking", "no_stopping", "fire_lane",
-          "separate"
-        ]}
+        "bridge": {
+          "enum": [
+            "yes",
+            "no",
+            "viaduct",
+            "boardwalk",
+            "cantilever",
+            "covered",
+            "movable",
+            "aqueduct"
+          ]
+        },
+        "tunnel": {
+          "enum": [
+            "yes",
+            "no",
+            "building_passage",
+            "avalanche_protector",
+            "passage",
+            "culvert",
+            "covered"
+          ]
+        },
+        "layer": {
+          "enum": [
+            "-5",
+            "-4",
+            "-3",
+            "-2",
+            "-1",
+            "0",
+            "1",
+            "2",
+            "3",
+            "4",
+            "5"
+          ]
+        },
+        "oneway": {
+          "enum": [
+            "yes",
+            "no",
+            "-1",
+            "alternating",
+            "reversible"
+          ]
+        },
+        "access": {
+          "enum": [
+            "yes",
+            "no",
+            "designated",
+            "permissive",
+            "destination",
+            "private",
+            "customers",
+            "delivery",
+            "permit",
+            "agricultural",
+            "forestry",
+            "use_sidepath",
+            "dismount",
+            "discouraged"
+          ]
+        },
+        "motor_vehicle": {
+          "enum": [
+            "yes",
+            "no",
+            "designated",
+            "permissive",
+            "destination",
+            "private",
+            "customers",
+            "delivery",
+            "permit",
+            "agricultural",
+            "forestry",
+            "use_sidepath",
+            "dismount",
+            "discouraged"
+          ]
+        },
+        "foot": {
+          "enum": [
+            "yes",
+            "no",
+            "designated",
+            "permissive",
+            "destination",
+            "private",
+            "customers",
+            "delivery",
+            "permit",
+            "agricultural",
+            "forestry",
+            "use_sidepath",
+            "dismount",
+            "discouraged"
+          ]
+        },
+        "bicycle": {
+          "enum": [
+            "yes",
+            "no",
+            "designated",
+            "permissive",
+            "destination",
+            "private",
+            "customers",
+            "delivery",
+            "permit",
+            "agricultural",
+            "forestry",
+            "use_sidepath",
+            "dismount",
+            "discouraged"
+          ]
+        },
+        "maxspeed": {
+          "enum": [
+            "5",
+            "8",
+            "10",
+            "15",
+            "20",
+            "30",
+            "40",
+            "50",
+            "60",
+            "70",
+            "80",
+            "90",
+            "100",
+            "110",
+            "120",
+            "130",
+            "walk",
+            "none",
+            "RS:urban"
+          ]
+        },
+        "surface": {
+          "enum": [
+            "asphalt",
+            "paved",
+            "concrete",
+            "concrete:plates",
+            "concrete:lanes",
+            "paving_stones",
+            "sett",
+            "cobblestone",
+            "unhewn_cobblestone",
+            "brick",
+            "metal",
+            "wood",
+            "rubber",
+            "unpaved",
+            "compacted",
+            "fine_gravel",
+            "gravel",
+            "pebblestone",
+            "ground",
+            "dirt",
+            "earth",
+            "grass",
+            "grass_paver",
+            "sand",
+            "mud",
+            "rock"
+          ]
+        },
+        "lit": {
+          "enum": [
+            "yes",
+            "no",
+            "24/7",
+            "automatic",
+            "limited"
+          ]
+        },
+        "sac_scale": {
+          "enum": [
+            "hiking",
+            "mountain_hiking",
+            "demanding_mountain_hiking",
+            "alpine_hiking",
+            "demanding_alpine_hiking",
+            "difficult_alpine_hiking"
+          ]
+        },
+        "smoothness": {
+          "enum": [
+            "excellent",
+            "good",
+            "intermediate",
+            "bad",
+            "very_bad",
+            "horrible",
+            "very_horrible",
+            "impassable"
+          ]
+        },
+        "parking:left": {
+          "enum": [
+            "no",
+            "yes",
+            "lane",
+            "street_side",
+            "on_kerb",
+            "half_on_kerb",
+            "shoulder",
+            "separate"
+          ]
+        },
+        "parking:right": {
+          "enum": [
+            "no",
+            "yes",
+            "lane",
+            "street_side",
+            "on_kerb",
+            "half_on_kerb",
+            "shoulder",
+            "separate"
+          ]
+        },
+        "parking:both": {
+          "enum": [
+            "no",
+            "yes",
+            "lane",
+            "street_side",
+            "on_kerb",
+            "half_on_kerb",
+            "shoulder",
+            "separate"
+          ]
+        },
+        "junction": {
+          "enum": [
+            "roundabout",
+            "circular",
+            "jughandle",
+            "intersection"
+          ]
+        },
+        "ref": {
+          "maxLength": 120
+        },
+        "pathClass": {
+          "enum": [
+            "main",
+            "trail"
+          ]
+        },
+        "startLevel": {
+          "type": "integer",
+          "minimum": -5,
+          "maximum": 5
+        },
+        "endLevel": {
+          "type": "integer",
+          "minimum": -5,
+          "maximum": 5
+        },
+        "startNode": {
+          "type": "identifier"
+        },
+        "endNode": {
+          "type": "identifier"
+        },
+        "parking:lane:left": {
+          "enum": [
+            "parallel",
+            "diagonal",
+            "perpendicular",
+            "marked",
+            "no",
+            "no_parking",
+            "no_stopping",
+            "fire_lane",
+            "separate"
+          ]
+        },
+        "parking:lane:right": {
+          "enum": [
+            "parallel",
+            "diagonal",
+            "perpendicular",
+            "marked",
+            "no",
+            "no_parking",
+            "no_stopping",
+            "fire_lane",
+            "separate"
+          ]
+        },
+        "parking:lane:both": {
+          "enum": [
+            "parallel",
+            "diagonal",
+            "perpendicular",
+            "marked",
+            "no",
+            "no_parking",
+            "no_stopping",
+            "fire_lane",
+            "separate"
+          ]
+        }
       }
     },
     "bridges.geojson": {
-      "operations": ["add", "modify", "delete"],
-      "geometries": ["Polygon"],
+      "operations": [
+        "add",
+        "modify",
+        "delete"
+      ],
+      "geometries": [
+        "Polygon"
+      ],
       "properties": {
-        "kind": {"requiredOnAdd": true, "enum": ["bridge"]},
-        "name": {"maxLength": 128},
-        "name:en": {"maxLength": 128},
-        "method": {"enum": ["osm", "traced"], "addOnly": true},
-        "osmTag": {"enum": ["man_made=bridge"], "addOnly": true},
-        "sourceRoadIds": {"type": "list", "maxLength": 64, "pattern": "^(way|relation)/[1-9][0-9]*$", "addOnly": true}
+        "kind": {
+          "requiredOnAdd": true,
+          "enum": [
+            "bridge"
+          ]
+        },
+        "name": {
+          "maxLength": 128
+        },
+        "name:en": {
+          "maxLength": 128
+        },
+        "method": {
+          "enum": [
+            "osm",
+            "traced"
+          ],
+          "addOnly": true
+        },
+        "osmTag": {
+          "enum": [
+            "man_made=bridge"
+          ],
+          "addOnly": true
+        },
+        "sourceRoadIds": {
+          "type": "list",
+          "maxLength": 64,
+          "pattern": "^(way|relation)/[1-9][0-9]*$",
+          "addOnly": true
+        }
       }
     },
     "railways.geojson": {
-      "operations": ["add", "modify", "delete"],
-      "geometries": ["Point", "LineString", "Polygon"],
+      "operations": [
+        "add",
+        "modify",
+        "delete"
+      ],
+      "geometries": [
+        "Point",
+        "LineString",
+        "Polygon"
+      ],
       "properties": {
-        "kind": {"requiredOnAdd": true, "enum": ["disused_rail", "halt", "platform", "rail", "station"]},
-        "name": {"maxLength": 128},
+        "kind": {
+          "requiredOnAdd": true,
+          "enum": [
+            "disused_rail",
+            "halt",
+            "platform",
+            "rail",
+            "station"
+          ]
+        },
+        "name": {
+          "maxLength": 128
+        },
         "osmTag": {
           "enum": [
             "disused:railway=rail",
@@ -263,28 +943,70 @@
           ],
           "addOnly": true
         },
-        "gauge": {"maxLength": 128},
-        "ref": {"maxLength": 128}
+        "gauge": {
+          "maxLength": 128
+        },
+        "ref": {
+          "maxLength": 128
+        }
       }
     },
     "road-nodes.geojson": {
-      "operations": ["add", "modify", "delete"],
-      "geometries": ["Point"],
+      "operations": [
+        "add",
+        "modify",
+        "delete"
+      ],
+      "geometries": [
+        "Point"
+      ],
       "properties": {
         "kind": {
           "required": true,
-          "enum": ["traffic_signals", "crossing", "stop", "give_way", "mini_roundabout", "turning_circle"]
+          "enum": [
+            "traffic_signals",
+            "crossing",
+            "stop",
+            "give_way",
+            "mini_roundabout",
+            "turning_circle"
+          ]
         },
-        "crossing": {"enum": ["uncontrolled", "traffic_signals", "zebra", "marked", "unmarked", "island", "no"]},
-        "traffic_signals": {"enum": [
-          "signal", "traffic_lights", "pedestrian_crossing", "ramp_meter", "emergency", "blinker", "blink_mode",
-          "level_crossing"
-        ]}
+        "crossing": {
+          "enum": [
+            "uncontrolled",
+            "traffic_signals",
+            "zebra",
+            "marked",
+            "unmarked",
+            "island",
+            "no"
+          ]
+        },
+        "traffic_signals": {
+          "enum": [
+            "signal",
+            "traffic_lights",
+            "pedestrian_crossing",
+            "ramp_meter",
+            "emergency",
+            "blinker",
+            "blink_mode",
+            "level_crossing"
+          ]
+        }
       }
     },
     "land.geojson": {
-      "operations": ["add", "modify", "delete"],
-      "geometries": ["Polygon", "MultiPolygon"],
+      "operations": [
+        "add",
+        "modify",
+        "delete"
+      ],
+      "geometries": [
+        "Polygon",
+        "MultiPolygon"
+      ],
       "editableKinds": [
         "park",
         "garden",
@@ -300,21 +1022,66 @@
       "properties": {
         "kind": {
           "required": true,
-          "enum": ["park", "garden", "woods", "meadow", "grass", "scrub", "sports", "cemetery", "playground", "shade"]
+          "enum": [
+            "park",
+            "garden",
+            "woods",
+            "meadow",
+            "grass",
+            "scrub",
+            "sports",
+            "cemetery",
+            "playground",
+            "shade"
+          ]
         },
-        "name": {"maxLength": 120},
-        "name:en": {"maxLength": 120},
-        "destination": {"type": "boolean"},
-        "greenAreaEntityId": {"pattern": "^((node|way|relation)/[1-9][0-9]*|local:[0-9a-f-]{36})$"}
+        "name": {
+          "maxLength": 120
+        },
+        "name:en": {
+          "maxLength": 120
+        },
+        "destination": {
+          "type": "boolean"
+        },
+        "greenAreaEntityId": {
+          "pattern": "^((node|way|relation)/[1-9][0-9]*|local:[0-9a-f-]{36})$"
+        }
       },
       "limitedKinds": {
-        "country": {"operations": ["modify"], "geometry": true, "properties": ["name", "name:en"]},
-        "context": {"operations": ["modify"], "geometry": false, "properties": ["name", "name:en"]}
+        "country": {
+          "operations": [
+            "modify"
+          ],
+          "geometry": true,
+          "properties": [
+            "name",
+            "name:en"
+          ]
+        },
+        "context": {
+          "operations": [
+            "modify"
+          ],
+          "geometry": false,
+          "properties": [
+            "name",
+            "name:en"
+          ]
+        }
       }
     },
     "water.geojson": {
-      "operations": ["add", "modify", "delete"],
-      "geometries": ["Polygon", "MultiPolygon", "LineString"],
+      "operations": [
+        "add",
+        "modify",
+        "delete"
+      ],
+      "geometries": [
+        "Polygon",
+        "MultiPolygon",
+        "LineString"
+      ],
       "editableKinds": [
         "lake",
         "river",
@@ -345,93 +1112,258 @@
             "coastline"
           ]
         },
-        "name": {"maxLength": 120},
-        "name:en": {"maxLength": 120},
-        "intermittent": {"enum": ["yes", "no"]},
-        "tunnel": {"enum": ["yes", "no", "culvert", "flooded"]}
+        "name": {
+          "maxLength": 120
+        },
+        "name:en": {
+          "maxLength": 120
+        },
+        "intermittent": {
+          "enum": [
+            "yes",
+            "no"
+          ]
+        },
+        "tunnel": {
+          "enum": [
+            "yes",
+            "no",
+            "culvert",
+            "flooded"
+          ]
+        }
       },
       "limitedKinds": {
-        "ocean": {"operations": ["modify"], "geometry": true, "properties": []}
+        "ocean": {
+          "operations": [
+            "modify"
+          ],
+          "geometry": true,
+          "properties": []
+        }
       }
     },
     "context-countries.geojson": {
-      "operations": ["modify"],
+      "operations": [
+        "modify"
+      ],
       "geometries": [],
       "properties": {
-        "name": {"required": true, "maxLength": 120},
-        "name:en": {"maxLength": 120}
+        "name": {
+          "required": true,
+          "maxLength": 120
+        },
+        "name:en": {
+          "maxLength": 120
+        }
       }
     },
     "transport-stops.geojson": {
-      "operations": ["add", "modify", "delete"],
-      "geometries": ["Point"],
+      "operations": [
+        "add",
+        "modify",
+        "delete"
+      ],
+      "geometries": [
+        "Point"
+      ],
       "properties": {
-        "name": {"required": true, "maxLength": 120},
-        "name:en": {"maxLength": 120},
-        "stopId": {"required": true, "maxLength": 64, "addOnly": true},
-        "side": {"enum": ["left", "right"]},
-        "lines": {"type": "list", "maxLength": 64}
+        "name": {
+          "required": true,
+          "maxLength": 120
+        },
+        "name:en": {
+          "maxLength": 120
+        },
+        "stopId": {
+          "required": true,
+          "maxLength": 64,
+          "addOnly": true
+        },
+        "side": {
+          "enum": [
+            "left",
+            "right"
+          ]
+        },
+        "lines": {
+          "type": "list",
+          "maxLength": 64
+        }
       }
     },
     "contours.geojson": {
-      "operations": ["add", "modify", "delete"],
-      "geometries": ["LineString"],
+      "operations": [
+        "add",
+        "modify",
+        "delete"
+      ],
+      "geometries": [
+        "LineString"
+      ],
       "properties": {
-        "kind": {"requiredOnAdd": true, "enum": ["contour"]},
-        "elevation": {"type": "integer", "minimum": 0, "maximum": 2600, "multipleOf": 20, "required": true},
-        "index": {"required": true, "type": "boolean"}
+        "kind": {
+          "requiredOnAdd": true,
+          "enum": [
+            "contour"
+          ]
+        },
+        "elevation": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2600,
+          "multipleOf": 20,
+          "required": true
+        },
+        "index": {
+          "required": true,
+          "type": "boolean"
+        }
       }
     },
     "summits.geojson": {
-      "operations": ["add", "modify", "delete"],
-      "geometries": ["Point"],
+      "operations": [
+        "add",
+        "modify",
+        "delete"
+      ],
+      "geometries": [
+        "Point"
+      ],
       "properties": {
-        "kind": {"requiredOnAdd": true, "enum": ["summit"]},
-        "natural": {"required": true, "enum": ["peak", "hill"]},
-        "name": {"maxLength": 120},
-        "name:en": {"maxLength": 120},
-        "ele": {"required": true, "type": "number", "minimum": -10, "maximum": 2600, "allowsNull": true},
-        "minzoom": {"type": "integer", "minimum": 4, "maximum": 16}
+        "kind": {
+          "requiredOnAdd": true,
+          "enum": [
+            "summit"
+          ]
+        },
+        "natural": {
+          "required": true,
+          "enum": [
+            "peak",
+            "hill"
+          ]
+        },
+        "name": {
+          "maxLength": 120
+        },
+        "name:en": {
+          "maxLength": 120
+        },
+        "ele": {
+          "required": true,
+          "type": "number",
+          "minimum": -10,
+          "maximum": 2600,
+          "allowsNull": true
+        },
+        "minzoom": {
+          "type": "integer",
+          "minimum": 4,
+          "maximum": 16
+        }
       }
     },
     "slopes.geojson": {
-      "operations": ["modify"],
+      "operations": [
+        "modify"
+      ],
       "derivedGeometry": true,
-      "geometries": ["Polygon"],
+      "geometries": [
+        "Polygon"
+      ],
       "properties": {}
     },
     "ridges.geojson": {
-      "operations": ["add", "modify", "delete"],
-      "geometries": ["LineString"],
+      "operations": [
+        "add",
+        "modify",
+        "delete"
+      ],
+      "geometries": [
+        "LineString"
+      ],
       "properties": {
-        "kind": {"requiredOnAdd": true, "enum": ["ridge"]},
-        "summit": {"pattern": "^((node|way|relation)/[1-9][0-9]*|local:[0-9a-f-]{36})$"},
-        "summitName": {"maxLength": 120},
-        "name": {"maxLength": 120}
+        "kind": {
+          "requiredOnAdd": true,
+          "enum": [
+            "ridge"
+          ]
+        },
+        "summit": {
+          "pattern": "^((node|way|relation)/[1-9][0-9]*|local:[0-9a-f-]{36})$"
+        },
+        "summitName": {
+          "maxLength": 120
+        },
+        "name": {
+          "maxLength": 120
+        }
       }
     },
     "canyon-rims.geojson": {
-      "operations": ["add", "modify", "delete"],
-      "geometries": ["LineString"],
+      "operations": [
+        "add",
+        "modify",
+        "delete"
+      ],
+      "geometries": [
+        "LineString"
+      ],
       "properties": {
-        "height": {"type": "integer", "minimum": 0, "maximum": 2600},
-        "width": {"type": "integer", "minimum": 0, "maximum": 2000}
+        "height": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2600
+        },
+        "width": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2000
+        }
       }
     },
     "transit-routes.json": {
-      "operations": ["add", "modify", "delete"],
-      "geometries": ["None"],
+      "operations": [
+        "add",
+        "modify",
+        "delete"
+      ],
+      "geometries": [
+        "None"
+      ],
       "properties": {
-        "number": {"maxLength": 32},
-        "name": {"maxLength": 120},
-        "network": {"required": true, "enum": ["bus", "intercity"]},
-        "colour": {"pattern": "^#[0-9a-fA-F]{6}$"},
-        "directions": {"required": true, "type": "directions"}
+        "number": {
+          "maxLength": 32
+        },
+        "name": {
+          "maxLength": 120
+        },
+        "network": {
+          "required": true,
+          "enum": [
+            "bus",
+            "intercity"
+          ]
+        },
+        "colour": {
+          "pattern": "^#[0-9a-fA-F]{6}$"
+        },
+        "directions": {
+          "required": true,
+          "type": "directions"
+        }
       }
     },
     "turn-restrictions.json": {
-      "operations": ["add", "modify", "delete"],
-      "geometries": ["None"],
+      "operations": [
+        "add",
+        "modify",
+        "delete"
+      ],
+      "geometries": [
+        "None"
+      ],
       "properties": {
         "restriction": {
           "required": true,
@@ -448,24 +1380,55 @@
             "no_exit"
           ]
         },
-        "from": {"type": "identifier", "required": true},
-        "to": {"type": "identifier", "required": true},
-        "viaNodes": {"type": "identifiers"},
-        "viaWays": {"type": "identifiers"}
+        "from": {
+          "type": "identifier",
+          "required": true
+        },
+        "to": {
+          "type": "identifier",
+          "required": true
+        },
+        "viaNodes": {
+          "type": "identifiers"
+        },
+        "viaWays": {
+          "type": "identifiers"
+        }
       }
     },
     "protected-areas.geojson": {
-      "operations": ["add", "modify", "delete"],
-      "geometries": ["Polygon", "MultiPolygon"],
+      "operations": [
+        "add",
+        "modify",
+        "delete"
+      ],
+      "geometries": [
+        "Polygon",
+        "MultiPolygon"
+      ],
       "properties": {
-        "kind": {"requiredOnAdd": true, "enum": ["protected-area"]},
+        "kind": {
+          "requiredOnAdd": true,
+          "enum": [
+            "protected-area"
+          ]
+        },
         "osmTag": {
           "requiredOnAdd": true,
           "addOnly": true,
-          "enum": ["leisure=nature_reserve", "boundary=protected_area", "boundary=national_park"]
+          "enum": [
+            "leisure=nature_reserve",
+            "boundary=protected_area",
+            "boundary=national_park"
+          ]
         },
-        "name": {"required": true, "maxLength": 120},
-        "name:en": {"maxLength": 120}
+        "name": {
+          "required": true,
+          "maxLength": 120
+        },
+        "name:en": {
+          "maxLength": 120
+        }
       }
     }
   },
@@ -475,8 +1438,16 @@
       "localPlaceSource": "Local correction",
       "layers": {
         "surface.geojson": {
-          "operations": ["add", "modify", "delete"],
-          "geometries": ["Polygon", "MultiPolygon", "LineString"],
+          "operations": [
+            "add",
+            "modify",
+            "delete"
+          ],
+          "geometries": [
+            "Polygon",
+            "MultiPolygon",
+            "LineString"
+          ],
           "editableKinds": [
             "park",
             "garden",
@@ -501,9 +1472,33 @@
             "protected-area"
           ],
           "geometriesForKinds": {
-            "river": {"area": ["Polygon", "MultiPolygon"], "line": ["LineString"]},
-            "canal": {"area": ["Polygon", "MultiPolygon"], "line": ["LineString"]},
-            "stream": {"area": ["Polygon", "MultiPolygon"], "line": ["LineString"]}
+            "river": {
+              "area": [
+                "Polygon",
+                "MultiPolygon"
+              ],
+              "line": [
+                "LineString"
+              ]
+            },
+            "canal": {
+              "area": [
+                "Polygon",
+                "MultiPolygon"
+              ],
+              "line": [
+                "LineString"
+              ]
+            },
+            "stream": {
+              "area": [
+                "Polygon",
+                "MultiPolygon"
+              ],
+              "line": [
+                "LineString"
+              ]
+            }
           },
           "properties": {
             "kind": {
@@ -536,10 +1531,26 @@
               ]
             },
             "poiKind": {
-              "allowedForKinds": ["lake"],
+              "allowedForKinds": [
+                "lake"
+              ],
               "requiredWithAnyForKinds": {
-                "kinds": ["lake"],
-                "any": ["iconPoint", "name:sr-Latn", "phone", "website", "email", "opening_hours", "wheelchair", "cuisine", "wikidata", "wikipedia", "level"]
+                "kinds": [
+                  "lake"
+                ],
+                "any": [
+                  "iconPoint",
+                  "name:sr-Latn",
+                  "phone",
+                  "website",
+                  "email",
+                  "opening_hours",
+                  "wheelchair",
+                  "cuisine",
+                  "wikidata",
+                  "wikipedia",
+                  "level"
+                ]
               },
               "enum": [
                 "agrarian",
@@ -673,70 +1684,216 @@
                 "yes"
               ]
             },
-            "name": {"maxLength": 120, "requiredForKinds": ["context", "protected-area"]},
-            "name:en": {"maxLength": 120},
+            "name": {
+              "maxLength": 120,
+              "requiredForKinds": [
+                "context",
+                "protected-area"
+              ]
+            },
+            "name:en": {
+              "maxLength": 120
+            },
             "destination": {
               "type": "boolean",
-              "allowedForKinds": ["park", "garden", "woods", "meadow", "grass", "scrub", "sports", "cemetery", "playground"]
+              "allowedForKinds": [
+                "park",
+                "garden",
+                "woods",
+                "meadow",
+                "grass",
+                "scrub",
+                "sports",
+                "cemetery",
+                "playground"
+              ]
             },
-            "greenAreaEntityId": {"pattern": "^((node|way|relation)/[1-9][0-9]*|local:[0-9a-f-]{36})$", "reference": "surface.geojson"},
+            "greenAreaEntityId": {
+              "pattern": "^((node|way|relation)/[1-9][0-9]*|local:[0-9a-f-]{36})$",
+              "reference": "surface.geojson"
+            },
             "riverEntityId": {
               "pattern": "^((node|way|relation)/[1-9][0-9]*|local:[0-9a-f-]{36})$",
               "reference": "surface.geojson",
-              "allowedForKinds": ["river", "canal", "stream"],
+              "allowedForKinds": [
+                "river",
+                "canal",
+                "stream"
+              ],
               "allowedGeometryRole": "area",
-              "referenceKinds": {"line": ["river", "stream", "canal"]}
+              "referenceKinds": {
+                "line": [
+                  "river",
+                  "stream",
+                  "canal"
+                ]
+              }
             },
-            "labelPoint": {"type": "position"},
-            "labelLine": {"type": "positions"},
+            "labelPoint": {
+              "type": "position"
+            },
+            "labelLine": {
+              "type": "positions"
+            },
             "iconPoint": {
               "type": "position",
-              "allowedForKinds": ["lake"],
-              "requiredWithAnyForKinds": {"kinds": ["lake"], "any": ["poiKind"]}
+              "allowedForKinds": [
+                "lake"
+              ],
+              "requiredWithAnyForKinds": {
+                "kinds": [
+                  "lake"
+                ],
+                "any": [
+                  "poiKind"
+                ]
+              }
             },
-            "name:sr-Latn": {"maxLength": 120},
-            "addr:streetEntityId": {"pattern": "^((node|way|relation)/[1-9][0-9]*|local:[0-9a-f-]{36})$", "reference": "roads.geojson"},
+            "name:sr-Latn": {
+              "maxLength": 120
+            },
+            "addr:streetEntityId": {
+              "pattern": "^((node|way|relation)/[1-9][0-9]*|local:[0-9a-f-]{36})$",
+              "reference": "roads.geojson"
+            },
             "addr:housenumber": {
               "maxLength": 128,
               "ignoredCharactersPattern": "[\\s./_-]",
-              "forbiddenValues": ["", "bb", "бб", "bezbroja", "безброја", "na", "?"]
+              "forbiddenValues": [
+                "",
+                "bb",
+                "бб",
+                "bezbroja",
+                "безброја",
+                "na",
+                "?"
+              ]
             },
-            "phone": {"maxLength": 64},
-            "website": {"maxLength": 512},
-            "email": {"maxLength": 128},
-            "opening_hours": {"maxLength": 256},
-            "wheelchair": {"enum": ["yes", "limited", "no", "designated"]},
-            "level": {"maxLength": 16},
-            "cuisine": {"maxLength": 128},
-            "wikidata": {"maxLength": 64},
-            "wikipedia": {"maxLength": 128},
-            "visibilityOverride": {"type": "integer", "minimum": 1, "maximum": 5},
-            "intermittent": {"enum": ["yes", "no"]},
-            "tunnel": {"enum": ["yes", "no", "culvert", "flooded"]},
+            "phone": {
+              "maxLength": 64
+            },
+            "website": {
+              "maxLength": 512
+            },
+            "email": {
+              "maxLength": 128
+            },
+            "opening_hours": {
+              "maxLength": 256
+            },
+            "wheelchair": {
+              "enum": [
+                "yes",
+                "limited",
+                "no",
+                "designated"
+              ]
+            },
+            "level": {
+              "maxLength": 16
+            },
+            "cuisine": {
+              "maxLength": 128
+            },
+            "wikidata": {
+              "maxLength": 64
+            },
+            "wikipedia": {
+              "maxLength": 128
+            },
+            "visibilityOverride": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 5
+            },
+            "intermittent": {
+              "enum": [
+                "yes",
+                "no"
+              ]
+            },
+            "tunnel": {
+              "enum": [
+                "yes",
+                "no",
+                "culvert",
+                "flooded"
+              ]
+            },
             "osmTag": {
               "maxLength": 64,
               "addOnly": true,
-              "requiredForKinds": ["protected-area"]
+              "requiredForKinds": [
+                "protected-area"
+              ]
             },
-            "ISO3166-2": {"pattern": "^ME-[0-9]+$"},
-            "population": {"type": "integer", "minimum": 0}
+            "ISO3166-2": {
+              "pattern": "^ME-[0-9]+$"
+            },
+            "population": {
+              "type": "integer",
+              "minimum": 0
+            }
           },
           "limitedKinds": {
             "municipality": {
-              "operations": ["modify"],
+              "operations": [
+                "modify"
+              ],
               "geometry": true,
-              "properties": ["name", "name:en", "ISO3166-2", "population", "labelPoint"]
+              "properties": [
+                "name",
+                "name:en",
+                "ISO3166-2",
+                "population",
+                "labelPoint"
+              ]
             },
-            "context": {"operations": ["modify"], "geometry": true, "properties": ["name"]},
-            "sea": {"operations": ["modify"], "geometry": true, "properties": []}
+            "context": {
+              "operations": [
+                "modify"
+              ],
+              "geometry": true,
+              "properties": [
+                "name"
+              ]
+            },
+            "sea": {
+              "operations": [
+                "modify"
+              ],
+              "geometry": true,
+              "properties": []
+            }
           }
         },
         "roads.geojson": {
-          "operations": ["add", "modify", "delete"],
-          "geometries": ["LineString", "Point", "None"],
+          "operations": [
+            "add",
+            "modify",
+            "delete"
+          ],
+          "geometries": [
+            "LineString",
+            "Point",
+            "None"
+          ],
           "properties": {
-            "name": {"maxLength": 120, "requiredForKinds": ["street"], "allowedForKinds": ["street"]},
-            "name:en": {"maxLength": 120, "allowedForKinds": ["street"]},
+            "name": {
+              "maxLength": 120,
+              "requiredForKinds": [
+                "street"
+              ],
+              "allowedForKinds": [
+                "street"
+              ]
+            },
+            "name:en": {
+              "maxLength": 120,
+              "allowedForKinds": [
+                "street"
+              ]
+            },
             "kind": {
               "required": true,
               "enum": [
@@ -764,10 +1921,53 @@
                 "restriction"
               ]
             },
-            "bridge": {"enum": ["yes", "no", "viaduct", "boardwalk", "cantilever", "covered", "movable", "aqueduct"]},
-            "tunnel": {"enum": ["yes", "no", "building_passage", "avalanche_protector", "passage", "culvert", "covered"]},
-            "layer": {"enum": ["-5", "-4", "-3", "-2", "-1", "0", "1", "2", "3", "4", "5"]},
-            "oneway": {"enum": ["yes", "no", "-1", "alternating", "reversible"]},
+            "bridge": {
+              "enum": [
+                "yes",
+                "no",
+                "viaduct",
+                "boardwalk",
+                "cantilever",
+                "covered",
+                "movable",
+                "aqueduct"
+              ]
+            },
+            "tunnel": {
+              "enum": [
+                "yes",
+                "no",
+                "building_passage",
+                "avalanche_protector",
+                "passage",
+                "culvert",
+                "covered"
+              ]
+            },
+            "layer": {
+              "enum": [
+                "-5",
+                "-4",
+                "-3",
+                "-2",
+                "-1",
+                "0",
+                "1",
+                "2",
+                "3",
+                "4",
+                "5"
+              ]
+            },
+            "oneway": {
+              "enum": [
+                "yes",
+                "no",
+                "-1",
+                "alternating",
+                "reversible"
+              ]
+            },
             "access": {
               "enum": [
                 "yes",
@@ -893,7 +2093,15 @@
                 "rock"
               ]
             },
-            "lit": {"enum": ["yes", "no", "24/7", "automatic", "limited"]},
+            "lit": {
+              "enum": [
+                "yes",
+                "no",
+                "24/7",
+                "automatic",
+                "limited"
+              ]
+            },
             "sac_scale": {
               "enum": [
                 "hiking",
@@ -905,23 +2113,114 @@
               ]
             },
             "smoothness": {
-              "enum": ["excellent", "good", "intermediate", "bad", "very_bad", "horrible", "very_horrible", "impassable"]
+              "enum": [
+                "excellent",
+                "good",
+                "intermediate",
+                "bad",
+                "very_bad",
+                "horrible",
+                "very_horrible",
+                "impassable"
+              ]
             },
-            "parking:left": {"enum": ["no", "yes", "lane", "street_side", "on_kerb", "half_on_kerb", "shoulder", "separate"]},
-            "parking:right": {"enum": ["no", "yes", "lane", "street_side", "on_kerb", "half_on_kerb", "shoulder", "separate"]},
-            "parking:both": {"enum": ["no", "yes", "lane", "street_side", "on_kerb", "half_on_kerb", "shoulder", "separate"]},
-            "junction": {"enum": ["roundabout", "circular", "jughandle", "intersection"]},
+            "parking:left": {
+              "enum": [
+                "no",
+                "yes",
+                "lane",
+                "street_side",
+                "on_kerb",
+                "half_on_kerb",
+                "shoulder",
+                "separate"
+              ]
+            },
+            "parking:right": {
+              "enum": [
+                "no",
+                "yes",
+                "lane",
+                "street_side",
+                "on_kerb",
+                "half_on_kerb",
+                "shoulder",
+                "separate"
+              ]
+            },
+            "parking:both": {
+              "enum": [
+                "no",
+                "yes",
+                "lane",
+                "street_side",
+                "on_kerb",
+                "half_on_kerb",
+                "shoulder",
+                "separate"
+              ]
+            },
+            "junction": {
+              "enum": [
+                "roundabout",
+                "circular",
+                "jughandle",
+                "intersection"
+              ]
+            },
             "junctionKind": {
-              "enum": ["crossing", "give_way", "mini_roundabout", "stop", "traffic_signals", "turning_circle"],
-              "allowedForKinds": ["junction"]
+              "enum": [
+                "crossing",
+                "give_way",
+                "mini_roundabout",
+                "stop",
+                "traffic_signals",
+                "turning_circle"
+              ],
+              "allowedForKinds": [
+                "junction"
+              ]
             },
-            "ref": {"maxLength": 120},
-            "pathClass": {"enum": ["park", "city", "trail"]},
-            "streetEntityId": {"pattern": "^((node|way|relation)/[1-9][0-9]*|local:[0-9a-f-]{36})$", "reference": "roads.geojson"},
-            "level": {"type": "integer", "minimum": -5, "maximum": 5, "allowedForKinds": ["junction"]},
-            "crossing": {"enum": ["uncontrolled", "traffic_signals", "zebra", "marked", "unmarked", "island", "no"], "allowedForKinds": ["junction"]},
+            "ref": {
+              "maxLength": 120
+            },
+            "pathClass": {
+              "enum": [
+                "park",
+                "city",
+                "trail"
+              ]
+            },
+            "streetEntityId": {
+              "pattern": "^((node|way|relation)/[1-9][0-9]*|local:[0-9a-f-]{36})$",
+              "reference": "roads.geojson"
+            },
+            "level": {
+              "type": "integer",
+              "minimum": -5,
+              "maximum": 5,
+              "allowedForKinds": [
+                "junction"
+              ]
+            },
+            "crossing": {
+              "enum": [
+                "uncontrolled",
+                "traffic_signals",
+                "zebra",
+                "marked",
+                "unmarked",
+                "island",
+                "no"
+              ],
+              "allowedForKinds": [
+                "junction"
+              ]
+            },
             "traffic_signals": {
-              "allowedForKinds": ["junction"],
+              "allowedForKinds": [
+                "junction"
+              ],
               "enum": [
                 "signal",
                 "traffic_lights",
@@ -934,8 +2233,12 @@
               ]
             },
             "restriction": {
-              "requiredForKinds": ["restriction"],
-              "allowedForKinds": ["restriction"],
+              "requiredForKinds": [
+                "restriction"
+              ],
+              "allowedForKinds": [
+                "restriction"
+              ],
               "enum": [
                 "no_left_turn",
                 "no_right_turn",
@@ -952,29 +2255,47 @@
             "from": {
               "pattern": "^((node|way|relation)/[1-9][0-9]*|local:[0-9a-f-]{36})$",
               "reference": "roads.geojson",
-              "requiredForKinds": ["restriction"],
-              "allowedForKinds": ["restriction"]
+              "requiredForKinds": [
+                "restriction"
+              ],
+              "allowedForKinds": [
+                "restriction"
+              ]
             },
             "to": {
               "pattern": "^((node|way|relation)/[1-9][0-9]*|local:[0-9a-f-]{36})$",
               "reference": "roads.geojson",
-              "requiredForKinds": ["restriction"],
-              "allowedForKinds": ["restriction"]
+              "requiredForKinds": [
+                "restriction"
+              ],
+              "allowedForKinds": [
+                "restriction"
+              ]
             },
             "viaNodes": {
               "type": "identifiers",
               "pattern": "^(node/[1-9][0-9]*|local:[0-9a-f-]{36})$",
               "reference": "roads.geojson",
-              "allowedForKinds": ["restriction"]
+              "allowedForKinds": [
+                "restriction"
+              ]
             },
             "viaWays": {
               "type": "identifiers",
               "pattern": "^(way/[1-9][0-9]*|local:[0-9a-f-]{36})$",
               "reference": "roads.geojson",
-              "allowedForKinds": ["restriction"]
+              "allowedForKinds": [
+                "restriction"
+              ]
             },
-            "startNode": {"pattern": "^((node|way|relation)/[1-9][0-9]*|local:[0-9a-f-]{36})$", "reference": "roads.geojson"},
-            "endNode": {"pattern": "^((node|way|relation)/[1-9][0-9]*|local:[0-9a-f-]{36})$", "reference": "roads.geojson"},
+            "startNode": {
+              "pattern": "^((node|way|relation)/[1-9][0-9]*|local:[0-9a-f-]{36})$",
+              "reference": "roads.geojson"
+            },
+            "endNode": {
+              "pattern": "^((node|way|relation)/[1-9][0-9]*|local:[0-9a-f-]{36})$",
+              "reference": "roads.geojson"
+            },
             "parking:lane:left": {
               "enum": [
                 "parallel",
@@ -1017,41 +2338,130 @@
           }
         },
         "bridges.geojson": {
-          "operations": ["add", "modify", "delete"],
-          "geometries": ["Polygon"],
+          "operations": [
+            "add",
+            "modify",
+            "delete"
+          ],
+          "geometries": [
+            "Polygon"
+          ],
           "properties": {
-            "kind": {"requiredOnAdd": true, "enum": ["bridge"]},
-            "name": {"maxLength": 128},
-            "name:en": {"maxLength": 128},
-            "method": {"enum": ["osm", "traced"], "addOnly": true},
-            "osmTag": {"enum": ["man_made=bridge"], "addOnly": true},
-            "sourceRoadIds": {"type": "list", "maxLength": 64, "pattern": "^(way|relation)/[1-9][0-9]*$", "addOnly": true}
+            "kind": {
+              "requiredOnAdd": true,
+              "enum": [
+                "bridge"
+              ]
+            },
+            "name": {
+              "maxLength": 128
+            },
+            "name:en": {
+              "maxLength": 128
+            },
+            "method": {
+              "enum": [
+                "osm",
+                "traced"
+              ],
+              "addOnly": true
+            },
+            "osmTag": {
+              "enum": [
+                "man_made=bridge"
+              ],
+              "addOnly": true
+            },
+            "sourceRoadIds": {
+              "type": "list",
+              "maxLength": 64,
+              "pattern": "^(way|relation)/[1-9][0-9]*$",
+              "addOnly": true
+            }
           }
         },
         "railways.geojson": {
-          "operations": ["add", "modify", "delete"],
-          "geometries": ["Point", "LineString", "Polygon"],
+          "operations": [
+            "add",
+            "modify",
+            "delete"
+          ],
+          "geometries": [
+            "Point",
+            "LineString",
+            "Polygon"
+          ],
           "properties": {
-            "kind": {"requiredOnAdd": true, "enum": ["disused_rail", "halt", "platform", "rail", "station"]},
-            "name": {"maxLength": 128},
+            "kind": {
+              "requiredOnAdd": true,
+              "enum": [
+                "disused_rail",
+                "halt",
+                "platform",
+                "rail",
+                "station"
+              ]
+            },
+            "name": {
+              "maxLength": 128
+            },
             "osmTag": {
-              "enum": ["disused:railway=rail", "railway=halt", "railway=platform", "railway=rail", "railway=station"],
+              "enum": [
+                "disused:railway=rail",
+                "railway=halt",
+                "railway=platform",
+                "railway=rail",
+                "railway=station"
+              ],
               "addOnly": true
             },
-            "gauge": {"maxLength": 128},
-            "ref": {"maxLength": 128}
+            "gauge": {
+              "maxLength": 128
+            },
+            "ref": {
+              "maxLength": 128
+            }
           }
         },
         "buildings.geojson": {
-          "operations": ["add", "modify", "delete"],
-          "geometries": ["Polygon", "Point"],
+          "operations": [
+            "add",
+            "modify",
+            "delete"
+          ],
+          "geometries": [
+            "Polygon",
+            "Point"
+          ],
           "properties": {
-            "kind": {"required": true, "enum": ["building", "entrance"]},
+            "kind": {
+              "required": true,
+              "enum": [
+                "building",
+                "entrance"
+              ]
+            },
             "poiKind": {
-              "allowedForKinds": ["building"],
+              "allowedForKinds": [
+                "building"
+              ],
               "requiredWithAnyForKinds": {
-                "kinds": ["building"],
-                "any": ["iconPoint", "name:sr-Latn", "phone", "website", "email", "opening_hours", "wheelchair", "cuisine", "wikidata", "wikipedia", "level"]
+                "kinds": [
+                  "building"
+                ],
+                "any": [
+                  "iconPoint",
+                  "name:sr-Latn",
+                  "phone",
+                  "website",
+                  "email",
+                  "opening_hours",
+                  "wheelchair",
+                  "cuisine",
+                  "wikidata",
+                  "wikipedia",
+                  "level"
+                ]
               },
               "enum": [
                 "agrarian",
@@ -1186,8 +2596,12 @@
               ]
             },
             "building": {
-              "requiredForKinds": ["building"],
-              "allowedForKinds": ["building"],
+              "requiredForKinds": [
+                "building"
+              ],
+              "allowedForKinds": [
+                "building"
+              ],
               "enum": [
                 "yes",
                 "apartments",
@@ -1250,7 +2664,9 @@
                 "warehouse"
               ]
             },
-            "building:levels": {"maxLength": 32},
+            "building:levels": {
+              "maxLength": 32
+            },
             "building:material": {
               "enum": [
                 "brick",
@@ -1271,67 +2687,191 @@
                 "wood"
               ]
             },
-            "start_date": {"maxLength": 32},
-            "roof:levels": {"maxLength": 32},
-            "name": {"maxLength": 120},
+            "start_date": {
+              "maxLength": 32
+            },
+            "roof:levels": {
+              "maxLength": 32
+            },
+            "name": {
+              "maxLength": 120
+            },
             "addr:housenumber": {
               "maxLength": 128,
               "ignoredCharactersPattern": "[\\s./_-]",
-              "forbiddenValues": ["", "bb", "бб", "bezbroja", "безброја", "na", "?"]
+              "forbiddenValues": [
+                "",
+                "bb",
+                "бб",
+                "bezbroja",
+                "безброја",
+                "na",
+                "?"
+              ]
             },
-            "addr:city": {"maxLength": 120},
-            "addr:postcode": {"maxLength": 32},
-            "addr:flats": {"maxLength": 128},
-            "addr:floor": {"maxLength": 128},
-            "nohousenumber": {"enum": ["yes"]},
-            "addr:streetEntityId": {"pattern": "^((node|way|relation)/[1-9][0-9]*|local:[0-9a-f-]{36})$", "reference": "roads.geojson"},
-            "labelPoint": {"type": "position"},
+            "addr:city": {
+              "maxLength": 120
+            },
+            "addr:postcode": {
+              "maxLength": 32
+            },
+            "addr:flats": {
+              "maxLength": 128
+            },
+            "addr:floor": {
+              "maxLength": 128
+            },
+            "nohousenumber": {
+              "enum": [
+                "yes"
+              ]
+            },
+            "addr:streetEntityId": {
+              "pattern": "^((node|way|relation)/[1-9][0-9]*|local:[0-9a-f-]{36})$",
+              "reference": "roads.geojson"
+            },
+            "labelPoint": {
+              "type": "position"
+            },
             "labelBearing": {
               "type": "number",
               "minimum": 0,
               "exclusiveMaximum": 360,
-              "allowedForKinds": ["building", "entrance"]
+              "allowedForKinds": [
+                "building",
+                "entrance"
+              ]
             },
             "iconPoint": {
               "type": "position",
-              "allowedForKinds": ["building"],
-              "requiredWithAnyForKinds": {"kinds": ["building"], "any": ["poiKind"]}
+              "allowedForKinds": [
+                "building"
+              ],
+              "requiredWithAnyForKinds": {
+                "kinds": [
+                  "building"
+                ],
+                "any": [
+                  "poiKind"
+                ]
+              }
             },
-            "name:en": {"maxLength": 120},
-            "name:sr-Latn": {"maxLength": 120},
-            "phone": {"maxLength": 64},
-            "website": {"maxLength": 512},
-            "email": {"maxLength": 128},
-            "opening_hours": {"maxLength": 256},
-            "wheelchair": {"enum": ["yes", "limited", "no", "designated"]},
-            "cuisine": {"maxLength": 128},
-            "wikidata": {"maxLength": 64},
-            "wikipedia": {"maxLength": 128},
-            "visibilityOverride": {"type": "integer", "minimum": 1, "maximum": 5},
-            "level": {"maxLength": 16},
+            "name:en": {
+              "maxLength": 120
+            },
+            "name:sr-Latn": {
+              "maxLength": 120
+            },
+            "phone": {
+              "maxLength": 64
+            },
+            "website": {
+              "maxLength": 512
+            },
+            "email": {
+              "maxLength": 128
+            },
+            "opening_hours": {
+              "maxLength": 256
+            },
+            "wheelchair": {
+              "enum": [
+                "yes",
+                "limited",
+                "no",
+                "designated"
+              ]
+            },
+            "cuisine": {
+              "maxLength": 128
+            },
+            "wikidata": {
+              "maxLength": 64
+            },
+            "wikipedia": {
+              "maxLength": 128
+            },
+            "visibilityOverride": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 5
+            },
+            "level": {
+              "maxLength": 16
+            },
             "entrance": {
-              "enum": ["main", "service", "garage", "emergency", "staircase", "home", "yes"],
-              "requiredForKinds": ["entrance"],
-              "allowedForKinds": ["entrance"]
+              "enum": [
+                "main",
+                "service",
+                "garage",
+                "emergency",
+                "staircase",
+                "home",
+                "yes"
+              ],
+              "requiredForKinds": [
+                "entrance"
+              ],
+              "allowedForKinds": [
+                "entrance"
+              ]
             },
-            "ref": {"maxLength": 128},
+            "ref": {
+              "maxLength": 128
+            },
             "buildingEntityId": {
               "pattern": "^((node|way|relation)/[1-9][0-9]*|local:[0-9a-f-]{36})$",
               "reference": "buildings.geojson",
-              "requiredForKinds": ["entrance"],
-              "allowedForKinds": ["entrance"]
+              "requiredForKinds": [
+                "entrance"
+              ],
+              "allowedForKinds": [
+                "entrance"
+              ]
             },
-            "door": {"enum": ["yes", "no", "hinged", "sliding", "automatic", "revolving", "folding", "overhead", "swinging"]},
-            "opens_onto": {"enum": ["street", "courtyard", "passage", "parking"]}
+            "door": {
+              "enum": [
+                "yes",
+                "no",
+                "hinged",
+                "sliding",
+                "automatic",
+                "revolving",
+                "folding",
+                "overhead",
+                "swinging"
+              ]
+            },
+            "opens_onto": {
+              "enum": [
+                "street",
+                "courtyard",
+                "passage",
+                "parking"
+              ]
+            }
           }
         },
         "places.geojson": {
-          "operations": ["add", "modify", "delete"],
-          "geometries": ["Point"],
+          "operations": [
+            "add",
+            "modify",
+            "delete"
+          ],
+          "geometries": [
+            "Point"
+          ],
           "properties": {
-            "name": {"required": true, "maxLength": 120},
-            "name:en": {"maxLength": 120},
-            "name:sr-Latn": {"maxLength": 120},
+            "name": {
+              "required": true,
+              "maxLength": 120
+            },
+            "name:en": {
+              "maxLength": 120
+            },
+            "name:sr-Latn": {
+              "maxLength": 120
+            },
             "kind": {
               "required": true,
               "enum": [
@@ -1469,51 +3009,185 @@
             "addr:housenumber": {
               "maxLength": 128,
               "ignoredCharactersPattern": "[\\s./_-]",
-              "forbiddenValues": ["", "bb", "бб", "bezbroja", "безброја", "na", "?"]
+              "forbiddenValues": [
+                "",
+                "bb",
+                "бб",
+                "bezbroja",
+                "безброја",
+                "na",
+                "?"
+              ]
             },
-            "phone": {"maxLength": 64},
-            "website": {"maxLength": 512},
-            "email": {"maxLength": 128},
-            "opening_hours": {"maxLength": 256},
-            "wheelchair": {"enum": ["yes", "limited", "no", "designated"]},
-            "level": {"maxLength": 16},
-            "cuisine": {"maxLength": 128},
-            "wikidata": {"maxLength": 64},
-            "wikipedia": {"maxLength": 128},
-            "buildingEntityId": {"pattern": "^((node|way|relation)/[1-9][0-9]*|local:[0-9a-f-]{36})$", "reference": "buildings.geojson"},
-            "addr:streetEntityId": {"pattern": "^((node|way|relation)/[1-9][0-9]*|local:[0-9a-f-]{36})$", "reference": "roads.geojson"},
-            "visibilityOverride": {"type": "integer", "minimum": 1, "maximum": 5}
+            "phone": {
+              "maxLength": 64
+            },
+            "website": {
+              "maxLength": 512
+            },
+            "email": {
+              "maxLength": 128
+            },
+            "opening_hours": {
+              "maxLength": 256
+            },
+            "wheelchair": {
+              "enum": [
+                "yes",
+                "limited",
+                "no",
+                "designated"
+              ]
+            },
+            "level": {
+              "maxLength": 16
+            },
+            "cuisine": {
+              "maxLength": 128
+            },
+            "wikidata": {
+              "maxLength": 64
+            },
+            "wikipedia": {
+              "maxLength": 128
+            },
+            "buildingEntityId": {
+              "pattern": "^((node|way|relation)/[1-9][0-9]*|local:[0-9a-f-]{36})$",
+              "reference": "buildings.geojson"
+            },
+            "addr:streetEntityId": {
+              "pattern": "^((node|way|relation)/[1-9][0-9]*|local:[0-9a-f-]{36})$",
+              "reference": "roads.geojson"
+            },
+            "visibilityOverride": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 5
+            }
           }
         },
         "settlements.geojson": {
-          "operations": ["add", "modify", "delete"],
-          "geometries": ["Point", "Polygon", "MultiPolygon"],
+          "operations": [
+            "add",
+            "modify",
+            "delete"
+          ],
+          "geometries": [
+            "Point",
+            "Polygon",
+            "MultiPolygon"
+          ],
           "properties": {
-            "kind": {"requiredOnAdd": true, "enum": ["settlement", "settlement-area"]},
-            "name": {"maxLength": 120, "requiredForKinds": ["settlement"], "allowedForKinds": ["settlement"]},
-            "name:en": {"maxLength": 120, "allowedForKinds": ["settlement"]},
-            "place": {"enum": ["city", "town", "village", "hamlet", "suburb", "quarter", "neighbourhood"], "requiredForKinds": ["settlement"], "allowedForKinds": ["settlement"]},
+            "kind": {
+              "requiredOnAdd": true,
+              "enum": [
+                "settlement",
+                "settlement-area"
+              ]
+            },
+            "name": {
+              "maxLength": 120,
+              "requiredForKinds": [
+                "settlement"
+              ],
+              "allowedForKinds": [
+                "settlement"
+              ]
+            },
+            "name:en": {
+              "maxLength": 120,
+              "allowedForKinds": [
+                "settlement"
+              ]
+            },
+            "place": {
+              "enum": [
+                "city",
+                "town",
+                "village",
+                "hamlet",
+                "suburb",
+                "quarter",
+                "neighbourhood"
+              ],
+              "requiredForKinds": [
+                "settlement"
+              ],
+              "allowedForKinds": [
+                "settlement"
+              ]
+            },
             "settlementEntityId": {
               "pattern": "^((node|way|relation)/[1-9][0-9]*|local:[0-9a-f-]{36})$",
               "reference": "settlements.geojson",
-              "requiredForKinds": ["settlement-area"],
-              "allowedForKinds": ["settlement-area"]
+              "requiredForKinds": [
+                "settlement-area"
+              ],
+              "allowedForKinds": [
+                "settlement-area"
+              ]
             },
-            "population": {"type": "integer", "minimum": 0, "allowedForKinds": ["settlement"]},
-            "source": {"maxLength": 64, "requiredForKinds": ["settlement"], "allowedForKinds": ["settlement"]}
+            "population": {
+              "type": "integer",
+              "minimum": 0,
+              "allowedForKinds": [
+                "settlement"
+              ]
+            },
+            "source": {
+              "maxLength": 64,
+              "requiredForKinds": [
+                "settlement"
+              ],
+              "allowedForKinds": [
+                "settlement"
+              ]
+            }
           }
         },
         "relief.geojson": {
-          "operations": ["add", "modify", "delete"],
-          "geometries": ["LineString", "Point"],
-          "editableKinds": ["contour", "summit"],
+          "operations": [
+            "add",
+            "modify",
+            "delete"
+          ],
+          "geometries": [
+            "LineString",
+            "Point"
+          ],
+          "editableKinds": [
+            "contour",
+            "summit"
+          ],
           "properties": {
-            "kind": {"required": true, "enum": ["contour", "summit"]},
+            "kind": {
+              "required": true,
+              "enum": [
+                "contour",
+                "summit"
+              ]
+            },
             "poiKind": {
-              "allowedForKinds": ["summit"],
+              "allowedForKinds": [
+                "summit"
+              ],
               "requiredWithAnyForKinds": {
-                "kinds": ["summit"],
-                "any": ["iconPoint", "name:sr-Latn", "phone", "website", "email", "opening_hours", "wheelchair", "cuisine", "wikidata", "wikipedia", "level"]
+                "kinds": [
+                  "summit"
+                ],
+                "any": [
+                  "iconPoint",
+                  "name:sr-Latn",
+                  "phone",
+                  "website",
+                  "email",
+                  "opening_hours",
+                  "wheelchair",
+                  "cuisine",
+                  "wikidata",
+                  "wikipedia",
+                  "level"
+                ]
               },
               "enum": [
                 "agrarian",
@@ -1647,72 +3321,2955 @@
                 "yes"
               ]
             },
-            "elevation": {"type": "integer", "minimum": 0, "maximum": 2600, "multipleOf": 20, "requiredForKinds": ["contour"], "allowedForKinds": ["contour"]},
-            "ele": {"type": "number", "minimum": -10, "maximum": 2600, "allowedForKinds": ["summit"]},
-            "natural": {
-              "enum": ["peak", "hill"],
-              "requiredForKinds": ["summit"],
-              "allowedForKinds": ["summit"]
+            "elevation": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2600,
+              "multipleOf": 20,
+              "requiredForKinds": [
+                "contour"
+              ],
+              "allowedForKinds": [
+                "contour"
+              ]
             },
-            "name": {"maxLength": 120},
-            "name:en": {"maxLength": 120},
-            "name:sr-Latn": {"maxLength": 120},
+            "ele": {
+              "type": "number",
+              "minimum": -10,
+              "maximum": 2600,
+              "allowedForKinds": [
+                "summit"
+              ]
+            },
+            "natural": {
+              "enum": [
+                "peak",
+                "hill"
+              ],
+              "requiredForKinds": [
+                "summit"
+              ],
+              "allowedForKinds": [
+                "summit"
+              ]
+            },
+            "name": {
+              "maxLength": 120
+            },
+            "name:en": {
+              "maxLength": 120
+            },
+            "name:sr-Latn": {
+              "maxLength": 120
+            },
             "iconPoint": {
               "type": "position",
-              "allowedForKinds": ["summit"],
-              "requiredWithAnyForKinds": {"kinds": ["summit"], "any": ["poiKind"]}
+              "allowedForKinds": [
+                "summit"
+              ],
+              "requiredWithAnyForKinds": {
+                "kinds": [
+                  "summit"
+                ],
+                "any": [
+                  "poiKind"
+                ]
+              }
             },
-            "addr:streetEntityId": {"pattern": "^((node|way|relation)/[1-9][0-9]*|local:[0-9a-f-]{36})$", "reference": "roads.geojson"},
+            "addr:streetEntityId": {
+              "pattern": "^((node|way|relation)/[1-9][0-9]*|local:[0-9a-f-]{36})$",
+              "reference": "roads.geojson"
+            },
             "addr:housenumber": {
               "maxLength": 128,
               "ignoredCharactersPattern": "[\\s./_-]",
-              "forbiddenValues": ["", "bb", "бб", "bezbroja", "безброја", "na", "?"]
+              "forbiddenValues": [
+                "",
+                "bb",
+                "бб",
+                "bezbroja",
+                "безброја",
+                "na",
+                "?"
+              ]
             },
-            "phone": {"maxLength": 64},
-            "website": {"maxLength": 512},
-            "email": {"maxLength": 128},
-            "opening_hours": {"maxLength": 256},
-            "wheelchair": {"enum": ["yes", "limited", "no", "designated"]},
-            "level": {"maxLength": 16},
-            "cuisine": {"maxLength": 128},
-            "wikidata": {"maxLength": 64},
-            "wikipedia": {"maxLength": 128},
-            "visibilityOverride": {"type": "integer", "minimum": 1, "maximum": 5}
+            "phone": {
+              "maxLength": 64
+            },
+            "website": {
+              "maxLength": 512
+            },
+            "email": {
+              "maxLength": 128
+            },
+            "opening_hours": {
+              "maxLength": 256
+            },
+            "wheelchair": {
+              "enum": [
+                "yes",
+                "limited",
+                "no",
+                "designated"
+              ]
+            },
+            "level": {
+              "maxLength": 16
+            },
+            "cuisine": {
+              "maxLength": 128
+            },
+            "wikidata": {
+              "maxLength": 64
+            },
+            "wikipedia": {
+              "maxLength": 128
+            },
+            "visibilityOverride": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 5
+            }
           }
         },
         "canyon-rims.geojson": {
-          "operations": ["add", "modify", "delete"],
-          "geometries": ["LineString"],
+          "operations": [
+            "add",
+            "modify",
+            "delete"
+          ],
+          "geometries": [
+            "LineString"
+          ],
           "properties": {
-            "height": {"type": "integer", "minimum": 0, "maximum": 2600},
-            "width": {"type": "integer", "minimum": 0, "maximum": 2000},
-            "bank": {"enum": ["left", "right"]},
-            "riverEntityId": {"pattern": "^((node|way|relation)/[1-9][0-9]*|local:[0-9a-f-]{36})$", "reference": "surface.geojson"}
+            "height": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2600
+            },
+            "width": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2000
+            },
+            "bank": {
+              "enum": [
+                "left",
+                "right"
+              ]
+            },
+            "riverEntityId": {
+              "pattern": "^((node|way|relation)/[1-9][0-9]*|local:[0-9a-f-]{36})$",
+              "reference": "surface.geojson"
+            }
           }
         },
         "transport-stops.geojson": {
-          "operations": ["add", "modify", "delete"],
-          "geometries": ["Point"],
+          "operations": [
+            "add",
+            "modify",
+            "delete"
+          ],
+          "geometries": [
+            "Point"
+          ],
           "properties": {
-            "name": {"required": true, "maxLength": 120},
-            "name:en": {"maxLength": 120},
-            "stopId": {"required": true, "maxLength": 64, "addOnly": true}
+            "name": {
+              "required": true,
+              "maxLength": 120
+            },
+            "name:en": {
+              "maxLength": 120
+            },
+            "stopId": {
+              "required": true,
+              "maxLength": 64,
+              "addOnly": true
+            }
           }
         },
         "transit-network.json": {
           "operations": [],
-          "geometries": ["None"],
+          "geometries": [
+            "None"
+          ],
           "properties": {}
         },
         "transit-routes.json": {
-          "operations": ["add", "modify", "delete"],
-          "geometries": ["None"],
+          "operations": [
+            "add",
+            "modify",
+            "delete"
+          ],
+          "geometries": [
+            "None"
+          ],
           "properties": {
-            "number": {"maxLength": 32},
-            "name": {"maxLength": 120},
-            "network": {"required": true, "enum": ["bus", "intercity"]},
-            "colour": {"pattern": "^#[0-9a-fA-F]{6}$"},
-            "directions": {"required": true, "type": "directions"}
+            "number": {
+              "maxLength": 32
+            },
+            "name": {
+              "maxLength": 120
+            },
+            "network": {
+              "required": true,
+              "enum": [
+                "bus",
+                "intercity"
+              ]
+            },
+            "colour": {
+              "pattern": "^#[0-9a-fA-F]{6}$"
+            },
+            "directions": {
+              "required": true,
+              "type": "directions"
+            }
+          }
+        }
+      }
+    },
+    "6": {
+      "version": 2,
+      "localPlaceSource": "Local correction",
+      "layers": {
+        "administrative.geojson": {
+          "operations": [
+            "modify"
+          ],
+          "geometries": [
+            "Polygon",
+            "MultiPolygon"
+          ],
+          "properties": {
+            "kind": {
+              "requiredOnAdd": true,
+              "enum": [
+                "country",
+                "municipality"
+              ]
+            },
+            "name": {
+              "maxLength": 120
+            },
+            "name:en": {
+              "maxLength": 120
+            },
+            "ISO3166-2": {
+              "pattern": "^(ME|AL|BA|HR|RS|XK)(?:-[0-9]{2})?$"
+            },
+            "population": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "labelPoint": {
+              "type": "position"
+            }
+          },
+          "limitedKinds": {
+            "country": {
+              "operations": [
+                "modify"
+              ],
+              "geometry": true,
+              "properties": [
+                "name",
+                "name:en",
+                "ISO3166-2"
+              ]
+            },
+            "municipality": {
+              "operations": [
+                "modify"
+              ],
+              "geometry": true,
+              "properties": [
+                "name",
+                "name:en",
+                "ISO3166-2",
+                "population",
+                "labelPoint"
+              ]
+            }
+          }
+        },
+        "surface.geojson": {
+          "operations": [
+            "add",
+            "modify",
+            "delete"
+          ],
+          "geometries": [
+            "Polygon",
+            "MultiPolygon",
+            "LineString"
+          ],
+          "editableKinds": [
+            "land",
+            "sea",
+            "lake",
+            "river",
+            "reservoir",
+            "pond",
+            "basin",
+            "water",
+            "stream",
+            "canal",
+            "ditch",
+            "drain"
+          ],
+          "geometriesForKinds": {
+            "land": {
+              "area": [
+                "Polygon",
+                "MultiPolygon"
+              ]
+            },
+            "sea": {
+              "area": [
+                "Polygon",
+                "MultiPolygon"
+              ]
+            },
+            "lake": {
+              "area": [
+                "Polygon",
+                "MultiPolygon"
+              ]
+            },
+            "river": {
+              "area": [
+                "Polygon",
+                "MultiPolygon"
+              ],
+              "line": [
+                "LineString"
+              ]
+            },
+            "reservoir": {
+              "area": [
+                "Polygon",
+                "MultiPolygon"
+              ]
+            },
+            "pond": {
+              "area": [
+                "Polygon",
+                "MultiPolygon"
+              ]
+            },
+            "basin": {
+              "area": [
+                "Polygon",
+                "MultiPolygon"
+              ]
+            },
+            "water": {
+              "area": [
+                "Polygon",
+                "MultiPolygon"
+              ]
+            },
+            "stream": {
+              "area": [
+                "Polygon",
+                "MultiPolygon"
+              ],
+              "line": [
+                "LineString"
+              ]
+            },
+            "canal": {
+              "area": [
+                "Polygon",
+                "MultiPolygon"
+              ],
+              "line": [
+                "LineString"
+              ]
+            },
+            "ditch": {
+              "line": [
+                "LineString"
+              ]
+            },
+            "drain": {
+              "line": [
+                "LineString"
+              ]
+            }
+          },
+          "properties": {
+            "kind": {
+              "required": true,
+              "enum": [
+                "land",
+                "sea",
+                "lake",
+                "river",
+                "reservoir",
+                "pond",
+                "basin",
+                "water",
+                "stream",
+                "canal",
+                "ditch",
+                "drain"
+              ]
+            },
+            "amenity": {
+              "maxLength": 64,
+              "allowedForKinds": [
+                "lake",
+                "pond",
+                "basin",
+                "reservoir",
+                "water"
+              ]
+            },
+            "shop": {
+              "maxLength": 64,
+              "allowedForKinds": [
+                "lake",
+                "pond",
+                "basin",
+                "reservoir",
+                "water"
+              ]
+            },
+            "tourism": {
+              "maxLength": 64,
+              "allowedForKinds": [
+                "lake",
+                "pond",
+                "basin",
+                "reservoir",
+                "water"
+              ]
+            },
+            "historic": {
+              "maxLength": 64,
+              "allowedForKinds": [
+                "lake",
+                "pond",
+                "basin",
+                "reservoir",
+                "water"
+              ]
+            },
+            "craft": {
+              "maxLength": 64,
+              "allowedForKinds": [
+                "lake",
+                "pond",
+                "basin",
+                "reservoir",
+                "water"
+              ]
+            },
+            "office": {
+              "maxLength": 64,
+              "allowedForKinds": [
+                "lake",
+                "pond",
+                "basin",
+                "reservoir",
+                "water"
+              ]
+            },
+            "healthcare": {
+              "maxLength": 64,
+              "allowedForKinds": [
+                "lake",
+                "pond",
+                "basin",
+                "reservoir",
+                "water"
+              ]
+            },
+            "man_made": {
+              "maxLength": 64,
+              "allowedForKinds": [
+                "lake",
+                "pond",
+                "basin",
+                "reservoir",
+                "water"
+              ]
+            },
+            "leisure": {
+              "maxLength": 64,
+              "allowedForKinds": [
+                "lake",
+                "pond",
+                "basin",
+                "reservoir",
+                "water"
+              ]
+            },
+            "name": {
+              "maxLength": 120
+            },
+            "name:en": {
+              "maxLength": 120
+            },
+            "riverEntityId": {
+              "pattern": "^(?![\\s\\S]*[\\r\\n])(?:(node|way|relation)/[1-9][0-9]*|ne:[A-Za-z0-9_-]+|epodgorica:[A-Za-z0-9_-]+|derived:[a-z][a-z0-9_-]*|(local|cg-map-id):[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$",
+              "reference": "surface.geojson",
+              "allowedForKinds": [
+                "river",
+                "canal",
+                "stream"
+              ],
+              "allowedGeometryRole": "area",
+              "referenceKinds": {
+                "line": [
+                  "river",
+                  "stream",
+                  "canal"
+                ]
+              }
+            },
+            "labelPoint": {
+              "type": "position"
+            },
+            "iconPoint": {
+              "type": "position",
+              "allowedForKinds": [
+                "lake"
+              ]
+            },
+            "name:sr-Latn": {
+              "maxLength": 120
+            },
+            "addr:streetEntityId": {
+              "pattern": "^(?![\\s\\S]*[\\r\\n])(?:(node|way|relation)/[1-9][0-9]*|ne:[A-Za-z0-9_-]+|epodgorica:[A-Za-z0-9_-]+|derived:[a-z][a-z0-9_-]*|(local|cg-map-id):[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$",
+              "reference": "roads.geojson",
+              "referenceKinds": {
+                "none": [
+                  "street"
+                ]
+              }
+            },
+            "addr:housenumber": {
+              "maxLength": 128,
+              "ignoredCharactersPattern": "[\\s./_-]",
+              "forbiddenValues": [
+                "",
+                "bb",
+                "бб",
+                "bezbroja",
+                "безброја",
+                "na",
+                "?"
+              ]
+            },
+            "phone": {
+              "maxLength": 64,
+              "allowedForKinds": [
+                "lake"
+              ]
+            },
+            "website": {
+              "maxLength": 512,
+              "allowedForKinds": [
+                "lake"
+              ]
+            },
+            "email": {
+              "maxLength": 128,
+              "allowedForKinds": [
+                "lake"
+              ]
+            },
+            "opening_hours": {
+              "maxLength": 256,
+              "allowedForKinds": [
+                "lake"
+              ]
+            },
+            "wheelchair": {
+              "enum": [
+                "yes",
+                "limited",
+                "no",
+                "designated"
+              ],
+              "allowedForKinds": [
+                "lake"
+              ]
+            },
+            "level": {
+              "maxLength": 16,
+              "allowedForKinds": [
+                "lake"
+              ]
+            },
+            "cuisine": {
+              "allowedForKinds": [
+                "lake"
+              ]
+            },
+            "wikidata": {
+              "maxLength": 64,
+              "allowedForKinds": [
+                "lake",
+                "river",
+                "reservoir",
+                "pond",
+                "basin",
+                "water",
+                "stream",
+                "canal",
+                "ditch",
+                "drain"
+              ]
+            },
+            "wikipedia": {
+              "maxLength": 128,
+              "allowedForKinds": [
+                "lake",
+                "river",
+                "reservoir",
+                "pond",
+                "basin",
+                "water",
+                "stream",
+                "canal",
+                "ditch",
+                "drain"
+              ]
+            },
+            "visibilityOverride": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 5
+            },
+            "intermittent": {
+              "enum": [
+                "yes",
+                "no"
+              ]
+            },
+            "tunnel": {
+              "enum": [
+                "yes",
+                "no",
+                "culvert",
+                "flooded"
+              ]
+            },
+            "osmTag": {
+              "maxLength": 64,
+              "addOnly": true
+            }
+          }
+        },
+        "green-areas.geojson": {
+          "operations": [
+            "add",
+            "modify",
+            "delete"
+          ],
+          "geometries": [
+            "Polygon",
+            "MultiPolygon"
+          ],
+          "editableKinds": [
+            "park",
+            "garden",
+            "woods",
+            "meadow",
+            "grass",
+            "scrub",
+            "sports",
+            "cemetery",
+            "playground",
+            "shade",
+            "protected-area"
+          ],
+          "properties": {
+            "kind": {
+              "required": true,
+              "enum": [
+                "park",
+                "garden",
+                "woods",
+                "meadow",
+                "grass",
+                "scrub",
+                "sports",
+                "cemetery",
+                "playground",
+                "shade",
+                "protected-area"
+              ]
+            },
+            "name": {
+              "maxLength": 120,
+              "requiredForKinds": [
+                "protected-area"
+              ]
+            },
+            "name:en": {
+              "maxLength": 120
+            },
+            "name:sr-Latn": {
+              "maxLength": 120
+            },
+            "destination": {
+              "type": "boolean",
+              "allowedForKinds": [
+                "park",
+                "garden",
+                "woods",
+                "meadow",
+                "grass",
+                "scrub",
+                "sports",
+                "cemetery",
+                "playground"
+              ]
+            },
+            "greenAreaEntityId": {
+              "pattern": "^(?![\\s\\S]*[\\r\\n])(?:(node|way|relation)/[1-9][0-9]*|ne:[A-Za-z0-9_-]+|epodgorica:[A-Za-z0-9_-]+|derived:[a-z][a-z0-9_-]*|(local|cg-map-id):[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$",
+              "reference": "green-areas.geojson",
+              "requiredForKinds": [
+                "shade"
+              ],
+              "allowedForKinds": [
+                "shade"
+              ],
+              "referenceKinds": {
+                "area": [
+                  "park",
+                  "garden",
+                  "woods",
+                  "meadow",
+                  "grass",
+                  "scrub",
+                  "sports",
+                  "cemetery",
+                  "playground",
+                  "protected-area"
+                ]
+              }
+            },
+            "labelLine": {
+              "type": "positions",
+              "allowedForKinds": [
+                "park",
+                "garden",
+                "woods",
+                "meadow",
+                "grass",
+                "scrub",
+                "sports",
+                "cemetery",
+                "playground"
+              ]
+            },
+            "osmTag": {
+              "maxLength": 64,
+              "addOnly": true,
+              "requiredForKinds": [
+                "protected-area"
+              ]
+            },
+            "amenity": {
+              "maxLength": 64,
+              "allowedForKinds": [
+                "park",
+                "garden",
+                "woods",
+                "meadow",
+                "grass",
+                "scrub",
+                "sports",
+                "cemetery",
+                "playground",
+                "protected-area"
+              ]
+            },
+            "shop": {
+              "maxLength": 64,
+              "allowedForKinds": [
+                "park",
+                "garden",
+                "woods",
+                "meadow",
+                "grass",
+                "scrub",
+                "sports",
+                "cemetery",
+                "playground",
+                "protected-area"
+              ]
+            },
+            "tourism": {
+              "maxLength": 64,
+              "allowedForKinds": [
+                "park",
+                "garden",
+                "woods",
+                "meadow",
+                "grass",
+                "scrub",
+                "sports",
+                "cemetery",
+                "playground",
+                "protected-area"
+              ]
+            },
+            "historic": {
+              "maxLength": 64,
+              "allowedForKinds": [
+                "park",
+                "garden",
+                "woods",
+                "meadow",
+                "grass",
+                "scrub",
+                "sports",
+                "cemetery",
+                "playground",
+                "protected-area"
+              ]
+            },
+            "craft": {
+              "maxLength": 64,
+              "allowedForKinds": [
+                "park",
+                "garden",
+                "woods",
+                "meadow",
+                "grass",
+                "scrub",
+                "sports",
+                "cemetery",
+                "playground",
+                "protected-area"
+              ]
+            },
+            "office": {
+              "maxLength": 64,
+              "allowedForKinds": [
+                "park",
+                "garden",
+                "woods",
+                "meadow",
+                "grass",
+                "scrub",
+                "sports",
+                "cemetery",
+                "playground",
+                "protected-area"
+              ]
+            },
+            "healthcare": {
+              "maxLength": 64,
+              "allowedForKinds": [
+                "park",
+                "garden",
+                "woods",
+                "meadow",
+                "grass",
+                "scrub",
+                "sports",
+                "cemetery",
+                "playground",
+                "protected-area"
+              ]
+            },
+            "man_made": {
+              "maxLength": 64,
+              "allowedForKinds": [
+                "park",
+                "garden",
+                "woods",
+                "meadow",
+                "grass",
+                "scrub",
+                "sports",
+                "cemetery",
+                "playground",
+                "protected-area"
+              ]
+            },
+            "leisure": {
+              "maxLength": 64,
+              "allowedForKinds": [
+                "park",
+                "garden",
+                "woods",
+                "meadow",
+                "grass",
+                "scrub",
+                "sports",
+                "cemetery",
+                "playground",
+                "protected-area"
+              ]
+            },
+            "iconPoint": {
+              "type": "position",
+              "allowedForKinds": [
+                "park",
+                "garden",
+                "woods",
+                "meadow",
+                "grass",
+                "scrub",
+                "sports",
+                "cemetery",
+                "playground",
+                "protected-area"
+              ]
+            },
+            "phone": {
+              "maxLength": 64,
+              "allowedForKinds": [
+                "park",
+                "garden",
+                "woods",
+                "meadow",
+                "grass",
+                "scrub",
+                "sports",
+                "cemetery",
+                "playground",
+                "protected-area"
+              ]
+            },
+            "website": {
+              "maxLength": 512,
+              "allowedForKinds": [
+                "park",
+                "garden",
+                "woods",
+                "meadow",
+                "grass",
+                "scrub",
+                "sports",
+                "cemetery",
+                "playground",
+                "protected-area"
+              ]
+            },
+            "email": {
+              "maxLength": 128,
+              "allowedForKinds": [
+                "park",
+                "garden",
+                "woods",
+                "meadow",
+                "grass",
+                "scrub",
+                "sports",
+                "cemetery",
+                "playground",
+                "protected-area"
+              ]
+            },
+            "opening_hours": {
+              "maxLength": 256,
+              "allowedForKinds": [
+                "park",
+                "garden",
+                "woods",
+                "meadow",
+                "grass",
+                "scrub",
+                "sports",
+                "cemetery",
+                "playground",
+                "protected-area"
+              ]
+            },
+            "level": {
+              "maxLength": 16,
+              "allowedForKinds": [
+                "park",
+                "garden",
+                "woods",
+                "meadow",
+                "grass",
+                "scrub",
+                "sports",
+                "cemetery",
+                "playground",
+                "protected-area"
+              ]
+            },
+            "cuisine": {
+              "allowedForKinds": [
+                "park",
+                "garden",
+                "woods",
+                "meadow",
+                "grass",
+                "scrub",
+                "sports",
+                "cemetery",
+                "playground",
+                "protected-area"
+              ]
+            },
+            "wikidata": {
+              "maxLength": 64,
+              "allowedForKinds": [
+                "park",
+                "garden",
+                "woods",
+                "meadow",
+                "grass",
+                "scrub",
+                "sports",
+                "cemetery",
+                "playground",
+                "protected-area"
+              ]
+            },
+            "wikipedia": {
+              "maxLength": 128,
+              "allowedForKinds": [
+                "park",
+                "garden",
+                "woods",
+                "meadow",
+                "grass",
+                "scrub",
+                "sports",
+                "cemetery",
+                "playground",
+                "protected-area"
+              ]
+            },
+            "wheelchair": {
+              "enum": [
+                "yes",
+                "limited",
+                "no",
+                "designated"
+              ],
+              "allowedForKinds": [
+                "park",
+                "garden",
+                "woods",
+                "meadow",
+                "grass",
+                "scrub",
+                "sports",
+                "cemetery",
+                "playground",
+                "protected-area"
+              ]
+            }
+          },
+          "geometriesForKinds": {
+            "shade": {
+              "area": [
+                "MultiPolygon"
+              ]
+            }
+          }
+        },
+        "settlements.geojson": {
+          "operations": [
+            "add",
+            "modify",
+            "delete"
+          ],
+          "geometries": [
+            "Point",
+            "Polygon",
+            "MultiPolygon"
+          ],
+          "properties": {
+            "kind": {
+              "requiredOnAdd": true,
+              "enum": [
+                "settlement",
+                "settlement-area"
+              ]
+            },
+            "name": {
+              "maxLength": 120,
+              "requiredForKinds": [
+                "settlement"
+              ],
+              "allowedForKinds": [
+                "settlement"
+              ]
+            },
+            "name:en": {
+              "maxLength": 120,
+              "allowedForKinds": [
+                "settlement"
+              ]
+            },
+            "place": {
+              "enum": [
+                "city",
+                "town",
+                "village",
+                "hamlet",
+                "suburb",
+                "quarter",
+                "neighbourhood"
+              ],
+              "requiredForKinds": [
+                "settlement"
+              ],
+              "allowedForKinds": [
+                "settlement"
+              ]
+            },
+            "settlementEntityId": {
+              "pattern": "^(?![\\s\\S]*[\\r\\n])(?:(node|way|relation)/[1-9][0-9]*|ne:[A-Za-z0-9_-]+|epodgorica:[A-Za-z0-9_-]+|derived:[a-z][a-z0-9_-]*|(local|cg-map-id):[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$",
+              "reference": "settlements.geojson",
+              "requiredForKinds": [
+                "settlement-area"
+              ],
+              "allowedForKinds": [
+                "settlement-area"
+              ],
+              "referenceKinds": {
+                "point": [
+                  "settlement"
+                ]
+              }
+            },
+            "population": {
+              "type": "integer",
+              "minimum": 0,
+              "allowedForKinds": [
+                "settlement"
+              ]
+            },
+            "source": {
+              "maxLength": 64,
+              "allowedForKinds": [
+                "settlement"
+              ]
+            },
+            "wikidata": {
+              "allowedForKinds": [
+                "settlement"
+              ]
+            },
+            "capital": {
+              "allowedForKinds": [
+                "settlement"
+              ]
+            },
+            "admin_level": {
+              "type": "integer",
+              "allowedForKinds": [
+                "settlement"
+              ]
+            }
+          },
+          "geometriesForKinds": {
+            "settlement": {
+              "point": [
+                "Point"
+              ],
+              "area": [
+                "Polygon",
+                "MultiPolygon"
+              ]
+            },
+            "settlement-area": {
+              "area": [
+                "Polygon",
+                "MultiPolygon"
+              ]
+            }
+          }
+        },
+        "buildings.geojson": {
+          "operations": [
+            "add",
+            "modify",
+            "delete"
+          ],
+          "geometries": [
+            "Polygon",
+            "Point"
+          ],
+          "properties": {
+            "kind": {
+              "required": true,
+              "enum": [
+                "building",
+                "entrance",
+                "address"
+              ]
+            },
+            "amenity": {
+              "maxLength": 64,
+              "allowedForKinds": [
+                "building"
+              ]
+            },
+            "shop": {
+              "maxLength": 64,
+              "allowedForKinds": [
+                "building"
+              ]
+            },
+            "tourism": {
+              "maxLength": 64,
+              "allowedForKinds": [
+                "building"
+              ]
+            },
+            "historic": {
+              "maxLength": 64,
+              "allowedForKinds": [
+                "building"
+              ]
+            },
+            "craft": {
+              "maxLength": 64,
+              "allowedForKinds": [
+                "building"
+              ]
+            },
+            "office": {
+              "maxLength": 64,
+              "allowedForKinds": [
+                "building"
+              ]
+            },
+            "healthcare": {
+              "maxLength": 64,
+              "allowedForKinds": [
+                "building"
+              ]
+            },
+            "man_made": {
+              "maxLength": 64,
+              "allowedForKinds": [
+                "building"
+              ]
+            },
+            "leisure": {
+              "maxLength": 64,
+              "allowedForKinds": [
+                "building"
+              ]
+            },
+            "building": {
+              "requiredForKinds": [
+                "building"
+              ],
+              "allowedForKinds": [
+                "building"
+              ],
+              "enum": [
+                "yes",
+                "apartments",
+                "barn",
+                "bunker",
+                "carport",
+                "cathedral",
+                "chapel",
+                "church",
+                "civic",
+                "clinic",
+                "clock_tower",
+                "college",
+                "commercial",
+                "construction",
+                "detached",
+                "dormitory",
+                "fire_station",
+                "garage",
+                "garages",
+                "government",
+                "grandstand",
+                "greenhouse",
+                "guardhouse",
+                "hangar",
+                "hospital",
+                "hotel",
+                "house",
+                "hut",
+                "industrial",
+                "kindergarten",
+                "kiosk",
+                "manufacture",
+                "monastery",
+                "mosque",
+                "office",
+                "parking",
+                "public",
+                "residential",
+                "retail",
+                "roof",
+                "ruins",
+                "school",
+                "semidetached_house",
+                "service",
+                "shed",
+                "sport",
+                "sports_hall",
+                "stable",
+                "stadium",
+                "supermarket",
+                "synagogue",
+                "temple",
+                "terrace",
+                "toilets",
+                "train_station",
+                "transformer_tower",
+                "transportation",
+                "university",
+                "warehouse"
+              ]
+            },
+            "building:levels": {
+              "maxLength": 32,
+              "allowedForKinds": [
+                "building",
+                "entrance"
+              ]
+            },
+            "building:material": {
+              "allowedForKinds": [
+                "building",
+                "entrance"
+              ],
+              "enum": [
+                "brick",
+                "cement_block",
+                "concrete",
+                "glass",
+                "limestone",
+                "metal",
+                "metal_plates",
+                "mud",
+                "plaster",
+                "plastic",
+                "reinforced_concrete",
+                "sandstone",
+                "steel",
+                "stone",
+                "timber_framing",
+                "wood"
+              ]
+            },
+            "start_date": {
+              "maxLength": 32,
+              "allowedForKinds": [
+                "building",
+                "entrance"
+              ]
+            },
+            "roof:levels": {
+              "maxLength": 32,
+              "allowedForKinds": [
+                "building",
+                "entrance"
+              ]
+            },
+            "name": {
+              "maxLength": 120,
+              "allowedForKinds": [
+                "building",
+                "entrance"
+              ]
+            },
+            "addr:housenumber": {
+              "maxLength": 128,
+              "ignoredCharactersPattern": "[\\s./_-]",
+              "forbiddenValues": [
+                "",
+                "bb",
+                "бб",
+                "bezbroja",
+                "безброја",
+                "na",
+                "?"
+              ],
+              "requiredForKinds": [
+                "address"
+              ],
+              "allowedForKinds": [
+                "building",
+                "entrance",
+                "address"
+              ]
+            },
+            "addr:city": {
+              "maxLength": 120,
+              "allowedForKinds": [
+                "building",
+                "entrance",
+                "address"
+              ]
+            },
+            "addr:postcode": {
+              "maxLength": 32,
+              "allowedForKinds": [
+                "building",
+                "entrance",
+                "address"
+              ]
+            },
+            "addr:flats": {
+              "maxLength": 128,
+              "allowedForKinds": [
+                "building",
+                "entrance",
+                "address"
+              ]
+            },
+            "addr:floor": {
+              "maxLength": 128,
+              "allowedForKinds": [
+                "building",
+                "entrance",
+                "address"
+              ]
+            },
+            "nohousenumber": {
+              "enum": [
+                "yes"
+              ],
+              "allowedForKinds": [
+                "building",
+                "entrance"
+              ]
+            },
+            "addr:streetEntityId": {
+              "pattern": "^(?![\\s\\S]*[\\r\\n])(?:(node|way|relation)/[1-9][0-9]*|ne:[A-Za-z0-9_-]+|epodgorica:[A-Za-z0-9_-]+|derived:[a-z][a-z0-9_-]*|(local|cg-map-id):[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$",
+              "reference": "roads.geojson",
+              "referenceKinds": {
+                "none": [
+                  "street"
+                ]
+              },
+              "allowedForKinds": [
+                "building",
+                "entrance",
+                "address"
+              ]
+            },
+            "labelPoint": {
+              "type": "position",
+              "allowedForKinds": [
+                "building",
+                "entrance"
+              ]
+            },
+            "labelBearing": {
+              "type": "number",
+              "minimum": 0,
+              "exclusiveMaximum": 360,
+              "allowedForKinds": [
+                "building",
+                "entrance"
+              ]
+            },
+            "iconPoint": {
+              "type": "position",
+              "allowedForKinds": [
+                "building"
+              ]
+            },
+            "name:en": {
+              "maxLength": 120,
+              "allowedForKinds": [
+                "building",
+                "entrance"
+              ]
+            },
+            "name:sr-Latn": {
+              "maxLength": 120,
+              "allowedForKinds": [
+                "building",
+                "entrance"
+              ]
+            },
+            "phone": {
+              "maxLength": 64,
+              "allowedForKinds": [
+                "building"
+              ]
+            },
+            "website": {
+              "maxLength": 512,
+              "allowedForKinds": [
+                "building"
+              ]
+            },
+            "email": {
+              "maxLength": 128,
+              "allowedForKinds": [
+                "building"
+              ]
+            },
+            "opening_hours": {
+              "maxLength": 256,
+              "allowedForKinds": [
+                "building"
+              ]
+            },
+            "wheelchair": {
+              "enum": [
+                "yes",
+                "limited",
+                "no",
+                "designated"
+              ],
+              "allowedForKinds": [
+                "building",
+                "entrance"
+              ]
+            },
+            "cuisine": {
+              "allowedForKinds": [
+                "building"
+              ]
+            },
+            "wikidata": {
+              "maxLength": 64,
+              "allowedForKinds": [
+                "building"
+              ]
+            },
+            "wikipedia": {
+              "maxLength": 128,
+              "allowedForKinds": [
+                "building"
+              ]
+            },
+            "visibilityOverride": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 5,
+              "allowedForKinds": [
+                "building",
+                "entrance"
+              ]
+            },
+            "level": {
+              "maxLength": 16,
+              "allowedForKinds": [
+                "building",
+                "entrance"
+              ]
+            },
+            "entrance": {
+              "enum": [
+                "main",
+                "service",
+                "garage",
+                "emergency",
+                "staircase",
+                "home",
+                "yes"
+              ],
+              "requiredForKinds": [
+                "entrance"
+              ],
+              "allowedForKinds": [
+                "entrance"
+              ]
+            },
+            "ref": {
+              "maxLength": 128,
+              "allowedForKinds": [
+                "building",
+                "entrance"
+              ]
+            },
+            "buildingEntityId": {
+              "pattern": "^(?![\\s\\S]*[\\r\\n])(?:(node|way|relation)/[1-9][0-9]*|ne:[A-Za-z0-9_-]+|epodgorica:[A-Za-z0-9_-]+|derived:[a-z][a-z0-9_-]*|(local|cg-map-id):[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$",
+              "reference": "buildings.geojson",
+              "requiredForKinds": [
+                "entrance"
+              ],
+              "allowedForKinds": [
+                "entrance",
+                "address"
+              ],
+              "referenceKinds": {
+                "area": [
+                  "building"
+                ]
+              }
+            },
+            "door": {
+              "enum": [
+                "yes",
+                "no",
+                "hinged",
+                "sliding",
+                "automatic",
+                "revolving",
+                "folding",
+                "overhead",
+                "swinging"
+              ],
+              "allowedForKinds": [
+                "building",
+                "entrance"
+              ]
+            },
+            "opens_onto": {
+              "enum": [
+                "street",
+                "courtyard",
+                "passage",
+                "parking"
+              ],
+              "allowedForKinds": [
+                "building",
+                "entrance"
+              ]
+            }
+          },
+          "geometriesForKinds": {
+            "building": {
+              "area": [
+                "Polygon"
+              ]
+            },
+            "entrance": {
+              "point": [
+                "Point"
+              ]
+            },
+            "address": {
+              "point": [
+                "Point"
+              ]
+            }
+          }
+        },
+        "roads.geojson": {
+          "operations": [
+            "add",
+            "modify",
+            "delete"
+          ],
+          "geometries": [
+            "LineString",
+            "Point",
+            "None"
+          ],
+          "properties": {
+            "name": {
+              "maxLength": 120,
+              "requiredForKinds": [
+                "street"
+              ],
+              "allowedForKinds": [
+                "street"
+              ]
+            },
+            "name:en": {
+              "maxLength": 120,
+              "allowedForKinds": [
+                "street"
+              ]
+            },
+            "kind": {
+              "required": true,
+              "enum": [
+                "motorway",
+                "motorway_link",
+                "trunk",
+                "trunk_link",
+                "primary",
+                "primary_link",
+                "secondary",
+                "secondary_link",
+                "tertiary",
+                "unclassified",
+                "residential",
+                "living_street",
+                "service",
+                "pedestrian",
+                "footway",
+                "path",
+                "track",
+                "cycleway",
+                "steps",
+                "street",
+                "junction",
+                "restriction"
+              ]
+            },
+            "bridge": {
+              "enum": [
+                "yes",
+                "no",
+                "viaduct",
+                "boardwalk",
+                "cantilever",
+                "covered",
+                "movable",
+                "aqueduct"
+              ]
+            },
+            "tunnel": {
+              "enum": [
+                "yes",
+                "no",
+                "building_passage",
+                "avalanche_protector",
+                "passage",
+                "culvert",
+                "covered"
+              ]
+            },
+            "layer": {
+              "enum": [
+                "-5",
+                "-4",
+                "-3",
+                "-2",
+                "-1",
+                "0",
+                "1",
+                "2",
+                "3",
+                "4",
+                "5"
+              ]
+            },
+            "oneway": {
+              "enum": [
+                "yes",
+                "no",
+                "-1",
+                "alternating",
+                "reversible"
+              ]
+            },
+            "access": {
+              "enum": [
+                "yes",
+                "no",
+                "designated",
+                "permissive",
+                "destination",
+                "private",
+                "customers",
+                "delivery",
+                "permit",
+                "agricultural",
+                "forestry",
+                "use_sidepath",
+                "dismount",
+                "discouraged"
+              ]
+            },
+            "motor_vehicle": {
+              "enum": [
+                "yes",
+                "no",
+                "designated",
+                "permissive",
+                "destination",
+                "private",
+                "customers",
+                "delivery",
+                "permit",
+                "agricultural",
+                "forestry",
+                "use_sidepath",
+                "dismount",
+                "discouraged"
+              ]
+            },
+            "foot": {
+              "enum": [
+                "yes",
+                "no",
+                "designated",
+                "permissive",
+                "destination",
+                "private",
+                "customers",
+                "delivery",
+                "permit",
+                "agricultural",
+                "forestry",
+                "use_sidepath",
+                "dismount",
+                "discouraged"
+              ]
+            },
+            "bicycle": {
+              "enum": [
+                "yes",
+                "no",
+                "designated",
+                "permissive",
+                "destination",
+                "private",
+                "customers",
+                "delivery",
+                "permit",
+                "agricultural",
+                "forestry",
+                "use_sidepath",
+                "dismount",
+                "discouraged"
+              ]
+            },
+            "maxspeed": {
+              "enum": [
+                "5",
+                "8",
+                "10",
+                "15",
+                "20",
+                "30",
+                "40",
+                "50",
+                "60",
+                "70",
+                "80",
+                "90",
+                "100",
+                "110",
+                "120",
+                "130",
+                "walk",
+                "none",
+                "RS:urban"
+              ]
+            },
+            "surface": {
+              "enum": [
+                "asphalt",
+                "paved",
+                "concrete",
+                "concrete:plates",
+                "concrete:lanes",
+                "paving_stones",
+                "sett",
+                "cobblestone",
+                "unhewn_cobblestone",
+                "brick",
+                "metal",
+                "wood",
+                "rubber",
+                "unpaved",
+                "compacted",
+                "fine_gravel",
+                "gravel",
+                "pebblestone",
+                "ground",
+                "dirt",
+                "earth",
+                "grass",
+                "grass_paver",
+                "sand",
+                "mud",
+                "rock"
+              ]
+            },
+            "lit": {
+              "enum": [
+                "yes",
+                "no",
+                "24/7",
+                "automatic",
+                "limited"
+              ]
+            },
+            "sac_scale": {
+              "enum": [
+                "hiking",
+                "mountain_hiking",
+                "demanding_mountain_hiking",
+                "alpine_hiking",
+                "demanding_alpine_hiking",
+                "difficult_alpine_hiking"
+              ]
+            },
+            "smoothness": {
+              "enum": [
+                "excellent",
+                "good",
+                "intermediate",
+                "bad",
+                "very_bad",
+                "horrible",
+                "very_horrible",
+                "impassable"
+              ]
+            },
+            "parking:left": {
+              "enum": [
+                "no",
+                "yes",
+                "lane",
+                "street_side",
+                "on_kerb",
+                "half_on_kerb",
+                "shoulder",
+                "separate"
+              ]
+            },
+            "parking:right": {
+              "enum": [
+                "no",
+                "yes",
+                "lane",
+                "street_side",
+                "on_kerb",
+                "half_on_kerb",
+                "shoulder",
+                "separate"
+              ]
+            },
+            "parking:both": {
+              "enum": [
+                "no",
+                "yes",
+                "lane",
+                "street_side",
+                "on_kerb",
+                "half_on_kerb",
+                "shoulder",
+                "separate"
+              ]
+            },
+            "junction": {
+              "enum": [
+                "roundabout",
+                "circular",
+                "jughandle",
+                "intersection"
+              ]
+            },
+            "junctionKind": {
+              "enum": [
+                "crossing",
+                "give_way",
+                "mini_roundabout",
+                "stop",
+                "traffic_signals",
+                "turning_circle"
+              ],
+              "allowedForKinds": [
+                "junction"
+              ]
+            },
+            "ref": {
+              "maxLength": 120
+            },
+            "pathClass": {
+              "enum": [
+                "park",
+                "city",
+                "trail"
+              ]
+            },
+            "streetEntityId": {
+              "pattern": "^(?![\\s\\S]*[\\r\\n])(?:(node|way|relation)/[1-9][0-9]*|ne:[A-Za-z0-9_-]+|epodgorica:[A-Za-z0-9_-]+|derived:[a-z][a-z0-9_-]*|(local|cg-map-id):[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$",
+              "reference": "roads.geojson",
+              "referenceKinds": {
+                "none": [
+                  "street"
+                ]
+              },
+              "allowedForKinds": [
+                "motorway",
+                "motorway_link",
+                "trunk",
+                "trunk_link",
+                "primary",
+                "primary_link",
+                "secondary",
+                "secondary_link",
+                "tertiary",
+                "unclassified",
+                "residential",
+                "living_street",
+                "service",
+                "pedestrian",
+                "footway",
+                "path",
+                "track",
+                "cycleway",
+                "steps"
+              ]
+            },
+            "settlementEntityId": {
+              "pattern": "^(?!\\s*[\\r\\n])(?:(node|way|relation)/[1-9][0-9]*|ne:[A-Za-z0-9_-]+|epodgorica:[A-Za-z0-9_-]+|derived:[a-z][a-z0-9_-]*|(local|cg-map-id):[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$",
+              "reference": "settlements.geojson",
+              "referenceKinds": {
+                "point": [
+                  "settlement"
+                ],
+                "area": [
+                  "settlement"
+                ]
+              },
+              "allowedForKinds": [
+                "street"
+              ]
+            },
+            "level": {
+              "type": "integer",
+              "minimum": -5,
+              "maximum": 5,
+              "allowedForKinds": [
+                "junction"
+              ]
+            },
+            "crossing": {
+              "enum": [
+                "uncontrolled",
+                "informal",
+                "traffic_signals",
+                "zebra",
+                "marked",
+                "unmarked",
+                "island",
+                "no"
+              ],
+              "allowedForKinds": [
+                "junction"
+              ]
+            },
+            "traffic_signals": {
+              "allowedForKinds": [
+                "junction"
+              ],
+              "enum": [
+                "signal",
+                "traffic_lights",
+                "pedestrian_crossing",
+                "ramp_meter",
+                "emergency",
+                "blinker",
+                "blink_mode",
+                "level_crossing"
+              ]
+            },
+            "restriction": {
+              "requiredForKinds": [
+                "restriction"
+              ],
+              "allowedForKinds": [
+                "restriction"
+              ],
+              "enum": [
+                "no_left_turn",
+                "no_right_turn",
+                "no_u_turn",
+                "no_straight_on",
+                "only_left_turn",
+                "only_right_turn",
+                "only_u_turn",
+                "only_straight_on",
+                "no_entry",
+                "no_exit"
+              ]
+            },
+            "from": {
+              "pattern": "^(?![\\s\\S]*[\\r\\n])(?:(node|way|relation)/[1-9][0-9]*|ne:[A-Za-z0-9_-]+|epodgorica:[A-Za-z0-9_-]+|derived:[a-z][a-z0-9_-]*|(local|cg-map-id):[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$",
+              "reference": "roads.geojson",
+              "requiredForKinds": [
+                "restriction"
+              ],
+              "allowedForKinds": [
+                "restriction"
+              ],
+              "referenceKinds": {
+                "line": [
+                  "motorway",
+                  "motorway_link",
+                  "trunk",
+                  "trunk_link",
+                  "primary",
+                  "primary_link",
+                  "secondary",
+                  "secondary_link",
+                  "tertiary",
+                  "unclassified",
+                  "residential",
+                  "living_street",
+                  "service",
+                  "pedestrian",
+                  "footway",
+                  "path",
+                  "track",
+                  "cycleway",
+                  "steps"
+                ]
+              }
+            },
+            "to": {
+              "pattern": "^(?![\\s\\S]*[\\r\\n])(?:(node|way|relation)/[1-9][0-9]*|ne:[A-Za-z0-9_-]+|epodgorica:[A-Za-z0-9_-]+|derived:[a-z][a-z0-9_-]*|(local|cg-map-id):[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$",
+              "reference": "roads.geojson",
+              "requiredForKinds": [
+                "restriction"
+              ],
+              "allowedForKinds": [
+                "restriction"
+              ],
+              "referenceKinds": {
+                "line": [
+                  "motorway",
+                  "motorway_link",
+                  "trunk",
+                  "trunk_link",
+                  "primary",
+                  "primary_link",
+                  "secondary",
+                  "secondary_link",
+                  "tertiary",
+                  "unclassified",
+                  "residential",
+                  "living_street",
+                  "service",
+                  "pedestrian",
+                  "footway",
+                  "path",
+                  "track",
+                  "cycleway",
+                  "steps"
+                ]
+              }
+            },
+            "viaNodes": {
+              "type": "identifiers",
+              "pattern": "^(?![\\s\\S]*[\\r\\n])(?:(node|way|relation)/[1-9][0-9]*|ne:[A-Za-z0-9_-]+|epodgorica:[A-Za-z0-9_-]+|derived:[a-z][a-z0-9_-]*|(local|cg-map-id):[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$",
+              "allowedForKinds": [
+                "restriction"
+              ]
+            },
+            "viaWays": {
+              "type": "identifiers",
+              "pattern": "^(?![\\s\\S]*[\\r\\n])(?:(node|way|relation)/[1-9][0-9]*|ne:[A-Za-z0-9_-]+|epodgorica:[A-Za-z0-9_-]+|derived:[a-z][a-z0-9_-]*|(local|cg-map-id):[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$",
+              "reference": "roads.geojson",
+              "allowedForKinds": [
+                "restriction"
+              ],
+              "referenceKinds": {
+                "line": [
+                  "motorway",
+                  "motorway_link",
+                  "trunk",
+                  "trunk_link",
+                  "primary",
+                  "primary_link",
+                  "secondary",
+                  "secondary_link",
+                  "tertiary",
+                  "unclassified",
+                  "residential",
+                  "living_street",
+                  "service",
+                  "pedestrian",
+                  "footway",
+                  "path",
+                  "track",
+                  "cycleway",
+                  "steps"
+                ]
+              }
+            },
+            "startNode": {
+              "pattern": "^(?![\\s\\S]*[\\r\\n])(?:(node|way|relation)/[1-9][0-9]*|ne:[A-Za-z0-9_-]+|epodgorica:[A-Za-z0-9_-]+|derived:[a-z][a-z0-9_-]*|(local|cg-map-id):[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$"
+            },
+            "endNode": {
+              "pattern": "^(?![\\s\\S]*[\\r\\n])(?:(node|way|relation)/[1-9][0-9]*|ne:[A-Za-z0-9_-]+|epodgorica:[A-Za-z0-9_-]+|derived:[a-z][a-z0-9_-]*|(local|cg-map-id):[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$"
+            },
+            "entrance": {
+              "maxLength": 64,
+              "allowedForKinds": [
+                "junction"
+              ]
+            },
+            "parking:lane:left": {
+              "enum": [
+                "parallel",
+                "diagonal",
+                "perpendicular",
+                "marked",
+                "no",
+                "no_parking",
+                "no_stopping",
+                "fire_lane",
+                "separate"
+              ]
+            },
+            "parking:lane:right": {
+              "enum": [
+                "parallel",
+                "diagonal",
+                "perpendicular",
+                "marked",
+                "no",
+                "no_parking",
+                "no_stopping",
+                "fire_lane",
+                "separate"
+              ]
+            },
+            "parking:lane:both": {
+              "enum": [
+                "parallel",
+                "diagonal",
+                "perpendicular",
+                "marked",
+                "no",
+                "no_parking",
+                "no_stopping",
+                "fire_lane",
+                "separate"
+              ]
+            }
+          },
+          "geometriesForKinds": {
+            "motorway": {
+              "line": [
+                "LineString"
+              ]
+            },
+            "motorway_link": {
+              "line": [
+                "LineString"
+              ]
+            },
+            "trunk": {
+              "line": [
+                "LineString"
+              ]
+            },
+            "trunk_link": {
+              "line": [
+                "LineString"
+              ]
+            },
+            "primary": {
+              "line": [
+                "LineString"
+              ]
+            },
+            "primary_link": {
+              "line": [
+                "LineString"
+              ]
+            },
+            "secondary": {
+              "line": [
+                "LineString"
+              ]
+            },
+            "secondary_link": {
+              "line": [
+                "LineString"
+              ]
+            },
+            "tertiary": {
+              "line": [
+                "LineString"
+              ]
+            },
+            "unclassified": {
+              "line": [
+                "LineString"
+              ]
+            },
+            "residential": {
+              "line": [
+                "LineString"
+              ]
+            },
+            "living_street": {
+              "line": [
+                "LineString"
+              ]
+            },
+            "service": {
+              "line": [
+                "LineString"
+              ]
+            },
+            "pedestrian": {
+              "line": [
+                "LineString"
+              ]
+            },
+            "footway": {
+              "line": [
+                "LineString"
+              ]
+            },
+            "path": {
+              "line": [
+                "LineString"
+              ]
+            },
+            "track": {
+              "line": [
+                "LineString"
+              ]
+            },
+            "cycleway": {
+              "line": [
+                "LineString"
+              ]
+            },
+            "steps": {
+              "line": [
+                "LineString"
+              ]
+            },
+            "street": {
+              "none": [
+                "None"
+              ]
+            },
+            "junction": {
+              "point": [
+                "Point"
+              ]
+            },
+            "restriction": {
+              "none": [
+                "None"
+              ]
+            }
+          }
+        },
+        "relief.geojson": {
+          "operations": [
+            "add",
+            "modify",
+            "delete"
+          ],
+          "geometries": [
+            "LineString",
+            "Point"
+          ],
+          "editableKinds": [
+            "contour",
+            "summit"
+          ],
+          "properties": {
+            "kind": {
+              "required": true,
+              "enum": [
+                "contour",
+                "summit"
+              ]
+            },
+            "amenity": {
+              "maxLength": 64,
+              "allowedForKinds": [
+                "summit"
+              ]
+            },
+            "shop": {
+              "maxLength": 64,
+              "allowedForKinds": [
+                "summit"
+              ]
+            },
+            "tourism": {
+              "maxLength": 64,
+              "allowedForKinds": [
+                "summit"
+              ]
+            },
+            "historic": {
+              "maxLength": 64,
+              "allowedForKinds": [
+                "summit"
+              ]
+            },
+            "craft": {
+              "maxLength": 64,
+              "allowedForKinds": [
+                "summit"
+              ]
+            },
+            "office": {
+              "maxLength": 64,
+              "allowedForKinds": [
+                "summit"
+              ]
+            },
+            "healthcare": {
+              "maxLength": 64,
+              "allowedForKinds": [
+                "summit"
+              ]
+            },
+            "man_made": {
+              "maxLength": 64,
+              "allowedForKinds": [
+                "summit"
+              ]
+            },
+            "leisure": {
+              "maxLength": 64,
+              "allowedForKinds": [
+                "summit"
+              ]
+            },
+            "elevation": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2600,
+              "multipleOf": 20,
+              "requiredForKinds": [
+                "contour"
+              ],
+              "allowedForKinds": [
+                "contour"
+              ]
+            },
+            "ele": {
+              "type": "number",
+              "minimum": -10,
+              "maximum": 2600,
+              "allowedForKinds": [
+                "summit"
+              ]
+            },
+            "name": {
+              "maxLength": 120
+            },
+            "name:en": {
+              "maxLength": 120
+            },
+            "name:sr-Latn": {
+              "maxLength": 120
+            },
+            "iconPoint": {
+              "type": "position",
+              "allowedForKinds": [
+                "summit"
+              ]
+            },
+            "addr:streetEntityId": {
+              "pattern": "^(?![\\s\\S]*[\\r\\n])(?:(node|way|relation)/[1-9][0-9]*|ne:[A-Za-z0-9_-]+|epodgorica:[A-Za-z0-9_-]+|derived:[a-z][a-z0-9_-]*|(local|cg-map-id):[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$",
+              "reference": "roads.geojson",
+              "referenceKinds": {
+                "none": [
+                  "street"
+                ]
+              }
+            },
+            "addr:housenumber": {
+              "maxLength": 128,
+              "ignoredCharactersPattern": "[\\s./_-]",
+              "forbiddenValues": [
+                "",
+                "bb",
+                "бб",
+                "bezbroja",
+                "безброја",
+                "na",
+                "?"
+              ]
+            },
+            "phone": {
+              "maxLength": 64,
+              "allowedForKinds": [
+                "summit"
+              ]
+            },
+            "website": {
+              "maxLength": 512,
+              "allowedForKinds": [
+                "summit"
+              ]
+            },
+            "email": {
+              "maxLength": 128,
+              "allowedForKinds": [
+                "summit"
+              ]
+            },
+            "opening_hours": {
+              "maxLength": 256,
+              "allowedForKinds": [
+                "summit"
+              ]
+            },
+            "wheelchair": {
+              "enum": [
+                "yes",
+                "limited",
+                "no",
+                "designated"
+              ],
+              "allowedForKinds": [
+                "summit"
+              ]
+            },
+            "level": {
+              "maxLength": 16,
+              "allowedForKinds": [
+                "summit"
+              ]
+            },
+            "cuisine": {
+              "allowedForKinds": [
+                "summit"
+              ]
+            },
+            "wikidata": {
+              "maxLength": 64,
+              "allowedForKinds": [
+                "summit"
+              ]
+            },
+            "wikipedia": {
+              "maxLength": 128,
+              "allowedForKinds": [
+                "summit"
+              ]
+            },
+            "visibilityOverride": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 5
+            }
+          },
+          "geometriesForKinds": {
+            "contour": {
+              "line": [
+                "LineString"
+              ]
+            },
+            "summit": {
+              "point": [
+                "Point"
+              ]
+            }
+          }
+        },
+        "canyon-rims.geojson": {
+          "operations": [
+            "add",
+            "modify",
+            "delete"
+          ],
+          "geometries": [
+            "LineString"
+          ],
+          "properties": {
+            "height": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2600
+            },
+            "width": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2000
+            },
+            "bank": {
+              "enum": [
+                "left",
+                "right"
+              ],
+              "allowedForKinds": [
+                "canyon-rim"
+              ]
+            },
+            "riverEntityId": {
+              "pattern": "^(?![\\s\\S]*[\\r\\n])(?:(node|way|relation)/[1-9][0-9]*|ne:[A-Za-z0-9_-]+|epodgorica:[A-Za-z0-9_-]+|derived:[a-z][a-z0-9_-]*|(local|cg-map-id):[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$",
+              "reference": "surface.geojson",
+              "allowedForKinds": [
+                "canyon-rim"
+              ],
+              "referenceKinds": {
+                "area": [
+                  "river"
+                ],
+                "line": [
+                  "river",
+                  "stream",
+                  "canal"
+                ]
+              }
+            },
+            "kind": {
+              "requiredOnAdd": true,
+              "enum": [
+                "canyon-rim"
+              ]
+            },
+            "method": {
+              "enum": [
+                "osm-cliff",
+                "dem-canyon-bank",
+                "editor-drawn"
+              ],
+              "addOnly": true,
+              "requiredOnAdd": true
+            },
+            "name": {
+              "maxLength": 120
+            },
+            "name:en": {
+              "maxLength": 120
+            }
+          },
+          "editableKinds": [
+            "canyon-rim"
+          ]
+        },
+        "bridges.geojson": {
+          "operations": [
+            "add",
+            "modify",
+            "delete"
+          ],
+          "geometries": [
+            "Polygon"
+          ],
+          "properties": {
+            "kind": {
+              "requiredOnAdd": true,
+              "enum": [
+                "bridge"
+              ]
+            },
+            "name": {
+              "maxLength": 128
+            },
+            "name:en": {
+              "maxLength": 128
+            },
+            "method": {
+              "enum": [
+                "osm",
+                "traced"
+              ],
+              "addOnly": true
+            },
+            "osmTag": {
+              "enum": [
+                "man_made=bridge"
+              ],
+              "addOnly": true
+            },
+            "sourceRoadIds": {
+              "type": "list",
+              "maxLength": 64,
+              "pattern": "^(?![\\s\\S]*[\\r\\n])(?:(node|way|relation)/[1-9][0-9]*|ne:[A-Za-z0-9_-]+|epodgorica:[A-Za-z0-9_-]+|derived:[a-z][a-z0-9_-]*|(local|cg-map-id):[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$",
+              "addOnly": true
+            }
+          }
+        },
+        "railways.geojson": {
+          "operations": [
+            "add",
+            "modify",
+            "delete"
+          ],
+          "geometries": [
+            "Point",
+            "LineString",
+            "Polygon"
+          ],
+          "properties": {
+            "kind": {
+              "requiredOnAdd": true,
+              "enum": [
+                "disused_rail",
+                "halt",
+                "platform",
+                "rail",
+                "station"
+              ]
+            },
+            "name": {
+              "maxLength": 128
+            },
+            "gauge": {
+              "maxLength": 128
+            },
+            "ref": {
+              "maxLength": 128
+            }
+          }
+        },
+        "places.geojson": {
+          "operations": [
+            "add",
+            "modify",
+            "delete"
+          ],
+          "geometries": [
+            "Point",
+            "Polygon",
+            "MultiPolygon"
+          ],
+          "properties": {
+            "name": {
+              "maxLength": 120,
+              "pattern": "\\S",
+              "forbiddenValues": [
+                ""
+              ]
+            },
+            "name:en": {
+              "maxLength": 120
+            },
+            "name:sr-Latn": {
+              "maxLength": 120
+            },
+            "kind": {
+              "required": true,
+              "enum": [
+                "place"
+              ]
+            },
+            "amenity": {
+              "maxLength": 64,
+              "allowedForKinds": [
+                "place"
+              ]
+            },
+            "shop": {
+              "maxLength": 64,
+              "allowedForKinds": [
+                "place"
+              ]
+            },
+            "tourism": {
+              "maxLength": 64,
+              "allowedForKinds": [
+                "place"
+              ]
+            },
+            "historic": {
+              "maxLength": 64,
+              "allowedForKinds": [
+                "place"
+              ]
+            },
+            "craft": {
+              "maxLength": 64,
+              "allowedForKinds": [
+                "place"
+              ]
+            },
+            "office": {
+              "maxLength": 64,
+              "allowedForKinds": [
+                "place"
+              ]
+            },
+            "healthcare": {
+              "maxLength": 64,
+              "allowedForKinds": [
+                "place"
+              ]
+            },
+            "man_made": {
+              "maxLength": 64,
+              "allowedForKinds": [
+                "place"
+              ]
+            },
+            "leisure": {
+              "maxLength": 64,
+              "allowedForKinds": [
+                "place"
+              ]
+            },
+            "addr:housenumber": {
+              "maxLength": 128,
+              "ignoredCharactersPattern": "[\\s./_-]",
+              "forbiddenValues": [
+                "",
+                "bb",
+                "бб",
+                "bezbroja",
+                "безброја",
+                "na",
+                "?"
+              ]
+            },
+            "addr:city": {
+              "maxLength": 120
+            },
+            "addr:postcode": {
+              "maxLength": 32
+            },
+            "addr:flats": {
+              "maxLength": 128
+            },
+            "addr:floor": {
+              "maxLength": 128
+            },
+            "phone": {
+              "maxLength": 64
+            },
+            "website": {
+              "maxLength": 512
+            },
+            "email": {
+              "maxLength": 128
+            },
+            "opening_hours": {
+              "maxLength": 256
+            },
+            "wheelchair": {
+              "enum": [
+                "yes",
+                "limited",
+                "no",
+                "designated"
+              ]
+            },
+            "level": {
+              "maxLength": 16
+            },
+            "cuisine": {},
+            "wikidata": {
+              "maxLength": 64
+            },
+            "wikipedia": {
+              "maxLength": 128
+            },
+            "buildingEntityId": {
+              "pattern": "^(?![\\s\\S]*[\\r\\n])(?:(node|way|relation)/[1-9][0-9]*|ne:[A-Za-z0-9_-]+|epodgorica:[A-Za-z0-9_-]+|derived:[a-z][a-z0-9_-]*|(local|cg-map-id):[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$",
+              "reference": "buildings.geojson",
+              "referenceKinds": {
+                "area": [
+                  "building"
+                ]
+              }
+            },
+            "addr:streetEntityId": {
+              "pattern": "^(?![\\s\\S]*[\\r\\n])(?:(node|way|relation)/[1-9][0-9]*|ne:[A-Za-z0-9_-]+|epodgorica:[A-Za-z0-9_-]+|derived:[a-z][a-z0-9_-]*|(local|cg-map-id):[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$",
+              "reference": "roads.geojson",
+              "referenceKinds": {
+                "none": [
+                  "street"
+                ]
+              }
+            }
+          },
+          "requiredAny": [
+            "amenity",
+            "shop",
+            "tourism",
+            "historic",
+            "craft",
+            "office",
+            "healthcare",
+            "man_made",
+            "leisure"
+          ]
+        },
+        "transport-stops.geojson": {
+          "operations": [
+            "add",
+            "modify",
+            "delete"
+          ],
+          "geometries": [
+            "Point"
+          ],
+          "properties": {
+            "name": {
+              "maxLength": 120
+            },
+            "name:en": {
+              "maxLength": 120
+            }
+          }
+        },
+        "transit-routes.json": {
+          "operations": [
+            "add",
+            "modify",
+            "delete"
+          ],
+          "geometries": [
+            "None"
+          ],
+          "properties": {},
+          "records": {
+            "line": {
+              "operations": [
+                "add",
+                "modify",
+                "delete"
+              ],
+              "properties": {
+                "number": {
+                  "maxLength": 32
+                },
+                "name": {
+                  "maxLength": 120
+                },
+                "network": {
+                  "required": true,
+                  "enum": [
+                    "bus",
+                    "intercity"
+                  ]
+                },
+                "colour": {
+                  "pattern": "^#[0-9a-fA-F]{6}$"
+                }
+              }
+            },
+            "direction": {
+              "operations": [
+                "add",
+                "modify",
+                "delete"
+              ],
+              "properties": {
+                "lineEntityId": {
+                  "required": true,
+                  "pattern": "^((node|way|relation)/[1-9][0-9]*|ne:[A-Za-z0-9_-]+|epodgorica:[A-Za-z0-9_-]+|derived:[a-z][a-z0-9_-]*|(local|cg-map-id):[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$",
+                  "reference": "transit-routes.json"
+                },
+                "headsign": {
+                  "required": true,
+                  "maxLength": 256
+                }
+              }
+            },
+            "variant": {
+              "operations": [
+                "add",
+                "modify",
+                "delete"
+              ],
+              "properties": {
+                "directionEntityId": {
+                  "required": true,
+                  "pattern": "^((node|way|relation)/[1-9][0-9]*|ne:[A-Za-z0-9_-]+|epodgorica:[A-Za-z0-9_-]+|derived:[a-z][a-z0-9_-]*|(local|cg-map-id):[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$",
+                  "reference": "transit-routes.json"
+                },
+                "stops": {
+                  "required": true,
+                  "type": "routeStops"
+                }
+              }
+            },
+            "timingProfile": {
+              "operations": [],
+              "properties": {}
+            }
           }
         }
       }

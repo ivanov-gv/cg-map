@@ -1,0 +1,220 @@
+{
+  "validCollections": [
+    {
+      "name": "one canonical feed stop with an OSM source and no serving-line list",
+      "collection": {
+        "type": "FeatureCollection",
+        "entitySchemaVersion": 2,
+        "features": [
+          {
+            "type": "Feature",
+            "geometry": {
+              "type": "Point",
+              "coordinates": [19.2605, 42.4405]
+            },
+            "properties": {
+              "entityId": "epodgorica:17",
+              "entityVersion": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+              "sourceMemberships": [
+                {
+                  "sourceEntityId": "epodgorica:17",
+                  "sourceEntityVersion": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+                },
+                {"sourceEntityId": "node/123", "sourceEntityVersion": 4}
+              ],
+              "name": "Example",
+              "name:en": "Example"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "an OSM-only stop has no feed key",
+      "collection": {
+        "type": "FeatureCollection",
+        "entitySchemaVersion": 2,
+        "features": [
+          {
+            "type": "Feature",
+            "geometry": {
+              "type": "Point",
+              "coordinates": [19.25, 42.44]
+            },
+            "properties": {
+              "entityId": "node/456",
+              "entityVersion": 3,
+              "sourceMemberships": [{"sourceEntityId": "node/456", "sourceEntityVersion": 3}],
+              "name": "OSM stop"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "an unnamed OSM stop has no name when upstream publishes none",
+      "collection": {
+        "type": "FeatureCollection",
+        "entitySchemaVersion": 2,
+        "features": [
+          {
+            "type": "Feature",
+            "geometry": {
+              "type": "Point",
+              "coordinates": [19.047314, 42.141829]
+            },
+            "properties": {
+              "entityId": "node/6919680160",
+              "entityVersion": 1,
+              "sourceMemberships": [{"sourceEntityId": "node/6919680160", "sourceEntityVersion": 1}]
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "invalidCollections": [
+    {
+      "name": "legacy feature id duplicates the entity identity",
+      "collection": {
+        "type": "FeatureCollection",
+        "entitySchemaVersion": 2,
+        "features": [
+          {
+            "type": "Feature",
+            "id": "node/456",
+            "geometry": {
+              "type": "Point",
+              "coordinates": [19.25, 42.44]
+            },
+            "properties": {
+              "entityId": "node/456",
+              "entityVersion": 3,
+              "sourceMemberships": [{"sourceEntityId": "node/456", "sourceEntityVersion": 3}],
+              "name": "OSM stop"
+            }
+          }
+        ]
+      },
+      "expectedError": "additionalProperties"
+    },
+    {
+      "name": "a stop stores its serving lines",
+      "collection": {
+        "type": "FeatureCollection",
+        "entitySchemaVersion": 2,
+        "features": [
+          {
+            "type": "Feature",
+            "geometry": {
+              "type": "Point",
+              "coordinates": [19.25, 42.44]
+            },
+            "properties": {
+              "entityId": "node/456",
+              "entityVersion": 3,
+              "sourceMemberships": [{"sourceEntityId": "node/456", "sourceEntityVersion": 3}],
+              "name": "OSM stop",
+              "lines": ["6"]
+            }
+          }
+        ]
+      },
+      "expectedError": "additionalProperties"
+    },
+    {
+      "name": "a stop stores a side",
+      "collection": {
+        "type": "FeatureCollection",
+        "entitySchemaVersion": 2,
+        "features": [
+          {
+            "type": "Feature",
+            "geometry": {
+              "type": "Point",
+              "coordinates": [19.25, 42.44]
+            },
+            "properties": {
+              "entityId": "node/456",
+              "entityVersion": 3,
+              "sourceMemberships": [{"sourceEntityId": "node/456", "sourceEntityVersion": 3}],
+              "name": "OSM stop",
+              "side": "left"
+            }
+          }
+        ]
+      },
+      "expectedError": "additionalProperties"
+    },
+    {
+      "name": "a stop with blank name is rejected",
+      "collection": {
+        "type": "FeatureCollection",
+        "entitySchemaVersion": 2,
+        "features": [
+          {
+            "type": "Feature",
+            "geometry": {
+              "type": "Point",
+              "coordinates": [19.25, 42.44]
+            },
+            "properties": {
+              "entityId": "node/456",
+              "entityVersion": 3,
+              "sourceMemberships": [{"sourceEntityId": "node/456", "sourceEntityVersion": 3}],
+              "name": ""
+            }
+          }
+        ]
+      },
+      "expectedError": "minLength"
+    },
+    {
+      "name": "a stop name of only whitespace is rejected",
+      "collection": {
+        "type": "FeatureCollection",
+        "entitySchemaVersion": 2,
+        "features": [
+          {
+            "type": "Feature",
+            "geometry": {
+              "type": "Point",
+              "coordinates": [19.25, 42.44]
+            },
+            "properties": {
+              "entityId": "node/456",
+              "entityVersion": 3,
+              "sourceMemberships": [{"sourceEntityId": "node/456", "sourceEntityVersion": 3}],
+              "name": "   "
+            }
+          }
+        ]
+      },
+      "expectedError": "pattern"
+    },
+    {
+      "name": "an English stop name of only whitespace is rejected",
+      "collection": {
+        "type": "FeatureCollection",
+        "entitySchemaVersion": 2,
+        "features": [
+          {
+            "type": "Feature",
+            "geometry": {
+              "type": "Point",
+              "coordinates": [19.25, 42.44]
+            },
+            "properties": {
+              "entityId": "node/456",
+              "entityVersion": 3,
+              "sourceMemberships": [{"sourceEntityId": "node/456", "sourceEntityVersion": 3}],
+              "name": "OSM stop",
+              "name:en": "\t "
+            }
+          }
+        ]
+      },
+      "expectedError": "pattern"
+    }
+  ]
+}
