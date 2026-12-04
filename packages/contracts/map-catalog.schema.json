@@ -619,7 +619,7 @@
           "if": {
             "properties": {
               "owner": {"const": "surface.geojson"},
-              "kind": {"not": {"enum": ["lake", "pond"]}}
+              "kind": {"not": {"enum": ["lake", "pond", "basin", "reservoir", "water"]}}
             },
             "required": ["owner", "kind"]
           },

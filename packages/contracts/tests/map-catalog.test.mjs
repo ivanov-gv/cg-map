@@ -24,7 +24,10 @@ test('runtime catalog accepts normalized owner roles and transit projection', ()
     'coffee_shop;pizza;regional;sandwich;burger;italian;chicken;french;cake;juice;pasta;crepe;bakery;breakfast;' +
     'italian_pizza;local;salad';
   const settlement = cases.validCatalog.entities.find(entity => entity.kind === 'settlement');
-  const reservoir = cases.validCatalog.entities.find(entity => entity.entityId === 'relation/11538700');
+  const pivaReservoir = cases.validCatalog.entities.find(entity => entity.entityId === 'relation/11538700');
+  const tailingsBasin = cases.validCatalog.entities.find(entity => entity.entityId === 'way/153735974');
+  const storageTankReservoir = cases.validCatalog.entities.find(entity => entity.entityId === 'way/212703561');
+  const clarifier = cases.validCatalog.entities.find(entity => entity.entityId === 'way/1304538452');
   const lake = cases.validCatalog.entities.find(entity => entity.entityId === 'way/708');
   const river = cases.validCatalog.entities.find(entity => entity.entityId === 'way/716');
   const pond = cases.validCatalog.entities.find(entity => entity.entityId === 'way/1170590404');
@@ -36,10 +39,10 @@ test('runtime catalog accepts normalized owner roles and transit projection', ()
   assert.equal(settlement.facts.wikidata, 'Q123');
   assert.equal(settlement.facts.capital, 'yes');
   assert.equal(settlement.facts.admin_level, 8);
-  assert.ok(reservoir);
-  assert.equal(reservoir.kind, 'reservoir');
-  assert.equal(reservoir.facts.wikidata, 'Q2097502');
-  assert.equal(reservoir.facts.wikipedia, 'sr:Пивско језеро');
+  assert.ok(pivaReservoir);
+  assert.equal(pivaReservoir.kind, 'reservoir');
+  assert.equal(pivaReservoir.facts.wikidata, 'Q2097502');
+  assert.equal(pivaReservoir.facts.wikipedia, 'sr:Пивско језеро');
   assert.ok(lake);
   assert.equal(lake.facts.wikidata, 'Q1234');
   assert.ok(river);
@@ -47,6 +50,12 @@ test('runtime catalog accepts normalized owner roles and transit projection', ()
   assert.ok(pond);
   assert.equal(pond.kind, 'pond');
   assert.equal(pond.facts.amenity, 'watering_place');
+  assert.ok(tailingsBasin);
+  assert.equal(tailingsBasin.facts.man_made, 'tailings_pond');
+  assert.ok(storageTankReservoir);
+  assert.equal(storageTankReservoir.facts.man_made, 'storage_tank');
+  assert.ok(clarifier);
+  assert.equal(clarifier.facts.man_made, 'clarifier');
   assert.equal(validateCatalog(cases.validCatalog), true, JSON.stringify(validateCatalog.errors));
 });
 

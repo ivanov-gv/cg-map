@@ -1607,7 +1607,7 @@ test('version 6 preserves direct POI role facts on their source owner', () => {
   }
 
   const version6Rules = version6LayerRules();
-  const surfaceRoleOwnerKinds = ['lake', 'pond'];
+  const surfaceRoleOwnerKinds = ['lake', 'pond', 'basin', 'reservoir', 'water'];
   const roleOwnerKinds = {
     'surface.geojson': surfaceRoleOwnerKinds,
     'green-areas.geojson': version6Rules['green-areas.geojson'].properties.iconPoint.allowedForKinds,

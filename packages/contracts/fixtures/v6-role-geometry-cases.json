@@ -159,6 +159,54 @@
         "kind": "pond",
         "amenity": "watering_place"
       }
+    },
+    {
+      "name": "basin tailings pond keeps its actual man_made role",
+      "schema": "surface.schema.json",
+      "entityId": "way/153735974",
+      "geometry": "Polygon",
+      "lineage": {
+        "entityVersion": 4,
+        "sourceMemberships": [
+          {"sourceEntityId": "way/153735974", "sourceEntityVersion": 4}
+        ]
+      },
+      "properties": {
+        "kind": "basin",
+        "man_made": "tailings_pond"
+      }
+    },
+    {
+      "name": "reservoir storage tank keeps its actual man_made role",
+      "schema": "surface.schema.json",
+      "entityId": "way/212703561",
+      "geometry": "Polygon",
+      "lineage": {
+        "entityVersion": 3,
+        "sourceMemberships": [
+          {"sourceEntityId": "way/212703561", "sourceEntityVersion": 3}
+        ]
+      },
+      "properties": {
+        "kind": "reservoir",
+        "man_made": "storage_tank"
+      }
+    },
+    {
+      "name": "water clarifier keeps its actual man_made role",
+      "schema": "surface.schema.json",
+      "entityId": "way/1304538452",
+      "geometry": "Polygon",
+      "lineage": {
+        "entityVersion": 1,
+        "sourceMemberships": [
+          {"sourceEntityId": "way/1304538452", "sourceEntityVersion": 1}
+        ]
+      },
+      "properties": {
+        "kind": "water",
+        "man_made": "clarifier"
+      }
     }
   ],
   "invalid": [

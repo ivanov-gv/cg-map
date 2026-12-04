@@ -234,6 +234,33 @@
           "amenity": "watering_place"
         },
         "links": {}
+      },
+      {
+        "entityId": "way/153735974",
+        "owner": "surface.geojson",
+        "kind": "basin",
+        "facts": {
+          "man_made": "tailings_pond"
+        },
+        "links": {}
+      },
+      {
+        "entityId": "way/212703561",
+        "owner": "surface.geojson",
+        "kind": "reservoir",
+        "facts": {
+          "man_made": "storage_tank"
+        },
+        "links": {}
+      },
+      {
+        "entityId": "way/1304538452",
+        "owner": "surface.geojson",
+        "kind": "water",
+        "facts": {
+          "man_made": "clarifier"
+        },
+        "links": {}
       }
     ],
     "transitRoutes": {
@@ -521,7 +548,7 @@
       "value": "entrance"
     },
     {
-      "name": "surface POI role facts belong to lakes and ponds",
+      "name": "surface POI role facts belong to water-area owners",
       "path": ["entities", 8, "kind"],
       "value": "river"
     },
