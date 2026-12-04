@@ -191,6 +191,9 @@ test('canonical app data keeps one owner fact record per ID and normalized trans
   const sportsBuilding = appData.entities.find(({entityId}) => entityId === 'way/5004');
   const summit = appData.entities.find(({entityId}) => entityId === 'node/7001');
   const stop = appData.entities.find(({entityId}) => entityId === 'epodgorica:stop-1');
+  const areaSettlement = appData.entities.find(({entityId}) => entityId === 'way/4002');
+  const linkedSettlementArea = appData.entities.find(({entityId}) => entityId === 'way/4003');
+  const settlementWithoutSourceFacts = appData.entities.find(({entityId}) => entityId === 'node/4004');
 
   assert.equal(appData.entities.filter(({entityId}) => entityId === 'way/1001').length, 1);
   assert.equal(playground.owner, 'green-areas.geojson');
@@ -215,6 +218,32 @@ test('canonical app data keeps one owner fact record per ID and normalized trans
   assert.equal(sportsBuilding.facts.leisure, 'sports_centre');
   assert.equal(summit.facts.tourism, 'viewpoint', 'summit facts are not copied into a place record');
   assert.equal(Object.hasOwn(summit.facts, 'natural'), false, 'summit kind replaces the natural classification alias');
+  assert.equal(areaSettlement.owner, 'settlements.geojson');
+  assert.equal(areaSettlement.kind, 'settlement');
+  assert.deepEqual(areaSettlement.facts, {
+    name: 'Area-only settlement',
+    place: 'village',
+    population: 75,
+    wikidata: 'Q12345',
+    admin_level: 8
+  });
+  assert.equal(typeof areaSettlement.facts.wikidata, 'string');
+  assert.equal(typeof areaSettlement.facts.admin_level, 'number');
+  assert.equal(Object.hasOwn(areaSettlement.facts, 'capital'), false);
+  assert.deepEqual(areaSettlement.parts, {
+    0: {facts: {capital: 'yes'}, links: {}},
+    1: {facts: {}, links: {}}
+  });
+  assert.equal(typeof areaSettlement.parts[0].facts.capital, 'string');
+  assert.equal(Object.hasOwn(areaSettlement, 'geometry'), false);
+  assert.equal(linkedSettlementArea.owner, 'settlements.geojson');
+  assert.equal(linkedSettlementArea.kind, 'settlement-area');
+  assert.deepEqual(linkedSettlementArea.facts, {});
+  assert.deepEqual(linkedSettlementArea.links, {settlementEntityId: 'node/4001'});
+  assert.deepEqual(settlementWithoutSourceFacts.facts, {
+    name: 'Settlement with unknown source facts',
+    place: 'hamlet'
+  });
   assert.equal(stop.facts.name, 'Main Stop');
   assert.equal(Object.hasOwn(stop, 'lines'), false, 'stops do not gain reverse route lists');
   assert.equal(Object.hasOwn(stop, 'kind'), false, 'the compiler does not invent a stop kind');
@@ -259,8 +288,16 @@ test('canonical app data keeps one owner fact record per ID and normalized trans
 
   assert.deepEqual(appData.transitRoutes.variants[0].stops, [
     'epodgorica:stop-1',
+    'epodgorica:stop-1',
     {turn: [19.6, 42.6]}
   ]);
+  assert.deepEqual(appData.transitRoutes.timingProfiles[0].offsets, [0, 45]);
+  assert.deepEqual(appData.transitRoutes.directions[0], {
+    entityId: 'relation/4505531',
+    lineEntityId: 'local:b9f079d1-d796-476d-b70c-32506f07fafe',
+    headsign: ''
+  });
+  assert.equal(Object.hasOwn(appData.transitRoutes.lines[0], 'name'), false, 'optional empty names stay omitted');
   assert.equal(Object.hasOwn(appData.transitRoutes, 'source'), false);
   assert.equal(Object.hasOwn(appData.transitRoutes.variants[0], 'sourceMemberships'), false);
   assert.equal(Object.hasOwn(appData.transitRoutes.variants[0], 'entityVersion'), false);

@@ -1,6 +1,4 @@
-// One published layer contract for the tile builder, the PMTiles packager and archive acceptance tests.
-// The builder selects source fields with this table and the packager emits its metadata from the same table,
-// so TileJSON cannot advertise a field or a zoom that the encoded tiles do not carry.
+// The legacy table below remains the current archive contract shared by its builder and packager.
 
 export const ARCHIVE_NAME = 'Kompas Montenegro vector PoC';
 export const MAX_TILE_ZOOM = 17;
@@ -13,6 +11,7 @@ const ROAD_LOCAL_ZOOM = 11;
 const ROAD_MINOR_ZOOM = 9;
 const SETTLEMENT_RANK_ZOOMS = {capital: 5, city: 5, town: 8, village: 11};
 const SETTLEMENT_OTHER_ZOOM = 13;
+const CANONICAL_SETTLEMENT_ZOOMS = {capital: 5, city: 5, town: 8, village: 11};
 
 const LOW_ZOOM_ROAD_KINDS = [
   'motorway', 'trunk', 'primary', 'secondary',
@@ -33,6 +32,16 @@ function keepRoad(tags, zoom) {
 
 function settlementZoom(tags) {
   return SETTLEMENT_RANK_ZOOMS[tags.rank] ?? SETTLEMENT_OTHER_ZOOM;
+}
+
+function canonicalSettlementZoom(tags) {
+  return CANONICAL_SETTLEMENT_ZOOMS[tags.place] ?? SETTLEMENT_OTHER_ZOOM;
+}
+
+function keepCanonicalRelief(tags, zoom) {
+  if (tags.kind === 'contour') return zoom >= CONTOUR_FULL_DETAIL_ZOOM;
+  if (tags.kind === 'summit') return zoom >= MINOR_SUMMIT_ZOOM || Boolean(tags.name);
+  return false;
 }
 
 export const TILE_LAYERS = [
@@ -173,11 +182,107 @@ export const TILE_LAYERS = [
   }
 ];
 
+// Canonical owner layers stay separate from the legacy source-layer table until explicit adoption.
+export const CANONICAL_TILE_LAYERS = [
+  {
+    name: 'administrative', minZoom: 0,
+    fields: ['entityId', 'entityPart', 'kind', 'name', 'name:en', 'ISO3166-2', 'population']
+  },
+  {
+    name: 'surface', minZoom: 0,
+    fields: [
+      'entityId', 'entityPart', 'kind', 'name', 'name:en', 'name:sr-Latn', 'intermittent', 'tunnel', 'amenity', 'shop', 'tourism',
+      'historic', 'craft', 'office', 'healthcare', 'man_made', 'leisure', 'visibilityOverride'
+    ]
+  },
+  {
+    name: 'green_areas', minZoom: 0,
+    fields: [
+      'entityId', 'entityPart', 'kind', 'name', 'name:en', 'name:sr-Latn', 'destination', 'amenity', 'shop', 'tourism',
+      'historic', 'craft', 'office', 'healthcare', 'man_made', 'leisure', 'visibilityOverride'
+    ]
+  },
+  {
+    name: 'settlements',
+    minZoom: Math.min(...Object.values(CANONICAL_SETTLEMENT_ZOOMS), SETTLEMENT_OTHER_ZOOM),
+    fields: ['entityId', 'entityPart', 'kind', 'name', 'name:en', 'place', 'population'],
+    keep: (tags, zoom) => zoom >= canonicalSettlementZoom(tags)
+  },
+  {
+    name: 'buildings', minZoom: 13,
+    fields: [
+      'entityId', 'entityPart', 'kind', 'name', 'name:en', 'name:sr-Latn', 'building', 'building:levels', 'building:material',
+      'labelBearing', 'amenity', 'shop', 'tourism', 'historic', 'craft', 'office', 'healthcare', 'man_made', 'leisure',
+      'visibilityOverride', 'entrance'
+    ]
+  },
+  {
+    name: 'roads',
+    minZoom: 0,
+    fields: [
+      'entityId', 'entityPart', 'kind', 'pathClass', 'bridge', 'tunnel', 'layer', 'oneway', 'lit', 'level', 'crossing',
+      'traffic_signals', 'junctionKind', 'entrance', 'streetEntityId', 'name', 'name:en'
+    ],
+    keep: keepRoad
+  },
+  {
+    name: 'relief',
+    minZoom: 9,
+    fields: [
+      'entityId', 'entityPart', 'kind', 'name', 'name:en', 'name:sr-Latn', 'elevation', 'ele', 'amenity', 'shop', 'tourism',
+      'historic', 'craft', 'office', 'healthcare', 'man_made', 'leisure', 'visibilityOverride'
+    ],
+    keep: keepCanonicalRelief
+  },
+  {
+    name: 'canyon_rims', minZoom: 13,
+    fields: ['entityId', 'entityPart', 'kind', 'name', 'name:en', 'bank', 'height', 'width']
+  },
+  {name: 'bridges', minZoom: 12, fields: ['entityId', 'entityPart', 'kind', 'name', 'name:en']},
+  {name: 'railways', minZoom: 12, fields: ['entityId', 'entityPart', 'kind', 'name', 'ref', 'gauge']},
+  {
+    name: 'places', minZoom: 12,
+    fields: [
+      'entityId', 'entityPart', 'kind', 'name', 'name:en', 'name:sr-Latn', 'amenity', 'shop', 'tourism', 'historic', 'craft', 'office',
+      'healthcare', 'man_made', 'leisure', 'visibilityOverride'
+    ]
+  },
+  {name: 'transport_stops', minZoom: 12, fields: ['entityId', 'entityPart', 'kind', 'name', 'name:en']},
+  {
+    name: 'label_points', minZoom: 13,
+    fields: ['entityId', 'kind', 'name', 'name:en', 'name:sr-Latn', 'labelBearing', 'visibilityOverride', 'addr:housenumber']
+  },
+  {
+    name: 'label_lines', minZoom: 13,
+    fields: ['entityId', 'kind', 'name', 'name:en', 'name:sr-Latn', 'labelBearing', 'visibilityOverride', 'addr:housenumber']
+  },
+  {
+    name: 'icon_points', minZoom: 13,
+    fields: [
+      'entityId', 'kind', 'name', 'name:en', 'name:sr-Latn', 'labelBearing', 'visibilityOverride', 'amenity', 'shop',
+      'tourism', 'historic', 'craft', 'office', 'healthcare', 'man_made', 'leisure'
+    ]
+  }
+];
+
 // TileJSON describes every field as a string; the array of fields is the authoritative part.
 export function tileLayerMetadata() {
   return {
     name: ARCHIVE_NAME,
     vector_layers: TILE_LAYERS.map(layer => ({
+      id: layer.name,
+      fields: Object.fromEntries(layer.fields.map(field => [field, ''])),
+      minzoom: layer.minZoom,
+      maxzoom: MAX_TILE_ZOOM
+    }))
+  };
+}
+
+// Publishes metadata from the canonical projection's separate layer table.
+export function canonicalTileLayerMetadata() {
+  return {
+    name: ARCHIVE_NAME,
+    vector_layers: CANONICAL_TILE_LAYERS.map(layer => ({
       id: layer.name,
       fields: Object.fromEntries(layer.fields.map(field => [field, ''])),
       minzoom: layer.minZoom,

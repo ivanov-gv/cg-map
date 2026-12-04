@@ -1564,9 +1564,10 @@ test('version 6 preserves direct POI role facts on their source owner', () => {
   const roleNames = Object.keys(readJSON('poi-roles.schema.json').$defs.roleFacts.properties);
 
   assert.deepEqual(roleNames, ['amenity', 'shop', 'tourism', 'historic', 'craft', 'office', 'healthcare', 'man_made', 'leisure']);
-  for (const {name, schema: schemaFilename, entityId, geometry, properties} of cases.valid) {
+  for (const {name, schema: schemaFilename, entityId, geometry, lineage, properties} of cases.valid) {
     const schema = readJSON(schemaFilename);
     const feature = sourceFeature(entityId, geometries[geometry], properties);
+    if (lineage) Object.assign(feature.properties, lineage);
     const collectionProperties = schemaFilename === 'surface.schema.json'
       ? {coverageExtent: [17.8, 41.3, 21, 44.1]}
       : {};
@@ -1576,14 +1577,33 @@ test('version 6 preserves direct POI role facts on their source owner', () => {
     assert.equal(Object.hasOwn(properties, 'iconPoint'), false, `${name} must not require a fabricated position`);
   }
 
-  for (const {name, schema: schemaFilename, entityId, geometry, properties} of cases.invalid) {
+  for (const {name, schema: schemaFilename, entityId, geometry, lineage, properties} of cases.invalid) {
     const schema = readJSON(schemaFilename);
     const feature = sourceFeature(entityId, geometries[geometry], properties);
+    if (lineage) Object.assign(feature.properties, lineage);
     const collectionProperties = schemaFilename === 'surface.schema.json'
       ? {coverageExtent: [17.8, 41.3, 21, 44.1]}
       : {};
 
     assert.equal(validate(schema, sourceCollection([feature], collectionProperties)), false, name);
+  }
+
+  const pivaCase = cases.valid.find(({entityId}) => entityId === 'relation/11538700');
+  assert.ok(pivaCase);
+  const pivaProperties = {...pivaCase.properties, ...pivaCase.lineage};
+  const pivaFeature = sourceFeature(pivaCase.entityId, geometries[pivaCase.geometry], pivaProperties);
+  const pivaCollection = sourceCollection([pivaFeature], {coverageExtent: [17.8, 41.3, 21, 44.1]});
+  const invalidIdentifierValues = [
+    {name: 'waterbody Wikidata remains a string', property: 'wikidata', value: 123},
+    {name: 'waterbody Wikipedia remains a string', property: 'wikipedia', value: 123},
+    {name: 'waterbody Wikidata keeps its maximum length', property: 'wikidata', value: 'a'.repeat(65)},
+    {name: 'waterbody Wikipedia keeps its maximum length', property: 'wikipedia', value: 'a'.repeat(129)}
+  ];
+  for (const {name, property, value} of invalidIdentifierValues) {
+    const invalidCollection = structuredClone(pivaCollection);
+    invalidCollection.features[0].properties[property] = value;
+
+    assert.equal(validate(readJSON('surface.schema.json'), invalidCollection), false, name);
   }
 
   const version6Rules = version6LayerRules();
@@ -1602,6 +1622,17 @@ test('version 6 preserves direct POI role facts on their source owner', () => {
       assert.equal(roleRule.type, undefined, `${filename}.${roleName} uses the existing text property shape`);
     }
     assert.equal(Object.hasOwn(version6Rules[filename].properties, 'poiKind'), false, filename);
+  }
+  const waterbodyKinds = [
+    'lake', 'river', 'reservoir', 'pond', 'basin', 'water', 'stream', 'canal', 'ditch', 'drain'
+  ];
+  for (const [propertyName, maxLength] of [['wikidata', 64], ['wikipedia', 128]]) {
+    const identifierRule = version6Rules['surface.geojson'].properties[propertyName];
+    assert.deepEqual(identifierRule.allowedForKinds, waterbodyKinds, propertyName);
+    assert.equal(identifierRule.maxLength, maxLength, propertyName);
+  }
+  for (const propertyName of ['phone', 'website', 'email', 'opening_hours', 'wheelchair', 'level', 'cuisine']) {
+    assert.deepEqual(version6Rules['surface.geojson'].properties[propertyName].allowedForKinds, ['lake'], propertyName);
   }
   assert.deepEqual(version6Rules['places.geojson'].requiredAny, roleNames);
   assert.deepEqual(version6Rules['places.geojson'].properties.kind.enum, ['place']);
@@ -1787,4 +1818,126 @@ test('version 6 canyon rims accept every source method without a river or bank',
   assert.equal(properties.required.includes('riverEntityId'), false);
   assert.equal(properties.required.includes('bank'), false);
   assert.ok(validate(schema, collection), JSON.stringify(validate.errors));
+});
+
+test('cuisine source contract preserves long strings on all five owners', () => {
+  const genuineCuisine = 'coffee_shop;pizza;regional;sandwich;burger;italian;chicken;french;cake;juice;pasta;crepe;bakery;breakfast;italian_pizza;local;salad';
+  const invalidCuisineValues = [
+    {type: 'number', value: 123},
+    {type: 'boolean', value: true},
+    {type: 'null', value: null},
+    {type: 'array', value: []},
+    {type: 'object', value: {}}
+  ];
+  const sourceOwners = [
+    {
+      name: 'independent place',
+      schemaFilename: 'places-v2.schema.json',
+      layerFilename: 'places.geojson',
+      entityId: 'node/11016474949',
+      geometry: pointGeometry,
+      properties: {kind: 'place', name: 'La Parisienne', amenity: 'restaurant'},
+      collectionProperties: {},
+      expectedEditorCuisine: {},
+      wrongOwner: {
+        geometry: pointGeometry,
+        properties: {kind: 'building', name: 'Not a place', amenity: 'restaurant'}
+      }
+    },
+    {
+      name: 'hosted building business',
+      schemaFilename: 'buildings-v2.schema.json',
+      layerFilename: 'buildings.geojson',
+      entityId: 'way/702',
+      geometry: polygonGeometry,
+      properties: {kind: 'building', building: 'yes', name: 'Building with restaurant', iconPoint: [19.25, 42.44]},
+      collectionProperties: {},
+      expectedEditorCuisine: {allowedForKinds: ['building']},
+      wrongOwner: {
+        geometry: pointGeometry,
+        properties: {kind: 'entrance', entrance: 'yes', buildingEntityId: 'way/702'}
+      }
+    },
+    {
+      name: 'lake',
+      schemaFilename: 'surface.schema.json',
+      layerFilename: 'surface.geojson',
+      entityId: 'way/23',
+      geometry: polygonGeometry,
+      properties: {kind: 'lake', name: 'Lake'},
+      collectionProperties: {coverageExtent: [17.8, 41.3, 21, 44.1]},
+      expectedEditorCuisine: {allowedForKinds: ['lake']},
+      wrongOwner: {geometry: polygonGeometry, properties: {kind: 'land', name: 'Land'}}
+    },
+    {
+      name: 'green-area POI',
+      schemaFilename: 'green-areas.schema.json',
+      layerFilename: 'green-areas.geojson',
+      entityId: 'way/24',
+      geometry: polygonGeometry,
+      properties: {kind: 'grass', name: 'Park'},
+      collectionProperties: {},
+      expectedEditorCuisine: {
+        allowedForKinds: ['park', 'garden', 'woods', 'meadow', 'grass', 'scrub', 'sports', 'cemetery', 'playground', 'protected-area']
+      },
+      wrongOwner: {
+        geometry: multiPolygonGeometry,
+        properties: {kind: 'shade', greenAreaEntityId: 'way/25'}
+      }
+    },
+    {
+      name: 'summit',
+      schemaFilename: 'relief-v2.schema.json',
+      layerFilename: 'relief.geojson',
+      entityId: 'node/26',
+      geometry: pointGeometry,
+      properties: {kind: 'summit'},
+      collectionProperties: {},
+      expectedEditorCuisine: {allowedForKinds: ['summit']},
+      wrongOwner: {geometry: lineGeometry, properties: {kind: 'contour', elevation: 100}}
+    }
+  ];
+  const version6Rules = version6LayerRules();
+
+  assert.equal(genuineCuisine.length, 131, 'the source value must exceed 128 characters');
+  for (const owner of sourceOwners) {
+    const schema = readJSON(owner.schemaFilename);
+    const cuisineSchema = schema.$defs.feature.properties.properties.properties.cuisine;
+    const cuisineRule = version6Rules[owner.layerFilename].properties.cuisine;
+    const cuisineFeature = sourceFeature(owner.entityId, owner.geometry, {
+      ...owner.properties,
+      cuisine: genuineCuisine
+    });
+    const cuisineCollection = sourceCollection([cuisineFeature], owner.collectionProperties);
+
+    assert.ok(validate(schema, cuisineCollection), `${owner.name}: ${JSON.stringify(validate.errors)}`);
+    assert.deepEqual(cuisineSchema, {type: 'string'}, `${owner.name} schema keeps string typing without a length cap`);
+    assert.deepEqual(cuisineRule, owner.expectedEditorCuisine, `${owner.name} v6 editor rule preserves owner restrictions`);
+
+    for (const invalidCuisine of invalidCuisineValues) {
+      const invalidFeature = sourceFeature(owner.entityId, owner.geometry, {
+        ...owner.properties,
+        cuisine: invalidCuisine.value
+      });
+      const invalidCollection = sourceCollection([invalidFeature], owner.collectionProperties);
+
+      assert.equal(
+        validate(schema, invalidCollection),
+        false,
+        `${owner.name} must reject ${invalidCuisine.type} cuisine`
+      );
+    }
+
+    const wrongOwnerFeature = sourceFeature(owner.entityId, owner.wrongOwner.geometry, {
+      ...owner.wrongOwner.properties,
+      cuisine: genuineCuisine
+    });
+    const wrongOwnerCollection = sourceCollection([wrongOwnerFeature], owner.collectionProperties);
+    assert.equal(validate(schema, wrongOwnerCollection), false, `${owner.name} schema must retain its cuisine owner-kind restriction`);
+  }
+
+  const publishedPlacesSchema = readJSON('places.schema.json');
+  const publishedCuisine = publishedPlacesSchema.properties.properties.properties.cuisine;
+  assert.deepEqual(publishedCuisine, {type: 'string'},
+    'published places.schema.json must remain unchanged with no maxLength on cuisine');
 });

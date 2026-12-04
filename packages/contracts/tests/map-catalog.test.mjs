@@ -24,6 +24,9 @@ test('runtime catalog accepts normalized owner roles and transit projection', ()
     'coffee_shop;pizza;regional;sandwich;burger;italian;chicken;french;cake;juice;pasta;crepe;bakery;breakfast;' +
     'italian_pizza;local;salad';
   const settlement = cases.validCatalog.entities.find(entity => entity.kind === 'settlement');
+  const reservoir = cases.validCatalog.entities.find(entity => entity.entityId === 'relation/11538700');
+  const lake = cases.validCatalog.entities.find(entity => entity.entityId === 'way/708');
+  const river = cases.validCatalog.entities.find(entity => entity.entityId === 'way/716');
 
   assert.equal(genuineCuisine.length, 131);
   assert.ok(building);
@@ -32,6 +35,14 @@ test('runtime catalog accepts normalized owner roles and transit projection', ()
   assert.equal(settlement.facts.wikidata, 'Q123');
   assert.equal(settlement.facts.capital, 'yes');
   assert.equal(settlement.facts.admin_level, 8);
+  assert.ok(reservoir);
+  assert.equal(reservoir.kind, 'reservoir');
+  assert.equal(reservoir.facts.wikidata, 'Q2097502');
+  assert.equal(reservoir.facts.wikipedia, 'sr:Пивско језеро');
+  assert.ok(lake);
+  assert.equal(lake.facts.wikidata, 'Q1234');
+  assert.ok(river);
+  assert.equal(river.facts.wikipedia, 'en:Example_River');
   assert.equal(validateCatalog(cases.validCatalog), true, JSON.stringify(validateCatalog.errors));
 });
 
@@ -55,5 +66,19 @@ test('runtime catalog rejects unprojected fields and malformed projected shapes'
     target[invalidCase.path.at(-1)] = invalidCase.value;
 
     assert.equal(validateCatalog(catalog), false, invalidCase.name);
+  }
+
+  const invalidIdentifiers = [
+    {name: 'surface Wikidata facts remain strings', property: 'wikidata', value: 123},
+    {name: 'surface Wikipedia facts remain strings', property: 'wikipedia', value: 123},
+    {name: 'surface Wikidata facts keep their maximum length', property: 'wikidata', value: 'a'.repeat(65)},
+    {name: 'surface Wikipedia facts keep their maximum length', property: 'wikipedia', value: 'a'.repeat(129)}
+  ];
+  for (const {name, property, value} of invalidIdentifiers) {
+    const catalog = structuredClone(catalogTemplate);
+    const reservoir = catalog.entities.find(entity => entity.entityId === 'relation/11538700');
+    reservoir.facts[property] = value;
+
+    assert.equal(validateCatalog(catalog), false, name);
   }
 });

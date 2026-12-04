@@ -81,17 +81,52 @@ the versioned exact file set in `editor-bundle.schema.json` (version 2: thirteen
 not change browser editing tests. See [data licensing](../map-data/data-license.md) for the required Copernicus
 attribution.
 
+## Staged canonical-v6 assembly
+
+Canonical sources are assembled as a separate, validated bundle; they do not replace `data/sources`, regenerate the
+reviewed archive, or change the default `make -C data build-data` path. Start with a directory containing exactly the 12
+canonical GeoJSON owner files and normalized `transit-routes.json`, then run these commands from `data/`:
+
+```sh
+node tools/editor-bundle.mjs --canonical-source <13-file-directory> --output-directory .build/canonical-bundle \
+  --contracts-directory ../packages/contracts
+node tools/build-tiles.mjs --canonical-bundle .build/canonical-bundle --output-directory .build/canonical-tiles \
+  --contracts-directory ../packages/contracts
+```
+
+The bundle writer checks the shared v6 registry and source schemas, preserves every source byte, and records its
+SHA-256, byte length, and shared `featureCount` (GeoJSON features or summed normalized transit records). The tile build
+revalidates the bundle, uses owner projections and stored placements only, and writes canonical layer metadata beside
+its tiles. It keeps the existing tile extent, zoom limit, and Montenegro bounds by default; its output is not the
+`.build/tiles` input consumed by the legacy pack/finalize steps.
+
+An application or downstream assembler can opt into the validated catalog path explicitly:
+
+```js
+copyMapData(outputDirectory, {
+  mode: 'canonical-v6',
+  canonicalSourceDirectory: '.build/canonical-bundle',
+  contractsDirectory: '../packages/contracts'
+});
+```
+
+This mode verifies and copies the current reviewed archive/config and local satellite assets, plus one
+`map-catalog.json` with the exact `{version: 1, entities, transitRoutes}` envelope. It does not copy legacy places,
+building-label geometry, or place-visibility policy. Before replacing app-data output, the producer validates the
+compiled catalog against the caller's `map-catalog/v1` schema. A missing, incompatible, or wrong-version contract fails
+assembly without replacing the previous output. Since source adoption and runtime integration are separate work, this
+staged catalog must not be presented as a newly built canonical archive or a published release.
+
 ## Archive layers
 
-`make -C data build-data` encodes one vector layer per published source. `data/tools/tile-layers.mjs` is the single
-definition of each layer's source, fields and zoom ladder; the builder emits it to `.build/tiles/layer-metadata.json`,
-and `data/tools/pack.py` writes that table as the archive's `vector_layers` metadata. Do not add a second hand-written
-layer list to the packager. The builder derives one field that no source stores: `roads.inGreenArea` is `true` for a
-walking path whose midpoint lies inside a green land area (`data/tools/green-areas.mjs`, green kinds from the relief
-build parameters), so a style can draw park routes apart from city footpaths. The `green_area_labels` layer is derived
-too: one line along the long side of each named green area, from its smallest enclosing rectangle
-(`data/tools/green-area-labels.mjs`), for the area's name, plus one per named protected area whose name no green area
-already shows.
+`make -C data build-data` encodes one vector layer per published legacy source. `data/tools/tile-layers.mjs` keeps the
+legacy table used by the default pack/finalize pipeline and a separate canonical table for the opt-in v6 builder. Each
+builder emits metadata from its own layer table. The legacy builder derives one field that no source stores:
+`roads.inGreenArea` is `true` for a walking path whose midpoint lies inside a green land area
+(`data/tools/green-areas.mjs`, green kinds from the relief build parameters), so a style can draw park routes apart from
+city footpaths. The `green_area_labels` layer is derived too: one line along the long side of each named green area,
+from its smallest enclosing rectangle (`data/tools/green-area-labels.mjs`), for the area's name, plus one per named
+protected area whose name no green area already shows.
 
 | Layer             | Source file                                         | Zooms                                         | Fields                                                                                                                        |
 | ----------------- | --------------------------------------------------- | --------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
@@ -124,6 +159,31 @@ Change a source in this table, or a field or zoom rule, and rebuild the archive 
 reports encoded bytes per layer and zoom band; if the release exceeds 45 MB, raise the relevant minimum zoom or simplify
 that layer rather than dropping its metadata. Archive acceptance checks the zooms and fields against the same definition
 in `tests/integration/archive-layers.test.mjs`.
+
+The opt-in canonical builder instead writes these owner layers to its separate staging directory (all layers have a
+maximum zoom of 17):
+
+| Layer           | Canonical owner file      | Minimum zoom                      |
+| --------------- | ------------------------- | --------------------------------- |
+| administrative  | `administrative.geojson`  | 0                                 |
+| surface         | `surface.geojson`         | 0                                 |
+| green_areas     | `green-areas.geojson`     | 0                                 |
+| settlements     | `settlements.geojson`     | 5 (place-based; others 13)        |
+| buildings       | `buildings.geojson`       | 13                                |
+| roads           | `roads.geojson`           | 0 (road-class filtered)           |
+| relief          | `relief.geojson`          | 9 (contours 14; minor summits 13) |
+| canyon_rims     | `canyon-rims.geojson`     | 13                                |
+| bridges         | `bridges.geojson`         | 12                                |
+| railways        | `railways.geojson`        | 12                                |
+| places          | `places.geojson`          | 12                                |
+| transport_stops | `transport-stops.geojson` | 12                                |
+| label_points    | stored owner placements   | 13                                |
+| label_lines     | stored owner placements   | 13                                |
+| icon_points     | stored owner placements   | 13                                |
+
+Canonical layers use the selected properties from `canonical-tile-layers.mjs`; road names are linked by
+`streetEntityId`, and no legacy green-area or label geometry is generated. The metadata is emitted from this same table
+by `canonicalTileLayerMetadata()`.
 
 A rebuild writes a new content-hash archive and `data/artifacts/release.json`. Review `.build/tiles/layer-stats.json`
 and that release file, update the `archive` block of `data/sources/provenance.json` to match, and remove the superseded
