@@ -11,6 +11,7 @@ import Ajv2020 from 'ajv/dist/2020.js';
 import {canonicalSourceGeometryProblem} from './changeset-geometry.mjs';
 import {contractsDirectoryFrom, readContract} from './contracts.mjs';
 import {sameValue} from './fact-merge.mjs';
+import {normalizeStreetName} from './street-normalization.mjs';
 
 const stopFilename = 'transport-stops.geojson';
 const routesFilename = 'transit-routes.json';
@@ -504,6 +505,36 @@ function validateCanonicalEntityOwners(documents) {
   }
 }
 
+// A settlement ID scopes a street name; null keeps unscoped streets in their own namespace.
+function validateStreetIdentity(roads) {
+  const streetIdsBySettlement = new Map();
+  for (const feature of roads.features) {
+    const properties = feature.properties;
+    if (properties.kind !== 'street') continue;
+    const name = properties.name;
+    if (typeof name !== 'string' || name.trim().length === 0) continue;
+    const foldedName = normalizeStreetName(name);
+    const settlementEntityId = properties.settlementEntityId ?? null;
+    let streetIdsByName = streetIdsBySettlement.get(settlementEntityId);
+    if (!streetIdsByName) {
+      streetIdsByName = new Map();
+      streetIdsBySettlement.set(settlementEntityId, streetIdsByName);
+    }
+
+    const existingEntityId = streetIdsByName.get(foldedName);
+    if (existingEntityId !== undefined) {
+      const isScoped = settlementEntityId !== null;
+      const errorCode = isScoped ? 'duplicate-scoped-street-name' : 'duplicate-unscoped-street-name';
+      const settlementLabel = settlementEntityId ?? 'no settlement';
+      throw new Error(
+        `${errorCode}: streets ${existingEntityId} and ${properties.entityId} ` +
+        `share folded name "${foldedName}" in settlement ${settlementLabel}`
+      );
+    }
+    streetIdsByName.set(foldedName, properties.entityId);
+  }
+}
+
 function validateCrossFileReferences(documents, rules) {
   const recordsByFile = new Map(
     [...documents].map(([filename, document]) => [filename, recordsByEntityId(document)])
@@ -652,6 +683,7 @@ function validateCanonicalDocumentsWithModel(documents, model) {
   }
 
   validateCanonicalEntityOwners(documents);
+  validateStreetIdentity(documents.get('roads.geojson'));
   validateCanonicalGeometryBatch(documents);
   const routes = documents.get(routesFilename);
   validateTransitDocument(routes, {stopIds, ajv: model.ajv, transitSchema: model.transitSchema});
