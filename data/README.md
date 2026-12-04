@@ -75,6 +75,18 @@ union covers the Point. Raw `addr:street` text is not projected or joined: a cal
 blocker. This candidate address kind awaits separate Contracts issue #681; the canonical compilers remain opt-in and do
 not migrate or replace the published archive.
 
+### Producing a canonical candidate
+
+`tools/stage-canonical-candidate.py` assembles the exact 13 canonical documents from validated producer-stage
+directories and writes them only when shared validation passes and every producer, address-binding, road-inventory and
+remaining-domain blocker is clear. It requires the prepared six-document remaining stage; a PBF road build also requires
+the reviewed restriction inventory (all 286 IDs for the pinned PBF). It never guesses an address-street link: unresolved
+source facts and conflicts make the stage incomplete and are printed as JSON on stderr. The report retains full producer
+diagnostics and exact staged-input hashes. If all source stages are reused, `pbfInput.verified` is false because the
+runner did not read or re-hash the PBF; a declared digest alone is not verification. See the
+[canonical candidate staging procedure](../docs/runbooks/data.md#canonical-candidate-staging) for the command and output
+semantics. Candidate staging does not adopt sources, replace the archive or switch the default build.
+
 Shared POI-role scalars (`amenity`, `shop`, `tourism`, `historic`, `craft`, `office`, `healthcare`, `man_made`, and
 `leisure`) remain on owner tiles and catalog facts. A building's `leisure` value needs no saved `iconPoint`; no icon or
 duplicate geometry is inferred.

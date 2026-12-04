@@ -232,6 +232,7 @@ def build_address_binding_report(
         for conflict in binding_report.get('conflicts', [])
         if isinstance(conflict.get('entityId'), str)
     }
+    reviewed_address_sources = _index_reviewed_address_sources(reviewed_sources)
     for filename in ('buildings.geojson', 'places.geojson'):
         document = candidate_documents.get(filename)
         if not isinstance(document, dict):
@@ -244,7 +245,7 @@ def build_address_binding_report(
             street_entity_id = properties.get('addr:streetEntityId')
             if isinstance(street_entity_id, str) and street_entity_id in street_ids:
                 continue
-            reviewed = _reviewed_address_source(reviewed_sources, entity_id)
+            reviewed = _reviewed_address_source(reviewed_address_sources, entity_id)
             if reviewed is None:
                 continue
             if entity_id in conflicted_entity_ids:
@@ -275,31 +276,39 @@ def build_address_binding_report(
     return report
 
 
-def _reviewed_address_source(reviewed_sources, entity_id):
-    """Find reviewed address facts for an entity across relevant source files."""
-    source_files = []
-    addr_street = None
-    reviewed_street_id = None
+def _index_reviewed_address_sources(reviewed_sources):
+    """Index reviewed address facts once by their exact source entity IDs."""
+    address_sources_by_entity = {}
     for filename in ('buildings.geojson', 'building-labels.geojson', 'places.geojson'):
         collection = reviewed_sources.get(filename)
         if not isinstance(collection, dict):
             continue
         for feature in collection.get('features', []):
             properties = feature.get('properties', {})
-            if properties.get('entityId') != entity_id:
+            entity_id = properties.get('entityId')
+            if not isinstance(entity_id, str):
                 continue
             if 'addr:street' in properties or 'addr:streetEntityId' in properties:
-                source_files.append(filename)
-                if addr_street is None and isinstance(properties.get('addr:street'), str):
-                    addr_street = properties['addr:street']
-                if reviewed_street_id is None and isinstance(
+                address_source = address_sources_by_entity.setdefault(entity_id, {
+                    'addr:street': None,
+                    'addr:streetEntityId': None,
+                    'sourceFiles': [],
+                })
+                address_source['sourceFiles'].append(filename)
+                if address_source['addr:street'] is None and isinstance(
+                    properties.get('addr:street'), str
+                ):
+                    address_source['addr:street'] = properties['addr:street']
+                if address_source['addr:streetEntityId'] is None and isinstance(
                     properties.get('addr:streetEntityId'), str
                 ):
-                    reviewed_street_id = properties['addr:streetEntityId']
-    if not source_files:
-        return None
-    return {
-        'addr:street': addr_street,
-        'addr:streetEntityId': reviewed_street_id,
-        'sourceFiles': sorted(set(source_files)),
-    }
+                    address_source['addr:streetEntityId'] = properties['addr:streetEntityId']
+
+    for address_source in address_sources_by_entity.values():
+        address_source['sourceFiles'] = sorted(set(address_source['sourceFiles']))
+    return address_sources_by_entity
+
+
+def _reviewed_address_source(reviewed_address_sources, entity_id):
+    """Return indexed reviewed address facts for one source entity."""
+    return reviewed_address_sources.get(entity_id)

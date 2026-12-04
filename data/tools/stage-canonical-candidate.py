@@ -12,7 +12,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from data.tools.osm_extract.canonical_stage import CanonicalStageError, run_stage
+from data.tools.osm_extract.canonical_stage import run_stage
 
 
 def parse_args():
@@ -29,7 +29,7 @@ def parse_args():
     parser.add_argument('--green-exclusions')
     parser.add_argument('--owner-fact-transfers')
     parser.add_argument('--explicit-address-bindings')
-    parser.add_argument('--approved-street-mappings')
+    parser.add_argument('--prior-roads-document')
     parser.add_argument('--reviewed-restriction-ids-file')
     parser.add_argument('--detail-bbox', help='west,south,east,north')
     parser.add_argument('--all-details', action='store_true')
@@ -42,20 +42,37 @@ def load_json_file(path):
     return json.loads(Path(path).read_text(encoding='utf-8'))
 
 
+def load_reviewed_restriction_ids(path):
+    if path is None:
+        return None
+    payload = load_json_file(path)
+    if isinstance(payload, list):
+        restriction_ids = payload
+    elif isinstance(payload, dict):
+        restriction_ids = payload.get('reviewedRestrictionIds')
+        inventory = payload.get('inventory')
+        if restriction_ids is None and isinstance(inventory, dict):
+            restriction_ids = inventory.get('reviewedRestrictionIds')
+    else:
+        restriction_ids = None
+    if not isinstance(restriction_ids, list) or not restriction_ids:
+        raise ValueError(
+            'Reviewed restriction inventory must contain a nonempty list of relation IDs'
+        )
+    return restriction_ids
+
+
 def main():
     args = parse_args()
-    reviewed_restriction_ids = []
-    if args.reviewed_restriction_ids_file:
-        payload = load_json_file(args.reviewed_restriction_ids_file)
-        if isinstance(payload, dict):
-            payload = payload.get('reviewedRestrictionIds') or payload.get('inventory', {}).get('reviewedRestrictionIds', [])
-        reviewed_restriction_ids = list(payload)
-    detail_bbox = None
-    if args.detail_bbox:
-        detail_bbox = [float(part) for part in args.detail_bbox.split(',')]
-    green_exclusions = load_json_file(args.green_exclusions)
-    owner_fact_transfers = load_json_file(args.owner_fact_transfers)
     try:
+        reviewed_restriction_ids = load_reviewed_restriction_ids(
+            args.reviewed_restriction_ids_file
+        )
+        detail_bbox = None
+        if args.detail_bbox:
+            detail_bbox = [float(part) for part in args.detail_bbox.split(',')]
+        green_exclusions = load_json_file(args.green_exclusions)
+        owner_fact_transfers = load_json_file(args.owner_fact_transfers)
         written, report = run_stage(
             output_directory=args.output_directory,
             pbf_path=args.pbf_path,
@@ -69,17 +86,25 @@ def main():
             green_exclusions=green_exclusions,
             owner_fact_transfers=owner_fact_transfers,
             explicit_address_bindings_path=args.explicit_address_bindings,
-            approved_street_mappings_path=args.approved_street_mappings,
+            prior_roads_document=args.prior_roads_document,
             reviewed_restriction_ids=reviewed_restriction_ids,
             detail_bbox=tuple(detail_bbox) if detail_bbox else None,
             all_details=args.all_details,
         )
-    except CanonicalStageError as error:
-        report = error.report or {}
+    except (OSError, ValueError) as error:
+        report = getattr(error, 'report', None)
+        if not isinstance(report, dict):
+            report = {}
+        else:
+            report = dict(report)
         report['error'] = str(error)
         print(json.dumps(report, ensure_ascii=False), file=sys.stderr)
         raise SystemExit(1) from error
-    print(json.dumps({'written': written, 'isComplete': report.get('isComplete')}, ensure_ascii=False))
+    print(json.dumps({
+        'written': written,
+        'isComplete': report.get('isComplete'),
+        'blockers': report.get('blockers', []),
+    }, ensure_ascii=False))
     return 0
 
 
