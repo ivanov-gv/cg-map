@@ -346,6 +346,21 @@ test('tap hits expand to each listing once in a stable order', () => {
   );
 });
 
+test('tap hits resolve activeIds serialized by rendered GeoJSON markers', () => {
+  const placeMarker = place('node/a', 2);
+  const resolver = {
+    resolve(entityId) {
+      return {entityId, visibilityLevel: placeMarker.properties.visibilityLevel};
+    }
+  };
+  // queryRenderedFeatures serializes a GeoJSON array property as a JSON string.
+  const renderedMarker = {properties: {activeIds: '["node/a"]'}};
+  assert.deepEqual(
+    listingsAtHits([renderedMarker], resolver).map(listing => listing.entityId),
+    ['node/a']
+  );
+});
+
 test('surface water area with riverEntityId resolves to the river owner, not the area', () => {
   const river = place('river/danube', 2, [19.26, 42.44], {role: 'river'});
   const riverArea = place('area/river-section', 4, [19.26, 42.44], {role: 'river'});

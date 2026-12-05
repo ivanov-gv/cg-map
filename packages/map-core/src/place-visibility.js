@@ -303,15 +303,22 @@ export function placeLayers(bands, config) {
   return {names, icons};
 }
 
+// GeoJSON keeps activeIds as an array for MapLibre's `in` expression. queryRenderedFeatures serializes array properties
+// as JSON strings, while direct source features still carry the original array.
+function activeIdsAtHit(properties) {
+  if (properties.activeIds === undefined) {
+    return properties.entityId ? [properties.entityId] : [];
+  }
+  return Array.isArray(properties.activeIds) ? properties.activeIds : JSON.parse(properties.activeIds);
+}
+
 // Listings under a map tap: every marker's admitted members, once each, in a stable order.
 // A surface water area with riverEntityId belongs to its river body; resolve to that owner.
 // Lake/pond polygons have no riverEntityId and resolve to themselves.
 export function listingsAtHits(hits, resolver) {
   const listings = new Map();
   for (const hit of hits) {
-    const activeIds = hit.properties.activeIds === undefined
-      ? (hit.properties.entityId ? [hit.properties.entityId] : [])
-      : hit.properties.activeIds;
+    const activeIds = activeIdsAtHit(hit.properties);
     const activeParts = JSON.parse(hit.properties.activeParts ?? '{}');
 
     // For direct feature hits with riverEntityId, resolve to the river owner instead of the area
