@@ -6,7 +6,7 @@ const source = 'basemap';
 // Zoom bands for water names.
 // Rivers (major waterways) from zoom 10; streams and canals from zoom 12.
 // Larger still waters (lake, reservoir, water, basin) from zoom 10; small ponds from zoom 14
-// to avoid clutter at country scale. The pond layer comes after so its higher minzoom wins.
+// to avoid clutter at country scale.
 const riverLabelMinZoom = 10;
 const streamCanalLabelMinZoom = 12;
 const largeWaterPointMinZoom = 10;
@@ -89,7 +89,6 @@ function largeWaterPointNameLayer() {
 }
 
 // Small ponds: from zoom 14 to avoid clutter at country scale.
-// Placed after large waters so the higher minzoom takes effect.
 function pondNameLayer() {
   return waterNameLayer({
     id: 'pond-names',
