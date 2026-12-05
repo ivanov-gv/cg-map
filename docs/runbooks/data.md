@@ -110,7 +110,12 @@ validation. Other staged directories must contain their producer reports as well
 is optional; the fallback records source-byte hashes and its pinned-PBF recovery in the remaining producer report. The
 reviewed restriction inventory must contain all 286 IDs for this pinned PBF. Prior canonical `roads.geojson` and
 `transit-routes.json` documents can be passed as `--prior-roads-document` and `--prior-transit-document` to reuse their
-approved identities; do not supply separate mapping files.
+approved identities; do not supply separate mapping files. Road-backed streets are matched only to current raw-road
+groups. Geometryless address-only streets are kept out of that road mapping and are instead reused while address owners
+are bound. A retained local street ID receives a new content version whenever its stored memberships, name, or
+settlement changes. When reusing entity or road stages with a source-correction ledger, their producer reports must
+carry the ledger SHA-256 and exact applied-entry evidence; staging verifies and restores that evidence before
+stale-correction validation.
 
 The runner verifies the pinned PBF SHA-256 once before any PBF reader runs. Missing surface, road, entity and remaining
 stages appear by name in `pbfInput.readBy`. The surface producer uses the reviewed physical land polygon, Natural Earth
