@@ -3,19 +3,23 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import {spawnSync} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
 import {PMTiles} from 'pmtiles';
 import {VectorTile} from '@mapbox/vector-tile';
 import Pbf from 'pbf';
-import {dataRoot, dataToolURL} from '../data-root.mjs';
-import {contractsDirectory} from '../contracts-root.mjs';
 
-const {buildCanonicalArchive} = await import(dataToolURL('build-canonical-archive.mjs'));
+const repositoryRoot = fileURLToPath(new URL('../..', import.meta.url));
+const dataRoot = path.join(repositoryRoot, 'data');
+const buildScript = path.join(dataRoot, 'tools/build-canonical-archive.mjs');
+const pendingBundleDirectory = path.join(dataRoot, 'tests/fixtures/pending-v6');
+const contractsDirectory = path.join(repositoryRoot, 'packages/contracts');
 
 test('canonical railway bridge tags validate and reach the archive layer', async t => {
   const temporaryDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'cg-map-railway-contract-'));
   t.after(() => fs.rmSync(temporaryDirectory, {recursive: true, force: true}));
   const bundleDirectory = path.join(temporaryDirectory, 'bundle');
-  fs.cpSync(path.join(dataRoot, 'tests/fixtures/pending-v6'), bundleDirectory, {recursive: true});
+  fs.cpSync(pendingBundleDirectory, bundleDirectory, {recursive: true});
   const archiveDirectory = path.join(temporaryDirectory, 'archive');
   fs.mkdirSync(archiveDirectory);
 
@@ -36,11 +40,14 @@ test('canonical railway bridge tags validate and reach the archive layer', async
   });
   fs.writeFileSync(railwaysPath, `${JSON.stringify(railwaysDocument)}\n`);
 
-  const release = buildCanonicalArchive({
-    fixtureBundleDirectory: bundleDirectory,
-    outputDirectory: archiveDirectory,
-    contractsDirectory
-  });
+  const buildResult = spawnSync(process.execPath, [
+    buildScript,
+    '--fixture-bundle', bundleDirectory,
+    '--output-directory', archiveDirectory,
+    '--contracts-directory', contractsDirectory
+  ], {cwd: repositoryRoot, encoding: 'utf8'});
+  assert.equal(buildResult.status, 0, `${buildResult.stdout}\n${buildResult.stderr}`);
+  const release = JSON.parse(fs.readFileSync(path.join(archiveDirectory, 'release.json'), 'utf8'));
   const archiveBytes = fs.readFileSync(path.join(archiveDirectory, release.archive.file));
   const archiveSource = {
     getKey: () => release.archive.file,
