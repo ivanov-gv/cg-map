@@ -528,7 +528,7 @@ test('railways stay below ground roads but above land; raised railways draw abov
   }
 });
 
-test('selectableLayerIds returns POI plus selectable owner layers, excluding labels', () => {
+test('selectableLayerIds includes bridge decks and raised roads while excluding labels', () => {
   const style = mapStyle('pmtiles://archive', 'https://local.test/');
   const publishedIds = new Set(style.layers.map(layer => layer.id));
   const placeLayerIds = ['place-icons-2-open'];
@@ -542,6 +542,13 @@ test('selectableLayerIds returns POI plus selectable owner layers, excluding lab
   assert.ok(layerIds.includes('protected-areas'), 'includes protected-areas layer');
   assert.ok(layerIds.includes('land'), 'includes land layer');
   assert.ok(layerIds.includes('meadows'), 'includes meadows layer');
+  assert.ok(layerIds.includes('bridge-decks'), 'includes bridge deck fill layer');
+  assert.ok(layerIds.includes('bridge-deck-edges'), 'includes bridge deck outline layer');
+  assert.ok(layerIds.includes('major-roads-on-bridge'), 'includes raised roads');
+
+  const bridgeDeckIndex = style.layers.findIndex(layer => layer.id === 'bridge-decks');
+  const raisedRoadIndex = style.layers.findIndex(layer => layer.id === 'major-roads-on-bridge');
+  assert.ok(raisedRoadIndex > bridgeDeckIndex, 'raised road hits stay above bridge deck hits');
 
   // Should NOT include label layers.
   assert.ok(!layerIds.includes('river-names'), 'excludes river-names label layer');
@@ -563,7 +570,7 @@ test('selectableLayerIds returns POI plus selectable owner layers, excluding lab
   }
 });
 
-test('selectableLayerIds is derived from style: fill/line from owner layers, no symbols, no surface-land, no shades', () => {
+test('selectableLayerIds derives fill/line from owner layers, including bridges but excluding symbols and land/shades', () => {
   const style = mapStyle('pmtiles://archive', 'https://local.test/');
   const placeLayerIds = ['place-icons-2-open'];
   const layerIds = selectableLayerIds(placeLayerIds);
@@ -575,7 +582,7 @@ test('selectableLayerIds is derived from style: fill/line from owner layers, no 
     const id = layer.id;
     if (!sourceLayer) continue;
     if (type !== 'fill' && type !== 'line') continue;
-    if (!['buildings', 'roads', 'surface', 'green_areas'].includes(sourceLayer)) continue;
+    if (!['buildings', 'roads', 'surface', 'green_areas', 'bridges'].includes(sourceLayer)) continue;
     if (id === 'surface-land' || id === 'shades') continue;
     expected.add(id);
   }

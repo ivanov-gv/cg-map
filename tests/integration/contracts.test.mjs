@@ -25,9 +25,12 @@ test('data producer validates canonical owner positions against the selected con
   const {validCatalog} = readContractJSON('fixtures/map-catalog-cases.json');
   const storedPositionWithoutRole = validCatalog.entities.find(entity => entity.entityId === 'way/102');
   const pointOwner = validCatalog.entities.find(entity => entity.entityId === 'node/11445836869');
+  const road = validCatalog.entities.find(entity => entity.owner === 'roads.geojson' && entity.kind !== 'street');
 
   assert.deepEqual(storedPositionWithoutRole.iconPoint, [19.25, 42.43]);
   assert.deepEqual(pointOwner.iconPoint, [19.26, 42.44]);
+  assert.ok(road);
+  road.links.bridgeEntityId = 'relation/3085030';
   assert.doesNotThrow(() => validateCanonicalMapCatalog(validCatalog, {contractsDirectory}));
 
   const roadWithIconPoint = structuredClone(validCatalog);

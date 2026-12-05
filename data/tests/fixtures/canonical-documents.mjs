@@ -161,6 +161,10 @@ export function canonicalDocuments() {
         type: 'LineString',
         coordinates: [[19, 42.3], [19.2, 42.3]]
       }, {pathClass: 'trail'}),
+      feature('way/6005', 'residential', {
+        type: 'LineString',
+        coordinates: [[19.82, 42.75], [19.85, 42.75]]
+      }, {pathClass: 'city', bridge: 'yes'}, {bridgeEntityId: 'way/9001'}),
       feature('node/6101', 'junction', {type: 'Point', coordinates: [19.2, 42.2]}, {
         level: 0,
         junctionKind: 'crossing',
@@ -212,7 +216,11 @@ export function canonicalDocuments() {
       feature('way/10001', 'rail', {
         type: 'LineString',
         coordinates: [[20, 42.8], [20.1, 42.9]]
-      }, {name: 'Railway', ref: 'R-1', osmTag: 'railway=rail'})
+      }, {name: 'Railway', ref: 'R-1', osmTag: 'railway=rail'}),
+      feature('way/10002', 'rail', {
+        type: 'LineString',
+        coordinates: [[19.82, 42.76], [19.85, 42.76]]
+      }, {bridge: 'yes'}, {bridgeEntityId: 'way/9001'})
     ])],
     ['places.geojson', collection([
       feature('node/11001', 'place', {type: 'Point', coordinates: [19.7, 42.7]}, {
