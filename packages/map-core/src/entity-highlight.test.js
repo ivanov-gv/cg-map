@@ -104,6 +104,7 @@ test('installEntityHighlight adds fixed layers once with match-nothing filter', 
     'entity-highlight-buildings-outline',
     'entity-highlight-bridges-fill',
     'entity-highlight-bridges-outline',
+    'entity-highlight-river-line',
     'entity-highlight-roads',
     'entity-highlight-selected-marker'
   ];
@@ -268,6 +269,7 @@ test('installEntityHighlight clear() restores match-nothing filter', () => {
     'entity-highlight-buildings-outline',
     'entity-highlight-bridges-fill',
     'entity-highlight-bridges-outline',
+    'entity-highlight-river-line',
     'entity-highlight-roads',
     'entity-highlight-selected-marker'
   ];
@@ -321,6 +323,114 @@ test('installEntityHighlight layers use Highlighted colours from overlay.js', ()
   assert.ok(placesMarker.paint['circle-radius'] > 11, 'places marker ring is larger than the 22px icon');
 });
 
+test('installEntityHighlight river line highlight layer exists with correct properties', () => {
+  const map = createMockMap();
+  installEntityHighlight(map);
+
+  const riverLineLayer = map.getLayer('entity-highlight-river-line');
+  assert.ok(riverLineLayer, 'entity-highlight-river-line layer should exist');
+  assert.equal(riverLineLayer.type, 'line', 'river line highlight should be a line layer');
+  assert.equal(riverLineLayer.source, 'basemap', 'river line highlight should use basemap source');
+  assert.equal(riverLineLayer['source-layer'], 'surface', 'river line highlight should use surface source-layer');
+  assert.equal(riverLineLayer.minzoom, 7, 'river line highlight should have minzoom 7');
+  assert.deepEqual(riverLineLayer.filter, ['all', line, ['==', ['get', 'entityId'], '']], 'river line highlight should have match-nothing filter initially');
+  assert.equal(riverLineLayer.paint['line-color'], stateColors.highlighted, 'river line highlight should use highlighted color');
+  // Width should exceed rivers line width by 5 (2 * 2.5 highlight outline on both sides)
+  // Rivers: ['interpolate', ['linear'], ['zoom'], 7, 0.6, 13, 3, 18, 12]
+  // Highlight: ['interpolate', ['linear'], ['zoom'], 7, 5.6, 13, 8, 18, 17]
+  const highlightWidth = riverLineLayer.paint['line-width'];
+  assert.deepEqual(highlightWidth, ['interpolate', ['linear'], ['zoom'], 7, 5.6, 13, 8, 18, 17], 'river line highlight width should exceed rivers width by 5');
+  // Verify it's in the water-highlight drawing group (directly below water fill)
+  assert.equal(riverLineLayer.metadata[drawingGroupKey], 'water-highlight', 'river line highlight should be in water-highlight group');
+});
+
+test('installEntityHighlight river line highlight filter matches selected river line', () => {
+  const map = createMockMap();
+  const highlight = installEntityHighlight(map);
+  highlight.show('river/danube');
+
+  const filter = featureFilter(map.getFilter('entity-highlight-river-line'));
+  // Should match a river LineString with the selected entityId
+  assert.equal(filter.filter({}, {type: 2, properties: {kind: 'river', entityId: 'river/danube'}}), true, 'matches selected river line');
+  assert.equal(filter.filter({}, {type: 2, properties: {kind: 'river', riverEntityId: 'river/danube'}}), true, 'matches river line with riverEntityId');
+  assert.equal(filter.filter({}, {type: 2, properties: {kind: 'river', entityId: 'river/other'}}), false, 'excludes other river line');
+  assert.equal(filter.filter({}, {type: 2, properties: {kind: 'stream', entityId: 'river/danube'}}), true, 'matches stream with selected entityId');
+  assert.equal(filter.filter({}, {type: 3, properties: {kind: 'river', entityId: 'river/danube'}}), false, 'excludes polygon geometry');
+});
+
+test('installEntityHighlight river line highlight sits directly below water fill layer', () => {
+  const map = createMockMap();
+  installEntityHighlight(map);
+
+  const riverLineLayer = map.getLayer('entity-highlight-river-line');
+  const style = mapStyle('pmtiles://archive', 'https://local.test/');
+  const waterLayer = style.layers.find(l => l.id === 'water');
+
+  // Check drawing group metadata: water-highlight group should come before water group
+  const riverLineGroup = riverLineLayer.metadata[drawingGroupKey];
+  const waterGroup = waterLayer.metadata[drawingGroupKey];
+  assert.equal(riverLineGroup, 'water-highlight', 'river line highlight should be in water-highlight group');
+  assert.equal(waterGroup, 'water', 'water layer should be in water group');
+
+  // Verify drawingGroups order: water-highlight comes before water
+  const drawingGroups = [
+    'land', 'shades', 'canyon-walls', 'canyon-rims', 'water-highlight', 'water', 'buildings'
+  ];
+  const riverLineGroupIndex = drawingGroups.indexOf(riverLineGroup);
+  const waterGroupIndex = drawingGroups.indexOf(waterGroup);
+  assert.ok(riverLineGroupIndex >= 0, 'water-highlight group should exist in drawingGroups');
+  assert.ok(waterGroupIndex >= 0, 'water group should exist in drawingGroups');
+  assert.ok(riverLineGroupIndex < waterGroupIndex, 'water-highlight group should be before water group');
+});
+
+test('installEntityHighlight river line highlight width exceeds rivers width at sample zooms', () => {
+  const map = createMockMap();
+  installEntityHighlight(map);
+
+  const riverLineLayer = map.getLayer('entity-highlight-river-line');
+  const style = mapStyle('pmtiles://archive', 'https://local.test/');
+  const riversLayer = style.layers.find(l => l.id === 'rivers');
+
+  const highlightWidth = riverLineLayer.paint['line-width'];
+  const riversWidth = riversLayer.paint['line-width'];
+
+  // Evaluate both width expressions at sample zooms
+  function evalWidth(widthExpr, zoom) {
+    // Simple evaluator for the interpolate expressions we use
+    if (!Array.isArray(widthExpr)) return widthExpr;
+    const [op, ...args] = widthExpr;
+    if (op === 'interpolate') {
+      // ['interpolate', ['linear'], ['zoom'], stop1, value1, stop2, value2, ...]
+      const interpolation = args[0];
+      const stops = args.slice(2);
+      // Find the two stops that bracket the zoom
+      for (let i = 0; i < stops.length - 2; i += 2) {
+        const stopZoom = stops[i];
+        const stopValue = stops[i + 1];
+        const nextStopZoom = stops[i + 2];
+        if (zoom >= stopZoom && zoom <= nextStopZoom) {
+          const nextStopValue = stops[i + 3];
+          if (interpolation[0] === 'linear') {
+            const t = (zoom - stopZoom) / (nextStopZoom - stopZoom);
+            return stopValue + t * (nextStopValue - stopValue);
+          }
+        }
+      }
+      // If zoom is beyond last stop, return last value
+      return stops[stops.length - 1];
+    }
+    return widthExpr;
+  }
+
+  for (const zoom of [7, 10, 13, 16, 18, 20]) {
+    const hWidth = evalWidth(highlightWidth, zoom);
+    const rWidth = evalWidth(riversWidth, zoom);
+    assert.ok(hWidth > rWidth, `highlight width ${hWidth} should exceed rivers width ${rWidth} at zoom ${zoom}`);
+    // Difference should be 5 (2 * 2.5 highlight outline on both sides)
+    assert.equal(hWidth - rWidth, 5, `width difference should be 5 at zoom ${zoom}`);
+  }
+});
+
 test('installEntityHighlight layers pass the MapLibre style specification', () => {
   const map = createMockMap();
   const existingLayerIds = new Set(map.layers.map(layer => layer.id));
@@ -353,13 +463,21 @@ test('installEntityHighlight keeps basemap highlights below labels and marker ri
     'entity-highlight-buildings-outline',
     'entity-highlight-bridges-fill',
     'entity-highlight-bridges-outline',
+    'entity-highlight-river-line',
     'entity-highlight-roads',
     'entity-highlight-selected-marker'
   ];
 
   for (const id of layerIds) {
     const layer = map.getLayer(id);
-    const expectedGroup = id === 'entity-highlight-selected-marker' ? 'selected-markers' : 'entity-highlight';
+    let expectedGroup;
+    if (id === 'entity-highlight-selected-marker') {
+      expectedGroup = 'selected-markers';
+    } else if (id === 'entity-highlight-river-line') {
+      expectedGroup = 'water-highlight';
+    } else {
+      expectedGroup = 'entity-highlight';
+    }
     assert.equal(layer.metadata[drawingGroupKey], expectedGroup, `${id} should be in the expected drawing group`);
   }
 

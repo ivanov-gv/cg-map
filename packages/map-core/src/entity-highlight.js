@@ -53,6 +53,10 @@ const HIGHLIGHT_LAYERS = [
     type: 'fill', geometry: polygon, select: entityFilter},
   {id: 'entity-highlight-bridges-outline', source: basemapSource, sourceLayer: 'bridges',
     type: 'line', geometry: polygon, select: entityFilter},
+  // Selected river line (waterway) from surface source-layer, drawn as a casing below water fill.
+  // Width exceeds rivers line by the highlight outline width (2.5) on both sides = +5.
+  {id: 'entity-highlight-river-line', source: basemapSource, sourceLayer: 'surface',
+    type: 'line', geometry: line, select: entityFilter, drawingGroup: 'water-highlight'},
   {id: 'entity-highlight-roads', source: basemapSource, sourceLayer: 'roads',
     type: 'line', geometry: line, select: streetFilter}
 ];
@@ -66,6 +70,17 @@ function highlightedPaint() {
     circle: {'circle-color': paints.pointColor, 'circle-opacity': 0,
       'circle-stroke-color': paints.pointStrokeColor, 'circle-stroke-width': paints.pointStrokeWidth,
       'circle-radius': markerRingRadiusPixels}
+  };
+}
+
+// Returns the paint for the river line highlight: red color, width = rivers width + 5 (2 * 2.5 outline on both sides).
+// Rivers width: ['interpolate', ['linear'], ['zoom'], 7, 0.6, 13, 3, 18, 12]
+// Highlight width: +5 at each stop = 7, 5.6; 13, 8; 18, 17
+function riverLineHighlightPaint() {
+  const paints = statePaints.highlighted;
+  return {
+    'line-color': paints.lineColor,
+    'line-width': ['interpolate', ['linear'], ['zoom'], 7, 5.6, 13, 8, 18, 17]
   };
 }
 
@@ -109,8 +124,18 @@ export function installEntityHighlight(map) {
 
   // Build and add all highlight layers
   const basemapLayers = HIGHLIGHT_LAYERS.map(def => {
-    const paint = def.type === 'fill' ? paints.fill : (def.type === 'line' ? paints.line : paints.circle);
-    return inDrawingGroup('entity-highlight', {
+    let paint;
+    if (def.id === 'entity-highlight-river-line') {
+      paint = riverLineHighlightPaint();
+    } else if (def.type === 'fill') {
+      paint = paints.fill;
+    } else if (def.type === 'line') {
+      paint = paints.line;
+    } else {
+      paint = paints.circle;
+    }
+    const group = def.drawingGroup || 'entity-highlight';
+    return inDrawingGroup(group, {
       id: def.id,
       type: def.type,
       source: def.source,
