@@ -125,6 +125,27 @@ layers for positions. Polygon and line owners need a stored `iconPoint` in the c
 computed. Inputs and returned values are independent copies. Full canonical schema validation awaits a released
 contracts package with the canonical schemas.
 
+### Body of water selection
+
+`listingsAtHits(hits, resolver)` resolves a tap to the canonical owner: a surface water area carrying `riverEntityId`
+lists its river owner; river lines and lake/pond polygons list themselves. Multiple hits on the same body deduplicate to
+one listing.
+
+### Entity highlight
+
+`installEntityHighlight(map)` returns `{show(entityId), clear()}` to draw a selected canonical entity on the basemap.
+Layers (fill + outline for areas, line for lines) are added once with a match-nothing filter; `show` and `clear` update
+their filters to `['any', ['==', ['get','entityId'], id], ['==', ['get','riverEntityId'], id]]` over the `surface` and
+`green_areas` source layers using the Highlighted colours from `overlay.js`. A river shows all its parts and linked
+areas; a park or lake shows its own area. Layers are in the `entity-highlight` drawing group, placed just below
+`labels`.
+
+### Hit layer IDs
+
+`waterGreenAreaLayerIds()` returns layer IDs for hit-testing water bodies and green areas: fill and line layers from the
+`surface` and `green_areas` source layers, derived from the style (excludes `surface-land`, `shades`, and all symbol
+layers). Applications do not hard-code style layer names.
+
 ## Lifecycle
 
 `createMap` installs navigation, scale, frame-scheduled resizing, house-number scale handling and the local satellite

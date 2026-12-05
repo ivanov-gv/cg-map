@@ -304,6 +304,8 @@ export function placeLayers(bands, config) {
 }
 
 // Listings under a map tap: every marker's admitted members, once each, in a stable order.
+// A surface water area with riverEntityId belongs to its river body; resolve to that owner.
+// Lake/pond polygons have no riverEntityId and resolve to themselves.
 export function listingsAtHits(hits, resolver) {
   const listings = new Map();
   for (const hit of hits) {
@@ -311,7 +313,14 @@ export function listingsAtHits(hits, resolver) {
       ? (hit.properties.entityId ? [hit.properties.entityId] : [])
       : JSON.parse(hit.properties.activeIds);
     const activeParts = JSON.parse(hit.properties.activeParts ?? '{}');
-    for (const entityId of activeIds) {
+
+    // For direct feature hits with riverEntityId, resolve to the river owner instead of the area
+    const hasRiverEntityId = hit.properties.activeIds === undefined && hit.properties.riverEntityId;
+    const entityIdsToResolve = hasRiverEntityId
+      ? [hit.properties.riverEntityId]
+      : activeIds;
+
+    for (const entityId of entityIdsToResolve) {
       const entityPart = hit.properties.entityId === entityId ? hit.properties.entityPart : activeParts[entityId];
       if (!listings.has(entityId) || entityPart !== undefined)
         listings.set(entityId, resolver.resolve(entityId, entityPart));
