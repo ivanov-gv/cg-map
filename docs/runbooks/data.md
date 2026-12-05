@@ -223,12 +223,13 @@ copyMapData(outputDirectory, {
 });
 ```
 
-This mode verifies and copies the current reviewed archive/config and local satellite assets, plus one
-`map-catalog.json` with the exact `{version: 1, entities, transitRoutes}` envelope. It does not copy legacy places,
-building-label geometry, or place-visibility policy. Before replacing app-data output, the producer validates the
-compiled catalog against the caller's `map-catalog/v1` schema. A missing, incompatible, or wrong-version contract fails
-assembly without replacing the previous output. Since source adoption and runtime integration are separate work, this
-staged catalog must not be presented as a newly built canonical archive or a published release.
+This mode verifies the current reviewed archive and its complete canonical document-hash binding to the supplied bundle,
+then copies the archive/config and local satellite assets, plus one `map-catalog.json` with the exact
+`{version: 1, entities, transitRoutes}` envelope. It does not copy legacy places, building-label geometry, or
+place-visibility policy. Before replacing app-data output, the producer validates the compiled catalog against the
+caller's `map-catalog/v1` schema. A missing, incompatible, or wrong-version contract fails assembly without replacing
+the previous output. Since source adoption and runtime integration are separate work, this staged catalog must not be
+presented as a newly built canonical archive or a published release.
 
 For an isolated preview of the separately built archive, first produce a canonical bundle from the same candidate's 13
 documents using `editor-bundle.mjs` above (the candidate's `stage-report.json` is not part of the bundle). Then use:
@@ -315,11 +316,11 @@ maximum zoom of 17):
 | transport_stops | `transport-stops.geojson` | 12                                |
 | label_points    | stored owner placements   | 13                                |
 | label_lines     | stored owner placements   | 13                                |
-| icon_points     | stored owner placements   | 13                                |
 
 Canonical layers use the selected properties from `canonical-tile-layers.mjs`; road names are linked by
-`streetEntityId`, and no legacy green-area or label geometry is generated. The metadata is emitted from this same table
-by `canonicalTileLayerMetadata()`.
+`streetEntityId`, entrance `ref` stays with its building-owner feature, and no legacy green-area or label geometry is
+generated. POI marker positions come from the catalog's `iconPoint`, not a tile layer. The metadata is emitted from this
+same table by `canonicalTileLayerMetadata()`.
 
 A rebuild writes a new content-hash archive and `data/artifacts/release.json`. Review `.build/tiles/layer-stats.json`
 and that release file, update the `archive` block of `data/sources/provenance.json` to match, and remove the superseded

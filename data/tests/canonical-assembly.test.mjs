@@ -68,6 +68,21 @@ function dataRootWithVerifiedArchive(directory, dataRootName = 'release') {
   return {dataRootDirectory, archive, archiveBytes};
 }
 
+function bindReviewedReleaseToCanonicalSource(dataRootDirectory, sourceDirectory) {
+  const releasePath = path.join(dataRootDirectory, 'artifacts/release.json');
+  const release = JSON.parse(fs.readFileSync(releasePath, 'utf8'));
+  const canonicalFilenames = fs.readdirSync(sourceDirectory).filter(filename =>
+    filename.endsWith('.geojson') || filename === 'transit-routes.json'
+  );
+  release.source = {
+    canonicalDocumentHashes: Object.fromEntries(canonicalFilenames.map(filename => [
+      filename,
+      crypto.createHash('sha256').update(fs.readFileSync(path.join(sourceDirectory, filename))).digest('hex')
+    ]))
+  };
+  fs.writeFileSync(releasePath, JSON.stringify(release));
+}
+
 function copyContractsDirectory(directory) {
   const copiedContractsDirectory = path.join(directory, 'contracts');
   fs.cpSync(contractsDirectory, copiedContractsDirectory, {recursive: true});
@@ -144,6 +159,32 @@ test('explicit canonical preview verifies candidate bytes and preserves output o
   assert.throws(() => copyMapData(outputDirectory, {...options, canonicalBundleDirectory: undefined}), /canonicalBundleDirectory/);
 });
 
+test('canonical source assembly rejects a reviewed archive bound to different documents', t => {
+  const directory = temporaryDirectory(t);
+  const sourceDirectory = copyCanonicalFixture(path.join(directory, 'sources'));
+  const {dataRootDirectory} = dataRootWithVerifiedArchive(directory);
+  const releasePath = path.join(dataRootDirectory, 'artifacts/release.json');
+  const release = JSON.parse(fs.readFileSync(releasePath, 'utf8'));
+  release.source = {canonicalDocumentHashes: Object.fromEntries(fs.readdirSync(sourceDirectory).map(filename => [
+    filename,
+    crypto.createHash('sha256').update(fs.readFileSync(path.join(sourceDirectory, filename))).digest('hex')
+  ]))};
+  release.source.canonicalDocumentHashes['places.geojson'] = '0'.repeat(64);
+  fs.writeFileSync(releasePath, JSON.stringify(release));
+  const {outputDirectory, assembledDataDirectory, previousFiles} = appDataOutputWithPreviousFiles(directory);
+
+  assert.throws(
+    () => copyMapData(outputDirectory, {
+      mode: 'canonical-v6',
+      dataRoot: dataRootDirectory,
+      canonicalSourceDirectory: sourceDirectory,
+      contractsDirectory
+    }),
+    /reviewed release document hash mismatch: places\.geojson/i
+  );
+  assert.deepEqual(directoryContents(assembledDataDirectory), previousFiles);
+});
+
 test('canonical v6 bundle pins exact bytes and counts normalized transit records', async t => {
   const directory = temporaryDirectory(t);
   const sourceDirectory = copyCanonicalFixture(path.join(directory, 'sources'));
@@ -204,6 +245,7 @@ test('canonical copy emits the versioned owner catalog without legacy geometry c
   await canonicalBundleTools.writeCanonicalBundle(sourceDirectory, bundleDirectory, contractsDirectory);
 
   const {dataRootDirectory, archive, archiveBytes} = dataRootWithVerifiedArchive(directory);
+  bindReviewedReleaseToCanonicalSource(dataRootDirectory, bundleDirectory);
   const outputDirectory = path.join(directory, 'artifact');
   const assembledDataDirectory = path.join(outputDirectory, 'data');
   fs.mkdirSync(assembledDataDirectory, {recursive: true});
@@ -264,6 +306,7 @@ test('canonical app data copies stored and Point-owner POI positions', t => {
   fs.writeFileSync(placesPath, `${JSON.stringify(places)}\n`);
 
   const {dataRootDirectory} = dataRootWithVerifiedArchive(directory);
+  bindReviewedReleaseToCanonicalSource(dataRootDirectory, sourceDirectory);
   const outputDirectory = path.join(directory, 'artifact');
   copyMapData(outputDirectory, {
     mode: 'canonical-v6',
@@ -312,6 +355,7 @@ test('canonical assembly rejects a missing map-catalog output schema before repl
   const directory = temporaryDirectory(t);
   const sourceDirectory = copyCanonicalFixture(path.join(directory, 'sources'));
   const {dataRootDirectory} = dataRootWithVerifiedArchive(directory);
+  bindReviewedReleaseToCanonicalSource(dataRootDirectory, sourceDirectory);
   const {outputDirectory, assembledDataDirectory, previousFiles} = appDataOutputWithPreviousFiles(directory);
   const ownContractsDirectory = copyContractsDirectory(directory);
   fs.rmSync(path.join(ownContractsDirectory, 'map-catalog.schema.json'));
@@ -332,6 +376,7 @@ test('canonical assembly rejects an incompatible map-catalog output schema befor
   const directory = temporaryDirectory(t);
   const sourceDirectory = copyCanonicalFixture(path.join(directory, 'sources'));
   const {dataRootDirectory} = dataRootWithVerifiedArchive(directory);
+  bindReviewedReleaseToCanonicalSource(dataRootDirectory, sourceDirectory);
   const {outputDirectory, assembledDataDirectory, previousFiles} = appDataOutputWithPreviousFiles(directory);
   const ownContractsDirectory = copyContractsDirectory(directory);
   const catalogSchemaPath = path.join(ownContractsDirectory, 'map-catalog.schema.json');
@@ -370,14 +415,12 @@ test('canonical tile build writes owner projections and their matching metadata 
   const metadata = JSON.parse(fs.readFileSync(path.join(outputDirectory, 'layer-metadata.json'), 'utf8'));
   const layerIds = metadata.vector_layers.map(layer => layer.id);
   assert.ok(layerIds.includes('label_lines'), 'stored label-line placements are published');
-  assert.ok(layerIds.includes('icon_points'), 'stored icon placements are published');
   assert.equal(layerIds.includes('green_area_labels'), false);
   const roadsLayer = metadata.vector_layers.find(layer => layer.id === 'roads');
   assert.equal(Object.hasOwn(roadsLayer.fields, 'inGreenArea'), false);
   assert.deepEqual(roadsLayer.fields.entityPart, '');
   const stats = JSON.parse(fs.readFileSync(path.join(outputDirectory, 'layer-stats.json'), 'utf8'));
   assert.ok(stats.layers.roads.bytes > 0, 'canonical road geometry reaches tiles at its detail zoom');
-  assert.ok(stats.layers.icon_points.bytes > 0, 'stored icon placements reach tiles');
   const tiles = JSON.parse(fs.readFileSync(path.join(outputDirectory, 'tiles.json'), 'utf8'));
   assert.ok(tiles.length > 0);
   assert.ok(tiles.every(tile => fs.existsSync(path.join(outputDirectory, tile.file))));
@@ -416,6 +459,7 @@ test('a staged imagery failure preserves existing app-data output', t => {
   const directory = temporaryDirectory(t);
   const sourceDirectory = copyCanonicalFixture(path.join(directory, 'sources'));
   const {dataRootDirectory} = dataRootWithVerifiedArchive(directory);
+  bindReviewedReleaseToCanonicalSource(dataRootDirectory, sourceDirectory);
   fs.rmSync(path.join(dataRootDirectory, 'imagery'), {recursive: true});
 
   const outputDirectory = path.join(directory, 'artifact');
