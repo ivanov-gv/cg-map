@@ -353,13 +353,16 @@ maximum zoom of 17):
 | railways        | `railways.geojson`        | 12                                |
 | places          | `places.geojson`          | 12                                |
 | transport_stops | `transport-stops.geojson` | 12                                |
-| label_points    | stored owner placements   | 13                                |
+| label_points    | stored owner placements   | 9 / 13                            |
 | label_lines     | stored owner placements   | 13                                |
 
 Canonical layers use the selected properties from `canonical-tile-layers.mjs`; road names are linked by
 `streetEntityId`, entrance `ref` stays with its building-owner feature, and no legacy green-area or label geometry is
 generated. POI marker positions come from the catalog's `iconPoint`, not a tile layer. The metadata is emitted from this
 same table by `canonicalTileLayerMetadata()`.
+
+`label_points` begins at zoom 9 for lake, reservoir, water, and basin placements; ponds and building labels begin at
+zoom 13.
 
 A rebuild writes a new content-hash archive and `data/artifacts/release.json`. Review `.build/tiles/layer-stats.json`
 and that release file, update the `archive` block of `data/sources/provenance.json` to match, and remove the superseded

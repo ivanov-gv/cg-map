@@ -5,6 +5,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {VectorTile} from '@mapbox/vector-tile';
+import Pbf from 'pbf';
 import {copyMapData} from '../tools/app-data.mjs';
 import {compileCanonicalAppData} from '../tools/canonical-app-data.mjs';
 
@@ -12,6 +14,7 @@ const repositoryRoot = fileURLToPath(new URL('../..', import.meta.url));
 const dataRoot = path.join(repositoryRoot, 'data');
 const contractsDirectory = path.join(repositoryRoot, 'packages/contracts');
 const canonicalFixtureDirectory = path.join(dataRoot, 'tests/fixtures/pending-v6');
+const canonicalArchiveFixtureDirectory = path.join(dataRoot, 'tests/fixtures/canonical-archive');
 const canonicalBundleTools = await import('../tools/editor-bundle.mjs');
 
 function temporaryDirectory(t) {
@@ -23,6 +26,29 @@ function temporaryDirectory(t) {
 function copyCanonicalFixture(directory) {
   fs.cpSync(canonicalFixtureDirectory, directory, {recursive: true});
   return directory;
+}
+
+function tileCoordinate(longitude, latitude, zoom) {
+  const tilesPerSide = 2 ** zoom;
+  const tileX = Math.floor((longitude + 180) / 360 * tilesPerSide);
+  const latitudeRadians = latitude * Math.PI / 180;
+  const tileY = Math.floor(
+    (1 - Math.asinh(Math.tan(latitudeRadians)) / Math.PI) / 2 * tilesPerSide
+  );
+  return {tileX, tileY};
+}
+
+function tileLayerFeatures(directory, zoom, longitude, latitude, layerName) {
+  const {tileX, tileY} = tileCoordinate(longitude, latitude, zoom);
+  const tiles = JSON.parse(fs.readFileSync(path.join(directory, 'tiles.json'), 'utf8'));
+  const tile = tiles.find(candidate =>
+    candidate.z === zoom && candidate.x === tileX && candidate.y === tileY
+  );
+  assert.ok(tile, `tile ${zoom}/${tileX}/${tileY} must exist`);
+  const tileBytes = fs.readFileSync(path.join(directory, tile.file));
+  const layer = new VectorTile(new Pbf(tileBytes)).layers[layerName];
+  assert.ok(layer, `tile ${zoom}/${tileX}/${tileY} must include ${layerName}`);
+  return Array.from({length: layer.length}, (_, index) => layer.feature(index));
 }
 
 function addGeometrylessRoadRecords(directory) {
@@ -425,6 +451,24 @@ test('canonical tile build writes owner projections and their matching metadata 
   assert.ok(tiles.length > 0);
   assert.ok(tiles.every(tile => fs.existsSync(path.join(outputDirectory, tile.file))));
   assert.equal(fs.existsSync(path.join(outputDirectory, 'stale.txt')), false);
+});
+
+test('canonical zoom-9 label tiles include lakes but exclude building labels', async t => {
+  const directory = temporaryDirectory(t);
+  const sourceDirectory = path.join(directory, 'sources');
+  fs.cpSync(canonicalArchiveFixtureDirectory, sourceDirectory, {recursive: true});
+  const tileBuilder = await import('../tools/build-tiles.mjs');
+  const outputDirectory = path.join(directory, 'tiles');
+
+  tileBuilder.buildCanonicalTiles(sourceDirectory, outputDirectory, {
+    contractsDirectory,
+    tileBounds: [19.24, 42.42, 19.27, 42.45],
+    maxGeneratedZoom: 9
+  });
+
+  const labelPoints = tileLayerFeatures(outputDirectory, 9, 19.265, 42.44, 'label_points');
+  assert.ok(labelPoints.some(feature => feature.properties.entityId === 'way/202'));
+  assert.equal(labelPoints.some(feature => feature.properties.entityId === 'way/300'), false);
 });
 
 test('invalid canonical data preserves existing app-data output', t => {
