@@ -8,7 +8,11 @@ import {
 } from '../tools/canonical-tile-layers.mjs';
 import {compileCanonicalAppData} from '../tools/canonical-app-data.mjs';
 import {CANONICAL_TILE_LAYERS, canonicalTileLayerMetadata} from '../tools/tile-layers.mjs';
+import {validateCanonicalMapCatalog} from '../tools/validate-pending-data.mjs';
 import {canonicalDocuments} from './fixtures/canonical-documents.mjs';
+import {fileURLToPath} from 'node:url';
+
+const contractsDirectory = fileURLToPath(new URL('../../packages/contracts', import.meta.url));
 
 function removeUnrelatedMultipartRecords(documents) {
   for (const [filename, entityId] of [
@@ -399,6 +403,51 @@ test('canonical app data keeps one owner fact record per ID and normalized trans
   assert.equal(Object.hasOwn(appData.transitRoutes.directions[0], 'toMunicipality'), false);
   assert.equal(Object.hasOwn(appData.transitRoutes.timingProfiles[0], 'provenance'), false);
   assert.deepEqual(documents, originalDocuments, 'app-data projection leaves its canonical inputs unchanged');
+});
+
+test('canonical catalog keeps shared POI roles once while resolving every numbered owner part', () => {
+  const documents = canonicalDocuments();
+  const places = documents.get('places.geojson');
+  const firstPlace = places.features[0];
+  firstPlace.properties.entityPart = 0;
+  const secondPart = structuredClone(firstPlace);
+  secondPart.properties.entityPart = 1;
+  places.features.push(secondPart);
+
+  const catalog = {version: 1, ...compileCanonicalAppData(documents)};
+  const place = catalog.entities.find(entity => entity.entityId === firstPlace.properties.entityId);
+
+  assert.ok(place.facts.amenity);
+  assert.deepEqual(place.parts, {
+    0: {facts: {}, links: {}},
+    1: {facts: {}, links: {}}
+  });
+  assert.doesNotThrow(() => validateCanonicalMapCatalog(catalog, {contractsDirectory}));
+});
+
+test('canonical catalog represents a single numbered owner part and split transit records', () => {
+  const documents = canonicalDocuments();
+  const building = documents.get('buildings.geojson').features[0];
+  building.properties.entityPart = 0;
+  const routes = documents.get('transit-routes.json');
+  const splitLine = structuredClone(routes.lines[0]);
+  routes.lines = [
+    {...splitLine, entityPart: 0},
+    {...splitLine, entityPart: 1, name: 'Split line part'}
+  ];
+
+  const catalog = {version: 1, ...compileCanonicalAppData(documents)};
+  const buildingEntity = catalog.entities.find(entity => entity.entityId === building.properties.entityId);
+
+  assert.deepEqual(buildingEntity.parts, {0: {facts: {}, links: {}}});
+  assert.deepEqual(catalog.transitRoutes.lines.map(line => ({
+    entityId: line.entityId,
+    entityPart: line.entityPart
+  })), [
+    {entityId: splitLine.entityId, entityPart: 0},
+    {entityId: splitLine.entityId, entityPart: 1}
+  ]);
+  assert.doesNotThrow(() => validateCanonicalMapCatalog(catalog, {contractsDirectory}));
 });
 
 test('canonical compilers reject incomplete document maps instead of falling back to repository sources', () => {

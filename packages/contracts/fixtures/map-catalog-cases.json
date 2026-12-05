@@ -482,10 +482,10 @@
       }
     },
     {
-      "name": "a parts object contains multiple source parts",
+      "name": "each part has facts and links",
       "path": ["entities", 1, "parts"],
       "value": {
-        "0": {"facts": {}, "links": {}}
+        "0": {"facts": {}}
       }
     },
     {

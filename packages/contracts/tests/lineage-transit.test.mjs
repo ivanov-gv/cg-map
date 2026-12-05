@@ -116,6 +116,16 @@ test('version-2 timing offsets count served stop occurrences but not shaping poi
   assert.match(offsetsSchema.description, /turn.*no offset/i);
 });
 
+test('version-2 routes reject turn positions outside WGS84 bounds', () => {
+  const document = structuredClone(readJSON('fixtures/transit-route-cases.json').validDocuments[0].document);
+  const turn = document.variants[0].stops.find(stop => typeof stop === 'object').turn;
+
+  for (const invalidPosition of [[-180.01, 42.44], [180.01, 42.44], [19.26, -90.01], [19.26, 90.01]]) {
+    turn.splice(0, turn.length, ...invalidPosition);
+    assert.equal(validateRoutes(document), false, `rejects ${invalidPosition.join(', ')}`);
+  }
+});
+
 test('version-2 directions reject retired endpoint municipality caches', () => {
   const routesFixture = readJSON('fixtures/transit-route-cases.json');
   const directionProperties = readJSON('transit-routes-v2.schema.json').$defs.direction.properties;

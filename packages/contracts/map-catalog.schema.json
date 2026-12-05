@@ -303,7 +303,7 @@
     "parts": {
       "description": "Part-varying or part-missing facts and links, keyed by the source entityPart value.",
       "type": "object",
-      "minProperties": 2,
+      "minProperties": 1,
       "propertyNames": {
         "type": "string",
         "description": "Canonical decimal text for a nonnegative safe-integer source entityPart.",
@@ -692,10 +692,28 @@
           "if": {"properties": {"owner": {"const": "places.geojson"}}, "required": ["owner"]},
           "then": {
             "required": ["kind"],
+            "anyOf": [
+              {
+                "properties": {
+                  "facts": {"$ref": "#/$defs/poiRolePresence"}
+                }
+              },
+              {
+                "required": ["parts"],
+                "properties": {
+                  "parts": {
+                    "additionalProperties": {
+                      "properties": {
+                        "facts": {"$ref": "#/$defs/poiRolePresence"}
+                      }
+                    }
+                  }
+                }
+              }
+            ],
             "properties": {
               "kind": {"const": "place"},
               "facts": {
-                "allOf": [{"$ref": "#/$defs/poiRolePresence"}],
                 "propertyNames": {"$ref": "#/$defs/factNames/places"},
                 "properties": {
                   "name": {"minLength": 1, "maxLength": 120, "pattern": "\\S"},
@@ -706,9 +724,8 @@
               "parts": {
                 "additionalProperties": {
                   "properties": {
-                    "facts": {
-                      "allOf": [{"$ref": "#/$defs/poiRolePresence"}],
-                      "propertyNames": {"$ref": "#/$defs/factNames/places"},
+                      "facts": {
+                        "propertyNames": {"$ref": "#/$defs/factNames/places"},
                       "properties": {
                         "name": {"minLength": 1, "maxLength": 120, "pattern": "\\S"},
                         "name:en": {"maxLength": 120},
@@ -870,6 +887,11 @@
       "additionalProperties": false,
       "properties": {
         "entityId": {"$ref": "#/$defs/transitEntityId"},
+        "entityPart": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
         "number": {"$ref": "https://github.com/ivanov-gv/cg-map/contracts/transit-routes/v2#/$defs/line/properties/number"},
         "name": {"$ref": "https://github.com/ivanov-gv/cg-map/contracts/transit-routes/v2#/$defs/line/properties/name"},
         "network": {"$ref": "https://github.com/ivanov-gv/cg-map/contracts/transit-routes/v2#/$defs/line/properties/network"},
@@ -882,6 +904,11 @@
       "additionalProperties": false,
       "properties": {
         "entityId": {"$ref": "#/$defs/transitEntityId"},
+        "entityPart": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
         "lineEntityId": {"$ref": "#/$defs/transitEntityId"},
         "headsign": {"$ref": "https://github.com/ivanov-gv/cg-map/contracts/transit-routes/v2#/$defs/direction/properties/headsign"}
       }
@@ -892,6 +919,11 @@
       "additionalProperties": false,
       "properties": {
         "entityId": {"$ref": "#/$defs/transitEntityId"},
+        "entityPart": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
         "directionEntityId": {"$ref": "#/$defs/transitEntityId"},
         "stops": {"$ref": "https://github.com/ivanov-gv/cg-map/contracts/transit-routes/v2#/$defs/variant/properties/stops"}
       }
@@ -902,6 +934,11 @@
       "additionalProperties": false,
       "properties": {
         "entityId": {"$ref": "#/$defs/transitEntityId"},
+        "entityPart": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
         "variantEntityId": {"$ref": "#/$defs/transitEntityId"},
         "offsets": {"$ref": "https://github.com/ivanov-gv/cg-map/contracts/transit-routes/v2#/$defs/timingProfile/properties/offsets"}
       }
