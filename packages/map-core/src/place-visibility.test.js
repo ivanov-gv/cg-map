@@ -209,11 +209,16 @@ test('shared marker identity ignores filters and levels; members grow only at th
   assert.equal(markerKeys([...directory].reverse()).get('node/a'), keys.get('node/a'));
   const markers = buildPlaceMarkers(directory, keys).filter(marker => marker.properties.markerKey === keys.get('node/a'));
   assert.deepEqual(
-    markers.map(marker => [marker.properties.band, marker.properties.count, marker.properties.activeIds]),
+    markers.map(marker => [
+      marker.properties.band,
+      marker.properties.count,
+      marker.properties.activeIds,
+      marker.properties.newlyActiveIds
+    ]),
     [
-      ['2-4', '', ['node/a']],
-      ['4-5', '2', ['node/a', 'node/m']],
-      ['5-open', '3', ['node/a', 'node/m', 'node/z']]
+      ['2-4', '', ['node/a'], ['node/a']],
+      ['4-5', '2', ['node/a', 'node/m'], ['node/m']],
+      ['5-open', '3', ['node/a', 'node/m', 'node/z'], ['node/z']]
     ]
   );
   assert.deepEqual(
@@ -359,6 +364,18 @@ test('tap hits retain MapLibre top-feature order', () => {
   assert.deepEqual(
     listingsAtHits(hits, resolver).map(listing => listing.entityId),
     ['building/above', 'park/below']
+  );
+});
+
+test('a road hit above a bridge deck lists the street before the bridge', () => {
+  const resolver = {resolve: entityId => ({entityId})};
+  const hits = [
+    {properties: {entityId: 'way/road-part', streetEntityId: 'way/main-street'}},
+    {properties: {entityId: 'relation/3085030', kind: 'bridge'}}
+  ];
+  assert.deepEqual(
+    listingsAtHits(hits, resolver).map(listing => listing.entityId),
+    ['way/main-street', 'relation/3085030']
   );
 });
 

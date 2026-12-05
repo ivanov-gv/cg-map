@@ -1,14 +1,12 @@
-// Highlight a selected canonical entity (river, lake, park, building, POI marker, etc.) on the basemap.
+// Highlight a selected canonical entity (river, lake, park, building, bridge, POI marker, etc.) on the basemap.
 // Uses the Highlighted colours from overlay.js (red outline over 15% fill).
-// Areas in surface and green_areas get both fill and outline line. Buildings get fill and outline; streets get line.
-// POI markers get a ring above their icon in every zoom band where that marker is visible.
+// Areas in surface and green_areas, buildings and bridges get fill and outline; streets get line.
+// POI markers get one ring above their icon at every zoom, including when the icon is hidden.
 // Layers are added once with a match-nothing filter; show(entityId) / clear() call map.setFilter on them.
 // installEntityHighlight must be called after installPlaces (which creates the 'places' source).
 
 import {inDrawingGroup, drawingGroupKey} from './drawing-order.js';
 import {statePaints} from './overlay.js';
-
-// Marker rings are created from the installed POI icon layers, so their visibility always matches their marker.
 
 const basemapSource = 'basemap';
 const placesSource = 'places';
@@ -27,9 +25,9 @@ function streetFilter(entityId) {
   return ['any', ['==', ['get', 'streetEntityId'], entityId], ['==', ['get', 'entityId'], entityId]];
 }
 
-// Place markers carry their represented owners as an array in activeIds.
-function activeIdsFilter(entityId) {
-  return ['in', entityId, ['get', 'activeIds']];
+// Each place owner first appears in one marker band, avoiding duplicate rings on later bands.
+function newlyActiveIdsFilter(entityId) {
+  return ['in', entityId, ['get', 'newlyActiveIds']];
 }
 
 // Match-nothing filter used on install and after clear
@@ -49,6 +47,11 @@ const HIGHLIGHT_LAYERS = [
   {id: 'entity-highlight-buildings-fill', source: basemapSource, sourceLayer: 'buildings',
     type: 'fill', geometry: polygon, select: entityFilter},
   {id: 'entity-highlight-buildings-outline', source: basemapSource, sourceLayer: 'buildings',
+    type: 'line', geometry: polygon, select: entityFilter},
+  // Bridge deck tile layer: kind=bridge polygons
+  {id: 'entity-highlight-bridges-fill', source: basemapSource, sourceLayer: 'bridges',
+    type: 'fill', geometry: polygon, select: entityFilter},
+  {id: 'entity-highlight-bridges-outline', source: basemapSource, sourceLayer: 'bridges',
     type: 'line', geometry: polygon, select: entityFilter},
   {id: 'entity-highlight-roads', source: basemapSource, sourceLayer: 'roads',
     type: 'line', geometry: line, select: streetFilter}
@@ -74,30 +77,19 @@ function labelsGroupFirstLayerId(layers) {
   return null;
 }
 
-// Builds a marker ring filter that preserves the icon's visibility band while selecting an active owner.
-function markerRingFilter(iconFilter, selectionFilter) {
-  return ['all', point, iconFilter, selectionFilter];
+// Builds a zoom-independent ring filter that matches one marker band for the selected owner.
+function markerRingFilter(selectionFilter) {
+  return ['all', point, selectionFilter];
 }
 
-// Each marker ring keeps its icon filter and zoom bounds, so an unshown marker has no highlight.
-function markerHighlightLayers(map, paints) {
-  return map.getStyle().layers
-    .filter(layer => layer.source === placesSource && layer.id.startsWith('place-icons-'))
-    .map(iconLayer => {
-      const iconFilter = iconLayer.filter;
-      return {
-        iconFilter,
-        layer: inDrawingGroup('selected-markers', {
-          id: `entity-highlight-${iconLayer.id}`,
-          type: 'circle',
-          source: placesSource,
-          minzoom: iconLayer.minzoom,
-          ...(iconLayer.maxzoom === undefined ? {} : {maxzoom: iconLayer.maxzoom}),
-          filter: markerRingFilter(iconFilter, NONE_FILTER),
-          paint: paints.circle
-        })
-      };
-    });
+function markerHighlightLayer(paints) {
+  return inDrawingGroup('selected-markers', {
+    id: 'entity-highlight-selected-marker',
+    type: 'circle',
+    source: placesSource,
+    filter: markerRingFilter(NONE_FILTER),
+    paint: paints.circle
+  });
 }
 
 /**
@@ -128,35 +120,33 @@ export function installEntityHighlight(map) {
       paint
     });
   });
-  const markerLayers = markerHighlightLayers(map, paints);
+  const markerLayer = markerHighlightLayer(paints);
 
   // Basemap highlights stay below labels; marker rings go after icons so the selected marker remains visible.
   const beforeLayerId = labelsGroupFirstLayerId(map.getStyle().layers);
   for (const layer of basemapLayers) {
     map.addLayer(layer, beforeLayerId);
   }
-  for (const {layer} of markerLayers) map.addLayer(layer);
+  map.addLayer(markerLayer);
 
-  function applyFilter(filterForLayer) {
+  function applyFilter(filterForLayer, markerSelectionFilter) {
     for (const def of HIGHLIGHT_LAYERS) {
       map.setFilter(def.id, ['all', def.geometry, filterForLayer(def)]);
     }
-    for (const {layer, iconFilter} of markerLayers) {
-      map.setFilter(layer.id, markerRingFilter(iconFilter, filterForLayer({select: activeIdsFilter})));
-    }
+    map.setFilter(markerLayer.id, markerRingFilter(markerSelectionFilter));
   }
 
   let currentEntityId = null;
 
   function show(entityId) {
     if (currentEntityId === entityId) return;
-    applyFilter(def => def.select(entityId));
+    applyFilter(def => def.select(entityId), newlyActiveIdsFilter(entityId));
     currentEntityId = entityId;
   }
 
   function clear() {
     if (currentEntityId === null) return;
-    applyFilter(() => NONE_FILTER);
+    applyFilter(() => NONE_FILTER, NONE_FILTER);
     currentEntityId = null;
   }
 

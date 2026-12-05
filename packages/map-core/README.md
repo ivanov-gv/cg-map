@@ -142,9 +142,11 @@ Layers are added once with a match-nothing filter; `show` and `clear` update the
 - **Surface water areas and green areas** (from `surface` and `green_areas` vector tile source layers): fill + outline
   for polygons. A river shows its own and linked water areas; a park or lake shows its own area.
 - **Buildings** (from `buildings` vector tile source layer, `kind=building` polygons): fill + outline.
+- **Bridge decks** (from `bridges` vector tile source layer, `kind=bridge` polygons): fill + outline.
 - **Streets** (from `roads` vector tile source layer): line across every road part carrying its `streetEntityId`.
-- **POI markers** (from the `places` GeoJSON source installed by `installPlaces`): a ring above the matching icon, only
-  in the icon's own visibility band.
+- **POI markers** (from the `places` GeoJSON source installed by `installPlaces`): one ring above the matching icon,
+  visible at every zoom, including below the icon's visibility threshold. Each marker band records the owners that first
+  become active there; the ring matches that derived membership to avoid duplicate rings for later bands.
 
 Basemap layers are in the `entity-highlight` drawing group, placed just below `labels`; marker rings are in
 `selected-markers`, above points of interest.
@@ -156,8 +158,9 @@ the missing source.
 ### Hit layer IDs
 
 `selectableLayerIds(placeLayerIds)` returns supplied installed POI layer IDs plus style-derived fill and line layer IDs
-for buildings, roads, water and green areas. It excludes `surface-land`, `shades`, and all symbol layers, so
-applications do not hard-code style layer names.
+for buildings, roads, water, green areas and bridge decks. It excludes `surface-land`, `shades`, and all symbol layers,
+so applications do not hard-code style layer names. Raised roads are drawn above decks, so where they overlap the road
+remains the topmost hit; an exposed deck resolves to its bridge owner.
 
 ## Lifecycle
 
