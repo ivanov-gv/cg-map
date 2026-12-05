@@ -60,7 +60,8 @@ async function selectFeature(page, {coordinates, entityId}, hitLayerIds) {
     const renderedFeatures = map.queryRenderedFeatures(projectedPoint, {layers: hitLayerIds});
     return renderedFeatures.some(feature => {
       const properties = feature.properties ?? {};
-      return properties.entityId === entityId || properties.riverEntityId === entityId;
+      const activeIds = properties.activeIds ? JSON.parse(properties.activeIds) : [];
+      return properties.entityId === entityId || properties.riverEntityId === entityId || activeIds.includes(entityId);
     });
   }, {coordinates, entityId, hitLayerIds})).toBe(true);
   await page.evaluate(coordinate => {
@@ -70,11 +71,17 @@ async function selectFeature(page, {coordinates, entityId}, hitLayerIds) {
 }
 
 async function selectConceptOverlay(page) {
-  await page.evaluate(coordinates => {
-    const map = window.coreDemoDebug.map;
-    map.jumpTo({center: coordinates, zoom: 16});
-    map.fire('click', {point: map.project(coordinates)});
-  }, conceptOverlayCoordinates);
+  await page.evaluate(
+    coordinates => new Promise(resolve => {
+      const map = window.coreDemoDebug.map;
+      map.once('idle', () => {
+        map.fire('click', {point: map.project(coordinates)});
+        resolve();
+      });
+      map.jumpTo({center: coordinates, zoom: 16});
+    }),
+    conceptOverlayCoordinates
+  );
 }
 
 function isEntityHighlighted(entityId) {
@@ -86,7 +93,8 @@ function isEntityHighlighted(entityId) {
   const highlightedFeatures = map.queryRenderedFeatures({layers: highlightLayerIds});
   return highlightedFeatures.some(feature => {
     const properties = feature.properties ?? {};
-    return properties.entityId === entityId || properties.riverEntityId === entityId;
+    const activeIds = properties.activeIds ? JSON.parse(properties.activeIds) : [];
+    return properties.entityId === entityId || properties.riverEntityId === entityId || activeIds.includes(entityId);
   });
 }
 
