@@ -16,10 +16,11 @@ service worker, editor modes or writes. See [architecture](../../docs/system-arc
 [src/drawing-order.js](src/drawing-order.js) lists the drawing groups bottom to top; every basemap layer records its
 group in `metadata`, and a unit test fails when a layer is out of order. The final order is `land` → `shades` →
 `canyon-walls` → `canyon-rims` → `water` → `buildings` → `meadows` → `contour-lines` → `railways` → `streets` → `trails`
-→ `main-routes` → `stairways` → `bridges` → `bridge-streets` → `bridge-trails` → `bridge-main-routes` →
-`bridge-stairways` → `labels` → `points-of-interest`. Ground roads stay above railways and below decks; roads on bridges
-stay above decks. Applications install points of interest after the style; both apps place them below street labels
-today.
+→ `main-routes` → `stairways` → `bridges` → `bridge-railways` → `bridge-streets` → `bridge-trails` →
+`bridge-main-routes` → `bridge-stairways` → `labels` → `points-of-interest`. Ground roads stay above railways and below
+decks; roads on bridges stay above decks. Railways on bridges (bridge=yes or positive layer, not tunnel, not negative
+layer) draw in the bridge-railways group, above bridge decks and alongside raised roads. Applications install points of
+interest after the style; both apps place them below street labels today.
 
 Canyon walls are nested bands offset to the right of each canyon rim. The old river-right orientation is not guaranteed
 for independent canonical rims, so the bands can point away from the water and need visual review. A painted `width` is
@@ -40,9 +41,11 @@ The `railways` tile layer draws platforms as light fills or narrow strokes, acti
 fine dashed ties, and disused tracks as one faint dashed line. Their greys sit near land and minor-road casings, so
 tracks stay quiet against both. Track and platform widths grow with zoom. Stations and halts use a generated rail badge
 and a name label in the labels group, with the same local font as other labels; the style has no sprite, so `createMap`
-installs the badge on demand. Railways sit above land use but below ground roads, as they did before the bridge split; a
-road crossing a track covers it. The tile layer carries no `bridge` or `layer` field, so the style has no `-on-bridge`
-railway copy and no way to raise a track above a deck. Station names remain in the labels group above roads.
+installs the badge on demand. Railways sit above land use but below ground roads; a road crossing a track covers it.
+Railways on bridges (bridge=yes or positive layer, not tunnel, not negative layer) draw in the bridge-railways group,
+above bridge decks and ground roads, alongside raised roads. The tile layer carries `bridge`, `tunnel`, `layer` fields
+like roads do, so the style has `-on-bridge` railway copies for each track and platform layer. Station names remain in
+the labels group above roads.
 
 **Breaking, unreleased cartography change:** HEAD `mapStyle` and `createMap` now expect canonical v6 owner tile layers,
 not the released v5 archive. `building-labels.geojson` is no longer a style source: house numbers come from stored

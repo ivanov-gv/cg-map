@@ -1,5 +1,6 @@
 import {basemapColors as colors, colorChannels} from './basemap-palette.js';
 import {inDrawingGroup} from './drawing-order.js';
+import {isOnBridge, isUnderDeck, withLevel} from './level-expressions.js';
 
 const source = 'basemap';
 const railwayMinZoom = 12;
@@ -24,8 +25,10 @@ const disusedWidth = wideningWidth([12, 0.55, 14, 0.9, 17, 2.1, 20, 7]);
 const platformWidth = wideningWidth([12, 1, 14, 2, 17, 6, 20, 22]);
 const labelSize = stops => ['interpolate', ['linear'], ['zoom'], ...stops];
 
-function railwayLineLayer({id, filter, color, width, dash, opacity}) {
-  return inDrawingGroup('railways', {
+const raisedRailwayLayerSuffix = '-on-bridge';
+
+function railwayLineLayer({id, filter, color, width, dash, opacity, group = 'railways'}) {
+  return inDrawingGroup(group, {
     id,
     type: 'line',
     source,
@@ -42,46 +45,91 @@ function railwayLineLayer({id, filter, color, width, dash, opacity}) {
   });
 }
 
+function railwayFillLayer({id, filter, color, outlineColor, group = 'railways'}) {
+  return inDrawingGroup(group, {
+    id,
+    type: 'fill',
+    source,
+    'source-layer': 'railways',
+    minzoom: railwayMinZoom,
+    filter,
+    paint: {'fill-color': color, 'fill-outline-color': outlineColor}
+  });
+}
+
+// Creates ground and raised versions of a railway layer.
+// Ground version matches isUnderDeck (not on bridge, or tunnel, or negative layer).
+// Raised version matches isOnBridge (bridge=yes or positive layer, not tunnel, not negative layer).
+function railwayLayersAtLevels(baseLayer, makeLayer) {
+  const groundFilter = withLevel(baseLayer.filter, isUnderDeck);
+  const raisedFilter = withLevel(baseLayer.filter, isOnBridge);
+  return {
+    ground: makeLayer({...baseLayer, filter: groundFilter, group: 'railways'}),
+    raised: makeLayer({
+      ...baseLayer,
+      id: `${baseLayer.id}${raisedRailwayLayerSuffix}`,
+      filter: raisedFilter,
+      group: 'bridge-railways'
+    })
+  };
+}
+
 // Platforms are areas where mapped, and narrow strokes where only their centre line is mapped.
 export function railwayLayers() {
-  return [
-    inDrawingGroup('railways', {
-      id: 'platform-areas',
-      type: 'fill',
-      source,
-      'source-layer': 'railways',
-      minzoom: railwayMinZoom,
-      filter: ['all', isPlatform, isPolygon],
-      paint: {'fill-color': colors.railwayPlatform, 'fill-outline-color': colors.minorStreetCasing}
-    }),
-    railwayLineLayer({
-      id: 'platform-lines',
-      filter: ['all', isPlatform, isLine],
-      color: colors.railwayPlatform,
-      width: platformWidth
-    }),
-    railwayLineLayer({
-      id: 'rail-casing',
-      filter: ['all', isLine, ['==', railwayKind, 'rail']],
-      color: colors.railwayTrack,
-      width: trackWidth
-    }),
-    railwayLineLayer({
-      id: 'rail-ties',
-      filter: ['all', isLine, ['==', railwayKind, 'rail']],
-      color: colors.railwayTie,
-      width: tieWidth,
-      dash: tieDashArray
-    }),
-    railwayLineLayer({
-      id: 'disused-rail',
-      filter: ['all', isLine, ['==', railwayKind, 'disused_rail']],
-      color: colors.railwayTrack,
-      width: disusedWidth,
-      dash: disusedDashArray,
-      opacity: disusedOpacity
-    })
-  ];
+  const platformAreas = {
+    id: 'platform-areas',
+    filter: ['all', isPlatform, isPolygon],
+    color: colors.railwayPlatform,
+    outlineColor: colors.minorStreetCasing
+  };
+  const platformLines = {
+    id: 'platform-lines',
+    filter: ['all', isPlatform, isLine],
+    color: colors.railwayPlatform,
+    width: platformWidth
+  };
+  const railCasing = {
+    id: 'rail-casing',
+    filter: ['all', isLine, ['==', railwayKind, 'rail']],
+    color: colors.railwayTrack,
+    width: trackWidth
+  };
+  const railTies = {
+    id: 'rail-ties',
+    filter: ['all', isLine, ['==', railwayKind, 'rail']],
+    color: colors.railwayTie,
+    width: tieWidth,
+    dash: tieDashArray
+  };
+  const disusedRail = {
+    id: 'disused-rail',
+    filter: ['all', isLine, ['==', railwayKind, 'disused_rail']],
+    color: colors.railwayTrack,
+    width: disusedWidth,
+    dash: disusedDashArray,
+    opacity: disusedOpacity
+  };
+
+  const groundLayers = [];
+  const raisedLayers = [];
+
+  // Platform areas (fill)
+  const {ground: platformAreasGround, raised: platformAreasRaised} = railwayLayersAtLevels(
+    platformAreas,
+    layer => railwayFillLayer({...layer, color: layer.color, outlineColor: layer.outlineColor})
+  );
+  groundLayers.push(platformAreasGround);
+  raisedLayers.push(platformAreasRaised);
+
+  // Platform lines, rail casing, rail ties, disused rail (lines)
+  for (const layer of [platformLines, railCasing, railTies, disusedRail]) {
+    const {ground, raised} = railwayLayersAtLevels(layer, railwayLineLayer);
+    groundLayers.push(ground);
+    raisedLayers.push(raised);
+  }
+
+  // Return all ground layers first, then all raised layers to maintain drawing group order
+  return [...groundLayers, ...raisedLayers];
 }
 
 // Stations and halts share the style's label treatment: a symbol and a name above a halo, in the labels group.
