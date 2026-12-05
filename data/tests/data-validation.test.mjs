@@ -1244,19 +1244,23 @@ test('bridges are published as a detail tile layer with display fields only', ()
   });
 });
 
-// Railways and bridges are display geometry; their editor modes arrive in later stacked steps.
-test('the editor bundle excludes staged, non-editable display sources', async t => {
+// Inland land is stage-only; railways and bridges are display geometry awaiting editor modes.
+test('the editor bundle excludes staged-only and non-editable display sources', async t => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'editor-bundle-'));
   t.after(() => fs.rmSync(directory, {recursive: true, force: true}));
   const manifest = await writeEditorBundle('data/sources', directory, 'packages/contracts/editor-bundle.schema.json');
   const filenames = manifest.layers.map(layer => layer.filename);
   const everyGeoJSON = fs.readdirSync('data/sources').filter(name => name.endsWith('.geojson'));
   const displayOnly = new Set(['railways.geojson', 'bridges.geojson']);
-  const editableGeoJSON = everyGeoJSON.filter(name => !displayOnly.has(name));
+  const stageOnly = new Set(['inland-land.geojson']);
+  const nonEditable = new Set([...displayOnly, ...stageOnly]);
+  const editableGeoJSON = everyGeoJSON.filter(name => !nonEditable.has(name));
   assert.ok(everyGeoJSON.includes('railways.geojson'));
   assert.ok(everyGeoJSON.includes('bridges.geojson'));
+  assert.ok(everyGeoJSON.includes('inland-land.geojson'));
   assert.ok(!filenames.includes('railways.geojson'));
   assert.ok(!filenames.includes('bridges.geojson'));
+  assert.ok(!filenames.includes('inland-land.geojson'));
   assert.deepEqual([...filenames].sort(), [...editableGeoJSON, 'transit-routes.json', 'turn-restrictions.json'].sort());
   assert.ok(reliefFiles.every(filename => filenames.includes(filename)));
   assert.deepEqual(fs.readdirSync(directory).sort(), [...filenames, 'manifest.json'].sort());

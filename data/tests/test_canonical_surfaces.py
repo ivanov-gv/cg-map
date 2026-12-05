@@ -16,7 +16,7 @@ from shapely.ops import unary_union
 
 from data.tools.osm_extract.canonical_surfaces import (
     acquire_administrative,
-    acquire_physical_surface,
+    acquire_physical_surface as acquire_reviewed_physical_surface,
     acquire_green_areas,
 )
 
@@ -31,6 +31,31 @@ EXTENT = {
         [19.15, 42.37],
     ]],
 }
+
+def acquire_physical_surface(
+    coastline_sources, water_area_sources, water_line_sources,
+    extent, identities, country_sources=None,
+):
+    """Supply the reviewed land fixture to the physical surface builder."""
+    if country_sources is None:
+        country_sources = [{
+            'geometry': {
+                'type': 'Polygon',
+                'coordinates': [[
+                    [19.15, 42.42], [19.35, 42.42], [19.35, 42.51],
+                    [19.15, 42.51], [19.15, 42.42],
+                ]],
+            },
+            'identity': {'entityId': 'relation/4000', 'entityVersion': 5},
+            'tags': {},
+        }]
+    return acquire_reviewed_physical_surface(
+        water_area_sources, water_line_sources, extent,
+        {**identities, 'inland': {
+            'entityId': 'derived:inland-land', 'entityVersion': 'test',
+        }},
+        country_sources=country_sources,
+    )
 
 # Country relation (raw, not coastline-cut)
 COUNTRY_SOURCE = {
@@ -433,38 +458,26 @@ class CanonicalSurfacesTest(unittest.TestCase):
             WATER_LINE_SOURCES[0], river_line
         )
 
-    def test_acquire_physical_surface_respects_coastline_direction(self):
-        """Reversing a coastline swaps the land and sea sides."""
-        forward_features = acquire_physical_surface(
+    def test_acquire_physical_surface_uses_reviewed_land(self):
+        """Changing the reviewed land polygon changes the physical surface."""
+        original_features = acquire_physical_surface(
             COASTLINE_SOURCES, [], [], EXTENT, DERIVED_IDENTITIES
         )
-        reversed_coastline = {
-            **COASTLINE_SOURCES[0],
-            'geometry': {
-                **COASTLINE_SOURCES[0]['geometry'],
-                'coordinates': list(
-                    reversed(COASTLINE_SOURCES[0]['geometry']['coordinates'])
-                ),
-            },
-        }
-        reverse_features = acquire_physical_surface(
-            [reversed_coastline], [], [], EXTENT, DERIVED_IDENTITIES
+        expanded_features = acquire_physical_surface(
+            COASTLINE_SOURCES, [], [], EXTENT, DERIVED_IDENTITIES,
+            country_sources=[COUNTRY_SOURCE],
         )
-        forward_land = next(
-            shape(feature['geometry']) for feature in forward_features
+        original_land = next(
+            shape(feature['geometry']) for feature in original_features
             if feature['properties']['kind'] == 'land'
         )
-        forward_ocean = next(
-            shape(feature['geometry']) for feature in forward_features
+        original_sea = next(
+            shape(feature['geometry']) for feature in original_features
             if feature['properties']['kind'] == 'sea'
         )
-        reverse_land = next(
-            shape(feature['geometry']) for feature in reverse_features
+        expanded_land = next(
+            shape(feature['geometry']) for feature in expanded_features
             if feature['properties']['kind'] == 'land'
-        )
-        reverse_ocean = next(
-            shape(feature['geometry']) for feature in reverse_features
-            if feature['properties']['kind'] == 'sea'
         )
         north_point_geometry = shape(
             {'type': 'Point', 'coordinates': [19.25, 42.47]}
@@ -472,10 +485,10 @@ class CanonicalSurfacesTest(unittest.TestCase):
         south_point_geometry = shape(
             {'type': 'Point', 'coordinates': [19.25, 42.39]}
         )
-        self.assertTrue(forward_land.covers(north_point_geometry))
-        self.assertTrue(forward_ocean.covers(south_point_geometry))
-        self.assertTrue(reverse_ocean.covers(north_point_geometry))
-        self.assertTrue(reverse_land.covers(south_point_geometry))
+        self.assertTrue(original_land.covers(north_point_geometry))
+        self.assertTrue(original_sea.covers(south_point_geometry))
+        self.assertTrue(expanded_land.covers(north_point_geometry))
+        self.assertTrue(expanded_land.covers(south_point_geometry))
 
     def test_acquire_physical_surface_requires_derived_identity(self):
         """Derived physical polygons require caller-assigned identities."""
@@ -625,36 +638,28 @@ class CanonicalSurfacesTest(unittest.TestCase):
                 DERIVED_IDENTITIES,
             )
 
-    def test_acquire_physical_surface_rejects_missing_or_incomplete_coastlines(self):
-        """Missing or nonpartitioning coastlines never fabricate land or sea."""
+    def test_acquire_physical_surface_requires_reviewed_land(self):
+        """A missing land polygon is rejected even if a coastline is present."""
         with self.assertRaises(ValueError) as cm:
             acquire_physical_surface(
-                [], WATER_AREA_SOURCES, WATER_LINE_SOURCES,
-                EXTENT, DERIVED_IDENTITIES,
+                COASTLINE_SOURCES, WATER_AREA_SOURCES, WATER_LINE_SOURCES,
+                EXTENT, DERIVED_IDENTITIES, country_sources=[],
             )
-        self.assertIn('coastline', str(cm.exception).lower())
-        incomplete_coastline = {
-            **COASTLINE_SOURCES[0],
+        self.assertIn('land', str(cm.exception).lower())
+        invalid_land = {
+            **COUNTRY_SOURCE,
             'geometry': {
-                'type': 'LineString',
-                'coordinates': [[19.20, 42.40], [19.25, 42.40]],
+                'type': 'Polygon',
+                'coordinates': [[
+                    [19.2, 42.4], [19.3, 42.5], [19.3, 42.4],
+                    [19.2, 42.5], [19.2, 42.4],
+                ]],
             },
         }
-        error_pattern = 'coverage cell|complete physical coverage'
-        with self.assertRaisesRegex(ValueError, error_pattern):
+        with self.assertRaisesRegex(ValueError, 'valid'):
             acquire_physical_surface(
-                [incomplete_coastline], [], [], EXTENT, DERIVED_IDENTITIES
-            )
-        boundary_coastline = {
-            **COASTLINE_SOURCES[0],
-            'geometry': {
-                'type': 'LineString',
-                'coordinates': [[19.15, 42.38], [19.15, 42.45]],
-            },
-        }
-        with self.assertRaisesRegex(ValueError, 'inside coverage'):
-            acquire_physical_surface(
-                [boundary_coastline], [], [], EXTENT, DERIVED_IDENTITIES
+                COASTLINE_SOURCES, [], [], EXTENT, DERIVED_IDENTITIES,
+                country_sources=[invalid_land],
             )
 
     def test_acquire_physical_surface_is_deterministic_across_source_order(self):

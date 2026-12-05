@@ -113,21 +113,24 @@ reviewed restriction inventory must contain all 286 IDs for this pinned PBF. Pri
 approved identities; do not supply separate mapping files.
 
 The runner verifies the pinned PBF SHA-256 once before any PBF reader runs. Missing surface, road, entity and remaining
-stages appear by name in `pbfInput.readBy`. If every producer stage is reused, the PBF is not read and the report says
-`pbfInput.verified: false`; with the committed correction ledger, the stage then fails because its entries were not
-verified against raw sources. A declared digest is not evidence that bytes were checked. `stage-report.json` records
-exact hashes of the staged documents and producer reports, full producer reports, validation results, address-binding
-conflicts/unresolved facts, and top-level blockers. A candidate is written only if shared validation succeeds and the
-blockers are empty; otherwise the CLI exits nonzero and prints the structured report as JSON on stderr. Address binding
-preserves existing reviewed and explicit links, then matches folded `addr:street` names within the owner's
-highest-ranked containing settlement polygon. Equal-rank overlaps require an exact unique folded `addr:city` match;
-owners outside all polygons require one exact city-name match across eligible settlements. There is no default city,
-fuzzy match, or accent stripping. An owner with no or ambiguous settlement scope stays unbound and is reported with its
-source facts, but does not by itself block the candidate. A missing road street creates a geometryless address-only
-street for the settlement/name key, with the most frequent exact spelling; a frequency tie blocks the candidate.
-Address-binding conflicts also block. A reviewed binding that differs from a scoped road match is retained and reported.
-The report counts reviewed-link and scope bindings, new address-only streets, and unresolved bindings by reason. The
-command does not parse `associatedStreet` relations to infer missing address links.
+stages appear by name in `pbfInput.readBy`. The surface producer uses the reviewed physical land polygon, Natural Earth
+context countries and `inland-land.geojson` as land owners, subtracts mapped water, and derives sea as the remaining
+coverage. It checks the reviewed land representative point, sea-land separation and exactly one sea component; its
+report lists the inland identities, source hash and grid-noded surface features. If every producer stage is reused, the
+PBF is not read and the report says `pbfInput.verified: false`; with the committed correction ledger, the stage then
+fails because its entries were not verified against raw sources. A declared digest is not evidence that bytes were
+checked. `stage-report.json` records exact hashes of the staged documents and producer reports, full producer reports,
+validation results, address-binding conflicts/unresolved facts, and top-level blockers. A candidate is written only if
+shared validation succeeds and the blockers are empty; otherwise the CLI exits nonzero and prints the structured report
+as JSON on stderr. Address binding preserves existing reviewed and explicit links, then matches folded `addr:street`
+names within the owner's highest-ranked containing settlement polygon. Equal-rank overlaps require an exact unique
+folded `addr:city` match; owners outside all polygons require one exact city-name match across eligible settlements.
+There is no default city, fuzzy match, or accent stripping. An owner with no or ambiguous settlement scope stays unbound
+and is reported with its source facts, but does not by itself block the candidate. A missing road street creates a
+geometryless address-only street for the settlement/name key, with the most frequent exact spelling; a frequency tie
+blocks the candidate. Address-binding conflicts also block. A reviewed binding that differs from a scoped road match is
+retained and reported. The report counts reviewed-link and scope bindings, new address-only streets, and unresolved
+bindings by reason. The command does not parse `associatedStreet` relations to infer missing address links.
 
 The importer and candidate stage share reviewed entity inventory and geometry selection: they read the reviewed
 building, label, entrance, settlement, settlement-area, and place IDs, plus the raw address nodes referenced by derived
@@ -182,9 +185,9 @@ contracts. It writes the content-addressed PMTiles archive plus `release.json`, 
 `archive-comparison.md` into `OUTPUT`. Release metadata records the PBF read domains, reviewed-source hashes, canonical
 document hashes, and any reused stages. Attribution comes from the shared archive definition and committed provenance;
 it includes a source only when the candidate records it (for example, transport-stop provenance or contour/summit
-sources), so Natural Earth is not attributed without a matching candidate source. Comparison JSON contains layer names,
-tile-record feature counts and encoded MVT layer bytes by zoom, plus full archive byte totals and deltas. Counts are
-tile occurrences, not unique source entities. The packer zeroes gzip modification-time fields in PMTiles internal
+sources), including Natural Earth when the candidate records `context-countries.geojson`. Comparison JSON contains layer
+names, tile-record feature counts and encoded MVT layer bytes by zoom, plus full archive byte totals and deltas. Counts
+are tile occurrences, not unique source entities. The packer zeroes gzip modification-time fields in PMTiles internal
 directories and metadata so the archive hash does not vary with the Python runtime's gzip defaults.
 
 This target never writes the candidate, `data/sources`, `.build`, or `data/artifacts`; the default

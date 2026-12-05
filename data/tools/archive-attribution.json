@@ -6,7 +6,7 @@
   },
   "naturalEarth": {
     "attribution": "Natural Earth public domain",
-    "candidateReviewedSources": ["natural-earth.geojson"],
+    "candidateReviewedSources": ["context-countries.geojson"],
     "legacy": true
   },
   "transportStops": {

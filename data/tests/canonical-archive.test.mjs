@@ -39,7 +39,7 @@ function documentCount(filename, document) {
   return counts;
 }
 
-function createCandidate(directory, {omitPbfHash = false, reusedStages = []} = {}) {
+function createCandidate(directory, {omitPbfHash = false, reusedStages = [], reviewedSourceHashes = {}} = {}) {
   fs.mkdirSync(directory);
   const canonicalFilenames = fs.readdirSync(canonicalFixtureDirectory);
   for (const filename of canonicalFilenames) {
@@ -86,7 +86,7 @@ function createCandidate(directory, {omitPbfHash = false, reusedStages = []} = {
     isComplete: true,
     blockers: [],
     pbfInput,
-    reviewedSourceHashes: {'fixture-source.geojson': 'a'.repeat(64)},
+    reviewedSourceHashes: {'fixture-source.geojson': 'a'.repeat(64), ...reviewedSourceHashes},
     documentCounts,
     documentHashes,
     reusedStages
@@ -261,6 +261,19 @@ test('canonical archive build is repeatable and compares against the committed a
     fs.readFileSync(comparisonPath),
     fs.readFileSync(path.join(secondOutputDirectory, 'archive-comparison.json'))
   );
+});
+
+test('canonical archive attributes recorded Natural Earth context', t => {
+  const directory = temporaryDirectory(t);
+  const candidate = path.join(directory, 'candidate');
+  const output = path.join(directory, 'output');
+  createCandidate(candidate, {
+    reviewedSourceHashes: {'context-countries.geojson': 'b'.repeat(64)}
+  });
+  fs.mkdirSync(output);
+  const result = runCanonicalArchive(candidate, output);
+  assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
+  assert.match(archiveOutput(output).release.attribution, /Natural Earth public domain/);
 });
 
 test('canonical archive rejects a document edited after staging', t => {
