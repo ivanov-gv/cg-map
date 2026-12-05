@@ -27,16 +27,14 @@ function withCanvas(callback) {
   }
 }
 
-test('installs stored canonical icons and resolves outline and icon to one entity', () => {
+test('installs POI markers from catalog entity iconPoint and resolves outline and icon to one entity', () => {
   const input = {
     entities: [
-      {entityId: 'hotel', owner: 'buildings.geojson', kind: 'building',
-        facts: {name: 'Hotel', tourism: 'hotel', amenity: 'cafe', visibilityOverride: 1}, links: {},
-        parts: {'0': {facts: {name: 'Wing'}, links: {}}}},
+      {entityId: 'hotel', owner: 'buildings.geojson', kind: 'building', iconPoint: [1, 2],
+        facts: {name: 'Hotel', tourism: 'hotel', amenity: 'cafe', visibilityOverride: 1}, links: {}},
       {entityId: 'missing', owner: 'places.geojson', kind: 'place', facts: {amenity: 'cafe'}, links: {}}
     ],
-    layers: {icon_points: [{type: 'Feature', properties: {entityId: 'hotel', entityPart: 0},
-      geometry: {type: 'Point', coordinates: [1, 2]}}]}
+    layers: {label_points: []}
   };
   const before = structuredClone(input);
   withCanvas(() => {
@@ -46,73 +44,103 @@ test('installs stored canonical icons and resolves outline and icon to one entit
     assert.deepEqual(map.source.data.features[0].geometry.coordinates, [1, 2]);
     assert.equal(map.source.data.features[0].properties.icon, 'place-food');
     assert.equal(map.source.data.features[0].properties.start, 1);
-    const hits = [{properties: {entityId: 'hotel', entityPart: 0}}, map.source.data.features[0]];
+    const hits = [{properties: {entityId: 'hotel'}}, map.source.data.features[0]];
     const resolved = listingsAtHits(hits, result.resolver);
     assert.equal(resolved.length, 1);
     assert.equal(resolved[0].entityId, 'hotel');
-    assert.equal(resolved[0].facts.name, 'Wing');
-    assert.equal(listingsAtHits([map.source.data.features[0]], result.resolver)[0].facts.name, 'Wing');
+    assert.equal(resolved[0].facts.name, 'Hotel');
+    assert.equal(listingsAtHits([map.source.data.features[0]], result.resolver)[0].facts.name, 'Hotel');
   });
   assert.deepEqual(input, before);
 });
 
-test('uses stored Point owner geometry only when an explicit icon placement is absent', () => {
-  const entities = ['point', 'explicit', 'polygon'].map(entityId => ({
-    entityId, owner: 'places.geojson', kind: 'place', facts: {amenity: 'cafe'}, links: {}
-  }));
-  const owner = (entityId, geometry) => ({type: 'Feature', properties: {entityId}, geometry});
-  const input = {
-    entities,
-    layers: {
-      places: [
-        owner('point', {type: 'Point', coordinates: [1, 2]}),
-        owner('explicit', {type: 'Point', coordinates: [3, 4]}),
-        owner('polygon', {type: 'Polygon', coordinates: [[[0, 0], [1, 0], [0, 1], [0, 0]]]})
-      ],
-      icon_points: [owner('explicit', {type: 'Point', coordinates: [5, 6]})]
-    }
-  };
+test('installs markers for all entities with iconPoint and a role, skips entities without position or role', () => {
+  const entities = [
+    {entityId: 'point-poi', owner: 'places.geojson', kind: 'place', iconPoint: [1, 2],
+      facts: {amenity: 'cafe'}, links: {}},
+    {entityId: 'building-poi', owner: 'buildings.geojson', kind: 'building', iconPoint: [3, 4],
+      facts: {tourism: 'hotel'}, links: {}},
+    {entityId: 'summit-poi', owner: 'relief.geojson', kind: 'summit', iconPoint: [5, 6],
+      facts: {tourism: 'viewpoint'}, links: {}},
+    {entityId: 'no-position', owner: 'places.geojson', kind: 'place',
+      facts: {amenity: 'cafe'}, links: {}},
+    {entityId: 'no-role', owner: 'places.geojson', kind: 'place', iconPoint: [7, 8],
+      facts: {name: 'Just a name'}, links: {}}
+  ];
+  const input = {entities, layers: {label_points: []}};
   const before = structuredClone(input);
   withCanvas(() => {
     const map = mockMap();
     const {directory, resolver} = installPlaces(map, input, config);
-    assert.equal(directory.length, 2);
-    assert.equal(map.source.data.features.length, 2);
-    assert.deepEqual(directory.find(feature => feature.properties.entityId === 'point').geometry.coordinates, [1, 2]);
-    assert.deepEqual(directory.find(feature => feature.properties.entityId === 'explicit').geometry.coordinates, [5, 6]);
-    assert.equal(resolver.resolve('polygon').iconPoint, null);
-    const pointMarker = map.source.data.features.find(feature => feature.geometry.coordinates[0] === 1);
-    assert.equal(listingsAtHits([pointMarker], resolver)[0].entityId, 'point');
-    assert.deepEqual(resolver.resolve('point').iconPoint, [1, 2]);
-    assert.deepEqual(resolver.resolve('explicit').iconPoint, [5, 6]);
+    assert.equal(directory.length, 3);
+    assert.equal(map.source.data.features.length, 3);
+    const coords = directory.map(f => f.geometry.coordinates).sort((a, b) => a[0] - b[0]);
+    assert.deepEqual(coords, [[1, 2], [3, 4], [5, 6]]);
+    // Verify resolver returns correct iconPoint
+    assert.deepEqual(resolver.resolve('point-poi').iconPoint, [1, 2]);
+    assert.deepEqual(resolver.resolve('building-poi').iconPoint, [3, 4]);
+    assert.deepEqual(resolver.resolve('summit-poi').iconPoint, [5, 6]);
+    assert.equal(resolver.resolve('no-position').iconPoint, null);
+    assert.deepEqual(resolver.resolve('no-role').iconPoint, [7, 8]);
+    // no-role has no role so not in directory
+    assert.equal(directory.find(f => f.properties.entityId === 'no-role'), undefined);
   });
   assert.deepEqual(input, before);
 });
 
-test('empty, invalid and many stored placements are handled without invented icons', () => {
+test('co-located entities share a marker', () => {
+  const entities = [
+    {entityId: 'cafe', owner: 'places.geojson', kind: 'place', iconPoint: [1, 2],
+      facts: {amenity: 'cafe', name: 'Cafe'}, links: {}},
+    {entityId: 'shop', owner: 'places.geojson', kind: 'place', iconPoint: [1, 2],
+      facts: {shop: 'bakery', name: 'Bakery'}, links: {}}
+  ];
+  const input = {entities, layers: {label_points: []}};
+  withCanvas(() => {
+    const map = mockMap();
+    const {directory} = installPlaces(map, input, config);
+    assert.equal(directory.length, 2);
+    // Co-located entities share one marker, so only 1 feature in the source (one band)
+    assert.equal(map.source.data.features.length, 1);
+    assert.deepEqual(map.source.data.features[0].geometry.coordinates, [1, 2]);
+    // But they share a marker key (co-located)
+    const markerKeys = new Set(map.source.data.features.map(f => f.properties.markerKey));
+    assert.equal(markerKeys.size, 1);
+    // Both entity IDs are in the marker's activeIds
+    const activeIds = JSON.parse(map.source.data.features[0].properties.activeIds);
+    assert.deepEqual(activeIds.sort(), ['cafe', 'shop'].sort());
+  });
+});
+
+test('empty and invalid inputs are handled without invented icons', () => {
   withCanvas(() => {
     const empty = mockMap();
     assert.deepEqual(installPlaces(empty, {entities: []}, config).directory, []);
     assert.deepEqual(empty.source.data.features, []);
 
+    // Entity with invalid iconPoint throws at resolver creation
+    assert.throws(() => installPlaces(mockMap(), {
+      entities: [{entityId: 'bad', owner: 'places.geojson', kind: 'place', iconPoint: [1], facts: {amenity: 'cafe'}, links: {}}],
+      layers: {label_points: []}
+    }, config), /Invalid iconPoint/);
+
+    // Unknown entity in layers still throws (for label_points)
+    const entities = [{entityId: 'place/1', owner: 'places.geojson', kind: 'place', iconPoint: [1, 2], facts: {tourism: 'hotel'}, links: {}}];
+    const label_points = [{type: 'Feature', properties: {entityId: 'unknown'}, geometry: {type: 'Point', coordinates: [0, 0]}}];
+    assert.throws(() => installPlaces(mockMap(), {entities, layers: {label_points}}, config), /missing entity unknown/);
+  });
+});
+
+test('many entities with iconPoint are handled efficiently', () => {
+  withCanvas(() => {
     const entities = Array.from({length: 500}, (_, index) => ({
-      entityId: `place/${index}`, owner: 'places.geojson', kind: 'place',
+      entityId: `place/${index}`, owner: 'places.geojson', kind: 'place', iconPoint: [index, 2],
       facts: {tourism: 'hotel'}, links: {}
     }));
-    const icon_points = entities.map((entity, index) => ({
-      type: 'Feature', properties: {entityId: entity.entityId},
-      geometry: {type: 'Point', coordinates: [index, 2]}
-    }));
     const map = mockMap();
-    const result = installPlaces(map, {entities, layers: {icon_points}}, config);
+    const result = installPlaces(map, {entities, layers: {label_points: []}}, config);
     assert.equal(result.directory.length, 500);
     assert.equal(map.source.data.features.length, 500);
     assert.equal(map.source.data.features[0].properties.start, 2);
-    assert.throws(() => installPlaces(mockMap(), {
-      entities, layers: {icon_points: [{...icon_points[0], properties: {entityId: 'unknown'}}]}
-    }, config), /missing entity unknown/);
-    assert.throws(() => installPlaces(mockMap(), {
-      entities, layers: {icon_points: [icon_points[0], icon_points[0]]}
-    }, config), /Duplicate/);
   });
 });
