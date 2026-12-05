@@ -88,6 +88,12 @@ attaches each stored line by owner ID, and the canonical schema permits lines on
 The completed stage validates every line against its canonical owner. Regeneration is a reviewed placement change, not
 part of a normal stage or data refresh.
 
+`sources/surface-label-points.json` stores one six-decimal pole-of-inaccessibility placement for each named still-water
+owner in a bootstrap canonical `surface.geojson` document. For a multipart owner the seed uses its largest polygon part.
+The importer attaches each reviewed point by exact owner ID and reports unmatched or ambiguous records; it never
+recomputes placements during staging. The seed bytes, count, and bootstrap surface hash are recorded in
+`sources/provenance.json`; regeneration is a reviewed placement change.
+
 `visibilityLevel` on each place is editorial product metadata from `sources/place-visibility-policy.json`, not an OSM
 fact or a measure of significance. `places_facts_sha256` in `sources/provenance.json` covers the snapshot without that
 field and still equals the hash of the pre-level snapshot. See the

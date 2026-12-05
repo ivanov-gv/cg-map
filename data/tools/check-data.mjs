@@ -1395,6 +1395,45 @@ function validateGreenAreaLabelLineSeed(root, provenance) {
   }
 }
 
+function validateSurfaceLabelPointSeed(root, provenance) {
+  const metadata = provenance.reviewed_inputs?.surface_label_points;
+  requireValue(
+    metadata?.file === 'surface-label-points.json',
+    'Surface label-point seed provenance is missing'
+  );
+  const seedPath = path.join(root, 'data/sources', metadata.file);
+  const seedBytes = fs.readFileSync(seedPath);
+  const seed = JSON.parse(seedBytes);
+  const seedHash = crypto.createHash('sha256').update(seedBytes).digest('hex');
+  requireValue(
+    metadata.bytes === seedBytes.length
+      && metadata.sha256 === seedHash
+      && metadata.placements === seed.ownerPlacements?.length,
+    'Surface label-point seed provenance mismatch'
+  );
+  requireValue(
+    seed.format === 'cg-map/surface-label-points/v1'
+      && Array.isArray(seed.ownerPlacements)
+      && seed.derivedFrom?.stageDocument?.file === 'surface.geojson'
+      && /^[a-f0-9]{64}$/.test(seed.derivedFrom.stageDocument.sha256 ?? ''),
+    'Surface label-point seed has an unsupported format'
+  );
+  const ownerIds = new Set();
+  for (const placement of seed.ownerPlacements) {
+    requireValue(
+      typeof placement?.entityId === 'string' && placement.entityId.trim().length > 0,
+      'Surface label-point placement has no entityId'
+    );
+    requireValue(!ownerIds.has(placement.entityId), `${placement.entityId}: duplicate surface label-point owner`);
+    ownerIds.add(placement.entityId);
+    requireValue(
+      Array.isArray(placement.labelPoint) && placement.labelPoint.length === 2,
+      `${placement.entityId} labelPoint: expected one coordinate pair`
+    );
+    position(placement.labelPoint, `${placement.entityId} labelPoint`);
+  }
+}
+
 export function checkData(root = rootDirectory, {contractsDirectory} = {}) {
   const buildingBytes=fs.readFileSync(path.join(root,'data/sources/buildings.geojson'));
   const labelBytes=fs.readFileSync(path.join(root,'data/sources/building-labels.geojson'));
@@ -1473,6 +1512,7 @@ export function checkData(root = rootDirectory, {contractsDirectory} = {}) {
     }
   }
   validateGreenAreaLabelLineSeed(root, provenance);
+  validateSurfaceLabelPointSeed(root, provenance);
   const readSource = name => JSON.parse(fs.readFileSync(path.join(root, 'data/sources', name)));
   validateRailwayCounts(provenance.railway_counts, readSource('railways.geojson'));
   validateBridgeCounts(provenance.bridge_counts, readSource('bridges.geojson'), readSource('roads.geojson'));

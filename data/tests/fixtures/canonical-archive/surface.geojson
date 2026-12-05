@@ -1,18 +1,51 @@
 {
   "type": "FeatureCollection",
   "entitySchemaVersion": 2,
-  "coverageExtent": [19.25, 42.43, 19.27, 42.45],
+  "coverageExtent": [
+    19.25,
+    42.43,
+    19.27,
+    42.45
+  ],
   "features": [
     {
       "type": "Feature",
       "geometry": {
         "type": "Polygon",
-        "coordinates": [[[19.25, 42.43], [19.26, 42.43], [19.26, 42.45], [19.25, 42.45], [19.25, 42.43]]]
+        "coordinates": [
+          [
+            [
+              19.25,
+              42.43
+            ],
+            [
+              19.26,
+              42.43
+            ],
+            [
+              19.26,
+              42.45
+            ],
+            [
+              19.25,
+              42.45
+            ],
+            [
+              19.25,
+              42.43
+            ]
+          ]
+        ]
       },
       "properties": {
         "entityId": "way/201",
         "entityVersion": 1,
-        "sourceMemberships": [{"sourceEntityId": "way/201", "sourceEntityVersion": 1}],
+        "sourceMemberships": [
+          {
+            "sourceEntityId": "way/201",
+            "sourceEntityVersion": 1
+          }
+        ],
         "kind": "land"
       }
     },
@@ -20,13 +53,46 @@
       "type": "Feature",
       "geometry": {
         "type": "Polygon",
-        "coordinates": [[[19.26, 42.43], [19.27, 42.43], [19.27, 42.45], [19.26, 42.45], [19.26, 42.43]]]
+        "coordinates": [
+          [
+            [
+              19.26,
+              42.43
+            ],
+            [
+              19.27,
+              42.43
+            ],
+            [
+              19.27,
+              42.45
+            ],
+            [
+              19.26,
+              42.45
+            ],
+            [
+              19.26,
+              42.43
+            ]
+          ]
+        ]
       },
       "properties": {
         "entityId": "way/202",
         "entityVersion": 1,
-        "sourceMemberships": [{"sourceEntityId": "way/202", "sourceEntityVersion": 1}],
-        "kind": "lake"
+        "sourceMemberships": [
+          {
+            "sourceEntityId": "way/202",
+            "sourceEntityVersion": 1
+          }
+        ],
+        "kind": "lake",
+        "name": "Fixture Lake",
+        "labelPoint": [
+          19.265,
+          42.44
+        ]
       }
     }
   ]
