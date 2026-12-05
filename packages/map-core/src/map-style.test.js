@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {featureFilter} from '@maplibre/maplibre-gl-style-spec';
-import {mapStyle, basemapColors, drawingGroups, drawingGroupKey, roadLayerIds} from './index.js';
+import {mapStyle, basemapColors, drawingGroups, drawingGroupKey, roadLayerIds, waterGreenAreaLayerIds} from './index.js';
 
 test('canonical owner layers separate water, relief and building placements', () => {
   const style = mapStyle('pmtiles://archive', 'https://local.test/');
@@ -526,4 +526,61 @@ test('railways stay below ground roads but above land; raised railways draw abov
   for (const id of railwayLabelLayerIds) {
     assert.equal(style.layers.find(layer => layer.id === id).metadata[drawingGroupKey], 'labels');
   }
+});
+
+test('waterGreenAreaLayerIds returns layer IDs for water and green area hit testing, excluding label layers', () => {
+  const style = mapStyle('pmtiles://archive', 'https://local.test/');
+  const publishedIds = new Set(style.layers.map(layer => layer.id));
+  const layerIds = waterGreenAreaLayerIds();
+
+  // Should include water and green area layers
+  assert.ok(layerIds.includes('water'), 'includes water layer');
+  assert.ok(layerIds.includes('rivers'), 'includes rivers layer');
+  assert.ok(layerIds.includes('protected-areas'), 'includes protected-areas layer');
+  assert.ok(layerIds.includes('land'), 'includes land layer');
+  assert.ok(layerIds.includes('meadows'), 'includes meadows layer');
+
+  // Should NOT include label layers
+  assert.ok(!layerIds.includes('river-names'), 'excludes river-names label layer');
+  assert.ok(!layerIds.includes('stream-canal-names'), 'excludes stream-canal-names label layer');
+  assert.ok(!layerIds.includes('water-large-names'), 'excludes water-large-names label layer');
+  assert.ok(!layerIds.includes('pond-names'), 'excludes pond-names label layer');
+  assert.ok(!layerIds.includes('road-labels'), 'excludes road-labels layer');
+  assert.ok(!layerIds.includes('building-numbers'), 'excludes building-numbers label layer');
+  assert.ok(!layerIds.includes('railway-stations'), 'excludes railway-stations label layer');
+  assert.ok(!layerIds.includes('railway-halts'), 'excludes railway-halts label layer');
+  assert.ok(!layerIds.includes('contour-labels'), 'excludes contour-labels label layer');
+  assert.ok(!layerIds.includes('summit-names'), 'excludes summit-names label layer');
+  assert.ok(!layerIds.includes('building-entrance-numbers'), 'excludes building-entrance-numbers label layer');
+  assert.ok(!layerIds.includes('place-names-1-open'), 'excludes place-names label layer');
+  assert.ok(!layerIds.includes('place-icons-1-open'), 'excludes place-icons label layer');
+
+  // All returned IDs should exist in the published style
+  for (const id of layerIds) {
+    assert.ok(publishedIds.has(id), `${id} is not a published layer`);
+  }
+});
+
+test('waterGreenAreaLayerIds is derived from style: fill/line from surface/green_areas, no symbols, no surface-land, no shades', () => {
+  const style = mapStyle('pmtiles://archive', 'https://local.test/');
+  const layerIds = waterGreenAreaLayerIds();
+
+  // Verify against the rule: compute expected IDs from style
+  const expected = new Set();
+  for (const layer of style.layers) {
+    const sourceLayer = layer['source-layer'];
+    const type = layer.type;
+    const id = layer.id;
+    if (!sourceLayer) continue;
+    if (type === 'symbol') continue; // no label layers
+    if (sourceLayer === 'surface') {
+      if (id === 'surface-land') continue; // background land fill
+      if (id === 'water' || id === 'rivers') expected.add(id);
+    } else if (sourceLayer === 'green_areas') {
+      if (id === 'shades') continue; // shade polygons
+      if (id === 'protected-areas' || id === 'land' || id === 'meadows') expected.add(id);
+    }
+  }
+
+  assert.deepEqual(new Set(layerIds), expected, 'waterGreenAreaLayerIds matches derived rule');
 });

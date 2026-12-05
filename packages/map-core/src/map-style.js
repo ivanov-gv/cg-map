@@ -4,6 +4,7 @@ import {canyonLayers} from './canyon-layers.js';
 import {hillLabelLayers, shadeLayers} from './hill-layers.js';
 import {contourLabelLayers, contourLayers} from './contour-layers.js';
 import {railwayLabelLayers, railwayLayers} from './railway-layers.js';
+import {waterNameLayers} from './water-name-layers.js';
 import {isOnBridge, isUnderDeck, withLevel} from './level-expressions.js';
 
 const source = 'basemap';
@@ -452,6 +453,29 @@ export function roadLayerIds(baseIds) {
   });
 }
 
+// Layer IDs for hit-testing water bodies and green areas (parks, woods, etc.).
+// Derived by rule: fill or line layers whose source-layer is 'surface' or 'green_areas',
+// excluding the background land fill (surface-land, kind=land) and shade polygons (kind=shade).
+// No symbol layers. Computed lazily.
+const EXCLUDED_LAYER_IDS = new Set([
+  'surface-land', // background land fill (kind=land)
+  'shades' // shade polygons (kind=shade)
+]);
+
+function isWaterGreenHitLayer(layer) {
+  const sourceLayer = layer['source-layer'];
+  const type = layer.type;
+  if (!sourceLayer) return false;
+  if (type !== 'fill' && type !== 'line') return false; // only fill/line, no symbols
+  if (EXCLUDED_LAYER_IDS.has(layer.id)) return false;
+  return sourceLayer === 'surface' || sourceLayer === 'green_areas';
+}
+
+export function waterGreenAreaLayerIds() {
+  const style = mapStyle('pmtiles://archive', 'https://local.test/');
+  return style.layers.filter(isWaterGreenHitLayer).map(l => l.id);
+}
+
 function labelLayers() {
   return [
     inDrawingGroup('labels', {
@@ -532,6 +556,9 @@ export function mapStyle(basemapURL, assetBaseURL) {
       ...raisedRailways,
       ...roads.raisedRoads,
       ...contourLabelLayers(),
+      // Water names first in the labels group so other labels (roads, POIs, parks, railways, hills, entrances)
+      // win collisions. In MapLibre, later layers are placed first and win; water names should yield.
+      ...waterNameLayers(),
       ...labelLayers(),
       ...railwayLabelLayers(),
       ...hillLabelLayers(),

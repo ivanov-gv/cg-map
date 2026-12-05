@@ -5,8 +5,10 @@ reflects the canonical structure (2026-12-03) and aligns with the
 [Wiki Data - 1.Layers](https://github.com/ivanov-gv/cg-map/wiki/Data---1.Layers) revision `1dc3025`,
 [ADR 0049](../decisions/0049-data-stored-as-shown.md), and the
 [reviewed data model plan](../plans/reviewed-data-model.md). This is target guidance, not a claim that current sources,
-schemas, or pipeline implement the model. The current formats remain in place until the reviewed migration is complete;
-this document does not assert a future bundle/schema version or publication.
+schemas, or pipeline implement the model. The canonical source split remains opt-in: today's reviewed sources and the
+version-3 editor bundle produced from them remain the default. The reviewed archive for the released v5 model remains
+current; candidate staging does not replace those sources or that archive. Adoption and any archive/release switch
+require a separate reviewed migration. This document does not assert a future bundle/schema version or publication.
 
 ## Canonical map files (12 GeoJSON + 1 JSON)
 
@@ -299,8 +301,10 @@ files at tile-build time.
   structure replaces the legacy structure directly.
 - **Legacy geometry identity**: OSM IDs are preserved where available; `local:<uuid>` for editor-created objects. Legacy
   geometry without reliable upstream identity is documented in provenance, not forced into a false identity.
-- **Adoption state**: Candidate reproducible from committed inputs, reviewed archive buildable through an explicit
-  command, v5 stays the default, the swap lands with the consumer migrations (owner decision on #682). See
+- **Adoption state**: The candidate is reproducible from committed inputs, and a reviewed archive can be built only
+  through an explicit command. Today's reviewed sources and the version-3 editor bundle produced from them remain the
+  default, while the reviewed archive for the released v5 model remains current. Adopting the canonical split and
+  switching the archive require a separate reviewed migration and consumer update (owner decision on #682). See
   [data runbook](../runbooks/data.md) for commands.
 
 ## Legacy file mapping in the target

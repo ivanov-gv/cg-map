@@ -26,6 +26,7 @@ export const drawingGroups = [
   'bridge-trails',
   'bridge-main-routes',
   'bridge-stairways',
+  'entity-highlight',
   'labels',
   'points-of-interest'
 ];

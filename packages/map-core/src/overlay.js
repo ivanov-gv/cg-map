@@ -1,6 +1,6 @@
 // Map primitive states from the Penpot card "7 · Map primitives (Core)". Highlighted: picked, its card open.
 // Editable: the Editor's objects that can be edited on the chosen layer.
-const stateColors = {
+export const stateColors = {
   overlay: '#32634d',
   highlighted: '#c8372d',
   // The highlighted red at 15% over white, opaque, so a selected marker hides the overlay marker under it.
@@ -14,7 +14,7 @@ const emptyCollection = () => ({type: 'FeatureCollection', features: []});
 // Paint for each primitive state. Default is the overlay's own look; Highlighted is a red outline over a 15% fill,
 // a red edge for lines and a red ring for markers; Editable is a subtle green outline with no fill. The selection is
 // drawn over the overlay, so Default lines are no wider than the Highlighted edge and leave no green fringe.
-const statePaints = {
+export const statePaints = {
   default: {
     fillColor: stateColors.overlay,
     fillOpacity: 0.22,
