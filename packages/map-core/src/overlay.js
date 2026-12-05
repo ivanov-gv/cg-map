@@ -46,7 +46,7 @@ export const statePaints = {
     pointStrokeWidth: 1.5
   }
 };
-const pointRadiusPixels = 7;
+export const pointRadiusPixels = 7;
 
 // Paint properties per MapLibre layer type, so a state change is the same property list as layer creation.
 function layerPaints(paint) {
