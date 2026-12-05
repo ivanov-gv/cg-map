@@ -129,9 +129,6 @@ Named lakes, ponds, reservoirs, basins, and generic water owners retain their re
 owner ID, and a crossing river-area polygon carries that owner's `riverEntityId` in both the `surface` tile layer and
 the map catalog.
 
-`compileCanonicalTileLayers(documents, options)` returns `geojson-vt` indexes for those same layers; clipping,
-simplification and quantization happen in that index step.
-
 `compileCanonicalAppData(documents)` returns `{entities, transitRoutes}`. `entities` is sorted by `entityId` and
 contains one `{entityId, owner, kind?, facts, links, iconPoint?, parts?}` record per owner ID. Shared facts and links
 are present once at the entity root. The optional root `iconPoint` is copied from a stored owner position, or from the
