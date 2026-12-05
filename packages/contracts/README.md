@@ -27,6 +27,10 @@ La Parisienne. Removing the unsupported limit restores prior source semantics: v
 truncation, splitting, or ad-hoc caps. Non-string values remain rejected, and cuisine remains limited to genuine POI
 role owners. This is a source-contract regression fix, not a data correction.
 
+The canonical places v2 schema also permits an optional `iconPoint` for area-shaped POIs. The producer preserves the
+reviewed v5 Point position when place normalization retains the area's Polygon or MultiPolygon geometry; it never
+calculates an icon position from that geometry. Version 6 editor rules allow this stored position on place features.
+
 At released versions, `place-visibility.json` (shape in `place-visibility.schema.json`) is the one level-to-zoom table.
 Level 1 appears earliest; levels are consecutive and zooms strictly increase, so eligibility is cumulative. The producer
 requires a valid `visibilityLevel` on every published place. A consumer may read a missing value as

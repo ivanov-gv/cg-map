@@ -6036,6 +6036,12 @@
                 "place"
               ]
             },
+            "iconPoint": {
+              "type": "position",
+              "allowedForKinds": [
+                "place"
+              ]
+            },
             "amenity": {
               "maxLength": 64,
               "allowedForKinds": [

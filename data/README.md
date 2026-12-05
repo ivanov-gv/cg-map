@@ -105,8 +105,9 @@ report counts ways whose lower-ranked scopes were discarded. Settlement geometry
 street's `settlementEntityId` is written, and no cross-file geometry validation is added.
 
 Shared POI-role scalars (`amenity`, `shop`, `tourism`, `historic`, `craft`, `office`, `healthcare`, `man_made`, and
-`leisure`) remain on owner tiles and catalog facts. A building's `leisure` value needs no saved `iconPoint`; no icon or
-duplicate geometry is inferred.
+`leisure`) remain on owner tiles and catalog facts. When a reviewed v5 place Point becomes a non-Point owner during
+normalization, its position is retained as the owner's `iconPoint`, rounded to six decimals. No position is computed
+from area geometry, and an owner without a reviewed Point gets no inferred icon position.
 
 `compileCanonicalTileLayers(documents, options)` returns `geojson-vt` indexes for those same layers; clipping,
 simplification and quantization happen in that index step.
