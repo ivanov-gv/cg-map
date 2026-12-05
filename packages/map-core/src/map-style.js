@@ -453,27 +453,26 @@ export function roadLayerIds(baseIds) {
   });
 }
 
-// Layer IDs for hit-testing water bodies and green areas (parks, woods, etc.).
-// Derived by rule: fill or line layers whose source-layer is 'surface' or 'green_areas',
-// excluding the background land fill (surface-land, kind=land) and shade polygons (kind=shade).
-// No symbol layers. Computed lazily.
+// Layer IDs for hit-testing POIs plus canonical selectable features. POI layers are installed at runtime, while
+// basemap layers are derived from the style so visual changes cannot silently make an owner unselectable.
 const EXCLUDED_LAYER_IDS = new Set([
-  'surface-land', // background land fill (kind=land)
-  'shades' // shade polygons (kind=shade)
+  'surface-land',
+  'shades'
 ]);
+const selectableSourceLayers = new Set(['buildings', 'roads', 'surface', 'green_areas']);
 
-function isWaterGreenHitLayer(layer) {
+function isSelectableBasemapLayer(layer) {
   const sourceLayer = layer['source-layer'];
-  const type = layer.type;
-  if (!sourceLayer) return false;
-  if (type !== 'fill' && type !== 'line') return false; // only fill/line, no symbols
+  if (!selectableSourceLayers.has(sourceLayer)) return false;
+  if (layer.type !== 'fill' && layer.type !== 'line') return false;
   if (EXCLUDED_LAYER_IDS.has(layer.id)) return false;
-  return sourceLayer === 'surface' || sourceLayer === 'green_areas';
+  return true;
 }
 
-export function waterGreenAreaLayerIds() {
+// Returns installed POI layers followed by selectable basemap layers for buildings, roads, water and green areas.
+export function selectableLayerIds(placeLayerIds) {
   const style = mapStyle('pmtiles://archive', 'https://local.test/');
-  return style.layers.filter(isWaterGreenHitLayer).map(l => l.id);
+  return [...placeLayerIds, ...style.layers.filter(isSelectableBasemapLayer).map(layer => layer.id)];
 }
 
 function labelLayers() {

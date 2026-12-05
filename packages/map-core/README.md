@@ -102,8 +102,9 @@ policy defaults and fallback cannot use individually reviewed level 1.
 emits one marker per entity that has an `iconPoint` and a POI role (or a shared marker for co-located owners), and
 returns `{directory, resolver, layerIds}`. Entities without `iconPoint` or without a POI role are skipped. Duplicate,
 dangling or invalid placements and invalid overrides throw. `listingsAtHits(hits, resolver)` resolves both outline hits
-with `entityId` and marker hits with an `activeIds` array, deduplicating by owner and retaining `entityPart` when
-supplied. Application code owns cards and must supply the matching catalog and label placements.
+with `entityId` and marker hits with an `activeIds` array, preserving rendered top-feature order while deduplicating by
+owner and retaining `entityPart` when supplied. Application code owns cards and must supply the matching catalog and
+label placements.
 
 ### Canonical identity and placements
 
@@ -125,11 +126,11 @@ layers for positions. Polygon and line owners need a stored `iconPoint` in the c
 computed. Inputs and returned values are independent copies. Full canonical schema validation awaits a released
 contracts package with the canonical schemas.
 
-### Body of water selection
+### Canonical owner selection
 
-`listingsAtHits(hits, resolver)` resolves a tap to the canonical owner: a surface water area carrying `riverEntityId`
-lists its river owner; river lines and lake/pond polygons list themselves. Multiple hits on the same body deduplicate to
-one listing.
+`listingsAtHits(hits, resolver)` resolves a tap to the canonical owner: a road carrying `streetEntityId` lists that
+street; a surface water area carrying `riverEntityId` lists its river owner; a road or water feature without a link
+lists itself. Multiple hits on the same owner deduplicate to one listing.
 
 ### Entity highlight
 
@@ -139,13 +140,14 @@ Layers are added once with a match-nothing filter; `show` and `clear` update the
 `overlay.js`. The following entity types are highlighted:
 
 - **Surface water areas and green areas** (from `surface` and `green_areas` vector tile source layers): fill + outline
-  for polygons, line for waterway lines. A river shows all its parts and linked areas; a park or lake shows its own
-  area.
+  for polygons. A river shows its own and linked water areas; a park or lake shows its own area.
 - **Buildings** (from `buildings` vector tile source layer, `kind=building` polygons): fill + outline.
-- **POI markers** (from the `places` GeoJSON source installed by `installPlaces`): circle marker layer with the same
-  radius as overlay markers.
+- **Streets** (from `roads` vector tile source layer): line across every road part carrying its `streetEntityId`.
+- **POI markers** (from the `places` GeoJSON source installed by `installPlaces`): a ring above the matching icon, only
+  in the icon's own visibility band.
 
-Layers are in the `entity-highlight` drawing group, placed just below `labels`.
+Basemap layers are in the `entity-highlight` drawing group, placed just below `labels`; marker rings are in
+`selected-markers`, above points of interest.
 
 **Install order:** `installPlaces` must be called before `installEntityHighlight` because the POI marker highlight layer
 requires the `places` source created by `installPlaces`. Calling `installEntityHighlight` first throws an error naming
@@ -153,9 +155,9 @@ the missing source.
 
 ### Hit layer IDs
 
-`waterGreenAreaLayerIds()` returns layer IDs for hit-testing water bodies and green areas: fill and line layers from the
-`surface` and `green_areas` source layers, derived from the style (excludes `surface-land`, `shades`, and all symbol
-layers). Applications do not hard-code style layer names.
+`selectableLayerIds(placeLayerIds)` returns supplied installed POI layer IDs plus style-derived fill and line layer IDs
+for buildings, roads, water and green areas. It excludes `surface-land`, `shades`, and all symbol layers, so
+applications do not hard-code style layer names.
 
 ## Lifecycle
 
