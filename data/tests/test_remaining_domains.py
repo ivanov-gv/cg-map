@@ -152,6 +152,9 @@ def make_sources():
                     'osmTag': 'railway=rail',
                     'name': 'Test railway',
                     'gauge': '1435',
+                    'bridge': 'viaduct',
+                    'tunnel': 'no',
+                    'layer': '1',
                 },
             ),
         ]),
@@ -421,6 +424,9 @@ class TestRemainingDomainNormalization(unittest.TestCase):
         rail = documents['railways.geojson']['features'][0]
         self.assertEqual(rail['geometry'], self.sources['railways']['features'][0]['geometry'])
         self.assertNotIn('osmTag', rail['properties'])
+        self.assertEqual(rail['properties']['bridge'], 'viaduct')
+        self.assertEqual(rail['properties']['tunnel'], 'no')
+        self.assertEqual(rail['properties']['layer'], '1')
         self.assertEqual(
             result['report']['retired']['railwaySourceTags'],
             [{'entityId': 'way/203', 'tag': 'railway=rail'}],

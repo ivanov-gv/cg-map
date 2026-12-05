@@ -113,11 +113,13 @@ major roads have their end nodes and levels beyond the detail box, and road node
 published roads. It adds `sources/settlement-areas.geojson` (`--layers settlements`): 257 areas from OSM `place` areas
 and administrative boundaries of levels 8–10, of which 242 name their settlement.
 
-Issue #489 adds `sources/railways.geojson` from the same reviewed PBF (`--layers railways`): 167 features inside the
-detail box — 159 `rail` ways, four station platforms (two areas and two lines), one station and two halts, plus one
+Issue #489 adds `sources/railways.geojson` from the reviewed PBF (`--layers railways`): 167 features inside the detail
+box — 159 `rail` ways, four station platforms (two areas and two lines), one station and two halts, plus one
 `disused_rail` way. Active features keep the OSM `railway` value; disused and abandoned features use `disused_*` or
-`abandoned_*` kinds selected from `disused:railway` and `abandoned:railway`. The file is 62,929 bytes (SHA-256
-`d6ac41d70a2492faa77ad155e38ed9e17ecc45a508c1018ee87cef8617506033`). Features keep their OSM `node/N` or `way/N`
+`abandoned_*` kinds selected from `disused:railway` and `abandoned:railway`. Issue #744 regenerated the railway source
+from the same pinned PBF dated 2026-11-21, retaining source `bridge`, `tunnel` and `layer` tags on 26, 6 and 34 features
+respectively; no railway level is derived. The file is 63,828 bytes (SHA-256
+`38fe7f24c98fd7cdf7cad9280704a125a571cc449ade3e7d1d35188fa7391ffa`). Features keep their OSM `node/N` or `way/N`
 identity and upstream version. `railway_counts` records one disused way candidate, no abandoned candidates and one
 imported disused object; zero counts are explicit. The archive layer carries `kind`, `name`, mapped `name:en` and `ref`.
 This step publishes display geometry only, so the staged source stays outside the pinned editor bundle until a later
