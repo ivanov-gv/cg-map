@@ -558,7 +558,27 @@ model without reinterpreting released versions:
   category list. Each value stays on its actual owner and is preserved independently, so one feature may keep multiple
   role facts without choosing a primary category. These fields are not normalized into `poiKind` or another cached
   category. An `iconPoint` is a separately validated optional position and is never required just because a role or
-  business fact exists.
+  business fact exists. A stored position may be present even when its owner has no POI role.
+
+## Canonical runtime owner catalog v1
+
+[map-catalog.schema.json](map-catalog.schema.json) defines the projection of canonical owner facts, optional owner point
+positions, and normalized transit routes for application consumption. It contains a `version` (fixed at 1), an
+`entities` array, and `transitRoutes` with normalized line/direction/variant/timing records.
+
+Each entity record has `entityId`, `owner` (source filename), optional `kind`, `facts`, `links`, optional root-level
+`iconPoint`, and optional `parts`. An `iconPoint` is a WGS84 `[longitude, latitude]` position copied from the owner's
+stored `iconPoint`, or—only for a POI-role Point in `places.geojson`—from that Point's own coordinates. A stored
+`iconPoint` always wins over a Point geometry. This field is never inferred from polygon or multipolygon geometry, and
+multipart owners have one entity-level position rather than per-part positions. Conflicting stored positions block
+production; without one, conflicting Point-owner coordinates do too. The schema permits it only for owner files that can
+supply stored positions or Point POIs. A role alone does not create a position: an area POI without a stored `iconPoint`
+remains unplaced, while an owner without a role may still have a copied stored position.
+
+The catalog intentionally contains no geometry, lineage, `entityPart`, or computed defaults—it projects exactly what is
+stored in the canonical sources. Consumers use `iconPoint` for POI marker placement; the map style places icons at these
+coordinates.
+
 - **References and patches**: optional entity links use the shared `entity-lineage/v2` ID definition, including OSM,
   Natural Earth, ePodgorica, derived, local and `cg-map-id` namespaces. `addr:streetEntityId` resolves to a `street` in
   `roads.geojson`; `buildingEntityId` resolves to a building; settlement-area, shade and water links retain their

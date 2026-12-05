@@ -88,6 +88,13 @@ levels other than the individually reviewed level 1, and its two tables are copi
 mutation cannot bypass that validation. An invalid POI level fails with the POI's `entityId ?? id`, and
 `normalizePlaces` calls this same function so the Editor's single-POI preview cannot disagree with the directory.
 
+## Canonical identity and placements
+
+The canonical owner catalog uses one optional owner-level `iconPoint` in WGS84 `[longitude, latitude]` order. It copies
+the owner's stored `iconPoint`; if absent, only a POI-role `places.geojson` Point uses its own Point coordinates. An
+explicit stored `iconPoint` wins over that Point geometry. No centroid or other position is inferred from area geometry,
+and multipart owners do not receive per-part placements.
+
 ## Lifecycle
 
 `createMap` installs navigation, scale, frame-scheduled resizing, house-number scale handling and the local satellite

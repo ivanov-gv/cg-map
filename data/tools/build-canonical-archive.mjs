@@ -328,7 +328,8 @@ function publishArchiveFiles(stagedArtifactDirectory, outputDirectory, release, 
   const filenames = [
     release.archive.file,
     'release.json',
-    ...(fixture ? ['map-catalog.json'] : ['archive-comparison.json', 'archive-comparison.md'])
+    'map-catalog.json',
+    ...(fixture ? [] : ['archive-comparison.json', 'archive-comparison.md'])
   ];
   replaceDirectory(outputDirectory, stagedOutputDirectory => {
     for (const filename of filenames) {
@@ -367,26 +368,25 @@ export function buildCanonicalArchive({candidateDirectory, fixtureBundleDirector
     const canonicalBundleDirectory = path.join(workspaceDirectory, 'canonical-bundle');
     const stageReportPath = path.join(workspaceDirectory, stageReportFilename);
     let archiveMetadata;
-    let catalog;
     if (fixture) {
       readCanonicalBundle(realCandidateDirectory, contractsDirectory);
       fs.mkdirSync(canonicalBundleDirectory);
       for (const filename of CANONICAL_SOURCE_FILES) {
         fs.copyFileSync(path.join(realCandidateDirectory, filename), path.join(canonicalBundleDirectory, filename));
       }
-      const {documents} = readCanonicalBundle(canonicalBundleDirectory, contractsDirectory);
       archiveMetadata = {
         fixture: true,
         description: 'Synthetic canonical fixture',
         attribution: 'Synthetic fixture',
         source: {canonicalDocumentHashes: canonicalDocumentHashes(canonicalBundleDirectory)}
       };
-      catalog = {version: 1, ...compileCanonicalAppData(documents)};
-      validateCanonicalMapCatalog(catalog, {contractsDirectory});
     } else {
       copyCandidateFiles(realCandidateDirectory, canonicalBundleDirectory, stageReportPath);
       archiveMetadata = createArchiveMetadata(stageReportPath, canonicalBundleDirectory);
     }
+    const {documents} = readCanonicalBundle(canonicalBundleDirectory, contractsDirectory);
+    const catalog = {version: 1, ...compileCanonicalAppData(documents)};
+    validateCanonicalMapCatalog(catalog, {contractsDirectory});
     const archiveMetadataPath = path.join(workspaceDirectory, 'archive-metadata.json');
     fs.writeFileSync(archiveMetadataPath, `${JSON.stringify(archiveMetadata, null, 2)}\n`);
 
@@ -403,9 +403,8 @@ export function buildCanonicalArchive({candidateDirectory, fixtureBundleDirector
     ], 'Canonical PMTiles pack');
 
     const release = finalizeArchive({directory: stagedArtifactDirectory, archiveMetadataPath});
-    if (fixture) {
-      fs.writeFileSync(path.join(stagedArtifactDirectory, 'map-catalog.json'), JSON.stringify(catalog));
-    } else {
+    fs.writeFileSync(path.join(stagedArtifactDirectory, 'map-catalog.json'), JSON.stringify(catalog));
+    if (!fixture) {
       runPythonScript(pythonExecutable, comparisonScript, [
         '--committed-release', committedReleasePath,
         '--candidate-release', path.join(stagedArtifactDirectory, 'release.json'),
