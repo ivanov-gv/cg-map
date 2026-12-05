@@ -5997,6 +5997,44 @@
             "name": {
               "maxLength": 128
             },
+            "bridge": {
+              "enum": [
+                "yes",
+                "no",
+                "viaduct",
+                "boardwalk",
+                "cantilever",
+                "covered",
+                "movable",
+                "aqueduct"
+              ]
+            },
+            "tunnel": {
+              "enum": [
+                "yes",
+                "no",
+                "building_passage",
+                "avalanche_protector",
+                "passage",
+                "culvert",
+                "covered"
+              ]
+            },
+            "layer": {
+              "enum": [
+                "-5",
+                "-4",
+                "-3",
+                "-2",
+                "-1",
+                "0",
+                "1",
+                "2",
+                "3",
+                "4",
+                "5"
+              ]
+            },
             "gauge": {
               "maxLength": 128
             },
