@@ -9,6 +9,7 @@ from shapely.strtree import STRtree
 
 from .canonical_road_identity import merge_source_memberships
 from .geometry import clipped_features, geometry_features, rounded_geometry
+from .identity import feature_content_version
 from .road_nodes import ROAD_NODE_KINDS
 from .roads import MAJOR_KINDS
 
@@ -1260,7 +1261,8 @@ def _record_street_identity(
     group['entityVersion'] = identity['entityVersion']
     group['identitySource'] = identity_source
     group['identity'] = {
-        **identity,
+        'entityId': identity['entityId'],
+        'entityVersion': identity['entityVersion'],
         'sourceMemberships': expected_memberships,
     }
     group['sourceMemberships'] = expected_memberships
@@ -1721,11 +1723,13 @@ def _street_features(street_groups):
         }
         if group['settlementEntityId'] is not None:
             properties['settlementEntityId'] = group['settlementEntityId']
-        features.append({
+        feature = {
             'type': 'Feature',
             'geometry': None,
             'properties': properties,
-        })
+        }
+        properties['entityVersion'] = feature_content_version(feature)
+        features.append(feature)
     return features
 
 

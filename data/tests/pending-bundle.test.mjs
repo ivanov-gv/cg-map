@@ -1161,6 +1161,23 @@ test('editing one part of a split normalized transit record updates every part v
   assert.deepEqual(validatePendingBundle(directory, {contractsDirectory}), {stops: 2});
 });
 
+test('pending validation rejects transit turn positions outside WGS84 bounds', t => {
+  const directory = pendingDirectory(t);
+  const routes = readDocument(directory, 'transit-routes.json');
+  routes.variants[0].stops = [
+    'epodgorica:17',
+    {turn: [19.26, 90.01]},
+    'epodgorica:18',
+    'epodgorica:17'
+  ];
+  writeDocument(directory, 'transit-routes.json', routes);
+
+  assert.throws(
+    () => validatePendingBundle(directory, {contractsDirectory}),
+    /transit-routes\.json.*<= 90/i
+  );
+});
+
 test('a no-op modify is refused before any file write', t => {
   const directory = pendingDirectory(t);
   const before = placeById(directory);

@@ -190,6 +190,50 @@ class SourceCorrectionTracker:
                 self._record_blocker(correction, 'source-object-missing')
         return self.report()
 
+    def restore_applied_evidence(self, evidence):
+        """Restore verified correction matches recorded by a reused producer."""
+        if evidence is None:
+            return
+        if not isinstance(evidence, dict):
+            raise ValueError('Staged source correction evidence must be an object')
+        if evidence.get('sha256') != self.sha256:
+            raise ValueError(
+                'Staged source correction evidence has a different ledger hash'
+            )
+        applied = evidence.get('applied')
+        if not isinstance(applied, list):
+            raise ValueError(
+                'Staged source correction evidence must contain applied entries'
+            )
+        for applied_entry in applied:
+            self._restore_applied_entry(applied_entry)
+
+    def _restore_applied_entry(self, applied_entry):
+        """Validate one recorded correction match before counting it applied."""
+        if not isinstance(applied_entry, dict):
+            raise ValueError('Staged source correction entry must be an object')
+        correction = applied_entry.get('entry')
+        where = applied_entry.get('where')
+        if (
+            not isinstance(correction, dict)
+            or not isinstance(where, str)
+            or not where
+        ):
+            raise ValueError('Staged source correction entry is incomplete')
+        correction_key = (
+            correction.get('sourceEntityId'), correction.get('tag')
+        )
+        expected = self._corrections_by_source.get(correction_key)
+        if expected != correction:
+            raise ValueError(
+                'Staged source correction entry is not in the current ledger'
+            )
+        applied_location = (*correction_key, where)
+        if applied_location in self._applied_locations:
+            return
+        self._applied.append({'entry': correction, 'where': where})
+        self._applied_locations.add(applied_location)
+
     def raise_if_stale(self):
         """Raise a structured error when a collected correction is stale."""
         if self._blockers:

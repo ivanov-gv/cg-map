@@ -3,12 +3,16 @@ import assert from 'node:assert/strict';
 import {
   CANONICAL_TILE_PROPERTY_FIELDS,
   CANONICAL_TILE_LAYER_IDS,
-  compileCanonicalTileLayers,
   projectCanonicalTileLayers
 } from '../tools/canonical-tile-layers.mjs';
 import {compileCanonicalAppData} from '../tools/canonical-app-data.mjs';
+import {buildIndex} from '../tools/tile-index.mjs';
 import {CANONICAL_TILE_LAYERS, canonicalTileLayerMetadata} from '../tools/tile-layers.mjs';
+import {validateCanonicalMapCatalog} from '../tools/validate-pending-data.mjs';
 import {canonicalDocuments} from './fixtures/canonical-documents.mjs';
+import {fileURLToPath} from 'node:url';
+
+const contractsDirectory = fileURLToPath(new URL('../../packages/contracts', import.meta.url));
 
 function removeUnrelatedMultipartRecords(documents) {
   for (const [filename, entityId] of [
@@ -51,8 +55,7 @@ test('canonical tile compilation keeps owner layers and only stored placements',
   assert.deepEqual([...layers.keys()], [
     ...CANONICAL_TILE_LAYER_IDS,
     'label_points',
-    'label_lines',
-    'icon_points'
+    'label_lines'
   ]);
   for (const layerId of CANONICAL_TILE_LAYER_IDS) {
     assert.ok(layers.get(layerId).features.length > 0, `${layerId} has projected owner geometry`);
@@ -104,10 +107,6 @@ test('canonical tile compilation keeps owner layers and only stored placements',
   assert.equal(layers.get('label_points').features.some(
     ({properties}) => properties.entityId === 'node/6101'
   ), false, 'a road junction does not gain a label placement');
-  assert.equal(layers.get('icon_points').features.some(
-    ({properties}) => properties.entityId === 'node/6101'
-  ), false, 'a road junction does not gain an icon placement');
-
   const labelPoints = layers.get('label_points').features;
   assert.deepEqual(labelPoints.map(({properties}) => properties.entityId), [
     'ne:ME',
@@ -127,14 +126,6 @@ test('canonical tile compilation keeps owner layers and only stored placements',
     coordinates: [[19.51, 42.31], [19.59, 42.39]]
   });
   assert.equal(layers.get('label_lines').features[0].properties.visibilityOverride, 3);
-  assert.deepEqual(layers.get('icon_points').features.map(({properties}) => properties.entityId), ['way/5002']);
-  assert.equal(
-    layers.get('icon_points').features[0].geometry.coordinates[0],
-    19.13,
-    'an icon uses the stored owner placement'
-  );
-  assert.equal(layers.get('icon_points').features[0].properties.amenity, 'cafe');
-  assert.equal(layers.get('icon_points').features[0].properties.visibilityOverride, 4);
   const buildingTileFeature = layers.get('buildings').features.find(
     ({properties}) => properties.entityId === 'way/5002'
   );
@@ -144,38 +135,30 @@ test('canonical tile compilation keeps owner layers and only stored placements',
   );
   assert.equal(sportsBuildingFeatures.length, 1, 'a sports building keeps one owner geometry');
   assert.equal(sportsBuildingFeatures[0].properties.leisure, 'sports_centre');
-  assert.equal(layers.get('icon_points').features.some(
-    ({properties}) => properties.entityId === 'way/5004'
-  ), false, 'a building role does not require or generate an icon placement');
   const summitTileFeature = layers.get('relief').features.find(
     ({properties}) => properties.entityId === 'node/7001'
   );
   assert.equal(Object.hasOwn(summitTileFeature.properties, 'natural'), false);
   assert.equal(labelPoints.some(({properties}) => properties.entityId === 'way/5001'), false);
-  assert.equal(layers.get('icon_points').features.some(
-    ({properties}) => ['way/5001', 'way/1001', 'way/3002', 'node/7001'].includes(properties.entityId)
-  ), false, 'missing owner placements do not become inferred points');
-
   const documentsWithoutPlacements = canonicalDocuments();
   for (const [filename, document] of documentsWithoutPlacements) {
     if (!filename.endsWith('.geojson')) continue;
     for (const feature of document.features) {
       delete feature.properties.labelPoint;
       delete feature.properties.labelLine;
-      delete feature.properties.iconPoint;
     }
   }
   const emptyPlacementLayers = projectCanonicalTileLayers(documentsWithoutPlacements);
   assert.deepEqual(emptyPlacementLayers.get('label_points').features, []);
   assert.deepEqual(emptyPlacementLayers.get('label_lines').features, []);
-  assert.deepEqual(emptyPlacementLayers.get('icon_points').features, []);
   assert.deepEqual(documents, originalDocuments, 'projection leaves its canonical inputs unchanged');
 });
 
-test('canonical tile indexes quantize stored geometry without generating feature identities', () => {
+test('shared tile index quantizes canonical geometry without generating feature identities', () => {
   const documents = canonicalDocuments();
   const originalDocuments = structuredClone(documents);
-  const indexes = compileCanonicalTileLayers(documents, {
+  const collections = projectCanonicalTileLayers(documents);
+  const index = buildIndex(collections.get('buildings'), {
     maxZoom: 2,
     indexMaxZoom: 0,
     indexMaxPoints: 10000,
@@ -183,12 +166,13 @@ test('canonical tile indexes quantize stored geometry without generating feature
     extent: 4096,
     buffer: 0
   });
-  const tile = indexes.get('buildings').getTile(0, 0, 0);
+  const tile = index.getTile(0, 0, 0);
   const cafe = tile.features.find(({tags}) => tags.entityId === 'way/5002');
   const entrance = tile.features.find(({tags}) => tags.entityId === 'node/5003');
 
   assert.ok(cafe, 'the stored building geometry is available in the tile index');
   assert.ok(entrance, 'the stored entrance point is available under its own stable ID');
+  assert.equal(entrance.tags.ref, '2', 'the entrance reference reaches the building tile');
   assert.equal(cafe.id, undefined, 'an array index is not substituted for entityId');
   assert.ok(cafe.geometry.flat(Infinity).every(Number.isInteger), 'tile coordinates are quantized integers');
   assert.deepEqual(documents, originalDocuments, 'indexing leaves its canonical inputs unchanged');
@@ -399,6 +383,51 @@ test('canonical app data keeps one owner fact record per ID and normalized trans
   assert.equal(Object.hasOwn(appData.transitRoutes.directions[0], 'toMunicipality'), false);
   assert.equal(Object.hasOwn(appData.transitRoutes.timingProfiles[0], 'provenance'), false);
   assert.deepEqual(documents, originalDocuments, 'app-data projection leaves its canonical inputs unchanged');
+});
+
+test('canonical catalog keeps shared POI roles once while resolving every numbered owner part', () => {
+  const documents = canonicalDocuments();
+  const places = documents.get('places.geojson');
+  const firstPlace = places.features[0];
+  firstPlace.properties.entityPart = 0;
+  const secondPart = structuredClone(firstPlace);
+  secondPart.properties.entityPart = 1;
+  places.features.push(secondPart);
+
+  const catalog = {version: 1, ...compileCanonicalAppData(documents)};
+  const place = catalog.entities.find(entity => entity.entityId === firstPlace.properties.entityId);
+
+  assert.ok(place.facts.amenity);
+  assert.deepEqual(place.parts, {
+    0: {facts: {}, links: {}},
+    1: {facts: {}, links: {}}
+  });
+  assert.doesNotThrow(() => validateCanonicalMapCatalog(catalog, {contractsDirectory}));
+});
+
+test('canonical catalog represents a single numbered owner part and split transit records', () => {
+  const documents = canonicalDocuments();
+  const building = documents.get('buildings.geojson').features[0];
+  building.properties.entityPart = 0;
+  const routes = documents.get('transit-routes.json');
+  const splitLine = structuredClone(routes.lines[0]);
+  routes.lines = [
+    {...splitLine, entityPart: 0},
+    {...splitLine, entityPart: 1, name: 'Split line part'}
+  ];
+
+  const catalog = {version: 1, ...compileCanonicalAppData(documents)};
+  const buildingEntity = catalog.entities.find(entity => entity.entityId === building.properties.entityId);
+
+  assert.deepEqual(buildingEntity.parts, {0: {facts: {}, links: {}}});
+  assert.deepEqual(catalog.transitRoutes.lines.map(line => ({
+    entityId: line.entityId,
+    entityPart: line.entityPart
+  })), [
+    {entityId: splitLine.entityId, entityPart: 0},
+    {entityId: splitLine.entityId, entityPart: 1}
+  ]);
+  assert.doesNotThrow(() => validateCanonicalMapCatalog(catalog, {contractsDirectory}));
 });
 
 test('canonical compilers reject incomplete document maps instead of falling back to repository sources', () => {

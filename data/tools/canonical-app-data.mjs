@@ -77,10 +77,10 @@ const LINK_FIELDS = Object.freeze([
 ]);
 
 const TRANSIT_RUNTIME_FIELDS = Object.freeze({
-  lines: ['entityId', 'number', 'name', 'network', 'colour'],
-  directions: ['entityId', 'lineEntityId', 'headsign'],
-  variants: ['entityId', 'directionEntityId', 'stops'],
-  timingProfiles: ['entityId', 'variantEntityId', 'offsets']
+  lines: ['entityId', 'entityPart', 'number', 'name', 'network', 'colour'],
+  directions: ['entityId', 'entityPart', 'lineEntityId', 'headsign'],
+  variants: ['entityId', 'entityPart', 'directionEntityId', 'stops'],
+  timingProfiles: ['entityId', 'entityPart', 'variantEntityId', 'offsets']
 });
 
 function selectedProperties(properties, fields, preserveEmptyFields = []) {
@@ -227,7 +227,8 @@ function catalogEntity(entityId, ownerRecord) {
   }
   if (iconPoints.length === 1) entity.iconPoint = iconPoints[0];
 
-  if (parts.length > 1) {
+  const hasNumberedPart = parts.some(part => part.entityPart !== undefined);
+  if (hasNumberedPart) {
     entity.parts = Object.fromEntries(parts.map(part => [part.entityPart, {
       facts: partProperties(part.facts, facts),
       links: partProperties(part.links, links)

@@ -57,13 +57,12 @@ and the meaning of a content version.
 shared schemas and registry before either assembly path uses it.
 
 `projectCanonicalTileLayers(documents)` returns one `FeatureCollection` per owner layer, plus `label_points`,
-`label_lines`, and `icon_points` made only from saved `labelPoint`, `labelLine`, and `iconPoint` values. It keeps owner
-geometry intact, preserves a stored `entityPart` on split tile features, and uses `entityId` as a property rather than a
-generated feature index. Label overlays retain selected building-owner text, including an `addr:housenumber` only when
-the building owns it, and authored `visibilityOverride`; icon overlays retain owner POI-role fields and the same
-visibility hint. Road names are joined only through `streetEntityId`; null graph records remain outside display layers.
-Railway features retain their source `bridge`, `tunnel`, and `layer` tags through canonical projection; no railway level
-is derived.
+`label_lines` made only from saved `labelPoint` and `labelLine` values. It keeps owner geometry intact, preserves a
+stored `entityPart` on split tile features, and uses `entityId` as a property rather than a generated feature index.
+Label overlays retain selected building-owner text, including an `addr:housenumber` only when the building owns it, and
+authored `visibilityOverride`. POI marker positions come from the catalog's owner `iconPoint`, not a tile layer. Road
+names are joined only through `streetEntityId`; null graph records remain outside display layers. Railway features
+retain their source `bridge`, `tunnel`, and `layer` tags through canonical projection; no railway level is derived.
 
 Canonical address normalization keeps each address fact on its exact source owner: a building's direct raw number stays
 on its Polygon, existing place and entrance owners keep their source-node facts, and an unowned address node is a
@@ -127,17 +126,18 @@ simplification and quantization happen in that index step.
 contains one `{entityId, owner, kind?, facts, links, iconPoint?, parts?}` record per owner ID. Shared facts and links
 are present once at the entity root. The optional root `iconPoint` is copied from a stored owner position, or from the
 coordinates of a POI-role `places.geojson` Point when no stored position exists. An explicit stored position wins; no
-position is derived from area geometry. When one source entity has several geometry parts, `parts` is an object keyed by
-each decimal `entityPart` value; each value is `{facts, links}` containing only the fields that vary or are present on
-that part rather than on every part. For example, split road endpoints and rim heights remain in their corresponding
-part. Repeated IDs must use distinct nonnegative safe-integer `entityPart` values; missing or invalid keys, different
-owner documents or kinds, and conflicting geometry, facts, links or `iconPoint` for the same part are rejected. An
-identical repeat of a part is deduplicated. Conflicting stored positions are rejected; without a stored position,
-different Point coordinates for one owner are rejected. A stored position overrides Point geometry, and the one
-owner-level position is never copied into individual parts. The serialized catalog contains no geometry, lineage or
-`entityPart` inside the part records. Settlement owners retain optional `wikidata` and `capital` strings and integer
-`admin_level`, including polygon-only settlements; absent source values remain absent. A linked `settlement-area`
-retains its identity and settlement link without copied settlement facts.
+position is derived from area geometry. When one source entity has any numbered geometry part, `parts` is an object
+keyed by each decimal `entityPart` value; each value is `{facts, links}` containing only the fields that vary or are
+present on that part rather than on every part. A lone numbered source part still produces its `parts` key, so a tile's
+`entityPart` always resolves. For example, split road endpoints and rim heights remain in their corresponding part.
+Repeated IDs must use distinct nonnegative safe-integer `entityPart` values; missing or invalid keys, different owner
+documents or kinds, and conflicting geometry, facts, links or `iconPoint` for the same part are rejected. An identical
+repeat of a part is deduplicated. Conflicting stored positions are rejected; without a stored position, different Point
+coordinates for one owner are rejected. A stored position overrides Point geometry, and the one owner-level position is
+never copied into individual parts. The serialized catalog contains no geometry, lineage or `entityPart` inside the part
+records. Settlement owners retain optional `wikidata` and `capital` strings and integer `admin_level`, including
+polygon-only settlements; absent source values remain absent. A linked `settlement-area` retains its identity and
+settlement link without copied settlement facts.
 
 For example, one split road is represented as one owner record with its common class and street link at the root and its
 different endpoint links by part:
@@ -156,15 +156,15 @@ different endpoint links by part:
 }
 ```
 
-`transitRoutes` keeps `version` and these normalized fields only: lines (`entityId`, `number`, `name`, `network`,
-`colour`), directions (`entityId`, `lineEntityId`, `headsign`), variants (`entityId`, `directionEntityId`, `stops`), and
-timing profiles (`entityId`, `variantEntityId`, `offsets`). Required direction headsigns are copied exactly, including
-empty strings; unrelated optional empty strings remain omitted. It omits lineage, timing provenance and retired endpoint
-municipality caches. POI roles remain as source fields on their owner: no `poiKind`, `natural=peak` summit alias,
-category, area-derived icon point, default visibility level, or reverse stop-to-route list is added. Both compilers
-expect the caller to validate the canonical source schemas before passing the complete document map. The catalog retains
-an authored `visibilityOverride` on relevant POI owners; it does not calculate a default from category or visibility
-rules.
+`transitRoutes` keeps `version` and these normalized fields only: lines (`entityId`, optional `entityPart`, `number`,
+`name`, `network`, `colour`), directions (`entityId`, optional `entityPart`, `lineEntityId`, `headsign`), variants
+(`entityId`, optional `entityPart`, `directionEntityId`, `stops`), and timing profiles (`entityId`, optional
+`entityPart`, `variantEntityId`, `offsets`). Required direction headsigns are copied exactly, including empty strings;
+unrelated optional empty strings remain omitted. It omits lineage, timing provenance and retired endpoint municipality
+caches. POI roles remain as source fields on their owner: no `poiKind`, `natural=peak` summit alias, category,
+area-derived icon point, default visibility level, or reverse stop-to-route list is added. Both compilers expect the
+caller to validate the canonical source schemas before passing the complete document map. The catalog retains an
+authored `visibilityOverride` on relevant POI owners; it does not calculate a default from category or visibility rules.
 
 `writeCanonicalBundle` writes the exact 13-file v6 set plus a manifest containing source-byte SHA-256, byte size, and
 the shared `featureCount` (GeoJSON feature count, or the sum of normalized top-level transit record collections). It

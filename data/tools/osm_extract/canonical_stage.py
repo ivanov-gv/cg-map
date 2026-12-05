@@ -215,23 +215,69 @@ def allocate_initial_street_identities(
 
 
 def approved_street_mappings_from_roads(road_collection):
-    """Extract stored street identities for reuse on subsequent imports."""
-    features = road_collection.get('features') if isinstance(road_collection, dict) else None
+    """Extract road-backed stored street identities for reuse on imports."""
+    road_source_ids = {
+        feature.get('properties', {}).get('entityId')
+        for feature in road_collection.get('features', [])
+        if feature.get('properties', {}).get('kind') != 'street'
+    }
+    return _street_mappings_from_roads(road_collection, road_source_ids)
+
+
+def approved_address_only_street_mappings_from_roads(road_collection):
+    """Extract address-only street identities for address binding reuse."""
+    road_source_ids = {
+        feature.get('properties', {}).get('entityId')
+        for feature in road_collection.get('features', [])
+        if feature.get('properties', {}).get('kind') != 'street'
+    }
+    return _street_mappings_from_roads(
+        road_collection,
+        excluded_source_ids=road_source_ids,
+    )
+
+
+def _street_mappings_from_roads(
+    road_collection,
+    included_source_ids=None,
+    excluded_source_ids=None,
+):
+    """Select prior streets by whether their memberships back a raw road."""
+    features = (
+        road_collection.get('features')
+        if isinstance(road_collection, dict) else None
+    )
     if not isinstance(features, list):
         raise ValueError('Prior canonical roads document must contain a feature list')
     mappings = []
     for feature in features:
         if not isinstance(feature, dict):
-            raise ValueError('Prior canonical roads document contains an invalid feature')
+            raise ValueError(
+                'Prior canonical roads document contains an invalid feature'
+            )
         properties = feature.get('properties', {})
         if not isinstance(properties, dict):
-            raise ValueError('Prior canonical roads feature properties must be an object')
+            raise ValueError(
+                'Prior canonical roads feature properties must be an object'
+            )
         if properties.get('kind') != 'street':
             continue
         entity_id = properties.get('entityId')
         memberships = properties.get('sourceMemberships')
         if not isinstance(entity_id, str) or not isinstance(memberships, list):
             raise ValueError('Prior canonical street is missing its identity memberships')
+        source_ids = {
+            membership.get('sourceEntityId')
+            for membership in memberships
+            if isinstance(membership, dict)
+        }
+        has_road_membership = bool(source_ids & (
+            included_source_ids or excluded_source_ids or set()
+        ))
+        if included_source_ids is not None and not has_road_membership:
+            continue
+        if excluded_source_ids is not None and has_road_membership:
+            continue
         mappings.append({
             'entityId': entity_id,
             'entityVersion': properties.get('entityVersion'),
@@ -464,7 +510,7 @@ def load_entity_documents(
 
 def _load_prior_roads_mappings(prior_roads_document):
     if prior_roads_document is None:
-        return [], None
+        return [], [], None
     if isinstance(prior_roads_document, dict):
         road_document = prior_roads_document
         provenance = {'source': 'provided_document'}
@@ -486,8 +532,14 @@ def _load_prior_roads_mappings(prior_roads_document):
     ):
         raise ValueError('Prior canonical roads document must be a FeatureCollection')
     mappings = approved_street_mappings_from_roads(road_document)
+    address_only_mappings = approved_address_only_street_mappings_from_roads(
+        road_document
+    )
     provenance['approvedStreetMappingCount'] = len(mappings)
-    return mappings, provenance
+    provenance['approvedAddressOnlyStreetMappingCount'] = len(
+        address_only_mappings
+    )
+    return mappings, address_only_mappings, provenance
 
 
 def _load_prior_transit_document(prior_transit_document):
@@ -527,11 +579,21 @@ def load_road_documents(
             ('roads.geojson',),
             'acquisition-report.json',
         )
-        return documents['roads.geojson'], producer_report, input_hashes, None
+        return (
+            documents['roads.geojson'],
+            producer_report,
+            input_hashes,
+            None,
+            [],
+        )
 
     _validate_reviewed_restriction_inventory(reviewed_restriction_ids, expected_sha256)
 
-    approved_mappings, prior_roads_provenance = _load_prior_roads_mappings(
+    (
+        approved_mappings,
+        approved_address_only_mappings,
+        prior_roads_provenance,
+    ) = _load_prior_roads_mappings(
         prior_roads_document
     )
     from .canonical_road_pbf import DETAIL_BBOX
@@ -552,7 +614,13 @@ def load_road_documents(
         approved_street_mappings=approved_mappings,
         settlement_scope_index=settlement_scope_index,
     )
-    return road_document, road_report, {}, prior_roads_provenance
+    return (
+        road_document,
+        road_report,
+        {},
+        prior_roads_provenance,
+        approved_address_only_mappings,
+    )
 
 
 def validate_full_candidate(documents, contracts_directory=None):
@@ -1038,6 +1106,7 @@ def write_candidate(
     reviewed_sources=None,
     road_collection_for_bindings=None,
     explicit_address_bindings_path=None,
+    approved_address_only_mappings=None,
 ):
     """Validate and write the complete 13-file candidate stage transactionally."""
     documents = assemble_candidate_documents(
@@ -1083,6 +1152,7 @@ def write_candidate(
             reviewed_sources,
             explicit_bindings_path=explicit_address_bindings_path,
             entity_report=producer_reports.get('entities'),
+            approved_address_only_mappings=approved_address_only_mappings,
         )
         address_report = build_address_binding_report(
             documents, reviewed_sources, binding_report, road_for_bindings
@@ -1302,9 +1372,19 @@ def load_candidate_inputs(
     )
     if inventory_report is not None:
         merge_reviewed_pbf_inventory_report(entity_report, inventory_report)
+    elif staged_entity_directory is not None:
+        source_corrections.restore_applied_evidence(
+            entity_report.get('sourceCorrections')
+        )
     producer_reports['entities'] = entity_report
     staged_input_hashes['entities'] = entity_hashes
-    road_document, road_report, road_hashes, prior_roads_report = load_road_documents(
+    (
+        road_document,
+        road_report,
+        road_hashes,
+        prior_roads_report,
+        approved_address_only_mappings,
+    ) = load_road_documents(
         staged_roads_directory=staged_roads_directory,
         pbf_path=pbf_path,
         expected_sha256=expected_sha256,
@@ -1316,6 +1396,10 @@ def load_candidate_inputs(
         source_corrections=source_corrections,
     )
     producer_reports['roads'] = road_report
+    if staged_roads_directory is not None:
+        source_corrections.restore_applied_evidence(
+            road_report.get('sourceCorrections')
+        )
     staged_input_hashes['roads'] = road_hashes
     report['priorRoads'] = prior_roads_report
     (
@@ -1337,6 +1421,9 @@ def load_candidate_inputs(
     source_corrections.raise_if_stale()
     return {
         'reviewedSources': reviewed_sources,
+        'approvedAddressOnlyStreetMappings': (
+            approved_address_only_mappings
+        ),
         'documents': {
             'surfaces': surface_documents,
             'entities': entity_documents,
@@ -1491,6 +1578,9 @@ def run_stage(
             reviewed_sources=candidate_inputs['reviewedSources'],
             road_collection_for_bindings=documents['roads'],
             explicit_address_bindings_path=explicit_address_bindings_path,
+            approved_address_only_mappings=(
+                candidate_inputs['approvedAddressOnlyStreetMappings']
+            ),
         )
         return written, report
     except ValueError as error:

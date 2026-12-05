@@ -85,7 +85,7 @@ function copyCanonicalMapData(outputDirectory, options) {
   const {documents, sourceBytes} = readCanonicalBundle(bundleDirectory, contractsDirectory);
   const {release, archiveBytes} = isPreview
     ? readCanonicalPreviewArchive(canonicalArchiveDirectory, sourceBytes)
-    : readVerifiedRelease(resolvedDataRoot);
+    : readCanonicalReviewedRelease(resolvedDataRoot, sourceBytes);
   const compiledData = compileCanonicalAppData(documents);
   const catalog = {version: 1, ...compiledData};
   validateCanonicalMapCatalog(catalog, {contractsDirectory});
@@ -119,18 +119,29 @@ function readCanonicalPreviewArchive(archiveDirectory, sourceBytes) {
   if (digest !== release.archive.sha256 || archiveBytes.length !== release.archive.bytes) {
     throw new Error('Canonical preview archive integrity check failed');
   }
+  verifyCanonicalDocumentHashes(release, sourceBytes, 'Canonical preview release');
+  return {release, archiveBytes};
+}
+
+// Binds a canonical catalog to the exact source bytes that the reviewed archive declares.
+function readCanonicalReviewedRelease(dataRoot, sourceBytes) {
+  const {release, archiveBytes} = readVerifiedRelease(dataRoot);
+  verifyCanonicalDocumentHashes(release, sourceBytes, 'Canonical reviewed release');
+  return {release, archiveBytes};
+}
+
+function verifyCanonicalDocumentHashes(release, sourceBytes, releaseName) {
   const hashes = release.source?.canonicalDocumentHashes;
   if (!hashes || typeof hashes !== 'object' || Array.isArray(hashes)) {
-    throw new Error('Canonical preview release document hashes are required');
+    throw new Error(`${releaseName} document hashes are required`);
   }
   for (const [filename, bytes] of sourceBytes) {
     const actualHash = createHash('sha256').update(bytes).digest('hex');
     if (hashes[filename] !== actualHash) {
-      throw new Error(`Canonical preview document hash mismatch: ${filename}`);
+      throw new Error(`${releaseName} document hash mismatch: ${filename}`);
     }
   }
   if (Object.keys(hashes).length !== sourceBytes.size) {
-    throw new Error('Canonical preview release document hashes contain unexpected documents');
+    throw new Error(`${releaseName} document hashes contain unexpected documents`);
   }
-  return {release, archiveBytes};
 }
