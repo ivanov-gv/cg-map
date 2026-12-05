@@ -8,6 +8,9 @@
 import {inDrawingGroup, drawingGroupKey} from './drawing-order.js';
 import {statePaints, pointRadiusPixels} from './overlay.js';
 
+// Highlight layer definitions include a 'circle' layer for POI markers.
+// The circle radius comes from pointRadiusPixels in overlay.js (exported), set in highlightedPaint().
+
 const basemapSource = 'basemap';
 const placesSource = 'places';
 const polygon = ['==', ['geometry-type'], 'Polygon'];
@@ -33,7 +36,7 @@ const HIGHLIGHT_LAYERS = [
   {id: 'entity-highlight-buildings-fill', source: basemapSource, sourceLayer: 'buildings', type: 'fill', geometry: polygon},
   {id: 'entity-highlight-buildings-outline', source: basemapSource, sourceLayer: 'buildings', type: 'line', geometry: polygon},
   // POI markers from the places GeoJSON source: point geometry
-  {id: 'entity-highlight-places-marker', source: placesSource, sourceLayer: undefined, type: 'circle', geometry: point, radius: pointRadiusPixels}
+  {id: 'entity-highlight-places-marker', source: placesSource, sourceLayer: undefined, type: 'circle', geometry: point}
 ];
 
 // Returns the paint properties for the Highlighted state from overlay.js
@@ -43,7 +46,8 @@ function highlightedPaint() {
     fill: {'fill-color': paints.fillColor, 'fill-opacity': paints.fillOpacity},
     line: {'line-color': paints.lineColor, 'line-width': paints.lineWidth},
     circle: {'circle-color': paints.pointColor, 'circle-opacity': paints.pointOpacity,
-      'circle-stroke-color': paints.pointStrokeColor, 'circle-stroke-width': paints.pointStrokeWidth}
+      'circle-stroke-color': paints.pointStrokeColor, 'circle-stroke-width': paints.pointStrokeWidth,
+      'circle-radius': pointRadiusPixels}
   };
 }
 
@@ -72,7 +76,7 @@ export function installEntityHighlight(map) {
 
   // Build and add all highlight layers
   const layers = HIGHLIGHT_LAYERS.map(def => {
-    const paint = def.type === 'fill' ? paints.fill : (def.type === 'line' ? paints.line : {...paints.circle, 'circle-radius': def.radius ?? pointRadiusPixels});
+    const paint = def.type === 'fill' ? paints.fill : (def.type === 'line' ? paints.line : paints.circle);
     return inDrawingGroup('entity-highlight', {
       id: def.id,
       type: def.type,

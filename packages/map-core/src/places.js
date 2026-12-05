@@ -4,22 +4,22 @@ import {markerKeys, buildPlaceMarkers, placeBands, placeLayers} from './place-vi
 import {placeColors} from './palette.js';
 
 // Returns the resolved entity for the first numeric part (ascending order) that has a role,
- // or undefined if entity has no parts or no part has a role.
- function firstPartWithRole(entity, resolver) {
-   if (!entity.parts) return undefined;
-   const partKeys = Object.keys(entity.parts)
-     .map(key => Number(key))
-     .filter(num => Number.isInteger(num) && num >= 0)
-     .sort((a, b) => a - b);
- 
-   for (const partKey of partKeys) {
-     const resolved = resolver.resolve(entity.entityId, partKey);
-     if (resolved.roles.length > 0) {
-       return resolved;
-     }
-   }
-   return undefined;
- }
+// or undefined if entity has no parts or no part has a role.
+function firstPartWithRole(entity, resolver) {
+  if (!entity.parts) return undefined;
+  const partKeys = Object.keys(entity.parts)
+    .map(key => Number(key))
+    .filter(num => Number.isInteger(num) && num >= 0)
+    .sort((a, b) => a - b);
+
+  for (const partKey of partKeys) {
+    const resolved = resolver.resolve(entity.entityId, partKey);
+    if (resolved.roles.length > 0) {
+      return resolved;
+    }
+  }
+  return undefined;
+}
 
 // Installs POI markers from catalog entities' iconPoint. One instance per map;
 // applications still own search, cards and below-threshold edit overlays.
