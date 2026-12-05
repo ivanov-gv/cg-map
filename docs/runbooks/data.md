@@ -159,6 +159,20 @@ shades, shaded slopes without an owner, and source slope IDs/versions for each d
 slope polygons contribute; their intersections are clipped to each green owner, merged into at most one shade per owner,
 and rounded so the published shade remains covered by its owner.
 
+Named still-water label points use the same bootstrap-stage review pattern. Build a bootstrap stage from a temporary
+reviewed-source copy whose `surface-label-points.json` has an empty `ownerPlacements` list, then run:
+
+```sh
+PATH=$HOME/.cache/cg-map/venv/bin:$PATH python3 data/tools/seed-surface-label-points.py \
+  --stage <bootstrap-stage-directory> \
+  --output data/sources/surface-label-points.json
+```
+
+The tool selects every named lake, pond, reservoir, basin, and generic water owner, chooses the largest polygon part,
+and stores its six-decimal Shapely `polylabel` point. It checks the bootstrap surface SHA-256 against
+`stage-report.json`; the output seed retains that rule and hash for review. Rebuild the final candidate with the
+committed seed before archiving.
+
 The importer and candidate stage share reviewed entity inventory and geometry selection: they read the reviewed
 building, label, entrance, settlement, settlement-area, and place IDs, plus the raw address nodes referenced by derived
 building labels and the two audited adjacent road ways. They request geometry for reviewed place, building-footprint,

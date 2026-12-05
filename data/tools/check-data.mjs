@@ -1415,7 +1415,8 @@ function validateSurfaceLabelPointSeed(root, provenance) {
     seed.format === 'cg-map/surface-label-points/v1'
       && Array.isArray(seed.ownerPlacements)
       && seed.derivedFrom?.stageDocument?.file === 'surface.geojson'
-      && /^[a-f0-9]{64}$/.test(seed.derivedFrom.stageDocument.sha256 ?? ''),
+      && /^[a-f0-9]{64}$/.test(seed.derivedFrom.stageDocument.sha256 ?? '')
+      && metadata.derivationRule === seed.derivedFrom.rule,
     'Surface label-point seed has an unsupported format'
   );
   const ownerIds = new Set();

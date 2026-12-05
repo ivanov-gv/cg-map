@@ -495,6 +495,7 @@
       "bytes": 15891,
       "sha256": "6fc50ad0a5e26053607f0393152203dbe07c87f0c415bba5cecdcd8cf953fb0b",
       "placements": 135,
+      "derivationRule": "shapely.ops.polylabel on largest owner polygon part, rounded to six decimals",
       "stageDocument": {
         "file": "surface.geojson",
         "sha256": "3968642188106bacd980b8887736cd73c420ecf9072cf2ad165de80f6332b3ed"

@@ -92,7 +92,8 @@ part of a normal stage or data refresh.
 owner in a bootstrap canonical `surface.geojson` document. For a multipart owner the seed uses its largest polygon part.
 The importer attaches each reviewed point by exact owner ID and reports unmatched or ambiguous records; it never
 recomputes placements during staging. The seed bytes, count, and bootstrap surface hash are recorded in
-`sources/provenance.json`; regeneration is a reviewed placement change.
+`sources/provenance.json`. `tools/seed-surface-label-points.py` records the Shapely `polylabel` rule in the seed and
+recreates it from that bootstrap stage; regeneration is a reviewed placement change.
 
 `visibilityLevel` on each place is editorial product metadata from `sources/place-visibility-policy.json`, not an OSM
 fact or a measure of significance. `places_facts_sha256` in `sources/provenance.json` covers the snapshot without that
