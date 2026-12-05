@@ -39,6 +39,10 @@ const minorCasingWidthStops = [13, 1.6, 14, 3.2, 17, 10, 20, 38];
 const bridgeEdgeWidthPixels = 2.2;
 const raisedRoadLayerSuffix = '-on-bridge';
 
+// Rivers line width stops: [zoom, width, zoom, width, ...] used by the 'rivers' layer.
+// Exported so the entity highlight can derive the casing width from it.
+export const riversLineWidthStops = [7, 0.6, 13, 3, 18, 12];
+
 const roadKindFilter = roadKinds => ['in', roadKind, ['literal', roadKinds]];
 const majorRoadFilter = roadKindFilter(majorRoadKinds);
 // Ways that are not carriageways get their own pattern; one generic minor-road stroke hides the walking network.
@@ -169,7 +173,7 @@ function waterLayers() {
       filter: waterwayLineFilter,
       paint: {
         'line-color': colors.water,
-        'line-width': ['interpolate', ['linear'], ['zoom'], 7, 0.6, 13, 3, 18, 12]
+        'line-width': ['interpolate', ['linear'], ['zoom'], ...riversLineWidthStops]
       }
     })
   ];

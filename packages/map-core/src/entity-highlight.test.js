@@ -336,12 +336,12 @@ test('installEntityHighlight river line highlight layer exists with correct prop
   assert.deepEqual(riverLineLayer.filter, ['all', line, ['==', ['get', 'entityId'], '']], 'river line highlight should have match-nothing filter initially');
   assert.equal(riverLineLayer.paint['line-color'], stateColors.highlighted, 'river line highlight should use highlighted color');
   // Width should exceed rivers line width by 5 (2 * 2.5 highlight outline on both sides)
-  // Rivers: ['interpolate', ['linear'], ['zoom'], 7, 0.6, 13, 3, 18, 12]
-  // Highlight: ['interpolate', ['linear'], ['zoom'], 7, 5.6, 13, 8, 18, 17]
+  // Rivers stops: [7, 0.6, 13, 3, 18, 12]
+  // Highlight: each stop + 5 = [7, 5.6, 13, 8, 18, 17]
   const highlightWidth = riverLineLayer.paint['line-width'];
   assert.deepEqual(highlightWidth, ['interpolate', ['linear'], ['zoom'], 7, 5.6, 13, 8, 18, 17], 'river line highlight width should exceed rivers width by 5');
-  // Verify it's in the water-highlight drawing group (directly below water fill)
-  assert.equal(riverLineLayer.metadata[drawingGroupKey], 'water-highlight', 'river line highlight should be in water-highlight group');
+  // Verify it's in the entity-highlight drawing group (metadata); actual render order is controlled by insertion position
+  assert.equal(riverLineLayer.metadata[drawingGroupKey], 'entity-highlight', 'river line highlight should be in entity-highlight group');
 });
 
 test('installEntityHighlight river line highlight filter matches selected river line', () => {
@@ -362,25 +362,15 @@ test('installEntityHighlight river line highlight sits directly below water fill
   const map = createMockMap();
   installEntityHighlight(map);
 
-  const riverLineLayer = map.getLayer('entity-highlight-river-line');
-  const style = mapStyle('pmtiles://archive', 'https://local.test/');
-  const waterLayer = style.layers.find(l => l.id === 'water');
-
-  // Check drawing group metadata: water-highlight group should come before water group
-  const riverLineGroup = riverLineLayer.metadata[drawingGroupKey];
-  const waterGroup = waterLayer.metadata[drawingGroupKey];
-  assert.equal(riverLineGroup, 'water-highlight', 'river line highlight should be in water-highlight group');
-  assert.equal(waterGroup, 'water', 'water layer should be in water group');
-
-  // Verify drawingGroups order: water-highlight comes before water
-  const drawingGroups = [
-    'land', 'shades', 'canyon-walls', 'canyon-rims', 'water-highlight', 'water', 'buildings'
-  ];
-  const riverLineGroupIndex = drawingGroups.indexOf(riverLineGroup);
-  const waterGroupIndex = drawingGroups.indexOf(waterGroup);
-  assert.ok(riverLineGroupIndex >= 0, 'water-highlight group should exist in drawingGroups');
-  assert.ok(waterGroupIndex >= 0, 'water group should exist in drawingGroups');
-  assert.ok(riverLineGroupIndex < waterGroupIndex, 'water-highlight group should be before water group');
+  // Verify actual layer order in the mock map: river line highlight should be immediately before water fill
+  const style = map.getStyle();
+  const riverLineIndex = style.layers.findIndex(l => l.id === 'entity-highlight-river-line');
+  const waterIndex = style.layers.findIndex(l => l.id === 'water');
+  assert.ok(riverLineIndex >= 0, 'river line highlight layer should exist');
+  assert.ok(waterIndex >= 0, 'water layer should exist');
+  assert.ok(riverLineIndex < waterIndex, 'river line highlight should be before water fill');
+  // Should be directly before water (no other layers between them)
+  assert.equal(waterIndex - riverLineIndex, 1, 'river line highlight should be immediately before water fill');
 });
 
 test('installEntityHighlight river line highlight width exceeds rivers width at sample zooms', () => {
@@ -473,8 +463,6 @@ test('installEntityHighlight keeps basemap highlights below labels and marker ri
     let expectedGroup;
     if (id === 'entity-highlight-selected-marker') {
       expectedGroup = 'selected-markers';
-    } else if (id === 'entity-highlight-river-line') {
-      expectedGroup = 'water-highlight';
     } else {
       expectedGroup = 'entity-highlight';
     }

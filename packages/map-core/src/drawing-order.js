@@ -5,13 +5,11 @@
 // the parks on the riverbanks do not cover canyon walls.
 // Railways on bridges (bridge=yes or positive layer, not tunnel, not negative layer) draw in bridge-railways,
 // above bridge decks and ground roads, alongside raised roads.
-// water-highlight: selected river line highlight drawn below water fill so it shows only where there is no water polygon.
 export const drawingGroups = [
   'land',
   'shades',
   'canyon-walls',
   'canyon-rims',
-  'water-highlight',
   'water',
   'buildings',
   'meadows',
