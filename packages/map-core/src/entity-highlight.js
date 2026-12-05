@@ -81,7 +81,7 @@ export function installEntityHighlight(map) {
       id: def.id,
       type: def.type,
       source: def.source,
-      'source-layer': def.sourceLayer,
+      ...(def.sourceLayer === undefined ? {} : {'source-layer': def.sourceLayer}),
       minzoom: 7,
       filter: ['all', def.geometry, NONE_FILTER],
       paint
