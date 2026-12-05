@@ -34,7 +34,7 @@ EXTENT = {
 PBF_WAYS = [
     (
         4000, 6,
-        [[0, 0], [4, 0], [4, 2], [0, 2], [0, 0]],
+        [[0, 0], [3, 0], [3, 2], [0, 2], [0, 0]],
         {
             'boundary': 'administrative', 'admin_level': '2',
             'ISO3166-1': 'ME', 'name': 'Montenegro',
@@ -194,7 +194,7 @@ CONTEXT_SOURCES = [{
     'geometry': {
         'type': 'Polygon',
         'coordinates': [[
-            [3, 0], [4, 0], [4, 2], [3, 2], [3, 0],
+            [3, 0], [3.5, 0], [3.5, 2], [3, 2], [3, 0],
         ]],
     },
     'identity': {
@@ -303,7 +303,7 @@ class CanonicalImportTest(unittest.TestCase):
         self.assertEqual(shape(extent).bounds, (0.0, 0.0, 4.0, 2.0))
 
     def test_grouping_is_independent_and_emits_sea_not_coastline(self):
-        """Physical candidates use directed coasts without duplicating them."""
+        """Physical candidates retain neighbour land without duplicating coasts."""
         candidates = build_canonical_candidates(
             SOURCES, EXTENT, context_sources=CONTEXT_SOURCES
         )
@@ -333,7 +333,7 @@ class CanonicalImportTest(unittest.TestCase):
         derived_sea = next(item for item in properties if item['kind'] == 'sea')
         self.assertEqual(derived_sea['entityId'], 'derived:ocean')
         self.assertIn(
-            {'sourceEntityId': 'way/100', 'sourceEntityVersion': 4},
+            {'sourceEntityId': 'relation/10', 'sourceEntityVersion': 2},
             derived_sea['sourceMemberships'],
         )
         derived_land = next(
@@ -347,9 +347,9 @@ class CanonicalImportTest(unittest.TestCase):
             item['sourceEntityId']
             for item in derived_sea['sourceMemberships']
         }
-        self.assertEqual(land_membership_ids, {'way/100', 'way/200'})
-        self.assertEqual(sea_membership_ids, {'way/100'})
-        self.assertNotIn(
+        self.assertEqual(land_membership_ids, {'relation/10', 'way/200'})
+        self.assertEqual(sea_membership_ids, {'relation/10', 'ne:ALB', 'way/200'})
+        self.assertIn(
             {'sourceEntityId': 'ne:ALB',
              'sourceEntityVersion': 'sha256:' + 'a' * 64},
             derived_sea['sourceMemberships'],
@@ -401,7 +401,7 @@ class CanonicalImportTest(unittest.TestCase):
             feature['geometry'] for feature in physical_features
             if feature['properties']['kind'] == 'sea'
         ))
-        self.assertGreater(admin_country_geometry.intersection(sea_geometry).area, 0)
+        self.assertEqual(admin_country_geometry.intersection(sea_geometry).area, 0)
 
         surface_areas = [
             shape(feature['geometry']) for feature in physical_features
@@ -409,7 +409,7 @@ class CanonicalImportTest(unittest.TestCase):
         ]
         self.assertTrue(unary_union(surface_areas).equals(shape(EXTENT)))
         without_context = build_canonical_candidates(SOURCES, EXTENT)
-        self.assertEqual(candidates['surface'], without_context['surface'])
+        self.assertNotEqual(candidates['surface'], without_context['surface'])
 
         changed_admin_and_water = json.loads(json.dumps(SOURCES))
         changed_admin_and_water['country_sources'][0]['geometry'] = EXTENT
@@ -919,13 +919,6 @@ class CanonicalImportTest(unittest.TestCase):
         self.assertTrue(output_geometry.is_valid)
         self.assertEqual(fallback_ids, ['way/999'])
 
-        coastline_source = {
-            **SOURCES['coastline_sources'][0],
-            'geometry': {
-                'type': 'LineString',
-                'coordinates': [[2.0000001, 0], [2.0000001, 2]],
-            },
-        }
         water_source = {
             **SOURCES['water_area_sources'][0],
             'geometry': {
@@ -938,7 +931,6 @@ class CanonicalImportTest(unittest.TestCase):
             },
         }
         surface_features = acquire_physical_surface(
-            [coastline_source],
             [water_source],
             [],
             EXTENT,
@@ -960,6 +952,16 @@ class CanonicalImportTest(unittest.TestCase):
                     }],
                 },
             },
+            country_sources=[{
+                **SOURCES['country_sources'][0],
+                'geometry': {
+                    'type': 'Polygon',
+                    'coordinates': [[
+                        [0, 0], [2.0000001, 0], [2.0000001, 2],
+                        [0, 2], [0, 0],
+                    ]],
+                },
+            }],
         )
         surface_collection = {
             'type': 'FeatureCollection',

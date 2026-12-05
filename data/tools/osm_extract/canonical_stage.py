@@ -1148,7 +1148,7 @@ def _load_reviewed_sources(sources_directory):
         'municipalities.geojson', 'contours.geojson', 'summits.geojson',
         'canyon-rims.geojson', 'bridges.geojson', 'railways.geojson',
         'transport-stops.geojson', 'transit-routes.json', 'transit-network.json',
-        'green-resolutions.json', 'context-countries.geojson',
+        'green-resolutions.json', 'context-countries.geojson', 'inland-land.geojson',
         'turn-restrictions.json',
     ]
     sources = {}

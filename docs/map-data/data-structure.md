@@ -201,9 +201,11 @@ There is **no geometry dependency** between `administrative.geojson`, `surface.g
 - `surface.geojson` owns physical land and water polygons.
 - `green-areas.geojson` owns green/protected area polygons and shades.
 
-Country extent is not a land mask; it may include water. Neither representation is derived from the other. Any future
-mandatory geometry invariant requires the participating objects to share a file (per ADR 0049: "Objects that must agree
-live in the same file").
+Physical land is a stored reviewed polygon, not a runtime copy of an administrative polygon or a coastline derivation
+(owner decision on [#736](https://github.com/ivanov-gv/cg-map/issues/736)). The candidate acquisition uses the reviewed
+v5 land outline, Natural Earth neighbour land and reviewed inland polygons, and subtracts mapped water. This acquisition
+input is not a cross-file validation rule. Any future mandatory geometry invariant requires the participating objects to
+share a file (per ADR 0049: "Objects that must agree live in the same file").
 
 ### Green/water independence
 
@@ -275,9 +277,10 @@ files at tile-build time.
   owner placements; do not generate label geometry at tile build.
 - **Road classification (legacy):** `data/tools/green-areas.mjs` derives `inGreenArea` at tile build. **Target:** Do not
   derive `inGreenArea` by classifying roads against green areas across independent files.
-- **Ocean polygon (legacy):** Tile build derives it from a land outline and OSM coastline. **Target:** Derive physical
-  dryland only from raw upstream coastline at the acquisition boundary, never from current administrative or land
-  geometry or at tile build.
+- **Ocean polygon (legacy):** Tile build derives it from a land outline and OSM coastline. The canonical candidate
+  stores reviewed physical land, Natural Earth neighbour land and reviewed inland land, and derives sea as the remaining
+  coverage after land and water (owner decision on #736). Land features retain their source identities; no tile-build
+  ocean copy is created. See [candidate staging](../runbooks/data.md#canonical-candidate-staging).
 - **Ridge and slope geometry (legacy):** The pipeline derives them from terrain. **Target:** Terrain-generated
   ridge/slope geometry is not canonical target data; retain genuine relief source data as acquired from upstream.
 
