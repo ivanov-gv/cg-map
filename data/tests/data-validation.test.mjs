@@ -219,6 +219,29 @@ test('check-data rejects a green label seed bound to different stage provenance'
   );
 });
 
+test('check-data rejects a surface label-point seed bound to different stage provenance', testContext => {
+  const root = reviewedCheckRoot(testContext);
+  const seedPath = path.join(root, 'data/sources/surface-label-points.json');
+  const seed = JSON.parse(fs.readFileSync(seedPath, 'utf8'));
+  seed.derivedFrom.stageDocument.sha256 = '0'.repeat(64);
+  const seedBytes = Buffer.from(JSON.stringify(seed));
+  fs.unlinkSync(seedPath);
+  fs.writeFileSync(seedPath, seedBytes);
+
+  const provenancePath = path.join(root, 'data/sources/provenance.json');
+  const provenance = JSON.parse(fs.readFileSync(provenancePath, 'utf8'));
+  const seedMetadata = provenance.reviewed_inputs.surface_label_points;
+  seedMetadata.bytes = seedBytes.length;
+  seedMetadata.sha256 = createHash('sha256').update(seedBytes).digest('hex');
+  fs.unlinkSync(provenancePath);
+  fs.writeFileSync(provenancePath, JSON.stringify(provenance));
+
+  assert.throws(
+    () => checkData(root, {contractsDirectory}),
+    /Surface label-point seed stage document provenance mismatch/
+  );
+});
+
 test('check-data rejects unsupported kinds and reversed rings in land and water sources', testContext => {
   const root = reviewedCheckRoot(testContext);
   for (const filename of ['land.geojson', 'water.geojson']) {

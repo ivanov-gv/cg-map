@@ -95,12 +95,23 @@ function labelLines(feature) {
     }));
 }
 
-// One label line per named polygon part of a green kind (greenKinds is the relief build's reviewed list), and per named
-// protected area. A park forest such as Park šuma Gorica is named only as a protected area over unnamed woods; a
-// protected area whose name a green area already shows adds no second label.
-export function greenAreaLabelLines(landFeatures, greenKinds, protectedAreas = []) {
-  const namedGreenAreas = landFeatures.filter(feature => greenKinds.includes(feature.properties.kind) && feature.properties.name);
+// Select named green and protected-area owners without duplicating names already shown by green areas.
+export function selectGreenAreaLabelOwners(landFeatures, greenKinds, protectedAreas = []) {
+  const namedGreenAreas = landFeatures.filter(feature => {
+    const hasGreenKind = greenKinds.includes(feature.properties.kind);
+    const hasName = Boolean(feature.properties.name);
+    return hasGreenKind && hasName;
+  });
   const shownNames = new Set(namedGreenAreas.map(feature => feature.properties.name));
-  const namedProtectedAreas = protectedAreas.filter(feature => !shownNames.has(feature.properties.name));
-  return [...namedGreenAreas, ...namedProtectedAreas].flatMap(labelLines);
+  const namedProtectedAreas = protectedAreas.filter(feature => {
+    const hasName = Boolean(feature.properties.name);
+    const nameIsAlreadyShown = shownNames.has(feature.properties.name);
+    return hasName && !nameIsAlreadyShown;
+  });
+  return [...namedGreenAreas, ...namedProtectedAreas];
+}
+
+// Returns one label line per named polygon part of the selected owners.
+export function greenAreaLabelLines(landFeatures, greenKinds, protectedAreas = []) {
+  return selectGreenAreaLabelOwners(landFeatures, greenKinds, protectedAreas).flatMap(labelLines);
 }
