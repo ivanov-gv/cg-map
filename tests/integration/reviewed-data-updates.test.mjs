@@ -3,10 +3,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import Ajv2020 from 'ajv/dist/2020.js';
 import {
-  baseCanonicalFilenames,
+  buildPendingSources,
+  buildTransitDocument,
   createChangeset,
   createPendingBundle,
-  emptyCanonicalCollection,
   fingerprint,
   pendingSourcesDirectory,
   readPendingSource,
@@ -49,89 +49,6 @@ function buildStopFeature(overrides = {}) {
   };
 }
 
-// Other layers stay empty so every scenario exercises the full canonical v6 document set without borrowing live data.
-function buildPendingSources(stopCollection, transitDocument) {
-  const sources = Object.fromEntries(
-    baseCanonicalFilenames.map(filename => [filename, emptyCanonicalCollection()])
-  );
-  sources['surface.geojson'] = {
-    ...emptyCanonicalCollection(),
-    coverageExtent: [19.26, 42.44, 19.27, 42.45],
-    features: [{
-      type: 'Feature',
-      geometry: {
-        type: 'Polygon',
-        coordinates: [[
-          [19.26, 42.44],
-          [19.27, 42.44],
-          [19.27, 42.45],
-          [19.26, 42.45],
-          [19.26, 42.44]
-        ]]
-      },
-      properties: {
-        entityId: 'local:66666666-6666-4666-8666-666666666666',
-        entityVersion: `sha256:${sha256('surface-fixture')}`,
-        sourceMemberships: [],
-        kind: 'land'
-      }
-    }]
-  };
-  sources['transit-routes.json'] = transitDocument;
-  sources['transport-stops.geojson'] = stopCollection;
-  return sources;
-}
-
-function buildTransitDocument(stopEntityIds, overrides = {}) {
-  const lineId = overrides.lineEntityId ?? 'local:11111111-1111-4111-8111-111111111111';
-  const directionId = overrides.directionEntityId ?? 'relation/100';
-  const variantId = overrides.variantEntityId ?? 'local:22222222-2222-4222-8222-222222222222';
-  const timingId = overrides.timingEntityId ?? 'local:33333333-3333-4333-8333-333333333333';
-  const stops = stopEntityIds.length === 1
-    ? [stopEntityIds[0], stopEntityIds[0]]
-    : [stopEntityIds[0], stopEntityIds[1], stopEntityIds[0]];
-  return {
-    version: 2,
-    retrievedAt: '2026-12-03T00:00:00Z',
-    source: 'ePodgorica',
-    lines: [{
-      entityId: lineId,
-      entityVersion: `sha256:${'b'.repeat(64)}`,
-      sourceMemberships: overrides.lineSourceMemberships ?? [],
-      number: '6',
-      name: 'Line 6',
-      network: 'bus',
-      colour: '#123456',
-      ...overrides.line
-    }],
-    directions: [{
-      entityId: directionId,
-      entityVersion: 12,
-      sourceMemberships: overrides.directionSourceMemberships ?? [{sourceEntityId: directionId, sourceEntityVersion: 12}],
-      lineEntityId: lineId,
-      headsign: 'Centre',
-      ...overrides.direction
-    }],
-    variants: [{
-      entityId: variantId,
-      entityVersion: `sha256:${'c'.repeat(64)}`,
-      sourceMemberships: [],
-      directionEntityId: directionId,
-      stops,
-      ...overrides.variant
-    }],
-    timingProfiles: [{
-      entityId: timingId,
-      entityVersion: `sha256:${'d'.repeat(64)}`,
-      sourceMemberships: [],
-      variantEntityId: variantId,
-      offsets: stops.map((_, index) => index * 120),
-      provenance: {source: 'ePodgorica', sampleTrip: 'sample-6-AB'},
-      ...overrides.timingProfile
-    }]
-  };
-}
-
 function assertReportMatchesSchema(report) {
   assert.equal(validateMergeReport(report), true, JSON.stringify(validateMergeReport.errors));
 }
@@ -157,7 +74,7 @@ test('local edits merge independent facts, preserve lineage, and keep a conflict
   const stopB = buildStopFeature({entityId: 'epodgorica:18', name: 'Stop B', 'name:en': 'Stop B'});
   const transitDocument = buildTransitDocument([stopA.properties.entityId, stopB.properties.entityId]);
   const stopCollection = {type: 'FeatureCollection', entitySchemaVersion: 2, features: [stopA, stopB]};
-  const pendingRoot = createPendingBundle(testContext, buildPendingSources(stopCollection, transitDocument));
+  const pendingRoot = createPendingBundle(testContext, buildPendingSources({stopCollection, transitDocument}));
   const sourcesDirectory = pendingSourcesDirectory(pendingRoot);
 
   const independentEdits = createChangeset({
@@ -259,7 +176,7 @@ test('replay keeps reviewed facts over upstream changes and deletions and preser
   const stopB = buildStopFeature({entityId: 'epodgorica:18', name: 'Stop B', 'name:en': 'Stop B'});
   const transitDocument = buildTransitDocument([stopA.properties.entityId, stopB.properties.entityId]);
   const stopCollection = {type: 'FeatureCollection', entitySchemaVersion: 2, features: [stopA, stopB]};
-  const pendingRoot = createPendingBundle(testContext, buildPendingSources(stopCollection, transitDocument));
+  const pendingRoot = createPendingBundle(testContext, buildPendingSources({stopCollection, transitDocument}));
   const sourcesDirectory = pendingSourcesDirectory(pendingRoot);
 
   const recordedEdits = createChangeset({
@@ -401,7 +318,7 @@ test('canonical stops and typed transit inserts stay valid while producer reject
   const unnamedStop = buildStopFeature({entityId: 'epodgorica:17'});
   const transitDocument = buildTransitDocument([unnamedStop.properties.entityId]);
   const stopCollection = {type: 'FeatureCollection', entitySchemaVersion: 2, features: [unnamedStop]};
-  const pendingRoot = createPendingBundle(testContext, buildPendingSources(stopCollection, transitDocument));
+  const pendingRoot = createPendingBundle(testContext, buildPendingSources({stopCollection, transitDocument}));
   const sourcesDirectory = pendingSourcesDirectory(pendingRoot);
 
   const localStopId = 'local:550e8400-e29b-41d4-a716-446655440000';
@@ -503,7 +420,10 @@ test('canonical stops and typed transit inserts stay valid while producer reject
     validateStopCollection.errors.some(error => error.keyword === 'maximum'),
     JSON.stringify(validateStopCollection.errors)
   );
-  const latitudeBundle = createPendingBundle(testContext, buildPendingSources(latitudeOutOfBounds, validTransit));
+  const latitudeBundle = createPendingBundle(
+    testContext,
+    buildPendingSources({stopCollection: latitudeOutOfBounds, transitDocument: validTransit})
+  );
   assert.throws(
     () => validatePendingBundle(pendingSourcesDirectory(latitudeBundle), {contractsDirectory}),
     /canonical bundle v6: \/transport-stops\.geojson\/features\/0\/geometry\/coordinates\/1 must be <= 44\.1/i
@@ -516,7 +436,10 @@ test('canonical stops and typed transit inserts stay valid while producer reject
     validateTransitDocument.errors.some(error => error.keyword === 'enum'),
     JSON.stringify(validateTransitDocument.errors)
   );
-  const networkBundle = createPendingBundle(testContext, buildPendingSources(validStops, invalidNetwork));
+  const networkBundle = createPendingBundle(
+    testContext,
+    buildPendingSources({stopCollection: validStops, transitDocument: invalidNetwork})
+  );
   assert.throws(
     () => validatePendingBundle(pendingSourcesDirectory(networkBundle), {contractsDirectory}),
     /canonical bundle v6: \/transit-routes\.json\/lines\/0\/network must be equal to one of the allowed values/i
