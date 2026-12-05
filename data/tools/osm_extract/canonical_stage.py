@@ -31,6 +31,7 @@ from .canonical_import import (
     build_surface_candidates,
 )
 from .canonical_road_pbf import collect_road_sources
+from .canonical_road_pbf import collect_bridge_relation_members
 from .canonical_roads import (
     build_settlement_scope_index,
     inspect_road_inventory,
@@ -42,6 +43,7 @@ from .canonical_road_identity import (
     deterministic_local_street_id,
     merge_source_memberships,
 )
+from .canonical_bridges import assign_bridge_links
 from .identity import content_version
 from . import remaining_domains
 from .remaining_domains import _validate_pbf_digest
@@ -571,6 +573,7 @@ def load_road_documents(
     prior_roads_document,
     settlements_document=None,
     source_corrections=None,
+    bridge_relation_ids=(),
 ):
     """Reuse staged roads or normalize the pinned PBF with reviewed identities."""
     if staged_roads_directory is not None:
@@ -579,12 +582,16 @@ def load_road_documents(
             ('roads.geojson',),
             'acquisition-report.json',
         )
+        bridge_relation_members = collect_bridge_relation_members(
+            pbf_path, bridge_relation_ids
+        )
         return (
             documents['roads.geojson'],
             producer_report,
             input_hashes,
             None,
             [],
+            bridge_relation_members,
         )
 
     _validate_reviewed_restriction_inventory(reviewed_restriction_ids, expected_sha256)
@@ -605,6 +612,7 @@ def load_road_documents(
         detail_bbox=detail_bbox or DETAIL_BBOX,
         all_details=all_details,
         source_corrections=source_corrections,
+        bridge_relation_ids=bridge_relation_ids,
     )
     settlement_scope_index = build_settlement_scope_index(
         settlements_document
@@ -620,6 +628,7 @@ def load_road_documents(
         {},
         prior_roads_provenance,
         approved_address_only_mappings,
+        road_sources.get('bridge_relations', {}),
     )
 
 
@@ -1231,6 +1240,29 @@ def _load_reviewed_sources(sources_directory):
     return sources, source_hashes
 
 
+def _bridge_relation_ids(bridge_document):
+    if not isinstance(bridge_document, dict):
+        return []
+    return sorted({
+        feature.get('properties', {}).get('entityId')
+        for feature in bridge_document.get('features', [])
+        if isinstance(feature, dict)
+        and isinstance(feature.get('properties'), dict)
+        and feature['properties'].get('kind') == 'bridge'
+        and feature['properties'].get('method') == 'osm'
+        and isinstance(feature['properties'].get('entityId'), str)
+        and feature['properties']['entityId'].startswith('relation/')
+    })
+
+
+def _reviewed_bridge_relation_ids(sources_directory):
+    bridge_path = Path(sources_directory) / 'bridges.geojson'
+    if not bridge_path.is_file():
+        return []
+    bridge_document = json.loads(bridge_path.read_text(encoding='utf-8'))
+    return _bridge_relation_ids(bridge_document)
+
+
 def _collect_entity_raw_entities(
     pbf_path, reviewed_sources, source_corrections=None
 ):
@@ -1341,6 +1373,9 @@ def load_candidate_inputs(
     )
     report['reviewedSourceFiles'] = sorted(reviewed_sources)
     report['reviewedSourceHashes'] = reviewed_source_hashes
+    bridge_relation_ids = _bridge_relation_ids(
+        reviewed_sources.get('bridges.geojson')
+    )
     producer_reports = {}
     staged_input_hashes = {}
     report['producerReports'] = producer_reports
@@ -1385,6 +1420,7 @@ def load_candidate_inputs(
         road_hashes,
         prior_roads_report,
         approved_address_only_mappings,
+        bridge_relation_members,
     ) = load_road_documents(
         staged_roads_directory=staged_roads_directory,
         pbf_path=pbf_path,
@@ -1395,6 +1431,7 @@ def load_candidate_inputs(
         prior_roads_document=prior_roads_document,
         settlements_document=entity_documents['settlements.geojson'],
         source_corrections=source_corrections,
+        bridge_relation_ids=bridge_relation_ids,
     )
     producer_reports['roads'] = road_report
     if staged_roads_directory is not None:
@@ -1418,6 +1455,12 @@ def load_candidate_inputs(
     producer_reports['remaining'] = remaining_report
     staged_input_hashes['remaining'] = remaining_hashes
     report['priorTransit'] = prior_transit_report
+    report['bridgeLinks'] = assign_bridge_links(
+        road_document,
+        remaining_documents['railways.geojson'],
+        remaining_documents['bridges.geojson'],
+        bridge_relation_members,
+    )
     report['sourceCorrections'] = source_corrections.finalize()
     source_corrections.raise_if_stale()
     return {
@@ -1450,6 +1493,7 @@ def _verify_stage_pbf_input(
     staged_entity_directory,
     staged_remaining_directory,
     reviewed_restriction_ids,
+    reviewed_sources_directory=None,
 ):
     if staged_roads_directory is None:
         _validate_reviewed_restriction_inventory(
@@ -1466,6 +1510,12 @@ def _verify_stage_pbf_input(
         )
         if directory is None
     ]
+    if (
+        staged_roads_directory is not None
+        and reviewed_sources_directory is not None
+        and _reviewed_bridge_relation_ids(reviewed_sources_directory)
+    ):
+        pbf_readers.append('bridgeLinks')
     return _pbf_input_report(pbf_path, expected_sha256, pbf_readers)
 
 
@@ -1538,6 +1588,7 @@ def run_stage(
             staged_entity_directory=staged_entity_directory,
             staged_remaining_directory=staged_remaining_directory,
             reviewed_restriction_ids=reviewed_restriction_ids,
+            reviewed_sources_directory=reviewed_sources_directory,
         )
         candidate_inputs = load_candidate_inputs(
             report=report,

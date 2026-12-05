@@ -22,11 +22,11 @@ in the per-file sections.
 | `green-areas.geojson`     | Green areas, protected areas, shades                                        | Shade containment/shared boundaries with owner; shade ownership/cardinality                           |
 | `settlements.geojson`     | Settlement points and optional areas                                        | Point-in-own-area when both exist; ownership/cardinality                                              |
 | `buildings.geojson`       | Buildings, labels/icon placements, entrances, whole-building business facts | Label containment; entrances on boundary; local ownership and address combinations                    |
-| `roads.geojson`           | Roads, streets, junctions/crossings/signals, restrictions                   | Junction agreement; graph topology (connectivity, levels, traversals); internal graph IDs             |
+| `roads.geojson`           | Roads, streets, junctions/crossings/signals, restrictions                   | Junction agreement; graph topology (connectivity, levels, traversals); bridge owner IDs               |
 | `relief.geojson`          | Contours and summits with their own POI facts                               | Contour crossings/orientation; summit/contour relations; elevation relations when values exist        |
 | `canyon-rims.geojson`     | Independent rims with optional height/width/attributes                      | Own geometry and value constraints only                                                               |
-| `bridges.geojson`         | Independently mapped or explicitly authored decks                           | Own geometry only                                                                                     |
-| `railways.geojson`        | Tracks, platforms and stations                                              | Own geometry and declared internal relations                                                          |
+| `bridges.geojson`         | Independently mapped or explicitly authored decks                           | Own geometry; target for road/railway bridge links                                                    |
+| `railways.geojson`        | Tracks, platforms and stations                                              | Own geometry; bridge owner IDs                                                                        |
 | `places.geojson`          | Independent POIs with optional reviewed icon points                         | Own geometry/domain checks; same-object facts remain on host object                                   |
 | `transport-stops.geojson` | Canonical feed/OSM/local stops                                              | Own positions/identities; optional nonblank names; valid lineage                                      |
 | `transit-routes.json`     | Lines, directions, variants, stop occurrences, turnpoints, timing profiles  | Internal IDs; domain/sequence (ownership, offset count = occurrence count, zero start, nondecreasing) |
@@ -74,6 +74,8 @@ in the per-file sections.
 - Geometry: junction agreement
 - Graph topology: connectivity, levels, permitted/restricted traversals
 - Internal graph IDs
+- A bridge-tagged linear road part links by `bridgeEntityId` to one `kind: bridge` owner; membership, geometry, and
+  unresolved-case reporting are described in [bridge-link assignment](#bridge-link-assignment)
 - One street per settlement and folded name; see [street identity](#street-identity).
 - No extra restriction/junction geometry copies
 
@@ -92,12 +94,18 @@ in the per-file sections.
 #### `bridges.geojson`
 
 - Own geometry only
-- No required road/deck coverage check
+- Road and railway `bridgeEntityId` links target its `kind: bridge` owners; relation member ways are preferred, with
+  stored outline containment as the fallback
+- Partial and ambiguous candidates are reported at staging; tagged parts with no stored deck are counted without error
+- No validation-time road/deck coverage check
 - No road-buffer geometry cache
 
 #### `railways.geojson`
 
-- Own geometry and declared internal relations
+- Own geometry, declared internal relations, and optional `bridgeEntityId` links from bridge-tagged parts to
+  `bridges.geojson`
+- Membership-first assignment and partial/ambiguous/no-deck reporting follow
+  [bridge-link assignment](#bridge-link-assignment)
 - No invented routing or proximity requirement
 
 #### `places.geojson`
@@ -140,10 +148,25 @@ Across canonical map files, the only cross-file checks are:
   `addr:streetEntityId` must resolve to a `roads.geojson` feature of kind `street`; an independent POI's
   `buildingEntityId` must resolve to a `buildings.geojson` feature; a street's `settlementEntityId` must resolve to a
   `settlements.geojson` feature of kind `settlement`; an optional rim `riverEntityId` must resolve to a waterbody in
-  `surface.geojson`; a route stop occurrence `stopEntityId` must resolve to a `transport-stops.geojson` feature).
+  `surface.geojson`; a road or railway `bridgeEntityId` must resolve to a `bridges.geojson` feature of kind `bridge`; a
+  route stop occurrence `stopEntityId` must resolve to a `transport-stops.geojson` feature).
 
-No cross-file geometry, containment, proximity, name/attribute equality, reverse-membership, or inferred-classification
-checks exist. If two objects must agree geometrically, they live in the same file (see ADR 0049).
+No validation-time cross-file geometry, containment, proximity, name/attribute equality, reverse-membership, or
+inferred-classification checks exist. The bridge importer’s geometry use is an assignment step, not a validation-time
+cross-file check. If two objects must agree geometrically after publication, they live in the same file (see ADR 0049).
+
+### Bridge-link assignment
+
+The importer leaves `bridgeEntityId` absent unless a road or railway part has a nonempty `bridge` tag other than `no`.
+It first matches source way IDs to the member ways of OSM bridge-relation owners. For remaining tagged parts, it
+considers every stored deck outline, including relation-owned outlines, and links only when exactly one outline fully
+covers the part, allowing the published six-decimal coordinate precision. A relation-member match takes precedence over
+geometry matching.
+
+Partial coverage or multiple candidate decks remain unlinked and are listed in the candidate stage's `bridgeLinks`
+report with the part ID, candidate deck IDs, and reason; per-deck linked and reported counts are included. Tagged parts
+with no intersecting stored deck remain unlinked without an error and contribute only to the no-deck count. After
+assignment, cross-file validation checks the target ID and `kind: bridge`, not geometry.
 
 ### Street identity
 

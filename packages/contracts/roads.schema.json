@@ -69,6 +69,9 @@
             "name": {"type": "string", "maxLength": 120},
             "name:en": {"type": "string", "maxLength": 120},
             "bridge": {"enum": ["yes", "no", "viaduct", "boardwalk", "cantilever", "covered", "movable", "aqueduct"]},
+            "bridgeEntityId": {
+              "$ref": "https://github.com/ivanov-gv/cg-map/contracts/entity-lineage/v2#/$defs/entityId"
+            },
             "tunnel": {"enum": ["yes", "no", "building_passage", "avalanche_protector", "passage", "culvert", "covered"]},
             "layer": {"enum": ["-5", "-4", "-3", "-2", "-1", "0", "1", "2", "3", "4", "5"]},
             "oneway": {"enum": ["yes", "no", "-1", "alternating", "reversible"]},
