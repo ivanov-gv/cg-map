@@ -578,7 +578,7 @@ remains unplaced, while an owner without a role may still have a copied stored p
 
 The catalog intentionally contains no geometry, lineage, `entityPart`, or computed defaults—it projects exactly what is
 stored in the canonical sources. Consumers use `iconPoint` for POI marker placement; the map style places icons at these
-coordinates.
+coordinates instead of reading an `icon_points` tile layer.
 
 - **References and patches**: optional entity links use the shared `entity-lineage/v2` ID definition, including OSM,
   Natural Earth, ePodgorica, derived, local and `cg-map-id` namespaces. `addr:streetEntityId` resolves to a `street` in

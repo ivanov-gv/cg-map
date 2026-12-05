@@ -57,13 +57,12 @@ and the meaning of a content version.
 shared schemas and registry before either assembly path uses it.
 
 `projectCanonicalTileLayers(documents)` returns one `FeatureCollection` per owner layer, plus `label_points`,
-`label_lines`, and `icon_points` made only from saved `labelPoint`, `labelLine`, and `iconPoint` values. It keeps owner
-geometry intact, preserves a stored `entityPart` on split tile features, and uses `entityId` as a property rather than a
-generated feature index. Label overlays retain selected building-owner text, including an `addr:housenumber` only when
-the building owns it, and authored `visibilityOverride`; icon overlays retain owner POI-role fields and the same
-visibility hint. Road names are joined only through `streetEntityId`; null graph records remain outside display layers.
-Railway features retain their source `bridge`, `tunnel`, and `layer` tags through canonical projection; no railway level
-is derived.
+`label_lines` made only from saved `labelPoint` and `labelLine` values. It keeps owner geometry intact, preserves a
+stored `entityPart` on split tile features, and uses `entityId` as a property rather than a generated feature index.
+Label overlays retain selected building-owner text, including an `addr:housenumber` only when the building owns it, and
+authored `visibilityOverride`. POI marker positions come from the catalog's owner `iconPoint`, not a tile layer. Road
+names are joined only through `streetEntityId`; null graph records remain outside display layers. Railway features
+retain their source `bridge`, `tunnel`, and `layer` tags through canonical projection; no railway level is derived.
 
 Canonical address normalization keeps each address fact on its exact source owner: a building's direct raw number stays
 on its Polygon, existing place and entrance owners keep their source-node facts, and an unowned address node is a
