@@ -311,11 +311,11 @@ maximum zoom of 17):
 | transport_stops | `transport-stops.geojson` | 12                                |
 | label_points    | stored owner placements   | 13                                |
 | label_lines     | stored owner placements   | 13                                |
-| icon_points     | stored owner placements   | 13                                |
 
 Canonical layers use the selected properties from `canonical-tile-layers.mjs`; road names are linked by
-`streetEntityId`, and no legacy green-area or label geometry is generated. The metadata is emitted from this same table
-by `canonicalTileLayerMetadata()`.
+`streetEntityId`, entrance `ref` stays with its building-owner feature, and no legacy green-area or label geometry is
+generated. POI marker positions come from the catalog's `iconPoint`, not a tile layer. The metadata is emitted from this
+same table by `canonicalTileLayerMetadata()`.
 
 A rebuild writes a new content-hash archive and `data/artifacts/release.json`. Review `.build/tiles/layer-stats.json`
 and that release file, update the `archive` block of `data/sources/provenance.json` to match, and remove the superseded
