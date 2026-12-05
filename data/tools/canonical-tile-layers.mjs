@@ -1,5 +1,5 @@
 import {isDeepStrictEqual} from 'node:util';
-import geojsonvt from 'geojson-vt';
+import {buildIndex} from './tile-index.mjs';
 
 export const CANONICAL_GEOJSON_FILES = Object.freeze([
   'administrative.geojson',
@@ -43,7 +43,7 @@ export const CANONICAL_TILE_PROPERTY_FIELDS = Object.freeze({
   buildings: [
     'entityId', 'kind', 'name', 'name:en', 'name:sr-Latn', 'building', 'building:levels', 'building:material',
     'labelBearing', 'addr:housenumber', 'addr:city', 'addr:postcode', 'addr:flats', 'addr:floor',
-    ...CANONICAL_POI_ROLE_FIELDS, 'visibilityOverride', 'entrance', 'entityPart'
+    ...CANONICAL_POI_ROLE_FIELDS, 'visibilityOverride', 'entrance', 'ref', 'entityPart'
   ],
   roads: [
     'entityId', 'kind', 'pathClass', 'bridge', 'tunnel', 'layer', 'oneway', 'lit', 'level', 'crossing',
@@ -67,10 +67,6 @@ export const CANONICAL_TILE_PROPERTY_FIELDS = Object.freeze({
   ],
   label_lines: [
     'entityId', 'kind', 'name', 'name:en', 'name:sr-Latn', 'labelBearing', 'visibilityOverride', 'addr:housenumber'
-  ],
-  icon_points: [
-    'entityId', 'kind', 'name', 'name:en', 'name:sr-Latn', 'labelBearing', 'visibilityOverride',
-    ...CANONICAL_POI_ROLE_FIELDS
   ]
 });
 
@@ -86,12 +82,6 @@ const PLACEMENT_FIELDS = Object.freeze([
     layer: 'label_lines',
     geometryType: 'LineString',
     properties: CANONICAL_TILE_PROPERTY_FIELDS.label_lines
-  },
-  {
-    property: 'iconPoint',
-    layer: 'icon_points',
-    geometryType: 'Point',
-    properties: CANONICAL_TILE_PROPERTY_FIELDS.icon_points
   }
 ]);
 
@@ -232,8 +222,7 @@ function addPlacement(placementsByEntityId, placementFeature, filename, field) {
 function projectStoredPlacements(documents) {
   const placements = new Map([
     ['label_points', new Map()],
-    ['label_lines', new Map()],
-    ['icon_points', new Map()]
+    ['label_lines', new Map()]
   ]);
 
   for (const filename of CANONICAL_GEOJSON_FILES) {
@@ -288,18 +277,9 @@ export function projectCanonicalTileLayers(documents) {
 
 // Builds geojson-vt indexes; tile indexing applies clipping, simplification and quantization.
 export function compileCanonicalTileLayers(documents, options = {}) {
-  const indexOptions = {
-    maxZoom: options.maxZoom ?? 17,
-    indexMaxZoom: options.indexMaxZoom ?? 5,
-    indexMaxPoints: options.indexMaxPoints ?? 50000,
-    tolerance: options.tolerance ?? 2,
-    extent: options.extent ?? 8192,
-    buffer: options.buffer ?? 128,
-    generateId: false
-  };
   const sourceLayers = projectCanonicalTileLayers(documents);
   return new Map([...sourceLayers].map(([layerId, collection]) => [
     layerId,
-    geojsonvt(collection, indexOptions)
+    buildIndex(collection, options)
   ]));
 }

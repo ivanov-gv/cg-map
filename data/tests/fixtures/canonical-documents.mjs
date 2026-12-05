@@ -136,6 +136,7 @@ export function canonicalDocuments() {
       }, {'addr:streetEntityId': 'way/6003'}),
       feature('node/5003', 'entrance', {type: 'Point', coordinates: [19.12, 42.02]}, {
         entrance: 'main',
+        ref: '2',
         labelBearing: 180
       }, {buildingEntityId: 'way/5002'})
     ])],
