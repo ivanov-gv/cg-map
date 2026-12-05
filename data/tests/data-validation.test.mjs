@@ -195,24 +195,18 @@ function reviewedCheckRoot(testContext) {
   return root;
 }
 
-test('check-data rejects a green label seed bound to stale land hashes', testContext => {
+test('check-data rejects a green label seed bound to different stage provenance', testContext => {
   const root = reviewedCheckRoot(testContext);
   const seedPath = path.join(root, 'data/sources/green-area-label-lines.json');
   const seed = JSON.parse(fs.readFileSync(seedPath, 'utf8'));
-  seed.derivedFrom.sourceHashes['land.geojson'] = '0'.repeat(64);
+  seed.derivedFrom.stageDocument.sha256 = '0'.repeat(64);
   const seedBytes = Buffer.from(JSON.stringify(seed));
   fs.unlinkSync(seedPath);
   fs.writeFileSync(seedPath, seedBytes);
   const provenancePath = path.join(root, 'data/sources/provenance.json');
   const provenance = JSON.parse(fs.readFileSync(provenancePath, 'utf8'));
   provenance.reviewed_inputs ??= {};
-  const seedMetadata = provenance.reviewed_inputs.green_area_label_lines ?? {
-    file: 'green-area-label-lines.json',
-    sourceHashes: {
-      'land.geojson': provenance.layers['land.geojson'].sha256,
-      'protected-areas.geojson': provenance.layers['protected-areas.geojson'].sha256
-    }
-  };
+  const seedMetadata = provenance.reviewed_inputs.green_area_label_lines;
   provenance.reviewed_inputs.green_area_label_lines = seedMetadata;
   seedMetadata.bytes = seedBytes.length;
   seedMetadata.sha256 = createHash('sha256').update(seedBytes).digest('hex');
@@ -221,7 +215,7 @@ test('check-data rejects a green label seed bound to stale land hashes', testCon
 
   assert.throws(
     () => checkData(root, {contractsDirectory}),
-    /Green-area label-line seed source hashes mismatch/
+    /Green-area label-line seed stage document provenance mismatch/
   );
 });
 

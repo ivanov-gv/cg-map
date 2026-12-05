@@ -926,8 +926,8 @@ class CanonicalSurfacesTest(unittest.TestCase):
         self.assertNotIn('labelLine', park['properties'])
         self.assertEqual(report['ambiguousSeedEntityIds'], ['way/5001'])
 
-    def test_protected_area_label_line_is_reported_as_contract_blocked(self):
-        """A protected-area line is not attached when the schema forbids it."""
+    def test_protected_area_label_line_is_attached(self):
+        """Protected-area labels attach now that the contract allows them."""
         protected_owners = acquire_green_areas(
             [], PROTECTED_AREA_SOURCES[:1], [], EXTENT
         )
@@ -941,18 +941,12 @@ class CanonicalSurfacesTest(unittest.TestCase):
             }],
         )
 
-        self.assertNotIn('labelLine', features[0]['properties'])
-        self.assertEqual(report['attachedEntityIds'], [])
         self.assertEqual(
-            report['contractBlockedPlacements'],
-            [{
-                'entityId': owner_id,
-                'kind': 'protected-area',
-                'reason': (
-                    'green-area contract does not allow labelLine for this kind'
-                ),
-            }],
+            features[0]['properties']['labelLine'],
+            [[19.2, 42.4], [19.3, 42.4]],
         )
+        self.assertEqual(report['attachedEntityIds'], [owner_id])
+        self.assertEqual(report['contractBlockedPlacements'], [])
 
     def test_shaded_slope_pieces_create_one_clipped_shade_per_green_area(self):
         """Multiple shaded slope pieces merge into one contained owner shade."""

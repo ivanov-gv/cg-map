@@ -1359,22 +1359,19 @@ function validateGreenAreaLabelLineSeed(root, provenance) {
     'Green-area label-line seed has an unsupported format'
   );
 
-  const expectedSourceHashes = {
-    'land.geojson': metadata.sourceHashes?.['land.geojson'],
-    'protected-areas.geojson': metadata.sourceHashes?.['protected-areas.geojson'],
-  };
-  const sourceHashes = seed.derivedFrom?.sourceHashes;
-  const hasExpectedSourceHashes = (
-    sourceHashes !== null
-      && typeof sourceHashes === 'object'
-      && Object.keys(sourceHashes).length === Object.keys(expectedSourceHashes).length
-      && Object.entries(expectedSourceHashes).every(
-        ([filename, hash]) => sourceHashes[filename] === hash
-      )
+  const derivationRule = 'greenAreaLabelLines from data/tools/green-area-labels.mjs';
+  const stageDocument = seed.derivedFrom?.stageDocument;
+  const hasExpectedStageDocument = (
+    metadata.derivationRule === derivationRule
+      && seed.derivedFrom?.rule === derivationRule
+      && metadata.stageDocument?.file === 'green-areas.geojson'
+      && /^[a-f0-9]{64}$/.test(metadata.stageDocument?.sha256 ?? '')
+      && stageDocument?.file === metadata.stageDocument.file
+      && stageDocument?.sha256 === metadata.stageDocument.sha256
   );
   requireValue(
-    hasExpectedSourceHashes,
-    'Green-area label-line seed source hashes mismatch'
+    hasExpectedStageDocument,
+    'Green-area label-line seed stage document provenance mismatch'
   );
   requireValue(
     JSON.stringify(seed.derivedFrom.greenKinds)

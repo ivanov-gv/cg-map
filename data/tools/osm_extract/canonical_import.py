@@ -564,7 +564,7 @@ def _read_reviewed_collection(path, filename):
     return collection
 
 
-def read_green_area_label_line_seed(path, source_hashes):
+def read_green_area_label_line_seed(path):
     """Read reviewed label lines keyed by their canonical green-area IDs."""
     payload = json.loads(path.read_text(encoding='utf-8'))
     if not isinstance(payload, dict):
@@ -574,8 +574,19 @@ def read_green_area_label_line_seed(path, source_hashes):
     derivation = payload.get('derivedFrom')
     if not isinstance(derivation, dict):
         raise ValueError('Green-area label-line seed has no derivation provenance')
-    if derivation.get('sourceHashes') != source_hashes:
-        raise ValueError('Green-area label-line seed source hashes are stale')
+    if derivation.get('rule') != (
+        'greenAreaLabelLines from data/tools/green-area-labels.mjs'
+    ):
+        raise ValueError('Green-area label-line seed has an unsupported derivation rule')
+    stage_document = derivation.get('stageDocument')
+    if (
+        not isinstance(stage_document, dict)
+        or stage_document.get('file') != 'green-areas.geojson'
+        or not isinstance(stage_document.get('sha256'), str)
+        or len(stage_document['sha256']) != 64
+        or any(character not in '0123456789abcdef' for character in stage_document['sha256'])
+    ):
+        raise ValueError('Green-area label-line seed has invalid stage document provenance')
     if derivation.get('greenKinds') != list(GREEN_KINDS):
         raise ValueError('Green-area label-line seed kinds are stale')
     placements = payload.get('ownerPlacements')
@@ -1887,17 +1898,10 @@ def build_surface_candidates(
     slope_path = source_directory / 'slopes.geojson'
     label_line_seed_path = source_directory / 'green-area-label-lines.json'
     land_path = source_directory / 'land.geojson'
-    protected_areas_path = source_directory / 'protected-areas.geojson'
     inland_sources = read_inland_land_sources(inland_path)
     slope_collection = _read_reviewed_collection(slope_path, slope_path.name)
     slope_features = slope_collection['features']
-    label_line_source_hashes = {
-        land_path.name: _sha256_file(land_path),
-        protected_areas_path.name: _sha256_file(protected_areas_path),
-    }
-    label_line_seeds = read_green_area_label_line_seed(
-        label_line_seed_path, label_line_source_hashes
-    )
+    label_line_seeds = read_green_area_label_line_seed(label_line_seed_path)
     shade_sources = _read_shade_sources(shade_path)
     resolution_pbf_sha256 = None
     resolution_pbf_replication_timestamp = None

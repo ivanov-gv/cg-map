@@ -49,6 +49,7 @@ in the per-file sections.
 
 #### `green-areas.geojson`
 
+- Stored, owner-movable `labelLine` placements for named green and protected-area owners
 - Geometry: shade containment/shared boundaries with its owner (`greenAreaEntityId`)
 - IDs/domain: shade ownership/cardinality
 - No blanket green-area non-overlap check
@@ -221,15 +222,14 @@ share a file (per ADR 0049: "Objects that must agree live in the same file").
 - A candidate shade ID is `derived:shade-<owner slug>`; a slug collision between different green owners blocks staging.
   Its content version is calculated after geometry rounding with its owner link and slope memberships.
 
-Canonical candidate staging keeps named green-area `labelLine` placements on their source-ID owners, from the reviewed
-`data/sources/green-area-label-lines.json` seed. The seed is bound to the exact land/protected-area source hashes and
-green-kind list; unmatched, ambiguous, and contract-blocked owners are reported rather than reassigned. The checked-in
-green-area schema restricts `labelLine` to green kinds, so protected-area placements are reported as blocked instead of
-attached. Label lines retain the reviewed coordinates; if canonical geometry validation finds a line outside its owner,
-staging fails rather than moving or regenerating it. Staging also clips reviewed `aspect: shaded` slope polygons to
-green owners, unions the pieces into at most one shade per owner, and records each contributing slope ID/version in
-`sourceMemberships`. These are candidate-stage inputs and derivations; they do not create runtime labels or cross-file
-water checks.
+Canonical candidate staging keeps named green and protected-area `labelLine` placements on their source-ID owners, from
+the reviewed `data/sources/green-area-label-lines.json` seed. The seed applies the existing long-axis rule to named
+owners in a bootstrap canonical stage, clips the result to the owner, and records that stage document's SHA-256; the
+importer attaches stored lines by owner ID only. The schema allows `labelLine` on green and protected-area owners. Each
+line is a stored, movable value; canonical geometry validation rejects a line outside its owner rather than moving or
+regenerating it. Staging also clips reviewed `aspect: shaded` slope polygons to green owners, unions the pieces into at
+most one shade per owner, and records each contributing slope ID/version in `sourceMemberships`. These are
+candidate-stage inputs and derivations; they do not create runtime labels or cross-file water checks.
 
 ### Canyon rims and optional river links
 

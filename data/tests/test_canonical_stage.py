@@ -296,16 +296,16 @@ def candidate_document_groups(documents):
 
 
 class CanonicalStageTest(unittest.TestCase):
-    def test_green_area_label_seed_requires_current_source_hashes(self):
-        source_hashes = {
-            'land.geojson': 'a' * 64,
-            'protected-areas.geojson': 'b' * 64,
-        }
+    def test_green_area_label_seed_requires_rule_and_stage_hash(self):
         seed = {
             'format': 'cg-map/green-area-label-lines/v1',
             'derivedFrom': {
+                'rule': 'greenAreaLabelLines from data/tools/green-area-labels.mjs',
                 'greenKinds': list(canonical_import.GREEN_KINDS),
-                'sourceHashes': source_hashes,
+                'stageDocument': {
+                    'file': 'green-areas.geojson',
+                    'sha256': 'a' * 64,
+                },
             },
             'ownerPlacements': [],
         }
@@ -314,16 +314,13 @@ class CanonicalStageTest(unittest.TestCase):
             seed_path = Path(temporary_directory) / 'green-area-label-lines.json'
             seed_path.write_text(json.dumps(seed), encoding='utf-8')
             self.assertEqual(
-                canonical_import.read_green_area_label_line_seed(
-                    seed_path, source_hashes
-                ),
+                canonical_import.read_green_area_label_line_seed(seed_path),
                 [],
             )
-            with self.assertRaisesRegex(ValueError, 'source hashes are stale'):
-                canonical_import.read_green_area_label_line_seed(
-                    seed_path,
-                    {**source_hashes, 'land.geojson': 'c' * 64},
-                )
+            seed['derivedFrom']['stageDocument']['sha256'] = 'invalid'
+            seed_path.write_text(json.dumps(seed), encoding='utf-8')
+            with self.assertRaisesRegex(ValueError, 'invalid stage document provenance'):
+                canonical_import.read_green_area_label_line_seed(seed_path)
 
     def test_prior_transit_document_file_is_hashed(self):
         prior_document = {
@@ -1967,20 +1964,16 @@ class CanonicalStageTest(unittest.TestCase):
         protected_areas_path.write_text(json.dumps({
             'type': 'FeatureCollection', 'features': [],
         }), encoding='utf-8')
-        source_hashes = {
-            'land.geojson': hashlib.sha256(
-                (source_directory / 'land.geojson').read_bytes()
-            ).hexdigest(),
-            'protected-areas.geojson': hashlib.sha256(
-                protected_areas_path.read_bytes()
-            ).hexdigest(),
-        }
         (source_directory / 'green-area-label-lines.json').write_text(
             json.dumps({
                 'format': 'cg-map/green-area-label-lines/v1',
                 'derivedFrom': {
+                    'rule': 'greenAreaLabelLines from data/tools/green-area-labels.mjs',
                     'greenKinds': list(canonical_import.GREEN_KINDS),
-                    'sourceHashes': source_hashes,
+                    'stageDocument': {
+                        'file': 'green-areas.geojson',
+                        'sha256': 'a' * 64,
+                    },
                 },
                 'ownerPlacements': [],
             }),

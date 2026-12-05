@@ -360,7 +360,7 @@
       "canyonRimHeightRounding": "nearest metre, halves upward",
       "canyonRimHeightStatistic": "median of sampled bank rise",
       "canyonRimJoinGapMetres": 60,
-      "canyonRimMinimumBankRiseMetres": 8.0,
+      "canyonRimMinimumBankRiseMetres": 8,
       "canyonRimMinimumLengthMetres": 100,
       "canyonRimSearchDistanceMetres": 60,
       "canyonRimSearchStepMetres": 10,
@@ -389,7 +389,7 @@
       ],
       "minimumAreaSquareMetres": 2500,
       "ridgeMinimumLengthMetres": 100,
-      "ridgeSimplificationToleranceDegrees": 1e-05,
+      "ridgeSimplificationToleranceDegrees": 0.00001,
       "summitLinkDistanceMetres": 50
     },
     "detailBounds": [
@@ -480,13 +480,14 @@
   },
   "reviewed_inputs": {
     "green_area_label_lines": {
-      "bytes": 15456,
       "file": "green-area-label-lines.json",
-      "placements": 64,
-      "sha256": "6236dee67fc547acecdb1cdd7a43bd8d65c54b4db23c84d11e614050f44fc5a2",
-      "sourceHashes": {
-        "land.geojson": "530ad7b2f2fd05eb1a59bd9a8b688b591746f476d2b9ac7733c5da56f6799f36",
-        "protected-areas.geojson": "658f5528c5fe14e63bd2811dcfb305142c7101a4379943aea5da75824b098b3d"
+      "bytes": 14299,
+      "sha256": "1cc56e3a7d75792b2a11857ca2a5e2f5a51991d5d78743aee2a81587d96bcdfd",
+      "placements": 59,
+      "derivationRule": "greenAreaLabelLines from data/tools/green-area-labels.mjs",
+      "stageDocument": {
+        "file": "green-areas.geojson",
+        "sha256": "0455ea9de1eb9986f4927b7d06f4b1b7f8454ddccc89fd7f71215b86d4f0bdcd"
       }
     }
   },

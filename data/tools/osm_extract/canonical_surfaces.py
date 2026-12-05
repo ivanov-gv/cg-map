@@ -440,7 +440,7 @@ def _attach_label_placements(owners_by_id, placements_by_id):
             continue
         owner = owners[0]
         owner_kind = owner['properties'].get('kind')
-        if owner_kind not in GREEN_KINDS:
+        if owner_kind not in LABEL_LINE_OWNER_KINDS:
             report['contractBlockedPlacements'].append({
                 'entityId': entity_id,
                 'kind': owner_kind,

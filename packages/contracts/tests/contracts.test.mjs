@@ -1598,6 +1598,12 @@ test('version 6 gives physical surface, administrative and green-area facts sepa
     type: 'position',
     allowedForKinds: ['park', 'garden', 'woods', 'meadow', 'grass', 'scrub', 'sports', 'cemetery', 'playground', 'protected-area']
   });
+  assert.deepEqual(greenAreas.properties.labelLine, {
+    type: 'positions',
+    allowedForKinds: [
+      'park', 'garden', 'woods', 'meadow', 'grass', 'scrub', 'sports', 'cemetery', 'playground', 'protected-area'
+    ]
+  });
   assert.deepEqual(greenAreas.geometriesForKinds.shade.area, ['MultiPolygon']);
 });
 
