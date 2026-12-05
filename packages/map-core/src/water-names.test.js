@@ -13,7 +13,7 @@ test('water name layers exist in the labels drawing group', () => {
   const style = mapStyle('pmtiles://archive', 'https://local.test/');
   const layers = Object.fromEntries(style.layers.map(layer => [layer.id, layer]));
 
-  const waterNameLayerIds = ['river-names', 'stream-canal-names', 'water-point-names'];
+  const waterNameLayerIds = ['river-names', 'stream-canal-names', 'water-large-names', 'pond-names'];
   for (const id of waterNameLayerIds) {
     const layer = layers[id];
     assert.ok(layer, `${id} layer is missing`);
@@ -24,7 +24,8 @@ test('water name layers exist in the labels drawing group', () => {
 
   assert.equal(layers['river-names']['source-layer'], 'surface', 'river-names should use surface source-layer');
   assert.equal(layers['stream-canal-names']['source-layer'], 'surface', 'stream-canal-names should use surface source-layer');
-  assert.equal(layers['water-point-names']['source-layer'], 'label_points', 'water-point-names should use label_points source-layer');
+  assert.equal(layers['water-large-names']['source-layer'], 'label_points', 'water-large-names should use label_points source-layer');
+  assert.equal(layers['pond-names']['source-layer'], 'label_points', 'pond-names should use label_points source-layer');
 
   // Check text color and halo use the water name palette
   for (const id of waterNameLayerIds) {
@@ -93,26 +94,27 @@ test('stream-canal-names filter selects named stream/canal LineString and reject
   assert.equal(matches({zoom: 12}, {type: line, properties: {kind: 'park', name: 'Park'}}), false, 'park');
 });
 
-test('water-point-names filter selects named still-water point from label_points and rejects unnamed, polygon, line, and other kinds', () => {
+test('water-large-names filter selects named large still-water point from label_points and rejects unnamed, pond, polygon, line, and other kinds', () => {
   const style = mapStyle('pmtiles://archive', 'https://local.test/');
-  const layer = style.layers.find(l => l.id === 'water-point-names');
+  const layer = style.layers.find(l => l.id === 'water-large-names');
   const matches = featureFilter(layer.filter).filter;
 
-  // Named lake point matches (at min zoom 10)
+  // Named large still-water kinds match (at min zoom 10)
   assert.equal(matches({zoom: 10}, {type: point, properties: {kind: 'lake', name: 'Lake Geneva'}}), true, 'named lake point');
-  // Other still-water kinds match
   assert.equal(matches({zoom: 10}, {type: point, properties: {kind: 'reservoir', name: 'Reservoir'}}), true, 'reservoir point');
   assert.equal(matches({zoom: 10}, {type: point, properties: {kind: 'water', name: 'Water Body'}}), true, 'water point');
   assert.equal(matches({zoom: 10}, {type: point, properties: {kind: 'basin', name: 'Basin'}}), true, 'basin point');
-  assert.equal(matches({zoom: 10}, {type: point, properties: {kind: 'pond', name: 'Pond'}}), true, 'pond point');
 
-  // Unnamed still-water point does not match
+  // Pond does NOT match (has its own layer with higher minzoom)
+  assert.equal(matches({zoom: 10}, {type: point, properties: {kind: 'pond', name: 'Pond'}}), false, 'pond point');
+
+  // Unnamed large still-water point does not match
   assert.equal(matches({zoom: 10}, {type: point, properties: {kind: 'lake'}}), false, 'unnamed lake');
-  assert.equal(matches({zoom: 10}, {type: point, properties: {kind: 'pond', name: ''}}), false, 'empty name pond');
+  assert.equal(matches({zoom: 10}, {type: point, properties: {kind: 'reservoir', name: ''}}), false, 'empty name reservoir');
 
   // Wrong geometry type (polygon) does not match - water polygons are NOT labeled directly
   assert.equal(matches({zoom: 10}, {type: polygon, properties: {kind: 'lake', name: 'Lake'}}), false, 'lake polygon');
-  assert.equal(matches({zoom: 10}, {type: polygon, properties: {kind: 'pond', name: 'Pond'}}), false, 'pond polygon');
+  assert.equal(matches({zoom: 10}, {type: polygon, properties: {kind: 'reservoir', name: 'Reservoir'}}), false, 'reservoir polygon');
   // Wrong geometry type (line) does not match
   assert.equal(matches({zoom: 10}, {type: line, properties: {kind: 'lake', name: 'Lake'}}), false, 'lake line');
 
@@ -127,9 +129,36 @@ test('water-point-names filter selects named still-water point from label_points
   assert.equal(matches({zoom: 10}, {type: point, properties: {kind: 'summit', name: 'Hill'}}), false, 'summit point');
 });
 
+test('pond-names layer has minzoom 14 and filter selects named pond point, rejects unnamed, wrong geometry, and other kinds', () => {
+  const style = mapStyle('pmtiles://archive', 'https://local.test/');
+  const layer = style.layers.find(l => l.id === 'pond-names');
+  const matches = featureFilter(layer.filter).filter;
+
+  // Layer minzoom is 14 - MapLibre handles zoom gating
+  assert.equal(layer.minzoom, 14, 'pond-names minzoom is 14');
+
+  // Filter accepts named pond (zoom gating is via layer minzoom, not filter)
+  assert.equal(matches({zoom: 14}, {type: point, properties: {kind: 'pond', name: 'Small Pond'}}), true, 'named pond');
+  assert.equal(matches({zoom: 16}, {type: point, properties: {kind: 'pond', name: 'Pond'}}), true, 'named pond at zoom 16');
+
+  // Unnamed pond does not match
+  assert.equal(matches({zoom: 14}, {type: point, properties: {kind: 'pond'}}), false, 'unnamed pond');
+  assert.equal(matches({zoom: 14}, {type: point, properties: {kind: 'pond', name: ''}}), false, 'empty name pond');
+
+  // Wrong geometry type (polygon) does not match - water polygons are NOT labeled directly
+  assert.equal(matches({zoom: 14}, {type: polygon, properties: {kind: 'pond', name: 'Pond'}}), false, 'pond polygon');
+  // Wrong geometry type (line) does not match
+  assert.equal(matches({zoom: 14}, {type: line, properties: {kind: 'pond', name: 'Pond'}}), false, 'pond line');
+
+  // Other kinds do not match
+  assert.equal(matches({zoom: 14}, {type: point, properties: {kind: 'lake', name: 'Lake'}}), false, 'lake point');
+  assert.equal(matches({zoom: 14}, {type: point, properties: {kind: 'river', name: 'River'}}), false, 'river point');
+  assert.equal(matches({zoom: 14}, {type: point, properties: {kind: 'park', name: 'Park'}}), false, 'park point');
+});
+
 test('water name layers use regular font (no italic since Open Sans Italic is not bundled)', () => {
   const style = mapStyle('pmtiles://archive', 'https://local.test/');
-  const layers = style.layers.filter(l => ['river-names', 'stream-canal-names', 'water-point-names'].includes(l.id));
+  const layers = style.layers.filter(l => ['river-names', 'stream-canal-names', 'water-large-names', 'pond-names'].includes(l.id));
 
   for (const layer of layers) {
     assert.deepEqual(layer.layout['text-font'], ['Open Sans Semibold'], `${layer.id} uses regular Open Sans Semibold`);

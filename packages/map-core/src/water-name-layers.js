@@ -3,110 +3,107 @@ import {inDrawingGroup} from './drawing-order.js';
 
 const source = 'basemap';
 
-// Water name label zoom bands as constants with a why comment.
-// Rivers (major waterways) appear from zoom 10; streams and canals from zoom 12.
-// This ensures major rivers are labeled earlier while keeping the map uncluttered.
+// Zoom bands for water names.
+// Rivers (major waterways) from zoom 10; streams and canals from zoom 12.
+// Larger still waters (lake, reservoir, water, basin) from zoom 10; small ponds from zoom 14
+// to avoid clutter at country scale. The pond layer comes after so its higher minzoom wins.
 const riverLabelMinZoom = 10;
 const streamCanalLabelMinZoom = 12;
+const largeWaterPointMinZoom = 10;
+const pondMinZoom = 14;
 
-// Point water names (lakes, ponds, etc.) from zoom 10.
-// Larger kinds (lake, reservoir) appear before smaller ones (pond, water, basin).
-const waterPointLabelMinZoom = 10;
-
-// Line name filter: surface LineStrings with kind river/stream/canal and a name.
 const hasName = ['all', ['has', 'name'], ['!=', ['get', 'name'], '']];
 
-// Rivers (kind=river) get their own layer to appear before streams/canals.
-function riverNameLayer() {
+// Shared layout and paint for water name symbols. Each layer states only what differs.
+function waterNameLayer({id, sourceLayer, filter, minzoom, layoutOverrides = {}}) {
+  const isLine = sourceLayer === 'surface';
+  const baseLayout = {
+    'symbol-placement': isLine ? 'line' : 'point',
+    'text-field': ['get', 'name'],
+    'text-font': ['Open Sans Semibold'],
+    'text-size': ['interpolate', ['linear'], ['zoom'], 10, 10, 14, 12, 18, 14],
+  };
+  if (isLine) {
+    baseLayout['symbol-spacing'] = 400;
+    baseLayout['text-max-angle'] = 30;
+  } else {
+    baseLayout['text-anchor'] = 'center';
+  }
   return inDrawingGroup('labels', {
-    id: 'river-names',
+    id,
     type: 'symbol',
     source,
-    'source-layer': 'surface',
+    'source-layer': sourceLayer,
+    minzoom,
+    filter,
+    layout: {...baseLayout, ...layoutOverrides},
+    paint: {
+      'text-color': colors.waterName,
+      'text-halo-color': colors.waterNameHalo,
+      'text-halo-width': 1.5
+    }
+  });
+}
+
+function riverNameLayer() {
+  return waterNameLayer({
+    id: 'river-names',
+    sourceLayer: 'surface',
     minzoom: riverLabelMinZoom,
     filter: [
       'all',
       ['==', ['geometry-type'], 'LineString'],
       ['==', ['get', 'kind'], 'river'],
       hasName
-    ],
-    layout: {
-      'symbol-placement': 'line',
-      'symbol-spacing': 400,
-      'text-field': ['get', 'name'],
-      'text-font': ['Open Sans Semibold'],
-      'text-size': ['interpolate', ['linear'], ['zoom'], 10, 10, 14, 12, 18, 14],
-      'text-max-angle': 30
-    },
-    paint: {
-      'text-color': colors.waterName,
-      'text-halo-color': colors.waterNameHalo,
-      'text-halo-width': 1.5
-    }
+    ]
   });
 }
 
-// Streams and canals share a layer, appearing from a higher zoom.
 function streamCanalNameLayer() {
-  return inDrawingGroup('labels', {
+  return waterNameLayer({
     id: 'stream-canal-names',
-    type: 'symbol',
-    source,
-    'source-layer': 'surface',
+    sourceLayer: 'surface',
     minzoom: streamCanalLabelMinZoom,
     filter: [
       'all',
       ['==', ['geometry-type'], 'LineString'],
       ['in', ['get', 'kind'], ['literal', ['stream', 'canal']]],
       hasName
-    ],
-    layout: {
-      'symbol-placement': 'line',
-      'symbol-spacing': 400,
-      'text-field': ['get', 'name'],
-      'text-font': ['Open Sans Semibold'],
-      'text-size': ['interpolate', ['linear'], ['zoom'], 12, 10, 16, 12, 20, 14],
-      'text-max-angle': 30
-    },
-    paint: {
-      'text-color': colors.waterName,
-      'text-halo-color': colors.waterNameHalo,
-      'text-halo-width': 1.5
-    }
+    ]
   });
 }
 
-// Point name filter: label_points with still-water kinds and a name.
-// Order: lake, reservoir, water, basin, pond (larger kinds first).
-const stillWaterKinds = ['lake', 'reservoir', 'water', 'basin', 'pond'];
-
-function waterPointNameLayer() {
-  return inDrawingGroup('labels', {
-    id: 'water-point-names',
-    type: 'symbol',
-    source,
-    'source-layer': 'label_points',
-    minzoom: waterPointLabelMinZoom,
+// Large still waters: lakes, reservoirs, water bodies, basins from zoom 10.
+function largeWaterPointNameLayer() {
+  return waterNameLayer({
+    id: 'water-large-names',
+    sourceLayer: 'label_points',
+    minzoom: largeWaterPointMinZoom,
     filter: [
       'all',
       ['==', ['geometry-type'], 'Point'],
-      ['in', ['get', 'kind'], ['literal', stillWaterKinds]],
+      ['in', ['get', 'kind'], ['literal', ['lake', 'reservoir', 'water', 'basin']]],
       hasName
-    ],
-    layout: {
-      'text-field': ['get', 'name'],
-      'text-font': ['Open Sans Semibold'],
-      'text-size': ['interpolate', ['linear'], ['zoom'], 10, 10, 14, 12, 18, 14],
-      'text-anchor': 'center'
-    },
-    paint: {
-      'text-color': colors.waterName,
-      'text-halo-color': colors.waterNameHalo,
-      'text-halo-width': 1.5
-    }
+    ]
+  });
+}
+
+// Small ponds: from zoom 14 to avoid clutter at country scale.
+// Placed after large waters so the higher minzoom takes effect.
+function pondNameLayer() {
+  return waterNameLayer({
+    id: 'pond-names',
+    sourceLayer: 'label_points',
+    minzoom: pondMinZoom,
+    filter: [
+      'all',
+      ['==', ['geometry-type'], 'Point'],
+      ['==', ['get', 'kind'], 'pond'],
+      hasName
+    ]
   });
 }
 
 export function waterNameLayers() {
-  return [riverNameLayer(), streamCanalNameLayer(), waterPointNameLayer()];
+  return [riverNameLayer(), streamCanalNameLayer(), largeWaterPointNameLayer(), pondNameLayer()];
 }
