@@ -54,6 +54,40 @@ test('installs POI markers from catalog entity iconPoint and resolves outline an
   assert.deepEqual(input, before);
 });
 
+test('listingsAtHits preserves entityPart for multipart entities', () => {
+  // Entity with different roles in different parts
+  const entities = [{
+    entityId: 'split-poi',
+    owner: 'green-areas.geojson',
+    kind: 'park',
+    facts: {},
+    links: {},
+    iconPoint: [1, 2],
+    parts: {
+      '0': {facts: {leisure: 'dog_park'}, links: {}},
+      '1': {facts: {leisure: 'playground'}, links: {}}
+    }
+  }];
+  const input = {entities, layers: {label_points: []}};
+  withCanvas(() => {
+    const map = mockMap();
+    const result = installPlaces(map, input, config);
+    assert.equal(result.directory.length, 1);
+    // The marker should have the role from part 0 (first part with a role)
+    assert.equal(result.directory[0].properties.role, 'dog_park');
+    // The marker should have activeParts with entityPart
+    const marker = map.source.data.features[0];
+    const activeParts = JSON.parse(marker.properties.activeParts);
+    assert.equal(activeParts['split-poi'], 0);
+    // listingsAtHits should return the resolved entity with entityPart
+    const listings = listingsAtHits([marker], result.resolver);
+    assert.equal(listings.length, 1);
+    assert.equal(listings[0].entityId, 'split-poi');
+    assert.equal(listings[0].entityPart, 0);
+    assert.deepEqual(listings[0].roles, [{field: 'leisure', value: 'dog_park'}]);
+  });
+});
+
 test('installs markers for all entities with iconPoint and a role, skips entities without position or role', () => {
   const entities = [
     {entityId: 'point-poi', owner: 'places.geojson', kind: 'place', iconPoint: [1, 2],
@@ -129,6 +163,41 @@ test('empty and invalid inputs are handled without invented icons', () => {
     const label_points = [{type: 'Feature', properties: {entityId: 'unknown'}, geometry: {type: 'Point', coordinates: [0, 0]}}];
     assert.throws(() => installPlaces(mockMap(), {entities, layers: {label_points}}, config), /missing entity unknown/);
   });
+});
+
+test('installs POI marker for entity whose role exists only in a part', () => {
+  // way/709 from map-catalog-cases.json: park with leisure=dog_park only in parts["0"].facts
+  const entities = [{
+    entityId: 'way/709',
+    owner: 'green-areas.geojson',
+    kind: 'park',
+    facts: {},  // No role at root level
+    links: {},
+    iconPoint: [19.26, 42.44],
+    parts: {
+      '0': {facts: {leisure: 'dog_park'}, links: {}},
+      '1': {facts: {}, links: {}}
+    }
+  }];
+  const input = {entities, layers: {label_points: []}};
+  const before = structuredClone(input);
+  withCanvas(() => {
+    const map = mockMap();
+    const result = installPlaces(map, input, config);
+    // Should install a marker because part 0 has a POI role (leisure)
+    assert.equal(result.directory.length, 1);
+    assert.deepEqual(map.source.data.features[0].geometry.coordinates, [19.26, 42.44]);
+    // The directory feature should have the role from part 0
+    assert.equal(result.directory[0].properties.role, 'dog_park');
+    // Verify resolver returns the part's role
+    const resolved = result.resolver.resolve('way/709', 0);
+    assert.deepEqual(resolved.roles, [{field: 'leisure', value: 'dog_park'}]);
+    // Position should come from owner iconPoint, not from part
+    assert.deepEqual(resolved.iconPoint, [19.26, 42.44]);
+    // entityPart should be included in the resolved entity
+    assert.equal(resolved.entityPart, 0);
+  });
+  assert.deepEqual(input, before);
 });
 
 test('many entities with iconPoint are handled efficiently', () => {
