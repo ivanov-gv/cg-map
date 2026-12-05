@@ -886,6 +886,33 @@ class CanonicalSurfacesTest(unittest.TestCase):
         self.assertEqual(park['properties']['labelLine'], label_line)
         self.assertEqual(report['attachedEntityIds'], ['way/5001'])
 
+    def test_surface_label_point_seed_is_stored_on_named_lake_owner(self):
+        """A reviewed point attaches by exact still-water owner identity."""
+        features, report = canonical_surfaces.attach_surface_label_points(
+            acquire_physical_surface(
+                COASTLINE_SOURCES, WATER_AREA_SOURCES, WATER_LINE_SOURCES,
+                EXTENT, DERIVED_IDENTITIES,
+            ),
+            [{'entityId': 'way/6001', 'labelPoint': [19.23, 42.43]}],
+        )
+        lake = next(
+            feature for feature in features
+            if feature['properties']['entityId'] == 'way/6001'
+        )
+        self.assertEqual(lake['properties']['labelPoint'], [19.23, 42.43])
+        self.assertEqual(report['attachedEntityIds'], ['way/6001'])
+
+    def test_surface_label_point_seed_reports_unmatched_owner(self):
+        """A missing still-water owner is reported rather than guessed."""
+        _, report = canonical_surfaces.attach_surface_label_points(
+            acquire_physical_surface(
+                COASTLINE_SOURCES, WATER_AREA_SOURCES, WATER_LINE_SOURCES,
+                EXTENT, DERIVED_IDENTITIES,
+            ),
+            [{'entityId': 'way/9999', 'labelPoint': [19.23, 42.43]}],
+        )
+        self.assertEqual(report['unmatchedSeedEntityIds'], ['way/9999'])
+
     def test_green_area_label_line_seed_reports_unmatched_owners(self):
         """A seed without a canonical owner is reported, not reassigned."""
         features, report = canonical_surfaces.attach_green_area_label_lines(

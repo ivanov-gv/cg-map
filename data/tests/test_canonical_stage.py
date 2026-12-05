@@ -1979,6 +1979,23 @@ class CanonicalStageTest(unittest.TestCase):
             }),
             encoding='utf-8',
         )
+        (source_directory / 'surface-label-points.json').write_text(
+            json.dumps({
+                'format': 'cg-map/surface-label-points/v1',
+                'derivedFrom': {
+                    'rule': (
+                        'shapely.ops.polylabel on largest owner polygon part, '
+                        'rounded to six decimals'
+                    ),
+                    'stageDocument': {
+                        'file': 'surface.geojson',
+                        'sha256': 'a' * 64,
+                    },
+                },
+                'ownerPlacements': [],
+            }),
+            encoding='utf-8',
+        )
         (source_directory / 'slopes.geojson').write_text(json.dumps({
             'type': 'FeatureCollection', 'features': [],
         }), encoding='utf-8')
@@ -2117,6 +2134,9 @@ class CanonicalStageTest(unittest.TestCase):
         )
         self.assertEqual(
             build_candidates.call_args.kwargs['label_line_seeds'], []
+        )
+        self.assertEqual(
+            build_candidates.call_args.kwargs['label_point_seeds'], []
         )
         self.assertEqual(
             build_candidates.call_args.kwargs['slope_features'], []
