@@ -340,8 +340,8 @@ test('installEntityHighlight river line highlight layer exists with correct prop
   // Highlight: each stop + 5 = [7, 5.6, 13, 8, 18, 17]
   const highlightWidth = riverLineLayer.paint['line-width'];
   assert.deepEqual(highlightWidth, ['interpolate', ['linear'], ['zoom'], 7, 5.6, 13, 8, 18, 17], 'river line highlight width should exceed rivers width by 5');
-  // Verify it's in the entity-highlight drawing group (metadata); actual render order is controlled by insertion position
-  assert.equal(riverLineLayer.metadata[drawingGroupKey], 'entity-highlight', 'river line highlight should be in entity-highlight group');
+  // Verify its drawing-group metadata is 'water' (matches where it's drawn, below water fill)
+  assert.equal(riverLineLayer.metadata[drawingGroupKey], 'water', 'river line highlight should be in water group');
 });
 
 test('installEntityHighlight river line highlight filter matches selected river line', () => {
@@ -463,6 +463,8 @@ test('installEntityHighlight keeps basemap highlights below labels and marker ri
     let expectedGroup;
     if (id === 'entity-highlight-selected-marker') {
       expectedGroup = 'selected-markers';
+    } else if (id === 'entity-highlight-river-line') {
+      expectedGroup = 'water';
     } else {
       expectedGroup = 'entity-highlight';
     }

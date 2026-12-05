@@ -89,44 +89,44 @@ function markerHighlightLayer(paints) {
 }
 
 // Highlight layer definitions with all properties needed for generic creation and positioning.
-// Each entry has: id, source, sourceLayer, type, geometry, select, paint (function), beforeGroup (optional)
+// Each entry has: id, source, sourceLayer, type, geometry, select, paint (function), drawingGroup.
+// The layer is inserted before the first layer of its drawingGroup.
 const HIGHLIGHT_LAYERS = [
   {id: 'entity-highlight-surface-fill', source: basemapSource, sourceLayer: 'surface',
     type: 'fill', geometry: polygon, select: entityFilter,
-    paint: () => highlightedPaint().fill},
+    paint: () => highlightedPaint().fill, drawingGroup: 'entity-highlight'},
   {id: 'entity-highlight-surface-outline', source: basemapSource, sourceLayer: 'surface',
     type: 'line', geometry: polygon, select: entityFilter,
-    paint: () => highlightedPaint().line},
+    paint: () => highlightedPaint().line, drawingGroup: 'entity-highlight'},
   {id: 'entity-highlight-green-areas-fill', source: basemapSource, sourceLayer: 'green_areas',
     type: 'fill', geometry: polygon, select: entityFilter,
-    paint: () => highlightedPaint().fill},
+    paint: () => highlightedPaint().fill, drawingGroup: 'entity-highlight'},
   {id: 'entity-highlight-green-areas-outline', source: basemapSource, sourceLayer: 'green_areas',
     type: 'line', geometry: polygon, select: entityFilter,
-    paint: () => highlightedPaint().line},
+    paint: () => highlightedPaint().line, drawingGroup: 'entity-highlight'},
   // Buildings tile layer: kind=building polygons
   {id: 'entity-highlight-buildings-fill', source: basemapSource, sourceLayer: 'buildings',
     type: 'fill', geometry: polygon, select: entityFilter,
-    paint: () => highlightedPaint().fill},
+    paint: () => highlightedPaint().fill, drawingGroup: 'entity-highlight'},
   {id: 'entity-highlight-buildings-outline', source: basemapSource, sourceLayer: 'buildings',
     type: 'line', geometry: polygon, select: entityFilter,
-    paint: () => highlightedPaint().line},
+    paint: () => highlightedPaint().line, drawingGroup: 'entity-highlight'},
   // Bridge deck tile layer: kind=bridge polygons
   {id: 'entity-highlight-bridges-fill', source: basemapSource, sourceLayer: 'bridges',
     type: 'fill', geometry: polygon, select: entityFilter,
-    paint: () => highlightedPaint().fill},
+    paint: () => highlightedPaint().fill, drawingGroup: 'entity-highlight'},
   {id: 'entity-highlight-bridges-outline', source: basemapSource, sourceLayer: 'bridges',
     type: 'line', geometry: polygon, select: entityFilter,
-    paint: () => highlightedPaint().line},
+    paint: () => highlightedPaint().line, drawingGroup: 'entity-highlight'},
   // Selected river line (waterway) from surface source-layer, drawn as a casing below water fill.
   // Width derived from rivers line width + 2 * highlight outline width (5px total).
-  // Inserted directly before the 'water' group so opaque water fill covers it inside water areas.
+  // drawingGroup: 'water' so its metadata matches where it's drawn; inserted before first 'water' layer.
   {id: 'entity-highlight-river-line', source: basemapSource, sourceLayer: 'surface',
     type: 'line', geometry: line, select: entityFilter,
-    paint: riverLineHighlightPaint,
-    beforeGroup: 'water'},
+    paint: riverLineHighlightPaint, drawingGroup: 'water'},
   {id: 'entity-highlight-roads', source: basemapSource, sourceLayer: 'roads',
     type: 'line', geometry: line, select: streetFilter,
-    paint: () => highlightedPaint().line}
+    paint: () => highlightedPaint().line, drawingGroup: 'entity-highlight'}
 ];
 
 /**
@@ -160,14 +160,18 @@ export function installEntityHighlight(map) {
   });
   const markerLayer = markerHighlightLayer(highlightedPaint());
 
-  // Insert layers at their designated positions.
-  // Most basemap highlights go before labels (entity-highlight group).
-  // The river line highlight goes before the water group.
-  const beforeLabelsId = firstLayerIdInGroup(styleLayers, 'labels');
-
+  // Insert each layer before the first layer of its target group.
+  // Most highlight layers (entity-highlight group) go before labels.
+  // The river line highlight (water group) goes before water.
+  const insertBeforeGroup = {
+    'entity-highlight': 'labels',
+    'water': 'water'
+  };
   for (const layer of basemapLayers) {
     const def = HIGHLIGHT_LAYERS.find(d => d.id === layer.id);
-    const beforeId = (def && def.beforeGroup) ? firstLayerIdInGroup(styleLayers, def.beforeGroup) : beforeLabelsId;
+    const group = def.drawingGroup || 'entity-highlight';
+    const targetGroup = insertBeforeGroup[group] || 'labels';
+    const beforeId = firstLayerIdInGroup(styleLayers, targetGroup);
     map.addLayer(layer, beforeId);
   }
   map.addLayer(markerLayer);
