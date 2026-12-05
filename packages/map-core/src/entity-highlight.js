@@ -74,19 +74,30 @@ function labelsGroupFirstLayerId(layers) {
   return null;
 }
 
-// Each marker ring copies its icon layer's filter and zoom bounds, so an unshown marker has no highlight.
+// Builds a marker ring filter that preserves the icon's visibility band while selecting an active owner.
+function markerRingFilter(iconFilter, selectionFilter) {
+  return ['all', point, iconFilter, selectionFilter];
+}
+
+// Each marker ring keeps its icon filter and zoom bounds, so an unshown marker has no highlight.
 function markerHighlightLayers(map, paints) {
   return map.getStyle().layers
     .filter(layer => layer.source === placesSource && layer.id.startsWith('place-icons-'))
-    .map(layer => inDrawingGroup('selected-markers', {
-      id: `entity-highlight-${layer.id}`,
-      type: 'circle',
-      source: placesSource,
-      minzoom: layer.minzoom,
-      ...(layer.maxzoom === undefined ? {} : {maxzoom: layer.maxzoom}),
-      filter: ['all', point, layer.filter, NONE_FILTER],
-      paint: paints.circle
-    }));
+    .map(iconLayer => {
+      const iconFilter = iconLayer.filter;
+      return {
+        iconFilter,
+        layer: inDrawingGroup('selected-markers', {
+          id: `entity-highlight-${iconLayer.id}`,
+          type: 'circle',
+          source: placesSource,
+          minzoom: iconLayer.minzoom,
+          ...(iconLayer.maxzoom === undefined ? {} : {maxzoom: iconLayer.maxzoom}),
+          filter: markerRingFilter(iconFilter, NONE_FILTER),
+          paint: paints.circle
+        })
+      };
+    });
 }
 
 /**
@@ -124,14 +135,14 @@ export function installEntityHighlight(map) {
   for (const layer of basemapLayers) {
     map.addLayer(layer, beforeLayerId);
   }
-  for (const layer of markerLayers) map.addLayer(layer);
+  for (const {layer} of markerLayers) map.addLayer(layer);
 
   function applyFilter(filterForLayer) {
     for (const def of HIGHLIGHT_LAYERS) {
       map.setFilter(def.id, ['all', def.geometry, filterForLayer(def)]);
     }
-    for (const layer of markerLayers) {
-      map.setFilter(layer.id, ['all', point, layer.filter[2], filterForLayer({select: activeIdsFilter})]);
+    for (const {layer, iconFilter} of markerLayers) {
+      map.setFilter(layer.id, markerRingFilter(iconFilter, filterForLayer({select: activeIdsFilter})));
     }
   }
 
