@@ -1,5 +1,5 @@
 import {test, expect} from '@playwright/test';
-import {waterGreenAreaLayerIds} from '@ivanov-gv/map-core';
+import {selectableLayerIds} from '@ivanov-gv/map-core';
 
 // The two canonical samples are resolved by the data policy and installed away from the default view.
 const visibilitySamples = [
@@ -21,12 +21,13 @@ const visibilitySamples = [
 
 const selectedFeatures = [
   {
-    coordinates: [19.267, 42.442],
-    entityId: 'derived:fixture-river',
-    text: 'Fixture River · derived:fixture-river'
+    coordinates: [19.261, 42.441],
+    entityId: 'way/300',
+    text: 'Fixture cafe · way/300',
+    alsoHitEntityId: 'way/301'
   },
   {
-    coordinates: [19.253, 42.4375],
+    coordinates: [19.267, 42.442],
     entityId: 'derived:fixture-river',
     text: 'Fixture River · derived:fixture-river'
   },
@@ -36,9 +37,10 @@ const selectedFeatures = [
     text: 'Fixture park · way/301'
   },
   {
-    coordinates: [19.261, 42.441],
-    entityId: 'way/300',
-    text: 'Fixture cafe · way/300'
+    coordinates: [19.2525, 42.4325],
+    entityId: 'derived:fixture-street',
+    text: 'Fixture Street · derived:fixture-street',
+    zoom: 14
   },
   {
     coordinates: [19.25, 42.43],
@@ -48,22 +50,28 @@ const selectedFeatures = [
 ];
 const selectedEntityIds = new Set(selectedFeatures.map(({entityId}) => entityId));
 const conceptOverlayCoordinates = [19.259, 42.442];
+const riverLineCoordinates = [19.255, 42.44];
 
-async function selectFeature(page, {coordinates, entityId}, hitLayerIds) {
-  await page.evaluate(coordinate => {
-    const map = window.coreDemoDebug.map;
-    map.jumpTo({center: coordinate, zoom: 16});
-  }, coordinates);
-  await expect.poll(() => page.evaluate(({coordinates, entityId, hitLayerIds}) => {
+async function selectFeature(page, {coordinates, entityId, alsoHitEntityId, zoom = 16}, hitLayerIds) {
+  await page.evaluate(
+    ({coordinate, zoom}) => new Promise(resolve => {
+      const map = window.coreDemoDebug.map;
+      map.once('idle', resolve);
+      map.jumpTo({center: coordinate, zoom});
+    }),
+    {coordinate: coordinates, zoom}
+  );
+  await expect.poll(() => page.evaluate(({coordinates, entityId, alsoHitEntityId, hitLayerIds}) => {
     const map = window.coreDemoDebug.map;
     const projectedPoint = map.project(coordinates);
     const renderedFeatures = map.queryRenderedFeatures(projectedPoint, {layers: hitLayerIds});
-    return renderedFeatures.some(feature => {
+    const hitEntityIds = renderedFeatures.flatMap(feature => {
       const properties = feature.properties ?? {};
       const activeIds = properties.activeIds ? JSON.parse(properties.activeIds) : [];
-      return properties.entityId === entityId || properties.riverEntityId === entityId || activeIds.includes(entityId);
+      return [properties.entityId, properties.riverEntityId, properties.streetEntityId, ...activeIds].filter(Boolean);
     });
-  }, {coordinates, entityId, hitLayerIds})).toBe(true);
+    return hitEntityIds.includes(entityId) && (!alsoHitEntityId || hitEntityIds.includes(alsoHitEntityId));
+  }, {coordinates, entityId, alsoHitEntityId, hitLayerIds})).toBe(true);
   await page.evaluate(coordinate => {
     const map = window.coreDemoDebug.map;
     map.fire('click', {point: map.project(coordinate)});
@@ -94,8 +102,40 @@ function isEntityHighlighted(entityId) {
   return highlightedFeatures.some(feature => {
     const properties = feature.properties ?? {};
     const activeIds = properties.activeIds ? JSON.parse(properties.activeIds) : [];
-    return properties.entityId === entityId || properties.riverEntityId === entityId || activeIds.includes(entityId);
+    return properties.entityId === entityId ||
+      properties.riverEntityId === entityId ||
+      properties.streetEntityId === entityId ||
+      activeIds.includes(entityId);
   });
+}
+
+// Returns the selected road parts so the street highlight can be verified without relying on pixel geometry.
+function highlightedEntityIds() {
+  const map = window.coreDemoDebug.map;
+  const highlightLayerIds = map
+    .getStyle()
+    .layers.filter(layer => layer.id.startsWith('entity-highlight-'))
+    .map(layer => layer.id);
+  return map
+    .queryRenderedFeatures({layers: highlightLayerIds})
+    .map(feature => feature.properties?.entityId)
+    .filter(Boolean);
+}
+
+// A selected marker ring must have the same zoom bands as the icon layer it surrounds.
+function hasMarkerRing(markerId) {
+  const map = window.coreDemoDebug.map;
+  const markerRingLayerIds = map
+    .getStyle()
+    .layers.filter(layer =>
+      layer.id.startsWith('entity-highlight-') &&
+      layer.source === 'places' &&
+      layer.type === 'circle'
+    )
+    .map(layer => layer.id);
+  return map
+    .queryRenderedFeatures({layers: markerRingLayerIds})
+    .some(feature => feature.properties?.markerKey === markerId);
 }
 
 // Checks that a sample renders at its resolved zoom threshold and not one zoom level below it.
@@ -136,6 +176,7 @@ async function checkVisibilitySampleBand(page, sample) {
     map.fire('click', {point: map.project(center)});
   }, sample.center);
   await expect(page.locator('#selection')).toHaveText(`${sample.name} · ${sample.markerId}`);
+  await expect.poll(() => page.evaluate(hasMarkerRing, sample.markerId)).toBe(true);
   await page.evaluate(
     zoom =>
       new Promise(resolve => {
@@ -146,6 +187,7 @@ async function checkVisibilitySampleBand(page, sample) {
     sample.zoom - 1
   );
   await expect.poll(isSampleRendered).toBe(false);
+  await expect.poll(() => page.evaluate(hasMarkerRing, sample.markerId)).toBe(false);
 }
 
 // Exercises each shared capability through the public map-core entry only.
@@ -232,20 +274,44 @@ test.describe('core concepts', () => {
     await page.goto('./');
     await expect(page.locator('#status')).toHaveText('Ready · core imports only');
     await expect(page.locator('.maplibregl-canvas')).toHaveCount(1);
-    const hitLayerIds = await page.evaluate(waterLayerIds => {
+    const hitLayerIds = await page.evaluate(selectableIds => {
       const map = window.coreDemoDebug.map;
-      return map
-        .getStyle()
-        .layers.filter(layer =>
-          layer.id === 'buildings' || layer.id.startsWith('place-icons-') || waterLayerIds.includes(layer.id)
-        )
-        .map(layer => layer.id);
-    }, waterGreenAreaLayerIds());
+      const layers = map.getStyle().layers;
+      const placeLayerIds = layers.filter(layer => layer.id.startsWith('place-icons-')).map(layer => layer.id);
+      const basemapLayerIds = layers.filter(layer => selectableIds.includes(layer.id)).map(layer => layer.id);
+      return [...placeLayerIds, ...basemapLayerIds];
+    }, selectableLayerIds([]));
     for (const feature of selectedFeatures) {
       await selectFeature(page, feature, hitLayerIds);
       await expect(page.locator('#selection')).toHaveText(feature.text);
       await expect.poll(() => page.evaluate(isEntityHighlighted, feature.entityId)).toBe(true);
+      if (feature.alsoHitEntityId) {
+        await expect.poll(() => page.evaluate(isEntityHighlighted, feature.alsoHitEntityId)).toBe(false);
+      }
+      if (feature.entityId === 'derived:fixture-street') {
+        await expect.poll(() => page.evaluate(highlightedEntityIds)).toContain('way/501');
+        expect(await page.evaluate(highlightedEntityIds)).not.toContain('way/502');
+      }
       if (feature.entityId === 'derived:fixture-river') {
+        await page.evaluate(
+          coordinates => new Promise(resolve => {
+            const map = window.coreDemoDebug.map;
+            map.once('idle', resolve);
+            map.jumpTo({center: coordinates, zoom: 16});
+          }),
+          riverLineCoordinates
+        );
+        const highlightedGeometryTypes = await page.evaluate(() => {
+          const map = window.coreDemoDebug.map;
+          const highlightLayerIds = map
+            .getStyle()
+            .layers.filter(layer => layer.id.startsWith('entity-highlight-'))
+            .map(layer => layer.id);
+          return map
+            .queryRenderedFeatures({layers: highlightLayerIds})
+            .map(feature => feature.geometry.type);
+        });
+        expect(highlightedGeometryTypes).not.toContain('LineString');
         await selectConceptOverlay(page);
         await expect(page.locator('#selection')).toHaveText('Concept overlay selected');
         await expect.poll(() => page.evaluate(isEntityHighlighted, feature.entityId)).toBe(false);

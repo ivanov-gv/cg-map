@@ -12,8 +12,8 @@ import {
   parseVisibilityConfig,
   registerArchiveProtocol,
   satelliteBounds,
+  selectableLayerIds,
   setSatelliteVisible,
-  waterGreenAreaLayerIds,
   whenMapReady
 } from '@ivanov-gv/map-core';
 
@@ -213,9 +213,7 @@ function selectOverlayAtClick(event) {
     return;
   }
   const hits = hitTest(map, event.point, [
-    ...installedPlaces.layerIds,
-    'buildings',
-    ...waterGreenAreaLayerIds()
+    ...selectableLayerIds(installedPlaces.layerIds)
   ]);
   const selected = listingsAtHits(hits, installedPlaces.resolver)[0];
   showSelectedListing(selected);
