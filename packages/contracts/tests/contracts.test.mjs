@@ -1612,6 +1612,12 @@ test('version 6 source schemas accept lineage-bearing records and reject aliases
     kind: 'park',
     labelLine: [[19.2, 42.4], [19.3, 42.5]]
   });
+  const protectedAreaFeature = sourceFeature('way/22', polygonGeometry, {
+    kind: 'protected-area',
+    name: 'Test Reserve',
+    osmTag: 'leisure=nature_reserve',
+    labelLine: [[19.21, 42.41], [19.23, 42.41]]
+  });
   const shadeFeature = sourceFeature('way/21', multiPolygonGeometry, {
     kind: 'shade',
     greenAreaEntityId: 'way/20'
@@ -1642,7 +1648,7 @@ test('version 6 source schemas accept lineage-bearing records and reject aliases
       })
     ])],
     ['surface.schema.json', surfaceCollection],
-    ['green-areas.schema.json', sourceCollection([areaFeature, shadeFeature])],
+    ['green-areas.schema.json', sourceCollection([areaFeature, shadeFeature, protectedAreaFeature])],
     ['settlements.schema.json', sourceCollection([
       sourceFeature('node/23', pointGeometry, {
         kind: 'settlement',
@@ -1706,6 +1712,10 @@ test('version 6 source schemas accept lineage-bearing records and reject aliases
     withAlias.features[0].properties.osm_id = 'way/999';
     assert.equal(validate(schema, withAlias), false, `${filename} must reject the osm_id alias`);
   }
+
+  const malformedProtectedAreaLine = structuredClone(collections.get('green-areas.schema.json'));
+  malformedProtectedAreaLine.features[2].properties.labelLine = [[19.21, 42.41]];
+  assert.equal(validate(readJSON('green-areas.schema.json'), malformedProtectedAreaLine), false);
 
   const reliefProperties = readJSON('relief-v2.schema.json').$defs.feature.properties.properties.properties;
   const railwayProperties = readJSON('railways.schema.json').$defs.feature.properties.properties.properties;

@@ -902,6 +902,52 @@ class CanonicalSurfacesTest(unittest.TestCase):
         self.assertEqual(lake['properties']['labelPoint'], [19.23, 42.43])
         self.assertEqual(report['attachedEntityIds'], ['way/6001'])
 
+    def test_surface_label_point_seed_attaches_to_its_multipart_owner_part(self):
+        """A point for a multipart lake is stored once on the containing part."""
+        owner_parts = [
+            {
+                'type': 'Feature',
+                'geometry': {
+                    'type': 'Polygon',
+                    'coordinates': [[
+                        [0, 0], [1, 0], [1, 1], [0, 1], [0, 0],
+                    ]],
+                },
+                'properties': {
+                    'entityId': 'way/6001',
+                    'entityPart': 0,
+                    'kind': 'lake',
+                },
+            },
+            {
+                'type': 'Feature',
+                'geometry': {
+                    'type': 'Polygon',
+                    'coordinates': [[
+                        [2, 0], [3, 0], [3, 1], [2, 1], [2, 0],
+                    ]],
+                },
+                'properties': {
+                    'entityId': 'way/6001',
+                    'entityPart': 1,
+                    'kind': 'lake',
+                },
+            },
+        ]
+
+        features, report = canonical_surfaces.attach_surface_label_points(
+            owner_parts,
+            [{'entityId': 'way/6001', 'labelPoint': [2.5, 0.5]}],
+        )
+
+        labeled_parts = [
+            feature for feature in features
+            if 'labelPoint' in feature['properties']
+        ]
+        self.assertEqual(len(labeled_parts), 1)
+        self.assertEqual(labeled_parts[0]['properties']['entityPart'], 1)
+        self.assertEqual(report['attachedEntityIds'], ['way/6001'])
+
     def test_surface_label_point_seed_reports_unmatched_owner(self):
         """A missing still-water owner is reported rather than guessed."""
         _, report = canonical_surfaces.attach_surface_label_points(

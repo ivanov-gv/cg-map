@@ -3,7 +3,7 @@ import {readFileSync, renameSync, rmSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 
-import {greenAreaLabelLines} from './green-area-labels.mjs';
+import {greenAreaLabelLines, selectGreenAreaLabelOwners} from './green-area-labels.mjs';
 
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const sourcesDirectory = path.join(repositoryRoot, 'data/sources');
@@ -171,16 +171,7 @@ export function createGreenAreaLabelLineSeed({
   const protectedAreas = ownerFeatures.filter(
     feature => feature.properties.kind === 'protected-area'
   );
-  const namedGreenAreas = ownerFeatures.filter(feature =>
-    greenKinds.includes(feature.properties.kind) && feature.properties.name
-  );
-  const shownNames = new Set(namedGreenAreas.map(feature => feature.properties.name));
-  const expectedOwners = [
-    ...namedGreenAreas,
-    ...protectedAreas.filter(feature =>
-      feature.properties.name && !shownNames.has(feature.properties.name)
-    )
-  ];
+  const expectedOwners = selectGreenAreaLabelOwners(ownerFeatures, greenKinds, protectedAreas);
 
   const ownerById = new Map();
   for (const owner of ownerFeatures) {

@@ -170,8 +170,9 @@ PATH=$HOME/.cache/cg-map/venv/bin:$PATH python3 data/tools/seed-surface-label-po
 
 The tool selects every named lake, pond, reservoir, basin, and generic water owner, chooses the largest polygon part,
 and stores its six-decimal Shapely `polylabel` point. It checks the bootstrap surface SHA-256 against
-`stage-report.json`; the output seed retains that rule and hash for review. Rebuild the final candidate with the
-committed seed before archiving.
+`stage-report.json`; the output seed retains that rule and hash for review. `make -C data check` also requires the
+seed's `derivedFrom.stageDocument` file and SHA-256 to match the reviewed `surface_label_points.stageDocument`
+provenance. Rebuild the final candidate with the committed seed before archiving.
 
 The importer and candidate stage share reviewed entity inventory and geometry selection: they read the reviewed
 building, label, entrance, settlement, settlement-area, and place IDs, plus the raw address nodes referenced by derived
