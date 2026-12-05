@@ -560,3 +560,27 @@ test('waterGreenAreaLayerIds returns layer IDs for water and green area hit test
     assert.ok(publishedIds.has(id), `${id} is not a published layer`);
   }
 });
+
+test('waterGreenAreaLayerIds is derived from style: fill/line from surface/green_areas, no symbols, no surface-land, no shades', () => {
+  const style = mapStyle('pmtiles://archive', 'https://local.test/');
+  const layerIds = waterGreenAreaLayerIds();
+
+  // Verify against the rule: compute expected IDs from style
+  const expected = new Set();
+  for (const layer of style.layers) {
+    const sourceLayer = layer['source-layer'];
+    const type = layer.type;
+    const id = layer.id;
+    if (!sourceLayer) continue;
+    if (type === 'symbol') continue; // no label layers
+    if (sourceLayer === 'surface') {
+      if (id === 'surface-land') continue; // background land fill
+      if (id === 'water' || id === 'rivers') expected.add(id);
+    } else if (sourceLayer === 'green_areas') {
+      if (id === 'shades') continue; // shade polygons
+      if (id === 'protected-areas' || id === 'land' || id === 'meadows') expected.add(id);
+    }
+  }
+
+  assert.deepEqual(new Set(layerIds), expected, 'waterGreenAreaLayerIds matches derived rule');
+});

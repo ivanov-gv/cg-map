@@ -304,8 +304,8 @@ export function placeLayers(bands, config) {
 }
 
 // Listings under a map tap: every marker's admitted members, once each, in a stable order.
-// For surface water areas, a hit with riverEntityId resolves to the river owner, not the area itself.
-// Lake/pond polygons resolve to themselves (no riverEntityId).
+// A surface water area with riverEntityId belongs to its river body; resolve to that owner.
+// Lake/pond polygons have no riverEntityId and resolve to themselves.
 export function listingsAtHits(hits, resolver) {
   const listings = new Map();
   for (const hit of hits) {

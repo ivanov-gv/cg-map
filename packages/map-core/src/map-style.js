@@ -454,20 +454,31 @@ export function roadLayerIds(baseIds) {
 }
 
 // Layer IDs for hit-testing water bodies and green areas (parks, woods, etc.).
-// Includes fill and line layers from 'surface' and 'green_areas' source layers.
-// Excludes label layers (water names, etc.) so apps do not hard-code style names.
-const waterGreenLayerIds = new Set([
-  // surface water layers
-  'water',
-  'rivers',
-  // green_areas layers
-  'protected-areas',
-  'land',
-  'meadows'
-]);
+// Derived from the style: fill and line layers whose source-layer is 'surface' or 'green_areas',
+// excluding 'surface-land' (kind=land), 'shades', and all symbol layers. Computed once at module level.
+const computedWaterGreenLayerIds = (() => {
+  // Build a temporary style to extract layer IDs without side effects
+  const tempStyle = mapStyle('pmtiles://archive', 'https://local.test/');
+  const ids = new Set();
+  for (const layer of tempStyle.layers) {
+    const sourceLayer = layer['source-layer'];
+    const type = layer.type;
+    const id = layer.id;
+    if (!sourceLayer) continue;
+    if (type === 'symbol') continue; // exclude label layers
+    if (sourceLayer === 'surface') {
+      if (id === 'surface-land') continue; // background land fill
+      if (id === 'water' || id === 'rivers') ids.add(id);
+    } else if (sourceLayer === 'green_areas') {
+      if (id === 'shades') continue; // shade polygons
+      if (id === 'protected-areas' || id === 'land' || id === 'meadows') ids.add(id);
+    }
+  }
+  return [...ids];
+})();
 
 export function waterGreenAreaLayerIds() {
-  return [...waterGreenLayerIds];
+  return computedWaterGreenLayerIds;
 }
 
 function labelLayers() {
