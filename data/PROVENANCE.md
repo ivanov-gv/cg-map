@@ -80,6 +80,21 @@ changed raw values make candidate staging fail rather than applying a stale deci
 Task #711, bound to the inspected PBF snapshot. Stale PBF bindings, source versions or transferred raw values block the
 stage. This ledger is a reviewed input, not a generated candidate or an adoption of the staged data.
 
+`sources/green-area-label-lines.json` stores owner-ID placements derived with the existing long-axis rule from named
+green and protected-area owners in a bootstrap canonical `green-areas.geojson` document. The seed clips the derived axis
+to its owner and stores the longest in-owner segment. Its provenance records the rule, green-kind list and exact SHA-256
+of that bootstrap document; the seed's own byte count and SHA-256 are in `sources/provenance.json`. The importer
+attaches each stored line by owner ID, and the canonical schema permits lines on both green and protected-area owners.
+The completed stage validates every line against its canonical owner. Regeneration is a reviewed placement change, not
+part of a normal stage or data refresh.
+
+`sources/surface-label-points.json` stores one six-decimal pole-of-inaccessibility placement for each named still-water
+owner in a bootstrap canonical `surface.geojson` document. For a multipart owner the seed uses its largest polygon part.
+The importer attaches each reviewed point by exact owner ID and reports unmatched or ambiguous records; it never
+recomputes placements during staging. The seed bytes, count, and bootstrap surface hash are recorded in
+`sources/provenance.json`. `tools/seed-surface-label-points.py` records the Shapely `polylabel` rule in the seed and
+recreates it from that bootstrap stage; regeneration is a reviewed placement change.
+
 `visibilityLevel` on each place is editorial product metadata from `sources/place-visibility-policy.json`, not an OSM
 fact or a measure of significance. `places_facts_sha256` in `sources/provenance.json` covers the snapshot without that
 field and still equals the hash of the pre-level snapshot. See the

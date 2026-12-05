@@ -125,6 +125,8 @@ test('check-data enforces adopted metadata in all published source files before 
     'building-labels.provenance.json', 'transport-stops.provenance.json', 'transit-network.json',
     'transit-network.provenance.json', 'transit-routes.json', 'transit-routes.provenance.json',
     'provenance.json', 'place-visibility-policy.json',
+    'green-area-label-lines.json',
+    'surface-label-points.json',
     'turn-restrictions.json',
     'contours.geojson', 'summits.geojson', 'slopes.geojson', 'ridges.geojson',
     'canyon-rims.geojson', 'protected-areas.geojson', 'settlement-areas.geojson',
