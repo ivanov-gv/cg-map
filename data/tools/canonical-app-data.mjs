@@ -73,7 +73,7 @@ const STREET_FACT_FIELDS = Object.freeze(['name', 'name:en']);
 
 const LINK_FIELDS = Object.freeze([
   'streetEntityId', 'addr:streetEntityId', 'buildingEntityId', 'settlementEntityId', 'greenAreaEntityId',
-  'riverEntityId', 'startNode', 'endNode', 'viaNodes', 'viaWays', 'from', 'to'
+  'riverEntityId', 'bridgeEntityId', 'startNode', 'endNode', 'viaNodes', 'viaWays', 'from', 'to'
 ]);
 
 const TRANSIT_RUNTIME_FIELDS = Object.freeze({

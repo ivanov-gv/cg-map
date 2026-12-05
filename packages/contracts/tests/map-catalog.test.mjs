@@ -87,6 +87,26 @@ test('runtime catalog accepts normalized owner roles and transit projection', ()
   assert.equal(validateCatalog(cases.validCatalog), true, JSON.stringify(validateCatalog.errors));
 });
 
+test('runtime catalog accepts typed bridge owner links from road and railway records', () => {
+  const catalog = structuredClone(cases.validCatalog);
+  const road = catalog.entities.find(entity => entity.owner === 'roads.geojson' && entity.kind !== 'street');
+  const railway = {
+    entityId: 'way/10004',
+    owner: 'railways.geojson',
+    kind: 'rail',
+    facts: {},
+    links: {bridgeEntityId: 'way/9001'}
+  };
+
+  assert.ok(road);
+  road.links.bridgeEntityId = 'relation/3085030';
+  catalog.entities.push(railway);
+  assert.equal(validateCatalog(catalog), true, JSON.stringify(validateCatalog.errors));
+
+  road.links.bridgeEntityId = 'not-an-entity-id';
+  assert.equal(validateCatalog(catalog), false, 'bridge owner links keep the entity-ID contract');
+});
+
 test('runtime catalog validates optional owner icon points and WGS84 coordinates', () => {
   const catalog = structuredClone(cases.validCatalog);
   const building = catalog.entities.find(entity => entity.kind === 'building');
