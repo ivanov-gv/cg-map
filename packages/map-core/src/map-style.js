@@ -4,6 +4,7 @@ import {canyonLayers} from './canyon-layers.js';
 import {hillLabelLayers, shadeLayers} from './hill-layers.js';
 import {contourLabelLayers, contourLayers} from './contour-layers.js';
 import {railwayLabelLayers, railwayLayers} from './railway-layers.js';
+import {isOnBridge, isUnderDeck, withLevel} from './level-expressions.js';
 
 const source = 'basemap';
 const roadKind = ['get', 'kind'];
@@ -41,26 +42,6 @@ const roadKindFilter = roadKinds => ['in', roadKind, ['literal', roadKinds]];
 const majorRoadFilter = roadKindFilter(majorRoadKinds);
 // Ways that are not carriageways get their own pattern; one generic minor-road stroke hides the walking network.
 const streetFilter = roadKindFilter(minorRoadKinds);
-// A road's own tags decide its level: a tunnel and a negative `layer` always stay below decks; otherwise any bridge
-// kind or positive `layer` puts it above them. `layer` arrives as an integer or its string form; the style has no
-// tunnel-specific drawing, so a tunnel gets the same look as its road kind.
-// These expressions are also used by railway-layers.js for consistent bridge/layer handling.
-export const roadLayerLevel = ['to-number', ['get', 'layer'], 0];
-export const hasBridgeTag = ['all', ['has', 'bridge'], ['!=', ['get', 'bridge'], 'no']];
-export const hasNegativeLayer = ['<', roadLayerLevel, 0];
-export const isAboveGround = ['>', roadLayerLevel, 0];
-export const isTunnel = ['all', ['has', 'tunnel'], ['!=', ['get', 'tunnel'], 'no']];
-export const isOnBridge = [
-  'all',
-  ['!', isTunnel],
-  ['!', hasNegativeLayer],
-  ['any', hasBridgeTag, isAboveGround]
-];
-export const isUnderDeck = ['!', isOnBridge];
-
-export function withLevel(filter, level) {
-  return filter ? ['all', filter, level] : level;
-}
 
 // Each road kind is drawn twice: the original id holds ground and lower roads below decks, and a new id holds
 // roads whose own tags put them above decks. No look is inferred from a bridge outline crossing the road.

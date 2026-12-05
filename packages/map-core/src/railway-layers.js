@@ -1,6 +1,6 @@
 import {basemapColors as colors, colorChannels} from './basemap-palette.js';
 import {inDrawingGroup} from './drawing-order.js';
-import {isOnBridge, isUnderDeck, withLevel} from './map-style.js';
+import {isOnBridge, isUnderDeck, withLevel} from './level-expressions.js';
 
 const source = 'basemap';
 const railwayMinZoom = 12;
