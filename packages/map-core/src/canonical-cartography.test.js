@@ -73,6 +73,10 @@ const cases = [
   ownerCase('railway-stations', 'railways', point, 'station', 'text-color', colors.streetLabel, 12),
   ownerCase('park-names', 'label_lines', line, 'park', 'text-color', colors.parkName, 14),
   ownerCase('summits', 'relief', point, 'summit', 'text-color', colors.summit, 12, {name: 'Hill'}),
+  // Water name layers in the labels drawing group
+  ownerCase('river-names', 'surface', line, 'river', 'text-color', colors.waterName, 10, {name: 'River'}),
+  ownerCase('stream-canal-names', 'surface', line, 'stream', 'text-color', colors.waterName, 12, {name: 'Stream'}),
+  ownerCase('water-point-names', 'label_points', point, 'lake', 'text-color', colors.waterName, 10, {name: 'Lake'}),
   // Entrance layers in the labels drawing group (at the top per wiki order)
   ownerCase('building-entrances', 'buildings', point, 'entrance', 'circle-color', colors.houseNumber, 18),
   ownerCase('building-entrance-numbers', 'buildings', point, 'entrance', 'text-color', colors.houseNumber, 18)

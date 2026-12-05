@@ -4,6 +4,7 @@ import {canyonLayers} from './canyon-layers.js';
 import {hillLabelLayers, shadeLayers} from './hill-layers.js';
 import {contourLabelLayers, contourLayers} from './contour-layers.js';
 import {railwayLabelLayers, railwayLayers} from './railway-layers.js';
+import {waterNameLayers} from './water-name-layers.js';
 import {isOnBridge, isUnderDeck, withLevel} from './level-expressions.js';
 
 const source = 'basemap';
@@ -535,6 +536,7 @@ export function mapStyle(basemapURL, assetBaseURL) {
       ...labelLayers(),
       ...railwayLabelLayers(),
       ...hillLabelLayers(),
+      ...waterNameLayers(),
       ...entranceLayers()
     ]
   };
