@@ -14,6 +14,9 @@ const ROAD_MINOR_ZOOM = 9;
 const SETTLEMENT_RANK_ZOOMS = {capital: 5, city: 5, town: 8, village: 11};
 const SETTLEMENT_OTHER_ZOOM = 13;
 const CANONICAL_SETTLEMENT_ZOOMS = {capital: 5, city: 5, town: 8, village: 11};
+// Lake labels begin before map-core renders them at zoom 10, while buildings and ponds remain detail-only.
+const STILL_WATER_LABEL_ZOOM = 9;
+const STILL_WATER_LABEL_KINDS = new Set(['lake', 'reservoir', 'water', 'basin']);
 
 const LOW_ZOOM_ROAD_KINDS = [
   'motorway', 'trunk', 'primary', 'secondary',
@@ -44,6 +47,10 @@ function keepCanonicalRelief(tags, zoom) {
   if (tags.kind === 'contour') return zoom >= CONTOUR_FULL_DETAIL_ZOOM;
   if (tags.kind === 'summit') return zoom >= MINOR_SUMMIT_ZOOM || Boolean(tags.name);
   return false;
+}
+
+function keepCanonicalLabelPoint(tags, zoom) {
+  return zoom >= 13 || STILL_WATER_LABEL_KINDS.has(tags.kind);
 }
 
 export const TILE_LAYERS = [
@@ -213,7 +220,12 @@ export const CANONICAL_TILE_LAYERS = [
   {name: 'railways', minZoom: 12, fields: CANONICAL_TILE_PROPERTY_FIELDS.railways},
   {name: 'places', minZoom: 12, fields: CANONICAL_TILE_PROPERTY_FIELDS.places},
   {name: 'transport_stops', minZoom: 12, fields: CANONICAL_TILE_PROPERTY_FIELDS.transport_stops},
-  {name: 'label_points', minZoom: 13, fields: CANONICAL_TILE_PROPERTY_FIELDS.label_points},
+  {
+    name: 'label_points',
+    minZoom: STILL_WATER_LABEL_ZOOM,
+    fields: CANONICAL_TILE_PROPERTY_FIELDS.label_points,
+    keep: keepCanonicalLabelPoint
+  },
   {name: 'label_lines', minZoom: 13, fields: CANONICAL_TILE_PROPERTY_FIELDS.label_lines}
 ];
 
