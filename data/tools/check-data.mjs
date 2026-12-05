@@ -1419,6 +1419,17 @@ function validateSurfaceLabelPointSeed(root, provenance) {
       && metadata.derivationRule === seed.derivedFrom.rule,
     'Surface label-point seed has an unsupported format'
   );
+  const stageDocument = seed.derivedFrom.stageDocument;
+  const hasExpectedStageDocument = (
+    metadata.stageDocument?.file === 'surface.geojson'
+      && /^[a-f0-9]{64}$/.test(metadata.stageDocument.sha256 ?? '')
+      && stageDocument.file === metadata.stageDocument.file
+      && stageDocument.sha256 === metadata.stageDocument.sha256
+  );
+  requireValue(
+    hasExpectedStageDocument,
+    'Surface label-point seed stage document provenance mismatch'
+  );
   const ownerIds = new Set();
   for (const placement of seed.ownerPlacements) {
     requireValue(

@@ -45,8 +45,9 @@ in the per-file sections.
 - Geometry: physical land/water coverage within this file's declared extent
 - Geometry: physical land/water non-overlap
 - Internal waterbody/area relationships
-- A named still-water owner stores one movable `labelPoint`; river, stream and canal owners store their named LineString
-  parts and own linked area polygons through `riverEntityId`
+- A named still-water owner stores one movable `labelPoint` on the Polygon or MultiPolygon part that contains it; river,
+  stream and canal owners store their named LineString or MultiLineString parts and own linked area polygons through
+  `riverEntityId`
 - No administrative geometry dependency
 
 #### `green-areas.geojson`

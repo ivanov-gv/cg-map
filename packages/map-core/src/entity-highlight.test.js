@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {validateStyleMin} from '@maplibre/maplibre-gl-style-spec';
 import {mapStyle} from './map-style.js';
 import {stateColors, statePaints} from './overlay.js';
 import {installEntityHighlight} from './entity-highlight.js';
@@ -177,6 +178,24 @@ test('installEntityHighlight layers use Highlighted colours from overlay.js', ()
   assert.equal(placesMarker.paint['circle-opacity'], statePaints.highlighted.pointOpacity, 'places marker uses highlighted opacity');
   assert.equal(placesMarker.paint['circle-stroke-color'], statePaints.highlighted.pointStrokeColor, 'places marker uses highlighted stroke color');
   assert.equal(placesMarker.paint['circle-stroke-width'], statePaints.highlighted.pointStrokeWidth, 'places marker uses highlighted stroke width');
+});
+
+test('installEntityHighlight layers pass the MapLibre style specification', () => {
+  const map = createMockMap();
+  const existingLayerIds = new Set(map.layers.map(layer => layer.id));
+  installEntityHighlight(map);
+  const highlightLayers = map.layers.filter(layer => !existingLayerIds.has(layer.id));
+  const markerLayer = highlightLayers.find(layer => layer.id === 'entity-highlight-places-marker');
+  assert.equal(Object.hasOwn(markerLayer, 'source-layer'), false);
+  const errors = validateStyleMin({
+    version: 8,
+    sources: {
+      basemap: {type: 'vector', tiles: ['https://tiles.example.test/{z}/{x}/{y}.pbf']},
+      places: {type: 'geojson', data: {type: 'FeatureCollection', features: []}}
+    },
+    layers: highlightLayers
+  });
+  assert.deepEqual(errors, []);
 });
 
 test('installEntityHighlight layers are in entity-highlight drawing group below labels', () => {
