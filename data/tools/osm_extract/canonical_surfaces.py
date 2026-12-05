@@ -39,6 +39,9 @@ from .identity import feature_content_version
 SURFACE_PRECISION_DEGREES = 0.0000001
 SHADE_GRID_SIZE_DEGREES = 10 ** -COORDINATE_DECIMALS
 LABEL_LINE_OWNER_KINDS = frozenset((*GREEN_KINDS, 'protected-area'))
+LABEL_POINT_OWNER_KINDS = frozenset({
+    'lake', 'pond', 'reservoir', 'water', 'basin',
+})
 UNCONVERTED_SUNLIT = 'aspect is sunlit, not shaded'
 UNCONVERTED_OUTSIDE = 'shaded slope has no shared area with a reviewed green area'
 UNCONVERTED_UNUSED_AREA = 'no shaded slope portion inside this green area'
@@ -394,6 +397,62 @@ def attach_green_area_label_lines(owner_features, placements):
     report['namedOwnersWithoutSeed'] = _named_owners_without_seed(
         features, placements_by_id
     )
+    return features, report
+
+
+def attach_surface_label_points(surface_features, placements):
+    """Store reviewed label points on exact named still-water owners."""
+    if not isinstance(placements, list):
+        raise ValueError('Surface label-point placements must be a list')
+    features = [
+        {**feature, 'properties': dict(feature['properties'])}
+        for feature in surface_features
+    ]
+    owners_by_id = {}
+    for feature in features:
+        entity_id = feature['properties']['entityId']
+        owners_by_id.setdefault(entity_id, []).append(feature)
+    placements_by_id = {}
+    for placement in placements:
+        if not isinstance(placement, dict):
+            raise ValueError('Surface label-point placement must be an object')
+        entity_id = placement.get('entityId')
+        if not isinstance(entity_id, str) or not entity_id.strip():
+            raise ValueError('Surface label-point placement has no entityId')
+        placements_by_id.setdefault(entity_id, []).append(placement)
+
+    report = {
+        'attachedEntityIds': [],
+        'unmatchedSeedEntityIds': [],
+        'ambiguousSeedEntityIds': [],
+        'contractBlockedPlacements': [],
+    }
+    for entity_id, owner_placements in sorted(placements_by_id.items()):
+        owners = owners_by_id.get(entity_id, [])
+        if not owners:
+            report['unmatchedSeedEntityIds'].append(entity_id)
+            continue
+        if len(owner_placements) != 1 or len(owners) != 1:
+            report['ambiguousSeedEntityIds'].append(entity_id)
+            continue
+        owner = owners[0]
+        owner_kind = owner['properties'].get('kind')
+        if owner_kind not in LABEL_POINT_OWNER_KINDS:
+            report['contractBlockedPlacements'].append({
+                'entityId': entity_id,
+                'kind': owner_kind,
+                'reason': 'surface contract does not allow labelPoint for this kind',
+            })
+            continue
+        label_point = owner_placements[0].get('labelPoint')
+        if (
+            not isinstance(label_point, list)
+            or len(label_point) != 2
+            or not all(isinstance(value, (int, float)) for value in label_point)
+        ):
+            raise ValueError(f'{entity_id}: surface labelPoint must be a coordinate pair')
+        owner['properties']['labelPoint'] = label_point
+        report['attachedEntityIds'].append(entity_id)
     return features, report
 
 

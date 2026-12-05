@@ -489,6 +489,17 @@
         "file": "green-areas.geojson",
         "sha256": "0455ea9de1eb9986f4927b7d06f4b1b7f8454ddccc89fd7f71215b86d4f0bdcd"
       }
+    },
+    "surface_label_points": {
+      "file": "surface-label-points.json",
+      "bytes": 15891,
+      "sha256": "6fc50ad0a5e26053607f0393152203dbe07c87f0c415bba5cecdcd8cf953fb0b",
+      "placements": 135,
+      "derivationRule": "shapely.ops.polylabel on largest owner polygon part, rounded to six decimals",
+      "stageDocument": {
+        "file": "surface.geojson",
+        "sha256": "3968642188106bacd980b8887736cd73c420ecf9072cf2ad165de80f6332b3ed"
+      }
     }
   },
   "upstream_snapshot": "2026-11-20T21:21:21Z"
