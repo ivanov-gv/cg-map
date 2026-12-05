@@ -660,52 +660,73 @@ def _source_memberships(patterns):
     return _merge_memberships(memberships)
 
 
-def _feed_plan(patterns_by_route):
+def _group_feed_patterns(patterns_by_route):
+    line_facts = {}
+    direction_facts = {}
+    variant_facts = {}
+    for route_number, patterns in patterns_by_route.items():
+        line_source_keys = [record['sourceKey'] for record in patterns]
+        line_key = _allocation_key('line', line_source_keys)
+        line_facts[line_key] = {'route': route_number, 'patterns': patterns}
+        patterns_by_direction = {}
+        for record in patterns:
+            direction_key = (record['direction'], record['headsign'])
+            patterns_by_direction.setdefault(direction_key, []).append(record)
+        for direction_patterns in patterns_by_direction.values():
+            direction_source_keys = [
+                record['sourceKey'] for record in direction_patterns
+            ]
+            direction_key = _allocation_key(
+                'direction', direction_source_keys,
+            )
+            direction_facts[direction_key] = {
+                'lineKey': line_key,
+                'patterns': direction_patterns,
+            }
+            patterns_by_sequence = {}
+            for record in direction_patterns:
+                stop_sequence = tuple(record['stops'])
+                patterns_by_sequence.setdefault(stop_sequence, []).append(record)
+            for sequence_patterns in patterns_by_sequence.values():
+                variant_source_keys = [
+                    record['sourceKey'] for record in sequence_patterns
+                ]
+                variant_key = _allocation_key(
+                    'variant', variant_source_keys,
+                )
+                variant_facts[variant_key] = {
+                    'directionKey': direction_key,
+                    'patterns': sequence_patterns,
+                }
+    return line_facts, direction_facts, variant_facts
+
+
+def _feed_plan(grouped_patterns):
+    line_facts, direction_facts, variant_facts = grouped_patterns
     plans = {
         'lines': {},
         'directions': {},
         'variants': {},
         'timingProfiles': {},
     }
-    for patterns in patterns_by_route.values():
-        line_source_keys = [record['sourceKey'] for record in patterns]
-        line_key = _allocation_key('line', line_source_keys)
-        plans['lines'][line_key] = {
-            'sourceKeys': sorted(set(line_source_keys)),
-            'sourceEntityIds': sorted({
+    groups_by_type = (
+        ('lines', line_facts),
+        ('directions', direction_facts),
+        ('variants', variant_facts),
+    )
+    for record_type, grouped_facts in groups_by_type:
+        for key, group in grouped_facts.items():
+            patterns = group['patterns']
+            source_keys = [record['sourceKey'] for record in patterns]
+            source_entity_ids = {
                 record['sourceEntityId']
                 for record in patterns
                 if record['sourceEntityId'] is not None
-            }),
-        }
-        directions = {}
-        for record in patterns:
-            directions.setdefault((record['direction'], record['headsign']), []).append(record)
-        for direction_patterns in directions.values():
-            direction_source_keys = [record['sourceKey'] for record in direction_patterns]
-            direction_key = _allocation_key('direction', direction_source_keys)
-            plans['directions'][direction_key] = {
-                'sourceKeys': sorted(set(direction_source_keys)),
-                'sourceEntityIds': sorted({
-                    record['sourceEntityId']
-                    for record in direction_patterns
-                    if record['sourceEntityId'] is not None
-                }),
             }
-            variants = {}
-            for record in direction_patterns:
-                variants.setdefault(tuple(record['stops']), []).append(record)
-            for variant_patterns in variants.values():
-                variant_source_keys = [record['sourceKey'] for record in variant_patterns]
-                variant_key = _allocation_key('variant', variant_source_keys)
-                plans['variants'][variant_key] = {
-                    'sourceKeys': sorted(set(variant_source_keys)),
-                    'sourceEntityIds': sorted({
-                        record['sourceEntityId']
-                        for record in variant_patterns
-                        if record['sourceEntityId'] is not None
-                    }),
-                }
+            plans[record_type][key] = {
+                'sourceKeys': sorted(set(source_keys)),
+                'sourceEntityIds': sorted(source_entity_ids),
+            }
     return plans
 
 
@@ -747,7 +768,8 @@ def _route_master_identity(route, osm_source):
 
 
 def _planned_allocations(sources, osm_source):
-    feed_plans = _feed_plan(_feed_patterns(sources['transitNetwork']))
+    feed_groups = _group_feed_patterns(_feed_patterns(sources['transitNetwork']))
+    feed_plans = _feed_plan(feed_groups)
     unresolved = []
     for route in _osm_route_groups(sources['transitRoutes']):
         relation_ids = [direction['entityId'] for direction in route['directions']]
@@ -778,14 +800,14 @@ def _planned_allocations(sources, osm_source):
         ]
         for name, records in feed_plans.items()
     }
-    return plans, unresolved
+    return plans, unresolved, feed_groups
 
 
 def plan_remaining_identity_allocations(sources, osm_source=None):
     """List local identity allocations needed for source-less logical records."""
     _validate_sources(sources)
     osm_source = _validate_osm_source(osm_source)
-    plans, unresolved = _planned_allocations(sources, osm_source)
+    plans, unresolved, _ = _planned_allocations(sources, osm_source)
     if unresolved:
         raise ValueError(f'cannot plan unresolved OSM routes: {unresolved}')
     return plans
@@ -999,40 +1021,6 @@ def _local_identity(entity_id, memberships, record):
     }
 
 
-def _feed_record_facts(patterns_by_route):
-    line_facts = {}
-    direction_facts = {}
-    variant_facts = {}
-    for route_number, patterns in patterns_by_route.items():
-        line_key = _allocation_key('line', [record['sourceKey'] for record in patterns])
-        line_facts[line_key] = {'route': route_number, 'patterns': patterns}
-        by_direction = {}
-        for record in patterns:
-            by_direction.setdefault((record['direction'], record['headsign']), []).append(record)
-        for direction_patterns in by_direction.values():
-            direction_key = _allocation_key(
-                'direction',
-                [record['sourceKey'] for record in direction_patterns],
-            )
-            direction_facts[direction_key] = {
-                'lineKey': line_key,
-                'patterns': direction_patterns,
-            }
-            by_sequence = {}
-            for record in direction_patterns:
-                by_sequence.setdefault(tuple(record['stops']), []).append(record)
-            for sequence_patterns in by_sequence.values():
-                variant_key = _allocation_key(
-                    'variant',
-                    [record['sourceKey'] for record in sequence_patterns],
-                )
-                variant_facts[variant_key] = {
-                    'directionKey': direction_key,
-                    'patterns': sequence_patterns,
-                }
-    return line_facts, direction_facts, variant_facts
-
-
 def _build_feed_lines(line_facts, allocations):
     lines = []
     line_ids = {}
@@ -1125,9 +1113,8 @@ def _build_feed_variants(variant_facts, direction_ids, allocations, feed_documen
     return variants, profiles
 
 
-def _build_feed_records(feed_document, allocations):
-    patterns_by_route = _feed_patterns(feed_document)
-    line_facts, direction_facts, variant_facts = _feed_record_facts(patterns_by_route)
+def _build_feed_records(feed_document, allocations, grouped_patterns):
+    line_facts, direction_facts, variant_facts = grouped_patterns
     lines, line_ids = _build_feed_lines(line_facts, allocations)
     directions, direction_ids = _build_feed_directions(
         direction_facts,
@@ -1435,7 +1422,7 @@ def _normalize_transit(
     report,
     prior_transit_document=None,
 ):
-    plans, plan_errors = _planned_allocations(sources, osm_source)
+    plans, plan_errors, feed_groups = _planned_allocations(sources, osm_source)
     prior_allocations = _prior_transit_allocations(prior_transit_document)
     allocation_conflicts = []
     if plan_errors:
@@ -1471,7 +1458,11 @@ def _normalize_transit(
         report['unresolved']['identityAllocations'].extend(missing_allocations)
         return None
 
-    feed_records = _build_feed_records(sources['transitNetwork'], checked_allocations)
+    feed_records = _build_feed_records(
+        sources['transitNetwork'],
+        checked_allocations,
+        feed_groups,
+    )
     osm_records = _build_osm_records(
         sources['transitRoutes'],
         osm_source,
