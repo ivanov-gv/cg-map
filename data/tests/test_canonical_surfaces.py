@@ -14,6 +14,7 @@ import unittest
 from shapely.geometry import shape
 from shapely.ops import unary_union
 
+from data.tools.osm_extract import canonical_surfaces
 from data.tools.osm_extract.canonical_surfaces import (
     acquire_administrative,
     acquire_physical_surface as acquire_reviewed_physical_surface,
@@ -865,6 +866,198 @@ class CanonicalSurfacesTest(unittest.TestCase):
     def test_acquire_green_areas_empty_inputs_return_no_fabricated_features(self):
         """Empty green source collections do not create placeholder geometry."""
         self.assertEqual(acquire_green_areas([], [], [], EXTENT), [])
+
+    def test_green_area_label_line_seed_is_stored_on_its_owner(self):
+        """A reviewed label line follows the canonical owner's identity."""
+        owner_features = acquire_green_areas(
+            GREEN_AREA_SOURCES, [], [], EXTENT
+        )
+        label_line = [[19.21, 42.42], [19.23, 42.42]]
+
+        features, report = canonical_surfaces.attach_green_area_label_lines(
+            owner_features,
+            [{'entityId': 'way/5001', 'labelLine': label_line}],
+        )
+
+        park = next(
+            feature for feature in features
+            if feature['properties']['entityId'] == 'way/5001'
+        )
+        self.assertEqual(park['properties']['labelLine'], label_line)
+        self.assertEqual(report['attachedEntityIds'], ['way/5001'])
+
+    def test_green_area_label_line_seed_reports_unmatched_owners(self):
+        """A seed without a canonical owner is reported, not reassigned."""
+        features, report = canonical_surfaces.attach_green_area_label_lines(
+            acquire_green_areas(GREEN_AREA_SOURCES, [], [], EXTENT),
+            [{
+                'entityId': 'way/9999',
+                'labelLine': [[19.2, 42.4], [19.3, 42.4]],
+            }],
+        )
+
+        self.assertNotIn('labelLine', features[0]['properties'])
+        self.assertEqual(report['unmatchedSeedEntityIds'], ['way/9999'])
+
+    def test_ambiguous_green_area_label_lines_are_not_attached(self):
+        """Multiple placements for an owner are reported, not guessed between."""
+        owner_features = acquire_green_areas(
+            GREEN_AREA_SOURCES, [], [], EXTENT
+        )
+        duplicate_placements = [
+            {
+                'entityId': 'way/5001',
+                'labelLine': [[19.2, 42.4], [19.3, 42.4]],
+            },
+            {
+                'entityId': 'way/5001',
+                'labelLine': [[19.2, 42.41], [19.3, 42.41]],
+            },
+        ]
+
+        features, report = canonical_surfaces.attach_green_area_label_lines(
+            owner_features, duplicate_placements
+        )
+
+        park = next(
+            feature for feature in features
+            if feature['properties']['entityId'] == 'way/5001'
+        )
+        self.assertNotIn('labelLine', park['properties'])
+        self.assertEqual(report['ambiguousSeedEntityIds'], ['way/5001'])
+
+    def test_protected_area_label_line_is_attached(self):
+        """Protected-area labels attach now that the contract allows them."""
+        protected_owners = acquire_green_areas(
+            [], PROTECTED_AREA_SOURCES[:1], [], EXTENT
+        )
+        owner_id = protected_owners[0]['properties']['entityId']
+
+        features, report = canonical_surfaces.attach_green_area_label_lines(
+            protected_owners,
+            [{
+                'entityId': owner_id,
+                'labelLine': [[19.2, 42.4], [19.3, 42.4]],
+            }],
+        )
+
+        self.assertEqual(
+            features[0]['properties']['labelLine'],
+            [[19.2, 42.4], [19.3, 42.4]],
+        )
+        self.assertEqual(report['attachedEntityIds'], [owner_id])
+        self.assertEqual(report['contractBlockedPlacements'], [])
+
+    def test_shaded_slope_pieces_create_one_clipped_shade_per_green_area(self):
+        """Multiple shaded slope pieces merge into one contained owner shade."""
+        owner_features = acquire_green_areas(
+            GREEN_AREA_SOURCES[:1], [], [], EXTENT
+        )
+        slope_features = [
+            {
+                'type': 'Feature',
+                'geometry': {
+                    'type': 'Polygon',
+                    'coordinates': [[
+                        [19.20, 42.40], [19.22, 42.40], [19.22, 42.42],
+                        [19.20, 42.42], [19.20, 42.40],
+                    ]],
+                },
+                'properties': {
+                    'entityId': 'derived:slope-one',
+                    'entityVersion': 'sha256:' + '1' * 64,
+                    'kind': 'slope',
+                    'aspect': 'shaded',
+                },
+            },
+            {
+                'type': 'Feature',
+                'geometry': {
+                    'type': 'Polygon',
+                    'coordinates': [[
+                        [19.22, 42.40], [19.24, 42.40], [19.24, 42.42],
+                        [19.22, 42.42], [19.22, 42.40],
+                    ]],
+                },
+                'properties': {
+                    'entityId': 'derived:slope-two',
+                    'entityVersion': 'sha256:' + '2' * 64,
+                    'kind': 'slope',
+                    'aspect': 'shaded',
+                },
+            },
+        ]
+
+        shades, report = canonical_surfaces.derive_green_area_shades(
+            owner_features, slope_features
+        )
+
+        self.assertEqual(len(shades), 1)
+        shade = shades[0]
+        self.assertEqual(shade['properties']['entityId'], 'derived:shade-way-5001')
+        self.assertEqual(shade['properties']['greenAreaEntityId'], 'way/5001')
+        shade_geometry = shape(shade['geometry'])
+        owner_geometry = shape(owner_features[0]['geometry'])
+        self.assertTrue(owner_geometry.covers(shade_geometry))
+        self.assertGreater(
+            shade_geometry.boundary.intersection(owner_geometry.boundary).length,
+            0,
+        )
+        source_entity_ids = [
+            membership['sourceEntityId']
+            for membership in shade['properties']['sourceMemberships']
+        ]
+        self.assertEqual(
+            source_entity_ids, ['derived:slope-one', 'derived:slope-two']
+        )
+        self.assertEqual(report['outputs']['shades'], 1)
+        shade_id = shade['properties']['entityId']
+        self.assertEqual(
+            report['sourceSlopesByShade'][shade_id],
+            [
+                {
+                    'entityId': 'derived:slope-one',
+                    'entityVersion': 'sha256:' + '1' * 64,
+                },
+                {
+                    'entityId': 'derived:slope-two',
+                    'entityVersion': 'sha256:' + '2' * 64,
+                },
+            ],
+        )
+        self.assertGreater(
+            report['geometryPrecision']['byShade'][shade_id][
+                'greenOutlineBoundaryShare'
+            ],
+            0,
+        )
+
+    def test_sunlit_slopes_do_not_create_shades(self):
+        """Only slope features explicitly marked shaded contribute."""
+        owner_features = acquire_green_areas(
+            GREEN_AREA_SOURCES[:1], [], [], EXTENT
+        )
+        sunlit_slope = {
+            'type': 'Feature',
+            'geometry': GREEN_AREA_SOURCES[0]['geometry'],
+            'properties': {
+                'entityId': 'derived:slope-sunlit',
+                'entityVersion': 'sha256:' + '3' * 64,
+                'kind': 'slope',
+                'aspect': 'sunlit',
+            },
+        }
+
+        shades, report = canonical_surfaces.derive_green_area_shades(
+            owner_features, [sunlit_slope]
+        )
+
+        self.assertEqual(shades, [])
+        self.assertEqual(report['inputs']['shadedSlopes'], 0)
+        self.assertEqual(report['nonShadedSlopes'], 1)
+        self.assertEqual(
+            report['unconvertedByReason']['aspect is sunlit, not shaded'], 1
+        )
 
     def test_all_three_independent_no_cross_contamination(self):
         """The independent groups keep their caller-provided identities."""

@@ -470,6 +470,11 @@ content hash after local edit); original upstream versions live only in `sourceM
 canonical stops and normalized transit records. The shared [fixture](fixtures/entity-lineage-cases.json) covers accepted
 and rejected lineage shapes and example collections.
 
+## Unreleased changelog (0.4.0)
+
+- `green-areas.schema.json` and v6 `editor-layers.json` permit a stored `labelLine` on `protected-area` owners as well
+  as green kinds; the existing two-or-more-position shape and coordinate bounds remain enforced.
+
 ## Pending version 6: source lineage, fact patches and normalized transit
 
 Version 6 is the next `@ivanov-gv/map-contracts` release for `0.4.0`, declared but not emitted here. The producer keeps
@@ -502,9 +507,10 @@ model without reinterpreting released versions:
   `river`, `stream`, `canal`, `ditch`, `drain`, land and sea may not. Contact/business facts and `iconPoint` remain
   lake-only; the runtime owner catalog enforces the contact/business facts on both common and part records. Icons are
   optional and never fabricated. `green-areas.geojson` owns parks, other green/protected areas, destination flags,
-  position-array `labelLine`s, explicit shades and genuine area POI facts. The area owner keeps its direct role and
-  contact/business properties; an icon position is optional and is never fabricated. A shade is a `MultiPolygon` with a
-  required `greenAreaEntityId` to one area in that file; it is not part of surface geometry and cannot own POI roles.
+  position-array `labelLine`s on green and protected-area owners, explicit shades and genuine area POI facts. The area
+  owner keeps its direct role and contact/business properties; an icon position is optional and is never fabricated. A
+  shade is a `MultiPolygon` with a required `greenAreaEntityId` to one area in that file; it is not part of surface
+  geometry and cannot own POI roles.
 - **Layer records**: `settlements.geojson` owns settlement points and areas. A `settlement` record may use a sourced
   `Point` or polygon as its one geometry and owns its name/place plus any known population/source facts; unknown values
   stay absent rather than becoming placeholders. A separate `settlement-area` polygon links to a settlement point only

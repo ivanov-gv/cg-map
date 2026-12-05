@@ -540,6 +540,59 @@ class CanonicalImportTest(unittest.TestCase):
         self.assertEqual(park['kind'], 'park')
         self.assertNotIn('leisure', park)
 
+    def test_green_owner_keeps_seeded_label_and_derived_shade(self):
+        """Canonicalization preserves owner label lines and slope-linked shades."""
+        report = {}
+        label_line = [[0.25, 1.3], [0.75, 1.3]]
+        slope = {
+            'type': 'Feature',
+            'geometry': {
+                'type': 'Polygon',
+                'coordinates': [[
+                    [0.4, 1.3], [0.9, 1.3], [0.9, 1.7],
+                    [0.4, 1.7], [0.4, 1.3],
+                ]],
+            },
+            'properties': {
+                'entityId': 'derived:slope-shaded',
+                'entityVersion': 'sha256:' + 'a' * 64,
+                'kind': 'slope',
+                'aspect': 'shaded',
+            },
+        }
+
+        candidates = build_canonical_candidates(
+            SOURCES,
+            EXTENT,
+            label_line_seeds=[{
+                'entityId': 'way/300',
+                'labelLine': label_line,
+            }],
+            slope_features=[slope],
+            report=report,
+        )
+
+        green_features = candidates['green-areas']['features']
+        park = next(
+            feature for feature in green_features
+            if feature['properties']['entityId'] == 'way/300'
+        )
+        shade = next(
+            feature for feature in green_features
+            if feature['properties']['kind'] == 'shade'
+        )
+        self.assertEqual(park['properties']['labelLine'], label_line)
+        self.assertEqual(shade['properties']['greenAreaEntityId'], 'way/300')
+        self.assertEqual(
+            shade['properties']['sourceMemberships'],
+            [{
+                'sourceEntityId': 'derived:slope-shaded',
+                'sourceEntityVersion': 'sha256:' + 'a' * 64,
+            }],
+        )
+        self.assertEqual(report['greenAreaLabelLines']['attachedEntityIds'], ['way/300'])
+        self.assertEqual(report['greenAreaShades']['outputs']['shades'], 1)
+
     def test_cross_group_identity_ambiguity_fails_before_staging(self):
         """One OSM object cannot appear twice as incompatible canonical roles."""
         ambiguous_sources = json.loads(json.dumps(SOURCES))

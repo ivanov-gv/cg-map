@@ -14,20 +14,35 @@ source water features retain their identities and unmapped tags.
 """
 
 import json
+from collections import Counter
 
 from shapely import set_precision
 from shapely.geometry import LineString
 from shapely.geometry import MultiLineString
 from shapely.geometry import MultiPolygon
+from shapely.geometry import Point
+from shapely.geometry import Polygon
 from shapely.geometry import box
 from shapely.geometry import mapping
 from shapely.geometry import shape
 from shapely.geometry.polygon import orient
 from shapely.ops import polygonize, unary_union
+from shapely.prepared import prep
 from shapely.strtree import STRtree
+
+from ..geo_area import SQUARE_DEGREES_TO_SQUARE_METRES
+from ..relief.terrain import COORDINATE_DECIMALS, rounded_coordinates
+from ..relief.derivations import GREEN_KINDS, entity_slug
+from .identity import feature_content_version
 
 # PBF locations use seven decimal places; noding on that grid gives shared edges.
 SURFACE_PRECISION_DEGREES = 0.0000001
+SHADE_GRID_SIZE_DEGREES = 10 ** -COORDINATE_DECIMALS
+LABEL_LINE_OWNER_KINDS = frozenset((*GREEN_KINDS, 'protected-area'))
+UNCONVERTED_SUNLIT = 'aspect is sunlit, not shaded'
+UNCONVERTED_OUTSIDE = 'shaded slope has no shared area with a reviewed green area'
+UNCONVERTED_UNUSED_AREA = 'no shaded slope portion inside this green area'
+UNCONVERTED_NOT_SLOPE = 'feature is not a slope'
 
 
 def acquire_administrative(
@@ -347,7 +362,8 @@ def acquire_green_areas(
     """Return independent green, protected-area, and explicit shade features.
 
     Inputs are clipped only to coverage. Green geometry is not modified from
-    water or administrative boundaries, and shades are never derived.
+    water or administrative boundaries; slope-derived shades are assembled
+    separately by the canonical importer.
     """
     extent = _validated_extent(coverage_extent)
     green_area_sources = _source_list(green_area_sources, 'green area')
@@ -366,6 +382,116 @@ def acquire_green_areas(
     shade_features = _shade_features(shade_sources, extent, owner_ids)
     features = [*owner_features, *shade_features]
     return _sorted_features(features)
+
+
+def attach_green_area_label_lines(owner_features, placements):
+    """Store reviewed label lines on matching green owners and report refusals."""
+    if not isinstance(placements, list):
+        raise ValueError('Green-area label-line placements must be a list')
+    features, owners_by_id = _index_label_owners(owner_features)
+    placements_by_id = _index_label_placements(placements)
+    report = _attach_label_placements(owners_by_id, placements_by_id)
+    report['namedOwnersWithoutSeed'] = _named_owners_without_seed(
+        features, placements_by_id
+    )
+    return features, report
+
+
+def _index_label_owners(owner_features):
+    """Copy owner properties and index owners by exact canonical identity."""
+    features = []
+    owners_by_id = {}
+    for owner in owner_features:
+        feature = {**owner, 'properties': dict(owner['properties'])}
+        features.append(feature)
+        entity_id = feature['properties']['entityId']
+        owners_by_id.setdefault(entity_id, []).append(feature)
+    return features, owners_by_id
+
+
+def _index_label_placements(placements):
+    """Group reviewed line seeds by owner ID without resolving duplicates."""
+    placements_by_id = {}
+    for placement in placements:
+        if not isinstance(placement, dict):
+            raise ValueError('Green-area label-line placement must be an object')
+        entity_id = placement.get('entityId')
+        if not isinstance(entity_id, str) or not entity_id.strip():
+            raise ValueError('Green-area label-line placement has no entityId')
+        placements_by_id.setdefault(entity_id, []).append(placement)
+    return placements_by_id
+
+
+def _attach_label_placements(owners_by_id, placements_by_id):
+    """Attach unique supported placements and report unresolved identities."""
+    report = {
+        'attachedEntityIds': [],
+        'unmatchedSeedEntityIds': [],
+        'ambiguousSeedEntityIds': [],
+        'contractBlockedPlacements': [],
+    }
+    for entity_id, owner_placements in sorted(placements_by_id.items()):
+        owners = owners_by_id.get(entity_id, [])
+        if len(owner_placements) != 1 or len(owners) > 1:
+            report['ambiguousSeedEntityIds'].append(entity_id)
+            continue
+        if not owners:
+            report['unmatchedSeedEntityIds'].append(entity_id)
+            continue
+        owner = owners[0]
+        owner_kind = owner['properties'].get('kind')
+        if owner_kind not in LABEL_LINE_OWNER_KINDS:
+            report['contractBlockedPlacements'].append({
+                'entityId': entity_id,
+                'kind': owner_kind,
+                'reason': 'green-area contract does not allow labelLine for this kind',
+            })
+            continue
+        label_line = owner_placements[0].get('labelLine')
+        _validated_geometry(
+            {'type': 'LineString', 'coordinates': label_line},
+            f'{entity_id} labelLine',
+            {'LineString'},
+        )
+        owner['properties']['labelLine'] = label_line
+        report['attachedEntityIds'].append(entity_id)
+    return report
+
+
+def _named_owners_without_seed(features, placements_by_id):
+    """List named label owners that have no placement record at all."""
+    return sorted({
+        feature['properties']['entityId']
+        for feature in features
+        if (
+            feature['properties'].get('kind') in LABEL_LINE_OWNER_KINDS
+            and isinstance(feature['properties'].get('name'), str)
+            and feature['properties']['name'].strip()
+            and feature['properties']['entityId'] not in placements_by_id
+        )
+    })
+
+
+def derive_green_area_shades(owner_features, slope_features):
+    """Clip shaded slope pieces to green owners and merge one shade per owner."""
+    if not isinstance(slope_features, list):
+        raise ValueError('Reviewed slope features must be a list')
+    green_areas = _green_shade_areas(owner_features)
+    groups_by_owner, slope_counts, unconverted = (
+        _collect_green_slope_contributions(green_areas, slope_features)
+    )
+    shade_features, shade_output = _build_green_area_shades(
+        green_areas, groups_by_owner
+    )
+    report = _green_area_shade_report(
+        green_areas,
+        slope_features,
+        slope_counts,
+        shade_features,
+        shade_output,
+        unconverted,
+    )
+    return shade_features, report
 
 
 def _green_area_features(sources, extent):
@@ -408,6 +534,432 @@ def _protected_area_features(sources, extent):
             )
         )
     return features
+
+
+def _green_shade_areas(owner_features):
+    """Prepare supported green owners for shaded-slope clipping."""
+    areas = []
+    seen_owner_ids = set()
+    for feature in owner_features:
+        properties = feature['properties']
+        kind = properties.get('kind')
+        if kind not in GREEN_KINDS:
+            continue
+        entity_id = properties.get('entityId')
+        if not isinstance(entity_id, str) or not entity_id.strip():
+            raise ValueError('Green-area shade owner has no entityId')
+        if entity_id in seen_owner_ids:
+            raise ValueError(f'{entity_id}: duplicate green-area shade owner')
+        seen_owner_ids.add(entity_id)
+        geometry = _validated_geometry(
+            feature.get('geometry'), entity_id, {'Polygon', 'MultiPolygon'}
+        )
+        areas.append({
+            'entityId': entity_id,
+            'kind': kind,
+            'geometry': geometry,
+            'prepared': prep(geometry),
+        })
+    return sorted(areas, key=lambda area: area['entityId'])
+
+
+def _add_slope_to_owners(
+    slope_geometry,
+    source_id,
+    source_version,
+    green_areas,
+    groups_by_owner,
+):
+    """Collect each positive-area slope intersection and its source version."""
+    has_contribution = False
+    for area in green_areas:
+        if not area['prepared'].intersects(slope_geometry):
+            continue
+        clipped = _polygonal_geometry(
+            slope_geometry.intersection(area['geometry'])
+        )
+        if clipped is None:
+            continue
+        group = groups_by_owner[area['entityId']]
+        group['pieces'].append(clipped)
+        previous_version = group['sourceVersions'].get(source_id)
+        if previous_version is not None and previous_version != source_version:
+            raise ValueError(f'{source_id}: conflicting shaded-slope versions')
+        group['sourceVersions'][source_id] = source_version
+        has_contribution = True
+    return has_contribution
+
+
+def _collect_green_slope_contributions(green_areas, slope_features):
+    """Clip shaded slopes into owner groups and report every non-contribution."""
+    groups_by_owner = {
+        area['entityId']: {'pieces': [], 'sourceVersions': {}}
+        for area in green_areas
+    }
+    slope_counts = {
+        'shaded': 0,
+        'nonShaded': 0,
+        'nonSlope': 0,
+        'byAspect': Counter(),
+    }
+    unconverted = []
+    seen_slope_ids = set()
+
+    for slope in slope_features:
+        properties = _slope_properties(slope)
+        source_id = properties['entityId']
+        kind = properties.get('kind')
+        aspect = properties.get('aspect')
+        slope_counts['byAspect'][aspect] += 1
+        if kind != 'slope':
+            slope_counts['nonSlope'] += 1
+            unconverted.append(_unconverted_record(
+                source_id, kind, UNCONVERTED_NOT_SLOPE
+            ))
+            continue
+        if aspect != 'shaded':
+            slope_counts['nonShaded'] += 1
+            unconverted.append(_unconverted_record(
+                source_id, kind, UNCONVERTED_SUNLIT
+            ))
+            continue
+
+        source_version = properties.get('entityVersion')
+        if not _is_valid_surface_version(source_version):
+            raise ValueError(f'{source_id}: shaded slope has invalid version')
+        if source_id in seen_slope_ids:
+            raise ValueError(f'{source_id}: duplicate shaded slope identity')
+        seen_slope_ids.add(source_id)
+        slope_counts['shaded'] += 1
+        slope_geometry = _validated_geometry(
+            slope.get('geometry'), source_id, {'Polygon', 'MultiPolygon'}
+        )
+        has_contribution = _add_slope_to_owners(
+            slope_geometry,
+            source_id,
+            source_version,
+            green_areas,
+            groups_by_owner,
+        )
+        if not has_contribution:
+            unconverted.append(_unconverted_record(
+                source_id, kind, UNCONVERTED_OUTSIDE
+            ))
+    return groups_by_owner, slope_counts, unconverted
+
+
+def _slope_properties(slope):
+    """Require source identity properties needed for slope counts and lineage."""
+    if not isinstance(slope, dict):
+        raise ValueError('Reviewed slope feature must be an object')
+    properties = slope.get('properties')
+    if not isinstance(properties, dict):
+        raise ValueError('Reviewed slope feature has no properties')
+    entity_id = properties.get('entityId')
+    if not isinstance(entity_id, str) or not entity_id.strip():
+        raise ValueError('Reviewed slope feature has no entityId')
+    return properties
+
+
+def _unconverted_record(entity_id, kind, reason):
+    """Build a stable report record for an input not used by a shade."""
+    return {
+        'entityId': entity_id,
+        'kind': kind if isinstance(kind, str) else '',
+        'reason': reason,
+    }
+
+
+def _build_green_area_shades(green_areas, groups_by_owner):
+    """Build one derived shade and lineage report for every contributing owner."""
+    shade_features = []
+    source_slopes_by_shade = {}
+    geometry_measurements = {}
+    shades_by_kind = Counter()
+    green_areas_without_shades = []
+    seen_shade_ids = {}
+    unconverted = []
+
+    for area in green_areas:
+        group = groups_by_owner[area['entityId']]
+        if not group['pieces']:
+            green_areas_without_shades.append(area['entityId'])
+            unconverted.append(_unconverted_record(
+                area['entityId'], area['kind'], UNCONVERTED_UNUSED_AREA
+            ))
+            continue
+        entity_id = f"derived:shade-{entity_slug(area['entityId'])}"
+        _ensure_unique_shade_id(entity_id, area['entityId'], seen_shade_ids)
+        geometry, measurements = _published_shade_geometry(group['pieces'], area)
+        source_slopes = _source_slopes(group['sourceVersions'])
+        memberships = _slope_source_memberships(source_slopes)
+        shade_feature = _shade_feature(
+            entity_id, area['entityId'], geometry, memberships
+        )
+        shade_features.append(shade_feature)
+        source_slopes_by_shade[entity_id] = source_slopes
+        geometry_measurements[entity_id] = measurements
+        shades_by_kind[area['kind']] += 1
+
+    shade_features.sort(key=lambda feature: feature['properties']['entityId'])
+    return shade_features, {
+        'sourceSlopesByShade': source_slopes_by_shade,
+        'geometryMeasurements': geometry_measurements,
+        'shadesByKind': shades_by_kind,
+        'greenAreasWithoutShade': green_areas_without_shades,
+        'unconverted': unconverted,
+    }
+
+
+def _ensure_unique_shade_id(entity_id, owner_id, seen_shade_ids):
+    """Reject owner slug collisions instead of producing duplicate shade IDs."""
+    previous_owner_id = seen_shade_ids.get(entity_id)
+    if previous_owner_id is not None:
+        raise ValueError(
+            f'{entity_id}: derived shade identity collides for '
+            f'{previous_owner_id} and {owner_id}'
+        )
+    seen_shade_ids[entity_id] = owner_id
+
+
+def _source_slopes(source_versions):
+    """Return sorted slope identities in the report's established field names."""
+    return [
+        {'entityId': source_id, 'entityVersion': source_version}
+        for source_id, source_version in sorted(source_versions.items())
+    ]
+
+
+def _slope_source_memberships(source_slopes):
+    """Translate report identities to the canonical source-membership contract."""
+    return [
+        {
+            'sourceEntityId': slope['entityId'],
+            'sourceEntityVersion': slope['entityVersion'],
+        }
+        for slope in source_slopes
+    ]
+
+
+def _green_area_shade_report(
+    green_areas,
+    slope_features,
+    slope_counts,
+    shade_features,
+    shade_output,
+    unconverted,
+):
+    """Summarize input slopes, derived shades, lineage and geometry precision."""
+    unconverted.extend(shade_output['unconverted'])
+    unconverted.sort(
+        key=lambda item: (item['kind'], item['entityId'], item['reason'])
+    )
+    unconverted_counts = Counter({
+        UNCONVERTED_SUNLIT: 0,
+        UNCONVERTED_OUTSIDE: 0,
+        UNCONVERTED_UNUSED_AREA: 0,
+        UNCONVERTED_NOT_SLOPE: 0,
+    })
+    unconverted_counts.update(item['reason'] for item in unconverted)
+    green_counts = Counter(area['kind'] for area in green_areas)
+    return {
+        'inputs': {
+            'greenAreas': len(green_areas),
+            'greenAreasByKind': dict(sorted(green_counts.items())),
+            'greenKinds': sorted(GREEN_KINDS),
+            'slopes': len(slope_features),
+            'slopesByAspect': dict(sorted(
+                slope_counts['byAspect'].items(),
+                key=lambda item: str(item[0]),
+            )),
+            'shadedSlopes': slope_counts['shaded'],
+        },
+        'outputs': {
+            'shades': len(shade_features),
+            'shadesByKind': dict(sorted(shade_output['shadesByKind'].items())),
+            'geometry': 'one six-decimal MultiPolygon shade per green area with shaded slope area',
+            'coordinateDecimals': COORDINATE_DECIMALS,
+            'containment': 'published shade must be covered by its green area',
+        },
+        'greenAreaOwnersWithoutShade': len(
+            shade_output['greenAreasWithoutShade']
+        ),
+        'greenAreasWithoutShade': shade_output['greenAreasWithoutShade'],
+        'nonShadedSlopes': slope_counts['nonShaded'],
+        'nonSlopeFeatures': slope_counts['nonSlope'],
+        'sourceSlopesByShade': {
+            entity_id: shade_output['sourceSlopesByShade'][entity_id]
+            for entity_id in sorted(shade_output['sourceSlopesByShade'])
+        },
+        'geometryPrecision': _shade_geometry_precision_report(
+            shade_output['geometryMeasurements']
+        ),
+        'unconverted': unconverted,
+        'unconvertedByReason': dict(sorted(unconverted_counts.items())),
+    }
+
+
+def _shade_geometry_precision_report(geometry_measurements):
+    """Summarize published shade rounding against exact clipped intersections."""
+    by_shade = {
+        entity_id: {
+            'areaDifferenceSquareMetres': round(
+                measurements['areaDifferenceSquareMetres'], 6
+            ),
+            'greenOutlineBoundaryShare': round(
+                measurements['sharedBoundaryLength']
+                / measurements['boundaryLength'],
+                12,
+            ),
+        }
+        for entity_id, measurements in sorted(geometry_measurements.items())
+    }
+    total_shared = sum(
+        measurements['sharedBoundaryLength']
+        for measurements in geometry_measurements.values()
+    )
+    total_boundary = sum(
+        measurements['boundaryLength']
+        for measurements in geometry_measurements.values()
+    )
+    shared_boundary_share = total_shared / total_boundary if total_boundary else 0
+    return {
+        'reference': 'exact clipped union and reviewed green area outline',
+        'byShade': by_shade,
+        'total': {
+            'areaDifferenceSquareMetres': round(sum(
+                measurements['areaDifferenceSquareMetres']
+                for measurements in geometry_measurements.values()
+            ), 6),
+            'greenOutlineBoundaryShare': round(shared_boundary_share, 12),
+        },
+    }
+
+
+def _is_valid_surface_version(version):
+    """Recognize OSM revisions and content hashes used by reviewed slopes."""
+    if isinstance(version, int) and not isinstance(version, bool):
+        return version > 0
+    return (
+        isinstance(version, str)
+        and len(version) == 71
+        and version.startswith('sha256:')
+        and all(character in '0123456789abcdef' for character in version[7:])
+    )
+
+
+def _shade_feature(entity_id, owner_id, geometry, memberships):
+    """Build one derived shade with slope lineage and an explicit owner link."""
+    feature = {
+        'type': 'Feature',
+        'geometry': geometry,
+        'properties': {
+            'kind': 'shade',
+            'entityId': entity_id,
+            'sourceMemberships': memberships,
+            'greenAreaEntityId': owner_id,
+        },
+    }
+    feature['properties']['entityVersion'] = feature_content_version(feature)
+    return feature
+
+
+def _published_shade_geometry(pieces, area):
+    """Round clipped shade pieces to six decimals without losing containment."""
+    exact_union = unary_union(pieces)
+    rounded_union = set_precision(
+        exact_union, SHADE_GRID_SIZE_DEGREES, mode='valid_output'
+    )
+    contained_union = _snap_escaping_vertices(rounded_union, area)
+    polygon_parts = _polygon_components(contained_union)
+    if not polygon_parts:
+        raise ValueError(
+            f"{area['entityId']}: shade collapses at "
+            f'{COORDINATE_DECIMALS} decimals'
+        )
+    multipolygon = _oriented_polygonal(MultiPolygon(polygon_parts))
+    geometry = rounded_coordinates(mapping(multipolygon))
+    published_geometry = shape(geometry)
+    if not area['geometry'].covers(published_geometry):
+        raise ValueError(
+            f"derived:shade-{entity_slug(area['entityId'])}: shade is not "
+            f"inside {area['entityId']}"
+        )
+    boundary = published_geometry.boundary
+    shared_boundary_length = boundary.intersection(
+        area['geometry'].boundary
+    ).length
+    return geometry, {
+        'areaDifferenceSquareMetres': (
+            published_geometry.symmetric_difference(exact_union).area
+            * SQUARE_DEGREES_TO_SQUARE_METRES
+        ),
+        'sharedBoundaryLength': shared_boundary_length,
+        'boundaryLength': boundary.length,
+    }
+
+
+def _snap_escaping_vertices(geometry, area):
+    """Snap rounded boundary vertices back onto the covered owner grid."""
+    polygons = _polygon_components(geometry)
+    snapped_polygons = []
+    for polygon in polygons:
+        exterior = _snap_ring_to_owner(polygon.exterior, area)
+        interiors = [
+            _snap_ring_to_owner(interior, area)
+            for interior in polygon.interiors
+        ]
+        snapped_polygons.append(Polygon(exterior, interiors))
+    if not snapped_polygons:
+        return MultiPolygon()
+    snapped_geometry = (
+        snapped_polygons[0]
+        if len(snapped_polygons) == 1
+        else MultiPolygon(snapped_polygons)
+    )
+    if not snapped_geometry.is_valid:
+        raise ValueError(f"{area['entityId']}: snapping produced an invalid shade")
+    return snapped_geometry
+
+
+def _snap_ring_to_owner(ring, area):
+    """Return a closed ring whose vertices stay covered by the green owner."""
+    coordinates = [
+        _nearest_owner_grid_point(coordinate, area)
+        for coordinate in ring.coords
+    ]
+    coordinates[-1] = coordinates[0]
+    return coordinates
+
+
+def _nearest_owner_grid_point(coordinate, area):
+    """Return the nearest covered grid point for one rounded vertex."""
+    longitude, latitude = coordinate[:2]
+    point = Point(longitude, latitude)
+    if area['prepared'].covers(point):
+        return longitude, latitude
+    covered_neighbours = []
+    for longitude_step in (-1, 0, 1):
+        for latitude_step in (-1, 0, 1):
+            candidate = (
+                round(
+                    longitude + longitude_step * SHADE_GRID_SIZE_DEGREES,
+                    COORDINATE_DECIMALS,
+                ),
+                round(
+                    latitude + latitude_step * SHADE_GRID_SIZE_DEGREES,
+                    COORDINATE_DECIMALS,
+                ),
+            )
+            if area['prepared'].covers(Point(*candidate)):
+                distance = abs(longitude_step) + abs(latitude_step)
+                covered_neighbours.append((distance, candidate))
+    if not covered_neighbours:
+        raise ValueError(
+            f"{area['entityId']}: no reviewed grid point covers "
+            f'{(longitude, latitude)}'
+        )
+    return min(covered_neighbours)[1]
 
 
 def _shade_features(sources, extent, owner_ids):

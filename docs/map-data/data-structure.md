@@ -49,6 +49,7 @@ in the per-file sections.
 
 #### `green-areas.geojson`
 
+- Stored, owner-movable `labelLine` placements for named green and protected-area owners
 - Geometry: shade containment/shared boundaries with its owner (`greenAreaEntityId`)
 - IDs/domain: shade ownership/cardinality
 - No blanket green-area non-overlap check
@@ -218,6 +219,17 @@ share a file (per ADR 0049: "Objects that must agree live in the same file").
   containment/shared-boundary checks with their owner, and shade ownership/cardinality checks. There is **no blanket
   green-area non-overlap check** — distinct green areas may overlap; only shades are constrained relative to their
   owner.
+- A candidate shade ID is `derived:shade-<owner slug>`; a slug collision between different green owners blocks staging.
+  Its content version is calculated after geometry rounding with its owner link and slope memberships.
+
+Canonical candidate staging keeps named green and protected-area `labelLine` placements on their source-ID owners, from
+the reviewed `data/sources/green-area-label-lines.json` seed. The seed applies the existing long-axis rule to named
+owners in a bootstrap canonical stage, clips the result to the owner, and records that stage document's SHA-256; the
+importer attaches stored lines by owner ID only. The schema allows `labelLine` on green and protected-area owners. Each
+line is a stored, movable value; canonical geometry validation rejects a line outside its owner rather than moving or
+regenerating it. Staging also clips reviewed `aspect: shaded` slope polygons to green owners, unions the pieces into at
+most one shade per owner, and records each contributing slope ID/version in `sourceMemberships`. These are
+candidate-stage inputs and derivations; they do not create runtime labels or cross-file water checks.
 
 ### Canyon rims and optional river links
 
@@ -276,7 +288,8 @@ files at tile-build time.
   **Target:** Include only actually mapped/source-provided or authored deck geometry. Road-buffer bridge geometry is not
   allowed, including as a one-time seed.
 - **Green-area labels (legacy):** `data/tools/green-area-labels.mjs` derives labels at tile build. **Target:** Store
-  owner placements; do not generate label geometry at tile build.
+  owner placements; do not generate label geometry at tile build. Canonical candidate staging seeds the reviewed
+  placement file once with this helper and attaches its lines by owner ID.
 - **Road classification (legacy):** `data/tools/green-areas.mjs` derives `inGreenArea` at tile build. **Target:** Do not
   derive `inGreenArea` by classifying roads against green areas across independent files.
 - **Ocean polygon (legacy):** Tile build derives it from a land outline and OSM coastline. The canonical candidate
