@@ -208,22 +208,76 @@ function buildingLayers() {
 }
 
 // Building entrances from the canonical buildings layer (kind=entrance, Point geometry).
-// Reuses the marker look from apps/web: dark circle with light halo at street zoom.
+// Reuses the marker look from apps/web: dark circle with light halo and label
+// (number, 'Ulaz <ref>', 'Lamela <lamela>') at zoom 18.
 function entranceLayers() {
+  // Label text: combine number, 'Ulaz <ref>', 'Lamela <lamela>' with comma separation.
+  // Show nothing if all are missing (no 'Entrance' placeholder).
+  const entranceLabelField = [
+    'case',
+    // number + ref + lamela
+    ['all', ['has', 'number'], ['has', 'ref'], ['has', 'lamela']],
+    ['concat', ['get', 'number'], ', Ulaz ', ['get', 'ref'], ', Lamela ', ['get', 'lamela']],
+    // number + ref
+    ['all', ['has', 'number'], ['has', 'ref']],
+    ['concat', ['get', 'number'], ', Ulaz ', ['get', 'ref']],
+    // number + lamela
+    ['all', ['has', 'number'], ['has', 'lamela']],
+    ['concat', ['get', 'number'], ', Lamela ', ['get', 'lamela']],
+    // number only
+    ['has', 'number'],
+    ['get', 'number'],
+    // ref + lamela
+    ['all', ['has', 'ref'], ['has', 'lamela']],
+    ['concat', 'Ulaz ', ['get', 'ref'], ', Lamela ', ['get', 'lamela']],
+    // ref only
+    ['has', 'ref'],
+    ['concat', 'Ulaz ', ['get', 'ref']],
+    // lamela only
+    ['has', 'lamela'],
+    ['concat', 'Lamela ', ['get', 'lamela']],
+    // none present - empty string means no label rendered
+    ''
+  ];
+
+  const labelLayout = {
+    'text-field': entranceLabelField,
+    'text-font': ['Open Sans Semibold'],
+    'text-size': 12,
+    'text-anchor': 'top',
+    'text-offset': [0, 0.4],
+    'text-padding': 2
+  };
+  const labelPaint = {
+    'text-color': colors.houseNumber,
+    'text-halo-color': colors.houseNumberHalo,
+    'text-halo-width': 1.5
+  };
+
   return [
-    inDrawingGroup('buildings', {
+    inDrawingGroup('labels', {
       id: 'building-entrances',
       type: 'circle',
       source,
       'source-layer': 'buildings',
       filter: ['all', ['==', ['geometry-type'], 'Point'], kindIs('entrance')],
-      minzoom: 15,
+      minzoom: 18,
       paint: {
         'circle-radius': 3,
         'circle-color': colors.houseNumber,
         'circle-stroke-color': colors.houseNumberHalo,
         'circle-stroke-width': 1.5
       }
+    }),
+    inDrawingGroup('labels', {
+      id: 'building-entrance-numbers',
+      type: 'symbol',
+      source,
+      'source-layer': 'buildings',
+      filter: ['all', ['==', ['geometry-type'], 'Point'], kindIs('entrance')],
+      minzoom: 18,
+      layout: labelLayout,
+      paint: labelPaint
     })
   ];
 }
@@ -496,7 +550,6 @@ export function mapStyle(basemapURL, assetBaseURL) {
       ...canyonLayers(),
       ...waterLayers(),
       ...buildingLayers(),
-      ...entranceLayers(),
       ...meadowLayers(),
       ...contourLayers(),
       ...railwayLayers(),
@@ -506,7 +559,8 @@ export function mapStyle(basemapURL, assetBaseURL) {
       ...contourLabelLayers(),
       ...labelLayers(),
       ...railwayLabelLayers(),
-      ...hillLabelLayers()
+      ...hillLabelLayers(),
+      ...entranceLayers()
     ]
   };
 }

@@ -49,7 +49,6 @@ const cases = [
   ownerCase('water', 'surface', polygon, 'sea', 'fill-color', colors.water),
   ownerCase('rivers', 'surface', line, 'river', 'line-color', colors.water),
   ownerCase('buildings', 'buildings', polygon, 'building', 'fill-color', colors.building, 13),
-  ownerCase('building-entrances', 'buildings', point, 'entrance', 'circle-color', colors.houseNumber, 15),
   ownerCase('meadows', 'green_areas', polygon, 'meadow', 'fill-color', colors.meadow, 13, {destination: true}),
   ownerCase('contour-lines', 'relief', line, 'contour', 'line-color', colors.contour, 15),
   ownerCase('platform-areas', 'railways', polygon, 'platform', 'fill-color', colors.railwayPlatform, 12),
@@ -67,7 +66,10 @@ const cases = [
   ownerCase('railway-halts', 'railways', point, 'halt', 'text-color', colors.streetLabel, 12),
   ownerCase('railway-stations', 'railways', point, 'station', 'text-color', colors.streetLabel, 12),
   ownerCase('park-names', 'label_lines', line, 'park', 'text-color', colors.parkName, 14),
-  ownerCase('summits', 'relief', point, 'summit', 'text-color', colors.summit, 12, {name: 'Hill'})
+  ownerCase('summits', 'relief', point, 'summit', 'text-color', colors.summit, 12, {name: 'Hill'}),
+  // Entrance layers in the labels drawing group (at the top per wiki order)
+  ownerCase('building-entrances', 'buildings', point, 'entrance', 'circle-color', colors.houseNumber, 18),
+  ownerCase('building-entrance-numbers', 'buildings', point, 'entrance', 'text-color', colors.houseNumber, 18)
 ];
 
 test('every basemap layer selects canonical owner geometry in drawing order', () => {
