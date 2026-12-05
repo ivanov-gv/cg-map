@@ -123,7 +123,7 @@ class CanonicalWaterwaysTest(unittest.TestCase):
 
         self.assertEqual(features[0]['properties']['name'], 'Relation River')
         self.assertEqual(
-            report['nameConflicts'],
+            report['relationNameConflicts'],
             [{
                 'relationEntityId': 'relation/20',
                 'memberEntityId': 'way/10',

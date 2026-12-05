@@ -46,7 +46,7 @@ def _waterway_owners(lines, relations):
         for way_id in relation.get('wayIds', []):
             relations_by_way[f'way/{way_id}'].append(relation)
     owners = {}
-    problems = {'nameConflicts': [], 'ambiguousRelations': []}
+    problems = {'relationNameConflicts': [], 'ambiguousRelations': []}
     unassigned = []
     for line in lines:
         source_id = line['properties']['entityId']
@@ -71,16 +71,6 @@ def _waterway_owners(lines, relations):
             continue
         unassigned.append(line)
     for component in _connected_name_components(unassigned):
-        names = {
-            line['properties'].get('name') for line in component
-            if isinstance(line['properties'].get('name'), str)
-            and line['properties']['name'].strip()
-        }
-        if len(names) > 1:
-            problems['nameConflicts'].append(sorted(
-                line['properties']['entityId'] for line in component
-            ))
-            continue
         owner_id = _local_owner_id(component)
         source_memberships = _memberships(component)
         owner = {
@@ -168,7 +158,7 @@ def _report_relation_name_conflict(line, relation, problems):
         and member_name.strip()
         and member_name != relation_name
     ):
-        problems['nameConflicts'].append({
+        problems['relationNameConflicts'].append({
             'relationEntityId': relation['identity']['entityId'],
             'memberEntityId': line['properties']['entityId'],
             'relationName': relation_name,
