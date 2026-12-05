@@ -49,6 +49,27 @@ test('canonical TileJSON fields share the projection property definitions', () =
 
 test('canonical tile compilation keeps owner layers and only stored placements', () => {
   const documents = canonicalDocuments();
+  const namedLake = documents.get('surface.geojson').features.find(
+    ({properties}) => properties.entityId === 'way/3002'
+  );
+  namedLake.properties.labelPoint = [19.25, 42.25];
+  documents.get('surface.geojson').features.push({
+    type: 'Feature',
+    geometry: {
+      type: 'Polygon',
+      coordinates: [[
+        [19.31, 42.31], [19.32, 42.31], [19.32, 42.32],
+        [19.31, 42.32], [19.31, 42.31]
+      ]]
+    },
+    properties: {
+      entityId: 'way/3004',
+      entityVersion: 1,
+      sourceMemberships: [{sourceEntityId: 'way/3004', sourceEntityVersion: 1}],
+      kind: 'river',
+      riverEntityId: 'way/3003'
+    }
+  });
   const originalDocuments = structuredClone(documents);
   const layers = projectCanonicalTileLayers(documents);
 
@@ -64,6 +85,16 @@ test('canonical tile compilation keeps owner layers and only stored placements',
   const physicalLand = layers.get('surface').features.find(
     ({properties}) => properties.entityId === 'way/3001'
   );
+  const lakeLabel = layers.get('label_points').features.find(
+    ({properties}) => properties.entityId === 'way/3002'
+  );
+  assert.deepEqual(lakeLabel.properties, {
+    entityId: 'way/3002', kind: 'lake', name: 'Blue Lake'
+  });
+  const riverArea = layers.get('surface').features.find(
+    ({properties}) => properties.entityId === 'way/3004'
+  );
+  assert.equal(riverArea.properties.riverEntityId, 'way/3003');
   assert.deepEqual(physicalLand.geometry.coordinates, [[
     [20.4, 43.6], [20.5, 43.6], [20.5, 43.7], [20.4, 43.7], [20.4, 43.6]
   ]]);
@@ -111,6 +142,7 @@ test('canonical tile compilation keeps owner layers and only stored placements',
   assert.deepEqual(labelPoints.map(({properties}) => properties.entityId), [
     'ne:ME',
     'way/2001',
+    'way/3002',
     'way/5002'
   ]);
   assert.deepEqual(labelPoints.find(({properties}) => properties.entityId === 'way/5002').geometry, {

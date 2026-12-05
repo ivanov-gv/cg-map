@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
 import Ajv2020 from 'ajv/dist/2020.js';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -175,15 +176,17 @@ function reviewedCheckRoot(testContext) {
   );
   const sourceFiles = [...new Set([
     ...Object.keys(provenance.layers), 'building-labels.geojson',
-    'places.geojson', 'transport-stops.geojson'
+    'places.geojson', 'transport-stops.geojson',
+    ...Object.values(provenance.reviewed_inputs ?? {}).map(({file}) => file)
   ])];
   const supportingFiles = [
     'building-labels.provenance.json', 'transport-stops.provenance.json',
     'transit-network.json', 'transit-network.provenance.json',
     'transit-routes.json', 'transit-routes.provenance.json',
-    'provenance.json', 'place-visibility-policy.json'
+    'provenance.json', 'place-visibility-policy.json',
+    'green-area-label-lines.json'
   ];
-  for (const filename of [...sourceFiles, ...supportingFiles]) {
+  for (const filename of new Set([...sourceFiles, ...supportingFiles])) {
     fs.symlinkSync(
       path.join(repositoryRoot, 'data/sources', filename),
       path.join(root, 'data/sources', filename)
@@ -191,6 +194,30 @@ function reviewedCheckRoot(testContext) {
   }
   return root;
 }
+
+test('check-data rejects a green label seed bound to different stage provenance', testContext => {
+  const root = reviewedCheckRoot(testContext);
+  const seedPath = path.join(root, 'data/sources/green-area-label-lines.json');
+  const seed = JSON.parse(fs.readFileSync(seedPath, 'utf8'));
+  seed.derivedFrom.stageDocument.sha256 = '0'.repeat(64);
+  const seedBytes = Buffer.from(JSON.stringify(seed));
+  fs.unlinkSync(seedPath);
+  fs.writeFileSync(seedPath, seedBytes);
+  const provenancePath = path.join(root, 'data/sources/provenance.json');
+  const provenance = JSON.parse(fs.readFileSync(provenancePath, 'utf8'));
+  provenance.reviewed_inputs ??= {};
+  const seedMetadata = provenance.reviewed_inputs.green_area_label_lines;
+  provenance.reviewed_inputs.green_area_label_lines = seedMetadata;
+  seedMetadata.bytes = seedBytes.length;
+  seedMetadata.sha256 = createHash('sha256').update(seedBytes).digest('hex');
+  fs.unlinkSync(provenancePath);
+  fs.writeFileSync(provenancePath, JSON.stringify(provenance));
+
+  assert.throws(
+    () => checkData(root, {contractsDirectory}),
+    /Green-area label-line seed stage document provenance mismatch/
+  );
+});
 
 test('check-data rejects unsupported kinds and reversed rings in land and water sources', testContext => {
   const root = reviewedCheckRoot(testContext);
