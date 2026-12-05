@@ -4066,7 +4066,8 @@
                 "scrub",
                 "sports",
                 "cemetery",
-                "playground"
+                "playground",
+                "protected-area"
               ]
             },
             "osmTag": {
