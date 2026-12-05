@@ -4,6 +4,7 @@ import {canyonLayers} from './canyon-layers.js';
 import {hillLabelLayers, shadeLayers} from './hill-layers.js';
 import {contourLabelLayers, contourLayers} from './contour-layers.js';
 import {railwayLabelLayers, railwayLayers} from './railway-layers.js';
+import {waterNameLayers} from './water-name-layers.js';
 import {isOnBridge, isUnderDeck, withLevel} from './level-expressions.js';
 
 const source = 'basemap';
@@ -532,6 +533,9 @@ export function mapStyle(basemapURL, assetBaseURL) {
       ...raisedRailways,
       ...roads.raisedRoads,
       ...contourLabelLayers(),
+      // Water names first in the labels group so other labels (roads, POIs, parks, railways, hills, entrances)
+      // win collisions. In MapLibre, later layers are placed first and win; water names should yield.
+      ...waterNameLayers(),
       ...labelLayers(),
       ...railwayLabelLayers(),
       ...hillLabelLayers(),

@@ -67,6 +67,12 @@ const cases = [
   ownerCase('disused-rail-on-bridge', 'railways', line, 'disused_rail', 'line-color', colors.railwayTrack, 12, {bridge: 'yes'}),
   ...groundRoads.map(road => roadCase(road, true)),
   ownerCase('contour-labels', 'relief', line, 'contour', 'text-color', colors.contour, 15),
+  // Water name layers first in the labels group so other labels (roads, POIs, parks, railways, hills, entrances)
+  // win collisions. In MapLibre, later layers are placed first and win; water names should yield.
+  ownerCase('river-names', 'surface', line, 'river', 'text-color', colors.waterName, 10, {name: 'River'}),
+  ownerCase('stream-canal-names', 'surface', line, 'stream', 'text-color', colors.waterName, 12, {name: 'Stream'}),
+  ownerCase('water-large-names', 'label_points', point, 'lake', 'text-color', colors.waterName, 10, {name: 'Lake'}),
+  ownerCase('pond-names', 'label_points', point, 'pond', 'text-color', colors.waterName, 14, {name: 'Pond'}),
   ownerCase('road-labels', 'roads', line, 'residential', 'text-color', colors.streetLabel, 13, {name: 'Street'}),
   ownerCase('building-numbers', 'label_points', point, 'building', 'text-color', colors.houseNumber, 13),
   ownerCase('railway-halts', 'railways', point, 'halt', 'text-color', colors.streetLabel, 12),
