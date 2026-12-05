@@ -49,6 +49,7 @@ const cases = [
   ownerCase('water', 'surface', polygon, 'sea', 'fill-color', colors.water),
   ownerCase('rivers', 'surface', line, 'river', 'line-color', colors.water),
   ownerCase('buildings', 'buildings', polygon, 'building', 'fill-color', colors.building, 13),
+  ownerCase('building-entrances', 'buildings', point, 'entrance', 'circle-color', colors.houseNumber, 15),
   ownerCase('meadows', 'green_areas', polygon, 'meadow', 'fill-color', colors.meadow, 13, {destination: true}),
   ownerCase('contour-lines', 'relief', line, 'contour', 'line-color', colors.contour, 15),
   ownerCase('platform-areas', 'railways', polygon, 'platform', 'fill-color', colors.railwayPlatform, 12),

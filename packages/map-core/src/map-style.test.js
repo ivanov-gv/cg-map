@@ -12,13 +12,43 @@ test('canonical owner layers separate water, relief and building placements', ()
     shades: 'green_areas',
     'contour-lines': 'relief',
     summits: 'relief',
-    'building-numbers': 'label_points'
+    'building-numbers': 'label_points',
+    'building-entrances': 'buildings'
   })) {
     assert.equal(layers[id]['source-layer'], sourceLayer, id);
   }
   const water = featureFilter(layers.water.filter).filter;
   assert.equal(water({zoom: 16}, {type: 3, properties: {kind: 'sea'}}), true);
   assert.equal(water({zoom: 16}, {type: 3, properties: {kind: 'land'}}), false);
+});
+
+// Building entrance layer draws entrance points from the buildings source layer.
+test('building-entrances layer selects kind=entrance points at street zoom', () => {
+  const style = mapStyle('pmtiles://archive', 'https://local.test/');
+  const entranceLayer = style.layers.find(layer => layer.id === 'building-entrances');
+  assert.ok(entranceLayer, 'building-entrances layer is missing');
+  assert.equal(entranceLayer.type, 'circle');
+  assert.equal(entranceLayer.source, 'basemap');
+  assert.equal(entranceLayer['source-layer'], 'buildings');
+  assert.equal(entranceLayer.minzoom, 15);
+  assert.deepEqual(entranceLayer.filter, [
+    'all', ['==', ['geometry-type'], 'Point'], ['==', ['get', 'kind'], 'entrance']
+  ]);
+  assert.equal(entranceLayer.paint['circle-radius'], 3);
+  assert.equal(entranceLayer.paint['circle-color'], basemapColors.houseNumber);
+  assert.equal(entranceLayer.paint['circle-stroke-color'], basemapColors.houseNumberHalo);
+  assert.equal(entranceLayer.paint['circle-stroke-width'], 1.5);
+  assert.equal(entranceLayer.metadata[drawingGroupKey], 'buildings');
+
+  const matches = featureFilter(entranceLayer.filter).filter;
+  // Entrance point matches
+  assert.equal(matches({zoom: 16}, {type: 1, properties: {kind: 'entrance'}}), true);
+  // Building polygon does not match
+  assert.equal(matches({zoom: 16}, {type: 3, properties: {kind: 'building'}}), false);
+  // Entrance line does not match (wrong geometry type)
+  assert.equal(matches({zoom: 16}, {type: 2, properties: {kind: 'entrance'}}), false);
+  // Other point kinds do not match
+  assert.equal(matches({zoom: 16}, {type: 1, properties: {kind: 'station'}}), false);
 });
 
 const walkingLayerIds = ['paths', 'footways', 'park-routes', 'cycleways', 'steps'];

@@ -207,6 +207,27 @@ function buildingLayers() {
   ];
 }
 
+// Building entrances from the canonical buildings layer (kind=entrance, Point geometry).
+// Reuses the marker look from apps/web: dark circle with light halo at street zoom.
+function entranceLayers() {
+  return [
+    inDrawingGroup('buildings', {
+      id: 'building-entrances',
+      type: 'circle',
+      source,
+      'source-layer': 'buildings',
+      filter: ['all', ['==', ['geometry-type'], 'Point'], kindIs('entrance')],
+      minzoom: 15,
+      paint: {
+        'circle-radius': 3,
+        'circle-color': colors.houseNumber,
+        'circle-stroke-color': colors.houseNumberHalo,
+        'circle-stroke-width': 1.5
+      }
+    })
+  ];
+}
+
 // Meadows mark green owners with a destination flag, not every grassy patch.
 function meadowLayers() {
   return [
@@ -475,6 +496,7 @@ export function mapStyle(basemapURL, assetBaseURL) {
       ...canyonLayers(),
       ...waterLayers(),
       ...buildingLayers(),
+      ...entranceLayers(),
       ...meadowLayers(),
       ...contourLayers(),
       ...railwayLayers(),
