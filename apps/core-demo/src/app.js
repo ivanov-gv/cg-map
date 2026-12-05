@@ -5,6 +5,7 @@ import {
   createMap,
   defaultCenter,
   hitTest,
+  installEntityHighlight,
   installPlaces,
   listingsAtHits,
   offsetCoordinate,
@@ -12,12 +13,14 @@ import {
   registerArchiveProtocol,
   satelliteBounds,
   setSatelliteVisible,
+  waterGreenAreaLayerIds,
   whenMapReady
 } from '@ivanov-gv/map-core';
 
 const elementById = id => document.getElementById(id);
 let map;
 let overlay;
+let highlight;
 let places;
 let installedPlaces;
 let visibilityConfig;
@@ -99,6 +102,26 @@ function showZoomBandReadout(samples) {
   elementById('zoom-bands').textContent = descriptions.join(' · ');
 }
 
+// A selected listing always identifies the canonical owner, including the river behind a water area.
+export function selectionText({entityId, facts}) {
+  return `${facts.name} · ${entityId}`;
+}
+
+function clearSelection() {
+  overlay.setSelection(null);
+  highlight.clear();
+  elementById('selection').textContent = 'Nothing selected';
+}
+
+function showSelectedListing(selected) {
+  if (!selected) {
+    clearSelection();
+    return;
+  }
+  elementById('selection').textContent = selectionText(selected);
+  highlight.show(selected.entityId);
+}
+
 // Controls need a live map, so they stay disabled during startup and map recreation.
 function setControlsEnabled(isEnabled) {
   for (const button of document.querySelectorAll('button')) {
@@ -162,6 +185,7 @@ async function createConceptMap() {
     geometry: {type: 'Point', coordinates: [...defaultCenter]}
   };
   overlay = createGeoJSONOverlay(map, 'concept', {type: 'FeatureCollection', features: [overlayFeature]});
+  highlight = installEntityHighlight(map);
   map.on('click', selectOverlayAtClick);
   map.on('idle', updateMapReadouts);
   updateOverlayReadout();
@@ -187,16 +211,19 @@ function selectOverlayAtClick(event) {
     elementById('selection').textContent = 'Concept overlay selected';
     return;
   }
-  const hits = hitTest(map, event.point, [...installedPlaces.layerIds, 'buildings']);
+  const hits = hitTest(map, event.point, [
+    ...installedPlaces.layerIds,
+    'buildings',
+    ...waterGreenAreaLayerIds()
+  ]);
   const selected = listingsAtHits(hits, installedPlaces.resolver)[0];
-  elementById('selection').textContent = selected ? `Selected ${selected.entityId}` : 'Nothing selected';
+  showSelectedListing(selected);
 }
 
 // Selection refers to the previous geometry, so any overlay change clears it.
 function showOverlayFeature() {
   overlay.setData({type: 'FeatureCollection', features: [overlayFeature]});
-  overlay.setSelection(null);
-  elementById('selection').textContent = 'Nothing selected';
+  clearSelection();
   updateOverlayReadout();
 }
 
@@ -249,8 +276,7 @@ function toggleOverlayEditable() {
 }
 
 function clearOverlaySelection() {
-  overlay.setSelection(null);
-  elementById('selection').textContent = 'Nothing selected';
+  clearSelection();
 }
 
 // Handlers read the current map, so they stay valid when the map is recreated.

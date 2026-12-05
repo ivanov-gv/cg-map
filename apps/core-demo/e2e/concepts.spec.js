@@ -1,4 +1,5 @@
 import {test, expect} from '@playwright/test';
+import {waterGreenAreaLayerIds} from '@ivanov-gv/map-core';
 
 // The two canonical samples are resolved by the data policy and installed away from the default view.
 const visibilitySamples = [
@@ -6,15 +7,69 @@ const visibilitySamples = [
     buttonId: 'kind-band',
     center: [19.56, 42.11],
     markerId: 'local:7c9e6679-7425-4f5d-9e8b-8f1b0d3a2c41',
+    name: 'Kind-band sample',
     zoom: 14
   },
   {
     buttonId: 'override-band',
     center: [19.58, 42.11],
     markerId: 'local:2f8b1c4d-6a7e-4b3f-8c2d-5e9a0f1b7d63',
+    name: 'Override-band sample',
     zoom: 16
   }
 ];
+
+const selectedFeatures = [
+  {
+    coordinates: [19.267, 42.442],
+    entityId: 'derived:fixture-river',
+    text: 'Fixture River · derived:fixture-river'
+  },
+  {
+    coordinates: [19.253, 42.4375],
+    entityId: 'derived:fixture-river',
+    text: 'Fixture River · derived:fixture-river'
+  },
+  {
+    coordinates: [19.257, 42.442],
+    entityId: 'way/301',
+    text: 'Fixture park · way/301'
+  }
+];
+const selectedEntityIds = new Set(selectedFeatures.map(({entityId}) => entityId));
+
+async function selectFeature(page, {coordinates, entityId}, hitLayerIds) {
+  await page.evaluate(coordinate => {
+    const map = window.coreDemoDebug.map;
+    map.jumpTo({center: coordinate, zoom: 16});
+  }, coordinates);
+  await expect.poll(() => page.evaluate(({coordinates, entityId, hitLayerIds}) => {
+    const map = window.coreDemoDebug.map;
+    const projectedPoint = map.project(coordinates);
+    const renderedFeatures = map.queryRenderedFeatures(projectedPoint, {layers: hitLayerIds});
+    return renderedFeatures.some(feature => {
+      const properties = feature.properties ?? {};
+      return properties.entityId === entityId || properties.riverEntityId === entityId;
+    });
+  }, {coordinates, entityId, hitLayerIds})).toBe(true);
+  await page.evaluate(coordinate => {
+    const map = window.coreDemoDebug.map;
+    map.fire('click', {point: map.project(coordinate)});
+  }, coordinates);
+}
+
+function isEntityHighlighted(entityId) {
+  const map = window.coreDemoDebug.map;
+  const highlightLayerIds = map
+    .getStyle()
+    .layers.filter(layer => layer.id.startsWith('entity-highlight-'))
+    .map(layer => layer.id);
+  const highlightedFeatures = map.queryRenderedFeatures({layers: highlightLayerIds});
+  return highlightedFeatures.some(feature => {
+    const properties = feature.properties ?? {};
+    return properties.entityId === entityId || properties.riverEntityId === entityId;
+  });
+}
 
 // Checks that a sample renders at its resolved zoom threshold and not one zoom level below it.
 async function checkVisibilitySampleBand(page, sample) {
@@ -53,7 +108,7 @@ async function checkVisibilitySampleBand(page, sample) {
     const map = window.coreDemoDebug.map;
     map.fire('click', {point: map.project(center)});
   }, sample.center);
-  await expect(page.locator('#selection')).toHaveText(`Selected ${sample.markerId}`);
+  await expect(page.locator('#selection')).toHaveText(`${sample.name} · ${sample.markerId}`);
   await page.evaluate(
     zoom =>
       new Promise(resolve => {
@@ -144,6 +199,31 @@ test.describe('core concepts', () => {
     }
     await expect(page.locator('#error')).toBeHidden();
     expect(scriptErrors).toEqual([]);
+  });
+
+  test('selecting water and parks shows their owner and highlight', async ({page}) => {
+    await page.goto('./');
+    await expect(page.locator('#status')).toHaveText('Ready · core imports only');
+    await expect(page.locator('.maplibregl-canvas')).toHaveCount(1);
+    const hitLayerIds = await page.evaluate(waterLayerIds => {
+      const map = window.coreDemoDebug.map;
+      return map
+        .getStyle()
+        .layers.filter(layer =>
+          layer.id === 'buildings' || layer.id.startsWith('place-icons-') || waterLayerIds.includes(layer.id)
+        )
+        .map(layer => layer.id);
+    }, waterGreenAreaLayerIds());
+    for (const feature of selectedFeatures) {
+      await selectFeature(page, feature, hitLayerIds);
+      await expect(page.locator('#selection')).toHaveText(feature.text);
+      await expect.poll(() => page.evaluate(isEntityHighlighted, feature.entityId)).toBe(true);
+    }
+    await page.locator('#clear-selection').click();
+    await expect(page.locator('#selection')).toHaveText('Nothing selected');
+    for (const entityId of selectedEntityIds) {
+      await expect.poll(() => page.evaluate(isEntityHighlighted, entityId)).toBe(false);
+    }
   });
 
   test('core concept app can retry after a failed map startup without a reload', async ({page}) => {
