@@ -11,6 +11,7 @@ from pathlib import Path
 from data.tools.osm_extract.identity import content_version
 from data.tools.osm_extract.remaining_domains import (
     _build_feed_records,
+    _group_feed_patterns,
     _feed_patterns,
     _feed_plan,
     _trip_source_entity_id,
@@ -612,11 +613,13 @@ class TestRemainingDomainNormalization(unittest.TestCase):
             source_provenance['patterns'],
         )
 
-        feed_plan = _feed_plan(_feed_patterns(feed_document))
+        feed_groups = _group_feed_patterns(_feed_patterns(feed_document))
+        feed_plan = _feed_plan(feed_groups)
         allocations = allocate_feed_ids(feed_plan)
         lines, directions, variants, profiles = _build_feed_records(
             feed_document,
             allocations,
+            feed_groups,
         )
         expected_patterns = {
             pattern['sampleTrip']: pattern

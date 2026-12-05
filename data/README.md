@@ -49,7 +49,12 @@ extracted OSM coordinates use six decimals. Preserved snapshots keep their publi
 Importer-added features receive a `local:<uuid>` identity and a content version. See the contract for the ID namespaces
 and the meaning of a content version.
 
-## Explicit canonical-v6 assembly (legacy build remains the default)
+## Explicit canonical-v6 assembly (current sources and version-3 bundle remain default)
+
+The canonical v6 source split is opt-in. Today's reviewed source files remain in `data/sources`, and the default
+producer continues to emit editor bundle version 3. The reviewed archive for the released v5 model remains current.
+Candidate staging and assembly do not adopt these sources or replace that archive; source adoption and any
+archive/release switch require a separate reviewed migration.
 
 `tools/canonical-tile-layers.mjs` and `tools/canonical-app-data.mjs` expose the Data-owned projections for the final
 12-GeoJSON + 1-JSON model. They accept a caller-supplied `Map` keyed by those canonical filenames; they do not read
@@ -186,9 +191,9 @@ satellite assets. Before replacing app-data output, it validates the compiled ca
 `map-catalog/v1` schema; a missing or incompatible schema fails while preserving the previous output. This mode does not
 emit legacy `places.geojson`, `building-labels.geojson`, or `place-visibility.json` copies. A separate
 [explicit preview option](../docs/runbooks/data.md#build-an-isolated-canonical-archive-candidate) binds a built
-canonical archive to its bundle and includes visibility inputs. The canonical commands are opt-in: default application
-builds, package behavior, and the reviewed release remain on the legacy path. Source adoption and switching defaults are
-separate work; staging alone does not finalize an archive.
+canonical archive to its bundle and includes visibility inputs. The canonical commands do not change the default
+application build, package behavior, or reviewed archive. Source adoption and any archive/release switch are separate
+work; staging alone does not finalize them.
 
 ### Building an isolated canonical archive candidate
 

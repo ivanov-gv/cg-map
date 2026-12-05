@@ -12,9 +12,8 @@ import uuid
 from pathlib import Path
 
 from shapely.geometry import box, mapping, shape
-from shapely.ops import unary_union
 
-from ..canonical_geometry import WATER_SURFACE_KINDS, validate_files
+from ..canonical_geometry import validate_files
 from .canonical_pbf import (
     SOURCE_COLLECTIONS,
     WATER_AREA_KINDS,
@@ -1226,7 +1225,7 @@ def validate_canonical_candidates(
     coverage_extent,
     validate_geometry=True,
 ):
-    """Validate candidate structure and optionally its local geometry."""
+    """Validate candidate structure and optionally its shared geometry rules."""
     if not isinstance(candidates, dict):
         raise ValueError('Canonical candidate groups must be a mapping')
     expected_groups = set(DOCUMENT_FILES)
@@ -1245,8 +1244,39 @@ def validate_canonical_candidates(
                 )
             owner_by_id[entity_id] = group_name
     if validate_geometry:
-        _validate_administrative_geometry(candidates['administrative'])
-        _validate_physical_geometry(candidates['surface'], coverage_extent)
+        has_country_geometry = any(
+            feature['properties'].get('kind') == 'country'
+            for feature in candidates['administrative']['features']
+        )
+        if not has_country_geometry:
+            raise ValueError(
+                'Administrative candidates contain no country geometry'
+            )
+        expected_coverage_extent = list(shape(coverage_extent).bounds)
+        actual_coverage_extent = candidates['surface'].get('coverageExtent')
+        if actual_coverage_extent != expected_coverage_extent:
+            raise ValueError(
+                'Surface candidate coverageExtent does not match the declared extent'
+            )
+        geometry_documents = {
+            DOCUMENT_FILES[group_name]: candidates[group_name]
+            for group_name in ('administrative', 'surface')
+        }
+        violations = validate_files(geometry_documents)
+        if violations:
+            details = []
+            for violation in violations:
+                location = violation['file']
+                entity_id = violation['entityId']
+                if entity_id:
+                    location = f'{location} ({entity_id})'
+                details.append(
+                    f"{location}: {violation['code']}: {violation['message']}"
+                )
+            raise ValueError(
+                'Canonical candidate geometry validation failed: '
+                + '; '.join(details)
+            )
 
 
 def _validate_collection(group_name, collection):
@@ -1336,77 +1366,6 @@ def _validate_feature_geometry(feature, entity_id):
     if west < -180 or east > 180 or south < -90 or north > 90:
         raise ValueError(f'{entity_id}: geometry is outside WGS84 bounds')
     return geometry
-
-
-def _validate_administrative_geometry(collection):
-    """Check country separation and municipality ownership within country."""
-    features = collection['features']
-    countries = [
-        shape(feature['geometry']) for feature in features
-        if feature['properties'].get('kind') == 'country'
-    ]
-    municipalities = [
-        feature for feature in features
-        if feature['properties'].get('kind') == 'municipality'
-    ]
-    if not countries:
-        raise ValueError('Administrative candidates contain no country geometry')
-    country_union = unary_union(countries)
-    for index, country in enumerate(countries):
-        if any(
-            country.intersection(other).area > 0
-            for other in countries[index + 1:]
-        ):
-            raise ValueError('Administrative country polygons overlap')
-    for index, feature in enumerate(municipalities):
-        municipality = shape(feature['geometry'])
-        entity_id = feature['properties']['entityId']
-        if not country_union.covers(municipality):
-            raise ValueError(f'{entity_id}: municipality lies outside country')
-        if any(
-            municipality.intersection(shape(other['geometry'])).area > 0
-            for other in municipalities[index + 1:]
-        ):
-            raise ValueError(f'{entity_id}: municipality polygons overlap')
-
-
-def _validate_physical_geometry(collection, coverage_extent):
-    """Require a gap-free, non-overlapping physical candidate partition."""
-    extent = shape(coverage_extent)
-    polygons = []
-    for feature in collection['features']:
-        geometry = shape(feature['geometry'])
-        if geometry.geom_type not in ('Polygon', 'MultiPolygon'):
-            continue
-        if not extent.covers(geometry):
-            raise ValueError(
-                f"{feature['properties']['entityId']}: surface exceeds extent"
-            )
-        polygons.append((
-            feature['properties']['entityId'],
-            feature['properties']['kind'],
-            geometry,
-        ))
-    if not polygons:
-        raise ValueError('Physical candidates contain no polygon geometry')
-    for index, (entity_id, kind, geometry) in enumerate(polygons):
-        for other_id, other_kind, other_geometry in polygons[index + 1:]:
-            overlap_area = geometry.intersection(other_geometry).area
-            is_water_water_overlap = (
-                kind in WATER_SURFACE_KINDS
-                and other_kind in WATER_SURFACE_KINDS
-            )
-            if overlap_area > 1e-12 and not is_water_water_overlap:
-                raise ValueError(
-                    f'{entity_id} overlaps surface candidate {other_id}'
-                )
-    covered = unary_union([geometry for _, _, geometry in polygons])
-    missing_area = extent.difference(covered).area
-    excess_area = covered.difference(extent).area
-    if not math.isclose(missing_area, 0, abs_tol=1e-12):
-        raise ValueError('Physical candidates do not cover the declared extent')
-    if not math.isclose(excess_area, 0, abs_tol=1e-12):
-        raise ValueError('Physical candidates extend beyond the declared extent')
 
 
 def make_source_report(

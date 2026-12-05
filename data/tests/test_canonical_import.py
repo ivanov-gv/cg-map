@@ -18,6 +18,7 @@ from data.tools.osm_extract.canonical_import import (
     collect_pbf_sources,
     make_source_report,
     stage_candidates,
+    validate_canonical_candidates,
 )
 from data.tools.osm_extract.canonical_surfaces import acquire_physical_surface
 from data.tools.osm_extract.canonical_pbf import (
@@ -427,8 +428,8 @@ class CanonicalImportTest(unittest.TestCase):
             candidates['green-areas'], independent_green['green-areas']
         )
 
-    def test_public_candidate_builder_allows_overlapping_water_sources(self):
-        """The pure candidate API shares the temporary water-overlap rule."""
+    def test_surface_validation_allows_water_overlap_and_rejects_tiny_gaps(self):
+        """Water overlap remains allowed while even tiny coverage gaps fail."""
         overlapping_sources = json.loads(json.dumps(SOURCES))
         pond_source = json.loads(json.dumps(
             overlapping_sources['water_area_sources'][0]
@@ -465,6 +466,26 @@ class CanonicalImportTest(unittest.TestCase):
         self.assertEqual(lake_properties['kind'], 'lake')
         self.assertEqual(pond_properties['kind'], 'pond')
         self.assertGreater(lake_geometry.intersection(pond_geometry).area, 0)
+
+        sea_feature = next(
+            feature for feature in candidates['surface']['features']
+            if feature['properties']['kind'] == 'sea'
+        )
+        sea_geometry = sea_feature['geometry']
+        western_boundary = shape(sea_geometry).bounds[0]
+        gap_width = 1e-13
+        shifted_rings = []
+        for ring in sea_geometry['coordinates']:
+            shifted_ring = []
+            for longitude, latitude in ring:
+                if longitude == western_boundary:
+                    longitude += gap_width
+                shifted_ring.append([longitude, latitude])
+            shifted_rings.append(shifted_ring)
+        sea_geometry['coordinates'] = shifted_rings
+
+        with self.assertRaisesRegex(ValueError, 'uncovered_coverage'):
+            validate_canonical_candidates(candidates, EXTENT)
 
     def test_surface_and_green_preserve_distinct_leisure_roles(self):
         """Keep leisure facts unless green kind equality makes them duplicate."""
