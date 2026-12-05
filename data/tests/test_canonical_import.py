@@ -34,7 +34,7 @@ EXTENT = {
 PBF_WAYS = [
     (
         4000, 6,
-        [[0, 0], [4, 0], [4, 2], [0, 2], [0, 0]],
+        [[0, 0], [3, 0], [3, 2], [0, 2], [0, 0]],
         {
             'boundary': 'administrative', 'admin_level': '2',
             'ISO3166-1': 'ME', 'name': 'Montenegro',
@@ -919,13 +919,6 @@ class CanonicalImportTest(unittest.TestCase):
         self.assertTrue(output_geometry.is_valid)
         self.assertEqual(fallback_ids, ['way/999'])
 
-        coastline_source = {
-            **SOURCES['coastline_sources'][0],
-            'geometry': {
-                'type': 'LineString',
-                'coordinates': [[2.0000001, 0], [2.0000001, 2]],
-            },
-        }
         water_source = {
             **SOURCES['water_area_sources'][0],
             'geometry': {
@@ -938,7 +931,6 @@ class CanonicalImportTest(unittest.TestCase):
             },
         }
         surface_features = acquire_physical_surface(
-            [coastline_source],
             [water_source],
             [],
             EXTENT,
@@ -960,6 +952,16 @@ class CanonicalImportTest(unittest.TestCase):
                     }],
                 },
             },
+            country_sources=[{
+                **SOURCES['country_sources'][0],
+                'geometry': {
+                    'type': 'Polygon',
+                    'coordinates': [[
+                        [0, 0], [2.0000001, 0], [2.0000001, 2],
+                        [0, 2], [0, 0],
+                    ]],
+                },
+            }],
         )
         surface_collection = {
             'type': 'FeatureCollection',

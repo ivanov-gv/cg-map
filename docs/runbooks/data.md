@@ -113,11 +113,12 @@ reviewed restriction inventory must contain all 286 IDs for this pinned PBF. Pri
 approved identities; do not supply separate mapping files.
 
 The runner verifies the pinned PBF SHA-256 once before any PBF reader runs. Missing surface, road, entity and remaining
-stages appear by name in `pbfInput.readBy`. The surface producer uses the reviewed OSM country outline and the reviewed
-Natural Earth context countries as separate land owners, subtracts overlapping land and mapped water, and derives sea
-from the remaining coverage. It checks a reviewed-country representative point and, when in the coverage, an Adriatic
-point before staging. If every producer stage is reused, the PBF is not read and the report says
-`pbfInput.verified: false`; with the committed correction ledger, the stage then fails because its entries were not
+stages appear by name in `pbfInput.readBy`. The surface producer uses the reviewed physical land polygon and Natural
+Earth context countries as land owners, subtracts mapped water, and records isolated or eastern inland gaps as a derived
+land owner. Sea is the remaining coverage connected to the south or west Adriatic frame. The producer checks the
+reviewed land representative point, sea-land separation and the Adriatic edge for each sea component; its report lists
+the inland owner and grid-noded surface features. If every producer stage is reused, the PBF is not read and the report
+says `pbfInput.verified: false`; with the committed correction ledger, the stage then fails because its entries were not
 verified against raw sources. A declared digest is not evidence that bytes were checked. `stage-report.json` records
 exact hashes of the staged documents and producer reports, full producer reports, validation results, address-binding
 conflicts/unresolved facts, and top-level blockers. A candidate is written only if shared validation succeeds and the

@@ -25,6 +25,15 @@ its temporary release metadata, and derives its snapshot, coverage, and attribut
 does not change this inventory, the reviewed archive, or the default v5 build. Canonical app-data mode without the
 explicit preview option still copies the existing reviewed archive, which was not built from the staged v6 bundle.
 
+For the canonical surface candidate, the owner decision on #736 treats the reviewed v5 land outline as the physical land
+input and the Natural Earth context countries as separately identified land owners. The original context copies in
+`land.geojson` are reported as superseded by `context-countries.geojson`; mapped inland water is subtracted. A one-time
+comparison against the pinned PBF coastline used a 50 m buffer in UTM zone 34N. It classified none of the nine remaining
+land components as seaward by the nearest directed coastline segment; sampled 60 m seaward segment midpoints were
+outside the reviewed land. This screening is not a survey of side changes within a component. The staged inland-gap land
+is reported separately, and sea is the remaining coverage connected to the southwest Adriatic frame. This check does not
+alter the reviewed inputs or their provenance.
+
 `sources/building-entrances.geojson` is an OSM extract of 157 tagged entrance nodes on or within one metre of a
 published footprint, with 28 nearby candidates left unjoined. The refreshed `sources/buildings.geojson` carries 43,978
 `building` values, 445 `building:levels`, three `building:material`, one `start_date`, 265 `name`, 142 `roof:levels`,

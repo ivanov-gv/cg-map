@@ -4,15 +4,50 @@ import json
 import unittest
 from pathlib import Path
 
-from shapely.geometry import Point, shape
+from shapely.geometry import Point, box, shape
+from shapely.ops import unary_union
 
 from data.tools.canonical_geometry import validate_file
-from data.tools.osm_extract.canonical_import import build_canonical_candidates
+from data.tools.osm_extract.canonical_import import (
+    build_canonical_candidates,
+    read_reviewed_source_selection,
+)
 from data.tests.test_canonical_import import CONTEXT_SOURCES, EXTENT, SOURCES
 
 
 class SurfaceContextTest(unittest.TestCase):
     """Surface acquisition retains context owners and guards reviewed inland."""
+
+    def test_reviewed_context_copies_are_reported_as_superseded(self):
+        source_directory = Path(__file__).resolve().parents[1] / 'sources'
+        selection = read_reviewed_source_selection(source_directory)
+        retired = selection['retirements']['context']
+        self.assertEqual(len(retired), 6)
+        self.assertIn('ne:HRV', {item['entityId'] for item in retired})
+        self.assertTrue(all(
+            item['supersededBy'] == 'context-countries.geojson'
+            for item in retired
+        ))
+
+    def test_enclosed_inland_gap_is_land_not_sea(self):
+        sources = json.loads(json.dumps(SOURCES))
+        context_sources = json.loads(json.dumps(CONTEXT_SOURCES))
+        context_sources[0]['geometry']['coordinates'] = [
+            [[3, 0], [3.8, 0], [3.8, 2], [3, 2], [3, 0]],
+            [[3.2, 0.8], [3.2, 1.2], [3.4, 1.2], [3.4, 0.8], [3.2, 0.8]],
+        ]
+        report = {}
+        candidates = build_canonical_candidates(
+            sources, EXTENT, context_sources=context_sources, report=report
+        )
+        point = Point(3.3, 1)
+        features = candidates['surface']['features']
+        land = [shape(f['geometry']) for f in features if f['properties']['kind'] == 'land']
+        sea = [shape(f['geometry']) for f in features if f['properties']['kind'] == 'sea']
+        self.assertTrue(any(geometry.covers(point) for geometry in land))
+        self.assertFalse(any(geometry.covers(point) for geometry in sea))
+        self.assertEqual(report['surfaceInlandLand'][0]['entityId'], 'derived:inland-land')
+        self.assertIn('derived:inland-land', report['surfacePrecisionGridFeatures'])
 
     def test_context_is_an_owned_land_surface_and_sea_is_the_remainder(self):
         sources = json.loads(json.dumps(SOURCES))
@@ -75,11 +110,34 @@ class SurfaceContextTest(unittest.TestCase):
         surface['coverageExtent'] = [18, 41, 21, 44]
         surface['features'].append({
             'properties': {'kind': 'sea'},
-            'geometry': Point(18.9, 42.0).buffer(0.01).__geo_interface__,
+            'geometry': box(18.1, 41, 18.2, 41.1).__geo_interface__,
         })
         validate_reviewed_surface_reference(surface, reviewed)
-        surface['features'][1]['properties']['kind'] = 'land'
-        with self.assertRaisesRegex(ValueError, 'Adriatic'):
+        surface['features'][1]['geometry'] = box(18.1, 41.2, 18.2, 41.3).__geo_interface__
+        with self.assertRaisesRegex(ValueError, 'Adriatic edge'):
+            validate_reviewed_surface_reference(surface, reviewed)
+
+    def test_sea_on_eastern_edge_is_not_adriatic(self):
+        from data.tools.osm_extract.canonical_import import (
+            validate_reviewed_surface_reference,
+        )
+
+        source = Path(__file__).resolve().parents[1] / 'sources/land.geojson'
+        reviewed = json.loads(source.read_text(encoding='utf-8'))
+        country = next(
+            feature for feature in reviewed['features']
+            if feature['properties'].get('kind') == 'country'
+        )
+        inland = shape(country['geometry']).representative_point().buffer(0.01)
+        seas = unary_union([box(18.8, 41, 19, 42.1), box(20.9, 43, 21, 43.1)])
+        surface = {
+            'coverageExtent': [18, 41, 21, 44],
+            'features': [
+                {'properties': {'kind': 'land'}, 'geometry': inland.__geo_interface__},
+                {'properties': {'kind': 'sea'}, 'geometry': seas.__geo_interface__},
+            ],
+        }
+        with self.assertRaisesRegex(ValueError, 'Adriatic edge'):
             validate_reviewed_surface_reference(surface, reviewed)
 
     def test_open_coast_direction_does_not_invert_reviewed_land(self):

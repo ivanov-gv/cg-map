@@ -9,8 +9,8 @@ canonical document set, or write snapshots.
 Source metadata/identity is passed explicitly. No invented zero coordinates,
 missing names, geometry, fake sea, placeholder IDs, or forced municipality
 coverage. ID allocation and source memberships for joined surfaces are explicit
-caller input. Raw coastline geometry partitions land/sea but is not emitted as
-a second feature; source water features retain their identities and unmapped tags.
+caller input. Reviewed land and water polygons partition the physical surface;
+source water features retain their identities and unmapped tags.
 """
 
 import json
@@ -19,13 +19,13 @@ from shapely import set_precision
 from shapely.geometry import LineString
 from shapely.geometry import MultiLineString
 from shapely.geometry import MultiPolygon
-from shapely.geometry import Polygon
 from shapely.geometry import mapping
 from shapely.geometry import shape
 from shapely.geometry.polygon import orient
 from shapely.ops import polygonize, unary_union
 from shapely.strtree import STRtree
 
+# PBF locations use seven decimal places; noding on that grid gives shared edges.
 SURFACE_PRECISION_DEGREES = 0.0000001
 
 
@@ -120,7 +120,6 @@ def _municipality_annotations(annotations_by_entity_id, entity_id):
 
 
 def acquire_physical_surface(
-    coastline_sources,
     water_area_sources,
     water_line_sources,
     coverage_extent,
@@ -133,15 +132,11 @@ def acquire_physical_surface(
     Each source record is a mapping with ``geometry``, ``identity`` and
     ``tags``. Identity mappings require a nonblank ``entityId`` and an
     ``entityVersion`` that is a positive integer or nonblank string. Geometry
-    must be valid, nonempty WGS84 GeoJSON; coastline and water-line geometry is
-    LineString or MultiLineString, and water-area geometry is Polygon or
-    MultiPolygon.
+    must be valid, nonempty WGS84 GeoJSON; water-line geometry is LineString
+    or MultiLineString, and land and water-area geometry is Polygon or MultiPolygon.
 
-    ``coastline_sources`` require ``natural=coastline``. Directed coastline
-    geometry marks land on the left and partitions ``coverage_extent``, a
-    valid Polygon or MultiPolygon, but is input only and is never emitted.
-    When context sources are supplied, the reviewed country and neighbour
-    outlines instead bound the land and sea, including open coastlines.
+    Reviewed country and neighbour outlines bound land and sea within the
+    coverage extent; coastline geometry is not an input.
     ``water_area_sources`` require ``waterway=riverbank``, ``water`` in
     lake/reservoir/pond/basin/river/canal, ``natural=water``, or
     ``landuse=reservoir``. ``water_line_sources`` require a nonblank
@@ -149,49 +144,26 @@ def acquire_physical_surface(
     unmapped tags; the classification tag is represented by ``kind`` and
     ``osmTag`` instead of being copied again.
 
-    ``derived_identities`` is a mapping keyed by ``land`` and ``ocean``; the
-    latter is emitted with canonical kind ``sea`` while its identity is kept.
+    ``derived_identities`` is keyed by ``land``, ``ocean`` and ``inland``;
+    ocean is emitted as ``sea`` and inland gaps are emitted as ``land``.
     Each nonempty derived polygon needs a value with required identity fields.
     All supplied identity fields, including ``sourceMemberships``, are passed
-    through unchanged. Coastline memberships must be supplied by the caller;
+    through unchanged. Source memberships must be supplied by the caller;
     they are never inferred or fabricated.
 
     Returns only land/sea polygons and clipped source water-area/water-line
     features. Administrative and green-area sources are not included.
     """
     extent = _validated_extent(coverage_extent)
-    if context_sources:
-        return _acquire_reviewed_land_surface(
-            country_sources, context_sources, water_area_sources,
-            water_line_sources, extent, derived_identities,
-        )
-    coastline_sources = _source_list(coastline_sources, 'coastline')
-    water_area_sources = _source_list(water_area_sources, 'water area')
-    water_line_sources = _source_list(water_line_sources, 'water line')
-    if not isinstance(derived_identities, dict):
-        raise ValueError('Derived identities must be a mapping')
-    coastline_geometries, coastline_segments = _collect_coastline_geometry(
-        coastline_sources, extent
+    reviewed_land = _source_list(country_sources, 'reviewed land')
+    if not reviewed_land:
+        raise ValueError('Reviewed land sources cannot be empty')
+    return _acquire_reviewed_land_surface(
+        reviewed_land,
+        _source_list(context_sources or [], 'context'),
+        _source_list(water_area_sources, 'water area'),
+        _source_list(water_line_sources, 'water line'), extent, derived_identities,
     )
-    if not coastline_geometries:
-        raise ValueError(
-            'Raw coastline geometry cannot define physical coverage extent'
-        )
-    land_cells, ocean_cells = _partition_surface(
-        extent, coastline_geometries, coastline_segments
-    )
-    water_area_geometries, water_area_features = (
-        _collect_water_area_features(water_area_sources, extent)
-    )
-    surface_features = _physical_surface_features(
-        land_cells,
-        ocean_cells,
-        water_area_geometries,
-        derived_identities,
-    )
-    features = [*surface_features, *water_area_features]
-    features.extend(_water_line_features(water_line_sources, extent))
-    return _sorted_features(features)
 
 
 def _acquire_reviewed_land_surface(
@@ -224,7 +196,7 @@ def _acquire_reviewed_land_surface(
         geometry = set_precision(geometry, SURFACE_PRECISION_DEGREES)
         tags.pop('kind', None)
         context_inputs.append((geometry, tags, identity))
-    land, sea, context_areas, water_areas = _partition_reviewed_areas(
+    land, sea, inland, context_areas, water_areas = _partition_reviewed_areas(
         extent, country, context_inputs, water_geometries
     )
     context_features = [
@@ -237,6 +209,7 @@ def _acquire_reviewed_land_surface(
     features = []
     for kind, identity_kind, geometry in (
         ('land', 'land', land), ('sea', 'ocean', sea),
+        ('land', 'inland', inland),
     ):
         if not geometry.is_empty and geometry.area > 0:
             features.append(_derived_feature(
@@ -282,33 +255,29 @@ def _partition_reviewed_areas(extent, country, context_inputs, water_geometries)
                 sea_cells.append(cell)
             else:
                 context_cells[context_index].append(cell)
+    sea, inland = _separate_adriatic_and_inland(unary_union(sea_cells), extent)
     return (
-        unary_union(land_cells), unary_union(sea_cells),
+        unary_union(land_cells), sea, inland,
         [unary_union(group) for group in context_cells],
         [unary_union(group) for group in water_cells],
     )
 
 
-def _collect_coastline_geometry(sources, extent):
-    """Clip directed coastlines for partitioning without publishing them."""
-    coastline_geometries = []
-    coastline_segments = []
-    for source in sources:
-        tags, identity = _source_metadata(source, 'coastline')
-        if tags.get('natural') != 'coastline':
-            raise ValueError(
-                f"{identity['entityId']}: coastline source is missing "
-                'natural=coastline'
-            )
-        geometry = _clip_line_geometry(
-            source.get('geometry'), extent, identity['entityId']
-        )
-        if geometry is None:
-            continue
-        line_parts = _line_components(geometry)
-        coastline_geometries.extend(line_parts)
-        coastline_segments.extend(_line_segments(line_parts))
-    return coastline_geometries, coastline_segments
+def _separate_adriatic_and_inland(unassigned, extent):
+    """Only components reaching the southwest frame are Adriatic sea."""
+    west, south, east, north = extent.bounds
+    adriatic_edge = unary_union([
+        LineString([(west, south), (east, south)]),
+        LineString([(west, south), (west, north)]),
+    ])
+    sea = []
+    inland = []
+    for polygon in _polygon_components(unassigned):
+        if polygon.boundary.intersection(adriatic_edge).length > 0:
+            sea.append(polygon)
+        else:
+            inland.append(polygon)
+    return unary_union(sea), unary_union(inland)
 
 
 def _collect_water_area_features(sources, extent):
@@ -330,29 +299,6 @@ def _collect_water_area_features(sources, extent):
             )
         )
     return geometries, features
-
-
-def _physical_surface_features(
-    land_cells, ocean_cells, water_area_geometries, derived_identities
-):
-    """Subtract source water areas and build caller-identified land/sea."""
-    land_geometry = unary_union(land_cells) if land_cells else Polygon()
-    ocean_geometry = unary_union(ocean_cells) if ocean_cells else Polygon()
-    if water_area_geometries:
-        water_union = unary_union(water_area_geometries)
-        land_geometry = land_geometry.difference(water_union)
-        ocean_geometry = ocean_geometry.difference(water_union)
-
-    features = []
-    for kind, identity_kind, geometry in (
-        ('land', 'land', land_geometry),
-        ('sea', 'ocean', ocean_geometry),
-    ):
-        if geometry.is_empty or geometry.area <= 0:
-            continue
-        identity = _derived_identity(derived_identities, identity_kind)
-        features.append(_derived_feature(geometry, kind, identity))
-    return features
 
 
 def _water_line_features(sources, extent):
@@ -666,112 +612,6 @@ def _line_components(geometry):
             lines.extend(_line_components(component))
         return lines
     return []
-
-
-def _line_segments(line_geometries):
-    """Keep the directed source segments needed to classify coastline cells."""
-    segments = []
-    for line in line_geometries:
-        coordinates = list(line.coords)
-        for start, end in zip(coordinates, coordinates[1:]):
-            segment = LineString([start, end])
-            segments.append((start, end, segment, segment.bounds))
-    return segments
-
-
-def _partition_surface(extent, coastline_geometries, coastline_segments):
-    """Polygonize coverage and classify each cell from directed coastline edges."""
-    interior_segments = _interior_coastline_segments(
-        extent, coastline_segments
-    )
-    linework = [extent.boundary, *coastline_geometries]
-    network = unary_union(linework)
-    cells = list(polygonize(network))
-    if not cells:
-        raise ValueError('Raw coastline geometry cannot partition coverage extent')
-
-    polygonized_coverage = unary_union(cells)
-    uncovered = extent.difference(polygonized_coverage)
-    outside = polygonized_coverage.difference(extent)
-    if uncovered.area > 0 or outside.area > 0:
-        raise ValueError(
-            'Raw coastline geometry does not define complete physical coverage'
-        )
-
-    land_cells = []
-    ocean_cells = []
-    for cell in cells:
-        land_side = _cell_is_land(cell, interior_segments)
-        if land_side:
-            land_cells.append(cell)
-        else:
-            ocean_cells.append(cell)
-    return land_cells, ocean_cells
-
-
-def _interior_coastline_segments(extent, coastline_segments):
-    """Exclude border-only coastlines that cannot classify the coverage interior."""
-    extent_boundary = extent.boundary
-    interior_segments = []
-    for start, end, line_geometry, bounds in coastline_segments:
-        if line_geometry.difference(extent_boundary).length > 0:
-            interior_segments.append((start, end, line_geometry, bounds))
-    if not interior_segments:
-        raise ValueError(
-            'Raw coastline geometry does not define land/ocean inside coverage'
-        )
-    return interior_segments
-
-
-def _cell_is_land(cell, coastline_segments):
-    """Use oriented cell rings and coastline direction to identify its side."""
-    oriented_cell = orient(cell, sign=1.0)
-    side_flags = set()
-    rings = [oriented_cell.exterior, *oriented_cell.interiors]
-    for ring in rings:
-        coordinates = list(ring.coords)
-        for start, end in zip(coordinates, coordinates[1:]):
-            edge = LineString([start, end])
-            edge_dx = end[0] - start[0]
-            edge_dy = end[1] - start[1]
-            edge_sides = _coastline_sides_for_edge(
-                edge, edge_dx, edge_dy, coastline_segments
-            )
-            side_flags.update(edge_sides)
-
-    if not side_flags:
-        raise ValueError(
-            'A coverage cell has no directed coastline boundary; '
-            'physical land/ocean cannot be inferred'
-        )
-    if len(side_flags) > 1:
-        raise ValueError(
-            'Coastline directions disagree around a physical coverage cell'
-        )
-    return True in side_flags
-
-
-def _coastline_sides_for_edge(edge, edge_dx, edge_dy, coastline_segments):
-    """Return land-side flags for directed source segments on one cell edge."""
-    edge_bounds = edge.bounds
-    side_flags = set()
-    for source_start, source_end, segment, bounds in coastline_segments:
-        if (
-            edge_bounds[2] < bounds[0]
-            or bounds[2] < edge_bounds[0]
-            or edge_bounds[3] < bounds[1]
-            or bounds[3] < edge_bounds[1]
-        ):
-            continue
-        if edge.intersection(segment).length <= 0:
-            continue
-        source_dx = source_end[0] - source_start[0]
-        source_dy = source_end[1] - source_start[1]
-        direction = edge_dx * source_dx + edge_dy * source_dy
-        if direction == 0:
-            raise ValueError('Coastline direction is ambiguous')
-        side_flags.add(direction > 0)
-    return side_flags
 
 
 def _green_area_rule(tags):

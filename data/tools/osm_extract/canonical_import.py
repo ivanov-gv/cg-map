@@ -10,7 +10,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from shapely.geometry import Point, box, mapping, shape
+from shapely.geometry import LineString, box, mapping, shape
 from shapely.ops import unary_union
 
 from ..canonical_geometry import WATER_SURFACE_KINDS, validate_files
@@ -215,6 +215,20 @@ def build_canonical_candidates(
     )
     if report is not None:
         report['geometryPrecisionFallbacks'] = precision_fallback_ids
+        report['surfacePrecisionGridFeatures'] = [
+            feature['properties']['entityId']
+            for feature in candidates['surface']['features']
+            if feature['geometry']['type'] in ('Polygon', 'MultiPolygon')
+        ]
+        report['surfaceInlandLand'] = [
+            {
+                'entityId': feature['properties']['entityId'],
+                'reason': 'unassigned inland coverage outside the Adriatic edge',
+                'areaSquareDegrees': shape(feature['geometry']).area,
+            }
+            for feature in candidates['surface']['features']
+            if feature['properties']['entityId'] == 'derived:inland-land'
+        ]
     validate_canonical_candidates(
         candidates, coverage_extent, validate_geometry=validate_geometry
     )
@@ -243,31 +257,45 @@ def _acquire_canonical_feature_groups(
     reviewed_country_geometry,
 ):
     """Acquire independent administrative, physical, and green features."""
-    if context_sources:
-        land_inputs = [
-            *sources['country_sources'], *sources['water_area_sources'],
-        ]
-        land_memberships = _memberships_for_sources([
-            source for source in land_inputs
-            if _intersects_extent(source['geometry'], coverage_extent)
-        ])
-        sea_memberships = _memberships_for_sources([
-            source for source in [*land_inputs, *context_sources]
-            if _intersects_extent(source['geometry'], coverage_extent)
-        ])
-    else:
-        land_memberships = _physical_memberships(sources, coverage_extent)
-        sea_memberships = land_memberships
-    derived_identities = {
-        'land': _derived_identity('derived:land', 'land', land_memberships),
-        'ocean': _derived_identity('derived:ocean', 'sea', sea_memberships),
-    }
+    surface_features = _acquire_surface_features(
+        sources, coverage_extent, context_sources, reviewed_country_geometry
+    )
     administrative_features = acquire_administrative(
         sources['country_sources'],
         sources['municipality_sources'],
         source_extent,
         administrative_annotations,
     )
+    green_features = _acquire_selected_green_features(
+        sources, source_extent, shade_sources, green_exclusions
+    )
+    return {
+        'administrative': administrative_features,
+        'surface': surface_features,
+        'green-areas': green_features,
+    }
+
+
+def _acquire_surface_features(
+    sources, coverage_extent, context_sources, reviewed_country_geometry,
+):
+    """Build the physical partition from reviewed land and water sources."""
+    land_inputs = [
+        *sources['country_sources'], *sources['water_area_sources'],
+    ]
+    land_memberships = _memberships_for_sources([
+        source for source in land_inputs
+        if _intersects_extent(source['geometry'], coverage_extent)
+    ])
+    sea_memberships = _memberships_for_sources([
+        source for source in [*land_inputs, *context_sources]
+        if _intersects_extent(source['geometry'], coverage_extent)
+    ])
+    derived_identities = {
+        'land': _derived_identity('derived:land', 'land', land_memberships),
+        'ocean': _derived_identity('derived:ocean', 'sea', sea_memberships),
+        'inland': _derived_identity('derived:inland-land', 'land', sea_memberships),
+    }
     surface_countries = sources['country_sources']
     if reviewed_country_geometry is not None:
         if len(surface_countries) != 1:
@@ -275,8 +303,7 @@ def _acquire_canonical_feature_groups(
         surface_countries = [{
             **surface_countries[0], 'geometry': reviewed_country_geometry,
         }]
-    surface_features = acquire_physical_surface(
-        sources['coastline_sources'],
+    return acquire_physical_surface(
         sources['water_area_sources'],
         sources['water_line_sources'],
         coverage_extent,
@@ -284,8 +311,12 @@ def _acquire_canonical_feature_groups(
         country_sources=surface_countries,
         context_sources=context_sources,
     )
-    if not context_sources:
-        _assign_derived_memberships(surface_features, sources, coverage_extent)
+
+
+def _acquire_selected_green_features(
+    sources, source_extent, shade_sources, green_exclusions,
+):
+    """Acquire green owners after applying the reviewed exclusions."""
     excluded_green_ids = {
         resolution['entityId'] for resolution in green_exclusions
     }
@@ -302,11 +333,7 @@ def _acquire_canonical_feature_groups(
     if not green_features:
         raise ValueError('No supported green-area source geometry was collected')
 
-    return {
-        'administrative': administrative_features,
-        'surface': surface_features,
-        'green-areas': green_features,
-    }
+    return green_features
 
 
 def read_reviewed_source_selection(reviewed_sources_directory):
@@ -392,6 +419,10 @@ def _select_reviewed_land(collection, selection, retirements):
         if kind == 'country':
             collection_name = 'country_sources'
         elif kind == 'context':
+            retirements['context'].append({
+                **_reviewed_identity(properties),
+                'supersededBy': 'context-countries.geojson',
+            })
             continue
         else:
             collection_name = 'green_area_sources'
@@ -937,75 +968,6 @@ def _validate_unique_source_roles(sources, shade_sources):
         entity_id = sorted(ambiguous)[0]
         roles = ', '.join(sorted(ambiguous[entity_id]))
         raise ValueError(f'{entity_id}: ambiguous canonical roles: {roles}')
-
-
-def _physical_memberships(sources, coverage_extent):
-    """Collect actual inputs that shape the derived physical polygons."""
-    contributors = []
-    for collection_name in (
-        'coastline_sources', 'water_area_sources'
-    ):
-        contributors.extend(
-            source for source in sources.get(collection_name, [])
-            if _intersects_extent(source['geometry'], coverage_extent)
-        )
-    versions_by_id = {}
-    for source in contributors:
-        identity = source['identity']
-        entity_id = identity['entityId']
-        version = identity['entityVersion']
-        existing_version = versions_by_id.get(entity_id)
-        if existing_version is not None and existing_version != version:
-            raise ValueError(
-                f'{entity_id}: contributors have conflicting source versions'
-            )
-        versions_by_id[entity_id] = version
-    memberships = [
-        {
-            'sourceEntityId': entity_id,
-            'sourceEntityVersion': version,
-        }
-        for entity_id, version in sorted(versions_by_id.items())
-    ]
-    _validate_memberships(memberships, 'derived physical surface')
-    return memberships
-
-
-def _assign_derived_memberships(features, sources, coverage_extent):
-    """Record only raw sources touching each completed land/sea boundary."""
-    extent = shape(coverage_extent)
-    coastline_sources = sources.get('coastline_sources', [])
-    water_area_sources = sources.get('water_area_sources', [])
-    for feature in features:
-        properties = feature['properties']
-        if properties.get('kind') not in ('land', 'sea'):
-            continue
-        geometry = shape(feature['geometry'])
-        contributors = []
-        contributors.extend(
-            source for source in coastline_sources
-            if _touches_boundary(
-                source['geometry'], geometry.boundary, extent, is_area=False
-            )
-        )
-        contributors.extend(
-            source for source in water_area_sources
-            if _touches_boundary(
-                source['geometry'], geometry.boundary, extent, is_area=True
-            )
-        )
-        memberships = _memberships_for_sources(contributors)
-        _validate_memberships(memberships, properties['entityId'])
-        properties['sourceMemberships'] = memberships
-
-
-def _touches_boundary(source_geometry, result_boundary, extent, is_area):
-    """Check whether a clipped source line or polygon bounds a result surface."""
-    geometry = shape(source_geometry).intersection(extent)
-    if geometry.is_empty:
-        return False
-    source_boundary = geometry.boundary if is_area else geometry
-    return source_boundary.intersection(result_boundary).length > 0
 
 
 def _memberships_for_sources(sources):
@@ -1732,7 +1694,7 @@ def _canonical_numbers(value):
 
 
 def validate_reviewed_surface_reference(surface, reviewed_land):
-    """Reject a stage that misclassifies the reviewed country's inland point."""
+    """Check the reviewed inland point and the Adriatic-connected sea."""
     countries = [
         feature for feature in reviewed_land['features']
         if feature['properties'].get('kind') == 'country'
@@ -1749,16 +1711,35 @@ def validate_reviewed_surface_reference(surface, reviewed_land):
         shape(feature['geometry']) for feature in surface['features']
         if feature['properties'].get('kind') == 'sea'
     ]
+    _validate_reviewed_land_point(point, extent_bounds, lands, seas)
+    if extent_bounds is not None:
+        _validate_adriatic_sea_components(extent_bounds, lands, seas)
+
+
+def _validate_reviewed_land_point(point, extent_bounds, lands, seas):
+    """Require the reviewed inland reference to stay on land when covered."""
     point_in_extent = extent_bounds is None or box(*extent_bounds).covers(point)
     if point_in_extent:
         if not any(land.covers(point) for land in lands) or any(
             sea.covers(point) for sea in seas
         ):
             raise ValueError('Surface misclassifies the reviewed country representative point')
-    offshore = Point(18.9, 42.0)
-    if extent_bounds is not None and box(*extent_bounds).contains(offshore):
-        if not any(sea.contains(offshore) for sea in seas):
-            raise ValueError('Surface misclassifies the reviewed Adriatic sea point')
+
+
+def _validate_adriatic_sea_components(extent_bounds, lands, seas):
+    """Reject sea disconnected from the southwest frame or overlapping land."""
+    west, south, east, north = extent_bounds
+    adriatic_edge = unary_union([
+        LineString([(west, south), (east, south)]),
+        LineString([(west, south), (west, north)]),
+    ])
+    for sea in seas:
+        components = list(sea.geoms) if sea.geom_type == 'MultiPolygon' else [sea]
+        for component in components:
+            if component.boundary.intersection(adriatic_edge).length == 0:
+                raise ValueError('Sea component does not reach the Adriatic edge')
+            if any(component.intersection(land).area > 0 for land in lands):
+                raise ValueError('Sea component overlaps reviewed surface land')
 
 
 def build_surface_candidates(
