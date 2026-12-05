@@ -68,6 +68,10 @@ Label overlays retain selected building-owner text, including an `addr:housenumb
 authored `visibilityOverride`. POI marker positions come from the catalog's owner `iconPoint`, not a tile layer. Road
 names are joined only through `streetEntityId`; null graph records remain outside display layers. Railway features
 retain their source `bridge`, `tunnel`, and `layer` tags through canonical projection; no railway level is derived.
+Bridge-tagged road and railway parts link to stored deck owners through `bridgeEntityId`; relation membership takes
+priority over contained geometry matching, including for non-member parts on relation-owned outlines. Partial or
+ambiguous matches are reported during staging, while unmatched parts with no stored deck remain unlinked. See the
+[canonical data structure](../docs/map-data/data-structure.md) for the link and validation rules.
 
 Canonical address normalization keeps each address fact on its exact source owner: a building's direct raw number stays
 on its Polygon, existing place and entrance owners keep their source-node facts, and an unowned address node is a

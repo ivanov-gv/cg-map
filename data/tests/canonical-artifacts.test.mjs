@@ -45,6 +45,9 @@ test('canonical TileJSON fields share the projection property definitions', () =
       assert.ok(fields.includes(addressField), `${layerName} includes ${addressField}`);
     }
   }
+  for (const layerName of ['roads', 'railways']) {
+    assert.ok(CANONICAL_TILE_PROPERTY_FIELDS[layerName].includes('bridgeEntityId'));
+  }
 });
 
 test('canonical tile compilation keeps owner layers and only stored placements', () => {
@@ -94,7 +97,15 @@ test('canonical tile compilation keeps owner layers and only stored placements',
   const riverArea = layers.get('surface').features.find(
     ({properties}) => properties.entityId === 'way/3004'
   );
+  const bridgeRoad = layers.get('roads').features.find(
+    ({properties}) => properties.entityId === 'way/6005'
+  );
+  const bridgeRailway = layers.get('railways').features.find(
+    ({properties}) => properties.entityId === 'way/10002'
+  );
   assert.equal(riverArea.properties.riverEntityId, 'way/3003');
+  assert.equal(bridgeRoad.properties.bridgeEntityId, 'way/9001');
+  assert.equal(bridgeRailway.properties.bridgeEntityId, 'way/9001');
   assert.deepEqual(physicalLand.geometry.coordinates, [[
     [20.4, 43.6], [20.5, 43.6], [20.5, 43.7], [20.4, 43.7], [20.4, 43.6]
   ]]);
@@ -121,7 +132,7 @@ test('canonical tile compilation keeps owner layers and only stored placements',
   const namedRoad = roadFeatures.find(({properties}) => properties.entityId === 'way/6001');
   const unnamedRoad = roadFeatures.find(({properties}) => properties.entityId === 'way/6002');
   const roadJunction = roadFeatures.find(({properties}) => properties.entityId === 'node/6101');
-  assert.equal(roadFeatures.length, 4, 'null street and restriction records have no display geometry');
+  assert.equal(roadFeatures.length, 5, 'null street and restriction records have no display geometry');
   assert.deepEqual(roadFeatures.filter(({properties}) => properties.entityId === 'way/6001')
     .map(({properties}) => properties.entityPart), [0, 1]);
   assert.equal(namedRoad.properties.name, 'Cetinjska', 'road text comes from the linked street ID');
@@ -267,6 +278,11 @@ test('address facts follow their source Point owners through runtime projections
   assert.equal(placeTileFeature.properties['addr:postcode'], '81000');
 
   const appData = compileCanonicalAppData(documents);
+  const bridgeRoad = appData.entities.find(({entityId}) => entityId === 'way/6005');
+  const bridgeRailway = appData.entities.find(({entityId}) => entityId === 'way/10002');
+  assert.deepEqual(bridgeRoad.links, {bridgeEntityId: 'way/9001'});
+  assert.deepEqual(bridgeRailway.links, {bridgeEntityId: 'way/9001'});
+  assert.doesNotThrow(() => validateCanonicalMapCatalog({version: 1, ...appData}, {contractsDirectory}));
   const addressEntity = appData.entities.find(({entityId}) => entityId === 'node/5005');
   const placeEntity = appData.entities.find(({entityId}) => entityId === 'node/11001');
   const addressNumberOwners = appData.entities.filter(

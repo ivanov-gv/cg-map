@@ -15,20 +15,29 @@ ROAD_NODE_IDS = frozenset(ROAD_NODE_KINDS)
 
 def collect_road_sources(
     pbf_path, expected_sha256, reviewed_restriction_ids,
-    detail_bbox=DETAIL_BBOX, all_details=False, *, source_corrections=None
+    detail_bbox=DETAIL_BBOX, all_details=False, *, source_corrections=None,
+    bridge_relation_ids=(),
 ):
-    """Collect selected raw OSM road records without writing any files.
+    """Collect selected raw OSM road records and reviewed bridge members.
 
     Selection matches the display extractor: all major kinds are retained,
     while other roads need at least one source node inside the detail bounds.
     Required graph nodes are read in a second pass so unrelated PBF nodes do
-    not need to be retained in memory.
+    not need to be retained in memory. Requested bridge relation members are
+    captured during the first pass.
     """
     pbf_path, detail_bbox, input_metadata = _validate_pinned_pbf(
         pbf_path, expected_sha256, detail_bbox
     )
+    bridge_relation_ids = _validated_bridge_relation_ids(
+        bridge_relation_ids
+    )
     raw_sources = _read_raw_source_records(
-        pbf_path, detail_bbox, all_details, source_corrections
+        pbf_path,
+        detail_bbox,
+        all_details,
+        source_corrections,
+        bridge_relation_ids,
     )
     reviewed_restriction_ids = _validated_restriction_ids(
         reviewed_restriction_ids
@@ -44,6 +53,7 @@ def collect_road_sources(
     ]
     return {
         'roads': selected_sources['roads'],
+        'bridge_relations': raw_sources['bridge_relations'],
         'junction_nodes': junction_nodes,
         'associated_streets': selected_sources['associated_streets'],
         'restrictions': selected_sources['restrictions'],
@@ -83,12 +93,17 @@ def _validate_pinned_pbf(pbf_path, expected_sha256, detail_bbox):
 
 
 def _read_raw_source_records(
-    pbf_path, detail_bbox, all_details, source_corrections=None
+    pbf_path,
+    detail_bbox,
+    all_details,
+    source_corrections=None,
+    bridge_relation_ids=frozenset(),
 ):
-    """Read candidate ways, relations, and raw building memberships once."""
+    """Read candidate ways, requested bridge members, and building membership."""
     roads = []
     associated_streets = []
     restrictions = []
+    bridge_relations = {}
     geometry_problems = []
     building_node_ids = set()
     building_relation_way_ids = set()
@@ -104,6 +119,13 @@ def _read_raw_source_records(
             if road is not None:
                 roads.append(road)
         elif entity.is_relation():
+            relation_entity_id = f'relation/{entity.id}'
+            if relation_entity_id in bridge_relation_ids:
+                bridge_relations[relation_entity_id] = sorted(
+                    f'way/{member.ref}'
+                    for member in entity.members
+                    if member.type == 'w'
+                )
             relation_tags = _tags(entity.tags)
             if _is_building_object(relation_tags):
                 building_relation_way_ids.update(
@@ -123,12 +145,42 @@ def _read_raw_source_records(
                 restrictions.append(relation['source'])
     return {
         'roads': roads,
+        'bridge_relations': bridge_relations,
         'associated_streets': associated_streets,
         'restrictions': restrictions,
         'geometry_problems': geometry_problems,
         'building_node_ids': building_node_ids,
         'building_relation_way_ids': building_relation_way_ids,
     }
+
+
+def collect_bridge_relation_members(pbf_path, bridge_relation_ids):
+    """Read member-way IDs for reviewed OSM bridge relation owners."""
+    bridge_relation_ids = _validated_bridge_relation_ids(bridge_relation_ids)
+    bridge_relations = {}
+    if not bridge_relation_ids:
+        return bridge_relations
+
+    for relation in osmium.FileProcessor(str(Path(pbf_path))):
+        if not relation.is_relation():
+            continue
+        relation_entity_id = f'relation/{relation.id}'
+        if relation_entity_id not in bridge_relation_ids:
+            continue
+        bridge_relations[relation_entity_id] = sorted(
+            f'way/{member.ref}'
+            for member in relation.members
+            if member.type == 'w'
+        )
+    return bridge_relations
+
+
+def _validated_bridge_relation_ids(bridge_relation_ids):
+    if not isinstance(bridge_relation_ids, (list, tuple, set, frozenset)):
+        raise ValueError('Bridge relation IDs must be a typed relation-ID list')
+    if any(not _is_relation_id(entity_id) for entity_id in bridge_relation_ids):
+        raise ValueError('Bridge decks need typed relation/N IDs')
+    return frozenset(bridge_relation_ids)
 
 
 def _validated_restriction_ids(restriction_ids):
