@@ -23,7 +23,7 @@ from .canonical_roads import (
     build_settlement_scope_index,
     normalized_street_name,
 )
-from .identity import content_version
+from .identity import feature_content_version
 
 
 ADDRESS_OWNER_FILES = ('buildings.geojson', 'places.geojson')
@@ -165,6 +165,7 @@ def apply_address_bindings(
     explicit_bindings_path=None,
     *,
     entity_report,
+    approved_address_only_mappings=None,
 ):
     """Bind address owners by reviewed evidence or exact settlement-scoped name."""
     binding_context = _build_address_binding_context(
@@ -197,7 +198,10 @@ def apply_address_bindings(
             )
 
     _create_address_only_streets(
-        address_only_groups, road_collection, report
+        address_only_groups,
+        road_collection,
+        report,
+        approved_address_only_mappings,
     )
     road_collection['features'].sort(key=_feature_sort_key)
     report['summary'] = _address_binding_summary(report)
@@ -586,7 +590,12 @@ def _record_unresolved_binding(
     report['unresolved'].append(unresolved)
 
 
-def _create_address_only_streets(address_groups, road_collection, report):
+def _create_address_only_streets(
+    address_groups,
+    road_collection,
+    report,
+    approved_address_only_mappings,
+):
     """Create geometryless street identities from uniquely named owner groups."""
     for (settlement_id, normalized_name), owners in sorted(address_groups.items()):
         spelling_counts = Counter(owner['streetName'] for owner in owners)
@@ -608,6 +617,7 @@ def _create_address_only_streets(address_groups, road_collection, report):
             owners,
             road_collection,
             report,
+            approved_address_only_mappings,
         )
 
 
@@ -637,7 +647,12 @@ def _record_address_only_spelling_tie(
 
 
 def _append_address_only_street(
-    settlement_id, name, owners, road_collection, report
+    settlement_id,
+    name,
+    owners,
+    road_collection,
+    report,
+    approved_address_only_mappings,
 ):
     """Create a geometryless street from owner memberships and spelling."""
     owner_memberships = [
@@ -651,26 +666,26 @@ def _append_address_only_street(
     source_entity_ids = [
         membership['sourceEntityId'] for membership in source_memberships
     ]
-    street_id = deterministic_local_street_id(
-        source_entity_ids, settlement_id
+    street_id = _approved_address_only_street_id(
+        source_entity_ids,
+        settlement_id,
+        approved_address_only_mappings,
     )
-    street_version = content_version({
-        'entityId': street_id,
-        'kind': 'street',
-        'sourceMemberships': source_memberships,
-    })
     street_feature = {
         'type': 'Feature',
         'geometry': None,
         'properties': {
             'entityId': street_id,
-            'entityVersion': street_version,
+            'entityVersion': None,
             'sourceMemberships': source_memberships,
             'kind': 'street',
             'name': name,
             'settlementEntityId': settlement_id,
         },
     }
+    street_feature['properties']['entityVersion'] = feature_content_version(
+        street_feature
+    )
     road_collection['features'].append(street_feature)
     report['addressOnlyStreets'].append({
         'entityId': street_id,
@@ -686,6 +701,26 @@ def _append_address_only_street(
             'source': 'settlement_scope',
             'settlementEntityId': settlement_id,
         })
+
+
+def _approved_address_only_street_id(
+    source_entity_ids,
+    settlement_id,
+    approved_address_only_mappings,
+):
+    """Reuse one prior address street ID when its owners still match exactly."""
+    source_entity_ids = sorted(source_entity_ids)
+    matching_ids = sorted(
+        mapping['entityId']
+        for mapping in approved_address_only_mappings or []
+        if sorted(
+            membership['sourceEntityId']
+            for membership in mapping['sourceMemberships']
+        ) == source_entity_ids
+    )
+    if len(matching_ids) == 1:
+        return matching_ids[0]
+    return deterministic_local_street_id(source_entity_ids, settlement_id)
 
 
 def _count_unresolved_reasons(unresolved):

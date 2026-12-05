@@ -214,8 +214,7 @@ export const CANONICAL_TILE_LAYERS = [
   {name: 'places', minZoom: 12, fields: CANONICAL_TILE_PROPERTY_FIELDS.places},
   {name: 'transport_stops', minZoom: 12, fields: CANONICAL_TILE_PROPERTY_FIELDS.transport_stops},
   {name: 'label_points', minZoom: 13, fields: CANONICAL_TILE_PROPERTY_FIELDS.label_points},
-  {name: 'label_lines', minZoom: 13, fields: CANONICAL_TILE_PROPERTY_FIELDS.label_lines},
-  {name: 'icon_points', minZoom: 13, fields: CANONICAL_TILE_PROPERTY_FIELDS.icon_points}
+  {name: 'label_lines', minZoom: 13, fields: CANONICAL_TILE_PROPERTY_FIELDS.label_lines}
 ];
 
 // TileJSON describes every field as a string; the array of fields is the authoritative part.

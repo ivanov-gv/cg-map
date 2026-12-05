@@ -71,7 +71,23 @@ test('merges only the selected multipart facts and links', () => {
   assert.throws(() => resolver.resolve('area', 2), /part.*area/i);
 });
 
-test('resolves iconPoint from catalog entity without needing icon_points layer', () => {
+test('resolved entity includes the requested entityPart', () => {
+  const entities = [{
+    ...entity('area', 'surface.geojson', 'lake', {name: 'Lake'}, {riverEntityId: 'river'}, [1, 2]),
+    parts: {'0': {facts: {tourism: 'attraction'}, links: {}}, '1': {facts: {amenity: 'cafe'}, links: {}}}
+  }];
+  const resolver = core.createCanonicalEntityResolver({entities}, config);
+  // When resolving with a part, the result should include the entityPart
+  const resolved0 = resolver.resolve('area', 0);
+  const resolved1 = resolver.resolve('area', 1);
+  assert.equal(resolved0.entityPart, 0);
+  assert.equal(resolved1.entityPart, 1);
+  // When resolving without a part, entityPart should be undefined
+  const resolvedCommon = resolver.resolve('area');
+  assert.equal(resolvedCommon.entityPart, undefined);
+});
+
+test('resolves iconPoint from catalog entity', () => {
   const entities = [
     entity('point-poi', 'places.geojson', 'place', {amenity: 'cafe'}, {}, [1, 2]),
     entity('building-poi', 'buildings.geojson', 'building', {tourism: 'hotel', amenity: 'cafe'}, {}, [3, 4]),

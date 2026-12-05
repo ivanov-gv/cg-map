@@ -2,7 +2,6 @@ import {placeVisibilityLevel} from './place-visibility.js';
 
 const roleFields = ['amenity', 'shop', 'tourism', 'historic', 'craft', 'office', 'healthcare', 'man_made', 'leisure'];
 
-// Label placement layers (kept for label positioning); icon_points is no longer read from layers.
 const placementLayers = {
   label_points: {property: 'labelPoint', geometryType: 'Point'},
   label_lines: {property: 'labelLine', geometryType: 'LineString'}
@@ -94,6 +93,7 @@ export function createCanonicalEntityResolver({entities, layers = {}}, config) {
         roles,
         visibilityLevel,
         iconPoint: selected.iconPoint ?? null,
+        entityPart,
         ...Object.fromEntries([...placements].map(([property, values]) => [
           property, structuredClone(values.get(entityId) ?? null)
         ]))

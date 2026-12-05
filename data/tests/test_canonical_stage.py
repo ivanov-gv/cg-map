@@ -33,6 +33,7 @@ from data.tools.osm_extract.canonical_stage import (
 )
 from data.tools.osm_extract.canonical_pbf import SOURCE_COLLECTIONS
 from data.tools.osm_extract.canonical_roads import build_settlement_scope_index
+from data.tools.osm_extract.identity import feature_content_version
 
 
 def minimal_collection(features=None):
@@ -810,6 +811,60 @@ class CanonicalStageTest(unittest.TestCase):
             len(street['properties']['sourceMemberships']), 3
         )
         self.assertEqual(binding_report['summary']['addressOnlyStreetsCreated'], 1)
+
+    def test_completed_address_only_street_reuses_its_identity_on_next_import(self):
+        candidate_documents, reviewed_sources, road_collection = (
+            address_binding_inputs(
+                [('node/1', [5, 5], 'Main Street', None, None)],
+                [('node/100', 'First', 'town', (0, 0, 10, 10))],
+                [],
+            )
+        )
+        initial_report = apply_address_bindings(
+            candidate_documents, road_collection, reviewed_sources,
+            entity_report={},
+        )
+        completed_roads = minimal_collection(road_collection['features'])
+        self.assertEqual(
+            completed_roads['features'][0]['properties']['entityVersion'],
+            feature_content_version(completed_roads['features'][0]),
+        )
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            prior_roads_path = Path(temporary_directory) / 'prior-roads.geojson'
+            write_json(prior_roads_path, completed_roads)
+            road_mappings, address_mappings, _ = (
+                canonical_stage._load_prior_roads_mappings(
+                    prior_roads_path
+                )
+            )
+
+            next_documents, next_sources, next_roads = address_binding_inputs(
+                [('node/1', [5, 5], 'Renamed Street', None, None)],
+                [('node/100', 'First', 'town', (0, 0, 10, 10))],
+                [],
+            )
+            next_report = apply_address_bindings(
+                next_documents,
+                next_roads,
+                next_sources,
+                entity_report={},
+                approved_address_only_mappings=address_mappings,
+            )
+            next_street = next_roads['features'][0]
+
+            self.assertEqual(road_mappings, [])
+            self.assertEqual(
+                initial_report['addressOnlyStreets'][0]['entityId'],
+                next_street['properties']['entityId'],
+            )
+            self.assertEqual(next_street['properties']['name'], 'Renamed Street')
+            self.assertNotEqual(
+                completed_roads['features'][0]['properties']['entityVersion'],
+                next_street['properties']['entityVersion'],
+            )
+            self.assertEqual(
+                next_report['summary']['addressOnlyStreetsCreated'], 1
+            )
 
     def test_address_only_spelling_tie_is_a_blocker(self):
         candidate_documents, reviewed_sources, road_collection = (
@@ -1641,6 +1696,58 @@ class CanonicalStageTest(unittest.TestCase):
         self.assertEqual(
             correction_blocker['details']['reason'],
             'source-object-missing',
+        )
+
+    def test_run_stage_restores_committed_correction_evidence_from_reused_stages(self):
+        committed_ledger = (
+            Path(__file__).resolve().parents[1]
+            / 'sources'
+            / 'source-corrections.json'
+        )
+        ledger = json.loads(committed_ledger.read_text(encoding='utf-8'))
+        evidence = {
+            'sha256': hashlib.sha256(committed_ledger.read_bytes()).hexdigest(),
+            'applied': [
+                {'entry': correction, 'where': 'entities'}
+                for correction in ledger['corrections']
+            ],
+        }
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            stage_directories = create_staged_inputs(root)
+            for stage_name in ('entities', 'roads'):
+                report_path = next(stage_directories[stage_name].glob('*report.json'))
+                producer_report = json.loads(report_path.read_text(encoding='utf-8'))
+                producer_report['sourceCorrections'] = evidence
+                write_json(report_path, producer_report)
+            reviewed_sources_directory = root / 'reviewed-sources'
+            reviewed_sources_directory.mkdir()
+            pbf_path = root / 'unused.osm.pbf'
+            pbf_path.write_bytes(b'not read when every stage is reused')
+
+            with mock.patch.object(
+                canonical_stage,
+                'write_candidate',
+                side_effect=lambda **kwargs: ['candidate-written'],
+                create=True,
+            ):
+                written, report = run_stage(
+                    output_directory=root / 'candidate',
+                    pbf_path=pbf_path,
+                    expected_sha256='0' * 64,
+                    reviewed_sources_directory=reviewed_sources_directory,
+                    staged_surface_directory=stage_directories['surfaces'],
+                    staged_entity_directory=stage_directories['entities'],
+                    staged_remaining_directory=stage_directories['remaining'],
+                    staged_roads_directory=stage_directories['roads'],
+                    source_corrections_path=committed_ledger,
+                )
+
+        self.assertEqual(written, ['candidate-written'])
+        self.assertEqual(report['sourceCorrections']['blockers'], [])
+        self.assertEqual(
+            report['sourceCorrections']['applied'],
+            evidence['applied'],
         )
 
     def test_run_stage_rejects_wrong_pbf_digest_before_surface_reader(self):
