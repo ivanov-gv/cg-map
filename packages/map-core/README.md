@@ -125,6 +125,31 @@ layers for positions. Polygon and line owners need a stored `iconPoint` in the c
 computed. Inputs and returned values are independent copies. Full canonical schema validation awaits a released
 contracts package with the canonical schemas.
 
+### Body of water selection
+
+Every body of water owns its water areas. Clicking on a water area must show information about its body of water, and
+vice versa. A click on a river (its area, its line, or where its name is) highlights the river's whole water area and
+shows its card, the same way a park works; names are only rendered labels, never a separate selectable object.
+
+`listingsAtHits(hits, resolver)` implements this rule: a hit on a `surface` feature that carries `riverEntityId`
+resolves to that owner (its facts and card), not to the area itself; a hit on a river line resolves to its owner
+(already its `entityId`). Several hits on the same body give one listing. A lake/pond polygon resolves to itself.
+
+### Entity highlight
+
+`installEntityHighlight(map)` returns `{show(entityId), clear()}` to highlight a selected canonical entity on the
+basemap. It adds layers (fill + outline for areas, line for lines) over the `surface` and `green_areas` source layers,
+filtered to `['any', ['==', ['get','entityId'], id], ['==', ['get','riverEntityId'], id]]`, using the Highlighted
+colours from `overlay.js`. So a river shows all its parts and all linked areas; a park or lake shows its own area.
+Layers are placed just under the labels group so names stay readable.
+
+### Hit layer IDs
+
+`waterGreenAreaLayerIds()` returns the list of map-core layer IDs a caller should hit-test for water bodies and green
+areas (parks, woods, meadows, etc.). This corresponds to the fill and line layers from the `surface` and `green_areas`
+source layers. Name label layers (water names, road labels, POI labels, etc.) are NOT included, so applications do not
+hard-code style layer names.
+
 ## Lifecycle
 
 `createMap` installs navigation, scale, frame-scheduled resizing, house-number scale handling and the local satellite

@@ -346,6 +346,69 @@ test('tap hits expand to each listing once in a stable order', () => {
   );
 });
 
+test('surface water area with riverEntityId resolves to the river owner, not the area', () => {
+  const river = place('river/danube', 2, [19.26, 42.44], {role: 'river'});
+  const riverArea = place('area/river-section', 4, [19.26, 42.44], {role: 'river'});
+  const byEntityId = new Map([
+    ['river/danube', river],
+    ['area/river-section', riverArea]
+  ]);
+  const resolver = {resolve: entityId => ({entityId, visibilityLevel: byEntityId.get(entityId).properties.visibilityLevel})};
+  // Hit on a surface water area polygon that has riverEntityId pointing to the river owner
+  const hits = [
+    {properties: {entityId: 'area/river-section', riverEntityId: 'river/danube'}}
+  ];
+  const listings = listingsAtHits(hits, resolver);
+  assert.equal(listings.length, 1);
+  assert.equal(listings[0].entityId, 'river/danube');
+  assert.equal(listings[0].visibilityLevel, 2);
+});
+
+test('river line hit resolves to its owner via entityId (no riverEntityId on lines)', () => {
+  const river = place('river/danube', 2, [19.26, 42.44], {role: 'river'});
+  const byEntityId = new Map([['river/danube', river]]);
+  const resolver = {resolve: entityId => ({entityId, visibilityLevel: byEntityId.get(entityId).properties.visibilityLevel})};
+  // Hit on a river line (LineString) - has entityId but no riverEntityId
+  const hits = [
+    {properties: {entityId: 'river/danube'}}
+  ];
+  const listings = listingsAtHits(hits, resolver);
+  assert.equal(listings.length, 1);
+  assert.equal(listings[0].entityId, 'river/danube');
+});
+
+test('lake/pond polygon without riverEntityId resolves to itself', () => {
+  const lake = place('lake/geneva', 3, [19.26, 42.44], {role: 'lake'});
+  const byEntityId = new Map([['lake/geneva', lake]]);
+  const resolver = {resolve: entityId => ({entityId, visibilityLevel: byEntityId.get(entityId).properties.visibilityLevel})};
+  // Hit on a lake polygon - has entityId but no riverEntityId
+  const hits = [
+    {properties: {entityId: 'lake/geneva'}}
+  ];
+  const listings = listingsAtHits(hits, resolver);
+  assert.equal(listings.length, 1);
+  assert.equal(listings[0].entityId, 'lake/geneva');
+  assert.equal(listings[0].visibilityLevel, 3);
+});
+
+test('multiple hits on the same river body (area + line) deduplicate to one listing', () => {
+  const river = place('river/danube', 2, [19.26, 42.44], {role: 'river'});
+  const riverArea = place('area/river-section', 4, [19.26, 42.44], {role: 'river'});
+  const byEntityId = new Map([
+    ['river/danube', river],
+    ['area/river-section', riverArea]
+  ]);
+  const resolver = {resolve: entityId => ({entityId, visibilityLevel: byEntityId.get(entityId).properties.visibilityLevel})};
+  // Hit on river area (with riverEntityId) AND river line (with entityId) - both should resolve to river/danube
+  const hits = [
+    {properties: {entityId: 'area/river-section', riverEntityId: 'river/danube'}},
+    {properties: {entityId: 'river/danube'}}
+  ];
+  const listings = listingsAtHits(hits, resolver);
+  assert.equal(listings.length, 1);
+  assert.equal(listings[0].entityId, 'river/danube');
+});
+
 test('POI symbols come from role values, with table cases for every category', () => {
   const cases = [
     {entityId: 'node/restaurant', name: 'Restaurant', kind: 'restaurant', category: 'food', icon: 'place-food'},

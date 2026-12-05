@@ -453,6 +453,23 @@ export function roadLayerIds(baseIds) {
   });
 }
 
+// Layer IDs for hit-testing water bodies and green areas (parks, woods, etc.).
+// Includes fill and line layers from 'surface' and 'green_areas' source layers.
+// Excludes label layers (water names, etc.) so apps do not hard-code style names.
+const waterGreenLayerIds = new Set([
+  // surface water layers
+  'water',
+  'rivers',
+  // green_areas layers
+  'protected-areas',
+  'land',
+  'meadows'
+]);
+
+export function waterGreenAreaLayerIds() {
+  return [...waterGreenLayerIds];
+}
+
 function labelLayers() {
   return [
     inDrawingGroup('labels', {
