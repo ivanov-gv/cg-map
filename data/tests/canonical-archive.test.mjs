@@ -60,6 +60,10 @@ function createCandidate(directory, {omitPbfHash = false, reusedStages = [], rev
     'addr:city': 'Podgorica',
     'addr:postcode': '81000'
   });
+  addAddressProperties(directory, 'buildings.geojson', {
+    iconPoint: [19.26, 42.44],
+    amenity: 'cafe'
+  });
 
   const provenancePath = path.join(dataRoot, 'sources/provenance.json');
   const provenance = JSON.parse(fs.readFileSync(provenancePath, 'utf8'));
@@ -141,6 +145,10 @@ test('fixture archives are deterministic, validated and refused by release consu
   assert.deepEqual(fs.readFileSync(path.join(outputs[0], 'map-catalog.json')),
     fs.readFileSync(path.join(outputs[1], 'map-catalog.json')));
   const catalog = JSON.parse(fs.readFileSync(path.join(outputs[0], 'map-catalog.json')));
+  const placeFeature = JSON.parse(fs.readFileSync(path.join(archiveFixtureDirectory, 'places.geojson')))
+    .features.find(feature => feature.properties.entityId === 'node/100');
+  assert.deepEqual(catalog.entities.find(entity => entity.entityId === 'node/100').iconPoint,
+    placeFeature.geometry.coordinates);
   assert.equal(catalog.entities.find(entity => entity.entityId === 'way/300').facts.amenity, 'cafe');
   assert.equal(catalog.entities.find(entity => entity.entityId === 'node/900').kind, 'summit');
   assert.equal(catalog.entities.find(entity => entity.entityId === 'way/202').kind, 'lake');
@@ -171,6 +179,24 @@ test('fixture archives are deterministic, validated and refused by release consu
   ], {encoding: 'utf8'});
   assert.notEqual(invalidRun.status, 0);
   assert.deepEqual(fs.readdirSync(invalidOutput), []);
+});
+
+test('canonical archive compiles its catalog after tile generation', () => {
+  const archiveBuilderPath = path.join(dataRoot, 'tools/build-canonical-archive.mjs');
+  const archiveBuilderSource = fs.readFileSync(archiveBuilderPath, 'utf8');
+  const archiveBuildFunction = archiveBuilderSource.slice(
+    archiveBuilderSource.indexOf('export function buildCanonicalArchive(')
+  );
+  const tileBuildIndex = archiveBuildFunction.indexOf(
+    'buildCanonicalTiles(canonicalBundleDirectory, tilesDirectory, {contractsDirectory});'
+  );
+  const catalogBuildIndex = archiveBuildFunction.indexOf(
+    'writeCanonicalMapCatalog(canonicalBundleDirectory, contractsDirectory, catalogPath);'
+  );
+
+  assert.notEqual(tileBuildIndex, -1, 'the archive build must generate tiles');
+  assert.notEqual(catalogBuildIndex, -1, 'the archive build must compile the catalog');
+  assert.ok(tileBuildIndex < catalogBuildIndex, 'tile data must be released before catalog compilation');
 });
 
 test('canonical preview refuses a fixture archive', t => {
@@ -233,6 +259,11 @@ test('canonical archive build is repeatable and compares against the committed a
   const secondArchive = archiveOutput(secondOutputDirectory);
   assert.equal(firstArchive.release.archive.sha256, secondArchive.release.archive.sha256);
   assert.deepEqual(firstArchive.archiveBytes, secondArchive.archiveBytes);
+  const catalogPath = path.join(firstOutputDirectory, 'map-catalog.json');
+  const catalog = JSON.parse(fs.readFileSync(catalogPath, 'utf8'));
+  assert.deepEqual(fs.readFileSync(catalogPath), fs.readFileSync(path.join(secondOutputDirectory, 'map-catalog.json')));
+  assert.deepEqual(catalog.entities.find(entity => entity.entityId === 'way/300').iconPoint, [19.26, 42.44]);
+  assert.deepEqual(catalog.entities.find(entity => entity.entityId === 'node/100').iconPoint, [19.25, 42.43]);
   const provenance = JSON.parse(fs.readFileSync(path.join(dataRoot, 'sources/provenance.json'), 'utf8'));
   assert.equal(firstArchive.release.sourceTimestamp, provenance.upstream_snapshot);
   assert.equal(firstArchive.release.coverage, provenance.coverage);
