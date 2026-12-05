@@ -207,6 +207,69 @@ function buildingLayers() {
   ];
 }
 
+// Building entrances from the canonical buildings layer (kind=entrance, Point geometry).
+// Reuses the marker look from apps/web: dark circle with light halo and label
+// (addr:housenumber, with future 'Ulaz <ref>' support) at zoom 18.
+function entranceLayers() {
+  // Label text: addr:housenumber when present; if ref becomes available in the
+  // canonical tiles, append ', Ulaz <ref>'. Empty string when neither is present.
+  const entranceLabelField = [
+    'case',
+    // addr:housenumber + ref
+    ['all', ['has', 'addr:housenumber'], ['has', 'ref']],
+    ['concat', ['get', 'addr:housenumber'], ', Ulaz ', ['get', 'ref']],
+    // addr:housenumber only
+    ['has', 'addr:housenumber'],
+    ['get', 'addr:housenumber'],
+    // ref only (future-proof)
+    ['has', 'ref'],
+    ['concat', 'Ulaz ', ['get', 'ref']],
+    // none present - empty string means no label rendered
+    ''
+  ];
+
+  const labelLayout = {
+    'text-field': entranceLabelField,
+    'text-font': ['Open Sans Semibold'],
+    'text-size': 12,
+    'text-anchor': 'top',
+    'text-offset': [0, 0.4],
+    'text-padding': 2
+  };
+  const labelPaint = {
+    'text-color': colors.houseNumber,
+    'text-halo-color': colors.houseNumberHalo,
+    'text-halo-width': 1.5
+  };
+
+  return [
+    inDrawingGroup('labels', {
+      id: 'building-entrances',
+      type: 'circle',
+      source,
+      'source-layer': 'buildings',
+      filter: ['all', ['==', ['geometry-type'], 'Point'], kindIs('entrance')],
+      minzoom: 18,
+      paint: {
+        'circle-radius': 3,
+        'circle-color': colors.houseNumber,
+        'circle-stroke-color': colors.houseNumberHalo,
+        'circle-stroke-width': 1.5
+      }
+    }),
+    inDrawingGroup('labels', {
+      id: 'building-entrance-numbers',
+      type: 'symbol',
+      source,
+      'source-layer': 'buildings',
+      filter: ['all', ['==', ['geometry-type'], 'Point'], kindIs('entrance')],
+      minzoom: 18,
+      layout: labelLayout,
+      paint: labelPaint
+    })
+  ];
+}
+
 // Meadows mark green owners with a destination flag, not every grassy patch.
 function meadowLayers() {
   return [
@@ -484,7 +547,8 @@ export function mapStyle(basemapURL, assetBaseURL) {
       ...contourLabelLayers(),
       ...labelLayers(),
       ...railwayLabelLayers(),
-      ...hillLabelLayers()
+      ...hillLabelLayers(),
+      ...entranceLayers()
     ]
   };
 }

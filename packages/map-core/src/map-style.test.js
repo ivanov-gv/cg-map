@@ -12,13 +12,91 @@ test('canonical owner layers separate water, relief and building placements', ()
     shades: 'green_areas',
     'contour-lines': 'relief',
     summits: 'relief',
-    'building-numbers': 'label_points'
+    'building-numbers': 'label_points',
+    'building-entrances': 'buildings',
+    'building-entrance-numbers': 'buildings'
   })) {
     assert.equal(layers[id]['source-layer'], sourceLayer, id);
   }
   const water = featureFilter(layers.water.filter).filter;
   assert.equal(water({zoom: 16}, {type: 3, properties: {kind: 'sea'}}), true);
   assert.equal(water({zoom: 16}, {type: 3, properties: {kind: 'land'}}), false);
+});
+
+// Building entrance layer draws entrance points from the buildings source layer.
+test('building-entrances layer selects kind=entrance points at zoom 18 in labels group', () => {
+  const style = mapStyle('pmtiles://archive', 'https://local.test/');
+  const entranceLayer = style.layers.find(layer => layer.id === 'building-entrances');
+  assert.ok(entranceLayer, 'building-entrances layer is missing');
+  assert.equal(entranceLayer.type, 'circle');
+  assert.equal(entranceLayer.source, 'basemap');
+  assert.equal(entranceLayer['source-layer'], 'buildings');
+  assert.equal(entranceLayer.minzoom, 18);
+  assert.deepEqual(entranceLayer.filter, [
+    'all', ['==', ['geometry-type'], 'Point'], ['==', ['get', 'kind'], 'entrance']
+  ]);
+  assert.equal(entranceLayer.paint['circle-radius'], 3);
+  assert.equal(entranceLayer.paint['circle-color'], basemapColors.houseNumber);
+  assert.equal(entranceLayer.paint['circle-stroke-color'], basemapColors.houseNumberHalo);
+  assert.equal(entranceLayer.paint['circle-stroke-width'], 1.5);
+  assert.equal(entranceLayer.metadata[drawingGroupKey], 'labels');
+
+  const matches = featureFilter(entranceLayer.filter).filter;
+  // Entrance point matches
+  assert.equal(matches({zoom: 18}, {type: 1, properties: {kind: 'entrance'}}), true);
+  // Building polygon does not match
+  assert.equal(matches({zoom: 18}, {type: 3, properties: {kind: 'building'}}), false);
+  // Entrance line does not match (wrong geometry type)
+  assert.equal(matches({zoom: 18}, {type: 2, properties: {kind: 'entrance'}}), false);
+  // Other point kinds do not match
+  assert.equal(matches({zoom: 18}, {type: 1, properties: {kind: 'station'}}), false);
+});
+
+// Building entrance label layer shows addr:housenumber and optional ref from canonical entrance properties.
+test('building-entrance-numbers layer shows entrance labels at zoom 18 in labels group', () => {
+  const style = mapStyle('pmtiles://archive', 'https://local.test/');
+  const labelLayer = style.layers.find(layer => layer.id === 'building-entrance-numbers');
+  assert.ok(labelLayer, 'building-entrance-numbers layer is missing');
+  assert.equal(labelLayer.type, 'symbol');
+  assert.equal(labelLayer.source, 'basemap');
+  assert.equal(labelLayer['source-layer'], 'buildings');
+  assert.equal(labelLayer.minzoom, 18);
+  assert.deepEqual(labelLayer.filter, [
+    'all', ['==', ['geometry-type'], 'Point'], ['==', ['get', 'kind'], 'entrance']
+  ]);
+  assert.equal(labelLayer.metadata[drawingGroupKey], 'labels');
+
+  // Check layout properties match Web's entrance-numbers
+  assert.deepEqual(labelLayer.layout['text-font'], ['Open Sans Semibold']);
+  assert.equal(labelLayer.layout['text-size'], 12);
+  assert.equal(labelLayer.layout['text-anchor'], 'top');
+  assert.deepEqual(labelLayer.layout['text-offset'], [0, 0.4]);
+  assert.equal(labelLayer.layout['text-padding'], 2);
+
+  // Check paint properties match Web's entrance-numbers
+  assert.equal(labelLayer.paint['text-color'], basemapColors.houseNumber);
+  assert.equal(labelLayer.paint['text-halo-color'], basemapColors.houseNumberHalo);
+  assert.equal(labelLayer.paint['text-halo-width'], 1.5);
+
+  // Verify text-field expression uses canonical fields: addr:housenumber and optional ref
+  const textField = labelLayer.layout['text-field'];
+  assert.ok(Array.isArray(textField), 'text-field should be an expression');
+  assert.equal(textField[0], 'case', 'text-field should be a case expression');
+
+  // Extract the property names checked in the case branches
+  const checkedProps = new Set();
+  for (let i = 1; i < textField.length; i += 2) {
+    const condition = textField[i];
+    if (Array.isArray(condition) && condition[0] === 'has') {
+      checkedProps.add(condition[1]);
+    } else if (Array.isArray(condition) && condition[0] === 'all') {
+      for (const sub of condition.slice(1)) {
+        if (Array.isArray(sub) && sub[0] === 'has') checkedProps.add(sub[1]);
+      }
+    }
+  }
+  assert.ok(checkedProps.has('addr:housenumber'), 'should check addr:housenumber');
+  assert.ok(checkedProps.has('ref'), 'should check ref for future-proofing');
 });
 
 const walkingLayerIds = ['paths', 'footways', 'park-routes', 'cycleways', 'steps'];
