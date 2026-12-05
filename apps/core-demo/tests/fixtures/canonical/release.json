@@ -14,14 +14,14 @@
       "relief.geojson": "fcf19f21eaed0fac8f741d6a83bab96034781c7173f391ea14698518c98c674b",
       "roads.geojson": "4bf651f97b4e641e62618973e84220e0c995f863d3eeb4c302b1fa4617f859f3",
       "settlements.geojson": "9fecad142d0b68f991a8052f842b702d58edcf74b29a577c4fd22821a8153cb4",
-      "surface.geojson": "765011cad31648a3794baecd8ff34503825248750b0c9f21b77884e0c212178b",
+      "surface.geojson": "7764dca7e38fa1025e4bae77a601e49e52bb2297ab9b5376e3c7689ef4437c15",
       "transit-routes.json": "7514b5856ebe17113023c65949d4acd1926d8bc646fb90e7b19b2cf4d700e1c1",
       "transport-stops.geojson": "e2f73b596e827055009a4e0e5e616d457640b07f14edbe511b15656a1e4000bb"
     }
   },
   "archive": {
-    "file": "montenegro-66aa88bfc0beb152.pmtiles",
-    "sha256": "66aa88bfc0beb152b9e658220e04c22d11265cb90b3df4edb44ce9639937006d",
-    "bytes": 29049
+    "file": "montenegro-c9c7c26d75c50224.pmtiles",
+    "sha256": "c9c7c26d75c50224780ded7088a02c65c15f909d401ed391396a29e4204586b1",
+    "bytes": 32250
   }
 }

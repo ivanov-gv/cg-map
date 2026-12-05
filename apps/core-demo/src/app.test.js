@@ -5,7 +5,7 @@ import path from 'node:path';
 import Ajv2020 from 'ajv/dist/2020.js';
 import {pinnedContractsRoot} from '../tests/pinned-contracts.mjs';
 import {readPinnedSource} from '../tests/pinned-data.mjs';
-import {demoVisibilitySamples, resolveDemoVisibility} from './app.js';
+import {demoVisibilitySamples, resolveDemoVisibility, selectionText} from './app.js';
 
 const rawVisibilityConfig = JSON.parse(
   readFileSync(path.join(pinnedContractsRoot, 'place-visibility.json'), 'utf8')
@@ -49,4 +49,11 @@ test('the demo resolves canonical samples from the data policy and an override',
   assert.equal(kindSample.zoom, thresholdFor(visibilityPolicy.kinds.museum));
   assert.equal(overrideSample.level, 4);
   assert.equal(overrideSample.zoom, thresholdFor(4));
+});
+
+test('selection card names the resolved canonical owner and its ID', () => {
+  assert.equal(
+    selectionText({entityId: 'derived:fixture-river', facts: {name: 'Fixture River'}}),
+    'Fixture River · derived:fixture-river'
+  );
 });

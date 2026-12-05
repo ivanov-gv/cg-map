@@ -12,11 +12,24 @@ this app's own `eslint.config.mjs`, so its source, tools, unit tests, journeys a
 
 ## Build inputs
 
-All builds and tests use the app-owned [canonical fixture](tests/fixtures/canonical/README.md) for the archive and
+Ordinary builds and tests use the app-owned [canonical fixture](tests/fixtures/canonical/README.md) for the archive and
 catalog. The fixture keeps CI independent of Data HEAD while core and demo migrate together. Core, visibility policy,
 thresholds and satellite assets still come from the selected roots; verification targets use the declared pins. A
-`build-release` refuses the synthetic fixture until a reviewed canonical release is available. The real-archive preview
-is separate work in #714.
+`build-release` refuses the synthetic fixture until a reviewed canonical release is available.
+
+For owner review, not CI or release, build an explicit real-archive preview:
+
+```sh
+make -C apps/core-demo preview CANONICAL_ARCHIVE=/path/to/archive CANONICAL_BUNDLE=/path/to/bundle
+```
+
+The archive must be the output of Data's canonical archive candidate build; the bundle must contain the same canonical
+document bytes, either as a bundle or a candidate stage with `stage-report.json`. Data validates the bundle and binds
+its document hashes to the archive before copying it. This establishes consistency, not release approval. The command
+prints a local range-capable server command. The output defaults to `.build/core-demo-previews/current`; set `OUTPUT` to
+another directory under `.build/core-demo-previews/` (relative paths are resolved from `apps/core-demo`). Preview inputs
+are required together and cannot be used by release builds. The output never replaces the fixture build in
+`dist/core-demo`.
 
 Use the street/overview buttons to compare POI thresholds; select the green overlay, shift its point by 20 screen
 pixels, replace it with a polygon, toggle it, switch it to the Editable state, then recreate the map. Errors and stalled
@@ -25,8 +38,9 @@ to keep shared features independently visible and reviewable, not to be another 
 
 The POI visibility card resolves two canonical samples with stored icon placements: one follows the museum role's policy
 rule and one has a `visibilityOverride`. The card shows their level and threshold; each button moves to its sample.
-Fixture placements visible in the initial archive tiles are joined to catalog owners. Selecting a marker or building
-outline shows its canonical entity ID. The demo does not claim to enumerate placements outside those tiles. If the
+Selecting a marker, building, water body, or green area shows the canonical owner's name and ID, with a map highlight. A
+river area resolves to its river owner, so tapping the area or line shows the same river. The demo installs every
+catalog entity that has an `iconPoint`; placements are stored in the catalog, not derived from tile layers. If the
 policy cannot load, the card reports `Zoom bands unavailable` beside the page error.
 
 Add a simple control here whenever core gains a capability. Assets retain their single source in packages/map-core and
