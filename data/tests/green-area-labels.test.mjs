@@ -34,7 +34,11 @@ test('protected areas add their names unless a green area already shows them', (
   const square = [[19.27, 42.44], [19.28, 42.44], [19.28, 42.45], [19.27, 42.45], [19.27, 42.44]];
   const area = properties => ({type: 'Feature', properties, geometry: {type: 'Polygon', coordinates: [square]}});
   const land = [area({kind: 'park', name: 'Zlatica'}), area({kind: 'woods'})];
-  const protectedAreas = [area({kind: 'protected-area', name: 'Park šuma Gorica'}), area({kind: 'protected-area', name: 'Zlatica'})];
+  const protectedAreas = [
+    area({kind: 'protected-area', name: 'Park šuma Gorica'}),
+    area({kind: 'protected-area', name: 'Zlatica'}),
+    area({kind: 'protected-area'})
+  ];
   const names = greenAreaLabelLines(land, ['park', 'woods'], protectedAreas).map(line => line.properties.name);
   assert.deepEqual(names, ['Zlatica', 'Park šuma Gorica']);
 });
