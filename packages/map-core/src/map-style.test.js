@@ -78,25 +78,56 @@ test('building-entrance-numbers layer shows entrance labels at zoom 18 in labels
   assert.equal(labelLayer.paint['text-halo-color'], basemapColors.houseNumberHalo);
   assert.equal(labelLayer.paint['text-halo-width'], 1.5);
 
-  // Verify text-field expression uses canonical fields: addr:housenumber and optional ref
+  // Evaluate the text-field expression for real properties instead of walking syntax
   const textField = labelLayer.layout['text-field'];
   assert.ok(Array.isArray(textField), 'text-field should be an expression');
   assert.equal(textField[0], 'case', 'text-field should be a case expression');
 
-  // Extract the property names checked in the case branches
-  const checkedProps = new Set();
-  for (let i = 1; i < textField.length; i += 2) {
-    const condition = textField[i];
-    if (Array.isArray(condition) && condition[0] === 'has') {
-      checkedProps.add(condition[1]);
-    } else if (Array.isArray(condition) && condition[0] === 'all') {
-      for (const sub of condition.slice(1)) {
-        if (Array.isArray(sub) && sub[0] === 'has') checkedProps.add(sub[1]);
+  // Minimal evaluator for the operators used in entranceLabelField: case, has, get, concat, all
+  function evaluateExpression(expr, properties) {
+    if (!Array.isArray(expr)) return expr;
+    const [op, ...args] = expr;
+    switch (op) {
+      case 'case': {
+        // args are [condition1, result1, condition2, result2, ..., otherwise]
+        for (let i = 0; i < args.length - 1; i += 2) {
+          if (evaluateExpression(args[i], properties)) {
+            return evaluateExpression(args[i + 1], properties);
+          }
+        }
+        return evaluateExpression(args[args.length - 1], properties);
       }
+      case 'has': {
+        const key = args[0];
+        return Object.prototype.hasOwnProperty.call(properties, key);
+      }
+      case 'get': {
+        const key = args[0];
+        return properties[key] ?? '';
+      }
+      case 'concat': {
+        return args.map(arg => String(evaluateExpression(arg, properties))).join('');
+      }
+      case 'all': {
+        return args.every(arg => evaluateExpression(arg, properties));
+      }
+      default:
+        throw new Error(`Unsupported operator: ${op}`);
     }
   }
-  assert.ok(checkedProps.has('addr:housenumber'), 'should check addr:housenumber');
-  assert.ok(checkedProps.has('ref'), 'should check ref for future-proofing');
+
+  // Test cases: housenumber only, ref only, both, neither
+  const cases = [
+    {properties: {kind: 'entrance', 'addr:housenumber': '42'}, expected: '42', desc: 'housenumber only'},
+    {properties: {kind: 'entrance', ref: 'A'}, expected: 'Ulaz A', desc: 'ref only'},
+    {properties: {kind: 'entrance', 'addr:housenumber': '42', ref: 'A'}, expected: '42, Ulaz A', desc: 'both'},
+    {properties: {kind: 'entrance'}, expected: '', desc: 'neither'}
+  ];
+
+  for (const {properties, expected, desc} of cases) {
+    const result = evaluateExpression(textField, properties);
+    assert.equal(result, expected, `${desc}: expected "${expected}", got "${result}"`);
+  }
 });
 
 const walkingLayerIds = ['paths', 'footways', 'park-routes', 'cycleways', 'steps'];

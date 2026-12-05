@@ -120,10 +120,10 @@ Roles are nonempty string values of the owner's own fields, in this precedence: 
 alone selects the existing role-value/category visibility policy. `visibilityOverride` takes priority; legacy `id`,
 `category` and `visibilityLevel` are not consulted. Missing and duplicate catalog IDs, duplicate label placements,
 dangling placements, invalid geometry and invalid visibility overrides throw. Different owners can share coordinates.
-The catalog entity's `iconPoint` is the sole source for icon positions; `layers.icon_points` and Point owner geometries
-from layers are no longer used. Polygon and line owners need a stored `iconPoint` in the catalog: no centroid or other
-position is computed. Inputs and returned values are independent copies. Full canonical schema validation awaits a
-released contracts package with the canonical schemas.
+The catalog entity's `iconPoint` is the sole source for icon positions; Point owner geometries from layers are no longer
+used. Polygon and line owners need a stored `iconPoint` in the catalog: no centroid or other position is computed.
+Inputs and returned values are independent copies. Full canonical schema validation awaits a released contracts package
+with the canonical schemas.
 
 ## Lifecycle
 
