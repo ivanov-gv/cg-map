@@ -221,6 +221,20 @@ class CanonicalRoadsTest(unittest.TestCase):
     def tearDownClass(cls):
         cls.temporary_directory.cleanup()
 
+    def test_selected_bridge_relations_preserve_member_way_ids(self):
+        road_sources = collect_road_sources(
+            self.pbf_path,
+            expected_sha256=self.expected_sha256,
+            reviewed_restriction_ids=REVIEWED_RESTRICTION_IDS,
+            detail_bbox=DETAIL_BOUNDS,
+            bridge_relation_ids=['relation/500'],
+        )
+
+        self.assertEqual(
+            road_sources['bridge_relations'],
+            {'relation/500': ['way/100', 'way/101']},
+        )
+
     def test_streets_are_grouped_by_name_and_settlement_scope(self):
         road_sources = _settlement_scope_road_sources(self.sources)
         settlement_document = _settlement_scope_document()
