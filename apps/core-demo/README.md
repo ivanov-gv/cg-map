@@ -38,11 +38,11 @@ to keep shared features independently visible and reviewable, not to be another 
 
 The POI visibility card resolves two canonical samples with stored icon placements: one follows the museum role's policy
 rule and one has a `visibilityOverride`. The card shows their level and threshold; each button moves to its sample.
-Selecting a marker, building, water body, or green area shows the canonical owner's name and ID, with a map highlight;
-an unnamed owner shows its ID alone. Selecting the concept overlay clears that entity highlight, so the map displays one
-selection at a time. A river area resolves to its river owner, so tapping the area or line shows the same river. The
-demo installs every catalog entity that has an `iconPoint`; placements are stored in the catalog, not derived from tile
-layers. If the policy cannot load, the card reports `Zoom bands unavailable` beside the page error.
+Selecting a marker, building, street, water body, or green area shows the canonical owner's name and ID, with a map
+highlight; an unnamed owner shows its ID alone. Selecting the concept overlay clears that entity highlight, so the map
+displays one selection at a time. A river area resolves to its river owner, so tapping the area or line shows the same
+river. The demo installs every catalog entity that has an `iconPoint`; placements are stored in the catalog, not derived
+from tile layers. If the policy cannot load, the card reports `Zoom bands unavailable` beside the page error.
 
 Add a simple control here whenever core gains a capability. Assets retain their single source in packages/map-core and
 data; the build copies them into separate artifacts. See [map-core](../../packages/map-core/README.md).
