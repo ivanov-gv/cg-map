@@ -181,14 +181,17 @@ PATH=$HOME/.cache/cg-map/venv/bin:$PATH make -C data build-canonical-archive \
 The command checks that staging is complete and blocker-free, the report's verified PBF hash matches committed
 provenance, and reviewed-source hashes and required attribution are present. It verifies every canonical document's
 recorded count and SHA-256 before copying the documents into a temporary workspace and validating them through the v6
-contracts. It writes the content-addressed PMTiles archive plus `release.json`, `archive-comparison.json`, and
-`archive-comparison.md` into `OUTPUT`. Release metadata records the PBF read domains, reviewed-source hashes, canonical
-document hashes, and any reused stages. Attribution comes from the shared archive definition and committed provenance;
-it includes a source only when the candidate records it (for example, transport-stop provenance or contour/summit
-sources), including Natural Earth when the candidate records `context-countries.geojson`. Comparison JSON contains layer
-names, tile-record feature counts and encoded MVT layer bytes by zoom, plus full archive byte totals and deltas. Counts
-are tile occurrences, not unique source entities. The packer zeroes gzip modification-time fields in PMTiles internal
-directories and metadata so the archive hash does not vary with the Python runtime's gzip defaults.
+contracts. It generates and releases tile-build data before re-reading the bundle to compile and validate the catalog,
+so the full owner catalog does not stay resident during tile generation. It writes the content-addressed PMTiles archive
+plus `release.json`, `map-catalog.json`, `archive-comparison.json`, and `archive-comparison.md` into `OUTPUT`. The
+catalog preserves stored owner `iconPoint` positions and copies Point geometry only for POI-role `places.geojson`
+features, with stored positions taking priority. Release metadata records the PBF read domains, reviewed-source hashes,
+canonical document hashes, and any reused stages. Attribution comes from the shared archive definition and committed
+provenance; it includes a source only when the candidate records it (for example, transport-stop provenance or
+contour/summit sources), including Natural Earth when the candidate records `context-countries.geojson`. Comparison JSON
+contains layer names, tile-record feature counts and encoded MVT layer bytes by zoom, plus full archive byte totals and
+deltas. Counts are tile occurrences, not unique source entities. The packer zeroes gzip modification-time fields in
+PMTiles internal directories and metadata so the archive hash does not vary with the Python runtime's gzip defaults.
 
 This target never writes the candidate, `data/sources`, `.build`, or `data/artifacts`; the default
 `make -C data build-data` pipeline and reviewed archive remain unchanged. Review this output separately; it is not
