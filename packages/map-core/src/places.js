@@ -3,11 +3,10 @@ import {createCanonicalEntityResolver} from './canonical-entities.js';
 import {markerKeys, buildPlaceMarkers, placeBands, placeLayers} from './place-visibility.js';
 import {placeColors} from './palette.js';
 
-// Returns the first numeric part key (in ascending order) that has a role,
+// Returns the resolved entity for the first numeric part (ascending order) that has a role,
  // or undefined if entity has no parts or no part has a role.
  function firstPartWithRole(entity, resolver) {
    if (!entity.parts) return undefined;
-   // Collect and sort numeric part keys
    const partKeys = Object.keys(entity.parts)
      .map(key => Number(key))
      .filter(num => Number.isInteger(num) && num >= 0)
@@ -16,7 +15,7 @@ import {placeColors} from './palette.js';
    for (const partKey of partKeys) {
      const resolved = resolver.resolve(entity.entityId, partKey);
      if (resolved.roles.length > 0) {
-       return partKey;
+       return resolved;
      }
    }
    return undefined;
@@ -31,12 +30,11 @@ export function installPlaces(map, input, config) {
     if (!entity.iconPoint) continue;
     // Resolve root first. If no roles and entity has parts, resolve parts in
     // numeric order and use the first part that has a role.
-    const rootResolved = resolver.resolve(entity.entityId);
-    let resolved = rootResolved;
+    let resolved = resolver.resolve(entity.entityId);
     if (!resolved.roles.length) {
-      const partKey = firstPartWithRole(entity, resolver);
-      if (partKey !== undefined) {
-        resolved = resolver.resolve(entity.entityId, partKey);
+      const partResolved = firstPartWithRole(entity, resolver);
+      if (partResolved !== undefined) {
+        resolved = partResolved;
       }
     }
     if (!resolved.roles.length) continue;

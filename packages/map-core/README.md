@@ -142,9 +142,14 @@ Layers are added once with a match-nothing filter; `show` and `clear` update the
   for polygons, line for waterway lines. A river shows all its parts and linked areas; a park or lake shows its own
   area.
 - **Buildings** (from `buildings` vector tile source layer, `kind=building` polygons): fill + outline.
-- **POI markers** (from the `places` GeoJSON source installed by `installPlaces`): circle marker layer.
+- **POI markers** (from the `places` GeoJSON source installed by `installPlaces`): circle marker layer with the same
+  radius as overlay markers.
 
 Layers are in the `entity-highlight` drawing group, placed just below `labels`.
+
+**Install order:** `installPlaces` must be called before `installEntityHighlight` because the POI marker highlight layer
+requires the `places` source created by `installPlaces`. Calling `installEntityHighlight` first throws an error naming
+the missing source.
 
 ### Hit layer IDs
 

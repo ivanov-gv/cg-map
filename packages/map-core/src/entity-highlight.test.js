@@ -17,14 +17,21 @@ function createMockMap() {
     layers.push({...layer});
   }
   const filters = new Map();
+  const sources = new Map();
+  // Add 'places' source (created by installPlaces) so installEntityHighlight doesn't throw
+  sources.set('places', {type: 'geojson', data: {type: 'FeatureCollection', features: []}});
   return {
     layers,
     style: {layers},
+    sources,
     getLayer(id) {
       return this.layers.find(l => l.id === id);
     },
     getStyle() {
       return {layers: this.layers};
+    },
+    getSource(id) {
+      return this.sources.get(id);
     },
     addLayer(layer, beforeId) {
       const index = beforeId ? this.layers.findIndex(l => l.id === beforeId) : this.layers.length;
@@ -216,4 +223,57 @@ test('installEntityHighlight show with same entityId does not call setFilter aga
 
   highlight.show('river/danube');
   assert.equal(filterChangeCount, 0, 'show with same entityId should not call setFilter');
+});
+
+test('installEntityHighlight throws clear error when places source is missing', () => {
+  // Create a mock map without the 'places' source
+  const layers = [];
+  const style = mapStyle('pmtiles://archive', 'https://local.test/');
+  for (const layer of style.layers) {
+    layers.push({...layer});
+  }
+  const filters = new Map();
+  const sources = new Map(); // No 'places' source
+  const map = {
+    layers,
+    style: {layers},
+    sources,
+    getLayer(id) {
+      return this.layers.find(l => l.id === id);
+    },
+    getStyle() {
+      return {layers: this.layers};
+    },
+    getSource(id) {
+      return this.sources.get(id);
+    },
+    addLayer(layer, beforeId) {
+      const index = beforeId ? this.layers.findIndex(l => l.id === beforeId) : this.layers.length;
+      if (index >= 0) {
+        this.layers.splice(index, 0, layer);
+      } else {
+        this.layers.push(layer);
+      }
+      if (layer.filter) filters.set(layer.id, [...layer.filter]);
+    },
+    removeLayer(id) {
+      const index = this.layers.findIndex(l => l.id === id);
+      if (index >= 0) this.layers.splice(index, 1);
+      filters.delete(id);
+    },
+    setFilter(layerId, filter) {
+      const layer = this.getLayer(layerId);
+      if (layer) {
+        layer.filter = filter;
+        filters.set(layerId, filter ? [...filter] : undefined);
+      }
+    },
+    getFilter(layerId) {
+      return filters.get(layerId);
+    }
+  };
+  assert.throws(
+    () => installEntityHighlight(map),
+    /installEntityHighlight: required source 'places' not found. Call installPlaces\(map, \.\.\.\) first\./
+  );
 });

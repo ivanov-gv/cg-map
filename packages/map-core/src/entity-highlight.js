@@ -1,11 +1,12 @@
 // Highlight a selected canonical entity (river, lake, park, building, POI marker, etc.) on the basemap.
 // Uses the Highlighted colours from overlay.js (red outline over 15% fill).
 // Areas in surface and green_areas get both fill and outline line; waterway lines get line layer.
-// Buildings get fill and outline; POI markers get a circle layer.
+// Buildings get fill and outline; POI markers get a circle layer with the same radius as overlay markers.
 // Layers are added once with a match-nothing filter; show(entityId) / clear() call map.setFilter on them.
+// installEntityHighlight must be called after installPlaces (which creates the 'places' source).
 
 import {inDrawingGroup, drawingGroupKey} from './drawing-order.js';
-import {statePaints} from './overlay.js';
+import {statePaints, pointRadiusPixels} from './overlay.js';
 
 const basemapSource = 'basemap';
 const placesSource = 'places';
@@ -32,7 +33,7 @@ const HIGHLIGHT_LAYERS = [
   {id: 'entity-highlight-buildings-fill', source: basemapSource, sourceLayer: 'buildings', type: 'fill', geometry: polygon},
   {id: 'entity-highlight-buildings-outline', source: basemapSource, sourceLayer: 'buildings', type: 'line', geometry: polygon},
   // POI markers from the places GeoJSON source: point geometry
-  {id: 'entity-highlight-places-marker', source: placesSource, sourceLayer: undefined, type: 'circle', geometry: point}
+  {id: 'entity-highlight-places-marker', source: placesSource, sourceLayer: undefined, type: 'circle', geometry: point, radius: pointRadiusPixels}
 ];
 
 // Returns the paint properties for the Highlighted state from overlay.js
@@ -59,13 +60,19 @@ function labelsGroupFirstLayerId(layers) {
  * Layers are created once with a match-nothing filter.
  * @param {Object} map - MapLibre map instance
  * @returns {{show: function(string): void, clear: function(): void}}
+ * @throws {Error} if 'places' source is missing (call installPlaces first)
  */
 export function installEntityHighlight(map) {
   const paints = highlightedPaint();
 
+  // Verify 'places' source exists (created by installPlaces)
+  if (!map.getSource(placesSource)) {
+    throw new Error(`installEntityHighlight: required source '${placesSource}' not found. Call installPlaces(map, ...) first.`);
+  }
+
   // Build and add all highlight layers
   const layers = HIGHLIGHT_LAYERS.map(def => {
-    const paint = def.type === 'fill' ? paints.fill : (def.type === 'line' ? paints.line : paints.circle);
+    const paint = def.type === 'fill' ? paints.fill : (def.type === 'line' ? paints.line : {...paints.circle, 'circle-radius': def.radius ?? pointRadiusPixels});
     return inDrawingGroup('entity-highlight', {
       id: def.id,
       type: def.type,
