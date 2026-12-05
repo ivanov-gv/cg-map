@@ -9,7 +9,7 @@ from pathlib import Path
 import osmium
 from shapely.geometry import shape
 
-from data.tools.osm_extract.identity import content_version
+from data.tools.osm_extract.identity import content_version, feature_content_version
 from data.tools.osm_extract.canonical_road_pbf import collect_road_sources
 from data.tools.osm_extract.source_corrections import SourceCorrectionTracker
 from data.tools.osm_extract.canonical_roads import (
@@ -1386,6 +1386,14 @@ class CanonicalRoadsTest(unittest.TestCase):
         self.assertEqual(
             street_feature['properties']['sourceMemberships'],
             expected_identity['sourceMemberships'],
+        )
+        self.assertNotEqual(
+            street_feature['properties']['entityVersion'],
+            approved_mapping['entityVersion'],
+        )
+        self.assertEqual(
+            street_feature['properties']['entityVersion'],
+            feature_content_version(street_feature),
         )
 
     def test_approved_membership_mappings_report_change_and_merge_conflicts(self):

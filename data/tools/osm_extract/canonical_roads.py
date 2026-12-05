@@ -9,6 +9,7 @@ from shapely.strtree import STRtree
 
 from .canonical_road_identity import merge_source_memberships
 from .geometry import clipped_features, geometry_features, rounded_geometry
+from .identity import feature_content_version
 from .road_nodes import ROAD_NODE_KINDS
 from .roads import MAJOR_KINDS
 
@@ -1073,6 +1074,7 @@ def _street_group(way_ids, relations, indexes, settlement_id):
         'identitySource': None,
         'sourceMemberships': [],
         'nameProperties': name_properties,
+        'priorStreet': None,
     }
 
 
@@ -1227,6 +1229,7 @@ def _select_street_identity(
             'entityId': approved[0]['entityId'],
             'entityVersion': approved[0]['entityVersion'],
             'sourceMemberships': expected_memberships,
+            'priorStreet': approved[0],
         }
         if caller_identity and caller_identity['entityId'] != selected_identity['entityId']:
             group['ambiguityReasons'].append(
@@ -1260,9 +1263,11 @@ def _record_street_identity(
     group['entityVersion'] = identity['entityVersion']
     group['identitySource'] = identity_source
     group['identity'] = {
-        **identity,
+        'entityId': identity['entityId'],
+        'entityVersion': identity['entityVersion'],
         'sourceMemberships': expected_memberships,
     }
+    group['priorStreet'] = identity.get('priorStreet')
     group['sourceMemberships'] = expected_memberships
 
 
@@ -1721,12 +1726,32 @@ def _street_features(street_groups):
         }
         if group['settlementEntityId'] is not None:
             properties['settlementEntityId'] = group['settlementEntityId']
-        features.append({
+        feature = {
             'type': 'Feature',
             'geometry': None,
             'properties': properties,
-        })
+        }
+        if _approved_street_changed(group, properties):
+            # A retained non-OSM ID is stable, but its revision covers all
+            # currently stored street facts rather than a prior mapping.
+            properties['entityVersion'] = feature_content_version(feature)
+        features.append(feature)
     return features
+
+
+def _approved_street_changed(group, properties):
+    """Tell whether a reused mapping's stored street content has changed."""
+    prior_street = group['priorStreet']
+    if group['identitySource'] != 'approved_source_membership':
+        return False
+    return (
+        prior_street is None
+        or prior_street.get('sourceMemberships') != properties['sourceMemberships']
+        or prior_street.get('name') != properties.get('name')
+        or prior_street.get('name:en') != properties.get('name:en')
+        or prior_street.get('settlementEntityId')
+        != properties.get('settlementEntityId')
+    )
 
 
 def _road_node_memberships_by_node(indexes):
