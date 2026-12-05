@@ -92,6 +92,12 @@ the canonical compilers remain opt-in and do not migrate or replace the publishe
 archive; see the [canonical candidate staging procedure](../docs/runbooks/data.md#canonical-candidate-staging) for its
 inputs, behavior and report semantics.
 
+The surface stage uses the reviewed physical land polygon, Natural Earth neighbours and the reviewed inland land
+polygons, retaining each source's identity and lineage. Mapped water is subtracted and sea is the remaining coverage.
+The stage checks the reviewed land's representative point, sea-land separation and exactly one connected sea component;
+these are acquisition checks, not cross-file canonical validation. Area boundaries use a shared precision grid where
+needed; the acquisition report lists the surface features on that grid.
+
 The required `sources/source-corrections.json` ledger applies reviewed raw-tag values only when source ID, version, and
 raw value match exactly; stale entries block staging, and reports retain both values.
 
@@ -105,8 +111,9 @@ report counts ways whose lower-ranked scopes were discarded. Settlement geometry
 street's `settlementEntityId` is written, and no cross-file geometry validation is added.
 
 Shared POI-role scalars (`amenity`, `shop`, `tourism`, `historic`, `craft`, `office`, `healthcare`, `man_made`, and
-`leisure`) remain on owner tiles and catalog facts. A building's `leisure` value needs no saved `iconPoint`; no icon or
-duplicate geometry is inferred.
+`leisure`) remain on owner tiles and catalog facts. When a reviewed v5 place Point becomes a non-Point owner during
+normalization, its position is retained as the owner's `iconPoint`, rounded to six decimals. No position is computed
+from area geometry, and an owner without a reviewed Point gets no inferred icon position.
 
 `compileCanonicalTileLayers(documents, options)` returns `geojson-vt` indexes for those same layers; clipping,
 simplification and quantization happen in that index step.
@@ -224,7 +231,7 @@ over parts. Neither command refreshes sources or publishes a release. Focused ch
 `npx --no-install eslint tools tests eslint.config.mjs`, also from `data/`.
 
 `data/tools/osm_extract/canonical_import.py` is a separate, non-promoting three-document staging tool. It selects OSM
-identities and versions from the current reviewed land, water, municipality and protected-area files; records context,
+identities and versions from the current reviewed land, water, municipality and protected-area files; records
 generated-ocean, coastline-copy and unassigned-water retirements; and accepts explicit same-ID green exclusions and
 owner-fact transfers. Its output directory must be empty and under the system temporary directory. The tool validates
 the three exact v6 schemas and Data's local geometry checks before writing any candidate or report; a validation failure

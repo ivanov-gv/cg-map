@@ -26,6 +26,7 @@
           }
         ],
         "kind": "place",
+        "iconPoint": [19.255, 42.445],
         "name": "Old town fortress",
         "tourism": "attraction",
         "historic": "castle",

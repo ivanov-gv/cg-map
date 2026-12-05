@@ -19,6 +19,7 @@ from .address_bindings import (
     build_address_binding_report,
 )
 from .canonical_entities import (
+    PLACE_OWNER_FILES,
     collect_reviewed_entity_pbf_inventory,
     merge_reviewed_pbf_inventory_report,
     normalize_reviewed_entities,
@@ -861,6 +862,171 @@ def _collect_stage_blockers(producer_reports, address_report, documents, road_do
     return blockers
 
 
+def _owner_icon_point_transfer_conflict(entity_id, target_collection, message):
+    """Build a report row for a rejected reviewed iconPoint transfer."""
+    return {
+        'category': 'owner-icon-point-transfer',
+        'entityId': entity_id,
+        'targetCollection': target_collection,
+        'message': message,
+    }
+
+
+def _apply_reviewed_owner_icon_point_transfers(documents, transfer_rows):
+    """Return applied exact-owner placements and structured transfer conflicts."""
+    applied = []
+    conflicts = []
+    if not isinstance(transfer_rows, list):
+        return {
+            'applied': applied,
+            'conflicts': [
+                _owner_icon_point_transfer_conflict(
+                    None, None, 'owner fact transfers must be a list'
+                )
+            ],
+        }
+
+    for transfer in transfer_rows:
+        applied_transfer, conflict = _apply_reviewed_owner_icon_point_transfer(
+            documents, transfer
+        )
+        if applied_transfer is not None:
+            applied.append(applied_transfer)
+        if conflict is not None:
+            conflicts.append(conflict)
+
+    return {'applied': applied, 'conflicts': conflicts}
+
+
+def _apply_reviewed_owner_icon_point_transfer(documents, transfer):
+    """Apply one iconPoint transfer or return its conflict; ignore other facts."""
+    if not isinstance(transfer, dict):
+        conflict = _owner_icon_point_transfer_conflict(
+            None, None, 'owner fact transfer must be an object'
+        )
+        return None, conflict
+
+    transfer_properties = transfer.get('properties')
+    if (
+        not isinstance(transfer_properties, dict)
+        or 'iconPoint' not in transfer_properties
+    ):
+        return None, None
+
+    entity_id = transfer.get('entityId')
+    target_collection = transfer.get('targetCollection')
+    owner, conflict = _find_reviewed_icon_point_owner(
+        documents, entity_id, target_collection
+    )
+    if conflict is not None:
+        return None, conflict
+
+    icon_point = transfer_properties['iconPoint']
+    if not isinstance(icon_point, (list, tuple)) or len(icon_point) != 2:
+        conflict = _owner_icon_point_transfer_conflict(
+            entity_id,
+            target_collection,
+            'reviewed iconPoint must contain a coordinate pair',
+        )
+        return None, conflict
+
+    owner['properties']['iconPoint'] = icon_point
+    return {
+        'targetCollection': target_collection,
+        'entityId': entity_id,
+    }, None
+
+
+def _find_reviewed_icon_point_owner(documents, entity_id, target_collection):
+    """Find one non-Point owner by exact ID in an allowed owner collection."""
+    is_owner_collection = (
+        isinstance(target_collection, str)
+        and target_collection in PLACE_OWNER_FILES
+    )
+    if not is_owner_collection:
+        conflict = _owner_icon_point_transfer_conflict(
+            entity_id,
+            target_collection,
+            'reviewed iconPoint target must be an owner collection',
+        )
+        return None, conflict
+
+    target_document = documents.get(target_collection)
+    target_features = (
+        target_document.get('features')
+        if isinstance(target_document, dict)
+        else None
+    )
+    if not isinstance(target_features, list):
+        conflict = _owner_icon_point_transfer_conflict(
+            entity_id,
+            target_collection,
+            'reviewed iconPoint target has no feature list',
+        )
+        return None, conflict
+
+    matching_owners = [
+        feature_value
+        for feature_value in target_features
+        if (
+            isinstance(feature_value, dict)
+            and isinstance(feature_value.get('properties'), dict)
+            and feature_value['properties'].get('entityId') == entity_id
+        )
+    ]
+    if len(matching_owners) != 1:
+        conflict = _owner_icon_point_transfer_conflict(
+            entity_id,
+            target_collection,
+            'reviewed iconPoint requires exactly one same-ID owner; '
+            f'found {len(matching_owners)}',
+        )
+        return None, conflict
+
+    owner = matching_owners[0]
+    owner_geometry = owner.get('geometry')
+    owner_properties = owner.get('properties')
+    has_non_point_geometry = (
+        isinstance(owner_geometry, dict)
+        and owner_geometry.get('type') != 'Point'
+    )
+    if not has_non_point_geometry or not isinstance(owner_properties, dict):
+        conflict = _owner_icon_point_transfer_conflict(
+            entity_id,
+            target_collection,
+            'reviewed iconPoint owner must have non-Point geometry and object properties',
+        )
+        return None, conflict
+    return owner, None
+
+
+def _count_reviewed_place_icon_points(documents, reviewed_sources):
+    """Count final places with iconPoint values backed by reviewed Point IDs."""
+    if not isinstance(reviewed_sources, dict):
+        return 0
+    reviewed_places = reviewed_sources.get('places.geojson', {})
+    if not isinstance(reviewed_places, dict):
+        return 0
+    reviewed_point_ids = {
+        feature_value.get('properties', {}).get('entityId')
+        for feature_value in reviewed_places.get('features', [])
+        if (
+            isinstance(feature_value, dict)
+            and isinstance(feature_value.get('geometry'), dict)
+            and feature_value['geometry'].get('type') == 'Point'
+        )
+    }
+    places_document = documents.get('places.geojson', {})
+    if not isinstance(places_document, dict):
+        return 0
+    return sum(
+        feature_value.get('properties', {}).get('entityId')
+        in reviewed_point_ids
+        and 'iconPoint' in feature_value.get('properties', {})
+        for feature_value in places_document.get('features', [])
+    )
+
+
 def write_candidate(
     output_directory,
     surface_documents,
@@ -880,6 +1046,24 @@ def write_candidate(
     producer_reports = report.get('producerReports', {})
     if not isinstance(producer_reports, dict):
         producer_reports = {}
+    entity_report = producer_reports.get('entities')
+    if isinstance(entity_report, dict):
+        icon_point_transfer_report = _apply_reviewed_owner_icon_point_transfers(
+            documents, entity_report.get('ownerFactTransfers', [])
+        )
+        entity_report['ownerIconPointTransfers'] = (
+            icon_point_transfer_report
+        )
+        entity_conflicts = entity_report.get('conflicts')
+        if not isinstance(entity_conflicts, list):
+            entity_conflicts = []
+        entity_report['conflicts'] = [
+            *entity_conflicts, *icon_point_transfer_report['conflicts']
+        ]
+        entity_report['iconPointsFromReviewedPoints'] = (
+            len(icon_point_transfer_report['applied'])
+            + _count_reviewed_place_icon_points(documents, reviewed_sources)
+        )
 
     binding_report = {
         'applied': [],
@@ -964,7 +1148,7 @@ def _load_reviewed_sources(sources_directory):
         'municipalities.geojson', 'contours.geojson', 'summits.geojson',
         'canyon-rims.geojson', 'bridges.geojson', 'railways.geojson',
         'transport-stops.geojson', 'transit-routes.json', 'transit-network.json',
-        'green-resolutions.json', 'context-countries.geojson',
+        'green-resolutions.json', 'context-countries.geojson', 'inland-land.geojson',
         'turn-restrictions.json',
     ]
     sources = {}

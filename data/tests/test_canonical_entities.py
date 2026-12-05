@@ -504,7 +504,7 @@ def place_source_features():
     return collection([
         feature(
             'way/10',
-            {'type': 'Point', 'coordinates': [0, 0]},
+            {'type': 'Point', 'coordinates': [19.123456789, 42.234567891]},
             {
                 'kind': 'hotel',
                 'name': 'Hotel',
@@ -515,7 +515,7 @@ def place_source_features():
         ),
         feature(
             'way/11',
-            {'type': 'Point', 'coordinates': [0, 0]},
+            {'type': 'Point', 'coordinates': [19.234567891, 42.345678912]},
             {
                 'kind': 'playground',
                 'name': 'Fuel Playground',
@@ -526,7 +526,7 @@ def place_source_features():
         ),
         feature(
             'way/12',
-            {'type': 'Point', 'coordinates': [0, 0]},
+            {'type': 'Point', 'coordinates': [19.345678912, 42.456789123]},
             {
                 'kind': 'attraction',
                 'name': 'Old Point Stand-in',
@@ -600,7 +600,7 @@ def known_green_owner_fixture():
 def known_fuel_place_feature(entity_id):
     return feature(
         entity_id,
-        {'type': 'Point', 'coordinates': [19.25, 42.4]},
+        {'type': 'Point', 'coordinates': [19.25123456, 42.40123456]},
         {
             'kind': 'fuel',
             'name': 'Petrol',
@@ -1402,6 +1402,10 @@ class CanonicalEntitiesTest(unittest.TestCase):
             transfers['buildings.geojson']['way/10']['tourism'], 'hotel'
         )
         self.assertEqual(
+            transfers['buildings.geojson']['way/10']['iconPoint'],
+            [19.123457, 42.234568],
+        )
+        self.assertEqual(
             transfers['buildings.geojson']['way/10']['phone'], '123'
         )
         self.assertNotIn(
@@ -1413,8 +1417,13 @@ class CanonicalEntitiesTest(unittest.TestCase):
                 'amenity': 'fuel',
                 'shop': 'convenience',
                 'name': 'Fuel Playground',
+                'iconPoint': [19.234568, 42.345679],
             },
         )
+        self.assertEqual(
+            place['properties']['iconPoint'], [19.345679, 42.456789]
+        )
+        self.assertEqual(place['geometry'], multipolygon)
         self.assertIn(
             {'sourceFile': 'places.geojson', 'entityId': 'way/10',
              'field': 'addr:street', 'value': 'Hotel Road'},
@@ -1431,6 +1440,46 @@ class CanonicalEntitiesTest(unittest.TestCase):
             report['unmappedSourceFacts'],
         )
         self.assertEqual(report['hostOwnedPlaces'], 2)
+
+    def test_poi_linked_inside_building_keeps_its_point_identity(self):
+        entity_id = 'node/13'
+        reviewed_point = {'type': 'Point', 'coordinates': [0.5, 0.5]}
+        building_owner = building_owner_feature()
+        place = feature(
+            entity_id,
+            reviewed_point,
+            {
+                'amenity': 'cafe',
+                'name': 'Inside Cafe',
+                'buildingEntityId': 'way/1',
+            },
+            version=5,
+        )
+        raw_entities = {
+            entity_id: raw_entity(
+                entity_id,
+                {'amenity': 'cafe', 'name': 'Inside Cafe'},
+                reviewed_point,
+                version=5,
+            ),
+        }
+
+        normalized, transfers, report = normalize_places(
+            collection([place]),
+            raw_entities,
+            {'buildings.geojson': collection([building_owner])},
+        )
+
+        self.assertEqual(normalized['features'][0]['geometry'], reviewed_point)
+        self.assertEqual(
+            normalized['features'][0]['properties']['entityId'], entity_id
+        )
+        self.assertNotIn(
+            'iconPoint', normalized['features'][0]['properties']
+        )
+        self.assertEqual(transfers, {})
+        self.assertNotIn('iconPoint', building_owner['properties'])
+        self.assertEqual(report['conflicts'], [])
 
     def test_settlements_keep_declared_areas_and_area_only_records(self):
         normalized, report = normalize_settlements(
@@ -1650,11 +1699,18 @@ class CanonicalEntitiesTest(unittest.TestCase):
             buildings_by_id[entity_id]['properties']['amenity'], 'fuel'
         )
         self.assertEqual(
+            buildings_by_id[entity_id]['properties']['iconPoint'],
+            [19.251235, 42.401235],
+        )
+        self.assertEqual(
             buildings_by_id[entity_id]['properties']['shop'], 'convenience'
         )
         self.assertEqual(
             buildings_by_id[second_entity_id]['properties']['leisure'],
             'sports_centre',
+        )
+        self.assertNotIn(
+            'iconPoint', buildings_by_id[second_entity_id]['properties']
         )
         transfer = report['ownerFactTransfers'][0]
         self.assertEqual(transfer['targetCollection'], 'buildings.geojson')
@@ -1685,6 +1741,8 @@ class CanonicalEntitiesTest(unittest.TestCase):
             {entity_id, second_entity_id},
         )
         self.assertEqual(report['conflicts'], [])
+        self.assertEqual(report['iconPointsFromReviewedPoints'], 1)
+        self.assertEqual(report['ownersWithRolesButNoReviewedPoint'], 1)
 
     def test_non_osm_place_identity_is_preserved_without_fake_membership(self):
         version = 'sha256:' + 'a' * 64
