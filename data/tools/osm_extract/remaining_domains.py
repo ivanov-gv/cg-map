@@ -706,12 +706,6 @@ def _feed_plan(patterns_by_route):
                         if record['sourceEntityId'] is not None
                     }),
                 }
-        for record in patterns:
-            if record['sourceEntityId'] is None:
-                profile_key = _allocation_key('timingProfile', [record['sourceKey']])
-                plans['timingProfiles'][profile_key] = {
-                    'sourceKeys': [record['sourceKey']],
-                }
     return plans
 
 
@@ -1121,24 +1115,12 @@ def _build_feed_variants(variant_facts, direction_ids, allocations, feed_documen
                 },
             }
             profile_id = pattern_record['sourceEntityId']
-            if profile_id is None:
-                profile_key = _allocation_key(
-                    'timingProfile',
-                    [pattern_record['sourceKey']],
-                )
-                profile_id = allocations['timingProfiles'][profile_key]
-                profile_identity = _local_identity(
-                    profile_id,
-                    _source_memberships([pattern_record]),
-                    profile_properties,
-                )
-            else:
-                profile_version = content_version(source_pattern)
-                profile_identity = {
-                    'entityId': profile_id,
-                    'entityVersion': profile_version,
-                    'sourceMemberships': [_membership(profile_id, profile_version)],
-                }
+            profile_version = content_version(source_pattern)
+            profile_identity = {
+                'entityId': profile_id,
+                'entityVersion': profile_version,
+                'sourceMemberships': [_membership(profile_id, profile_version)],
+            }
             profiles.append({**profile_identity, **profile_properties})
     return variants, profiles
 
