@@ -55,7 +55,7 @@ export const CANONICAL_TILE_PROPERTY_FIELDS = Object.freeze({
   ],
   canyon_rims: ['entityId', 'kind', 'name', 'name:en', 'bank', 'height', 'width', 'entityPart'],
   bridges: ['entityId', 'kind', 'name', 'name:en', 'entityPart'],
-  railways: ['entityId', 'kind', 'name', 'ref', 'gauge', 'entityPart'],
+  railways: ['entityId', 'kind', 'name', 'bridge', 'tunnel', 'layer', 'ref', 'gauge', 'entityPart'],
   places: [
     'entityId', 'kind', 'name', 'name:en', 'name:sr-Latn',
     'addr:housenumber', 'addr:city', 'addr:postcode', 'addr:flats', 'addr:floor',
