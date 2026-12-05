@@ -22,8 +22,11 @@ The opt-in canonical-v6 assembly is a separate staged input, not a change to thi
 bundle manifest hashes the exact validated canonical source bytes; it does not add, replace, or infer provenance. The
 explicit canonical archive build records the staged PBF hash, reviewed-source hashes, and canonical document hashes in
 its temporary release metadata, and derives its snapshot, coverage, and attribution from the committed provenance. It
-does not change this inventory, the reviewed archive, or the default v5 build. Canonical app-data mode without the
-explicit preview option still copies the existing reviewed archive, which was not built from the staged v6 bundle.
+does not change this inventory or the reviewed archive for the released v5 model.
+
+The default build continues to use today's reviewed sources, whose producer still emits editor bundle version 3.
+Canonical app-data mode without the explicit preview option still copies the existing reviewed archive, which was not
+built from the staged v6 bundle.
 
 For the canonical surface candidate, the owner decision on #736 treats the reviewed v5 land outline as the physical land
 input and the Natural Earth context countries as separately identified land owners. The original context copies in
