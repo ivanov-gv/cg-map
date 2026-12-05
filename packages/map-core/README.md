@@ -134,11 +134,22 @@ one listing.
 ### Entity highlight
 
 `installEntityHighlight(map)` returns `{show(entityId), clear()}` to draw a selected canonical entity on the basemap.
-Layers (fill + outline for areas, line for lines) are added once with a match-nothing filter; `show` and `clear` update
-their filters to `['any', ['==', ['get','entityId'], id], ['==', ['get','riverEntityId'], id]]` over the `surface` and
-`green_areas` source layers using the Highlighted colours from `overlay.js`. A river shows all its parts and linked
-areas; a park or lake shows its own area. Layers are in the `entity-highlight` drawing group, placed just below
-`labels`.
+Layers are added once with a match-nothing filter; `show` and `clear` update their filters to
+`['any', ['==', ['get','entityId'], id], ['==', ['get','riverEntityId'], id]]` using the Highlighted colours from
+`overlay.js`. The following entity types are highlighted:
+
+- **Surface water areas and green areas** (from `surface` and `green_areas` vector tile source layers): fill + outline
+  for polygons, line for waterway lines. A river shows all its parts and linked areas; a park or lake shows its own
+  area.
+- **Buildings** (from `buildings` vector tile source layer, `kind=building` polygons): fill + outline.
+- **POI markers** (from the `places` GeoJSON source installed by `installPlaces`): circle marker layer with the same
+  radius as overlay markers.
+
+Layers are in the `entity-highlight` drawing group, placed just below `labels`.
+
+**Install order:** `installPlaces` must be called before `installEntityHighlight` because the POI marker highlight layer
+requires the `places` source created by `installPlaces`. Calling `installEntityHighlight` first throws an error naming
+the missing source.
 
 ### Hit layer IDs
 

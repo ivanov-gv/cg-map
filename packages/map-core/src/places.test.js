@@ -200,6 +200,41 @@ test('installs POI marker for entity whose role exists only in a part', () => {
   assert.deepEqual(input, before);
 });
 
+test('installs POI marker for entity with empty part 0 and role on part 1', () => {
+  // Owner with empty part 0 (no role) and a role on part 1 gets a marker
+  const entities = [{
+    entityId: 'way/empty-first-part',
+    owner: 'green-areas.geojson',
+    kind: 'park',
+    facts: {},  // No role at root level
+    links: {},
+    iconPoint: [10, 20],
+    parts: {
+      '0': {facts: {}, links: {}},  // Empty part 0 - no role
+      '1': {facts: {leisure: 'playground'}, links: {}}  // Role on part 1
+    }
+  }];
+  const input = {entities, layers: {label_points: []}};
+  const before = structuredClone(input);
+  withCanvas(() => {
+    const map = mockMap();
+    const result = installPlaces(map, input, config);
+    // Should install a marker because part 1 has a POI role (leisure)
+    assert.equal(result.directory.length, 1);
+    assert.deepEqual(map.source.data.features[0].geometry.coordinates, [10, 20]);
+    // The directory feature should have the role from part 1
+    assert.equal(result.directory[0].properties.role, 'playground');
+    // Verify resolver returns the part's role
+    const resolved = result.resolver.resolve('way/empty-first-part', 1);
+    assert.deepEqual(resolved.roles, [{field: 'leisure', value: 'playground'}]);
+    // Position should come from owner iconPoint
+    assert.deepEqual(resolved.iconPoint, [10, 20]);
+    // entityPart should be 1
+    assert.equal(resolved.entityPart, 1);
+  });
+  assert.deepEqual(input, before);
+});
+
 test('many entities with iconPoint are handled efficiently', () => {
   withCanvas(() => {
     const entities = Array.from({length: 500}, (_, index) => ({
