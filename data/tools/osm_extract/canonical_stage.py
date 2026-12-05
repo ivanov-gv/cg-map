@@ -283,8 +283,6 @@ def _street_mappings_from_roads(
             'entityVersion': properties.get('entityVersion'),
             'sourceMemberships': memberships,
             'settlementEntityId': properties.get('settlementEntityId'),
-            'name': properties.get('name'),
-            'name:en': properties.get('name:en'),
         })
     return mappings
 

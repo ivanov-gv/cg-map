@@ -23,7 +23,7 @@ from .canonical_roads import (
     build_settlement_scope_index,
     normalized_street_name,
 )
-from .identity import content_version, feature_content_version
+from .identity import feature_content_version
 
 
 ADDRESS_OWNER_FILES = ('buildings.geojson', 'places.geojson')
@@ -666,7 +666,7 @@ def _append_address_only_street(
     source_entity_ids = [
         membership['sourceEntityId'] for membership in source_memberships
     ]
-    street_id, is_reused_identity = _approved_address_only_street_id(
+    street_id = _approved_address_only_street_id(
         source_entity_ids,
         settlement_id,
         approved_address_only_mappings,
@@ -683,16 +683,9 @@ def _append_address_only_street(
             'settlementEntityId': settlement_id,
         },
     }
-    if is_reused_identity:
-        street_feature['properties']['entityVersion'] = feature_content_version(
-            street_feature
-        )
-    else:
-        street_feature['properties']['entityVersion'] = content_version({
-            'entityId': street_id,
-            'kind': 'street',
-            'sourceMemberships': source_memberships,
-        })
+    street_feature['properties']['entityVersion'] = feature_content_version(
+        street_feature
+    )
     road_collection['features'].append(street_feature)
     report['addressOnlyStreets'].append({
         'entityId': street_id,
@@ -726,8 +719,8 @@ def _approved_address_only_street_id(
         ) == source_entity_ids
     )
     if len(matching_ids) == 1:
-        return matching_ids[0], True
-    return deterministic_local_street_id(source_entity_ids, settlement_id), False
+        return matching_ids[0]
+    return deterministic_local_street_id(source_entity_ids, settlement_id)
 
 
 def _count_unresolved_reasons(unresolved):

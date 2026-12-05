@@ -1396,6 +1396,64 @@ class CanonicalRoadsTest(unittest.TestCase):
             feature_content_version(street_feature),
         )
 
+    def test_street_version_tracks_name_with_unchanged_memberships(self):
+        initial_assignments = _street_identity_assignments(self.sources)
+        initial_collection = normalize_roads(
+            self.sources,
+            street_identity_assignments=initial_assignments,
+            settlement_scope_index=self.empty_scope_index,
+        )
+        initial_street = next(
+            feature for feature in initial_collection['features']
+            if feature['properties'].get('kind') == 'street'
+            and 'way/104' in {
+                membership['sourceEntityId']
+                for membership in feature['properties']['sourceMemberships']
+            }
+        )
+        renamed_sources = copy.deepcopy(self.sources)
+        renamed_road = next(
+            road for road in renamed_sources['roads']
+            if road['identity']['entityId'] == 'way/104'
+        )
+        renamed_road['tags']['name'] = 'Renamed National Road'
+        renamed_assignments = _street_identity_assignments(renamed_sources)
+        renamed_collection = normalize_roads(
+            renamed_sources,
+            street_identity_assignments=renamed_assignments,
+            settlement_scope_index=self.empty_scope_index,
+        )
+        renamed_street = next(
+            feature for feature in renamed_collection['features']
+            if feature['properties'].get('kind') == 'street'
+            and feature['properties']['entityId']
+            == initial_street['properties']['entityId']
+        )
+        repeated_collection = normalize_roads(
+            renamed_sources,
+            street_identity_assignments=renamed_assignments,
+            settlement_scope_index=self.empty_scope_index,
+        )
+        repeated_street = next(
+            feature for feature in repeated_collection['features']
+            if feature['properties'].get('kind') == 'street'
+            and feature['properties']['entityId']
+            == initial_street['properties']['entityId']
+        )
+
+        self.assertEqual(
+            renamed_street['properties']['sourceMemberships'],
+            initial_street['properties']['sourceMemberships'],
+        )
+        self.assertNotEqual(
+            renamed_street['properties']['entityVersion'],
+            initial_street['properties']['entityVersion'],
+        )
+        self.assertEqual(
+            repeated_street['properties']['entityVersion'],
+            renamed_street['properties']['entityVersion'],
+        )
+
     def test_approved_membership_mappings_report_change_and_merge_conflicts(self):
         previously_joined = _street_identity(
             self.sources, ['way/102', 'way/110']

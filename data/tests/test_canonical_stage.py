@@ -825,6 +825,10 @@ class CanonicalStageTest(unittest.TestCase):
             entity_report={},
         )
         completed_roads = minimal_collection(road_collection['features'])
+        self.assertEqual(
+            completed_roads['features'][0]['properties']['entityVersion'],
+            feature_content_version(completed_roads['features'][0]),
+        )
         with tempfile.TemporaryDirectory() as temporary_directory:
             prior_roads_path = Path(temporary_directory) / 'prior-roads.geojson'
             write_json(prior_roads_path, completed_roads)
