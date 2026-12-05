@@ -122,8 +122,8 @@ function highlightedEntityIds() {
     .filter(Boolean);
 }
 
-// A selected marker ring must have the same zoom bands as the icon layer it surrounds.
-function hasMarkerRing(markerId) {
+// One selected marker ring stays visible even when its icon is outside its visibility band.
+function selectedMarkerRingCount(markerId) {
   const map = window.coreDemoDebug.map;
   const markerRingLayerIds = map
     .getStyle()
@@ -135,7 +135,7 @@ function hasMarkerRing(markerId) {
     .map(layer => layer.id);
   return map
     .queryRenderedFeatures({layers: markerRingLayerIds})
-    .some(feature => feature.properties?.markerKey === markerId);
+    .filter(feature => feature.properties?.markerKey === markerId).length;
 }
 
 // Checks that a sample renders at its resolved zoom threshold and not one zoom level below it.
@@ -176,7 +176,7 @@ async function checkVisibilitySampleBand(page, sample) {
     map.fire('click', {point: map.project(center)});
   }, sample.center);
   await expect(page.locator('#selection')).toHaveText(`${sample.name} · ${sample.markerId}`);
-  await expect.poll(() => page.evaluate(hasMarkerRing, sample.markerId)).toBe(true);
+  await expect.poll(() => page.evaluate(selectedMarkerRingCount, sample.markerId)).toBe(1);
   await page.evaluate(
     zoom =>
       new Promise(resolve => {
@@ -187,7 +187,7 @@ async function checkVisibilitySampleBand(page, sample) {
     sample.zoom - 1
   );
   await expect.poll(isSampleRendered).toBe(false);
-  await expect.poll(() => page.evaluate(hasMarkerRing, sample.markerId)).toBe(false);
+  await expect.poll(() => page.evaluate(selectedMarkerRingCount, sample.markerId)).toBe(1);
 }
 
 // Exercises each shared capability through the public map-core entry only.
@@ -281,6 +281,7 @@ test.describe('core concepts', () => {
       const basemapLayerIds = layers.filter(layer => selectableIds.includes(layer.id)).map(layer => layer.id);
       return [...placeLayerIds, ...basemapLayerIds];
     }, selectableLayerIds([]));
+    expect(hitLayerIds).toEqual(expect.arrayContaining(['bridge-decks', 'bridge-deck-edges']));
     for (const feature of selectedFeatures) {
       await selectFeature(page, feature, hitLayerIds);
       await expect(page.locator('#selection')).toHaveText(feature.text);
@@ -301,17 +302,23 @@ test.describe('core concepts', () => {
           }),
           riverLineCoordinates
         );
-        const highlightedGeometryTypes = await page.evaluate(() => {
+        const riverHighlight = await page.evaluate(entityId => {
           const map = window.coreDemoDebug.map;
-          const highlightLayerIds = map
-            .getStyle()
-            .layers.filter(layer => layer.id.startsWith('entity-highlight-'))
+          const layers = map.getStyle().layers;
+          const highlightLayerIds = layers
+            .filter(layer => layer.metadata?.drawingGroup === 'entity-highlight')
             .map(layer => layer.id);
-          return map
-            .queryRenderedFeatures({layers: highlightLayerIds})
-            .map(feature => feature.geometry.type);
-        });
-        expect(highlightedGeometryTypes).not.toContain('LineString');
+          const riverCasingIndex = layers.findIndex(layer => layer.id === 'entity-highlight-river-line');
+          const waterIndex = layers.findIndex(layer => layer.id === 'water');
+          return {
+            geometryTypes: map.queryRenderedFeatures({layers: highlightLayerIds}).map(feature => feature.geometry.type),
+            hasSelectedRiverFilter: JSON.stringify(map.getFilter('entity-highlight-river-line')).includes(entityId),
+            isCasingBeforeWater: riverCasingIndex === waterIndex - 1
+          };
+        }, feature.entityId);
+        expect(riverHighlight.geometryTypes).not.toContain('LineString');
+        expect(riverHighlight.hasSelectedRiverFilter).toBe(true);
+        expect(riverHighlight.isCasingBeforeWater).toBe(true);
         await selectConceptOverlay(page);
         await expect(page.locator('#selection')).toHaveText('Concept overlay selected');
         await expect.poll(() => page.evaluate(isEntityHighlighted, feature.entityId)).toBe(false);
