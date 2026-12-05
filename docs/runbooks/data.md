@@ -137,6 +137,42 @@ blocks the candidate. Address-binding conflicts also block. A reviewed binding t
 retained and reported. The report counts reviewed-link and scope bindings, new address-only streets, and unresolved
 bindings by reason. The command does not parse `associatedStreet` relations to infer missing address links.
 
+Surface staging also reads the reviewed `slopes.geojson` and `green-area-label-lines.json`, and records their exact byte
+hashes in `reviewedSourceFiles`. The seed contains owner-ID placements produced by the existing long-axis helper from
+named green and protected-area owners in a bootstrap canonical stage. The seed clips each axis to its owner and keeps
+the longest in-owner segment. Its provenance records the helper rule, green-kind list and exact hash of the bootstrap
+stage's `green-areas.geojson`; a complete stage then validates each line against its canonical owner. To regenerate it
+for explicit review, first build a bootstrap stage from a temporary reviewed-source copy whose seed has an empty
+`ownerPlacements` list, using `--reviewed-sources-directory` with that copy. The bootstrap stage is only derivation
+input and must not be archived. Then run from the repository root:
+
+```sh
+node data/tools/seed-green-area-label-lines.mjs \
+  --stage <bootstrap-stage-directory> \
+  --output data/sources/green-area-label-lines.json
+```
+
+Rebuild the final candidate with the committed seed before archiving; do not regenerate it as part of routine staging or
+data refresh. `greenAreaLabelLines` in the producer report lists attached, unmatched, ambiguous, and contract-blocked
+seed owners. `greenAreaShades` records input and shaded slope counts, generated shade counts, green owners without
+shades, shaded slopes without an owner, and source slope IDs/versions for each derived shade. Only `aspect: shaded`
+slope polygons contribute; their intersections are clipped to each green owner, merged into at most one shade per owner,
+and rounded so the published shade remains covered by its owner.
+
+Named still-water label points use the same bootstrap-stage review pattern. Build a bootstrap stage from a temporary
+reviewed-source copy whose `surface-label-points.json` has an empty `ownerPlacements` list, then run:
+
+```sh
+PATH=$HOME/.cache/cg-map/venv/bin:$PATH python3 data/tools/seed-surface-label-points.py \
+  --stage <bootstrap-stage-directory> \
+  --output data/sources/surface-label-points.json
+```
+
+The tool selects every named lake, pond, reservoir, basin, and generic water owner, chooses the largest polygon part,
+and stores its six-decimal Shapely `polylabel` point. It checks the bootstrap surface SHA-256 against
+`stage-report.json`; the output seed retains that rule and hash for review. Rebuild the final candidate with the
+committed seed before archiving.
+
 The importer and candidate stage share reviewed entity inventory and geometry selection: they read the reviewed
 building, label, entrance, settlement, settlement-area, and place IDs, plus the raw address nodes referenced by derived
 building labels and the two audited adjacent road ways. They request geometry for reviewed place, building-footprint,

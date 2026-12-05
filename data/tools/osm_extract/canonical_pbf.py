@@ -41,6 +41,8 @@ def collect_pbf_sources(pbf_path):
             handler.way(entity)
         elif entity.is_area():
             handler.area(entity)
+        elif entity.is_relation():
+            handler.relation(entity)
     return handler.sources()
 
 
@@ -123,6 +125,17 @@ class CanonicalPbfHandler(osmium.SimpleHandler):
                 'tags': tags,
             })
 
+    def relation(self, relation):
+        """Keep waterway relation membership for canonical line ownership."""
+        tags = {tag.k: tag.v for tag in relation.tags}
+        if tags.get('type') != 'waterway':
+            return
+        self.records.setdefault('waterway_relations', []).append({
+            'identity': _source_identity('relation', relation.id, relation.version),
+            'tags': tags,
+            'wayIds': sorted(member.ref for member in relation.members if member.type == 'w'),
+        })
+
     def sources(self):
         """Return sorted sources and explicit source-geometry problems."""
         result = {
@@ -139,6 +152,10 @@ class CanonicalPbfHandler(osmium.SimpleHandler):
         result['classification_problems'] = sorted(
             self.classification_problems,
             key=lambda problem: problem['entityId'],
+        )
+        result['waterway_relations'] = sorted(
+            self.records.get('waterway_relations', []),
+            key=lambda source: source['identity']['entityId'],
         )
         return result
 

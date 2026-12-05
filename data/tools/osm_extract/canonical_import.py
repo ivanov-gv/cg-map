@@ -24,12 +24,17 @@ from .canonical_pbf import (
 )
 from .canonical_surfaces import (
     _water_area_rule,
+    GREEN_KINDS,
     acquire_administrative,
     acquire_green_areas,
     acquire_physical_surface,
+    attach_green_area_label_lines,
+    attach_surface_label_points,
+    derive_green_area_shades,
 )
 from .geometry import rounded_geometry
 from .identity import content_version, feature_content_version
+from .canonical_waterways import normalize_waterways
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_REVIEWED_SOURCES = REPOSITORY_ROOT / 'data/sources'
@@ -114,6 +119,7 @@ SURFACE_SOURCE_PROPERTIES = (
     | POI_ROLE_PROPERTIES
     | frozenset({
         'addr:streetEntityId', 'addr:housenumber', 'intermittent', 'tunnel',
+        'labelPoint', 'riverEntityId',
     })
 )
 GREEN_SOURCE_PROPERTIES = COMMON_SOURCE_PROPERTIES | POI_ROLE_PROPERTIES
@@ -123,7 +129,7 @@ CANONICAL_PROPERTIES_BY_GROUP = {
     }),
     'surface': FEATURE_IDENTITY_PROPERTIES | SURFACE_SOURCE_PROPERTIES,
     'green-areas': FEATURE_IDENTITY_PROPERTIES | GREEN_SOURCE_PROPERTIES | {
-        'greenAreaEntityId', 'osmTag',
+        'greenAreaEntityId', 'labelLine', 'osmTag',
     },
 }
 SOURCE_TAG_PROPERTIES = {
@@ -162,6 +168,9 @@ def build_canonical_candidates(
     resolution_pbf_replication_timestamp=None,
     reviewed_country_geometry=None,
     inland_sources=None,
+    label_line_seeds=None,
+    label_point_seeds=None,
+    slope_features=None,
 ):
     """Group raw source records into three independently validated documents."""
     _validate_raw_sources(sources)
@@ -205,6 +214,10 @@ def build_canonical_candidates(
         context_sources,
         reviewed_country_geometry,
         inland_sources,
+        label_line_seeds,
+        label_point_seeds,
+        slope_features,
+        report,
     )
     candidates = {
         'administrative': _feature_collection(feature_groups['administrative']),
@@ -253,11 +266,19 @@ def _acquire_canonical_feature_groups(
     context_sources,
     reviewed_country_geometry,
     inland_sources,
+    label_line_seeds,
+    label_point_seeds,
+    slope_features,
+    report,
 ):
     """Acquire independent administrative, physical, and green features."""
-    surface_features = _acquire_surface_features(
+    surface_features, label_point_report = _acquire_surface_features(
         sources, coverage_extent, context_sources, reviewed_country_geometry,
         inland_sources,
+        label_point_seeds,
+    )
+    surface_features, waterway_report = normalize_waterways(
+        surface_features, sources.get('waterway_relations', [])
     )
     administrative_features = acquire_administrative(
         sources['country_sources'],
@@ -266,8 +287,18 @@ def _acquire_canonical_feature_groups(
         administrative_annotations,
     )
     green_features = _acquire_selected_green_features(
-        sources, source_extent, shade_sources, green_exclusions
+        sources,
+        source_extent,
+        shade_sources,
+        green_exclusions,
+        label_line_seeds,
+        slope_features,
+        report,
     )
+    if report is not None and label_point_report is not None:
+        report['surfaceLabelPoints'] = label_point_report
+    if report is not None:
+        report['waterways'] = waterway_report
     return {
         'administrative': administrative_features,
         'surface': surface_features,
@@ -277,7 +308,7 @@ def _acquire_canonical_feature_groups(
 
 def _acquire_surface_features(
     sources, coverage_extent, context_sources, reviewed_country_geometry,
-    inland_sources,
+    inland_sources, label_point_seeds=None,
 ):
     """Build the physical partition from reviewed land and water sources."""
     land_inputs = [
@@ -302,7 +333,7 @@ def _acquire_surface_features(
         surface_countries = [{
             **surface_countries[0], 'geometry': reviewed_country_geometry,
         }]
-    return acquire_physical_surface(
+    surface_features = acquire_physical_surface(
         sources['water_area_sources'],
         sources['water_line_sources'],
         coverage_extent,
@@ -311,10 +342,23 @@ def _acquire_surface_features(
         context_sources=context_sources,
         inland_sources=inland_sources,
     )
+    if label_point_seeds is not None:
+        surface_features, label_report = attach_surface_label_points(
+            surface_features, label_point_seeds
+        )
+    else:
+        label_report = None
+    return surface_features, label_report
 
 
 def _acquire_selected_green_features(
-    sources, source_extent, shade_sources, green_exclusions,
+    sources,
+    source_extent,
+    shade_sources,
+    green_exclusions,
+    label_line_seeds=None,
+    slope_features=None,
+    report=None,
 ):
     """Acquire green owners after applying the reviewed exclusions."""
     excluded_green_ids = {
@@ -324,12 +368,40 @@ def _acquire_selected_green_features(
         source for source in sources['green_area_sources']
         if source['identity']['entityId'] not in excluded_green_ids
     ]
-    green_features = acquire_green_areas(
+    acquired_features = acquire_green_areas(
         selected_green_sources,
         sources['protected_area_sources'],
         shade_sources,
         source_extent,
     )
+    owner_features = [
+        feature for feature in acquired_features
+        if 'ownerId' not in feature['properties']
+    ]
+    explicit_shade_features = [
+        feature for feature in acquired_features
+        if 'ownerId' in feature['properties']
+    ]
+    if label_line_seeds is not None:
+        owner_features, label_report = attach_green_area_label_lines(
+            owner_features, label_line_seeds
+        )
+        if report is not None:
+            report['greenAreaLabelLines'] = label_report
+    generated_shades = []
+    if slope_features is not None:
+        for owner in owner_features:
+            owner['geometry'], _ = _round_valid_geometry(
+                owner['geometry'], owner['properties']['entityId']
+            )
+        generated_shades, shade_report = derive_green_area_shades(
+            owner_features, slope_features
+        )
+        if report is not None:
+            report['greenAreaShades'] = shade_report
+    green_features = [
+        *owner_features, *explicit_shade_features, *generated_shades,
+    ]
     if not green_features:
         raise ValueError('No supported green-area source geometry was collected')
 
@@ -513,6 +585,64 @@ def _read_reviewed_collection(path, filename):
     return collection
 
 
+def read_green_area_label_line_seed(path):
+    """Read reviewed label lines keyed by their canonical green-area IDs."""
+    payload = json.loads(path.read_text(encoding='utf-8'))
+    if not isinstance(payload, dict):
+        raise ValueError('Green-area label-line seed must be an object')
+    if payload.get('format') != 'cg-map/green-area-label-lines/v1':
+        raise ValueError('Green-area label-line seed has an unsupported format')
+    derivation = payload.get('derivedFrom')
+    if not isinstance(derivation, dict):
+        raise ValueError('Green-area label-line seed has no derivation provenance')
+    if derivation.get('rule') != (
+        'greenAreaLabelLines from data/tools/green-area-labels.mjs'
+    ):
+        raise ValueError('Green-area label-line seed has an unsupported derivation rule')
+    stage_document = derivation.get('stageDocument')
+    if (
+        not isinstance(stage_document, dict)
+        or stage_document.get('file') != 'green-areas.geojson'
+        or not isinstance(stage_document.get('sha256'), str)
+        or len(stage_document['sha256']) != 64
+        or any(character not in '0123456789abcdef' for character in stage_document['sha256'])
+    ):
+        raise ValueError('Green-area label-line seed has invalid stage document provenance')
+    if derivation.get('greenKinds') != list(GREEN_KINDS):
+        raise ValueError('Green-area label-line seed kinds are stale')
+    placements = payload.get('ownerPlacements')
+    if not isinstance(placements, list):
+        raise ValueError('Green-area label-line seed ownerPlacements must be a list')
+    for placement in placements:
+        if not isinstance(placement, dict):
+            raise ValueError('Green-area label-line placement must be an object')
+        entity_id = placement.get('entityId')
+        if not isinstance(entity_id, str) or not entity_id.strip():
+            raise ValueError('Green-area label-line placement has no entityId')
+    return placements
+
+
+def read_surface_label_point_seed(path):
+    """Read reviewed still-water label points keyed by canonical owner ID."""
+    payload = json.loads(path.read_text(encoding='utf-8'))
+    if not isinstance(payload, dict):
+        raise ValueError('Surface label-point seed must be an object')
+    if payload.get('format') != 'cg-map/surface-label-points/v1':
+        raise ValueError('Surface label-point seed has an unsupported format')
+    stage_document = payload.get('derivedFrom', {}).get('stageDocument')
+    if (
+        not isinstance(stage_document, dict)
+        or stage_document.get('file') != 'surface.geojson'
+        or not isinstance(stage_document.get('sha256'), str)
+        or len(stage_document['sha256']) != 64
+    ):
+        raise ValueError('Surface label-point seed has invalid stage document provenance')
+    placements = payload.get('ownerPlacements')
+    if not isinstance(placements, list):
+        raise ValueError('Surface label-point seed ownerPlacements must be a list')
+    return placements
+
+
 def _reviewed_properties(feature, filename):
     """Require identity-bearing feature properties in a reviewed collection."""
     if not isinstance(feature, dict) or feature.get('type') != 'Feature':
@@ -576,6 +706,14 @@ def select_reviewed_sources(sources, reviewed_selection):
         )
         for name in SOURCE_COLLECTIONS
     }
+    selected_waterway_ids = {
+        source['identity']['entityId']
+        for source in selected_sources['water_line_sources']
+    }
+    selected_sources['waterway_relations'] = [
+        relation for relation in sources.get('waterway_relations', [])
+        if any(f'way/{way_id}' in selected_waterway_ids for way_id in relation.get('wayIds', []))
+    ]
     selected_ids = {
         entity_id
         for expected in reviewed_selection.values()
@@ -1059,6 +1197,16 @@ def _canonicalize_candidates(candidates, sources, shade_sources, context_sources
                 label_point = source_properties.get('labelPoint')
                 if label_point is not None:
                     properties['labelPoint'] = label_point
+            if group_name == 'green-areas':
+                label_line = source_properties.get('labelLine')
+                if label_line is not None:
+                    properties['labelLine'] = label_line
+            if group_name == 'surface':
+                properties.update({
+                    name: value
+                    for name, value in source_properties.items()
+                    if name in SURFACE_SOURCE_PROPERTIES
+                })
             if source is not None:
                 properties.update(
                     _mapped_source_facts(
@@ -1076,7 +1224,9 @@ def _canonicalize_candidates(candidates, sources, shade_sources, context_sources
                 osm_tag = source_properties.get('osmTag')
                 if osm_tag is not None:
                     properties['osmTag'] = osm_tag
-            owner_id = source_properties.get('ownerId')
+            owner_id = source_properties.get(
+                'ownerId', source_properties.get('greenAreaEntityId')
+            )
             if owner_id is not None:
                 properties['greenAreaEntityId'] = owner_id
             if properties.get('kind') == 'ocean':
@@ -1237,7 +1387,7 @@ def validate_canonical_candidates(
         for feature in collection['features']:
             entity_id = feature['properties']['entityId']
             previous_group = owner_by_id.get(entity_id)
-            if previous_group is not None:
+            if previous_group is not None and previous_group != group_name:
                 raise ValueError(
                     f'{entity_id}: duplicate canonical representation in '
                     f'{previous_group} and {group_name}'
@@ -1801,7 +1951,15 @@ def build_surface_candidates(
     raw_sources = collect_pbf_sources(pbf_path)
     context_sources = read_context_sources(context_path)
     inland_path = source_directory / 'inland-land.geojson'
+    slope_path = source_directory / 'slopes.geojson'
+    label_line_seed_path = source_directory / 'green-area-label-lines.json'
+    label_point_seed_path = source_directory / 'surface-label-points.json'
+    land_path = source_directory / 'land.geojson'
     inland_sources = read_inland_land_sources(inland_path)
+    slope_collection = _read_reviewed_collection(slope_path, slope_path.name)
+    slope_features = slope_collection['features']
+    label_line_seeds = read_green_area_label_line_seed(label_line_seed_path)
+    label_point_seeds = read_surface_label_point_seed(label_point_seed_path)
     shade_sources = _read_shade_sources(shade_path)
     resolution_pbf_sha256 = None
     resolution_pbf_replication_timestamp = None
@@ -1821,6 +1979,20 @@ def build_surface_candidates(
         'file': inland_path.name,
         'sha256': _sha256_file(inland_path),
     })
+    reviewed['reviewedSourceFiles'].extend([
+        {
+            'file': slope_path.name,
+            'sha256': _sha256_file(slope_path),
+        },
+        {
+            'file': label_line_seed_path.name,
+            'sha256': _sha256_file(label_line_seed_path),
+        },
+        {
+            'file': label_point_seed_path.name,
+            'sha256': _sha256_file(label_point_seed_path),
+        },
+    ])
     reviewed_land = _read_reviewed_collection(
         source_directory / 'land.geojson', 'land.geojson'
     )
@@ -1905,6 +2077,9 @@ def build_surface_candidates(
             ),
             reviewed_country_geometry=reviewed_countries[0]['geometry'],
             inland_sources=inland_sources,
+            label_line_seeds=label_line_seeds,
+            label_point_seeds=label_point_seeds,
+            slope_features=slope_features,
         )
         validate_reviewed_surface_reference(candidates['surface'], reviewed_land)
         report.update(stage_report)
