@@ -1,5 +1,5 @@
 import {basemapColors as colors} from './basemap-palette.js';
-import {inDrawingGroup} from './drawing-order.js';
+import {inDrawingGroup, drawingGroupKey} from './drawing-order.js';
 import {canyonLayers} from './canyon-layers.js';
 import {hillLabelLayers, shadeLayers} from './hill-layers.js';
 import {contourLabelLayers, contourLayers} from './contour-layers.js';
@@ -44,21 +44,22 @@ const streetFilter = roadKindFilter(minorRoadKinds);
 // A road's own tags decide its level: a tunnel and a negative `layer` always stay below decks; otherwise any bridge
 // kind or positive `layer` puts it above them. `layer` arrives as an integer or its string form; the style has no
 // tunnel-specific drawing, so a tunnel gets the same look as its road kind.
-const roadLayerLevel = ['to-number', ['get', 'layer'], 0];
-const hasBridgeTag = ['all', ['has', 'bridge'], ['!=', ['get', 'bridge'], 'no']];
-const hasNegativeLayer = ['<', roadLayerLevel, 0];
-const isAboveGround = ['>', roadLayerLevel, 0];
-const isTunnel = ['all', ['has', 'tunnel'], ['!=', ['get', 'tunnel'], 'no']];
-const isRoadOnBridge = [
+// These expressions are also used by railway-layers.js for consistent bridge/layer handling.
+export const roadLayerLevel = ['to-number', ['get', 'layer'], 0];
+export const hasBridgeTag = ['all', ['has', 'bridge'], ['!=', ['get', 'bridge'], 'no']];
+export const hasNegativeLayer = ['<', roadLayerLevel, 0];
+export const isAboveGround = ['>', roadLayerLevel, 0];
+export const isTunnel = ['all', ['has', 'tunnel'], ['!=', ['get', 'tunnel'], 'no']];
+export const isOnBridge = [
   'all',
   ['!', isTunnel],
   ['!', hasNegativeLayer],
   ['any', hasBridgeTag, isAboveGround]
 ];
-const isRoadUnderDeck = ['!', isRoadOnBridge];
+export const isUnderDeck = ['!', isOnBridge];
 
-function withRoadLevel(filter, roadLevel) {
-  return filter ? ['all', filter, roadLevel] : roadLevel;
+export function withLevel(filter, level) {
+  return filter ? ['all', filter, level] : level;
 }
 
 // Each road kind is drawn twice: the original id holds ground and lower roads below decks, and a new id holds
@@ -70,12 +71,12 @@ function roadLayersAtLevels(groups) {
     for (const layer of layers) {
       groundRoads.push(inDrawingGroup(group, {
         ...layer,
-        filter: withRoadLevel(layer.filter, isRoadUnderDeck)
+        filter: withLevel(layer.filter, isUnderDeck)
       }));
       raisedRoads.push(inDrawingGroup(`bridge-${group}`, {
         ...layer,
         id: `${layer.id}${raisedRoadLayerSuffix}`,
-        filter: withRoadLevel(layer.filter, isRoadOnBridge)
+        filter: withLevel(layer.filter, isOnBridge)
       }));
     }
   }
@@ -521,6 +522,10 @@ function labelLayers() {
 // Layers follow drawingGroups bottom to top; points of interest are installed later, above every basemap layer.
 export function mapStyle(basemapURL, assetBaseURL) {
   const roads = roadLayersAtLevels(roadLayerGroups());
+  const railways = railwayLayers();
+  // Split railway layers into ground (in 'railways' group) and raised (in 'bridge-railways' group)
+  const groundRailways = railways.filter(layer => layer.metadata?.[drawingGroupKey] === 'railways');
+  const raisedRailways = railways.filter(layer => layer.metadata?.[drawingGroupKey] === 'bridge-railways');
   return {
     version: 8,
     glyphs: new URL('fonts/', assetBaseURL).href + '{fontstack}/{range}.pbf',
@@ -540,9 +545,10 @@ export function mapStyle(basemapURL, assetBaseURL) {
       ...buildingLayers(),
       ...meadowLayers(),
       ...contourLayers(),
-      ...railwayLayers(),
+      ...groundRailways,
       ...roads.groundRoads,
       ...bridgeLayers(),
+      ...raisedRailways,
       ...roads.raisedRoads,
       ...contourLabelLayers(),
       ...labelLayers(),
