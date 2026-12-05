@@ -28,7 +28,8 @@ export const drawingGroups = [
   'bridge-stairways',
   'entity-highlight',
   'labels',
-  'points-of-interest'
+  'points-of-interest',
+  'selected-markers'
 ];
 
 // Layer metadata is free-form in the MapLibre style specification; this key keeps the group visible to tests and to

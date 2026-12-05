@@ -1,25 +1,30 @@
 // Highlight a selected canonical entity (river, lake, park, building, POI marker, etc.) on the basemap.
 // Uses the Highlighted colours from overlay.js (red outline over 15% fill).
-// Areas in surface and green_areas get both fill and outline line; waterway lines get line layer.
-// Buildings get fill and outline; POI markers get a circle layer with the same radius as overlay markers.
+// Areas in surface and green_areas get both fill and outline line. Buildings get fill and outline; streets get line.
+// POI markers get a ring above their icon in every zoom band where that marker is visible.
 // Layers are added once with a match-nothing filter; show(entityId) / clear() call map.setFilter on them.
 // installEntityHighlight must be called after installPlaces (which creates the 'places' source).
 
 import {inDrawingGroup, drawingGroupKey} from './drawing-order.js';
-import {statePaints, pointRadiusPixels} from './overlay.js';
+import {statePaints} from './overlay.js';
 
-// Highlight layer definitions include a 'circle' layer for POI markers.
-// The circle radius comes from pointRadiusPixels in overlay.js (exported), set in highlightedPaint().
+// Marker rings are created from the installed POI icon layers, so their visibility always matches their marker.
 
 const basemapSource = 'basemap';
 const placesSource = 'places';
 const polygon = ['==', ['geometry-type'], 'Polygon'];
 const line = ['==', ['geometry-type'], 'LineString'];
 const point = ['==', ['geometry-type'], 'Point'];
+const markerRingRadiusPixels = 13;
 
 // Filter that matches either the entity's own entityId or its riverEntityId (for water areas belonging to a river)
 function entityFilter(entityId) {
   return ['any', ['==', ['get', 'entityId'], entityId], ['==', ['get', 'riverEntityId'], entityId]];
+}
+
+// A selected street owns road parts through streetEntityId, while an unlinked road owns itself.
+function streetFilter(entityId) {
+  return ['any', ['==', ['get', 'streetEntityId'], entityId], ['==', ['get', 'entityId'], entityId]];
 }
 
 // Place markers carry their represented owners as an array in activeIds.
@@ -36,8 +41,6 @@ const HIGHLIGHT_LAYERS = [
     type: 'fill', geometry: polygon, select: entityFilter},
   {id: 'entity-highlight-surface-outline', source: basemapSource, sourceLayer: 'surface',
     type: 'line', geometry: polygon, select: entityFilter},
-  {id: 'entity-highlight-surface-line', source: basemapSource, sourceLayer: 'surface',
-    type: 'line', geometry: line, select: entityFilter},
   {id: 'entity-highlight-green-areas-fill', source: basemapSource, sourceLayer: 'green_areas',
     type: 'fill', geometry: polygon, select: entityFilter},
   {id: 'entity-highlight-green-areas-outline', source: basemapSource, sourceLayer: 'green_areas',
@@ -47,9 +50,8 @@ const HIGHLIGHT_LAYERS = [
     type: 'fill', geometry: polygon, select: entityFilter},
   {id: 'entity-highlight-buildings-outline', source: basemapSource, sourceLayer: 'buildings',
     type: 'line', geometry: polygon, select: entityFilter},
-  // POI markers from the places GeoJSON source: point geometry
-  {id: 'entity-highlight-places-marker', source: placesSource, sourceLayer: undefined,
-    type: 'circle', geometry: point, select: activeIdsFilter}
+  {id: 'entity-highlight-roads', source: basemapSource, sourceLayer: 'roads',
+    type: 'line', geometry: line, select: streetFilter}
 ];
 
 // Returns the paint properties for the Highlighted state from overlay.js
@@ -58,9 +60,9 @@ function highlightedPaint() {
   return {
     fill: {'fill-color': paints.fillColor, 'fill-opacity': paints.fillOpacity},
     line: {'line-color': paints.lineColor, 'line-width': paints.lineWidth},
-    circle: {'circle-color': paints.pointColor, 'circle-opacity': paints.pointOpacity,
+    circle: {'circle-color': paints.pointColor, 'circle-opacity': 0,
       'circle-stroke-color': paints.pointStrokeColor, 'circle-stroke-width': paints.pointStrokeWidth,
-      'circle-radius': pointRadiusPixels}
+      'circle-radius': markerRingRadiusPixels}
   };
 }
 
@@ -70,6 +72,21 @@ function labelsGroupFirstLayerId(layers) {
     if (layer.metadata?.[drawingGroupKey] === 'labels') return layer.id;
   }
   return null;
+}
+
+// Each marker ring copies its icon layer's filter and zoom bounds, so an unshown marker has no highlight.
+function markerHighlightLayers(map, paints) {
+  return map.getStyle().layers
+    .filter(layer => layer.source === placesSource && layer.id.startsWith('place-icons-'))
+    .map(layer => inDrawingGroup('selected-markers', {
+      id: `entity-highlight-${layer.id}`,
+      type: 'circle',
+      source: placesSource,
+      minzoom: layer.minzoom,
+      ...(layer.maxzoom === undefined ? {} : {maxzoom: layer.maxzoom}),
+      filter: ['all', point, layer.filter, NONE_FILTER],
+      paint: paints.circle
+    }));
 }
 
 /**
@@ -88,7 +105,7 @@ export function installEntityHighlight(map) {
   }
 
   // Build and add all highlight layers
-  const layers = HIGHLIGHT_LAYERS.map(def => {
+  const basemapLayers = HIGHLIGHT_LAYERS.map(def => {
     const paint = def.type === 'fill' ? paints.fill : (def.type === 'line' ? paints.line : paints.circle);
     return inDrawingGroup('entity-highlight', {
       id: def.id,
@@ -100,16 +117,21 @@ export function installEntityHighlight(map) {
       paint
     });
   });
+  const markerLayers = markerHighlightLayers(map, paints);
 
-  // Insert all layers just before the labels group
+  // Basemap highlights stay below labels; marker rings go after icons so the selected marker remains visible.
   const beforeLayerId = labelsGroupFirstLayerId(map.getStyle().layers);
-  for (const layer of layers) {
+  for (const layer of basemapLayers) {
     map.addLayer(layer, beforeLayerId);
   }
+  for (const layer of markerLayers) map.addLayer(layer);
 
   function applyFilter(filterForLayer) {
     for (const def of HIGHLIGHT_LAYERS) {
       map.setFilter(def.id, ['all', def.geometry, filterForLayer(def)]);
+    }
+    for (const layer of markerLayers) {
+      map.setFilter(layer.id, ['all', point, layer.filter[2], filterForLayer({select: activeIdsFilter})]);
     }
   }
 
