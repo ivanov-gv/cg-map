@@ -29,6 +29,7 @@ let isOverlayEditable = false;
 const overlayShiftPixels = 20;
 
 // Explicit sample placements sit outside the fixture's view and exercise policy and override separately.
+// Each sample now includes iconPoint directly in the entity (catalog format).
 export const demoVisibilitySamples = [
   {
     id: 'kind-band',
@@ -36,11 +37,8 @@ export const demoVisibilitySamples = [
     entity: {
         entityId: 'local:7c9e6679-7425-4f5d-9e8b-8f1b0d3a2c41',
         entityVersion: 'sha256:29b088dea7f03528cf7cce8d0e3207955073d27da72ed35293b713d2b0c883fb',
-        owner: 'places.geojson', kind: 'place', facts: {tourism: 'museum', name: 'Kind-band sample'}, links: {}
-    },
-    iconPoint: {
-      type: 'Feature', properties: {entityId: 'local:7c9e6679-7425-4f5d-9e8b-8f1b0d3a2c41'},
-      geometry: {type: 'Point', coordinates: [19.56, 42.11]}
+        owner: 'places.geojson', kind: 'place', facts: {tourism: 'museum', name: 'Kind-band sample'}, links: {},
+        iconPoint: [19.56, 42.11]
     }
   },
   {
@@ -50,11 +48,8 @@ export const demoVisibilitySamples = [
         entityId: 'local:2f8b1c4d-6a7e-4b3f-8c2d-5e9a0f1b7d63',
         entityVersion: 'sha256:542759f9156598cb6a34227545b8c6c41a020f4326884a321818bdeca18d4730',
         owner: 'places.geojson', kind: 'place',
-        facts: {tourism: 'museum', name: 'Override-band sample', visibilityOverride: 4}, links: {}
-    },
-    iconPoint: {
-      type: 'Feature', properties: {entityId: 'local:2f8b1c4d-6a7e-4b3f-8c2d-5e9a0f1b7d63'},
-      geometry: {type: 'Point', coordinates: [19.58, 42.11]}
+        facts: {tourism: 'museum', name: 'Override-band sample', visibilityOverride: 4}, links: {},
+        iconPoint: [19.58, 42.11]
     }
   }
 ];
@@ -83,8 +78,7 @@ async function loadJSON(url) {
 export function resolveDemoVisibility(rawConfig, policy) {
   const config = parseVisibilityConfig(rawConfig, policy);
   const resolver = createCanonicalEntityResolver({
-    entities: demoVisibilitySamples.map(sample => sample.entity),
-    layers: {icon_points: demoVisibilitySamples.map(sample => sample.iconPoint)}
+    entities: demoVisibilitySamples.map(sample => sample.entity)
   }, config);
   const samples = demoVisibilitySamples.map(sample => {
     const entity = resolver.resolve(sample.entity.entityId);
@@ -134,16 +128,6 @@ function updateMapReadouts() {
   elementById('pois').textContent = `${installedPlaces.directory.length} source POIs · ${visiblePlaces.length} visible markers`;
 }
 
-// Source features are tile-clipped and can repeat, so install each visible stored placement once.
-function visibleIconPlacements() {
-  const placements = new Map();
-  for (const feature of map.querySourceFeatures('basemap', {sourceLayer: 'icon_points'})) {
-    const entityId = feature.properties.entityId;
-    if (!placements.has(entityId)) placements.set(entityId, feature);
-  }
-  return [...placements.values()];
-}
-
 // Recreating exercises the core's teardown without creating simultaneous maps or app dependencies.
 async function createConceptMap() {
   setControlsEnabled(false);
@@ -170,7 +154,7 @@ async function createConceptMap() {
   await new Promise(resolve => map.once('idle', resolve));
   installedPlaces = installPlaces(map, {
     entities: [...places.entities, ...demoVisibilitySamples.map(sample => sample.entity)],
-    layers: {icon_points: [...visibleIconPlacements(), ...demoVisibilitySamples.map(sample => sample.iconPoint)]}
+    layers: {label_points: []}
   }, visibilityConfig);
   overlayFeature = {
     type: 'Feature',
