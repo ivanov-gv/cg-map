@@ -1,3 +1,5 @@
+import {CANONICAL_TILE_PROPERTY_FIELDS} from './canonical-tile-layers.mjs';
+
 // The legacy table below remains the current archive contract shared by its builder and packager.
 
 export const ARCHIVE_NAME = 'Kompas Montenegro vector PoC';
@@ -12,6 +14,9 @@ const ROAD_MINOR_ZOOM = 9;
 const SETTLEMENT_RANK_ZOOMS = {capital: 5, city: 5, town: 8, village: 11};
 const SETTLEMENT_OTHER_ZOOM = 13;
 const CANONICAL_SETTLEMENT_ZOOMS = {capital: 5, city: 5, town: 8, village: 11};
+// Lake labels begin before map-core renders them at zoom 10, while buildings and ponds remain detail-only.
+const STILL_WATER_LABEL_ZOOM = 9;
+const STILL_WATER_LABEL_KINDS = new Set(['lake', 'reservoir', 'water', 'basin']);
 
 const LOW_ZOOM_ROAD_KINDS = [
   'motorway', 'trunk', 'primary', 'secondary',
@@ -42,6 +47,10 @@ function keepCanonicalRelief(tags, zoom) {
   if (tags.kind === 'contour') return zoom >= CONTOUR_FULL_DETAIL_ZOOM;
   if (tags.kind === 'summit') return zoom >= MINOR_SUMMIT_ZOOM || Boolean(tags.name);
   return false;
+}
+
+function keepCanonicalLabelPoint(tags, zoom) {
+  return zoom >= 13 || STILL_WATER_LABEL_KINDS.has(tags.kind);
 }
 
 export const TILE_LAYERS = [
@@ -184,85 +193,40 @@ export const TILE_LAYERS = [
 
 // Canonical owner layers stay separate from the legacy source-layer table until explicit adoption.
 export const CANONICAL_TILE_LAYERS = [
-  {
-    name: 'administrative', minZoom: 0,
-    fields: ['entityId', 'entityPart', 'kind', 'name', 'name:en', 'ISO3166-2', 'population']
-  },
-  {
-    name: 'surface', minZoom: 0,
-    fields: [
-      'entityId', 'entityPart', 'kind', 'name', 'name:en', 'name:sr-Latn', 'intermittent', 'tunnel', 'amenity', 'shop', 'tourism',
-      'historic', 'craft', 'office', 'healthcare', 'man_made', 'leisure', 'visibilityOverride'
-    ]
-  },
-  {
-    name: 'green_areas', minZoom: 0,
-    fields: [
-      'entityId', 'entityPart', 'kind', 'name', 'name:en', 'name:sr-Latn', 'destination', 'amenity', 'shop', 'tourism',
-      'historic', 'craft', 'office', 'healthcare', 'man_made', 'leisure', 'visibilityOverride'
-    ]
-  },
+  {name: 'administrative', minZoom: 0, fields: CANONICAL_TILE_PROPERTY_FIELDS.administrative},
+  {name: 'surface', minZoom: 0, fields: CANONICAL_TILE_PROPERTY_FIELDS.surface},
+  {name: 'green_areas', minZoom: 0, fields: CANONICAL_TILE_PROPERTY_FIELDS.green_areas},
   {
     name: 'settlements',
     minZoom: Math.min(...Object.values(CANONICAL_SETTLEMENT_ZOOMS), SETTLEMENT_OTHER_ZOOM),
-    fields: ['entityId', 'entityPart', 'kind', 'name', 'name:en', 'place', 'population'],
+    fields: CANONICAL_TILE_PROPERTY_FIELDS.settlements,
     keep: (tags, zoom) => zoom >= canonicalSettlementZoom(tags)
   },
-  {
-    name: 'buildings', minZoom: 13,
-    fields: [
-      'entityId', 'entityPart', 'kind', 'name', 'name:en', 'name:sr-Latn', 'building', 'building:levels', 'building:material',
-      'labelBearing', 'amenity', 'shop', 'tourism', 'historic', 'craft', 'office', 'healthcare', 'man_made', 'leisure',
-      'visibilityOverride', 'entrance'
-    ]
-  },
+  {name: 'buildings', minZoom: 13, fields: CANONICAL_TILE_PROPERTY_FIELDS.buildings},
   {
     name: 'roads',
     minZoom: 0,
-    fields: [
-      'entityId', 'entityPart', 'kind', 'pathClass', 'bridge', 'tunnel', 'layer', 'oneway', 'lit', 'level', 'crossing',
-      'traffic_signals', 'junctionKind', 'entrance', 'streetEntityId', 'name', 'name:en'
-    ],
+    fields: CANONICAL_TILE_PROPERTY_FIELDS.roads,
     keep: keepRoad
   },
   {
     name: 'relief',
     minZoom: 9,
-    fields: [
-      'entityId', 'entityPart', 'kind', 'name', 'name:en', 'name:sr-Latn', 'elevation', 'ele', 'amenity', 'shop', 'tourism',
-      'historic', 'craft', 'office', 'healthcare', 'man_made', 'leisure', 'visibilityOverride'
-    ],
+    fields: CANONICAL_TILE_PROPERTY_FIELDS.relief,
     keep: keepCanonicalRelief
   },
+  {name: 'canyon_rims', minZoom: 13, fields: CANONICAL_TILE_PROPERTY_FIELDS.canyon_rims},
+  {name: 'bridges', minZoom: 12, fields: CANONICAL_TILE_PROPERTY_FIELDS.bridges},
+  {name: 'railways', minZoom: 12, fields: CANONICAL_TILE_PROPERTY_FIELDS.railways},
+  {name: 'places', minZoom: 12, fields: CANONICAL_TILE_PROPERTY_FIELDS.places},
+  {name: 'transport_stops', minZoom: 12, fields: CANONICAL_TILE_PROPERTY_FIELDS.transport_stops},
   {
-    name: 'canyon_rims', minZoom: 13,
-    fields: ['entityId', 'entityPart', 'kind', 'name', 'name:en', 'bank', 'height', 'width']
+    name: 'label_points',
+    minZoom: STILL_WATER_LABEL_ZOOM,
+    fields: CANONICAL_TILE_PROPERTY_FIELDS.label_points,
+    keep: keepCanonicalLabelPoint
   },
-  {name: 'bridges', minZoom: 12, fields: ['entityId', 'entityPart', 'kind', 'name', 'name:en']},
-  {name: 'railways', minZoom: 12, fields: ['entityId', 'entityPart', 'kind', 'name', 'ref', 'gauge']},
-  {
-    name: 'places', minZoom: 12,
-    fields: [
-      'entityId', 'entityPart', 'kind', 'name', 'name:en', 'name:sr-Latn', 'amenity', 'shop', 'tourism', 'historic', 'craft', 'office',
-      'healthcare', 'man_made', 'leisure', 'visibilityOverride'
-    ]
-  },
-  {name: 'transport_stops', minZoom: 12, fields: ['entityId', 'entityPart', 'kind', 'name', 'name:en']},
-  {
-    name: 'label_points', minZoom: 13,
-    fields: ['entityId', 'kind', 'name', 'name:en', 'name:sr-Latn', 'labelBearing', 'visibilityOverride', 'addr:housenumber']
-  },
-  {
-    name: 'label_lines', minZoom: 13,
-    fields: ['entityId', 'kind', 'name', 'name:en', 'name:sr-Latn', 'labelBearing', 'visibilityOverride', 'addr:housenumber']
-  },
-  {
-    name: 'icon_points', minZoom: 13,
-    fields: [
-      'entityId', 'kind', 'name', 'name:en', 'name:sr-Latn', 'labelBearing', 'visibilityOverride', 'amenity', 'shop',
-      'tourism', 'historic', 'craft', 'office', 'healthcare', 'man_made', 'leisure'
-    ]
-  }
+  {name: 'label_lines', minZoom: 13, fields: CANONICAL_TILE_PROPERTY_FIELDS.label_lines}
 ];
 
 // TileJSON describes every field as a string; the array of fields is the authoritative part.

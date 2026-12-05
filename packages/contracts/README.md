@@ -27,6 +27,10 @@ La Parisienne. Removing the unsupported limit restores prior source semantics: v
 truncation, splitting, or ad-hoc caps. Non-string values remain rejected, and cuisine remains limited to genuine POI
 role owners. This is a source-contract regression fix, not a data correction.
 
+The canonical places v2 schema also permits an optional `iconPoint` for area-shaped POIs. The producer preserves the
+reviewed v5 Point position when place normalization retains the area's Polygon or MultiPolygon geometry; it never
+calculates an icon position from that geometry. Version 6 editor rules allow this stored position on place features.
+
 At released versions, `place-visibility.json` (shape in `place-visibility.schema.json`) is the one level-to-zoom table.
 Level 1 appears earliest; levels are consecutive and zooms strictly increase, so eligibility is cumulative. The producer
 requires a valid `visibilityLevel` on every published place. A consumer may read a missing value as
@@ -466,6 +470,11 @@ content hash after local edit); original upstream versions live only in `sourceM
 canonical stops and normalized transit records. The shared [fixture](fixtures/entity-lineage-cases.json) covers accepted
 and rejected lineage shapes and example collections.
 
+## Unreleased changelog (0.4.0)
+
+- `green-areas.schema.json` and v6 `editor-layers.json` permit a stored `labelLine` on `protected-area` owners as well
+  as green kinds; the existing two-or-more-position shape and coordinate bounds remain enforced.
+
 ## Pending version 6: source lineage, fact patches and normalized transit
 
 Version 6 is the next `@ivanov-gv/map-contracts` release for `0.4.0`, declared but not emitted here. The producer keeps
@@ -498,9 +507,10 @@ model without reinterpreting released versions:
   `river`, `stream`, `canal`, `ditch`, `drain`, land and sea may not. Contact/business facts and `iconPoint` remain
   lake-only; the runtime owner catalog enforces the contact/business facts on both common and part records. Icons are
   optional and never fabricated. `green-areas.geojson` owns parks, other green/protected areas, destination flags,
-  position-array `labelLine`s, explicit shades and genuine area POI facts. The area owner keeps its direct role and
-  contact/business properties; an icon position is optional and is never fabricated. A shade is a `MultiPolygon` with a
-  required `greenAreaEntityId` to one area in that file; it is not part of surface geometry and cannot own POI roles.
+  position-array `labelLine`s on green and protected-area owners, explicit shades and genuine area POI facts. The area
+  owner keeps its direct role and contact/business properties; an icon position is optional and is never fabricated. A
+  shade is a `MultiPolygon` with a required `greenAreaEntityId` to one area in that file; it is not part of surface
+  geometry and cannot own POI roles.
 - **Layer records**: `settlements.geojson` owns settlement points and areas. A `settlement` record may use a sourced
   `Point` or polygon as its one geometry and owns its name/place plus any known population/source facts; unknown values
   stay absent rather than becoming placeholders. A separate `settlement-area` polygon links to a settlement point only
@@ -531,21 +541,22 @@ model without reinterpreting released versions:
   `viaWays` resolve actual road records; `viaNodes` names a real graph vertex, implicit or explicitly represented.
   `relief.geojson` v2 owns contours and summits; only a summit can own POI roles or business facts, while contours own
   elevation and line geometry. `canyon-rims.geojson` owns independent line rims with required `method` (`osm-cliff`,
-  `dem-canyon-bank` or `editor-drawn`) and optional `bank`/`riverEntityId`. Bridges and railways keep their reviewed
-  source facts. `places.geojson` v2 owns independent POIs with structural `kind: "place"` and at least one direct role
-  fact. A primary `name` is optional, but when supplied must contain a non-whitespace character; localized names stay
-  independent and never fill it. Supported `addr:housenumber`, `addr:city`, `addr:postcode`, `addr:flats` and
-  `addr:floor` facts remain on their actual POI owner. Raw street names never enter canonical facts. Unresolved names
-  stay in normalization/provenance reports and block full adoption; resolved streets use `addr:streetEntityId`. Data's
-  #678 producer must preserve absent primary names, localized names and present postal facts. Acceptance #640 must
-  consume those records without inventing a name. There is no cached category or visibility override;
-  `transport-stops.geojson` owns canonical stops; normalized `transit-routes.json` v2 has flat arrays `lines`,
-  `directions`, `variants`, `timingProfiles`, with one ordered stop list per variant and offsets/provenance on timing
-  profiles. Directions own their line link, headsign and source identity, not endpoint municipality/classification
-  caches. Each offset corresponds to a served stop occurrence (string ID); repeated loop-stop IDs count each time, while
-  genuine shaping points `{turn:[lon,lat]}` are not stops and receive no stored offset or interpolation. There is no
-  `transit-network.json`. The source `crossing=informal` value stays verbatim on its junction and distinct from
-  `junctionKind: "crossing"`; it is not aliased to `unmarked` or copied to road spans.
+  `dem-canyon-bank` or `editor-drawn`) and optional `bank`/`riverEntityId`. Bridges keep their reviewed source facts;
+  railway ways retain their source `bridge`, `tunnel` and `layer` tags using the same string forms as roads. These
+  values stay on the railway owner, with no derived railway level. `places.geojson` v2 owns independent POIs with
+  structural `kind: "place"` and at least one direct role fact. A primary `name` is optional, but when supplied must
+  contain a non-whitespace character; localized names stay independent and never fill it. Supported `addr:housenumber`,
+  `addr:city`, `addr:postcode`, `addr:flats` and `addr:floor` facts remain on their actual POI owner. Raw street names
+  never enter canonical facts. Unresolved names stay in normalization/provenance reports and block full adoption;
+  resolved streets use `addr:streetEntityId`. Data's #678 producer must preserve absent primary names, localized names
+  and present postal facts. Acceptance #640 must consume those records without inventing a name. There is no cached
+  category or visibility override; `transport-stops.geojson` owns canonical stops; normalized `transit-routes.json` v2
+  has flat arrays `lines`, `directions`, `variants`, `timingProfiles`, with one ordered stop list per variant and
+  offsets/provenance on timing profiles. Directions own their line link, headsign and source identity, not endpoint
+  municipality/classification caches. Each offset corresponds to a served stop occurrence (string ID); repeated
+  loop-stop IDs count each time, while genuine shaping points `{turn:[lon,lat]}` are not stops and receive no stored
+  offset or interpolation. There is no `transit-network.json`. The source `crossing=informal` value stays verbatim on
+  its junction and distinct from `junctionKind: "crossing"`; it is not aliased to `unmarked` or copied to road spans.
 - **POI role facts**: [poi-roles.schema.json](poi-roles.schema.json) defines the optional, independent OSM tag values
   `amenity`, `shop`, `tourism`, `historic`, `craft`, `office`, `healthcare`, `man_made` and `leisure` as nonblank
   strings of at most 64 characters. The field name maps directly to its source tag key; example values are
@@ -554,7 +565,31 @@ model without reinterpreting released versions:
   category list. Each value stays on its actual owner and is preserved independently, so one feature may keep multiple
   role facts without choosing a primary category. These fields are not normalized into `poiKind` or another cached
   category. An `iconPoint` is a separately validated optional position and is never required just because a role or
-  business fact exists.
+  business fact exists. A stored position may be present even when its owner has no POI role.
+
+## Canonical runtime owner catalog v1
+
+[map-catalog.schema.json](map-catalog.schema.json) defines the projection of canonical owner facts, optional owner point
+positions, and normalized transit routes for application consumption. It contains a `version` (fixed at 1), an
+`entities` array, and `transitRoutes` with normalized line/direction/variant/timing records.
+
+Each entity record has `entityId`, `owner` (source filename), optional `kind`, `facts`, `links`, optional root-level
+`iconPoint`, and optional `parts`. An entity with any source `entityPart`, including a lone part, has `parts` keyed by
+that decimal part number so each tile identity resolves; common facts and links remain once at the entity root. A place
+has at least one POI role in its effective root-plus-part facts: a shared role is stored at the root, while an unshared
+role is present in every part. An `iconPoint` is a WGS84 `[longitude, latitude]` position copied from the owner's stored
+`iconPoint`, or—only for a POI-role Point in `places.geojson`—from that Point's own coordinates. A stored `iconPoint`
+always wins over a Point geometry. This field is never inferred from polygon or multipolygon geometry, and multipart
+owners have one entity-level position rather than per-part positions. Conflicting stored positions block production;
+without one, conflicting Point-owner coordinates do too. The schema permits it only for owner files that can supply
+stored positions or Point POIs. A role alone does not create a position: an area POI without a stored `iconPoint`
+remains unplaced, while an owner without a role may still have a copied stored position.
+
+The catalog intentionally contains no geometry, lineage, or computed defaults—it projects exactly what is stored in the
+canonical sources. Entity geometry parts are represented only by their `parts` keys. Normalized transit records retain
+an optional `entityPart` when their source record is split, so no record identity is collapsed. Consumers use
+`iconPoint` for POI marker placement; the map style places icons at these coordinates.
+
 - **References and patches**: optional entity links use the shared `entity-lineage/v2` ID definition, including OSM,
   Natural Earth, ePodgorica, derived, local and `cg-map-id` namespaces. `addr:streetEntityId` resolves to a `street` in
   `roads.geojson`; `buildingEntityId` resolves to a building; settlement-area, shade and water links retain their

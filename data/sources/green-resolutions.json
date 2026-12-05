@@ -1,0 +1,92 @@
+{
+  "pbfSha256": "70de54274bad52be8452852995f34280b5cbf37f2bbb207dcf56cb90410a3a5b",
+  "pbfReplicationTimestamp": "2026-11-20T21:21:21Z",
+  "greenExclusions": [
+    {
+      "entityId": "way/28139599",
+      "ownerEntityId": "way/28139599",
+      "entityVersion": 6,
+      "resolution": "Lead re-review excludes this same-ID green-area copy and transfers only raw PBF facts represented by the same-ID building owner's v6 schema; unmodeled facts, including sport, are not imported.",
+      "decidedBy": "lead re-review",
+      "decidedOn": "2026-12-04",
+      "issue": "#711"
+    },
+    {
+      "entityId": "way/28160061",
+      "ownerEntityId": "way/28160061",
+      "entityVersion": 6,
+      "resolution": "Lead re-review excludes this same-ID green-area copy and transfers only raw PBF facts represented by the same-ID building owner's v6 schema; unmodeled facts, including sport, are not imported.",
+      "decidedBy": "lead re-review",
+      "decidedOn": "2026-12-04",
+      "issue": "#711"
+    },
+    {
+      "entityId": "way/28666010",
+      "ownerEntityId": "way/28666010",
+      "entityVersion": 4,
+      "resolution": "Lead re-review excludes this same-ID green-area copy and transfers only raw PBF facts represented by the same-ID building owner's v6 schema; unmodeled facts, including sport, are not imported.",
+      "decidedBy": "lead re-review",
+      "decidedOn": "2026-12-04",
+      "issue": "#711"
+    },
+    {
+      "entityId": "way/383768698",
+      "ownerEntityId": "way/383768698",
+      "entityVersion": 6,
+      "resolution": "Lead re-review excludes this same-ID green-area copy and transfers only raw PBF facts represented by the same-ID building owner's v6 schema; unmodeled facts, including sport, are not imported.",
+      "decidedBy": "lead re-review",
+      "decidedOn": "2026-12-04",
+      "issue": "#711"
+    },
+    {
+      "entityId": "way/570769018",
+      "ownerEntityId": "way/570769018",
+      "entityVersion": 4,
+      "resolution": "Lead re-review excludes this same-ID green-area copy and transfers only raw PBF facts represented by the same-ID building owner's v6 schema; unmodeled facts, including sport, are not imported.",
+      "decidedBy": "lead re-review",
+      "decidedOn": "2026-12-04",
+      "issue": "#711"
+    },
+    {
+      "entityId": "way/727888224",
+      "ownerEntityId": "way/727888224",
+      "entityVersion": 3,
+      "resolution": "Lead re-review excludes this same-ID green-area copy and transfers only raw PBF facts represented by the same-ID building owner's v6 schema; unmodeled facts, including sport, are not imported.",
+      "decidedBy": "lead re-review",
+      "decidedOn": "2026-12-04",
+      "issue": "#711"
+    }
+  ],
+  "ownerFactTransfers": {
+    "way/28139599": {
+      "ownerEntityId": "way/28139599",
+      "entityVersion": 6,
+      "facts": {"building": "yes", "leisure": "stadium", "name": "Arena"}
+    },
+    "way/28160061": {
+      "ownerEntityId": "way/28160061",
+      "entityVersion": 6,
+      "facts": {"building": "yes", "leisure": "sports_centre", "name": "Sportski centar Morača", "wikidata": "Q581727"}
+    },
+    "way/28666010": {
+      "ownerEntityId": "way/28666010",
+      "entityVersion": 4,
+      "facts": {"building": "yes", "leisure": "sports_centre"}
+    },
+    "way/383768698": {
+      "ownerEntityId": "way/383768698",
+      "entityVersion": 6,
+      "facts": {"addr:city": "Podgorica", "addr:postcode": "81000", "amenity": "fuel", "building": "yes", "leisure": "playground", "name": "Petrol", "opening_hours": "24/7", "phone": "+382 20 624 978", "shop": "convenience", "website": "https://www.petrol.eu/"}
+    },
+    "way/570769018": {
+      "ownerEntityId": "way/570769018",
+      "entityVersion": 4,
+      "facts": {"addr:city": "Podgorica", "building": "yes", "leisure": "pitch", "name": "Streljački centar Ljubović"}
+    },
+    "way/727888224": {
+      "ownerEntityId": "way/727888224",
+      "entityVersion": 3,
+      "facts": {"building": "yes", "leisure": "sports_centre", "name": "Wellness & Spa"}
+    }
+  }
+}

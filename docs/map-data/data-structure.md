@@ -5,8 +5,10 @@ reflects the canonical structure (2026-12-03) and aligns with the
 [Wiki Data - 1.Layers](https://github.com/ivanov-gv/cg-map/wiki/Data---1.Layers) revision `1dc3025`,
 [ADR 0049](../decisions/0049-data-stored-as-shown.md), and the
 [reviewed data model plan](../plans/reviewed-data-model.md). This is target guidance, not a claim that current sources,
-schemas, or pipeline implement the model. The current formats remain in place until the reviewed migration is complete;
-this document does not assert a future bundle/schema version or publication.
+schemas, or pipeline implement the model. The canonical source split remains opt-in: today's reviewed sources and the
+version-3 editor bundle produced from them remain the default. The reviewed archive for the released v5 model remains
+current; candidate staging does not replace those sources or that archive. Adoption and any archive/release switch
+require a separate reviewed migration. This document does not assert a future bundle/schema version or publication.
 
 ## Canonical map files (12 GeoJSON + 1 JSON)
 
@@ -25,7 +27,7 @@ in the per-file sections.
 | `canyon-rims.geojson`     | Independent rims with optional height/width/attributes                      | Own geometry and value constraints only                                                               |
 | `bridges.geojson`         | Independently mapped or explicitly authored decks                           | Own geometry only                                                                                     |
 | `railways.geojson`        | Tracks, platforms and stations                                              | Own geometry and declared internal relations                                                          |
-| `places.geojson`          | Independent POIs with authoritative geometry                                | Own geometry/domain checks; same-object facts remain on host object                                   |
+| `places.geojson`          | Independent POIs with optional reviewed icon points                         | Own geometry/domain checks; same-object facts remain on host object                                   |
 | `transport-stops.geojson` | Canonical feed/OSM/local stops                                              | Own positions/identities; optional nonblank names; valid lineage                                      |
 | `transit-routes.json`     | Lines, directions, variants, stop occurrences, turnpoints, timing profiles  | Internal IDs; domain/sequence (ownership, offset count = occurrence count, zero start, nondecreasing) |
 
@@ -43,10 +45,13 @@ in the per-file sections.
 - Geometry: physical land/water coverage within this file's declared extent
 - Geometry: physical land/water non-overlap
 - Internal waterbody/area relationships
+- A named still-water owner stores one movable `labelPoint`; river, stream and canal owners store their named LineString
+  parts and own linked area polygons through `riverEntityId`
 - No administrative geometry dependency
 
 #### `green-areas.geojson`
 
+- Stored, owner-movable `labelLine` placements for named green and protected-area owners
 - Geometry: shade containment/shared boundaries with its owner (`greenAreaEntityId`)
 - IDs/domain: shade ownership/cardinality
 - No blanket green-area non-overlap check
@@ -97,6 +102,7 @@ in the per-file sections.
 #### `places.geojson`
 
 - Own geometry/domain checks
+- A non-Point area POI may retain its reviewed source Point as `iconPoint`; no position is computed from its area
 - Same-object building/summit/waterbody POI facts remain on that object
 
 #### `transport-stops.geojson`
@@ -200,9 +206,11 @@ There is **no geometry dependency** between `administrative.geojson`, `surface.g
 - `surface.geojson` owns physical land and water polygons.
 - `green-areas.geojson` owns green/protected area polygons and shades.
 
-Country extent is not a land mask; it may include water. Neither representation is derived from the other. Any future
-mandatory geometry invariant requires the participating objects to share a file (per ADR 0049: "Objects that must agree
-live in the same file").
+Physical land is a stored reviewed polygon, not a runtime copy of an administrative polygon or a coastline derivation
+(owner decision on [#736](https://github.com/ivanov-gv/cg-map/issues/736)). The candidate acquisition uses the reviewed
+v5 land outline, Natural Earth neighbour land and reviewed inland polygons, and subtracts mapped water. This acquisition
+input is not a cross-file validation rule. Any future mandatory geometry invariant requires the participating objects to
+share a file (per ADR 0049: "Objects that must agree live in the same file").
 
 ### Green/water independence
 
@@ -213,6 +221,17 @@ live in the same file").
   containment/shared-boundary checks with their owner, and shade ownership/cardinality checks. There is **no blanket
   green-area non-overlap check** — distinct green areas may overlap; only shades are constrained relative to their
   owner.
+- A candidate shade ID is `derived:shade-<owner slug>`; a slug collision between different green owners blocks staging.
+  Its content version is calculated after geometry rounding with its owner link and slope memberships.
+
+Canonical candidate staging keeps named green and protected-area `labelLine` placements on their source-ID owners, from
+the reviewed `data/sources/green-area-label-lines.json` seed. The seed applies the existing long-axis rule to named
+owners in a bootstrap canonical stage, clips the result to the owner, and records that stage document's SHA-256; the
+importer attaches stored lines by owner ID only. The schema allows `labelLine` on green and protected-area owners. Each
+line is a stored, movable value; canonical geometry validation rejects a line outside its owner rather than moving or
+regenerating it. Staging also clips reviewed `aspect: shaded` slope polygons to green owners, unions the pieces into at
+most one shade per owner, and records each contributing slope ID/version in `sourceMemberships`. These are
+candidate-stage inputs and derivations; they do not create runtime labels or cross-file water checks.
 
 ### Canyon rims and optional river links
 
@@ -226,6 +245,8 @@ whether or not a river is linked.
   parameters, Natural Earth, or local `local:<uuid>` with base `sha256:` version.
 - Editor changesets record author, reason, and both values in `data/sources/editor-corrections.json` (see
   [PROVENANCE.md](../../data/PROVENANCE.md)).
+- Reviewed raw PBF tag corrections are recorded in `data/sources/source-corrections.json` and applied only on exact
+  source ID, version, and raw-value matches during candidate import.
 - Upstream refresh replays corrections via `make -C data reapply-corrections` (current) or the planned pending-bundle
   workflow (Data #638).
 - **Reviewed corrections**: an owner-approved fix of a bad source value (e.g., `way/1390521487` v2 `surface=asfaltww` →
@@ -269,12 +290,14 @@ files at tile-build time.
   **Target:** Include only actually mapped/source-provided or authored deck geometry. Road-buffer bridge geometry is not
   allowed, including as a one-time seed.
 - **Green-area labels (legacy):** `data/tools/green-area-labels.mjs` derives labels at tile build. **Target:** Store
-  owner placements; do not generate label geometry at tile build.
+  owner placements; do not generate label geometry at tile build. Canonical candidate staging seeds the reviewed
+  placement file once with this helper and attaches its lines by owner ID.
 - **Road classification (legacy):** `data/tools/green-areas.mjs` derives `inGreenArea` at tile build. **Target:** Do not
   derive `inGreenArea` by classifying roads against green areas across independent files.
-- **Ocean polygon (legacy):** Tile build derives it from a land outline and OSM coastline. **Target:** Derive physical
-  dryland only from raw upstream coastline at the acquisition boundary, never from current administrative or land
-  geometry or at tile build.
+- **Ocean polygon (legacy):** Tile build derives it from a land outline and OSM coastline. The canonical candidate
+  stores reviewed physical land, Natural Earth neighbour land and reviewed inland land, and derives sea as the remaining
+  coverage after land and water (owner decision on #736). Land features retain their source identities; no tile-build
+  ocean copy is created. See [candidate staging](../runbooks/data.md#canonical-candidate-staging).
 - **Ridge and slope geometry (legacy):** The pipeline derives them from terrain. **Target:** Terrain-generated
   ridge/slope geometry is not canonical target data; retain genuine relief source data as acquired from upstream.
 
@@ -293,8 +316,10 @@ files at tile-build time.
   structure replaces the legacy structure directly.
 - **Legacy geometry identity**: OSM IDs are preserved where available; `local:<uuid>` for editor-created objects. Legacy
   geometry without reliable upstream identity is documented in provenance, not forced into a false identity.
-- **Adoption state**: Candidate reproducible from committed inputs, reviewed archive buildable through an explicit
-  command, v5 stays the default, the swap lands with the consumer migrations (owner decision on #682). See
+- **Adoption state**: The candidate is reproducible from committed inputs, and a reviewed archive can be built only
+  through an explicit command. Today's reviewed sources and the version-3 editor bundle produced from them remain the
+  default, while the reviewed archive for the released v5 model remains current. Adopting the canonical split and
+  switching the archive require a separate reviewed migration and consumer update (owner decision on #682). See
   [data runbook](../runbooks/data.md) for commands.
 
 ## Legacy file mapping in the target

@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/ivanov-gv/cg-map/contracts/map-catalog/v1",
   "title": "Canonical runtime owner catalog v1",
-  "description": "A versioned, non-spatial projection of canonical owner facts and normalized transit routes. Data validates entity uniqueness, owner resolution and cross-record semantics. A street entity (owner roads.geojson, kind street) may carry an optional settlementEntityId linking it to a settlement entity (owner settlements.geojson, kind settlement). Streets outside every settlement have none. Uniqueness: one street per (settlementEntityId, normalized name). Normalized = existing case + whitespace fold, no transliteration, no punctuation removal. Unscoped streets are unique per normalized name among streets with no settlementEntityId. This uniqueness rule is not expressible in JSON Schema and is enforced by the producer.",
+  "description": "A versioned projection of canonical owner facts, optional owner point positions, and normalized transit routes. Data validates entity uniqueness, owner resolution and cross-record semantics. A street entity (owner roads.geojson, kind street) may carry an optional settlementEntityId linking it to a settlement entity (owner settlements.geojson, kind settlement). Streets outside every settlement have none. Uniqueness: one street per (settlementEntityId, normalized name). Normalized = existing case + whitespace fold, no transliteration, no punctuation removal. Unscoped streets are unique per normalized name among streets with no settlementEntityId. This uniqueness rule is not expressible in JSON Schema and is enforced by the producer.",
   "type": "object",
   "required": ["version", "entities", "transitRoutes"],
   "additionalProperties": false,
@@ -161,6 +161,23 @@
       "transportStops": {"enum": ["name", "name:en"]}
     },
     "roadJunctionEntrance": {"type": "string", "minLength": 1, "maxLength": 64},
+    "iconPoint": {
+      "description": "WGS84 [longitude, latitude] placement copied from the owner source",
+      "type": "array",
+      "prefixItems": [
+        {"type": "number", "minimum": -180, "maximum": 180},
+        {"type": "number", "minimum": -90, "maximum": 90}
+      ],
+      "items": false,
+      "minItems": 2,
+      "maxItems": 2
+    },
+    "iconPointOwner": {
+      "description": "Canonical owner files with stored POI placements or Point POI geometry",
+      "enum": [
+        "buildings.geojson", "green-areas.geojson", "places.geojson", "relief.geojson", "surface.geojson"
+      ]
+    },
     "addressHouseNumber": {
       "type": "string",
       "minLength": 1,
@@ -286,7 +303,7 @@
     "parts": {
       "description": "Part-varying or part-missing facts and links, keyed by the source entityPart value.",
       "type": "object",
-      "minProperties": 2,
+      "minProperties": 1,
       "propertyNames": {
         "type": "string",
         "description": "Canonical decimal text for a nonnegative safe-integer source entityPart.",
@@ -312,7 +329,8 @@
         "kind": {"type": "string", "minLength": 1},
         "facts": {"$ref": "#/$defs/factValues"},
         "links": {"$ref": "#/$defs/links"},
-        "parts": {"$ref": "#/$defs/parts"}
+        "parts": {"$ref": "#/$defs/parts"},
+        "iconPoint": {"$ref": "#/$defs/iconPoint"}
       },
       "allOf": [
         {
@@ -674,10 +692,28 @@
           "if": {"properties": {"owner": {"const": "places.geojson"}}, "required": ["owner"]},
           "then": {
             "required": ["kind"],
+            "anyOf": [
+              {
+                "properties": {
+                  "facts": {"$ref": "#/$defs/poiRolePresence"}
+                }
+              },
+              {
+                "required": ["parts"],
+                "properties": {
+                  "parts": {
+                    "additionalProperties": {
+                      "properties": {
+                        "facts": {"$ref": "#/$defs/poiRolePresence"}
+                      }
+                    }
+                  }
+                }
+              }
+            ],
             "properties": {
               "kind": {"const": "place"},
               "facts": {
-                "allOf": [{"$ref": "#/$defs/poiRolePresence"}],
                 "propertyNames": {"$ref": "#/$defs/factNames/places"},
                 "properties": {
                   "name": {"minLength": 1, "maxLength": 120, "pattern": "\\S"},
@@ -689,7 +725,6 @@
                 "additionalProperties": {
                   "properties": {
                     "facts": {
-                      "allOf": [{"$ref": "#/$defs/poiRolePresence"}],
                       "propertyNames": {"$ref": "#/$defs/factNames/places"},
                       "properties": {
                         "name": {"minLength": 1, "maxLength": 120, "pattern": "\\S"},
@@ -836,6 +871,10 @@
               }
             }
           }
+        },
+        {
+          "if": {"required": ["iconPoint"]},
+          "then": {"properties": {"owner": {"$ref": "#/$defs/iconPointOwner"}}}
         }
       ]
     },
@@ -848,6 +887,11 @@
       "additionalProperties": false,
       "properties": {
         "entityId": {"$ref": "#/$defs/transitEntityId"},
+        "entityPart": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
         "number": {"$ref": "https://github.com/ivanov-gv/cg-map/contracts/transit-routes/v2#/$defs/line/properties/number"},
         "name": {"$ref": "https://github.com/ivanov-gv/cg-map/contracts/transit-routes/v2#/$defs/line/properties/name"},
         "network": {"$ref": "https://github.com/ivanov-gv/cg-map/contracts/transit-routes/v2#/$defs/line/properties/network"},
@@ -860,6 +904,11 @@
       "additionalProperties": false,
       "properties": {
         "entityId": {"$ref": "#/$defs/transitEntityId"},
+        "entityPart": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
         "lineEntityId": {"$ref": "#/$defs/transitEntityId"},
         "headsign": {"$ref": "https://github.com/ivanov-gv/cg-map/contracts/transit-routes/v2#/$defs/direction/properties/headsign"}
       }
@@ -870,6 +919,11 @@
       "additionalProperties": false,
       "properties": {
         "entityId": {"$ref": "#/$defs/transitEntityId"},
+        "entityPart": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
         "directionEntityId": {"$ref": "#/$defs/transitEntityId"},
         "stops": {"$ref": "https://github.com/ivanov-gv/cg-map/contracts/transit-routes/v2#/$defs/variant/properties/stops"}
       }
@@ -880,6 +934,11 @@
       "additionalProperties": false,
       "properties": {
         "entityId": {"$ref": "#/$defs/transitEntityId"},
+        "entityPart": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
         "variantEntityId": {"$ref": "#/$defs/transitEntityId"},
         "offsets": {"$ref": "https://github.com/ivanov-gv/cg-map/contracts/transit-routes/v2#/$defs/timingProfile/properties/offsets"}
       }

@@ -81,11 +81,121 @@ the versioned exact file set in `editor-bundle.schema.json` (version 2: thirteen
 not change browser editing tests. See [data licensing](../map-data/data-license.md) for the required Copernicus
 attribution.
 
+## Canonical candidate staging
+
+`data/tools/stage-canonical-candidate.py` builds a separate 13-file candidate from prepared producer stages, committed
+sources and the pinned PBF. When `--staged-surface-directory` is omitted, its surface fallback applies the same
+reviewed-source selection and context as `canonical_import.stage_pbf()`, plus the reviewed
+`data/sources/green-resolutions.json` decisions, whose single root binding to the PBF SHA-256 and replication timestamp
+is checked against the stage inputs. Both the context collection and resolution ledger come from the selected reviewed
+sources directory. When `--staged-remaining-directory` is omitted, it normalizes the eight remaining source files and
+their provenance sidecars, recovering missing stops and route relations from the verified PBF. Transit lines, directions
+and variants receive deterministic local IDs from source memberships; an optional `--prior-transit-document` reuses IDs
+for matching memberships and reports added or removed membership sets. It never derives IDs from names, ordering or
+coordinates. The CLI defaults the PBF path and checksum to the pinned values, and reads restriction IDs from the
+committed `data/sources/turn-restrictions.json`. It does not promote or replace `data/sources`, rebuild the reviewed
+archive, or change the default data build. Run it from the repository root with the pinned Data Python environment and
+an explicit new empty output directory under the system temp directory:
+
+```sh
+PATH=$HOME/.cache/cg-map/venv/bin:$PATH make -C data stage-canonical \
+  OUTPUT=/tmp/cg-map-task711-candidate-stage
+```
+
+The committed `data/sources/source-corrections.json` ledger is the default `--source-corrections-file` input. It applies
+only during raw entity and road imports, so this command deliberately omits `--staged-entity-directory` and
+`--staged-roads-directory`; reusing those earlier stages would bypass correction application and fail stale-correction
+validation. Other staged directories must contain their producer reports as well as their documents:
+`acquisition-report.json` for surfaces and `inventory-report.json` for the six remaining documents. The remaining stage
+is optional; the fallback records source-byte hashes and its pinned-PBF recovery in the remaining producer report. The
+reviewed restriction inventory must contain all 286 IDs for this pinned PBF. Prior canonical `roads.geojson` and
+`transit-routes.json` documents can be passed as `--prior-roads-document` and `--prior-transit-document` to reuse their
+approved identities; do not supply separate mapping files. Road-backed streets are matched only to current raw-road
+groups. Geometryless address-only streets are kept out of that road mapping and are instead reused while address owners
+are bound. A retained local street ID receives a new content version whenever its stored memberships, name, or
+settlement changes. When reusing entity or road stages with a source-correction ledger, their producer reports must
+carry the ledger SHA-256 and exact applied-entry evidence; staging verifies and restores that evidence before
+stale-correction validation.
+
+The runner verifies the pinned PBF SHA-256 once before any PBF reader runs. Missing surface, road, entity and remaining
+stages appear by name in `pbfInput.readBy`. The surface producer uses the reviewed physical land polygon, Natural Earth
+context countries and `inland-land.geojson` as land owners, subtracts mapped water, and derives sea as the remaining
+coverage. It checks the reviewed land representative point, sea-land separation and exactly one sea component; its
+report lists the inland identities, source hash and grid-noded surface features. If every producer stage is reused, the
+PBF is not read and the report says `pbfInput.verified: false`; with the committed correction ledger, the stage then
+fails because its entries were not verified against raw sources. A declared digest is not evidence that bytes were
+checked. `stage-report.json` records exact hashes of the staged documents and producer reports, full producer reports,
+validation results, address-binding conflicts/unresolved facts, and top-level blockers. A candidate is written only if
+shared validation succeeds and the blockers are empty; otherwise the CLI exits nonzero and prints the structured report
+as JSON on stderr. Address binding preserves existing reviewed and explicit links, then matches folded `addr:street`
+names within the owner's highest-ranked containing settlement polygon. Equal-rank overlaps require an exact unique
+folded `addr:city` match; owners outside all polygons require one exact city-name match across eligible settlements.
+There is no default city, fuzzy match, or accent stripping. An owner with no or ambiguous settlement scope stays unbound
+and is reported with its source facts, but does not by itself block the candidate. A missing road street creates a
+geometryless address-only street for the settlement/name key, with the most frequent exact spelling; a frequency tie
+blocks the candidate. Address-binding conflicts also block. A reviewed binding that differs from a scoped road match is
+retained and reported. The report counts reviewed-link and scope bindings, new address-only streets, and unresolved
+bindings by reason. The command does not parse `associatedStreet` relations to infer missing address links.
+
+Surface staging also reads the reviewed `slopes.geojson` and `green-area-label-lines.json`, and records their exact byte
+hashes in `reviewedSourceFiles`. The seed contains owner-ID placements produced by the existing long-axis helper from
+named green and protected-area owners in a bootstrap canonical stage. The seed clips each axis to its owner and keeps
+the longest in-owner segment. Its provenance records the helper rule, green-kind list and exact hash of the bootstrap
+stage's `green-areas.geojson`; a complete stage then validates each line against its canonical owner. To regenerate it
+for explicit review, first build a bootstrap stage from a temporary reviewed-source copy whose seed has an empty
+`ownerPlacements` list, using `--reviewed-sources-directory` with that copy. The bootstrap stage is only derivation
+input and must not be archived. Then run from the repository root:
+
+```sh
+node data/tools/seed-green-area-label-lines.mjs \
+  --stage <bootstrap-stage-directory> \
+  --output data/sources/green-area-label-lines.json
+```
+
+Rebuild the final candidate with the committed seed before archiving; do not regenerate it as part of routine staging or
+data refresh. `greenAreaLabelLines` in the producer report lists attached, unmatched, ambiguous, and contract-blocked
+seed owners. `greenAreaShades` records input and shaded slope counts, generated shade counts, green owners without
+shades, shaded slopes without an owner, and source slope IDs/versions for each derived shade. Only `aspect: shaded`
+slope polygons contribute; their intersections are clipped to each green owner, merged into at most one shade per owner,
+and rounded so the published shade remains covered by its owner.
+
+Named still-water label points use the same bootstrap-stage review pattern. Build a bootstrap stage from a temporary
+reviewed-source copy whose `surface-label-points.json` has an empty `ownerPlacements` list, then run:
+
+```sh
+PATH=$HOME/.cache/cg-map/venv/bin:$PATH python3 data/tools/seed-surface-label-points.py \
+  --stage <bootstrap-stage-directory> \
+  --output data/sources/surface-label-points.json
+```
+
+The tool selects every named lake, pond, reservoir, basin, and generic water owner, chooses the largest polygon part,
+and stores its six-decimal Shapely `polylabel` point. It checks the bootstrap surface SHA-256 against
+`stage-report.json`; the output seed retains that rule and hash for review. Rebuild the final candidate with the
+committed seed before archiving.
+
+The importer and candidate stage share reviewed entity inventory and geometry selection: they read the reviewed
+building, label, entrance, settlement, settlement-area, and place IDs, plus the raw address nodes referenced by derived
+building labels and the two audited adjacent road ways. They request geometry for reviewed place, building-footprint,
+entrance, and label address-source IDs. Both paths audit the adjacent ways against the reviewed versions, road-node
+membership, and required tags, so transferred road-node memberships and conflicts agree.
+
+When a reviewed v5 `places.geojson` Point becomes a non-Point canonical owner, including a POI transferred to its
+building owner, normalization stores its reviewed coordinates as `iconPoint`, rounded to six decimals. It never derives
+the placement from area geometry. Candidate assembly applies exact-ID transfers to their final owners before validation;
+role-bearing owners without a reviewed Point receive no inferred position. The entity producer report records
+`iconPointsFromReviewedPoints` from final candidate writes and `ownersWithRolesButNoReviewedPoint` for review.
+
+Do not treat a successful candidate stage as source adoption or archive completion. Review the candidate and its full
+report before any later source replacement or default switch.
+
 ## Staged canonical-v6 assembly
 
-Canonical sources are assembled as a separate, validated bundle; they do not replace `data/sources`, regenerate the
-reviewed archive, or change the default `make -C data build-data` path. Start with a directory containing exactly the 12
-canonical GeoJSON owner files and normalized `transit-routes.json`, then run these commands from `data/`:
+Canonical v6 sources are assembled as a separate, opt-in bundle. Today's reviewed `data/sources` and the producer's
+version-3 editor bundle remain the default, while the reviewed archive for the released v5 model remains current.
+Staging and assembly do not adopt these sources, replace that archive, or change the default `make -C data build-data`
+path. Source adoption and any archive/release switch require a separate reviewed migration. Start with a directory
+containing exactly the 12 canonical GeoJSON owner files and normalized `transit-routes.json`, then run these commands
+from `data/`:
 
 ```sh
 node tools/editor-bundle.mjs --canonical-source <13-file-directory> --output-directory .build/canonical-bundle \
@@ -100,6 +210,48 @@ revalidates the bundle, uses owner projections and stored placements only, and w
 its tiles. It keeps the existing tile extent, zoom limit, and Montenegro bounds by default; its output is not the
 `.build/tiles` input consumed by the legacy pack/finalize steps.
 
+### Build an isolated canonical archive candidate
+
+After the full candidate stage succeeds, run the explicit archive target against its 13 documents and
+`stage-report.json`. The target requires an existing empty output directory under the system temp directory:
+
+```sh
+CANDIDATE=/tmp/cg-map-canonical-candidate
+OUTPUT="$(mktemp -d /tmp/cg-map-canonical-archive-XXXXXX)"
+PATH=$HOME/.cache/cg-map/venv/bin:$PATH make -C data build-canonical-archive \
+  CANDIDATE="$CANDIDATE" OUTPUT="$OUTPUT"
+```
+
+The command checks that staging is complete and blocker-free, the report's verified PBF hash matches committed
+provenance, and reviewed-source hashes and required attribution are present. It verifies every canonical document's
+recorded count and SHA-256 before copying the documents into a temporary workspace and validating them through the v6
+contracts. It generates and releases tile-build data before re-reading the bundle to compile and validate the catalog,
+so the full owner catalog does not stay resident during tile generation. It writes the content-addressed PMTiles archive
+plus `release.json`, `map-catalog.json`, `archive-comparison.json`, and `archive-comparison.md` into `OUTPUT`. The
+catalog preserves stored owner `iconPoint` positions and copies Point geometry only for POI-role `places.geojson`
+features, with stored positions taking priority. Release metadata records the PBF read domains, reviewed-source hashes,
+canonical document hashes, and any reused stages. Attribution comes from the shared archive definition and committed
+provenance; it includes a source only when the candidate records it (for example, transport-stop provenance or
+contour/summit sources), including Natural Earth when the candidate records `context-countries.geojson`. Comparison JSON
+contains layer names, tile-record feature counts and encoded MVT layer bytes by zoom, plus full archive byte totals and
+deltas. Counts are tile occurrences, not unique source entities. The packer zeroes gzip modification-time fields in
+PMTiles internal directories and metadata so the archive hash does not vary with the Python runtime's gzip defaults.
+
+This target never writes the candidate, `data/sources`, `.build`, or `data/artifacts`; the default
+`make -C data build-data` pipeline and reviewed archive remain unchanged. Review this output separately; it is not
+source adoption or a published release.
+
+To regenerate the small synthetic archive and catalog for app-owned tests, use an existing empty temporary directory:
+
+```sh
+OUTPUT="$(mktemp -d /tmp/cg-map-fixture-XXXXXX)"
+make -C data build-fixture-archive BUNDLE=tests/fixtures/canonical-archive OUTPUT="$OUTPUT"
+```
+
+The target validates all 13 fixture documents against the v6 contracts and writes a deterministic content-addressed
+archive, `map-catalog.json`, and `release.json` with `fixture: true` and document hashes, without PBF or reviewed-source
+claims. Reviewed-release and canonical-preview consumers refuse fixture releases; this output is only for tests.
+
 An application or downstream assembler can opt into the validated catalog path explicitly:
 
 ```js
@@ -110,12 +262,36 @@ copyMapData(outputDirectory, {
 });
 ```
 
-This mode verifies and copies the current reviewed archive/config and local satellite assets, plus one
-`map-catalog.json` with the exact `{version: 1, entities, transitRoutes}` envelope. It does not copy legacy places,
-building-label geometry, or place-visibility policy. Before replacing app-data output, the producer validates the
-compiled catalog against the caller's `map-catalog/v1` schema. A missing, incompatible, or wrong-version contract fails
-assembly without replacing the previous output. Since source adoption and runtime integration are separate work, this
-staged catalog must not be presented as a newly built canonical archive or a published release.
+This mode verifies the current reviewed archive and its complete canonical document-hash binding to the supplied bundle,
+then copies the archive/config and local satellite assets, plus one `map-catalog.json` with the exact
+`{version: 1, entities, transitRoutes}` envelope. It does not copy legacy places, building-label geometry, or
+place-visibility policy. Before replacing app-data output, the producer validates the compiled catalog against the
+caller's `map-catalog/v1` schema. A missing, incompatible, or wrong-version contract fails assembly without replacing
+the previous output. Since source adoption and runtime integration are separate work, this staged catalog must not be
+presented as a newly built canonical archive or a published release.
+
+For an isolated preview of the separately built archive, first produce a canonical bundle from the same candidate's 13
+documents using `editor-bundle.mjs` above (the candidate's `stage-report.json` is not part of the bundle). Then use:
+
+```js
+copyMapData(outputDirectory, {
+  mode: 'canonical-v6',
+  canonicalArchiveDirectory: '/tmp/cg-map-canonical-archive',
+  canonicalBundleDirectory: '/tmp/cg-map-canonical-bundle',
+  contractsDirectory: '../packages/contracts'
+});
+```
+
+Both directories are required together, instead of `canonicalSourceDirectory`. The archive directory is the output of
+`build-canonical-archive`; the bundle must contain the identical document bytes. Assembly checks the release's archive
+SHA-256 and size and its complete per-document hash set against the validated bundle before writing the catalog. It also
+copies `sources/place-visibility-policy.json` from the selected Data root and `place-visibility.json` from the caller's
+contracts root, alongside the archive, catalog and local imagery. Missing files or mismatches fail without replacing
+previous output. These checks establish consistency, not independent provenance or release approval.
+
+Only a dedicated, explicitly requested preview build may pass these options. App release and pinned test build callers
+must never pass them; their existing pinned data paths remain unchanged. The helper itself does not identify a caller's
+build mode, so that restriction is the caller's responsibility. This preview does not adopt or publish the candidate.
 
 ## Archive layers
 
@@ -177,13 +353,16 @@ maximum zoom of 17):
 | railways        | `railways.geojson`        | 12                                |
 | places          | `places.geojson`          | 12                                |
 | transport_stops | `transport-stops.geojson` | 12                                |
-| label_points    | stored owner placements   | 13                                |
+| label_points    | stored owner placements   | 9 / 13                            |
 | label_lines     | stored owner placements   | 13                                |
-| icon_points     | stored owner placements   | 13                                |
 
 Canonical layers use the selected properties from `canonical-tile-layers.mjs`; road names are linked by
-`streetEntityId`, and no legacy green-area or label geometry is generated. The metadata is emitted from this same table
-by `canonicalTileLayerMetadata()`.
+`streetEntityId`, entrance `ref` stays with its building-owner feature, and no legacy green-area or label geometry is
+generated. POI marker positions come from the catalog's `iconPoint`, not a tile layer. The metadata is emitted from this
+same table by `canonicalTileLayerMetadata()`.
+
+`label_points` begins at zoom 9 for lake, reservoir, water, and basin placements; ponds and building labels begin at
+zoom 13.
 
 A rebuild writes a new content-hash archive and `data/artifacts/release.json`. Review `.build/tiles/layer-stats.json`
 and that release file, update the `archive` block of `data/sources/provenance.json` to match, and remove the superseded

@@ -151,7 +151,7 @@
             },
             {
               "if": {"required": ["labelLine"]},
-              "then": {"properties": {"kind": {"enum": ["park", "garden", "woods", "meadow", "grass", "scrub", "sports", "cemetery", "playground"]}}}
+              "then": {"properties": {"kind": {"enum": ["park", "garden", "woods", "meadow", "grass", "scrub", "sports", "cemetery", "playground", "protected-area"]}}}
             },
             {
               "if": {"required": ["destination"]},
