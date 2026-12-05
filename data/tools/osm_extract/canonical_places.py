@@ -26,6 +26,7 @@ from .canonical_entity_common import (
 )
 from .geometry import rounded_geometry
 
+
 def normalize_places(
     places,
     raw_entities,

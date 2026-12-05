@@ -40,6 +40,7 @@ from .geometry import (
     area_source,
 )
 
+
 class EntityNormalizationError(ValueError):
     """A refused candidate stage with its source conflict report."""
 

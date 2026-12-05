@@ -24,6 +24,7 @@ from .canonical_entity_common import (
     _street_entity_id_for_source,
 )
 
+
 def normalize_buildings(
     buildings,
     labels,

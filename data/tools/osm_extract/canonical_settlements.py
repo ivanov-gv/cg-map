@@ -14,6 +14,7 @@ from .canonical_entity_common import (
     _record_unmapped,
 )
 
+
 def normalize_settlements(points, areas, raw_entities):
     """Merge settlement points and areas using only stored area owner IDs."""
     report = _new_report()
