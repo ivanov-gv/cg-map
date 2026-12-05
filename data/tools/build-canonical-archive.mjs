@@ -328,7 +328,8 @@ function publishArchiveFiles(stagedArtifactDirectory, outputDirectory, release, 
   const filenames = [
     release.archive.file,
     'release.json',
-    ...(fixture ? ['map-catalog.json'] : ['archive-comparison.json', 'archive-comparison.md'])
+    'map-catalog.json',
+    ...(fixture ? [] : ['archive-comparison.json', 'archive-comparison.md'])
   ];
   replaceDirectory(outputDirectory, stagedOutputDirectory => {
     for (const filename of filenames) {
@@ -340,7 +341,21 @@ function publishArchiveFiles(stagedArtifactDirectory, outputDirectory, release, 
   });
 }
 
-export function buildCanonicalArchive({candidateDirectory, fixtureBundleDirectory, outputDirectory, contractsDirectory, pythonExecutable = 'python3'}) {
+// Re-read the bundle after tile generation so its documents do not overlap the tile indexes in memory.
+function writeCanonicalMapCatalog(canonicalBundleDirectory, contractsDirectory, catalogPath) {
+  const {documents} = readCanonicalBundle(canonicalBundleDirectory, contractsDirectory);
+  const catalog = {version: 1, ...compileCanonicalAppData(documents)};
+  validateCanonicalMapCatalog(catalog, {contractsDirectory});
+  fs.writeFileSync(catalogPath, JSON.stringify(catalog));
+}
+
+export function buildCanonicalArchive({
+  candidateDirectory,
+  fixtureBundleDirectory,
+  outputDirectory,
+  contractsDirectory,
+  pythonExecutable = 'python3'
+}) {
   // Build from an immutable candidate in scratch, then publish the complete artifact set.
   const fixture = Boolean(fixtureBundleDirectory);
   if (Boolean(candidateDirectory) === fixture || !outputDirectory || !contractsDirectory) {
@@ -367,22 +382,18 @@ export function buildCanonicalArchive({candidateDirectory, fixtureBundleDirector
     const canonicalBundleDirectory = path.join(workspaceDirectory, 'canonical-bundle');
     const stageReportPath = path.join(workspaceDirectory, stageReportFilename);
     let archiveMetadata;
-    let catalog;
     if (fixture) {
       readCanonicalBundle(realCandidateDirectory, contractsDirectory);
       fs.mkdirSync(canonicalBundleDirectory);
       for (const filename of CANONICAL_SOURCE_FILES) {
         fs.copyFileSync(path.join(realCandidateDirectory, filename), path.join(canonicalBundleDirectory, filename));
       }
-      const {documents} = readCanonicalBundle(canonicalBundleDirectory, contractsDirectory);
       archiveMetadata = {
         fixture: true,
         description: 'Synthetic canonical fixture',
         attribution: 'Synthetic fixture',
         source: {canonicalDocumentHashes: canonicalDocumentHashes(canonicalBundleDirectory)}
       };
-      catalog = {version: 1, ...compileCanonicalAppData(documents)};
-      validateCanonicalMapCatalog(catalog, {contractsDirectory});
     } else {
       copyCandidateFiles(realCandidateDirectory, canonicalBundleDirectory, stageReportPath);
       archiveMetadata = createArchiveMetadata(stageReportPath, canonicalBundleDirectory);
@@ -396,6 +407,8 @@ export function buildCanonicalArchive({candidateDirectory, fixtureBundleDirector
     const stagedArtifactDirectory = path.join(workspaceDirectory, 'artifacts');
     fs.mkdirSync(stagedArtifactDirectory);
     const archivePath = path.join(stagedArtifactDirectory, 'montenegro.pmtiles');
+    const catalogPath = path.join(stagedArtifactDirectory, 'map-catalog.json');
+    writeCanonicalMapCatalog(canonicalBundleDirectory, contractsDirectory, catalogPath);
     runPythonScript(pythonExecutable, packScript, [
       '--tiles-directory', tilesDirectory,
       '--output-file', archivePath,
@@ -403,9 +416,7 @@ export function buildCanonicalArchive({candidateDirectory, fixtureBundleDirector
     ], 'Canonical PMTiles pack');
 
     const release = finalizeArchive({directory: stagedArtifactDirectory, archiveMetadataPath});
-    if (fixture) {
-      fs.writeFileSync(path.join(stagedArtifactDirectory, 'map-catalog.json'), JSON.stringify(catalog));
-    } else {
+    if (!fixture) {
       runPythonScript(pythonExecutable, comparisonScript, [
         '--committed-release', committedReleasePath,
         '--candidate-release', path.join(stagedArtifactDirectory, 'release.json'),
