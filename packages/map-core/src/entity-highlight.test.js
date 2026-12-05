@@ -7,6 +7,7 @@ import {drawingGroupKey} from './drawing-order.js';
 
 const polygon = ['==', ['geometry-type'], 'Polygon'];
 const line = ['==', ['geometry-type'], 'LineString'];
+const point = ['==', ['geometry-type'], 'Point'];
 
 // Mock MapLibre map for testing
 function createMockMap() {
@@ -57,13 +58,16 @@ test('installEntityHighlight adds fixed layers once with match-nothing filter', 
   const map = createMockMap();
   installEntityHighlight(map);
 
-  // Check that 5 fixed layers were added
+  // Check that 8 fixed layers were added (5 original + 2 building + 1 marker)
   const layerIds = [
     'entity-highlight-surface-fill',
     'entity-highlight-surface-outline',
     'entity-highlight-surface-line',
     'entity-highlight-green-areas-fill',
-    'entity-highlight-green-areas-outline'
+    'entity-highlight-green-areas-outline',
+    'entity-highlight-buildings-fill',
+    'entity-highlight-buildings-outline',
+    'entity-highlight-places-marker'
   ];
   for (const id of layerIds) {
     const layer = map.getLayer(id);
@@ -86,15 +90,24 @@ test('installEntityHighlight show(entityId) calls setFilter with correct entity/
   const highlight = installEntityHighlight(map);
   highlight.show('river/danube');
 
-  // Check that setFilter was called with the correct filter on all 5 layers
+  // Check that setFilter was called with the correct filter on all layers
   const expectedPolyFilter = ['all', polygon, ['any', ['==', ['get', 'entityId'], 'river/danube'], ['==', ['get', 'riverEntityId'], 'river/danube']]];
   const expectedLineFilter = ['all', line, ['any', ['==', ['get', 'entityId'], 'river/danube'], ['==', ['get', 'riverEntityId'], 'river/danube']]];
+  const expectedPointFilter = ['all', point, ['any', ['==', ['get', 'entityId'], 'river/danube'], ['==', ['get', 'riverEntityId'], 'river/danube']]];
 
+  // Original surface and green_areas layers
   assert.deepEqual(map.getFilter('entity-highlight-surface-fill'), expectedPolyFilter, 'surface fill filter');
   assert.deepEqual(map.getFilter('entity-highlight-surface-outline'), expectedPolyFilter, 'surface outline filter');
   assert.deepEqual(map.getFilter('entity-highlight-green-areas-fill'), expectedPolyFilter, 'green areas fill filter');
   assert.deepEqual(map.getFilter('entity-highlight-green-areas-outline'), expectedPolyFilter, 'green areas outline filter');
   assert.deepEqual(map.getFilter('entity-highlight-surface-line'), expectedLineFilter, 'surface line filter');
+
+  // New building layers (use same entity/riverEntityId filter)
+  assert.deepEqual(map.getFilter('entity-highlight-buildings-fill'), expectedPolyFilter, 'buildings fill filter');
+  assert.deepEqual(map.getFilter('entity-highlight-buildings-outline'), expectedPolyFilter, 'buildings outline filter');
+
+  // New POI marker layer (uses entityId filter on point geometry)
+  assert.deepEqual(map.getFilter('entity-highlight-places-marker'), expectedPointFilter, 'places marker filter');
 });
 
 test('installEntityHighlight clear() restores match-nothing filter', () => {
@@ -109,7 +122,10 @@ test('installEntityHighlight clear() restores match-nothing filter', () => {
     'entity-highlight-surface-outline',
     'entity-highlight-surface-line',
     'entity-highlight-green-areas-fill',
-    'entity-highlight-green-areas-outline'
+    'entity-highlight-green-areas-outline',
+    'entity-highlight-buildings-fill',
+    'entity-highlight-buildings-outline',
+    'entity-highlight-places-marker'
   ];
   for (const id of layerIds) {
     const filter = map.getFilter(id);
@@ -127,12 +143,17 @@ test('installEntityHighlight layers use Highlighted colours from overlay.js', ()
   const surfaceLine = map.getLayer('entity-highlight-surface-line');
   const greenAreasFill = map.getLayer('entity-highlight-green-areas-fill');
   const greenAreasOutline = map.getLayer('entity-highlight-green-areas-outline');
+  const buildingsFill = map.getLayer('entity-highlight-buildings-fill');
+  const buildingsOutline = map.getLayer('entity-highlight-buildings-outline');
+  const placesMarker = map.getLayer('entity-highlight-places-marker');
 
   // Check fill paint uses highlighted colors
   assert.equal(surfaceFill.paint['fill-color'], stateColors.highlighted, 'surface fill uses highlighted color');
   assert.equal(surfaceFill.paint['fill-opacity'], statePaints.highlighted.fillOpacity, 'surface fill uses highlighted opacity');
   assert.equal(greenAreasFill.paint['fill-color'], stateColors.highlighted, 'green areas fill uses highlighted color');
   assert.equal(greenAreasFill.paint['fill-opacity'], statePaints.highlighted.fillOpacity, 'green areas fill uses highlighted opacity');
+  assert.equal(buildingsFill.paint['fill-color'], stateColors.highlighted, 'buildings fill uses highlighted color');
+  assert.equal(buildingsFill.paint['fill-opacity'], statePaints.highlighted.fillOpacity, 'buildings fill uses highlighted opacity');
 
   // Check line paint uses highlighted colors
   assert.equal(surfaceOutline.paint['line-color'], stateColors.highlighted, 'surface outline uses highlighted color');
@@ -141,6 +162,14 @@ test('installEntityHighlight layers use Highlighted colours from overlay.js', ()
   assert.equal(surfaceLine.paint['line-width'], statePaints.highlighted.lineWidth, 'surface line uses highlighted width');
   assert.equal(greenAreasOutline.paint['line-color'], stateColors.highlighted, 'green areas outline uses highlighted color');
   assert.equal(greenAreasOutline.paint['line-width'], statePaints.highlighted.lineWidth, 'green areas outline uses highlighted width');
+  assert.equal(buildingsOutline.paint['line-color'], stateColors.highlighted, 'buildings outline uses highlighted color');
+  assert.equal(buildingsOutline.paint['line-width'], statePaints.highlighted.lineWidth, 'buildings outline uses highlighted width');
+
+  // Check circle paint uses highlighted marker colors
+  assert.equal(placesMarker.paint['circle-color'], statePaints.highlighted.pointColor, 'places marker uses highlighted fill color');
+  assert.equal(placesMarker.paint['circle-opacity'], statePaints.highlighted.pointOpacity, 'places marker uses highlighted opacity');
+  assert.equal(placesMarker.paint['circle-stroke-color'], statePaints.highlighted.pointStrokeColor, 'places marker uses highlighted stroke color');
+  assert.equal(placesMarker.paint['circle-stroke-width'], statePaints.highlighted.pointStrokeWidth, 'places marker uses highlighted stroke width');
 });
 
 test('installEntityHighlight layers are in entity-highlight drawing group below labels', () => {
@@ -153,7 +182,10 @@ test('installEntityHighlight layers are in entity-highlight drawing group below 
     'entity-highlight-surface-outline',
     'entity-highlight-surface-line',
     'entity-highlight-green-areas-fill',
-    'entity-highlight-green-areas-outline'
+    'entity-highlight-green-areas-outline',
+    'entity-highlight-buildings-fill',
+    'entity-highlight-buildings-outline',
+    'entity-highlight-places-marker'
   ];
 
   for (const id of layerIds) {
