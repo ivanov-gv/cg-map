@@ -25,7 +25,7 @@ in the per-file sections.
 | `canyon-rims.geojson`     | Independent rims with optional height/width/attributes                      | Own geometry and value constraints only                                                               |
 | `bridges.geojson`         | Independently mapped or explicitly authored decks                           | Own geometry only                                                                                     |
 | `railways.geojson`        | Tracks, platforms and stations                                              | Own geometry and declared internal relations                                                          |
-| `places.geojson`          | Independent POIs with authoritative geometry                                | Own geometry/domain checks; same-object facts remain on host object                                   |
+| `places.geojson`          | Independent POIs with optional reviewed icon points                         | Own geometry/domain checks; same-object facts remain on host object                                   |
 | `transport-stops.geojson` | Canonical feed/OSM/local stops                                              | Own positions/identities; optional nonblank names; valid lineage                                      |
 | `transit-routes.json`     | Lines, directions, variants, stop occurrences, turnpoints, timing profiles  | Internal IDs; domain/sequence (ownership, offset count = occurrence count, zero start, nondecreasing) |
 
@@ -97,6 +97,7 @@ in the per-file sections.
 #### `places.geojson`
 
 - Own geometry/domain checks
+- A non-Point area POI may retain its reviewed source Point as `iconPoint`; no position is computed from its area
 - Same-object building/summit/waterbody POI facts remain on that object
 
 #### `transport-stops.geojson`
@@ -200,9 +201,11 @@ There is **no geometry dependency** between `administrative.geojson`, `surface.g
 - `surface.geojson` owns physical land and water polygons.
 - `green-areas.geojson` owns green/protected area polygons and shades.
 
-Country extent is not a land mask; it may include water. Neither representation is derived from the other. Any future
-mandatory geometry invariant requires the participating objects to share a file (per ADR 0049: "Objects that must agree
-live in the same file").
+Physical land is a stored reviewed polygon, not a runtime copy of an administrative polygon or a coastline derivation
+(owner decision on [#736](https://github.com/ivanov-gv/cg-map/issues/736)). The candidate acquisition uses the reviewed
+v5 land outline, Natural Earth neighbour land and reviewed inland polygons, and subtracts mapped water. This acquisition
+input is not a cross-file validation rule. Any future mandatory geometry invariant requires the participating objects to
+share a file (per ADR 0049: "Objects that must agree live in the same file").
 
 ### Green/water independence
 
@@ -274,9 +277,10 @@ files at tile-build time.
   owner placements; do not generate label geometry at tile build.
 - **Road classification (legacy):** `data/tools/green-areas.mjs` derives `inGreenArea` at tile build. **Target:** Do not
   derive `inGreenArea` by classifying roads against green areas across independent files.
-- **Ocean polygon (legacy):** Tile build derives it from a land outline and OSM coastline. **Target:** Derive physical
-  dryland only from raw upstream coastline at the acquisition boundary, never from current administrative or land
-  geometry or at tile build.
+- **Ocean polygon (legacy):** Tile build derives it from a land outline and OSM coastline. The canonical candidate
+  stores reviewed physical land, Natural Earth neighbour land and reviewed inland land, and derives sea as the remaining
+  coverage after land and water (owner decision on #736). Land features retain their source identities; no tile-build
+  ocean copy is created. See [candidate staging](../runbooks/data.md#canonical-candidate-staging).
 - **Ridge and slope geometry (legacy):** The pipeline derives them from terrain. **Target:** Terrain-generated
   ridge/slope geometry is not canonical target data; retain genuine relief source data as acquired from upstream.
 
@@ -295,8 +299,9 @@ files at tile-build time.
   structure replaces the legacy structure directly.
 - **Legacy geometry identity**: OSM IDs are preserved where available; `local:<uuid>` for editor-created objects. Legacy
   geometry without reliable upstream identity is documented in provenance, not forced into a false identity.
-- **Adoption state**: Candidate staging tools are implemented on Feature #630; source adoption, provenance, switching
-  validation/import/replay/default assembly, and the archive rebuild remain open in #682.
+- **Adoption state**: Candidate reproducible from committed inputs, reviewed archive buildable through an explicit
+  command, v5 stays the default, the swap lands with the consumer migrations (owner decision on #682). See
+  [data runbook](../runbooks/data.md) for commands.
 
 ## Legacy file mapping in the target
 

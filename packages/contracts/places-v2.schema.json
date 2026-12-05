@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/ivanov-gv/cg-map/contracts/places/v2",
   "title": "Places v2",
-  "description": "Independent role-classified POIs with authoritative Point, Polygon or MultiPolygon geometry preserved from the source. A primary name is optional and is never copied from a localized name. No representative label or icon position is generated. Stand-alone POIs and POIs inside another object may use the owner-set buildingEntityId link. Same-object building/summit/waterbody POI facts remain on that object.",
+  "description": "Independent role-classified POIs with authoritative Point, Polygon or MultiPolygon geometry preserved from the source. A primary name is optional and is never copied from a localized name. A reviewed Point may be retained as iconPoint when the place has non-Point geometry; no icon position is generated from area geometry. Stand-alone POIs and POIs inside another object may use the owner-set buildingEntityId link. Same-object building/summit/waterbody POI facts remain on that object.",
   "type": "object",
   "required": ["type", "entitySchemaVersion", "features"],
   "additionalProperties": false,
@@ -83,6 +83,7 @@
           "required": ["entityId", "entityVersion", "sourceMemberships", "kind"],
           "properties": {
             "kind": {"const": "place"},
+            "iconPoint": {"$ref": "#/$defs/position"},
             "entityPart": {"type": "integer", "minimum": 0},
             "name": {"type": "string", "minLength": 1, "maxLength": 120, "pattern": "\\S"},
             "name:en": {"type": "string", "maxLength": 120},
