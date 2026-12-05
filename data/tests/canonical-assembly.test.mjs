@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {copyMapData} from '../tools/app-data.mjs';
+import {compileCanonicalAppData} from '../tools/canonical-app-data.mjs';
 
 const repositoryRoot = fileURLToPath(new URL('../..', import.meta.url));
 const dataRoot = path.join(repositoryRoot, 'data');
@@ -230,6 +231,81 @@ test('canonical copy emits the versioned owner catalog without legacy geometry c
   for (const legacyFilename of ['places.geojson', 'building-labels.geojson', 'place-visibility.json']) {
     assert.equal(fs.existsSync(path.join(assembledDataDirectory, legacyFilename)), false, legacyFilename);
   }
+});
+
+test('canonical app data copies stored and Point-owner POI positions', t => {
+  const directory = temporaryDirectory(t);
+  const sourceDirectory = copyCanonicalFixture(path.join(directory, 'sources'));
+  addGeometrylessRoadRecords(sourceDirectory);
+  const buildingsPath = path.join(sourceDirectory, 'buildings.geojson');
+  const buildings = JSON.parse(fs.readFileSync(buildingsPath, 'utf8'));
+  const building = buildings.features.find(feature => feature.properties.kind === 'building');
+  const storedAreaPosition = [19.26, 42.44];
+  building.properties.iconPoint = storedAreaPosition;
+  building.properties.amenity = 'cafe';
+  fs.writeFileSync(buildingsPath, `${JSON.stringify(buildings)}\n`);
+
+  const placesPath = path.join(sourceDirectory, 'places.geojson');
+  const places = JSON.parse(fs.readFileSync(placesPath, 'utf8'));
+  const explicitPointPosition = [19.251, 42.431];
+  const explicitPointPlace = places.features[0];
+  explicitPointPlace.properties.iconPoint = explicitPointPosition;
+
+  const geometryOnlyPlace = structuredClone(explicitPointPlace);
+  const geometryOnlyPosition = [19.255, 42.435];
+  geometryOnlyPlace.properties.entityId = 'node/101';
+  geometryOnlyPlace.properties.sourceMemberships = [
+    {sourceEntityId: 'node/101', sourceEntityVersion: explicitPointPlace.properties.entityVersion}
+  ];
+  geometryOnlyPlace.properties.name = 'Geometry-only place';
+  delete geometryOnlyPlace.properties.iconPoint;
+  geometryOnlyPlace.geometry.coordinates = geometryOnlyPosition;
+  places.features.push(geometryOnlyPlace);
+  fs.writeFileSync(placesPath, `${JSON.stringify(places)}\n`);
+
+  const {dataRootDirectory} = dataRootWithVerifiedArchive(directory);
+  const outputDirectory = path.join(directory, 'artifact');
+  copyMapData(outputDirectory, {
+    mode: 'canonical-v6',
+    dataRoot: dataRootDirectory,
+    canonicalSourceDirectory: sourceDirectory,
+    contractsDirectory
+  });
+
+  const catalogPath = path.join(outputDirectory, 'data/map-catalog.json');
+  const catalog = JSON.parse(fs.readFileSync(catalogPath, 'utf8'));
+  const catalogById = new Map(catalog.entities.map(entity => [entity.entityId, entity]));
+  assert.deepEqual(catalogById.get(building.properties.entityId).iconPoint, storedAreaPosition);
+  assert.deepEqual(catalogById.get(explicitPointPlace.properties.entityId).iconPoint, explicitPointPosition);
+  assert.deepEqual(catalogById.get(geometryOnlyPlace.properties.entityId).iconPoint, geometryOnlyPosition);
+  assert.equal(Object.hasOwn(catalogById.get('way/501'), 'iconPoint'), false);
+});
+
+test('canonical app data prefers one stored position across owner parts', t => {
+  const directory = temporaryDirectory(t);
+  const sourceDirectory = copyCanonicalFixture(path.join(directory, 'sources'));
+  const {documents} = canonicalBundleTools.readCanonicalBundle(sourceDirectory, contractsDirectory);
+  const places = documents.get('places.geojson');
+  const explicitPosition = [19.25, 42.43];
+  const firstPlace = places.features[0];
+  firstPlace.properties.entityPart = 0;
+  firstPlace.properties.iconPoint = explicitPosition;
+
+  const secondPlace = structuredClone(firstPlace);
+  secondPlace.properties.entityPart = 1;
+  delete secondPlace.properties.iconPoint;
+  secondPlace.geometry.coordinates = [19.255, 42.435];
+  places.features.push(secondPlace);
+
+  const compiledCatalog = compileCanonicalAppData(documents);
+  const owner = compiledCatalog.entities.find(entity => entity.entityId === firstPlace.properties.entityId);
+  assert.deepEqual(owner.iconPoint, explicitPosition);
+  assert.deepEqual(Object.keys(owner.parts['0']), ['facts', 'links']);
+  assert.deepEqual(Object.keys(owner.parts['1']), ['facts', 'links']);
+
+  delete firstPlace.properties.iconPoint;
+  delete secondPlace.properties.iconPoint;
+  assert.throws(() => compileCanonicalAppData(documents), /conflicting Point geometries/);
 });
 
 test('canonical assembly rejects a missing map-catalog output schema before replacing output', t => {

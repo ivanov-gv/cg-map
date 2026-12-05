@@ -336,6 +336,14 @@ test('railways are editable as stored, with only the reviewed property rules', (
   });
 });
 
+test('version 6 railway bridge tags use the same editing rules as roads', () => {
+  const railways = version6LayerRules()['railways.geojson'].properties;
+  const roads = version6LayerRules()['roads.geojson'].properties;
+  for (const field of ['bridge', 'tunnel', 'layer']) {
+    assert.deepEqual(railways[field], roads[field], `railways ${field} must match roads`);
+  }
+});
+
 // The sun's direction is one derivation convention, not a fact repeated on each ridge.
 test('ridges are drawn facts with only the reviewed property rules', () => {
   const layers = releasedLayerRules();
@@ -1667,7 +1675,10 @@ test('version 6 source schemas accept lineage-bearing records and reject aliases
       sourceFeature('way/30', polygonGeometry, {kind: 'bridge', method: 'traced'})
     ])],
     ['railways.schema.json', sourceCollection([
-      sourceFeature('way/31', lineGeometry, {kind: 'rail', name: 'Railway', gauge: '1435', ref: 'R-1'})
+      sourceFeature('way/31', lineGeometry, {
+        kind: 'rail', name: 'Railway', gauge: '1435', ref: 'R-1',
+        bridge: 'viaduct', tunnel: 'no', layer: '1'
+      })
     ])],
     ['places-v2.schema.json', sourceCollection([
       sourceFeature('node/32', pointGeometry, {kind: 'place', name: 'Cafe', amenity: 'cafe'})
@@ -1692,10 +1703,14 @@ test('version 6 source schemas accept lineage-bearing records and reject aliases
 
   const reliefProperties = readJSON('relief-v2.schema.json').$defs.feature.properties.properties.properties;
   const railwayProperties = readJSON('railways.schema.json').$defs.feature.properties.properties.properties;
+  const roadProperties = readJSON('roads.schema.json').$defs.feature.properties.properties.properties;
   assert.equal(Object.hasOwn(reliefProperties, 'natural'), false);
   assert.equal(Object.hasOwn(railwayProperties, 'osmTag'), false);
   for (const propertyName of ['name', 'gauge', 'ref']) {
     assert.ok(Object.hasOwn(railwayProperties, propertyName), `railways must retain ${propertyName}`);
+  }
+  for (const propertyName of ['bridge', 'tunnel', 'layer']) {
+    assert.deepEqual(railwayProperties[propertyName], roadProperties[propertyName]);
   }
 
   const countryWithoutMunicipalityCode = structuredClone(collections.get('administrative.schema.json'));
