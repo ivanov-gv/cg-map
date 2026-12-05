@@ -27,6 +27,13 @@ function createMockMap() {
   const sources = new Map();
   // Add 'places' source (created by installPlaces) so installEntityHighlight doesn't throw
   sources.set('places', {type: 'geojson', data: {type: 'FeatureCollection', features: []}});
+  layers.push({
+    id: 'place-icons-2-open',
+    type: 'symbol',
+    source: 'places',
+    minzoom: 14,
+    filter: ['==', ['get', 'band'], '2-open']
+  });
   return {
     layers,
     style: {layers},
@@ -87,16 +94,16 @@ test('installEntityHighlight adds fixed layers once with match-nothing filter', 
   const map = createMockMap();
   installEntityHighlight(map);
 
-  // Check that 8 fixed layers were added (5 original + 2 building + 1 marker)
+  // Check fixed basemap layers plus a marker ring for the installed icon band.
   const layerIds = [
     'entity-highlight-surface-fill',
     'entity-highlight-surface-outline',
-    'entity-highlight-surface-line',
     'entity-highlight-green-areas-fill',
     'entity-highlight-green-areas-outline',
     'entity-highlight-buildings-fill',
     'entity-highlight-buildings-outline',
-    'entity-highlight-places-marker'
+    'entity-highlight-roads',
+    'entity-highlight-place-icons-2-open'
   ];
   for (const id of layerIds) {
     const layer = map.getLayer(id);
@@ -108,9 +115,10 @@ test('installEntityHighlight adds fixed layers once with match-nothing filter', 
   for (const id of layerIds) {
     const filter = map.getFilter(id);
     assert.ok(filter, `${id} should have a filter`);
-    // The filter is ['all', geometryType, noneFilter]
+    // Basemap filters are ['all', geometryType, noneFilter]; marker rings also preserve their icon band filter.
     assert.equal(filter[0], 'all', `${id} filter should be ['all', ...]`);
-    assert.deepEqual(filter[2], noneFilter, `${id} should have match-nothing filter`);
+    const selectionFilter = id.includes('place-icons') ? filter[3] : filter[2];
+    assert.deepEqual(selectionFilter, noneFilter, `${id} should have match-nothing filter`);
   }
 });
 
@@ -121,22 +129,21 @@ test('installEntityHighlight show(entityId) calls setFilter with correct entity/
 
   // Check that setFilter was called with the correct filter on all layers
   const expectedPolyFilter = ['all', polygon, ['any', ['==', ['get', 'entityId'], 'river/danube'], ['==', ['get', 'riverEntityId'], 'river/danube']]];
-  const expectedLineFilter = ['all', line, ['any', ['==', ['get', 'entityId'], 'river/danube'], ['==', ['get', 'riverEntityId'], 'river/danube']]];
-  const expectedPointFilter = ['all', point, ['in', 'river/danube', ['get', 'activeIds']]];
+  const expectedStreetFilter = ['all', line, ['any', ['==', ['get', 'streetEntityId'], 'river/danube'], ['==', ['get', 'entityId'], 'river/danube']]];
+  const expectedMarkerFilter = ['all', point, ['==', ['get', 'band'], '2-open'], ['in', 'river/danube', ['get', 'activeIds']]];
 
   // Original surface and green_areas layers
   assert.deepEqual(map.getFilter('entity-highlight-surface-fill'), expectedPolyFilter, 'surface fill filter');
   assert.deepEqual(map.getFilter('entity-highlight-surface-outline'), expectedPolyFilter, 'surface outline filter');
   assert.deepEqual(map.getFilter('entity-highlight-green-areas-fill'), expectedPolyFilter, 'green areas fill filter');
   assert.deepEqual(map.getFilter('entity-highlight-green-areas-outline'), expectedPolyFilter, 'green areas outline filter');
-  assert.deepEqual(map.getFilter('entity-highlight-surface-line'), expectedLineFilter, 'surface line filter');
 
-  // New building layers (use same entity/riverEntityId filter)
+  // Building layers use the same entity/riverEntityId filter.
   assert.deepEqual(map.getFilter('entity-highlight-buildings-fill'), expectedPolyFilter, 'buildings fill filter');
   assert.deepEqual(map.getFilter('entity-highlight-buildings-outline'), expectedPolyFilter, 'buildings outline filter');
 
-  // POI marker layer selects a represented owner from activeIds
-  assert.deepEqual(map.getFilter('entity-highlight-places-marker'), expectedPointFilter, 'places marker filter');
+  assert.deepEqual(map.getFilter('entity-highlight-roads'), expectedStreetFilter, 'roads line filter');
+  assert.deepEqual(map.getFilter('entity-highlight-place-icons-2-open'), expectedMarkerFilter, 'places marker filter');
 });
 
 test('installEntityHighlight matches a selected entity in a real place marker activeIds', () => {
@@ -157,13 +164,49 @@ test('installEntityHighlight matches a selected entity in a real place marker ac
     const marker = map.getSource('places').data.features[0];
     const highlight = installEntityHighlight(map);
     highlight.show('node/hotel');
-    const filter = featureFilter(map.getFilter('entity-highlight-places-marker'));
+    const filter = featureFilter(map.getFilter('entity-highlight-place-icons-2-open'));
     // The expression evaluator consumes tile-like feature type 1 and the real marker properties.
     assert.equal(filter.filter({}, {type: 1, properties: marker.properties}), true);
     highlight.show('node/unrelated');
-    const unrelatedFilter = featureFilter(map.getFilter('entity-highlight-places-marker'));
+    const unrelatedFilter = featureFilter(map.getFilter('entity-highlight-place-icons-2-open'));
     assert.equal(unrelatedFilter.filter({}, {type: 1, properties: marker.properties}), false);
   });
+});
+
+test('installEntityHighlight copies every marker icon band into a matching visible ring', () => {
+  const map = createMockMap();
+  const input = {
+    entities: [{
+      entityId: 'node/hotel',
+      owner: 'places.geojson',
+      kind: 'place',
+      iconPoint: [19.26, 42.44],
+      facts: {tourism: 'hotel'},
+      links: {}
+    }],
+    layers: {label_points: []}
+  };
+  withCanvas(() => {
+    installPlaces(map, input, placesConfig);
+    installEntityHighlight(map);
+  });
+  const iconLayers = map.layers.filter(layer => layer.id.startsWith('place-icons-'));
+  for (const iconLayer of iconLayers) {
+    const ringLayer = map.getLayer(`entity-highlight-${iconLayer.id}`);
+    assert.equal(ringLayer.minzoom, iconLayer.minzoom, `${iconLayer.id} ring minzoom`);
+    assert.equal(ringLayer.maxzoom, iconLayer.maxzoom, `${iconLayer.id} ring maxzoom`);
+    assert.deepEqual(ringLayer.filter[2], iconLayer.filter, `${iconLayer.id} ring band filter`);
+  }
+});
+
+test('installEntityHighlight street filter matches linked parts and standalone roads', () => {
+  const map = createMockMap();
+  const highlight = installEntityHighlight(map);
+  highlight.show('way/main-street');
+  const filter = featureFilter(map.getFilter('entity-highlight-roads'));
+  assert.equal(filter.filter({}, {type: 2, properties: {streetEntityId: 'way/main-street'}}), true);
+  assert.equal(filter.filter({}, {type: 2, properties: {entityId: 'way/main-street'}}), true);
+  assert.equal(filter.filter({}, {type: 2, properties: {streetEntityId: 'way/other-street'}}), false);
 });
 
 test('installEntityHighlight clear() restores match-nothing filter', () => {
@@ -176,17 +219,18 @@ test('installEntityHighlight clear() restores match-nothing filter', () => {
   const layerIds = [
     'entity-highlight-surface-fill',
     'entity-highlight-surface-outline',
-    'entity-highlight-surface-line',
     'entity-highlight-green-areas-fill',
     'entity-highlight-green-areas-outline',
     'entity-highlight-buildings-fill',
     'entity-highlight-buildings-outline',
-    'entity-highlight-places-marker'
+    'entity-highlight-roads',
+    'entity-highlight-place-icons-2-open'
   ];
   for (const id of layerIds) {
     const filter = map.getFilter(id);
     assert.ok(filter, `${id} should have a filter after clear`);
-    assert.deepEqual(filter[2], noneFilter, `${id} should have match-nothing filter after clear`);
+    const selectionFilter = id.includes('place-icons') ? filter[3] : filter[2];
+    assert.deepEqual(selectionFilter, noneFilter, `${id} should have match-nothing filter after clear`);
   }
 });
 
@@ -196,12 +240,11 @@ test('installEntityHighlight layers use Highlighted colours from overlay.js', ()
 
   const surfaceFill = map.getLayer('entity-highlight-surface-fill');
   const surfaceOutline = map.getLayer('entity-highlight-surface-outline');
-  const surfaceLine = map.getLayer('entity-highlight-surface-line');
   const greenAreasFill = map.getLayer('entity-highlight-green-areas-fill');
   const greenAreasOutline = map.getLayer('entity-highlight-green-areas-outline');
   const buildingsFill = map.getLayer('entity-highlight-buildings-fill');
   const buildingsOutline = map.getLayer('entity-highlight-buildings-outline');
-  const placesMarker = map.getLayer('entity-highlight-places-marker');
+  const placesMarker = map.getLayer('entity-highlight-place-icons-2-open');
 
   // Check fill paint uses highlighted colors
   assert.equal(surfaceFill.paint['fill-color'], stateColors.highlighted, 'surface fill uses highlighted color');
@@ -214,18 +257,17 @@ test('installEntityHighlight layers use Highlighted colours from overlay.js', ()
   // Check line paint uses highlighted colors
   assert.equal(surfaceOutline.paint['line-color'], stateColors.highlighted, 'surface outline uses highlighted color');
   assert.equal(surfaceOutline.paint['line-width'], statePaints.highlighted.lineWidth, 'surface outline uses highlighted width');
-  assert.equal(surfaceLine.paint['line-color'], stateColors.highlighted, 'surface line uses highlighted color');
-  assert.equal(surfaceLine.paint['line-width'], statePaints.highlighted.lineWidth, 'surface line uses highlighted width');
   assert.equal(greenAreasOutline.paint['line-color'], stateColors.highlighted, 'green areas outline uses highlighted color');
   assert.equal(greenAreasOutline.paint['line-width'], statePaints.highlighted.lineWidth, 'green areas outline uses highlighted width');
   assert.equal(buildingsOutline.paint['line-color'], stateColors.highlighted, 'buildings outline uses highlighted color');
   assert.equal(buildingsOutline.paint['line-width'], statePaints.highlighted.lineWidth, 'buildings outline uses highlighted width');
 
-  // Check circle paint uses highlighted marker colors
+  // The transparent centre leaves the icon visible inside a larger highlighted ring.
   assert.equal(placesMarker.paint['circle-color'], statePaints.highlighted.pointColor, 'places marker uses highlighted fill color');
-  assert.equal(placesMarker.paint['circle-opacity'], statePaints.highlighted.pointOpacity, 'places marker uses highlighted opacity');
+  assert.equal(placesMarker.paint['circle-opacity'], 0, 'places marker ring keeps the icon visible');
   assert.equal(placesMarker.paint['circle-stroke-color'], statePaints.highlighted.pointStrokeColor, 'places marker uses highlighted stroke color');
   assert.equal(placesMarker.paint['circle-stroke-width'], statePaints.highlighted.pointStrokeWidth, 'places marker uses highlighted stroke width');
+  assert.ok(placesMarker.paint['circle-radius'] > 11, 'places marker ring is larger than the 22px icon');
 });
 
 test('installEntityHighlight layers pass the MapLibre style specification', () => {
@@ -233,7 +275,7 @@ test('installEntityHighlight layers pass the MapLibre style specification', () =
   const existingLayerIds = new Set(map.layers.map(layer => layer.id));
   installEntityHighlight(map);
   const highlightLayers = map.layers.filter(layer => !existingLayerIds.has(layer.id));
-  const markerLayer = highlightLayers.find(layer => layer.id === 'entity-highlight-places-marker');
+  const markerLayer = highlightLayers.find(layer => layer.id === 'entity-highlight-place-icons-2-open');
   assert.equal(Object.hasOwn(markerLayer, 'source-layer'), false);
   const errors = validateStyleMin({
     version: 8,
@@ -246,7 +288,7 @@ test('installEntityHighlight layers pass the MapLibre style specification', () =
   assert.deepEqual(errors, []);
 });
 
-test('installEntityHighlight layers are in entity-highlight drawing group below labels', () => {
+test('installEntityHighlight keeps basemap highlights below labels and marker rings above icons', () => {
   const map = createMockMap();
   installEntityHighlight(map);
 
@@ -254,17 +296,18 @@ test('installEntityHighlight layers are in entity-highlight drawing group below 
   const layerIds = [
     'entity-highlight-surface-fill',
     'entity-highlight-surface-outline',
-    'entity-highlight-surface-line',
     'entity-highlight-green-areas-fill',
     'entity-highlight-green-areas-outline',
     'entity-highlight-buildings-fill',
     'entity-highlight-buildings-outline',
-    'entity-highlight-places-marker'
+    'entity-highlight-roads',
+    'entity-highlight-place-icons-2-open'
   ];
 
   for (const id of layerIds) {
     const layer = map.getLayer(id);
-    assert.equal(layer.metadata[drawingGroupKey], 'entity-highlight', `${id} should be in entity-highlight group`);
+    const expectedGroup = id.includes('place-icons') ? 'selected-markers' : 'entity-highlight';
+    assert.equal(layer.metadata[drawingGroupKey], expectedGroup, `${id} should be in the expected drawing group`);
   }
 
   // entity-highlight group should be before labels group
@@ -273,6 +316,9 @@ test('installEntityHighlight layers are in entity-highlight drawing group below 
   assert.ok(entityHighlightIndex >= 0, 'entity-highlight group should exist');
   assert.ok(labelsIndex >= 0, 'labels group should exist');
   assert.ok(entityHighlightIndex < labelsIndex, 'entity-highlight should be before labels');
+  const markerRingIndex = style.layers.findIndex(l => l.metadata?.[drawingGroupKey] === 'selected-markers');
+  const markerIconIndex = style.layers.findIndex(l => l.id === 'place-icons-2-open');
+  assert.ok(markerRingIndex > markerIconIndex, 'marker ring should be above its icon');
 });
 
 test('installEntityHighlight show with same entityId does not call setFilter again', () => {

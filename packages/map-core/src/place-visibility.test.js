@@ -327,7 +327,7 @@ test('generated layers are valid, zoom-gated, and icons ignore collisions', () =
   assert.equal(icons.find(layer => layer.id === 'place-icons-5-open').maxzoom, undefined);
 });
 
-test('tap hits expand to each listing once in a stable order', () => {
+test('tap hits expand each marker owner in the marker order', () => {
   const firstPlace = place('node/a', 4),
     secondPlace = place('node/b', 2),
     byEntityId = new Map([
@@ -342,7 +342,35 @@ test('tap hits expand to each listing once in a stable order', () => {
   ];
   assert.deepEqual(
     listingsAtHits(hits, resolver).map(listing => listing.entityId),
-    ['node/b', 'node/a']
+    ['node/a', 'node/b']
+  );
+});
+
+test('tap hits retain MapLibre top-feature order', () => {
+  const resolver = {
+    resolve(entityId) {
+      return {entityId, visibilityLevel: entityId === 'building/above' ? 5 : 2};
+    }
+  };
+  const hits = [
+    {properties: {entityId: 'building/above'}},
+    {properties: {entityId: 'park/below'}}
+  ];
+  assert.deepEqual(
+    listingsAtHits(hits, resolver).map(listing => listing.entityId),
+    ['building/above', 'park/below']
+  );
+});
+
+test('road hits resolve their linked street, or their own owner when unlinked', () => {
+  const resolver = {resolve: entityId => ({entityId})};
+  const hits = [
+    {properties: {entityId: 'way/road-part', streetEntityId: 'way/main-street'}},
+    {properties: {entityId: 'way/private-drive'}}
+  ];
+  assert.deepEqual(
+    listingsAtHits(hits, resolver).map(listing => listing.entityId),
+    ['way/main-street', 'way/private-drive']
   );
 });
 

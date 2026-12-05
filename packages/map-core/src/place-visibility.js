@@ -312,7 +312,7 @@ function activeIdsAtHit(properties) {
   return Array.isArray(properties.activeIds) ? properties.activeIds : JSON.parse(properties.activeIds);
 }
 
-// Listings under a map tap: every marker's admitted members, once each, in a stable order.
+// Listings under a map tap: every marker's admitted members, once each, in rendered hit order.
 // A surface water area with riverEntityId belongs to its river body; resolve to that owner.
 // Lake/pond polygons have no riverEntityId and resolve to themselves.
 export function listingsAtHits(hits, resolver) {
@@ -321,10 +321,14 @@ export function listingsAtHits(hits, resolver) {
     const activeIds = activeIdsAtHit(hit.properties);
     const activeParts = JSON.parse(hit.properties.activeParts ?? '{}');
 
-    // For direct feature hits with riverEntityId, resolve to the river owner instead of the area
+    // Direct road features belong to their linked street where one is stored.
+    const hasStreetEntityId = hit.properties.activeIds === undefined && hit.properties.streetEntityId;
+    // Direct surface water areas with riverEntityId belong to the river owner instead of the area.
     const hasRiverEntityId = hit.properties.activeIds === undefined && hit.properties.riverEntityId;
-    const entityIdsToResolve = hasRiverEntityId
-      ? [hit.properties.riverEntityId]
+    const entityIdsToResolve = hasStreetEntityId
+      ? [hit.properties.streetEntityId]
+      : hasRiverEntityId
+        ? [hit.properties.riverEntityId]
       : activeIds;
 
     for (const entityId of entityIdsToResolve) {
@@ -333,6 +337,5 @@ export function listingsAtHits(hits, resolver) {
         listings.set(entityId, resolver.resolve(entityId, entityPart));
     }
   }
-  return [...listings.values()].sort((left, right) =>
-    left.visibilityLevel - right.visibilityLevel || compareCodePoints(left.entityId, right.entityId));
+  return [...listings.values()];
 }
