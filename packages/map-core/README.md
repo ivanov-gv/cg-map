@@ -94,20 +94,21 @@ default, and finally the fallback. Legacy `id` and `visibilityLevel` are not sou
 transient `visibilityLevel` for grouping. `parseVisibilityConfig(rawConfig, policy)` validates and copies policy tables;
 policy defaults and fallback cannot use individually reviewed level 1.
 
-`installPlaces(map, {entities, layers}, config)` accepts catalog entities and stored `layers.icon_points` features. It
-joins each placement through the canonical resolver, emits one marker per owner (or a shared marker for co-located
-owners), and returns `{directory, resolver, layerIds}`. Missing placements never get fabricated coordinates. Duplicate,
-dangling or invalid placements and invalid overrides throw. `listingsAtHits(hits, resolver)` resolves both outline hits
-with `entityId` and marker hits with `activeIds`, deduplicating by owner and retaining `entityPart` when supplied.
-Application code owns cards and must supply the matching catalog and stored placements.
+`installPlaces(map, {entities, layers}, config)` accepts catalog entities, stored `layers.icon_points` features and
+projected owner-layer features, keyed by tile layer name (for example `places` or `green_areas`). It joins each
+placement through the canonical resolver, emits one marker per owner (or a shared marker for co-located owners), and
+returns `{directory, resolver, layerIds}`. Missing placements never get fabricated coordinates. Duplicate, dangling or
+invalid placements and invalid overrides throw. `listingsAtHits(hits, resolver)` resolves both outline hits with
+`entityId` and marker hits with `activeIds`, deduplicating by owner and retaining `entityPart` when supplied.
+Application code owns cards and must supply the matching catalog, stored placements and Point owner features.
 
 ### Canonical identity and placements
 
 `createCanonicalEntityResolver({entities, layers}, config)` is a pure resolver; it does not install POIs. Supply the
 catalog's `entities` array, a parsed visibility config, and optionally arrays of projected GeoJSON features in
-`layers.icon_points`, `layers.label_points`, and `layers.label_lines`. `resolve(entityId, entityPart?)` returns the
-catalog owner, facts and ID links, ordered `roles`, `visibilityLevel`, and stored `iconPoint`, `labelPoint`, and
-`labelLine` coordinates (or `null` when absent). Resolve a linked street or building by its ID; no name or spatial
+`layers.icon_points`, `layers.label_points`, `layers.label_lines`, and owner layers. `resolve(entityId, entityPart?)`
+returns the catalog owner, facts and ID links, ordered `roles`, `visibilityLevel`, and stored `iconPoint`, `labelPoint`,
+and `labelLine` coordinates (or `null` when absent). Resolve a linked street or building by its ID; no name or spatial
 matching is performed. For multipart owners pass the part number to merge its differing facts and links with common
 values; omitting it returns only common facts.
 
@@ -115,10 +116,10 @@ Roles are nonempty string values of the owner's own fields, in this precedence: 
 `historic`, `craft`, `office`, `healthcare`, `man_made`, `leisure`. All roles are returned; the first, even if unknown,
 alone selects the existing role-value/category visibility policy. `visibilityOverride` takes priority; legacy `id`,
 `category` and `visibilityLevel` are not consulted. Missing and duplicate catalog IDs, duplicate placements, dangling
-placements, invalid geometry and invalid visibility overrides throw. Different owners can share coordinates. No
-placement is inferred from the owner geometry, even for an independent point; no stored `iconPoint` means no icon.
-Inputs and returned values are independent copies. Full canonical schema validation awaits a released contracts package
-with the canonical schemas.
+placements, invalid geometry and invalid visibility overrides throw. Different owners can share coordinates. An explicit
+stored `iconPoint` wins over a Point owner's geometry; otherwise the stored Point itself is the icon position. Polygon
+and line owners need a stored `iconPoint`: no centroid or other position is computed. Inputs and returned values are
+independent copies. Full canonical schema validation awaits a released contracts package with the canonical schemas.
 
 ## Lifecycle
 

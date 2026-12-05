@@ -50,6 +50,24 @@ function indexPlacements(layers, entities) {
   return indexed;
 }
 
+// Point owner features already contain a stored position; clipped tile copies may repeat.
+function indexPointOwners(layers, entities) {
+  const points = new Map();
+  for (const [layerName, features] of Object.entries(layers)) {
+    if (Object.hasOwn(placementLayers, layerName)) continue;
+    for (const feature of features) {
+      if (feature.geometry?.type !== 'Point') continue;
+      const entityId = feature.properties?.entityId;
+      const entity = entities.get(entityId);
+      const ownerLayer = entity?.owner?.replace(/\.geojson$/, '').replaceAll('-', '_');
+      if (ownerLayer !== layerName || points.has(entityId)) continue;
+      if (!isPosition(feature.geometry.coordinates)) throw new Error(`Invalid Point owner geometry for ${entityId}`);
+      points.set(entityId, structuredClone(feature.geometry.coordinates));
+    }
+  }
+  return points;
+}
+
 // A multipart record contains only differences from the owner's common facts and links.
 function selectedEntity(entity, entityPart) {
   if (entityPart === undefined) return structuredClone(entity);
@@ -66,6 +84,7 @@ function selectedEntity(entity, entityPart) {
 export function createCanonicalEntityResolver({entities, layers = {}}, config) {
   const entitiesById = indexEntities(entities);
   const placements = indexPlacements(layers, entitiesById);
+  const pointOwners = indexPointOwners(layers, entitiesById);
   return {
     resolve(entityId, entityPart) {
       requireEntityId(entityId);
@@ -82,7 +101,7 @@ export function createCanonicalEntityResolver({entities, layers = {}}, config) {
         roles,
         visibilityLevel,
         ...Object.fromEntries([...placements].map(([property, values]) => [
-          property, structuredClone(values.get(entityId) ?? null)
+          property, structuredClone(values.get(entityId) ?? (property === 'iconPoint' ? pointOwners.get(entityId) : null) ?? null)
         ]))
       };
     }

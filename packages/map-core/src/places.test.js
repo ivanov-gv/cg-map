@@ -56,6 +56,39 @@ test('installs stored canonical icons and resolves outline and icon to one entit
   assert.deepEqual(input, before);
 });
 
+test('uses stored Point owner geometry only when an explicit icon placement is absent', () => {
+  const entities = ['point', 'explicit', 'polygon'].map(entityId => ({
+    entityId, owner: 'places.geojson', kind: 'place', facts: {amenity: 'cafe'}, links: {}
+  }));
+  const owner = (entityId, geometry) => ({type: 'Feature', properties: {entityId}, geometry});
+  const input = {
+    entities,
+    layers: {
+      places: [
+        owner('point', {type: 'Point', coordinates: [1, 2]}),
+        owner('explicit', {type: 'Point', coordinates: [3, 4]}),
+        owner('polygon', {type: 'Polygon', coordinates: [[[0, 0], [1, 0], [0, 1], [0, 0]]]})
+      ],
+      icon_points: [owner('explicit', {type: 'Point', coordinates: [5, 6]})]
+    }
+  };
+  const before = structuredClone(input);
+  withCanvas(() => {
+    const map = mockMap();
+    const {directory, resolver} = installPlaces(map, input, config);
+    assert.equal(directory.length, 2);
+    assert.equal(map.source.data.features.length, 2);
+    assert.deepEqual(directory.find(feature => feature.properties.entityId === 'point').geometry.coordinates, [1, 2]);
+    assert.deepEqual(directory.find(feature => feature.properties.entityId === 'explicit').geometry.coordinates, [5, 6]);
+    assert.equal(resolver.resolve('polygon').iconPoint, null);
+    const pointMarker = map.source.data.features.find(feature => feature.geometry.coordinates[0] === 1);
+    assert.equal(listingsAtHits([pointMarker], resolver)[0].entityId, 'point');
+    assert.deepEqual(resolver.resolve('point').iconPoint, [1, 2]);
+    assert.deepEqual(resolver.resolve('explicit').iconPoint, [5, 6]);
+  });
+  assert.deepEqual(input, before);
+});
+
 test('empty, invalid and many stored placements are handled without invented icons', () => {
   withCanvas(() => {
     const empty = mockMap();
