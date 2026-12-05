@@ -141,6 +141,9 @@ Layers are added once with a match-nothing filter; `show` and `clear` update the
 
 - **Surface water areas and green areas** (from `surface` and `green_areas` vector tile source layers): fill + outline
   for polygons. A river shows its own and linked water areas; a park or lake shows its own area.
+- **River lines** (from `surface` vector tile source layer, waterway LineStrings): a red casing line drawn below the
+  water fill, so it appears only where the river has no water polygon. Width exceeds the base `rivers` line by the
+  highlight outline width on both sides.
 - **Buildings** (from `buildings` vector tile source layer, `kind=building` polygons): fill + outline.
 - **Bridge decks** (from `bridges` vector tile source layer, `kind=bridge` polygons): fill + outline.
 - **Streets** (from `roads` vector tile source layer): line across every road part carrying its `streetEntityId`.

@@ -7,6 +7,7 @@
 
 import {inDrawingGroup, drawingGroupKey} from './drawing-order.js';
 import {statePaints} from './overlay.js';
+import {riversLineWidthStops} from './map-style.js';
 
 const basemapSource = 'basemap';
 const placesSource = 'places';
@@ -33,29 +34,24 @@ function newlyActiveIdsFilter(entityId) {
 // Match-nothing filter used on install and after clear
 const NONE_FILTER = ['==', ['get', 'entityId'], ''];
 
-// Highlight layer definitions: id, source, source-layer, type, geometry and selection filters
-const HIGHLIGHT_LAYERS = [
-  {id: 'entity-highlight-surface-fill', source: basemapSource, sourceLayer: 'surface',
-    type: 'fill', geometry: polygon, select: entityFilter},
-  {id: 'entity-highlight-surface-outline', source: basemapSource, sourceLayer: 'surface',
-    type: 'line', geometry: polygon, select: entityFilter},
-  {id: 'entity-highlight-green-areas-fill', source: basemapSource, sourceLayer: 'green_areas',
-    type: 'fill', geometry: polygon, select: entityFilter},
-  {id: 'entity-highlight-green-areas-outline', source: basemapSource, sourceLayer: 'green_areas',
-    type: 'line', geometry: polygon, select: entityFilter},
-  // Buildings tile layer: kind=building polygons
-  {id: 'entity-highlight-buildings-fill', source: basemapSource, sourceLayer: 'buildings',
-    type: 'fill', geometry: polygon, select: entityFilter},
-  {id: 'entity-highlight-buildings-outline', source: basemapSource, sourceLayer: 'buildings',
-    type: 'line', geometry: polygon, select: entityFilter},
-  // Bridge deck tile layer: kind=bridge polygons
-  {id: 'entity-highlight-bridges-fill', source: basemapSource, sourceLayer: 'bridges',
-    type: 'fill', geometry: polygon, select: entityFilter},
-  {id: 'entity-highlight-bridges-outline', source: basemapSource, sourceLayer: 'bridges',
-    type: 'line', geometry: polygon, select: entityFilter},
-  {id: 'entity-highlight-roads', source: basemapSource, sourceLayer: 'roads',
-    type: 'line', geometry: line, select: streetFilter}
-];
+// Builds a line-width interpolate expression from base stops, adding a constant to each width value.
+// MapLibre only allows zoom inside a top-level interpolate, so we add per stop, not ['+', interpolate, n].
+function deriveCasingWidth(baseStops, extraWidth) {
+  const stops = [...baseStops];
+  for (let i = 1; i < stops.length; i += 2) {
+    stops[i] = stops[i] + extraWidth;
+  }
+  return ['interpolate', ['linear'], ['zoom'], ...stops];
+}
+
+// Highlight paint for the river line casing: red color, width = rivers width + 2 * highlight outline width.
+function riverLineHighlightPaint() {
+  const paints = statePaints.highlighted;
+  return {
+    'line-color': paints.lineColor,
+    'line-width': deriveCasingWidth(riversLineWidthStops, 2 * paints.lineWidth)
+  };
+}
 
 // Returns the paint properties for the Highlighted state from overlay.js
 function highlightedPaint() {
@@ -69,10 +65,10 @@ function highlightedPaint() {
   };
 }
 
-// Finds the layer ID of the first layer in the labels group
-function labelsGroupFirstLayerId(layers) {
+// Finds the layer ID of the first layer in the given drawing group
+function firstLayerIdInGroup(layers, group) {
   for (const layer of layers) {
-    if (layer.metadata?.[drawingGroupKey] === 'labels') return layer.id;
+    if (layer.metadata?.[drawingGroupKey] === group) return layer.id;
   }
   return null;
 }
@@ -92,6 +88,47 @@ function markerHighlightLayer(paints) {
   });
 }
 
+// Highlight layer definitions with all properties needed for generic creation and positioning.
+// Each entry has: id, source, sourceLayer, type, geometry, select, paint (function), drawingGroup.
+// The layer is inserted before the first layer of its drawingGroup.
+const HIGHLIGHT_LAYERS = [
+  {id: 'entity-highlight-surface-fill', source: basemapSource, sourceLayer: 'surface',
+    type: 'fill', geometry: polygon, select: entityFilter,
+    paint: () => highlightedPaint().fill, drawingGroup: 'entity-highlight'},
+  {id: 'entity-highlight-surface-outline', source: basemapSource, sourceLayer: 'surface',
+    type: 'line', geometry: polygon, select: entityFilter,
+    paint: () => highlightedPaint().line, drawingGroup: 'entity-highlight'},
+  {id: 'entity-highlight-green-areas-fill', source: basemapSource, sourceLayer: 'green_areas',
+    type: 'fill', geometry: polygon, select: entityFilter,
+    paint: () => highlightedPaint().fill, drawingGroup: 'entity-highlight'},
+  {id: 'entity-highlight-green-areas-outline', source: basemapSource, sourceLayer: 'green_areas',
+    type: 'line', geometry: polygon, select: entityFilter,
+    paint: () => highlightedPaint().line, drawingGroup: 'entity-highlight'},
+  // Buildings tile layer: kind=building polygons
+  {id: 'entity-highlight-buildings-fill', source: basemapSource, sourceLayer: 'buildings',
+    type: 'fill', geometry: polygon, select: entityFilter,
+    paint: () => highlightedPaint().fill, drawingGroup: 'entity-highlight'},
+  {id: 'entity-highlight-buildings-outline', source: basemapSource, sourceLayer: 'buildings',
+    type: 'line', geometry: polygon, select: entityFilter,
+    paint: () => highlightedPaint().line, drawingGroup: 'entity-highlight'},
+  // Bridge deck tile layer: kind=bridge polygons
+  {id: 'entity-highlight-bridges-fill', source: basemapSource, sourceLayer: 'bridges',
+    type: 'fill', geometry: polygon, select: entityFilter,
+    paint: () => highlightedPaint().fill, drawingGroup: 'entity-highlight'},
+  {id: 'entity-highlight-bridges-outline', source: basemapSource, sourceLayer: 'bridges',
+    type: 'line', geometry: polygon, select: entityFilter,
+    paint: () => highlightedPaint().line, drawingGroup: 'entity-highlight'},
+  // Selected river line (waterway) from surface source-layer, drawn as a casing below water fill.
+  // Width derived from rivers line width + 2 * highlight outline width (5px total).
+  // drawingGroup: 'water' so its metadata matches where it's drawn; inserted before first 'water' layer.
+  {id: 'entity-highlight-river-line', source: basemapSource, sourceLayer: 'surface',
+    type: 'line', geometry: line, select: entityFilter,
+    paint: riverLineHighlightPaint, drawingGroup: 'water'},
+  {id: 'entity-highlight-roads', source: basemapSource, sourceLayer: 'roads',
+    type: 'line', geometry: line, select: streetFilter,
+    paint: () => highlightedPaint().line, drawingGroup: 'entity-highlight'}
+];
+
 /**
  * Installs entity highlight layers on the map.
  * Layers are created once with a match-nothing filter.
@@ -100,17 +137,18 @@ function markerHighlightLayer(paints) {
  * @throws {Error} if 'places' source is missing (call installPlaces first)
  */
 export function installEntityHighlight(map) {
-  const paints = highlightedPaint();
-
   // Verify 'places' source exists (created by installPlaces)
   if (!map.getSource(placesSource)) {
     throw new Error(`installEntityHighlight: required source '${placesSource}' not found. Call installPlaces(map, ...) first.`);
   }
 
-  // Build and add all highlight layers
+  const styleLayers = map.getStyle().layers;
+
+  // Build all highlight layers with their paint
   const basemapLayers = HIGHLIGHT_LAYERS.map(def => {
-    const paint = def.type === 'fill' ? paints.fill : (def.type === 'line' ? paints.line : paints.circle);
-    return inDrawingGroup('entity-highlight', {
+    const paint = def.paint();
+    const group = def.drawingGroup || 'entity-highlight';
+    return inDrawingGroup(group, {
       id: def.id,
       type: def.type,
       source: def.source,
@@ -120,12 +158,21 @@ export function installEntityHighlight(map) {
       paint
     });
   });
-  const markerLayer = markerHighlightLayer(paints);
+  const markerLayer = markerHighlightLayer(highlightedPaint());
 
-  // Basemap highlights stay below labels; marker rings go after icons so the selected marker remains visible.
-  const beforeLayerId = labelsGroupFirstLayerId(map.getStyle().layers);
+  // Insert each layer before the first layer of its target group.
+  // Most highlight layers (entity-highlight group) go before labels.
+  // The river line highlight (water group) goes before water.
+  const insertBeforeGroup = {
+    'entity-highlight': 'labels',
+    'water': 'water'
+  };
   for (const layer of basemapLayers) {
-    map.addLayer(layer, beforeLayerId);
+    const def = HIGHLIGHT_LAYERS.find(d => d.id === layer.id);
+    const group = def.drawingGroup || 'entity-highlight';
+    const targetGroup = insertBeforeGroup[group] || 'labels';
+    const beforeId = firstLayerIdInGroup(styleLayers, targetGroup);
+    map.addLayer(layer, beforeId);
   }
   map.addLayer(markerLayer);
 
