@@ -1,6 +1,5 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import geojsonvt from 'geojson-vt';
 import vtpbf from 'vt-pbf';
 import {fileURLToPath, pathToFileURL} from 'node:url';
 import {
@@ -12,6 +11,7 @@ import {
   tileLayerMetadata
 } from './tile-layers.mjs';
 import {projectCanonicalTileLayers} from './canonical-tile-layers.mjs';
+import {buildIndex} from './tile-index.mjs';
 import {readCanonicalBundle} from './editor-bundle.mjs';
 import {contractsDirectoryFrom} from './contracts.mjs';
 import {greenAreaTest} from './green-areas.mjs';
@@ -82,16 +82,11 @@ function layerFeatures(layer, collection) {
   }));
 }
 
-function buildIndex(layer, features, generateId) {
-  const index = geojsonvt({type: 'FeatureCollection', features}, {
-    maxZoom: MAX_TILE_ZOOM,
-    indexMaxZoom: 5,
-    indexMaxPoints: 50000,
-    tolerance: 2,
-    extent: tileExtent,
-    buffer: 128,
-    generateId
-  });
+function indexedFeatures(layer, features, generateId) {
+  const index = buildIndex(
+    {type: 'FeatureCollection', features},
+    {maxZoom: MAX_TILE_ZOOM, extent: tileExtent, generateId}
+  );
   console.log(layer.name, features.length);
   return index;
 }
@@ -168,7 +163,7 @@ export function buildLegacyTiles() {
   const indexes = new Map(TILE_LAYERS.map(layer => {
     const collection = readSource(layer.sourceFile);
     const features = layerFeatures(layer, collection);
-    return [layer.name, buildIndex(layer, features, true)];
+    return [layer.name, indexedFeatures(layer, features, true)];
   }));
   writeTileDirectory(TILE_LAYERS, indexes, legacyTileDirectory, tileLayerMetadata(), defaultTileBounds, MAX_GENERATED_ZOOM);
 }
@@ -221,7 +216,7 @@ export function buildCanonicalTiles(sourceDirectory, outputDirectory, options = 
     const collection = collections.get(layer.name);
     if (!collection) throw new Error(`Canonical tile projection is missing ${layer.name}`);
     assertProjectedPropertiesMatchMetadata(layer, collection);
-    return [layer.name, buildIndex(layer, collection.features, false)];
+    return [layer.name, indexedFeatures(layer, collection.features, false)];
   }));
 
   replaceDirectory(outputDirectory, stagedDirectory => {
