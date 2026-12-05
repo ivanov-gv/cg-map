@@ -141,7 +141,7 @@ test('co-located entities share a marker', () => {
     const markerKeys = new Set(map.source.data.features.map(f => f.properties.markerKey));
     assert.equal(markerKeys.size, 1);
     // Both entity IDs are in the marker's activeIds
-    const activeIds = JSON.parse(map.source.data.features[0].properties.activeIds);
+    const activeIds = map.source.data.features[0].properties.activeIds;
     assert.deepEqual(activeIds.sort(), ['cafe', 'shop'].sort());
   });
 });

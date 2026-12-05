@@ -184,7 +184,7 @@ function markerProperties(activeMembers, markerKey, band, isFirstBand) {
     activeParts: JSON.stringify(Object.fromEntries(activeMembers
       .filter(member => member.properties.entityPart !== undefined)
       .map(member => [entityIdOf(member), member.properties.entityPart]))),
-    activeIds: JSON.stringify(activeMembers.map(entityIdOf))
+    activeIds: activeMembers.map(entityIdOf)
   };
 }
 
@@ -311,7 +311,7 @@ export function listingsAtHits(hits, resolver) {
   for (const hit of hits) {
     const activeIds = hit.properties.activeIds === undefined
       ? (hit.properties.entityId ? [hit.properties.entityId] : [])
-      : JSON.parse(hit.properties.activeIds);
+      : hit.properties.activeIds;
     const activeParts = JSON.parse(hit.properties.activeParts ?? '{}');
 
     // For direct feature hits with riverEntityId, resolve to the river owner instead of the area

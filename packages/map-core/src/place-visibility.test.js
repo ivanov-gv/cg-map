@@ -184,7 +184,7 @@ test('mutating a supplied policy after parsing cannot bypass validation', () => 
 test('markers require canonical identity', () => {
   const feature = place('node/a', 2);
   assert.equal(markerKeys([feature]).get('node/a'), 'node/a');
-  assert.deepEqual(JSON.parse(buildPlaceMarkers([feature], markerKeys([feature]))[0].properties.activeIds), ['node/a']);
+  assert.deepEqual(buildPlaceMarkers([feature], markerKeys([feature]))[0].properties.activeIds, ['node/a']);
   delete feature.properties.entityId;
   feature.properties.id = 'node/a';
   assert.throws(() => normalizePlaces([feature], config), /missing entity identity/);
@@ -211,9 +211,9 @@ test('shared marker identity ignores filters and levels; members grow only at th
   assert.deepEqual(
     markers.map(marker => [marker.properties.band, marker.properties.count, marker.properties.activeIds]),
     [
-      ['2-4', '', '["node/a"]'],
-      ['4-5', '2', '["node/a","node/m"]'],
-      ['5-open', '3', '["node/a","node/m","node/z"]']
+      ['2-4', '', ['node/a']],
+      ['4-5', '2', ['node/a', 'node/m']],
+      ['5-open', '3', ['node/a', 'node/m', 'node/z']]
     ]
   );
   assert.deepEqual(
@@ -254,7 +254,7 @@ test('entityId wins over a conflicting legacy id', () => {
   assert.equal(keys.get('node/first'), 'shared:["node/first","node/second"]');
   assert.equal(keys.get('node/legacy-first'), undefined);
   const marker = buildPlaceMarkers(directory, keys)[0];
-  assert.deepEqual(JSON.parse(marker.properties.activeIds), ['node/first', 'node/second']);
+  assert.deepEqual(marker.properties.activeIds, ['node/first', 'node/second']);
 });
 
 test('an override changes only its own threshold band', () => {
@@ -336,8 +336,8 @@ test('tap hits expand to each listing once in a stable order', () => {
     ]);
   const resolver = {resolve: entityId => ({entityId, visibilityLevel: byEntityId.get(entityId).properties.visibilityLevel})};
   const hits = [
-    {properties: {activeIds: '["node/a","node/b"]'}},
-    {properties: {activeIds: '["node/b"]'}},
+    {properties: {activeIds: ['node/a', 'node/b']}},
+    {properties: {activeIds: ['node/b']}},
     {properties: {}}
   ];
   assert.deepEqual(
@@ -448,7 +448,7 @@ test('POI symbols come from role values, with table cases for every category', (
   const fuelMarker = markers.find(marker => marker.properties.markerKey === fuelPlace.properties.entityId);
   assert.deepEqual(
     [fuelMarker.properties.category, fuelMarker.properties.icon, fuelMarker.properties.activeIds],
-    ['essentials', 'place-essentials', '["node/308749213"]']
+    ['essentials', 'place-essentials', ['node/308749213']]
   );
 });
 

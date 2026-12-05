@@ -102,8 +102,8 @@ policy defaults and fallback cannot use individually reviewed level 1.
 emits one marker per entity that has an `iconPoint` and a POI role (or a shared marker for co-located owners), and
 returns `{directory, resolver, layerIds}`. Entities without `iconPoint` or without a POI role are skipped. Duplicate,
 dangling or invalid placements and invalid overrides throw. `listingsAtHits(hits, resolver)` resolves both outline hits
-with `entityId` and marker hits with `activeIds`, deduplicating by owner and retaining `entityPart` when supplied.
-Application code owns cards and must supply the matching catalog and label placements.
+with `entityId` and marker hits with an `activeIds` array, deduplicating by owner and retaining `entityPart` when
+supplied. Application code owns cards and must supply the matching catalog and label placements.
 
 ### Canonical identity and placements
 
