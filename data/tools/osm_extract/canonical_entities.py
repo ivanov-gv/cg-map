@@ -10,7 +10,7 @@ from pathlib import Path
 
 import osmium
 
-from .geometry import area_geometry, area_source
+from .geometry import area_geometry, area_source, rounded_geometry
 
 OSM_ID_PATTERN = re.compile(r'^(node|way|relation)/([1-9][0-9]*)$')
 OSM_ROLE_FIELDS = (
@@ -1227,9 +1227,10 @@ def normalize_places(
     output = []
     transfers = {}
     for entity_id in sorted(place_features):
+        place = place_features[entity_id]
         candidate, transfer = _normalize_place_feature(
             entity_id,
-            place_features[entity_id],
+            place,
             raw_entities,
             owner_ids,
             owner_resolutions,
@@ -1238,6 +1239,16 @@ def normalize_places(
         )
         if transfer:
             target, facts = transfer
+            owner_feature = next(
+                feature_value
+                for owner_target, feature_value in owner_ids[entity_id]
+                if owner_target == target
+            )
+            icon_point = _reviewed_icon_point(
+                place, owner_feature.get('geometry')
+            )
+            if icon_point is not None:
+                facts['iconPoint'] = icon_point
             target_transfers = transfers.setdefault(target, {})
             target_transfers[entity_id] = facts
         elif candidate:
@@ -1257,6 +1268,18 @@ def normalize_places(
         for target in sorted(transfers)
         for entity_id, facts in sorted(transfers[target].items())
     ]
+    transferred_icon_point_count = sum(
+        'iconPoint' in facts
+        for target_transfers in transfers.values()
+        for facts in target_transfers.values()
+    )
+    independent_place_icon_point_count = sum(
+        'iconPoint' in feature_value['properties']
+        for feature_value in output
+    )
+    report['iconPointsFromReviewedPoints'] = (
+        transferred_icon_point_count + independent_place_icon_point_count
+    )
     output.sort(key=_feature_sort_key)
     return _feature_collection(output, 2), transfers, report
 
@@ -1355,6 +1378,7 @@ def _report_unmapped_place_tags(tags, entity_id, owner_target, report):
 def _place_owner_transfer(
     entity_id, raw_entity, facts, owner_ids, owner_resolutions, report
 ):
+    """Transfer same-object facts only; a building link does not merge identity."""
     matching_owners = owner_ids.get(entity_id, [])
     if not matching_owners:
         return False, None
@@ -1518,11 +1542,35 @@ def _independent_place(place, raw_entity, facts, identity, entity_id, report):
             entity_id,
             'independent POI has no supported source role field',
         )
+    properties = {**facts, **identity, 'kind': 'place'}
+    icon_point = _reviewed_icon_point(place, geometry)
+    if icon_point is not None:
+        properties['iconPoint'] = icon_point
     return {
         'type': 'Feature',
         'geometry': geometry,
-        'properties': {**facts, **identity, 'kind': 'place'},
+        'properties': properties,
     }
+
+
+def _reviewed_icon_point(place, owner_geometry):
+    """Return a rounded reviewed Point for an owner with non-Point geometry."""
+    reviewed_geometry = place.get('geometry')
+    has_reviewed_point = (
+        isinstance(reviewed_geometry, dict)
+        and reviewed_geometry.get('type') == 'Point'
+    )
+    has_non_point_owner = (
+        isinstance(owner_geometry, dict)
+        and owner_geometry.get('type') != 'Point'
+    )
+    if not has_reviewed_point or not has_non_point_owner:
+        return None
+
+    coordinates = reviewed_geometry.get('coordinates')
+    if not isinstance(coordinates, (list, tuple)) or len(coordinates) != 2:
+        return None
+    return rounded_geometry(coordinates)
 
 
 def _source_owner_ids(sources):
@@ -1661,6 +1709,11 @@ def normalize_reviewed_entities(
         sources['settlement-areas.geojson'],
         raw_entities,
     )
+    candidates = {
+        'buildings.geojson': buildings,
+        'settlements.geojson': settlements,
+        'places.geojson': places,
+    }
     report = _build_normalization_report(
         sources,
         buildings_report,
@@ -1669,15 +1722,75 @@ def normalize_reviewed_entities(
         preflight_report,
         excluded_green_ids,
     )
+    report['iconPointsFromReviewedPoints'] = (
+        places_report['iconPointsFromReviewedPoints']
+    )
+    report['ownersWithRolesButNoReviewedPoint'] = (
+        _owners_with_roles_but_no_reviewed_point(
+            candidates,
+            sources['places.geojson'],
+            place_owners,
+            raw_entities,
+            excluded_green_ids,
+        )
+    )
     report['sourceCorrections'] = _entity_source_correction_lineage(
         raw_entities
     )
-    candidates = {
-        'buildings.geojson': buildings,
-        'settlements.geojson': settlements,
-        'places.geojson': places,
-    }
     return candidates, report
+
+
+def _owners_with_roles_but_no_reviewed_point(
+    candidates,
+    reviewed_places,
+    owner_sources,
+    raw_entities,
+    excluded_green_ids,
+):
+    """Count distinct role owners lacking a same-ID reviewed place Point."""
+    reviewed_point_ids = {
+        feature_value.get('properties', {}).get('entityId')
+        for feature_value in reviewed_places.get('features', [])
+        if (
+            isinstance(feature_value.get('geometry'), dict)
+            and feature_value['geometry'].get('type') == 'Point'
+        )
+    }
+    owner_count = 0
+    indexed_owner_ids = set()
+    for target, owners in owner_sources.items():
+        for entity_id, owner in owners.items():
+            is_resolved_green_copy = (
+                target == 'green-areas.geojson'
+                and entity_id in excluded_green_ids
+            )
+            if is_resolved_green_copy or entity_id in indexed_owner_ids:
+                continue
+            indexed_owner_ids.add(entity_id)
+            raw_entity = raw_entities.get(entity_id, {})
+            raw_tags = raw_entity.get('tags', {})
+            owner_properties = owner.get('properties', {})
+            has_role = any(
+                raw_tags.get(field_name) or owner_properties.get(field_name)
+                for field_name in OSM_ROLE_FIELDS
+            )
+            has_reviewed_point = entity_id in reviewed_point_ids
+            if has_role and not has_reviewed_point:
+                owner_count += 1
+
+    for filename in ('buildings.geojson', 'places.geojson'):
+        for feature_value in candidates[filename].get('features', []):
+            properties = feature_value.get('properties', {})
+            entity_id = properties.get('entityId')
+            if entity_id in indexed_owner_ids:
+                continue
+            has_role = any(
+                properties.get(field_name) for field_name in OSM_ROLE_FIELDS
+            )
+            has_reviewed_point = entity_id in reviewed_point_ids
+            if has_role and not has_reviewed_point:
+                owner_count += 1
+    return owner_count
 
 
 def _entity_source_correction_lineage(raw_entities):
