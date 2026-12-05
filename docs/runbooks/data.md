@@ -113,7 +113,10 @@ reviewed restriction inventory must contain all 286 IDs for this pinned PBF. Pri
 approved identities; do not supply separate mapping files.
 
 The runner verifies the pinned PBF SHA-256 once before any PBF reader runs. Missing surface, road, entity and remaining
-stages appear by name in `pbfInput.readBy`. If every producer stage is reused, the PBF is not read and the report says
+stages appear by name in `pbfInput.readBy`. The surface producer uses the reviewed OSM country outline and the reviewed
+Natural Earth context countries as separate land owners, subtracts overlapping land and mapped water, and derives sea
+from the remaining coverage. It checks a reviewed-country representative point and, when in the coverage, an Adriatic
+point before staging. If every producer stage is reused, the PBF is not read and the report says
 `pbfInput.verified: false`; with the committed correction ledger, the stage then fails because its entries were not
 verified against raw sources. A declared digest is not evidence that bytes were checked. `stage-report.json` records
 exact hashes of the staged documents and producer reports, full producer reports, validation results, address-binding
@@ -176,9 +179,9 @@ contracts. It writes the content-addressed PMTiles archive plus `release.json`, 
 `archive-comparison.md` into `OUTPUT`. Release metadata records the PBF read domains, reviewed-source hashes, canonical
 document hashes, and any reused stages. Attribution comes from the shared archive definition and committed provenance;
 it includes a source only when the candidate records it (for example, transport-stop provenance or contour/summit
-sources), so Natural Earth is not attributed without a matching candidate source. Comparison JSON contains layer names,
-tile-record feature counts and encoded MVT layer bytes by zoom, plus full archive byte totals and deltas. Counts are
-tile occurrences, not unique source entities. The packer zeroes gzip modification-time fields in PMTiles internal
+sources), including Natural Earth when the candidate records `context-countries.geojson`. Comparison JSON contains layer
+names, tile-record feature counts and encoded MVT layer bytes by zoom, plus full archive byte totals and deltas. Counts
+are tile occurrences, not unique source entities. The packer zeroes gzip modification-time fields in PMTiles internal
 directories and metadata so the archive hash does not vary with the Python runtime's gzip defaults.
 
 This target never writes the candidate, `data/sources`, `.build`, or `data/artifacts`; the default

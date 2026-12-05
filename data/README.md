@@ -92,6 +92,14 @@ the canonical compilers remain opt-in and do not migrate or replace the publishe
 archive; see the [canonical candidate staging procedure](../docs/runbooks/data.md#canonical-candidate-staging) for its
 inputs, behavior and report semantics.
 
+The surface stage uses the reviewed country outline and reviewed Natural Earth neighbour outlines to bound mainland
+land. Each intersecting neighbour remains its own land feature with its Natural Earth identity and lineage; overlaps
+with the country and earlier neighbours are removed, as are source water areas. Sea is the remaining coverage after land
+and water. The stage checks a representative point of the reviewed country and, when covered, an Adriatic sea point;
+these are acquisition checks, not cross-file canonical validation. The producer nodes area boundaries on a
+0.0000001-degree grid before assigning cells, so adjacent features share edges without weakening the exact coverage and
+overlap checks.
+
 The required `sources/source-corrections.json` ledger applies reviewed raw-tag values only when source ID, version, and
 raw value match exactly; stale entries block staging, and reports retain both values.
 
@@ -224,7 +232,7 @@ over parts. Neither command refreshes sources or publishes a release. Focused ch
 `npx --no-install eslint tools tests eslint.config.mjs`, also from `data/`.
 
 `data/tools/osm_extract/canonical_import.py` is a separate, non-promoting three-document staging tool. It selects OSM
-identities and versions from the current reviewed land, water, municipality and protected-area files; records context,
+identities and versions from the current reviewed land, water, municipality and protected-area files; records
 generated-ocean, coastline-copy and unassigned-water retirements; and accepts explicit same-ID green exclusions and
 owner-fact transfers. Its output directory must be empty and under the system temporary directory. The tool validates
 the three exact v6 schemas and Data's local geometry checks before writing any candidate or report; a validation failure

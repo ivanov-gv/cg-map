@@ -15,6 +15,7 @@ a second feature; source water features retain their identities and unmapped tag
 
 import json
 
+from shapely import set_precision
 from shapely.geometry import LineString
 from shapely.geometry import MultiLineString
 from shapely.geometry import MultiPolygon
@@ -23,6 +24,9 @@ from shapely.geometry import mapping
 from shapely.geometry import shape
 from shapely.geometry.polygon import orient
 from shapely.ops import polygonize, unary_union
+from shapely.strtree import STRtree
+
+SURFACE_PRECISION_DEGREES = 0.0000001
 
 
 def acquire_administrative(
@@ -121,6 +125,8 @@ def acquire_physical_surface(
     water_line_sources,
     coverage_extent,
     derived_identities,
+    country_sources=None,
+    context_sources=None,
 ):
     """Return land/sea and water candidates from raw physical sources.
 
@@ -134,6 +140,8 @@ def acquire_physical_surface(
     ``coastline_sources`` require ``natural=coastline``. Directed coastline
     geometry marks land on the left and partitions ``coverage_extent``, a
     valid Polygon or MultiPolygon, but is input only and is never emitted.
+    When context sources are supplied, the reviewed country and neighbour
+    outlines instead bound the land and sea, including open coastlines.
     ``water_area_sources`` require ``waterway=riverbank``, ``water`` in
     lake/reservoir/pond/basin/river/canal, ``natural=water``, or
     ``landuse=reservoir``. ``water_line_sources`` require a nonblank
@@ -152,6 +160,11 @@ def acquire_physical_surface(
     features. Administrative and green-area sources are not included.
     """
     extent = _validated_extent(coverage_extent)
+    if context_sources:
+        return _acquire_reviewed_land_surface(
+            country_sources, context_sources, water_area_sources,
+            water_line_sources, extent, derived_identities,
+        )
     coastline_sources = _source_list(coastline_sources, 'coastline')
     water_area_sources = _source_list(water_area_sources, 'water area')
     water_line_sources = _source_list(water_line_sources, 'water line')
@@ -179,6 +192,101 @@ def acquire_physical_surface(
     features = [*surface_features, *water_area_features]
     features.extend(_water_line_features(water_line_sources, extent))
     return _sorted_features(features)
+
+
+def _acquire_reviewed_land_surface(
+    country_sources, context_sources, water_area_sources,
+    water_line_sources, extent, derived_identities,
+):
+    """Partition the frame using the reviewed country and neighbour outlines."""
+    extent = set_precision(extent, SURFACE_PRECISION_DEGREES)
+    country_geometries = [
+        _clip_area_geometry(source['geometry'], extent, source['identity']['entityId'])
+        for source in country_sources
+    ]
+    country = unary_union([
+        set_precision(geometry, SURFACE_PRECISION_DEGREES)
+        for geometry in country_geometries if geometry is not None
+    ])
+    water_geometries, water_features = _collect_water_area_features(
+        water_area_sources, extent
+    )
+    water_geometries = [
+        set_precision(geometry, SURFACE_PRECISION_DEGREES)
+        for geometry in water_geometries
+    ]
+    context_inputs = []
+    for source in sorted(context_sources, key=lambda item: item['identity']['entityId']):
+        tags, identity = _source_metadata(source, 'context')
+        geometry = _clip_area_geometry(source['geometry'], extent, identity['entityId'])
+        if geometry is None:
+            continue
+        geometry = set_precision(geometry, SURFACE_PRECISION_DEGREES)
+        tags.pop('kind', None)
+        context_inputs.append((geometry, tags, identity))
+    land, sea, context_areas, water_areas = _partition_reviewed_areas(
+        extent, country, context_inputs, water_geometries
+    )
+    context_features = [
+        _source_feature(geometry, tags, identity, 'land')
+        for geometry, (_, tags, identity) in zip(context_areas, context_inputs)
+        if not geometry.is_empty
+    ]
+    for feature, geometry in zip(water_features, water_areas):
+        feature['geometry'] = mapping(geometry)
+    features = []
+    for kind, identity_kind, geometry in (
+        ('land', 'land', land), ('sea', 'ocean', sea),
+    ):
+        if not geometry.is_empty and geometry.area > 0:
+            features.append(_derived_feature(
+                geometry, kind, _derived_identity(derived_identities, identity_kind)
+            ))
+    return _sorted_features([
+        *features, *context_features, *water_features,
+        *_water_line_features(water_line_sources, extent),
+    ])
+
+
+def _partition_reviewed_areas(extent, country, context_inputs, water_geometries):
+    """Node all boundaries once so neighbouring owners share exact edges."""
+    context_geometries = [item[0] for item in context_inputs]
+    boundaries = [
+        extent.boundary, country.boundary,
+        *(geometry.boundary for geometry in context_geometries),
+        *(geometry.boundary for geometry in water_geometries),
+    ]
+    cells = polygonize(unary_union(boundaries))
+    water_index = STRtree(water_geometries)
+    land_cells = []
+    sea_cells = []
+    context_cells = [[] for _ in context_geometries]
+    water_cells = [[] for _ in water_geometries]
+    for cell in cells:
+        point = cell.representative_point()
+        water_indices = [
+            int(index) for index in water_index.query(point)
+            if water_geometries[int(index)].covers(point)
+        ]
+        if water_indices:
+            for index in water_indices:
+                water_cells[index].append(cell)
+        elif country.covers(point):
+            land_cells.append(cell)
+        else:
+            context_index = next((
+                index for index, geometry in enumerate(context_geometries)
+                if geometry.covers(point)
+            ), None)
+            if context_index is None:
+                sea_cells.append(cell)
+            else:
+                context_cells[context_index].append(cell)
+    return (
+        unary_union(land_cells), unary_union(sea_cells),
+        [unary_union(group) for group in context_cells],
+        [unary_union(group) for group in water_cells],
+    )
 
 
 def _collect_coastline_geometry(sources, extent):

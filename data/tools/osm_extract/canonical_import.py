@@ -10,7 +10,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from shapely.geometry import box, mapping, shape
+from shapely.geometry import Point, box, mapping, shape
 from shapely.ops import unary_union
 
 from ..canonical_geometry import WATER_SURFACE_KINDS, validate_files
@@ -160,6 +160,7 @@ def build_canonical_candidates(
     expected_pbf_replication_timestamp=None,
     resolution_pbf_sha256=None,
     resolution_pbf_replication_timestamp=None,
+    reviewed_country_geometry=None,
 ):
     """Group raw source records into three independently validated documents."""
     _validate_raw_sources(sources)
@@ -199,6 +200,8 @@ def build_canonical_candidates(
         administrative_annotations,
         shade_sources,
         green_exclusions,
+        context_sources,
+        reviewed_country_geometry,
     )
     candidates = {
         'administrative': _feature_collection(feature_groups['administrative']),
@@ -208,7 +211,7 @@ def build_canonical_candidates(
         'green-areas': _feature_collection(feature_groups['green-areas']),
     }
     precision_fallback_ids = _canonicalize_candidates(
-        candidates, sources, shade_sources
+        candidates, sources, shade_sources, context_sources
     )
     if report is not None:
         report['geometryPrecisionFallbacks'] = precision_fallback_ids
@@ -236,12 +239,28 @@ def _acquire_canonical_feature_groups(
     administrative_annotations,
     shade_sources,
     green_exclusions,
+    context_sources,
+    reviewed_country_geometry,
 ):
     """Acquire independent administrative, physical, and green features."""
-    memberships = _physical_memberships(sources, coverage_extent)
+    if context_sources:
+        land_inputs = [
+            *sources['country_sources'], *sources['water_area_sources'],
+        ]
+        land_memberships = _memberships_for_sources([
+            source for source in land_inputs
+            if _intersects_extent(source['geometry'], coverage_extent)
+        ])
+        sea_memberships = _memberships_for_sources([
+            source for source in [*land_inputs, *context_sources]
+            if _intersects_extent(source['geometry'], coverage_extent)
+        ])
+    else:
+        land_memberships = _physical_memberships(sources, coverage_extent)
+        sea_memberships = land_memberships
     derived_identities = {
-        'land': _derived_identity('derived:land', 'land', memberships),
-        'ocean': _derived_identity('derived:ocean', 'sea', memberships),
+        'land': _derived_identity('derived:land', 'land', land_memberships),
+        'ocean': _derived_identity('derived:ocean', 'sea', sea_memberships),
     }
     administrative_features = acquire_administrative(
         sources['country_sources'],
@@ -249,14 +268,24 @@ def _acquire_canonical_feature_groups(
         source_extent,
         administrative_annotations,
     )
+    surface_countries = sources['country_sources']
+    if reviewed_country_geometry is not None:
+        if len(surface_countries) != 1:
+            raise ValueError('Expected one source country for reviewed land')
+        surface_countries = [{
+            **surface_countries[0], 'geometry': reviewed_country_geometry,
+        }]
     surface_features = acquire_physical_surface(
         sources['coastline_sources'],
         sources['water_area_sources'],
         sources['water_line_sources'],
         coverage_extent,
         derived_identities,
+        country_sources=surface_countries,
+        context_sources=context_sources,
     )
-    _assign_derived_memberships(surface_features, sources, coverage_extent)
+    if not context_sources:
+        _assign_derived_memberships(surface_features, sources, coverage_extent)
     excluded_green_ids = {
         resolution['entityId'] for resolution in green_exclusions
     }
@@ -363,7 +392,6 @@ def _select_reviewed_land(collection, selection, retirements):
         if kind == 'country':
             collection_name = 'country_sources'
         elif kind == 'context':
-            retirements['context'].append(_reviewed_identity(properties))
             continue
         else:
             collection_name = 'green_area_sources'
@@ -1041,7 +1069,7 @@ def _feature_collection(features, coverage_extent=None):
     return collection
 
 
-def _canonicalize_candidates(candidates, sources, shade_sources):
+def _canonicalize_candidates(candidates, sources, shade_sources, context_sources=None):
     """Keep schema-owned facts and leave raw classification in the report."""
     precision_fallback_ids = []
     source_by_id = {
@@ -1051,6 +1079,9 @@ def _canonicalize_candidates(candidates, sources, shade_sources):
     }
     source_by_id.update({
         source['identity']['entityId']: source for source in shade_sources
+    })
+    source_by_id.update({
+        source['identity']['entityId']: source for source in context_sources or []
     })
     for group_name, collection in candidates.items():
         for feature in collection['features']:
@@ -1700,6 +1731,36 @@ def _canonical_numbers(value):
     return value
 
 
+def validate_reviewed_surface_reference(surface, reviewed_land):
+    """Reject a stage that misclassifies the reviewed country's inland point."""
+    countries = [
+        feature for feature in reviewed_land['features']
+        if feature['properties'].get('kind') == 'country'
+    ]
+    if len(countries) != 1:
+        raise ValueError('Expected exactly one reviewed country polygon')
+    point = shape(countries[0]['geometry']).representative_point()
+    extent_bounds = surface.get('coverageExtent')
+    lands = [
+        shape(feature['geometry']) for feature in surface['features']
+        if feature['properties'].get('kind') == 'land'
+    ]
+    seas = [
+        shape(feature['geometry']) for feature in surface['features']
+        if feature['properties'].get('kind') == 'sea'
+    ]
+    point_in_extent = extent_bounds is None or box(*extent_bounds).covers(point)
+    if point_in_extent:
+        if not any(land.covers(point) for land in lands) or any(
+            sea.covers(point) for sea in seas
+        ):
+            raise ValueError('Surface misclassifies the reviewed country representative point')
+    offshore = Point(18.9, 42.0)
+    if extent_bounds is not None and box(*extent_bounds).contains(offshore):
+        if not any(sea.contains(offshore) for sea in seas):
+            raise ValueError('Surface misclassifies the reviewed Adriatic sea point')
+
+
 def build_surface_candidates(
     input_pbf,
     *,
@@ -1768,6 +1829,19 @@ def build_surface_candidates(
             resolution_pbf_replication_timestamp,
         ) = read_green_resolutions(resolutions_path)
     reviewed = read_reviewed_source_selection(source_directory)
+    reviewed['reviewedSourceFiles'].append({
+        'file': Path(context_path).name,
+        'sha256': _sha256_file(context_path),
+    })
+    reviewed_land = _read_reviewed_collection(
+        source_directory / 'land.geojson', 'land.geojson'
+    )
+    reviewed_countries = [
+        feature for feature in reviewed_land['features']
+        if feature['properties'].get('kind') == 'country'
+    ]
+    if len(reviewed_countries) != 1:
+        raise ValueError('Expected exactly one reviewed country polygon')
 
     try:
         (
@@ -1841,7 +1915,9 @@ def build_surface_candidates(
             resolution_pbf_replication_timestamp=(
                 resolution_pbf_replication_timestamp
             ),
+            reviewed_country_geometry=reviewed_countries[0]['geometry'],
         )
+        validate_reviewed_surface_reference(candidates['surface'], reviewed_land)
         report.update(stage_report)
     except ValueError as error:
         report['stageError'] = str(error)
