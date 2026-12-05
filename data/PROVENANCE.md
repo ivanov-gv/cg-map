@@ -30,9 +30,21 @@ input and the Natural Earth context countries as separately identified land owne
 `land.geojson` are reported as superseded by `context-countries.geojson`; mapped inland water is subtracted. A one-time
 comparison against the pinned PBF coastline used a 50 m buffer in UTM zone 34N. It classified none of the nine remaining
 land components as seaward by the nearest directed coastline segment; sampled 60 m seaward segment midpoints were
-outside the reviewed land. This screening is not a survey of side changes within a component. The staged inland-gap land
-is reported separately, and sea is the remaining coverage connected to the southwest Adriatic frame. This check does not
-alter the reviewed inputs or their provenance.
+outside the reviewed land. This screening is not a survey of side changes within a component. Inland land is now stored
+separately, and sea is the remaining coverage after land and mapped water. This check does not alter the reviewed inputs
+or their provenance.
+
+`sources/inland-land.geojson` is a separately reviewed canonical-stage input, not an adopted v5 display layer. Lead
+review decided it on 2026-12-05 for #736: the 30 polygons capture inland coverage missing country/neighbour outlines,
+including Kosovo and Natural Earth/OSM border slivers. They were seeded once from the 30 parts of `derived:inland-land`
+in the reviewed candidate surface whose SHA-256 is `fd19b4a0bc34f8857e6aa48638dbb5624b8bb27c332936d3528e1853604082d5`;
+they retain its source memberships and receive distinct stable local UUIDs. The source is 2,084,862 bytes, SHA-256
+`539049b074580ef80a0c620f20117e28d50d11821f329d1f4e7c28f6810b62b9`. This seed does not replace the legacy archive.
+
+Do not regenerate these identities on a normal stage or refresh. To reconsider the source, compare candidate inland gaps
+and the stored polygons against the reviewed inputs, review each added, removed or changed geometry and its source
+memberships with the owner, retain each unchanged object's UUID, and record the decision, count and source hash here.
+Only after that review should the new source be committed and a candidate staged; a disconnected sea blocks staging.
 
 `sources/building-entrances.geojson` is an OSM extract of 157 tagged entrance nodes on or within one metre of a
 published footprint, with 28 nearby candidates left unjoined. The refreshed `sources/buildings.geojson` carries 43,978

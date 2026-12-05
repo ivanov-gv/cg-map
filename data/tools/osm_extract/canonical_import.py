@@ -8,9 +8,10 @@ import os
 import subprocess
 import sys
 import tempfile
+import uuid
 from pathlib import Path
 
-from shapely.geometry import LineString, box, mapping, shape
+from shapely.geometry import box, mapping, shape
 from shapely.ops import unary_union
 
 from ..canonical_geometry import WATER_SURFACE_KINDS, validate_files
@@ -161,10 +162,12 @@ def build_canonical_candidates(
     resolution_pbf_sha256=None,
     resolution_pbf_replication_timestamp=None,
     reviewed_country_geometry=None,
+    inland_sources=None,
 ):
     """Group raw source records into three independently validated documents."""
     _validate_raw_sources(sources)
     context_sources = [] if context_sources is None else context_sources
+    inland_sources = [] if inland_sources is None else inland_sources
     shade_sources = [] if shade_sources is None else shade_sources
     if not isinstance(context_sources, list):
         raise ValueError('Natural Earth context sources must be a list')
@@ -202,6 +205,7 @@ def build_canonical_candidates(
         green_exclusions,
         context_sources,
         reviewed_country_geometry,
+        inland_sources,
     )
     candidates = {
         'administrative': _feature_collection(feature_groups['administrative']),
@@ -211,7 +215,7 @@ def build_canonical_candidates(
         'green-areas': _feature_collection(feature_groups['green-areas']),
     }
     precision_fallback_ids = _canonicalize_candidates(
-        candidates, sources, shade_sources, context_sources
+        candidates, sources, shade_sources, [*context_sources, *inland_sources]
     )
     if report is not None:
         report['geometryPrecisionFallbacks'] = precision_fallback_ids
@@ -221,13 +225,7 @@ def build_canonical_candidates(
             if feature['geometry']['type'] in ('Polygon', 'MultiPolygon')
         ]
         report['surfaceInlandLand'] = [
-            {
-                'entityId': feature['properties']['entityId'],
-                'reason': 'unassigned inland coverage outside the Adriatic edge',
-                'areaSquareDegrees': shape(feature['geometry']).area,
-            }
-            for feature in candidates['surface']['features']
-            if feature['properties']['entityId'] == 'derived:inland-land'
+            source['identity']['entityId'] for source in inland_sources
         ]
     validate_canonical_candidates(
         candidates, coverage_extent, validate_geometry=validate_geometry
@@ -255,10 +253,12 @@ def _acquire_canonical_feature_groups(
     green_exclusions,
     context_sources,
     reviewed_country_geometry,
+    inland_sources,
 ):
     """Acquire independent administrative, physical, and green features."""
     surface_features = _acquire_surface_features(
-        sources, coverage_extent, context_sources, reviewed_country_geometry
+        sources, coverage_extent, context_sources, reviewed_country_geometry,
+        inland_sources,
     )
     administrative_features = acquire_administrative(
         sources['country_sources'],
@@ -278,6 +278,7 @@ def _acquire_canonical_feature_groups(
 
 def _acquire_surface_features(
     sources, coverage_extent, context_sources, reviewed_country_geometry,
+    inland_sources,
 ):
     """Build the physical partition from reviewed land and water sources."""
     land_inputs = [
@@ -288,13 +289,12 @@ def _acquire_surface_features(
         if _intersects_extent(source['geometry'], coverage_extent)
     ])
     sea_memberships = _memberships_for_sources([
-        source for source in [*land_inputs, *context_sources]
+        source for source in [*land_inputs, *context_sources, *inland_sources]
         if _intersects_extent(source['geometry'], coverage_extent)
     ])
     derived_identities = {
         'land': _derived_identity('derived:land', 'land', land_memberships),
         'ocean': _derived_identity('derived:ocean', 'sea', sea_memberships),
-        'inland': _derived_identity('derived:inland-land', 'land', sea_memberships),
     }
     surface_countries = sources['country_sources']
     if reviewed_country_geometry is not None:
@@ -310,6 +310,7 @@ def _acquire_surface_features(
         derived_identities,
         country_sources=surface_countries,
         context_sources=context_sources,
+        inland_sources=inland_sources,
     )
 
 
@@ -1693,8 +1694,51 @@ def _canonical_numbers(value):
     return value
 
 
+def read_inland_land_sources(path):
+    """Read the reviewed, identity-bearing inland land polygons."""
+    collection = _read_reviewed_collection(path, 'inland-land.geojson')
+    provenance = collection.get('provenance')
+    required_fields = ('decidedBy', 'date', 'issue', 'reason', 'sourceCandidateSurfaceSha256')
+    if not isinstance(provenance, dict) or any(
+        not isinstance(provenance.get(field), str) or not provenance[field].strip()
+        for field in required_fields
+    ):
+        raise ValueError('Inland land source is missing its review provenance')
+    sources = []
+    seen = set()
+    for feature in collection['features']:
+        properties = _reviewed_properties(feature, 'inland-land.geojson')
+        identity = {
+            name: properties.get(name)
+            for name in ('entityId', 'entityVersion', 'sourceMemberships')
+        }
+        entity_id = identity['entityId']
+        if properties.get('kind') != 'land' or not isinstance(entity_id, str):
+            raise ValueError('Inland land source requires a land identity')
+        try:
+            local_uuid = uuid.UUID(entity_id.removeprefix('local:'))
+        except ValueError as error:
+            raise ValueError(f'{entity_id}: invalid inland UUID') from error
+        if (
+            not entity_id.startswith('local:')
+            or local_uuid.version != 4
+            or str(local_uuid) != entity_id.removeprefix('local:')
+            or entity_id in seen
+        ):
+            raise ValueError(f'{entity_id}: invalid or duplicate inland identity')
+        if feature_content_version(feature) != identity['entityVersion']:
+            raise ValueError(f'{entity_id}: inland content version mismatch')
+        seen.add(entity_id)
+        source = {'geometry': feature.get('geometry'), 'identity': identity, 'tags': {}}
+        _validate_source_record(source, 'inland-land')
+        sources.append(source)
+    if not sources:
+        raise ValueError('Inland land source cannot be empty')
+    return sources
+
+
 def validate_reviewed_surface_reference(surface, reviewed_land):
-    """Check the reviewed inland point and the Adriatic-connected sea."""
+    """Check the reviewed inland point and one connected sea component."""
     countries = [
         feature for feature in reviewed_land['features']
         if feature['properties'].get('kind') == 'country'
@@ -1712,8 +1756,7 @@ def validate_reviewed_surface_reference(surface, reviewed_land):
         if feature['properties'].get('kind') == 'sea'
     ]
     _validate_reviewed_land_point(point, extent_bounds, lands, seas)
-    if extent_bounds is not None:
-        _validate_adriatic_sea_components(extent_bounds, lands, seas)
+    _validate_sea_components(lands, seas)
 
 
 def _validate_reviewed_land_point(point, extent_bounds, lands, seas):
@@ -1726,20 +1769,19 @@ def _validate_reviewed_land_point(point, extent_bounds, lands, seas):
             raise ValueError('Surface misclassifies the reviewed country representative point')
 
 
-def _validate_adriatic_sea_components(extent_bounds, lands, seas):
-    """Reject sea disconnected from the southwest frame or overlapping land."""
-    west, south, east, north = extent_bounds
-    adriatic_edge = unary_union([
-        LineString([(west, south), (east, south)]),
-        LineString([(west, south), (west, north)]),
-    ])
+def _validate_sea_components(lands, seas):
+    """Require one connected sea and reject any positive-area land overlap."""
+    components = []
     for sea in seas:
-        components = list(sea.geoms) if sea.geom_type == 'MultiPolygon' else [sea]
-        for component in components:
-            if component.boundary.intersection(adriatic_edge).length == 0:
-                raise ValueError('Sea component does not reach the Adriatic edge')
-            if any(component.intersection(land).area > 0 for land in lands):
-                raise ValueError('Sea component overlaps reviewed surface land')
+        components.extend(list(sea.geoms) if sea.geom_type == 'MultiPolygon' else [sea])
+    if len(components) != 1:
+        locations = [
+            f'component {index}: {component.representative_point().wkt}'
+            for index, component in enumerate(components, start=1)
+        ]
+        raise ValueError(f'sea has {len(components)} components: {locations}')
+    if any(components[0].intersection(land).area > 0 for land in lands):
+        raise ValueError('Sea component overlaps reviewed surface land')
 
 
 def build_surface_candidates(
@@ -1799,6 +1841,8 @@ def build_surface_candidates(
 
     raw_sources = collect_pbf_sources(pbf_path)
     context_sources = read_context_sources(context_path)
+    inland_path = source_directory / 'inland-land.geojson'
+    inland_sources = read_inland_land_sources(inland_path)
     shade_sources = _read_shade_sources(shade_path)
     resolution_pbf_sha256 = None
     resolution_pbf_replication_timestamp = None
@@ -1813,6 +1857,10 @@ def build_surface_candidates(
     reviewed['reviewedSourceFiles'].append({
         'file': Path(context_path).name,
         'sha256': _sha256_file(context_path),
+    })
+    reviewed['reviewedSourceFiles'].append({
+        'file': inland_path.name,
+        'sha256': _sha256_file(inland_path),
     })
     reviewed_land = _read_reviewed_collection(
         source_directory / 'land.geojson', 'land.geojson'
@@ -1897,6 +1945,7 @@ def build_surface_candidates(
                 resolution_pbf_replication_timestamp
             ),
             reviewed_country_geometry=reviewed_countries[0]['geometry'],
+            inland_sources=inland_sources,
         )
         validate_reviewed_surface_reference(candidates['surface'], reviewed_land)
         report.update(stage_report)

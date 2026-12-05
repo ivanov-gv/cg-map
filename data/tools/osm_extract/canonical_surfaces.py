@@ -19,6 +19,7 @@ from shapely import set_precision
 from shapely.geometry import LineString
 from shapely.geometry import MultiLineString
 from shapely.geometry import MultiPolygon
+from shapely.geometry import box
 from shapely.geometry import mapping
 from shapely.geometry import shape
 from shapely.geometry.polygon import orient
@@ -126,6 +127,7 @@ def acquire_physical_surface(
     derived_identities,
     country_sources=None,
     context_sources=None,
+    inland_sources=None,
 ):
     """Return land/sea and water candidates from raw physical sources.
 
@@ -135,8 +137,8 @@ def acquire_physical_surface(
     must be valid, nonempty WGS84 GeoJSON; water-line geometry is LineString
     or MultiLineString, and land and water-area geometry is Polygon or MultiPolygon.
 
-    Reviewed country and neighbour outlines bound land and sea within the
-    coverage extent; coastline geometry is not an input.
+    Reviewed country, neighbour, and inland land polygons bound land and
+    sea within the coverage extent; coastline geometry is not an input.
     ``water_area_sources`` require ``waterway=riverbank``, ``water`` in
     lake/reservoir/pond/basin/river/canal, ``natural=water``, or
     ``landuse=reservoir``. ``water_line_sources`` require a nonblank
@@ -144,8 +146,8 @@ def acquire_physical_surface(
     unmapped tags; the classification tag is represented by ``kind`` and
     ``osmTag`` instead of being copied again.
 
-    ``derived_identities`` is keyed by ``land``, ``ocean`` and ``inland``;
-    ocean is emitted as ``sea`` and inland gaps are emitted as ``land``.
+    ``derived_identities`` is keyed by ``land`` and ``ocean``; ocean is
+    emitted as ``sea``. Reviewed inland polygons retain their own identity.
     Each nonempty derived polygon needs a value with required identity fields.
     All supplied identity fields, including ``sourceMemberships``, are passed
     through unchanged. Source memberships must be supplied by the caller;
@@ -161,16 +163,17 @@ def acquire_physical_surface(
     return _acquire_reviewed_land_surface(
         reviewed_land,
         _source_list(context_sources or [], 'context'),
+        _source_list(inland_sources or [], 'inland land'),
         _source_list(water_area_sources, 'water area'),
         _source_list(water_line_sources, 'water line'), extent, derived_identities,
     )
 
 
 def _acquire_reviewed_land_surface(
-    country_sources, context_sources, water_area_sources,
+    country_sources, context_sources, inland_sources, water_area_sources,
     water_line_sources, extent, derived_identities,
 ):
-    """Partition the frame using the reviewed country and neighbour outlines."""
+    """Partition the frame using reviewed country, neighbour, and inland land."""
     extent = set_precision(extent, SURFACE_PRECISION_DEGREES)
     country_geometries = [
         _clip_area_geometry(source['geometry'], extent, source['identity']['entityId'])
@@ -188,15 +191,25 @@ def _acquire_reviewed_land_surface(
         for geometry in water_geometries
     ]
     context_inputs = []
-    for source in sorted(context_sources, key=lambda item: item['identity']['entityId']):
+    land_sources = [
+        *((source, True) for source in sorted(
+            context_sources, key=lambda item: item['identity']['entityId']
+        )),
+        *((source, False) for source in sorted(
+            inland_sources, key=lambda item: item['identity']['entityId']
+        )),
+    ]
+    for source, snap_to_grid in land_sources:
         tags, identity = _source_metadata(source, 'context')
-        geometry = _clip_area_geometry(source['geometry'], extent, identity['entityId'])
+        source_extent = extent if snap_to_grid else box(*extent.bounds)
+        geometry = _clip_area_geometry(source['geometry'], source_extent, identity['entityId'])
         if geometry is None:
             continue
-        geometry = set_precision(geometry, SURFACE_PRECISION_DEGREES)
+        if snap_to_grid:
+            geometry = set_precision(geometry, SURFACE_PRECISION_DEGREES)
         tags.pop('kind', None)
         context_inputs.append((geometry, tags, identity))
-    land, sea, inland, context_areas, water_areas = _partition_reviewed_areas(
+    land, sea, context_areas, water_areas = _partition_reviewed_areas(
         extent, country, context_inputs, water_geometries
     )
     context_features = [
@@ -209,7 +222,6 @@ def _acquire_reviewed_land_surface(
     features = []
     for kind, identity_kind, geometry in (
         ('land', 'land', land), ('sea', 'ocean', sea),
-        ('land', 'inland', inland),
     ):
         if not geometry.is_empty and geometry.area > 0:
             features.append(_derived_feature(
@@ -255,29 +267,11 @@ def _partition_reviewed_areas(extent, country, context_inputs, water_geometries)
                 sea_cells.append(cell)
             else:
                 context_cells[context_index].append(cell)
-    sea, inland = _separate_adriatic_and_inland(unary_union(sea_cells), extent)
     return (
-        unary_union(land_cells), sea, inland,
+        unary_union(land_cells), unary_union(sea_cells),
         [unary_union(group) for group in context_cells],
         [unary_union(group) for group in water_cells],
     )
-
-
-def _separate_adriatic_and_inland(unassigned, extent):
-    """Only components reaching the southwest frame are Adriatic sea."""
-    west, south, east, north = extent.bounds
-    adriatic_edge = unary_union([
-        LineString([(west, south), (east, south)]),
-        LineString([(west, south), (west, north)]),
-    ])
-    sea = []
-    inland = []
-    for polygon in _polygon_components(unassigned):
-        if polygon.boundary.intersection(adriatic_edge).length > 0:
-            sea.append(polygon)
-        else:
-            inland.append(polygon)
-    return unary_union(sea), unary_union(inland)
 
 
 def _collect_water_area_features(sources, extent):

@@ -1628,6 +1628,9 @@ class CanonicalStageTest(unittest.TestCase):
         (source_directory / 'context-countries.geojson').write_text(
             '[]\n', encoding='utf-8'
         )
+        (source_directory / 'inland-land.geojson').write_bytes(
+            (committed_sources_directory / 'inland-land.geojson').read_bytes()
+        )
         country_geometry = {
             'type': 'Polygon',
             'coordinates': [[[0, 0], [1, 0], [1, 1], [0, 0]]],
@@ -1699,6 +1702,13 @@ class CanonicalStageTest(unittest.TestCase):
         empty_documents['surface']['features'] = [{
             'type': 'Feature', 'geometry': country_geometry,
             'properties': {'kind': 'land'},
+        }, {
+            'type': 'Feature',
+            'geometry': {
+                'type': 'Polygon',
+                'coordinates': [[[2, 0], [3, 0], [3, 1], [2, 0]]],
+            },
+            'properties': {'kind': 'sea'},
         }]
         with (
             mock.patch.object(
