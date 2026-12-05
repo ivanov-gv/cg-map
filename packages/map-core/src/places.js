@@ -3,21 +3,17 @@ import {createCanonicalEntityResolver} from './canonical-entities.js';
 import {markerKeys, buildPlaceMarkers, placeBands, placeLayers} from './place-visibility.js';
 import {placeColors} from './palette.js';
 
-const roleFields = ['amenity', 'shop', 'tourism', 'historic', 'craft', 'office', 'healthcare', 'man_made', 'leisure'];
-
-// Returns the first part number that has a POI role, or undefined if none.
-function firstPartWithRole(entity) {
+// Returns the lowest numeric part key, or undefined if entity has no parts.
+function lowestPartKey(entity) {
   if (!entity.parts) return undefined;
-  for (const [partKey, part] of Object.entries(entity.parts)) {
+  let lowest;
+  for (const partKey of Object.keys(entity.parts)) {
     const partNum = Number(partKey);
-    if (Number.isInteger(partNum) && partNum >= 0) {
-      const partFacts = part.facts ?? {};
-      if (roleFields.some(field => typeof partFacts[field] === 'string' && partFacts[field].trim())) {
-        return partNum;
-      }
+    if (Number.isInteger(partNum) && partNum >= 0 && (lowest === undefined || partNum < lowest)) {
+      lowest = partNum;
     }
   }
-  return undefined;
+  return lowest;
 }
 
 // Installs POI markers from catalog entities' iconPoint. One instance per map;
@@ -27,13 +23,14 @@ export function installPlaces(map, input, config) {
   const directory = [];
   for (const entity of input.entities) {
     if (!entity.iconPoint) continue;
-    // Check if entity has a role at root level, or in any part
+    // Resolve root first. If no roles and entity has parts, the catalog guarantees
+    // an unshared role is present in every part, so use the lowest part key.
     const rootResolved = resolver.resolve(entity.entityId);
     let resolved = rootResolved;
     if (!resolved.roles.length) {
-      const partWithRole = firstPartWithRole(entity);
-      if (partWithRole !== undefined) {
-        resolved = resolver.resolve(entity.entityId, partWithRole);
+      const partKey = lowestPartKey(entity);
+      if (partKey !== undefined) {
+        resolved = resolver.resolve(entity.entityId, partKey);
       }
     }
     if (!resolved.roles.length) continue;
