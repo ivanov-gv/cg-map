@@ -459,7 +459,7 @@ const EXCLUDED_LAYER_IDS = new Set([
   'surface-land',
   'shades'
 ]);
-const selectableSourceLayers = new Set(['buildings', 'roads', 'surface', 'green_areas']);
+const selectableSourceLayers = new Set(['buildings', 'roads', 'surface', 'green_areas', 'bridges']);
 
 function isSelectableBasemapLayer(layer) {
   const sourceLayer = layer['source-layer'];
@@ -469,7 +469,7 @@ function isSelectableBasemapLayer(layer) {
   return true;
 }
 
-// Returns installed POI layers followed by selectable basemap layers for buildings, roads, water and green areas.
+// Returns installed POI layers followed by selectable basemap layers for buildings, roads, water, green areas and bridges.
 export function selectableLayerIds(placeLayerIds) {
   const style = mapStyle('pmtiles://archive', 'https://local.test/');
   return [...placeLayerIds, ...style.layers.filter(isSelectableBasemapLayer).map(layer => layer.id)];

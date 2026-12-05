@@ -168,7 +168,7 @@ export function placeBands(directory, config) {
 const placeLabel = properties => properties['name:en'] ?? properties.name ?? '';
 
 // Keep display labels separate from stable marker identity and membership.
-function markerProperties(activeMembers, markerKey, band, isFirstBand) {
+function markerProperties(activeMembers, markerKey, band, isFirstBand, newlyActiveMembers = activeMembers) {
   const leadProperties = activeMembers[0].properties;
   const isShared = activeMembers.length > 1;
   const category = placeCategory(leadProperties);
@@ -184,6 +184,7 @@ function markerProperties(activeMembers, markerKey, band, isFirstBand) {
     activeParts: JSON.stringify(Object.fromEntries(activeMembers
       .filter(member => member.properties.entityPart !== undefined)
       .map(member => [entityIdOf(member), member.properties.entityPart]))),
+    newlyActiveIds: newlyActiveMembers.map(entityIdOf),
     activeIds: activeMembers.map(entityIdOf)
   };
 }
@@ -198,6 +199,7 @@ export function buildPlaceMarkers(features, markerKeysByEntityId) {
     const markerKey = markerKeysByEntityId.get(entityIdOf(sortedMembers[0]));
     levels.forEach((start, index) => {
       const activeMembers = sortedMembers.filter(feature => feature.properties.visibilityLevel <= start);
+      const newlyActiveMembers = sortedMembers.filter(feature => feature.properties.visibilityLevel === start);
       markers.push({
         type: 'Feature',
         geometry: {
@@ -205,7 +207,7 @@ export function buildPlaceMarkers(features, markerKeysByEntityId) {
           coordinates: [...sortedMembers[0].geometry.coordinates]
         },
         properties: {
-          ...markerProperties(activeMembers, markerKey, bandId(start, levels[index + 1]), index === 0),
+          ...markerProperties(activeMembers, markerKey, bandId(start, levels[index + 1]), index === 0, newlyActiveMembers),
           start
         }
       });
