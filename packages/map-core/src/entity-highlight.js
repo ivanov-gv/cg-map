@@ -22,21 +22,34 @@ function entityFilter(entityId) {
   return ['any', ['==', ['get', 'entityId'], entityId], ['==', ['get', 'riverEntityId'], entityId]];
 }
 
+// Place markers carry their represented owners as an array in activeIds.
+function activeIdsFilter(entityId) {
+  return ['in', entityId, ['get', 'activeIds']];
+}
+
 // Match-nothing filter used on install and after clear
 const NONE_FILTER = ['==', ['get', 'entityId'], ''];
 
-// Highlight layer definitions: id, source, source-layer, type, geometry filter
+// Highlight layer definitions: id, source, source-layer, type, geometry and selection filters
 const HIGHLIGHT_LAYERS = [
-  {id: 'entity-highlight-surface-fill', source: basemapSource, sourceLayer: 'surface', type: 'fill', geometry: polygon},
-  {id: 'entity-highlight-surface-outline', source: basemapSource, sourceLayer: 'surface', type: 'line', geometry: polygon},
-  {id: 'entity-highlight-surface-line', source: basemapSource, sourceLayer: 'surface', type: 'line', geometry: line},
-  {id: 'entity-highlight-green-areas-fill', source: basemapSource, sourceLayer: 'green_areas', type: 'fill', geometry: polygon},
-  {id: 'entity-highlight-green-areas-outline', source: basemapSource, sourceLayer: 'green_areas', type: 'line', geometry: polygon},
+  {id: 'entity-highlight-surface-fill', source: basemapSource, sourceLayer: 'surface',
+    type: 'fill', geometry: polygon, select: entityFilter},
+  {id: 'entity-highlight-surface-outline', source: basemapSource, sourceLayer: 'surface',
+    type: 'line', geometry: polygon, select: entityFilter},
+  {id: 'entity-highlight-surface-line', source: basemapSource, sourceLayer: 'surface',
+    type: 'line', geometry: line, select: entityFilter},
+  {id: 'entity-highlight-green-areas-fill', source: basemapSource, sourceLayer: 'green_areas',
+    type: 'fill', geometry: polygon, select: entityFilter},
+  {id: 'entity-highlight-green-areas-outline', source: basemapSource, sourceLayer: 'green_areas',
+    type: 'line', geometry: polygon, select: entityFilter},
   // Buildings tile layer: kind=building polygons
-  {id: 'entity-highlight-buildings-fill', source: basemapSource, sourceLayer: 'buildings', type: 'fill', geometry: polygon},
-  {id: 'entity-highlight-buildings-outline', source: basemapSource, sourceLayer: 'buildings', type: 'line', geometry: polygon},
+  {id: 'entity-highlight-buildings-fill', source: basemapSource, sourceLayer: 'buildings',
+    type: 'fill', geometry: polygon, select: entityFilter},
+  {id: 'entity-highlight-buildings-outline', source: basemapSource, sourceLayer: 'buildings',
+    type: 'line', geometry: polygon, select: entityFilter},
   // POI markers from the places GeoJSON source: point geometry
-  {id: 'entity-highlight-places-marker', source: placesSource, sourceLayer: undefined, type: 'circle', geometry: point}
+  {id: 'entity-highlight-places-marker', source: placesSource, sourceLayer: undefined,
+    type: 'circle', geometry: point, select: activeIdsFilter}
 ];
 
 // Returns the paint properties for the Highlighted state from overlay.js
@@ -94,9 +107,9 @@ export function installEntityHighlight(map) {
     map.addLayer(layer, beforeLayerId);
   }
 
-  function applyFilter(filter) {
+  function applyFilter(filterForLayer) {
     for (const def of HIGHLIGHT_LAYERS) {
-      map.setFilter(def.id, ['all', def.geometry, filter]);
+      map.setFilter(def.id, ['all', def.geometry, filterForLayer(def)]);
     }
   }
 
@@ -104,13 +117,13 @@ export function installEntityHighlight(map) {
 
   function show(entityId) {
     if (currentEntityId === entityId) return;
-    applyFilter(entityFilter(entityId));
+    applyFilter(def => def.select(entityId));
     currentEntityId = entityId;
   }
 
   function clear() {
     if (currentEntityId === null) return;
-    applyFilter(NONE_FILTER);
+    applyFilter(() => NONE_FILTER);
     currentEntityId = null;
   }
 

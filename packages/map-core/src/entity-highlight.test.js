@@ -1,14 +1,20 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {validateStyleMin} from '@maplibre/maplibre-gl-style-spec';
+import {featureFilter, validateStyleMin} from '@maplibre/maplibre-gl-style-spec';
 import {mapStyle} from './map-style.js';
 import {stateColors, statePaints} from './overlay.js';
 import {installEntityHighlight} from './entity-highlight.js';
 import {drawingGroupKey} from './drawing-order.js';
+import {installPlaces} from './places.js';
+import {parseVisibilityConfig} from './place-visibility.js';
 
 const polygon = ['==', ['geometry-type'], 'Polygon'];
 const line = ['==', ['geometry-type'], 'LineString'];
 const point = ['==', ['geometry-type'], 'Point'];
+const placesConfig = parseVisibilityConfig({
+  version: 1, levels: [{level: 1, minZoom: 12}, {level: 2, minZoom: 14}, {level: 3, minZoom: 16}],
+  legacyFallbackLevel: 3
+}, {fallbackLevel: 3, kinds: {hotel: 2}, categories: {food: 3}});
 
 // Mock MapLibre map for testing
 function createMockMap() {
@@ -33,6 +39,10 @@ function createMockMap() {
     },
     getSource(id) {
       return this.sources.get(id);
+    },
+    addImage() {},
+    addSource(id, source) {
+      this.sources.set(id, source);
     },
     addLayer(layer, beforeId) {
       const index = beforeId ? this.layers.findIndex(l => l.id === beforeId) : this.layers.length;
@@ -60,6 +70,17 @@ function createMockMap() {
       return filters.get(layerId);
     }
   };
+}
+
+function withCanvas(callback) {
+  const previous = globalThis.document;
+  const context = new Proxy({}, {get: () => () => ({})});
+  globalThis.document = {createElement: () => ({getContext: () => context, toDataURL: () => ''})};
+  try {
+    callback();
+  } finally {
+    globalThis.document = previous;
+  }
 }
 
 test('installEntityHighlight adds fixed layers once with match-nothing filter', () => {
@@ -101,7 +122,7 @@ test('installEntityHighlight show(entityId) calls setFilter with correct entity/
   // Check that setFilter was called with the correct filter on all layers
   const expectedPolyFilter = ['all', polygon, ['any', ['==', ['get', 'entityId'], 'river/danube'], ['==', ['get', 'riverEntityId'], 'river/danube']]];
   const expectedLineFilter = ['all', line, ['any', ['==', ['get', 'entityId'], 'river/danube'], ['==', ['get', 'riverEntityId'], 'river/danube']]];
-  const expectedPointFilter = ['all', point, ['any', ['==', ['get', 'entityId'], 'river/danube'], ['==', ['get', 'riverEntityId'], 'river/danube']]];
+  const expectedPointFilter = ['all', point, ['in', 'river/danube', ['get', 'activeIds']]];
 
   // Original surface and green_areas layers
   assert.deepEqual(map.getFilter('entity-highlight-surface-fill'), expectedPolyFilter, 'surface fill filter');
@@ -114,8 +135,35 @@ test('installEntityHighlight show(entityId) calls setFilter with correct entity/
   assert.deepEqual(map.getFilter('entity-highlight-buildings-fill'), expectedPolyFilter, 'buildings fill filter');
   assert.deepEqual(map.getFilter('entity-highlight-buildings-outline'), expectedPolyFilter, 'buildings outline filter');
 
-  // New POI marker layer (uses entityId filter on point geometry)
+  // POI marker layer selects a represented owner from activeIds
   assert.deepEqual(map.getFilter('entity-highlight-places-marker'), expectedPointFilter, 'places marker filter');
+});
+
+test('installEntityHighlight matches a selected entity in a real place marker activeIds', () => {
+  const map = createMockMap();
+  const input = {
+    entities: [{
+      entityId: 'node/hotel',
+      owner: 'places.geojson',
+      kind: 'place',
+      iconPoint: [19.26, 42.44],
+      facts: {tourism: 'hotel'},
+      links: {}
+    }],
+    layers: {label_points: []}
+  };
+  withCanvas(() => {
+    installPlaces(map, input, placesConfig);
+    const marker = map.getSource('places').data.features[0];
+    const highlight = installEntityHighlight(map);
+    highlight.show('node/hotel');
+    const filter = featureFilter(map.getFilter('entity-highlight-places-marker'));
+    // The expression evaluator consumes tile-like feature type 1 and the real marker properties.
+    assert.equal(filter.filter({}, {type: 1, properties: marker.properties}), true);
+    highlight.show('node/unrelated');
+    const unrelatedFilter = featureFilter(map.getFilter('entity-highlight-places-marker'));
+    assert.equal(unrelatedFilter.filter({}, {type: 1, properties: marker.properties}), false);
+  });
 });
 
 test('installEntityHighlight clear() restores match-nothing filter', () => {
