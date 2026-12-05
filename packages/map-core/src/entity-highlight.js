@@ -21,9 +21,19 @@ function entityFilter(entityId) {
   return ['any', ['==', ['get', 'entityId'], entityId], ['==', ['get', 'riverEntityId'], entityId]];
 }
 
-// A selected street owns road parts through streetEntityId, while an unlinked road owns itself.
-function streetFilter(entityId) {
-  return ['any', ['==', ['get', 'streetEntityId'], entityId], ['==', ['get', 'entityId'], entityId]];
+// A selected street owns road parts through streetEntityId; bridge parts link through bridgeEntityId.
+function roadFilter(entityId) {
+  return ['any',
+    ['==', ['get', 'streetEntityId'], entityId],
+    ['==', ['get', 'entityId'], entityId],
+    ['==', ['get', 'bridgeEntityId'], entityId]];
+}
+
+// Railway parts own themselves or link to the bridge deck that carries them.
+function railwayFilter(entityId) {
+  return ['any',
+    ['==', ['get', 'entityId'], entityId],
+    ['==', ['get', 'bridgeEntityId'], entityId]];
 }
 
 // Each place owner first appears in one marker band, avoiding duplicate rings on later bands.
@@ -125,7 +135,10 @@ const HIGHLIGHT_LAYERS = [
     type: 'line', geometry: line, select: entityFilter,
     paint: riverLineHighlightPaint, drawingGroup: 'water'},
   {id: 'entity-highlight-roads', source: basemapSource, sourceLayer: 'roads',
-    type: 'line', geometry: line, select: streetFilter,
+    type: 'line', geometry: line, select: roadFilter,
+    paint: () => highlightedPaint().line, drawingGroup: 'entity-highlight'},
+  {id: 'entity-highlight-railways', source: basemapSource, sourceLayer: 'railways',
+    type: 'line', geometry: line, select: railwayFilter,
     paint: () => highlightedPaint().line, drawingGroup: 'entity-highlight'}
 ];
 

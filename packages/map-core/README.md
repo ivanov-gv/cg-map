@@ -146,6 +146,8 @@ Layers are added once with a match-nothing filter; `show` and `clear` update the
   highlight outline width on both sides.
 - **Buildings** (from `buildings` vector tile source layer, `kind=building` polygons): fill + outline.
 - **Bridge decks** (from `bridges` vector tile source layer, `kind=bridge` polygons): fill + outline.
+- **Bridges' linked roads and railways** (from `roads` and `railways` vector tile source layers): line across every part
+  carrying the deck's `bridgeEntityId`.
 - **Streets** (from `roads` vector tile source layer): line across every road part carrying its `streetEntityId`.
 - **POI markers** (from the `places` GeoJSON source installed by `installPlaces`): one ring above the matching icon,
   visible at every zoom, including below the icon's visibility threshold. Each marker band records the owners that first

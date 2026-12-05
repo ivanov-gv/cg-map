@@ -106,6 +106,7 @@ test('installEntityHighlight adds fixed layers once with match-nothing filter', 
     'entity-highlight-bridges-outline',
     'entity-highlight-river-line',
     'entity-highlight-roads',
+    'entity-highlight-railways',
     'entity-highlight-selected-marker'
   ];
   for (const id of layerIds) {
@@ -132,7 +133,8 @@ test('installEntityHighlight show(entityId) calls setFilter with correct entity/
 
   // Check that setFilter was called with the correct filter on all layers
   const expectedPolyFilter = ['all', polygon, ['any', ['==', ['get', 'entityId'], 'river/danube'], ['==', ['get', 'riverEntityId'], 'river/danube']]];
-  const expectedStreetFilter = ['all', line, ['any', ['==', ['get', 'streetEntityId'], 'river/danube'], ['==', ['get', 'entityId'], 'river/danube']]];
+  const expectedRoadFilter = ['all', line, ['any', ['==', ['get', 'streetEntityId'], 'river/danube'], ['==', ['get', 'entityId'], 'river/danube'], ['==', ['get', 'bridgeEntityId'], 'river/danube']]];
+  const expectedRailwayFilter = ['all', line, ['any', ['==', ['get', 'entityId'], 'river/danube'], ['==', ['get', 'bridgeEntityId'], 'river/danube']]];
   const expectedMarkerFilter = ['all', point, ['in', 'river/danube', ['get', 'newlyActiveIds']]];
 
   // Original surface and green_areas layers
@@ -147,7 +149,8 @@ test('installEntityHighlight show(entityId) calls setFilter with correct entity/
   assert.deepEqual(map.getFilter('entity-highlight-bridges-fill'), expectedPolyFilter, 'bridge fill filter');
   assert.deepEqual(map.getFilter('entity-highlight-bridges-outline'), expectedPolyFilter, 'bridge outline filter');
 
-  assert.deepEqual(map.getFilter('entity-highlight-roads'), expectedStreetFilter, 'roads line filter');
+  assert.deepEqual(map.getFilter('entity-highlight-roads'), expectedRoadFilter, 'roads line filter');
+  assert.deepEqual(map.getFilter('entity-highlight-railways'), expectedRailwayFilter, 'railways line filter');
   assert.deepEqual(map.getFilter('entity-highlight-selected-marker'), expectedMarkerFilter, 'places marker filter');
 });
 
@@ -233,6 +236,36 @@ test('installEntityHighlight street filter matches linked parts and standalone r
   assert.equal(filter.filter({}, {type: 2, properties: {streetEntityId: 'way/other-street'}}), false);
 });
 
+test('installEntityHighlight matches road and railway parts linked to a selected bridge', () => {
+  const map = createMockMap();
+  const highlight = installEntityHighlight(map);
+  highlight.show('relation/3085030');
+
+  const roadFilter = featureFilter(map.getFilter('entity-highlight-roads'));
+  assert.equal(
+    roadFilter.filter({}, {type: 2, properties: {bridgeEntityId: 'relation/3085030'}}),
+    true,
+    'matches a road part linked to the selected bridge'
+  );
+  assert.equal(
+    roadFilter.filter({}, {type: 2, properties: {bridgeEntityId: 'relation/other'}}),
+    false,
+    'excludes a road part linked to another bridge'
+  );
+
+  const railwayFilter = featureFilter(map.getFilter('entity-highlight-railways'));
+  assert.equal(
+    railwayFilter.filter({}, {type: 2, properties: {bridgeEntityId: 'relation/3085030'}}),
+    true,
+    'matches a railway part linked to the selected bridge'
+  );
+  assert.equal(
+    railwayFilter.filter({}, {type: 2, properties: {bridgeEntityId: 'relation/other'}}),
+    false,
+    'excludes a railway part linked to another bridge'
+  );
+});
+
 test('installEntityHighlight fills and outlines a selected canonical bridge deck', () => {
   const map = createMockMap();
   const highlight = installEntityHighlight(map);
@@ -271,6 +304,7 @@ test('installEntityHighlight clear() restores match-nothing filter', () => {
     'entity-highlight-bridges-outline',
     'entity-highlight-river-line',
     'entity-highlight-roads',
+    'entity-highlight-railways',
     'entity-highlight-selected-marker'
   ];
   for (const id of layerIds) {
@@ -455,6 +489,7 @@ test('installEntityHighlight keeps basemap highlights below labels and marker ri
     'entity-highlight-bridges-outline',
     'entity-highlight-river-line',
     'entity-highlight-roads',
+    'entity-highlight-railways',
     'entity-highlight-selected-marker'
   ];
 
