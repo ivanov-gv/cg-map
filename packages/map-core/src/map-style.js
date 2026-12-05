@@ -209,33 +209,21 @@ function buildingLayers() {
 
 // Building entrances from the canonical buildings layer (kind=entrance, Point geometry).
 // Reuses the marker look from apps/web: dark circle with light halo and label
-// (number, 'Ulaz <ref>', 'Lamela <lamela>') at zoom 18.
+// (addr:housenumber, with future 'Ulaz <ref>' support) at zoom 18.
 function entranceLayers() {
-  // Label text: combine number, 'Ulaz <ref>', 'Lamela <lamela>' with comma separation.
-  // Show nothing if all are missing (no 'Entrance' placeholder).
+  // Label text: addr:housenumber when present; if ref becomes available in the
+  // canonical tiles, append ', Ulaz <ref>'. Empty string when neither is present.
   const entranceLabelField = [
     'case',
-    // number + ref + lamela
-    ['all', ['has', 'number'], ['has', 'ref'], ['has', 'lamela']],
-    ['concat', ['get', 'number'], ', Ulaz ', ['get', 'ref'], ', Lamela ', ['get', 'lamela']],
-    // number + ref
-    ['all', ['has', 'number'], ['has', 'ref']],
-    ['concat', ['get', 'number'], ', Ulaz ', ['get', 'ref']],
-    // number + lamela
-    ['all', ['has', 'number'], ['has', 'lamela']],
-    ['concat', ['get', 'number'], ', Lamela ', ['get', 'lamela']],
-    // number only
-    ['has', 'number'],
-    ['get', 'number'],
-    // ref + lamela
-    ['all', ['has', 'ref'], ['has', 'lamela']],
-    ['concat', 'Ulaz ', ['get', 'ref'], ', Lamela ', ['get', 'lamela']],
-    // ref only
+    // addr:housenumber + ref
+    ['all', ['has', 'addr:housenumber'], ['has', 'ref']],
+    ['concat', ['get', 'addr:housenumber'], ', Ulaz ', ['get', 'ref']],
+    // addr:housenumber only
+    ['has', 'addr:housenumber'],
+    ['get', 'addr:housenumber'],
+    // ref only (future-proof)
     ['has', 'ref'],
     ['concat', 'Ulaz ', ['get', 'ref']],
-    // lamela only
-    ['has', 'lamela'],
-    ['concat', 'Lamela ', ['get', 'lamela']],
     // none present - empty string means no label rendered
     ''
   ];

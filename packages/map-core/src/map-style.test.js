@@ -52,7 +52,7 @@ test('building-entrances layer selects kind=entrance points at zoom 18 in labels
   assert.equal(matches({zoom: 18}, {type: 1, properties: {kind: 'station'}}), false);
 });
 
-// Building entrance label layer shows number, ref, lamela from canonical entrance properties.
+// Building entrance label layer shows addr:housenumber and optional ref from canonical entrance properties.
 test('building-entrance-numbers layer shows entrance labels at zoom 18 in labels group', () => {
   const style = mapStyle('pmtiles://archive', 'https://local.test/');
   const labelLayer = style.layers.find(layer => layer.id === 'building-entrance-numbers');
@@ -78,10 +78,25 @@ test('building-entrance-numbers layer shows entrance labels at zoom 18 in labels
   assert.equal(labelLayer.paint['text-halo-color'], basemapColors.houseNumberHalo);
   assert.equal(labelLayer.paint['text-halo-width'], 1.5);
 
-  // Verify text-field expression builds label from number, ref, lamela
+  // Verify text-field expression uses canonical fields: addr:housenumber and optional ref
   const textField = labelLayer.layout['text-field'];
   assert.ok(Array.isArray(textField), 'text-field should be an expression');
   assert.equal(textField[0], 'case', 'text-field should be a case expression');
+
+  // Extract the property names checked in the case branches
+  const checkedProps = new Set();
+  for (let i = 1; i < textField.length; i += 2) {
+    const condition = textField[i];
+    if (Array.isArray(condition) && condition[0] === 'has') {
+      checkedProps.add(condition[1]);
+    } else if (Array.isArray(condition) && condition[0] === 'all') {
+      for (const sub of condition.slice(1)) {
+        if (Array.isArray(sub) && sub[0] === 'has') checkedProps.add(sub[1]);
+      }
+    }
+  }
+  assert.ok(checkedProps.has('addr:housenumber'), 'should check addr:housenumber');
+  assert.ok(checkedProps.has('ref'), 'should check ref for future-proofing');
 });
 
 const walkingLayerIds = ['paths', 'footways', 'park-routes', 'cycleways', 'steps'];
