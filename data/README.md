@@ -158,14 +158,14 @@ different endpoint links by part:
 ```
 
 `transitRoutes` keeps `version` and these normalized fields only: lines (`entityId`, optional `entityPart`, `number`,
-`name`, `network`, `colour`), directions (`entityId`, `lineEntityId`, `headsign`), variants (`entityId`,
-`directionEntityId`, `stops`), and timing profiles (`entityId`, `variantEntityId`, `offsets`). Required direction
-headsigns are copied exactly, including empty strings; unrelated optional empty strings remain omitted. It omits
-lineage, timing provenance and retired endpoint municipality caches. POI roles remain as source fields on their owner:
-no `poiKind`, `natural=peak` summit alias, category, area-derived icon point, default visibility level, or reverse
-stop-to-route list is added. Both compilers expect the caller to validate the canonical source schemas before passing
-the complete document map. The catalog retains an authored `visibilityOverride` on relevant POI owners; it does not
-calculate a default from category or visibility rules.
+`name`, `network`, `colour`), directions (`entityId`, optional `entityPart`, `lineEntityId`, `headsign`), variants
+(`entityId`, optional `entityPart`, `directionEntityId`, `stops`), and timing profiles (`entityId`, optional
+`entityPart`, `variantEntityId`, `offsets`). Required direction headsigns are copied exactly, including empty strings;
+unrelated optional empty strings remain omitted. It omits lineage, timing provenance and retired endpoint municipality
+caches. POI roles remain as source fields on their owner: no `poiKind`, `natural=peak` summit alias, category,
+area-derived icon point, default visibility level, or reverse stop-to-route list is added. Both compilers expect the
+caller to validate the canonical source schemas before passing the complete document map. The catalog retains an
+authored `visibilityOverride` on relevant POI owners; it does not calculate a default from category or visibility rules.
 
 `writeCanonicalBundle` writes the exact 13-file v6 set plus a manifest containing source-byte SHA-256, byte size, and
 the shared `featureCount` (GeoJSON feature count, or the sum of normalized top-level transit record collections). It

@@ -724,8 +724,8 @@
               "parts": {
                 "additionalProperties": {
                   "properties": {
-                      "facts": {
-                        "propertyNames": {"$ref": "#/$defs/factNames/places"},
+                    "facts": {
+                      "propertyNames": {"$ref": "#/$defs/factNames/places"},
                       "properties": {
                         "name": {"minLength": 1, "maxLength": 120, "pattern": "\\S"},
                         "name:en": {"maxLength": 120},
