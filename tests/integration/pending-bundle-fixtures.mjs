@@ -83,7 +83,6 @@ export function emptyCanonicalCollection() {
 }
 
 // 11 base canonical filenames (the core geography set without transit/surface).
-// reviewed-data-updates tests use this set; they add surface, transit-routes, transport-stops separately.
 export const baseCanonicalFilenames = [
   'administrative.geojson',
   'bridges.geojson',
@@ -98,13 +97,111 @@ export const baseCanonicalFilenames = [
 ];
 
 // Full v6 canonical set = base + surface + transit-routes + transport-stops (13 files).
-// street-identity tests use this set directly.
 export const canonicalFilenamesV6 = [
   ...baseCanonicalFilenames,
   'surface.geojson',
   'transit-routes.json',
   'transport-stops.geojson'
 ];
+
+/** Builds a valid full canonical bundle; callers replace only the documents their scenario exercises. */
+export function buildPendingSources({stopCollection, transitDocument} = {}) {
+  const sources = Object.fromEntries(
+    canonicalFilenamesV6.map(filename => [filename, emptyCanonicalCollection()])
+  );
+  sources['surface.geojson'] = {
+    ...emptyCanonicalCollection(),
+    coverageExtent: [19.26, 42.44, 19.27, 42.45],
+    features: [{
+      type: 'Feature',
+      geometry: {
+        type: 'Polygon',
+        coordinates: [[
+          [19.26, 42.44],
+          [19.27, 42.44],
+          [19.27, 42.45],
+          [19.26, 42.45],
+          [19.26, 42.44]
+        ]]
+      },
+      properties: {
+        entityId: 'local:66666666-6666-4666-8666-666666666666',
+        entityVersion: `sha256:${sha256('surface-fixture')}`,
+        sourceMemberships: [],
+        kind: 'land'
+      }
+    }]
+  };
+  const defaultStopId = 'epodgorica:test-stop';
+  sources['transport-stops.geojson'] = stopCollection ?? {
+    type: 'FeatureCollection',
+    entitySchemaVersion: 2,
+    features: [{
+      type: 'Feature',
+      geometry: {type: 'Point', coordinates: [19.26, 42.44]},
+      properties: {
+        entityId: defaultStopId,
+        entityVersion: `sha256:${sha256('test-stop')}`,
+        sourceMemberships: [{sourceEntityId: defaultStopId, sourceEntityVersion: `sha256:${sha256('test-stop')}`}],
+        name: 'Test Stop',
+        'name:en': 'Test Stop'
+      }
+    }]
+  };
+  sources['transit-routes.json'] = transitDocument ?? buildTransitDocument([defaultStopId]);
+  return sources;
+}
+
+/** Builds a valid transit document for one or two stop identities, with scenario-specific overrides. */
+export function buildTransitDocument(stopEntityIds, overrides = {}) {
+  const lineId = overrides.lineEntityId ?? 'local:11111111-1111-4111-8111-111111111111';
+  const directionId = overrides.directionEntityId ?? 'relation/100';
+  const variantId = overrides.variantEntityId ?? 'local:22222222-2222-4222-8222-222222222222';
+  const timingId = overrides.timingEntityId ?? 'local:33333333-3333-4333-8333-333333333333';
+  const stops = stopEntityIds.length === 1
+    ? [stopEntityIds[0], stopEntityIds[0]]
+    : [stopEntityIds[0], stopEntityIds[1], stopEntityIds[0]];
+  return {
+    version: 2,
+    retrievedAt: '2026-12-03T00:00:00Z',
+    source: 'ePodgorica',
+    lines: [{
+      entityId: lineId,
+      entityVersion: `sha256:${'b'.repeat(64)}`,
+      sourceMemberships: overrides.lineSourceMemberships ?? [],
+      number: '6',
+      name: 'Line 6',
+      network: 'bus',
+      colour: '#123456',
+      ...overrides.line
+    }],
+    directions: [{
+      entityId: directionId,
+      entityVersion: 12,
+      sourceMemberships: overrides.directionSourceMemberships ?? [{sourceEntityId: directionId, sourceEntityVersion: 12}],
+      lineEntityId: lineId,
+      headsign: 'Centre',
+      ...overrides.direction
+    }],
+    variants: [{
+      entityId: variantId,
+      entityVersion: `sha256:${'c'.repeat(64)}`,
+      sourceMemberships: [],
+      directionEntityId: directionId,
+      stops,
+      ...overrides.variant
+    }],
+    timingProfiles: [{
+      entityId: timingId,
+      entityVersion: `sha256:${'d'.repeat(64)}`,
+      sourceMemberships: [],
+      variantEntityId: variantId,
+      offsets: stops.map((_, index) => index * 120),
+      provenance: {source: 'ePodgorica', sampleTrip: 'sample-6-AB'},
+      ...overrides.timingProfile
+    }]
+  };
+}
 
 export {validatePendingBundle, applyPendingChangeset, replayPendingCorrections};
 export {contractsDirectory, readContractJSON};
