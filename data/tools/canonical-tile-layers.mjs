@@ -45,7 +45,7 @@ export const CANONICAL_TILE_PROPERTY_FIELDS = Object.freeze({
     ...CANONICAL_POI_ROLE_FIELDS, 'visibilityOverride', 'entrance', 'ref', 'entityPart'
   ],
   roads: [
-    'entityId', 'kind', 'pathClass', 'bridge', 'tunnel', 'layer', 'oneway', 'lit', 'level', 'crossing',
+    'entityId', 'kind', 'pathClass', 'bridge', 'bridgeEntityId', 'tunnel', 'layer', 'oneway', 'lit', 'level', 'crossing',
     'traffic_signals', 'junctionKind', 'entrance', 'streetEntityId', 'name', 'name:en', 'entityPart'
   ],
   relief: [
@@ -54,7 +54,7 @@ export const CANONICAL_TILE_PROPERTY_FIELDS = Object.freeze({
   ],
   canyon_rims: ['entityId', 'kind', 'name', 'name:en', 'bank', 'height', 'width', 'entityPart'],
   bridges: ['entityId', 'kind', 'name', 'name:en', 'entityPart'],
-  railways: ['entityId', 'kind', 'name', 'bridge', 'tunnel', 'layer', 'ref', 'gauge', 'entityPart'],
+  railways: ['entityId', 'kind', 'name', 'bridge', 'bridgeEntityId', 'tunnel', 'layer', 'ref', 'gauge', 'entityPart'],
   places: [
     'entityId', 'kind', 'name', 'name:en', 'name:sr-Latn',
     'addr:housenumber', 'addr:city', 'addr:postcode', 'addr:flats', 'addr:floor',

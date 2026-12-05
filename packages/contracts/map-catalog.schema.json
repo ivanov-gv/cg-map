@@ -277,6 +277,7 @@
         "settlementEntityId": {"$ref": "#/$defs/entityId"},
         "greenAreaEntityId": {"$ref": "#/$defs/entityId"},
         "riverEntityId": {"$ref": "#/$defs/entityId"},
+        "bridgeEntityId": {"$ref": "#/$defs/entityId"},
         "startNode": {"$ref": "#/$defs/entityId"},
         "endNode": {"$ref": "#/$defs/entityId"},
         "viaNodes": {
@@ -514,7 +515,7 @@
             "properties": {
               "facts": {"propertyNames": {"$ref": "#/$defs/factNames/roads"}},
               "links": {
-                "propertyNames": {"enum": ["streetEntityId", "startNode", "endNode", "viaNodes", "viaWays", "from", "to"]}
+                "propertyNames": {"enum": ["streetEntityId", "bridgeEntityId", "startNode", "endNode", "viaNodes", "viaWays", "from", "to"]}
               },
               "parts": {
                 "additionalProperties": {

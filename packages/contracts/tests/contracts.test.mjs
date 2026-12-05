@@ -1079,6 +1079,40 @@ test('roads schema rejects legacy startLevel/endLevel/inGreenArea', () => {
   assert.equal(Object.hasOwn(props, 'footprintIndex'), false);
 });
 
+test('road and railway schemas allow optional typed bridgeEntityId links', () => {
+  for (const [filename, kind] of [
+    ['roads.schema.json', 'residential'],
+    ['railways.schema.json', 'rail']
+  ]) {
+    const schema = readJSON(filename);
+    const feature = sourceFeature('way/500', lineGeometry, {
+      kind,
+      bridge: 'yes',
+      bridgeEntityId: 'relation/9001'
+    });
+
+    assert.equal(
+      validate(schema, sourceCollection([feature])),
+      true,
+      `${filename} accepts a typed bridge owner ID: ${JSON.stringify(validate.errors)}`
+    );
+
+    delete feature.properties.bridgeEntityId;
+    assert.equal(
+      validate(schema, sourceCollection([feature])),
+      true,
+      `${filename} keeps the bridge owner link optional: ${JSON.stringify(validate.errors)}`
+    );
+
+    feature.properties.bridgeEntityId = 'not-an-entity-id';
+    assert.equal(
+      validate(schema, sourceCollection([feature])),
+      false,
+      `${filename} rejects an invalid bridge owner ID`
+    );
+  }
+});
+
 test('roads schema allows settlementEntityId only on street kind', () => {
   const schema = readJSON('roads.schema.json');
   const streetCases = readJSON('fixtures/street-identity-cases.json').roadsSchemaCases;
@@ -1133,6 +1167,30 @@ test('editor-layers version 6 declares street settlementEntityId with correct re
   assert.deepEqual(settlementEntityIdRule.allowedForKinds, ['street'], 'allowedForKinds must be street only');
   // Pattern matches entity-lineage/v2 entityId
   assert.ok(settlementEntityIdRule.pattern, 'pattern must exist');
+});
+
+test('editor-layers version 6 resolves road and railway bridge links to bridge owners', () => {
+  const editorLayers = readJSON('editor-layers.json');
+  const v6Layers = editorLayers.bundleRules['6'].layers;
+  const roadSchema = readJSON('roads.schema.json');
+  const railwaySchema = readJSON('railways.schema.json');
+  const roadProperties = roadSchema.$defs.feature.properties.properties;
+  const railwayProperties = railwaySchema.$defs.feature.properties.properties;
+  const roadKinds = roadProperties.properties.kind.enum;
+  const railwayKinds = railwayProperties.properties.kind.enum;
+  const roadBridgeKinds = v6Layers['roads.geojson'].properties.bridgeEntityId.allowedForKinds;
+  const railwayBridgeKinds = v6Layers['railways.geojson'].properties.bridgeEntityId.allowedForKinds;
+  const nonRoadParts = new Set(['street', 'junction', 'restriction']);
+
+  assert.deepEqual(roadBridgeKinds, roadKinds.filter(kind => !nonRoadParts.has(kind)));
+  assert.deepEqual(railwayBridgeKinds, railwayKinds);
+  for (const filename of ['roads.geojson', 'railways.geojson']) {
+    const bridgeEntityIdRule = v6Layers[filename].properties.bridgeEntityId;
+    assert.ok(bridgeEntityIdRule, `${filename} has a bridgeEntityId property rule`);
+    assert.equal(bridgeEntityIdRule.reference, 'bridges.geojson');
+    assert.deepEqual(bridgeEntityIdRule.referenceKinds, {area: ['bridge']});
+    assert.ok(bridgeEntityIdRule.pattern, `${filename} validates typed bridge IDs`);
+  }
 });
 
 test('uniqueness fixture cases are schema-valid (producer enforces uniqueness)', () => {
