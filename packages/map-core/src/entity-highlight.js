@@ -18,6 +18,15 @@ function entityFilter(entityId) {
 // Match-nothing filter used on install and after clear
 const NONE_FILTER = ['==', ['get', 'entityId'], ''];
 
+// Highlight layer definitions: id, source-layer, type, geometry filter
+const HIGHLIGHT_LAYERS = [
+  {id: 'entity-highlight-surface-fill', sourceLayer: 'surface', type: 'fill', geometry: polygon},
+  {id: 'entity-highlight-surface-outline', sourceLayer: 'surface', type: 'line', geometry: polygon},
+  {id: 'entity-highlight-surface-line', sourceLayer: 'surface', type: 'line', geometry: line},
+  {id: 'entity-highlight-green-areas-fill', sourceLayer: 'green_areas', type: 'fill', geometry: polygon},
+  {id: 'entity-highlight-green-areas-outline', sourceLayer: 'green_areas', type: 'line', geometry: polygon}
+];
+
 // Returns the paint properties for the Highlighted state from overlay.js
 function highlightedPaint() {
   const paints = statePaints.highlighted;
@@ -44,108 +53,43 @@ function labelsGroupFirstLayerId(layers) {
 export function installEntityHighlight(map) {
   const paints = highlightedPaint();
 
-  // Surface fill layer (water polygons: lake, river, reservoir, pond, basin, water, sea)
-  const surfaceFillLayer = inDrawingGroup('entity-highlight', {
-    id: 'entity-highlight-surface-fill',
-    type: 'fill',
-    source,
-    'source-layer': 'surface',
-    minzoom: 7,
-    filter: ['all', polygon, NONE_FILTER],
-    paint: paints.fill
+  // Build and add all highlight layers
+  const layers = HIGHLIGHT_LAYERS.map(def => {
+    const paint = def.type === 'fill' ? paints.fill : paints.line;
+    return inDrawingGroup('entity-highlight', {
+      id: def.id,
+      type: def.type,
+      source,
+      'source-layer': def.sourceLayer,
+      minzoom: 7,
+      filter: ['all', def.geometry, NONE_FILTER],
+      paint
+    });
   });
-
-  // Surface outline line layer (outline for surface polygons)
-  const surfaceOutlineLayer = inDrawingGroup('entity-highlight', {
-    id: 'entity-highlight-surface-outline',
-    type: 'line',
-    source,
-    'source-layer': 'surface',
-    minzoom: 7,
-    filter: ['all', polygon, NONE_FILTER],
-    paint: paints.line
-  });
-
-  // Surface waterway line layer (river, stream, canal, ditch, drain lines)
-  const surfaceLineLayer = inDrawingGroup('entity-highlight', {
-    id: 'entity-highlight-surface-line',
-    type: 'line',
-    source,
-    'source-layer': 'surface',
-    minzoom: 7,
-    filter: ['all', line, NONE_FILTER],
-    paint: paints.line
-  });
-
-  // Green areas fill layer (parks, gardens, woods, meadows, etc.)
-  const greenAreasFillLayer = inDrawingGroup('entity-highlight', {
-    id: 'entity-highlight-green-areas-fill',
-    type: 'fill',
-    source,
-    'source-layer': 'green_areas',
-    minzoom: 7,
-    filter: ['all', polygon, NONE_FILTER],
-    paint: paints.fill
-  });
-
-  // Green areas outline line layer (outline for green area polygons)
-  const greenAreasOutlineLayer = inDrawingGroup('entity-highlight', {
-    id: 'entity-highlight-green-areas-outline',
-    type: 'line',
-    source,
-    'source-layer': 'green_areas',
-    minzoom: 7,
-    filter: ['all', polygon, NONE_FILTER],
-    paint: paints.line
-  });
-
-  const highlightLayers = [
-    surfaceFillLayer,
-    surfaceOutlineLayer,
-    surfaceLineLayer,
-    greenAreasFillLayer,
-    greenAreasOutlineLayer
-  ];
 
   // Insert all layers just before the labels group
   const beforeLayerId = labelsGroupFirstLayerId(map.getStyle().layers);
-  for (const layer of highlightLayers) {
+  for (const layer of layers) {
     map.addLayer(layer, beforeLayerId);
   }
 
-  function setFilter(entityId) {
-    const filter = entityFilter(entityId);
-    const polyFilter = ['all', polygon, filter];
-    const lineFilter = ['all', line, filter];
-
-    map.setFilter('entity-highlight-surface-fill', polyFilter);
-    map.setFilter('entity-highlight-surface-outline', polyFilter);
-    map.setFilter('entity-highlight-surface-line', lineFilter);
-    map.setFilter('entity-highlight-green-areas-fill', polyFilter);
-    map.setFilter('entity-highlight-green-areas-outline', polyFilter);
-  }
-
-  function clearFilter() {
-    const polyNone = ['all', polygon, NONE_FILTER];
-    const lineNone = ['all', line, NONE_FILTER];
-    map.setFilter('entity-highlight-surface-fill', polyNone);
-    map.setFilter('entity-highlight-surface-outline', polyNone);
-    map.setFilter('entity-highlight-surface-line', lineNone);
-    map.setFilter('entity-highlight-green-areas-fill', polyNone);
-    map.setFilter('entity-highlight-green-areas-outline', polyNone);
+  function applyFilter(filter) {
+    for (const def of HIGHLIGHT_LAYERS) {
+      map.setFilter(def.id, ['all', def.geometry, filter]);
+    }
   }
 
   let currentEntityId = null;
 
   function show(entityId) {
     if (currentEntityId === entityId) return;
-    setFilter(entityId);
+    applyFilter(entityFilter(entityId));
     currentEntityId = entityId;
   }
 
   function clear() {
     if (currentEntityId === null) return;
-    clearFilter();
+    applyFilter(NONE_FILTER);
     currentEntityId = null;
   }
 

@@ -454,31 +454,26 @@ export function roadLayerIds(baseIds) {
 }
 
 // Layer IDs for hit-testing water bodies and green areas (parks, woods, etc.).
-// Derived from the style: fill and line layers whose source-layer is 'surface' or 'green_areas',
-// excluding 'surface-land' (kind=land), 'shades', and all symbol layers. Computed once at module level.
-const computedWaterGreenLayerIds = (() => {
-  // Build a temporary style to extract layer IDs without side effects
-  const tempStyle = mapStyle('pmtiles://archive', 'https://local.test/');
-  const ids = new Set();
-  for (const layer of tempStyle.layers) {
-    const sourceLayer = layer['source-layer'];
-    const type = layer.type;
-    const id = layer.id;
-    if (!sourceLayer) continue;
-    if (type === 'symbol') continue; // exclude label layers
-    if (sourceLayer === 'surface') {
-      if (id === 'surface-land') continue; // background land fill
-      if (id === 'water' || id === 'rivers') ids.add(id);
-    } else if (sourceLayer === 'green_areas') {
-      if (id === 'shades') continue; // shade polygons
-      if (id === 'protected-areas' || id === 'land' || id === 'meadows') ids.add(id);
-    }
-  }
-  return [...ids];
-})();
+// Derived by rule: fill or line layers whose source-layer is 'surface' or 'green_areas',
+// excluding the background land fill (surface-land, kind=land) and shade polygons (kind=shade).
+// No symbol layers. Computed lazily.
+const EXCLUDED_LAYER_IDS = new Set([
+  'surface-land', // background land fill (kind=land)
+  'shades' // shade polygons (kind=shade)
+]);
+
+function isWaterGreenHitLayer(layer) {
+  const sourceLayer = layer['source-layer'];
+  const type = layer.type;
+  if (!sourceLayer) return false;
+  if (type !== 'fill' && type !== 'line') return false; // only fill/line, no symbols
+  if (EXCLUDED_LAYER_IDS.has(layer.id)) return false;
+  return sourceLayer === 'surface' || sourceLayer === 'green_areas';
+}
 
 export function waterGreenAreaLayerIds() {
-  return computedWaterGreenLayerIds;
+  const style = mapStyle('pmtiles://archive', 'https://local.test/');
+  return style.layers.filter(isWaterGreenHitLayer).map(l => l.id);
 }
 
 function labelLayers() {
