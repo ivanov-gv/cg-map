@@ -153,8 +153,7 @@ async function createConceptMap() {
   await whenMapReady(map);
   await new Promise(resolve => map.once('idle', resolve));
   installedPlaces = installPlaces(map, {
-    entities: [...places.entities, ...demoVisibilitySamples.map(sample => sample.entity)],
-    layers: {label_points: []}
+    entities: [...places.entities, ...demoVisibilitySamples.map(sample => sample.entity)]
   }, visibilityConfig);
   overlayFeature = {
     type: 'Feature',

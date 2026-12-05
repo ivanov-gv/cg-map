@@ -38,8 +38,8 @@ to keep shared features independently visible and reviewable, not to be another 
 
 The POI visibility card resolves two canonical samples with stored icon placements: one follows the museum role's policy
 rule and one has a `visibilityOverride`. The card shows their level and threshold; each button moves to its sample.
-Placements visible in the initial archive tiles are joined to catalog owners. Selecting a marker or building outline
-shows its canonical entity ID. The demo does not claim to enumerate placements outside those tiles. If the policy cannot
+Selecting a marker or building outline shows its canonical entity ID. The demo installs every catalog entity that has
+an `iconPoint`; placements are stored in the catalog, not derived from tile layers. If the policy cannot
 load, the card reports `Zoom bands unavailable` beside the page error.
 
 Add a simple control here whenever core gains a capability. Assets retain their single source in packages/map-core and
