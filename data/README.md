@@ -125,7 +125,9 @@ These are copied source positions, not centroids or other inferred placements; u
 `iconPoint`.
 
 Named lakes, ponds, reservoirs, basins, and generic water owners retain their reviewed stored `labelPoint` in
-`label_points`; a tile build never chooses a replacement point.
+`label_points`; a tile build never chooses a replacement point. River, stream, and canal line parts use one logical
+owner ID, and a crossing river-area polygon carries that owner's `riverEntityId` in both the `surface` tile layer and
+the map catalog.
 
 `compileCanonicalTileLayers(documents, options)` returns `geojson-vt` indexes for those same layers; clipping,
 simplification and quantization happen in that index step.

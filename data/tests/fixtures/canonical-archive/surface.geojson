@@ -94,6 +94,114 @@
           42.44
         ]
       }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [
+            19.251,
+            42.435
+          ],
+          [
+            19.255,
+            42.44
+          ]
+        ]
+      },
+      "properties": {
+        "entityId": "derived:fixture-river",
+        "entityVersion": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+        "sourceMemberships": [
+          {
+            "sourceEntityId": "way/203",
+            "sourceEntityVersion": 1
+          },
+          {
+            "sourceEntityId": "way/204",
+            "sourceEntityVersion": 1
+          }
+        ],
+        "kind": "river",
+        "name": "Fixture River",
+        "entityPart": 0
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [
+            19.255,
+            42.44
+          ],
+          [
+            19.259,
+            42.445
+          ]
+        ]
+      },
+      "properties": {
+        "entityId": "derived:fixture-river",
+        "entityVersion": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+        "sourceMemberships": [
+          {
+            "sourceEntityId": "way/203",
+            "sourceEntityVersion": 1
+          },
+          {
+            "sourceEntityId": "way/204",
+            "sourceEntityVersion": 1
+          }
+        ],
+        "kind": "river",
+        "name": "Fixture River",
+        "entityPart": 1
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              19.261,
+              42.434
+            ],
+            [
+              19.269,
+              42.434
+            ],
+            [
+              19.269,
+              42.446
+            ],
+            [
+              19.261,
+              42.446
+            ],
+            [
+              19.261,
+              42.434
+            ]
+          ]
+        ]
+      },
+      "properties": {
+        "entityId": "way/205",
+        "entityVersion": 1,
+        "sourceMemberships": [
+          {
+            "sourceEntityId": "way/205",
+            "sourceEntityVersion": 1
+          }
+        ],
+        "kind": "river",
+        "riverEntityId": "derived:fixture-river"
+      }
     }
   ]
 }

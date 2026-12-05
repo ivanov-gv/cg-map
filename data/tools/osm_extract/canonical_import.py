@@ -34,6 +34,7 @@ from .canonical_surfaces import (
 )
 from .geometry import rounded_geometry
 from .identity import content_version, feature_content_version
+from .canonical_waterways import normalize_waterways
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_REVIEWED_SOURCES = REPOSITORY_ROOT / 'data/sources'
@@ -118,7 +119,7 @@ SURFACE_SOURCE_PROPERTIES = (
     | POI_ROLE_PROPERTIES
     | frozenset({
         'addr:streetEntityId', 'addr:housenumber', 'intermittent', 'tunnel',
-        'labelPoint',
+        'labelPoint', 'riverEntityId',
     })
 )
 GREEN_SOURCE_PROPERTIES = COMMON_SOURCE_PROPERTIES | POI_ROLE_PROPERTIES
@@ -276,6 +277,9 @@ def _acquire_canonical_feature_groups(
         inland_sources,
         label_point_seeds,
     )
+    surface_features, waterway_report = normalize_waterways(
+        surface_features, sources.get('waterway_relations', [])
+    )
     administrative_features = acquire_administrative(
         sources['country_sources'],
         sources['municipality_sources'],
@@ -293,6 +297,8 @@ def _acquire_canonical_feature_groups(
     )
     if report is not None and label_point_report is not None:
         report['surfaceLabelPoints'] = label_point_report
+    if report is not None:
+        report['waterways'] = waterway_report
     return {
         'administrative': administrative_features,
         'surface': surface_features,
@@ -700,6 +706,14 @@ def select_reviewed_sources(sources, reviewed_selection):
         )
         for name in SOURCE_COLLECTIONS
     }
+    selected_waterway_ids = {
+        source['identity']['entityId']
+        for source in selected_sources['water_line_sources']
+    }
+    selected_sources['waterway_relations'] = [
+        relation for relation in sources.get('waterway_relations', [])
+        if any(f'way/{way_id}' in selected_waterway_ids for way_id in relation.get('wayIds', []))
+    ]
     selected_ids = {
         entity_id
         for expected in reviewed_selection.values()
@@ -1188,9 +1202,11 @@ def _canonicalize_candidates(candidates, sources, shade_sources, context_sources
                 if label_line is not None:
                     properties['labelLine'] = label_line
             if group_name == 'surface':
-                label_point = source_properties.get('labelPoint')
-                if label_point is not None:
-                    properties['labelPoint'] = label_point
+                properties.update({
+                    name: value
+                    for name, value in source_properties.items()
+                    if name in SURFACE_SOURCE_PROPERTIES
+                })
             if source is not None:
                 properties.update(
                     _mapped_source_facts(
@@ -1371,7 +1387,7 @@ def validate_canonical_candidates(
         for feature in collection['features']:
             entity_id = feature['properties']['entityId']
             previous_group = owner_by_id.get(entity_id)
-            if previous_group is not None:
+            if previous_group is not None and previous_group != group_name:
                 raise ValueError(
                     f'{entity_id}: duplicate canonical representation in '
                     f'{previous_group} and {group_name}'

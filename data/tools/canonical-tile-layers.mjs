@@ -32,7 +32,7 @@ export const CANONICAL_POI_ROLE_FIELDS = Object.freeze([
 export const CANONICAL_TILE_PROPERTY_FIELDS = Object.freeze({
   administrative: ['entityId', 'kind', 'name', 'name:en', 'ISO3166-2', 'population', 'entityPart'],
   surface: [
-    'entityId', 'kind', 'name', 'name:en', 'name:sr-Latn', 'intermittent', 'tunnel',
+    'entityId', 'kind', 'name', 'name:en', 'name:sr-Latn', 'intermittent', 'tunnel', 'riverEntityId',
     ...CANONICAL_POI_ROLE_FIELDS, 'visibilityOverride', 'entityPart'
   ],
   green_areas: [
