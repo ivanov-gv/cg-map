@@ -1337,6 +1337,67 @@ function filesWithCorrections(root) {
   return new Set(corrections.map(({filename}) => filename));
 }
 
+function validateGreenAreaLabelLineSeed(root, provenance) {
+  const metadata = provenance.reviewed_inputs?.green_area_label_lines;
+  requireValue(
+    metadata?.file === 'green-area-label-lines.json',
+    'Green-area label-line seed provenance is missing'
+  );
+  const seedPath = path.join(root, 'data/sources', metadata.file);
+  const seedBytes = fs.readFileSync(seedPath);
+  const seed = JSON.parse(seedBytes);
+  const seedHash = crypto.createHash('sha256').update(seedBytes).digest('hex');
+  requireValue(
+    metadata.bytes === seedBytes.length
+      && metadata.sha256 === seedHash
+      && metadata.placements === seed.ownerPlacements?.length,
+    'Green-area label-line seed provenance mismatch'
+  );
+  requireValue(
+    seed.format === 'cg-map/green-area-label-lines/v1'
+      && Array.isArray(seed.ownerPlacements),
+    'Green-area label-line seed has an unsupported format'
+  );
+
+  const expectedSourceHashes = {
+    'land.geojson': metadata.sourceHashes?.['land.geojson'],
+    'protected-areas.geojson': metadata.sourceHashes?.['protected-areas.geojson'],
+  };
+  const sourceHashes = seed.derivedFrom?.sourceHashes;
+  const hasExpectedSourceHashes = (
+    sourceHashes !== null
+      && typeof sourceHashes === 'object'
+      && Object.keys(sourceHashes).length === Object.keys(expectedSourceHashes).length
+      && Object.entries(expectedSourceHashes).every(
+        ([filename, hash]) => sourceHashes[filename] === hash
+      )
+  );
+  requireValue(
+    hasExpectedSourceHashes,
+    'Green-area label-line seed source hashes mismatch'
+  );
+  requireValue(
+    JSON.stringify(seed.derivedFrom.greenKinds)
+      === JSON.stringify(provenance.relief.buildParameters.greenKinds),
+    'Green-area label-line seed green kinds mismatch'
+  );
+
+  const ownerIds = new Set();
+  for (const placement of seed.ownerPlacements) {
+    const entityId = placement?.entityId;
+    requireValue(
+      typeof entityId === 'string' && entityId.trim().length > 0,
+      'Green-area label-line placement has no entityId'
+    );
+    requireValue(
+      !ownerIds.has(entityId),
+      `${entityId}: duplicate green-area label-line owner`
+    );
+    ownerIds.add(entityId);
+    line(placement.labelLine, `${entityId} labelLine`);
+  }
+}
+
 export function checkData(root = rootDirectory, {contractsDirectory} = {}) {
   const buildingBytes=fs.readFileSync(path.join(root,'data/sources/buildings.geojson'));
   const labelBytes=fs.readFileSync(path.join(root,'data/sources/building-labels.geojson'));
@@ -1414,6 +1475,7 @@ export function checkData(root = rootDirectory, {contractsDirectory} = {}) {
         `${name}: provenance mismatch. Review the dataset and update data/sources/provenance.json.`);
     }
   }
+  validateGreenAreaLabelLineSeed(root, provenance);
   const readSource = name => JSON.parse(fs.readFileSync(path.join(root, 'data/sources', name)));
   validateRailwayCounts(provenance.railway_counts, readSource('railways.geojson'));
   validateBridgeCounts(provenance.bridge_counts, readSource('bridges.geojson'), readSource('roads.geojson'));

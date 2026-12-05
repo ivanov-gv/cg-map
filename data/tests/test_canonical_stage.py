@@ -296,6 +296,35 @@ def candidate_document_groups(documents):
 
 
 class CanonicalStageTest(unittest.TestCase):
+    def test_green_area_label_seed_requires_current_source_hashes(self):
+        source_hashes = {
+            'land.geojson': 'a' * 64,
+            'protected-areas.geojson': 'b' * 64,
+        }
+        seed = {
+            'format': 'cg-map/green-area-label-lines/v1',
+            'derivedFrom': {
+                'greenKinds': list(canonical_import.GREEN_KINDS),
+                'sourceHashes': source_hashes,
+            },
+            'ownerPlacements': [],
+        }
+
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            seed_path = Path(temporary_directory) / 'green-area-label-lines.json'
+            seed_path.write_text(json.dumps(seed), encoding='utf-8')
+            self.assertEqual(
+                canonical_import.read_green_area_label_line_seed(
+                    seed_path, source_hashes
+                ),
+                [],
+            )
+            with self.assertRaisesRegex(ValueError, 'source hashes are stale'):
+                canonical_import.read_green_area_label_line_seed(
+                    seed_path,
+                    {**source_hashes, 'land.geojson': 'c' * 64},
+                )
+
     def test_prior_transit_document_file_is_hashed(self):
         prior_document = {
             'version': 2,
@@ -1934,6 +1963,32 @@ class CanonicalStageTest(unittest.TestCase):
         (source_directory / 'land.geojson').write_text(json.dumps({
             'type': 'FeatureCollection', 'features': [country_feature],
         }), encoding='utf-8')
+        protected_areas_path = source_directory / 'protected-areas.geojson'
+        protected_areas_path.write_text(json.dumps({
+            'type': 'FeatureCollection', 'features': [],
+        }), encoding='utf-8')
+        source_hashes = {
+            'land.geojson': hashlib.sha256(
+                (source_directory / 'land.geojson').read_bytes()
+            ).hexdigest(),
+            'protected-areas.geojson': hashlib.sha256(
+                protected_areas_path.read_bytes()
+            ).hexdigest(),
+        }
+        (source_directory / 'green-area-label-lines.json').write_text(
+            json.dumps({
+                'format': 'cg-map/green-area-label-lines/v1',
+                'derivedFrom': {
+                    'greenKinds': list(canonical_import.GREEN_KINDS),
+                    'sourceHashes': source_hashes,
+                },
+                'ownerPlacements': [],
+            }),
+            encoding='utf-8',
+        )
+        (source_directory / 'slopes.geojson').write_text(json.dumps({
+            'type': 'FeatureCollection', 'features': [],
+        }), encoding='utf-8')
         raw_green_sources = []
         reviewed_green_ids = {}
         for exclusion in green_exclusions:
@@ -2068,6 +2123,12 @@ class CanonicalStageTest(unittest.TestCase):
             owner_fact_transfers,
         )
         self.assertEqual(
+            build_candidates.call_args.kwargs['label_line_seeds'], []
+        )
+        self.assertEqual(
+            build_candidates.call_args.kwargs['slope_features'], []
+        )
+        self.assertEqual(
             build_candidates.call_args.kwargs['expected_pbf_sha256'],
             canonical_stage.PINNED_PBF_SHA256,
         )
@@ -2085,6 +2146,8 @@ class CanonicalStageTest(unittest.TestCase):
             for filename in (
                 'green-resolutions.json',
                 'context-countries.geojson',
+                'slopes.geojson',
+                'green-area-label-lines.json',
                 'turn-restrictions.json',
             ):
                 source_bytes = json.dumps({'source': filename}).encode('utf-8')

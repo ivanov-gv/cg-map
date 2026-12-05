@@ -137,6 +137,24 @@ blocks the candidate. Address-binding conflicts also block. A reviewed binding t
 retained and reported. The report counts reviewed-link and scope bindings, new address-only streets, and unresolved
 bindings by reason. The command does not parse `associatedStreet` relations to infer missing address links.
 
+Surface staging also reads the reviewed `slopes.geojson` and `green-area-label-lines.json`, records their exact byte
+hashes in `reviewedSourceFiles`, and checks that the label seed's `land.geojson`/`protected-areas.geojson` hashes and
+green kinds are current. The seed contains source-ID placements produced by the existing long-axis label helper; to
+regenerate it for explicit review, run from the repository root:
+
+```sh
+node data/tools/seed-green-area-label-lines.mjs \
+  --output data/sources/green-area-label-lines.json
+```
+
+Do not regenerate it as part of routine candidate staging or data refresh. `greenAreaLabelLines` in the producer report
+lists attached, unmatched, ambiguous, and contract-blocked seed owners. The checked-in contract restricts `labelLine` to
+green kinds, so protected-area lines are reported as contract-blocked. `greenAreaShades` records input and shaded slope
+counts, generated shade counts, green owners without shades, shaded slopes without an owner, and source slope
+IDs/versions for each derived shade. Only `aspect: shaded` slope polygons contribute; their intersections are clipped to
+each green owner, merged into at most one shade per owner, and rounded so the published shade remains covered by its
+owner.
+
 The importer and candidate stage share reviewed entity inventory and geometry selection: they read the reviewed
 building, label, entrance, settlement, settlement-area, and place IDs, plus the raw address nodes referenced by derived
 building labels and the two audited adjacent road ways. They request geometry for reviewed place, building-footprint,

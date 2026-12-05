@@ -1219,7 +1219,7 @@ def _load_reviewed_sources(sources_directory):
         'canyon-rims.geojson', 'bridges.geojson', 'railways.geojson',
         'transport-stops.geojson', 'transit-routes.json', 'transit-network.json',
         'green-resolutions.json', 'context-countries.geojson', 'inland-land.geojson',
-        'turn-restrictions.json',
+        'slopes.geojson', 'green-area-label-lines.json', 'turn-restrictions.json',
     ]
     sources = {}
     source_hashes = {}

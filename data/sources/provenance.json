@@ -478,5 +478,17 @@
       "summitsOutsideCountry": 216
     }
   },
+  "reviewed_inputs": {
+    "green_area_label_lines": {
+      "bytes": 15456,
+      "file": "green-area-label-lines.json",
+      "placements": 64,
+      "sha256": "6236dee67fc547acecdb1cdd7a43bd8d65c54b4db23c84d11e614050f44fc5a2",
+      "sourceHashes": {
+        "land.geojson": "530ad7b2f2fd05eb1a59bd9a8b688b591746f476d2b9ac7733c5da56f6799f36",
+        "protected-areas.geojson": "658f5528c5fe14e63bd2811dcfb305142c7101a4379943aea5da75824b098b3d"
+      }
+    }
+  },
   "upstream_snapshot": "2026-11-20T21:21:21Z"
 }
