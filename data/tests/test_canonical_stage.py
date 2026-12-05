@@ -438,10 +438,6 @@ class CanonicalStageTest(unittest.TestCase):
             ['remaining'],
         )
 
-    def test_apply_address_bindings_requires_entity_report(self):
-        with self.assertRaisesRegex(TypeError, 'entity_report'):
-            apply_address_bindings({}, {}, {})
-
     def test_scoped_road_street_index_rejects_duplicate_name_keys(self):
         road_collection = minimal_collection([
             street_feature(

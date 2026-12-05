@@ -154,9 +154,12 @@ report before any later source replacement or default switch.
 
 ## Staged canonical-v6 assembly
 
-Canonical sources are assembled as a separate, validated bundle; they do not replace `data/sources`, regenerate the
-reviewed archive, or change the default `make -C data build-data` path. Start with a directory containing exactly the 12
-canonical GeoJSON owner files and normalized `transit-routes.json`, then run these commands from `data/`:
+Canonical v6 sources are assembled as a separate, opt-in bundle. Today's reviewed `data/sources` and the producer's
+version-3 editor bundle remain the default, while the reviewed archive for the released v5 model remains current.
+Staging and assembly do not adopt these sources, replace that archive, or change the default `make -C data build-data`
+path. Source adoption and any archive/release switch require a separate reviewed migration. Start with a directory
+containing exactly the 12 canonical GeoJSON owner files and normalized `transit-routes.json`, then run these commands
+from `data/`:
 
 ```sh
 node tools/editor-bundle.mjs --canonical-source <13-file-directory> --output-directory .build/canonical-bundle \
