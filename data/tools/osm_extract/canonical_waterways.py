@@ -25,7 +25,7 @@ def normalize_waterways(surface_features, relations):
     lines = [
         feature for feature in features
         if feature['properties'].get('kind') in OWNED_KINDS
-        and feature['geometry'].get('type') == 'LineString'
+        and feature['geometry'].get('type') in ('LineString', 'MultiLineString')
     ]
     owners, problems = _waterway_owners(lines, relations)
     _apply_line_owners(lines, owners)
@@ -46,7 +46,7 @@ def _waterway_owners(lines, relations):
         for way_id in relation.get('wayIds', []):
             relations_by_way[f'way/{way_id}'].append(relation)
     owners = {}
-    problems = {'nameConflicts': [], 'ambiguousRelations': []}
+    problems = {'relationNameConflicts': [], 'ambiguousRelations': []}
     unassigned = []
     for line in lines:
         source_id = line['properties']['entityId']
@@ -65,20 +65,12 @@ def _waterway_owners(lines, relations):
                     relation_kind if relation_kind in OWNED_KINDS
                     else line['properties']['kind']
                 ),
+                'facts': _relation_facts(relation),
             }
+            _report_relation_name_conflict(line, relation, problems)
             continue
         unassigned.append(line)
     for component in _connected_name_components(unassigned):
-        names = {
-            line['properties'].get('name') for line in component
-            if isinstance(line['properties'].get('name'), str)
-            and line['properties']['name'].strip()
-        }
-        if len(names) > 1:
-            problems['nameConflicts'].append(sorted(
-                line['properties']['entityId'] for line in component
-            ))
-            continue
         owner_id = _local_owner_id(component)
         source_memberships = _memberships(component)
         owner = {
@@ -88,6 +80,7 @@ def _waterway_owners(lines, relations):
             ),
             'sourceMemberships': [],
             'kind': component[0]['properties']['kind'],
+            'facts': {},
         }
         for line in component:
             owners[line['properties']['entityId']] = owner
@@ -95,7 +88,7 @@ def _waterway_owners(lines, relations):
 
 
 def _connected_name_components(lines):
-    """Group same-name lines by an exact shared endpoint."""
+    """Group named lines of one kind by an exact shared component endpoint."""
     remaining = set(range(len(lines)))
     components = []
     while remaining:
@@ -105,11 +98,10 @@ def _connected_name_components(lines):
             index = pending.pop()
             line = lines[index]
             component.append(line)
-            line_name = line['properties'].get('name')
             endpoints = _endpoints(line)
             connected = [
                 candidate for candidate in remaining
-                if lines[candidate]['properties'].get('name') == line_name
+                if _can_join_lines(line, lines[candidate])
                 and endpoints & _endpoints(lines[candidate])
             ]
             for candidate in connected:
@@ -120,9 +112,58 @@ def _connected_name_components(lines):
 
 
 def _endpoints(feature):
-    """Return exact source endpoints for a LineString feature."""
+    """Return every exact component endpoint for a source line feature."""
     coordinates = feature['geometry']['coordinates']
-    return {tuple(coordinates[0]), tuple(coordinates[-1])}
+    geometry_type = feature['geometry']['type']
+    if geometry_type == 'LineString':
+        components = [coordinates]
+    else:
+        components = coordinates
+    return {
+        tuple(endpoint)
+        for component in components
+        for endpoint in (component[0], component[-1])
+    }
+
+
+def _can_join_lines(line, candidate):
+    """Return whether two named source lines have one logical owner kind."""
+    line_name = line['properties'].get('name')
+    candidate_name = candidate['properties'].get('name')
+    return (
+        isinstance(line_name, str)
+        and bool(line_name.strip())
+        and line_name == candidate_name
+        and line['properties']['kind'] == candidate['properties']['kind']
+    )
+
+
+def _relation_facts(relation):
+    """Return the nonblank owner facts declared directly on a relation."""
+    tags = relation.get('tags', {})
+    return {
+        field: tags[field]
+        for field in ('name', 'name:en', 'wikidata')
+        if isinstance(tags.get(field), str) and tags[field].strip()
+    }
+
+
+def _report_relation_name_conflict(line, relation, problems):
+    """Record a member name that differs from its relation owner's name."""
+    relation_name = _relation_facts(relation).get('name')
+    member_name = line['properties'].get('name')
+    if (
+        relation_name is not None
+        and isinstance(member_name, str)
+        and member_name.strip()
+        and member_name != relation_name
+    ):
+        problems['relationNameConflicts'].append({
+            'relationEntityId': relation['identity']['entityId'],
+            'memberEntityId': line['properties']['entityId'],
+            'relationName': relation_name,
+            'memberName': member_name,
+        })
 
 
 def _local_owner_id(lines):
@@ -145,7 +186,7 @@ def _apply_line_owners(lines, owners):
         memberships = _memberships(
             owner_lines, owner['sourceMemberships']
         )
-        names = _shared_names(owner_lines)
+        facts = {**_shared_names(owner_lines), **owner['facts']}
         for entity_part, line in enumerate(owner_lines):
             properties = line['properties']
             properties['entityId'] = owner_id
@@ -155,7 +196,7 @@ def _apply_line_owners(lines, owners):
             properties['kind'] = owner['kind']
             for field in ('name', 'name:en', 'wikidata'):
                 properties.pop(field, None)
-            for field, value in names.items():
+            for field, value in facts.items():
                 properties[field] = value
 
 

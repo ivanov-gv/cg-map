@@ -1,5 +1,4 @@
 import {isDeepStrictEqual} from 'node:util';
-import {buildIndex} from './tile-index.mjs';
 
 export const CANONICAL_GEOJSON_FILES = Object.freeze([
   'administrative.geojson',
@@ -273,13 +272,4 @@ export function projectCanonicalTileLayers(documents) {
     layers.set(layerId, collection);
   }
   return layers;
-}
-
-// Builds geojson-vt indexes; tile indexing applies clipping, simplification and quantization.
-export function compileCanonicalTileLayers(documents, options = {}) {
-  const sourceLayers = projectCanonicalTileLayers(documents);
-  return new Map([...sourceLayers].map(([layerId, collection]) => [
-    layerId,
-    buildIndex(collection, options)
-  ]));
 }
