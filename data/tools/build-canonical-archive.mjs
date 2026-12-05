@@ -341,7 +341,21 @@ function publishArchiveFiles(stagedArtifactDirectory, outputDirectory, release, 
   });
 }
 
-export function buildCanonicalArchive({candidateDirectory, fixtureBundleDirectory, outputDirectory, contractsDirectory, pythonExecutable = 'python3'}) {
+// Re-read the bundle after tile generation so its documents do not overlap the tile indexes in memory.
+function writeCanonicalMapCatalog(canonicalBundleDirectory, contractsDirectory, catalogPath) {
+  const {documents} = readCanonicalBundle(canonicalBundleDirectory, contractsDirectory);
+  const catalog = {version: 1, ...compileCanonicalAppData(documents)};
+  validateCanonicalMapCatalog(catalog, {contractsDirectory});
+  fs.writeFileSync(catalogPath, JSON.stringify(catalog));
+}
+
+export function buildCanonicalArchive({
+  candidateDirectory,
+  fixtureBundleDirectory,
+  outputDirectory,
+  contractsDirectory,
+  pythonExecutable = 'python3'
+}) {
   // Build from an immutable candidate in scratch, then publish the complete artifact set.
   const fixture = Boolean(fixtureBundleDirectory);
   if (Boolean(candidateDirectory) === fixture || !outputDirectory || !contractsDirectory) {
@@ -384,9 +398,6 @@ export function buildCanonicalArchive({candidateDirectory, fixtureBundleDirector
       copyCandidateFiles(realCandidateDirectory, canonicalBundleDirectory, stageReportPath);
       archiveMetadata = createArchiveMetadata(stageReportPath, canonicalBundleDirectory);
     }
-    const {documents} = readCanonicalBundle(canonicalBundleDirectory, contractsDirectory);
-    const catalog = {version: 1, ...compileCanonicalAppData(documents)};
-    validateCanonicalMapCatalog(catalog, {contractsDirectory});
     const archiveMetadataPath = path.join(workspaceDirectory, 'archive-metadata.json');
     fs.writeFileSync(archiveMetadataPath, `${JSON.stringify(archiveMetadata, null, 2)}\n`);
 
@@ -396,6 +407,8 @@ export function buildCanonicalArchive({candidateDirectory, fixtureBundleDirector
     const stagedArtifactDirectory = path.join(workspaceDirectory, 'artifacts');
     fs.mkdirSync(stagedArtifactDirectory);
     const archivePath = path.join(stagedArtifactDirectory, 'montenegro.pmtiles');
+    const catalogPath = path.join(stagedArtifactDirectory, 'map-catalog.json');
+    writeCanonicalMapCatalog(canonicalBundleDirectory, contractsDirectory, catalogPath);
     runPythonScript(pythonExecutable, packScript, [
       '--tiles-directory', tilesDirectory,
       '--output-file', archivePath,
@@ -403,7 +416,6 @@ export function buildCanonicalArchive({candidateDirectory, fixtureBundleDirector
     ], 'Canonical PMTiles pack');
 
     const release = finalizeArchive({directory: stagedArtifactDirectory, archiveMetadataPath});
-    fs.writeFileSync(path.join(stagedArtifactDirectory, 'map-catalog.json'), JSON.stringify(catalog));
     if (!fixture) {
       runPythonScript(pythonExecutable, comparisonScript, [
         '--committed-release', committedReleasePath,

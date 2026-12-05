@@ -181,6 +181,24 @@ test('fixture archives are deterministic, validated and refused by release consu
   assert.deepEqual(fs.readdirSync(invalidOutput), []);
 });
 
+test('canonical archive compiles its catalog after tile generation', () => {
+  const archiveBuilderPath = path.join(dataRoot, 'tools/build-canonical-archive.mjs');
+  const archiveBuilderSource = fs.readFileSync(archiveBuilderPath, 'utf8');
+  const archiveBuildFunction = archiveBuilderSource.slice(
+    archiveBuilderSource.indexOf('export function buildCanonicalArchive(')
+  );
+  const tileBuildIndex = archiveBuildFunction.indexOf(
+    'buildCanonicalTiles(canonicalBundleDirectory, tilesDirectory, {contractsDirectory});'
+  );
+  const catalogBuildIndex = archiveBuildFunction.indexOf(
+    'writeCanonicalMapCatalog(canonicalBundleDirectory, contractsDirectory, catalogPath);'
+  );
+
+  assert.notEqual(tileBuildIndex, -1, 'the archive build must generate tiles');
+  assert.notEqual(catalogBuildIndex, -1, 'the archive build must compile the catalog');
+  assert.ok(tileBuildIndex < catalogBuildIndex, 'tile data must be released before catalog compilation');
+});
+
 test('canonical preview refuses a fixture archive', t => {
   const directory = temporaryDirectory(t);
   const archiveDirectory = path.join(directory, 'archive');
