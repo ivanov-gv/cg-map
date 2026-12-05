@@ -34,9 +34,20 @@ const selectedFeatures = [
     coordinates: [19.257, 42.442],
     entityId: 'way/301',
     text: 'Fixture park · way/301'
+  },
+  {
+    coordinates: [19.261, 42.441],
+    entityId: 'way/300',
+    text: 'Fixture cafe · way/300'
+  },
+  {
+    coordinates: [19.25, 42.43],
+    entityId: 'node/100',
+    text: 'Old cafe · node/100'
   }
 ];
 const selectedEntityIds = new Set(selectedFeatures.map(({entityId}) => entityId));
+const conceptOverlayCoordinates = [19.259, 42.442];
 
 async function selectFeature(page, {coordinates, entityId}, hitLayerIds) {
   await page.evaluate(coordinate => {
@@ -56,6 +67,14 @@ async function selectFeature(page, {coordinates, entityId}, hitLayerIds) {
     const map = window.coreDemoDebug.map;
     map.fire('click', {point: map.project(coordinate)});
   }, coordinates);
+}
+
+async function selectConceptOverlay(page) {
+  await page.evaluate(coordinates => {
+    const map = window.coreDemoDebug.map;
+    map.jumpTo({center: coordinates, zoom: 16});
+    map.fire('click', {point: map.project(coordinates)});
+  }, conceptOverlayCoordinates);
 }
 
 function isEntityHighlighted(entityId) {
@@ -201,7 +220,7 @@ test.describe('core concepts', () => {
     expect(scriptErrors).toEqual([]);
   });
 
-  test('selecting water and parks shows their owner and highlight', async ({page}) => {
+  test('selecting entities shows their owner and highlight, while an overlay clears it', async ({page}) => {
     await page.goto('./');
     await expect(page.locator('#status')).toHaveText('Ready · core imports only');
     await expect(page.locator('.maplibregl-canvas')).toHaveCount(1);
@@ -218,6 +237,11 @@ test.describe('core concepts', () => {
       await selectFeature(page, feature, hitLayerIds);
       await expect(page.locator('#selection')).toHaveText(feature.text);
       await expect.poll(() => page.evaluate(isEntityHighlighted, feature.entityId)).toBe(true);
+      if (feature.entityId === 'derived:fixture-river') {
+        await selectConceptOverlay(page);
+        await expect(page.locator('#selection')).toHaveText('Concept overlay selected');
+        await expect.poll(() => page.evaluate(isEntityHighlighted, feature.entityId)).toBe(false);
+      }
     }
     await page.locator('#clear-selection').click();
     await expect(page.locator('#selection')).toHaveText('Nothing selected');

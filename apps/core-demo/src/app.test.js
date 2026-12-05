@@ -57,3 +57,7 @@ test('selection card names the resolved canonical owner and its ID', () => {
     'Fixture River · derived:fixture-river'
   );
 });
+
+test('selection card shows an unnamed canonical owner by ID', () => {
+  assert.equal(selectionText({entityId: 'way/201', facts: {}}), 'way/201');
+});

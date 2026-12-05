@@ -104,7 +104,7 @@ function showZoomBandReadout(samples) {
 
 // A selected listing always identifies the canonical owner, including the river behind a water area.
 export function selectionText({entityId, facts}) {
-  return `${facts.name} · ${entityId}`;
+  return facts.name ? `${facts.name} · ${entityId}` : entityId;
 }
 
 function clearSelection() {
@@ -208,6 +208,7 @@ function selectOverlayAtClick(event) {
   const feature = hitTest(map, event.point, overlay.layerIds)[0];
   overlay.setSelection(feature);
   if (feature) {
+    highlight.clear();
     elementById('selection').textContent = 'Concept overlay selected';
     return;
   }
