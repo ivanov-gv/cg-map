@@ -59,6 +59,12 @@ const cases = [
   ...groundRoads.map(road => roadCase(road)),
   ownerCase('bridge-decks', 'bridges', polygon, 'bridge', 'fill-color', colors.bridgeDeck, 12),
   ownerCase('bridge-deck-edges', 'bridges', polygon, 'bridge', 'line-color', colors.bridgeDeckEdge, 12),
+  // Raised railways (bridge=yes or positive layer, not tunnel, not negative layer) draw in bridge-railways group
+  ownerCase('platform-areas-on-bridge', 'railways', polygon, 'platform', 'fill-color', colors.railwayPlatform, 12, {bridge: 'yes'}),
+  ownerCase('platform-lines-on-bridge', 'railways', line, 'platform', 'line-color', colors.railwayPlatform, 12, {bridge: 'yes'}),
+  ownerCase('rail-casing-on-bridge', 'railways', line, 'rail', 'line-color', colors.railwayTrack, 12, {bridge: 'yes'}),
+  ownerCase('rail-ties-on-bridge', 'railways', line, 'rail', 'line-color', colors.railwayTie, 12, {bridge: 'yes'}),
+  ownerCase('disused-rail-on-bridge', 'railways', line, 'disused_rail', 'line-color', colors.railwayTrack, 12, {bridge: 'yes'}),
   ...groundRoads.map(road => roadCase(road, true)),
   ownerCase('contour-labels', 'relief', line, 'contour', 'text-color', colors.contour, 15),
   ownerCase('road-labels', 'roads', line, 'residential', 'text-color', colors.streetLabel, 13, {name: 'Street'}),
@@ -66,7 +72,10 @@ const cases = [
   ownerCase('railway-halts', 'railways', point, 'halt', 'text-color', colors.streetLabel, 12),
   ownerCase('railway-stations', 'railways', point, 'station', 'text-color', colors.streetLabel, 12),
   ownerCase('park-names', 'label_lines', line, 'park', 'text-color', colors.parkName, 14),
-  ownerCase('summits', 'relief', point, 'summit', 'text-color', colors.summit, 12, {name: 'Hill'})
+  ownerCase('summits', 'relief', point, 'summit', 'text-color', colors.summit, 12, {name: 'Hill'}),
+  // Entrance layers in the labels drawing group (at the top per wiki order)
+  ownerCase('building-entrances', 'buildings', point, 'entrance', 'circle-color', colors.houseNumber, 18),
+  ownerCase('building-entrance-numbers', 'buildings', point, 'entrance', 'text-color', colors.houseNumber, 18)
 ];
 
 test('every basemap layer selects canonical owner geometry in drawing order', () => {

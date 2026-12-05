@@ -366,7 +366,7 @@ def _normalize_railways(source_collection, report):
     source_features = _validate_collection(source_collection, 'railways')
     output = []
     retired_source_tags = []
-    facts = ('kind', 'name', 'gauge', 'ref')
+    facts = ('kind', 'name', 'gauge', 'ref', 'bridge', 'tunnel', 'layer')
     for source_feature in source_features:
         source = source_feature['properties']
         properties = _feature_identity(source)

@@ -57,7 +57,7 @@ export function copyMapData(outputDirectory, options = {}) {
   });
 }
 
-// Packages a validated canonical catalog with the reviewed archive or an explicitly bound preview archive.
+// Packages a validated catalog with source owner positions and the reviewed or explicitly bound preview archive.
 function copyCanonicalMapData(outputDirectory, options) {
   const {dataRoot = localDataRoot, canonicalSourceDirectory, contractsDirectory,
     canonicalArchiveDirectory, canonicalBundleDirectory} = options;

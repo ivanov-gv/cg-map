@@ -12,6 +12,6 @@ test('samples resolve canonical owner roles and stored icon placements', () => {
   const result = resolveDemoVisibility(config, policy);
   assert.deepEqual(result.samples.map(sample => sample.level), [2, 4]);
   assert.deepEqual(result.samples.map(sample => sample.coordinates),
-    demoVisibilitySamples.map(sample => sample.iconPoint.geometry.coordinates));
+    demoVisibilitySamples.map(sample => sample.entity.iconPoint));
   assert.equal(demoVisibilitySamples[0].entity.facts.tourism, 'museum');
 });

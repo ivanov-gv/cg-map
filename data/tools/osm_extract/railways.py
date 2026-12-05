@@ -35,7 +35,7 @@ RAILWAY_TAGS = (
     'disused:railway=light_rail', 'disused:railway=platform',
     'disused:railway=station', 'disused:railway=halt',
 )
-COPIED_TAGS = ('ref', 'gauge')
+COPIED_TAGS = ('bridge', 'tunnel', 'layer', 'ref', 'gauge')
 POINT_KINDS = frozenset(
     kind for kind in RAILWAY_KINDS if kind.endswith(('station', 'halt'))
 )

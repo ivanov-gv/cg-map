@@ -3,6 +3,8 @@
 // belongs to exactly one group, and the style lists the groups in this order.
 // One corner-case override, which the wiki allows: stored shades come before canyon walls, water and buildings, so
 // the parks on the riverbanks do not cover canyon walls.
+// Railways on bridges (bridge=yes or positive layer, not tunnel, not negative layer) draw in bridge-railways,
+// above bridge decks and ground roads, alongside raised roads.
 export const drawingGroups = [
   'land',
   'shades',
@@ -12,8 +14,6 @@ export const drawingGroups = [
   'buildings',
   'meadows',
   'contour-lines',
-  // The tile contract carries no bridge or layer tag for railways, so tracks keep their one ground level. Ground
-  // roads stay above them, as they did before the bridge split.
   'railways',
   // Ground and lower roads come before decks so a road passing under a bridge cannot cover its deck.
   'streets',
@@ -21,6 +21,7 @@ export const drawingGroups = [
   'main-routes',
   'stairways',
   'bridges',
+  'bridge-railways',
   'bridge-streets',
   'bridge-trails',
   'bridge-main-routes',

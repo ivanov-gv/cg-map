@@ -1,9 +1,10 @@
 import {basemapColors as colors} from './basemap-palette.js';
-import {inDrawingGroup} from './drawing-order.js';
+import {inDrawingGroup, drawingGroupKey} from './drawing-order.js';
 import {canyonLayers} from './canyon-layers.js';
 import {hillLabelLayers, shadeLayers} from './hill-layers.js';
 import {contourLabelLayers, contourLayers} from './contour-layers.js';
 import {railwayLabelLayers, railwayLayers} from './railway-layers.js';
+import {isOnBridge, isUnderDeck, withLevel} from './level-expressions.js';
 
 const source = 'basemap';
 const roadKind = ['get', 'kind'];
@@ -41,25 +42,6 @@ const roadKindFilter = roadKinds => ['in', roadKind, ['literal', roadKinds]];
 const majorRoadFilter = roadKindFilter(majorRoadKinds);
 // Ways that are not carriageways get their own pattern; one generic minor-road stroke hides the walking network.
 const streetFilter = roadKindFilter(minorRoadKinds);
-// A road's own tags decide its level: a tunnel and a negative `layer` always stay below decks; otherwise any bridge
-// kind or positive `layer` puts it above them. `layer` arrives as an integer or its string form; the style has no
-// tunnel-specific drawing, so a tunnel gets the same look as its road kind.
-const roadLayerLevel = ['to-number', ['get', 'layer'], 0];
-const hasBridgeTag = ['all', ['has', 'bridge'], ['!=', ['get', 'bridge'], 'no']];
-const hasNegativeLayer = ['<', roadLayerLevel, 0];
-const isAboveGround = ['>', roadLayerLevel, 0];
-const isTunnel = ['all', ['has', 'tunnel'], ['!=', ['get', 'tunnel'], 'no']];
-const isRoadOnBridge = [
-  'all',
-  ['!', isTunnel],
-  ['!', hasNegativeLayer],
-  ['any', hasBridgeTag, isAboveGround]
-];
-const isRoadUnderDeck = ['!', isRoadOnBridge];
-
-function withRoadLevel(filter, roadLevel) {
-  return filter ? ['all', filter, roadLevel] : roadLevel;
-}
 
 // Each road kind is drawn twice: the original id holds ground and lower roads below decks, and a new id holds
 // roads whose own tags put them above decks. No look is inferred from a bridge outline crossing the road.
@@ -70,12 +52,12 @@ function roadLayersAtLevels(groups) {
     for (const layer of layers) {
       groundRoads.push(inDrawingGroup(group, {
         ...layer,
-        filter: withRoadLevel(layer.filter, isRoadUnderDeck)
+        filter: withLevel(layer.filter, isUnderDeck)
       }));
       raisedRoads.push(inDrawingGroup(`bridge-${group}`, {
         ...layer,
         id: `${layer.id}${raisedRoadLayerSuffix}`,
-        filter: withRoadLevel(layer.filter, isRoadOnBridge)
+        filter: withLevel(layer.filter, isOnBridge)
       }));
     }
   }
@@ -203,6 +185,69 @@ function buildingLayers() {
       filter: ['all', polygon, kindIs('building')],
       minzoom: 13,
       paint: {'fill-color': colors.building, 'fill-outline-color': colors.buildingOutline}
+    })
+  ];
+}
+
+// Building entrances from the canonical buildings layer (kind=entrance, Point geometry).
+// Reuses the marker look from apps/web: dark circle with light halo and label
+// (addr:housenumber, with future 'Ulaz <ref>' support) at zoom 18.
+function entranceLayers() {
+  // Label text: addr:housenumber when present; if ref becomes available in the
+  // canonical tiles, append ', Ulaz <ref>'. Empty string when neither is present.
+  const entranceLabelField = [
+    'case',
+    // addr:housenumber + ref
+    ['all', ['has', 'addr:housenumber'], ['has', 'ref']],
+    ['concat', ['get', 'addr:housenumber'], ', Ulaz ', ['get', 'ref']],
+    // addr:housenumber only
+    ['has', 'addr:housenumber'],
+    ['get', 'addr:housenumber'],
+    // ref only (future-proof)
+    ['has', 'ref'],
+    ['concat', 'Ulaz ', ['get', 'ref']],
+    // none present - empty string means no label rendered
+    ''
+  ];
+
+  const labelLayout = {
+    'text-field': entranceLabelField,
+    'text-font': ['Open Sans Semibold'],
+    'text-size': 12,
+    'text-anchor': 'top',
+    'text-offset': [0, 0.4],
+    'text-padding': 2
+  };
+  const labelPaint = {
+    'text-color': colors.houseNumber,
+    'text-halo-color': colors.houseNumberHalo,
+    'text-halo-width': 1.5
+  };
+
+  return [
+    inDrawingGroup('labels', {
+      id: 'building-entrances',
+      type: 'circle',
+      source,
+      'source-layer': 'buildings',
+      filter: ['all', ['==', ['geometry-type'], 'Point'], kindIs('entrance')],
+      minzoom: 18,
+      paint: {
+        'circle-radius': 3,
+        'circle-color': colors.houseNumber,
+        'circle-stroke-color': colors.houseNumberHalo,
+        'circle-stroke-width': 1.5
+      }
+    }),
+    inDrawingGroup('labels', {
+      id: 'building-entrance-numbers',
+      type: 'symbol',
+      source,
+      'source-layer': 'buildings',
+      filter: ['all', ['==', ['geometry-type'], 'Point'], kindIs('entrance')],
+      minzoom: 18,
+      layout: labelLayout,
+      paint: labelPaint
     })
   ];
 }
@@ -458,6 +503,10 @@ function labelLayers() {
 // Layers follow drawingGroups bottom to top; points of interest are installed later, above every basemap layer.
 export function mapStyle(basemapURL, assetBaseURL) {
   const roads = roadLayersAtLevels(roadLayerGroups());
+  const railways = railwayLayers();
+  // Split railway layers into ground (in 'railways' group) and raised (in 'bridge-railways' group)
+  const groundRailways = railways.filter(layer => layer.metadata?.[drawingGroupKey] === 'railways');
+  const raisedRailways = railways.filter(layer => layer.metadata?.[drawingGroupKey] === 'bridge-railways');
   return {
     version: 8,
     glyphs: new URL('fonts/', assetBaseURL).href + '{fontstack}/{range}.pbf',
@@ -477,14 +526,16 @@ export function mapStyle(basemapURL, assetBaseURL) {
       ...buildingLayers(),
       ...meadowLayers(),
       ...contourLayers(),
-      ...railwayLayers(),
+      ...groundRailways,
       ...roads.groundRoads,
       ...bridgeLayers(),
+      ...raisedRailways,
       ...roads.raisedRoads,
       ...contourLabelLayers(),
       ...labelLayers(),
       ...railwayLabelLayers(),
-      ...hillLabelLayers()
+      ...hillLabelLayers(),
+      ...entranceLayers()
     ]
   };
 }

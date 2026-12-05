@@ -1,8 +1,9 @@
 import {placeVisibilityLevel} from './place-visibility.js';
 
 const roleFields = ['amenity', 'shop', 'tourism', 'historic', 'craft', 'office', 'healthcare', 'man_made', 'leisure'];
+
+// Label placement layers (kept for label positioning); icon_points is no longer read from layers.
 const placementLayers = {
-  icon_points: {property: 'iconPoint', geometryType: 'Point'},
   label_points: {property: 'labelPoint', geometryType: 'Point'},
   label_lines: {property: 'labelLine', geometryType: 'LineString'}
 };
@@ -27,7 +28,7 @@ function isPosition(value) {
   return Array.isArray(value) && value.length === 2 && value.every(Number.isFinite);
 }
 
-// Placement layers contain at most one stored geometry for each owner and placement type.
+// Label placement layers contain at most one stored geometry for each owner and placement type.
 function indexPlacements(layers, entities) {
   const indexed = new Map();
   for (const [layerName, definition] of Object.entries(placementLayers)) {
@@ -50,24 +51,6 @@ function indexPlacements(layers, entities) {
   return indexed;
 }
 
-// Point owner features already contain a stored position; clipped tile copies may repeat.
-function indexPointOwners(layers, entities) {
-  const points = new Map();
-  for (const [layerName, features] of Object.entries(layers)) {
-    if (Object.hasOwn(placementLayers, layerName)) continue;
-    for (const feature of features) {
-      if (feature.geometry?.type !== 'Point') continue;
-      const entityId = feature.properties?.entityId;
-      const entity = entities.get(entityId);
-      const ownerLayer = entity?.owner?.replace(/\.geojson$/, '').replaceAll('-', '_');
-      if (ownerLayer !== layerName || points.has(entityId)) continue;
-      if (!isPosition(feature.geometry.coordinates)) throw new Error(`Invalid Point owner geometry for ${entityId}`);
-      points.set(entityId, structuredClone(feature.geometry.coordinates));
-    }
-  }
-  return points;
-}
-
 // A multipart record contains only differences from the owner's common facts and links.
 function selectedEntity(entity, entityPart) {
   if (entityPart === undefined) return structuredClone(entity);
@@ -80,11 +63,21 @@ function selectedEntity(entity, entityPart) {
   };
 }
 
-// Builds an immutable-input lookup over catalog entities and projected stored placement features.
+// Validates an entity's iconPoint if present.
+function validateIconPoint(entityId, iconPoint) {
+  if (iconPoint !== undefined && iconPoint !== null && !isPosition(iconPoint)) {
+    throw new Error(`Invalid iconPoint for ${entityId}`);
+  }
+}
+
+// Builds an immutable-input lookup over catalog entities and projected stored label placement features.
 export function createCanonicalEntityResolver({entities, layers = {}}, config) {
   const entitiesById = indexEntities(entities);
   const placements = indexPlacements(layers, entitiesById);
-  const pointOwners = indexPointOwners(layers, entitiesById);
+  // Validate iconPoints on all entities upfront.
+  for (const entity of entities) {
+    validateIconPoint(entity.entityId, entity.iconPoint);
+  }
   return {
     resolve(entityId, entityPart) {
       requireEntityId(entityId);
@@ -100,8 +93,9 @@ export function createCanonicalEntityResolver({entities, layers = {}}, config) {
         ...selected,
         roles,
         visibilityLevel,
+        iconPoint: selected.iconPoint ?? null,
         ...Object.fromEntries([...placements].map(([property, values]) => [
-          property, structuredClone(values.get(entityId) ?? (property === 'iconPoint' ? pointOwners.get(entityId) : null) ?? null)
+          property, structuredClone(values.get(entityId) ?? null)
         ]))
       };
     }

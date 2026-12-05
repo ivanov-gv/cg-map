@@ -12,13 +12,91 @@ test('canonical owner layers separate water, relief and building placements', ()
     shades: 'green_areas',
     'contour-lines': 'relief',
     summits: 'relief',
-    'building-numbers': 'label_points'
+    'building-numbers': 'label_points',
+    'building-entrances': 'buildings',
+    'building-entrance-numbers': 'buildings'
   })) {
     assert.equal(layers[id]['source-layer'], sourceLayer, id);
   }
   const water = featureFilter(layers.water.filter).filter;
   assert.equal(water({zoom: 16}, {type: 3, properties: {kind: 'sea'}}), true);
   assert.equal(water({zoom: 16}, {type: 3, properties: {kind: 'land'}}), false);
+});
+
+// Building entrance layer draws entrance points from the buildings source layer.
+test('building-entrances layer selects kind=entrance points at zoom 18 in labels group', () => {
+  const style = mapStyle('pmtiles://archive', 'https://local.test/');
+  const entranceLayer = style.layers.find(layer => layer.id === 'building-entrances');
+  assert.ok(entranceLayer, 'building-entrances layer is missing');
+  assert.equal(entranceLayer.type, 'circle');
+  assert.equal(entranceLayer.source, 'basemap');
+  assert.equal(entranceLayer['source-layer'], 'buildings');
+  assert.equal(entranceLayer.minzoom, 18);
+  assert.deepEqual(entranceLayer.filter, [
+    'all', ['==', ['geometry-type'], 'Point'], ['==', ['get', 'kind'], 'entrance']
+  ]);
+  assert.equal(entranceLayer.paint['circle-radius'], 3);
+  assert.equal(entranceLayer.paint['circle-color'], basemapColors.houseNumber);
+  assert.equal(entranceLayer.paint['circle-stroke-color'], basemapColors.houseNumberHalo);
+  assert.equal(entranceLayer.paint['circle-stroke-width'], 1.5);
+  assert.equal(entranceLayer.metadata[drawingGroupKey], 'labels');
+
+  const matches = featureFilter(entranceLayer.filter).filter;
+  // Entrance point matches
+  assert.equal(matches({zoom: 18}, {type: 1, properties: {kind: 'entrance'}}), true);
+  // Building polygon does not match
+  assert.equal(matches({zoom: 18}, {type: 3, properties: {kind: 'building'}}), false);
+  // Entrance line does not match (wrong geometry type)
+  assert.equal(matches({zoom: 18}, {type: 2, properties: {kind: 'entrance'}}), false);
+  // Other point kinds do not match
+  assert.equal(matches({zoom: 18}, {type: 1, properties: {kind: 'station'}}), false);
+});
+
+// Building entrance label layer shows addr:housenumber and optional ref from canonical entrance properties.
+test('building-entrance-numbers layer shows entrance labels at zoom 18 in labels group', () => {
+  const style = mapStyle('pmtiles://archive', 'https://local.test/');
+  const labelLayer = style.layers.find(layer => layer.id === 'building-entrance-numbers');
+  assert.ok(labelLayer, 'building-entrance-numbers layer is missing');
+  assert.equal(labelLayer.type, 'symbol');
+  assert.equal(labelLayer.source, 'basemap');
+  assert.equal(labelLayer['source-layer'], 'buildings');
+  assert.equal(labelLayer.minzoom, 18);
+  assert.deepEqual(labelLayer.filter, [
+    'all', ['==', ['geometry-type'], 'Point'], ['==', ['get', 'kind'], 'entrance']
+  ]);
+  assert.equal(labelLayer.metadata[drawingGroupKey], 'labels');
+
+  // Check layout properties match Web's entrance-numbers
+  assert.deepEqual(labelLayer.layout['text-font'], ['Open Sans Semibold']);
+  assert.equal(labelLayer.layout['text-size'], 12);
+  assert.equal(labelLayer.layout['text-anchor'], 'top');
+  assert.deepEqual(labelLayer.layout['text-offset'], [0, 0.4]);
+  assert.equal(labelLayer.layout['text-padding'], 2);
+
+  // Check paint properties match Web's entrance-numbers
+  assert.equal(labelLayer.paint['text-color'], basemapColors.houseNumber);
+  assert.equal(labelLayer.paint['text-halo-color'], basemapColors.houseNumberHalo);
+  assert.equal(labelLayer.paint['text-halo-width'], 1.5);
+
+  // Verify text-field expression uses canonical fields: addr:housenumber and optional ref
+  const textField = labelLayer.layout['text-field'];
+  assert.ok(Array.isArray(textField), 'text-field should be an expression');
+  assert.equal(textField[0], 'case', 'text-field should be a case expression');
+
+  // Extract the property names checked in the case branches
+  const checkedProps = new Set();
+  for (let i = 1; i < textField.length; i += 2) {
+    const condition = textField[i];
+    if (Array.isArray(condition) && condition[0] === 'has') {
+      checkedProps.add(condition[1]);
+    } else if (Array.isArray(condition) && condition[0] === 'all') {
+      for (const sub of condition.slice(1)) {
+        if (Array.isArray(sub) && sub[0] === 'has') checkedProps.add(sub[1]);
+      }
+    }
+  }
+  assert.ok(checkedProps.has('addr:housenumber'), 'should check addr:housenumber');
+  assert.ok(checkedProps.has('ref'), 'should check ref for future-proofing');
 });
 
 const walkingLayerIds = ['paths', 'footways', 'park-routes', 'cycleways', 'steps'];
@@ -305,6 +383,58 @@ test('railway layers read the railways source and separate their kinds', () => {
   }
 });
 
+const raisedRailwayLayerIds = railwayTrackLayerIds.map(id => `${id}-on-bridge`);
+function allRailwayLayers() {
+  const style = mapStyle('pmtiles://archive', 'https://local.test/');
+  return Object.fromEntries(
+    [...railwayLayerIds, ...raisedRailwayLayerIds].map(id => [id, style.layers.find(layer => layer.id === id)])
+  );
+}
+
+function allRailwayLayersFor(layers, feature) {
+  return [...railwayLayerIds, ...raisedRailwayLayerIds].filter(id => featureFilter(layers[id].filter).filter({zoom: 16}, feature));
+}
+
+// Ground railways match without bridge tags; raised railways match with bridge=yes or positive layer (not tunnel, not negative layer).
+test('raised railway layers match bridge=yes and positive layer, not tunnel or negative layer', () => {
+  const layers = allRailwayLayers();
+  const groundRail = {type: 2, properties: {kind: 'rail'}};
+  const onBridgeRail = {type: 2, properties: {kind: 'rail', bridge: 'yes'}};
+  const onLayerRail = {type: 2, properties: {kind: 'rail', layer: 1}};
+  const tunnelRail = {type: 2, properties: {kind: 'rail', tunnel: 'yes'}};
+  const negativeLayerRail = {type: 2, properties: {kind: 'rail', layer: -1}};
+  const tunnelOnBridgeRail = {type: 2, properties: {kind: 'rail', tunnel: 'yes', bridge: 'yes', layer: 2}};
+
+  // Ground rail matches ground layers only
+  const groundMatches = allRailwayLayersFor(layers, groundRail);
+  assert.ok(groundMatches.every(id => !id.endsWith('-on-bridge')), 'ground rail should not match raised layers');
+  assert.ok(groundMatches.includes('rail-casing'), 'ground rail should match rail-casing');
+  assert.ok(groundMatches.includes('rail-ties'), 'ground rail should match rail-ties');
+
+  // Bridge=yes rail matches raised layers
+  const bridgeMatches = allRailwayLayersFor(layers, onBridgeRail);
+  assert.ok(bridgeMatches.every(id => id.endsWith('-on-bridge')), 'bridge=yes rail should match raised layers only');
+  assert.ok(bridgeMatches.includes('rail-casing-on-bridge'), 'bridge=yes rail should match rail-casing-on-bridge');
+  assert.ok(bridgeMatches.includes('rail-ties-on-bridge'), 'bridge=yes rail should match rail-ties-on-bridge');
+
+  // Positive layer rail matches raised layers
+  const layerMatches = allRailwayLayersFor(layers, onLayerRail);
+  assert.ok(layerMatches.every(id => id.endsWith('-on-bridge')), 'layer=1 rail should match raised layers only');
+  assert.ok(layerMatches.includes('rail-casing-on-bridge'), 'layer=1 rail should match rail-casing-on-bridge');
+
+  // Tunnel rail matches ground layers (tunnel overrides bridge/layer)
+  const tunnelMatches = allRailwayLayersFor(layers, tunnelRail);
+  assert.ok(tunnelMatches.every(id => !id.endsWith('-on-bridge')), 'tunnel rail should not match raised layers');
+
+  // Negative layer rail matches ground layers
+  const negativeLayerMatches = allRailwayLayersFor(layers, negativeLayerRail);
+  assert.ok(negativeLayerMatches.every(id => !id.endsWith('-on-bridge')), 'layer=-1 rail should not match raised layers');
+
+  // Tunnel with bridge=yes and positive layer still matches ground (tunnel wins)
+  const tunnelBridgeMatches = allRailwayLayersFor(layers, tunnelOnBridgeRail);
+  assert.ok(tunnelBridgeMatches.every(id => !id.endsWith('-on-bridge')), 'tunnel+bridge+layer rail should not match raised layers');
+});
+
 test('rail ties are lighter dashes over a widening casing, and disused track is fainter', () => {
   const layers = railwayLayers();
   const casing = layers['rail-casing'].paint;
@@ -322,10 +452,13 @@ test('rail ties are lighter dashes over a widening casing, and disused track is 
   assert.equal(layers['platform-areas'].paint['fill-color'], basemapColors.railwayPlatform);
 });
 
-test('railways stay below ground roads but above land', () => {
+test('railways stay below ground roads but above land; raised railways draw above bridge decks', () => {
   const style = mapStyle('pmtiles://archive', 'https://local.test/');
   const positionOf = id => style.layers.findIndex(layer => layer.id === id);
-  const trackPositions = railwayTrackLayerIds.map(positionOf);
+  const groundTrackLayerIds = ['platform-areas', 'platform-lines', 'rail-casing', 'rail-ties', 'disused-rail'];
+  const raisedTrackLayerIds = groundTrackLayerIds.map(id => `${id}-on-bridge`);
+  const groundTrackPositions = groundTrackLayerIds.map(positionOf);
+  const raisedTrackPositions = raisedTrackLayerIds.map(positionOf);
   const labelPositions = railwayLabelLayerIds.map(positionOf);
   const landPositions = ['land', 'meadows'].map(positionOf);
   const groundRoadPositions = [
@@ -335,21 +468,30 @@ test('railways stay below ground roads but above land', () => {
     'road-casing-on-bridge', 'minor-casing-on-bridge', 'minor-roads-on-bridge',
     'major-roads-on-bridge', 'steps-on-bridge'
   ].map(positionOf);
-  const positions = [
-    ...landPositions, ...trackPositions, ...groundRoadPositions, ...raisedRoadPositions, ...labelPositions
+  const deckPositions = ['bridge-decks', 'bridge-deck-edges'].map(positionOf);
+
+  // All layers exist
+  const allPositions = [
+    ...landPositions, ...groundTrackPositions, ...raisedTrackPositions,
+    ...groundRoadPositions, ...raisedRoadPositions, ...labelPositions, ...deckPositions
   ];
-  assert.ok(positions.every(position => position >= 0), 'a layer in the drawing chain is missing');
-  assert.ok(Math.max(...landPositions) < Math.min(...trackPositions), 'tracks must cover land');
-  assert.ok(Math.max(...trackPositions) < Math.min(...groundRoadPositions), 'ground roads must cover tracks');
-  assert.ok(Math.max(...raisedRoadPositions) < Math.min(...labelPositions), 'station names stay above roads');
+  assert.ok(allPositions.every(position => position >= 0), 'a layer in the drawing chain is missing');
+
+  // Ground railways: above land, below ground roads
+  assert.ok(Math.max(...landPositions) < Math.min(...groundTrackPositions), 'ground tracks must cover land');
+  assert.ok(Math.max(...groundTrackPositions) < Math.min(...groundRoadPositions), 'ground roads must cover ground tracks');
+
+  // Raised railways: above bridge decks, below raised roads (in bridge-railways group)
+  assert.ok(Math.max(...deckPositions) < Math.min(...raisedTrackPositions), 'raised tracks must be above bridge decks');
+  assert.ok(Math.max(...raisedTrackPositions) < Math.min(...raisedRoadPositions), 'raised roads must cover raised tracks');
+
+  // Drawing group order
   assert.ok(drawingGroups.indexOf('railways') < drawingGroups.indexOf('streets'));
+  assert.ok(drawingGroups.indexOf('bridges') < drawingGroups.indexOf('bridge-railways'));
+  assert.ok(drawingGroups.indexOf('bridge-railways') < drawingGroups.indexOf('bridge-streets'));
   assert.ok(drawingGroups.indexOf('bridge-stairways') < drawingGroups.indexOf('labels'));
-  assert.ok(
-    style.layers
-      .filter(layer => layer['source-layer'] === 'railways')
-      .every(layer => !layer.id.endsWith('-on-bridge')),
-    'railway tiles carry no bridge tag to raise a track'
-  );
+
+  // Railway label layers are in labels group
   for (const id of railwayLabelLayerIds) {
     assert.equal(style.layers.find(layer => layer.id === id).metadata[drawingGroupKey], 'labels');
   }
