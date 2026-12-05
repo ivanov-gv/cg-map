@@ -568,17 +568,21 @@ positions, and normalized transit routes for application consumption. It contain
 `entities` array, and `transitRoutes` with normalized line/direction/variant/timing records.
 
 Each entity record has `entityId`, `owner` (source filename), optional `kind`, `facts`, `links`, optional root-level
-`iconPoint`, and optional `parts`. An `iconPoint` is a WGS84 `[longitude, latitude]` position copied from the owner's
-stored `iconPoint`, or—only for a POI-role Point in `places.geojson`—from that Point's own coordinates. A stored
-`iconPoint` always wins over a Point geometry. This field is never inferred from polygon or multipolygon geometry, and
-multipart owners have one entity-level position rather than per-part positions. Conflicting stored positions block
-production; without one, conflicting Point-owner coordinates do too. The schema permits it only for owner files that can
-supply stored positions or Point POIs. A role alone does not create a position: an area POI without a stored `iconPoint`
+`iconPoint`, and optional `parts`. An entity with any source `entityPart`, including a lone part, has `parts` keyed by
+that decimal part number so each tile identity resolves; common facts and links remain once at the entity root. A place
+has at least one POI role in its effective root-plus-part facts: a shared role is stored at the root, while an unshared
+role is present in every part. An `iconPoint` is a WGS84 `[longitude, latitude]` position copied from the owner's stored
+`iconPoint`, or—only for a POI-role Point in `places.geojson`—from that Point's own coordinates. A stored `iconPoint`
+always wins over a Point geometry. This field is never inferred from polygon or multipolygon geometry, and multipart
+owners have one entity-level position rather than per-part positions. Conflicting stored positions block production;
+without one, conflicting Point-owner coordinates do too. The schema permits it only for owner files that can supply
+stored positions or Point POIs. A role alone does not create a position: an area POI without a stored `iconPoint`
 remains unplaced, while an owner without a role may still have a copied stored position.
 
-The catalog intentionally contains no geometry, lineage, `entityPart`, or computed defaults—it projects exactly what is
-stored in the canonical sources. Consumers use `iconPoint` for POI marker placement; the map style places icons at these
-coordinates.
+The catalog intentionally contains no geometry, lineage, or computed defaults—it projects exactly what is stored in the
+canonical sources. Entity geometry parts are represented only by their `parts` keys. Normalized transit records retain
+an optional `entityPart` when their source record is split, so no record identity is collapsed. Consumers use
+`iconPoint` for POI marker placement; the map style places icons at these coordinates.
 
 - **References and patches**: optional entity links use the shared `entity-lineage/v2` ID definition, including OSM,
   Natural Earth, ePodgorica, derived, local and `cg-map-id` namespaces. `addr:streetEntityId` resolves to a `street` in
