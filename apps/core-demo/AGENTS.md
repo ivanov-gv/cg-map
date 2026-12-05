@@ -12,7 +12,9 @@ Read [README.md](README.md), [JavaScript](../../docs/engineering/javascript.md),
 - Verification targets (`verify`, `test`, `e2e`, `e2e-built`) resolve core, data and contracts through the exact pins in
   package.json and refuse another root ([ADR 0046](../../docs/decisions/0046-editor-builds-take-their-own-core.md)).
   This app pins the workspace `0.0.0-dev` core because it is core's dev environment. `build-release` refuses the
-  fixture; a reviewed canonical release and preview belong to later work. No production app release exists yet.
+  fixture; a reviewed canonical release belongs to later work. The explicit `preview` target alone accepts an archive
+  candidate and its matching bundle for owner review, separate from tests and releases. No production app release exists
+  yet.
 - tests/pinned-core.mjs, tests/pinned-data.mjs and tests/pinned-contracts.mjs read those pins. Their paths stay in
   tests/ because platform's pin checks name that folder; the other unit tests sit next to their src/ and tools/ code.
   tests/lint-config.test.mjs also stays there because it checks the app-owned lint config. Bump a pin only in its own
