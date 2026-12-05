@@ -401,7 +401,7 @@ def attach_green_area_label_lines(owner_features, placements):
 
 
 def attach_surface_label_points(surface_features, placements):
-    """Store reviewed label points on exact named still-water owners."""
+    """Store reviewed label points on the owner part that contains each point."""
     if not isinstance(placements, list):
         raise ValueError('Surface label-point placements must be a list')
     features = [
@@ -432,11 +432,10 @@ def attach_surface_label_points(surface_features, placements):
         if not owners:
             report['unmatchedSeedEntityIds'].append(entity_id)
             continue
-        if len(owner_placements) != 1 or len(owners) != 1:
+        if len(owner_placements) != 1:
             report['ambiguousSeedEntityIds'].append(entity_id)
             continue
-        owner = owners[0]
-        owner_kind = owner['properties'].get('kind')
+        owner_kind = owners[0]['properties'].get('kind')
         if owner_kind not in LABEL_POINT_OWNER_KINDS:
             report['contractBlockedPlacements'].append({
                 'entityId': entity_id,
@@ -451,9 +450,30 @@ def attach_surface_label_points(surface_features, placements):
             or not all(isinstance(value, (int, float)) for value in label_point)
         ):
             raise ValueError(f'{entity_id}: surface labelPoint must be a coordinate pair')
-        owner['properties']['labelPoint'] = label_point
+        label_owner = _label_point_owner(owners, label_point)
+        if label_owner is None:
+            report['unmatchedSeedEntityIds'].append(entity_id)
+            continue
+        label_owner['properties']['labelPoint'] = label_point
         report['attachedEntityIds'].append(entity_id)
     return features, report
+
+
+def _label_point_owner(owners, label_point):
+    """Return the deterministic owner part whose union contains a label point."""
+    point = Point(label_point)
+    owner_geometries = [shape(owner['geometry']) for owner in owners]
+    owner_geometry = unary_union(owner_geometries)
+    if not owner_geometry.covers(point):
+        return None
+    containing_owners = [
+        owner for owner, geometry in zip(owners, owner_geometries)
+        if geometry.covers(point)
+    ]
+    return min(
+        containing_owners,
+        key=lambda owner: owner['properties'].get('entityPart', 0),
+    )
 
 
 def _index_label_owners(owner_features):
