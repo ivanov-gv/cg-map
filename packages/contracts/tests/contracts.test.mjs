@@ -735,6 +735,7 @@ test('places-v2 schema adopts version-2 identity and lineage', () => {
   const placeProperties = feature.properties.properties.properties;
   assert.equal(feature.properties.properties.required.includes('name'), false);
   assert.deepEqual(placeProperties.name, {type: 'string', minLength: 1, maxLength: 120, pattern: '\\S'});
+  assert.deepEqual(placeProperties.iconPoint, {$ref: '#/$defs/position'});
   assert.ok(feature.properties.properties.allOf.some(ref => ref.$ref && ref.$ref.includes('poi-roles/v1#/$defs/rolePresence')));
   assert.deepEqual(version6LayerRules()['places.geojson'].requiredAny, [
     'amenity', 'shop', 'tourism', 'historic', 'craft', 'office', 'healthcare', 'man_made', 'leisure'
@@ -747,6 +748,11 @@ test('places-v2 schema adopts version-2 identity and lineage', () => {
   };
   const version6PlaceRules = version6LayerRules()['places.geojson'];
   const version5PlaceRules = version5LayerRules()['places.geojson'];
+  assert.deepEqual(version6PlaceRules.properties.iconPoint, {
+    type: 'position',
+    allowedForKinds: ['place']
+  });
+  assert.equal(Object.hasOwn(version5PlaceRules.properties, 'iconPoint'), false);
   assert.equal(version6PlaceRules.properties.name.required, undefined);
   assert.deepEqual(version6PlaceRules.properties.name.forbiddenValues, ['']);
   assert.equal(version5PlaceRules.properties.name.required, true);
@@ -768,7 +774,7 @@ test('version 6 rejects whitespace-only supplied place names', () => {
   assert.equal(version5NameRule.pattern, undefined);
 });
 
-test('places-v2 preserves independent area POI geometry without fabricated positions', () => {
+test('places-v2 preserves reviewed area POI positions without inferring missing ones', () => {
   const schema = readJSON('places-v2.schema.json');
   const fixture = readJSON('fixtures/places-area-poi-cases.json');
   const placesRule = version6LayerRules()['places.geojson'];
@@ -787,6 +793,8 @@ test('places-v2 preserves independent area POI geometry without fabricated posit
   assert.deepEqual(placesRule.geometries, ['Point', 'Polygon', 'MultiPolygon']);
   assert.deepEqual(version5LayerRules()['places.geojson'].geometries, ['Point']);
   assert.deepEqual(fixture.features.map(({geometry}) => geometry.type), ['Polygon', 'MultiPolygon']);
+  assert.deepEqual(fixture.features[0].properties.iconPoint, [19.255, 42.445]);
+  assert.equal(Object.hasOwn(fixture.features[1].properties, 'iconPoint'), false);
   assert.equal(fixture.features[0].properties.buildingEntityId, 'way/702');
   assert.equal(fixture.features[0].properties['addr:streetEntityId'], 'way/703');
   const placePostalFacts = fixture.features[0].properties;
@@ -799,8 +807,15 @@ test('places-v2 preserves independent area POI geometry without fabricated posit
 
   for (const feature of fixture.features) {
     assert.equal(Object.hasOwn(feature.properties, 'labelPoint'), false);
-    assert.equal(Object.hasOwn(feature.properties, 'iconPoint'), false);
   }
+
+  const placeWithInvalidIconPoint = structuredClone(fixture.features[0]);
+  placeWithInvalidIconPoint.properties.iconPoint = [190, 42.44];
+  assert.equal(
+    validate(schema, sourceCollection([placeWithInvalidIconPoint])),
+    false,
+    'reviewed icon positions retain the canonical coordinate bounds'
+  );
 
   const polygonFeature = fixture.features.find(({geometry}) => geometry.type === 'Polygon');
   const multiPolygonFeature = fixture.features.find(({geometry}) => geometry.type === 'MultiPolygon');
