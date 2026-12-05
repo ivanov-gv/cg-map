@@ -1,22 +1,19 @@
 // The basemap's drawing order, bottom to top, from the wiki page UI 3.Core. A bridge deck lies above the canyon, water,
 // ground and roads at or below ground level, but below roads whose own tags put them on a bridge. Every basemap layer
 // belongs to exactly one group, and the style lists the groups in this order.
-// One corner-case override, which the wiki allows: stored shades and slope tones come before canyon walls, water and
-// buildings. The riverbanks of the Morača are parks, so relief fills drawn after the walls would cover them; shades and
-// slopes lie only inside green areas, so drawing them under water and buildings changes nothing else.
+// One corner-case override, which the wiki allows: stored shades come before canyon walls, water and buildings, so
+// the parks on the riverbanks do not cover canyon walls.
+// Railways on bridges (bridge=yes or positive layer, not tunnel, not negative layer) draw in bridge-railways,
+// above bridge decks and ground roads, alongside raised roads.
 export const drawingGroups = [
   'land',
   'shades',
-  'shaded-slopes',
-  'sunlit-slopes',
   'canyon-walls',
   'canyon-rims',
   'water',
   'buildings',
   'meadows',
   'contour-lines',
-  // The tile contract carries no bridge or layer tag for railways, so tracks keep their one ground level. Ground
-  // roads stay above them, as they did before the bridge split.
   'railways',
   // Ground and lower roads come before decks so a road passing under a bridge cannot cover its deck.
   'streets',
@@ -24,10 +21,12 @@ export const drawingGroups = [
   'main-routes',
   'stairways',
   'bridges',
+  'bridge-railways',
   'bridge-streets',
   'bridge-trails',
   'bridge-main-routes',
   'bridge-stairways',
+  'entity-highlight',
   'labels',
   'points-of-interest'
 ];

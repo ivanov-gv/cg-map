@@ -6,7 +6,6 @@ import {
   parseVisibilityConfig,
   normalizePlaces,
   placeVisibilityLevel,
-  assertPublishedPlaces,
   compareCodePoints,
   markerKeys,
   placeBands,
@@ -26,10 +25,10 @@ const policyConfig = parseVisibilityConfig(rawConfig, policy);
 const place = (entityId, visibilityLevel, coordinates = [19.26, 42.44], extra = {}) => ({
   type: 'Feature',
   geometry: {type: 'Point', coordinates},
-  properties: {entityId, name: entityId, kind: 'bakery', visibilityLevel, ...extra}
+  properties: {entityId, name: entityId, role: 'bakery', visibilityLevel, ...extra}
 });
 const placeWithoutLevel = (entityId, kind, extra = {}) => {
-  const feature = place(entityId, undefined, [19.26, 42.44], {kind, ...extra});
+  const feature = place(entityId, undefined, [19.26, 42.44], {role: kind, ...extra});
   delete feature.properties.visibilityLevel;
   return feature;
 };
@@ -93,13 +92,11 @@ test('malformed configurations are rejected', () => {
   assert.throws(() => parseVisibilityConfig(rawConfig, {fallbackLevel: {toString: null}}), /policy fallback/);
 });
 
-test('a missing level normalizes to the fallback; an invalid one fails visibly', () => {
-  const missing = place('node/a', 5);
-  delete missing.properties.visibilityLevel;
-  assert.equal(normalizePlaces([missing], config)[0].properties.visibilityLevel, 5);
+test('canonical visibility ignores a stored legacy level and rejects invalid overrides', () => {
+  const feature = place('node/a', 1);
+  assert.equal(normalizePlaces([feature], config)[0].properties.visibilityLevel, 5);
   for (const bad of [0, 6, 1.5, '2', false, null])
-    assert.throws(() => normalizePlaces([place('node/a', bad)], config), /invalid visibilityLevel/);
-  assert.throws(() => assertPublishedPlaces([missing], config), /needs a valid/);
+    assert.throws(() => normalizePlaces([place('node/a', undefined, [1, 2], {visibilityOverride: bad})], config), /invalid visibilityOverride/);
 });
 
 test('an override without a stored level wins over every default', () => {
@@ -109,15 +106,11 @@ test('an override without a stored level wins over every default', () => {
   assert.equal(normalizePlaces([feature], policyConfig)[0].properties.visibilityLevel, 5);
 });
 
-test('a version-3 POI keeps its stored visibilityLevel', () => {
-  // The released snapshot stores `id`, a category and an assigned level. None of the policy defaults may replace it.
-  const feature = place('node/308749213', 5, [19.26, 42.44], {
-    id: 'node/308749213',
-    category: 'sights',
-    kind: 'museum'
-  });
+test('legacy identity and level do not replace canonical facts', () => {
+  const feature = placeWithoutLevel('node/canonical', 'museum', {id: 'legacy', visibilityLevel: 1});
+  assert.equal(placeVisibilityLevel(feature, policyConfig), 3);
   delete feature.properties.entityId;
-  assert.equal(placeVisibilityLevel(feature, policyConfig), 5);
+  assert.throws(() => placeVisibilityLevel(feature, policyConfig), /missing entity identity/);
 });
 
 test('an exact kind rule wins over its category default and the fallback', () => {
@@ -131,7 +124,7 @@ test('normalizePlaces uses the policy for a POI with no stored level', () => {
 });
 
 test('a kind without its own rule uses its category from the kind vocabulary', () => {
-  // The stored category is deliberately wrong: version 5 drops it, so the resolver asks placeCategory instead.
+  // A copied category cannot override the category of the selected role.
   const feature = placeWithoutLevel('node/cafe', 'cafe', {category: 'stay'});
   assert.equal(placeVisibilityLevel(feature, policyConfig), 5);
 });
@@ -145,8 +138,6 @@ test('the fallback comes from the supplied policy, or the contract when none is 
 
 test('an invalid override names the POI and the value it came from', () => {
   const feature = placeWithoutLevel('node/legacy-override', 'museum');
-  delete feature.properties.entityId;
-  feature.properties.id = 'node/legacy-override';
   feature.properties.visibilityOverride = 6;
   feature.properties.visibilityLevel = 2;
   assert.throws(
@@ -156,7 +147,7 @@ test('an invalid override names the POI and the value it came from', () => {
 });
 
 test('an invalid level without toString still names the POI and its field', () => {
-  for (const field of ['visibilityOverride', 'visibilityLevel']) {
+  for (const field of ['visibilityOverride']) {
     const feature = placeWithoutLevel('node/unstringifiable', 'memorial');
     feature.properties[field] = {toString: null};
     const expected = `Place node/unstringifiable: invalid ${field} {"toString":null}`;
@@ -190,18 +181,13 @@ test('mutating a supplied policy after parsing cannot bypass validation', () => 
   assert.equal(placeVisibilityLevel(placeWithoutLevel('node/mutated-fallback', 'unmapped_kind'), mutableConfig), 4);
 });
 
-test('released POIs use their id until data publishes entityId', () => {
-  const legacy = place('node/a', 2);
-  legacy.properties.id = legacy.properties.entityId;
-  delete legacy.properties.entityId;
-  assert.equal(normalizePlaces([legacy], config)[0].properties.visibilityLevel, 2);
-  assert.doesNotThrow(() => assertPublishedPlaces([legacy], config));
-  assert.equal(markerKeys([legacy]).get('node/a'), 'node/a');
-  const marker = buildPlaceMarkers([legacy], markerKeys([legacy]))[0];
-  assert.equal(marker.properties.markerKey, 'node/a');
-  assert.deepEqual(JSON.parse(marker.properties.activeIds), ['node/a']);
-  delete legacy.properties.id;
-  assert.throws(() => normalizePlaces([legacy], config), /missing entity identity/);
+test('markers require canonical identity', () => {
+  const feature = place('node/a', 2);
+  assert.equal(markerKeys([feature]).get('node/a'), 'node/a');
+  assert.deepEqual(JSON.parse(buildPlaceMarkers([feature], markerKeys([feature]))[0].properties.activeIds), ['node/a']);
+  delete feature.properties.entityId;
+  feature.properties.id = 'node/a';
+  assert.throws(() => normalizePlaces([feature], config), /missing entity identity/);
 });
 
 test('code-point order is not UTF-16 unit order', () => {
@@ -348,18 +334,82 @@ test('tap hits expand to each listing once in a stable order', () => {
       ['node/a', firstPlace],
       ['node/b', secondPlace]
     ]);
+  const resolver = {resolve: entityId => ({entityId, visibilityLevel: byEntityId.get(entityId).properties.visibilityLevel})};
   const hits = [
     {properties: {activeIds: '["node/a","node/b"]'}},
     {properties: {activeIds: '["node/b"]'}},
     {properties: {}}
   ];
   assert.deepEqual(
-    listingsAtHits(hits, byEntityId).map(listing => listing.properties.entityId),
+    listingsAtHits(hits, resolver).map(listing => listing.entityId),
     ['node/b', 'node/a']
   );
 });
 
-test('POI symbols come from kind, with table cases for every category', () => {
+test('surface water area with riverEntityId resolves to the river owner, not the area', () => {
+  const river = place('river/danube', 2, [19.26, 42.44], {role: 'river'});
+  const riverArea = place('area/river-section', 4, [19.26, 42.44], {role: 'river'});
+  const byEntityId = new Map([
+    ['river/danube', river],
+    ['area/river-section', riverArea]
+  ]);
+  const resolver = {resolve: entityId => ({entityId, visibilityLevel: byEntityId.get(entityId).properties.visibilityLevel})};
+  // Hit on a surface water area polygon that has riverEntityId pointing to the river owner
+  const hits = [
+    {properties: {entityId: 'area/river-section', riverEntityId: 'river/danube'}}
+  ];
+  const listings = listingsAtHits(hits, resolver);
+  assert.equal(listings.length, 1);
+  assert.equal(listings[0].entityId, 'river/danube');
+  assert.equal(listings[0].visibilityLevel, 2);
+});
+
+test('river line hit resolves to its owner via entityId (no riverEntityId on lines)', () => {
+  const river = place('river/danube', 2, [19.26, 42.44], {role: 'river'});
+  const byEntityId = new Map([['river/danube', river]]);
+  const resolver = {resolve: entityId => ({entityId, visibilityLevel: byEntityId.get(entityId).properties.visibilityLevel})};
+  // Hit on a river line (LineString) - has entityId but no riverEntityId
+  const hits = [
+    {properties: {entityId: 'river/danube'}}
+  ];
+  const listings = listingsAtHits(hits, resolver);
+  assert.equal(listings.length, 1);
+  assert.equal(listings[0].entityId, 'river/danube');
+});
+
+test('lake/pond polygon without riverEntityId resolves to itself', () => {
+  const lake = place('lake/geneva', 3, [19.26, 42.44], {role: 'lake'});
+  const byEntityId = new Map([['lake/geneva', lake]]);
+  const resolver = {resolve: entityId => ({entityId, visibilityLevel: byEntityId.get(entityId).properties.visibilityLevel})};
+  // Hit on a lake polygon - has entityId but no riverEntityId
+  const hits = [
+    {properties: {entityId: 'lake/geneva'}}
+  ];
+  const listings = listingsAtHits(hits, resolver);
+  assert.equal(listings.length, 1);
+  assert.equal(listings[0].entityId, 'lake/geneva');
+  assert.equal(listings[0].visibilityLevel, 3);
+});
+
+test('multiple hits on the same river body (area + line) deduplicate to one listing', () => {
+  const river = place('river/danube', 2, [19.26, 42.44], {role: 'river'});
+  const riverArea = place('area/river-section', 4, [19.26, 42.44], {role: 'river'});
+  const byEntityId = new Map([
+    ['river/danube', river],
+    ['area/river-section', riverArea]
+  ]);
+  const resolver = {resolve: entityId => ({entityId, visibilityLevel: byEntityId.get(entityId).properties.visibilityLevel})};
+  // Hit on river area (with riverEntityId) AND river line (with entityId) - both should resolve to river/danube
+  const hits = [
+    {properties: {entityId: 'area/river-section', riverEntityId: 'river/danube'}},
+    {properties: {entityId: 'river/danube'}}
+  ];
+  const listings = listingsAtHits(hits, resolver);
+  assert.equal(listings.length, 1);
+  assert.equal(listings[0].entityId, 'river/danube');
+});
+
+test('POI symbols come from role values, with table cases for every category', () => {
   const cases = [
     {entityId: 'node/restaurant', name: 'Restaurant', kind: 'restaurant', category: 'food', icon: 'place-food'},
     {entityId: 'node/museum', name: 'Museum', kind: 'museum', category: 'sights', icon: 'place-sights'},
@@ -368,23 +418,23 @@ test('POI symbols come from kind, with table cases for every category', () => {
     {entityId: 'node/atm', name: 'ATM', kind: 'atm', category: 'essentials', icon: 'place-essentials'},
     {entityId: 'node/unclassified', name: 'Unknown', kind: 'unmapped_kind', category: 'other', icon: 'place-other'}
   ];
-  // A released 0.1.0 POI has only `id`; its kind and stored category agree, so it keeps today's icon and identity.
-  const releasedIdOnly = {
+  // A copied category does not change a role's symbol or canonical identity.
+  const fuelPlace = {
     type: 'Feature',
     geometry: {type: 'Point', coordinates: [19.2 + cases.length / 100, 42.4]},
     properties: {
-      id: 'node/308749213',
+      entityId: 'node/308749213',
       name: 'Euro Petrol',
-      kind: 'fuel',
+      role: 'fuel',
       category: 'essentials',
       visibilityLevel: 5
     }
   };
   const directory = [
     ...cases.map(({entityId, name, kind, category}, index) =>
-      place(entityId, 2, [19.2 + index / 100, 42.4], {name, kind, category})
+      place(entityId, 2, [19.2 + index / 100, 42.4], {name, role: kind, category})
     ),
-    releasedIdOnly
+    fuelPlace
   ];
   const markers = buildPlaceMarkers(directory, markerKeys(directory));
   const lookOf = identity => {
@@ -395,9 +445,9 @@ test('POI symbols come from kind, with table cases for every category', () => {
     cases.map(({entityId}) => lookOf(entityId)),
     cases.map(({category, icon}) => [category, icon])
   );
-  const legacyMarker = markers.find(marker => marker.properties.markerKey === releasedIdOnly.properties.id);
+  const fuelMarker = markers.find(marker => marker.properties.markerKey === fuelPlace.properties.entityId);
   assert.deepEqual(
-    [legacyMarker.properties.category, legacyMarker.properties.icon, legacyMarker.properties.activeIds],
+    [fuelMarker.properties.category, fuelMarker.properties.icon, fuelMarker.properties.activeIds],
     ['essentials', 'place-essentials', '["node/308749213"]']
   );
 });
@@ -413,7 +463,7 @@ test('ambiguous kinds follow the kind table without a stored override', () => {
     ['way/1464599145', 'Kampana Tower', 'yes', 'sights', 'shops', 'place-shops']
   ];
   const directory = cases.map(([entityId, name, kind, category], index) =>
-    place(entityId, 2, [19.3 + index / 100, 42.43], {name, kind, category})
+    place(entityId, 2, [19.3 + index / 100, 42.43], {name, role: kind, category})
   );
   const markers = buildPlaceMarkers(directory, markerKeys(directory));
   const lookOf = entityId => {

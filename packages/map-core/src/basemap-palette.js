@@ -47,5 +47,8 @@ export const basemapColors = {
   streetLabel: '#7b7b69',
   streetLabelHalo: '#f8f8ee',
   houseNumber: '#514d44',
-  houseNumberHalo: '#fffef8'
+  houseNumberHalo: '#fffef8',
+  // Conventional water label: a blue darker than colors.water with a light halo.
+  waterName: '#3a7ab5',
+  waterNameHalo: '#e8f4fb'
 };

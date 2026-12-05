@@ -30,6 +30,7 @@ function createFixture(t) {
   for (const name of helpers) {
     fileSystem.copyFileSync(path.join(applicationRoot, 'tests', name), path.join(app, 'tests', name));
   }
+  fileSystem.cpSync(path.join(applicationRoot, 'tests/fixtures'), path.join(app, 'tests/fixtures'), {recursive: true});
   fileSystem.copyFileSync(path.join(applicationRoot, 'package.json'), path.join(app, 'package.json'));
   const localCore = path.join(root, 'packages/map-core');
   fileSystem.cpSync(path.join(repositoryRoot, 'packages/map-core'), localCore, {recursive: true});
@@ -60,6 +61,11 @@ test('a default build takes map-core from this commit and carries the data polic
     JSON.parse(fileSystem.readFileSync(path.join(fixture.output, 'data/place-visibility-policy.json'), 'utf8')),
     JSON.parse(readPinnedSource('place-visibility-policy.json'))
   );
+  const metadata = JSON.parse(fileSystem.readFileSync(path.join(fixture.output, 'data/map.json'), 'utf8'));
+  const archive = fileSystem.readFileSync(path.join(fixture.output, 'data', metadata.archive));
+  assert.equal(archive.subarray(0, 7).toString(), 'PMTiles');
+  const catalog = JSON.parse(fileSystem.readFileSync(path.join(fixture.output, 'data/map-catalog.json'), 'utf8'));
+  assert.ok(catalog.entities.some(entity => entity.entityId === 'way/300' && entity.facts.amenity === 'cafe'));
 });
 
 test('a release build refuses core, data and contracts roots outside its pins', t => {
@@ -84,6 +90,9 @@ test('a release build refuses core, data and contracts roots outside its pins', 
     assert.notEqual(result.status, 0, `${result.stdout ?? ''}${result.stderr ?? ''}`);
     assert.match(result.stderr, expectedError);
   }
+  const release = runFixtureBuild(fixture, pinnedEnvironment);
+  assert.notEqual(release.status, 0);
+  assert.match(release.stderr, /release build cannot use the canonical test fixture/);
 });
 
 test('test targets and the browser suite build from every pin', () => {

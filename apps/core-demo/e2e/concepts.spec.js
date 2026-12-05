@@ -1,6 +1,6 @@
 import {test, expect} from '@playwright/test';
 
-// The two version-5 samples are resolved by the data policy and installed away from the default view.
+// The two canonical samples are resolved by the data policy and installed away from the default view.
 const visibilitySamples = [
   {
     buttonId: 'kind-band',
@@ -49,6 +49,11 @@ async function checkVisibilitySampleBand(page, sample) {
   }, sample.center);
   expect(isCentered).toBe(true);
   await expect.poll(isSampleRendered).toBe(true);
+  await page.evaluate(center => {
+    const map = window.coreDemoDebug.map;
+    map.fire('click', {point: map.project(center)});
+  }, sample.center);
+  await expect(page.locator('#selection')).toHaveText(`Selected ${sample.markerId}`);
   await page.evaluate(
     zoom =>
       new Promise(resolve => {

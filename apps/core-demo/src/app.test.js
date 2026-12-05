@@ -25,8 +25,9 @@ test('concept artifact imports only the public core surface and has no product d
 
 test('demo samples carry distinct source identities valid under the pinned contract', () => {
   const validateIdentity = new Ajv2020().compile(identitySchema);
-  const identities = demoVisibilitySamples.map(({feature}) => {
-    const identity = feature.properties;
+  const identities = demoVisibilitySamples.map(({entity}) => {
+    const {entityId, entityVersion} = entity;
+    const identity = {entityId, entityVersion};
     assert.equal(validateIdentity(identity), true, JSON.stringify(validateIdentity.errors));
     assert.match(identity.entityId, /^local:[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
     assert.equal(Object.hasOwn(identity, 'entityPart'), false);
@@ -36,9 +37,9 @@ test('demo samples carry distinct source identities valid under the pinned contr
   assert.equal(new Set(identities.map(identity => identity.entityVersion)).size, identities.length);
 });
 
-test('the demo resolves version-5 samples from the data policy and an override', () => {
-  for (const {feature} of demoVisibilitySamples) {
-    assert.equal(Object.hasOwn(feature.properties, 'visibilityLevel'), false);
+test('the demo resolves canonical samples from the data policy and an override', () => {
+  for (const {entity} of demoVisibilitySamples) {
+    assert.equal(Object.hasOwn(entity.facts, 'visibilityLevel'), false);
   }
   const {samples} = resolveDemoVisibility(rawVisibilityConfig, visibilityPolicy);
   const samplesById = new Map(samples.map(sample => [sample.id, sample]));
