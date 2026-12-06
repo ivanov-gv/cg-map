@@ -2,18 +2,15 @@ ROOT := ..
 PYTHON ?= python3
 CONTRACTS_DIRECTORY := $(CURDIR)/node_modules/@ivanov-gv/map-contracts
 
-.PHONY: verify lint check check-topology build-data build-fixture-archive test python-test python-check
+.PHONY: verify lint check build-data build-fixture-archive test python-test python-check
 
-verify: lint check test python-test python-check check-topology
+verify: lint check test python-test python-check
 
 lint:
 	npx --no-install eslint tools tests eslint.config.mjs
 
 check:
 	npm run -s check
-
-# Canonical validation includes the Shapely-backed owner geometry checks.
-check-topology: check
 
 build-data:
 	cd $(ROOT) && node data/tools/build-canonical-archive.mjs --source-directory "$(abspath sources)" \
