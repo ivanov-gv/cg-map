@@ -23,7 +23,7 @@ const testFolderScript = /\.(?:js|mjs|json)$/;
 const colocatedTestScript = /\.(?:test|browser\.test|spec)\.(?:js|mjs)$/;
 
 // tests/ and the optional e2e/ folder hold only test support, so every script there is checked. src/ and tools/ hold
-// production files with legitimate HEAD dev resolvers; only their colocated tests are checked.
+// production files, so only their colocated tests are checked.
 function filesUnder(directory, namePattern) {
   const root = new URL(`${directory}/`, applicationRoot);
   return fileSystem.readdirSync(root, {recursive: true})

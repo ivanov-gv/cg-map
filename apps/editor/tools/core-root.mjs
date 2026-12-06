@@ -2,7 +2,7 @@ import path from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {pinnedCoreRoot} from '../tests/pinned-core.mjs';
 
-// shortcut: editor stays on its pinned map-core until #646 migrates it to canonical data; ADR 0046 outcome.
+// Every editor build uses the package versions pinned by this app unless a caller explicitly overrides a root.
 
 // Returns the core root for this run; an explicitly empty input is a configuration error, not a silent fallback.
 export function resolveCoreRoot(options = {}) {

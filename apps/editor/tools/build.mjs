@@ -4,20 +4,12 @@ import path from 'node:path';
 import {fileURLToPath, pathToFileURL} from 'node:url';
 import {resolveContractsRoot} from './contracts-root.mjs';
 import {importCoreModule, resolveCoreRoot} from './core-root.mjs';
+import {resolveDataRoot} from './data-root.mjs';
 import {writeOfflineManifest} from './offline-manifest.mjs';
 
-const repositoryRoot = fileURLToPath(new URL('../../..', import.meta.url));
 const outputDirectory = fileURLToPath(new URL('../../../dist/editor/', import.meta.url));
-// Builds use the pinned core and repository data and contracts. Test targets and a release use all pins; EDITOR_RELEASE
-// marks the release invocation so another core cannot be substituted.
-function resolveDataRoot(defaultRoot) {
-  if ('MAP_DATA_ROOT' in process.env && !process.env.MAP_DATA_ROOT) {
-    throw new Error('MAP_DATA_ROOT is set but empty; test targets must resolve the pinned @ivanov-gv/map-data package');
-  }
-  return process.env.MAP_DATA_ROOT ? path.resolve(process.env.MAP_DATA_ROOT) : defaultRoot;
-}
 
-const dataRoot = resolveDataRoot(path.join(repositoryRoot, 'data'));
+const dataRoot = resolveDataRoot();
 const contractsRoot = resolveContractsRoot();
 const releaseBuild = process.env.EDITOR_RELEASE === '1';
 const coreRoot = resolveCoreRoot({release: releaseBuild});
