@@ -185,12 +185,3 @@ export function canonicalSourceGeometryProblem(geometry, allowedTypes) {
     ? `geometry type ${geometryType} has no source structure rule`
     : findProblem(geometry?.coordinates);
 }
-
-// A derived shape, such as a municipality rebuilt from its shared edges, can have thousands of corners and touch itself
-// at one of them. Its topology is checked by check-shared-edges.py, so only its structure is judged here.
-export function derivedGeometryProblem(geometry, allowedTypes) {
-  if (!allowedTypes.includes(geometry?.type)) return `geometry type ${geometry?.type} is not editable in this file`;
-  const polygons = geometry.type === 'Polygon' ? [geometry.coordinates] : geometry.coordinates;
-  const rings = polygons.flat();
-  return rings.length > 0 && rings.every(isClosedRing) ? null : 'derived shape has an open or invalid ring';
-}
