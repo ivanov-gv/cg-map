@@ -42,7 +42,11 @@ Selecting a marker, building, street, water body, or green area shows the canoni
 highlight; an unnamed owner shows its ID alone. Selecting the concept overlay clears that entity highlight, so the map
 displays one selection at a time. A river area resolves to its river owner, so tapping the area or line shows the same
 river. The demo installs every catalog entity that has an `iconPoint`; placements are stored in the catalog, not derived
-from tile layers. If the policy cannot load, the card reports `Zoom bands unavailable` beside the page error.
+from tile layers. If the policy cannot load, the card reports `Zoom bands unavailable` beside the page error. Selected
+POI markers keep exactly one ring at every zoom, including below the icon's visibility threshold. Selected rivers draw
+their line casing directly below opaque water, so only uncovered line segments show. The fixture has no bridge deck;
+bridge selection is verified on the real-archive preview, while the journey checks that bridge deck layers are
+selectable.
 
 Add a simple control here whenever core gains a capability. Assets retain their single source in packages/map-core and
 data; the build copies them into separate artifacts. See [map-core](../../packages/map-core/README.md).
