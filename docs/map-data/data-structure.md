@@ -159,9 +159,9 @@ cross-file check. If two objects must agree geometrically after publication, the
 
 The importer leaves `bridgeEntityId` absent unless a road or railway part has a nonempty `bridge` tag other than `no`.
 It first matches source way IDs to the member ways of OSM bridge-relation owners. For remaining tagged parts, it
-considers every stored deck outline, including relation-owned outlines, and links only when exactly one outline fully
-covers the part, allowing the published six-decimal coordinate precision. A relation-member match takes precedence over
-geometry matching.
+considers every stored deck outline, including relation-owned outlines, and links only when exactly one outline covers
+the part after a latitude-aware 3 m mapping-tolerance expansion. A relation-member match takes precedence over geometry
+matching.
 
 Partial coverage or multiple candidate decks remain unlinked and are listed in the candidate stage's `bridgeLinks`
 report with the part ID, candidate deck IDs, and reason; per-deck linked and reported counts are included. Tagged parts

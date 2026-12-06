@@ -1,12 +1,16 @@
 """Link bridge-tagged transport parts to stored bridge deck owners."""
 
 from collections import defaultdict
+from math import cos
+from math import radians
 
+from shapely.affinity import scale
 from shapely.geometry import shape
 from shapely.ops import unary_union
 
 
-PUBLISHED_COORDINATE_TOLERANCE = 0.000001
+# OSM ways and separately drawn deck outlines commonly differ by a few metres.
+MAPPING_TOLERANCE_METRES = 3
 ROAD_PART_GEOMETRY_TYPES = frozenset({'LineString', 'MultiLineString'})
 RAILWAY_PART_GEOMETRY_TYPES = frozenset({'Point', 'LineString', 'Polygon'})
 
@@ -20,7 +24,7 @@ def assign_bridge_links(
     """Set unambiguous bridgeEntityId links and report unresolved candidates.
 
     OSM bridge relations own their member ways. Other stored deck outlines are
-    matched geometrically, with only published-coordinate rounding tolerance.
+    matched geometrically inside a local three-metre mapping tolerance.
     """
     bridge_relation_members = bridge_relation_members or {}
     deck_geometries = _bridge_deck_geometries(bridge_document)
@@ -30,7 +34,7 @@ def assign_bridge_links(
         if entity_id.startswith('relation/')
     }
     buffered_deck_geometries = {
-        entity_id: geometry.buffer(PUBLISHED_COORDINATE_TOLERANCE)
+        entity_id: _buffer_deck_geometry(geometry)
         for entity_id, geometry in deck_geometries.items()
     }
     report = {
@@ -75,6 +79,37 @@ def _bridge_deck_geometries(bridge_document):
         entity_id: unary_union(geometries)
         for entity_id, geometries in geometries_by_id.items()
     }
+
+
+def _buffer_deck_geometry(deck_geometry):
+    """Expand one WGS84 deck by the mapping tolerance in local metric units."""
+    reference_latitude_radians = radians(deck_geometry.centroid.y)
+    metres_per_longitude_degree = (
+        111_412.84 * cos(reference_latitude_radians)
+        - 93.5 * cos(3 * reference_latitude_radians)
+        + 0.118 * cos(5 * reference_latitude_radians)
+    )
+    metres_per_latitude_degree = (
+        111_132.92
+        - 559.82 * cos(2 * reference_latitude_radians)
+        + 1.175 * cos(4 * reference_latitude_radians)
+        - 0.0023 * cos(6 * reference_latitude_radians)
+    )
+    local_deck_geometry = scale(
+        deck_geometry,
+        xfact=metres_per_longitude_degree,
+        yfact=metres_per_latitude_degree,
+        origin=(0, 0),
+    )
+    buffered_local_deck_geometry = local_deck_geometry.buffer(
+        MAPPING_TOLERANCE_METRES
+    )
+    return scale(
+        buffered_local_deck_geometry,
+        xfact=1 / metres_per_longitude_degree,
+        yfact=1 / metres_per_latitude_degree,
+        origin=(0, 0),
+    )
 
 
 def _has_bridge_tag(properties):
