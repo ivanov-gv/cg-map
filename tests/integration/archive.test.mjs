@@ -4,8 +4,7 @@ import {VectorTile} from '@mapbox/vector-tile';
 import Pbf from 'pbf';
 import {validateStyleMin} from '@maplibre/maplibre-gl-style-spec';
 import {mapStyle} from '../../dist/web/map-core/map-style.js';
-import {dataSourcePath} from '../data-root.mjs';
-const web=path.resolve('dist/web'),manifest=JSON.parse(fs.readFileSync(path.join(web,'data/manifest.json'))),bytes=fs.readFileSync(path.join(web,manifest.archive.path)),provenance=JSON.parse(fs.readFileSync(dataSourcePath('provenance.json')));
+const web=path.resolve('dist/web'),manifest=JSON.parse(fs.readFileSync(path.join(web,'data/manifest.json'))),bytes=fs.readFileSync(path.join(web,manifest.archive.path));
 const source={getKey:()=>manifest.archive.path,getBytes:async(offset,length)=>({data:bytes.buffer.slice(bytes.byteOffset+offset,bytes.byteOffset+Math.min(offset+length,bytes.length))})};
 const archive=new PMTiles(source);const xy=(lon,lat,z)=>[Math.floor((lon+180)/360*2**z),Math.floor((1-Math.asinh(Math.tan(lat*Math.PI/180))/Math.PI)/2*2**z)];
 test('published archive is a valid vector archive with a verified content hash',async()=>{const h=await archive.getHeader();assert.equal(h.tileType,TileType.Mvt);assert.equal(h.minZoom,0);assert.equal(h.maxZoom,16);assert.equal(crypto.createHash('sha256').update(bytes).digest('hex'),manifest.archive.sha256);assert.equal(bytes.length,manifest.archive.bytes);assert.ok(h.numAddressedTiles>100000);});
@@ -51,11 +50,10 @@ test('every required offline asset exists and the glyph ranges cover names', () 
   }
 
   const publishedPlaces = JSON.parse(fs.readFileSync(path.join(web, 'data/places.geojson')));
-  // Pin the reviewed snapshot independently of the provenance record.
-  assert.equal(publishedPlaces.features.length, 1977);
-  assert.equal(publishedPlaces.features.length, provenance.places_count);
+  // This is Web's pinned release, so a data migration at HEAD cannot alter its offline inventory.
+  assert.equal(publishedPlaces.features.length, 1811);
 
-  const namedFilePaths = ['dist/web/data/places.geojson', dataSourcePath('roads.geojson')];
+  const namedFilePaths = ['dist/web/data/places.geojson'];
   for (const rangeStart of namedGlyphRangeStarts(namedFilePaths)) {
     const fontFile = path.join(web, 'fonts/Open Sans Semibold', `${rangeStart}-${rangeStart + 255}.pbf`);
     assert.ok(fs.existsSync(fontFile), String(rangeStart));

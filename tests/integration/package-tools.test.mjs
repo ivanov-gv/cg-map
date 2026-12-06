@@ -4,8 +4,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {dataRoot} from '../data-root.mjs';
 
-// Only tests/ reads other projects at HEAD. It checks that no consumer can import a data tool the package omits;
-// data/tests/package-contents.test.mjs checks that the declared tools are actually packed.
+// Only tests/ reads data tools at HEAD. It checks that this HEAD consumer cannot import a tool the package omits;
+// applications resolve their own data pins, and data/tests/package-contents.test.mjs checks declared tools are packed.
 const skippedDirectories = new Set(['node_modules', 'dist', '.build']);
 
 function walk(directory) {
@@ -37,7 +37,7 @@ function collectLocalImports(toolName, collected) {
 
 function toolsImportedByConsumers() {
   const collected = new Set();
-  const directories = [import.meta.dirname, path.join(import.meta.dirname, '../../apps')];
+  const directories = [import.meta.dirname];
   for (const directory of directories) {
     for (const filename of walk(directory)) {
       const source = fs.readFileSync(filename, 'utf8');
