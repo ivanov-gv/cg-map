@@ -13,7 +13,7 @@ import {compileCanonicalAppData} from '../tools/canonical-app-data.mjs';
 
 const repositoryRoot = fileURLToPath(new URL('../..', import.meta.url));
 const dataRoot = path.join(repositoryRoot, 'data');
-const contractsDirectory = path.join(repositoryRoot, 'packages/contracts');
+const contractsDirectory = path.join(dataRoot, 'node_modules/@ivanov-gv/map-contracts');
 const canonicalFixtureDirectory = path.join(dataRoot, 'tests/fixtures/pending-v6');
 const canonicalArchiveFixtureDirectory = path.join(dataRoot, 'tests/fixtures/canonical-archive');
 const canonicalBundleTools = await import('../tools/editor-bundle.mjs');
