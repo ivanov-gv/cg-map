@@ -8,8 +8,8 @@ import {writeOfflineManifest} from './offline-manifest.mjs';
 
 const repositoryRoot = fileURLToPath(new URL('../../..', import.meta.url));
 const outputDirectory = fileURLToPath(new URL('../../../dist/editor/', import.meta.url));
-// A build that is not a release takes core, data and contracts from its own commit. Test targets and a release use the
-// pins this app declares; EDITOR_RELEASE marks the release invocation so another core cannot be substituted.
+// Builds use the pinned core and repository data and contracts. Test targets and a release use all pins; EDITOR_RELEASE
+// marks the release invocation so another core cannot be substituted.
 function resolveDataRoot(defaultRoot) {
   if ('MAP_DATA_ROOT' in process.env && !process.env.MAP_DATA_ROOT) {
     throw new Error('MAP_DATA_ROOT is set but empty; test targets must resolve the pinned @ivanov-gv/map-data package');

@@ -2,7 +2,7 @@ ROOT := ../..
 # A separate origin keeps this preview outside the public app's service worker. Override with PORT=...
 PORT ?= $(shell node $(ROOT)/platform/tools/dev-port.mjs --app editor)
 E2E_ARGS ?=
-# Resolved only for release and test targets. Every other build takes core, data and contracts from its own commit.
+# Data and contracts resolve only for release and test targets; every build uses this app's pinned core.
 PINNED_DATA_ROOT = $(shell node tests/pinned-data.mjs)
 PINNED_CONTRACTS_ROOT = $(shell node tests/pinned-contracts.mjs)
 PINNED_CORE_ROOT = $(shell node tests/pinned-core.mjs)
