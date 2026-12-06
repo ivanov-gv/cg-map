@@ -46,10 +46,12 @@ test('the backend keeps a byte-identical copy of the pinned direction fixture', 
   assert.deepEqual(fs.readFileSync(backendCopy), fs.readFileSync(pinnedFixture));
 });
 
-test('web artifact includes the visibility configuration from Web’s pinned data package', () => {
+test('web artifact includes the visibility configuration from Web’s pinned contracts package', () => {
   const raw = fs.readFileSync(path.join(pinnedContractsRoot, 'place-visibility.json'));
   const config = parseVisibilityConfig(JSON.parse(raw));
-  const levelSchema = readContractJSON('places.schema.json').properties.properties.properties.visibilityLevel;
+  const levelSchema = JSON.parse(
+    fs.readFileSync(path.join(pinnedContractsRoot, 'places.schema.json'))
+  ).properties.properties.properties.visibilityLevel;
   assert.deepEqual([levelSchema.minimum, levelSchema.maximum], [config.levels[0], config.levels.at(-1)]);
   assert.deepEqual(fs.readFileSync('dist/web/data/place-visibility.json'), raw);
   assert.ok(JSON.parse(fs.readFileSync('dist/web/data/manifest.json')).shell.includes('data/place-visibility.json'));

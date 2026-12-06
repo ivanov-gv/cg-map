@@ -49,13 +49,6 @@ failures are real findings, not tests to skip or loosen. See
 `packages/contracts` at HEAD by default and honours `MAP_CONTRACTS_ROOT`, which is how a release run points the
 integration tests at one package root.
 
-## Web pinned packages (temporary)
-
-The `build-web` target uses Web's pinned `@ivanov-gv/map-data`, `@ivanov-gv/map-contracts` and `@ivanov-gv/map-core`
-packages. Its artifact therefore cannot read repository Data or a candidate package selected for the integration suite.
-Integration imports outside the built artifact use [core-root.mjs](core-root.mjs) to resolve modules from Web's map-core
-pin. This is temporary until the Web Feature migrates Web to the canonical map-core.
-
 ```sh
 make -C tests verify MAP_CONTRACTS_VERSION=0.1.0
 ```
@@ -66,3 +59,10 @@ install and can be combined with `MAP_DATA_VERSION` to test both releases togeth
 contracts by default. The Go module keeps a local copy of the direction fixture so its tests need no npm; this suite
 checks that copy byte-for-byte against the pin. See
 [releasing map contracts](../docs/runbooks/release.md#releasing-map-contracts).
+
+## Web pinned packages
+
+The `build-web` target uses Web's pinned `@ivanov-gv/map-data`, `@ivanov-gv/map-contracts` and `@ivanov-gv/map-core`
+packages. Its artifact therefore cannot read repository Data or a candidate package selected for the integration suite.
+Integration imports outside the built artifact use [core-root.mjs](core-root.mjs) to resolve modules from Web's map-core
+pin. This map-core import is temporary until the Web Feature migrates Web to the canonical map-core.
