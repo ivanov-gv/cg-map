@@ -6,6 +6,8 @@ import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {componentFor, plans} from '../tools/verify.mjs';
 import {repoRoot} from '../agents/lib.mjs';
+import {pinnedContractsRoot as webPinnedContractsRoot} from '../../apps/web/tests/pinned-contracts.mjs';
+import {pinnedContractsRoot as editorPinnedContractsRoot} from '../../apps/editor/tests/pinned-contracts.mjs';
 
 const components = ['packages/map-core', 'apps/core-demo', 'apps/editor', 'apps/web', 'data', 'packages/contracts', 'services/backend', 'services/transit-relay', 'platform', 'tests'];
 
@@ -188,17 +190,26 @@ test('repo boundary rejects bare repository contract paths outside the shared he
   assert.match(output, /pinned @ivanov-gv\/map-contracts package/, output);
 });
 
-test('each app build has one sanctioned repository contracts root', () => {
+test('Web and Editor default to their pinned contracts helpers while Core-demo defaults to repository contracts', () => {
   const guard = fs.readFileSync(path.join(repoRoot, 'platform/tools/check-repo.mjs'), 'utf8');
   const cleanEnv = {...process.env};
   delete cleanEnv.MAP_CONTRACTS_ROOT;
-  for (const application of ['apps/web', 'apps/editor', 'apps/core-demo']) {
+  const applications = [
+    ['apps/web', webPinnedContractsRoot, false],
+    ['apps/editor', editorPinnedContractsRoot, false],
+    ['apps/core-demo', path.join(repoRoot, 'packages/contracts'), true]
+  ];
+  for (const [application, expectedRoot, allowsRepositoryRoot] of applications) {
     const resolver = `${application}/tools/contracts-root.mjs`;
     assert.ok(fs.existsSync(path.join(repoRoot, resolver)), resolver);
-    assert.ok(guard.includes(resolver), `the repo guard must allow ${resolver}`);
+    assert.equal(
+      guard.includes(`'${resolver}'`),
+      allowsRepositoryRoot,
+      `the repository guard must ${allowsRepositoryRoot ? 'allow' : 'reject'} ${resolver}`
+    );
     const result = spawnSync('node', [resolver], {cwd: repoRoot, encoding: 'utf8', env: cleanEnv});
     assert.equal(result.status, 0, result.stderr);
-    assert.equal(result.stdout.trim(), path.join(repoRoot, 'packages/contracts'));
+    assert.equal(result.stdout.trim(), expectedRoot);
   }
 });
 

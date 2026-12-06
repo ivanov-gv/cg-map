@@ -24,25 +24,25 @@ changed.
 
 Projects depend on each other only through these concrete contracts:
 
-| Contract                                       | Producer           | Consumers                                                                                                                         |
-| ---------------------------------------------- | ------------------ | --------------------------------------------------------------------------------------------------------------------------------- |
-| Published `@ivanov-gv/map-core` package        | packages/map-core  | apps/web and apps/editor tests, verify and release builds at a pin; platform via web's pin                                        |
-| Workspace map-core pin, `0.0.0-dev`            | packages/map-core  | apps/core-demo tests, verify and release builds                                                                                   |
-| Local map-core, unreleased                     | packages/map-core  | apps/core-demo dev, CI artifact and dev Pages builds; apps/web and apps/editor local builds and ci-publish dev-image/Pages builds |
-| Web pinned `@ivanov-gv/map-core` (temporary)   | packages/map-core  | tests/ integration build-web and direct core imports, via `apps/web/tests/pinned-core.mjs` until Web migrates to canonical core   |
-| Published `@ivanov-gv/map-data` package        | data               | map application and platform hosting tests, pinned                                                                                |
-| Map data for an artifact, data/tools/app-data  | data               | dev and CI artifact builds on main                                                                                                |
-| Published `@ivanov-gv/map-contracts` package   | packages/contracts | app and map-core tests, backend generate-check and release generation, platform hosting tests, pinned                             |
-| Shared formats and schemas at HEAD             | packages/contracts | app dev builds, ci-publish dev-image/Pages builds, data validation, tests/ integration, backend dev generation                    |
-| Reviewed sources, release archive and imagery  | data               | dev and CI artifact builds, cross-component tests                                                                                 |
-| Relief sources; temporary report               | data               | data checks, tests; packages/map-core through the archive's relief layers                                                         |
-| Editor source bundle                           | data               | apps/editor tests via the pin, integration tests at HEAD by default, an exact release during promotion                            |
-| Place test fixture                             | data               | apps/web browser tests via the pin                                                                                                |
-| Built web artifact, dist/web                   | apps/web           | platform hosting tests, tests                                                                                                     |
-| Built web artifact, dist/web                   | apps/web           | the dev Pages site                                                                                                                |
-| Go host `run` target                           | services/backend   | apps/web `dev`                                                                                                                    |
-| Static host and per-worktree ports             | platform           | apps/web, apps/editor, apps/core-demo                                                                                             |
-| Shared ESLint rules, platform/eslint-rules.mjs | platform           | packages/map-core, data, packages/contracts, services/transit-relay, platform, tests, apps/web, apps/editor, apps/core-demo       |
+| Contract                                       | Producer           | Consumers                                                                                                                   |
+| ---------------------------------------------- | ------------------ | --------------------------------------------------------------------------------------------------------------------------- |
+| Published `@ivanov-gv/map-core` package        | packages/map-core  | every apps/web and apps/editor build; platform via web's pin                                                                |
+| Workspace map-core pin, `0.0.0-dev`            | packages/map-core  | apps/core-demo tests, verify and release builds                                                                             |
+| Local map-core, unreleased                     | packages/map-core  | apps/core-demo dev, CI artifact and dev Pages builds                                                                        |
+| Web pinned `@ivanov-gv/map-core`               | packages/map-core  | every Web build, and tests/ integration build-web and direct core imports, via `apps/web/tests/pinned-core.mjs`             |
+| Published `@ivanov-gv/map-data` package        | data               | every apps/web and apps/editor build; platform hosting tests                                                                |
+| Map data for an artifact, data/tools/app-data  | data               | apps/core-demo dev and CI artifact builds on main                                                                           |
+| Published `@ivanov-gv/map-contracts` package   | packages/contracts | every apps/web and apps/editor build, map-core tests, backend generate/release and platform hosting tests                   |
+| Shared formats and schemas at HEAD             | packages/contracts | apps/core-demo dev builds, data validation, tests/ integration and backend dev generation                                   |
+| Reviewed sources, release archive and imagery  | data               | dev and CI artifact builds, cross-component tests                                                                           |
+| Relief sources; temporary report               | data               | data checks, tests; packages/map-core through the archive's relief layers                                                   |
+| Editor source bundle                           | data               | apps/editor tests via the pin, integration tests at HEAD by default, an exact release during promotion                      |
+| Place test fixture                             | data               | apps/web browser tests via the pin                                                                                          |
+| Built web artifact, dist/web                   | apps/web           | platform hosting tests, tests                                                                                               |
+| Built web artifact, dist/web                   | apps/web           | the dev Pages site                                                                                                          |
+| Go host `run` target                           | services/backend   | apps/web `dev`                                                                                                              |
+| Static host and per-worktree ports             | platform           | apps/web, apps/editor, apps/core-demo                                                                                       |
+| Shared ESLint rules, platform/eslint-rules.mjs | platform           | packages/map-core, data, packages/contracts, services/transit-relay, platform, tests, apps/web, apps/editor, apps/core-demo |
 
 services/backend also hosts dist/web and reads the release at runtime. That is a runtime contract only: its tests use a
 synthetic artifact, so it has no pipeline dependency on either. The tests project exists to check these contracts, so it
@@ -65,7 +65,7 @@ Rules:
   [workflow testing](../../.github/TESTING.md#on-github).
 - A project's tests read only its own files or an exact published version of another project, never another project's
   HEAD. A change in one project never requires test changes in another. For example, app and platform hosting tests pin
-  `@ivanov-gv/map-data`; app, map-core and backend contract reads in tests pin `@ivanov-gv/map-contracts`. App dev
+  `@ivanov-gv/map-data`; app, map-core and backend contract reads in tests pin `@ivanov-gv/map-contracts`. Core-demo dev
   builds are the separate HEAD mode described below. The scoped exceptions are `tests/`, the cross-project integration
   project: it reads contracts at HEAD through one helper by default, and a release is tested against the exact version
   it publishes by setting the data and contracts versions; `platform/tools/phone-tags.mjs`, which platform's tag check
@@ -77,16 +77,13 @@ Rules:
 
 ### Core modes
 
-All three apps own one resolver, `tools/core-root.mjs`. Plain local `build`, `dev` and ci-publish dev-image/Pages builds
-default to repository `packages/map-core` and honour `MAP_CORE_ROOT`. `make verify` builds the artifact CI uploads from
-each app's pinned `@ivanov-gv/map-core`; Web's `test`, `test-built`, `offline-check`, `e2e`, `e2e-built` and
-`build-release`, Editor's `test`, `e2e`, `e2e-built` and `build-release`, and Core-demo's `test`, `e2e`, `e2e-built` and
-`build-release`, use that pin too. A release refuses any other core root. Core-demo pins the workspace `0.0.0-dev` core
-because it is core's dev environment, so its tests and release build follow core HEAD until a release exists. Platform's
-hosting-test web build calls apps/web's `build-pinned-core` target for its pin. The tests/ integration build and direct
-core imports use Web's pin temporarily. Data and contracts have separate modes: non-release builds read repository
-roots, while app tests and releases read pins and integration tests default to HEAD. See
-[ADR 0046](../decisions/0046-editor-builds-take-their-own-core.md).
+All three apps own one resolver, `tools/core-root.mjs`, and honour `MAP_CORE_ROOT`. Every Web and Editor build defaults
+to its exact pinned `@ivanov-gv/map-core`; releases refuse another core root. Core-demo's plain local `build`, `dev` and
+ci-publish dev-image/Pages builds default to repository `packages/map-core`, while its tests and releases use its
+workspace `0.0.0-dev` pin. Platform's hosting-test web build calls apps/web's `build-pinned-core` target for Web's pin.
+The tests/ integration build and direct core imports use Web's pin temporarily. Web and Editor also use their exact
+pinned data and contracts in every build; Core-demo's non-release builds and integration tests default to repository
+roots. See [ADR 0052](../decisions/0052-builds-use-their-pinned-packages.md).
 
 ### Map data modes
 
@@ -95,8 +92,8 @@ Map data reaches an application or its integration tests in four distinct ways:
 1. App tests (unit and browser), every app's `build-release` and the platform hosting test's web build read the exact
    `@ivanov-gv/map-data` release pinned in their owning manifest, resolved by a pinned-data helper. A data-only change
    selects no app or platform pipeline.
-2. Plain dev and CI artifact builds on main read the repository `data/` and its tools at the checked-out commit (HEAD),
-   so developers and the dev site see unreleased data without publishing it.
+2. Core-demo's plain dev and CI artifact builds on main read the repository `data/` and its tools at the checked-out
+   commit (HEAD), so map-core development can see unreleased data without publishing it.
 3. Every app's `build-release` pins data and contracts as well as core, as a future app production release will. No
    production app release exists yet, so this is a local release-candidate command, not CD; the map-data release CD
    promotes data packages and is not an app release mode.
@@ -108,10 +105,10 @@ Data also owns an explicit temporary archive-candidate target documented in the
 [data runbook](../runbooks/data.md#build-an-isolated-canonical-archive-candidate); it does not replace the reviewed
 archive or change the default build.
 
-App and platform test modes read the installed package; dev, CI artifact builds and default integration tests read
-repository data and its tools together. The published package ships every tool those modes import. Tools that validate
-or bundle sources take their contract location from the caller and never resolve a repository-only contract path. See
-[releasing map data](../runbooks/release.md#releasing-map-data).
+Web, Editor and platform test modes read installed packages in every build; Core-demo dev, CI artifact and default
+integration tests read repository data and its tools together. The published package ships every tool those modes
+import. Tools that validate or bundle sources take their contract location from the caller and never resolve a
+repository-only contract path. See [releasing map data](../runbooks/release.md#releasing-map-data).
 
 ### Contract modes
 
@@ -121,11 +118,11 @@ Shared formats reach app and integration consumers in three operative modes; bac
    read the exact `@ivanov-gv/map-contracts` release pinned in their owning manifest. App test targets set
    `MAP_CONTRACTS_ROOT` from each app's own pinned-contracts helper; platform uses its own helper. A contract-only
    change selects no app pipeline.
-2. Plain dev and CI artifact builds on main, including ci-publish's `pages` job and the content cd-dev-pages deploys,
-   read repository `packages/contracts` at HEAD. Each of the three apps has one build resolver that defaults to that
-   directory and honours `MAP_CONTRACTS_ROOT`; the repository guard allows the repository path only there. Backend dev
-   generation has a like resolver in `tools/contracts-root.sh`. Every app's `build-release` pins contracts too, as a
-   future app production release will. No production app release exists yet.
+2. Every Web and Editor build, including ci-publish's `pages` job and the content cd-dev-pages deploys, reads its exact
+   `@ivanov-gv/map-contracts` pin. Core-demo's non-release builds read repository `packages/contracts` at HEAD. Each app
+   has one build resolver that honours `MAP_CONTRACTS_ROOT`; the repository guard allows the repository path only for
+   Core-demo. Backend dev generation has a like resolver in `tools/contracts-root.sh`. No production app release exists
+   yet.
 3. Cross-project integration tests read repository contracts at HEAD through one helper, which honours
    `MAP_CONTRACTS_ROOT`. Before promoting a release, `tests/` installs the exact package and sets
    `MAP_CONTRACTS_VERSION` so the whole suite tests the candidate.
@@ -197,11 +194,12 @@ See [ownership](ownership.md) for teams, interfaces, and future split triggers.
    generates its manifests ([ADR 0045](../decisions/0045-build-derived-web-shell.md)).
 4. A PR's CI tests the assembled artifact at / and /cg-map/, including real archive download and offline reload. The
    nightly run does the same on main.
-5. A merge to main triggers ci-publish, whose `pages` job builds all three apps from source with their own commit's
-   packages, writes version.json with the commit SHA, and pushes the image as `dev-pages:<sha>`. When ci-publish
-   completes successfully on main, cd-dev-pages is triggered via `workflow_run`, pulls the image by commit SHA, extracts
-   the site, and deploys it to GitHub Pages. CD never runs for a CI test run, a dispatched CI run, a failed or cancelled
-   run, or any branch but main. Source files, docs, datasets used for generation, and backend code are excluded.
+5. A merge to main triggers ci-publish, whose `pages` job builds all three apps from source, writes version.json with
+   the commit SHA, and pushes the image as `dev-pages:<sha>`. Web and Editor use their pinned packages; Core-demo uses
+   the packages from its own commit. When ci-publish completes successfully on main, cd-dev-pages is triggered via
+   `workflow_run`, pulls the image by commit SHA, extracts the site, and deploys it to GitHub Pages. CD never runs for a
+   CI test run, a dispatched CI run, a failed or cancelled run, or any branch but main. Source files, docs, datasets
+   used for generation, and backend code are excluded.
 
 The web app runs at /cg-map/web/, and owns only that path's worker. No deployment redirect or web asset tree is
 committed in repository root.

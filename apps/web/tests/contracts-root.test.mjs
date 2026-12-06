@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fileSystem from 'node:fs';
 import path from 'node:path';
-import {repositoryContractsRoot, resolveContractsRoot} from '../tools/contracts-root.mjs';
+import {resolveContractsRoot} from '../tools/contracts-root.mjs';
 import {pinnedContractsRoot} from './pinned-contracts.mjs';
 
 function preserveEnvironment(t) {
@@ -14,10 +14,9 @@ function preserveEnvironment(t) {
   delete process.env.MAP_CONTRACTS_ROOT;
 }
 
-test('dev builds resolve repository contracts and test targets can override the root', t => {
+test('all builds resolve pinned contracts and tools can override the root', t => {
   preserveEnvironment(t);
-  assert.equal(resolveContractsRoot(), repositoryContractsRoot);
-  assert.ok(fileSystem.existsSync(path.join(repositoryContractsRoot, 'place-visibility.json')));
+  assert.equal(resolveContractsRoot(), pinnedContractsRoot);
   process.env.MAP_CONTRACTS_ROOT = '/candidate/contracts';
   assert.equal(resolveContractsRoot(), '/candidate/contracts');
 });

@@ -270,6 +270,23 @@ test('ci-publish pages job builds every app, because it replaces the whole site'
   assert.deepEqual(appDirectories.toSorted(), ['core-demo', 'editor', 'web']);
 });
 
+test('ci-publish Pages installs dependencies in its checked-out source', () => {
+  const installAction = parseYaml(
+    fs.readFileSync(path.join(repoRoot, '.github/actions/install-dependencies/action.yml'), 'utf8')
+  );
+  const installStep = installAction.runs.steps.find(step => step.run === 'npm ci --ignore-scripts');
+  assert.equal(installAction.inputs.directory.default, '.');
+  assert.equal(installStep['working-directory'], '${{ inputs.directory }}');
+
+  const setupAction = parseYaml(fs.readFileSync(path.join(repoRoot, '.github/actions/setup-web/action.yml'), 'utf8'));
+  assert.equal(setupAction.inputs.directory.default, '.');
+  assert.equal(setupAction.runs.steps[0].with['node-version-file'], '${{ inputs.directory }}/.node-version');
+  assert.equal(setupAction.runs.steps[2].with.directory, '${{ inputs.directory }}');
+
+  const pagesSetup = load('ci-publish.yml').jobs.pages.steps.find(step => step.uses === './source/.github/actions/setup-web');
+  assert.equal(pagesSetup.with.directory, 'source');
+});
+
 test('ci-publish pages job publishes dev-pages image tagged by commit', () => {
   const {jobs} = load('ci-publish.yml');
   const publishStep = jobs.pages.steps.find(s => s.uses?.includes('publish-image'));

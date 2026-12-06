@@ -1,15 +1,14 @@
 # Internal layer editor
 
-A separately built real-map source editor on `@ivanov-gv/map-core`, like the public app. Non-release builds bundle the
-core of this commit; a release bundles the exact pinned version. It changes nothing by itself: edits stay in the browser
-until exported as a changeset for the data-owned importer.
+A separately built real-map source editor on `@ivanov-gv/map-core`, like the public app. Every build bundles the exact
+pinned core; a release refuses any other core root. It changes nothing by itself: edits stay in the browser until
+exported as a changeset for the data-owned importer.
 
 ## Build inputs
 
-`build`, `dev`, `lan`, the CI artifact and the dev Pages site take core, data and contracts from the checked-out commit.
-`make -C apps/editor build-release` takes the exact versions pinned in `package.json` and refuses any other core.
-Automated tests and the browser suite keep their pins, so a change in core cannot change a test without a pin bump
-([ADR 0046](../../docs/decisions/0046-editor-builds-take-their-own-core.md)).
+Every Editor build — `build`, `dev`, `lan`, the CI artifact, the dev Pages site, automated tests and the browser suite —
+uses the exact core, data and contracts versions pinned in `package.json`. `make -C apps/editor build-release` uses
+those pins and refuses another core root.
 
 Run `make -C apps/editor dev` and open the printed local URL. The standalone artifact is `dist/editor`; it is never
 included in `dist/web`. Pages serves it at [/editor/](https://ivanov-gv.github.io/cg-map/editor/), which is the simplest

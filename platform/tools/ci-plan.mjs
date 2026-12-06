@@ -123,7 +123,7 @@ export function classify(file, lintConfigFiles = discoveredLintConfigs()) {
   }
   // Web browser tests read this fixture from the pinned package, so it belongs to data's own pipeline.
   if (file.startsWith('data/tests/fixtures/')) return {folders: ['data']};
-  // Dev builds use this tool and the data project files at HEAD, but app tests pin the published package instead.
+  // Core-demo dev builds use this tool and the data project files at HEAD, but app tests pin the published package instead.
   if (file === 'data/tools/app-data.mjs' || file === 'data/Makefile' || file === 'data/package.json')
     return {folders: ['data', ...HEAD_DATA_CONSUMERS]};
   if (/^data\/(tools|tests)\//.test(file)) return {folders: ['data']};

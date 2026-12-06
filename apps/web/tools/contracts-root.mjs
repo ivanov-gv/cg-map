@@ -1,9 +1,8 @@
 import path from 'node:path';
-import {fileURLToPath, pathToFileURL} from 'node:url';
+import {pathToFileURL} from 'node:url';
 import {pinnedContractsRoot} from '../tests/pinned-contracts.mjs';
 
-// Dev builds resolve repository contracts at HEAD. Test targets set MAP_CONTRACTS_ROOT to this app's own pin.
-export const repositoryContractsRoot = fileURLToPath(new URL('../../../packages/contracts', import.meta.url));
+// Every Web build uses the exact map-contracts version pinned in this app's package.json.
 
 // Returns the contracts root for this run; an explicitly empty input is a configuration error, not a silent fallback.
 export function resolveContractsRoot(options = {}) {
@@ -12,7 +11,7 @@ export function resolveContractsRoot(options = {}) {
   }
   const selectedRoot = process.env.MAP_CONTRACTS_ROOT
     ? path.resolve(process.env.MAP_CONTRACTS_ROOT)
-    : repositoryContractsRoot;
+    : pinnedContractsRoot;
   if (options.release && selectedRoot !== pinnedContractsRoot) {
     throw new Error(`A release build must bundle the pinned @ivanov-gv/map-contracts, not ${selectedRoot}`);
   }

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fileSystem from 'node:fs';
 import operatingSystem from 'node:os';
 import path from 'node:path';
-import {importCoreModule, repositoryCoreRoot, resolveCoreRoot} from './core-root.mjs';
+import {importCoreModule, resolveCoreRoot} from './core-root.mjs';
 import {pinnedCoreRoot} from '../tests/pinned-core.mjs';
 
 function preserveEnvironment(t) {
@@ -27,11 +27,10 @@ async function copiedEntry(coreRoot, t) {
   return fileSystem.readFileSync(path.join(outputDirectory, 'map-core/index.js'), 'utf8');
 }
 
-test('dev builds select the core root of this commit', t => {
+test('dev builds select the pinned core root', t => {
   preserveEnvironment(t);
   const coreRoot = resolveCoreRoot();
-  assert.equal(coreRoot, repositoryCoreRoot);
-  assert.notEqual(coreRoot, pinnedCoreRoot);
+  assert.equal(coreRoot, pinnedCoreRoot);
 });
 
 test('release builds bundle exactly the pinned core', async t => {
@@ -44,7 +43,7 @@ test('release builds bundle exactly the pinned core', async t => {
 
 test('a release build refuses any other core root', t => {
   preserveEnvironment(t);
-  process.env.MAP_CORE_ROOT = repositoryCoreRoot;
+  process.env.MAP_CORE_ROOT = path.join(pinnedCoreRoot, 'another-core');
   assert.throws(() => resolveCoreRoot({release: true}), /release build must bundle the pinned/);
   process.env.MAP_CORE_ROOT = '';
   assert.throws(() => resolveCoreRoot({release: true}), /MAP_CORE_ROOT is set but empty/);
