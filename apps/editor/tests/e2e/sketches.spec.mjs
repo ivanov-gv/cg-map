@@ -57,30 +57,25 @@ test('a sketch and a note travel to the desk, and the sketch is resolved there',
   await applyEdit(page);
   await expect(page.locator('#resolve-bar')).toBeHidden();
   await expect(page.locator('#toast')).toContainText('resolved');
+  await expect(page.locator('#field-items li')).toHaveCount(1);
+
+  // Taking the resolution back restores the sketch, then it can be resolved again for the desk.
+  await page.locator('#toast-action').click();
+  await page.getByRole('button', {name: /^Changes/}).click();
+  await expect(page.locator('#field-items')).toBeVisible();
+  await expect(page.locator('#field-items')).toContainText('Playground');
+  await expect(page.locator('#field-items li')).toHaveCount(2);
+  await expect(page.locator('#change-count')).toHaveText('2');
+  await page.locator('#field-items').getByRole('button', {name: /Playground/}).click();
+  await page.locator('#resolve-choices').getByRole('button', {name: 'Draw area'}).click();
+  await drawOutline(page, testInfo);
+  await page.locator('[name="kind"]').selectOption('playground');
+  await applyEdit(page);
+  await expect(page.locator('#field-items li')).toHaveCount(1);
+
   const desk = await exportChangeset(page, testInfo);
   expect(operationsOn(desk.changeset, 'land.geojson').map(({after}) => after.properties)).toEqual([{kind: 'playground'}]);
   expect(desk.changeset.fieldItems.map(({type}) => type)).toEqual(['note']);
-});
-
-test('taking a resolved change back brings its sketch back', async ({page}, testInfo) => {
-  test.skip(isPhone(testInfo), 'Sketches are finished at the desk.');
-  await openFixtureCity(page);
-  await chooseLayer(page, 'water', [0, -3]);
-  await page.getByRole('button', {name: 'Tools', exact: true}).click();
-  await page.getByRole('button', {name: 'Sketch an area'}).click();
-  await drawOutline(page, testInfo);
-  await page.locator('[name="what"]').selectOption('Water');
-  await page.locator('#apply-edit').click();
-  await page.getByRole('button', {name: /^Changes/}).click();
-  await page.locator('#field-items').getByRole('button', {name: /Water/}).click();
-  await expect(page.locator('#status')).toContainText('objects');
-  await startDrawing(page, 'Draw water area');
-  await drawOutline(page, testInfo);
-  await page.locator('[name="kind"]').selectOption('pond');
-  await applyEdit(page);
-  await page.locator('#toast-action').click();
-  await expect(page.locator('#change-count')).toHaveText('1');
-  await expect(page.locator('#field-items li')).toHaveCount(1);
 });
 
 // What a phone exports after someone marked a cafe for deletion.
