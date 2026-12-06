@@ -37,12 +37,18 @@ export function createMapDataClient({baseURL = location.href, request = fetch} =
     return parsedVisibilityConfig;
   }
 
-  async function resolveEntity(entityId, entityPart) {
+  // Selection resolves a whole hit list synchronously, so callers get the resolver itself rather than one entity.
+  async function entityResolver() {
     if (!resolver) {
       const [currentCatalog, config] = await Promise.all([loadCatalog(), visibilityConfig()]);
       resolver = createCanonicalEntityResolver(currentCatalog, config);
     }
-    return resolver.resolve(entityId, entityPart);
+    return resolver;
+  }
+
+  async function resolveEntity(entityId, entityPart) {
+    const currentResolver = await entityResolver();
+    return currentResolver.resolve(entityId, entityPart);
   }
 
   async function mapAssets() {
@@ -77,5 +83,13 @@ export function createMapDataClient({baseURL = location.href, request = fetch} =
     return editorBundle;
   }
 
-  return {loadCatalog, resolveEntity, mapAssets, visibilityConfig, loadEditorBundle, bundleManifest};
+  return {
+    loadCatalog,
+    entityResolver,
+    resolveEntity,
+    mapAssets,
+    visibilityConfig,
+    loadEditorBundle,
+    bundleManifest
+  };
 }
