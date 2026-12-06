@@ -6,6 +6,8 @@ import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {componentFor, plans} from '../tools/verify.mjs';
 import {repoRoot} from '../agents/lib.mjs';
+import {pinnedContractsRoot as webPinnedContractsRoot} from '../../apps/web/tests/pinned-contracts.mjs';
+import {pinnedContractsRoot as editorPinnedContractsRoot} from '../../apps/editor/tests/pinned-contracts.mjs';
 
 const components = ['packages/map-core', 'apps/core-demo', 'apps/editor', 'apps/web', 'data', 'packages/contracts', 'services/backend', 'services/transit-relay', 'platform', 'tests'];
 
@@ -188,13 +190,13 @@ test('repo boundary rejects bare repository contract paths outside the shared he
   assert.match(output, /pinned @ivanov-gv\/map-contracts package/, output);
 });
 
-test('Web and Editor default to pinned contracts while Core-demo defaults to repository contracts', () => {
+test('Web and Editor default to their pinned contracts helpers while Core-demo defaults to repository contracts', () => {
   const guard = fs.readFileSync(path.join(repoRoot, 'platform/tools/check-repo.mjs'), 'utf8');
   const cleanEnv = {...process.env};
   delete cleanEnv.MAP_CONTRACTS_ROOT;
   const applications = [
-    ['apps/web', path.join(repoRoot, 'apps/web/node_modules/@ivanov-gv/map-contracts'), false],
-    ['apps/editor', path.join(repoRoot, 'apps/editor/node_modules/@ivanov-gv/map-contracts'), false],
+    ['apps/web', webPinnedContractsRoot, false],
+    ['apps/editor', editorPinnedContractsRoot, false],
     ['apps/core-demo', path.join(repoRoot, 'packages/contracts'), true]
   ];
   for (const [application, expectedRoot, allowsRepositoryRoot] of applications) {
