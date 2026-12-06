@@ -14,7 +14,7 @@ Read [README.md](README.md), [architecture](../../docs/system-architecture/archi
 - Local `build`, `dev` and `lan`, plus ci-publish's dev-image and Pages builds, use this app's pinned core, data and
   contracts through their tools root defaults. `make verify`, whose `dist/editor` ci-apps-editor uploads, uses this
   app's pinned core, data and contracts; `test`, `e2e`, `e2e-built` and `build-release` use those pins too, and a
-  release refuses another core ([ADR 0046](../../docs/decisions/0046-editor-builds-take-their-own-core.md)).
+  release refuses another core ([ADR 0052](../../docs/decisions/0052-builds-use-their-pinned-packages.md)).
 - tests/ reads core through tests/pinned-core.mjs, data through tests/pinned-data.mjs and contracts through
   tests/pinned-contracts.mjs, using the exact pins in package.json. Bump a pin only in its own change after a release;
   never point tests at repository data/ or packages/contracts/. Test targets set all three roots. Layers the pins lack

@@ -2,7 +2,9 @@
 
 ## Status
 
-Superseded by [ADR 0052](0052-builds-use-their-pinned-packages.md).
+Superseded by [ADR 0052](0052-builds-use-their-pinned-packages.md). Accepted. Partially supersedes the app-core rule in
+[ADR 0005](0005-packages-releases-and-dev-pages.md) for apps/editor and, from the outcome below, apps/web. Implements
+steps 1 and 2 of #424.
 
 ## Context
 

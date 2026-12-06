@@ -9,9 +9,9 @@ import {writeOfflineManifest} from './offline-manifest.mjs';
 
 const outputDirectory = fileURLToPath(new URL('../../../dist/editor/', import.meta.url));
 
-const dataRoot = resolveDataRoot();
-const contractsRoot = resolveContractsRoot();
 const releaseBuild = process.env.EDITOR_RELEASE === '1';
+const dataRoot = resolveDataRoot({release: releaseBuild});
+const contractsRoot = resolveContractsRoot({release: releaseBuild});
 const coreRoot = resolveCoreRoot({release: releaseBuild});
 const {copyMapCore, copyRuntimeAssets} = await importCoreModule('tools/assemble.mjs', coreRoot);
 const dataToolsURL = pathToFileURL(path.join(dataRoot, 'tools/app-data.mjs')).href;

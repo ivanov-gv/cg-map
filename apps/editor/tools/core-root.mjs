@@ -2,9 +2,8 @@ import path from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {pinnedCoreRoot} from '../tests/pinned-core.mjs';
 
-// Every editor build uses the package versions pinned by this app unless a caller explicitly overrides a root.
-
-// Returns the core root for this run; an explicitly empty input is a configuration error, not a silent fallback.
+// Every editor build uses this app's pinned core unless a caller explicitly overrides the root; an empty input is an
+// error, and a release refuses a root outside the pin.
 export function resolveCoreRoot(options = {}) {
   const override = process.env.MAP_CORE_ROOT;
   if ('MAP_CORE_ROOT' in process.env && !override) {

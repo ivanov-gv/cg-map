@@ -27,6 +27,12 @@ test('an empty contract root is a configuration error', t => {
   assert.throws(() => resolveContractsRoot(), /MAP_CONTRACTS_ROOT is set but empty/);
 });
 
+test('a release build refuses contracts outside the app pin', t => {
+  preserveEnvironment(t);
+  process.env.MAP_CONTRACTS_ROOT = path.resolve('temporary-map-contracts');
+  assert.throws(() => resolveContractsRoot({release: true}), /release build must bundle the pinned/);
+});
+
 test('editor tests read contracts from the app pin', () => {
   assert.match(pinnedContractsRoot, /node_modules\/@ivanov-gv\/map-contracts$/);
   const appPackage = JSON.parse(fileSystem.readFileSync(new URL('../package.json', import.meta.url), 'utf8'));

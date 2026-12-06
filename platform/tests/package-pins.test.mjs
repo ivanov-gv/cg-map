@@ -94,7 +94,7 @@ for (const application of ['apps/web', 'apps/editor', 'apps/core-demo']) {
     const appPackage = readJSON(`${application}/package.json`);
     assert.equal(appPackage.scripts.build, 'node tools/build.mjs', 'builds must use the app-owned contracts resolver');
     const buildSource = fileSystem.readFileSync(path.join(repositoryRoot, application, 'tools/build.mjs'), 'utf8');
-    const contractsCall = application === 'apps/web'
+    const contractsCall = ['apps/web', 'apps/editor'].includes(application)
       ? /resolveContractsRoot\(\{release: releaseBuild\}\)/
       : /resolveContractsRoot\(\)/;
     assert.match(buildSource, contractsCall);
