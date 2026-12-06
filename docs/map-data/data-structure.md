@@ -1,7 +1,7 @@
 # Canonical map data structure
 
 This document describes the owner-approved ownership, checks, and relationships of every canonical map file. It reflects
-the canonical structure (2026-12-03) and aligns with the
+the canonical structure (2026-12-06) and aligns with the
 [Wiki Data - 1.Layers](https://github.com/ivanov-gv/cg-map/wiki/Data---1.Layers) revision `1dc3025`,
 [ADR 0049](../decisions/0049-data-stored-as-shown.md), and the
 [reviewed data model plan](../plans/reviewed-data-model.md). The canonical documents are the reviewed sources and the
@@ -22,7 +22,7 @@ in the per-file sections.
 | `roads.geojson`           | Roads, streets, junctions/crossings/signals, restrictions                   | Junction agreement; graph topology (connectivity, levels, traversals); bridge owner IDs               |
 | `relief.geojson`          | Contours and summits with their own POI facts                               | Contour crossings/orientation; summit/contour relations; elevation relations when values exist        |
 | `canyon-rims.geojson`     | Independent rims with optional height/width/attributes                      | Own geometry and value constraints only                                                               |
-| `bridges.geojson`         | Independently mapped or explicitly authored decks                           | Own geometry; target for road/railway bridge links                                                    |
+| `bridges.geojson`         | Independently mapped or explicitly authored decks                           | Own geometry; referenced by road/railway bridge IDs                                                   |
 | `railways.geojson`        | Tracks, platforms and stations                                              | Own geometry; bridge owner IDs                                                                        |
 | `places.geojson`          | Independent POIs with optional reviewed icon points                         | Own geometry/domain checks; same-object facts remain on host object                                   |
 | `transport-stops.geojson` | Canonical feed/OSM/local stops                                              | Own positions/identities; optional nonblank names; valid lineage                                      |
@@ -71,8 +71,7 @@ in the per-file sections.
 - Geometry: junction agreement
 - Graph topology: connectivity, levels, permitted/restricted traversals
 - Internal graph IDs
-- A bridge-tagged linear road part links by `bridgeEntityId` to one `kind: bridge` owner; membership, geometry, and
-  unresolved-case reporting are described in [bridge-link assignment](#bridge-link-assignment)
+- Road and railway `bridgeEntityId` values resolve to `kind: bridge` owners in `bridges.geojson`
 - One street per settlement and folded name; see [street identity](#street-identity).
 - No extra restriction/junction geometry copies
 
@@ -91,18 +90,13 @@ in the per-file sections.
 #### `bridges.geojson`
 
 - Own geometry only
-- Road and railway `bridgeEntityId` links target its `kind: bridge` owners; relation member ways are preferred, with
-  stored outline containment as the fallback
-- Partial and ambiguous candidates are reported at staging; tagged parts with no stored deck are counted without error
-- No validation-time road/deck coverage check
-- No road-buffer geometry cache
+- Road and railway `bridgeEntityId` links resolve to its `kind: bridge` features
+- Missing links are not inferred from proximity or geometry
 
 #### `railways.geojson`
 
 - Own geometry, declared internal relations, and optional `bridgeEntityId` links from bridge-tagged parts to
   `bridges.geojson`
-- Membership-first assignment and partial/ambiguous/no-deck reporting follow
-  [bridge-link assignment](#bridge-link-assignment)
 - No invented routing or proximity requirement
 
 #### `places.geojson`
@@ -149,21 +143,8 @@ Across canonical map files, the only cross-file checks are:
   route stop occurrence `stopEntityId` must resolve to a `transport-stops.geojson` feature).
 
 No validation-time cross-file geometry, containment, proximity, name/attribute equality, reverse-membership, or
-inferred-classification checks exist. The bridge importer’s geometry use is an assignment step, not a validation-time
-cross-file check. If two objects must agree geometrically after publication, they live in the same file (see ADR 0049).
-
-### Bridge-link assignment
-
-The importer leaves `bridgeEntityId` absent unless a road or railway part has a nonempty `bridge` tag other than `no`.
-It first matches source way IDs to the member ways of OSM bridge-relation owners. For remaining tagged parts, it
-considers every stored deck outline, including relation-owned outlines, and links only when exactly one outline covers
-the part after a latitude-aware 3 m mapping-tolerance expansion. A relation-member match takes precedence over geometry
-matching.
-
-Partial coverage or multiple candidate decks remain unlinked and are listed in the candidate stage's `bridgeLinks`
-report with the part ID, candidate deck IDs, and reason; per-deck linked and reported counts are included. Tagged parts
-with no intersecting stored deck remain unlinked without an error and contribute only to the no-deck count. After
-assignment, cross-file validation checks the target ID and `kind: bridge`, not geometry.
+inferred-classification checks exist. Bridge links, like other cross-file relationships, are checked by ID and target
+kind only. If two objects must agree geometrically after publication, they live in the same file (see ADR 0049).
 
 ### Street identity
 
@@ -173,15 +154,9 @@ Settlement scope uses only `place` = city, town, village, or hamlet; neighbourho
 and never scope a street.
 
 - A street outside every settlement has no `settlementEntityId` and is unique per normalized name among such streets.
-- Disconnected same-name roads in one settlement belong to one street.
-- A road way crossing two settlements is a member of both settlements' streets (shared membership).
-- Road links may be incomplete; address-only streets (no road geometry) are valid.
-- Addresses bind by `addr:streetEntityId` to the street.
-- An address outside every settlement polygon binds through `addr:city` only when it names exactly one settlement;
-  otherwise it stays unbound and is reported.
-- Settlement polygons are import-time evidence only: never stored as a locality cache, never a cross-file geometry
-  check; cross-file validation stays IDs and allowed target kinds.
-- Names live only on the street, never copied to roads or addresses.
+- Street identity and `settlementEntityId` are validated in `roads.geojson`; duplicate folded names are refused.
+- An address's `addr:streetEntityId` is an ID reference to a street in `roads.geojson`.
+- Names live on the street; validation does not infer a street or copy its name to an address.
 
 ## Key architectural principles
 
@@ -227,32 +202,21 @@ There is **no geometry dependency** between `administrative.geojson`, `surface.g
 - `surface.geojson` owns physical land and water polygons.
 - `green-areas.geojson` owns green/protected area polygons and shades.
 
-Physical land is a stored reviewed polygon, not a runtime copy of an administrative polygon or a coastline derivation
-(owner decision on [#736](https://github.com/ivanov-gv/cg-map/issues/736)). The candidate acquisition uses the reviewed
-v5 land outline, Natural Earth neighbour land and reviewed inland polygons, and subtracts mapped water. This acquisition
-input is not a cross-file validation rule. Any future mandatory geometry invariant requires the participating objects to
-share a file (per ADR 0049: "Objects that must agree live in the same file").
+Physical land is a stored reviewed polygon, not a runtime copy of an administrative polygon or a coastline derivation.
+The archive build consumes the stored land and water in `surface.geojson`; it does not acquire or subtract geometry from
+other map documents. Any mandatory geometry invariant requires the participating objects to share a file (per ADR 0049:
+"Objects that must agree live in the same file").
 
 ### Green/water independence
 
 - `green-areas.geojson` has **no water comparison checks**. Green areas and water bodies are independent; overlap or
   adjacency is not validated across files.
 - `surface.geojson` owns waterbody names and area/line roles. Green areas do not own waterbody facts.
-- Shades in `green-areas.geojson` are stored as polygons linked to their green area (`greenAreaEntityId`). They have
-  containment/shared-boundary checks with their owner, and shade ownership/cardinality checks. There is **no blanket
-  green-area non-overlap check** — distinct green areas may overlap; only shades are constrained relative to their
-  owner.
-- A candidate shade ID is `derived:shade-<owner slug>`; a slug collision between different green owners blocks staging.
-  Its content version is calculated after geometry rounding with its owner link and slope memberships.
-
-Canonical candidate staging keeps named green and protected-area `labelLine` placements on their source-ID owners, from
-the reviewed `data/sources/green-area-label-lines.json` seed. The seed applies the existing long-axis rule to named
-owners in a bootstrap canonical stage, clips the result to the owner, and records that stage document's SHA-256; the
-importer attaches stored lines by owner ID only. The schema allows `labelLine` on green and protected-area owners. Each
-line is a stored, movable value; canonical geometry validation rejects a line outside its owner rather than moving or
-regenerating it. Staging also clips reviewed `aspect: shaded` slope polygons to green owners, unions the pieces into at
-most one shade per owner, and records each contributing slope ID/version in `sourceMemberships`. These are
-candidate-stage inputs and derivations; they do not create runtime labels or cross-file water checks.
+- Shade features are locally owned polygons in `green-areas.geojson`, linked to their owner by `greenAreaEntityId`. They
+  have containment/shared-boundary and ownership/cardinality checks; shade geometry is stored rather than generated
+  during the archive build. There is **no blanket green-area non-overlap check** — distinct green areas may overlap.
+- Named green and protected-area owners may store a movable `labelLine`; geometry validation rejects a line outside its
+  owner rather than moving or regenerating it.
 
 ### Canyon rims and optional river links
 
@@ -264,110 +228,42 @@ whether or not a river is linked.
 
 - Every object carries source lineage: OSM identity/version, ePodgorica feed identity, Copernicus DEM derivation
   parameters, Natural Earth, or local `local:<uuid>` with base `sha256:` version.
-- Editor changesets record author, reason, and both values in `data/sources/editor-corrections.json` (see
-  [PROVENANCE.md](../../data/PROVENANCE.md)).
-- Reviewed raw PBF tag corrections are recorded in `data/sources/source-corrections.json` and applied only on exact
-  source ID, version, and raw-value matches during candidate import.
-- Upstream refresh replays corrections via `make -C data reapply-corrections` (current) or the planned pending-bundle
-  workflow (Data #638).
-- **Reviewed corrections**: an owner-approved fix of a bad source value (e.g., `way/1390521487` v2 `surface=asfaltww` →
-  `asphalt`) is an explicit ledger edit with author, reason, and both values, replayed over each import. No runtime
-  override, no widened enum; the raw value stays visible in the ledger history.
-- Provenance hashes (`places_facts_sha256`, footprint SHA-256, layer checksums, lifecycle counts) are stored in
-  `data/sources/provenance.json` and `data/artifacts/release.json`.
+- `data/sources/provenance.json` records source snapshots, acquisition/licensing facts, and source attributions; the
+  release records hashes for the 13 canonical documents.
+- `data/sources/source-corrections.json` and `data/sources/green-resolutions.json` retain reviewed decisions for the
+  future #816 importer. Raw-tag corrections apply only on exact source ID, version, and raw-value matches.
+- Feed provenance sidecars retain source and licence details; these ledgers and sidecars do not replace canonical facts.
 - Source memberships are validated per file; lineage is not used for cross-file geometry inference.
 
-### Placements vs computed caches
+### Stored placements and validation results
 
-- **Placements are stored**: Label points, label lines, icon points, entrance positions — stored values the owner can
-  move. Never computed by the build.
-- **No cached comparison results**: Contour crossings, summit/contour relations, and summit-height comparisons are
-  validation results, not canonical facts. In the target, validation details (including the full mismatch list) belong
-  in reports outside canonical sources. The current legacy relief source still has per-summit `heightCheck` values;
-  these are not target feature properties.
-- **No derived geometry caches**: Terrain-generated ridge/slope geometry, road-buffer bridge geometry, current
-  tile-build ocean polygons, and inferred restriction/junction geometry do not belong in target canonical files. Styling
-  belongs in map-core style rules.
+- Label points, label lines, icon points, and entrance positions are stored values on their owning features; the build
+  validates but does not reposition them.
+- Geometry and identity checks do not add comparison results or derived geometry to the canonical documents.
 
-### Acquisition boundary and legacy implementation
+## Current sources and build
 
-The following tools and derivations describe legacy implementation only; they are not target rules. The target stores
-canonical facts with their owning objects and does not create map geometry or classifications by joining independent
-files at tile-build time.
+The 12 GeoJSON owner documents and `transit-routes.json` in `data/sources/` are the canonical map facts. Run
+`make -C data build-data` to validate these documents against Data's pinned contracts and build the PMTiles archive,
+`release.json`, and `map-catalog.json`. The build consumes canonical sources; it is not a PBF import.
 
-- **OSM extraction (legacy):** `data/tools/extract-osm.py` extracts geometry and tags from reviewed PBF. **Target:**
-  Acquire upstream source geometry and attributes with their lineage; do not derive canonical facts from other current
-  map files.
-- **Transit enrichment (legacy):** `data/tools/enrich_stops.py` and `build_transit_routes.py` enrich transit data.
-  **Target:** Keep canonical stops and transit records; cross-file relationships are ID references, not copied stop
-  facts or geometry checks.
-- **Relief build (legacy):** `make -C data build-relief` creates contours, summits, and terrain-derived geometry.
-  **Target:** Genuine upstream relief data may be acquired; terrain-generated ridge and slope geometry is not canonical
-  target data.
-- **Building labels (legacy):** `data/tools/build-building-labels.py` generates labels from OSM PBF. **Target:** Store
-  label points, label lines, icon points, and entrance positions as owner-controlled placements; do not generate fresh
-  label geometry at tile build.
-- **Bridge outlines (legacy):** `data/tools/seed_bridge_outlines.py` seeded outlines once from OSM geometry and roads.
-  **Target:** Include only actually mapped/source-provided or authored deck geometry. Road-buffer bridge geometry is not
-  allowed, including as a one-time seed.
-- **Green-area labels (legacy):** `data/tools/green-area-labels.mjs` derives labels at tile build. **Target:** Store
-  owner placements; do not generate label geometry at tile build. Canonical candidate staging seeds the reviewed
-  placement file once with this helper and attaches its lines by owner ID.
-- **Road classification (legacy):** `data/tools/green-areas.mjs` derives `inGreenArea` at tile build. **Target:** Do not
-  derive `inGreenArea` by classifying roads against green areas across independent files.
-- **Ocean polygon (legacy):** Tile build derives it from a land outline and OSM coastline. The canonical candidate
-  stores reviewed physical land, Natural Earth neighbour land and reviewed inland land, and derives sea as the remaining
-  coverage after land and water (owner decision on #736). Land features retain their source identities; no tile-build
-  ocean copy is created. See [candidate staging](../runbooks/data.md#canonical-candidate-staging).
-- **Ridge and slope geometry (legacy):** The pipeline derives them from terrain. **Target:** Terrain-generated
-  ridge/slope geometry is not canonical target data; retain genuine relief source data as acquired from upstream.
+`source-corrections.json` and `green-resolutions.json` remain reviewed inputs for #816, alongside the retained feed
+provenance sidecars. The planned importer will refresh from the pinned PBF using the current canonical documents as its
+starting state; corrections remain exact-ID/version/raw-value matches. None of these records is an alternate map owner.
 
-### Release boundaries
+## Generated build outputs
 
-- **Current status**: The target above is not implemented end to end in current sources, schemas, or pipeline. Existing
-  published formats and consumer pins remain unchanged; no exact future bundle/schema version or release is claimed
-  here.
-- **Released interfaces**: Published schema and package versions are immutable. Consumers adopt a new format only after
-  producer and consumer validation and a separately reviewed release.
-- **No adapter sidecars, override fields, cached derived facts, or fake empty data** preserve old shape. The canonical
-  structure replaces the legacy structure directly.
-- **Legacy geometry identity**: OSM IDs are preserved where available; `local:<uuid>` for editor-created objects. Legacy
-  geometry without reliable upstream identity is documented in provenance, not forced into a false identity.
-- **Release state**: The 13 canonical documents are the reviewed sources. `make -C data build-data` validates them and
-  builds the reviewed archive and catalog. See the [data runbook](../runbooks/data.md).
-
-## Legacy file mapping in the target
-
-This mapping describes the target ownership of legacy file responsibilities; it does not mean the migration is complete.
-
-| Legacy file                                              | Target owner                                      | Notes                                                                                          |
-| -------------------------------------------------------- | ------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| `border-edges.geojson`                                   | `administrative.geojson`                          | Shared municipality edges stored as polygon boundaries; topology check keeps them equal.       |
-| `context-countries.geojson`                              | `administrative.geojson`                          | Country polygon owned there; context copy removed.                                             |
-| `building-labels.geojson` / `building-entrances.geojson` | `buildings.geojson`                               | Labels, icon placements, entrances stored on building features.                                |
-| `settlement-areas.geojson`                               | `settlements.geojson`                             | Optional settlement areas stored with their point.                                             |
-| `road-nodes.geojson` / restriction files                 | `roads.geojson`                                   | Junctions, crossings, signals, restrictions stored with roads; graph topology checks internal. |
-| `contours.geojson` / `summits.geojson`                   | `relief.geojson`                                  | Contours and summits in one file; elevation relations checked internally.                      |
-| `ridges.geojson` / `slopes.geojson`                      | `green-areas.geojson` (shades) / retired          | Shades stored as polygons linked to green areas. Ridge/slope derivation retired (ADR 0049).    |
-| `transit-network.json`                                   | `transport-stops.geojson` + `transit-routes.json` | Canonical stops and ID-only route references. Stop side not required.                          |
-
-## Caches and build artifacts (outside canonical sources)
-
-- `.build/relief-report.json` — full mismatch list and build inputs for relief.
-- `.build/tiles/layer-metadata.json`, `.build/tiles/layer-stats.json` — tile builder metadata.
-- `data/artifacts/*.pmtiles` — PMTiles archives (content-addressed, selected by `release.json`).
-- `data/artifacts/release.json` — checksummed release metadata.
-- `data/sources/provenance.json` — reviewed counts, SHA-256, snapshot timestamp, coverage, relief/bridge parameters.
-- `data/sources/editor-corrections.json` — changeset history with author, reason, both values.
-
-These are **not** canonical map files. They are build outputs, provenance records, or release metadata. They are
-regenerated from canonical sources and reviewed provenance; they are not edited directly.
+- `data/artifacts/*.pmtiles`, `release.json`, and `map-catalog.json` are generated by `build-data` and must not be
+  edited by hand.
+- `.build/tiles/` contains intermediate tile-build outputs, not canonical map data.
+- `data/sources/provenance.json` records reviewed source lineage and attribution; the release records hashes of the 13
+  canonical documents.
 
 ## Links
 
 - [Data licensing](data-license.md) — attribution and redistribution terms.
-- [Building numbers](building-numbers.md) — label source recovery, placement, refresh.
-- [Data runbook](../runbooks/data.md) — operational procedures for extraction, validation, rebuild, release.
+- [Building numbers](building-numbers.md) — canonical building, address, and entrance facts.
+- [Data runbook](../runbooks/data.md) — operational procedures for validation, rebuild, and release.
 - [System architecture](../system-architecture/architecture.md) — implemented system boundaries, data modes, contracts.
 - [Ownership](../system-architecture/ownership.md) — team boundaries, Map data team scope.
 - [ADR 0049: Data is stored as it is shown](../decisions/0049-data-stored-as-shown.md) — core principle.
