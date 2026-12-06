@@ -4,10 +4,34 @@ import fileSystem from 'node:fs';
 import path from 'node:path';
 import {createFixtureProject, runFixtureTool} from './fixture-project.mjs';
 import {pinnedCoreRoot} from './pinned-core.mjs';
+import {importCoreModule, resolveCoreRoot} from '../tools/core-root.mjs';
 
 function assertBuildFailed(result) {
   assert.notEqual(result.status, 0, `${result.stdout ?? ''}${result.stderr ?? ''}`);
 }
+
+function preserveCoreRootEnvironment(testContext) {
+  const previous = process.env.MAP_CORE_ROOT;
+  testContext.after(() => {
+    if (previous === undefined) delete process.env.MAP_CORE_ROOT;
+    else process.env.MAP_CORE_ROOT = previous;
+  });
+  delete process.env.MAP_CORE_ROOT;
+}
+
+test('a core override selects its requested root', testContext => {
+  preserveCoreRootEnvironment(testContext);
+  const overriddenRoot = path.resolve('temporary-map-core');
+  process.env.MAP_CORE_ROOT = overriddenRoot;
+  assert.equal(resolveCoreRoot(), overriddenRoot);
+});
+
+test('a release resolver accepts this app’s pinned core', async testContext => {
+  preserveCoreRootEnvironment(testContext);
+  process.env.MAP_CORE_ROOT = pinnedCoreRoot;
+  const {copyMapCore} = await importCoreModule('tools/assemble.mjs', resolveCoreRoot({release: true}));
+  assert.equal(typeof copyMapCore, 'function');
+});
 
 test('a release build refuses a core, data or contracts root outside its pins', testContext => {
   const fixture = createFixtureProject(testContext);

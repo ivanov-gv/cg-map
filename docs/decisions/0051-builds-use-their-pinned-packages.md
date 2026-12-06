@@ -6,8 +6,11 @@ Accepted. Supersedes [ADR 0046](0046-editor-builds-take-their-own-core.md).
 
 ## Context
 
-The rule that dev previews dependencies at HEAD stopped fitting when map-core became canonical-only while Web and Editor
-remain version 5. Web's ci-publish failed in run 47628800907 because the HEAD core no longer supplied its expected API.
+This is the owner's 2026-12-06 decision, also recorded in the wiki page "Guidelines - 1. Management": every project
+deploys with the versions it pins; a change reaches another project through an explicit version bump; Core-demo previews
+map-core and data from main's HEAD. The rule that dev previews dependencies at HEAD stopped fitting when map-core became
+canonical-only while Web and Editor remain version 5. Web's ci-publish failed in run 47628800907 because the HEAD core
+no longer supplied its expected API.
 
 ## Decision
 
