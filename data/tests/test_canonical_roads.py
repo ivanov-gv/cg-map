@@ -23,8 +23,6 @@ from data.tools.osm_extract.canonical_roads import (
     normalize_roads,
     normalized_street_name,
     build_settlement_scope_index,
-)
-from data.tools.osm_extract.canonical_stage import (
     allocate_initial_street_identities,
     approved_street_mappings_from_roads,
 )

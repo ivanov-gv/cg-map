@@ -7,9 +7,12 @@ from shapely.geometry import shape
 from shapely.ops import transform, unary_union
 from shapely.strtree import STRtree
 
-from .canonical_road_identity import merge_source_memberships
+from .canonical_road_identity import (
+    deterministic_local_street_id,
+    merge_source_memberships,
+)
 from .geometry import clipped_features, geometry_features, rounded_geometry
-from .identity import feature_content_version
+from .identity import content_version, feature_content_version
 from .road_nodes import ROAD_NODE_KINDS
 from .roads import MAJOR_KINDS
 
@@ -36,6 +39,104 @@ class RoadNormalizationError(ValueError):
     def __init__(self, message, report):
         super().__init__(message)
         self.report = report
+
+
+def _street_group_memberships(group, indexes):
+    """Return the exact source identities that contribute to a street."""
+    source_way_ids = group['sourceWayIds']
+    contributors = [indexes['roads'][way_id]['identity'] for way_id in source_way_ids]
+    contributors.extend(relation['identity'] for relation in group['streetRelations'])
+    return merge_source_memberships(contributors)
+
+
+def allocate_initial_street_identities(
+    road_sources,
+    approved_street_mappings=None,
+    *,
+    settlement_scope_index,
+):
+    """Create deterministic local identities for named raw street groups."""
+    indexes = _source_indexes(road_sources)
+    groups, _ = _street_groups(
+        indexes,
+        None,
+        approved_street_mappings,
+        settlement_scope_index=settlement_scope_index,
+    )
+    assignments = {}
+    for group in groups:
+        if not group['hasCanonicalName'] or group['entityId'] is not None:
+            continue
+        source_way_ids = tuple(sorted(
+            group['sourceWayIds'], key=way_id_sort_key
+        ))
+        settlement_id = group['settlementEntityId']
+        assignment_key = (settlement_id, source_way_ids)
+        entity_id = deterministic_local_street_id(
+            source_way_ids, settlement_id
+        )
+        source_memberships = _street_group_memberships(group, indexes)
+        assignments[assignment_key] = {
+            'entityId': entity_id,
+            'entityVersion': content_version({
+                'entityId': entity_id,
+                'kind': 'street',
+                'sourceMemberships': source_memberships,
+            }),
+            'sourceMemberships': source_memberships,
+        }
+    return assignments
+
+
+def approved_street_mappings_from_roads(road_collection):
+    """Select stored street identities backed by canonical road owners."""
+    road_source_ids = {
+        feature.get('properties', {}).get('entityId')
+        for feature in road_collection.get('features', [])
+        if feature.get('properties', {}).get('kind') != 'street'
+    }
+    return _street_mappings_from_roads(road_collection, road_source_ids)
+
+
+def _street_mappings_from_roads(road_collection, included_source_ids):
+    """Select prior streets with a source membership in the given road IDs."""
+    features = (
+        road_collection.get('features')
+        if isinstance(road_collection, dict) else None
+    )
+    if not isinstance(features, list):
+        raise ValueError('Prior canonical roads document must contain a feature list')
+    mappings = []
+    for feature in features:
+        if not isinstance(feature, dict):
+            raise ValueError(
+                'Prior canonical roads document contains an invalid feature'
+            )
+        properties = feature.get('properties', {})
+        if not isinstance(properties, dict):
+            raise ValueError(
+                'Prior canonical roads feature properties must be an object'
+            )
+        if properties.get('kind') != 'street':
+            continue
+        entity_id = properties.get('entityId')
+        memberships = properties.get('sourceMemberships')
+        if not isinstance(entity_id, str) or not isinstance(memberships, list):
+            raise ValueError('Prior canonical street is missing its identity memberships')
+        source_ids = {
+            membership.get('sourceEntityId')
+            for membership in memberships
+            if isinstance(membership, dict)
+        }
+        if not source_ids & included_source_ids:
+            continue
+        mappings.append({
+            'entityId': entity_id,
+            'entityVersion': properties.get('entityVersion'),
+            'sourceMemberships': memberships,
+            'settlementEntityId': properties.get('settlementEntityId'),
+        })
+    return mappings
 
 
 def build_settlement_scope_index(settlements_document):
