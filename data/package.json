@@ -30,7 +30,16 @@
     "./tools/source-json.mjs": "./tools/source-json.mjs",
     "./tools/staged-directory.mjs": "./tools/staged-directory.mjs",
     "./tools/tile-index.mjs": "./tools/tile-index.mjs",
-    "./tools/validate-pending-data.mjs": "./tools/validate-pending-data.mjs"
+    "./tools/validate-pending-data.mjs": "./tools/validate-pending-data.mjs",
+    "./tools/apply-changeset.mjs": "./tools/apply-changeset.mjs",
+    "./tools/apply-place-visibility.mjs": "./tools/apply-place-visibility.mjs",
+    "./tools/building-entrances.mjs": "./tools/building-entrances.mjs",
+    "./tools/changeset-derivations.mjs": "./tools/changeset-derivations.mjs",
+    "./tools/changeset-geometry.mjs": "./tools/changeset-geometry.mjs",
+    "./tools/changeset-rules.mjs": "./tools/changeset-rules.mjs",
+    "./tools/changeset-sources.mjs": "./tools/changeset-sources.mjs",
+    "./tools/check-data.mjs": "./tools/check-data.mjs",
+    "./tools/relief-directions.mjs": "./tools/relief-directions.mjs"
   },
   "dependencies": {
     "@ivanov-gv/map-contracts": "0.4.0",
@@ -76,6 +85,15 @@
     "tools/compare-archives.py",
     "tools/finalize-archive.mjs",
     "tools/pack.py",
-    "tools/requirements.txt"
+    "tools/requirements.txt",
+    "tools/apply-changeset.mjs",
+    "tools/apply-place-visibility.mjs",
+    "tools/building-entrances.mjs",
+    "tools/changeset-derivations.mjs",
+    "tools/changeset-geometry.mjs",
+    "tools/changeset-rules.mjs",
+    "tools/changeset-sources.mjs",
+    "tools/check-data.mjs",
+    "tools/relief-directions.mjs"
   ]
 }
