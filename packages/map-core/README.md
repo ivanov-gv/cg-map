@@ -128,9 +128,10 @@ contracts package with the canonical schemas.
 
 ### Canonical owner selection
 
-`listingsAtHits(hits, resolver)` resolves a tap to the canonical owner: a road carrying `streetEntityId` lists that
-street; a surface water area carrying `riverEntityId` lists its river owner; a road or water feature without a link
-lists itself. Multiple hits on the same owner deduplicate to one listing.
+`listingsAtHits(hits, resolver)` resolves a tap to the canonical owner: a road part carrying `bridgeEntityId` lists that
+bridge ahead of its `streetEntityId` or own ID; a road without `bridgeEntityId` carrying `streetEntityId` lists that
+street; a surface water area carrying `riverEntityId` lists its river owner; an unlinked road or water feature lists
+itself. Multiple hits on the same owner deduplicate to one listing.
 
 ### Entity highlight
 
@@ -145,9 +146,8 @@ Layers are added once with a match-nothing filter; `show` and `clear` update the
   water fill, so it appears only where the river has no water polygon. Width exceeds the base `rivers` line by the
   highlight outline width on both sides.
 - **Buildings** (from `buildings` vector tile source layer, `kind=building` polygons): fill + outline.
-- **Bridge decks** (from `bridges` vector tile source layer, `kind=bridge` polygons): fill + outline.
-- **Bridges' linked roads and railways** (from `roads` and `railways` vector tile source layers): line across every part
-  carrying the deck's `bridgeEntityId`.
+- **Bridge decks** (from `bridges` vector tile source layer, `kind=bridge` polygons): fill + outline; a selected bridge
+  highlights only its stored deck, not linked roads or railways.
 - **Streets** (from `roads` vector tile source layer): line across every road part carrying its `streetEntityId`.
 - **POI markers** (from the `places` GeoJSON source installed by `installPlaces`): one ring above the matching icon,
   visible at every zoom, including below the icon's visibility threshold. Each marker band records the owners that first

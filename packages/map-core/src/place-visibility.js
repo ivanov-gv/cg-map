@@ -323,15 +323,19 @@ export function listingsAtHits(hits, resolver) {
     const activeIds = activeIdsAtHit(hit.properties);
     const activeParts = JSON.parse(hit.properties.activeParts ?? '{}');
 
+    // A bridge deck owns each linked part, ahead of the part's street or its own identity.
+    const bridgeEntityId = hit.properties.activeIds === undefined ? hit.properties.bridgeEntityId : undefined;
     // Direct road features belong to their linked street where one is stored.
     const hasStreetEntityId = hit.properties.activeIds === undefined && hit.properties.streetEntityId;
     // Direct surface water areas with riverEntityId belong to the river owner instead of the area.
     const hasRiverEntityId = hit.properties.activeIds === undefined && hit.properties.riverEntityId;
-    const entityIdsToResolve = hasStreetEntityId
-      ? [hit.properties.streetEntityId]
-      : hasRiverEntityId
-        ? [hit.properties.riverEntityId]
-      : activeIds;
+    const entityIdsToResolve = bridgeEntityId
+      ? [bridgeEntityId]
+      : hasStreetEntityId
+        ? [hit.properties.streetEntityId]
+        : hasRiverEntityId
+          ? [hit.properties.riverEntityId]
+          : activeIds;
 
     for (const entityId of entityIdsToResolve) {
       const entityPart = hit.properties.entityId === entityId ? hit.properties.entityPart : activeParts[entityId];
