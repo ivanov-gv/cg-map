@@ -40,10 +40,10 @@ function copyCanonicalMapData(outputDirectory, options) {
     throw new Error('copyMapData: preview requires canonicalArchiveDirectory and canonicalBundleDirectory only');
   }
   if (!isPreview && !canonicalSourceDirectory) {
-    throw new Error('copyMapData: canonicalSourceDirectory is required in canonical-v6 mode');
+    throw new Error('copyMapData: canonicalSourceDirectory is required for the canonical source bundle');
   }
   if (!contractsDirectory) {
-    throw new Error('copyMapData: contractsDirectory is required in canonical-v6 mode');
+    throw new Error('copyMapData: contractsDirectory is required to validate the canonical source bundle');
   }
 
   const resolvedDataRoot = path.resolve(dataRoot);
