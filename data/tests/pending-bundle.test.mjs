@@ -17,8 +17,9 @@ import {
 } from '../tools/validate-pending-data.mjs';
 
 const repositoryRoot = fileURLToPath(new URL('../..', import.meta.url));
-const contractsDirectory = process.env.MAP_CONTRACTS_DIRECTORY ?? path.join(repositoryRoot, 'packages/contracts');
-const fixtureDirectory = path.join(repositoryRoot, 'data/tests/fixtures/pending-v6');
+const dataRoot = path.join(repositoryRoot, 'data');
+const contractsDirectory = path.join(dataRoot, 'node_modules/@ivanov-gv/map-contracts');
+const fixtureDirectory = path.join(dataRoot, 'tests/fixtures/pending-v6');
 const ledgerFilename = 'editor-corrections.json';
 
 const sha256 = value => crypto.createHash('sha256').update(value).digest('hex');

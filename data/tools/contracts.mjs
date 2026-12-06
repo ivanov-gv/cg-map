@@ -1,5 +1,4 @@
-// Packaged data tools read shared contracts from a directory supplied by their caller. The published data package does
-// not contain contracts: consumers resolve @ivanov-gv/map-contracts, while data validation passes the repository HEAD.
+// Packaged data tools receive a contract directory from their caller. Tests and builds use the pinned data dependency.
 import fs from 'node:fs';
 import path from 'node:path';
 

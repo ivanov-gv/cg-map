@@ -13,7 +13,7 @@ const repositoryRoot = fileURLToPath(new URL('../..', import.meta.url));
 const dataRoot = path.join(repositoryRoot, 'data');
 const buildScript = path.join(dataRoot, 'tools/build-canonical-archive.mjs');
 const pendingBundleDirectory = path.join(dataRoot, 'tests/fixtures/pending-v6');
-const contractsDirectory = path.join(repositoryRoot, 'packages/contracts');
+const contractsDirectory = path.join(dataRoot, 'node_modules/@ivanov-gv/map-contracts');
 
 test('canonical railway bridge tags validate and reach the archive layer', async t => {
   const temporaryDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'cg-map-railway-contract-'));

@@ -16,15 +16,14 @@ The command validates the canonical documents and atomically replaces `data/arti
 archive, `release.json`, and `map-catalog.json`. Run it twice and compare the archive SHA-256 values before committing.
 The build is expensive because it encodes the complete archive.
 
-`make verify PKG=data` runs Data lint, canonical validation, JavaScript tests, and Python checks. The pinned Python
-requirements are in `data/tools/requirements.txt`; use the cache virtualenv described in
-[the Data README](../../data/README.md).
+`make verify PKG=data` runs Data lint, source/release validation, JavaScript tests, and Python checks. The source check
+rejects releases marked as fixtures. The pinned Python requirements are in `data/tools/requirements.txt`; use the cache
+virtualenv described in [the Data README](../../data/README.md).
 
 ## Future imports
 
 Until #816 introduces the replacement import process, canonical documents are the source of reviewed map changes.
-`source-corrections.json` and `green-resolutions.json` remain committed reviewed inputs for that work. Do not recreate
-version-5 sources, stage reports, or derived caches.
+`source-corrections.json` and `green-resolutions.json` remain committed reviewed inputs for that work.
 
 ## Archive layers
 

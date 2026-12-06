@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
+import {spawnSync} from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -12,7 +13,7 @@ import {compileCanonicalAppData} from '../tools/canonical-app-data.mjs';
 
 const repositoryRoot = fileURLToPath(new URL('../..', import.meta.url));
 const dataRoot = path.join(repositoryRoot, 'data');
-const contractsDirectory = path.join(repositoryRoot, 'packages/contracts');
+const contractsDirectory = path.join(dataRoot, 'node_modules/@ivanov-gv/map-contracts');
 const canonicalFixtureDirectory = path.join(dataRoot, 'tests/fixtures/pending-v6');
 const canonicalArchiveFixtureDirectory = path.join(dataRoot, 'tests/fixtures/canonical-archive');
 const canonicalBundleTools = await import('../tools/editor-bundle.mjs');
@@ -129,6 +130,25 @@ function appDataOutputWithPreviousFiles(directory) {
     previousFiles: directoryContents(assembledDataDirectory)
   };
 }
+
+test('rejects the obsolete candidate archive option', t => {
+  const directory = temporaryDirectory(t);
+  const candidateDirectory = copyCanonicalFixture(path.join(directory, 'candidate'));
+  const outputDirectory = path.join(directory, 'output');
+  fs.mkdirSync(outputDirectory);
+  const missingContractsDirectory = path.join(directory, 'missing-contracts');
+
+  const result = spawnSync(process.execPath, [
+    path.join(dataRoot, 'tools/build-canonical-archive.mjs'),
+    '--candidate', candidateDirectory,
+    '--output-directory', outputDirectory,
+    '--contracts-directory', missingContractsDirectory
+  ], {encoding: 'utf8'});
+
+  assert.equal(result.status, 1, result.stderr);
+  assert.match(result.stderr, /Unknown option: --candidate/);
+  assert.doesNotMatch(result.stderr, /stage-report/);
+});
 
 test('explicit canonical preview verifies candidate bytes and preserves output on failures', t => {
   const directory = temporaryDirectory(t);

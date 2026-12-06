@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {assertDirectoriesDoNotOverlap, replaceDirectory} from '../tools/staged-directory.mjs';
+import {assertDirectoriesDoNotOverlap, replaceDirectory, writeStaged} from '../tools/staged-directory.mjs';
 
 function temporaryDirectory(t) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'map-data-staged-directory-'));
@@ -69,4 +69,54 @@ test('rejects ancestor and descendant aliases, including a missing output below 
     () => assertDirectoriesDoNotOverlap(inputDirectory, rootAlias, 'Test assembly'),
     /input and output directories must not overlap/
   );
+});
+
+test('stages writes and can restore the reviewed files', t => {
+  const directory = temporaryDirectory(t);
+  const existingFile = path.join(directory, 'existing.txt');
+  const addedFile = path.join(directory, 'added.txt');
+  fs.writeFileSync(existingFile, 'before');
+
+  const restore = writeStaged(directory, [
+    ['existing.txt', Buffer.from('after')],
+    ['added.txt', Buffer.from('added')]
+  ]);
+
+  assert.equal(fs.readFileSync(existingFile, 'utf8'), 'after');
+  assert.equal(fs.readFileSync(addedFile, 'utf8'), 'added');
+  assert.equal(restore(), '');
+  assert.equal(fs.readFileSync(existingFile, 'utf8'), 'before');
+  assert.equal(fs.existsSync(addedFile), false);
+});
+
+test('restores replaced files when a later staged rename fails', t => {
+  const directory = temporaryDirectory(t);
+  const existingFile = path.join(directory, 'existing.txt');
+  const blockedFile = path.join(directory, 'blocked.txt');
+  fs.writeFileSync(existingFile, 'before');
+  const renameSync = fs.renameSync;
+  fs.renameSync = (sourcePath, targetPath) => {
+    if (sourcePath.endsWith(`.staged-${process.pid}`) && targetPath === blockedFile) {
+      throw new Error('injected rename failure');
+    }
+    return renameSync(sourcePath, targetPath);
+  };
+  try {
+    assert.throws(
+      () => writeStaged(directory, [
+        ['existing.txt', Buffer.from('after')],
+        ['blocked.txt', Buffer.from('not written')]
+      ]),
+      error => {
+        assert.match(error.message, /Changeset not applied: injected rename failure/);
+        assert.equal(error.hasUnrestoredFiles, false);
+        return true;
+      }
+    );
+  } finally {
+    fs.renameSync = renameSync;
+  }
+
+  assert.equal(fs.readFileSync(existingFile, 'utf8'), 'before');
+  assert.deepEqual(fs.readdirSync(directory), ['existing.txt']);
 });

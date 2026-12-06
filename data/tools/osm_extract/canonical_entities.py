@@ -565,6 +565,26 @@ def collect_reviewed_entity_pbf_inventory(pbf_path, sources):
     return raw_entities, inventory_report
 
 
+def _collect_entity_raw_entities(
+    pbf_path, reviewed_sources, source_corrections=None
+):
+    """Collect entity records and apply exact reviewed raw-tag corrections."""
+    raw_entities, inventory_report = collect_reviewed_entity_pbf_inventory(
+        pbf_path, reviewed_sources
+    )
+    if source_corrections is not None:
+        for entity_id, raw_entity in raw_entities.items():
+            correction_entries = source_corrections.apply_to_tags(
+                entity_id,
+                raw_entity.get('entityVersion'),
+                raw_entity.get('tags', {}),
+                where='entities',
+            )
+            if correction_entries:
+                raw_entity['sourceCorrections'] = correction_entries
+    return raw_entities, inventory_report
+
+
 def _inventory_report(inventory, raw_entities):
     expected_ids = set().union(*inventory.values()) if inventory else set()
     acquired_ids = expected_ids & set(raw_entities)

@@ -14,6 +14,8 @@ source water features retain their identities and unmapped tags.
 """
 
 import json
+import re
+import unicodedata
 from collections import Counter
 
 from shapely import set_precision
@@ -31,10 +33,14 @@ from shapely.prepared import prep
 from shapely.strtree import STRtree
 
 from ..geo_area import SQUARE_DEGREES_TO_SQUARE_METRES
-from ..relief.terrain import COORDINATE_DECIMALS, rounded_coordinates
-from ..relief.derivations import GREEN_KINDS, entity_slug
+from .geometry import COORDINATE_DECIMALS, rounded_geometry
 from .identity import feature_content_version
 
+# Keep these kinds aligned with the canonical land-water contract.
+GREEN_KINDS = (
+    'park', 'garden', 'woods', 'meadow', 'grass', 'scrub', 'sports',
+    'cemetery', 'playground',
+)
 # PBF locations use seven decimal places; noding on that grid gives shared edges.
 SURFACE_PRECISION_DEGREES = 0.0000001
 SHADE_GRID_SIZE_DEGREES = 10 ** -COORDINATE_DECIMALS
@@ -46,6 +52,13 @@ UNCONVERTED_SUNLIT = 'aspect is sunlit, not shaded'
 UNCONVERTED_OUTSIDE = 'shaded slope has no shared area with a reviewed green area'
 UNCONVERTED_UNUSED_AREA = 'no shaded slope portion inside this green area'
 UNCONVERTED_NOT_SLOPE = 'feature is not a slope'
+
+
+def entity_slug(value):
+    """Return a lowercase, contract-safe segment for a derived entity ID."""
+    normalized = unicodedata.normalize('NFKD', str(value))
+    ascii_text = normalized.encode('ascii', 'ignore').decode('ascii').lower()
+    return re.sub(r'[^a-z0-9]+', '-', ascii_text).strip('-') or 'unnamed'
 
 
 def acquire_administrative(
@@ -957,7 +970,7 @@ def _published_shade_geometry(pieces, area):
             f'{COORDINATE_DECIMALS} decimals'
         )
     multipolygon = _oriented_polygonal(MultiPolygon(polygon_parts))
-    geometry = rounded_coordinates(mapping(multipolygon))
+    geometry = rounded_geometry(mapping(multipolygon))
     published_geometry = shape(geometry)
     if not area['geometry'].covers(published_geometry):
         raise ValueError(

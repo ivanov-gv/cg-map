@@ -11,6 +11,7 @@ from osmium.osm.mutable import Node, Way
 from data.tools.osm_extract import canonical_entities
 from data.tools.osm_extract.canonical_entities import (
     EntityNormalizationError,
+    _collect_entity_raw_entities,
     collect_reviewed_pbf_inventory,
     normalize_buildings,
     normalize_places,
@@ -18,7 +19,6 @@ from data.tools.osm_extract.canonical_entities import (
     normalize_settlements,
     write_entity_candidates,
 )
-from data.tools.osm_extract.canonical_stage import _collect_entity_raw_entities
 from data.tools.osm_extract.source_corrections import SourceCorrectionTracker
 
 
@@ -1612,7 +1612,7 @@ class CanonicalEntitiesTest(unittest.TestCase):
     def test_candidate_writer_stages_documents_and_report_under_tmp(self):
         candidate = collection([])
         report = {'conflicts': []}
-        with tempfile.TemporaryDirectory() as temporary_directory:
+        with tempfile.TemporaryDirectory(dir='/tmp') as temporary_directory:
             destination = Path(temporary_directory) / 'stage'
 
             paths = write_entity_candidates(

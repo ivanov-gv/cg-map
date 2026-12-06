@@ -4,7 +4,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {writeStaged} from './apply-changeset.mjs';
+import {writeStaged} from './staged-directory.mjs';
 import {changedFactNames, defaultIdentityFields, mergeOperation, sameValue} from './fact-merge.mjs';
 import {
   pendingModel,

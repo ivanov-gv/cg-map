@@ -22,7 +22,6 @@
     "./tools/check-canonical-sources.mjs": "./tools/check-canonical-sources.mjs",
     "./tools/contracts.mjs": "./tools/contracts.mjs",
     "./tools/editor-bundle.mjs": "./tools/editor-bundle.mjs",
-    "./tools/entity-identity.mjs": "./tools/entity-identity.mjs",
     "./tools/fact-merge.mjs": "./tools/fact-merge.mjs",
     "./tools/pending-bundle.mjs": "./tools/pending-bundle.mjs",
     "./tools/replay-pending-corrections.mjs": "./tools/replay-pending-corrections.mjs",
@@ -31,18 +30,11 @@
     "./tools/staged-directory.mjs": "./tools/staged-directory.mjs",
     "./tools/tile-index.mjs": "./tools/tile-index.mjs",
     "./tools/validate-pending-data.mjs": "./tools/validate-pending-data.mjs",
-    "./tools/apply-changeset.mjs": "./tools/apply-changeset.mjs",
-    "./tools/building-entrances.mjs": "./tools/building-entrances.mjs",
-    "./tools/changeset-derivations.mjs": "./tools/changeset-derivations.mjs",
     "./tools/changeset-geometry.mjs": "./tools/changeset-geometry.mjs",
-    "./tools/changeset-rules.mjs": "./tools/changeset-rules.mjs",
     "./tools/changeset-sources.mjs": "./tools/changeset-sources.mjs",
-    "./tools/check-data.mjs": "./tools/check-data.mjs",
-    "./tools/relief-directions.mjs": "./tools/relief-directions.mjs",
     "./tools/street-normalization.mjs": "./tools/street-normalization.mjs",
     "./tools/finalize-archive.mjs": "./tools/finalize-archive.mjs",
-    "./tools/tile-layers.mjs": "./tools/tile-layers.mjs",
-    "./tools/place-visibility.mjs": "./tools/place-visibility.mjs"
+    "./tools/tile-layers.mjs": "./tools/tile-layers.mjs"
   },
   "dependencies": {
     "@ivanov-gv/map-contracts": "0.4.0",
@@ -74,7 +66,6 @@
     "tools/check-canonical-sources.mjs",
     "tools/contracts.mjs",
     "tools/editor-bundle.mjs",
-    "tools/entity-identity.mjs",
     "tools/fact-merge.mjs",
     "tools/pending-bundle.mjs",
     "tools/replay-pending-corrections.mjs",
@@ -89,16 +80,9 @@
     "tools/finalize-archive.mjs",
     "tools/pack.py",
     "tools/requirements.txt",
-    "tools/apply-changeset.mjs",
-    "tools/building-entrances.mjs",
-    "tools/changeset-derivations.mjs",
     "tools/changeset-geometry.mjs",
-    "tools/changeset-rules.mjs",
     "tools/changeset-sources.mjs",
-    "tools/check-data.mjs",
-    "tools/relief-directions.mjs",
     "tools/street-normalization.mjs",
-    "tools/tile-layers.mjs",
-    "tools/place-visibility.mjs"
+    "tools/tile-layers.mjs"
   ]
 }
