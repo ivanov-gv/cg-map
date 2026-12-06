@@ -336,6 +336,14 @@ test('railways are editable as stored, with only the reviewed property rules', (
   });
 });
 
+test('version 6 railway bridge tags use the same editing rules as roads', () => {
+  const railways = version6LayerRules()['railways.geojson'].properties;
+  const roads = version6LayerRules()['roads.geojson'].properties;
+  for (const field of ['bridge', 'tunnel', 'layer']) {
+    assert.deepEqual(railways[field], roads[field], `railways ${field} must match roads`);
+  }
+});
+
 // The sun's direction is one derivation convention, not a fact repeated on each ridge.
 test('ridges are drawn facts with only the reviewed property rules', () => {
   const layers = releasedLayerRules();
@@ -735,6 +743,7 @@ test('places-v2 schema adopts version-2 identity and lineage', () => {
   const placeProperties = feature.properties.properties.properties;
   assert.equal(feature.properties.properties.required.includes('name'), false);
   assert.deepEqual(placeProperties.name, {type: 'string', minLength: 1, maxLength: 120, pattern: '\\S'});
+  assert.deepEqual(placeProperties.iconPoint, {$ref: '#/$defs/position'});
   assert.ok(feature.properties.properties.allOf.some(ref => ref.$ref && ref.$ref.includes('poi-roles/v1#/$defs/rolePresence')));
   assert.deepEqual(version6LayerRules()['places.geojson'].requiredAny, [
     'amenity', 'shop', 'tourism', 'historic', 'craft', 'office', 'healthcare', 'man_made', 'leisure'
@@ -747,6 +756,11 @@ test('places-v2 schema adopts version-2 identity and lineage', () => {
   };
   const version6PlaceRules = version6LayerRules()['places.geojson'];
   const version5PlaceRules = version5LayerRules()['places.geojson'];
+  assert.deepEqual(version6PlaceRules.properties.iconPoint, {
+    type: 'position',
+    allowedForKinds: ['place']
+  });
+  assert.equal(Object.hasOwn(version5PlaceRules.properties, 'iconPoint'), false);
   assert.equal(version6PlaceRules.properties.name.required, undefined);
   assert.deepEqual(version6PlaceRules.properties.name.forbiddenValues, ['']);
   assert.equal(version5PlaceRules.properties.name.required, true);
@@ -768,7 +782,7 @@ test('version 6 rejects whitespace-only supplied place names', () => {
   assert.equal(version5NameRule.pattern, undefined);
 });
 
-test('places-v2 preserves independent area POI geometry without fabricated positions', () => {
+test('places-v2 preserves reviewed area POI positions without inferring missing ones', () => {
   const schema = readJSON('places-v2.schema.json');
   const fixture = readJSON('fixtures/places-area-poi-cases.json');
   const placesRule = version6LayerRules()['places.geojson'];
@@ -787,6 +801,8 @@ test('places-v2 preserves independent area POI geometry without fabricated posit
   assert.deepEqual(placesRule.geometries, ['Point', 'Polygon', 'MultiPolygon']);
   assert.deepEqual(version5LayerRules()['places.geojson'].geometries, ['Point']);
   assert.deepEqual(fixture.features.map(({geometry}) => geometry.type), ['Polygon', 'MultiPolygon']);
+  assert.deepEqual(fixture.features[0].properties.iconPoint, [19.255, 42.445]);
+  assert.equal(Object.hasOwn(fixture.features[1].properties, 'iconPoint'), false);
   assert.equal(fixture.features[0].properties.buildingEntityId, 'way/702');
   assert.equal(fixture.features[0].properties['addr:streetEntityId'], 'way/703');
   const placePostalFacts = fixture.features[0].properties;
@@ -799,8 +815,15 @@ test('places-v2 preserves independent area POI geometry without fabricated posit
 
   for (const feature of fixture.features) {
     assert.equal(Object.hasOwn(feature.properties, 'labelPoint'), false);
-    assert.equal(Object.hasOwn(feature.properties, 'iconPoint'), false);
   }
+
+  const placeWithInvalidIconPoint = structuredClone(fixture.features[0]);
+  placeWithInvalidIconPoint.properties.iconPoint = [190, 42.44];
+  assert.equal(
+    validate(schema, sourceCollection([placeWithInvalidIconPoint])),
+    false,
+    'reviewed icon positions retain the canonical coordinate bounds'
+  );
 
   const polygonFeature = fixture.features.find(({geometry}) => geometry.type === 'Polygon');
   const multiPolygonFeature = fixture.features.find(({geometry}) => geometry.type === 'MultiPolygon');
@@ -1056,6 +1079,40 @@ test('roads schema rejects legacy startLevel/endLevel/inGreenArea', () => {
   assert.equal(Object.hasOwn(props, 'footprintIndex'), false);
 });
 
+test('road and railway schemas allow optional typed bridgeEntityId links', () => {
+  for (const [filename, kind] of [
+    ['roads.schema.json', 'residential'],
+    ['railways.schema.json', 'rail']
+  ]) {
+    const schema = readJSON(filename);
+    const feature = sourceFeature('way/500', lineGeometry, {
+      kind,
+      bridge: 'yes',
+      bridgeEntityId: 'relation/9001'
+    });
+
+    assert.equal(
+      validate(schema, sourceCollection([feature])),
+      true,
+      `${filename} accepts a typed bridge owner ID: ${JSON.stringify(validate.errors)}`
+    );
+
+    delete feature.properties.bridgeEntityId;
+    assert.equal(
+      validate(schema, sourceCollection([feature])),
+      true,
+      `${filename} keeps the bridge owner link optional: ${JSON.stringify(validate.errors)}`
+    );
+
+    feature.properties.bridgeEntityId = 'not-an-entity-id';
+    assert.equal(
+      validate(schema, sourceCollection([feature])),
+      false,
+      `${filename} rejects an invalid bridge owner ID`
+    );
+  }
+});
+
 test('roads schema allows settlementEntityId only on street kind', () => {
   const schema = readJSON('roads.schema.json');
   const streetCases = readJSON('fixtures/street-identity-cases.json').roadsSchemaCases;
@@ -1110,6 +1167,30 @@ test('editor-layers version 6 declares street settlementEntityId with correct re
   assert.deepEqual(settlementEntityIdRule.allowedForKinds, ['street'], 'allowedForKinds must be street only');
   // Pattern matches entity-lineage/v2 entityId
   assert.ok(settlementEntityIdRule.pattern, 'pattern must exist');
+});
+
+test('editor-layers version 6 resolves road and railway bridge links to bridge owners', () => {
+  const editorLayers = readJSON('editor-layers.json');
+  const v6Layers = editorLayers.bundleRules['6'].layers;
+  const roadSchema = readJSON('roads.schema.json');
+  const railwaySchema = readJSON('railways.schema.json');
+  const roadProperties = roadSchema.$defs.feature.properties.properties;
+  const railwayProperties = railwaySchema.$defs.feature.properties.properties;
+  const roadKinds = roadProperties.properties.kind.enum;
+  const railwayKinds = railwayProperties.properties.kind.enum;
+  const roadBridgeKinds = v6Layers['roads.geojson'].properties.bridgeEntityId.allowedForKinds;
+  const railwayBridgeKinds = v6Layers['railways.geojson'].properties.bridgeEntityId.allowedForKinds;
+  const nonRoadParts = new Set(['street', 'junction', 'restriction']);
+
+  assert.deepEqual(roadBridgeKinds, roadKinds.filter(kind => !nonRoadParts.has(kind)));
+  assert.deepEqual(railwayBridgeKinds, railwayKinds);
+  for (const filename of ['roads.geojson', 'railways.geojson']) {
+    const bridgeEntityIdRule = v6Layers[filename].properties.bridgeEntityId;
+    assert.ok(bridgeEntityIdRule, `${filename} has a bridgeEntityId property rule`);
+    assert.equal(bridgeEntityIdRule.reference, 'bridges.geojson');
+    assert.deepEqual(bridgeEntityIdRule.referenceKinds, {area: ['bridge']});
+    assert.ok(bridgeEntityIdRule.pattern, `${filename} validates typed bridge IDs`);
+  }
 });
 
 test('uniqueness fixture cases are schema-valid (producer enforces uniqueness)', () => {
@@ -1575,6 +1656,12 @@ test('version 6 gives physical surface, administrative and green-area facts sepa
     type: 'position',
     allowedForKinds: ['park', 'garden', 'woods', 'meadow', 'grass', 'scrub', 'sports', 'cemetery', 'playground', 'protected-area']
   });
+  assert.deepEqual(greenAreas.properties.labelLine, {
+    type: 'positions',
+    allowedForKinds: [
+      'park', 'garden', 'woods', 'meadow', 'grass', 'scrub', 'sports', 'cemetery', 'playground', 'protected-area'
+    ]
+  });
   assert.deepEqual(greenAreas.geometriesForKinds.shade.area, ['MultiPolygon']);
 });
 
@@ -1582,6 +1669,12 @@ test('version 6 source schemas accept lineage-bearing records and reject aliases
   const areaFeature = sourceFeature('way/20', polygonGeometry, {
     kind: 'park',
     labelLine: [[19.2, 42.4], [19.3, 42.5]]
+  });
+  const protectedAreaFeature = sourceFeature('way/22', polygonGeometry, {
+    kind: 'protected-area',
+    name: 'Test Reserve',
+    osmTag: 'leisure=nature_reserve',
+    labelLine: [[19.21, 42.41], [19.23, 42.41]]
   });
   const shadeFeature = sourceFeature('way/21', multiPolygonGeometry, {
     kind: 'shade',
@@ -1613,7 +1706,7 @@ test('version 6 source schemas accept lineage-bearing records and reject aliases
       })
     ])],
     ['surface.schema.json', surfaceCollection],
-    ['green-areas.schema.json', sourceCollection([areaFeature, shadeFeature])],
+    ['green-areas.schema.json', sourceCollection([areaFeature, shadeFeature, protectedAreaFeature])],
     ['settlements.schema.json', sourceCollection([
       sourceFeature('node/23', pointGeometry, {
         kind: 'settlement',
@@ -1652,7 +1745,10 @@ test('version 6 source schemas accept lineage-bearing records and reject aliases
       sourceFeature('way/30', polygonGeometry, {kind: 'bridge', method: 'traced'})
     ])],
     ['railways.schema.json', sourceCollection([
-      sourceFeature('way/31', lineGeometry, {kind: 'rail', name: 'Railway', gauge: '1435', ref: 'R-1'})
+      sourceFeature('way/31', lineGeometry, {
+        kind: 'rail', name: 'Railway', gauge: '1435', ref: 'R-1',
+        bridge: 'viaduct', tunnel: 'no', layer: '1'
+      })
     ])],
     ['places-v2.schema.json', sourceCollection([
       sourceFeature('node/32', pointGeometry, {kind: 'place', name: 'Cafe', amenity: 'cafe'})
@@ -1675,12 +1771,20 @@ test('version 6 source schemas accept lineage-bearing records and reject aliases
     assert.equal(validate(schema, withAlias), false, `${filename} must reject the osm_id alias`);
   }
 
+  const malformedProtectedAreaLine = structuredClone(collections.get('green-areas.schema.json'));
+  malformedProtectedAreaLine.features[2].properties.labelLine = [[19.21, 42.41]];
+  assert.equal(validate(readJSON('green-areas.schema.json'), malformedProtectedAreaLine), false);
+
   const reliefProperties = readJSON('relief-v2.schema.json').$defs.feature.properties.properties.properties;
   const railwayProperties = readJSON('railways.schema.json').$defs.feature.properties.properties.properties;
+  const roadProperties = readJSON('roads.schema.json').$defs.feature.properties.properties.properties;
   assert.equal(Object.hasOwn(reliefProperties, 'natural'), false);
   assert.equal(Object.hasOwn(railwayProperties, 'osmTag'), false);
   for (const propertyName of ['name', 'gauge', 'ref']) {
     assert.ok(Object.hasOwn(railwayProperties, propertyName), `railways must retain ${propertyName}`);
+  }
+  for (const propertyName of ['bridge', 'tunnel', 'layer']) {
+    assert.deepEqual(railwayProperties[propertyName], roadProperties[propertyName]);
   }
 
   const countryWithoutMunicipalityCode = structuredClone(collections.get('administrative.schema.json'));

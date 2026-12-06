@@ -377,6 +377,61 @@ test('cross-file references resolve to the right owner kind without geometry joi
   );
 });
 
+test('bridgeEntityId must resolve to a bridge owner', t => {
+  const directory = pendingDirectory(t);
+  const roads = readDocument(directory, 'roads.geojson');
+  roads.features.push({
+    type: 'Feature',
+    geometry: {type: 'LineString', coordinates: [[19.2701, 42.4301], [19.2705, 42.4305]]},
+    properties: {
+      entityId: 'way/9001',
+      entityVersion: 1,
+      sourceMemberships: [{sourceEntityId: 'way/9001', sourceEntityVersion: 1}],
+      kind: 'residential',
+      bridge: 'yes',
+      bridgeEntityId: 'way/9002'
+    }
+  });
+  writeDocument(directory, 'roads.geojson', roads);
+
+  const bridges = readDocument(directory, 'bridges.geojson');
+  bridges.features.push({
+    type: 'Feature',
+    geometry: {
+      type: 'Polygon',
+      coordinates: [[[19.27, 42.43], [19.271, 42.43], [19.271, 42.431], [19.27, 42.431], [19.27, 42.43]]]
+    },
+    properties: {
+      entityId: 'way/9002',
+      entityVersion: 1,
+      sourceMemberships: [{sourceEntityId: 'way/9002', sourceEntityVersion: 1}],
+      kind: 'bridge',
+      method: 'traced'
+    }
+  });
+  writeDocument(directory, 'bridges.geojson', bridges);
+
+  assert.deepEqual(validatePendingBundle(directory, {contractsDirectory}), {stops: 2});
+
+  const bridgeRoad = roads.features.find(feature => feature.properties.entityId === 'way/9001');
+  bridgeRoad.properties.bridgeEntityId = 'way/9999';
+  writeDocument(directory, 'roads.geojson', roads);
+  assert.throws(
+    () => validatePendingBundle(directory, {contractsDirectory}),
+    /roads\.geojson\.features\[\d+\]\.properties\.bridgeEntityId: reference way\/9999 does not exist in bridges\.geojson/
+  );
+
+  bridgeRoad.properties.bridgeEntityId = 'way/9002';
+  const bridgeDeck = bridges.features.find(feature => feature.properties.entityId === 'way/9002');
+  bridgeDeck.properties.kind = 'not-a-bridge';
+  writeDocument(directory, 'roads.geojson', roads);
+  writeDocument(directory, 'bridges.geojson', bridges);
+  assert.throws(
+    () => validatePendingBundle(directory, {contractsDirectory}),
+    /properties\/kind must be equal to constant/
+  );
+});
+
 test('cross-file references reject target IDs with ambiguous kinds', t => {
   const directory = pendingDirectory(t);
   const buildings = readDocument(directory, 'buildings.geojson');
@@ -1159,6 +1214,23 @@ test('editing one part of a split normalized transit record updates every part v
   assert.deepEqual(updatedPart0.sourceMemberships, originalLine.sourceMemberships);
   assert.deepEqual(updatedPart1.sourceMemberships, originalLine.sourceMemberships);
   assert.deepEqual(validatePendingBundle(directory, {contractsDirectory}), {stops: 2});
+});
+
+test('pending validation rejects transit turn positions outside WGS84 bounds', t => {
+  const directory = pendingDirectory(t);
+  const routes = readDocument(directory, 'transit-routes.json');
+  routes.variants[0].stops = [
+    'epodgorica:17',
+    {turn: [19.26, 90.01]},
+    'epodgorica:18',
+    'epodgorica:17'
+  ];
+  writeDocument(directory, 'transit-routes.json', routes);
+
+  assert.throws(
+    () => validatePendingBundle(directory, {contractsDirectory}),
+    /transit-routes\.json.*<= 90/i
+  );
 });
 
 test('a no-op modify is refused before any file write', t => {

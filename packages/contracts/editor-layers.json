@@ -4066,7 +4066,8 @@
                 "scrub",
                 "sports",
                 "cemetery",
-                "playground"
+                "playground",
+                "protected-area"
               ]
             },
             "osmTag": {
@@ -5320,6 +5321,36 @@
                 "street"
               ]
             },
+            "bridgeEntityId": {
+              "pattern": "^(?![\\s\\S]*[\\r\\n])(?:(node|way|relation)/[1-9][0-9]*|ne:[A-Za-z0-9_-]+|epodgorica:[A-Za-z0-9_-]+|derived:[a-z][a-z0-9_-]*|(local|cg-map-id):[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$",
+              "reference": "bridges.geojson",
+              "allowedForKinds": [
+                "motorway",
+                "motorway_link",
+                "trunk",
+                "trunk_link",
+                "primary",
+                "primary_link",
+                "secondary",
+                "secondary_link",
+                "tertiary",
+                "unclassified",
+                "residential",
+                "living_street",
+                "service",
+                "pedestrian",
+                "footway",
+                "path",
+                "track",
+                "cycleway",
+                "steps"
+              ],
+              "referenceKinds": {
+                "area": [
+                  "bridge"
+                ]
+              }
+            },
             "level": {
               "type": "integer",
               "minimum": -5,
@@ -5997,6 +6028,60 @@
             "name": {
               "maxLength": 128
             },
+            "bridge": {
+              "enum": [
+                "yes",
+                "no",
+                "viaduct",
+                "boardwalk",
+                "cantilever",
+                "covered",
+                "movable",
+                "aqueduct"
+              ]
+            },
+            "bridgeEntityId": {
+              "pattern": "^(?![\\s\\S]*[\\r\\n])(?:(node|way|relation)/[1-9][0-9]*|ne:[A-Za-z0-9_-]+|epodgorica:[A-Za-z0-9_-]+|derived:[a-z][a-z0-9_-]*|(local|cg-map-id):[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$",
+              "reference": "bridges.geojson",
+              "allowedForKinds": [
+                "disused_rail",
+                "halt",
+                "platform",
+                "rail",
+                "station"
+              ],
+              "referenceKinds": {
+                "area": [
+                  "bridge"
+                ]
+              }
+            },
+            "tunnel": {
+              "enum": [
+                "yes",
+                "no",
+                "building_passage",
+                "avalanche_protector",
+                "passage",
+                "culvert",
+                "covered"
+              ]
+            },
+            "layer": {
+              "enum": [
+                "-5",
+                "-4",
+                "-3",
+                "-2",
+                "-1",
+                "0",
+                "1",
+                "2",
+                "3",
+                "4",
+                "5"
+              ]
+            },
             "gauge": {
               "maxLength": 128
             },
@@ -6033,6 +6118,12 @@
             "kind": {
               "required": true,
               "enum": [
+                "place"
+              ]
+            },
+            "iconPoint": {
+              "type": "position",
+              "allowedForKinds": [
                 "place"
               ]
             },

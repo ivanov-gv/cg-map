@@ -5,6 +5,27 @@ import {
   requireCanonicalDocuments
 } from './canonical-tile-layers.mjs';
 
+function hasPoiRole(properties) {
+  return CANONICAL_POI_ROLE_FIELDS.some(field => Object.hasOwn(properties, field));
+}
+
+// Stored positions are authoritative; only role-bearing place Points provide a geometry fallback.
+function extractIconPoint(filename, feature) {
+  const properties = feature.properties;
+  const geometry = feature.geometry;
+
+  if (properties.iconPoint !== undefined) {
+    return {coordinates: properties.iconPoint, isStored: true};
+  }
+
+  const isPointPlace = filename === 'places.geojson' && geometry?.type === 'Point';
+  if (isPointPlace && hasPoiRole(properties)) {
+    return {coordinates: geometry.coordinates, isStored: false};
+  }
+
+  return undefined;
+}
+
 const CONTACT_FIELDS = Object.freeze([
   'phone', 'website', 'email', 'opening_hours', 'wheelchair', 'level', 'cuisine', 'wikidata', 'wikipedia'
 ]);
@@ -41,7 +62,8 @@ const FACT_FIELDS_BY_FILE = Object.freeze({
   'bridges.geojson': ['name', 'name:en'],
   'railways.geojson': ['name', 'ref', 'gauge'],
   'places.geojson': [
-    'name', 'name:en', 'name:sr-Latn', 'addr:housenumber',
+    'name', 'name:en', 'name:sr-Latn', 'addr:housenumber', 'addr:city', 'addr:postcode',
+    'addr:flats', 'addr:floor',
     ...CANONICAL_POI_ROLE_FIELDS, ...DISPLAY_HINT_FIELDS, ...CONTACT_FIELDS
   ],
   'transport-stops.geojson': ['name', 'name:en']
@@ -51,14 +73,14 @@ const STREET_FACT_FIELDS = Object.freeze(['name', 'name:en']);
 
 const LINK_FIELDS = Object.freeze([
   'streetEntityId', 'addr:streetEntityId', 'buildingEntityId', 'settlementEntityId', 'greenAreaEntityId',
-  'riverEntityId', 'startNode', 'endNode', 'viaNodes', 'viaWays', 'from', 'to'
+  'riverEntityId', 'bridgeEntityId', 'startNode', 'endNode', 'viaNodes', 'viaWays', 'from', 'to'
 ]);
 
 const TRANSIT_RUNTIME_FIELDS = Object.freeze({
-  lines: ['entityId', 'number', 'name', 'network', 'colour'],
-  directions: ['entityId', 'lineEntityId', 'headsign'],
-  variants: ['entityId', 'directionEntityId', 'stops'],
-  timingProfiles: ['entityId', 'variantEntityId', 'offsets']
+  lines: ['entityId', 'entityPart', 'number', 'name', 'network', 'colour'],
+  directions: ['entityId', 'entityPart', 'lineEntityId', 'headsign'],
+  variants: ['entityId', 'entityPart', 'directionEntityId', 'stops'],
+  timingProfiles: ['entityId', 'entityPart', 'variantEntityId', 'offsets']
 });
 
 function selectedProperties(properties, fields, preserveEmptyFields = []) {
@@ -95,6 +117,12 @@ function entityRecord(filename, feature) {
     links: selectedProperties(properties, LINK_FIELDS)
   };
   if (properties.kind !== undefined) entity.kind = properties.kind;
+
+  const iconPoint = extractIconPoint(filename, feature);
+  if (iconPoint !== undefined) {
+    entity.iconPoint = iconPoint;
+  }
+
   return entity;
 }
 
@@ -102,7 +130,8 @@ function partContent(entity) {
   return {
     geometry: entity.geometry,
     facts: entity.facts,
-    links: entity.links
+    links: entity.links,
+    iconPoint: entity.iconPoint
   };
 }
 
@@ -138,7 +167,7 @@ function addEntity(entitiesById, entity) {
     const previousContent = previousEntity.partsByEntityPart.get(entity.entityPart);
     if (!isDeepStrictEqual(previousContent, content)) {
       throw new Error(
-        `Canonical entity ${entity.entityId} part ${entity.entityPart} has conflicting facts, links, or geometry`
+        `Canonical entity ${entity.entityId} part ${entity.entityPart} has conflicting facts, links, geometry or iconPoint`
       );
     }
     return;
@@ -178,7 +207,28 @@ function catalogEntity(entityId, ownerRecord) {
   const entity = {entityId, owner: ownerRecord.owner, facts, links};
   if (ownerRecord.kind !== undefined) entity.kind = ownerRecord.kind;
 
-  if (parts.length > 1) {
+  // Keep one owner-level position; stored values take priority over Point geometry across parts.
+  const storedIconPoints = [];
+  const pointOwnerPositions = [];
+  for (const part of parts) {
+    const iconPoint = part.iconPoint;
+    if (iconPoint === undefined) continue;
+
+    const positions = iconPoint.isStored ? storedIconPoints : pointOwnerPositions;
+    const hasSamePosition = positions.some(position => isDeepStrictEqual(position, iconPoint.coordinates));
+    if (!hasSamePosition) positions.push(iconPoint.coordinates);
+  }
+
+  const hasStoredIconPoint = storedIconPoints.length > 0;
+  const iconPoints = hasStoredIconPoint ? storedIconPoints : pointOwnerPositions;
+  if (iconPoints.length > 1) {
+    const positionSource = hasStoredIconPoint ? 'stored iconPoint values' : 'Point geometries';
+    throw new Error(`Canonical entity ${entityId} has conflicting ${positionSource}`);
+  }
+  if (iconPoints.length === 1) entity.iconPoint = iconPoints[0];
+
+  const hasNumberedPart = parts.some(part => part.entityPart !== undefined);
+  if (hasNumberedPart) {
     entity.parts = Object.fromEntries(parts.map(part => [part.entityPart, {
       facts: partProperties(part.facts, facts),
       links: partProperties(part.links, links)

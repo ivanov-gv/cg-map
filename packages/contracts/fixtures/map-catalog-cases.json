@@ -17,7 +17,8 @@
         },
         "links": {
           "addr:streetEntityId": "way/202"
-        }
+        },
+        "iconPoint": [19.26, 42.44]
       },
       {
         "entityId": "way/303",
@@ -131,7 +132,8 @@
           "wikidata": "Q1234",
           "wikipedia": "en:Example_Lake"
         },
-        "links": {}
+        "links": {},
+        "iconPoint": [19.265, 42.44]
       },
       {
         "entityId": "way/709",
@@ -139,6 +141,7 @@
         "kind": "park",
         "facts": {},
         "links": {},
+        "iconPoint": [19.26, 42.44],
         "parts": {
           "0": {
             "facts": {
@@ -159,7 +162,8 @@
         "facts": {
           "leisure": "bird_hide"
         },
-        "links": {}
+        "links": {},
+        "iconPoint": [19.255, 42.435]
       },
       {
         "entityId": "node/711",
@@ -172,7 +176,8 @@
           "addr:flats": "1",
           "addr:floor": "2"
         },
-        "links": {}
+        "links": {},
+        "iconPoint": [19.26, 42.44]
       },
       {
         "entityId": "way/712",
@@ -181,7 +186,8 @@
         "facts": {
           "leisure": "dog_park"
         },
-        "links": {}
+        "links": {},
+        "iconPoint": [19.26, 42.44]
       },
       {
         "entityId": "way/713",
@@ -190,7 +196,8 @@
         "facts": {
           "leisure": "dog_park"
         },
-        "links": {}
+        "links": {},
+        "iconPoint": [19.26, 42.44]
       },
       {
         "entityId": "node/714",
@@ -245,7 +252,8 @@
         "facts": {
           "amenity": "watering_place"
         },
-        "links": {}
+        "links": {},
+        "iconPoint": [19.26, 42.44]
       },
       {
         "entityId": "way/153735974",
@@ -254,7 +262,8 @@
         "facts": {
           "man_made": "tailings_pond"
         },
-        "links": {}
+        "links": {},
+        "iconPoint": [19.26, 42.44]
       },
       {
         "entityId": "way/212703561",
@@ -263,7 +272,8 @@
         "facts": {
           "man_made": "storage_tank"
         },
-        "links": {}
+        "links": {},
+        "iconPoint": [19.26, 42.44]
       },
       {
         "entityId": "way/1304538452",
@@ -272,7 +282,8 @@
         "facts": {
           "man_made": "clarifier"
         },
-        "links": {}
+        "links": {},
+        "iconPoint": [19.26, 42.44]
       },
       {
         "entityId": "node/11900001",
@@ -298,7 +309,19 @@
           "name:en": "Gloria Jean’s Coffee Podgorica",
           "amenity": "cafe"
         },
-        "links": {}
+        "links": {},
+        "iconPoint": [19.26, 42.44]
+      },
+      {
+        "entityId": "way/102",
+        "owner": "buildings.geojson",
+        "kind": "building",
+        "facts": {
+          "name": "Unclassified building",
+          "building": "yes"
+        },
+        "links": {},
+        "iconPoint": [19.25, 42.43]
       }
     ],
     "transitRoutes": {
@@ -459,10 +482,10 @@
       }
     },
     {
-      "name": "a parts object contains multiple source parts",
+      "name": "each part has facts and links",
       "path": ["entities", 1, "parts"],
       "value": {
-        "0": {"facts": {}, "links": {}}
+        "0": {"facts": {}}
       }
     },
     {

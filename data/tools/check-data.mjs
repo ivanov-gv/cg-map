@@ -1337,6 +1337,115 @@ function filesWithCorrections(root) {
   return new Set(corrections.map(({filename}) => filename));
 }
 
+function validateGreenAreaLabelLineSeed(root, provenance) {
+  const metadata = provenance.reviewed_inputs?.green_area_label_lines;
+  requireValue(
+    metadata?.file === 'green-area-label-lines.json',
+    'Green-area label-line seed provenance is missing'
+  );
+  const seedPath = path.join(root, 'data/sources', metadata.file);
+  const seedBytes = fs.readFileSync(seedPath);
+  const seed = JSON.parse(seedBytes);
+  const seedHash = crypto.createHash('sha256').update(seedBytes).digest('hex');
+  requireValue(
+    metadata.bytes === seedBytes.length
+      && metadata.sha256 === seedHash
+      && metadata.placements === seed.ownerPlacements?.length,
+    'Green-area label-line seed provenance mismatch'
+  );
+  requireValue(
+    seed.format === 'cg-map/green-area-label-lines/v1'
+      && Array.isArray(seed.ownerPlacements),
+    'Green-area label-line seed has an unsupported format'
+  );
+
+  const derivationRule = 'greenAreaLabelLines from data/tools/green-area-labels.mjs';
+  const stageDocument = seed.derivedFrom?.stageDocument;
+  const hasExpectedStageDocument = (
+    metadata.derivationRule === derivationRule
+      && seed.derivedFrom?.rule === derivationRule
+      && metadata.stageDocument?.file === 'green-areas.geojson'
+      && /^[a-f0-9]{64}$/.test(metadata.stageDocument?.sha256 ?? '')
+      && stageDocument?.file === metadata.stageDocument.file
+      && stageDocument?.sha256 === metadata.stageDocument.sha256
+  );
+  requireValue(
+    hasExpectedStageDocument,
+    'Green-area label-line seed stage document provenance mismatch'
+  );
+  requireValue(
+    JSON.stringify(seed.derivedFrom.greenKinds)
+      === JSON.stringify(provenance.relief.buildParameters.greenKinds),
+    'Green-area label-line seed green kinds mismatch'
+  );
+
+  const ownerIds = new Set();
+  for (const placement of seed.ownerPlacements) {
+    const entityId = placement?.entityId;
+    requireValue(
+      typeof entityId === 'string' && entityId.trim().length > 0,
+      'Green-area label-line placement has no entityId'
+    );
+    requireValue(
+      !ownerIds.has(entityId),
+      `${entityId}: duplicate green-area label-line owner`
+    );
+    ownerIds.add(entityId);
+    line(placement.labelLine, `${entityId} labelLine`);
+  }
+}
+
+function validateSurfaceLabelPointSeed(root, provenance) {
+  const metadata = provenance.reviewed_inputs?.surface_label_points;
+  requireValue(
+    metadata?.file === 'surface-label-points.json',
+    'Surface label-point seed provenance is missing'
+  );
+  const seedPath = path.join(root, 'data/sources', metadata.file);
+  const seedBytes = fs.readFileSync(seedPath);
+  const seed = JSON.parse(seedBytes);
+  const seedHash = crypto.createHash('sha256').update(seedBytes).digest('hex');
+  requireValue(
+    metadata.bytes === seedBytes.length
+      && metadata.sha256 === seedHash
+      && metadata.placements === seed.ownerPlacements?.length,
+    'Surface label-point seed provenance mismatch'
+  );
+  requireValue(
+    seed.format === 'cg-map/surface-label-points/v1'
+      && Array.isArray(seed.ownerPlacements)
+      && seed.derivedFrom?.stageDocument?.file === 'surface.geojson'
+      && /^[a-f0-9]{64}$/.test(seed.derivedFrom.stageDocument.sha256 ?? '')
+      && metadata.derivationRule === seed.derivedFrom.rule,
+    'Surface label-point seed has an unsupported format'
+  );
+  const stageDocument = seed.derivedFrom.stageDocument;
+  const hasExpectedStageDocument = (
+    metadata.stageDocument?.file === 'surface.geojson'
+      && /^[a-f0-9]{64}$/.test(metadata.stageDocument.sha256 ?? '')
+      && stageDocument.file === metadata.stageDocument.file
+      && stageDocument.sha256 === metadata.stageDocument.sha256
+  );
+  requireValue(
+    hasExpectedStageDocument,
+    'Surface label-point seed stage document provenance mismatch'
+  );
+  const ownerIds = new Set();
+  for (const placement of seed.ownerPlacements) {
+    requireValue(
+      typeof placement?.entityId === 'string' && placement.entityId.trim().length > 0,
+      'Surface label-point placement has no entityId'
+    );
+    requireValue(!ownerIds.has(placement.entityId), `${placement.entityId}: duplicate surface label-point owner`);
+    ownerIds.add(placement.entityId);
+    requireValue(
+      Array.isArray(placement.labelPoint) && placement.labelPoint.length === 2,
+      `${placement.entityId} labelPoint: expected one coordinate pair`
+    );
+    position(placement.labelPoint, `${placement.entityId} labelPoint`);
+  }
+}
+
 export function checkData(root = rootDirectory, {contractsDirectory} = {}) {
   const buildingBytes=fs.readFileSync(path.join(root,'data/sources/buildings.geojson'));
   const labelBytes=fs.readFileSync(path.join(root,'data/sources/building-labels.geojson'));
@@ -1414,6 +1523,8 @@ export function checkData(root = rootDirectory, {contractsDirectory} = {}) {
         `${name}: provenance mismatch. Review the dataset and update data/sources/provenance.json.`);
     }
   }
+  validateGreenAreaLabelLineSeed(root, provenance);
+  validateSurfaceLabelPointSeed(root, provenance);
   const readSource = name => JSON.parse(fs.readFileSync(path.join(root, 'data/sources', name)));
   validateRailwayCounts(provenance.railway_counts, readSource('railways.geojson'));
   validateBridgeCounts(provenance.bridge_counts, readSource('bridges.geojson'), readSource('roads.geojson'));
@@ -1498,6 +1609,7 @@ export function checkData(root = rootDirectory, {contractsDirectory} = {}) {
     {requireAdopted: true, contractsDirectory}
   );
   const release=JSON.parse(fs.readFileSync(path.join(root,'data/artifacts/release.json')));
+  requireValue(release.fixture !== true, 'Fixture archive is not a reviewed release');
   requireValue(/^montenegro-[a-f0-9]{16}\.pmtiles$/.test(release.archive.file), 'Unsafe archive filename');
   const archive=fs.readFileSync(path.join(root,'data/artifacts',release.archive.file));
   requireValue(archive.length===release.archive.bytes && crypto.createHash('sha256').update(archive).digest('hex')===release.archive.sha256, 'Data release archive mismatch');

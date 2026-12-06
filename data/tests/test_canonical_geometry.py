@@ -552,6 +552,46 @@ class CanonicalGeometryTests(unittest.TestCase):
 
         self.assertEqual(validate_file('buildings.geojson', collection(features)), [])
 
+    def test_address_points_validate_optional_building_links(self):
+        features = [
+            feature(
+                'building-1', 'building', 'Polygon', [rectangle(0, 0, 1, 1)],
+                entityPart=0,
+            ),
+            feature(
+                'building-1', 'building', 'Polygon', [rectangle(1, 0, 2, 1)],
+                entityPart=1,
+            ),
+            feature(
+                'linked-address', 'address', 'Point', [1.5, 0.5],
+                buildingEntityId='building-1',
+            ),
+            feature('unlinked-address', 'address', 'Point', [5, 5]),
+            feature(
+                'outside-address', 'address', 'Point', [3, 3],
+                buildingEntityId='building-1',
+            ),
+            feature(
+                'wrong-owner-address', 'address', 'Point', [5, 5],
+                buildingEntityId='place-1',
+            ),
+            feature('place-1', 'place', 'Point', [5, 5]),
+            feature(
+                'polygon-address', 'address', 'Polygon', [rectangle(0, 0, 1, 1)],
+            ),
+        ]
+
+        violations = validate_file('buildings.geojson', collection(features))
+
+        self.assertEqual(
+            {violation['code'] for violation in violations},
+            {
+                'address_link_not_building',
+                'address_outside_building',
+                'unexpected_geometry_type',
+            },
+        )
+
     def test_buildings_report_outside_labels_and_interior_entrances(self):
         features = [
             feature(

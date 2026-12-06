@@ -87,6 +87,58 @@ test('runtime catalog accepts normalized owner roles and transit projection', ()
   assert.equal(validateCatalog(cases.validCatalog), true, JSON.stringify(validateCatalog.errors));
 });
 
+test('runtime catalog accepts typed bridge owner links from road and railway records', () => {
+  const catalog = structuredClone(cases.validCatalog);
+  const road = catalog.entities.find(entity => entity.owner === 'roads.geojson' && entity.kind !== 'street');
+  const railway = {
+    entityId: 'way/10004',
+    owner: 'railways.geojson',
+    kind: 'rail',
+    facts: {},
+    links: {bridgeEntityId: 'way/9001'}
+  };
+
+  assert.ok(road);
+  road.links.bridgeEntityId = 'relation/3085030';
+  catalog.entities.push(railway);
+  assert.equal(validateCatalog(catalog), true, JSON.stringify(validateCatalog.errors));
+
+  road.links.bridgeEntityId = 'not-an-entity-id';
+  assert.equal(validateCatalog(catalog), false, 'bridge owner links keep the entity-ID contract');
+});
+
+test('runtime catalog validates optional owner icon points and WGS84 coordinates', () => {
+  const catalog = structuredClone(cases.validCatalog);
+  const building = catalog.entities.find(entity => entity.kind === 'building');
+  const unclassifiedBuilding = catalog.entities.find(entity => entity.entityId === 'way/102');
+  const place = catalog.entities.find(entity => entity.entityId === 'node/711');
+
+  assert.deepEqual(unclassifiedBuilding.iconPoint, [19.25, 42.43]);
+  const poiRoleFields = ['amenity', 'shop', 'tourism', 'historic', 'craft', 'office', 'healthcare', 'man_made', 'leisure'];
+  assert.equal(poiRoleFields.some(field => Object.hasOwn(unclassifiedBuilding.facts, field)), false);
+
+  building.iconPoint = [19.25, 42.43];
+  place.iconPoint = [19.26, 42.44];
+  assert.equal(validateCatalog(catalog), true, JSON.stringify(validateCatalog.errors));
+
+  const roadWithIconPoint = structuredClone(catalog);
+  roadWithIconPoint.entities.find(entity => entity.entityId === 'way/303').iconPoint = [19.27, 42.45];
+  assert.equal(validateCatalog(roadWithIconPoint), false, 'road geometry is not an owner icon point');
+
+  const invalidIconPoints = [
+    [181, 42.43],
+    [19.25, -91],
+    [19.25, 42.43, 1],
+    ['19.25', 42.43]
+  ];
+  for (const iconPoint of invalidIconPoints) {
+    const invalidCatalog = structuredClone(catalog);
+    invalidCatalog.entities.find(entity => entity.kind === 'building').iconPoint = iconPoint;
+
+    assert.equal(validateCatalog(invalidCatalog), false, `invalid iconPoint ${JSON.stringify(iconPoint)}`);
+  }
+});
+
 test('runtime catalog retains raw crossing facts only on junctions', () => {
   const informalCrossing = cases.validCatalog.entities.find(entity => entity.entityId === 'node/14');
 
