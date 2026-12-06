@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/ivanov-gv/cg-map/editor/data-client/visibility-config-view/v1",
+  "title": "Editor visibility config view v1",
+  "description": "Proposal for the next Contracts/Data release. This is an Editor data-client view, not a Data-published file. It is the parsed result of combining the published place-visibility config and policy.",
+  "type": "object",
+  "required": ["levels", "thresholds", "fallback", "kindDefaults", "categoryDefaults"],
+  "additionalProperties": false,
+  "properties": {
+    "levels": {"type": "array"},
+    "thresholds": {"type": "object"},
+    "fallback": {"type": "object"},
+    "kindDefaults": {"type": "object"},
+    "categoryDefaults": {"type": "object"}
+  }
+}

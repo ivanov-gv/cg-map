@@ -1,9 +1,10 @@
 // Assembles dist/editor from this app's own files, the map-core build contract and the data-owned source bundle.
 import fileSystem from 'node:fs';
 import path from 'node:path';
-import {fileURLToPath, pathToFileURL} from 'node:url';
+import {fileURLToPath} from 'node:url';
 import {resolveContractsRoot} from './contracts-root.mjs';
 import {importCoreModule, resolveCoreRoot} from './core-root.mjs';
+import {copyEditorMapData} from './data-client/build-map-data.mjs';
 import {resolveDataRoot} from './data-root.mjs';
 import {writeOfflineManifest} from './offline-manifest.mjs';
 
@@ -14,10 +15,6 @@ const dataRoot = resolveDataRoot({release: releaseBuild});
 const contractsRoot = resolveContractsRoot({release: releaseBuild});
 const coreRoot = resolveCoreRoot({release: releaseBuild});
 const {copyMapCore, copyRuntimeAssets} = await importCoreModule('tools/assemble.mjs', coreRoot);
-const dataToolsURL = pathToFileURL(path.join(dataRoot, 'tools/app-data.mjs')).href;
-const editorBundleURL = pathToFileURL(path.join(dataRoot, 'tools/editor-bundle.mjs')).href;
-const {copyMapData, readVerifiedRelease} = await import(dataToolsURL);
-const {writeEditorBundle} = await import(editorBundleURL);
 const applicationDirectory = fileURLToPath(new URL('..', import.meta.url));
 
 // map-core's relocateCoreImports only rewrites depth-0 files; the editor keeps src/ folders in the artifact, so each
@@ -57,21 +54,7 @@ function assembleEditor(applicationDirectory, outputDirectory) {
 }
 
 assembleEditor(applicationDirectory, outputDirectory);
-copyMapData(outputDirectory, {
-  dataRoot,
-  contractPath: path.join(contractsRoot, 'place-visibility.json')
-});
-await writeEditorBundle(
-  path.join(dataRoot, 'sources'),
-  path.join(outputDirectory, 'sources'),
-  path.join(contractsRoot, 'editor-bundle.schema.json')
-);
-// The editing rules are a shared contract: the importer reads the same file.
-fileSystem.copyFileSync(
-  path.join(contractsRoot, 'editor-layers.json'),
-  path.join(outputDirectory, 'data/editor-layers.json')
-);
+const release = await copyEditorMapData({outputDirectory, dataRoot, contractsRoot});
 // Last, because the manifest hashes every other file in the artifact.
-const {release} = readVerifiedRelease(dataRoot);
 const offlineRelease = writeOfflineManifest(outputDirectory, `data/${release.archive.file}`);
 console.log(`Built dist/editor/ (release ${offlineRelease}; core from ${coreRoot})`);

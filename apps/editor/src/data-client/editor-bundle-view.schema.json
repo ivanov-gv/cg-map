@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/ivanov-gv/cg-map/editor/data-client/editor-bundle-view/v1",
+  "title": "Editor canonical bundle view v1",
+  "description": "Proposal for the next Contracts/Data release. This is an Editor data-client view, not a Data-published file.",
+  "type": "object",
+  "required": ["manifest", "documents"],
+  "additionalProperties": false,
+  "properties": {
+    "manifest": {"type": "object"},
+    "documents": {"description": "A Map keyed by manifest filename after JSON parsing."}
+  }
+}

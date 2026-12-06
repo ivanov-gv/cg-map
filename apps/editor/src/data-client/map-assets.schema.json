@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/ivanov-gv/cg-map/editor/data-client/map-assets/v1",
+  "title": "Editor map assets view v1",
+  "description": "Proposal for the next Contracts/Data release. This is an Editor data-client view, not a Data-published file.",
+  "type": "object",
+  "required": ["archiveURL", "catalogURL", "satelliteURL"],
+  "additionalProperties": false,
+  "properties": {
+    "archiveURL": {"type": "string", "format": "uri"},
+    "catalogURL": {"type": "string", "format": "uri"},
+    "satelliteURL": {"type": "string", "format": "uri"}
+  }
+}

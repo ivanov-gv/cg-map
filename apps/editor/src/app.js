@@ -1,14 +1,13 @@
 import {
-  archiveFilenamePattern,
   createMap,
   hitTest,
   installPlaces,
-  parseVisibilityConfig,
   registerArchiveProtocol,
   satelliteBounds,
   setSatelliteVisible,
   whenMapReady
 } from '@ivanov-gv/map-core';
+import {createMapDataClient} from './data-client/map-data.js';
 import {createActiveLayerCommands} from './editing/active-layer-commands.js';
 import {derivedFacts} from './source-data/derived-facts.js';
 import {DraftKeeper} from './editing/draft-keeper.js';
@@ -986,10 +985,9 @@ function softwareRendererPixelRatio() {
   return /swiftshader|llvmpipe|software/i.test(renderer) ? 0.25 : null;
 }
 
-async function createEditorMap(mapMetadata) {
-  if (!archiveFilenamePattern.test(mapMetadata.archive)) throw new Error('Invalid map archive metadata.');
+async function createEditorMap(archiveURL) {
   registerArchiveProtocol(maplibregl, pmtiles);
-  const basemapURL = 'pmtiles://' + new URL(`data/${mapMetadata.archive}`, location.href).href;
+  const basemapURL = 'pmtiles://' + archiveURL;
   const pixelRatio = softwareRendererPixelRatio();
   map = createMap({engine: maplibregl, container: 'map', basemapURL, assetBaseURL: location.href});
   if (pixelRatio) map.setPixelRatio(pixelRatio);
@@ -1009,8 +1007,7 @@ async function createEditorMap(mapMetadata) {
   }
 }
 
-function installMapLayers(visibilityConfig) {
-  const placeVisibility = parseVisibilityConfig(visibilityConfig);
+function installMapLayers(placeVisibility) {
   const publishedPlaces = sources.get('places.geojson').collection.features;
   installPlaces(map, publishedPlaces, placeVisibility);
   workingMap = new WorkingMap({
@@ -1064,10 +1061,11 @@ async function start() {
   installWorkspaceControls();
   const canReloadNow = () => !editing?.hasUnappliedEdit && !drafts?.hasOnlyInMemoryChanges();
   startOfflineCopy(canReloadNow, () => Boolean(map?.loaded()));
-  const [bundle, mapMetadata, visibilityConfig, layerRules] = await Promise.all([
+  const dataClient = createMapDataClient();
+  const [bundle, mapAssets, placeVisibility, layerRules] = await Promise.all([
     loadSourceBundle(new URL('sources/', location.href)),
-    loadJSON('data/map.json'),
-    loadJSON('data/place-visibility.json'),
+    dataClient.mapAssets(),
+    dataClient.visibilityConfig(),
     loadJSON('data/editor-layers.json')
   ]);
   sources = bundle;
@@ -1075,9 +1073,9 @@ async function start() {
   rules = {...rules, layers: {...rules.layers, [sketchFile]: sketchRule}};
   rules = {...rules, layers: {...rules.layers, [junctionFile]: junctionRule}};
   layers = availableLayers([...sources.keys()]);
-  await createEditorMap(mapMetadata);
-  installMapLayers(visibilityConfig);
-  startEditing(visibilityConfig);
+  await createEditorMap(mapAssets.archiveURL);
+  installMapLayers(placeVisibility);
+  startEditing(placeVisibility);
   installMapInteraction();
   renderLayerChoices(layers, chooseLayer);
   renderSourceTable(sources);
