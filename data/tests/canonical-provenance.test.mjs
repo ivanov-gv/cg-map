@@ -92,3 +92,29 @@ test('provenance retains the upstream OSM and Copernicus acquisition details', (
     'ePodgorica (https://epodgorica.me/javniprevoz/mapa; No explicit reuse license found; attribution retained. Not covered by the code MIT license.)'
   );
 });
+
+test('provenance retains the Copernicus relief derivation parameters', () => {
+  assert.deepEqual(provenance.sources.copernicus.buildParameters, {
+    canyonRimHeightRounding: 'nearest metre, halves upward',
+    canyonRimHeightStatistic: 'median of sampled bank rise',
+    canyonRimJoinGapMetres: 60,
+    canyonRimMinimumBankRiseMetres: 8,
+    canyonRimMinimumLengthMetres: 100,
+    canyonRimSearchDistanceMetres: 60,
+    canyonRimSearchStepMetres: 10,
+    contourIndexIntervalMetres: 100,
+    contourIntervalMetres: 20,
+    greenKinds: [
+      'park', 'garden', 'woods', 'meadow', 'grass', 'scrub', 'sports',
+      'cemetery', 'playground'
+    ],
+    greenKindsPresentInLand: [
+      'cemetery', 'grass', 'meadow', 'park', 'playground', 'scrub', 'sports',
+      'woods'
+    ],
+    minimumAreaSquareMetres: 2500,
+    ridgeMinimumLengthMetres: 100,
+    ridgeSimplificationToleranceDegrees: 0.00001,
+    summitLinkDistanceMetres: 50
+  });
+});
