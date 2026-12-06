@@ -145,14 +145,17 @@ function writeCanonicalMapCatalog(canonicalBundleDirectory, contractsDirectory, 
 
 export function buildCanonicalArchive({
   fixtureBundleDirectory,
-  sourceDirectory,
+  sourceDirectory: requestedSourceDirectory,
   outputDirectory,
   contractsDirectory,
   pythonExecutable = 'python3'
 }) {
   const fixture = Boolean(fixtureBundleDirectory);
+  const sourceDirectory = requestedSourceDirectory ?? (
+    fixture ? undefined : path.join(root, 'data/sources')
+  );
   const hasSourceDirectory = Boolean(sourceDirectory);
-  if ((fixture + hasSourceDirectory) !== 1 || !outputDirectory || !contractsDirectory) {
+  if ((fixture && hasSourceDirectory) || !outputDirectory || !contractsDirectory) {
     throw new Error('Canonical archive build requires one source or fixture bundle plus output and contracts directories');
   }
   const inputDirectory = fixture ? fixtureBundleDirectory : sourceDirectory;
@@ -238,11 +241,11 @@ function runBuild(argv) {
   const outputDirectory = optionValue(argv, '--output-directory');
   const contractsDirectory = optionValue(argv, '--contracts-directory');
   const pythonExecutable = optionValue(argv, '--python') ?? 'python3';
-  const inputCount = Number(Boolean(fixtureBundleDirectory)) + Number(Boolean(sourceDirectory));
-  if (inputCount !== 1 || !outputDirectory || !contractsDirectory) {
+  const hasConflictingInputs = fixtureBundleDirectory && sourceDirectory;
+  if (hasConflictingInputs || !outputDirectory || !contractsDirectory) {
     throw new Error(
-      'Usage: node tools/build-canonical-archive.mjs (--fixture-bundle <directory> '
-      + '| --source-directory <directory>) --output-directory <directory> '
+      'Usage: node tools/build-canonical-archive.mjs [--fixture-bundle <directory> '
+      + '| --source-directory <directory>] --output-directory <directory> '
       + '--contracts-directory <directory> [--python <executable>]'
     );
   }
