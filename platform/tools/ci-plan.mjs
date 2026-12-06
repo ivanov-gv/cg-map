@@ -61,7 +61,7 @@ const ROOT_MAKEFILE_FOLDERS = [
 const WEB_DEPENDENTS = ['apps-web', 'tests', 'platform'];
 // Every map application consumes the map-core runtime: that is their concrete contract.
 const MAP_APPLICATIONS = ['apps-web', 'apps-editor', 'apps-core-demo'];
-// App and platform tests pin a published map-data release. HEAD data reaches only the cross-project integration tests.
+// Web, Editor, and platform tests pin a published map-data release. Cross-project integration tests read HEAD data.
 const HEAD_DATA_CONSUMERS = ['tests'];
 const SHARED_ESLINT_RULES = 'platform/eslint-rules.mjs';
 const ESLINT_CONFIG_NAME = 'eslint.config.mjs';
@@ -123,7 +123,8 @@ export function classify(file, lintConfigFiles = discoveredLintConfigs()) {
   }
   // Web browser tests read this fixture from the pinned package, so it belongs to data's own pipeline.
   if (file.startsWith('data/tests/fixtures/')) return {folders: ['data']};
-  // Core-demo dev builds use this tool and the data project files at HEAD, but app tests pin the published package instead.
+  // Core-demo's plain dev build reads this tool and data at HEAD; its tests pin the package. Integration tests also read
+  // HEAD data through tests/data-root.mjs, so app pipelines do not need to run for these producer changes.
   if (file === 'data/tools/app-data.mjs' || file === 'data/Makefile' || file === 'data/package.json')
     return {folders: ['data', ...HEAD_DATA_CONSUMERS]};
   if (/^data\/(tools|tests)\//.test(file)) return {folders: ['data']};

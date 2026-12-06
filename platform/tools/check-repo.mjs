@@ -48,9 +48,9 @@ const moduleDependencyPattern = /\b(?:import|export)\s+(?:[^;'"]*?\s+from\s*)?['
 for (const file of walk('data/tools').filter(file => file.endsWith('.mjs'))) {
   assert.ok(!/from\s*['"][^'"]*(?:apps\/web|services\/backend)/.test(fs.readFileSync(file, 'utf8')), `${file}: data pipelines must not import application implementation`);
 }
-// Core-demo tests, their browser configuration and tools written only for tests read data from the pinned package.
-// Web and editor own the same guard in their own tests/pinned-data.test.mjs. Register a new core-demo test-only tool
-// here; a tool used by a build stays out, because dev and release builds read the repository's data.
+// Application tests read data from their pins. Web and Editor own their guards in tests/pinned-data.test.mjs; this
+// repository guard covers Core-demo's tests, browser configuration, and any test-only tools. A build tool stays out:
+// Core-demo's plain dev build deliberately reads HEAD data, while its release build uses the pin.
 const TEST_ONLY_APP_TOOLS = [];
 const testFilePattern = /\.(?:test|spec)\.m?js$/;
 const pinnedDataRule = 'app tests must read data and data tools from the pinned @ivanov-gv/map-data package, not the repository data folder';
