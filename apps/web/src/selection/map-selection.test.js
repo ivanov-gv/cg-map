@@ -1,148 +1,85 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {roadLayerIds} from '../../tests/pinned-core.mjs';
-import {selectTappedFeature} from './map-selection.js';
+import {readPinnedArtifact} from '../../tests/pinned-data.mjs';
+import {isSelectableCanonicalEntity, selectTappedFeature} from './map-selection.js';
 
-const roadLayers = roadLayerIds([
-  'steps',
-  'cycleways',
-  'paths',
-  'footways',
-  'park-routes',
-  'pedestrian-streets',
-  'minor-roads',
-  'major-roads'
-]);
-const GREEN_LAND_KINDS = [
-  'park', 'garden', 'woods', 'meadow', 'grass',
-  'scrub', 'sports', 'cemetery', 'playground'
-];
-
-test('every extracted green land kind is selectable on the basemap', () => {
-  for (const kind of GREEN_LAND_KINDS) {
-    const hit = {
-      layer: {id: 'land'},
-      properties: {kind, name: `Named ${kind}`},
-      geometry: {coordinates: [19, 42]}
-    };
-    const map = {
-      getLayer: () => ({}),
-      queryRenderedFeatures(_point, {layers}) {
-        return layers.includes('land') ? [hit] : [];
-      }
-    };
-    const selected = [];
-    selectTappedFeature(map, {point: {}, lngLat: {toArray: () => [19, 42]}}, {
-      isMapReady: true,
-      buildingAddresses: new Map(),
-      placeHitLayers: [],
-      placesById: new Map(),
-      roadLayers,
-      showPlace: () => {},
-      showPoint: point => selected.push(point)
-    });
-    assert.equal(selected.length, 1, kind);
-    assert.equal(selected[0].name, `Named ${kind}`, kind);
-  }
-});
-
-function selectFrom(hits, existingLayers) {
-  const map = {
-    getLayer: id => existingLayers.includes(id),
-    queryRenderedFeatures(_point, {layers}) {
-      return hits.filter(hit => layers.includes(hit.layer.id));
-    }
-  };
-  const selected = [];
-  selectTappedFeature(map, {point: {}, lngLat: {toArray: () => [19, 42]}}, {
-    isMapReady: true,
-    buildingAddresses: new Map(),
-    placeHitLayers: [],
-    placesById: new Map(),
-    roadLayers,
-    showPlace: () => {},
-    showPoint: point => selected.push(point)
-  });
-  return selected[0];
-}
-
-// Park šuma Gorica is named only on its protected area: a tap on its unnamed woods or stream picks the area, while a
-// named park or lake inside a protected area stays the place.
-test('a protected area wins over unnamed woods and water, never over a named park or lake', () => {
-  const hit = (layer, properties) => ({layer: {id: layer}, properties, geometry: {coordinates: [19, 42]}});
-  const gorica = hit('protected-areas', {kind: 'protected-area', name: 'Park šuma Gorica'});
-  const layers = ['land', 'protected-areas', 'water'];
-  const woods = hit('land', {kind: 'woods'});
-  const stream = hit('water', {kind: 'river'});
-  const park = hit('land', {kind: 'park', name: 'Park šuma Ljubović'});
-  const lake = hit('water', {kind: 'lake', name: 'Skadarsko jezero'});
-  const goricaCard = selectFrom([woods, gorica], layers);
-  assert.equal(goricaCard.name, 'Park šuma Gorica');
-  assert.equal(goricaCard.kind, 'Protected area');
-  assert.equal(selectFrom([stream, gorica], layers).name, 'Park šuma Gorica');
-  assert.equal(selectFrom([park, gorica], layers).name, 'Park šuma Ljubović');
-  assert.equal(selectFrom([lake, gorica], layers).name, 'Skadarsko jezero');
-  // An older map-core has no protected-area layer; the tap still selects the woods instead of failing.
-  assert.equal(selectFrom([woods], ['land', 'water']).kind, 'Land');
-});
-
-test('road selection queries exactly the road layer ids returned by map-core', () => {
-  const publishedRoadLayers = roadLayerIds(['steps', 'major-roads']);
-  let geographyQueryLayers = [];
-  const map = {
-    getLayer: () => true,
-    queryRenderedFeatures(_point, {layers}) {
-      if (layers.includes('land')) geographyQueryLayers = layers;
-      return [];
-    }
-  };
-  selectTappedFeature(map, {point: {}, lngLat: {toArray: () => [19, 42]}}, {
-    isMapReady: true,
-    buildingAddresses: new Map(),
-    placeHitLayers: [],
-    placesById: new Map(),
-    roadLayers: publishedRoadLayers,
-    showPlace: () => {},
-    showPoint: () => {}
-  });
-  assert.deepEqual(geographyQueryLayers, [
-    'building-numbers',
-    'buildings',
-    'road-labels',
-    ...publishedRoadLayers,
-    'land',
-    'protected-areas',
-    'water',
-    'rivers'
-  ]);
-});
+const entities = JSON.parse(readPinnedArtifact('map-catalog.json')).entities;
+const entityById = new Map(entities.map(entity => [entity.entityId, entity]));
 
 function selectWithEvents(hits, overrides = {}) {
   const selected = {places: [], points: []};
   const map = {
     getLayer: () => true,
-    queryRenderedFeatures(_point, {layers}) {
+    queryRenderedFeatures(_query, {layers}) {
       return hits.filter(hit => layers.includes(hit.layer.id));
     }
   };
-  selectTappedFeature(map, {point: {}, lngLat: {toArray: () => [19, 42]}}, {
+  selectTappedFeature(map, {point: {x: 10, y: 10}, lngLat: {toArray: () => [19, 42]}}, {
     isMapReady: true,
-    buildingAddresses: new Map(),
-    placeHitLayers: ['search-place', 'search-result-places'],
-    placesById: new Map(),
-    roadLayers,
-    showPlace: id => selected.places.push(id),
+    placesByEntityId: new Map(),
+    showPlace: entityId => selected.places.push(entityId),
+    canonicalPlaces: () => ({
+      layerIds: ['canonical-places'],
+      resolver: {resolve: entityId => entityById.get(entityId)}
+    }),
     showPoint: point => selected.points.push(point),
+    onEmptyTap: () => {},
     ...overrides
   });
   return selected;
 }
 
-test('a shared marker opens its first known identity and skips malformed or unknown ids', () => {
-  const place = (id, name) => ({properties: {id, name}});
-  const placesById = new Map([
-    ['node/2', place('node/2', 'Second')],
-    ['node/3', place('node/3', 'Third')]
+test('canonical hit selection resolves the real entity through map-core listings', () => {
+  const selected = selectWithEvents([
+    {
+      layer: {id: 'canonical-places'},
+      properties: {entityId: 'node/12222399801'},
+      geometry: {type: 'Point', coordinates: [19.26, 42.44]}
+    }
+  ]);
+
+  assert.deepEqual(selected.points, [{
+    id: 'node/12222399801',
+    entityId: 'node/12222399801',
+    name: 'Prirodnjački Muzej Crne Gore',
+    coordinates: [19.2623706, 42.4340432],
+    kind: 'place',
+    facts: entityById.get('node/12222399801').facts,
+    links: entityById.get('node/12222399801').links,
+    relatedStreetName: undefined
+  }]);
+});
+
+test('selection admits canonical owners but ignores incidental unnamed map context', () => {
+  for (const entityId of [
+    'way/1148607640',
+    'node/12222399801',
+    'node/10564088183',
+    'node/10134166495',
+    'way/28130532',
+    'way/777242277',
+    'relation/11525414',
+    'local:3adfad6f-3128-57a9-9abc-621a5f7ac448',
+    'relation/10147977'
+  ]) {
+    assert.equal(isSelectableCanonicalEntity(entityById.get(entityId)), true, entityId);
+  }
+  for (const entityId of [
+    'node/10006242074',
+    'way/1043686430',
+    'way/1127731577',
+    'way/1004606155',
+    'node/10287682035',
+    'node/10157763094'
+  ]) {
+    assert.equal(isSelectableCanonicalEntity(entityById.get(entityId)), false, entityId);
+  }
+});
+
+test('a shared search marker opens its first known identity and skips malformed or unknown ids', () => {
+  const placesByEntityId = new Map([
+    ['node/2', {properties: {entityId: 'node/2'}}],
+    ['node/3', {properties: {entityId: 'node/3'}}]
   ]);
   const hit = activeIds => ({
     layer: {id: 'search-place'},
@@ -153,14 +90,14 @@ test('a shared marker opens its first known identity and skips malformed or unkn
       hit('{bad json'),
       hit(JSON.stringify(['node/missing', 'node/2', 'node/3']))
     ],
-    {placesById}
+    {placesByEntityId}
   );
   assert.deepEqual(selected.places, ['node/2']);
   assert.deepEqual(selected.points, []);
   assert.deepEqual(selectWithEvents([hit(JSON.stringify(['node/missing']))]).places, []);
 });
 
-test('route endpoints, entrances and stops win over listing hits in map-tap order', () => {
+test('route endpoints and transport stops win over listing hits in map-tap order', () => {
   const feature = (layer, properties = {}) => ({
     layer: {id: layer},
     properties,
@@ -170,27 +107,30 @@ test('route endpoints, entrances and stops win over listing hits in map-tap orde
     layer: {id: 'search-place'},
     properties: {activeIds: '["node/1"]'}
   };
-  const placesById = new Map([['node/1', {properties: {id: 'node/1', name: 'Listing'}}]]);
+  const placesByEntityId = new Map([['node/1', {properties: {entityId: 'node/1'}}]]);
   const endpoint = feature('route-point-circles', {name: 'Chosen point', role: 'to'});
   endpoint.geometry = {type: 'Point', coordinates: [19.01, 42.01]};
-  const routeSelected = selectWithEvents([listing, endpoint], {placesById});
+  const routeSelected = selectWithEvents([listing, endpoint], {placesByEntityId});
   assert.deepEqual(routeSelected.places, []);
   assert.equal(routeSelected.points[0].name, 'Chosen point');
   assert.equal(routeSelected.points[0].kind, 'To point');
   assert.deepEqual(routeSelected.points[0].coordinates, [19.01, 42.01]);
 
-  const entrance = feature('entrance-points', {
-    id: 'node/9',
-    footprintIndex: 0,
-    coordinates: [19, 42]
-  });
-  const entranceSelected = selectWithEvents([listing, entrance], {placesById});
-  assert.deepEqual(entranceSelected.places, []);
-  assert.equal(entranceSelected.points[0].kind, 'Entrance');
-
-  const stop = feature('transport-stops', {name: 'Haltepunkt', stopId: '17'});
-  const stopSelected = selectWithEvents([listing, stop], {placesById});
+  const stop = feature('transport-stops', {entityId: 'epodgorica:1', name: 'Haltepunkt'});
+  const stopSelected = selectWithEvents([listing, stop], {placesByEntityId});
   assert.deepEqual(stopSelected.places, []);
-  assert.equal(stopSelected.points[0].kind, 'Bus stop');
-  assert.deepEqual(stopSelected.points[0].coordinates, [19, 42]);
+  assert.deepEqual(stopSelected.points[0], {
+    id: 'epodgorica:1',
+    name: 'Haltepunkt',
+    kind: 'Bus stop',
+    coordinates: [19, 42],
+    entityId: 'epodgorica:1',
+    facts: {entityId: 'epodgorica:1', name: 'Haltepunkt'},
+    source: 'ePodgorica'
+  });
+
+  const address = feature('canonical-places', {entityId: 'node/10564088183'});
+  const addressSelected = selectWithEvents([listing, address], {placesByEntityId});
+  assert.equal(addressSelected.points[0].entityId, 'node/10564088183');
+  assert.equal(addressSelected.points[0].name, 'Ulica 6 17');
 });

@@ -11,11 +11,17 @@ const snapshot = () => ({
     {type: 'Feature', geometry: {type: 'Point', coordinates: [19.26, 42.44]}, properties: {route: '6A'}}
   ]
 });
-const network = {
-  stops: {a: {coordinates: [19.26, 42.43]}, b: {coordinates: [19.26, 42.45]}},
-  patterns: [{route: '6A', stops: ['a', 'b']}]
+const routes = {
+  lines: [{entityId: 'line/6A', number: '6A'}],
+  directions: [{entityId: 'direction/6A', lineEntityId: 'line/6A'}],
+  variants: [{entityId: 'variant/6A', directionEntityId: 'direction/6A', stops: ['a', 'b']}],
+  timingProfiles: [{variantEntityId: 'variant/6A', offsets: [0, 60]}]
 };
-// Answers the route network request itself, so tests see only vehicle feed requests.
+const stops = {features: [
+  {properties: {entityId: 'a'}, geometry: {coordinates: [19.26, 42.43]}},
+  {properties: {entityId: 'b'}, geometry: {coordinates: [19.26, 42.45]}}
+]};
+// Answers the canonical route and stop requests itself, so tests see only vehicle feed requests.
 function createEnvironment(feedImpl, clock = () => checkedAtMilliseconds, options = {}) {
   const statuses = [];
   const updates = [];
@@ -27,7 +33,8 @@ function createEnvironment(feedImpl, clock = () => checkedAtMilliseconds, option
     setLayoutProperty: () => {}
   };
   const fetchImpl = (url, requestOptions) => {
-    if (url === 'data/transit-network.json') return Promise.resolve(Response.json(network));
+    if (url === 'data/transit-routes.json') return Promise.resolve(Response.json(routes));
+    if (url === 'data/transport-stops.geojson') return Promise.resolve(Response.json(stops));
     requests.push(url);
     return feedImpl(url, requestOptions);
   };

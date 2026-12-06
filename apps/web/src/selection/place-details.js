@@ -93,7 +93,7 @@ function detailsSection(id, heading, rows = [], links = []) {
 
 // The desktop card keeps two detail stacks: CSS places this one in grid column 2 and the other in column 3,
 // with identity in column 1. Each stack owns its own vertical flow.
-const firstDetailsStackSectionIds = new Set(['location-and-contacts', 'addresses', 'entrances']);
+const firstDetailsStackSectionIds = new Set(['location-and-contacts']);
 
 function addIfPresent(rows, label, value, key) {
   if (value) rows.push(detailRow(label, value, key));
@@ -103,9 +103,15 @@ function sourceLinks(properties) {
   const links = [];
   const website = safeWebsite(properties.website);
   if (website) links.push({text: 'Website ↗', url: website});
-  if (/^(node|way)\/\d+$/.test(properties.id ?? ''))
-    links.push({text: 'View source ↗', url: 'https://www.openstreetmap.org/' + properties.id});
+  if (/^(node|way|relation)\/\d+$/.test(properties.entityId ?? ''))
+    links.push({text: 'View source ↗', url: 'https://www.openstreetmap.org/' + properties.entityId});
   return links;
+}
+
+function linkedEntityRows(links) {
+  return Object.entries(links ?? {})
+    .filter(([relationship, entityId]) => relationship !== 'addr:streetEntityId' && typeof entityId === 'string')
+    .map(([relationship, entityId]) => detailRow(humanizeKind(relationship.replace(/EntityId$/, '')), entityId));
 }
 
 // Nearby context uses already loaded directory entries and the same distance rounding as result rows.
@@ -122,99 +128,55 @@ function nearbyRows(nearbyPlaces) {
   return rows;
 }
 
-// A POI card contains only fields recorded for that place, plus the containing building when known.
+// A POI card contains only fields recorded for that canonical entity.
 export function buildPlaceCard(feature, context = {}) {
-  const properties = feature?.properties ?? {};
+  const properties = {...feature?.properties, ...context.facts};
   const categoryLabel = categories[properties.category] ?? humanizeKind(properties.category ?? properties.kind);
   const kindLabel = humanizeKind(properties.kind ?? properties.category);
   const address = streetAddress(properties);
   const location = detailsSection('location-and-contacts', 'Location and contacts');
   addIfPresent(location.rows, 'Address', address);
-  addIfPresent(location.rows, 'In the building at', context.buildingAddress, 'building-address');
   addIfPresent(location.rows, 'Coordinates', formatCoordinates(feature?.geometry?.coordinates), 'coordinates');
   addIfPresent(location.rows, 'Phone', properties.phone);
-  location.links.push(...sourceLinks(properties));
+  location.links.push(...sourceLinks({...properties, entityId: feature?.properties?.entityId}));
   const hours = detailsSection('opening-hours', 'Opening hours', openingHourRows(properties.opening_hours));
   const nearby = detailsSection('nearby', 'Nearby', nearbyRows(context.nearbyPlaces));
+  const relatedEntities = detailsSection('related-entities', 'Related entities', linkedEntityRows(context.links));
   return {
     eyebrow: categoryLabel,
     title: properties.name ?? '',
     subtitle: [kindLabel, address].filter(Boolean).join(' · '),
     source: sourceLine(properties.source ?? 'OpenStreetMap', context.sourceDate, Boolean(properties.opening_hours)),
-    sections: [location, hours, nearby].filter(section => section.rows.length || section.links.length)
+    sections: [location, hours, nearby, relatedEntities].filter(section => section.rows.length || section.links.length)
   };
 }
 
 // Keep weekday labels with their hours; an unsupported expression stays raw instead of losing its days.
-function readableHours(value) {
-  const rows = openingHourRows(value);
-  if (!rows.length) return '';
-  if (rows.some(row => !row.label)) return value;
-  return rows.map(row => `${row.label} ${row.value}`).join(', ');
-}
-
-function enclosedPlacesRows(places) {
-  return places.map(place => {
-    const properties = place.properties ?? {};
-    const value = [properties.name, humanizeKind(properties.kind), readableHours(properties.opening_hours)]
-      .filter(Boolean)
-      .join(' · ');
-    return detailRow('', value);
-  });
-}
-
-// Other map objects use the same card with only the sections their recorded attributes fill.
+// Other map entities show their stable identity and only recorded facts.
 export function buildObjectCard(point, context = {}) {
   const facts = point.facts ?? {};
-  const isBuilding = facts.kind === 'Building';
   const coordinates = formatCoordinates(point.coordinates);
-  if (isBuilding) return buildBuildingCard(point, facts, coordinates, context);
+  const kindLabel = humanizeKind(facts.building ?? point.kind);
+  const address = streetAddress({...facts, 'addr:street': facts['addr:street'] ?? point.relatedStreetName});
+  const location = detailsSection('location-and-contacts', 'Location and contacts');
+  addIfPresent(location.rows, 'Address', address);
+  addIfPresent(location.rows, 'Coordinates', coordinates, 'coordinates');
+  addIfPresent(location.rows, 'Phone', facts.phone);
+  addIfPresent(location.rows, 'Email', facts.email);
+  location.links.push(...sourceLinks({...facts, entityId: point.entityId}));
   const details = detailsSection('details', 'Details');
-  for (const row of facts.detailRows ?? []) addIfPresent(details.rows, row.label, row.value);
-  addIfPresent(details.rows, 'Type', facts.typeLabel ?? point.kind);
-  addIfPresent(details.rows, 'Coordinates', coordinates);
+  addIfPresent(details.rows, 'Type', kindLabel);
+  addIfPresent(details.rows, 'Entity ID', point.entityId);
+  details.rows.push(...linkedEntityRows(point.links));
+  const hours = detailsSection('opening-hours', 'Opening hours', openingHourRows(facts.opening_hours));
   return {
-    eyebrow: point.kind,
-    title: point.name,
-    subtitle: [facts.typeLabel, facts.addressLine].filter(Boolean).join(' · '),
-    source: facts.source ? sourceLine(facts.source, facts.sourceDate ?? context.sourceDate, false) : '',
-    sections: details.rows.length ? [details] : []
-  };
-}
-
-function buildBuildingCard(point, facts, coordinates, context) {
-  const properties = facts.properties ?? {};
-  const addresses = facts.addresses ?? [];
-  const entrances = facts.entrances ?? [];
-  const placesInside = context.placesInside ?? [];
-  const sections = [];
-  if (addresses.length)
-    sections.push(detailsSection('addresses', 'Addresses', addresses.map(address => detailRow('', address))));
-  if (entrances.length)
-    sections.push(
-      detailsSection(
-        'entrances',
-        'Entrances (marked on the map)',
-        entrances.map(entrance => detailRow('', [entrance.label, entrance.address].filter(Boolean).join(' · ')))
-      )
-    );
-  if (placesInside.length)
-    sections.push(detailsSection('inside-this-building', 'Inside this building', enclosedPlacesRows(placesInside)));
-  const details = detailsSection('details', 'Details');
-  addIfPresent(details.rows, 'Coordinates', coordinates);
-  sections.push(details);
-  const addressCount = addresses.length
-    ? `${addresses.length} recorded address${addresses.length === 1 ? '' : 'es'}`
-    : '';
-  const levels = properties['building:levels'] ? `${properties['building:levels']} levels` : '';
-  return {
-    eyebrow: 'Building',
-    title: point.name || 'Unnamed building',
-    subtitle: [humanizeKind(properties.building).replace(/^Building$/, ''), levels, addressCount]
-      .filter(Boolean)
-      .join(' · '),
-    source: facts.source ? sourceLine(facts.source, facts.sourceDate ?? context.sourceDate, false) : '',
-    sections
+    eyebrow: kindLabel,
+    title: facts.name ?? point.name ?? point.entityId,
+    subtitle: [humanizeKind(facts.building), address].filter(Boolean).join(' · '),
+    source: (point.source ?? facts.source)
+      ? sourceLine(point.source ?? facts.source, facts.sourceDate ?? context.sourceDate, false)
+      : '',
+    sections: [location, hours, details].filter(section => section.rows.length || section.links.length)
   };
 }
 
@@ -263,44 +225,6 @@ export function renderCardContent(card) {
   details.replaceChildren(firstColumn, secondColumn);
 }
 
-// A late building lookup adds one row; it never rebuilds the card or moves focus from an open link.
-export function setPlaceCardBuildingAddress(address) {
-  const location = elementById('place-details').querySelector('.details-section--location-and-contacts');
-  if (!location) return;
-  const existing = location.querySelector('[data-detail="building-address"]');
-  if (existing) {
-    existing.querySelector('.detail-value').textContent = address;
-    return;
-  }
-  const row = createDetailRow(detailRow('In the building at', address, 'building-address'));
-  const coordinates = location.querySelector('[data-detail="coordinates"]');
-  if (coordinates) location.insertBefore(row, coordinates);
-  else location.append(row);
-}
-
-// A late footprint query replaces only the membership rows; the rest of the building card keeps its focus and content.
-export function setPlaceCardInsidePlaces(places) {
-  const details = elementById('place-details');
-  let section = details.querySelector('.details-section--inside-this-building');
-  if (!places.length) {
-    section?.remove();
-    return;
-  }
-  if (!section) {
-    section = createElement('section', undefined, 'details-section details-section--inside-this-building');
-    section.append(createElement('h2', 'Inside this building', 'section-title'));
-    const factsSection = details.querySelector('.details-section--details');
-    const secondColumn = details.querySelector('.details-column--second');
-    if (factsSection) factsSection.before(section);
-    else if (secondColumn) secondColumn.append(section);
-    else details.append(section);
-  }
-  for (const child of [...section.children]) {
-    if (!child.classList.contains('section-title')) child.remove();
-  }
-  appendDetailRows(section, enclosedPlacesRows(places));
-}
-
 export function clearCardContent() {
   for (const id of ['place-name', 'place-category', 'place-subtitle', 'place-source']) {
     elementById(id).textContent = '';
@@ -309,15 +233,15 @@ export function clearCardContent() {
   elementById('place-details').replaceChildren();
 }
 
-// The symbol carries the result kind, not just the category: a building or address is not a place listing.
-const kindSymbols = {building: '🏢', address: '📍', street: '🛣'};
-const kindLabels = {building: 'Building', address: 'Address', street: 'Street'};
+// Street rows have a distinct symbol; place rows use their canonical category icon.
+const kindSymbols = {street: '🛣'};
+const kindLabels = {street: 'Street'};
 
 export function listingButton(place, onClick, distanceText, {kind = 'place', id = null, label = null} = {}) {
   const properties = place.properties;
   const button = createElement('button', undefined, 'result');
   button.type = 'button';
-  button.dataset.id = id ?? properties.id;
+  button.dataset.id = id ?? properties.entityId;
   button.dataset.kind = kind;
   const isPlace = kind === 'place';
   const glyph = isPlace
@@ -326,7 +250,7 @@ export function listingButton(place, onClick, distanceText, {kind = 'place', id 
       : (properties.kind ?? properties.category)[0].toUpperCase()
     : kindSymbols[kind];
   const symbol = createElement('span', glyph, 'symbol');
-  // Building and address rows take --search-highlight from the stylesheet; only places carry a category colour.
+  // Street rows take --search-highlight from the stylesheet; only places carry a category colour.
   if (isPlace) symbol.style.setProperty('--color', placeColors[properties.category]);
   symbol.setAttribute('aria-hidden', 'true');
   const copy = createElement('span', undefined, 'copy');

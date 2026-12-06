@@ -21,14 +21,15 @@ function createMap() {
   };
 }
 
-export function installRoutingHarness({transitNetwork}) {
+export function installRoutingHarness({transitRoutes, transitStops}) {
   const map = createMap();
   const transitRequests = [];
   const fetchImpl = async (url, options) => {
-    if (url !== 'data/transit-network.json') throw new Error(`Unexpected transit request: ${url}`);
+    if (!['data/transit-routes.json', 'data/transport-stops.geojson'].includes(url))
+      throw new Error(`Unexpected transit request: ${url}`);
     transitRequests.push(url);
     options.signal?.throwIfAborted();
-    return {ok: true, json: async () => structuredClone(transitNetwork)};
+    return {ok: true, json: async () => structuredClone(url.endsWith('routes.json') ? transitRoutes : transitStops)};
   };
   const planner = new RoutePlanner(map, {fetchImpl});
   document.getElementById('route-endpoints').hidden = false;

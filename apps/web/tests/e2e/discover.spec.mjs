@@ -90,22 +90,14 @@ test.describe('Discover first view', () => {
   });
 });
 
-test('first view is at street scale with minimal controls, house numbers and no Plan prompt', async ({
+test('first view is at street scale with minimal controls and no Plan prompt', async ({
   page
 }) => {
   await ready(page);
-  await expect
-    .poll(() => page.evaluate(() => window.kompasDebug.map.getLayer('place-icons-1-open') !== undefined))
-    .toBe(true);
   expect(
     await page.evaluate(() => window.kompasDebug.map.getSource('places')._data.features.length)
   ).toBeGreaterThan(0);
   expect(await page.evaluate(() => window.kompasDebug.placeCount)).toBeGreaterThan(1000);
-  const walkingLayerIds = await page.evaluate(() => {
-    const mapLayerIds = new Set(window.kompasDebug.map.getStyle().layers.map(layer => layer.id));
-    return ['footways', 'paths', 'cycleways', 'steps'].filter(layerId => mapLayerIds.has(layerId));
-  });
-  expect(walkingLayerIds).toEqual(['footways', 'paths', 'cycleways', 'steps']);
   const scaleMetresPerPixel = await page.evaluate(() => {
     const map = window.kompasDebug.map;
     const coordinates = map.getContainer();
@@ -128,7 +120,11 @@ test('first view is at street scale with minimal controls, house numbers and no 
   expect(await page.evaluate(() => window.kompasDebug.map.getSource('position')._data.features)).toEqual([]);
   await expect
     .poll(() =>
-      page.evaluate(() => window.kompasDebug.map.queryRenderedFeatures({layers: ['building-numbers']}).length)
+      page.evaluate(() =>
+        window.kompasDebug.map.queryRenderedFeatures({layers: window.kompasDebug.selectableLayers}).some(feature =>
+          typeof feature.properties?.entityId === 'string'
+        )
+      )
     )
-    .toBeGreaterThan(0);
+    .toBe(true);
 });

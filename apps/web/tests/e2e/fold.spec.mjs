@@ -1,6 +1,14 @@
 // @phone
 import {expect, test} from '@playwright/test';
-import {camera, closeCard, mapIdle, ready, stubRouting, tapRenderedPlace} from './helpers.mjs';
+import {
+  camera,
+  closeCard,
+  mapIdle,
+  ready,
+  routeTestPlaces,
+  stubRouting,
+  tapRenderedPlace
+} from './helpers.mjs';
 
 const MOBILE_VIEWPORT = {width: 412, height: 840};
 const FLIP_VIEWPORT = {width: 340, height: 250};
@@ -12,31 +20,31 @@ const foldPlaces = {
       type: 'Feature',
       id: 'food/cafe-one',
       geometry: {type: 'Point', coordinates: [19.2601, 42.4401]},
-      properties: {id: 'food/cafe-one', name: 'Cafe One', category: 'food', kind: 'cafe'}
+      properties: {entityId: 'food/cafe-one', name: 'Cafe One', category: 'food', kind: 'cafe'}
     },
     {
       type: 'Feature',
       id: 'food/cafe-two',
       geometry: {type: 'Point', coordinates: [19.2602, 42.4402]},
-      properties: {id: 'food/cafe-two', name: 'Cafe Two', category: 'food', kind: 'cafe'}
+      properties: {entityId: 'food/cafe-two', name: 'Cafe Two', category: 'food', kind: 'cafe'}
     },
     {
       type: 'Feature',
       id: 'shops/far-shop',
       geometry: {type: 'Point', coordinates: [19.29, 42.46]},
-      properties: {id: 'shops/far-shop', name: 'Far Shop', category: 'shops', kind: 'shop'}
+      properties: {entityId: 'shops/far-shop', name: 'Far Shop', category: 'shops', kind: 'shop'}
     },
     {
       type: 'Feature',
       geometry: {type: 'Point', coordinates: [19.2603, 42.4403]},
-      properties: {id: 'shops/market', name: 'Market', category: 'shops', kind: 'shop'}
+      properties: {entityId: 'shops/market', name: 'Market', category: 'shops', kind: 'shop'}
     }
   ]
 };
 
 async function openApp(page, viewport = MOBILE_VIEWPORT) {
   await stubRouting(page);
-  await page.route('**/data/places.geojson', route => route.fulfill({json: foldPlaces}));
+  await routeTestPlaces(page, foldPlaces);
   await page.setViewportSize(viewport);
   await ready(page);
 }
@@ -70,14 +78,19 @@ async function expectResultHighlightsVisible(page) {
 }
 
 async function renderedPlaceMarkerIds(page) {
-  return page.evaluate(() => {
+  return page.evaluate(layers => {
     const map = window.kompasDebug.map;
-    const layers = map
-      .getStyle()
-      .layers.map(layer => layer.id)
-      .filter(id => id.startsWith('place-icons-'));
-    return map.queryRenderedFeatures({layers}).map(feature => feature.id);
-  });
+    const entityIds = new Set();
+    for (const feature of map.queryRenderedFeatures({layers})) {
+      if (feature.properties.entityId) entityIds.add(feature.properties.entityId);
+      try {
+        for (const entityId of JSON.parse(feature.properties.activeIds ?? '[]')) entityIds.add(entityId);
+      } catch {
+        continue;
+      }
+    }
+    return [...entityIds];
+  }, await page.evaluate(() => window.kompasDebug.selectableLayers));
 }
 
 async function expectResultRings(page, markerKeys) {

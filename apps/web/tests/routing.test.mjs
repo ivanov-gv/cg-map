@@ -2,19 +2,36 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {roadURL, parseRoadRoute, RoadRouter} from '../src/routing/routing.js';
 import {planTransit} from '../src/routing/transit-routing.js';
-export const network = {
-  version: 1,
+import {indexStopsByEntityId} from '../src/shared/transit-data.js';
+const routes = {
+  version: 2,
   retrievedAt: '2026-10-18T19:00:00Z',
-  stops: {
-    a: {name: 'A', coordinates: [19.2, 42.44]},
-    b: {name: 'B', coordinates: [19.22, 42.44]},
-    c: {name: 'C', coordinates: [19.24, 42.44]}
-  },
-  patterns: [
-    {route: '1', name: 'One', headsign: 'B', stops: ['a', 'b'], offsets: [0, 300]},
-    {route: '2', name: 'Two', headsign: 'C', stops: ['b', 'c'], offsets: [0, 360]}
+  lines: [
+    {entityId: 'line/1', number: '1', name: 'One'},
+    {entityId: 'line/2', number: '2', name: 'Two'}
+  ],
+  directions: [
+    {entityId: 'direction/1', lineEntityId: 'line/1', headsign: 'B'},
+    {entityId: 'direction/2', lineEntityId: 'line/2', headsign: 'C'}
+  ],
+  variants: [
+    {entityId: 'variant/1', directionEntityId: 'direction/1', stops: ['a', 'b']},
+    {entityId: 'variant/2', directionEntityId: 'direction/2', stops: ['b', 'c']}
+  ],
+  timingProfiles: [
+    {entityId: 'profile/1', variantEntityId: 'variant/1', offsets: [0, 300]},
+    {entityId: 'profile/2', variantEntityId: 'variant/2', offsets: [0, 360]}
   ]
 };
+const stopDocument = {
+  type: 'FeatureCollection',
+  features: [
+    {type: 'Feature', geometry: {type: 'Point', coordinates: [19.2, 42.44]}, properties: {entityId: 'a', name: 'A'}},
+    {type: 'Feature', geometry: {type: 'Point', coordinates: [19.22, 42.44]}, properties: {entityId: 'b', name: 'B'}},
+    {type: 'Feature', geometry: {type: 'Point', coordinates: [19.24, 42.44]}, properties: {entityId: 'c', name: 'C'}}
+  ]
+};
+const stopsByEntityId = indexStopsByEntityId(stopDocument);
 const road = () => ({
   code: 'Ok',
   routes: [
@@ -60,17 +77,17 @@ test('road results are cached and cancelled queued requests do not fetch', async
   assert.equal(calls, 1);
 });
 test('transit supports direct buses and one transfer without fabricating waiting times', () => {
-  const direct = planTransit(network, [19.2, 42.44], [19.22, 42.44]);
+  const direct = planTransit(routes, stopsByEntityId, [19.2, 42.44], [19.22, 42.44]);
   assert.equal(direct.legs.filter(leg => leg.kind === 'bus').length, 1);
   assert.equal(direct.duration, 300);
-  const transfer = planTransit(network, [19.2, 42.44], [19.24, 42.44]);
+  const transfer = planTransit(routes, stopsByEntityId, [19.2, 42.44], [19.24, 42.44]);
   assert.deepEqual(
     transfer.legs.filter(leg => leg.kind === 'bus').map(leg => leg.route),
     ['1', '2']
   );
   assert.equal(transfer.duration, 660);
-  assert.throws(() => planTransit(network, [19.24, 42.44], [19.2, 42.44]), /No bus suggestion/);
-  assert.throws(() => planTransit(network, [18, 43], [20, 43]), /No bus suggestion/);
+  assert.throws(() => planTransit(routes, stopsByEntityId, [19.24, 42.44], [19.2, 42.44]), /No bus suggestion/);
+  assert.throws(() => planTransit(routes, stopsByEntityId, [18, 43], [20, 43]), /No bus suggestion/);
 });
 
 test('a provider response arriving after cancellation cannot enter the route cache', async () => {

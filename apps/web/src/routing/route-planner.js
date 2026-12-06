@@ -1,6 +1,7 @@
 import {isReducedMotionPreferred} from '../shared/dom.js';
 import {RoadRouter} from './routing.js';
 import {planTransit} from './transit-routing.js';
+import {indexStopsByEntityId} from '../shared/transit-data.js';
 import {distanceKilometres} from '../shared/core.js';
 const minimumWalkingLegMetres = 10;
 const routeCameraDurationMilliseconds = 450;
@@ -17,7 +18,7 @@ const stepElement = (text) => {
   return listItem;
 };
 // The provider and transit planner produce different confidence levels; keep that visible without
-// implying that a dated bus pattern predicts departures.
+// implying that timing profiles predict departures.
 function routeNote(result) {
   if (result.mode === 'car') {
     return 'Driving estimate without live traffic. Route may start or end on a nearby accessible road.';
@@ -45,6 +46,8 @@ export class RoutePlanner {
     this.mode = 'car';
     this.generation = 0;
     this.endpoints = {};
+    this.transitRoutes = null;
+    this.stopsByEntityId = null;
     this.installLayers();
     this.registerControls();
   }
@@ -159,18 +162,23 @@ export class RoutePlanner {
   }
   // An obsolete network response may finish, but must never replace the current snapshot or route.
   async calculateTransit(from, to, signal, generation) {
-    if (!this.network) {
-      const response = await this.fetchImpl('data/transit-network.json', {signal});
-      if (!response.ok) {
+    if (!this.transitRoutes) {
+      const [routesResponse, stopsResponse] = await Promise.all([
+        this.fetchImpl('data/transit-routes.json', {signal}),
+        this.fetchImpl('data/transport-stops.geojson', {signal})
+      ]);
+      if (!routesResponse.ok || !stopsResponse.ok) {
         throw new Error(
           'Bus route data could not load. Download the map before using bus suggestions offline.'
         );
       }
-      const network = await response.json();
+      const routes = await routesResponse.json();
+      const stops = await stopsResponse.json();
       if (generation !== this.generation) return;
-      this.network = network;
+      this.transitRoutes = routes;
+      this.stopsByEntityId = indexStopsByEntityId(stops);
     }
-    const result = planTransit(this.network, from.coordinates, to.coordinates);
+    const result = planTransit(this.transitRoutes, this.stopsByEntityId, from.coordinates, to.coordinates);
     if (navigator.onLine) await this.refineWalkingLegs(result, signal, generation);
     result.duration = result.legs.reduce((total, leg) => total + leg.duration, 0);
     result.distance = result.legs.reduce((total, leg) => total + leg.distance, 0);

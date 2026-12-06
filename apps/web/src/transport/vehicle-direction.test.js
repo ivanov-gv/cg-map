@@ -20,24 +20,34 @@ const origin = [19.26, 42.44];
 const north = [19.26, 42.441];
 const east = [19.261, 42.44];
 // Route 6 runs south to north along longitude 19.26; route 7 runs west to east.
-const network = {
-  stops: {
-    a: {coordinates: [19.26, 42.43]},
-    b: {coordinates: [19.26, 42.45]},
-    c: {coordinates: [19.25, 42.46]},
-    d: {coordinates: [19.27, 42.46]}
-  },
-  patterns: [
-    {route: '6', stops: ['a', 'b']},
-    {route: '7', stops: ['c', 'd']}
+const routes = {
+  lines: [
+    {entityId: 'line/6', number: '6'},
+    {entityId: 'line/7', number: '7'}
+  ],
+  directions: [
+    {entityId: 'direction/6', lineEntityId: 'line/6'},
+    {entityId: 'direction/7', lineEntityId: 'line/7'}
+  ],
+  variants: [
+    {entityId: 'variant/6', directionEntityId: 'direction/6', stops: ['a', 'b']},
+    {entityId: 'variant/7', directionEntityId: 'direction/7', stops: ['c', 'd']}
+  ]
+};
+const stops = {
+  features: [
+    {properties: {entityId: 'a'}, geometry: {coordinates: [19.26, 42.43]}},
+    {properties: {entityId: 'b'}, geometry: {coordinates: [19.26, 42.45]}},
+    {properties: {entityId: 'c'}, geometry: {coordinates: [19.25, 42.46]}},
+    {properties: {entityId: 'd'}, geometry: {coordinates: [19.27, 42.46]}}
   ]
 };
 const near = (actual, expected, tolerance = 1) =>
   assert.ok(Math.abs(actual - expected) < tolerance, `${actual} is not about ${expected}`);
 
-function trackerWithNetwork() {
+function trackerWithRoutes() {
   const tracker = new DirectionTracker();
-  tracker.setNetwork(network);
+  tracker.setRoutes(routes, stops);
   return tracker;
 }
 
@@ -75,12 +85,12 @@ test('movement rules match the Go server tracker (shared fixture)', () => {
 });
 
 test('without movement, direction is estimated from the nearest segment of the route', () => {
-  const tracker = trackerWithNetwork();
+  const tracker = trackerWithRoutes();
   const [first] = tracker.update([vehicleAt('6', [19.2601, 42.44])], 0);
   assert.equal(first.properties.heading, 'route');
   near(first.properties.bearing, 0);
   // Combined route names fall back to their parts.
-  near(routeDirection(routeLines(network), '7|99', [19.26, 42.4601]), 90);
+  near(routeDirection(routeLines(routes, stops), '7|99', [19.26, 42.4601]), 90);
   // Movement replaces the estimate as soon as the bus moves.
   const [moved] = tracker.update([vehicleAt('6', [19.2601, 42.439])], 13000);
   assert.equal(moved.properties.heading, 'movement');
@@ -88,7 +98,7 @@ test('without movement, direction is estimated from the nearest segment of the r
 });
 
 test('implausible jumps, long gaps and far-away buses do not invent movement', () => {
-  const tracker = trackerWithNetwork();
+  const tracker = trackerWithRoutes();
   tracker.update([vehicleAt('6', [19.2601, 42.44])], 0);
   // 2 km in 13 s is not the same vehicle.
   assert.equal(tracker.update([vehicleAt('6', [19.2601, 42.458])], 13000)[0].properties.heading, 'route');
@@ -105,24 +115,27 @@ test('implausible jumps, long gaps and far-away buses do not invent movement', (
   assert.ok(farAway.every(vehicle => vehicle.properties.bearing === 0));
 });
 
-test('bundled route network gives every current route a direction estimate', () => {
-  const snapshot = JSON.parse(
-    readPinnedSource('transit-network.json')
-  );
-  const linesByRoute = routeLines(snapshot);
-  for (const pattern of snapshot.patterns) {
-    const stop = snapshot.stops[pattern.stops[1]].coordinates;
+test('bundled canonical transit records give every current route a direction estimate', () => {
+  const publishedRoutes = JSON.parse(readPinnedSource('transit-routes.json'));
+  const stops = JSON.parse(readPinnedSource('transport-stops.geojson'));
+  const linesByRoute = routeLines(publishedRoutes, stops);
+  for (const variant of publishedRoutes.variants) {
+    const direction = publishedRoutes.directions.find(record => record.entityId === variant.directionEntityId);
+    const route = publishedRoutes.lines.find(record => record.entityId === direction?.lineEntityId);
+    const routeName = route?.number ?? route?.name ?? route?.entityId;
+    const stop = stops.features.find(feature => feature.properties.entityId === variant.stops[1]);
+    if (!routeName || !stop) continue;
     assert.equal(
-      typeof routeDirection(linesByRoute, pattern.route, stop),
+      typeof routeDirection(linesByRoute, routeName, stop.geometry.coordinates),
       'number',
-      `route ${pattern.route}`
+      `route ${routeName}`
     );
   }
-  assert.throws(() => routeLines({patterns: 'x'}), /Invalid route network/);
+  assert.throws(() => routeLines({variants: 'x'}, stops), /Invalid transit routes/);
 });
 
 test('a movement bearing from the server is used immediately', () => {
-  const tracker = trackerWithNetwork();
+  const tracker = trackerWithRoutes();
   const served = {
     ...vehicleAt('6', [19.2601, 42.44]),
     properties: {route: '6', bearing: 180, heading: 'movement'}

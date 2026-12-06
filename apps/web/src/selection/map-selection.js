@@ -1,12 +1,35 @@
 // Resolve map taps using explicit current directory state and selection callbacks.
-import {describePoint} from './point-selection.js';
+import {hitTest, selectableLayerIds} from '@ivanov-gv/map-core';
 
-const GREEN_LAND_KINDS = new Set([
-  'park', 'garden', 'woods', 'meadow', 'grass',
-  'scrub', 'sports', 'cemetery', 'playground'
+const addressKinds = new Set(['address', 'entrance']);
+const namedAreaKinds = new Set([
+  'park', 'cemetery', 'playground', 'sports', 'woods', 'meadow', 'grass', 'scrub',
+  'lake', 'pond', 'reservoir', 'river', 'canal', 'basin', 'water', 'sea', 'stream', 'ditch', 'land'
 ]);
+const namedPathKinds = new Set(['footway', 'cycleway', 'path', 'steps', 'track', 'service']);
+const directlySelectableKinds = new Set(['building', 'place', 'bridge']);
+
+function hasName(facts) {
+  return typeof facts.name === 'string' && Boolean(facts.name.trim());
+}
+
+function hasAddressFacts(facts) {
+  return Object.entries(facts).some(([key, value]) => key.startsWith('addr:') && typeof value === 'string' && value.trim());
+}
+
+// Select useful canonical owners, not incidental terrain or transport context rendered beneath a tap.
+export function isSelectableCanonicalEntity(entity) {
+  if (!entity || typeof entity.kind !== 'string') return false;
+  if (directlySelectableKinds.has(entity.kind)) return true;
+  if (entity.kind === 'street') return hasName(entity.facts ?? {});
+  if (addressKinds.has(entity.kind)) return hasAddressFacts(entity.facts ?? {});
+  if (entity.kind === 'protected-area') return true;
+  if (namedAreaKinds.has(entity.kind) || namedPathKinds.has(entity.kind)) return hasName(entity.facts ?? {});
+  return false;
+}
 
 function activeIdsFromHit(hit) {
+  if (Array.isArray(hit.properties.activeIds)) return hit.properties.activeIds;
   try {
     const activeIds = JSON.parse(hit.properties.activeIds ?? '[]');
     return Array.isArray(activeIds) ? activeIds : [];
@@ -17,86 +40,107 @@ function activeIdsFromHit(hit) {
 
 // The first rendered hit and its first active identity win; co-located places stay reachable through search and buildings.
 function selectTappedListing(map, event, context) {
-  const {placeHitLayers, placesById, showPlace} = context;
-  const hits = map.queryRenderedFeatures(event.point, {layers: placeHitLayers});
+  const hits = map.queryRenderedFeatures(event.point, {layers: ['search-place', 'search-result-places']});
   for (const hit of hits) {
     for (const id of activeIdsFromHit(hit)) {
-      const feature = placesById.get(id);
+      const feature = context.placesByEntityId.get(id);
       if (!feature) continue;
-      showPlace(feature.properties.id);
+      context.showPlace(feature.properties.entityId);
       return true;
     }
   }
   return false;
 }
 
-// Route endpoints, stops and listings win over generic geographic objects. Returns whether one was selected.
-function selectTappedMarker(map, event, context) {
-  const {buildingAddresses, showPoint} = context;
+function selectTappedRoutePoint(map, event, showPoint) {
   const routePoints = map.queryRenderedFeatures(event.point, {
     layers: ['route-point-circles']
   });
   if (routePoints.length) {
     const feature = routePoints[0];
-    showPoint(
-      {
-        name: feature.properties.name,
-        coordinates: [...feature.geometry.coordinates],
-        kind: feature.properties.role === 'from' ? 'From point' : 'To point'
-      },
-      feature
-    );
+    showPoint({
+      name: feature.properties.name,
+      coordinates: [...feature.geometry.coordinates],
+      kind: feature.properties.role === 'from' ? 'From point' : 'To point'
+    });
     return true;
   }
-  const entrances = map.queryRenderedFeatures(event.point, {
-    layers: ['entrance-points', 'entrance-selection-numbers', 'entrance-numbers', 'entrance-selection-arrows']
-  });
-  if (entrances.length) {
-    showPoint(describePoint(entrances[0], event.lngLat.toArray(), buildingAddresses), entrances[0]);
-    return true;
-  }
+  return false;
+}
+
+function selectTappedStop(map, event, showPoint) {
   const stops = map.queryRenderedFeatures(event.point, {
     layers: ['transport-stops']
   });
   if (stops.length) {
-    showPoint(describePoint(stops[0], event.lngLat.toArray()), stops[0]);
+    const stop = stops[0];
+    showPoint({
+      id: stop.properties.entityId,
+      name: stop.properties.name ?? stop.properties.entityId,
+      kind: 'Bus stop',
+      coordinates: [...stop.geometry.coordinates],
+      entityId: stop.properties.entityId,
+      facts: stop.properties,
+      source: 'ePodgorica'
+    });
     return true;
   }
-  return selectTappedListing(map, event, context);
+  return false;
 }
 
-// Listings win over geography; among geographic objects the most specific one under the tap wins.
+function canonicalEntitiesAtHit(map, event, canonicalPlaces) {
+  const layerIds = selectableLayerIds(canonicalPlaces.layerIds);
+  const hits = hitTest(map, event.point, layerIds);
+  const entities = [];
+  for (const hit of hits) {
+    const activeEntityIds = activeIdsFromHit(hit);
+    const entityIds = activeEntityIds.length
+      ? activeEntityIds
+      : [hit.properties.entityId ?? hit.properties.streetEntityId].filter(entityId => typeof entityId === 'string');
+    for (const entityId of entityIds) {
+      const entityPart = Number.isInteger(hit.properties.entityPart) ? hit.properties.entityPart : undefined;
+      entities.push(canonicalPlaces.resolver.resolve(entityId, entityPart));
+    }
+  }
+  return entities;
+}
+
+function selectCanonicalEntity(listing, canonicalPlaces, event, showPoint) {
+  const streetEntityId = listing.links?.['addr:streetEntityId'];
+  const linkedStreet = streetEntityId ? canonicalPlaces.resolver.resolve(streetEntityId) : null;
+  const addressName = linkedStreet?.facts.name
+    ? [linkedStreet.facts.name, listing.facts['addr:housenumber']].filter(Boolean).join(' ')
+    : '';
+  const fallbackName = listing.kind === 'building' ? 'Building' : listing.entityId;
+  const name = listing.facts.name ?? (addressName || fallbackName);
+  showPoint({
+    id: listing.entityId,
+    entityId: listing.entityId,
+    name,
+    coordinates: listing.iconPoint ?? event.lngLat.toArray(),
+    kind: listing.kind,
+    facts: listing.facts,
+    links: listing.links,
+    relatedStreetName: linkedStreet?.facts.name
+  });
+}
+
+// App-owned marker priorities are explicit; map-core supplies every other entity hit.
 export function selectTappedFeature(map, event, context) {
   if (!context.isMapReady) return;
-  if (selectTappedMarker(map, event, context)) return;
-  const {buildingAddresses, showPoint, onEmptyTap, roadLayers} = context;
-  // Road labels are symbol hits, not road lines: map-core's road ids cover the lines, so keep labels separate.
-  const roadHitLayers = ['road-labels', ...roadLayers];
-  // A map-core release without the protected-area layer must not make the query fail, so ask only for existing layers.
-  const queryLayers = [
-    'building-numbers',
-    'buildings',
-    ...roadHitLayers,
-    'land',
-    'protected-areas',
-    'water',
-    'rivers'
-  ];
-  const features = map.queryRenderedFeatures(event.point, {layers: queryLayers.filter(id => map.getLayer(id))});
-  const isGreenArea = feature => feature.layer.id === 'land' && GREEN_LAND_KINDS.has(feature.properties.kind);
-  const isWater = feature => feature.layer.id === 'water' || feature.layer.id === 'rivers';
-  const isNamed = feature => Boolean(feature.properties.name?.trim());
-  // A named park or lake is the place itself; inside a protected area such as Park šuma Gorica the unnamed woods or
-  // stream under the tap give way to the area's name.
-  const selectedFeature =
-    features.find(feature => feature.layer.id === 'buildings') ??
-    features.find(feature => feature.layer.id === 'building-numbers') ??
-    features.find(feature => roadHitLayers.includes(feature.layer.id)) ??
-    features.find(feature => isGreenArea(feature) && isNamed(feature)) ??
-    features.find(feature => isWater(feature) && isNamed(feature)) ??
-    features.find(feature => feature.layer.id === 'protected-areas') ??
-    features.find(isGreenArea) ??
-    features.find(isWater);
-  if (!selectedFeature && onEmptyTap?.()) return;
-  showPoint(describePoint(selectedFeature, event.lngLat.toArray(), buildingAddresses), selectedFeature);
+  if (selectTappedRoutePoint(map, event, context.showPoint)) return;
+  if (selectTappedStop(map, event, context.showPoint)) return;
+  if (selectTappedListing(map, event, context)) return;
+  const canonicalPlaces = context.canonicalPlaces?.();
+  const entities = canonicalPlaces ? canonicalEntitiesAtHit(map, event, canonicalPlaces) : [];
+  const address = entities.find(entity => addressKinds.has(entity.kind) && isSelectableCanonicalEntity(entity));
+  if (address) return selectCanonicalEntity(address, canonicalPlaces, event, context.showPoint);
+  const entity = entities.find(isSelectableCanonicalEntity);
+  if (entity) return selectCanonicalEntity(entity, canonicalPlaces, event, context.showPoint);
+  if (context.onEmptyTap?.()) return;
+  context.showPoint({
+    name: 'Map point',
+    coordinates: event.lngLat.toArray(),
+    kind: 'Map point'
+  });
 }

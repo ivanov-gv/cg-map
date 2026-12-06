@@ -3,9 +3,8 @@
 import {buildPlaceMarkers} from '@ivanov-gv/map-core';
 import {featureCollection, SEARCH_HIGHLIGHT_COLOR} from '../shared/core.js';
 
-const noFootprints = ['in', ['id'], ['literal', []]];
-const noStreetNames = ['in', ['get', 'name'], ['literal', []]];
-const streetNameFilter = names => ['in', ['get', 'name'], ['literal', names]];
+const noStreetEntityIds = ['in', ['get', 'streetEntityId'], ['literal', []]];
+const streetEntityFilter = entityIds => ['in', ['get', 'streetEntityId'], ['literal', entityIds]];
 
 // One marker per result location, carrying every matching listing at that point. The highest band already holds all
 // members at a shared location, so it gives the icon and activeIds without any level's zoom threshold.
@@ -31,10 +30,65 @@ export function searchResultMarkerData(places, markerKeysById) {
   );
 }
 
+function searchResultLayer() {
+  return {
+    id: 'search-result-places',
+    type: 'symbol',
+    source: 'search-result-markers',
+    layout: {
+      'icon-image': ['get', 'icon'],
+      'icon-allow-overlap': true,
+      'icon-ignore-placement': true,
+      'text-field': ['get', 'count'],
+      'text-font': ['Open Sans Semibold'],
+      'text-size': 12,
+      'text-allow-overlap': true,
+      'text-ignore-placement': true,
+      visibility: 'none'
+    },
+    paint: {'text-color': '#ffffff'}
+  };
+}
+
+function requestedPlaceLayer() {
+  return {
+    id: 'search-place',
+    type: 'symbol',
+    source: 'requested-place',
+    layout: {
+      'icon-image': ['get', 'icon'],
+      'icon-allow-overlap': true,
+      'icon-ignore-placement': true,
+      'text-field': ['get', 'label'],
+      'text-font': ['Open Sans Semibold'],
+      'text-size': 12,
+      'text-anchor': 'top',
+      'text-offset': [0, 1.1],
+      'text-optional': true
+    },
+    paint: {
+      'text-color': '#304c3e',
+      'text-halo-color': '#fffff9',
+      'text-halo-width': 2
+    }
+  };
+}
+
 export class SearchHighlights {
   constructor(map) {
     this.map = map;
     this.highlightKey = null;
+    map.addSource('search-result-markers', {
+      type: 'geojson',
+      data: featureCollection([])
+    });
+    map.addSource('requested-place', {
+      type: 'geojson',
+      data: featureCollection([])
+    });
+    // Search results are an interaction overlay: the canonical directory owns the ordinary place layers.
+    map.addLayer(searchResultLayer(), 'road-labels');
+    map.addLayer(requestedPlaceLayer(), 'road-labels');
     map.addSource('search-place-highlights', {
       type: 'geojson',
       data: featureCollection([])
@@ -54,29 +108,14 @@ export class SearchHighlights {
       },
       'road-labels'
     );
-    map.addLayer(
-      {
-        id: 'search-building-outline',
-        type: 'line',
-        source: 'basemap',
-        'source-layer': 'buildings',
-        filter: noFootprints,
-        paint: {
-          'line-color': SEARCH_HIGHLIGHT_COLOR,
-          'line-width': 3
-        },
-        layout: {'line-join': 'round', 'line-cap': 'round'}
-      },
-      'road-labels'
-    );
-    // A street row has no footprint; filter the road tiles by the street names currently in the visible result set.
+    // A street row filters visible road segments by their canonical street owner.
     map.addLayer(
       {
         id: 'search-street-outline',
         type: 'line',
         source: 'basemap',
         'source-layer': 'roads',
-        filter: noStreetNames,
+        filter: noStreetEntityIds,
         paint: {
           'line-color': SEARCH_HIGHLIGHT_COLOR,
           'line-width': 4
@@ -112,14 +151,10 @@ export class SearchHighlights {
       });
     }
     this.map.getSource('search-place-highlights').setData(featureCollection([...ringsByMarkerKey.values()]));
-    const footprints = visibleResults
-      .filter(result => result.kind === 'building' || result.kind === 'address')
-      .map(result => result.footprintIndex);
-    const streetNames = [
-      ...new Set(visibleResults.filter(result => result.kind === 'street').map(result => result.streetName))
+    const streetEntityIds = [
+      ...new Set(visibleResults.filter(result => result.kind === 'street').map(result => result.entityId))
     ];
-    this.map.setFilter('search-building-outline', ['in', ['id'], ['literal', footprints]]);
-    this.map.setFilter('search-street-outline', streetNameFilter(streetNames));
+    this.map.setFilter('search-street-outline', streetEntityFilter(streetEntityIds));
   }
 
   clear() {

@@ -1,6 +1,5 @@
 import {test, expect} from '@playwright/test';
-import {readPinnedSource} from '../pinned-data.mjs';
-import {CAMERA_HOLD_MILLISECONDS, expectToHold, mapIdle} from './helpers.mjs';
+import {CAMERA_HOLD_MILLISECONDS, expectToHold, mapIdle, routeTestPlaces} from './helpers.mjs';
 import {
   CENTER_LATITUDE_DEGREES,
   categoryThresholdPlaces,
@@ -25,7 +24,7 @@ const ladder = () =>
 const eligible = (data, zoom) =>
   data.features
     .filter((feature) => zoom >= THRESHOLDS[feature.properties.visibilityLevel])
-    .map((feature) => feature.properties.id)
+    .map((feature) => feature.properties.entityId)
     .sort();
 
 async function open(
@@ -34,7 +33,7 @@ async function open(
   center = [TILE_BOUNDARY_LONGITUDE_DEGREES, CENTER_LATITUDE_DEGREES],
   zoom = 17
 ) {
-  if (data) await page.route('**/data/places.geojson', (route) => route.fulfill({json: data}));
+  if (data) await routeTestPlaces(page, data);
   await page.goto('./');
   await page.waitForFunction(
     () => window.kompasDebug?.map?.isStyleLoaded() && window.kompasDebug.map.getLayer('search-place')
@@ -48,28 +47,27 @@ const camera = (page, options) =>
 const iconIds = (page) =>
   page.evaluate(() => {
     const map = window.kompasDebug.map;
-    const layers = map
-      .getStyle()
-      .layers.map((layer) => layer.id)
-      .filter((id) => id.startsWith('place-icons-') || id === 'search-place');
-    return [
-      ...new Set(
-        map.queryRenderedFeatures({layers}).flatMap((feature) => JSON.parse(feature.properties.activeIds))
-      )
-    ].sort();
+    const layers = [...window.kompasDebug.selectableLayers, 'search-place'];
+    return [...new Set(map.queryRenderedFeatures({layers}).flatMap(feature => {
+      try {
+        return JSON.parse(feature.properties.activeIds ?? '[]');
+      } catch {
+        return feature.properties.entityId ? [feature.properties.entityId] : [];
+      }
+    }))].sort();
   });
 // One entry per drawn marker, without de-duplicating, so a listing drawn twice is visible.
 const drawnListings = (page) =>
   page.evaluate(() => {
     const map = window.kompasDebug.map;
-    const layers = map
-      .getStyle()
-      .layers.map((layer) => layer.id)
-      .filter((id) => id.startsWith('place-icons-') || id === 'search-place');
-    return map
-      .queryRenderedFeatures({layers})
-      .flatMap((feature) => JSON.parse(feature.properties.activeIds))
-      .sort();
+    const layers = [...window.kompasDebug.selectableLayers, 'search-place'];
+    return map.queryRenderedFeatures({layers}).flatMap(feature => {
+      try {
+        return JSON.parse(feature.properties.activeIds ?? '[]');
+      } catch {
+        return feature.properties.entityId ? [feature.properties.entityId] : [];
+      }
+    }).sort();
   });
 const expectIcons = (page, expected) => expect.poll(() => iconIds(page)).toEqual([...expected].sort());
 const screenPoint = (page, coordinates) =>
@@ -98,37 +96,6 @@ test.describe('stability', () => {
 
 });
 
-test('an icon on a house number keeps both the icon and the address label', async ({page}) => {
-  const label = JSON.parse(
-    readPinnedSource('building-labels.geojson')
-  ).features[0];
-  const data = featureCollection([
-    {
-      type: 'Feature',
-      geometry: {type: 'Point', coordinates: label.geometry.coordinates},
-      properties: {
-        id: 'on-address',
-        name: 'A deliberately long business name on an address',
-        category: 'shops',
-        kind: 'shop',
-        visibilityLevel: 4
-      }
-    }
-  ]);
-  await open(page, data, label.geometry.coordinates, 20);
-  await expectIcons(page, ['on-address']);
-  await expect
-    .poll(() =>
-      page.evaluate(
-        (id) =>
-          window.kompasDebug.map
-            .queryRenderedFeatures({layers: ['building-numbers']})
-            .some((feature) => feature.properties.osm_id === id),
-        label.id
-      )
-    )
-    .toBe(true);
-});
 
 
 
@@ -272,8 +239,11 @@ test('level metadata is an offline shell asset and offline reload keeps the same
   expect(manifest.shell).toEqual(
     expect.arrayContaining([
       'data/place-visibility.json',
+      'data/place-visibility-policy.json',
+      'data/map-catalog.json',
+      'data/transit-routes.json',
+      'data/transport-stops.geojson',
       'map-core/place-visibility.js',
-      'data/places.geojson'
     ])
   );
   await page.locator('#menu-toggle').click();

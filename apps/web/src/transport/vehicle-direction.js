@@ -1,7 +1,7 @@
 // Direction of travel for live vehicles. The provider reports only route and position, so direction
 // is derived: from the feed's own movement bearing (the Go server tracks it), from movement between
 // this page's checks, or, for a vehicle not seen moving yet, estimated from the nearest segment of its
-// route in the bundled network snapshot. The estimate cannot tell the two directions of a route segment
+// canonical route variant. The estimate cannot tell the two directions of a route segment
 // apart, so it is shown differently. Pure: no DOM, storage or network.
 //
 // Movement tracking mirrors services/backend/internal/service/vehicles/direction.go, with the same names.
@@ -51,22 +51,36 @@ function isCoordinatePair(value) {
   return Array.isArray(value) && value.length === 2 && value.every(Number.isFinite);
 }
 
-// Route name -> stop-to-stop polylines, one per pattern, in travel order.
-export function routeLines(network) {
-  if (!network || typeof network.stops !== 'object' || !Array.isArray(network.patterns)) {
-    throw new Error('Invalid route network');
+// Route name -> stop-to-stop polylines, one per canonical variant, in travel order.
+export function routeLines(routes, stopsDocument) {
+  if (
+    !routes ||
+    !Array.isArray(routes.lines) ||
+    !Array.isArray(routes.directions) ||
+    !Array.isArray(routes.variants) ||
+    !stopsDocument ||
+    !Array.isArray(stopsDocument.features)
+  ) {
+    throw new Error('Invalid transit routes');
   }
+  const stopsByEntityId = new Map(
+    stopsDocument.features.map(feature => [feature.properties?.entityId, feature])
+  );
   const linesByRoute = new Map();
-  for (const pattern of network.patterns) {
-    const stopIds = pattern.stops ?? [];
-    const line = stopIds.map((stopId) => network.stops[stopId]?.coordinates).filter(isCoordinatePair);
-    if (typeof pattern.route !== 'string' || line.length < 2) {
-      continue;
+  for (const variant of routes.variants) {
+    const direction = routes.directions.find(record => record.entityId === variant.directionEntityId);
+    const route = routes.lines.find(record => record.entityId === direction?.lineEntityId);
+    if (!route) continue;
+    const routeName = route.number ?? route.name ?? route.entityId;
+    const stopIds = variant.stops ?? [];
+    const line = stopIds
+      .map(stopId => stopsByEntityId.get(stopId)?.geometry?.coordinates)
+      .filter(isCoordinatePair);
+    if (typeof routeName !== 'string' || line.length < 2) continue;
+    if (!linesByRoute.has(routeName)) {
+      linesByRoute.set(routeName, []);
     }
-    if (!linesByRoute.has(pattern.route)) {
-      linesByRoute.set(pattern.route, []);
-    }
-    linesByRoute.get(pattern.route).push(line);
+    linesByRoute.get(routeName).push(line);
   }
   return linesByRoute;
 }
@@ -137,9 +151,9 @@ export class DirectionTracker {
     this.reset();
   }
 
-  // Throws on an invalid network.
-  setNetwork(network) {
-    this.linesByRoute = routeLines(network);
+  // Throws on invalid canonical route records.
+  setRoutes(routes, stopsDocument) {
+    this.linesByRoute = routeLines(routes, stopsDocument);
   }
 
   reset() {

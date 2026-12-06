@@ -47,7 +47,7 @@ test('shell discovery excludes host config, generated output, downloads, and tes
     'vendor/maplibre-gl.js',
     'map-core/index.js',
     'fonts/Open Sans Semibold/0-255.pbf',
-    'data/places.geojson',
+    'data/map-catalog.json',
     'data/satellite/manifest.json'
   ])
     assert.ok(discovered.includes(included), `${included} must stay in the shell`);

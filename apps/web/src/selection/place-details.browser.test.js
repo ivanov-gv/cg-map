@@ -13,12 +13,8 @@ import {
 } from '../../tests/e2e/support/selection-harness.mjs';
 import {setInterfaceViewport} from '../../tests/e2e/support/interface-harness.mjs';
 import {
-  buildingGeometry,
-  buildingHit,
-  buildingNumberHit,
-  entrance,
-  featureCollectionOf,
-  labelFeature,
+  canonicalEntity,
+  canonicalEntityHit,
   placeFeature,
   placeHit
 } from '../../tests/e2e/support/selection-fixtures.mjs';
@@ -34,7 +30,7 @@ const detailValue = (state, label) =>
   state.detailRows.find(row => row.label === label)?.value ?? null;
 
 const markerSelected = (state, id) =>
-  state.featureStates[`{"source":"places","id":"${id}"}`]?.selected === true;
+  state.featureStates[`{"source":"canonical-entities","id":"${id}"}`]?.selected === true;
 
 // Old interface.spec.mjs case 4207: one tap fills the card from recorded facts and selects only that listing's marker.
 test('a tapped listing shows recorded facts and selects its own marker', async ({page}, testInfo) => {
@@ -53,8 +49,7 @@ test('a tapped listing shows recorded facts and selects its own marker', async (
   });
   await openDetailsHarness(page, testInfo.project.use.baseURL, {
     places: [first, second],
-    labels: featureCollectionOf([labelFeature(0, {'addr:street': 'Njegoševa', 'addr:housenumber': '12'})]),
-    hits: [buildingHit(0), placeHit(['node/42'])]
+    hits: [placeHit(['node/42'])]
   });
   await tapSelectionMap(page);
 
@@ -68,7 +63,6 @@ test('a tapped listing shows recorded facts and selects its own marker', async (
   );
   expect(state.sectionTitles).toEqual(['Location and contacts', 'Opening hours', 'Nearby']);
   expect(detailValue(state, 'Address')).toBe('Njegoševa 12');
-  expect(detailValue(state, 'In the building at')).toBe('Njegoševa 12');
   expect(detailValue(state, 'Coordinates')).toMatch(/^42\./);
   expect(detailValue(state, 'Phone')).toBe('+382 20 123 456');
   expect(detailValue(state, 'Monday – Friday')).toBe('07:00–23:00');
@@ -102,119 +96,43 @@ test('choosing another listing replaces the card and moves the marker ring', asy
   expect(state.currentResultId).toBe('node/43');
 });
 
-// Old interface.spec.mjs cases 4727 and 5720: the resolved address survives an idle refresh below the buildings layer,
-// and a card chosen away from that layer still carries the same recorded address.
-test('each listing keeps its building address while the map settles away', async ({page}, testInfo) => {
-  const geometry = buildingGeometry();
-  const first = placeFeature('node/42', [19.26, 42.44], {
-    name: 'First in building',
+// Canonical entity facts remain with the selected identity; no footprint query contributes neighboring labels.
+test('a building card uses only its own canonical facts and identity', async ({page}, testInfo) => {
+  const first = canonicalEntity('way/1148607640', 'building', {
+    building: 'apartments',
+    'addr:street': 'Njegoševa',
+    'addr:housenumber': '12',
+    source: 'OpenStreetMap',
     website: 'https://example.org/first'
   });
-  const second = placeFeature('node/43', [19.2601, 42.4401], {
-    name: 'Second in building',
-    website: 'https://example.org/second'
+  const second = canonicalEntity('way/1148607641', 'building', {
+    building: 'commercial',
+    'addr:street': 'Ulica Slobode',
+    'addr:housenumber': '2',
+    source: 'OpenStreetMap'
   });
   await openDetailsHarness(page, testInfo.project.use.baseURL, {
-    places: [first, second],
-    labels: featureCollectionOf([labelFeature(0, {'addr:street': 'Njegoševa', 'addr:housenumber': '12'})]),
-    hits: [buildingHit(0, geometry)]
+    canonicalEntities: [first, second],
+    hits: [canonicalEntityHit(first.entityId)]
   });
 
-  for (const id of ['node/42', 'node/43']) {
-    await chooseSelectionResult(page, id);
-    expect(detailValue(await selectionSnapshot(page), 'In the building at')).toBe('Njegoševa 12');
-    await page.locator('#place-details a').first().focus();
-    await setSelectionCamera(page, {center: [19, 42], zoom: 12});
-    await emitSelectionIdle(page);
-    const state = await selectionSnapshot(page);
-    expect(detailValue(state, 'In the building at')).toBe('Njegoševa 12');
-    expect(await page.evaluate(() => document.activeElement.textContent)).toBe('Website ↗');
-  }
-});
-
-// Old interface.spec.mjs case 4986: selecting another building must not carry the previous card's address forward.
-test('a replacement card never carries the previous building address', async ({page}, testInfo) => {
-  const first = placeFeature('node/42', [19.26, 42.44], {name: 'Address first place'});
-  const outside = placeFeature('node/43', [20.8, 43.7], {name: 'Address outside place'});
-  const second = placeFeature('node/44', [19.27, 42.45], {name: 'Address second place'});
-  await openDetailsHarness(page, testInfo.project.use.baseURL, {
-    places: [first, outside, second],
-    labels: featureCollectionOf([
-      labelFeature(0, {'addr:street': 'First street', 'addr:housenumber': '1'}),
-      labelFeature(1, {'addr:street': 'Second street', 'addr:housenumber': '2'})
-    ])
-  });
-
-  await setSelectionHits(page, [buildingHit(0)]);
-  await chooseSelectionResult(page, 'node/42');
-  expect(detailValue(await selectionSnapshot(page), 'In the building at')).toBe('First street 1');
-
-  await setSelectionHits(page, []);
-  await chooseSelectionResult(page, 'node/43');
-  expect(detailValue(await selectionSnapshot(page), 'In the building at')).toBeNull();
-
-  await setSelectionHits(page, [buildingHit(1)]);
-  await chooseSelectionResult(page, 'node/44');
-  const state = await selectionSnapshot(page);
-  expect(detailValue(state, 'In the building at')).toBe('Second street 2');
-  expect(JSON.stringify(state.detailRows)).not.toContain('First street 1');
-});
-
-// Old interface.spec.mjs case 5211: a building tap groups addresses, entrances and mapped places in one card.
-test('a bare building card groups its addresses, entrances and places inside', async ({page}, testInfo) => {
-  const inside = placeFeature('node/inside', [19.2601, 42.4401], {
-    name: 'Inside café',
-    opening_hours: 'Mo-Fr 08:00-18:00'
-  });
-  const doors = [
-    entrance(27, [19.2598, 42.44], {ref: 'M'}),
-    entrance(29, [19.2602, 42.44])
-  ];
-  const geometry = buildingGeometry();
-  await openDetailsHarness(page, testInfo.project.use.baseURL, {
-    places: [inside],
-    labels: featureCollectionOf([
-      labelFeature(0, {'addr:street': 'Ulica Slobode', entrances: doors})
-    ]),
-    hits: [
-      buildingHit(0, geometry),
-      buildingNumberHit({footprintIndex: 0, 'addr:street': 'Ulica Slobode', entrances: doors})
-    ]
-  });
   await tapSelectionMap(page);
+  let state = await selectionSnapshot(page);
+  expect(state.cardTitle).toBe('Building');
+  expect(detailValue(state, 'Address')).toBe('Njegoševa 12');
+  expect(detailValue(state, 'Entity ID')).toBe(first.entityId);
+  expect(state.selected.point.entityId).toBe(first.entityId);
+  await page.locator('#place-details a').first().focus();
+  await setSelectionCamera(page, {center: [19, 42], zoom: 12});
+  await emitSelectionIdle(page);
+  expect(await page.evaluate(() => document.activeElement.textContent)).toBe('Website ↗');
 
-  const state = await selectionSnapshot(page);
-  expect(state.cardEyebrow).toBe('Building');
-  expect(state.cardTitle).toBe('Building 27-29');
-  expect(state.cardSource).toBe('Source: OpenStreetMap, snapshot 17 Oct 2026.');
-  expect(state.sectionTitles).toEqual([
-    'Addresses',
-    'Entrances (marked on the map)',
-    'Inside this building',
-    'Details'
-  ]);
-  const rowsBySection = section =>
-    state.detailRows.filter(row => row.section.includes(section)).map(row => row.value);
-  expect(rowsBySection('addresses')).toEqual([
-    'Ulica Slobode 27-29',
-    'Ulica Slobode 27',
-    'Ulica Slobode 29'
-  ]);
-  expect(rowsBySection('entrances')).toEqual([
-    '27, Ulaz M · Ulica Slobode 27',
-    '29 · Ulica Slobode 29'
-  ]);
-  expect(rowsBySection('inside-this-building')).toEqual([
-    'Inside café · Café · Monday – Friday 08:00–18:00'
-  ]);
-  expect(state.filters['entrance-selection-arrows']).toEqual(['==', ['get', 'footprintIndex'], 0]);
-  expect(state.fitCalls[0].positions).toHaveLength(3);
-  await expect(page.getByRole('button', {name: 'To', exact: true})).toBeVisible();
-  await page.locator('#point-to').click();
-  expect((await selectionSnapshot(page)).endpoints.to).toEqual({
-    name: 'Building 27-29',
-    coordinates: [19.26, 42.44]
-  });
+  await setSelectionHits(page, [canonicalEntityHit(second.entityId)]);
+  await tapSelectionMap(page);
+  state = await selectionSnapshot(page);
+  expect(detailValue(state, 'Address')).toBe('Ulica Slobode 2');
+  expect(detailValue(state, 'Entity ID')).toBe(second.entityId);
+  expect(JSON.stringify(state.detailRows)).not.toContain('Njegoševa 12');
 });
 
 // Old interface.spec.mjs case 6338: closing the card clears selection state while query, category and endpoints stay.
@@ -277,7 +195,7 @@ test('a replacement Flip card keeps its dock origin and returning row @phone @ph
   state = await selectionSnapshot(page);
   expect(state.cardTitle).toBe('Second place');
   expect(state.cardState).toBe('peek');
-  expect(state.selected.placeId).toBe('node/43');
+  expect(state.selected.entityId).toBe('node/43');
 
   await page.locator('#close-place').dispatchEvent('click');
   state = await selectionSnapshot(page);

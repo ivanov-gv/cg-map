@@ -1,11 +1,12 @@
 import {test, expect} from '@playwright/test';
 import {
-  nearbyPlaces,
   openMenu,
+  routeTestPlaces,
   stubRouting,
   tapRenderedPlace,
   withFlipViewport
 } from './helpers.mjs';
+import {nearbyPlaces} from './support/search-fixtures.mjs';
 
 const renderedPlace = {
   type: 'FeatureCollection',
@@ -15,7 +16,7 @@ const renderedPlace = {
       id: 'node/1',
       geometry: {type: 'Point', coordinates: [19.26, 42.44]},
       properties: {
-        id: 'node/1',
+        entityId: 'node/1',
         category: 'shops',
         kind: 'convenience',
         name: 'Test Shop',
@@ -31,7 +32,7 @@ test.beforeEach(async ({page}) => {
 });
 
 async function openApp(page, places = nearbyPlaces) {
-  await page.route('**/data/places.geojson', route => route.fulfill({json: places}));
+  await routeTestPlaces(page, places);
   await page.goto('./');
   await expect(page).not.toHaveURL(/\/web\//);
   await page.waitForFunction(

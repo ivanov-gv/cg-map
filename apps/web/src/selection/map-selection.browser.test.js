@@ -3,7 +3,6 @@
 import {test, expect} from '@playwright/test';
 import {
   clearSelectionEndpoints,
-  closeSelectionCard,
   openSelectionHarness,
   selectionSnapshot,
   setSelectionHits,
@@ -11,13 +10,8 @@ import {
 } from '../../tests/e2e/support/selection-harness.mjs';
 import {setInterfaceViewport} from '../../tests/e2e/support/interface-harness.mjs';
 import {
-  buildingGeometry,
-  buildingHit,
-  buildingNumberHit,
-  entrance,
-  entranceHit,
-  featureCollectionOf,
-  labelFeature,
+  canonicalEntity,
+  canonicalEntityHit,
   placeFeature,
   placeHit,
   routeEndpointHit
@@ -29,7 +23,7 @@ function openMapHarness(page, baseURL, options) {
   return openSelectionHarness(page, baseURL, {sourceDate: SOURCE_DATE, ...options});
 }
 
-// Old poi-visibility.spec.mjs cases 3487 and 3543: the first known identity in the first shared marker wins, and a
+// The first known identity in the first shared marker wins, and a
 // route endpoint stays ahead of the marker beneath it on the next tap.
 test('a shared marker opens its first known listing and a route endpoint wins over it', async ({page}, testInfo) => {
   await openMapHarness(page, testInfo.project.use.baseURL, {
@@ -55,20 +49,26 @@ test('a shared marker opens its first known listing and a route endpoint wins ov
   expect(state.endpoints.from.coordinates).toEqual([19.26, 42.44]);
 });
 
-// Old journeys.spec.mjs case 2704: a bare map point offers both roles, keeps them in place, and clears as one action.
-test('map points keep both route roles and clear together', async ({page}, testInfo) => {
-  await openMapHarness(page, testInfo.project.use.baseURL, {});
+test('a canonical building pick supplies both route endpoints and clears together', async ({page}, testInfo) => {
+  const building = canonicalEntity('way/1148607640', 'building', {
+    building: 'apartments',
+    'addr:street': 'Ulica Slobode',
+    'addr:housenumber': '27-29'
+  });
+  await openMapHarness(page, testInfo.project.use.baseURL, {
+    canonicalEntities: [building],
+    hits: [canonicalEntityHit(building.entityId)]
+  });
 
   await tapSelectionMap(page);
-  expect((await selectionSnapshot(page)).cardTitle).toBe('Map point');
+  expect((await selectionSnapshot(page)).cardTitle).toBe('Building');
   await page.locator('#point-from').click();
-
   await tapSelectionMap(page);
   await page.locator('#point-to').click();
   let state = await selectionSnapshot(page);
   expect(state.endpoints).toEqual({
-    from: {name: 'Map point', coordinates: [19.26, 42.44]},
-    to: {name: 'Map point', coordinates: [19.26, 42.44]}
+    from: {name: 'Building', coordinates: [19.26, 42.44]},
+    to: {name: 'Building', coordinates: [19.26, 42.44]}
   });
   expect(state.sources['route-points'].map(feature => feature.role)).toEqual(['from', 'to']);
   expect(state.routeEndpointsHidden).toBe(false);
@@ -80,79 +80,26 @@ test('map points keep both route roles and clear together', async ({page}, testI
   expect(state.routeEndpointsHidden).toBe(true);
 });
 
-// Old journeys.spec.mjs case 4680: a house number opens the reviewed building address and point actions.
-test('a house-number tap opens the recorded building address', async ({page}, testInfo) => {
-  const properties = {
-    footprintIndex: 0,
-    'addr:street': 'Oktobarske revolucije',
-    'addr:housenumber': '105,107'
-  };
-  await openMapHarness(page, testInfo.project.use.baseURL, {
-    labels: featureCollectionOf([labelFeature(0, properties)]),
-    hits: [buildingNumberHit(properties)]
-  });
-
-  await tapSelectionMap(page);
-  const state = await selectionSnapshot(page);
-  expect(state.cardEyebrow).toBe('Building');
-  expect(state.cardTitle).toBe('Building 105,107');
-  expect(state.detailRows.some(row => row.value === 'Oktobarske revolucije 105,107')).toBe(true);
-  expect(state.filters['selected-buildings-outline']).toEqual(['==', ['id'], 0]);
-  await expect(page.locator('#point-from')).toBeVisible();
-});
-
-// Old journeys.spec.mjs entrance cases: one building selection marks every entrance, and a door tap supplies its own
-// endpoint. The repeated number variants are covered by point-selection's unit tests; this case covers map wiring.
-test('a building entrance tap marks all doors and supplies its own endpoint', async ({page}, testInfo) => {
-  const doors = [
-    entrance(27, [19.2598, 42.44], {ref: 'M', lamela: 'P'}),
-    entrance(32, [19.2602, 42.44])
-  ];
-  await openMapHarness(page, testInfo.project.use.baseURL, {
-    labels: featureCollectionOf([
-      labelFeature(0, {'addr:street': 'Ulica Slobode', building_number: '1', entrances: doors})
-    ]),
-    hits: [entranceHit(doors[0], doors[0].coordinates)]
-  });
-
-  await tapSelectionMap(page);
-  let state = await selectionSnapshot(page);
-  expect(state.cardEyebrow).toBe('Entrance');
-  expect(state.cardTitle).toBe('27, Ulaz M, Lamela P');
-  expect(state.filters['entrance-selection-arrows']).toEqual(['==', ['get', 'footprintIndex'], 0]);
-
-  await page.locator('#point-to').click();
-  state = await selectionSnapshot(page);
-  expect(state.endpoints.to).toEqual({
-    name: '27, Ulaz M, Lamela P',
-    coordinates: doors[0].coordinates
-  });
-  await closeSelectionCard(page);
-  expect((await selectionSnapshot(page)).filters['entrance-selection-arrows']).toEqual([
-    '==',
-    ['get', 'footprintIndex'],
-    -1
-  ]);
-});
-
-// Old interface.spec.mjs case 3073: a building pick on Flip keeps its truthful header, ellipsis and footprint outline
-// while the card rests at Peek. The harness uses the real stylesheet and selection modules with a fake map.
-test('a Flip building pick keeps its Building header and outline above Peek @phone @phone-only', {
+// The harness uses the real selection modules and stylesheet with a canonical entity hit.
+test('a Flip building pick keeps its header and identity above Peek @phone @phone-only', {
   tag: ['@phone', '@phone-only']
 }, async ({page}, testInfo) => {
-  const properties = {'addr:street': 'Ulica Slobode', 'addr:housenumber': '27-29'};
+  const building = canonicalEntity('way/1148607640', 'building', {
+    building: 'apartments',
+    'addr:street': 'Ulica Slobode',
+    'addr:housenumber': '27-29'
+  });
   await openMapHarness(page, testInfo.project.use.baseURL, {
-    labels: featureCollectionOf([labelFeature(0, properties)]),
-    hits: [buildingHit(0, buildingGeometry())]
+    canonicalEntities: [building],
+    hits: [canonicalEntityHit(building.entityId)]
   });
   await setInterfaceViewport(page, {width: 340, height: 250}, 'flip');
   await tapSelectionMap(page);
 
   const state = await selectionSnapshot(page);
   expect(state.cardState).toBe('peek');
-  expect(state.cardEyebrow).toBe('Building');
-  expect(state.cardTitle).toBe('Building 27-29');
+  expect(state.cardEyebrow).toBe('Apartments');
+  expect(state.cardTitle).toBe('Building');
   expect(await page.locator('#place-name').evaluate(element => getComputedStyle(element).textOverflow)).toBe('ellipsis');
-  expect(state.filters['selected-buildings-outline']).toEqual(['==', ['id'], 0]);
-  expect(state.selected.footprintIndex).toBe(0);
+  expect(state.selected.point.entityId).toBe(building.entityId);
 });

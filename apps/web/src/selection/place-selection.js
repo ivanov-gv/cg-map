@@ -6,9 +6,7 @@ import {
   buildObjectCard,
   buildPlaceCard,
   maximumNearbyPlaces,
-  renderCardContent,
-  setPlaceCardBuildingAddress,
-  setPlaceCardInsidePlaces
+  renderCardContent
 } from './place-details.js';
 
 const selectionCameraDurationMilliseconds = 450;
@@ -26,17 +24,12 @@ export class PlaceSelection {
   #state = {
     selectedPlace: null,
     selectedPoint: null,
-    selectedFootprintIndex: null,
-    selectedBuildingFeature: null,
     returnFocusElement: null,
     requestedPlace: null,
     pendingReveal: null,
     revealOnlyWhenNeeded: false,
     holdCameraAfterDeviceChange: false,
     requestedMarkerKey: null,
-    resolvedBuildingAddress: '',
-    renderedInsideKey: '',
-    cardRefreshListenerInstalled: false
   };
 
   constructor(context) {
@@ -55,9 +48,6 @@ export class PlaceSelection {
   get #directory() {
     return this.#context.directory();
   }
-  get #objectSelection() {
-    return this.#context.objectSelection();
-  }
   get selectedPlace() {
     return this.#state.selectedPlace;
   }
@@ -66,93 +56,16 @@ export class PlaceSelection {
   }
   // Only an explicit choice is current; the leading search match is not selected and stays green.
   get currentResultId() {
-    return this.#state.selectedPlace?.properties.id ?? this.#state.selectedPoint?.id ?? null;
-  }
-  get selectedFootprintIndex() {
-    return this.#state.selectedFootprintIndex;
+    return this.#state.selectedPlace?.properties.entityId ?? this.#state.selectedPoint?.entityId ?? null;
   }
   get hasOpenCard() {
     return Boolean(this.#state.selectedPlace || this.#state.selectedPoint);
   }
 
-  #buildingAt(coordinates) {
-    if (!this.#context.isMapReady() || !coordinates) return null;
-    return this.#map.queryRenderedFeatures(this.#map.project(coordinates), {layers: ['buildings']})[0] ?? null;
-  }
-
-  // A building can span several tiles; one id-filtered query collects every rendered fragment.
-  #buildingFootprintsFor(feature) {
-    if (!this.#context.isMapReady()) return [];
-    const footprintIndex =
-      feature?.layer?.id === 'buildings' ? feature.id : feature?.properties?.footprintIndex;
-    if (footprintIndex === undefined || footprintIndex === null) return [];
-    const rendered = this.#map.queryRenderedFeatures({
-      layers: ['buildings'],
-      filter: ['==', ['id'], footprintIndex]
-    });
-    if (rendered.length) return rendered;
-    return feature?.layer?.id === 'buildings' ? [feature] : [];
-  }
-
-  #buildingAddressFor(feature) {
-    const address = this.#directory.buildingAddresses.get(feature?.id);
-    return address ? this.#context.buildingAddress(address) : '';
-  }
-
-  // The first resolved address is kept for the selection, so a camera move cannot withdraw a recorded fact.
-  #resolveBuildingAddress(feature) {
-    if (!feature) return '';
-    const footprintIndex = feature.properties?.footprintIndex;
-    if (Number.isInteger(footprintIndex)) {
-      const directAddress = this.#buildingAddressFor({id: footprintIndex});
-      if (directAddress) return directAddress;
-    }
-    if (this.#state.resolvedBuildingAddress) return this.#state.resolvedBuildingAddress;
-    return this.#buildingAddressFor(this.#buildingAt(feature.geometry.coordinates));
-  }
-
-  // Late map data patches one row or one section; the card is never rebuilt under an open link.
-  #refreshCard = () => {
-    this.#refreshBuildingAddress();
-    this.#refreshInsideThisBuilding();
-  };
-
-  #installCardRefresh() {
-    if (this.#state.cardRefreshListenerInstalled || !this.#map) return;
-    this.#map.on('idle', this.#refreshCard);
-    this.#state.cardRefreshListenerInstalled = true;
-  }
-
-  #refreshBuildingAddress = () => {
-    const feature = this.#state.selectedPlace;
-    if (!feature) return;
-    const buildingAddress = this.#resolveBuildingAddress(feature);
-    if (buildingAddress === this.#state.resolvedBuildingAddress) return;
-    this.#state.resolvedBuildingAddress = buildingAddress;
-    setPlaceCardBuildingAddress(buildingAddress);
-  };
-
-  #insideKey(places) {
-    return places.map(place => place.properties?.id ?? place.properties?.name ?? '').join('|');
-  }
-
-  #refreshInsideThisBuilding = () => {
-    const selectedBuilding = this.#state.selectedBuildingFeature;
-    if (this.#state.selectedPoint?.kind !== 'Building' || !selectedBuilding) return;
-    const places = this.#context.placesInsideFootprint(
-      this.#buildingFootprintsFor(selectedBuilding),
-      this.#directory.allPlaces
-    );
-    const key = this.#insideKey(places);
-    if (key === this.#state.renderedInsideKey) return;
-    this.#state.renderedInsideKey = key;
-    setPlaceCardInsidePlaces(places);
-  };
-
-  #renderPlaceCard(feature) {
+  #renderPlaceCard(feature, entity) {
     const nearbyPlaces = selectNearestPlaces(
       this.#directory.allPlaces.filter(
-        place => String(place.properties.id) !== String(feature.properties.id)
+        place => place.properties.entityId !== feature.properties.entityId
       ),
       feature.geometry.coordinates,
       maximumNearbyPlaces
@@ -160,7 +73,8 @@ export class PlaceSelection {
     renderCardContent(
       buildPlaceCard(feature, {
         sourceDate: this.#directory.sourceDate,
-        buildingAddress: this.#state.resolvedBuildingAddress,
+        facts: entity.facts,
+        links: entity.links,
         nearbyPlaces
       })
     );
@@ -208,7 +122,7 @@ export class PlaceSelection {
     const {features, maxzoom} = requestedPlaceMarker(
       this.#state.selectedPlace ?? this.#state.requestedPlace,
       this.#directory.filteredPlaces,
-      this.#directory.markerKeysByPlaceId,
+      this.#directory.markerKeysByEntityId,
       this.#directory.visibilityConfig
     );
     const key = `${features[0]?.properties.activeIds}@${maxzoom}`;
@@ -239,16 +153,12 @@ export class PlaceSelection {
   close(shouldRestoreFocus = true, {preserveFlipCardOrigin = false} = {}) {
     const hadPoint = !!this.#state.selectedPoint;
     this.#state.selectedPoint = null;
-    this.#state.selectedFootprintIndex = null;
-    this.#state.selectedBuildingFeature = null;
     this.#state.selectedPlace = null;
     this.#state.pendingReveal = null;
     this.#state.revealOnlyWhenNeeded = false;
-    this.#state.resolvedBuildingAddress = '';
-    this.#state.renderedInsideKey = '';
     elementById('place-card').hidden = true;
     this.#interface?.resetCardState({preserveFlipCardOrigin});
-    this.#objectSelection?.clear();
+    this.#context.entityHighlight?.()?.clear();
     this.updatePlaceLayers();
     this.markCurrentResult();
     if (shouldRestoreFocus && this.#state.returnFocusElement)
@@ -277,25 +187,23 @@ export class PlaceSelection {
   // framing until the keyboard is closed, preserving the originating control for focus restoration.
   showPlace(placeId, trigger) {
     this.clearDeviceChangeCameraHold();
-    const feature = this.#directory.placesById.get(String(placeId));
+    const feature = this.#directory.placesByEntityId.get(String(placeId));
     if (!feature) return;
+    const entity = this.#context.canonicalEntity?.(feature.properties.entityId);
     const card = elementById('place-card');
     const wasCardHidden = card.hidden;
-    this.#state.resolvedBuildingAddress = '';
-    this.#state.renderedInsideKey = '';
-    this.#state.selectedBuildingFeature = null;
     this.#state.selectedPlace = feature;
-    this.#state.selectedFootprintIndex = null;
     this.#state.selectedPoint = {
-      id: feature.properties.id,
-      name: feature.properties.name,
-      coordinates: [...feature.geometry.coordinates]
+      id: feature.properties.entityId,
+      entityId: feature.properties.entityId,
+      name: entity?.facts.name ?? feature.properties.entityId,
+      coordinates: [...feature.geometry.coordinates],
+      kind: entity?.kind ?? 'place',
+      facts: entity?.facts ?? feature.properties,
+      links: entity?.links ?? {}
     };
     this.#state.returnFocusElement = trigger ?? null;
-    const properties = feature.properties;
-    this.#installCardRefresh();
-    this.#state.resolvedBuildingAddress = this.#resolveBuildingAddress(feature);
-    this.#renderPlaceCard(feature);
+    this.#renderPlaceCard(feature, entity ?? {facts: feature.properties, links: {}});
     this.#state.requestedPlace = null;
     this.updatePlaceLayers();
     elementById('search').blur();
@@ -307,7 +215,7 @@ export class PlaceSelection {
     resetCardScroll();
     this.#context.onSelectionChanged();
     this.markCurrentResult();
-    this.#objectSelection.selectPlace(this.#directory.markerKeysByPlaceId.get(properties.id));
+    this.#context.entityHighlight?.()?.show(feature.properties.entityId);
     this.#interface.focusCardControl();
     this.#state.pendingReveal = {zoom: 15};
     this.flushPendingReveal();
@@ -317,85 +225,34 @@ export class PlaceSelection {
   // leaves the focus zone, exactly as choosing a place does.
   showSearchResult(result, trigger) {
     if (result.kind === 'place') {
-      this.showPlace(result.feature.properties.id, trigger);
+      this.showPlace(result.feature.properties.entityId, trigger);
       return;
     }
-    if (result.kind === 'street') {
-      this.showStreet(result, trigger);
-      return;
-    }
-    // Describe the reviewed label like a map-tapped building number, then use the same card path.
-    const feature = {...result.feature, layer: {id: 'building-numbers'}};
+    const properties = result.feature?.properties ?? {};
     const point = {
-      ...this.#context.describePoint(feature, result.coordinates),
-      id: result.id
+      id: result.entityId ?? properties.entityId ?? result.id,
+      entityId: result.entityId ?? properties.entityId,
+      name: result.label ?? properties.name ?? result.name ?? result.id,
+      kind: result.kind,
+      coordinates: [...result.coordinates],
+      facts: result.facts ?? properties
     };
     elementById('search').blur();
-    this.showPoint(point, feature, {trigger, reveal: true});
+    this.showPoint(point, {trigger, reveal: true});
   }
 
-  // A street row opens the same Road card as tapping one of its segments, with the segment's recorded attributes.
-  showStreet(result, trigger) {
-    const feature = {
-      ...result.feature,
-      layer: {id: result.layerId ?? 'minor-roads'}
-    };
-    const point = {
-      ...this.#context.describePoint(feature, result.coordinates),
-      id: result.id
-    };
-    elementById('search').blur();
-    this.showPoint(point, feature, {trigger, reveal: true, streetName: result.streetName});
-  }
 
-  // Keep every recorded entrance clear of the header and card, without zooming closer than the selected view.
-  frameBuildingEntrances(entrances, coordinates) {
-    const positions = [coordinates, ...entrances.map(entrance => entrance.coordinates)];
-    const area = this.#interface.mapArea();
-    const horizontalMarginPixels = Math.min(64, (area.right - area.left) / 4);
-    const verticalMarginPixels = 32;
-    const canvas = this.#map.getCanvas();
-    const bounds = new maplibregl.LngLatBounds();
-    for (const position of positions) bounds.extend(position);
-    const padding = {
-      left: area.left + horizontalMarginPixels,
-      right: canvas.clientWidth - area.right + horizontalMarginPixels,
-      top: area.top + verticalMarginPixels,
-      bottom: canvas.clientHeight - area.framingBottom + verticalMarginPixels
-    };
-    this.#map.fitBounds(bounds, {
-      padding,
-      maxZoom: this.#map.getZoom(),
-      duration: this.#context.prefersReducedMotion ? 0 : selectionCameraDurationMilliseconds,
-      retainPadding: false
-    });
-  }
-
-  // Selection uses the existing details card and original footprint; entrance bounds keep the arrows visible.
   // Search results pass reveal: true so they follow the focus-zone rule instead of recentring on every choice.
-  showPoint(point, feature = null, {trigger = null, reveal = false, streetName = null} = {}) {
+  showPoint(point, {trigger = null, reveal = false} = {}) {
     this.clearDeviceChangeCameraHold();
     const card = elementById('place-card');
     const wasCardHidden = card.hidden;
     this.close(false, {preserveFlipCardOrigin: !wasCardHidden});
-    this.#state.resolvedBuildingAddress = '';
     this.#state.selectedPoint = point;
     this.#state.returnFocusElement = trigger;
-    const footprintIndex =
-      feature?.layer?.id === 'buildings' ? feature.id : feature?.properties?.footprintIndex;
-    this.#state.selectedFootprintIndex = Number.isInteger(footprintIndex) ? footprintIndex : null;
-    this.#state.selectedBuildingFeature = point.kind === 'Building' ? feature : null;
-    const buildingFootprints = this.#buildingFootprintsFor(feature);
-    const placesInside = this.#context.placesInsideFootprint(buildingFootprints, this.#directory.allPlaces);
-    this.#state.renderedInsideKey = this.#insideKey(placesInside);
-    renderCardContent(
-      buildObjectCard(point, {
-        sourceDate: this.#directory.sourceDate,
-        placesInside
-      })
-    );
+    renderCardContent(buildObjectCard(point, {sourceDate: this.#directory.sourceDate}));
+    if (point.entityId) this.#context.entityHighlight?.()?.show(point.entityId);
     card.hidden = false;
-    this.#installCardRefresh();
     this.#state.requestedPlace = null;
     this.updatePlaceLayers();
     // A map tap leaves search; choosing a row keeps the results beside the card.
@@ -407,21 +264,13 @@ export class PlaceSelection {
     resetCardScroll();
     this.#context.onSelectionChanged();
     this.markCurrentResult();
-    if (streetName) this.#objectSelection.selectStreet(streetName);
-    else this.#objectSelection.select(feature, point.coordinates);
-    const entrances =
-      point.kind === 'Building' ? this.#directory.buildingAddresses.get(footprintIndex)?.entrances : [];
     this.#state.revealOnlyWhenNeeded = reveal;
     const needsReveal =
       reveal &&
       (this.#map.getZoom() < 15 ||
         !isInFocusZone(this.#map.project(point.coordinates), this.#interface.mapArea()));
     if (needsReveal) this.#state.pendingReveal = {zoom: 15};
-    if (entrances?.length) {
-      this.#state.selectedPoint = {...point, entrances};
-      // The fit ends with a moveend, which flushes the reveal after the entrance bounds are known.
-      this.frameBuildingEntrances(entrances, point.coordinates);
-    } else if (needsReveal) this.flushPendingReveal();
+    if (needsReveal) this.flushPendingReveal();
     else if (!reveal) this.focusCoordinates(point.coordinates, this.#map.getZoom());
     this.#interface.focusCardControl();
   }
@@ -431,8 +280,7 @@ export class PlaceSelection {
     this.#state.holdCameraAfterDeviceChange = false;
   }
 
-  // Reframe only after keyboard and camera changes settle; entrance bounds already include the card.
-  // A device-class change only reshapes the panels: the map camera stays exactly where it was.
+  // Reframe only after keyboard and camera changes settle. A device-class change only reshapes panels.
   viewportChanged({isDeviceClassChange = false} = {}) {
     if (isDeviceClassChange) {
       // Resize callbacks can keep arriving after the fold; only a new selection resumes reframing.
@@ -443,15 +291,6 @@ export class PlaceSelection {
     if (this.#state.holdCameraAfterDeviceChange) return;
     const hasSelection = Boolean(this.#state.selectedPoint || this.#state.pendingReveal);
     if (!this.#context.isMapReady() || !hasSelection || this.#interface.keyboardOpen()) return;
-    // Building bounds already account for the card; an intermediate zoom would undo their fit.
-    if (this.#state.selectedPoint?.entrances?.length) {
-      if (!this.#map.isMoving())
-        this.frameBuildingEntrances(
-          this.#state.selectedPoint.entrances,
-          this.#state.selectedPoint.coordinates
-        );
-      return;
-    }
     if (this.#state.revealOnlyWhenNeeded && !this.#state.pendingReveal) return;
     if (this.#map.isMoving()) {
       this.#state.pendingReveal ??= {zoom: this.#map.getZoom()};
@@ -472,7 +311,7 @@ export class PlaceSelection {
     const isSelectedPlaceExcluded =
       this.#state.selectedPlace &&
       !this.#directory.filteredPlaces.some(
-        feature => feature.properties.id === this.#state.selectedPlace.properties.id
+        feature => feature.properties.entityId === this.#state.selectedPlace.properties.entityId
       );
     if (isSelectedPlaceExcluded) this.close(false);
     this.clearRequestedPlace();

@@ -6,7 +6,7 @@ export function placeFeature(id, coordinates, properties = {}) {
     type: 'Feature',
     geometry: {type: 'Point', coordinates},
     properties: {
-      id,
+      entityId: id,
       name: `Place ${id}`,
       category: 'food',
       kind: 'cafe',
@@ -15,43 +15,20 @@ export function placeFeature(id, coordinates, properties = {}) {
   };
 }
 
-export function featureCollectionOf(features) {
-  return {type: 'FeatureCollection', features};
-}
-
-export function buildingGeometry(centre = [19.26, 42.44], radiusDegrees = 0.0002) {
-  const [longitude, latitude] = centre;
+export function canonicalEntity(entityId, kind, facts, links = []) {
   return {
-    type: 'Polygon',
-    coordinates: [[
-      [longitude - radiusDegrees, latitude - radiusDegrees],
-      [longitude + radiusDegrees, latitude - radiusDegrees],
-      [longitude + radiusDegrees, latitude + radiusDegrees],
-      [longitude - radiusDegrees, latitude + radiusDegrees],
-      [longitude - radiusDegrees, latitude - radiusDegrees]
-    ]]
+    entityId,
+    kind,
+    facts,
+    links
   };
 }
 
-export function labelFeature(footprintIndex, properties = {}) {
+export function canonicalEntityHit(entityId, coordinates = [19.26, 42.44]) {
   return {
-    type: 'Feature',
-    geometry: {type: 'Point', coordinates: [19.26, 42.44]},
-    properties: {
-      footprintIndex,
-      'addr:street': 'Ulica Slobode',
-      ...properties
-    }
-  };
-}
-
-export function buildingHit(footprintIndex, geometry = buildingGeometry()) {
-  return {
-    id: footprintIndex,
-    sourceLayer: 'buildings',
-    layer: {id: 'buildings'},
-    properties: {kind: 'building'},
-    geometry
+    layer: {id: 'canonical-entities'},
+    properties: {entityId},
+    geometry: {type: 'Point', coordinates}
   };
 }
 
@@ -62,21 +39,6 @@ export function placeHit(activeIds) {
   };
 }
 
-export function buildingNumberHit(properties, coordinates = [19.26, 42.44]) {
-  return {
-    layer: {id: 'building-numbers'},
-    properties: {kind: 'building', ...properties},
-    geometry: {type: 'Point', coordinates}
-  };
-}
-
-export function entranceHit(properties, coordinates = [19.26, 42.44]) {
-  return {
-    layer: {id: 'entrance-points'},
-    properties: {footprintIndex: 0, coordinates, ...properties},
-    geometry: {type: 'Point', coordinates}
-  };
-}
 
 export function routeEndpointHit(name, role = 'from', coordinates = [19.26, 42.44]) {
   return {
@@ -86,6 +48,3 @@ export function routeEndpointHit(name, role = 'from', coordinates = [19.26, 42.4
   };
 }
 
-export function entrance(number, coordinates, extra = {}) {
-  return {id: `node/${number}`, number: String(number), coordinates, bearing: 0, ...extra};
-}

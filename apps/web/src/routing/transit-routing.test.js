@@ -1,22 +1,56 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {planTransit} from './transit-routing.js';
+import {indexStopsByEntityId} from '../shared/transit-data.js';
 
 const retrievedAt = '2026-10-18T19:00:00Z';
 
-test('a direct bus suggestion uses the recorded pattern and excludes its boarding penalty from duration', () => {
+function transitData(routeSpecs, stopCoordinates) {
+  const stops = {
+    type: 'FeatureCollection',
+    features: Object.entries(stopCoordinates).map(([entityId, coordinates]) => ({
+      type: 'Feature',
+      geometry: {type: 'Point', coordinates},
+      properties: {entityId, name: entityId}
+    }))
+  };
+  const routes = {
+    version: 2,
+    retrievedAt,
+    lines: routeSpecs.map((route, index) => ({
+      entityId: `line/${index}`,
+      network: 'bus',
+      number: route.number,
+      name: route.name ?? route.number
+    })),
+    directions: routeSpecs.map((route, index) => ({
+      entityId: `direction/${index}`,
+      lineEntityId: `line/${index}`,
+      headsign: route.headsign ?? route.name ?? route.number
+    })),
+    variants: routeSpecs.map((route, index) => ({
+      entityId: `variant/${index}`,
+      directionEntityId: `direction/${index}`,
+      stops: route.stops
+    })),
+    timingProfiles: routeSpecs.map((route, index) => ({
+      entityId: `profile/${index}`,
+      variantEntityId: `variant/${index}`,
+      offsets: route.offsets
+    }))
+  };
+  return {routes, stopsByEntityId: indexStopsByEntityId(stops)};
+}
+
+test('a direct bus suggestion uses canonical timing and excludes its boarding penalty from duration', () => {
   const start = [19.254951, 42.446057];
   const end = [19.26345, 42.443523];
-  const network = {
-    retrievedAt,
-    stops: {
-      start: {name: 'Start stop', coordinates: start},
-      end: {name: 'End stop', coordinates: end}
-    },
-    patterns: [{route: '6', name: 'Test bus', headsign: 'End stop', stops: ['start', 'end'], offsets: [0, 600]}]
-  };
+  const data = transitData(
+    [{number: '6', name: 'Test bus', headsign: 'End stop', stops: ['start', 'end'], offsets: [0, 600]}],
+    {start, end}
+  );
 
-  const result = planTransit(network, start, end);
+  const result = planTransit(data.routes, data.stopsByEntityId, start, end);
   const legKinds = result.legs.map(leg => leg.kind);
 
   assert.equal(result.mode, 'transit');
@@ -34,22 +68,15 @@ test('one transfer adds an approximate walk but keeps bus waiting penalties out 
   const transferStop = [19.2771, 42.44];
   const finalStop = [19.294, 42.44];
   const end = [19.2941, 42.44];
-  const network = {
-    retrievedAt,
-    stops: {
-      start: {name: 'Start', coordinates: start},
-      first: {name: 'First', coordinates: firstStop},
-      transfer: {name: 'Transfer', coordinates: transferStop},
-      final: {name: 'Final', coordinates: finalStop},
-      end: {name: 'End', coordinates: end}
-    },
-    patterns: [
-      {route: 'A', stops: ['start', 'first'], offsets: [0, 200]},
-      {route: 'B', stops: ['transfer', 'final'], offsets: [0, 300]}
-    ]
-  };
+  const data = transitData(
+    [
+      {number: 'A', stops: ['start', 'first'], offsets: [0, 200]},
+      {number: 'B', stops: ['transfer', 'final'], offsets: [0, 300]}
+    ],
+    {start, first: firstStop, transfer: transferStop, final: finalStop, end}
+  );
 
-  const result = planTransit(network, start, end);
+  const result = planTransit(data.routes, data.stopsByEntityId, start, end);
   const legKinds = result.legs.map(leg => leg.kind);
   const busLegs = result.legs.filter(leg => leg.kind === 'bus');
   const busRoutes = busLegs.map(leg => leg.route);
@@ -71,33 +98,30 @@ test('transit suggestions reject destinations needing more than two boardings', 
     [19.311, 42.44]
   ];
   const stopIds = ['first', 'second', 'third', 'fourth', 'fifth', 'sixth'];
-  const stopEntries = stopIds.map((id, index) => [id, {name: id, coordinates: coordinates[index]}]);
-  const stops = Object.fromEntries(stopEntries);
-  const network = {
-    retrievedAt,
-    stops,
-    patterns: [
-      {route: 'A', stops: ['first', 'second'], offsets: [0, 120]},
-      {route: 'B', stops: ['third', 'fourth'], offsets: [0, 120]},
-      {route: 'C', stops: ['fifth', 'sixth'], offsets: [0, 120]}
-    ]
-  };
+  const stopCoordinates = Object.fromEntries(stopIds.map((id, index) => [id, coordinates[index]]));
+  const data = transitData(
+    [
+      {number: 'A', stops: ['first', 'second'], offsets: [0, 120]},
+      {number: 'B', stops: ['third', 'fourth'], offsets: [0, 120]},
+      {number: 'C', stops: ['fifth', 'sixth'], offsets: [0, 120]}
+    ],
+    stopCoordinates
+  );
 
-  assert.throws(() => planTransit(network, coordinates[0], coordinates[5]), {
+  assert.throws(() => planTransit(data.routes, data.stopsByEntityId, coordinates[0], coordinates[5]), {
     message: 'No bus suggestion found within a 1 km walk of these points. Try stops nearer the bus network.'
   });
 });
 
 test('transit suggestions reject endpoints outside the access walk', () => {
   const start = [19.26, 42.44];
-  const network = {
-    retrievedAt,
-    stops: {
-      distant: {name: 'Distant stop', coordinates: [19.3, 42.44]},
-      other: {name: 'Other stop', coordinates: [19.31, 42.44]}
-    },
-    patterns: [{route: 'A', stops: ['distant', 'other'], offsets: [0, 120]}]
-  };
+  const data = transitData(
+    [{number: 'A', stops: ['distant', 'other'], offsets: [0, 120]}],
+    {distant: [19.3, 42.44], other: [19.31, 42.44]}
+  );
 
-  assert.throws(() => planTransit(network, start, [19.31, 42.44]), /No bus suggestion found/);
+  assert.throws(
+    () => planTransit(data.routes, data.stopsByEntityId, start, [19.31, 42.44]),
+    /No bus suggestion found/
+  );
 });

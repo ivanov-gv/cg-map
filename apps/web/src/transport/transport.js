@@ -167,7 +167,8 @@ export class TransportFeed {
     map,
     {
       url = RELAY_URL,
-      networkURL = 'data/transit-network.json',
+      routesURL = 'data/transit-routes.json',
+      stopsURL = 'data/transport-stops.geojson',
       directions = new DirectionTracker(),
       fetchImpl = (...argumentsList) => fetch(...argumentsList),
       onStatus = () => {},
@@ -176,25 +177,27 @@ export class TransportFeed {
       cancel = (timer) => clearTimeout(timer)
     } = {}
   ) {
-    Object.assign(this, {map, url, networkURL, directions, fetchImpl, onStatus, now, schedule, cancel});
+    Object.assign(this, {map, url, routesURL, stopsURL, directions, fetchImpl, onStatus, now, schedule, cancel});
     this.isEnabled = false;
     this.generation = 0;
     this.snapshot = null;
-    this.network = null;
+    this.routesReady = null;
   }
   // Route shapes for estimating the direction of buses that have not moved yet. Without them,
   // direction comes from movement only; the failure is reported, the feed keeps working.
-  loadNetwork() {
-    this.network ??= this.fetchImpl(this.networkURL)
-      .then(async (response) => {
-        if (!response.ok) throw new Error('HTTP ' + response.status);
-        this.directions.setNetwork(await response.json());
+  loadRoutes() {
+    this.routesReady ??= Promise.all([this.fetchImpl(this.routesURL), this.fetchImpl(this.stopsURL)])
+      .then(async ([routesResponse, stopsResponse]) => {
+        if (!routesResponse.ok || !stopsResponse.ok) throw new Error('Could not load transit routes');
+        const routes = await routesResponse.json();
+        const stops = await stopsResponse.json();
+        this.directions.setRoutes(routes, stops);
       })
       .catch((error) => {
         console.error('Bus route shapes unavailable; directions use movement only', error);
-        this.network = null;
+        this.routesReady = null;
       });
-    return this.network;
+    return this.routesReady;
   }
   clearTimer() {
     if (this.timer !== undefined) this.cancel(this.timer);
@@ -236,7 +239,7 @@ export class TransportFeed {
     try {
       const [response] = await Promise.all([
         this.fetchImpl(this.url, {signal: this.controller.signal, credentials: 'omit', cache: 'no-store'}),
-        this.loadNetwork()
+        this.loadRoutes()
       ]);
       if (!response.ok) throw new Error('Bus feed unavailable');
       const data = validTransportFeed(await response.json(), this.now());

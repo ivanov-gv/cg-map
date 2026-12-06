@@ -23,28 +23,35 @@ function walkingLeg(from, to, name) {
 }
 
 // Seed only the nearest reachable stops to keep the two boarding rounds bounded.
-function accessLabels(stops, from) {
-  const accessibleStops = stops
-    .map(([stopId, stop]) => ({id: stopId, leg: walkingLeg(from, stop.coordinates, `Walk to ${stop.name}`)}))
+function accessLabels(stopsByEntityId, from) {
+  const accessibleStops = [...stopsByEntityId].map(([entityId, feature]) => ({
+    entityId,
+    leg: walkingLeg(
+      from,
+      feature.geometry.coordinates,
+      `Walk to ${feature.properties.name ?? entityId}`
+    )
+  }))
     .filter(({leg}) => leg.distance <= maximumAccessWalkMetres)
     .sort((first, second) => first.leg.distance - second.leg.distance)
     .slice(0, maximumAccessStops);
-  return new Map(accessibleStops.map(({id: stopId, leg}) => [stopId, {cost: leg.duration, legs: [leg]}]));
+  return new Map(accessibleStops.map(({entityId, leg}) => [entityId, {cost: leg.duration, legs: [leg]}]));
 }
 
-// The bus polyline joins recorded stops; it is not a road-snapped route shape.
-function busLeg(network, pattern, boardingIndex, exitIndex, duration) {
-  const stopIds = pattern.stops.slice(boardingIndex, exitIndex + 1);
-  const coordinates = stopIds.map(stopId => network.stops[stopId].coordinates);
+// The bus polyline joins canonical stop features; it is not a road-snapped route shape.
+function busLeg(stopsByEntityId, variant, direction, line, boardingIndex, exitIndex, duration) {
+  const stopIds = variant.stops.slice(boardingIndex, exitIndex + 1);
+  const coordinates = stopIds.map(stopId => stopsByEntityId.get(stopId).geometry.coordinates);
+  const route = line.number ?? line.name ?? line.entityId;
   const distanceMetres = coordinates.slice(1).reduce((total, point, index) => {
     return total + distanceKilometres(coordinates[index], point) * 1000;
   }, 0);
   return {
     kind: 'bus',
-    route: pattern.route,
-    name: `Bus ${pattern.route} toward ${pattern.headsign || pattern.name}`,
-    from: network.stops[pattern.stops[boardingIndex]].name,
-    to: network.stops[pattern.stops[exitIndex]].name,
+    route,
+    name: `Bus ${route} toward ${direction.headsign || line.name || route}`,
+    from: stopsByEntityId.get(variant.stops[boardingIndex]).properties.name ?? variant.stops[boardingIndex],
+    to: stopsByEntityId.get(variant.stops[exitIndex]).properties.name ?? variant.stops[exitIndex],
     coordinates,
     duration,
     distance: distanceMetres,
@@ -52,36 +59,41 @@ function busLeg(network, pattern, boardingIndex, exitIndex, duration) {
   };
 }
 
-// One boarding round retains the cheapest arrival at each stop, including the boarding penalty.
-function ridePatterns(network, labels) {
+// One boarding round joins canonical records and retains the cheapest arrival at each stop.
+function rideVariants(routes, stopsByEntityId, labels) {
   const arrivals = new Map();
-  for (const pattern of network.patterns) {
-    addPatternArrivals(network, pattern, labels, arrivals);
+  for (const variant of routes.variants) {
+    const direction = routes.directions.find(record => record.entityId === variant.directionEntityId);
+    const line = routes.lines.find(record => record.entityId === direction?.lineEntityId);
+    const timingProfile = routes.timingProfiles.find(record => record.variantEntityId === variant.entityId);
+    const hasCompleteTiming = timingProfile?.offsets?.length === variant.stops.length;
+    if (!direction || !line || !hasCompleteTiming) continue;
+    addVariantArrivals(stopsByEntityId, variant, direction, line, timingProfile, labels, arrivals);
   }
   return arrivals;
 }
 
-// The immutable input labels keep one pattern scan from becoming an extra boarding round.
-function addPatternArrivals(network, pattern, labels, arrivals) {
-  for (let boardingIndex = 0; boardingIndex < pattern.stops.length - 1; boardingIndex++) {
-    const beforeBoarding = labels.get(pattern.stops[boardingIndex]);
+// The immutable input labels keep one variant scan from becoming an extra boarding round.
+function addVariantArrivals(stopsByEntityId, variant, direction, line, timingProfile, labels, arrivals) {
+  for (let boardingIndex = 0; boardingIndex < variant.stops.length - 1; boardingIndex++) {
+    const beforeBoarding = labels.get(variant.stops[boardingIndex]);
     if (!beforeBoarding) continue;
-    for (let exitIndex = boardingIndex + 1; exitIndex < pattern.stops.length; exitIndex++) {
-      const duration = pattern.offsets[exitIndex] - pattern.offsets[boardingIndex];
+    for (let exitIndex = boardingIndex + 1; exitIndex < variant.stops.length; exitIndex++) {
+      const duration = timingProfile.offsets[exitIndex] - timingProfile.offsets[boardingIndex];
       if (duration <= 0) continue;
-      const stopId = pattern.stops[exitIndex];
+      const stopId = variant.stops[exitIndex];
       const cost = beforeBoarding.cost + boardingPenaltySeconds + duration;
       if (arrivals.has(stopId) && arrivals.get(stopId).cost <= cost) continue;
-      const leg = busLeg(network, pattern, boardingIndex, exitIndex, duration);
+      const leg = busLeg(stopsByEntityId, variant, direction, line, boardingIndex, exitIndex, duration);
       arrivals.set(stopId, {cost, legs: [...beforeBoarding.legs, leg]});
     }
   }
 }
 
 // Keep the best previous result when the next round offers no cheaper exit walk.
-function bestDestination(network, arrivals, to, best) {
+function bestDestination(stopsByEntityId, arrivals, to, best) {
   for (const [stopId, label] of arrivals) {
-    const exit = walkingLeg(network.stops[stopId].coordinates, to, 'Walk to destination');
+    const exit = walkingLeg(stopsByEntityId.get(stopId).geometry.coordinates, to, 'Walk to destination');
     if (exit.distance > maximumAccessWalkMetres) continue;
     const cost = label.cost + exit.duration;
     if (!best || cost < best.cost) best = {cost, legs: [...label.legs, exit]};
@@ -90,15 +102,15 @@ function bestDestination(network, arrivals, to, best) {
 }
 
 // Transfers start from bus arrivals only, so walking links cannot chain into an unbounded walk.
-function transferLabels(network, stops, arrivals) {
+function transferLabels(stopsByEntityId, arrivals) {
   const labels = new Map(arrivals);
   for (const [stopId, label] of arrivals) {
-    for (const [otherStopId, stop] of stops) {
+    for (const [otherStopId, stop] of stopsByEntityId) {
       if (otherStopId === stopId) continue;
       const leg = walkingLeg(
-        network.stops[stopId].coordinates,
-        stop.coordinates,
-        `Transfer on foot to ${stop.name}`
+        stopsByEntityId.get(stopId).geometry.coordinates,
+        stop.geometry.coordinates,
+        `Transfer on foot to ${stop.properties.name ?? otherStopId}`
       );
       if (leg.distance > maximumTransferWalkMetres) continue;
       const cost = label.cost + leg.duration;
@@ -112,14 +124,13 @@ function transferLabels(network, stops, arrivals) {
 
 // Two boarding rounds: direct buses or one transfer. Search penalties choose the result but are
 // excluded from its displayed duration: timetables/live positions do not predict waiting time.
-export function planTransit(network, from, to) {
-  const stops = Object.entries(network.stops);
-  let labels = accessLabels(stops, from);
+export function planTransit(routes, stopsByEntityId, from, to) {
+  let labels = accessLabels(stopsByEntityId, from);
   let best = null;
   for (let round = 0; round < maximumBoardings; round++) {
-    const arrivals = ridePatterns(network, labels);
-    best = bestDestination(network, arrivals, to, best);
-    labels = round === 0 ? transferLabels(network, stops, arrivals) : new Map(arrivals);
+    const arrivals = rideVariants(routes, stopsByEntityId, labels);
+    best = bestDestination(stopsByEntityId, arrivals, to, best);
+    labels = round === 0 ? transferLabels(stopsByEntityId, arrivals) : new Map(arrivals);
   }
   if (!best) {
     throw new Error(
@@ -131,6 +142,6 @@ export function planTransit(network, from, to) {
     legs: best.legs,
     duration: best.legs.reduce((total, leg) => total + leg.duration, 0),
     distance: best.legs.reduce((total, leg) => total + leg.distance, 0),
-    retrievedAt: network.retrievedAt
+    retrievedAt: routes.retrievedAt
   };
 }

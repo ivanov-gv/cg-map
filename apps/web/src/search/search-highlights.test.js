@@ -39,9 +39,8 @@ function highlightEnvironment() {
 const visibleResults = [
   {id: 'cafe', kind: 'place', markerKey: 'shared:cafe', coordinates: [19.26, 42.44]},
   {id: 'other-cafe', kind: 'place', markerKey: 'shared:cafe', coordinates: [19.26, 42.44]},
-  {id: 'building', kind: 'building', footprintIndex: 42},
-  {id: 'street-a', kind: 'street', streetName: 'Jerevanska'},
-  {id: 'street-b', kind: 'street', streetName: 'Jerevanska'}
+  {id: 'street-a', entityId: 'street/1', kind: 'street'},
+  {id: 'street-b', entityId: 'street/1', kind: 'street'}
 ];
 
 test('result markers cover every match, including low-visibility places beyond the row limit', () => {
@@ -50,12 +49,13 @@ test('result markers cover every match, including low-visibility places beyond t
     geometry: {type: 'Point', coordinates: [19.26 + index / 100000, 42.44]},
     properties: {
       id: `place-${index}`,
+      entityId: `place-${index}`,
       name: `Place ${index}`,
       category: 'food',
       visibilityLevel: index % 2 ? 1 : 5
     }
   }));
-  const markerKeysById = new Map(places.map((place, index) => [place.properties.id, `marker-${index}`]));
+  const markerKeysById = markerKeys(places);
   const markers = searchResultMarkerData(places, markerKeysById).features;
 
   assert.equal(markers.length, 41);
@@ -63,19 +63,19 @@ test('result markers cover every match, including low-visibility places beyond t
     markers.map(marker => marker.properties.markerKey).sort(),
     [...markerKeysById.values()].sort()
   );
-  assert.equal(markers.filter(marker => marker.properties.activeIds === '["place-1"]').length, 1);
+  assert.equal(markers.filter(marker => marker.properties.activeIds.includes('place-1')).length, 1);
 });
 
-test('one highlight update writes place rings, building footprints and unique street names', () => {
-  const {highlights, sources, filters, writes} = highlightEnvironment();
+test('one highlight update writes place rings and unique street names without a building overlay', () => {
+  const {highlights, sources, filters, layout, writes} = highlightEnvironment();
   highlights.update(visibleResults);
   assert.deepEqual(writes, ['search-place-highlights']);
   assert.deepEqual(
     sources.get('search-place-highlights').data.features.map(feature => feature.properties.markerKey),
     ['shared:cafe']
   );
-  assert.deepEqual(filters.get('search-building-outline'), ['in', ['id'], ['literal', [42]]]);
-  assert.deepEqual(filters.get('search-street-outline'), ['in', ['get', 'name'], ['literal', ['Jerevanska']]]);
+  assert.deepEqual(filters.get('search-street-outline'), ['in', ['get', 'streetEntityId'], ['literal', ['street/1']]]);
+  assert.equal(layout.has('search-building-outline'), false);
 });
 
 test('an unchanged visible set touches no source during camera moves', () => {
@@ -87,22 +87,21 @@ test('an unchanged visible set touches no source during camera moves', () => {
   assert.equal(writes.length, 2);
 });
 
-test('clearing a query hides the result source and empties every outline filter', () => {
+test('clearing a query hides the result source and empties street outlines', () => {
   const {highlights, sources, filters, layout, writes} = highlightEnvironment();
   highlights.setResultMarkers({type: 'FeatureCollection', features: [{}]});
   highlights.update(visibleResults);
   highlights.clear();
   assert.equal(layout.get('search-result-places').visibility, 'none');
   assert.deepEqual(sources.get('search-place-highlights').data.features, []);
-  assert.deepEqual(filters.get('search-building-outline'), ['in', ['id'], ['literal', []]]);
-  assert.deepEqual(filters.get('search-street-outline'), ['in', ['get', 'name'], ['literal', []]]);
+  assert.deepEqual(filters.get('search-street-outline'), ['in', ['get', 'streetEntityId'], ['literal', []]]);
   assert.equal(writes.length, 3);
 });
 
 const place = (id, coordinates, visibilityLevel) => ({
   type: 'Feature',
   geometry: {type: 'Point', coordinates},
-  properties: {id, name: id, category: 'food', visibilityLevel}
+  properties: {id, entityId: id, name: id, category: 'food', visibilityLevel}
 });
 
 test('result markers include below-threshold places and every member of a shared location', () => {
@@ -117,8 +116,8 @@ test('result markers include below-threshold places and every member of a shared
   assert.equal(data.features.length, 2);
   const shared = data.features.find(feature => feature.properties.markerKey === keys.get('node/1'));
   assert.deepEqual(shared.geometry.coordinates, [19.26, 42.44]);
-  assert.deepEqual(JSON.parse(shared.properties.activeIds), ['node/2', 'node/1']);
+  assert.deepEqual(shared.properties.activeIds, ['node/2', 'node/1']);
   const isolated = data.features.find(feature => feature.properties.markerKey === 'node/3');
-  assert.deepEqual(JSON.parse(isolated.properties.activeIds), ['node/3']);
+  assert.deepEqual(isolated.properties.activeIds, ['node/3']);
   assert.ok(data.features.every(feature => feature.properties.icon));
 });

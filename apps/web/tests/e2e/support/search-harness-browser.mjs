@@ -2,20 +2,18 @@
 // same built search modules as app.js. It mounts only the search bar, result list and highlight layers on a small DOM;
 // the fake map owns camera, bounds and layer writes so no basemap archive or full app startup is needed.
 import {markerKeys} from '__APP_BASE__map-core/index.js';
-import {indexBuildingLabels, matchesPlaceSearch} from '__APP_BASE__shared/core.js';
+import {matchesPlaceSearch} from '__APP_BASE__shared/core.js';
 import {renderPlaceResults} from '__APP_BASE__selection/place-details.js';
 import {SearchHighlights, searchResultMarkerData} from '__APP_BASE__search/search-highlights.js';
 import {hasActiveSearchFilter} from '__APP_BASE__search/search-state.js';
 import {
-  highlightResults,
   rankedResults,
-  roadNamesOf,
+  streetEntityIdsOf,
   searchCandidatesFor,
-  visibleRoadsFor
+  visibleStreetSegmentsFor
 } from '__APP_BASE__search/search.js';
 
 const element = id => document.getElementById(id);
-const roadLayers = ['minor-roads'];
 
 // The fake map records the same layer writes SearchHighlights makes in the app and moves a camera enough to decide
 // whether a result is already in view. Bounds shrink with zoom so an off-screen row can be revealed by a real click.
@@ -53,7 +51,7 @@ function createMap(center, roads) {
     getFilter: id => filters.get(id),
     getLayoutProperty: (id, property) => layout.get(id)?.[property],
     setLayoutProperty: (id, property, value) => layout.set(id, {...layout.get(id), [property]: value}),
-    queryRenderedFeatures: ({layers}) => (layers.some(layer => roadLayers.includes(layer)) ? roads : []),
+    queryRenderedFeatures: ({layers}) => (layers.length ? roads : []),
     getCenter: () => ({toArray: () => [...camera.center]}),
     getZoom: () => camera.zoom,
     getBounds: () => ({
@@ -82,21 +80,21 @@ function refresh() {
   const query = element('search').value.trim();
   const hasCategory = state.category !== null;
   const places = state.places.filter(place => matchesPlaceSearch(place, query, state.category));
-  const roads = visibleRoadsFor({
+  const roads = visibleStreetSegmentsFor({
     map: state.map,
-    layers: roadLayers,
+    layers: ['canonical-street-segments'],
     hasExplicitFilter: Boolean(query) || hasCategory
   });
   state.candidates = searchCandidatesFor({
     places,
-    labels: state.labels,
+    streets: state.streets,
     roads,
     query,
     category: state.category,
     markerKeys: state.markerKeys,
     referencePoint: state.map.getCenter().toArray()
   });
-  state.roadNames = roadNamesOf(roads);
+  state.visibleStreetEntityIds = streetEntityIdsOf(roads);
   const results = rankedResults(state.candidates, state.map.getCenter().toArray(), state.origin?.coordinates ?? null);
   state.results = results;
   resultsRows(results);
@@ -105,31 +103,28 @@ function refresh() {
     ? searchResultMarkerData(places, state.markerKeys)
     : {type: 'FeatureCollection', features: []};
   state.highlights.setResultMarkers(markers);
-  state.highlights.update(
-    highlightResults({
-      candidates: state.candidates,
-      roadNames: state.roadNames,
-      selectedId: String(state.selectedId ?? ''),
-      selectedFootprintIndex: state.selectedFootprintIndex ?? null,
-      bounds: state.map.getBounds(),
-      hasQuery: Boolean(query),
-      hasCategory
-    })
-  );
+  state.visibleHighlights = !hasActiveSearchFilter({hasQuery: Boolean(query), hasCategory})
+    ? []
+    : state.candidates.filter(candidate => {
+      if (String(candidate.id) === String(state.selectedId ?? '')) return false;
+      return candidate.kind === 'street'
+        ? state.visibleStreetEntityIds.has(candidate.entityId)
+        : state.map.getBounds().contains(candidate.coordinates);
+    });
+  state.highlights.update(state.visibleHighlights);
   element('position-badge').dataset.state = state.origin ? 'live' : 'off';
   element('position-status').textContent = state.origin ? `±${state.origin.accuracy} m` : '';
 }
 
 function chooseResult(result) {
   state.selectedId = String(result.id);
-  state.selectedFootprintIndex = result.footprintIndex ?? null;
   if (!state.map.getBounds().contains(result.coordinates)) {
     state.map.easeTo({center: result.coordinates, zoom: 16});
   }
   // A card freezes the order at the first selection; a replacement card keeps that same order.
   if (!state.cardOpen) state.frozenResults = state.results;
   state.cardOpen = true;
-  element('card-title').textContent = result.label ?? result.feature?.properties?.name ?? result.id;
+  element('card-title').textContent = result.label ?? result.facts?.name ?? result.feature?.properties?.name ?? result.id;
   element('card').hidden = false;
   refresh();
 }
@@ -138,7 +133,6 @@ function closeCard() {
   state.cardOpen = false;
   state.frozenResults = null;
   state.selectedId = null;
-  state.selectedFootprintIndex = null;
   element('card').hidden = true;
   refresh();
 }
@@ -155,7 +149,6 @@ function snapshot() {
     })),
     center: map.getCenter().toArray(),
     zoom: map.getZoom(),
-    buildingFilter: map.getFilter('search-building-outline'),
     streetFilter: map.getFilter('search-street-outline'),
     rings: map.getSource('search-place-highlights').data.features.map(feature => feature.properties.markerKey).sort(),
     markerVisibility: map.getLayoutProperty('search-result-places', 'visibility'),
@@ -166,10 +159,10 @@ function snapshot() {
   };
 }
 
-export function installSearchHarness({places, labels, roads, centre, category = null}) {
+export function installSearchHarness({places, streets, roads, centre, category = null}) {
   state = {
     places,
-    labels: indexBuildingLabels({type: 'FeatureCollection', features: labels}),
+    streets,
     markerKeys: markerKeys(places),
     category,
     map: createMap(centre, roads),
@@ -178,8 +171,9 @@ export function installSearchHarness({places, labels, roads, centre, category = 
     results: [],
     frozenResults: null,
     selectedId: null,
-    selectedFootprintIndex: null,
     cardOpen: false,
+    visibleHighlights: [],
+    visibleStreetEntityIds: new Set(),
     origin: null
   };
   state.highlights = new SearchHighlights(state.map);
@@ -197,7 +191,7 @@ export function installSearchHarness({places, labels, roads, centre, category = 
     },
     setPlaces(places) {
       state.places = places;
-      state.markerKeys = markerKeys(places);
+      state.markerKeys = markerKeys(state.places);
       refresh();
     },
     setCategory(value) {

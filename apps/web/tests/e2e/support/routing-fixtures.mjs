@@ -3,14 +3,21 @@ export const routeEndpoints = {
   to: {name: 'End stop', coordinates: [19.264, 42.44]}
 };
 
-export const transitNetwork = {
-  version: 1,
+export const transitRoutes = {
+  version: 2,
   retrievedAt: '2026-10-18T19:00:00Z',
-  stops: {
-    a: {name: 'Start stop', coordinates: routeEndpoints.from.coordinates},
-    b: {name: 'End stop', coordinates: routeEndpoints.to.coordinates}
-  },
-  patterns: [{route: '6', name: 'Test bus', headsign: 'End stop', stops: ['a', 'b'], offsets: [0, 600]}]
+  lines: [{entityId: 'line/6', number: '6', name: 'Test bus'}],
+  directions: [{entityId: 'direction/6/a', lineEntityId: 'line/6', headsign: 'End stop'}],
+  variants: [{entityId: 'variant/6/a', directionEntityId: 'direction/6/a', stops: ['a', 'b']}],
+  timingProfiles: [{variantEntityId: 'variant/6/a', offsets: [0, 600]}]
+};
+
+export const transitStops = {
+  type: 'FeatureCollection',
+  features: [
+    {type: 'Feature', geometry: {type: 'Point', coordinates: routeEndpoints.from.coordinates}, properties: {entityId: 'a', name: 'Start stop'}},
+    {type: 'Feature', geometry: {type: 'Point', coordinates: routeEndpoints.to.coordinates}, properties: {entityId: 'b', name: 'End stop'}}
+  ]
 };
 
 export function roadResponseFor(mode) {

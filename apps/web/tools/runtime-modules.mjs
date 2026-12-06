@@ -39,8 +39,6 @@ const modulesWithoutLocalImports = new Set([
   'shared/dom.js',
   'interface/history-steps.js',
   'map/map-taps.js',
-  'selection/object-selection.js',
-  'selection/point-selection.js',
   'routing/routing.js',
   'transport/vehicle-direction.js'
 ]);
@@ -60,7 +58,7 @@ const moduleImportRulesOnMain = new Map([
     'location/location-controls.js',
     [publishedCoreEntry, '../shared/core.js', '../shared/dom.js', './position.js', '../shared/status-messages.js']
   ],
-  ['selection/map-selection.js', ['./point-selection.js']],
+  ['selection/map-selection.js', [publishedCoreEntry]],
   ['offline/offline-controls.js', ['../transport/data-mode.js', '../shared/dom.js', './offline.js']],
   ['offline/offline.js', ['../shared/core.js']],
   ['selection/place-details.js', [publishedCoreEntry, '../shared/core.js', '../shared/dom.js']],
@@ -69,11 +67,10 @@ const moduleImportRulesOnMain = new Map([
     ['../interface/interface.js', publishedCoreEntry, '../shared/core.js', '../shared/dom.js', './place-details.js']
   ],
   ['location/position.js', ['../shared/core.js']],
-  ['map/public-map-layers.js', [publishedCoreEntry, '../shared/core.js']],
-  ['routing/route-planner.js', ['../shared/dom.js', './routing.js', './transit-routing.js', '../shared/core.js']],
+  ['routing/route-planner.js', ['../shared/dom.js', './routing.js', './transit-routing.js', '../shared/core.js', '../shared/transit-data.js']],
   ['shared/status-messages.js', ['./core.js']],
   ['routing/transit-routing.js', ['../shared/core.js']],
-  ['transport/transport.js', ['./vehicle-direction.js', './data-mode.js']]
+  ['transport/transport.js', ['./vehicle-direction.js', './data-mode.js', '../shared/transit-data.js']]
 ]);
 
 // Fixtures stand in for the reviewed tree, so they use this list instead of a second hand-written copy.

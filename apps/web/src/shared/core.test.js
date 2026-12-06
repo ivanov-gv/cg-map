@@ -1,10 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {readPinnedArtifact} from '../../tests/pinned-data.mjs';
 import {
   normalizeSearchText,
   matchesPlaceSearch,
-  classifyBuildingMatch,
-  buildingResultLabel,
   matchesStreetName,
   collectStreetCandidates,
   placesForMapLayer,
@@ -16,7 +15,7 @@ import {
 const feature = (name, category, coordinates) => ({
   type: 'Feature',
   geometry: {type: 'Point', coordinates},
-  properties: {name, category}
+  properties: {entityId: name, name, category}
 });
 test('search handles Serbian Latin diacritics and Cyrillic', () => {
   assert.equal(normalizeSearchText('Његошева улица'), 'njegoseva ulica');
@@ -91,39 +90,13 @@ test('the map layer keeps category places that the query does not match', () => 
     ['Cafe Alpha', 'Cafe Beta', 'Shop Alpha']
   );
 });
-const addressLabel = (footprintIndex, coordinates, properties = {}) => ({
-  type: 'Feature',
-  geometry: {type: 'Point', coordinates},
-  properties: {
-    kind: 'building',
-    footprintIndex,
-    'addr:housenumber': '18',
-    'addr:street': 'Bulevar Stanka Dragojevića',
-    ...properties
-  }
-});
-const roadFeature = (name, coordinates, layerId = 'minor-roads') => ({
+const streets = JSON.parse(readPinnedArtifact('map-catalog.json')).entities;
+const JEREVANSKA = streets.find(entity => entity.entityId === 'local:b0c1248d-9321-5486-880c-27621af418d3');
+const roadFeature = (streetEntityId, coordinates) => ({
   type: 'Feature',
   id: 1,
   geometry: {type: 'LineString', coordinates: [coordinates, coordinates]},
-  properties: {kind: 'residential', name},
-  layer: {id: layerId}
-});
-
-test('building search distinguishes a street address from a building number', () => {
-  const label = addressLabel(4, [19.25, 42.44]);
-  assert.deepEqual(classifyBuildingMatch(label, 'dragojevica'), {kind: 'address'});
-  assert.deepEqual(classifyBuildingMatch(label, '18'), {kind: 'building'});
-  assert.deepEqual(classifyBuildingMatch(label, 'Bulevar 18'), {kind: 'address'});
-  assert.equal(classifyBuildingMatch(label, 'bulevar 99'), null);
-  assert.equal(classifyBuildingMatch(label, ''), null);
-});
-
-test('building classification ignores street and number word order', () => {
-  const label = addressLabel(4, [19.25, 42.44]);
-  assert.deepEqual(classifyBuildingMatch(label, 'Dragojevića 18'), {kind: 'address'});
-  assert.deepEqual(classifyBuildingMatch(label, '18 Bulevar Stanka'), {kind: 'address'});
-  assert.deepEqual(classifyBuildingMatch(label, '18'), {kind: 'building'});
+  properties: {streetEntityId}
 });
 
 test('street search matches every query word against words in the street name', () => {
@@ -135,145 +108,53 @@ test('street search matches every query word against words in the street name', 
   assert.equal(matchesStreetName('Jerevanska', ''), false);
 });
 
-test('street candidates group every road segment and address label into one nearest row', () => {
-  const nearRoad = roadFeature('Jerevanska', [19.25, 42.43]);
-  const farRoad = roadFeature('Jerevanska', [19.26, 42.44]);
-  const farLabel = addressLabel(12, [19.3, 42.5], {'addr:street': 'Jerevanska'});
+test('street candidates join the canonical owner to its nearest visible road segment', () => {
+  const nearRoad = roadFeature(JEREVANSKA.entityId, [19.25, 42.43]);
+  const farRoad = roadFeature(JEREVANSKA.entityId, [19.26, 42.44]);
+  const unlinkedRoad = roadFeature(undefined, [19.24, 42.42]);
   const results = collectStreetCandidates({
     query: 'jerevanska',
-    labels: [farLabel],
-    roads: [farRoad, nearRoad],
+    streets: [JEREVANSKA],
+    roads: [farRoad, nearRoad, unlinkedRoad],
     referencePoint: [19.25, 42.43]
   });
 
   assert.equal(results.length, 1);
   assert.equal(results[0].kind, 'street');
-  assert.equal(results[0].id, 'street/jerevanska');
+  assert.equal(results[0].id, JEREVANSKA.entityId);
+  assert.equal(results[0].entityId, JEREVANSKA.entityId);
   assert.equal(results[0].name, 'Jerevanska');
-  assert.equal(results[0].streetName, 'Jerevanska');
   assert.deepEqual(results[0].coordinates, [19.25, 42.43]);
   assert.equal(results[0].feature, nearRoad);
-  assert.equal(results[0].layerId, 'minor-roads');
 });
 
-test('street rows join other results under All, but a number query and a category exclude them', () => {
-  const label = addressLabel(12, [19.25, 42.43], {'addr:street': 'Jerevanska'});
-  const road = roadFeature('Jerevanska', [19.2502, 42.4301]);
-  const place = feature('Jerevanska Cafe', 'food', [19.26, 42.44]);
+test('search combines canonical street owners with places and supports category filtering', () => {
+  const road = roadFeature(JEREVANSKA.entityId, [19.25, 42.43]);
+  const cafe = feature('Jerevanska Cafe', 'food', [19.26, 42.44]);
   const center = [19.25, 42.43];
   const search = {
-    places: [place],
-    buildingLabels: {type: 'FeatureCollection', features: [label]},
+    places: [cafe],
+    streets: [JEREVANSKA],
     roads: [road],
-    center
+    center,
+    markerKeys: new Map([[cafe.properties.entityId, 'place-key']])
   };
 
   const results = selectSearchResults({...search, query: 'jerevanska'});
-  assert.deepEqual(
-    results.map(result => result.kind),
-    ['address', 'street', 'place']
-  );
+  assert.deepEqual(results.map(result => result.kind), ['street', 'place']);
+  assert.equal(results[0].entityId, JEREVANSKA.entityId);
   assert.equal(results[0].distanceText, '');
-  assert.equal(results[1].distanceText, '');
   const ranked = selectSearchResults({...search, query: 'jerevanska', origin: center});
-  assert.equal(ranked[1].kind, 'street');
-  assert.match(ranked[1].distanceText, /^\d+ m$/);
-
-  assert.deepEqual(
-    selectSearchResults({...search, query: 'Jerevanska 42'}).map(result => result.kind),
-    []
-  );
+  assert.equal(ranked[0].kind, 'street');
+  assert.equal(ranked[0].distanceText, '0 m');
   assert.deepEqual(
     selectSearchResults({...search, query: 'jerevanska', category: 'food'}).map(result => result.kind),
     ['place']
   );
-});
-
-test('building matches need every query word', () => {
-  const place = feature('Mobile result 07', 'shops', [19.26, 42.44]);
-  // The street's one-letter word "i" hides inside "Mobile", so a substring street test is not enough.
-  const numberedBuilding = addressLabel(7, [19.26001, 42.44], {
-    'addr:housenumber': '7',
-    'addr:street': 'Bratstva i Jedinstva'
-  });
-  assert.equal(classifyBuildingMatch(numberedBuilding, 'Mobile result 07'), null);
-  const results = selectSearchResults({
-    places: [place],
-    buildingLabels: {type: 'FeatureCollection', features: [numberedBuilding]},
-    query: 'Mobile result 07',
-    center: [19.26, 42.44]
-  });
-  assert.deepEqual(results.map(result => result.kind), ['place']);
-});
-
-test('building search uses entrance and section identifiers without duplicating a footprint', () => {
-  const label = addressLabel(9, [19.25, 42.44], {
-    building_number: '12',
-    lamela: 'B',
-    entrances: [{number: '3', ref: 'M', street: 'Ulica Slobode'}]
-  });
-  assert.deepEqual(classifyBuildingMatch(label, 'lamela b'), {kind: 'building'});
-  assert.deepEqual(classifyBuildingMatch(label, 'ulaz m'), {kind: 'building'});
-  assert.deepEqual(classifyBuildingMatch(label, 'Ulica Slobode'), {kind: 'address'});
-  // One footprint matches several fields but still yields a single result.
-  const results = selectSearchResults({
-    places: [],
-    buildingLabels: {type: 'FeatureCollection', features: [label]},
-    query: '12',
-    center: [19.25, 42.44]
-  });
-  assert.equal(results.length, 1);
-  assert.equal(results[0].kind, 'building');
-  assert.equal(results[0].label, buildingResultLabel(label.properties));
-});
-
-test('search results mix places, buildings and addresses in nearest-first order', () => {
-  const far = addressLabel(30, [19.5, 42.5], {'addr:street': 'Bulevar Ivana Crnojevića'});
-  const near = addressLabel(4, [19.26, 42.44]);
-  const place = {
-    type: 'Feature',
-    geometry: {type: 'Point', coordinates: [19.255, 42.441]},
-    properties: {id: 'cafe/1', name: 'Bulevar Cafe', category: 'food'}
-  };
-  const results = selectSearchResults({
-    places: [place],
-    buildingLabels: {type: 'FeatureCollection', features: [far, near]},
-    query: 'bulevar',
-    center: [19.26, 42.44],
-    markerKeys: new Map([['cafe/1', 'place-key']])
-  });
   assert.deepEqual(
-    results.map(result => result.kind),
-    ['address', 'street', 'place', 'address', 'street']
+    selectSearchResults({...search, query: '', streets: [JEREVANSKA]}).map(result => result.kind),
+    ['place']
   );
-  assert.equal(results[0].footprintIndex, 4);
-  assert.equal(results[2].feature, place);
-  assert.equal(results[3].footprintIndex, 30);
-  assert.ok(results[0].distanceKilometres < results[2].distanceKilometres);
-  assert.ok(results[2].distanceKilometres < results[3].distanceKilometres);
-});
-
-test('categories list places only and an empty query lists no buildings', () => {
-  const label = addressLabel(4, [19.26, 42.44]);
-  const cafe = feature('Cafe 18', 'food', [19.26, 42.44]);
-  const collection = {type: 'FeatureCollection', features: [label]};
-  const byCategory = selectSearchResults({
-    places: [cafe],
-    buildingLabels: collection,
-    query: '18',
-    category: 'food',
-    center: [19.26, 42.44]
-  });
-  assert.equal(byCategory.length, 1);
-  assert.equal(byCategory[0].kind, 'place');
-  const browsing = selectSearchResults({
-    places: [cafe],
-    buildingLabels: collection,
-    query: '',
-    center: [19.26, 42.44]
-  });
-  assert.equal(browsing.length, 1);
-  assert.equal(browsing[0].kind, 'place');
 });
 
 test('ranking keeps only the nearest forty results and their order', () => {

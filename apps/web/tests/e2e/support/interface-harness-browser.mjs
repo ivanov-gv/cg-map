@@ -1,36 +1,38 @@
 // Browser-side harness shared by the interface and selection component tests. Playwright replaces __APP_BASE__ with
 // Web's own origin, so these modules import the built modules app.js uses. Real index.html markup and style.css stay in
 // place; only app.js, MapLibre and the archive are absent. The interface installer mirrors its app callbacks with fake
-// cards, while the selection installer mounts PlaceSelection, ObjectSelection and map selection against a fake map.
-import {normalizePlaces, parseVisibilityConfig} from '__APP_BASE__map-core/index.js';
+// cards, while the selection installer mounts the production selection controller against a fake map.
 import {categories, featureCollection} from '__APP_BASE__shared/core.js';
 import {deviceClass} from '__APP_BASE__shared/device-class.js';
 import {MapInterface} from '__APP_BASE__interface/interface.js';
-import {ObjectSelection} from '__APP_BASE__selection/object-selection.js';
-import {PlaceSelection} from '__APP_BASE__selection/place-selection.js';
-import {selectTappedFeature} from '__APP_BASE__selection/map-selection.js';
-import {installMapTaps} from '__APP_BASE__map/map-taps.js';
-import {renderPlaceResults} from '__APP_BASE__selection/place-details.js';
-import {
-  buildingAddressIndex,
-  describePoint,
-  endpointFeatures,
-  installEntranceLayers,
-  placesInsideFootprint,
-  selectBuildingEntrances
-} from '__APP_BASE__selection/point-selection.js';
 
 const element = id => document.getElementById(id);
 const categoryNames = categories;
-const emptySelectionMapLayers = ['buildings', 'building-numbers', 'minor-roads', 'land', 'water', 'protected-areas'];
-const visibilityConfig = parseVisibilityConfig({
-  version: 1,
-  levels: [12, 14, 15, 16, 17].map((minZoom, index) => ({level: index + 1, minZoom})),
-  legacyFallbackLevel: 5
-});
+let parseVisibilityConfig;
+let PlaceSelection;
+let selectTappedFeature;
+let installMapTaps;
+let renderPlaceResults;
+let endpointFeatures;
+let visibilityConfig;
 
 let state;
 let interfaceInstance;
+
+async function loadSelectionModules() {
+  if (PlaceSelection) return;
+  ({parseVisibilityConfig} = await import('__APP_BASE__map-core/index.js'));
+  ({PlaceSelection} = await import('__APP_BASE__selection/place-selection.js'));
+  ({selectTappedFeature} = await import('__APP_BASE__selection/map-selection.js'));
+  ({installMapTaps} = await import('__APP_BASE__map/map-taps.js'));
+  ({renderPlaceResults} = await import('__APP_BASE__selection/place-details.js'));
+  ({endpointFeatures} = await import('__APP_BASE__selection/route-points.js'));
+  visibilityConfig = parseVisibilityConfig({
+    version: 1,
+    levels: [12, 14, 15, 16, 17].map((minZoom, index) => ({level: index + 1, minZoom})),
+    legacyFallbackLevel: 5
+  });
+}
 
 function syncDeviceClass() {
   document.body.dataset.device = deviceClass(matchMedia);
@@ -239,9 +241,8 @@ function snapshot() {
     resultIds: [...element('results').querySelectorAll('.result')].map(row => row.dataset.id),
     currentResultId: currentRow?.dataset.id ?? null,
     selected: {
-      placeId: state.placeSelection.selectedPlace?.properties.id ?? null,
+      entityId: state.placeSelection.currentResultId,
       point: state.placeSelection.point,
-      footprintIndex: state.placeSelection.selectedFootprintIndex,
       hasOpenCard: state.placeSelection.hasOpenCard
     },
     endpoints: structuredClone(state.routeEndpoints),
@@ -255,9 +256,12 @@ function snapshot() {
     featureStates: mapSnapshot.featureStates,
     zoomRanges: mapSnapshot.zoomRanges,
     sources: mapSnapshot.sources,
-    requestedPlaceIds: mapSnapshot.sources['requested-place']?.flatMap(
-      feature => JSON.parse(feature.activeIds ?? '[]')
-    ) ?? [],
+    requestedPlaceIds: mapSnapshot.sources['requested-place']?.flatMap(feature => {
+      const activeIds = feature.activeIds;
+      if (typeof activeIds !== 'string') return [];
+      if (!activeIds.startsWith('[')) return [activeIds];
+      return JSON.parse(activeIds);
+    }) ?? [],
     activeCategory: state.directory.activeCategory,
     cardLayoutDisplay: getComputedStyle(element('card-layout')).display,
     placeDetailsDisplay: getComputedStyle(details).display
@@ -294,14 +298,12 @@ function createGeojsonSource(data = featureCollection([])) {
 function createSelectionMap(options) {
   const camera = {center: [...(options.centre ?? [19.26, 42.44])], zoom: options.zoom ?? 15};
   const sources = new Map(
-    ['requested-place', 'route-points', 'point-selection', 'building-entrances'].map(name => [
-      name,
-      createGeojsonSource()
-    ])
+    ['requested-place', 'route-points'].map(name => [name, createGeojsonSource()])
   );
   const filters = new Map();
   const layers = new Map(
-    [...emptySelectionMapLayers, 'entrance-points', 'entrance-numbers'].map(id => [id, {id}])
+    ['canonical-entities', 'route-point-circles', 'route-point-labels', 'search-place', 'search-result-places']
+      .map(id => [id, {id}])
   );
   const layout = new Map();
   const paints = new Map();
@@ -347,7 +349,6 @@ function createSelectionMap(options) {
     setLayerZoomRange(id, minimum, maximum) {
       zoomRanges.set(id, [minimum, maximum]);
     },
-    addImage() {},
     setFeatureState(target, next) {
       const key = JSON.stringify(target);
       featureStates.set(key, {...featureStates.get(key), ...next});
@@ -421,23 +422,10 @@ function createSelectionMap(options) {
   };
 }
 
-function installBoundsStub() {
-  window.maplibregl = {
-    LngLatBounds: class {
-      constructor() {
-        this.positions = [];
-      }
-      extend(position) {
-        this.positions.push([...position]);
-        return this;
-      }
-    }
-  };
-}
 
 function placeResult(feature) {
   return {
-    id: String(feature.properties.id),
+    id: String(feature.properties.entityId),
     kind: 'place',
     feature,
     label: feature.properties.name,
@@ -474,7 +462,7 @@ function applySelectionFilter({query, category}) {
   const needle = element('search').value.trim().toLowerCase();
   const matches = place => {
     const matchesQuery = !needle ||
-      String(place.properties.id).toLowerCase().includes(needle) ||
+      String(place.properties.entityId).toLowerCase().includes(needle) ||
       String(place.properties.name).toLowerCase().includes(needle);
     const matchesCategory = !activeCategory || place.properties.category === activeCategory;
     return matchesQuery && matchesCategory;
@@ -515,10 +503,8 @@ function clearRouteEndpoints() {
 function selectMapEvent(event) {
   selectTappedFeature(state.map, event, {
     isMapReady: true,
-    placeHitLayers: state.directory.placeHitLayers,
-    placesById: state.directory.placesById,
-    buildingAddresses: state.directory.buildingAddresses,
-    roadLayers: ['minor-roads'],
+    placesByEntityId: state.directory.placesByEntityId,
+    canonicalPlaces: () => state.directory.canonicalPlaces,
     showPlace: state.placeSelection.showPlace,
     showPoint: state.placeSelection.showPoint,
     onEmptyTap: () => false
@@ -530,36 +516,63 @@ function tapSelectionMap() {
   selectMapEvent(event);
 }
 
-function setupSelection(options) {
+async function setupSelection(options) {
+  await loadSelectionModules();
   state.selectionMode = true;
   state.hits = options.hits ?? [];
   state.routeEndpoints = {from: null, to: null};
-  installBoundsStub();
   state.map = createSelectionMap(options);
-  installEntranceLayers(state.map);
-  const allPlaces = normalizePlaces(options.places ?? [], visibilityConfig);
+  const allPlaces = (options.places ?? []).map(feature => ({
+    ...feature,
+    properties: {
+      ...feature.properties,
+      visibilityLevel: feature.properties.visibilityLevel ?? 5
+    }
+  }));
+  const canonicalEntities = new Map(
+    allPlaces.map(feature => [feature.properties.entityId, {
+      entityId: feature.properties.entityId,
+      kind: 'place',
+      facts: feature.properties,
+      links: []
+    }])
+  );
+  for (const entity of options.canonicalEntities ?? []) canonicalEntities.set(entity.entityId, entity);
+  let highlightedEntityId = null;
+  const entityHighlight = {
+    clear() {
+      if (highlightedEntityId)
+        state.map.setFeatureState({source: 'canonical-entities', id: highlightedEntityId}, {selected: false});
+      highlightedEntityId = null;
+    },
+    show(entityId) {
+      this.clear();
+      highlightedEntityId = entityId;
+      state.map.setFeatureState({source: 'canonical-entities', id: entityId}, {selected: true});
+    }
+  };
   state.directory = {
     allPlaces,
     filteredPlaces: allPlaces,
-    placesById: new Map(allPlaces.map(place => [String(place.properties.id), place])),
+    placesByEntityId: new Map(allPlaces.map(place => [place.properties.entityId, place])),
     activeCategory: options.category ?? null,
-    buildingAddresses: buildingAddressIndex(options.labels ?? featureCollection([])),
     loadingError: options.loadingError ?? null,
     sourceDate: options.sourceDate ?? '2026-10-17T20:20:51Z',
     visibilityConfig,
-    markerKeysByPlaceId: new Map(
-      allPlaces.map(place => [place.properties.id, place.properties.id])
-    ),
-    placeHitLayers: ['search-place', 'search-result-places'],
+    markerKeysByEntityId: new Map(allPlaces.map(place => [place.properties.entityId, place.properties.entityId])),
+    canonicalPlaces: {
+      layerIds: ['canonical-entities'],
+      resolver: {resolve: entityId => canonicalEntities.get(entityId)}
+    },
+    entityHighlight,
     results: selectionResults(options, allPlaces)
   };
   state.placeSelection = new PlaceSelection({
     map: () => state.map,
     interface: () => interfaceInstance,
     directory: () => state.directory,
-    objectSelection: () => state.objectSelection,
-    describePoint: (feature, coordinates) =>
-      describePoint(feature, coordinates, state.directory.buildingAddresses),
+    entityHighlight: () => state.directory.entityHighlight,
+    canonicalEntity: entityId => state.directory.canonicalPlaces.resolver.resolve(entityId),
     isMapReady: () => true,
     onExploreMap: () => {},
     onSelectionChanged: () => {
@@ -567,16 +580,8 @@ function setupSelection(options) {
         interfaceInstance.view !== 'closed' || !element('place-card').hidden;
     },
     onResultsChanged: renderSelectionResults,
-    buildingAddress: properties =>
-      [properties['addr:street'], properties['addr:housenumber'], properties.building_number]
-        .filter(Boolean)
-        .join(' '),
-    placesInsideFootprint,
     prefersReducedMotion: options.prefersReducedMotion ?? true
   });
-  state.objectSelection = new ObjectSelection(state.map, footprintIndex =>
-    selectBuildingEntrances(state.map, footprintIndex)
-  );
   renderSelectionResults();
   if (options.mapTaps) installMapTaps(state.map, selectMapEvent);
 }
@@ -627,11 +632,11 @@ function installSelectionApi() {
   };
 }
 
-export function installSelectionHarness(options = {}) {
-  installInterfaceHarness({...options, selection: true});
+export async function installSelectionHarness(options = {}) {
+  await installInterfaceHarness({...options, selection: true});
 }
 
-export function installInterfaceHarness(options = {}) {
+export async function installInterfaceHarness(options = {}) {
   state = {
     category: options.category ?? 'all',
     resultCount: options.resultCount ?? 4,
@@ -650,7 +655,7 @@ export function installInterfaceHarness(options = {}) {
   };
   syncDeviceClass();
   renderCategories();
-  if (state.selectionMode) setupSelection(options);
+  if (state.selectionMode) await setupSelection(options);
   else renderResults();
   element('search').value = options.query ?? '';
   window.addEventListener('resize', syncDeviceClass);

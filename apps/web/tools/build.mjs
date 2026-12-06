@@ -29,17 +29,32 @@ function relocatePublishedCoreImports(sourceText, corePrefix) {
 const releaseBuild = process.env.WEB_RELEASE === '1';
 const coreRoot = resolveCoreRoot({release: releaseBuild});
 const {copyMapCore, copyRuntimeAssets} = await importCoreModule('tools/assemble.mjs', coreRoot);
-const {parseVisibilityConfig, assertPublishedPlaces} = await importCoreModule('src/place-visibility.js', coreRoot);
 const dataRoot = resolveDataRoot({release: releaseBuild});
 const contractsRoot = resolveContractsRoot({release: releaseBuild});
-const dataToolsURL = pathToFileURL(path.join(dataRoot, 'tools/app-data.mjs')).href;
-const {readVerifiedRelease} = await import(dataToolsURL);
-const {release, archiveBytes} = readVerifiedRelease(dataRoot);
+const {copyMapData} = await import(pathToFileURL(path.join(dataRoot, 'tools/app-data.mjs')).href);
+const {CANONICAL_SOURCE_FILES} = await import(
+  pathToFileURL(path.join(dataRoot, 'tools/canonical-tile-layers.mjs')).href
+);
+const archiveMetadata = JSON.parse(fileSystem.readFileSync(path.join(dataRoot, 'artifacts/release.json'))).archive;
 fileSystem.rmSync(output, {recursive: true, force: true});
 fileSystem.cpSync(path.join(root, 'apps/web/public'), output, {recursive: true});
 copyRuntimeSource(source, output);
 copyMapCore(output);
 copyRuntimeAssets(output);
+const canonicalSourceDirectory = path.join(output, '.canonical-source');
+fileSystem.mkdirSync(canonicalSourceDirectory, {recursive: true});
+for (const filename of CANONICAL_SOURCE_FILES) {
+  fileSystem.copyFileSync(
+    path.join(dataRoot, 'sources', filename),
+    path.join(canonicalSourceDirectory, filename)
+  );
+}
+copyMapData(output, {
+  dataRoot,
+  canonicalSourceDirectory,
+  contractsDirectory: contractsRoot
+});
+fileSystem.rmSync(canonicalSourceDirectory, {recursive: true});
 const coreDirectory = path.join(output, 'map-core');
 for (const modulePath of findRuntimeModules(source)) {
   const destination = path.join(output, modulePath);
@@ -49,33 +64,22 @@ for (const modulePath of findRuntimeModules(source)) {
   const relocated = relocatePublishedCoreImports(fileSystem.readFileSync(destination, 'utf8'), corePrefix);
   fileSystem.writeFileSync(destination, relocated);
 }
-fileSystem.mkdirSync(path.join(output, 'data'), {recursive: true});
-fileSystem.writeFileSync(path.join(output, 'data', release.archive.file), archiveBytes);
-const places = JSON.parse(fileSystem.readFileSync(path.join(dataRoot, 'sources/places.geojson')));
-const visibilityContractPath = path.join(contractsRoot, 'place-visibility.json');
-const visibilityConfig = JSON.parse(fileSystem.readFileSync(visibilityContractPath));
-assertPublishedPlaces(places.features, parseVisibilityConfig(visibilityConfig));
+const dataDirectory = path.join(output, 'data');
+// ArchiveSource also needs checksum metadata beyond the filename the data packager writes for other apps.
+fileSystem.writeFileSync(path.join(dataDirectory, 'map.json'), JSON.stringify({archive: archiveMetadata}));
 fileSystem.copyFileSync(
-  path.join(dataRoot, 'sources/places.geojson'),
-  path.join(output, 'data/places.geojson')
+  path.join(contractsRoot, 'place-visibility.json'),
+  path.join(dataDirectory, 'place-visibility.json')
 );
-fileSystem.copyFileSync(visibilityContractPath, path.join(output, 'data/place-visibility.json'));
+// Transit remains a Web interaction feature, outside map-core's cartography.
 fileSystem.copyFileSync(
-  path.join(dataRoot, 'sources/building-labels.geojson'),
-  path.join(output, 'data/building-labels.geojson')
-);
-fileSystem.copyFileSync(
-  path.join(dataRoot, 'sources/transit-network.json'),
-  path.join(output, 'data/transit-network.json')
+  path.join(dataRoot, 'sources/transit-routes.json'),
+  path.join(output, 'data/transit-routes.json')
 );
 fileSystem.copyFileSync(
   path.join(dataRoot, 'sources/transport-stops.geojson'),
   path.join(output, 'data/transport-stops.geojson')
 );
-fileSystem.cpSync(path.join(dataRoot, 'imagery/podgorica'), path.join(output, 'data/satellite'), {
-  recursive: true,
-  filter: source => !source.endsWith('.md')
-});
 fileSystem.writeFileSync(path.join(output, '.nojekyll'), '');
 execFileSync(process.execPath, [path.join(root, 'apps/web/tools/finalize.mjs')], {
   cwd: root,

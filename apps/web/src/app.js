@@ -1,26 +1,20 @@
 import {createElement, elementById, isReducedMotionPreferred} from './shared/dom.js';
 import {renderPlaceResults} from './selection/place-details.js';
 import {PlaceSelection} from './selection/place-selection.js';
-import {
-  installCityNames,
-  installPlaceDirectoryLayers,
-  installPublicPlaceLayers
-} from './map/public-map-layers.js';
 import {SearchHighlights, searchResultMarkerData} from './search/search-highlights.js';
 import {hasActiveSearchFilter} from './search/search-state.js';
 import {
   highlightResults,
   rankedResults,
-  roadNamesOf,
+  streetEntityIdsOf,
   searchCandidatesFor,
-  visibleRoadsFor
+  visibleStreetSegmentsFor
 } from './search/search.js';
 import {selectTappedFeature} from './selection/map-selection.js';
 import {OfflineControls, renderConnectionBadge} from './offline/offline-controls.js';
 import {transportStatusText} from './shared/status-messages.js';
 import {
   categories,
-  indexBuildingLabels,
   matchesPlaceSearch,
   placesForMapLayer,
   featureCollection
@@ -30,27 +24,16 @@ import {
   setSatelliteVisible,
   satelliteBounds,
   parseVisibilityConfig,
-  normalizePlaces,
   markerKeys,
-  buildPlaceMarkers,
-  roadLayerIds
+  placeCategory,
+  installPlaces,
+  installEntityHighlight,
+  selectableLayerIds,
 } from '@ivanov-gv/map-core';
 import {ArchiveSource} from './offline/offline.js';
 import {installTransport, TransportFeed} from './transport/transport.js';
-import {
-  buildingAddress,
-  buildingAddressIndex,
-  buildingMapFeatures,
-  describePoint,
-  entranceFeatures,
-  installEntranceLayers,
-  selectBuildingEntrances,
-  endpointFeatures,
-  installRoutePoints,
-  placesInsideFootprint
-} from './selection/point-selection.js';
+import {endpointFeatures, installRoutePoints} from './selection/route-points.js';
 import {RoutePlanner} from './routing/route-planner.js';
-import {ObjectSelection} from './selection/object-selection.js';
 import {registerAppUpdates} from './offline/app-updates.js';
 import {resolveDataMode, dataEndpoints, basemapURL} from './transport/data-mode.js';
 import {installPositionLayers} from './location/position.js';
@@ -108,7 +91,6 @@ const mapState = {
   shouldIgnoreNextMove: false,
   isSatelliteVisible: false,
   interface: null,
-  objectSelection: null,
   searchHighlights: null,
   routePlanner: null,
   transportFeed: null,
@@ -118,19 +100,21 @@ const mapState = {
 // Loaded directory data and the active search, independent of the current selection.
 const directoryState = {
   allPlaces: [],
+  streets: [],
   filteredPlaces: [],
-  placesById: new Map(),
+  placesByEntityId: new Map(),
   activeCategory: null,
-  buildingAddresses: new Map(),
-  buildingLabelIndex: [],
-  visibleRoads: [],
-  roadNamesInView: new Set(),
+  visibleRoadSegments: [],
+  visibleStreetEntityIds: new Set(),
   searchCandidates: [],
   results: [],
   loadingError: null,
   sourceDate: null,
   visibilityConfig: null,
-  markerKeysByPlaceId: new Map(),
+  markerKeysByEntityId: new Map(),
+  canonicalCatalog: null,
+  canonicalPlaces: null,
+  entityHighlight: null,
   placeHitLayers: ['search-place', 'search-result-places'],
   searchTimer: null,
   distanceRefreshTimer: null,
@@ -149,37 +133,22 @@ const startupState = {
 };
 
 const routeEndpoints = {from: null, to: null};
-
 const prefersReducedMotion = isReducedMotionPreferred();
 const distanceRefreshDelayMilliseconds = 200;
-// Road lines, not road labels: a label's point geometry cannot supply a street segment for the highlight or the card.
-// Map-core owns the layer ids, so its road list stays in step when roads get '-on-bridge' copies later.
-// 'park-routes' is the selectable cream line; 'park-route-casing' is only its wider decorative underlay.
-const roadNameLayers = roadLayerIds([
-  'steps',
-  'cycleways',
-  'paths',
-  'footways',
-  'park-routes',
-  'pedestrian-streets',
-  'minor-roads',
-  'major-roads'
-]);
+const canonicalSelectableLayers = () => selectableLayerIds(mapState.canonicalPlaces?.layerIds ?? []);
 
 const placeSelection = new PlaceSelection({
   map: () => mapState.map,
   interface: () => mapState.interface,
   directory: () => directoryState,
-  objectSelection: () => mapState.objectSelection,
-  describePoint: (feature, coordinates) => describePoint(feature, coordinates, directoryState.buildingAddresses),
+  entityHighlight: () => directoryState.entityHighlight,
+  canonicalEntity: entityId => mapState.canonicalPlaces?.resolver.resolve(entityId),
   isMapReady: () => mapState.isMapReady,
   onExploreMap: () => {
     mapState.hasExploredMap = true;
   },
   onSelectionChanged: syncPanels,
   onResultsChanged: renderSearchResults,
-  buildingAddress,
-  placesInsideFootprint,
   prefersReducedMotion
 });
 
@@ -276,23 +245,23 @@ function computeSearchCandidates() {
   const referencePoint = locationControls.distanceOrigin ?? mapState.map?.getCenter().toArray() ?? null;
   return searchCandidatesFor({
     places: directoryState.filteredPlaces,
-    labels: directoryState.buildingLabelIndex,
-    roads: directoryState.visibleRoads,
+    streets: directoryState.streets,
+    roads: directoryState.visibleRoadSegments,
     query: searchQuery(),
     category: directoryState.activeCategory,
-    markerKeys: directoryState.markerKeysByPlaceId,
+    markerKeys: directoryState.markerKeysByEntityId,
     referencePoint
   });
 }
 
-// Street candidates depend on the current view; rebuilding them keeps a moved map's green roads and row order in step.
-function refreshVisibleRoads() {
+// Street candidates use only map-visible segments; rebuilding them keeps results in step with the view.
+function refreshVisibleStreetSegments() {
   const hasExplicitFilter = Boolean(searchQuery()) || directoryState.activeCategory !== null;
-  const canQueryRoads = mapState.isMapReady && mapState.map;
-  directoryState.visibleRoads = canQueryRoads
-    ? visibleRoadsFor({map: mapState.map, layers: roadNameLayers, hasExplicitFilter})
+  const canQueryStreets = mapState.isMapReady && mapState.map;
+  directoryState.visibleRoadSegments = canQueryStreets
+    ? visibleStreetSegmentsFor({map: mapState.map, layers: canonicalSelectableLayers(), hasExplicitFilter})
     : [];
-  directoryState.roadNamesInView = roadNamesOf(directoryState.visibleRoads);
+  directoryState.visibleStreetEntityIds = streetEntityIdsOf(directoryState.visibleRoadSegments);
   directoryState.searchCandidates = computeSearchCandidates();
 }
 
@@ -327,9 +296,8 @@ function updateSearchHighlights() {
   }
   const visible = highlightResults({
     candidates: directoryState.searchCandidates,
-    roadNames: directoryState.roadNamesInView,
+    visibleStreetEntityIds: directoryState.visibleStreetEntityIds,
     selectedId: String(placeSelection.currentResultId ?? ''),
-    selectedFootprintIndex: placeSelection.selectedFootprintIndex,
     bounds: mapState.map.getBounds(),
     hasQuery,
     hasCategory
@@ -378,22 +346,17 @@ function applyPlaceSearch() {
     matchesPlaceSearch(feature, query, directoryState.activeCategory)
   );
   if (mapState.isMapReady && !directoryState.loadingError) {
-    mapState.map
-      .getSource('places')
-      .setData(
-        featureCollection(buildPlaceMarkers(categoryPlaces, directoryState.markerKeysByPlaceId))
-      );
     const hasExplicitFilter = Boolean(query) || hasCategory;
     // A category keeps all its places in the all-zoom overlay; the query narrows only rows and rings.
     const overlayPlaces = hasCategory ? categoryPlaces : directoryState.filteredPlaces;
     mapState.searchHighlights.setResultMarkers(
       hasExplicitFilter
-        ? searchResultMarkerData(overlayPlaces, directoryState.markerKeysByPlaceId)
+        ? searchResultMarkerData(overlayPlaces, directoryState.markerKeysByEntityId)
         : featureCollection([])
     );
   }
   placeSelection.onFilterChanged();
-  refreshVisibleRoads();
+  refreshVisibleStreetSegments();
   refreshSearchResults();
   placeSelection.updateRequestedPlace();
   // Update desktop search UI after results change.
@@ -427,7 +390,7 @@ async function start() {
   }
   // Location, places and house numbers start immediately and never block the base map.
   locationControls.start();
-  const {placesReady, labelsReady} = loadDirectoryData();
+  const placesReady = loadDirectoryData();
   await initializeMapTransport();
   registerArchiveProtocol(maplibregl, pmtiles, startupState.archive);
   // This MapLibre bundle has no supported() helper. Map construction reports
@@ -442,8 +405,9 @@ async function start() {
     mapState,
     getEndpoints: () => routeEndpoints,
     isOffline: () => !!startupState.archive.local,
-    getSelectedPlace: () => placeSelection.selectedPlace?.properties.id ?? null,
+    getSelectedPlace: () => placeSelection.currentResultId,
     getPlaceCount: () => directoryState.allPlaces.length,
+    getSelectableLayers: canonicalSelectableLayers,
     isTransportEnabled: () => !!mapState.transportFeed?.isEnabled,
     getDataMode: () => startupState.dataMode,
     getPosition: () => locationControls.state
@@ -452,7 +416,7 @@ async function start() {
   installPositionBadge(mapState.map, elementById);
   registerMapLoaded(
     mapState.map,
-    () => installApplicationLayers(placesReady, labelsReady),
+    () => installApplicationLayers(placesReady),
     renderCurrentAttribution
   );
   registerPublicMapEvents(mapState.map, {
@@ -460,7 +424,7 @@ async function start() {
     locationControls,
     getBuild: () => startupState.build,
     onMoveEnd: () => {
-      refreshVisibleRoads();
+      refreshVisibleStreetSegments();
       if (!placeSelection.hasOpenCard) {
         directoryState.results = rankSearchCandidates();
         renderSearchResults();
@@ -469,16 +433,14 @@ async function start() {
       placeSelection.flushPendingReveal();
     },
     onIdle: () => {
-      refreshVisibleRoads();
+      refreshVisibleStreetSegments();
       updateSearchHighlights();
     },
     onMapTap: event =>
       selectTappedFeature(mapState.map, event, {
         isMapReady: mapState.isMapReady,
-        placeHitLayers: directoryState.placeHitLayers,
-        placesById: directoryState.placesById,
-        buildingAddresses: directoryState.buildingAddresses,
-        roadLayers: roadNameLayers,
+        placesByEntityId: directoryState.placesByEntityId,
+        canonicalPlaces: () => mapState.canonicalPlaces,
         showPlace: placeSelection.showPlace,
         showPoint: placeSelection.showPoint,
         onEmptyTap: () => mapState.interface?.handleEmptyMapTap() ?? false
@@ -493,37 +455,26 @@ async function start() {
 
 // These independent requests never block streets/buildings and each reports its own failure.
 function loadDirectoryData() {
-  const placesReady = Promise.all([
-    loadJSON('data/places.geojson', 'Places'),
-    loadJSON('data/place-visibility.json', 'Place levels')
+  return Promise.all([
+    loadJSON('data/map-catalog.json', 'Map catalog'),
+    loadJSON('data/place-visibility.json', 'Place levels'),
+    loadJSON('data/place-visibility-policy.json', 'Place visibility policy')
   ])
-    .then(([data, config]) => {
-      if (!Array.isArray(data?.features)) throw new Error('Places: missing features');
-      directoryState.visibilityConfig = parseVisibilityConfig(config);
-      directoryState.allPlaces = normalizePlaces(data.features, directoryState.visibilityConfig);
-      directoryState.markerKeysByPlaceId = markerKeys(directoryState.allPlaces);
-      directoryState.placesById = new Map(
-        directoryState.allPlaces.map(feature => [String(feature.properties.id), feature])
-      );
-      directoryState.filteredPlaces = directoryState.allPlaces;
+    .then(([catalog, config, policy]) => {
+      if (!Array.isArray(catalog?.entities)) throw new Error('Map catalog: missing entities');
+      directoryState.canonicalCatalog = catalog;
+      directoryState.streets = catalog.entities.filter(entity => {
+        const name = entity.facts?.name;
+        return entity.kind === 'street' && typeof name === 'string' && name.trim();
+      });
+      directoryState.visibilityConfig = parseVisibilityConfig(config, policy);
     })
     .catch(error => {
       console.error(error);
       directoryState.loadingError = error.message;
-      notify(`Places could not load (${error.message}). Streets and buildings are still shown.`);
+      notify(`Map catalog could not load (${error.message}). Streets and buildings are still shown.`);
       renderSearchResults();
     });
-  const labelsReady = loadJSON('data/building-labels.geojson', 'House numbers')
-    .then(labels => {
-      directoryState.buildingAddresses = buildingAddressIndex(labels);
-      directoryState.buildingLabelIndex = indexBuildingLabels(labels);
-      return labels;
-    })
-    .catch(error => {
-      console.error(error);
-      notify(`House numbers could not load (${error.message}). Building details may lack addresses.`);
-    });
-  return {placesReady, labelsReady};
 }
 
 // Storage and server/mock selection remain public-app adapters, not shared map policy.
@@ -537,13 +488,19 @@ async function initializeMapTransport() {
   startupState.dataMode = await loadDataMode();
   startupState.dataSources = dataEndpoints(startupState.dataMode, location.href);
   document.documentElement.dataset.api = startupState.dataMode;
-  const manifest = await loadJSON('data/manifest.json', 'Map metadata');
-  startupState.build = manifest.build;
-  directoryState.sourceDate = manifest.sourceTimestamp;
-  startupState.archive = new ArchiveSource(new URL(manifest.archive.path, location.href).href, manifest);
+  const mapMetadata = await loadJSON('data/map.json', 'Map metadata');
+  const archive = mapMetadata.archive;
+  if (!archive || typeof archive.file !== 'string' || !Number.isSafeInteger(archive.bytes) || !archive.sha256) {
+    throw new Error('Map metadata is incomplete');
+  }
+  startupState.build = null;
+  startupState.archive = new ArchiveSource(new URL(`data/${archive.file}`, location.href), {
+    archive,
+    shell: [], shellCache: 'kompas-shell-canonical', totalBytes: archive.bytes
+  });
   startupState.offlineControls = new OfflineControls({
     archive: startupState.archive,
-    manifest,
+    manifest: startupState.archive.manifest,
     dataSources: startupState.dataSources,
     hasServiceWorker: Boolean(startupState.serviceWorkerRegistration),
     map: () => mapState.map,
@@ -556,17 +513,11 @@ async function initializeMapTransport() {
 }
 
 // App workflows attach to the shared map after its common sources/layers have loaded.
-function installApplicationLayers(placesReady, labelsReady) {
+function installApplicationLayers(placesReady) {
   elementById('satellite-toggle').disabled = false;
-  installPublicPlaceLayers(mapState.map);
   mapState.searchHighlights = new SearchHighlights(mapState.map);
-  installCityNames(mapState.map);
   installTransport(mapState.map);
   installRoutePoints(mapState.map);
-  installEntranceLayers(mapState.map);
-  mapState.objectSelection = new ObjectSelection(mapState.map, footprintIndex =>
-    selectBuildingEntrances(mapState.map, footprintIndex)
-  );
   mapState.routePlanner = new RoutePlanner(mapState.map);
   mapState.transportFeed = new TransportFeed(mapState.map, {
     url: startupState.dataSources.vehicles,
@@ -578,23 +529,27 @@ function installApplicationLayers(placesReady, labelsReady) {
   elementById('transport-toggle').disabled = false;
   installPositionLayers(mapState.map);
   locationControls.refresh();
-  Promise.all([placesReady, labelsReady]).then(([, labels]) => {
-    if (labels) {
-      mapState.map.getSource('building-addresses').setData(buildingMapFeatures(labels));
-      mapState.map.getSource('building-entrances').setData(entranceFeatures(labels));
-    }
+  placesReady.then(() => {
     if (!directoryState.loadingError) {
-      const {names, icons} = installPlaceDirectoryLayers(
+      mapState.canonicalPlaces = installPlaces(
         mapState.map,
-        directoryState.allPlaces,
+        directoryState.canonicalCatalog,
         directoryState.visibilityConfig
       );
-      directoryState.placeHitLayers = [
-        'search-place',
-        'search-result-places',
-        ...icons.map(layer => layer.id),
-        ...names.map(layer => layer.id)
-      ];
+      directoryState.entityHighlight = installEntityHighlight(mapState.map);
+      directoryState.allPlaces = mapState.canonicalPlaces.directory.map(feature => ({
+        ...feature,
+        properties: {
+          ...feature.properties,
+          category: placeCategory(feature.properties),
+          kind: feature.properties.role
+        }
+      }));
+      directoryState.placesByEntityId = new Map(
+        directoryState.allPlaces.map(feature => [feature.properties.entityId, feature])
+      );
+      directoryState.markerKeysByEntityId = markerKeys(directoryState.allPlaces);
+      directoryState.filteredPlaces = directoryState.allPlaces;
     }
     mapState.isMapReady = true;
     elementById('loading').hidden = true;
