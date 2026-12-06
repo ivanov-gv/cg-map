@@ -119,14 +119,9 @@ function runPythonScript(pythonExecutable, scriptPath, args, description) {
   if (result.status !== 0) throw new Error(`${description} exited with status ${result.status}`);
 }
 
-function publishArchiveFiles(stagedArtifactDirectory, outputDirectory, release, fixture) {
+function publishArchiveFiles(stagedArtifactDirectory, outputDirectory, release) {
   // Publish only after packing, content-addressing and comparison have all succeeded.
-  const filenames = [
-    release.archive.file,
-    'release.json',
-    'map-catalog.json',
-    ...(fixture ? [] : ['archive-comparison.json', 'archive-comparison.md'])
-  ];
+  const filenames = [release.archive.file, 'release.json', 'map-catalog.json'];
   replaceDirectory(outputDirectory, stagedOutputDirectory => {
     for (const filename of filenames) {
       fs.copyFileSync(
@@ -218,14 +213,16 @@ export function buildCanonicalArchive({
 
     const release = finalizeArchive({directory: stagedArtifactDirectory, archiveMetadataPath});
     if (!fixture) {
+      const buildDirectory = path.join(root, '.build');
+      fs.mkdirSync(buildDirectory, {recursive: true});
       runPythonScript(pythonExecutable, comparisonScript, [
         '--committed-release', committedReleasePath,
         '--candidate-release', path.join(stagedArtifactDirectory, 'release.json'),
-        '--output-json', path.join(stagedArtifactDirectory, 'archive-comparison.json'),
-        '--output-markdown', path.join(stagedArtifactDirectory, 'archive-comparison.md')
+        '--output-json', path.join(buildDirectory, 'archive-comparison.json'),
+        '--output-markdown', path.join(buildDirectory, 'archive-comparison.md')
       ], 'Canonical archive comparison');
     }
-    publishArchiveFiles(stagedArtifactDirectory, realOutputDirectory, release, fixture);
+    publishArchiveFiles(stagedArtifactDirectory, realOutputDirectory, release);
     return release;
   } finally {
     fs.rmSync(workspaceDirectory, {recursive: true, force: true});
