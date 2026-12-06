@@ -83,3 +83,18 @@ test('a changed view preserves list focus on a current object instead of a detac
   assert.equal(document.activeElement, elements.get('objects-list').querySelector('button'));
   assert.equal(document.activeElement.textContent, 'Library · Point · feature 8');
 });
+
+test('every object stays reachable on bounded keyboard pages', t => {
+  const {document, elements} = listEnvironment(t);
+  const list = new ObjectList(() => {});
+  const many = Array.from({length: 45}, (_unused, index) => ({...entries[0], key: String(index)}));
+  list.render(many, 'Objects in view', '');
+  assert.equal(elements.get('objects-status').textContent, '1–40 of 45 objects');
+  assert.equal(elements.get('objects-list').children.length, 40);
+  elements.get('objects-next').onclick();
+  assert.equal(elements.get('objects-status').textContent, '41–45 of 45 objects');
+  assert.equal(elements.get('objects-list').children.length, 5);
+  assert.equal(document.activeElement.textContent, 'Library · Point · feature 40');
+  assert.equal(elements.get('objects-previous').disabled, false);
+  assert.equal(elements.get('objects-next').disabled, true);
+});
