@@ -8,6 +8,8 @@
 - Source context: [PROVENANCE.md](../../data/PROVENANCE.md).
 - Imagery: [Podgorica sample](../../data/imagery/podgorica/README.md).
 - Reviewed basemap: data/artifacts/, selected by release.json with bytes and SHA-256.
+- Canonical map-data structure (13 files, per-file ownership, checks, cross-file ID resolution):
+  [docs/map-data/data-structure.md](../map-data/data-structure.md).
 
 make -C data check validates supported geometry structure, WGS84 ranges, polygon closure, place
 IDs/names/categories/levels, provenance, and the recorded release checksum. It is not GIS topology validation or a
@@ -267,9 +269,10 @@ not generated from this source file. See [building addresses](../map-data/buildi
 Review the counts in `provenance.json` under `building_details` and the footprint SHA-256 in
 `building-labels.provenance.json` after any building or place extraction. `make verify PKG=data` compares the reviewed
 counts and footprint SHA-256 in its data tests; `make -C data check` validates source structure, hashes, and that every
-street join lists every published road with the same name, with its lowest way ID as the representative. A geometry
-change still needs the full archive rebuild below; an attribute-only refresh leaves tile geometry unchanged and needs no
-archive rebuild.
+street join lists every published road with the same name, with its lowest way ID as the representative. The canonical
+import replaces this join per [data-structure.md](../map-data/data-structure.md#street-identity) once #682 adopts it. A
+geometry change still needs the full archive rebuild below; an attribute-only refresh leaves tile geometry unchanged and
+needs no archive rebuild.
 
 ## Settlements and shared municipality edges
 
@@ -333,8 +336,14 @@ After a fresh OSM extract, put the reviewed corrections back and read what it re
 make -C data reapply-corrections
 ```
 
-An edit wins over upstream for exactly what it changed. The report names objects that are gone and facts that upstream
-changed too.
+Current implementation: an edit wins over upstream for exactly what it changed. The report names objects that are gone
+and facts that upstream changed too. The current replay can skip upstream-deleted edits.
+
+Pending-v6 tools implemented by Data #638 validate, apply, and replay corrections on a separate pending bundle; they do
+not change `data/sources`. Run the exact commands from `data/`, with an explicit contracts directory, in
+[Pending reviewed-data updates](../../data/README.md#pending-reviewed-data-updates). This workflow does not adopt
+pending data into published sources or create a release. The legacy `reapply-corrections` command above remains the
+current procedure for replaying corrections onto published sources; pending-bundle replay is separate.
 
 The command says whether a tile rebuild is needed. POI and label changes follow the source validation and web-build
 path; geometry changes need an intentional `make -C data build-data` and a release review. A drawn road changes the
@@ -440,6 +449,12 @@ municipality geography: the PBF provides every Montenegrin municipality as a `bo
 relation with `ISO3166-2` starting `ME-`. A route is `intercity` when its first and last stops lie in different
 municipalities, or either end lies outside Montenegro. Each direction records `fromMunicipality` and `toMunicipality`
 ISO codes.
+
+Pending model (Contracts #637, Data #638, Wiki
+[Data - 1.Layers](https://github.com/ivanov-gv/cg-map/wiki/Data---1.Layers), revision `1dc3025`): stop side is not a
+required model fact and should not be stored only to satisfy prose. Transit should use canonical stops and ID-only
+route/pattern references. These are target-model requirements; current data and tools may still include stop side until
+the owning Data/Contracts work lands.
 
 To refresh after updating transit-network.json or the OSM PBF:
 
