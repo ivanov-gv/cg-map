@@ -1,0 +1,692 @@
+{
+  "validCatalog": {
+    "version": 1,
+    "entities": [
+      {
+        "entityId": "way/101",
+        "owner": "buildings.geojson",
+        "kind": "building",
+        "facts": {
+          "name": "Market House",
+          "amenity": "cafe",
+          "shop": "convenience",
+          "leisure": "dog_park",
+          "cuisine": "coffee_shop;pizza;regional;sandwich;burger;italian;chicken;french;cake;juice;pasta;crepe;bakery;breakfast;italian_pizza;local;salad",
+          "addr:housenumber": "12A",
+          "visibilityOverride": 3
+        },
+        "links": {
+          "addr:streetEntityId": "way/202"
+        }
+      },
+      {
+        "entityId": "way/303",
+        "owner": "roads.geojson",
+        "kind": "primary",
+        "facts": {
+          "ref": "P-1"
+        },
+        "links": {},
+        "parts": {
+          "0": {
+            "facts": {},
+            "links": {
+              "startNode": "node/11"
+            }
+          },
+          "1": {
+            "facts": {},
+            "links": {
+              "endNode": "node/12"
+            }
+          }
+        }
+      },
+      {
+        "entityId": "way/404",
+        "owner": "canyon-rims.geojson",
+        "kind": "canyon-rim",
+        "facts": {
+          "name": "North rim"
+        },
+        "links": {
+          "riverEntityId": "way/505"
+        },
+        "parts": {
+          "0": {
+            "facts": {
+              "height": 10
+            },
+            "links": {}
+          },
+          "1": {
+            "facts": {
+              "height": 12
+            },
+            "links": {}
+          }
+        }
+      },
+      {
+        "entityId": "epodgorica:stop_1",
+        "owner": "transport-stops.geojson",
+        "facts": {
+          "name": "Central"
+        },
+        "links": {}
+      },
+      {
+        "entityId": "node/10963657727",
+        "owner": "roads.geojson",
+        "kind": "junction",
+        "facts": {
+          "entrance": "yes"
+        },
+        "links": {}
+      },
+      {
+        "entityId": "node/14",
+        "owner": "roads.geojson",
+        "kind": "junction",
+        "facts": {
+          "crossing": "informal",
+          "junctionKind": "crossing"
+        },
+        "links": {}
+      },
+      {
+        "entityId": "way/606",
+        "owner": "roads.geojson",
+        "kind": "street",
+        "facts": {
+          "name": "Market Street"
+        },
+        "links": {}
+      },
+      {
+        "entityId": "relation/607",
+        "owner": "roads.geojson",
+        "kind": "restriction",
+        "facts": {
+          "restriction": "no_left_turn"
+        },
+        "links": {
+          "from": "way/303",
+          "to": "way/303"
+        }
+      },
+      {
+        "entityId": "way/708",
+        "owner": "surface.geojson",
+        "kind": "lake",
+        "facts": {
+          "leisure": "marina",
+          "phone": "+382 20 123 456",
+          "website": "https://example.test/lake",
+          "email": "lake@example.test",
+          "opening_hours": "Mo-Su 09:00-17:00",
+          "wheelchair": "yes",
+          "level": "0",
+          "cuisine": "regional",
+          "wikidata": "Q1234",
+          "wikipedia": "en:Example_Lake"
+        },
+        "links": {}
+      },
+      {
+        "entityId": "way/709",
+        "owner": "green-areas.geojson",
+        "kind": "park",
+        "facts": {},
+        "links": {},
+        "parts": {
+          "0": {
+            "facts": {
+              "leisure": "dog_park"
+            },
+            "links": {}
+          },
+          "1": {
+            "facts": {},
+            "links": {}
+          }
+        }
+      },
+      {
+        "entityId": "node/710",
+        "owner": "relief.geojson",
+        "kind": "summit",
+        "facts": {
+          "leisure": "bird_hide"
+        },
+        "links": {}
+      },
+      {
+        "entityId": "node/711",
+        "owner": "places.geojson",
+        "kind": "place",
+        "facts": {
+          "leisure": "fitness_centre",
+          "addr:city": "Podgorica",
+          "addr:postcode": "81000",
+          "addr:flats": "1",
+          "addr:floor": "2"
+        },
+        "links": {}
+      },
+      {
+        "entityId": "way/712",
+        "owner": "green-areas.geojson",
+        "kind": "garden",
+        "facts": {
+          "leisure": "dog_park"
+        },
+        "links": {}
+      },
+      {
+        "entityId": "way/713",
+        "owner": "green-areas.geojson",
+        "kind": "playground",
+        "facts": {
+          "leisure": "dog_park"
+        },
+        "links": {}
+      },
+      {
+        "entityId": "node/714",
+        "owner": "settlements.geojson",
+        "kind": "settlement",
+        "facts": {
+          "name": "Example settlement",
+          "place": "village",
+          "wikidata": "Q123",
+          "capital": "yes",
+          "admin_level": 8
+        },
+        "links": {}
+      },
+      {
+        "entityId": "relation/715",
+        "owner": "settlements.geojson",
+        "kind": "settlement-area",
+        "facts": {},
+        "links": {
+          "settlementEntityId": "node/714"
+        },
+        "parts": {
+          "0": {"facts": {}, "links": {}},
+          "1": {"facts": {}, "links": {}}
+        }
+      },
+      {
+        "entityId": "relation/11538700",
+        "owner": "surface.geojson",
+        "kind": "reservoir",
+        "facts": {
+          "wikidata": "Q2097502",
+          "wikipedia": "sr:Пивско језеро"
+        },
+        "links": {}
+      },
+      {
+        "entityId": "way/716",
+        "owner": "surface.geojson",
+        "kind": "river",
+        "facts": {
+          "wikidata": "Q5678",
+          "wikipedia": "en:Example_River"
+        },
+        "links": {}
+      },
+      {
+        "entityId": "way/1170590404",
+        "owner": "surface.geojson",
+        "kind": "pond",
+        "facts": {
+          "amenity": "watering_place"
+        },
+        "links": {}
+      },
+      {
+        "entityId": "way/153735974",
+        "owner": "surface.geojson",
+        "kind": "basin",
+        "facts": {
+          "man_made": "tailings_pond"
+        },
+        "links": {}
+      },
+      {
+        "entityId": "way/212703561",
+        "owner": "surface.geojson",
+        "kind": "reservoir",
+        "facts": {
+          "man_made": "storage_tank"
+        },
+        "links": {}
+      },
+      {
+        "entityId": "way/1304538452",
+        "owner": "surface.geojson",
+        "kind": "water",
+        "facts": {
+          "man_made": "clarifier"
+        },
+        "links": {}
+      },
+      {
+        "entityId": "node/11900001",
+        "owner": "buildings.geojson",
+        "kind": "address",
+        "facts": {
+          "addr:housenumber": "42",
+          "addr:city": "Podgorica",
+          "addr:postcode": "81000",
+          "addr:flats": "1",
+          "addr:floor": "2"
+        },
+        "links": {
+          "addr:streetEntityId": "way/202",
+          "buildingEntityId": "way/101"
+        }
+      },
+      {
+        "entityId": "node/11445836869",
+        "owner": "places.geojson",
+        "kind": "place",
+        "facts": {
+          "name:en": "Gloria Jean’s Coffee Podgorica",
+          "amenity": "cafe"
+        },
+        "links": {}
+      }
+    ],
+    "transitRoutes": {
+      "version": 2,
+      "lines": [
+        {
+          "entityId": "relation/601",
+          "number": "1",
+          "name": "Loop",
+          "network": "bus",
+          "colour": "#123456"
+        }
+      ],
+      "directions": [
+        {
+          "entityId": "relation/602",
+          "lineEntityId": "relation/601",
+          "headsign": "Centre"
+        }
+      ],
+      "variants": [
+        {
+          "entityId": "relation/603",
+          "directionEntityId": "relation/602",
+          "stops": [
+            "epodgorica:stop_1",
+            {
+              "turn": [19.26, 42.44]
+            },
+            "epodgorica:stop_1"
+          ]
+        }
+      ],
+      "timingProfiles": [
+        {
+          "entityId": "relation/604",
+          "variantEntityId": "relation/603",
+          "offsets": [0, 120]
+        }
+      ]
+    }
+  },
+  "invalidAddressCases": [
+    {
+      "name": "address owners require a house number",
+      "property": "addr:housenumber",
+      "remove": true
+    },
+    {
+      "name": "address owners cannot have a blank house number",
+      "property": "addr:housenumber",
+      "value": ""
+    },
+    {
+      "name": "address owners cannot have a house-number placeholder",
+      "property": "addr:housenumber",
+      "value": "bb"
+    },
+    {
+      "name": "address owners cannot keep unresolved street text",
+      "property": "addr:street",
+      "value": "Ulica 6"
+    },
+    {
+      "name": "address owners cannot have unrelated links",
+      "section": "links",
+      "property": "riverEntityId",
+      "value": "way/716"
+    },
+    {
+      "name": "address owners cannot have POI roles",
+      "property": "amenity",
+      "value": "cafe"
+    },
+    {
+      "name": "address owners cannot have building facts",
+      "property": "building",
+      "value": "yes"
+    }
+  ],
+  "invalidCases": [
+    {
+      "name": "raw address street text is never a canonical owner fact",
+      "path": ["entities", 0, "facts", "addr:street"],
+      "value": "Ulica 6"
+    },
+    {
+      "name": "the envelope version is fixed",
+      "path": ["version"],
+      "value": 2
+    },
+    {
+      "name": "owner geometry is not part of the catalog",
+      "path": ["entities", 0, "geometry"],
+      "value": {"type": "Polygon"}
+    },
+    {
+      "name": "source entity versions are not part of the catalog",
+      "path": ["entities", 0, "entityVersion"],
+      "value": 1
+    },
+    {
+      "name": "source lineage is not part of the catalog",
+      "path": ["entities", 0, "sourceMemberships"],
+      "value": []
+    },
+    {
+      "name": "identity aliases are not projected",
+      "path": ["entities", 0, "id"],
+      "value": "way/101"
+    },
+    {
+      "name": "owners are canonical GeoJSON filenames",
+      "path": ["entities", 0, "owner"],
+      "value": "transit-routes.json"
+    },
+    {
+      "name": "a source identity alias is not projected",
+      "path": ["entities", 0, "sourceEntityId"],
+      "value": "way/101"
+    },
+    {
+      "name": "POI category caches are not projected",
+      "path": ["entities", 0, "facts", "poiKind"],
+      "value": "cafe"
+    },
+    {
+      "name": "computed visibility levels are not projected",
+      "path": ["entities", 0, "facts", "visibilityLevel"],
+      "value": 3
+    },
+    {
+      "name": "height comparison caches are not projected",
+      "path": ["entities", 2, "facts", "heightCheck"],
+      "value": true
+    },
+    {
+      "name": "stop side caches are not projected",
+      "path": ["entities", 3, "facts", "side"],
+      "value": "left"
+    },
+    {
+      "name": "reverse stop line memberships are not projected",
+      "path": ["entities", 3, "facts", "lines"],
+      "value": ["1"]
+    },
+    {
+      "name": "municipality endpoint caches are not projected",
+      "path": ["transitRoutes", "directions", 0, "fromMunicipality"],
+      "value": "ME-16"
+    },
+    {
+      "name": "part keys use canonical decimal text",
+      "path": ["entities", 1, "parts"],
+      "value": {
+        "01": {"facts": {}, "links": {}},
+        "1": {"facts": {}, "links": {}}
+      }
+    },
+    {
+      "name": "a parts object contains multiple source parts",
+      "path": ["entities", 1, "parts"],
+      "value": {
+        "0": {"facts": {}, "links": {}}
+      }
+    },
+    {
+      "name": "part keys stay within safe integer range",
+      "path": ["entities", 1, "parts"],
+      "value": {
+        "9007199254740992": {"facts": {}, "links": {}},
+        "9007199254740993": {"facts": {}, "links": {}}
+      }
+    },
+    {
+      "name": "parts cannot contain geometry",
+      "path": ["entities", 1, "parts", "0", "geometry"],
+      "value": {"type": "LineString"}
+    },
+    {
+      "name": "scalar links use canonical IDs",
+      "path": ["entities", 1, "links", "startNode"],
+      "value": "11"
+    },
+    {
+      "name": "street facts use the compiler street projection",
+      "path": ["entities", 1, "kind"],
+      "value": "street"
+    },
+    {
+      "name": "road level facts remain integers",
+      "path": ["entities", 1, "facts", "level"],
+      "value": "2"
+    },
+    {
+      "name": "roadline entrance facts are not projected",
+      "path": ["entities", 1, "facts", "entrance"],
+      "value": "yes"
+    },
+    {
+      "name": "roadline part entrance facts are not projected",
+      "path": ["entities", 1, "parts", "0", "facts", "entrance"],
+      "value": "yes"
+    },
+    {
+      "name": "street records do not own junction entrance facts",
+      "path": ["entities", 6, "facts", "entrance"],
+      "value": "yes"
+    },
+    {
+      "name": "turn restrictions do not own junction entrance facts",
+      "path": ["entities", 7, "facts", "entrance"],
+      "value": "yes"
+    },
+    {
+      "name": "road-junction entrance strings cannot be empty",
+      "path": ["entities", 4, "facts", "entrance"],
+      "value": ""
+    },
+    {
+      "name": "road-junction entrance strings respect the source length limit",
+      "path": ["entities", 4, "facts", "entrance"],
+      "value": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    {
+      "name": "list links contain canonical IDs",
+      "path": ["entities", 1, "links", "viaWays"],
+      "value": [42]
+    },
+    {
+      "name": "list links remain arrays",
+      "path": ["entities", 1, "links", "viaNodes"],
+      "value": "node/11"
+    },
+    {
+      "name": "role facts retain their source scalar type",
+      "path": ["entities", 0, "facts", "amenity"],
+      "value": 4
+    },
+    {
+      "name": "cuisine facts retain their source scalar type",
+      "path": ["entities", 0, "facts", "cuisine"],
+      "value": 4
+    },
+    {
+      "name": "non-settlement wikidata facts retain their source length limit",
+      "path": ["entities", 0, "facts", "wikidata"],
+      "value": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    {
+      "name": "settlement areas cannot copy common settlement facts",
+      "path": ["entities", 15, "facts", "name"],
+      "value": "Copied settlement name"
+    },
+    {
+      "name": "settlement areas cannot copy part settlement facts",
+      "path": ["entities", 15, "parts", "0", "facts", "population"],
+      "value": 100
+    },
+    {
+      "name": "settlement areas cannot copy common wikidata facts",
+      "path": ["entities", 15, "facts", "wikidata"],
+      "value": "Q456"
+    },
+    {
+      "name": "settlement areas cannot copy part admin_level facts",
+      "path": ["entities", 15, "parts", "0", "facts", "admin_level"],
+      "value": 8
+    },
+    {
+      "name": "settlement wikidata facts remain strings",
+      "path": ["entities", 14, "facts", "wikidata"],
+      "value": 123
+    },
+    {
+      "name": "settlement capital facts remain strings",
+      "path": ["entities", 14, "facts", "capital"],
+      "value": 1
+    },
+    {
+      "name": "settlement admin_level facts remain integers",
+      "path": ["entities", 14, "facts", "admin_level"],
+      "value": "8"
+    },
+    {
+      "name": "transit stops do not include source names or coordinates",
+      "path": ["transitRoutes", "variants", 0, "stops", 1],
+      "value": {"name": "Central", "coordinates": [19.26, 42.44]}
+    },
+    {
+      "name": "transit endpoint municipalities are not projected",
+      "path": ["transitRoutes", "directions", 0, "toMunicipality"],
+      "value": "ME-16"
+    },
+    {
+      "name": "timing provenance is not projected",
+      "path": ["transitRoutes", "timingProfiles", 0, "provenance"],
+      "value": {"source": "fixture", "sampleTrip": "run-1"}
+    },
+    {
+      "name": "transit source metadata is not projected",
+      "path": ["transitRoutes", "source"],
+      "value": "fixture"
+    },
+    {
+      "name": "a stop source kind is not fabricated",
+      "path": ["entities", 3, "kind"],
+      "value": "stop"
+    },
+    {
+      "name": "leisure role values remain source scalars",
+      "path": ["entities", 0, "facts", "leisure"],
+      "value": 4
+    },
+    {
+      "name": "leisure role values cannot be empty",
+      "path": ["entities", 0, "facts", "leisure"],
+      "value": ""
+    },
+    {
+      "name": "leisure role values respect the shared length limit",
+      "path": ["entities", 0, "facts", "leisure"],
+      "value": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    {
+      "name": "building entrances cannot own POI role facts",
+      "path": ["entities", 0, "kind"],
+      "value": "entrance"
+    },
+    {
+      "name": "surface POI role facts belong to water-area owners",
+      "path": ["entities", 8, "kind"],
+      "value": "river"
+    },
+    {
+      "name": "pond POI role values remain strings",
+      "path": ["entities", 18, "facts", "amenity"],
+      "value": 1
+    },
+    {
+      "name": "physical background land cannot own POI roles",
+      "path": ["entities", 18, "kind"],
+      "value": "land"
+    },
+    {
+      "name": "physical background sea cannot own POI roles",
+      "path": ["entities", 18, "kind"],
+      "value": "sea"
+    },
+    {
+      "name": "physical background land cannot own waterbody identifiers",
+      "path": ["entities", 16, "kind"],
+      "value": "land"
+    },
+    {
+      "name": "physical background sea cannot own waterbody identifiers",
+      "path": ["entities", 16, "kind"],
+      "value": "sea"
+    },
+    {
+      "name": "green-area shades cannot own POI role facts",
+      "path": ["entities", 9, "kind"],
+      "value": "shade"
+    },
+    {
+      "name": "green-area leisure facts cannot duplicate the canonical kind",
+      "path": ["entities", 9, "parts", "0", "facts", "leisure"],
+      "value": "park"
+    },
+    {
+      "name": "garden leisure facts cannot duplicate the canonical kind",
+      "path": ["entities", 12, "facts", "leisure"],
+      "value": "garden"
+    },
+    {
+      "name": "playground leisure facts cannot duplicate the canonical kind",
+      "path": ["entities", 13, "facts", "leisure"],
+      "value": "playground"
+    },
+    {
+      "name": "relief POI role facts belong to summits",
+      "path": ["entities", 10, "kind"],
+      "value": "contour"
+    },
+    {
+      "name": "roads do not own POI leisure facts",
+      "path": ["entities", 4, "facts", "leisure"],
+      "value": "dog_park"
+    }
+  ]
+}

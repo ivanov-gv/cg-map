@@ -1,0 +1,197 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/ivanov-gv/cg-map/contracts/editor-merge-report/v1",
+  "title": "Editor merge report v1",
+  "description": "The structured result of applying version-2 editor changesets over the current sources. A fact is the geometry or one top-level domain property. Independent facts merge; competing local values for one fact are conflicts. An Editor value always wins over an upstream change or deletion and produces a non-blocking warning.",
+  "type": "object",
+  "required": [
+    "version",
+    "applied",
+    "conflicts",
+    "warnings"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "version": {
+      "const": 1
+    },
+    "applied": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/applied"
+      }
+    },
+    "conflicts": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/conflict"
+      }
+    },
+    "warnings": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/warning"
+      }
+    }
+  },
+  "$defs": {
+    "identity": {
+      "type": "object",
+      "required": [
+        "filename",
+        "entityId"
+      ],
+      "properties": {
+        "filename": {
+          "type": "string",
+          "pattern": "^[a-z][a-z-]*\\.(geojson|json)$"
+        },
+        "entityId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "entityPart": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      }
+    },
+    "fact": {
+      "type": "string",
+      "pattern": "^(geometry|[A-Za-z][A-Za-z0-9:_-]*)$",
+      "not": {
+        "enum": ["entityId", "entityVersion", "entityPart", "sourceMemberships"]
+      },
+      "description": "geometry or one top-level domain property. Identity, version and provenance fields are never facts."
+    },
+    "applied": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/identity"
+        }
+      ],
+      "required": [
+        "facts"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "filename": {
+          "type": "string",
+          "pattern": "^[a-z][a-z-]*\\.(geojson|json)$"
+        },
+        "entityId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "entityPart": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "facts": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/fact"
+          }
+        }
+      }
+    },
+    "conflict": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/identity"
+        }
+      ],
+      "required": [
+        "fact",
+        "changesets",
+        "message"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "filename": {
+          "type": "string",
+          "pattern": "^[a-z][a-z-]*\\.(geojson|json)$"
+        },
+        "entityId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "entityPart": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "fact": {
+          "$ref": "#/$defs/fact"
+        },
+        "changesets": {
+          "type": "array",
+          "minItems": 2,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "warning": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/identity"
+        }
+      ],
+      "required": [
+        "code",
+        "facts",
+        "message",
+        "blocking"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "filename": {
+          "type": "string",
+          "pattern": "^[a-z][a-z-]*\\.(geojson|json)$"
+        },
+        "entityId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "entityPart": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "code": {
+          "enum": [
+            "editorWinsOverUpstreamChange",
+            "editorWinsOverUpstreamDeletion",
+            "upstreamObjectMissing"
+          ]
+        },
+        "facts": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/fact"
+          }
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1
+        },
+        "blocking": {
+          "const": false
+        }
+      }
+    }
+  }
+}
