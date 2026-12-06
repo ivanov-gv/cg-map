@@ -125,16 +125,16 @@ function selectCanonicalEntity(listing, canonicalPlaces, event, showPoint) {
   });
 }
 
-// App-owned marker priorities are explicit; map-core supplies every other entity hit.
+// Route points, stops and canonical addresses take priority; map-core supplies other entity hits.
 export function selectTappedFeature(map, event, context) {
   if (!context.isMapReady) return;
   if (selectTappedRoutePoint(map, event, context.showPoint)) return;
   if (selectTappedStop(map, event, context.showPoint)) return;
-  if (selectTappedListing(map, event, context)) return;
   const canonicalPlaces = context.canonicalPlaces?.();
   const entities = canonicalPlaces ? canonicalEntitiesAtHit(map, event, canonicalPlaces) : [];
   const address = entities.find(entity => addressKinds.has(entity.kind) && isSelectableCanonicalEntity(entity));
   if (address) return selectCanonicalEntity(address, canonicalPlaces, event, context.showPoint);
+  if (selectTappedListing(map, event, context)) return;
   const entity = entities.find(isSelectableCanonicalEntity);
   if (entity) return selectCanonicalEntity(entity, canonicalPlaces, event, context.showPoint);
   if (context.onEmptyTap?.()) return;

@@ -12,13 +12,14 @@ card or changing map layers does not remove chosen endpoints. With both endpoint
 [route planner](routing.md) calculates the selected mode. Reloading clears the selection. A tap without a canonical hit
 can still supply a transient “Map point” endpoint; it does not create or persist a catalog entity.
 
-Route endpoints and bus stops win over Web-owned search markers; other map hits go through map-core's canonical hit
-tester and resolver. A listing hit selects its first active identity without a chooser. Places are not clustered; a
-place below its [visibility level's](poi-visibility.md) zoom is reached through the directory list. Canonical buildings,
-addresses, bridges, named streets, paths and geographic areas are selectable when their owner has meaningful recorded
-facts. Address and entrance entities need actual address facts; roads select through their linked street owner. No
-reverse geocoder, polygon-address inference, or map-layer-ID identity is used. See
-[building numbers](../../map-data/building-numbers.md) for the canonical address data and placements.
+Route endpoints and bus stops win first; canonical address and entrance hits also take priority over Web-owned search
+markers. Other map hits go through map-core's canonical hit tester and resolver. A listing hit selects its first active
+identity without a chooser. A rendered building-number label selects its canonical building owner; map-core owns label
+visibility and scale. Places are not clustered; a place below its [visibility level's](poi-visibility.md) zoom is
+reached through the directory list. Canonical buildings, addresses, bridges, named streets, paths and geographic areas
+are selectable when their owner has meaningful recorded facts. Address and entrance entities need actual address facts;
+roads select through their linked street owner. No reverse geocoder, polygon-address inference, or map-layer-ID identity
+is used. See [building numbers](../../map-data/building-numbers.md) for the canonical address data and placements.
 
 The same card and actions work for directory results. Card content comes from the resolved entity's facts and links;
 addresses follow their canonical street link, and source links preserve the stable entity ID. Bus-stop details use the

@@ -130,7 +130,8 @@ test('route endpoints and transport stops win over listing hits in map-tap order
   });
 
   const address = feature('canonical-places', {entityId: 'node/10564088183'});
-  const addressSelected = selectWithEvents([address]);
+  const addressSelected = selectWithEvents([listing, address], {placesByEntityId});
+  assert.deepEqual(addressSelected.places, []);
   assert.equal(addressSelected.points[0].entityId, 'node/10564088183');
   assert.equal(addressSelected.points[0].name, 'Ulica 6 17');
 });

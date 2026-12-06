@@ -154,6 +154,50 @@ test('stop snapshot renders and selects independently of live bus availability',
   ).toBe('none');
 });
 
+test('a pinned building number opens its address details and route actions', async ({page}) => {
+  const building = pinnedEntityById.get('way/154644839');
+  const buildings = JSON.parse(readPinnedSource('buildings.geojson'));
+  const buildingFeature = buildings.features.find(feature => feature.properties.entityId === building.entityId);
+  const labelPoint = buildingFeature.properties.labelPoint;
+  const street = pinnedEntityById.get(building.links['addr:streetEntityId']);
+  const addressName = `${street.facts.name} ${building.facts['addr:housenumber']}`;
+  const buildingType = building.facts.building.replaceAll('_', ' ');
+  const buildingCategory = buildingType[0].toUpperCase() + buildingType.slice(1);
+  await ready(page);
+  await page.evaluate(coordinates => {
+    window.kompasDebug.map.jumpTo({center: coordinates, zoom: 18});
+  }, labelPoint);
+  await expect.poll(() => page.evaluate(() => window.kompasDebug.map.areTilesLoaded())).toBe(true);
+  await mapIdle(page);
+  const renderedLayers = await page.evaluate(coordinates => {
+    const map = window.kompasDebug.map;
+    const {x, y} = map.project(coordinates);
+    const point = [x, y];
+    return {
+      building: map.queryRenderedFeatures(point, {layers: ['buildings']}),
+      number: map.queryRenderedFeatures(point, {layers: ['building-numbers']})
+    };
+  }, labelPoint);
+  expect(renderedLayers.building.some(feature => feature.properties.entityId === building.entityId)).toBe(true);
+  expect(renderedLayers.number.some(feature => feature.properties.entityId === building.entityId)).toBe(true);
+
+  const point = await page.evaluate(coordinates => {
+    const map = window.kompasDebug.map;
+    const screenPoint = map.project(coordinates);
+    const canvasBounds = map.getCanvas().getBoundingClientRect();
+    return {x: canvasBounds.left + screenPoint.x, y: canvasBounds.top + screenPoint.y};
+  }, labelPoint);
+  await page.mouse.click(point.x, point.y);
+
+  await expect(page.locator('#place-category')).toHaveText(buildingCategory);
+  await expect(page.locator('#place-name')).toHaveText(addressName);
+  await expect(page.locator('#place-details')).toContainText(building.entityId);
+  await expect(page.locator('#point-from')).toBeVisible();
+  await expect(page.locator('#point-to')).toBeVisible();
+  await page.locator('#point-from').click();
+  await expect(page.locator('#route-from')).toContainText(addressName);
+});
+
 test('a pinned place card resolves its linked street address', async ({page}) => {
   const place = pinnedEntityById.get('node/10007380492');
   const street = pinnedEntityById.get(place.links['addr:streetEntityId']);
