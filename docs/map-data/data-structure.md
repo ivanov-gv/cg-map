@@ -1,14 +1,11 @@
 # Canonical map data structure
 
-This document describes the owner-approved target ownership, checks, and relationships of every canonical map file. It
-reflects the canonical structure (2026-12-03) and aligns with the
+This document describes the owner-approved ownership, checks, and relationships of every canonical map file. It reflects
+the canonical structure (2026-12-03) and aligns with the
 [Wiki Data - 1.Layers](https://github.com/ivanov-gv/cg-map/wiki/Data---1.Layers) revision `1dc3025`,
 [ADR 0049](../decisions/0049-data-stored-as-shown.md), and the
-[reviewed data model plan](../plans/reviewed-data-model.md). This is target guidance, not a claim that current sources,
-schemas, or pipeline implement the model. The canonical source split remains opt-in: today's reviewed sources and the
-version-3 editor bundle produced from them remain the default. The reviewed archive for the released v5 model remains
-current; candidate staging does not replace those sources or that archive. Adoption and any archive/release switch
-require a separate reviewed migration. This document does not assert a future bundle/schema version or publication.
+[reviewed data model plan](../plans/reviewed-data-model.md). The canonical documents are the reviewed sources and the
+default archive input.
 
 ## Canonical map files (12 GeoJSON + 1 JSON)
 
@@ -325,26 +322,19 @@ files at tile-build time.
 - **Ridge and slope geometry (legacy):** The pipeline derives them from terrain. **Target:** Terrain-generated
   ridge/slope geometry is not canonical target data; retain genuine relief source data as acquired from upstream.
 
-### Migration and release boundaries
+### Release boundaries
 
 - **Current status**: The target above is not implemented end to end in current sources, schemas, or pipeline. Existing
   published formats and consumer pins remain unchanged; no exact future bundle/schema version or release is claimed
   here.
 - **Released interfaces**: Published schema and package versions are immutable. Consumers adopt a new format only after
   producer and consumer validation and a separately reviewed release.
-- **Migration path (planned)**:
-  1. Define and validate the exact schemas and fixtures for the target before source adoption.
-  2. Migrate current sources to the target in a reviewed change and verify them against those schemas and rules.
-  3. Publish a data package only after validation; consumers update their pins in separate reviewed changes.
 - **No adapter sidecars, override fields, cached derived facts, or fake empty data** preserve old shape. The canonical
   structure replaces the legacy structure directly.
 - **Legacy geometry identity**: OSM IDs are preserved where available; `local:<uuid>` for editor-created objects. Legacy
   geometry without reliable upstream identity is documented in provenance, not forced into a false identity.
-- **Adoption state**: The candidate is reproducible from committed inputs, and a reviewed archive can be built only
-  through an explicit command. Today's reviewed sources and the version-3 editor bundle produced from them remain the
-  default, while the reviewed archive for the released v5 model remains current. Adopting the canonical split and
-  switching the archive require a separate reviewed migration and consumer update (owner decision on #682). See
-  [data runbook](../runbooks/data.md) for commands.
+- **Release state**: The 13 canonical documents are the reviewed sources. `make -C data build-data` validates them and
+  builds the reviewed archive and catalog. See the [data runbook](../runbooks/data.md).
 
 ## Legacy file mapping in the target
 

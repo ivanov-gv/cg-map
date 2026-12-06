@@ -1,14 +1,14 @@
 # Data ownership
 
-Read [README.md](README.md), [PROVENANCE.md](PROVENANCE.md), and [data runbook](../docs/runbooks/data.md).
+Read [README.md](README.md), [PROVENANCE.md](PROVENANCE.md), and [the data runbook](../docs/runbooks/data.md).
 
-Edit sources/ or imagery/ deliberately. Preserve WGS84 longitude/latitude, ring closure, attribution, and reviewed
-provenance hashes/counts. Contract validation is structural, not a GIS topology or business-freshness guarantee.
+The 13 canonical documents in `sources/` are the only editable map facts. Preserve WGS84 longitude/latitude, ring
+closure, attribution, source memberships, and reviewed identities. Contract validation is structural, not a GIS topology
+or business-freshness guarantee.
 
-Do not invent stable IDs for legacy geometry. OSM extraction replaces snapshots rather than merging local corrections.
-Do not refresh data as an incidental step in another task. Keep `files` and `exports` in `package.json` in step with
-what the published app tests read; see [releasing map data](../docs/runbooks/release.md#releasing-map-data).
+Keep `source-corrections.json`, `green-resolutions.json`, and provenance/licence records. They preserve reviewed
+decisions and history; they are not source fallbacks. Do not invent stable IDs for legacy geometry.
 
-Geometry changes require make -C data build-data; places-only changes require provenance/count review and a web build.
-The reviewed archive is in artifacts/; dist/web is temporary assembly output. Data tools must not import web/backend
-implementation.
+Geometry changes require `make -C data build-data`; review the rebuilt archive, `release.json`, `map-catalog.json`,
+counts, and hashes. The reviewed archive is in `artifacts/`; `dist/web` is temporary assembly output. Data tools must
+not import web or backend implementation.

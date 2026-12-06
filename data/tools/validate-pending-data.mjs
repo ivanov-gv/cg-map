@@ -719,7 +719,10 @@ export function validateCanonicalMapCatalog(catalog, {contractsDirectory} = {}) 
 }
 
 // A staged bundle may add only its optional correction ledger to the complete canonical file set.
-export function validatePendingBundle(directory, {contractsDirectory, documents = new Map()} = {}) {
+export function validatePendingBundle(
+  directory,
+  {contractsDirectory, documents = new Map(), allowAdditionalFiles = false} = {}
+) {
   const model = pendingModel(contractsDirectory);
   const {ajv, rules} = model;
   const entries = fs.readdirSync(directory, {withFileTypes: true});
@@ -734,6 +737,7 @@ export function validatePendingBundle(directory, {contractsDirectory, documents 
       continue;
     }
     if (!Object.hasOwn(rules.layers, filename)) {
+      if (allowAdditionalFiles) continue;
       throw new Error(`${filename}: not part of the pending v6 model`);
     }
     const document = parseJSONFile(directory, filename, documents);

@@ -99,10 +99,15 @@ function validateManifest(manifest, contractDirectory) {
   }
 }
 
-function assertCanonicalBundleDirectory(sourceDirectory) {
+function assertCanonicalBundleDirectory(sourceDirectory, allowAdditionalFiles) {
   const entries = fs.readdirSync(sourceDirectory, {withFileTypes: true});
   const filenames = entries.filter(entry => entry.isFile()).map(entry => entry.name).sort();
   const hasOnlyFiles = entries.length === filenames.length;
+  if (allowAdditionalFiles) {
+    const hasEveryCanonicalSource = CANONICAL_SOURCE_FILES.every(filename => filenames.includes(filename));
+    if (hasOnlyFiles && hasEveryCanonicalSource) return;
+    throw new Error('Canonical sources: directory must contain every v6 source file and no subdirectories');
+  }
   const expectedFiles = [...CANONICAL_SOURCE_FILES, 'manifest.json'].sort();
   const expectedSources = [...CANONICAL_SOURCE_FILES].sort();
   const hasManifest = filenames.includes('manifest.json');
@@ -115,11 +120,11 @@ function assertCanonicalBundleDirectory(sourceDirectory) {
 }
 
 // Reads and validates a complete v6 bundle without changing its exact source bytes.
-export function readCanonicalBundle(sourceDirectory, contractDirectory) {
+export function readCanonicalBundle(sourceDirectory, contractDirectory, {allowAdditionalFiles = false} = {}) {
   if (!contractDirectory) {
     throw new Error('readCanonicalBundle: a contracts directory is required');
   }
-  assertCanonicalBundleDirectory(sourceDirectory);
+  assertCanonicalBundleDirectory(sourceDirectory, allowAdditionalFiles);
 
   const documents = new Map();
   const sourceBytes = new Map();

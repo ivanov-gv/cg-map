@@ -286,16 +286,17 @@ function createArchiveMetadata(stageReportPath, canonicalBundleDirectory) {
   };
 }
 
-function assertOutputDirectory(outputDirectory) {
-  // Restrict publication to a new temp directory so neither source nor shared build output can be replaced.
+function assertOutputDirectory(outputDirectory, requiresTemporaryDirectory) {
+  // Candidate previews must stay disposable; the reviewed build replaces Data's owned artifact directory atomically.
   if (!path.isAbsolute(outputDirectory)) {
-    throw new Error('OUTPUT must be an absolute path to a new empty directory under the system temp directory');
+    throw new Error('OUTPUT must be an absolute directory path');
   }
   const outputInfo = fs.lstatSync(outputDirectory);
   if (!outputInfo.isDirectory() || outputInfo.isSymbolicLink()) {
     throw new Error('OUTPUT must be an existing, non-symlink directory');
   }
   const realOutputDirectory = fs.realpathSync(outputDirectory);
+  if (!requiresTemporaryDirectory) return realOutputDirectory;
   const realTempDirectory = fs.realpathSync(os.tmpdir());
   const relativeOutput = path.relative(realTempDirectory, realOutputDirectory);
   const isInTempDirectory = relativeOutput !== ''
@@ -342,8 +343,8 @@ function publishArchiveFiles(stagedArtifactDirectory, outputDirectory, release, 
 }
 
 // Re-read the bundle after tile generation so its documents do not overlap the tile indexes in memory.
-function writeCanonicalMapCatalog(canonicalBundleDirectory, contractsDirectory, catalogPath) {
-  const {documents} = readCanonicalBundle(canonicalBundleDirectory, contractsDirectory);
+function writeCanonicalMapCatalog(canonicalBundleDirectory, contractsDirectory, catalogPath, allowAdditionalFiles) {
+  const {documents} = readCanonicalBundle(canonicalBundleDirectory, contractsDirectory, {allowAdditionalFiles});
   const catalog = {version: 1, ...compileCanonicalAppData(documents)};
   validateCanonicalMapCatalog(catalog, {contractsDirectory});
   fs.writeFileSync(catalogPath, JSON.stringify(catalog));
@@ -352,16 +353,19 @@ function writeCanonicalMapCatalog(canonicalBundleDirectory, contractsDirectory, 
 export function buildCanonicalArchive({
   candidateDirectory,
   fixtureBundleDirectory,
+  sourceDirectory,
   outputDirectory,
   contractsDirectory,
   pythonExecutable = 'python3'
 }) {
   // Build from an immutable candidate in scratch, then publish the complete artifact set.
   const fixture = Boolean(fixtureBundleDirectory);
-  if (Boolean(candidateDirectory) === fixture || !outputDirectory || !contractsDirectory) {
-    throw new Error('Canonical archive build requires candidate, output, and contracts directories');
+  const hasCandidate = Boolean(candidateDirectory);
+  const hasSourceDirectory = Boolean(sourceDirectory);
+  if ((hasCandidate + fixture + hasSourceDirectory) !== 1 || !outputDirectory || !contractsDirectory) {
+    throw new Error('Canonical archive build requires one source, candidate, or fixture bundle plus output and contracts directories');
   }
-  const inputDirectory = fixture ? fixtureBundleDirectory : candidateDirectory;
+  const inputDirectory = fixture ? fixtureBundleDirectory : candidateDirectory ?? sourceDirectory;
   if (!path.isAbsolute(inputDirectory) || !path.isAbsolute(outputDirectory) || !path.isAbsolute(contractsDirectory)) {
     throw new Error('Canonical archive candidate, output, and contracts paths must be absolute');
   }
@@ -370,16 +374,16 @@ export function buildCanonicalArchive({
   if (!fs.statSync(realCandidateDirectory).isDirectory()) {
     throw new Error('CANDIDATE must be an existing directory');
   }
-  const realOutputDirectory = assertOutputDirectory(outputDirectory);
+  const realOutputDirectory = assertOutputDirectory(outputDirectory, !hasSourceDirectory);
   assertDirectoriesDoNotOverlap(realCandidateDirectory, realOutputDirectory, 'Canonical archive build');
-  if (!fixture) assertCandidateFiles(realCandidateDirectory);
+  if (hasCandidate) assertCandidateFiles(realCandidateDirectory);
   if (!fs.statSync(contractsDirectory).isDirectory()) {
     throw new Error(`Contracts directory does not exist: ${contractsDirectory}`);
   }
 
   const workspaceDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'cg-map-canonical-archive-'));
   try {
-    const canonicalBundleDirectory = path.join(workspaceDirectory, 'canonical-bundle');
+    let canonicalBundleDirectory = path.join(workspaceDirectory, 'canonical-bundle');
     const stageReportPath = path.join(workspaceDirectory, stageReportFilename);
     let archiveMetadata;
     if (fixture) {
@@ -394,21 +398,32 @@ export function buildCanonicalArchive({
         attribution: 'Synthetic fixture',
         source: {canonicalDocumentHashes: canonicalDocumentHashes(canonicalBundleDirectory)}
       };
-    } else {
+    } else if (hasCandidate) {
       copyCandidateFiles(realCandidateDirectory, canonicalBundleDirectory, stageReportPath);
       archiveMetadata = createArchiveMetadata(stageReportPath, canonicalBundleDirectory);
+    } else {
+      readCanonicalBundle(realCandidateDirectory, contractsDirectory, {allowAdditionalFiles: true});
+      canonicalBundleDirectory = realCandidateDirectory;
+      archiveMetadata = {
+        description: 'Canonical Montenegro map data.',
+        attribution: '© OpenStreetMap contributors · ODbL',
+        source: {canonicalDocumentHashes: canonicalDocumentHashes(canonicalBundleDirectory)}
+      };
     }
     const archiveMetadataPath = path.join(workspaceDirectory, 'archive-metadata.json');
     fs.writeFileSync(archiveMetadataPath, `${JSON.stringify(archiveMetadata, null, 2)}\n`);
 
     const tilesDirectory = path.join(workspaceDirectory, 'tiles');
-    buildCanonicalTiles(canonicalBundleDirectory, tilesDirectory, {contractsDirectory});
+    buildCanonicalTiles(canonicalBundleDirectory, tilesDirectory, {
+      contractsDirectory,
+      allowAdditionalFiles: hasSourceDirectory
+    });
 
     const stagedArtifactDirectory = path.join(workspaceDirectory, 'artifacts');
     fs.mkdirSync(stagedArtifactDirectory);
     const archivePath = path.join(stagedArtifactDirectory, 'montenegro.pmtiles');
     const catalogPath = path.join(stagedArtifactDirectory, 'map-catalog.json');
-    writeCanonicalMapCatalog(canonicalBundleDirectory, contractsDirectory, catalogPath);
+    writeCanonicalMapCatalog(canonicalBundleDirectory, contractsDirectory, catalogPath, hasSourceDirectory);
     runPythonScript(pythonExecutable, packScript, [
       '--tiles-directory', tilesDirectory,
       '--output-file', archivePath,
@@ -439,17 +454,27 @@ function optionValue(argv, option) {
 function runBuild(argv) {
   const candidateDirectory = optionValue(argv, '--candidate');
   const fixtureBundleDirectory = optionValue(argv, '--fixture-bundle');
+  const sourceDirectory = optionValue(argv, '--source-directory');
   const outputDirectory = optionValue(argv, '--output-directory');
   const contractsDirectory = optionValue(argv, '--contracts-directory');
   const pythonExecutable = optionValue(argv, '--python') ?? 'python3';
-  if (Boolean(candidateDirectory) === Boolean(fixtureBundleDirectory) || !outputDirectory || !contractsDirectory) {
+  const inputCount = Number(Boolean(candidateDirectory)) + Number(Boolean(fixtureBundleDirectory))
+    + Number(Boolean(sourceDirectory));
+  if (inputCount !== 1 || !outputDirectory || !contractsDirectory) {
     throw new Error(
-      'Usage: node tools/build-canonical-archive.mjs (--candidate <directory> | --fixture-bundle <directory>) '
-      + '--output-directory <empty temp directory> '
+      'Usage: node tools/build-canonical-archive.mjs (--candidate <directory> | --fixture-bundle <directory> '
+      + '| --source-directory <directory>) --output-directory <directory> '
       + '--contracts-directory <directory> [--python <executable>]'
     );
   }
-  buildCanonicalArchive({candidateDirectory, fixtureBundleDirectory, outputDirectory, contractsDirectory, pythonExecutable});
+  buildCanonicalArchive({
+    candidateDirectory,
+    fixtureBundleDirectory,
+    sourceDirectory,
+    outputDirectory,
+    contractsDirectory,
+    pythonExecutable
+  });
 }
 
 if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url) {

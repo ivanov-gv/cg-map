@@ -1,10 +1,26 @@
 {
   "version": 1,
-  "sourceTimestamp": "2026-11-20T21:21:21Z",
-  "coverage": "Whole-city Podgorica detail; Montenegro major roads, attractions, settlements, municipality borders, country outline, bridges, railways and water.",
+  "attribution": "© OpenStreetMap contributors · ODbL",
+  "source": {
+    "canonicalDocumentHashes": {
+      "administrative.geojson": "ea4e2064353e7c017947618fb44bbf4623a4b592e3b0db1850c7147ccfd3c4c8",
+      "bridges.geojson": "a5b50a7d9dea77399c2095a52ac908fedfdb0d01ab0921370cbb5c16237c4d79",
+      "buildings.geojson": "b283055ef749edc02865416da37164e7508bc09cf2a61a88aae46757f85fed55",
+      "canyon-rims.geojson": "bd2fc47425c0aa7a8e6e8b316fdaff32364171414c75b088c7be7b57c835432a",
+      "green-areas.geojson": "b30a1b4a9da0ecf16d320f55eb45f2341335119bdc7116d6bcd6e6ccdd8c09ce",
+      "places.geojson": "670484d117d58b69d2112f6ace14045520a552bcb8719f10b1bef30def6e9eb3",
+      "railways.geojson": "c9755b46965659bc79f8b9b92108ed6ad4b95603de2372c5b7bc9c21fc61de85",
+      "relief.geojson": "2541101ee9660c69bba1eacb788649745d96bdd38d33534b2daa63beb535689f",
+      "roads.geojson": "5c90ce1f6d8fabb23f1c64337dfba60161289b2cce24e631de0e1e2d7443984c",
+      "settlements.geojson": "eebd3a208d5d80d1ad1aca142ccf19fcb55f95a3556efb1165f839537170105e",
+      "surface.geojson": "d1642a9003da1c01e77933fffaf288a14d7b829f5533a7e2f570967461fdf654",
+      "transit-routes.json": "7f04fce3e3a0fb424f07a54ba8eb656daf7453a3d56a041ba0d819f486fa3aab",
+      "transport-stops.geojson": "bfd169f7fa92acfd0fbcf5225767a1dc709cf29f63d85721a88d0361ff47a7da"
+    }
+  },
   "archive": {
-    "file": "montenegro-7c60358ac9961a75.pmtiles",
-    "sha256": "7c60358ac9961a7534295aa1013be96170642a1967dad35e6471c00197397043",
-    "bytes": 23790415
+    "file": "montenegro-11d942cf521b07f9.pmtiles",
+    "sha256": "11d942cf521b07f91c96b429d2029de4adc6e10a782c054d84c1ba70d173672f",
+    "bytes": 41066681
   }
 }
