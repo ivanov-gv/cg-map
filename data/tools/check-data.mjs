@@ -4,7 +4,7 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {entranceBearing} from './building-entrances.mjs';
 import {validateSourceEntities} from './entity-identity.mjs';
-import {applyVisibility, placesProvenance, serializePlaces} from './apply-place-visibility.mjs';
+import {applyVisibility, placesProvenance, serializePlaces} from './place-visibility.mjs';
 import {contractPath, contractsDirectoryFrom, readContract} from './contracts.mjs';
 import {compareRoadIds, isLocalId} from './changeset-derivations.mjs';
 import {reversedCanyonRims, reversedClosedContours} from './relief-directions.mjs';

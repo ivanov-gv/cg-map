@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import crypto from 'node:crypto';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {applyVisibility, placesProvenance, resolveLevel, serializePlaces} from './apply-place-visibility.mjs';
+import {applyVisibility, placesProvenance, resolveLevel, serializePlaces} from './place-visibility.mjs';
 import {entityKey, isLocalId, labelsFollowingBuildings, labelsWithBearings, withDerivedFacts} from './changeset-derivations.mjs';
 import {checkOperationRules, requireSupportedRules, requireThat} from './changeset-rules.mjs';
 import {isRecordFile, parseSource, serializeSource} from './changeset-sources.mjs';
