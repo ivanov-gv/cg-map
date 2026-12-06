@@ -53,8 +53,14 @@ export function objectName(feature, filename = null) {
   return ownName || properties.name || addressText(properties) || 'Unnamed';
 }
 
+// A canonical listing has no source entry, so it is named by its stable identity and catalog kind.
+export function listingLabel({entityId, kind, facts = {}}) {
+  return `${facts.name ?? entityId} · ${kind}`;
+}
+
 // Geometry and the revision-bound key distinguish unnamed objects and names shared by several sources.
-export function objectLabel({filename, key, feature}) {
-  const geometryType = feature.geometry?.type ?? 'Record';
-  return `${objectName(feature, filename)} · ${geometryType} · feature ${key}`;
+export function objectLabel(entry) {
+  if (entry.feature === undefined && entry.entityId !== undefined) return listingLabel(entry);
+  const geometryType = entry.feature.geometry?.type ?? 'Record';
+  return `${objectName(entry.feature, entry.filename)} · ${geometryType} · feature ${entry.key}`;
 }

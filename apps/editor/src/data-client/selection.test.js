@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fileSystem from 'node:fs';
 import {fileURLToPath, pathToFileURL} from 'node:url';
 import path from 'node:path';
-import {createCanonicalSelection} from './selection.js';
+import {createCanonicalSelection, entryForListing, selectionDetails} from './selection.js';
 import {createMapDataClient} from './map-data.js';
 
 const artifactDirectory = fileURLToPath(new URL('../../../../dist/editor/', import.meta.url));
@@ -98,4 +98,63 @@ test('a picked layer core does not draw has no selectable map layers', async () 
 
   assert.deepEqual(selection.drawnLayerIds('stops'), []);
   assert.deepEqual(selection.listingsAtPoint('stops', {x: 20, y: 30}), []);
+});
+
+// The inspector reads the catalog's own identity, not a source feature index.
+test('a listing shows the pinned entity id, kind, facts and links', async () => {
+  const client = createMapDataClient({baseURL: artifactURL, request: artifactRequest});
+  const catalog = await client.loadCatalog();
+  const entity = catalog.entities.find(candidate =>
+    candidate.facts?.name && Object.keys(candidate.links ?? {}).length > 0);
+  assert.ok(entity, 'the pinned catalog must have a named entity with links');
+  const resolver = await client.entityResolver();
+
+  const details = selectionDetails(resolver.resolve(entity.entityId));
+
+  assert.deepEqual(details, {
+    entityId: entity.entityId,
+    kind: entity.kind,
+    title: entity.facts.name,
+    facts: entity.facts,
+    links: entity.links
+  });
+});
+
+// A retained edit action gets the working entry by owner and stable id, wherever that entry now sits.
+test('the editable adapter matches a real pinned entity by stable id, not by position', async () => {
+  const client = createMapDataClient({baseURL: artifactURL, request: artifactRequest});
+  const resolver = await client.entityResolver();
+  const listing = resolver.resolve('way/1171581404');
+  const movedEntry = {filename: 'buildings.geojson', key: '9', feature: {id: 'way/1171581404'}};
+  const otherEntry = {filename: 'buildings.geojson', key: '3', feature: {id: 'way/999999'}};
+
+  assert.equal(entryForListing(listing, [otherEntry, movedEntry]), movedEntry);
+  assert.equal(entryForListing(listing, [otherEntry]), null);
+});
+
+// Picking another layer clears the highlight before the next layer selects anything.
+test('a layer switch clears the highlight', async () => {
+  const hits = [
+    {layer: {id: 'buildings'}, properties: {entityId: 'way/1171581404', kind: 'building'}},
+    {layer: {id: 'land'}, properties: {entityId: 'derived:shade-way-153927332', kind: 'shade'}}
+  ];
+  const {selection, highlight} = await selectionAt(hits, buildingAndGreenStyle);
+
+  selection.selectAt('buildings', {x: 20, y: 30});
+  selection.clear();
+  selection.selectAt('green', {x: 20, y: 30});
+
+  assert.deepEqual(highlight.shownEntityIds, [
+    'way/1171581404',
+    null,
+    'derived:shade-way-153927332'
+  ]);
+});
+
+// app.js used to turn overlay hits into entries by array index. The tap now goes through the canonical selection only.
+test('the Editor app selects a map tap through the canonical selection', () => {
+  const appSource = fileSystem.readFileSync(new URL('../app.js', import.meta.url), 'utf8');
+
+  assert.match(appSource, /canonicalSelection\?\.selectAt\(activeLayer\.id, event\.point\)/);
+  assert.doesNotMatch(appSource, /roadsClickTarget\(/);
 });

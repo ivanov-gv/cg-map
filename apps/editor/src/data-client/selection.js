@@ -31,6 +31,26 @@ function basemapLayerIds(map, owners) {
     .map(layer => layer.id);
 }
 
+// What the inspector shows for a canonical listing: the catalog's own identity, kind, facts and links.
+export function selectionDetails(listing) {
+  return {
+    entityId: listing.entityId,
+    kind: listing.kind,
+    title: listing.facts?.name ?? listing.entityId,
+    facts: listing.facts ?? {},
+    links: listing.links ?? {}
+  };
+}
+
+// A retained edit action still expects the working source entry. It is found by the stable owner and entity id, never by
+// an array position, so a changed source order cannot select another object. A derived entity has no such entry.
+export function entryForListing(listing, entries) {
+  return entries.find(entry => {
+    const entityId = entry.feature.id ?? entry.feature.properties?.entityId;
+    return entry.filename === listing.owner && entityId === listing.entityId;
+  }) ?? null;
+}
+
 // Selection for one map: everything core draws inside the picked layer, and nothing from another layer.
 // The resolver must be synchronous because one tap resolves its whole hit list. A layer core does not draw has no
 // map layer ids, which tells the caller to list that layer instead of picking from the map.

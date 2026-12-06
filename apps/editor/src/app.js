@@ -9,6 +9,7 @@ import {
   whenMapReady
 } from '@ivanov-gv/map-core';
 import {createMapDataClient} from './data-client/map-data.js';
+import {createCanonicalSelection, entryForListing, selectionDetails} from './data-client/selection.js';
 import {createActiveLayerCommands} from './editing/active-layer-commands.js';
 import {derivedFacts} from './source-data/derived-facts.js';
 import {DraftKeeper} from './editing/draft-keeper.js';
@@ -38,7 +39,7 @@ import {greenBehaviors} from './layers/green/layer-green.js';
 import {reliefBehaviors} from './layers/relief/layer-relief.js';
 import {layerJoints, levelFacts} from './layers/shared/layer-joints.js';
 import {roadBehaviors} from './layers/roads/layer-roads.js';
-import {isPickableEntry, roadsClickTarget, roadsJointsToShow, roadsPickableEntries} from './layers/roads/roads-host.js';
+import {isPickableEntry, roadsJointsToShow, roadsPickableEntries} from './layers/roads/roads-host.js';
 import {routeBehaviors} from './layers/routes/layer-routes.js';
 import {railwayBehaviors} from './layers/transport/layer-railways.js';
 import {settlementBehaviors} from './layers/settlements/layer-settlements.js';
@@ -90,6 +91,7 @@ const phoneLayout = matchMedia('(max-width: 720px)');
 let map;
 let sources;
 let overlay;
+let canonicalSelection;
 let jointLayer;
 let shownLevel = null;
 let layers = [];
@@ -229,9 +231,37 @@ function showFeature(entry) {
   if (canModify) editing.openExisting(entry);
 }
 
+// A canonical listing is shown from the catalog. Retained edit actions still need the working source entry, which the
+// data-client finds by stable owner and entity id; an entity without one keeps the catalogue view and a visible reason.
+function showListing(listing) {
+  editing.close();
+  showInspector();
+  const details = selectionDetails(listing);
+  setHeading(details.kind, details.title);
+  elementById('selection-source').textContent = `${listing.owner} · ${details.entityId}`;
+  elementById('source-id').textContent = '';
+  elementById('properties').replaceChildren();
+  for (const [name, value] of Object.entries(details.facts)) appendProperty(name, value);
+  for (const [name, value] of Object.entries(details.links)) appendProperty(`links.${name}`, value);
+  elementById('identity').textContent = `Canonical entity · ${details.entityId}`;
+  elementById('selection-details').open = false;
+  overlay.setSelection(null);
+  setStatus(`${activeLayer.name} · ${details.title} selected`);
+  const entry = entryForListing(listing, activeEntries);
+  if (!entry) {
+    showLockReason('This canonical entity has no editable source record.');
+    return true;
+  }
+  const {canModify, lockReason} = featureCapabilities(entry.feature, rules.layers[entry.filename]);
+  showLockReason(lockReason);
+  if (canModify) editing.openExisting(entry);
+  return true;
+}
+
 // Returns the inspector to its empty state for the active layer.
 function clearSelection() {
   cancelPick();
+  canonicalSelection?.clear();
   editing.close();
   hideInspector();
   elementById('selection-details').open = false;
@@ -772,7 +802,8 @@ function finishPick(entry) {
   resolve(entry);
 }
 
-// Clicks wait for the layer to finish loading, and a hit from another file never selects anything.
+// Clicks wait for the layer to finish loading. Only the interaction joint keeps an editable entry; a normal tap is
+// resolved by map-core and kept to the picked layer, so no guide index and no source file name selects anything.
 function selectFeatureAtClick(event) {
   if (editing.hasGeometryTool && !isLayerLoading && !pendingPick) {
     editing.tap(event);
@@ -789,32 +820,25 @@ function selectFeatureAtClick(event) {
     setStatus(applyOrCancelMessage, true);
     return;
   }
-  const target = roadsClickTarget({
-    point: event.point,
-    jointLayer,
-    layer: activeLayer,
-    context: behaviorContext(),
-    entries: activeEntries,
-    shownLevel,
-    hitsOf: () => hitTest(map, event.point, selectableLayerIds())
-  });
-  if (target.entry) {
-    selectObject(target.entry);
+  const joint = jointLayer.jointAt(event.point);
+  const jointEntry = joint && layerJoints[activeLayer.id]?.entry?.(joint, behaviorContext());
+  if (jointEntry) {
+    selectObject(jointEntry);
     return;
   }
-  const candidates = target.candidates;
+  const listings = canonicalSelection?.selectAt(activeLayer.id, event.point) ?? [];
   const hadClickCandidates = clickCandidates !== null;
   clickCandidates = null;
   if (hadClickCandidates && !elementById('objects-panel').hidden) showPanel(null);
-  if (candidates.length === 0) {
+  if (listings.length === 0) {
     clearSelection();
     return;
   }
-  if (candidates.length === 1) {
-    selectObject(candidates[0]);
+  if (listings.length === 1) {
+    showListing(listings[0]);
     return;
   }
-  clickCandidates = candidates;
+  clickCandidates = listings;
   showPanel('objects-panel');
   setPanelOpener(elementById('open-objects'));
   renderObjectList();
@@ -981,16 +1005,22 @@ async function createEditorMap(archiveURL) {
   }
 }
 
-function installMapLayers(catalog, placeVisibility) {
-  installPlaces(map, catalog, placeVisibility);
-  installEntityHighlight(map);
+function installMapLayers(catalog, placeVisibility, resolver) {
+  const installedPlaces = installPlaces(map, catalog, placeVisibility);
+  canonicalSelection = createCanonicalSelection({
+    map,
+    resolver,
+    placeLayerIds: installedPlaces.layerIds,
+    highlight: installEntityHighlight(map)
+  });
   overlay = createSourceOverlay(map);
   jointLayer = createJointLayer(map);
 }
 
 function installMapInteraction() {
-  objectList = new ObjectList(entry => {
-    const isSelected = selectObject(entry, true);
+  objectList = new ObjectList(choice => {
+    // A canonical listing has no source entry; the retained list entries still do.
+    const isSelected = choice.feature === undefined ? showListing(choice) : selectObject(choice, true);
     if (isSelected && !elementById('objects-panel').hidden) showPanel(null);
   });
   map.on('movestart', () => {
@@ -1030,11 +1060,12 @@ async function start() {
   const canReloadNow = () => !editing?.hasUnappliedEdit && !drafts?.hasOnlyInMemoryChanges();
   startOfflineCopy(canReloadNow, () => Boolean(map?.loaded()));
   const dataClient = createMapDataClient();
-  const [bundle, catalog, mapAssets, placeVisibility, layerRules] = await Promise.all([
+  const [bundle, catalog, mapAssets, placeVisibility, resolver, layerRules] = await Promise.all([
     loadSourceBundle(new URL('sources/', location.href)),
     dataClient.loadCatalog(),
     dataClient.mapAssets(),
     dataClient.visibilityConfig(),
+    dataClient.entityResolver(),
     loadJSON('data/editor-layers.json')
   ]);
   sources = bundle;
@@ -1043,7 +1074,7 @@ async function start() {
   rules = {...rules, layers: {...rules.layers, [junctionFile]: junctionRule}};
   layers = availableLayers([...sources.keys()]);
   await createEditorMap(mapAssets.archiveURL);
-  installMapLayers(catalog, placeVisibility);
+  installMapLayers(catalog, placeVisibility, resolver);
   startEditing(placeVisibility);
   installMapInteraction();
   renderLayerChoices(layers, chooseLayer);

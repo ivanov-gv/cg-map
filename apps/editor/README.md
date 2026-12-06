@@ -55,6 +55,12 @@ including co-located places and records without a place on the map; use Tab and 
 keeps an unapplied edit until Apply or Cancel. Collecting rendered hits covers the whole view, so zoom in on dense
 layers.
 
+A tap selects through map-core: the data-client asks for what is under the point among the style layers that draw the
+active layer, resolves it through the canonical catalogue, and keeps only entities that layer owns. Everything in the
+picked layer is selectable and nothing outside it. The inspector shows the selected entity's catalog id, kind, facts and
+links, and map-core's entity highlight marks it. A layer that map-core does not draw, such as stops or routes, is listed
+rather than picked from the map. Picking another layer clears both the selection and the highlight.
+
 What the layers do beyond shape and fields:
 
 - **Buildings** show their entrances and the places inside. Moving one takes its address, entrances and places with it;
