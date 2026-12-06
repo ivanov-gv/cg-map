@@ -25,8 +25,8 @@ function relocatePublishedCoreImports(sourceText, corePrefix) {
     return `${beforeSpecifier}${quote}${relativeSpecifier}${quote}`;
   });
 }
-// A build that is not a release takes core, data and contracts from its own commit. Test targets and a release use the
-// pins this app declares; WEB_RELEASE marks the release invocation so another root cannot be substituted.
+// A non-release build takes the pinned core and checked-out data and contracts. Test targets and a release use the pins
+// this app declares; WEB_RELEASE marks the release invocation so another root cannot be substituted.
 const releaseBuild = process.env.WEB_RELEASE === '1';
 const coreRoot = resolveCoreRoot({release: releaseBuild});
 const {copyMapCore, copyRuntimeAssets} = await importCoreModule('tools/assemble.mjs', coreRoot);

@@ -23,8 +23,8 @@ Read [README.md](README.md), [architecture](../../docs/system-architecture/archi
   `E2E_WORKERS=2 npx playwright test --list --shard=i/N` for every shard, matching CI's worker count. Web runs only
   tagged phone tests, in PRs and nightly alike.
 - Data inputs belong to data/, not this component. Plain non-release builds (`build`, `dev`, `dev-mock` and ci-publish
-  image/Pages builds) take core, data and contracts from this commit through tools/core-root.mjs, tools/data-root.mjs
-  and tools/contracts-root.mjs; no other file here may name a repository contracts path.
+  image/Pages builds) take the pinned core through tools/core-root.mjs and data and contracts from this commit through
+  tools/data-root.mjs and tools/contracts-root.mjs; no other file here may name a repository contracts path.
 - Verification targets (`verify`, `test`, `test-built`, `offline-check`, `e2e`, `e2e-built`) set all three roots from
   the pins, so `make verify` builds the artifact CI uploads from the pinned packages. `make -C apps/web build-release`
   and `npm run release:prepare` also take the exact `@ivanov-gv/map-core`, `@ivanov-gv/map-data` and

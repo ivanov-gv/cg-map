@@ -32,13 +32,15 @@ test('a release build refuses a core, data or contracts root outside its pins', 
   }
 });
 
-test('a default build takes map-core from this commit', testContext => {
+test('a default build takes map-core from Web’s pin', testContext => {
   const fixture = createFixtureProject(testContext);
   fileSystem.appendFileSync(path.join(fixture.localCore, 'src/index.js'), '\nexport const localCoreMarker = true;\n');
   const result = runFixtureTool(fixture, 'build.mjs');
   assert.equal(result.status, 0, `${result.stdout ?? ''}${result.stderr ?? ''}`);
   const builtCore = fileSystem.readFileSync(path.join(fixture.output, 'map-core/index.js'), 'utf8');
-  assert.match(builtCore, /localCoreMarker/);
+  const pinnedEntry = fileSystem.readFileSync(path.join(pinnedCoreRoot, 'src/index.js'), 'utf8');
+  assert.equal(builtCore, pinnedEntry);
+  assert.doesNotMatch(builtCore, /localCoreMarker/);
 });
 
 test('automated tests and the release target build from the pinned core', () => {
