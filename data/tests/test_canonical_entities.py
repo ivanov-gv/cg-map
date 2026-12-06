@@ -1612,7 +1612,7 @@ class CanonicalEntitiesTest(unittest.TestCase):
     def test_candidate_writer_stages_documents_and_report_under_tmp(self):
         candidate = collection([])
         report = {'conflicts': []}
-        with tempfile.TemporaryDirectory() as temporary_directory:
+        with tempfile.TemporaryDirectory(dir='/tmp') as temporary_directory:
             destination = Path(temporary_directory) / 'stage'
 
             paths = write_entity_candidates(
