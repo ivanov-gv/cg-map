@@ -43,9 +43,7 @@ import {isPickableEntry, roadsClickTarget, roadsPickableEntries} from '__APP_BAS
 import {featureCapabilities, validateLayerRules} from '__APP_BASE__layers/shared/layer-rules.js';
 import {ObjectList} from '__APP_BASE__map-tools/object-list.js';
 import {objectListContents} from '__APP_BASE__map-tools/object-list-view.js';
-import {basemapLayersFromStyle} from '__APP_BASE__map-tools/basemap-layers.js';
 import {createHandleLayer} from '__APP_BASE__map-tools/handle-layer.js';
-import {WorkingMap} from '__APP_BASE__map-tools/working-map.js';
 import {InspectorEditing} from '__APP_BASE__inspector/inspector-editing.js';
 import {createElementWithText} from '__APP_BASE__shared/dom.js';
 import {createSourceOverlay, guideMinZoom, overlayCollection} from '__APP_BASE__source-data/source-overlay.js';
@@ -102,10 +100,7 @@ function localStyleOf(sourceEntries, appBase) {
     source: 'harness-stops',
     paint: {'circle-radius': 8, 'circle-color': '#193f36'}
   });
-  return {
-    original: published,
-    style: {version: 8, glyphs: published.glyphs, sources, layers}
-  };
+  return {version: 8, glyphs: published.glyphs, sources, layers};
 }
 
 async function createHarnessMap(style, mount) {
@@ -134,7 +129,7 @@ async function createHarnessMap(style, mount) {
   return map;
 }
 
-function createState({sourceEntries, rulesConfig, visibilityConfig, appBase, mount, draft, isPhone, map, publishedStyle}) {
+function createState({sourceEntries, rulesConfig, visibilityConfig, appBase, mount, draft, isPhone, map}) {
   const sources = new Map(sourceEntries.map(([filename, source]) => [filename, source]));
   const rules = validateLayerRules(rulesConfig, [...sources.keys()]);
   const visibility = parseVisibilityConfig(visibilityConfig);
@@ -151,7 +146,6 @@ function createState({sourceEntries, rulesConfig, visibilityConfig, appBase, mou
     levels: new Set([-5, -4, -3, -2, -1, 0, 1, 2, 3, 4, 5]),
     commands: null,
     overlay: null,
-    workingMap: null,
     jointLayer: null,
     objectList: null,
     editing: null,
@@ -169,13 +163,6 @@ function createState({sourceEntries, rulesConfig, visibilityConfig, appBase, mou
   state.commands = createActiveLayerCommands(session, () => state.activeLayer);
   state.overlay = createSourceOverlay(map);
   state.jointLayer = createJointLayer(map);
-  state.workingMap = new WorkingMap({
-    map,
-    basemapLayers: basemapLayersFromStyle(publishedStyle.layers),
-    visibilityConfig: visibility,
-    publishedPlaces: featuresOf(sourceEntries, 'places.geojson'),
-    sharedSource: 'editor-source'
-  });
   installPlaces(map, featuresOf(sourceEntries, 'places.geojson'), visibility);
   // The same behaviours app.js registers, so a picked feature reads and titles as it does in the app.
   for (const behaviors of [
@@ -264,14 +251,6 @@ function installEditing(state) {
 
 function setStatus(message) {
   element('status').textContent = message;
-}
-
-// A draft problem stays on screen while the layer that was chosen afterwards remains usable.
-function showError(message) {
-  const error = element('error');
-  error.textContent = message;
-  error.hidden = false;
-  setStatus('Editor needs attention');
 }
 
 function layerStatus(state) {
@@ -367,33 +346,7 @@ function refreshOverlay(state) {
   overlay.setData(collection);
   overlay.setApplied([]);
   overlay.setGuideMinZoom(activeLayer.guideMinZoom ?? guideMinZoom, activeLayer.pointGuideMinZoom);
-  // WorkingMap draws features, not overlay entries, and groups them by sourceFile as app.js does.
-  const featuresByFile = new Map(
-    activeLayer.files.map(filename => [filename, collection.features.filter(feature => feature.properties.sourceFile === filename)])
-  );
-  try {
-    state.workingMap.show(featuresByFile, new Set(activeLayer.files));
-  } catch (error) {
-    showError(`Drawing the changes failed: ${error.message}`);
-  }
   clearSelection(state);
-}
-
-// A resumed draft is checked before a layer is chosen, as it is at startup. A bad feature is reported without
-// preventing the layer and its inspector from working.
-function showRestoredDraftProblem(state) {
-  const changedFeatures = new Map(
-    state.session.changedFiles().map(filename => [
-      filename,
-      state.session.changes(filename).map(({after}) => after).filter(Boolean)
-    ])
-  );
-  if (changedFeatures.size === 0) return;
-  try {
-    state.workingMap.show(changedFeatures, new Set(changedFeatures.keys()));
-  } catch (error) {
-    showError(`Drawing the changes failed: ${error.message}`);
-  }
 }
 
 function setActiveLayer(state, filename) {
@@ -416,12 +369,7 @@ function setActiveLayer(state, filename) {
 
 function selectableLayerIds(state) {
   const published = state.activeLayer?.files.includes('transport-stops.geojson') ? ['harness-stops'] : [];
-  return [
-    ...published,
-    ...state.workingMap.layerIds,
-    ...state.overlay.inspectionLayerIds,
-    ...(state.areGuidesVisible ? state.overlay.layerIds : [])
-  ];
+  return [...published, ...(state.areGuidesVisible ? state.overlay.layerIds : [])];
 }
 
 function selectFeatureAtClick(state, event) {
@@ -593,7 +541,7 @@ function installWorkspaceHarness() {
 }
 
 export async function mountViewerHarness({sourceEntries, rulesConfig, visibility, appBase, mount, draft, isPhone}) {
-  const {original, style} = localStyleOf(sourceEntries, appBase);
+  const style = localStyleOf(sourceEntries, appBase);
   const map = await createHarnessMap(mount === 'workspace' ? {version: 8, sources: {}, layers: [
     {id: 'harness-background', type: 'background', paint: {'background-color': '#f2efe9'}}
   ]} : style, mount);
@@ -605,8 +553,7 @@ export async function mountViewerHarness({sourceEntries, rulesConfig, visibility
     mount,
     draft,
     isPhone,
-    map,
-    publishedStyle: original
+    map
   });
   installWorkspace({
     cancelActiveGesture: () => false,
@@ -619,7 +566,6 @@ export async function mountViewerHarness({sourceEntries, rulesConfig, visibility
     installControls(state);
     installMapInteraction(state);
     setStatus(browseStatus);
-    if (draft) showRestoredDraftProblem(state);
   }
   window.viewerHarness = {
     activeLayerId: () => state.activeLayer?.id ?? null,
@@ -641,12 +587,9 @@ export async function mountViewerHarness({sourceEntries, rulesConfig, visibility
       state.remembered = state.activeEntries.slice();
     },
     selectRemembered: index => selectObject(state, state.remembered[index], true),
-    // Discarding a resumed draft is what the whole-app case did: restore the published map, including its bands.
     discardAll: () => {
       state.session.discardAll();
       refreshOverlay(state);
-      // With Browse active the app draws no working files, so restoring the published map removes its extra bands.
-      if (!state.activeLayer) state.workingMap.hide();
     },
     exportDraft: () => state.session.exportDraft()
   };

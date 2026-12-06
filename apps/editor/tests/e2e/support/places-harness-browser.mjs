@@ -225,7 +225,7 @@ function refreshOverlay(state) {
 }
 
 function selectableLayerIds(state) {
-  return [...state.overlay.layerIds, ...state.overlay.inspectionLayerIds];
+  return state.overlay.layerIds;
 }
 
 function selectFeatureAtClick(state, event) {

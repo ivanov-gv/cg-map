@@ -229,7 +229,7 @@ function refreshOverlay(state) {
 }
 
 function selectableLayerIds(state) {
-  return [state.overlay.interiorLayerId, ...state.overlay.layerIds, ...state.overlay.inspectionLayerIds];
+  return [state.overlay.interiorLayerId, ...state.overlay.layerIds];
 }
 
 function entryUnderPick(state, event) {

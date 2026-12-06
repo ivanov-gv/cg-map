@@ -1,5 +1,4 @@
 import {createGeoJSONOverlay} from '@ivanov-gv/map-core';
-import {installInspectionLayers} from './inspection-layers.js';
 import {stateColors} from '../layers/shared/object-states.js';
 
 const sourceName = 'editor-source';
@@ -311,7 +310,6 @@ function installStateLayers(map) {
 // Hollow guides sit below map labels and icons. Selection stays visible even when Tools hides the guides.
 export function createSourceOverlay(map) {
   const overlay = createGeoJSONOverlay(map, sourceName);
-  const inspectionLayers = installInspectionLayers(map, sourceName);
   const stateLayerIds = installStateLayers(map);
   styleGuides(map);
   styleSelection(map);
@@ -325,8 +323,8 @@ export function createSourceOverlay(map) {
   }
   const guideLayerIds = [...overlay.layerIds.filter(id => !id.endsWith('-fill')), 'editor-missing', 'editor-below-ground'];
   const setData = (source, features) => map.getSource(source).setData(collectionOf(features));
-  // Points keep their own filters while one level is shown.
-  const pointLayerIds = [`${sourceName}-point`, 'editor-road-nodes'];
+  // Points keep their own filter while one level is shown.
+  const pointLayerIds = [`${sourceName}-point`];
   const pointFilters = pointLayerIds.map(layerId => [layerId, map.getFilter(layerId)]);
   const setGuideMinZoom = (minimumZoom, pointMinimumZoom = minimumZoom) => {
     for (const layerId of guideLayerIds) {
@@ -337,7 +335,6 @@ export function createSourceOverlay(map) {
   setGuideMinZoom(guideMinZoom);
   return {
     layerIds: guideLayerIds,
-    inspectionLayerIds: inspectionLayers,
     setData: collection => overlay.setData(collection),
     setSelection: feature => overlay.setSelection(feature),
     setApplied: features => setData(appliedSource, features),

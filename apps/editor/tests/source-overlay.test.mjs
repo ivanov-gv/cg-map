@@ -124,7 +124,6 @@ test('guides have hollow interiors, and selection keeps its own visibility', () 
   overlay.setGuidesVisible(false);
   assert.equal(layer('editor-source-point').layout.visibility, 'none');
   assert.notEqual(layer('editor-source-selection-point').layout?.visibility, 'none');
-  assert.notEqual(layer('editor-stops').layout?.visibility, 'none');
   assert.ok(!overlay.layerIds.includes('editor-source-fill'), 'invisible fills never take clicks');
 });
 

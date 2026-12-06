@@ -248,7 +248,7 @@ function selectFeatureAtClick(state, event) {
 }
 
 function selectableLayerIds(state) {
-  return [state.overlay.interiorLayerId, ...state.overlay.layerIds, ...state.overlay.inspectionLayerIds];
+  return [state.overlay.interiorLayerId, ...state.overlay.layerIds];
 }
 
 function installMapListeners(state) {

@@ -1,6 +1,7 @@
 import {
   createMap,
   hitTest,
+  installEntityHighlight,
   installPlaces,
   registerArchiveProtocol,
   satelliteBounds,
@@ -57,7 +58,6 @@ import {loadSourceBundle} from './source-data/source-bundle.js';
 import {createSourceOverlay, guideMinZoom, overlayCollection, sourceEntriesForHits} from './source-data/source-overlay.js';
 import {showLevelPicker} from './layers/roads/level-picker.js';
 import {hideToast, showToast} from './map-tools/toast.js';
-import {WorkingMap} from './map-tools/working-map.js';
 import {
   hideInspector,
   inspectorHasFocus,
@@ -92,7 +92,6 @@ let sources;
 let overlay;
 let jointLayer;
 let shownLevel = null;
-let workingMap;
 let layers = [];
 let activeLayer = null;
 let activeEntries = [];
@@ -253,25 +252,6 @@ const shownFiles = () => {
   return [...(isLimited ? activeLayer.phoneFiles : activeLayer.files), ...activeLayer.contextFiles];
 };
 
-function withDerivedFacts(entry) {
-  const {feature} = entry;
-  return {...feature, properties: {...feature.properties, ...derivedFacts(entry, entriesOf)}};
-}
-
-// The active layer's files and every changed file use the public cartography with their working features. The others
-// stay as released, for context.
-function workingFeatures(displayFeatures) {
-  const featuresByFile = new Map();
-  for (const filename of shownFiles()) {
-    featuresByFile.set(filename, displayFeatures.filter(({properties}) => properties.sourceFile === filename));
-  }
-  for (const filename of session.changedFiles()) {
-    if (featuresByFile.has(filename)) continue;
-    featuresByFile.set(filename, session.workingEntries(filename).map(withDerivedFacts));
-  }
-  return featuresByFile;
-}
-
 function changedFeaturesOf(filename) {
   return session.changes(filename).map(({after}) => after).filter(feature => feature?.geometry);
 }
@@ -313,11 +293,6 @@ function refreshOverlay() {
   overlay.setDeletions(markedFeatures());
   overlay.setSketches(sketchFeatures());
   overlay.setGuideMinZoom(activeLayer?.guideMinZoom ?? guideMinZoom, activeLayer?.pointGuideMinZoom);
-  try {
-    workingMap.show(workingFeatures(collection.features), new Set(shownFiles()));
-  } catch (error) {
-    showError(new Error(`Drawing the changes failed: ${error.message}`));
-  }
   renderLevels();
   renderJoints();
 }
@@ -350,7 +325,6 @@ function renderLevelPicker() {
 
 function renderLevels() {
   overlay.setShownLevel(shownLevel);
-  workingMap.setShownLevel(shownLevel);
   renderLevelPicker();
 }
 
@@ -719,7 +693,7 @@ function afterLayerSwitch() {
 // Only visible guides or normal cartography supply candidates, both for clicks and the keyboard list.
 function selectableLayerIds() {
   if (activeFilter) return [overlay.interiorLayerId, ...overlay.layerIds];
-  return [...workingMap.layerIds, ...overlay.inspectionLayerIds, ...(areGuidesVisible ? overlay.layerIds : [])];
+  return areGuidesVisible ? overlay.layerIds : [];
 }
 
 const pickableEntries = hits =>
@@ -1007,15 +981,9 @@ async function createEditorMap(archiveURL) {
   }
 }
 
-function installMapLayers(placeVisibility) {
-  const publishedPlaces = sources.get('places.geojson').collection.features;
-  installPlaces(map, publishedPlaces, placeVisibility);
-  workingMap = new WorkingMap({
-    map,
-    visibilityConfig: placeVisibility,
-    publishedPlaces,
-    sharedSource: 'editor-source'
-  });
+function installMapLayers(catalog, placeVisibility) {
+  installPlaces(map, catalog, placeVisibility);
+  installEntityHighlight(map);
   overlay = createSourceOverlay(map);
   jointLayer = createJointLayer(map);
 }
@@ -1062,8 +1030,9 @@ async function start() {
   const canReloadNow = () => !editing?.hasUnappliedEdit && !drafts?.hasOnlyInMemoryChanges();
   startOfflineCopy(canReloadNow, () => Boolean(map?.loaded()));
   const dataClient = createMapDataClient();
-  const [bundle, mapAssets, placeVisibility, layerRules] = await Promise.all([
+  const [bundle, catalog, mapAssets, placeVisibility, layerRules] = await Promise.all([
     loadSourceBundle(new URL('sources/', location.href)),
+    dataClient.loadCatalog(),
     dataClient.mapAssets(),
     dataClient.visibilityConfig(),
     loadJSON('data/editor-layers.json')
@@ -1074,7 +1043,7 @@ async function start() {
   rules = {...rules, layers: {...rules.layers, [junctionFile]: junctionRule}};
   layers = availableLayers([...sources.keys()]);
   await createEditorMap(mapAssets.archiveURL);
-  installMapLayers(placeVisibility);
+  installMapLayers(catalog, placeVisibility);
   startEditing(placeVisibility);
   installMapInteraction();
   renderLayerChoices(layers, chooseLayer);

@@ -234,8 +234,7 @@ function selectFeatureAtClick(state, event) {
       context: state.context(),
       entries: state.activeEntries,
       shownLevel: state.shownLevel,
-      hitsOf: () =>
-        hitTest(state.map, event.point, [...state.overlay.layerIds, ...state.overlay.inspectionLayerIds])
+      hitsOf: () => hitTest(state.map, event.point, state.overlay.layerIds)
     });
     if (target.entry) selectObject(state, target.entry);
     else if (target.candidates.length > 0) selectObject(state, target.candidates[0]);
