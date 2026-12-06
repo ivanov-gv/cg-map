@@ -66,3 +66,11 @@ on two levels; the extractor names such nodes, and they stay unjoined.
 [#446](https://github.com/ivanov-gv/cg-map/issues/446) opened canyon rims; border lines and ridges keep their limits
 ([#429](https://github.com/ivanov-gv/cg-map/issues/429), [#453](https://github.com/ivanov-gv/cg-map/issues/453)).
 [ADR 0042](0042-one-measured-canyon-rim-height.md) records height and direction.
+
+## Outcome note (2026-12-02, #639)
+
+The owner-updated Wiki ([Data - 1.Layers](https://github.com/ivanov-gv/cg-map/wiki/Data---1.Layers), revision `1dc3025`)
+clarifies the correction model: independent patches merge at fact granularity; same-fact local edits conflict. Editor
+changes win an external refresh, including upstream deletion, with a non-blocking warning. This refines the "edit wins
+over upstream for exactly the facts it changed" rule above without changing the record's original decision. It aligns
+guidance only; current code and data may still be catching up.

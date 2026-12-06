@@ -1,8 +1,8 @@
 # Management workflow
 
-> **Source of truth:** The [wiki Management page](https://github.com/ivanov-gv/cg-map/wiki/Management) is the
-> authoritative source for this workflow. This repository copy exists so agents working in the repository follow the
-> workflow. When the two disagree, the wiki wins.
+> **Source of truth:** The [wiki Management page](https://github.com/ivanov-gv/cg-map/wiki/Guidelines---1.-Management)
+> is the authoritative source for this workflow. This repository copy exists so agents working in the repository follow
+> the workflow. When the two disagree, the wiki wins.
 
 This is a project for testing and polishing AI-first development strategies. The workflow is:
 

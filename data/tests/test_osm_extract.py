@@ -1090,6 +1090,9 @@ class RailwayLayerTest(unittest.TestCase):
         track = single_feature(grouped, 'way/9501')['properties']
         assert_osm_names(self, track, 'Test Rail')
         self.assertEqual(track['gauge'], '1435')
+        self.assertEqual(track['bridge'], 'viaduct')
+        self.assertEqual(track['tunnel'], 'no')
+        self.assertEqual(track['layer'], '1')
         train_platform = single_feature(grouped, 'way/9511')['properties']
         assert_osm_names(self, train_platform, 'Train Platform')
         area_platform = single_feature(grouped, 'way/9510')['properties']

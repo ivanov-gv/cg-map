@@ -152,6 +152,40 @@ const isClosedRing = ring =>
   ring.every(isValidCoordinate) &&
   JSON.stringify(ring[0]) === JSON.stringify(ring.at(-1));
 
+const isValidLineCoordinates = coordinates =>
+  Array.isArray(coordinates) && coordinates.length >= 2 && coordinates.every(isValidCoordinate);
+
+function polygonStructureProblem(rings) {
+  if (!Array.isArray(rings) || rings.length === 0) return 'polygon has no rings';
+  return rings.every(isClosedRing) ? null : 'polygon has an open or invalid ring';
+}
+
+function multiPolygonStructureProblem(polygons) {
+  if (!Array.isArray(polygons) || polygons.length === 0) return 'shape has no polygons';
+  return polygons.map(polygonStructureProblem).find(Boolean) ?? null;
+}
+
+const sourceStructureProblemByGeometryType = {
+  Point: coordinates => (isValidCoordinate(coordinates) ? null : 'point is not a WGS84 coordinate'),
+  LineString: coordinates => (isValidLineCoordinates(coordinates) ? null : 'line needs at least two WGS84 coordinates'),
+  Polygon: polygonStructureProblem,
+  MultiPolygon: multiPolygonStructureProblem
+};
+
+// Canonical sources record geography rather than hand-drawn editor shapes: adjacent repeated corners and rings that
+// touch at a point are valid source encodings, and the file-local GIS check owns that topology. This checks only the
+// structure every source must keep before that mandatory GIS batch runs. "None" is a record without geometry, where
+// the file rules allow one.
+export function canonicalSourceGeometryProblem(geometry, allowedTypes) {
+  const geometryType = geometry === null ? 'None' : geometry?.type;
+  if (!allowedTypes.includes(geometryType)) return `geometry type ${geometryType} is not allowed in this file`;
+  if (geometryType === 'None') return null;
+  const findProblem = sourceStructureProblemByGeometryType[geometryType];
+  return findProblem === undefined
+    ? `geometry type ${geometryType} has no source structure rule`
+    : findProblem(geometry?.coordinates);
+}
+
 // A derived shape, such as a municipality rebuilt from its shared edges, can have thousands of corners and touch itself
 // at one of them. Its topology is checked by check-shared-edges.py, so only its structure is judged here.
 export function derivedGeometryProblem(geometry, allowedTypes) {

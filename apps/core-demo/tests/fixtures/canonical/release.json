@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "fixture": true,
+  "attribution": "Synthetic fixture",
+  "source": {
+    "canonicalDocumentHashes": {
+      "administrative.geojson": "bdcb81acdf7dc553df6e1293a3dea45e02dc80bee6a8046a8cddc68083277fda",
+      "bridges.geojson": "a5c46a2d9237693014831a5e989a9a5baab0396d7fc3d6e25dd3cc2d805c447e",
+      "buildings.geojson": "b4f07a4e63346dcd181b946e2bbe7ff512e336d766fa5317c1c3bc59dfce43eb",
+      "canyon-rims.geojson": "a5c46a2d9237693014831a5e989a9a5baab0396d7fc3d6e25dd3cc2d805c447e",
+      "green-areas.geojson": "7b89a0c754832f9df01e12ec4c49daba8acc04946e12d1701ad920c8ae7d7126",
+      "places.geojson": "1eb77d8255d7f79ff6f8e6fd38b2ca44631c1179744251d37f4e6d10907b98c6",
+      "railways.geojson": "a5c46a2d9237693014831a5e989a9a5baab0396d7fc3d6e25dd3cc2d805c447e",
+      "relief.geojson": "fcf19f21eaed0fac8f741d6a83bab96034781c7173f391ea14698518c98c674b",
+      "roads.geojson": "4bf651f97b4e641e62618973e84220e0c995f863d3eeb4c302b1fa4617f859f3",
+      "settlements.geojson": "9fecad142d0b68f991a8052f842b702d58edcf74b29a577c4fd22821a8153cb4",
+      "surface.geojson": "7764dca7e38fa1025e4bae77a601e49e52bb2297ab9b5376e3c7689ef4437c15",
+      "transit-routes.json": "7514b5856ebe17113023c65949d4acd1926d8bc646fb90e7b19b2cf4d700e1c1",
+      "transport-stops.geojson": "e2f73b596e827055009a4e0e5e616d457640b07f14edbe511b15656a1e4000bb"
+    }
+  },
+  "archive": {
+    "file": "montenegro-c9c7c26d75c50224.pmtiles",
+    "sha256": "c9c7c26d75c50224780ded7088a02c65c15f909d401ed391396a29e4204586b1",
+    "bytes": 32250
+  }
+}

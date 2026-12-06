@@ -16,6 +16,8 @@ from shapely.geometry import LineString, MultiLineString, Point, Polygon, box, m
 from shapely.ops import linemerge, transform, unary_union
 from shapely.prepared import prep
 
+from contour_geometry import enclosing_contour
+
 from .terrain import (
     CANYON_BANK_RISE_METRES,
     CANYON_BANK_SAMPLE_NEARBY_METRES,
@@ -287,12 +289,6 @@ def _contour_rings(contour_features):
     return rings
 
 
-def _enclosing_contour(rings, longitude, latitude):
-    point = Point(longitude, latitude)
-    levels = [level for level, region in rings if region.covers(point)]
-    return max(levels, default=None)
-
-
 def _summit_reasons(height_check, osm_elevation, dem_elevation, enclosing_contour):
     if height_check != 'mismatch':
         return []
@@ -370,20 +366,20 @@ def build_summits(model, osm, land, contour_features):
             model.surrounding_height(source_longitude, source_latitude), 2
         )
         osm_elevation = _parse_elevation(summit['tags'].get('ele'))
-        enclosing_contour = (
-            _enclosing_contour(rings, source_longitude, source_latitude)
+        contour_elevation = (
+            enclosing_contour(rings, source_longitude, source_latitude)
             if osm_elevation is not None else None
         )
         height_check = classify_height_check(
-            osm_elevation, dem_elevation, enclosing_contour
+            osm_elevation, dem_elevation, contour_elevation
         )
         reasons = _summit_reasons(
-            height_check, osm_elevation, dem_elevation, enclosing_contour
+            height_check, osm_elevation, dem_elevation, contour_elevation
         )
         counts[height_check] += 1
         properties = _summit_properties(
             summit, osm_elevation, dem_elevation, surrounding_elevation,
-            enclosing_contour, height_check, reasons,
+            contour_elevation, height_check, reasons,
         )
         geometry = {
             'type': 'Point',
@@ -398,10 +394,10 @@ def build_summits(model, osm, land, contour_features):
         if height_check == 'mismatch':
             mismatches.append(_summit_mismatch(
                 summit, properties, geometry, osm_elevation, dem_elevation,
-                enclosing_contour, reasons,
+                contour_elevation, reasons,
             ))
             contour_rule_mismatches += int(bool(
-                enclosing_contour is not None and enclosing_contour > osm_elevation
+                contour_elevation is not None and contour_elevation > osm_elevation
             ))
             dem_difference_mismatches += int(bool(
                 abs(osm_elevation - dem_elevation) > HEIGHT_MISMATCH_METRES

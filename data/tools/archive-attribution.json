@@ -1,0 +1,24 @@
+{
+  "openStreetMap": {
+    "attribution": "© OpenStreetMap contributors · ODbL",
+    "candidateInput": "pbf",
+    "legacy": true
+  },
+  "naturalEarth": {
+    "attribution": "Natural Earth public domain",
+    "candidateReviewedSources": ["context-countries.geojson"],
+    "legacy": true
+  },
+  "transportStops": {
+    "candidateReviewedSources": ["transport-stops.geojson"],
+    "label": "ePodgorica",
+    "provenanceFile": "data/sources/transport-stops.provenance.json",
+    "provenanceFields": [["source_ui"], ["license"]]
+  },
+  "copernicus": {
+    "candidateReviewedSources": ["contours.geojson", "summits.geojson"],
+    "legacy": true,
+    "provenanceFile": "data/sources/provenance.json",
+    "provenanceFields": [["relief", "license", "adaptedProductNotice"]]
+  }
+}

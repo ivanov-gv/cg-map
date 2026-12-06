@@ -9,6 +9,16 @@ the pre-push hook runs the checks selected by the pushed diff (no browser suites
 tests pipeline and `CI gate` are the merge gate. Browser tests do not establish phone GPU performance or long-term
 storage retention.
 
+## Python dependency for integration tests
+
+Integration tests run Data's producer geometry checks, which require Python with the dependencies in
+`data/tools/requirements.txt` (notably `shapely`).
+
+- **Locally**: install the pinned requirements in a virtualenv as described in the
+  [Data runbook](../docs/runbooks/data.md#geometry-edits-or-refreshes). Then ensure that interpreter is on `PATH` (e.g.
+  `PATH=$HOME/.cache/cg-map/venv/bin:$PATH node --test tests/integration/reviewed-data-updates.test.mjs`).
+- **CI**: the tests workflow installs Python 3.12 and the pinned dependencies automatically.
+
 ## Data version
 
 [data-root.mjs](data-root.mjs) is the only data path resolver in this project. It reads repository `data/` at HEAD by
@@ -38,6 +48,12 @@ failures are real findings, not tests to skip or loosen. See
 [contracts-root.mjs](contracts-root.mjs) is the only contract path resolver here. It reads repository
 `packages/contracts` at HEAD by default and honours `MAP_CONTRACTS_ROOT`, which is how a release run points every test
 and the web build at one package root.
+
+## Web pinned map-core (temporary)
+
+The `build-web` target passes `MAP_CORE_ROOT` from Web's pinned `@ivanov-gv/map-core` (via
+`apps/web/tests/pinned-core.mjs`). Integration imports outside the built artifact use [core-root.mjs](core-root.mjs) to
+resolve modules from that same pin. This is temporary until the Web Feature migrates Web to the canonical map-core.
 
 ```sh
 make -C tests verify MAP_CONTRACTS_VERSION=0.1.0

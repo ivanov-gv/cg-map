@@ -12,25 +12,41 @@ this app's own `eslint.config.mjs`, so its source, tools, unit tests, journeys a
 
 ## Build inputs
 
-Plain `make -C apps/core-demo build`, `dev` and the ci-publish image/Pages builds take map-core, data and contracts from
-the checked-out commit, so `/core-demo/` previews everything on main. `make verify PKG=apps/core-demo`, its test targets
-and `make -C apps/core-demo e2e` build from the exact pins in [package.json](package.json); the browser configuration
-sets the same core, data and contracts pins. `make -C apps/core-demo build-release` takes exactly those pins and refuses
-another core, data or contracts root. Core-demo pins map-core's workspace `0.0.0-dev` because it is core's dev
-environment, so its tests and release build follow core HEAD until a core release is published
-([ADR 0046](../../docs/decisions/0046-editor-builds-take-their-own-core.md)).
+Ordinary builds and tests use the app-owned [canonical fixture](tests/fixtures/canonical/README.md) for the archive and
+catalog. The fixture keeps CI independent of Data HEAD while core and demo migrate together. Core, visibility policy,
+thresholds and satellite assets still come from the selected roots; verification targets use the declared pins. A
+`build-release` refuses the synthetic fixture until a reviewed canonical release is available.
+
+For owner review, not CI or release, build an explicit real-archive preview:
+
+```sh
+make -C apps/core-demo preview CANONICAL_ARCHIVE=/path/to/archive CANONICAL_BUNDLE=/path/to/bundle
+```
+
+The archive must be the output of Data's canonical archive candidate build; the bundle must contain the same canonical
+document bytes, either as a bundle or a candidate stage with `stage-report.json`. Data validates the bundle and binds
+its document hashes to the archive before copying it. This establishes consistency, not release approval. The command
+prints a local range-capable server command. The output defaults to `.build/core-demo-previews/current`; set `OUTPUT` to
+another directory under `.build/core-demo-previews/` (relative paths are resolved from `apps/core-demo`). Preview inputs
+are required together and cannot be used by release builds. The output never replaces the fixture build in
+`dist/core-demo`.
 
 Use the street/overview buttons to compare POI thresholds; select the green overlay, shift its point by 20 screen
 pixels, replace it with a polygon, toggle it, switch it to the Editable state, then recreate the map. Errors and stalled
 startup remain visible. This app has no service worker, search, live transport, source editing or export. Its purpose is
 to keep shared features independently visible and reviewable, not to be another product interface.
 
-The POI visibility card resolves two version-5 samples that have no stored level. One follows the exact kind rule in the
-data-owned [place visibility policy](../../data/sources/place-visibility-policy.json), and one carries a
-`visibilityOverride`. Each sample has a distinct, stable `local` identity and content version, checked against the
-pinned identity contract. The card states each resolved level and zoom threshold; each button moves the map to its
-sample at that threshold. If the policy cannot load, the card reports `Zoom bands unavailable` beside the page error.
-The samples sit outside the default view, so today's map looks unchanged until a button is used.
+The POI visibility card resolves two canonical samples with stored icon placements: one follows the museum role's policy
+rule and one has a `visibilityOverride`. The card shows their level and threshold; each button moves to its sample.
+Selecting a marker, building, street, water body, or green area shows the canonical owner's name and ID, with a map
+highlight; an unnamed owner shows its ID alone. Selecting the concept overlay clears that entity highlight, so the map
+displays one selection at a time. A river area resolves to its river owner, so tapping the area or line shows the same
+river. The demo installs every catalog entity that has an `iconPoint`; placements are stored in the catalog, not derived
+from tile layers. If the policy cannot load, the card reports `Zoom bands unavailable` beside the page error. Selected
+POI markers keep exactly one ring at every zoom, including below the icon's visibility threshold. Selected rivers draw
+their line casing directly below opaque water, so only uncovered line segments show. The fixture has no bridge deck;
+bridge selection is verified on the real-archive preview, while the journey checks that bridge deck layers are
+selectable.
 
 Add a simple control here whenever core gains a capability. Assets retain their single source in packages/map-core and
 data; the build copies them into separate artifacts. See [map-core](../../packages/map-core/README.md).

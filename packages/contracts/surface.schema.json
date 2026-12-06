@@ -1,0 +1,195 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/ivanov-gv/cg-map/contracts/surface/v1",
+  "title": "Physical land and water surface v1",
+  "description": "Physical land and water features with waterbody names and genuine area/line roles owned once. Coverage checks use this collection's declared rectangle; there is no administrative or green-area geometry dependency. A sea is one physical area kind; source coastlines are acquisition input, not separate canonical geometry. Waterway lines keep their intermittent and tunnel facts, and water-body POI roles stay on their lake, pond, basin, reservoir, or water owner.",
+  "type": "object",
+  "required": ["type", "entitySchemaVersion", "coverageExtent", "features"],
+  "additionalProperties": false,
+  "properties": {
+    "type": {"const": "FeatureCollection"},
+    "entitySchemaVersion": {"const": 2},
+    "coverageExtent": {
+      "description": "The physical-surface coverage rectangle as [west, south, east, north].",
+      "type": "array",
+      "prefixItems": [
+        {"type": "number", "minimum": -180, "maximum": 180},
+        {"type": "number", "minimum": -90, "maximum": 90},
+        {"type": "number", "minimum": -180, "maximum": 180},
+        {"type": "number", "minimum": -90, "maximum": 90}
+      ],
+      "items": false,
+      "minItems": 4,
+      "maxItems": 4
+    },
+    "features": {
+      "type": "array",
+      "items": {"$ref": "#/$defs/feature"}
+    }
+  },
+  "$defs": {
+    "position": {
+      "description": "WGS84 [longitude, latitude].",
+      "type": "array",
+      "prefixItems": [
+        {"type": "number", "minimum": 17.8, "maximum": 21},
+        {"type": "number", "minimum": 41.3, "maximum": 44.1}
+      ],
+      "items": false,
+      "minItems": 2,
+      "maxItems": 2
+    },
+    "feature": {
+      "type": "object",
+      "required": ["type", "geometry", "properties"],
+      "additionalProperties": false,
+      "properties": {
+        "type": {"const": "Feature"},
+        "geometry": {
+          "type": "object",
+          "required": ["type", "coordinates"],
+          "properties": {
+            "type": {"enum": ["Polygon", "MultiPolygon", "LineString"]},
+            "coordinates": {"type": "array"}
+          }
+        },
+        "properties": {
+          "type": "object",
+          "required": ["entityId", "entityVersion", "sourceMemberships", "kind"],
+          "properties": {
+            "kind": {
+              "enum": [
+                "land",
+                "sea",
+                "lake",
+                "river",
+                "reservoir",
+                "pond",
+                "basin",
+                "water",
+                "stream",
+                "canal",
+                "ditch",
+                "drain"
+              ]
+            },
+            "entityPart": {"type": "integer", "minimum": 0},
+            "name": {"type": "string", "maxLength": 120},
+            "name:en": {"type": "string", "maxLength": 120},
+            "name:sr-Latn": {"type": "string", "maxLength": 120},
+            "riverEntityId": {
+              "$ref": "https://github.com/ivanov-gv/cg-map/contracts/entity-lineage/v2#/$defs/entityId"
+            },
+            "labelPoint": {"$ref": "#/$defs/position"},
+            "iconPoint": {"$ref": "#/$defs/position"},
+            "addr:streetEntityId": {
+              "$ref": "https://github.com/ivanov-gv/cg-map/contracts/entity-lineage/v2#/$defs/entityId"
+            },
+            "addr:housenumber": {
+              "type": "string",
+              "maxLength": 128
+            },
+            "phone": {"type": "string", "maxLength": 64},
+            "website": {"type": "string", "maxLength": 512},
+            "email": {"type": "string", "maxLength": 128},
+            "opening_hours": {"type": "string", "maxLength": 256},
+            "wheelchair": {"enum": ["yes", "limited", "no", "designated"]},
+            "level": {"type": "string", "maxLength": 16},
+            "cuisine": {"type": "string"},
+            "wikidata": {"type": "string", "maxLength": 64},
+            "wikipedia": {"type": "string", "maxLength": 128},
+            "visibilityOverride": {"type": "integer", "minimum": 1, "maximum": 5},
+            "intermittent": {"enum": ["yes", "no"]},
+            "tunnel": {"enum": ["yes", "no", "culvert", "flooded"]},
+            "osmTag": {"type": "string", "maxLength": 64}
+          },
+          "allOf": [
+            {"$ref": "https://github.com/ivanov-gv/cg-map/contracts/entity-lineage/v2"},
+            {"$ref": "https://github.com/ivanov-gv/cg-map/contracts/poi-roles/v1#/$defs/roleFacts"},
+            {
+              "if": {
+                "anyOf": [
+                  {"required": ["amenity"]},
+                  {"required": ["shop"]},
+                  {"required": ["tourism"]},
+                  {"required": ["historic"]},
+                  {"required": ["craft"]},
+                  {"required": ["office"]},
+                  {"required": ["healthcare"]},
+                  {"required": ["man_made"]},
+                  {"required": ["leisure"]}
+                ]
+              },
+              "then": {
+                "properties": {
+                  "kind": {"enum": ["lake", "pond", "basin", "reservoir", "water"]}
+                }
+              }
+            },
+            {
+              "if": {
+                "anyOf": [
+                  {"required": ["iconPoint"]},
+                  {"required": ["phone"]},
+                  {"required": ["website"]},
+                  {"required": ["email"]},
+                  {"required": ["opening_hours"]},
+                  {"required": ["wheelchair"]},
+                  {"required": ["level"]},
+                  {"required": ["cuisine"]}
+                ]
+              },
+              "then": {"properties": {"kind": {"const": "lake"}}}
+            },
+            {
+              "if": {
+                "anyOf": [
+                  {"required": ["wikidata"]},
+                  {"required": ["wikipedia"]}
+                ]
+              },
+              "then": {
+                "properties": {
+                  "kind": {
+                    "enum": ["lake", "river", "reservoir", "pond", "basin", "water", "stream", "canal", "ditch", "drain"]
+                  }
+                }
+              }
+            }
+          ],
+          "unevaluatedProperties": false
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "properties": {
+                "properties": {
+                  "kind": {"enum": ["land", "sea", "lake", "reservoir", "pond", "basin", "water"]}
+                },
+                "required": ["kind"]
+              }
+            },
+            "required": ["properties"]
+          },
+          "then": {"properties": {"geometry": {"properties": {"type": {"enum": ["Polygon", "MultiPolygon"]}}}}}
+        },
+        {
+          "if": {
+            "properties": {
+              "properties": {
+                "properties": {
+                  "kind": {"enum": ["ditch", "drain"]}
+                },
+                "required": ["kind"]
+              }
+            },
+            "required": ["properties"]
+          },
+          "then": {"properties": {"geometry": {"properties": {"type": {"const": "LineString"}}}}}
+        }
+      ]
+    }
+  }
+}
