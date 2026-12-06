@@ -16,5 +16,6 @@ status.
 
 `sources/provenance.json` is the one canonical provenance record used for archive metadata. It records the OSM snapshot,
 input URL and PBF SHA-256; Natural Earth and ePodgorica attributions; and Copernicus DEM tile names and hashes,
-acquisition URLs, licence, Article 6(a) notice and adapted-product attribution. Archive assembly includes an attribution
-only when the canonical documents retain that source's declared membership or owner document.
+acquisition URLs, licence, Article 6(a) notice and adapted-product attribution. The shade memberships record Copernicus
+lineage while the shade polygons remain locally owned. Archive assembly includes an attribution only when the canonical
+documents retain that source's declared membership or owner document.

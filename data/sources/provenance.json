@@ -21,6 +21,10 @@
     },
     "copernicus": {
       "documentOwners": ["relief.geojson", "canyon-rims.geojson"],
+      "membershipPrefixes": ["derived:slope-shaded-"],
+      "membershipNotes": {
+        "derived:slope-shaded-": "Copernicus-derived shade geometry; each shade polygon is locally owned."
+      },
       "attribution": "produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved",
       "reliefSource": "Copernicus DEM GLO-30",
       "tiles": {

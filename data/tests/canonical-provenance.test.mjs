@@ -18,14 +18,43 @@ const memberships = sourceDocuments.flatMap(filename => {
     .map(record => record.sourceEntityId);
 });
 
-test('archive metadata attributes every provenance source represented by canonical documents', () => {
+const expectedSourceAttributions = {
+  openStreetMap: '© OpenStreetMap contributors · ODbL',
+  naturalEarth: 'Natural Earth public domain',
+  ePodgorica: 'ePodgorica (https://epodgorica.me/javniprevoz/mapa; No explicit reuse license found; attribution retained. Not covered by the code MIT license.)',
+  copernicus: 'produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved'
+};
+const expectedMembershipPrefixes = {
+  openStreetMap: ['node/', 'way/', 'relation/'],
+  naturalEarth: ['ne:'],
+  ePodgorica: ['epodgorica:'],
+  copernicus: ['derived:slope-shaded-']
+};
+const derivedShadePrefix = 'derived:slope-shaded-';
+
+test('every canonical source membership has one explicit provenance owner and attribution', () => {
+  assert.deepEqual(Object.keys(provenance.sources), Object.keys(expectedSourceAttributions));
   for (const [sourceName, source] of Object.entries(provenance.sources)) {
-    const isRepresented = source.membershipPrefixes?.some(prefix => memberships.some(id => id.startsWith(prefix)))
-      || source.documentOwners?.some(filename => sourceDocuments.includes(filename));
-    if (!isRepresented) continue;
-    assert.ok(typeof source.attribution === 'string' && source.attribution.trim(), `${sourceName} has no attribution`);
-    assert.ok(release.attribution.includes(source.attribution), `missing ${sourceName} attribution`);
+    assert.deepEqual(source.membershipPrefixes ?? [], expectedMembershipPrefixes[sourceName]);
+    assert.equal(source.attribution, expectedSourceAttributions[sourceName]);
   }
+
+  const unmappedMembershipIds = [...new Set(memberships)].filter(membershipId => {
+    const matchingSources = Object.values(provenance.sources).filter(source =>
+      source.membershipPrefixes?.some(prefix => membershipId.startsWith(prefix))
+    );
+    return matchingSources.length !== 1;
+  });
+  assert.deepEqual(unmappedMembershipIds, []);
+  assert.equal(
+    memberships.filter(membershipId => membershipId.startsWith(derivedShadePrefix)).length,
+    58
+  );
+  assert.equal(
+    provenance.sources.copernicus.membershipNotes[derivedShadePrefix],
+    'Copernicus-derived shade geometry; each shade polygon is locally owned.'
+  );
+  assert.equal(release.attribution, Object.values(expectedSourceAttributions).join('; '));
 });
 
 test('provenance retains the upstream OSM and Copernicus acquisition details', () => {
