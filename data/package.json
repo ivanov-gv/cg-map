@@ -31,7 +31,6 @@
     "./tools/tile-index.mjs": "./tools/tile-index.mjs",
     "./tools/validate-pending-data.mjs": "./tools/validate-pending-data.mjs",
     "./tools/changeset-geometry.mjs": "./tools/changeset-geometry.mjs",
-    "./tools/changeset-rules.mjs": "./tools/changeset-rules.mjs",
     "./tools/changeset-sources.mjs": "./tools/changeset-sources.mjs",
     "./tools/street-normalization.mjs": "./tools/street-normalization.mjs",
     "./tools/finalize-archive.mjs": "./tools/finalize-archive.mjs",
@@ -82,7 +81,6 @@
     "tools/pack.py",
     "tools/requirements.txt",
     "tools/changeset-geometry.mjs",
-    "tools/changeset-rules.mjs",
     "tools/changeset-sources.mjs",
     "tools/street-normalization.mjs",
     "tools/tile-layers.mjs"
