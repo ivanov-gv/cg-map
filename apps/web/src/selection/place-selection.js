@@ -62,7 +62,7 @@ export class PlaceSelection {
     return Boolean(this.#state.selectedPlace || this.#state.selectedPoint);
   }
 
-  #renderPlaceCard(feature, entity) {
+  #renderPlaceCard(feature, entity, relatedStreetName) {
     const nearbyPlaces = selectNearestPlaces(
       this.#directory.allPlaces.filter(
         place => place.properties.entityId !== feature.properties.entityId
@@ -75,6 +75,7 @@ export class PlaceSelection {
         sourceDate: this.#directory.sourceDate,
         facts: entity.facts,
         links: entity.links,
+        relatedStreetName,
         nearbyPlaces
       })
     );
@@ -190,6 +191,8 @@ export class PlaceSelection {
     const feature = this.#directory.placesByEntityId.get(String(placeId));
     if (!feature) return;
     const entity = this.#context.canonicalEntity?.(feature.properties.entityId);
+    const streetEntityId = entity?.links?.['addr:streetEntityId'];
+    const relatedStreet = streetEntityId ? this.#context.canonicalEntity?.(streetEntityId) : null;
     const card = elementById('place-card');
     const wasCardHidden = card.hidden;
     this.#state.selectedPlace = feature;
@@ -203,7 +206,7 @@ export class PlaceSelection {
       links: entity?.links ?? {}
     };
     this.#state.returnFocusElement = trigger ?? null;
-    this.#renderPlaceCard(feature, entity ?? {facts: feature.properties, links: {}});
+    this.#renderPlaceCard(feature, entity ?? {facts: feature.properties, links: {}}, relatedStreet?.facts.name);
     this.#state.requestedPlace = null;
     this.updatePlaceLayers();
     elementById('search').blur();

@@ -133,7 +133,7 @@ export function buildPlaceCard(feature, context = {}) {
   const properties = {...feature?.properties, ...context.facts};
   const categoryLabel = categories[properties.category] ?? humanizeKind(properties.category ?? properties.kind);
   const kindLabel = humanizeKind(properties.kind ?? properties.category);
-  const address = streetAddress(properties);
+  const address = streetAddress({...properties, 'addr:street': properties['addr:street'] ?? context.relatedStreetName});
   const location = detailsSection('location-and-contacts', 'Location and contacts');
   addIfPresent(location.rows, 'Address', address);
   addIfPresent(location.rows, 'Coordinates', formatCoordinates(feature?.geometry?.coordinates), 'coordinates');

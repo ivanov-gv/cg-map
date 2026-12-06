@@ -8,7 +8,8 @@ import {
   ready,
   routeTestPlaces,
   stubRouting,
-  mapIdle
+  mapIdle,
+  tapRenderedPlace
 } from './helpers.mjs';
 import {nearbyPlaces} from './support/search-fixtures.mjs';
 import {stubRoadProvider} from './support/routing-harness.mjs';
@@ -153,41 +154,15 @@ test('stop snapshot renders and selects independently of live bus availability',
   ).toBe('none');
 });
 
-test('a map-core hit on a pinned address resolves its linked street details', async ({page}) => {
+test('a pinned place card resolves its linked street address', async ({page}) => {
+  const place = pinnedEntityById.get('node/10007380492');
+  const street = pinnedEntityById.get(place.links['addr:streetEntityId']);
+  const address = `${street.facts.name} ${place.facts['addr:housenumber']}`;
   await ready(page);
-  await page.evaluate(() => window.kompasDebug.map.jumpTo({center: [19.26, 42.44], zoom: 17}));
-  let addressHit = null;
-  for (const zoom of [17, 18, 19, 20]) {
-    await page.evaluate(zoomLevel => window.kompasDebug.map.jumpTo({center: [19.26, 42.44], zoom: zoomLevel}), zoom);
-    await expect.poll(() => page.evaluate(() => window.kompasDebug.map.areTilesLoaded())).toBe(true);
-    await mapIdle(page);
-    const pointHits = await page.evaluate(() => {
-      const layers = window.kompasDebug.selectableLayers;
-      return window.kompasDebug.map.queryRenderedFeatures({layers})
-        .filter(feature => feature.geometry?.type === 'Point' && feature.properties?.entityId)
-        .map(feature => ({entityId: feature.properties.entityId, coordinates: feature.geometry.coordinates}));
-    });
-    addressHit = pointHits.find(({entityId}) => {
-      const entity = pinnedEntityById.get(entityId);
-      return entity?.kind === 'address' && entity.facts['addr:housenumber'] && entity.links['addr:streetEntityId'];
-    });
-    if (addressHit) break;
-  }
-  expect(addressHit).toBeTruthy();
-  const address = pinnedEntityById.get(addressHit.entityId);
-  const street = pinnedEntityById.get(address.links['addr:streetEntityId']);
-  const addressLabel = `${street.facts.name} ${address.facts['addr:housenumber']}`;
-  const point = await page.evaluate(coordinates => {
-    const map = window.kompasDebug.map;
-    const projected = map.project(coordinates);
-    const canvasBounds = map.getCanvas().getBoundingClientRect();
-    return {x: canvasBounds.left + projected.x, y: canvasBounds.top + projected.y};
-  }, addressHit.coordinates);
-  await page.mouse.click(point.x, point.y);
-  await expect(page.locator('#place-category')).toHaveText('Address');
-  await expect(page.locator('#place-name')).toHaveText(addressLabel);
-  await expect(page.locator('#place-details')).toContainText(address.entityId);
-  await expect(page.locator('#place-details')).toContainText(addressLabel);
+  await tapRenderedPlace(page, place.iconPoint, place.entityId);
+  await expect(page.locator('#place-name')).toHaveText(place.facts.name);
+  await expect(page.locator('#place-details')).toContainText(place.entityId);
+  await expect(page.locator('#place-details')).toContainText(address);
   await expect(page.locator('#point-from')).toBeVisible();
 });
 

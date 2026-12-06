@@ -148,6 +148,23 @@ test('an address card follows its canonical street and building links', () => {
   assert.equal(rowByLabel(sectionById(card, 'details'), 'Building').value, address.links.buildingEntityId);
 });
 
+test('a place card follows its canonical street link when the number has no street fact', () => {
+  const entities = JSON.parse(readPinnedArtifact('map-catalog.json')).entities;
+  const entityById = new Map(entities.map(entity => [entity.entityId, entity]));
+  const place = entityById.get('node/10007380492');
+  const street = entityById.get(place.links['addr:streetEntityId']);
+  const card = buildPlaceCard({
+    geometry: {type: 'Point', coordinates: place.iconPoint},
+    properties: {entityId: place.entityId, name: place.facts.name, category: 'food', kind: 'bank'}
+  }, {
+    facts: place.facts,
+    links: place.links,
+    relatedStreetName: street.facts.name
+  });
+
+  assert.equal(rowByLabel(sectionById(card, 'location-and-contacts'), 'Address').value, `${street.facts.name} 30`);
+});
+
 test('other map objects use the same card without duplicating their source line', () => {
   const stop = {
     id: 'epodgorica:1',
