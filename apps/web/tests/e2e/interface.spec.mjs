@@ -24,7 +24,6 @@ import {
 import {TAP_BLOCK_AFTER_MOVE_MILLISECONDS} from './support/map-tap-timing.mjs';
 import {nearbyPlaces} from './support/search-fixtures.mjs';
 import {
-  JEREVANSKA_CENTRE,
   JEREVANSKA_ENTITY_ID,
   openSearchFullApp,
   placeRingKeys,
@@ -1277,7 +1276,7 @@ test.describe('Search Bar states and All category', () => {
   });
 
   test('a street row opens the same Road card as a map tap', async ({page}) => {
-    await openSearchFullApp(page, JEREVANSKA_CENTRE);
+    await openSearchFullApp(page);
     const roadPoint = await renderedRoadPoint(page);
     expect(roadPoint).not.toBeNull();
     // MapLibre ignores taps for a moment after a camera move; the reference tap follows that window.

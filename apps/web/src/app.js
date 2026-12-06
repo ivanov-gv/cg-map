@@ -25,6 +25,7 @@ import {
   satelliteBounds,
   parseVisibilityConfig,
   markerKeys,
+  buildPlaceMarkers,
   placeCategory,
   installPlaces,
   installEntityHighlight,
@@ -104,6 +105,7 @@ const directoryState = {
   filteredPlaces: [],
   placesByEntityId: new Map(),
   activeCategory: null,
+  displayedCategory: null,
   visibleRoadSegments: [],
   visibleStreetEntityIds: new Set(),
   searchCandidates: [],
@@ -346,6 +348,11 @@ function applyPlaceSearch() {
     matchesPlaceSearch(feature, query, directoryState.activeCategory)
   );
   if (mapState.isMapReady && !directoryState.loadingError) {
+    if (directoryState.displayedCategory !== directoryState.activeCategory) {
+      const markers = buildPlaceMarkers(categoryPlaces, directoryState.markerKeysByEntityId);
+      mapState.map.getSource('places').setData(featureCollection(markers));
+      directoryState.displayedCategory = directoryState.activeCategory;
+    }
     const hasExplicitFilter = Boolean(query) || hasCategory;
     // A category keeps all its places in the all-zoom overlay; the query narrows only rows and rings.
     const overlayPlaces = hasCategory ? categoryPlaces : directoryState.filteredPlaces;

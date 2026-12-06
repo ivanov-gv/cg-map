@@ -29,12 +29,14 @@ export function isSelectableCanonicalEntity(entity) {
 }
 
 function activeIdsFromHit(hit) {
-  if (Array.isArray(hit.properties.activeIds)) return hit.properties.activeIds;
+  const activeIds = hit.properties.activeIds;
+  if (Array.isArray(activeIds)) return activeIds;
   try {
-    const activeIds = JSON.parse(hit.properties.activeIds ?? '[]');
-    return Array.isArray(activeIds) ? activeIds : [];
+    const parsedIds = JSON.parse(activeIds ?? '[]');
+    if (Array.isArray(parsedIds)) return parsedIds;
+    return typeof parsedIds === 'string' ? [parsedIds] : [];
   } catch {
-    return [];
+    return typeof activeIds === 'string' ? [activeIds] : [];
   }
 }
 
@@ -136,6 +138,7 @@ export function selectTappedFeature(map, event, context) {
   if (address) return selectCanonicalEntity(address, canonicalPlaces, event, context.showPoint);
   if (selectTappedListing(map, event, context)) return;
   const entity = entities.find(isSelectableCanonicalEntity);
+  if (entity?.kind === 'place') return context.showPlace(entity.entityId);
   if (entity) return selectCanonicalEntity(entity, canonicalPlaces, event, context.showPoint);
   if (context.onEmptyTap?.()) return;
   context.showPoint({

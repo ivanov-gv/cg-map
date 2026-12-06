@@ -37,8 +37,7 @@ const PLACES = [
   place('node/6', 'Remote place', [19.8, 42.8])
 ];
 const ROADS = [
-  road('local:b0c1248d-9321-5486-880c-27621af418d3', [19.250864, 42.422188]),
-  road('local:3adfad6f-3128-57a9-9abc-621a5f7ac448', CENTRE)
+  road('local:b0c1248d-9321-5486-880c-27621af418d3', [19.250864, 42.422188])
 ];
 const FIRST_FIX = {coordinates: [19.26085, 42.44205], accuracy: 18};
 const CENTRE_FIX = {coordinates: CENTRE, accuracy: 19};
@@ -74,7 +73,7 @@ test('a typed query lists canonical street and place rows with no invented dista
   expect(currentRows.find(row => row.id === BULEVAR_STREET_ID)).toMatchObject({
     kind: 'street',
     symbol: '🛣',
-    label: 'Bulevar Stanka Dragojevića'
+    label: 'Bulevar Crnogorskih serdara'
   });
   expect(currentRows.every(row => row.distance === null)).toBe(true);
   expect((await snapshot(page)).markerVisibility).toBe('visible');

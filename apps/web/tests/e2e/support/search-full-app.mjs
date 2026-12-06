@@ -2,7 +2,6 @@
 import {closeMenu, mapIdle, ready, routePinnedCatalog, stubRouting} from '../helpers.mjs';
 
 const CENTRE = [19.2607, 42.4419];
-export const JEREVANSKA_CENTRE = [19.250864, 42.422188];
 export const JEREVANSKA_ENTITY_ID = 'local:b0c1248d-9321-5486-880c-27621af418d3';
 
 export async function openSearchFullApp(page, centre = CENTRE) {

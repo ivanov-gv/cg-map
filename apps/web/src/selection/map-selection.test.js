@@ -29,7 +29,7 @@ function selectWithEvents(hits, overrides = {}) {
   return selected;
 }
 
-test('canonical hit selection resolves the real entity through map-core listings', () => {
+test('canonical place hits use the listing card path', () => {
   const selected = selectWithEvents([
     {
       layer: {id: 'canonical-places'},
@@ -38,16 +38,8 @@ test('canonical hit selection resolves the real entity through map-core listings
     }
   ]);
 
-  assert.deepEqual(selected.points, [{
-    id: 'node/12222399801',
-    entityId: 'node/12222399801',
-    name: 'Prirodnjački Muzej Crne Gore',
-    coordinates: [19.2623706, 42.4340432],
-    kind: 'place',
-    facts: entityById.get('node/12222399801').facts,
-    links: entityById.get('node/12222399801').links,
-    relatedStreetName: undefined
-  }]);
+  assert.deepEqual(selected.places, ['node/12222399801']);
+  assert.deepEqual(selected.points, []);
 });
 
 test('a road hit selects its linked canonical street owner', () => {
@@ -110,6 +102,7 @@ test('a shared search marker opens its first known identity and skips malformed 
   );
   assert.deepEqual(selected.places, ['node/2']);
   assert.deepEqual(selected.points, []);
+  assert.deepEqual(selectWithEvents([hit('node/3')], {placesByEntityId}).places, ['node/3']);
   assert.deepEqual(selectWithEvents([hit(JSON.stringify(['node/missing']))]).places, []);
 });
 
