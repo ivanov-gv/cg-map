@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
+import {spawnSync} from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -129,6 +130,24 @@ function appDataOutputWithPreviousFiles(directory) {
     previousFiles: directoryContents(assembledDataDirectory)
   };
 }
+
+test('rejects the obsolete candidate archive option', t => {
+  const directory = temporaryDirectory(t);
+  const candidateDirectory = copyCanonicalFixture(path.join(directory, 'candidate'));
+  const outputDirectory = path.join(directory, 'output');
+  fs.mkdirSync(outputDirectory);
+
+  const result = spawnSync(process.execPath, [
+    path.join(dataRoot, 'tools/build-canonical-archive.mjs'),
+    '--candidate', candidateDirectory,
+    '--output-directory', outputDirectory,
+    '--contracts-directory', contractsDirectory
+  ], {encoding: 'utf8'});
+
+  assert.equal(result.status, 1, result.stderr);
+  assert.match(result.stderr, /Usage:/);
+  assert.doesNotMatch(result.stderr, /stage-report/);
+});
 
 test('explicit canonical preview verifies candidate bytes and preserves output on failures', t => {
   const directory = temporaryDirectory(t);

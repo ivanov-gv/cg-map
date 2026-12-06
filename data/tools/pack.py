@@ -1,4 +1,4 @@
-"""Package the reviewed tiles as the current PMTiles archive."""
+"""Package canonical tiles as the current PMTiles archive."""
 
 import argparse
 import gzip
@@ -17,8 +17,6 @@ from pmtiles.writer import write
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_TILES_DIRECTORY = ROOT / '.build/tiles'
 DEFAULT_ARCHIVE_PATH = ROOT / 'data/artifacts/montenegro.pmtiles'
-DEFAULT_PROVENANCE_PATH = ROOT / 'data/sources/provenance.json'
-ATTRIBUTION_DEFINITIONS_PATH = ROOT / 'data/tools/archive-attribution.json'
 MIN_ZOOM = 0
 MAX_ZOOM = 17
 MIN_LONGITUDE_E7 = 183500000
@@ -36,39 +34,10 @@ GZIP_TIMESTAMP_END = GZIP_TIMESTAMP_OFFSET + GZIP_TIMESTAMP_SIZE
 ZERO_GZIP_TIMESTAMP = b'\x00' * GZIP_TIMESTAMP_SIZE
 
 
-def read_provenance(path=DEFAULT_PROVENANCE_PATH):
-    """Read the reviewed snapshot date, coverage and relief licence for the archive header."""
-    return json.loads(path.read_text(encoding='utf-8'))
-
-
 def read_layer_metadata(tiles_directory):
     """Read the layer table emitted by build-tiles from its single shared definition."""
     path = tiles_directory / 'layer-metadata.json'
     return json.loads(path.read_text(encoding='utf-8'))
-
-
-def archive_description(provenance):
-    """Describe the source snapshot and the DEM behind the relief layers."""
-    snapshot_day = provenance['upstream_snapshot'][:10]
-    relief_source = provenance['relief']['sources']['contour']
-    return f"{provenance['coverage']} OSM {snapshot_day}. Relief: {relief_source}."
-
-
-def archive_attribution(provenance):
-    """Read the legacy archive's shared attribution set and required notices from provenance."""
-    definitions = json.loads(ATTRIBUTION_DEFINITIONS_PATH.read_text(encoding='utf-8'))
-    attribution_parts = []
-    for source in definitions.values():
-        if source.get('legacy') is not True:
-            continue
-        attribution = source.get('attribution')
-        if attribution is None:
-            source_provenance = provenance
-            for provenance_field in source['provenanceFields'][0]:
-                source_provenance = source_provenance[provenance_field]
-            attribution = source_provenance
-        attribution_parts.append(attribution)
-    return '; '.join(attribution_parts)
 
 
 def read_canonical_archive_metadata(path):
@@ -121,19 +90,14 @@ def normalize_archive_gzip_timestamps(archive_path):
                 archive_file.write(ZERO_GZIP_TIMESTAMP)
 
 
-def pack_archive(tiles_directory, archive_path, canonical_metadata_path=None):
-    """Package either tile mode through one writer while preserving legacy metadata defaults."""
+def pack_archive(tiles_directory, archive_path, canonical_metadata_path):
+    """Package canonical tiles using metadata prepared by the archive builder."""
     tiles_path = tiles_directory / 'tiles.json'
     tiles = json.loads(tiles_path.read_text(encoding='utf-8'))
     metadata = read_layer_metadata(tiles_directory)
-    if canonical_metadata_path:
-        canonical_metadata = read_canonical_archive_metadata(canonical_metadata_path)
-        metadata['description'] = canonical_metadata['description']
-        metadata['attribution'] = canonical_metadata['attribution']
-    else:
-        provenance = read_provenance()
-        metadata['description'] = archive_description(provenance)
-        metadata['attribution'] = archive_attribution(provenance)
+    canonical_metadata = read_canonical_archive_metadata(canonical_metadata_path)
+    metadata['description'] = canonical_metadata['description']
+    metadata['attribution'] = canonical_metadata['attribution']
 
     archive_path.parent.mkdir(parents=True, exist_ok=True)
     with write(str(archive_path)) as writer:
@@ -165,11 +129,11 @@ def pack_archive(tiles_directory, archive_path, canonical_metadata_path=None):
 
 
 def parse_arguments():
-    """Read optional paths without changing the existing no-argument build command."""
+    """Read canonical archive paths and metadata."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--tiles-directory', type=Path, default=DEFAULT_TILES_DIRECTORY)
     parser.add_argument('--output-file', type=Path, default=DEFAULT_ARCHIVE_PATH)
-    parser.add_argument('--archive-metadata-file', type=Path)
+    parser.add_argument('--archive-metadata-file', type=Path, required=True)
     return parser.parse_args()
 
 
