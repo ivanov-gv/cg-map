@@ -11,7 +11,8 @@ function contourLineLayer() {
     id: 'contour-lines',
     type: 'line',
     source: 'basemap',
-    'source-layer': 'contours',
+    'source-layer': 'relief',
+    filter: ['all', ['==', ['geometry-type'], 'LineString'], ['==', ['get', 'kind'], 'contour']],
     minzoom: contourMinZoom,
     layout: {'line-join': 'round'},
     paint: {'line-color': colors.contour, 'line-opacity': contourOpacity, 'line-width': 0.7}
@@ -28,7 +29,8 @@ function contourLabelLayer() {
     id: 'contour-labels',
     type: 'symbol',
     source: 'basemap',
-    'source-layer': 'contours',
+    'source-layer': 'relief',
+    filter: ['all', ['==', ['geometry-type'], 'LineString'], ['==', ['get', 'kind'], 'contour']],
     minzoom: contourMinZoom,
     layout: {
       'symbol-placement': 'line',
