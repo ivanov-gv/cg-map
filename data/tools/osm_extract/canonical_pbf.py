@@ -1,6 +1,5 @@
 """Collect raw administrative, physical, and green source records from OSM."""
 
-import json
 from pathlib import Path
 
 import osmium
@@ -248,61 +247,3 @@ def _source_identity(kind, osm_id, version):
         'sourceEntityVersion': identity['entityVersion'],
     }]
     return identity
-
-
-def read_context_sources(path):
-    """Load preserved Natural Earth geometry as explicit upstream inputs."""
-    collection = json.loads(Path(path).read_text(encoding='utf-8'))
-    if collection.get('type') != 'FeatureCollection':
-        raise ValueError('Natural Earth context input is not a feature collection')
-    records = []
-    for feature in collection.get('features', []):
-        properties = feature.get('properties')
-        if not isinstance(properties, dict):
-            raise ValueError('Natural Earth context feature has no properties')
-        identity = {
-            field: properties.get(field)
-            for field in ('entityId', 'entityVersion', 'sourceMemberships')
-            if field in properties
-        }
-        _ensure_context_membership(identity)
-        _validate_context_identity(identity)
-        tags = {
-            name: value for name, value in properties.items()
-            if name not in (
-                'entityId', 'entityVersion', 'sourceMemberships'
-            )
-        }
-        records.append({
-            'geometry': feature.get('geometry'),
-            'identity': identity,
-            'tags': tags,
-        })
-    return records
-
-
-def _ensure_context_membership(identity):
-    """Represent an identified Natural Earth input as its own source member."""
-    if identity.get('sourceMemberships'):
-        return
-    entity_id = identity.get('entityId')
-    version = identity.get('entityVersion')
-    identity['sourceMemberships'] = [{
-        'sourceEntityId': entity_id,
-        'sourceEntityVersion': version,
-    }]
-
-
-def _validate_context_identity(identity):
-    """Require Natural Earth source metadata rather than synthesizing IDs."""
-    entity_id = identity.get('entityId')
-    version = identity.get('entityVersion')
-    if not isinstance(entity_id, str) or not entity_id.startswith('ne:'):
-        raise ValueError('Natural Earth context is missing its source entityId')
-    if not isinstance(version, str) or not version.startswith('sha256:'):
-        raise ValueError(
-            f'{entity_id}: Natural Earth context has no content version'
-        )
-    memberships = identity.get('sourceMemberships')
-    if not isinstance(memberships, list) or not memberships:
-        raise ValueError(f'{entity_id}: Natural Earth context has no lineage')

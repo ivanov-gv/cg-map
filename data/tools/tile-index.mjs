@@ -1,6 +1,6 @@
 import geojsonvt from 'geojson-vt';
 
-// Builds the shared tile index configuration for both legacy and canonical source projections.
+// Builds the shared tile index configuration for canonical source projections.
 export function buildIndex(collection, options = {}) {
   return geojsonvt(collection, {
     maxZoom: options.maxZoom ?? 17,
