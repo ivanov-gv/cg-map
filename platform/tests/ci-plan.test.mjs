@@ -119,7 +119,7 @@ const cases = [
   ],
   ['data check behind the importer', ['data/tools/check-data.mjs'], ['data', 'tests']],
   ['level policy behind the importer', ['data/tools/apply-place-visibility.mjs'], ['data', 'tests']],
-  ['web test fixture in data', ['data/tests/fixtures/podgorica-places.geojson'], ['data']],
+  ['canonical source fixture in data', ['data/tests/fixtures/canonical-archive/places.geojson'], ['data']],
   [
     'preview port tool used by every map application',
     ['platform/tools/dev-port.mjs'],

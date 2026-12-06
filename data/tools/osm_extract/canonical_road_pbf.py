@@ -153,27 +153,6 @@ def _read_raw_source_records(
     }
 
 
-def collect_bridge_relation_members(pbf_path, bridge_relation_ids):
-    """Read member-way IDs for reviewed OSM bridge relation owners."""
-    bridge_relation_ids = _validated_bridge_relation_ids(bridge_relation_ids)
-    bridge_relations = {}
-    if not bridge_relation_ids:
-        return bridge_relations
-
-    for relation in osmium.FileProcessor(str(Path(pbf_path))):
-        if not relation.is_relation():
-            continue
-        relation_entity_id = f'relation/{relation.id}'
-        if relation_entity_id not in bridge_relation_ids:
-            continue
-        bridge_relations[relation_entity_id] = sorted(
-            f'way/{member.ref}'
-            for member in relation.members
-            if member.type == 'w'
-        )
-    return bridge_relations
-
-
 def _validated_bridge_relation_ids(bridge_relation_ids):
     if not isinstance(bridge_relation_ids, (list, tuple, set, frozenset)):
         raise ValueError('Bridge relation IDs must be a typed relation-ID list')
