@@ -2,9 +2,9 @@
 
 ## Status
 
-Accepted. Replaces "one source file equals one editing mode" from the [editor plan](../plans/internal-layer-editor.md),
-the Preview toggle of [ADR 0012](0012-editor-layer-switch-dialog-and-shortcuts.md) and the colours of
-[ADR 0013](0013-editor-guides-at-neighbourhood-scale.md). Implements #406.
+Accepted. Replaces "one source file equals one editing mode" from the former internal layer editor plan, removed in #64
+(git history keeps it), the Preview toggle of [ADR 0012](0012-editor-layer-switch-dialog-and-shortcuts.md) and the
+colours of [ADR 0013](0013-editor-guides-at-neighbourhood-scale.md). Implements #406.
 
 ## Context
 
