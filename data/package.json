@@ -39,7 +39,10 @@
     "./tools/changeset-rules.mjs": "./tools/changeset-rules.mjs",
     "./tools/changeset-sources.mjs": "./tools/changeset-sources.mjs",
     "./tools/check-data.mjs": "./tools/check-data.mjs",
-    "./tools/relief-directions.mjs": "./tools/relief-directions.mjs"
+    "./tools/relief-directions.mjs": "./tools/relief-directions.mjs",
+    "./tools/street-normalization.mjs": "./tools/street-normalization.mjs",
+    "./tools/finalize-archive.mjs": "./tools/finalize-archive.mjs",
+    "./tools/tile-layers.mjs": "./tools/tile-layers.mjs"
   },
   "dependencies": {
     "@ivanov-gv/map-contracts": "0.4.0",
@@ -94,6 +97,8 @@
     "tools/changeset-rules.mjs",
     "tools/changeset-sources.mjs",
     "tools/check-data.mjs",
-    "tools/relief-directions.mjs"
+    "tools/relief-directions.mjs",
+    "tools/street-normalization.mjs",
+    "tools/tile-layers.mjs"
   ]
 }
