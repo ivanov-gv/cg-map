@@ -16,7 +16,7 @@
   },
   "devDependencies": {
     "@ivanov-gv/map-contracts": "0.4.0",
-    "@ivanov-gv/map-data": "0.1.0",
+    "@ivanov-gv/map-data": "0.3.0",
     "@playwright/test": "1.56.1"
   }
 }
