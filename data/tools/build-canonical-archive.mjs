@@ -209,6 +209,49 @@ function canonicalDocumentCounts(canonicalBundleDirectory) {
   return documentCounts;
 }
 
+function sourceMembershipIds(canonicalBundleDirectory) {
+  const memberships = new Set();
+  for (const filename of CANONICAL_SOURCE_FILES) {
+    const document = readJsonFile(path.join(canonicalBundleDirectory, filename), filename);
+    const records = document.features ?? Object.values(document).filter(Array.isArray).flat();
+    for (const record of records) {
+      for (const membership of (record.properties ?? record).sourceMemberships ?? []) {
+        memberships.add(membership.sourceEntityId);
+      }
+    }
+  }
+  return memberships;
+}
+
+function sourceIsPresent(source, memberships, documentHashes) {
+  const hasMembership = source.membershipPrefixes?.some(prefix =>
+    [...memberships].some(entityId => entityId.startsWith(prefix))
+  );
+  const hasOwnerDocument = source.documentOwners?.some(filename => Object.hasOwn(documentHashes, filename));
+  return hasMembership || hasOwnerDocument;
+}
+
+function canonicalSourceMetadata(canonicalBundleDirectory) {
+  const provenance = readJsonFile(provenancePath, 'Canonical provenance');
+  const documentHashes = canonicalDocumentHashes(canonicalBundleDirectory);
+  const memberships = sourceMembershipIds(canonicalBundleDirectory);
+  const attributions = [];
+  for (const [sourceName, source] of Object.entries(provenance.sources)) {
+    if (!sourceIsPresent(source, memberships, documentHashes)) continue;
+    if (source.attribution) attributions.push(source.attribution);
+    else attributions.push(`${sourceName === 'ePodgorica' ? 'ePodgorica' : sourceName} (${source.sourceUi}; ${source.license})`);
+  }
+  if (attributions.length === 0) throw new Error('Canonical provenance has no attribution for source documents');
+  const {openStreetMap, copernicus} = provenance.sources;
+  return {
+    sourceTimestamp: openStreetMap.snapshot,
+    coverage: provenance.coverage,
+    description: `${provenance.coverage} OSM ${openStreetMap.snapshot.slice(0, 10)}. Relief: ${copernicus.reliefSource}.`,
+    attribution: attributions.join('; '),
+    source: {canonicalDocumentHashes: documentHashes}
+  };
+}
+
 function assertStageDocumentCounts(stageReport, actualCounts) {
   const reportedCounts = stageReport.documentCounts;
   if (!isRecord(reportedCounts)) {
@@ -404,11 +447,7 @@ export function buildCanonicalArchive({
     } else {
       readCanonicalBundle(realCandidateDirectory, contractsDirectory, {allowAdditionalFiles: true});
       canonicalBundleDirectory = realCandidateDirectory;
-      archiveMetadata = {
-        description: 'Canonical Montenegro map data.',
-        attribution: '© OpenStreetMap contributors · ODbL',
-        source: {canonicalDocumentHashes: canonicalDocumentHashes(canonicalBundleDirectory)}
-      };
+      archiveMetadata = canonicalSourceMetadata(canonicalBundleDirectory);
     }
     const archiveMetadataPath = path.join(workspaceDirectory, 'archive-metadata.json');
     fs.writeFileSync(archiveMetadataPath, `${JSON.stringify(archiveMetadata, null, 2)}\n`);

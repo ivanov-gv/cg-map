@@ -5,8 +5,7 @@ identity; the release records SHA-256 values for all 13 documents.
 
 The original upstream records remain with the sources:
 
-- `provenance.json` and `provenance-legacy.json` retain reviewed snapshot and historical metadata;
-- `building-labels.provenance.json` retains the building-label acquisition audit;
+- `provenance.json` is the canonical record of reviewed source snapshots, licences, and retained acquisition facts;
 - `transport-stops.provenance.json`, `transit-routes.provenance.json`, and `transit-network.provenance.json` retain
   ePodgorica feed provenance and licence status;
 - `source-corrections.json` and `green-resolutions.json` retain reviewed raw-source decisions for #816.
@@ -14,3 +13,7 @@ The original upstream records remain with the sources:
 These records preserve attribution and review history. They do not override, duplicate, or replace a canonical document.
 The archived map attributes OpenStreetMap contributors under ODbL; each retained feed sidecar records its own licence
 status.
+
+`sources/provenance.json` is the one canonical provenance record used for archive metadata. It records the OSM snapshot,
+Natural Earth, ePodgorica, and Copernicus sources and their licences. Archive assembly includes an attribution only when
+the canonical documents retain that source's declared membership or owner document.

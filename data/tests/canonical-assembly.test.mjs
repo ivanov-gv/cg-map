@@ -84,6 +84,7 @@ function dataRootWithVerifiedArchive(directory, dataRootName = 'release') {
 
   fs.mkdirSync(path.join(dataRootDirectory, 'artifacts'), {recursive: true});
   fs.mkdirSync(path.join(dataRootDirectory, 'imagery/podgorica'), {recursive: true});
+  fs.mkdirSync(path.join(dataRootDirectory, 'sources'), {recursive: true});
   fs.writeFileSync(path.join(dataRootDirectory, 'artifacts', archive), archiveBytes);
   fs.writeFileSync(
     path.join(dataRootDirectory, 'artifacts/release.json'),
@@ -91,6 +92,7 @@ function dataRootWithVerifiedArchive(directory, dataRootName = 'release') {
   );
   fs.writeFileSync(path.join(dataRootDirectory, 'imagery/podgorica/manifest.json'), '{"local":true}');
   fs.writeFileSync(path.join(dataRootDirectory, 'imagery/podgorica/sample.png'), Buffer.from('local imagery'));
+  fs.writeFileSync(path.join(dataRootDirectory, 'sources/place-visibility-policy.json'), '{"policy":true}');
   return {dataRootDirectory, archive, archiveBytes};
 }
 
@@ -133,7 +135,7 @@ test('explicit canonical preview verifies candidate bytes and preserves output o
   const bundleDirectory = copyCanonicalFixture(path.join(directory, 'bundle'));
   const {dataRootDirectory} = dataRootWithVerifiedArchive(directory);
   const policyDirectory = path.join(dataRootDirectory, 'sources');
-  fs.mkdirSync(policyDirectory);
+  fs.mkdirSync(policyDirectory, {recursive: true});
   fs.writeFileSync(path.join(policyDirectory, 'place-visibility-policy.json'), '{"policy":true}');
   const archiveDirectory = path.join(directory, 'candidate-archive');
   fs.mkdirSync(archiveDirectory);
@@ -296,6 +298,7 @@ test('canonical copy emits the versioned owner catalog without legacy geometry c
   assert.deepEqual(fs.readFileSync(path.join(assembledDataDirectory, archive)), archiveBytes);
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(assembledDataDirectory, 'map.json'), 'utf8')), {archive});
   assert.equal(fs.readFileSync(path.join(assembledDataDirectory, 'satellite/sample.png')).toString(), 'local imagery');
+  assert.equal(fs.readFileSync(path.join(assembledDataDirectory, 'place-visibility-policy.json'), 'utf8'), '{"policy":true}');
   for (const legacyFilename of ['places.geojson', 'building-labels.geojson', 'place-visibility.json']) {
     assert.equal(fs.existsSync(path.join(assembledDataDirectory, legacyFilename)), false, legacyFilename);
   }

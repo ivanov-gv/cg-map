@@ -94,9 +94,9 @@ function copyCanonicalMapData(outputDirectory, options) {
     fs.writeFileSync(path.join(stagedDirectory, release.archive.file), archiveBytes);
     fs.writeFileSync(path.join(stagedDirectory, 'map.json'), JSON.stringify({archive: release.archive.file}));
     fs.writeFileSync(path.join(stagedDirectory, 'map-catalog.json'), JSON.stringify(catalog));
+    fs.copyFileSync(path.join(resolvedDataRoot, 'sources/place-visibility-policy.json'),
+      path.join(stagedDirectory, 'place-visibility-policy.json'));
     if (isPreview) {
-      fs.copyFileSync(path.join(resolvedDataRoot, 'sources/place-visibility-policy.json'),
-        path.join(stagedDirectory, 'place-visibility-policy.json'));
       fs.copyFileSync(path.join(contractsDirectory, 'place-visibility.json'),
         path.join(stagedDirectory, 'place-visibility.json'));
     }

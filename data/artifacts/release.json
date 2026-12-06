@@ -1,6 +1,8 @@
 {
   "version": 1,
-  "attribution": "© OpenStreetMap contributors · ODbL",
+  "sourceTimestamp": "2026-11-20T21:21:21Z",
+  "coverage": "Whole-city Podgorica detail; Montenegro major roads, attractions, settlements, municipality borders, country outline, bridges, railways and water.",
+  "attribution": "© OpenStreetMap contributors · ODbL; Natural Earth public domain; ePodgorica (https://epodgorica.me/javniprevoz/mapa; No explicit reuse license found; attribution retained. Not covered by the code MIT license.); produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved",
   "source": {
     "canonicalDocumentHashes": {
       "administrative.geojson": "ea4e2064353e7c017947618fb44bbf4623a4b592e3b0db1850c7147ccfd3c4c8",
@@ -19,8 +21,8 @@
     }
   },
   "archive": {
-    "file": "montenegro-11d942cf521b07f9.pmtiles",
-    "sha256": "11d942cf521b07f91c96b429d2029de4adc6e10a782c054d84c1ba70d173672f",
-    "bytes": 41066681
+    "file": "montenegro-b07ee48661edc55b.pmtiles",
+    "sha256": "b07ee48661edc55b6999777d632cc0862101a17d5478817ffe9c6da3bc93e0c8",
+    "bytes": 41067013
   }
 }
