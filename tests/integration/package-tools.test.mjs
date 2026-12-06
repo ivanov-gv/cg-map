@@ -4,8 +4,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {dataRoot} from '../data-root.mjs';
 
-// Only tests/ reads other projects at HEAD. It checks that no consumer can import a data tool the package omits;
-// data/tests/package-contents.test.mjs checks that the declared tools are actually packed.
+// Tests and apps whose ordinary builds read repository data are HEAD consumers. Pinned apps are excluded because their
+// own package-content checks cover their installed package; data/tests/package-contents.test.mjs checks packed tools.
 const skippedDirectories = new Set(['node_modules', 'dist', '.build']);
 
 function walk(directory) {
@@ -35,9 +35,22 @@ function collectLocalImports(toolName, collected) {
     collectLocalImports(match[1], collected);
 }
 
+function applicationsUsingHeadData() {
+  const applicationsDirectory = path.resolve(import.meta.dirname, '../../apps');
+  return fs.readdirSync(applicationsDirectory, {withFileTypes: true})
+    .filter(entry => entry.isDirectory())
+    .map(entry => path.join(applicationsDirectory, entry.name))
+    .filter(applicationDirectory => {
+      const buildTool = path.join(applicationDirectory, 'tools/build.mjs');
+      if (!fs.existsSync(buildTool)) return false;
+      const buildSource = fs.readFileSync(buildTool, 'utf8');
+      return /resolveDataRoot\(path\.join\(repositoryRoot,\s*['"]data['"]\)/.test(buildSource);
+    });
+}
+
 function toolsImportedByConsumers() {
   const collected = new Set();
-  const directories = [import.meta.dirname, path.join(import.meta.dirname, '../../apps')];
+  const directories = [import.meta.dirname, ...applicationsUsingHeadData()];
   for (const directory of directories) {
     for (const filename of walk(directory)) {
       const source = fs.readFileSync(filename, 'utf8');

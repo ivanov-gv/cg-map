@@ -17,19 +17,9 @@ export function contractPath(filename) {
   return path.join(contractsDirectory, filename);
 }
 
-// Returns a file URL for a contract in the selected root.
-export function contractURL(filename) {
-  return pathToFileURL(contractPath(filename));
-}
-
 // Reads and parses one JSON contract from the selected root.
 export function readContractJSON(filename) {
   return JSON.parse(fs.readFileSync(contractPath(filename), 'utf8'));
-}
-
-// The changeset importer expects a disposable root with contracts at packages/contracts.
-export function stageContractsInto(destinationRoot) {
-  fs.cpSync(contractsDirectory, path.join(destinationRoot, 'packages/contracts'), {recursive: true});
 }
 
 // Returns the installed release root: the repository pin by default, the release candidate in a published run.
