@@ -27,5 +27,15 @@ export default [
   {files: ['src/sw.js'], languageOptions: {globals: {...browserGlobals, ...globals.serviceworker}}},
   {files: nodeFiles, languageOptions: {globals: nodeAndBrowserGlobals}},
   {files: ['**/*.js', '**/*.mjs'], rules: {...commonRules, ...appReadabilityRules}},
-  {files: functionBudgetFiles, ignores: functionBudgetIgnores, rules: appFunctionRules}
+  {files: functionBudgetFiles, ignores: functionBudgetIgnores, rules: appFunctionRules},
+  {
+    files: ['src/**/*.js'],
+    ignores: ['src/data-client/**/*.js'],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        {selector: 'Literal[value=/^data\\//]', message: 'Add a data-client method to access map-data artifacts.'}
+      ]
+    }
+  }
 ];

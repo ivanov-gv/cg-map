@@ -37,7 +37,8 @@ DOM and hash helpers. Unit tests go next to their source as `*.test.js`; browser
 next to it as `*.browser.test.js` and use the harness in `tests/e2e/support` without starting `app.js`. Whole-app
 journeys live in `e2e/`; tests that span sources stay in `tests/`; tool tests stay in `tools/`; `npm test` skips
 `*.browser.test.js`. ESLint uses this app's `eslint.config.mjs` with the shared rules; `npm run lint` covers the source
-folders, tools, tests, `e2e/`, both app configs and that config itself.
+folders, tools, tests, `e2e/`, both app configs and that config itself. In `src/`, lint rejects direct `data/` paths
+outside `src/data-client/` and verifies data-client named imports against their exports.
 
 ## Layers
 

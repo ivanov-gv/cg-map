@@ -61,7 +61,7 @@ test('the Editor config keeps browser globals and documented test exceptions at 
 
 test('the Editor lint target covers its config and every source kind', async () => {
   const packageFile = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
-  const patterns = packageFile.scripts.lint.split(' ').slice(1);
+  const patterns = packageFile.scripts.lint.split(' && ').at(-1).split(' ').slice(1);
   const eslint = new ESLint({cwd: editorRoot});
   const results = await eslint.lintFiles(patterns);
   const linted = new Set(results.map(result => path.relative(editorRoot, result.filePath).split(path.sep).join('/')));
