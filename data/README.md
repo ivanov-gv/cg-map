@@ -23,7 +23,7 @@ Until #816 supplies the next import model, reviewed map changes are made through
 alternate map sources.
 
 The archive uses canonical owner layers and stored placements only. `map-catalog.json` is compiled from the same
-canonical documents. The stage report is disposable and is never committed.
+canonical documents.
 
 `sources/place-visibility-policy.json` is reviewed POI visibility policy, not map geometry. Canonical app-data output
 ships it with the catalog for map-core and Core-demo.

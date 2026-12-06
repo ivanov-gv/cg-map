@@ -23,8 +23,7 @@ virtualenv described in [the Data README](../../data/README.md).
 ## Future imports
 
 Until #816 introduces the replacement import process, canonical documents are the source of reviewed map changes.
-`source-corrections.json` and `green-resolutions.json` remain committed reviewed inputs for that work. Do not recreate
-version-5 sources, stage reports, or derived caches.
+`source-corrections.json` and `green-resolutions.json` remain committed reviewed inputs for that work.
 
 ## Archive layers
 
