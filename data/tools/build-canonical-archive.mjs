@@ -17,6 +17,10 @@ const provenancePath = path.join(root, 'data/sources/provenance.json');
 const packScript = path.join(root, 'data/tools/pack.py');
 const comparisonScript = path.join(root, 'data/tools/compare-archives.py');
 const committedReleasePath = path.join(root, 'data/artifacts/release.json');
+const supportedBuildOptions = new Set([
+  '--fixture-bundle', '--source-directory', '--output-directory',
+  '--contracts-directory', '--python'
+]);
 
 function readJsonFile(filePath, description) {
   try {
@@ -234,7 +238,15 @@ function optionValue(argv, option) {
   return optionIndex < 0 ? undefined : argv[optionIndex + 1];
 }
 
+function assertSupportedOptions(argv) {
+  for (let index = 0; index < argv.length; index += 2) {
+    const option = argv[index];
+    if (!supportedBuildOptions.has(option)) throw new Error(`Unknown option: ${option}`);
+  }
+}
+
 function runBuild(argv) {
+  assertSupportedOptions(argv);
   const fixtureBundleDirectory = optionValue(argv, '--fixture-bundle');
   const sourceDirectory = optionValue(argv, '--source-directory');
   const outputDirectory = optionValue(argv, '--output-directory');

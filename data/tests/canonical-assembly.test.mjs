@@ -136,16 +136,17 @@ test('rejects the obsolete candidate archive option', t => {
   const candidateDirectory = copyCanonicalFixture(path.join(directory, 'candidate'));
   const outputDirectory = path.join(directory, 'output');
   fs.mkdirSync(outputDirectory);
+  const missingContractsDirectory = path.join(directory, 'missing-contracts');
 
   const result = spawnSync(process.execPath, [
     path.join(dataRoot, 'tools/build-canonical-archive.mjs'),
     '--candidate', candidateDirectory,
     '--output-directory', outputDirectory,
-    '--contracts-directory', contractsDirectory
+    '--contracts-directory', missingContractsDirectory
   ], {encoding: 'utf8'});
 
   assert.equal(result.status, 1, result.stderr);
-  assert.match(result.stderr, /Usage:/);
+  assert.match(result.stderr, /Unknown option: --candidate/);
   assert.doesNotMatch(result.stderr, /stage-report/);
 });
 
