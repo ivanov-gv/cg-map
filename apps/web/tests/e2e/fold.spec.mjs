@@ -4,7 +4,9 @@ import {
   camera,
   closeCard,
   mapIdle,
+  pinnedEntityById,
   ready,
+  routePinnedCatalog,
   routeTestPlaces,
   stubRouting,
   tapRenderedPlace
@@ -12,6 +14,7 @@ import {
 
 const MOBILE_VIEWPORT = {width: 412, height: 840};
 const FLIP_VIEWPORT = {width: 340, height: 250};
+const MIMOZA = pinnedEntityById.get('node/308967902');
 
 const foldPlaces = {
   type: 'FeatureCollection',
@@ -45,6 +48,13 @@ const foldPlaces = {
 async function openApp(page, viewport = MOBILE_VIEWPORT) {
   await stubRouting(page);
   await routeTestPlaces(page, foldPlaces);
+  await page.setViewportSize(viewport);
+  await ready(page);
+}
+
+async function openPinnedApp(page, viewport = MOBILE_VIEWPORT) {
+  await stubRouting(page);
+  await routePinnedCatalog(page);
   await page.setViewportSize(viewport);
   await ready(page);
 }
@@ -161,11 +171,11 @@ async function expectFlipModes(page) {
   expect(await page.evaluate(() => window.kompasDebug.flipDockScreen)).toBe('modes');
 }
 
-async function expectCard(page, state) {
+async function expectCard(page, state, {name = 'Cafe One', entityId = 'food/cafe-one'} = {}) {
   await expect(page.locator('#place-card')).toBeVisible();
   await expect(page.locator('#place-card')).toHaveAttribute('data-state', state);
-  await expect(page.locator('#place-name')).toHaveText('Cafe One');
-  await expect.poll(() => page.evaluate(() => window.kompasDebug.selected)).toBe('food/cafe-one');
+  await expect(page.locator('#place-name')).toHaveText(name);
+  await expect.poll(() => page.evaluate(() => window.kompasDebug.selected)).toBe(entityId);
   await expect(page.locator('#dock-content')).toBeHidden();
   const device = await page.locator('body').getAttribute('data-device');
   const expectedMenuLabel =
@@ -185,18 +195,18 @@ async function expectCard(page, state) {
   }
 }
 
-async function expectMobileStandaloneChips(page) {
+async function expectMobileStandaloneChips(page, {category = 'food', label = 'Eat & drink', query = 'Cafe'} = {}) {
   await expectDevice(page, 'mobile');
   await expect(page.locator('body')).toHaveAttribute('data-view', 'closed');
   await expect(page.locator('#active-category-chip')).toBeVisible();
-  await expect(page.locator('#active-category-chip-label')).toHaveText('Eat & drink');
+  await expect(page.locator('#active-category-chip-label')).toHaveText(label);
   await expect(page.locator('#query-chip')).toBeHidden();
-  await expectQueryAndCategoryValue(page);
+  await expectQueryAndCategoryValue(page, query, category);
 }
 
-async function expectMobileCategoryChipWithCard(page) {
+async function expectMobileCategoryChipWithCard(page, label = 'Eat & drink') {
   await expect(page.locator('#active-category-chip')).toBeVisible();
-  await expect(page.locator('#active-category-chip-label')).toHaveText('Eat & drink');
+  await expect(page.locator('#active-category-chip-label')).toHaveText(label);
   await expect(page.locator('#query-chip')).toBeHidden();
 }
 
@@ -264,26 +274,28 @@ test.describe('Fold and unfold layout', () => {
   });
 
   test('Mobile Full folds to Flip Peek and unfolds to Mobile Peek', {tag: '@phone'}, async ({page}) => {
-    await openApp(page);
-    await searchForCafe(page);
+    await openPinnedApp(page);
+    await page.locator('#search').fill('Mimoza');
+    await page.locator('#categories button[data-category="shops"]').click();
+    await expect(page.locator('#results .result')).toHaveCount(1);
     await page.keyboard.press('Escape');
-    await expectMobileStandaloneChips(page);
-    await tapRenderedPlace(page, [19.2601, 42.4401], 'food/cafe-one');
-    await expectCard(page, 'full');
-    await expectMobileCategoryChipWithCard(page);
-    await expect(page.locator('#search')).toHaveValue('Cafe');
+    await expectMobileStandaloneChips(page, {category: 'shops', label: 'Shops', query: 'Mimoza'});
+    await tapRenderedPlace(page, MIMOZA.iconPoint, MIMOZA.entityId);
+    await expectCard(page, 'full', {name: MIMOZA.facts.name, entityId: MIMOZA.entityId});
+    await expectMobileCategoryChipWithCard(page, 'Shops');
+    await expect(page.locator('#search')).toHaveValue('Mimoza');
     await expectResultHighlightsVisible(page);
 
     await switchViewport(page, FLIP_VIEWPORT, 'flip');
-    await expectCard(page, 'peek');
+    await expectCard(page, 'peek', {name: MIMOZA.facts.name, entityId: MIMOZA.entityId});
     await expect(page.locator('body')).toHaveAttribute('data-view', 'closed');
     await expectFlipChipsHiddenUnderCard(page);
     await switchViewport(page, MOBILE_VIEWPORT, 'mobile');
-    await expectCard(page, 'peek');
+    await expectCard(page, 'peek', {name: MIMOZA.facts.name, entityId: MIMOZA.entityId});
     await expect(page.locator('body')).toHaveAttribute('data-view', 'closed');
-    await expectMobileCategoryChipWithCard(page);
+    await expectMobileCategoryChipWithCard(page, 'Shops');
     await switchViewport(page, FLIP_VIEWPORT, 'flip');
-    await expectCard(page, 'peek');
+    await expectCard(page, 'peek', {name: MIMOZA.facts.name, entityId: MIMOZA.entityId});
     await expectFlipChipsHiddenUnderCard(page);
   });
 
@@ -396,16 +408,16 @@ test.describe('Fold and unfold layout', () => {
   });
 
   test('a Flip card opened from the map unfolds and folds back with its step', {tag: '@phone'}, async ({page}) => {
-    await openApp(page, FLIP_VIEWPORT);
-    await tapRenderedPlace(page, [19.2601, 42.4401], 'food/cafe-one');
-    await expectCard(page, 'peek');
+    await openPinnedApp(page, FLIP_VIEWPORT);
+    await tapRenderedPlace(page, MIMOZA.iconPoint, MIMOZA.entityId);
+    await expectCard(page, 'peek', {name: MIMOZA.facts.name, entityId: MIMOZA.entityId});
     await expect(page.locator('body')).toHaveAttribute('data-view', 'closed');
 
     await switchViewport(page, MOBILE_VIEWPORT, 'mobile');
-    await expectCard(page, 'peek');
+    await expectCard(page, 'peek', {name: MIMOZA.facts.name, entityId: MIMOZA.entityId});
     await expect(page.locator('body')).toHaveAttribute('data-view', 'closed');
     await switchViewport(page, FLIP_VIEWPORT, 'flip');
-    await expectCard(page, 'peek');
+    await expectCard(page, 'peek', {name: MIMOZA.facts.name, entityId: MIMOZA.entityId});
   });
 
   test('folding holds the camera but a later selection frames the new result', {tag: '@phone'}, async ({page}) => {

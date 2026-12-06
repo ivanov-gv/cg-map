@@ -96,7 +96,7 @@ function canonicalEntitiesAtHit(map, event, canonicalPlaces) {
     const activeEntityIds = activeIdsFromHit(hit);
     const entityIds = activeEntityIds.length
       ? activeEntityIds
-      : [hit.properties.entityId ?? hit.properties.streetEntityId].filter(entityId => typeof entityId === 'string');
+      : [hit.properties.streetEntityId ?? hit.properties.entityId].filter(entityId => typeof entityId === 'string');
     for (const entityId of entityIds) {
       const entityPart = Number.isInteger(hit.properties.entityPart) ? hit.properties.entityPart : undefined;
       entities.push(canonicalPlaces.resolver.resolve(entityId, entityPart));

@@ -185,6 +185,19 @@ test('other map objects use the same card without duplicating their source line'
   assert.equal(card.source, 'Source: ePodgorica, snapshot 18 Oct 2026.');
 });
 
+test('canonical street cards use the Road label', () => {
+  const card = buildObjectCard({
+    name: 'Jerevanska',
+    kind: 'street',
+    entityId: 'local:b0c1248d-9321-5486-880c-27621af418d3',
+    coordinates: [19.25, 42.42],
+    facts: {name: 'Jerevanska'}
+  });
+
+  assert.equal(card.eyebrow, 'Road');
+  assert.equal(rowByLabel(sectionById(card, 'details'), 'Type').value, 'Road');
+});
+
 test('object card details show canonical type and ID, not display-only values', () => {
   const card = buildObjectCard({
     name: 'Bridge',

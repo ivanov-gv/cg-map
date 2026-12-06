@@ -76,6 +76,7 @@ function humanizeKind(kind) {
   const text = String(kind ?? '').replaceAll('_', ' ').trim();
   if (!text) return '';
   if (text.toLowerCase() === 'cafe') return 'Café';
+  if (text.toLowerCase() === 'street') return 'Road';
   return text[0].toUpperCase() + text.slice(1);
 }
 

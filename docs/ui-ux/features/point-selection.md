@@ -18,8 +18,9 @@ identity without a chooser. A rendered building-number label selects its canonic
 visibility and scale. Places are not clustered; a place below its [visibility level's](poi-visibility.md) zoom is
 reached through the directory list. Canonical buildings, addresses, bridges, named streets, paths and geographic areas
 are selectable when their owner has meaningful recorded facts. Address and entrance entities need actual address facts;
-roads select through their linked street owner. No reverse geocoder, polygon-address inference, or map-layer-ID identity
-is used. See [building numbers](../../map-data/building-numbers.md) for the canonical address data and placements.
+roads select through their linked street owner and show a Road card. No reverse geocoder, polygon-address inference, or
+map-layer-ID identity is used. See [building numbers](../../map-data/building-numbers.md) for the canonical address data
+and placements.
 
 The same card and actions work for directory results. Card content comes from the resolved entity's facts and links;
 addresses follow their canonical street link, and source links preserve the stable entity ID. Bus-stop details use the

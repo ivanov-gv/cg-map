@@ -360,7 +360,7 @@ test(
     await cardSettled('full');
     await expect(page.locator('#search-bubble')).toBeHidden();
     await expect(page.locator('#results-strip')).toBeVisible();
-    await expect(page.locator('#results-strip-label')).toHaveText('Shops');
+    await expect(page.locator('#results-strip-label')).toHaveText('Shops · “Mimoza”');
     await expect(searchBar).toBeVisible();
     await expect(page.locator('#point-from')).toBeVisible();
     await expect(locate).toBeVisible();
@@ -860,11 +860,10 @@ test(
 );
 
 test('a tapped map pin follows the focus zone like a result', {tag: '@phone'}, async ({page, isMobile}) => {
-  await routeTestPlaces(page, nearbyPlaces);
   await ready(page);
   await settled(page);
-  const place = nearbyPlaces.features[0].geometry.coordinates;
-  const firstEntityId = nearbyPlaces.features[0].properties.entityId;
+  const place = MIMOZA.iconPoint;
+  const firstEntityId = MIMOZA.entityId;
 
   // The taller #249 card fills the screen centre on a phone. Start the pin in the upper uncovered map, which stays
   // inside the focus zone once the Full card opens; only a pin outside that zone may move the camera.
@@ -909,7 +908,7 @@ test('a tapped map pin follows the focus zone like a result', {tag: '@phone'}, a
   expect(tapPoint).not.toBeNull();
   const initialCamera = await camera(page);
   await page.mouse.click(tapPoint.x, tapPoint.y);
-  await expect(page.locator('#place-name')).toHaveText('Nearby place 0');
+  await expect(page.locator('#place-name')).toHaveText('Mimoza');
   const pinCoveredByCard = () =>
     page.evaluate(coordinates => {
       const map = window.kompasDebug.map;
@@ -1305,10 +1304,10 @@ test.describe('Search Bar states and All category', () => {
     await streetRow.click();
     await expect(page.locator('#place-card')).toBeVisible();
     await expect(page.locator('#place-name')).toHaveText('Jerevanska');
-    await expect(page.locator('#place-category')).toHaveText('Street');
+    await expect(page.locator('#place-category')).toHaveText('Road');
     await expect(page.locator('#place-details')).toContainText(JEREVANSKA_ENTITY_ID);
     await expect.poll(async () => JSON.stringify((await selectedRoad(page)).filter)).toContain(JEREVANSKA_ENTITY_ID);
-    expect((await selectedRoad(page)).color).toBe('#c43f3f');
+    expect((await selectedRoad(page)).color).toBe('#c8372d');
     await expect.poll(async () => (await selectedRoad(page)).entityIds).toEqual([JEREVANSKA_ENTITY_ID]);
     await expect.poll(async () => (await streetHighlight(page)).entityIds).toEqual([]);
     await closeCard(page);
@@ -1318,15 +1317,15 @@ test.describe('Search Bar states and All category', () => {
 
   test('result rings survive a card close', async ({page}) => {
     await openSearchFullApp(page);
-    await page.locator('#search').fill('bulevar');
-    const cafeRow = page.locator('.result[data-id="node/1"]');
-    await expect(cafeRow).toBeVisible();
+    await page.locator('#search').fill('Marienplatz');
+    const placeRow = page.locator('.result[data-id="node/10958286944"]');
+    await expect(placeRow).toBeVisible();
     const expectHighlights = async () => {
-      await expect.poll(() => placeRingKeys(page)).toEqual(['node/1', 'node/2']);
+      await expect.poll(() => placeRingKeys(page)).toEqual(['node/10958286944', 'node/4398162799']);
     };
     await expectHighlights();
 
-    await cafeRow.click();
+    await placeRow.click();
     await expect(page.locator('#place-card')).toBeVisible();
     await closeCard(page);
     await expectHighlights();
@@ -1737,7 +1736,6 @@ async function openFlipDock(page) {
 test('full app selection wiring keeps map taps, rows, endpoints, filters and Escape connected', {tag: '@desktop'}, async ({
   page
 }) => {
-  await routeTestPlaces(page, nearbyPlaces);
   await ready(page);
 
   // app.js passes the running map and core directory into selectTappedFeature through installMapTaps.
@@ -1750,10 +1748,12 @@ test('full app selection wiring keeps map taps, rows, endpoints, filters and Esc
 
   // app.js gives every result row showSearchResult as its activation callback.
   await openMenu(page);
-  const row = page.locator('#dock-main .result', {hasText: 'Nearby place 0'});
+  await page.locator('#search').fill('Mimoza');
+  const row = page.locator(`#dock-main .result[data-id="${MIMOZA.entityId}"]`);
+  await expect(row).toBeVisible();
   await row.click();
-  await expect(page.locator('#place-name')).toHaveText('Nearby place 0');
-  expect(await page.evaluate(() => window.kompasDebug.selected)).toBe('nearby/0');
+  await expect(page.locator('#place-name')).toHaveText('Mimoza');
+  expect(await page.evaluate(() => window.kompasDebug.selected)).toBe(MIMOZA.entityId);
 
   // app.js's Escape dispatcher closes the selection, not just the card's markup.
   await page.keyboard.press('Escape');
@@ -2082,7 +2082,6 @@ test('full app Escape follows the card, results and dock dispatch order', {tag: 
 
 // Keep one real app.js label witness for active category plus query, All plus query, and category without a query.
 test('full app phone results strip names the active category and query', {tag: ['@phone', '@phone-only']}, async ({page}) => {
-  await routeTestPlaces(page, nearbyPlaces);
   await page.setViewportSize({width: 412, height: 840});
   await ready(page);
   const touch = await page.context().newCDPSession(page);
@@ -2090,27 +2089,27 @@ test('full app phone results strip names the active category and query', {tag: [
 
   await page.locator('#search').click();
   await page.locator('#categories').getByRole('button', {name: 'Shops', exact: true}).click();
-  await page.locator('#search').fill('Nearby');
-  await page.locator('.result', {hasText: 'Nearby place 0'}).click();
+  await page.locator('#search').fill('Mimoza');
+  await page.locator('.result[data-id="node/308967902"]').click();
   await cardSettled(page, 'peek');
   await swipeCard(page, touch, -160);
   await cardSettled(page, 'full');
-  await expect(stripLabel).toHaveText('Shops · “Nearby”');
+  await expect(stripLabel).toHaveText('Shops · “Mimoza”');
 
   await page.locator('#results-strip').click();
   await cardSettled(page, 'peek');
   await page.locator('#categories').getByRole('button', {name: 'All categories'}).click();
-  await page.locator('.result', {hasText: 'Nearby place 0'}).click();
+  await page.locator('.result[data-id="node/308967902"]').click();
   await cardSettled(page, 'peek');
   await swipeCard(page, touch, -160);
   await cardSettled(page, 'full');
-  await expect(stripLabel).toHaveText('All · “Nearby”');
+  await expect(stripLabel).toHaveText('All · “Mimoza”');
 
   await page.locator('#results-strip').click();
   await cardSettled(page, 'peek');
   await page.locator('#clear-search').click();
   await page.locator('#categories').getByRole('button', {name: 'Shops', exact: true}).click();
-  await page.locator('.result', {hasText: 'Nearby place 0'}).click();
+  await page.locator('.result[data-id="node/308967902"]').click();
   await cardSettled(page, 'peek');
   await swipeCard(page, touch, -160);
   await cardSettled(page, 'full');

@@ -23,7 +23,7 @@ export function routePinnedCatalog(page) {
 const roleFactsByCategory = {
   food: {amenity: 'cafe'},
   sights: {tourism: 'museum'},
-  shops: {shop: 'shop'},
+  shops: {shop: 'convenience'},
   stay: {tourism: 'hotel'},
   essentials: {amenity: 'pharmacy'}
 };

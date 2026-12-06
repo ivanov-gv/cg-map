@@ -50,6 +50,22 @@ test('canonical hit selection resolves the real entity through map-core listings
   }]);
 });
 
+test('a road hit selects its linked canonical street owner', () => {
+  const selected = selectWithEvents([
+    {
+      layer: {id: 'canonical-places'},
+      properties: {
+        entityId: 'way/1040557020',
+        streetEntityId: 'local:b0c1248d-9321-5486-880c-27621af418d3'
+      },
+      geometry: {type: 'LineString', coordinates: [[19.25, 42.42], [19.251, 42.421]]}
+    }
+  ]);
+
+  assert.equal(selected.points[0].entityId, 'local:b0c1248d-9321-5486-880c-27621af418d3');
+  assert.equal(selected.points[0].name, 'Jerevanska');
+});
+
 test('selection admits canonical owners but ignores incidental unnamed map context', () => {
   for (const entityId of [
     'way/1148607640',

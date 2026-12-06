@@ -81,18 +81,6 @@ export class PlaceSelection {
     );
   }
 
-  // Explicit selection and location requests mark the map explored before moving its camera.
-  focusCoordinates(coordinates, zoom = 15, durationMilliseconds = selectionCameraDurationMilliseconds) {
-    if (!this.#map) return;
-    this.#context.onExploreMap();
-    this.#map.easeTo({
-      center: coordinates,
-      zoom: Math.max(this.#map.getZoom(), zoom),
-      offset: this.#interface.mapOffset(),
-      duration: this.#context.prefersReducedMotion ? 0 : durationMilliseconds
-    });
-  }
-
   // Keep a chosen place visible with as little camera movement as possible: pan only when it leaves the focus zone.
   revealCoordinates(coordinates, {zoom = 15, duration: durationMilliseconds = selectionCameraDurationMilliseconds} = {}) {
     if (!this.#map) return;
@@ -274,7 +262,7 @@ export class PlaceSelection {
         !isInFocusZone(this.#map.project(point.coordinates), this.#interface.mapArea()));
     if (needsReveal) this.#state.pendingReveal = {zoom: 15};
     if (needsReveal) this.flushPendingReveal();
-    else if (!reveal) this.focusCoordinates(point.coordinates, this.#map.getZoom());
+    else if (!reveal) this.revealCoordinates(point.coordinates, {zoom: this.#map.getZoom()});
     this.#interface.focusCardControl();
   }
 
