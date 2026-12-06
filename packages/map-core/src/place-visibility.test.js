@@ -367,15 +367,21 @@ test('tap hits retain MapLibre top-feature order', () => {
   );
 });
 
-test('a road hit above a bridge deck lists the street before the bridge', () => {
+test('a road hit on a bridge deck resolves to the bridge before its street', () => {
   const resolver = {resolve: entityId => ({entityId})};
   const hits = [
-    {properties: {entityId: 'way/road-part', streetEntityId: 'way/main-street'}},
+    {
+      properties: {
+        entityId: 'way/road-part',
+        bridgeEntityId: 'relation/3085030',
+        streetEntityId: 'way/main-street'
+      }
+    },
     {properties: {entityId: 'relation/3085030', kind: 'bridge'}}
   ];
   assert.deepEqual(
     listingsAtHits(hits, resolver).map(listing => listing.entityId),
-    ['way/main-street', 'relation/3085030']
+    ['relation/3085030']
   );
 });
 
