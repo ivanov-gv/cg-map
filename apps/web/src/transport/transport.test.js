@@ -21,7 +21,7 @@ const stops = {features: [
   {properties: {entityId: 'a'}, geometry: {coordinates: [19.26, 42.43]}},
   {properties: {entityId: 'b'}, geometry: {coordinates: [19.26, 42.45]}}
 ]};
-// Answers the canonical route and stop requests itself, so tests see only vehicle feed requests.
+// Supplies the static transit view separately, so tests record only vehicle feed requests.
 function createEnvironment(feedImpl, clock = () => checkedAtMilliseconds, options = {}) {
   const statuses = [];
   const updates = [];
@@ -33,13 +33,12 @@ function createEnvironment(feedImpl, clock = () => checkedAtMilliseconds, option
     setLayoutProperty: () => {}
   };
   const fetchImpl = (url, requestOptions) => {
-    if (url === 'data/transit-routes.json') return Promise.resolve(Response.json(routes));
-    if (url === 'data/transport-stops.geojson') return Promise.resolve(Response.json(stops));
     requests.push(url);
     return feedImpl(url, requestOptions);
   };
   const feed = new TransportFeed(map, {
     ...options,
+    transitView: options.transitView ?? (async () => ({routes, stops})),
     fetchImpl,
     now: clock,
     onStatus: state => statuses.push(state),

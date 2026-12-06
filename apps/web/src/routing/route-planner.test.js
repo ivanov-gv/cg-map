@@ -94,10 +94,10 @@ test('transit mode uses the local network while offline without calling the road
       return {legs: []};
     }
   };
-  const fetchImpl = async url => {
+  const fetchImpl = async () => {
     transitRequests++;
-    assert.ok(['data/transit-routes.json', 'data/transport-stops.geojson'].includes(url));
-    return {ok: true, json: async () => url.endsWith('routes.json') ? routes : stops};
+    const data = transitRequests === 1 ? routes : stops;
+    return {ok: true, json: async () => data};
   };
   const {planner, installGlobal} = plannerEnvironment(testContext, {router, fetchImpl});
   installGlobal('navigator', {onLine: false});

@@ -57,6 +57,13 @@ test('nested runtime files keep import and readability restrictions', async () =
   assert.ok((await ruleIdsAt(nestedRuntime, longFunction)).includes('max-lines-per-function'));
 });
 
+test('runtime data filenames are confined to the data client', async () => {
+  const dataPath = 'export const path = "data/map-catalog.json";\n';
+  assert.ok((await ruleIdsAt(nestedRuntime, dataPath)).includes('no-restricted-syntax'));
+  assert.deepEqual(await ruleIdsAt('src/data-client/map-data.js', dataPath), []);
+  assert.ok((await ruleIdsAt(unitTest, dataPath)).includes('no-restricted-syntax'));
+});
+
 test('pure modules still reject browser, storage and network globals', async () => {
   const code = 'export const width = window.innerWidth;\n';
   for (const filePath of [

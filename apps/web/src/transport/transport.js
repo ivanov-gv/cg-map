@@ -1,5 +1,6 @@
 import {DirectionTracker} from './vehicle-direction.js';
 import {RELAY_URL} from './data-mode.js';
+import {transitView as loadTransitView} from '../data-client/map-data.js';
 export const TRANSPORT_INTERVAL_MILLISECONDS = 13000;
 const maximumFeedAgeMilliseconds = 60000;
 const maximumFeedFeatures = 2000;
@@ -48,7 +49,7 @@ function validateVehicle(feature) {
 }
 
 export function installTransport(map) {
-  map.addSource('transport-stops', {type: 'geojson', data: 'data/transport-stops.geojson'});
+  map.addSource('transport-stops', {type: 'geojson', data: empty()});
   map.addLayer({
     id: 'transport-stops',
     type: 'circle',
@@ -167,17 +168,17 @@ export class TransportFeed {
     map,
     {
       url = RELAY_URL,
-      routesURL = 'data/transit-routes.json',
-      stopsURL = 'data/transport-stops.geojson',
       directions = new DirectionTracker(),
       fetchImpl = (...argumentsList) => fetch(...argumentsList),
       onStatus = () => {},
       now = Date.now,
       schedule = (...argumentsList) => setTimeout(...argumentsList),
-      cancel = (timer) => clearTimeout(timer)
+      cancel = (timer) => clearTimeout(timer),
+      transitView
     } = {}
   ) {
-    Object.assign(this, {map, url, routesURL, stopsURL, directions, fetchImpl, onStatus, now, schedule, cancel});
+    Object.assign(this, {map, url, directions, fetchImpl, onStatus, now, schedule, cancel});
+    this.transitView = transitView ?? (options => loadTransitView({...options, request: fetchImpl}));
     this.isEnabled = false;
     this.generation = 0;
     this.snapshot = null;
@@ -186,11 +187,8 @@ export class TransportFeed {
   // Route shapes for estimating the direction of buses that have not moved yet. Without them,
   // direction comes from movement only; the failure is reported, the feed keeps working.
   loadRoutes() {
-    this.routesReady ??= Promise.all([this.fetchImpl(this.routesURL), this.fetchImpl(this.stopsURL)])
-      .then(async ([routesResponse, stopsResponse]) => {
-        if (!routesResponse.ok || !stopsResponse.ok) throw new Error('Could not load transit routes');
-        const routes = await routesResponse.json();
-        const stops = await stopsResponse.json();
+    this.routesReady ??= this.transitView({signal: this.controller?.signal})
+      .then(({routes, stops}) => {
         this.directions.setRoutes(routes, stops);
       })
       .catch((error) => {

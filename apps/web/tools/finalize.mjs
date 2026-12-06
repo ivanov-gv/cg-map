@@ -6,15 +6,13 @@ import {fileURLToPath} from 'node:url';
 import {discoverShellAssets, assertShellIncludesModules} from './offline-shell.mjs';
 import {findRuntimeModules} from './runtime-modules.mjs';
 import {resolveDataRoot} from './data-root.mjs';
+import {readWebProvenance} from './data-client/build-map-data.mjs';
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const outputDirectory = path.join(repositoryRoot, 'dist/web');
 const isCheck = process.argv.includes('--check');
 // The manifest describes the data the build used. Test targets pin this root to the same package as the build.
 const releaseBuild = process.env.WEB_RELEASE === '1';
-const dataRoot = resolveDataRoot({release: releaseBuild});
-const provenance = JSON.parse(
-  fileSystem.readFileSync(path.join(dataRoot, 'sources/provenance.json'), 'utf8')
-);
+const provenance = readWebProvenance(resolveDataRoot({release: releaseBuild}));
 const webPackage = JSON.parse(
   fileSystem.readFileSync(path.join(repositoryRoot, 'apps/web/package.json'), 'utf8')
 );

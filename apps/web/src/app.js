@@ -37,6 +37,14 @@ import {endpointFeatures, installRoutePoints} from './selection/route-points.js'
 import {RoutePlanner} from './routing/route-planner.js';
 import {registerAppUpdates} from './offline/app-updates.js';
 import {resolveDataMode, dataEndpoints, basemapURL} from './transport/data-mode.js';
+import {
+  loadCatalog,
+  mapAssets,
+  stopsView,
+  transitView,
+  visibilityConfig,
+  visibilityPolicy
+} from './data-client/map-data.js';
 import {installPositionLayers} from './location/position.js';
 import {LocationControls} from './location/location-controls.js';
 import {MapInterface} from './interface/interface.js';
@@ -371,15 +379,6 @@ function applyPlaceSearch() {
   mapState.interface.syncClearButton();
 }
 
-async function loadJSON(path, resourceLabel) {
-  const response = await fetch(path);
-  if (!response.ok) throw new Error(`${resourceLabel}: HTTP ${response.status}`);
-  try {
-    return await response.json();
-  } catch (error) {
-    throw new Error(`${resourceLabel}: invalid JSON`, {cause: error});
-  }
-}
 // D-06: the status always names the location condition; without a fix the default camera is a fallback view.
 
 // Public startup owns location, offline transport and workflow state; map modules own the map lifecycle.
@@ -463,9 +462,9 @@ async function start() {
 // These independent requests never block streets/buildings and each reports its own failure.
 function loadDirectoryData() {
   return Promise.all([
-    loadJSON('data/map-catalog.json', 'Map catalog'),
-    loadJSON('data/place-visibility.json', 'Place levels'),
-    loadJSON('data/place-visibility-policy.json', 'Place visibility policy')
+    loadCatalog(),
+    visibilityConfig(),
+    visibilityPolicy()
   ])
     .then(([catalog, config, policy]) => {
       if (!Array.isArray(catalog?.entities)) throw new Error('Map catalog: missing entities');
@@ -495,13 +494,9 @@ async function initializeMapTransport() {
   startupState.dataMode = await loadDataMode();
   startupState.dataSources = dataEndpoints(startupState.dataMode, location.href);
   document.documentElement.dataset.api = startupState.dataMode;
-  const mapMetadata = await loadJSON('data/map.json', 'Map metadata');
-  const archive = mapMetadata.archive;
-  if (!archive || typeof archive.file !== 'string' || !Number.isSafeInteger(archive.bytes) || !archive.sha256) {
-    throw new Error('Map metadata is incomplete');
-  }
+  const {archive, archiveURL} = await mapAssets();
   startupState.build = null;
-  startupState.archive = new ArchiveSource(new URL(`data/${archive.file}`, location.href), {
+  startupState.archive = new ArchiveSource(archiveURL, {
     archive,
     shell: [], shellCache: 'kompas-shell-canonical', totalBytes: archive.bytes
   });
@@ -524,10 +519,17 @@ function installApplicationLayers(placesReady) {
   elementById('satellite-toggle').disabled = false;
   mapState.searchHighlights = new SearchHighlights(mapState.map);
   installTransport(mapState.map);
+  stopsView()
+    .then(stops => mapState.map.getSource('transport-stops').setData(stops))
+    .catch(error => {
+      console.error(error);
+      notify(error.message);
+    });
   installRoutePoints(mapState.map);
-  mapState.routePlanner = new RoutePlanner(mapState.map);
+  mapState.routePlanner = new RoutePlanner(mapState.map, {transitView});
   mapState.transportFeed = new TransportFeed(mapState.map, {
     url: startupState.dataSources.vehicles,
+    transitView,
     onStatus: snapshot => {
       elementById('transport-status').textContent = transportStatusText(snapshot);
       elementById('transport-status').dataset.state = snapshot.state;

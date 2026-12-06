@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 import {fileURLToPath, pathToFileURL} from 'node:url';
+import {parse as parseModule} from 'espree';
 
 const supportDirectoryNames = new Set(['test-support', 'test-helpers', 'tests', '__tests__', 'fixtures']);
 // Import lists may span lines, so the clause between the keyword and `from` must accept newlines.
@@ -17,12 +18,12 @@ const publishedCoreEntry = '@ivanov-gv/map-core';
 // Per-folder rules: a module may import its own folder, the folders listed here, and the published map-core entry.
 // app.js is the root entry and may import any feature folder. sw.js has no local imports.
 const folderDependencyRules = new Map([
-  ['', new Set(['shared', 'map', 'selection', 'routing', 'transport', 'offline', 'location', 'interface', 'search'])],
+  ['', new Set(['shared', 'map', 'selection', 'routing', 'transport', 'offline', 'location', 'interface', 'search', 'data-client'])],
   ['shared', new Set(['shared'])],
   ['map', new Set(['shared', 'map'])],
   ['selection', new Set(['shared', 'selection', 'interface'])],
-  ['routing', new Set(['shared', 'routing'])],
-  ['transport', new Set(['shared', 'transport'])],
+  ['routing', new Set(['shared', 'routing', 'data-client'])],
+  ['transport', new Set(['shared', 'transport', 'data-client'])],
   ['offline', new Set(['shared', 'transport', 'offline'])],
   ['location', new Set(['shared', 'location'])],
   ['interface', new Set(['shared', 'interface', 'search'])],
@@ -67,10 +68,10 @@ const moduleImportRulesOnMain = new Map([
     ['../interface/interface.js', publishedCoreEntry, '../shared/core.js', '../shared/dom.js', './place-details.js']
   ],
   ['location/position.js', ['../shared/core.js']],
-  ['routing/route-planner.js', ['../shared/dom.js', './routing.js', './transit-routing.js', '../shared/core.js', '../shared/transit-data.js']],
+  ['routing/route-planner.js', ['../shared/dom.js', './routing.js', './transit-routing.js', '../shared/core.js', '../shared/transit-data.js', '../data-client/map-data.js']],
   ['shared/status-messages.js', ['./core.js']],
   ['routing/transit-routing.js', ['../shared/core.js']],
-  ['transport/transport.js', ['./vehicle-direction.js', './data-mode.js', '../shared/transit-data.js']]
+  ['transport/transport.js', ['./vehicle-direction.js', './data-mode.js', '../shared/transit-data.js', '../data-client/map-data.js']]
 ]);
 
 // Fixtures stand in for the reviewed tree, so they use this list instead of a second hand-written copy.
@@ -279,6 +280,47 @@ export function assertReviewedModulesExist(sourceDirectory = defaultSourceDirect
   }
 }
 
+function exportNames(filePath) {
+  const moduleTree = parseModule(fs.readFileSync(filePath, 'utf8'), {ecmaVersion: 'latest', sourceType: 'module'});
+  const names = new Set();
+  for (const statement of moduleTree.body) {
+    if (statement.type !== 'ExportNamedDeclaration') continue;
+    if (statement.declaration?.id?.name) names.add(statement.declaration.id.name);
+    for (const declaration of statement.declaration?.declarations ?? [])
+      if (declaration.id.type === 'Identifier') names.add(declaration.id.name);
+    for (const specifier of statement.specifiers) names.add(specifier.exported.name ?? specifier.exported.value);
+  }
+  return names;
+}
+
+function assertDataClientImport(moduleName, filePath, statement, clientDirectory, exportsByPath) {
+  if (statement.type !== 'ImportDeclaration' || !statement.source.value.startsWith('.')) return;
+  const importPath = path.resolve(path.dirname(filePath), statement.source.value);
+  if (!importPath.startsWith(`${clientDirectory}${path.sep}`)) return;
+  assert.ok(fs.existsSync(importPath), `${moduleName}: missing data-client module ${statement.source.value}`);
+  if (!exportsByPath.has(importPath)) exportsByPath.set(importPath, exportNames(importPath));
+  const availableNames = exportsByPath.get(importPath);
+  for (const specifier of statement.specifiers) {
+    const name = specifier.type === 'ImportSpecifier'
+      ? specifier.imported.name ?? specifier.imported.value
+      : specifier.type === 'ImportDefaultSpecifier' ? 'default' : null;
+    if (name === null) continue;
+    assert.ok(availableNames.has(name), `${moduleName}: ${name} imported from data-client is not exported.`);
+  }
+}
+
+// Every runtime name imported from data-client must exist in its module's exports.
+export function assertDataClientExports(sourceDirectory = defaultSourceDirectory) {
+  const clientDirectory = path.resolve(sourceDirectory, 'data-client');
+  const exportsByPath = new Map();
+  for (const moduleName of findRuntimeModules(sourceDirectory)) {
+    const filePath = path.join(sourceDirectory, moduleName);
+    const moduleTree = parseModule(fs.readFileSync(filePath, 'utf8'), {ecmaVersion: 'latest', sourceType: 'module'});
+    for (const statement of moduleTree.body)
+      assertDataClientImport(moduleName, filePath, statement, clientDirectory, exportsByPath);
+  }
+}
+
 // New modules may import any module in their allowed folders, but a reviewed module may not reach new main modules through them.
 function assertReviewedClosures(sourceDirectory) {
   for (const moduleName of mainRuntimeModules) {
@@ -314,6 +356,7 @@ function assertModuleBoundaries(sourceDirectory, moduleName) {
 // Enforces ADR 0015, per-folder import boundaries, and main's reviewed import graph for every runtime module.
 export function assertRuntimeBoundaries(sourceDirectory = defaultSourceDirectory) {
   assertReviewedModulesExist(sourceDirectory);
+  assertDataClientExports(sourceDirectory);
   for (const moduleName of findRuntimeModules(sourceDirectory)) {
     assertModuleBoundaries(sourceDirectory, moduleName);
   }
@@ -322,5 +365,5 @@ export function assertRuntimeBoundaries(sourceDirectory = defaultSourceDirectory
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   assertRuntimeBoundaries();
-  console.log('Web runtime imports, dynamic imports, and map gestures passed.');
+  console.log('Web runtime imports, data-client exports, dynamic imports, and map gestures passed.');
 }

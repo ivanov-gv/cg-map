@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/ivanov-gv/cg-map/web/data-client/visibility-policy/v1",
+  "title": "Web visibility policy view v1",
+  "description": "Proposal for the next Contracts/Data release. This is the policy view copied from the editable Data source; Web consumes the fallback, kind, and category levels and ignores reserved overrides.",
+  "type": "object",
+  "required": ["version", "fallbackLevel", "kinds", "categories", "overrides"],
+  "additionalProperties": false,
+  "properties": {
+    "version": { "const": 1 },
+    "fallbackLevel": { "type": "integer", "minimum": 2, "maximum": 5 },
+    "kinds": {
+      "type": "object",
+      "additionalProperties": { "type": "integer", "minimum": 2, "maximum": 5 }
+    },
+    "categories": {
+      "type": "object",
+      "additionalProperties": { "type": "integer", "minimum": 2, "maximum": 5 }
+    },
+    "overrides": { "type": "array", "items": { "type": "object" } }
+  }
+}

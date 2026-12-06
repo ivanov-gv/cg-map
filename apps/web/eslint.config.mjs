@@ -31,6 +31,16 @@ export default [
   {files: [serviceWorkerFile], languageOptions: {sourceType: 'script', globals: globals.serviceworker}},
   {files: nodeFiles, languageOptions: {globals: {...globals.node, ...globals.browser}}},
   {files: ['**/*.js', '**/*.mjs'], rules: {...commonRules, ...appReadabilityRules}},
+  {
+    files: runtimeFiles,
+    ignores: ['src/data-client/**/*.js'],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        {selector: 'Literal[value=/^data\\//]', message: 'Runtime data files are accessed through src/data-client.'}
+      ]
+    }
+  },
   {files: [...runtimeFiles, ...toolFiles], ignores: sourceTestFiles, rules: appFunctionRules},
   {files: runtimeFiles, ignores: sourceTestFiles, rules: webRuntimeImportRules},
   {files: pureModules, rules: pureModuleRules},

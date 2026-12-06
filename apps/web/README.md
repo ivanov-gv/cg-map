@@ -6,13 +6,17 @@ alternatives.
 
 ## 1. Runtime boundaries
 
-| Context                | Code                                                                                | Responsibility                                                                           |
-| ---------------------- | ----------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| Browser main thread    | app.js, shared/core.js, offline/offline.js, location/position.js, packages/map-core | UI state, event handlers, map configuration and archive access                           |
-| MapLibre internals     | vendor/maplibre-gl.js and its workers                                               | Tile preparation, label placement and WebGL rendering                                    |
-| Service-worker context | sw.js, offline-manifest.js                                                          | Serve cached application assets and manage shell-cache lifecycle                         |
-| Build process          | tools/ plus ../../data/                                                             | Assemble the web artifact and generate offline manifests; data owns tile generation      |
-| Static host            | GitHub Pages                                                                        | Serve the verified dist/web artifact directly at /cg-map/, including archive byte ranges |
+| Context                | Code                                                                               | Responsibility                                                                           |
+| ---------------------- | ---------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| Browser main thread    | app.js, src/data-client/, shared/core.js, offline/offline.js, location/position.js | UI state, runtime data views, map configuration and archive access                       |
+| MapLibre internals     | vendor/maplibre-gl.js and its workers                                              | Tile preparation, label placement and WebGL rendering                                    |
+| Service-worker context | sw.js, offline-manifest.js                                                         | Serve cached application assets and manage shell-cache lifecycle                         |
+| Build process          | tools/ and pinned Data/Contracts packages through tools/data-client/               | Assemble the web artifact and generate offline manifests; Data owns tile generation      |
+| Static host            | GitHub Pages                                                                       | Serve the verified dist/web artifact directly at /cg-map/, including archive byte ranges |
+
+`src/data-client/` is the only runtime module that names data files. Its transit, stops and visibility-policy schemas
+are proposals for the next Contracts/Data release; `tools/data-client/` isolates the pinned package layout at build
+time.
 
 The browser keeps one MapLibre instance alive. Search, selection and layer switching update existing DOM elements and
 map sources/layers. There is no per-interaction backend request.

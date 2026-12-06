@@ -24,12 +24,11 @@ function createMap() {
 export function installRoutingHarness({transitRoutes, transitStops}) {
   const map = createMap();
   const transitRequests = [];
-  const fetchImpl = async (url, options) => {
-    if (!['data/transit-routes.json', 'data/transport-stops.geojson'].includes(url))
-      throw new Error(`Unexpected transit request: ${url}`);
-    transitRequests.push(url);
+  const fetchImpl = async (_url, options) => {
+    transitRequests.push(true);
     options.signal?.throwIfAborted();
-    return {ok: true, json: async () => structuredClone(url.endsWith('routes.json') ? transitRoutes : transitStops)};
+    const data = transitRequests.length === 1 ? transitRoutes : transitStops;
+    return {ok: true, json: async () => structuredClone(data)};
   };
   const planner = new RoutePlanner(map, {fetchImpl});
   document.getElementById('route-endpoints').hidden = false;

@@ -3,6 +3,7 @@ import {RoadRouter} from './routing.js';
 import {planTransit} from './transit-routing.js';
 import {indexStopsByEntityId} from '../shared/transit-data.js';
 import {distanceKilometres} from '../shared/core.js';
+import {transitView as loadTransitView} from '../data-client/map-data.js';
 const minimumWalkingLegMetres = 10;
 const routeCameraDurationMilliseconds = 450;
 const coincidentEndpointKilometres = 0.005;
@@ -40,9 +41,10 @@ function routeNote(result) {
 export class RoutePlanner {
   constructor(
     map,
-    {router = new RoadRouter(), fetchImpl = (...argumentsList) => fetch(...argumentsList)} = {}
+    {router = new RoadRouter(), fetchImpl = (...argumentsList) => fetch(...argumentsList), transitView} = {}
   ) {
     Object.assign(this, {map, router, fetchImpl});
+    this.transitView = transitView ?? (options => loadTransitView({...options, request: fetchImpl}));
     this.mode = 'car';
     this.generation = 0;
     this.endpoints = {};
@@ -163,17 +165,7 @@ export class RoutePlanner {
   // An obsolete network response may finish, but must never replace the current snapshot or route.
   async calculateTransit(from, to, signal, generation) {
     if (!this.transitRoutes) {
-      const [routesResponse, stopsResponse] = await Promise.all([
-        this.fetchImpl('data/transit-routes.json', {signal}),
-        this.fetchImpl('data/transport-stops.geojson', {signal})
-      ]);
-      if (!routesResponse.ok || !stopsResponse.ok) {
-        throw new Error(
-          'Bus route data could not load. Download the map before using bus suggestions offline.'
-        );
-      }
-      const routes = await routesResponse.json();
-      const stops = await stopsResponse.json();
+      const {routes, stops} = await this.transitView({signal});
       if (generation !== this.generation) return;
       this.transitRoutes = routes;
       this.stopsByEntityId = indexStopsByEntityId(stops);

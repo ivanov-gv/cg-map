@@ -1,10 +1,11 @@
 import fileSystem from 'node:fs';
 import path from 'node:path';
-import {fileURLToPath, pathToFileURL} from 'node:url';
+import {fileURLToPath} from 'node:url';
 import {execFileSync} from 'node:child_process';
 import {importCoreModule, resolveCoreRoot} from './core-root.mjs';
 import {resolveContractsRoot} from './contracts-root.mjs';
 import {resolveDataRoot} from './data-root.mjs';
+import {copyWebMapData} from './data-client/build-map-data.mjs';
 import {copyRuntimeSource, findRuntimeModules} from './runtime-modules.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
@@ -31,30 +32,16 @@ const coreRoot = resolveCoreRoot({release: releaseBuild});
 const {copyMapCore, copyRuntimeAssets} = await importCoreModule('tools/assemble.mjs', coreRoot);
 const dataRoot = resolveDataRoot({release: releaseBuild});
 const contractsRoot = resolveContractsRoot({release: releaseBuild});
-const {copyMapData} = await import(pathToFileURL(path.join(dataRoot, 'tools/app-data.mjs')).href);
-const {CANONICAL_SOURCE_FILES} = await import(
-  pathToFileURL(path.join(dataRoot, 'tools/canonical-tile-layers.mjs')).href
-);
-const archiveMetadata = JSON.parse(fileSystem.readFileSync(path.join(dataRoot, 'artifacts/release.json'))).archive;
 fileSystem.rmSync(output, {recursive: true, force: true});
 fileSystem.cpSync(path.join(root, 'apps/web/public'), output, {recursive: true});
 copyRuntimeSource(source, output);
 copyMapCore(output);
 copyRuntimeAssets(output);
-const canonicalSourceDirectory = path.join(output, '.canonical-source');
-fileSystem.mkdirSync(canonicalSourceDirectory, {recursive: true});
-for (const filename of CANONICAL_SOURCE_FILES) {
-  fileSystem.copyFileSync(
-    path.join(dataRoot, 'sources', filename),
-    path.join(canonicalSourceDirectory, filename)
-  );
-}
-copyMapData(output, {
+await copyWebMapData({
+  outputDirectory: output,
   dataRoot,
-  canonicalSourceDirectory,
-  contractsDirectory: contractsRoot
+  contractsRoot
 });
-fileSystem.rmSync(canonicalSourceDirectory, {recursive: true});
 const coreDirectory = path.join(output, 'map-core');
 for (const modulePath of findRuntimeModules(source)) {
   const destination = path.join(output, modulePath);
@@ -64,22 +51,6 @@ for (const modulePath of findRuntimeModules(source)) {
   const relocated = relocatePublishedCoreImports(fileSystem.readFileSync(destination, 'utf8'), corePrefix);
   fileSystem.writeFileSync(destination, relocated);
 }
-const dataDirectory = path.join(output, 'data');
-// ArchiveSource also needs checksum metadata beyond the filename the data packager writes for other apps.
-fileSystem.writeFileSync(path.join(dataDirectory, 'map.json'), JSON.stringify({archive: archiveMetadata}));
-fileSystem.copyFileSync(
-  path.join(contractsRoot, 'place-visibility.json'),
-  path.join(dataDirectory, 'place-visibility.json')
-);
-// Transit remains a Web interaction feature, outside map-core's cartography.
-fileSystem.copyFileSync(
-  path.join(dataRoot, 'sources/transit-routes.json'),
-  path.join(output, 'data/transit-routes.json')
-);
-fileSystem.copyFileSync(
-  path.join(dataRoot, 'sources/transport-stops.geojson'),
-  path.join(output, 'data/transport-stops.geojson')
-);
 fileSystem.writeFileSync(path.join(output, '.nojekyll'), '');
 execFileSync(process.execPath, [path.join(root, 'apps/web/tools/finalize.mjs')], {
   cwd: root,
