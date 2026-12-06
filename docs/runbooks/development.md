@@ -15,8 +15,9 @@ services/backend is an independent Go module. `make -C apps/web dev` builds dist
 server mode (layers and live transport APIs; pass `DEV_FLAGS=-live-transport=false` to avoid upstream calls).
 `make -C apps/web dev-mock` serves dist/web statically in mock mode, like GitHub Pages. Both serve generated dist/web,
 not repository source. `make -C apps/editor dev` and `make -C apps/core-demo dev` build and serve the separate internal
-viewers. Each worktree gets its own stable dev and e2e port; override with PORT or E2E_PORT. Rebuild/restart after
-source edits; no hot reload is configured.
+viewers; Core-demo's dev artifact is the same pinned-package build used for its approved Pages preview. Each worktree
+gets its own stable dev and e2e port; override with PORT or E2E_PORT. Rebuild/restart after source edits; no hot reload
+is configured.
 
 ```sh
 make check

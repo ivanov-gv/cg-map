@@ -53,8 +53,8 @@ test('the demo resolves canonical samples from the data policy and an override',
 
 test('selection card names the resolved canonical owner and its ID', () => {
   assert.equal(
-    selectionText({entityId: 'derived:fixture-river', facts: {name: 'Fixture River'}}),
-    'Fixture River · derived:fixture-river'
+    selectionText({entityId: 'relation/11525414', facts: {name: 'Morača'}}),
+    'Morača · relation/11525414'
   );
 });
 

@@ -8,6 +8,7 @@ import {componentFor, plans} from '../tools/verify.mjs';
 import {repoRoot} from '../agents/lib.mjs';
 import {pinnedContractsRoot as webPinnedContractsRoot} from '../../apps/web/tests/pinned-contracts.mjs';
 import {pinnedContractsRoot as editorPinnedContractsRoot} from '../../apps/editor/tests/pinned-contracts.mjs';
+import {pinnedContractsRoot as coreDemoPinnedContractsRoot} from '../../apps/core-demo/tests/pinned-contracts.mjs';
 
 const components = ['packages/map-core', 'apps/core-demo', 'apps/editor', 'apps/web', 'data', 'packages/contracts', 'services/backend', 'services/transit-relay', 'platform', 'tests'];
 
@@ -190,22 +191,22 @@ test('repo boundary rejects bare repository contract paths outside the shared he
   assert.match(output, /pinned @ivanov-gv\/map-contracts package/, output);
 });
 
-test('Web and Editor default to their pinned contracts helpers while Core-demo defaults to repository contracts', () => {
+test('all apps default to their pinned contracts helpers', () => {
   const guard = fs.readFileSync(path.join(repoRoot, 'platform/tools/check-repo.mjs'), 'utf8');
   const cleanEnv = {...process.env};
   delete cleanEnv.MAP_CONTRACTS_ROOT;
   const applications = [
-    ['apps/web', webPinnedContractsRoot, false],
-    ['apps/editor', editorPinnedContractsRoot, false],
-    ['apps/core-demo', path.join(repoRoot, 'packages/contracts'), true]
+    ['apps/web', webPinnedContractsRoot],
+    ['apps/editor', editorPinnedContractsRoot],
+    ['apps/core-demo', coreDemoPinnedContractsRoot]
   ];
-  for (const [application, expectedRoot, allowsRepositoryRoot] of applications) {
+  for (const [application, expectedRoot] of applications) {
     const resolver = `${application}/tools/contracts-root.mjs`;
     assert.ok(fs.existsSync(path.join(repoRoot, resolver)), resolver);
     assert.equal(
       guard.includes(`'${resolver}'`),
-      allowsRepositoryRoot,
-      `the repository guard must ${allowsRepositoryRoot ? 'allow' : 'reject'} ${resolver}`
+      false,
+      `the repository guard must reject ${resolver}`
     );
     const result = spawnSync('node', [resolver], {cwd: repoRoot, encoding: 'utf8', env: cleanEnv});
     assert.equal(result.status, 0, result.stderr);

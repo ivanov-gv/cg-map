@@ -4,21 +4,21 @@ Read [README.md](README.md), [JavaScript](../../docs/engineering/javascript.md),
 [readability](../../docs/engineering/readability.md).
 
 - Import only packages/map-core/src/index.js. No editor/web implementation, local helper modules, storage or product
-  workflows. Keep one map and simple independent concept controls. Builds use the app-owned synthetic canonical archive
-  and catalog in `tests/fixtures/canonical`; their Data-owned regeneration command is documented there. This lets CI
-  exercise core HEAD without reading Data HEAD. Plain non-release builds (`build`, `dev` and the ci-publish image/Pages
-  builds) take core, policy, thresholds and imagery from this commit through tools/core-root.mjs, tools/data-root.mjs
-  and tools/contracts-root.mjs; no other file here may name a repository contracts path.
-- Verification targets (`verify`, `test`, `e2e`, `e2e-built`) resolve core, data and contracts through the exact pins in
-  package.json and refuse another root ([ADR 0052](../../docs/decisions/0052-builds-use-their-pinned-packages.md)). This
-  app pins the workspace `0.0.0-dev` core because it is core's dev environment. `build-release` refuses the fixture; a
-  reviewed canonical release belongs to later work. The explicit `preview` target alone accepts an archive candidate and
-  its matching bundle for owner review, separate from tests and releases. No production app release exists yet.
-- tests/pinned-core.mjs, tests/pinned-data.mjs and tests/pinned-contracts.mjs read those pins. Their paths stay in
+  workflows. Keep one map and simple independent concept controls. Builds default to the exact map-core, map-data and
+  map-contracts pins in package.json through tools/core-root.mjs, tools/data-root.mjs and tools/contracts-root.mjs; no
+  build defaults to another project's repository folder
+  ([ADR 0053](../../docs/decisions/0053-core-demo-builds-use-pinned-packages.md)).
+- The plain build is the owner-approved preview. `dev` and ci-publish Pages serve that same pinned artifact; after
+  merge, compare it with `.build/approved-site/` and verify `.build/approved-site.SHA256SUMS`. There is no separate
+  fixture, preview or release-build mode. To review unreleased work, publish a `0.0.0-dev.<commit>` package and pin it.
+- Verification targets (`verify`, `test`, `e2e`, `e2e-built`) use the same package roots as the build. A local package
+  candidate may be selected explicitly for comparison; production and Pages use the manifest pins. Tests must never read
+  another project's repository files. Browser journeys use real entity IDs from the pinned catalog so a fixture cannot
+  pass as the approved map.
+- tests/pinned-core.mjs, tests/pinned-data.mjs and tests/pinned-contracts.mjs resolve those pins. Their paths stay in
   tests/ because platform's pin checks name that folder; the other unit tests sit next to their src/ and tools/ code.
   tests/lint-config.test.mjs also stays there because it checks the app-owned lint config. Bump a pin only in its own
-  change after a release; never point tests at repository data/ or packages/contracts/. Test targets set all three
-  roots.
+  change after a package release; never point tests at repository data/, packages/map-core or packages/contracts/.
 - Browser journeys are e2e/*.spec.js beside src. Build artifacts carry neither tests nor the pinned helpers.
 - Use local assets and relative URLs; show async and map failures. Keep touch targets and visible keyboard focus.
 - This project owns `eslint.config.mjs`: lint runs from here over source, tools, tests, journeys and app config files

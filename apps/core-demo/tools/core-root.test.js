@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fileSystem from 'node:fs';
 import operatingSystem from 'node:os';
 import path from 'node:path';
-import {importCoreModule, repositoryCoreRoot, resolveCoreRoot} from './core-root.mjs';
+import {importCoreModule, resolveCoreRoot} from './core-root.mjs';
 import {pinnedCoreRoot} from '../tests/pinned-core.mjs';
 
 function preserveEnvironment(t) {
@@ -27,33 +27,27 @@ async function copiedEntry(coreRoot, t) {
   return fileSystem.readFileSync(path.join(outputDirectory, 'map-core/index.js'), 'utf8');
 }
 
-test('dev builds select the core root of this commit', t => {
+test('builds select the released core pin by default', t => {
   preserveEnvironment(t);
-  assert.equal(resolveCoreRoot(), repositoryCoreRoot);
+  assert.equal(resolveCoreRoot(), pinnedCoreRoot);
 });
 
-test('release builds bundle exactly the pinned core', async t => {
+test('an explicit package root selects the requested core', async t => {
   preserveEnvironment(t);
   process.env.MAP_CORE_ROOT = pinnedCoreRoot;
-  const coreRoot = resolveCoreRoot({release: true});
+  const coreRoot = resolveCoreRoot();
   assert.equal(coreRoot, pinnedCoreRoot);
   assert.equal(await copiedEntry(coreRoot, t), readEntry(pinnedCoreRoot));
 });
 
-test('a release build refuses any core root other than its pin', t => {
+test('an empty core root is a configuration error', t => {
   preserveEnvironment(t);
-  process.env.MAP_CORE_ROOT = path.join(operatingSystem.tmpdir(), 'other-core');
-  assert.throws(() => resolveCoreRoot({release: true}), /release build must bundle the pinned/);
-  delete process.env.MAP_CORE_ROOT;
-  assert.throws(() => resolveCoreRoot({release: true}), /A release build must set MAP_CORE_ROOT/);
   process.env.MAP_CORE_ROOT = '';
-  assert.throws(() => resolveCoreRoot({release: true}), /MAP_CORE_ROOT is set but empty/);
+  assert.throws(() => resolveCoreRoot(), /MAP_CORE_ROOT is set but empty/);
 });
 
-test('the pin helper resolves the workspace version named by this app', () => {
-  assert.equal(pinnedCoreRoot, repositoryCoreRoot);
+test('the pin helper resolves the released version named by this app', () => {
   const appPackage = JSON.parse(fileSystem.readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
   const installed = JSON.parse(fileSystem.readFileSync(path.join(pinnedCoreRoot, 'package.json'), 'utf8'));
-  assert.equal(appPackage.dependencies['@ivanov-gv/map-core'], '0.0.0-dev');
-  assert.equal(installed.version, '0.0.0-dev');
+  assert.equal(appPackage.dependencies['@ivanov-gv/map-core'], installed.version);
 });

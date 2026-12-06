@@ -8,12 +8,12 @@ environment, and only a release creates a version.
 GitHub Pages is the dev environment, and there are no pre or prod environments yet:
 <https://ivanov-gv.github.io/cg-map/>
 
-| Path          | Shows                                               |
-| ------------- | --------------------------------------------------- |
-| `/`           | A page to choose from                               |
-| `/web/`       | The public map                                      |
-| `/editor/`    | The layer editor, installable from here             |
-| `/core-demo/` | Unreleased map-core: this is core's dev environment |
+| Path          | Shows                                                           |
+| ------------- | --------------------------------------------------------------- |
+| `/`           | A page to choose from                                           |
+| `/web/`       | The public map                                                  |
+| `/editor/`    | The layer editor, installable from here                         |
+| `/core-demo/` | Approved map-core concept viewer built from its pinned packages |
 
 Every merge to main updates it, with no tags or releases:
 
@@ -28,20 +28,20 @@ Every merge to main updates it, with no tags or releases:
    completes successfully on main, [cd-dev-pages](../../.github/workflows/cd-dev-pages.yml) is triggered via
    `workflow_run` — it pulls the image by commit SHA, extracts the site, and deploys. CD only runs for a successful push
    build on main, never for a CI test run or any other run. A deploy replaces the whole site, so it always takes all
-   three. Web and Editor use their exact pins; Core-demo uses its own commit packages, as described below.
+   three. All three apps use their exact package pins, as described below.
 
 ### Contracts in app builds and tests
 
-Web and Editor use their exact contracts pin in every build. Core-demo remains map-core's dev environment:
+All three apps use their exact core, data and contracts pins in every build:
 
-- **Web and Editor:** plain local `build` and `dev`, CI artifacts, Pages builds, tests and releases resolve core, data
-  and contracts from each app's exact pins. Their resolvers honour `MAP_*_ROOT`; releases refuse another root.
-- **Core-demo:** plain local and Pages builds read repository data and contracts at HEAD; its tests and releases use its
-  workspace core and package pins. Platform's `build-web` sets data and contracts from its own pins and calls apps/web's
-  `build-pinned-core` target for Web's core pin. A contract-only change therefore selects no app pipeline.
+- **Web and Editor:** plain local `build` and `dev`, CI artifacts, Pages builds, tests and releases resolve their
+  packages from each app's exact pins. Their release targets refuse another core root.
+- **Core-demo:** plain `build` is the owner-approved preview; `dev`, tests and Pages use the same pinned packages.
+  Platform's `build-web` sets data and contracts from its own pins and calls apps/web's `build-pinned-core` target for
+  Web's core pin. A producer change reaches an app after a package release and pin bump.
 
-Core-demo pins the workspace `0.0.0-dev` core because it is core's dev environment, so its pin and its HEAD core are the
-same package until a core release is published ([ADR 0052](../decisions/0052-builds-use-their-pinned-packages.md)).
+To review unreleased work in Core-demo, publish and pin its exact `0.0.0-dev.<commit>` package version rather than using
+another project's repository folder ([ADR 0053](../decisions/0053-core-demo-builds-use-pinned-packages.md)).
 
 ### Backend contracts
 
@@ -206,19 +206,16 @@ browser jobs in one PR.
 
 ## Upgrading an app to a new core
 
-Web and Editor use their exact released core pin in every build. Core-demo stays on the workspace `0.0.0-dev` pin: its
-verification, tests and `build-release` resolve that pin through `tests/pinned-core.mjs`, while plain builds and the
-Pages artifact take `packages/map-core` by path. Each app upgrades in its own change, which changes its workspace
-entries in `package-lock.json` and runs that app's pipeline plus platform's pin checks:
+All three apps use their exact released core pin in every build. A core source change reaches them only after a package
+release and an app pin update; the app's lockfile change selects its pipeline and platform's pin checks:
 
 ```sh
 npm install --workspace apps/editor --save-exact @ivanov-gv/map-core@0.2.0
 ```
 
-To try a release candidate, do the same with its version in a branch, then run `make -C apps/<app> build-release`. A bad
-core merge reaches all three apps' dev artifacts but not web's or editor's release builds or tests; core-demo's
-`0.0.0-dev` pin follows HEAD, so its verification and release candidate show the change too. Going back for a pinned app
-means pinning the older version.
+To try a release candidate, pin its exact version in a branch and run that app's build and tests. An unreleased package
+preview uses its published `0.0.0-dev.<commit>` version. A core merge alone does not change any app's dev artifact or
+tests; going back means pinning an earlier package version.
 
 ## Offline app updates
 

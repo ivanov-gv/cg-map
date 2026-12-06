@@ -49,8 +49,8 @@ for (const file of walk('data/tools').filter(file => file.endsWith('.mjs'))) {
   assert.ok(!/from\s*['"][^'"]*(?:apps\/web|services\/backend)/.test(fs.readFileSync(file, 'utf8')), `${file}: data pipelines must not import application implementation`);
 }
 // Application tests read data from their pins. Web and Editor own their guards in tests/pinned-data.test.mjs; this
-// repository guard covers Core-demo's tests, browser configuration, and any test-only tools. A build tool stays out:
-// Core-demo's plain dev build deliberately reads HEAD data, while its release build uses the pin.
+// repository guard covers Core-demo's tests, browser configuration, and any test-only tools. Build tools use their
+// package-root resolvers.
 const TEST_ONLY_APP_TOOLS = [];
 const testFilePattern = /\.(?:test|spec)\.m?js$/;
 const pinnedDataRule = 'app tests must read data and data tools from the pinned @ivanov-gv/map-data package, not the repository data folder';
@@ -88,10 +88,8 @@ for (const file of integrationTestFiles) {
   if (file === integrationDataHelper) continue;
   assert.ok(!repositoryDataPattern.test(fs.readFileSync(file, 'utf8')), `${file}: ${integrationDataRule}`);
 }
-// Web and Editor resolve contracts from their pins. Core-demo has the sole app build resolver for repository contracts;
-// data and tests/ own their own HEAD exceptions.
+// App builds and tests resolve contracts from their pins; data and tests/ own their HEAD exceptions.
 const CONTRACT_PATH_HELPER = 'tests/contracts-root.mjs';
-const REPOSITORY_CONTRACT_ROOTS = new Set(['apps/core-demo/tools/contracts-root.mjs']);
 // Platform's planner, verifier, guard and their tests name repository contract paths as data, not as consumer reads.
 const contractPathMetadata = new Set([
   'platform/tools/check-repo.mjs',
@@ -129,7 +127,7 @@ for (const component of contractConsumers) {
     file => (/\.(?:mjs|js|json|go|py)$/.test(file) || file.endsWith('/Makefile')) && !file.includes('/node_modules/')
   );
   for (const file of files) {
-    if (file === CONTRACT_PATH_HELPER || contractPathMetadata.has(file) || REPOSITORY_CONTRACT_ROOTS.has(file)) continue;
+    if (file === CONTRACT_PATH_HELPER || contractPathMetadata.has(file)) continue;
     assert.ok(!repositoryContractsPattern.test(fs.readFileSync(file, 'utf8')), `${file}: ${pinnedContractsRule}`);
   }
 }

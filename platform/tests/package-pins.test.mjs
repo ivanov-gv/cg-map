@@ -35,7 +35,7 @@ function assertRegistryPin(manifestPath, lockPath, packageName, section) {
   assert.ok(locked.integrity, 'the lockfile must verify what it downloads');
 }
 
-for (const application of ['apps/web', 'apps/editor']) {
+for (const application of ['apps/web', 'apps/editor', 'apps/core-demo']) {
   test(`${application} pins an exact released core, from the registry`, () => {
     assertRegistryPin(
       `${application}/package.json`,
@@ -45,12 +45,6 @@ for (const application of ['apps/web', 'apps/editor']) {
     );
   });
 }
-
-test('apps/core-demo uses local core, because it is core dev environment', () => {
-  assert.equal(readJSON('apps/core-demo/package.json').dependencies[corePackageName], '0.0.0-dev');
-  assert.equal(lockedPackages[`node_modules/${corePackageName}`].link, true);
-  assert.equal(lockedPackages[`node_modules/${corePackageName}`].resolved, 'packages/map-core');
-});
 
 test('core in this repository can never satisfy an app pin', () => {
   assert.equal(readJSON('packages/map-core/package.json').version, '0.0.0-dev');
@@ -88,8 +82,13 @@ for (const application of ['apps/web', 'apps/editor', 'apps/core-demo']) {
     const makefile = fileSystem.readFileSync(path.join(repositoryRoot, application, 'Makefile'), 'utf8');
     const dataTargets = makefile.match(/^(.+): export MAP_DATA_ROOT/m)?.[1];
     const contractsTargets = makefile.match(/^(.+): export MAP_CONTRACTS_ROOT/m)?.[1];
-    assert.ok(dataTargets, `${application}/Makefile must pin data in test targets`);
-    assert.equal(contractsTargets, dataTargets, 'contracts and data must use the same test targets');
+    if (application === 'apps/core-demo') {
+      assert.equal(dataTargets, undefined, 'Core-demo builds use its package-root defaults');
+      assert.equal(contractsTargets, undefined, 'Core-demo builds use its package-root defaults');
+    } else {
+      assert.ok(dataTargets, `${application}/Makefile must pin data in test targets`);
+      assert.equal(contractsTargets, dataTargets, 'contracts and data must use the same test targets');
+    }
 
     const appPackage = readJSON(`${application}/package.json`);
     assert.equal(appPackage.scripts.build, 'node tools/build.mjs', 'builds must use the app-owned contracts resolver');
@@ -109,11 +108,15 @@ for (const application of ['apps/web', 'apps/editor', 'apps/core-demo']) {
     }
     const lifecycleBuilds = ['pretest', 'pretest:built', 'pretest:e2e'].filter(name => appPackage.scripts[name]);
     assert.ok(lifecycleBuilds.length > 0, 'a test lifecycle must build from the pinned contracts');
-    for (const name of lifecycleBuilds) {
-      assert.ok(
-        appPackage.scripts[name].includes(pinnedContractsAssignment),
-        `${application} ${name} must set MAP_CONTRACTS_ROOT before building`
-      );
+    if (application === 'apps/core-demo') {
+      assert.equal(appPackage.scripts['pretest:e2e'], 'npm run build');
+    } else {
+      for (const name of lifecycleBuilds) {
+        assert.ok(
+          appPackage.scripts[name].includes(pinnedContractsAssignment),
+          `${application} ${name} must set MAP_CONTRACTS_ROOT before building`
+        );
+      }
     }
     if (appPackage.scripts['check:offline']) {
       assert.ok(appPackage.scripts['check:offline'].includes(pinnedContractsAssignment));
@@ -129,18 +132,6 @@ test('platform resolves contracts from the pinned package, not repository source
   assert.match(resolved, /node_modules\/@ivanov-gv\/map-contracts$/);
   assert.notEqual(resolved, path.join(repositoryRoot, 'packages/contracts'));
 });
-
-// Core-demo's dev and preview builds are the only application code that reads data at HEAD. Keep package requirements
-// tied to its imports, so retired data tools do not remain published solely for this platform check.
-const headDataConsumer = 'apps/core-demo/tools/build.mjs';
-const dataToolReferencePattern = /path\.join\(dataRoot,\s*['"]tools\/([\w.-]+\.mjs)['"]\)/g;
-
-function dataToolsImportedByHeadConsumer() {
-  const source = fileSystem.readFileSync(path.join(repositoryRoot, headDataConsumer), 'utf8');
-  const tools = new Set([...source.matchAll(dataToolReferencePattern)].map(match => match[1]));
-  assert.ok(tools.size > 0, `${headDataConsumer} must import a data tool`);
-  return [...tools].sort();
-}
 
 const pinnedFixtureReferencePattern = /path\.join\(\s*pinnedDataRoot\s*,\s*['"]tests\/fixtures['"]\)/;
 
@@ -184,15 +175,6 @@ test('the map-data package ships content required by pinned consumers', () => {
   assert.equal(mapData.license, 'SEE LICENSE IN PROVENANCE.md');
 });
 
-test('the map-data package ships data tools imported by HEAD consumers', () => {
-  const mapData = readJSON('data/package.json');
-  for (const tool of dataToolsImportedByHeadConsumer()) {
-    const packagePath = `tools/${tool}`;
-    assert.ok(mapData.files.includes(packagePath), `data/package.json must ship ${packagePath}`);
-    assert.ok(mapData.exports[`./${packagePath}`], `data/package.json must export ./${packagePath}`);
-  }
-});
-
 test('map-data in this repository can never satisfy a pin', () => {
   assert.equal(readJSON('data/package.json').version, '0.0.0-dev');
 });
@@ -229,11 +211,15 @@ for (const application of ['apps/web', 'apps/editor', 'apps/core-demo']) {
 
     const lifecycleBuilds = ['pretest', 'pretest:built', 'pretest:e2e'].filter(name => appPackage.scripts[name]);
     assert.ok(lifecycleBuilds.length > 0, 'a test lifecycle must build from the pinned package');
-    for (const name of lifecycleBuilds) {
-      assert.ok(
-        appPackage.scripts[name].includes(pinnedRootAssignment),
-        `${application} ${name} must set MAP_DATA_ROOT before building`
-      );
+    if (application === 'apps/core-demo') {
+      assert.equal(appPackage.scripts['pretest:e2e'], 'npm run build');
+    } else {
+      for (const name of lifecycleBuilds) {
+        assert.ok(
+          appPackage.scripts[name].includes(pinnedRootAssignment),
+          `${application} ${name} must set MAP_DATA_ROOT before building`
+        );
+      }
     }
     if (appPackage.scripts['check:offline']) {
       assert.ok(appPackage.scripts['check:offline'].includes(pinnedRootAssignment));

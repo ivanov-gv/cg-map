@@ -1,6 +1,5 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import operatingSystem from 'node:os';
 import path from 'node:path';
 import {resolveDataRoot} from './data-root.mjs';
 import {pinnedDataRoot} from '../tests/pinned-data.mjs';
@@ -14,25 +13,20 @@ function preserveEnvironment(t) {
   delete process.env.MAP_DATA_ROOT;
 }
 
-test('dev builds keep the repository data root', t => {
+test('builds select the data pin by default', t => {
   preserveEnvironment(t);
-  const repositoryRoot = path.join(operatingSystem.tmpdir(), 'repository-data');
-  assert.equal(resolveDataRoot(repositoryRoot), repositoryRoot);
+  assert.equal(resolveDataRoot(), pinnedDataRoot);
 });
 
-test('test targets and release builds read only the pinned data', t => {
+test('an explicit root selects a candidate data package', t => {
   preserveEnvironment(t);
-  process.env.MAP_DATA_ROOT = pinnedDataRoot;
-  assert.equal(resolveDataRoot(path.join(operatingSystem.tmpdir(), 'repository-data'), {release: true}), pinnedDataRoot);
-  process.env.MAP_DATA_ROOT = path.join(operatingSystem.tmpdir(), 'other-data');
-  assert.throws(
-    () => resolveDataRoot(path.join(operatingSystem.tmpdir(), 'repository-data'), {release: true}),
-    /release build must bundle the pinned @ivanov-gv\/map-data/
-  );
+  const candidateRoot = path.join('/tmp', 'map-data-candidate');
+  process.env.MAP_DATA_ROOT = candidateRoot;
+  assert.equal(resolveDataRoot(), candidateRoot);
 });
 
 test('an empty data root is a configuration error', t => {
   preserveEnvironment(t);
   process.env.MAP_DATA_ROOT = '';
-  assert.throws(() => resolveDataRoot(pinnedDataRoot), /MAP_DATA_ROOT is set but empty/);
+  assert.throws(() => resolveDataRoot(), /MAP_DATA_ROOT is set but empty/);
 });

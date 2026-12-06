@@ -61,7 +61,7 @@ const ROOT_MAKEFILE_FOLDERS = [
 const WEB_DEPENDENTS = ['apps-web', 'tests', 'platform'];
 // Every map application consumes the map-core runtime: that is their concrete contract.
 const MAP_APPLICATIONS = ['apps-web', 'apps-editor', 'apps-core-demo'];
-// Web, Editor, and platform tests pin a published map-data release. Cross-project integration tests read HEAD data.
+// Every app and platform test pins a published map-data release. Cross-project integration tests read HEAD data.
 const HEAD_DATA_CONSUMERS = ['tests'];
 const SHARED_ESLINT_RULES = 'platform/eslint-rules.mjs';
 const ESLINT_CONFIG_NAME = 'eslint.config.mjs';
@@ -123,8 +123,7 @@ export function classify(file, lintConfigFiles = discoveredLintConfigs()) {
   }
   // Web browser tests read this fixture from the pinned package, so it belongs to data's own pipeline.
   if (file.startsWith('data/tests/fixtures/')) return {folders: ['data']};
-  // Core-demo's plain dev build reads this tool and data at HEAD; its tests pin the package. Integration tests also read
-  // HEAD data through tests/data-root.mjs, so app pipelines do not need to run for these producer changes.
+  // Only integration tests read repository data; every app consumes the published package. App pipelines run on pin changes.
   if (file === 'data/tools/app-data.mjs' || file === 'data/Makefile' || file === 'data/package.json')
     return {folders: ['data', ...HEAD_DATA_CONSUMERS]};
   if (/^data\/(tools|tests)\//.test(file)) return {folders: ['data']};
@@ -133,8 +132,8 @@ export function classify(file, lintConfigFiles = discoveredLintConfigs()) {
 
   // A contract change at HEAD is seen by data validation and tests/; published consumers pin a release instead.
   if (file.startsWith('packages/contracts/')) return {folders: ['contracts', 'data', 'tests', 'platform']};
-  // Only core-demo runs unreleased core. web and editor pin a release, so a core change cannot affect them.
-  if (file.startsWith('packages/map-core/')) return {folders: ['map-core', 'apps-core-demo', 'platform']};
+  // Apps pin released core packages, so source changes do not affect them until their lockfiles change.
+  if (file.startsWith('packages/map-core/')) return {folders: ['map-core', 'platform']};
   // A web change selects the app, its cross-project consumer and platform's checks of web files. The app owns its shards.
   if (file.startsWith('apps/web/')) return {folders: WEB_DEPENDENTS};
   const platformFolders = /(^|\/)(Makefile|package\.json)$/.test(file) ? ['platform'] : [];

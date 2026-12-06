@@ -31,7 +31,7 @@ let isOverlayVisible = true;
 let isOverlayEditable = false;
 const overlayShiftPixels = 20;
 
-// Explicit sample placements sit outside the fixture's view and exercise policy and override separately.
+// Explicit sample placements sit outside the canonical map's view and exercise policy and override separately.
 // Each sample now includes iconPoint directly in the entity (catalog format).
 export const demoVisibilitySamples = [
   {
