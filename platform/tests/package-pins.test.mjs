@@ -130,40 +130,67 @@ test('platform resolves contracts from the pinned package, not repository source
   assert.notEqual(resolved, path.join(repositoryRoot, 'packages/contracts'));
 });
 
-test('the map-data package ships every path its consumers read', () => {
-  const mapData = readJSON('data/package.json');
-  const dataTools = [
-    'tools/app-data.mjs',
-    'tools/apply-changeset.mjs',
-    'tools/apply-place-visibility.mjs',
-    'tools/building-entrances.mjs',
-    'tools/check-data.mjs',
-    'tools/contracts.mjs',
-    'tools/editor-bundle.mjs',
-    'tools/entity-identity.mjs'
+// Core-demo's dev and preview builds are the only application code that reads data at HEAD. Keep package requirements
+// tied to its imports, so retired data tools do not remain published solely for this platform check.
+const headDataConsumer = 'apps/core-demo/tools/build.mjs';
+const dataToolReferencePattern = /path\.join\(dataRoot,\s*['"]tools\/([\w.-]+\.mjs)['"]\)/g;
+
+function dataToolsImportedByHeadConsumer() {
+  const source = fileSystem.readFileSync(path.join(repositoryRoot, headDataConsumer), 'utf8');
+  const tools = new Set([...source.matchAll(dataToolReferencePattern)].map(match => match[1]));
+  assert.ok(tools.size > 0, `${headDataConsumer} must import a data tool`);
+  return [...tools].sort();
+}
+
+const pinnedFixtureReferencePattern = /path\.join\(\s*pinnedDataRoot\s*,\s*['"]tests\/fixtures['"]\)/;
+
+// Returns JavaScript module paths below an application, excluding installed packages that cannot be repository consumers.
+function applicationModules(directory) {
+  return fileSystem.readdirSync(directory, {withFileTypes: true}).flatMap(entry => {
+    if (entry.name === 'node_modules') return [];
+    const filename = path.join(directory, entry.name);
+    if (entry.isDirectory()) return applicationModules(filename);
+    return /\.(?:mjs|js)$/.test(entry.name) ? [filename] : [];
+  });
+}
+
+// Pinned app tests can request data fixtures through their pinned-data helper. Package fixtures are optional otherwise.
+function pinnedConsumersReadFixtures() {
+  return ['apps/web', 'apps/editor', 'apps/core-demo'].some(application =>
+    applicationModules(path.join(repositoryRoot, application)).some(filename =>
+      pinnedFixtureReferencePattern.test(fileSystem.readFileSync(filename, 'utf8'))
+    )
+  );
+}
+
+// Lists permanent map-data content plus fixtures only while a pinned app consumer reads them.
+function contentRequiredByPinnedConsumers() {
+  const content = [
+    ['sources', './sources/*'],
+    ['artifacts', './artifacts/*'],
+    ['imagery', './imagery/*'],
+    ['PROVENANCE.md', './PROVENANCE.md']
   ];
-  for (const file of [
-    'sources',
-    'artifacts',
-    'imagery',
-    'PROVENANCE.md',
-    'tests/fixtures',
-    ...dataTools
-  ]) {
-    assert.ok(mapData.files.includes(file), `data/package.json must ship ${file}`);
-  }
-  for (const exported of [
-    './package.json',
-    './sources/*',
-    './artifacts/*',
-    './imagery/*',
-    './PROVENANCE.md',
-    './tests/fixtures/*',
-    ...dataTools.map(file => `./${file}`)
-  ]) {
-    assert.ok(mapData.exports[exported], `data/package.json must export ${exported}`);
+  if (pinnedConsumersReadFixtures()) content.push(['tests/fixtures', './tests/fixtures/*']);
+  return content;
+}
+
+test('the map-data package ships content required by pinned consumers', () => {
+  const mapData = readJSON('data/package.json');
+  for (const [packagePath, exportedPath] of contentRequiredByPinnedConsumers()) {
+    assert.ok(mapData.files.includes(packagePath), `data/package.json must ship ${packagePath}`);
+    assert.ok(mapData.exports[exportedPath], `data/package.json must export ${exportedPath}`);
   }
   assert.equal(mapData.license, 'SEE LICENSE IN PROVENANCE.md');
+});
+
+test('the map-data package ships data tools imported by HEAD consumers', () => {
+  const mapData = readJSON('data/package.json');
+  for (const tool of dataToolsImportedByHeadConsumer()) {
+    const packagePath = `tools/${tool}`;
+    assert.ok(mapData.files.includes(packagePath), `data/package.json must ship ${packagePath}`);
+    assert.ok(mapData.exports[`./${packagePath}`], `data/package.json must export ./${packagePath}`);
+  }
 });
 
 test('map-data in this repository can never satisfy a pin', () => {

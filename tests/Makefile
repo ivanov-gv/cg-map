@@ -21,11 +21,12 @@ verify: lint build-web integration-test
 lint:
 	MAP_DATA_ROOT="$(DATA_ROOT)" MAP_CONTRACTS_ROOT="$(CONTRACTS_ROOT)" npx --no-install eslint .
 
-# Integration tests read the built web artifact, a listed contract. That build uses the same data and contracts roots.
-# Build Web with its pinned map-core (temporary until Web migrates to canonical map-core).
-PINNED_CORE_ROOT = $$(node $(abspath $(ROOT)/apps/web/tests/pinned-core.mjs))
+# Integration tests read the built web artifact, a listed contract. Build it exactly as Web does: its manifest pins
+# all three packages, so HEAD data and release-candidate roots cannot change this artifact.
+PINNED_DATA_ROOT = $$(node $(abspath $(ROOT)/apps/web/tests/pinned-data.mjs))
+PINNED_CONTRACTS_ROOT = $$(node $(abspath $(ROOT)/apps/web/tests/pinned-contracts.mjs))
 build-web:
-	MAP_DATA_ROOT="$(DATA_ROOT)" MAP_CONTRACTS_ROOT="$(CONTRACTS_ROOT)" MAP_CORE_ROOT="$(PINNED_CORE_ROOT)" $(MAKE) --no-print-directory -C $(ROOT)/apps/web build
+	MAP_DATA_ROOT="$(PINNED_DATA_ROOT)" MAP_CONTRACTS_ROOT="$(PINNED_CONTRACTS_ROOT)" $(MAKE) --no-print-directory -C $(ROOT)/apps/web build-pinned-core
 
 integration-test:
 	cd $(ROOT) && MAP_DATA_ROOT="$(DATA_ROOT)" MAP_CONTRACTS_ROOT="$(CONTRACTS_ROOT)" node --test tests/integration/*.test.mjs

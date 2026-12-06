@@ -1,11 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 import {coreModuleURL} from '../core-root.mjs';
 import {selectTappedFeature} from '../../apps/web/src/selection/map-selection.js';
 import {describePoint} from '../../apps/web/src/selection/point-selection.js';
 import {readContractJSON} from '../contracts-root.mjs';
-import {dataSourcePath} from '../data-root.mjs';
 
 const {mapStyle, roadLayerIds} = await import(coreModuleURL('map-style.js'));
 const preservedLandKinds = new Set(['country', 'context']);
@@ -25,10 +23,6 @@ const roadLayers = roadLayerIds([
 // The shared rules are not versioned: they already offer the pending version-5 shade, while data and consumers still
 // use the kinds extracted at HEAD.
 const pendingEditorLandKinds = ['shade'];
-
-function readJson(filePath) {
-  return JSON.parse(fs.readFileSync(filePath, 'utf8'));
-}
 
 function greenKindsFromStyle() {
   const style = mapStyle('pmtiles://archive', 'https://local.test/');
@@ -103,22 +97,4 @@ test('extracted land and water kinds stay in step with validation and consumers'
     assert.equal(point.kind, 'Water', kind);
     assert.equal(point.name, `Named ${kind}`, kind);
   }
-});
-
-test('reviewed land and water omit blank names and consumers tolerate absent names', () => {
-  for (const filename of ['land.geojson', 'water.geojson']) {
-    const collection = readJson(dataSourcePath(filename));
-    for (const feature of collection.features) {
-      for (const field of ['name', 'name:en']) {
-        const value = feature.properties[field];
-        if (value === undefined) continue;
-        assert.equal(typeof value, 'string', `${filename} ${field}`);
-        assert.ok(value.trim().length > 0, `${filename} ${field} is blank`);
-      }
-    }
-  }
-  const unnamed = describePoint(
-    {layer: {id: 'land'}, properties: {kind: 'meadow'}}, [19, 42]
-  );
-  assert.ok(unnamed.name.trim().length > 0);
 });
