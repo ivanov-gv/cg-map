@@ -12,10 +12,10 @@
     "test:e2e:built": "playwright test"
   },
   "dependencies": {
-    "@ivanov-gv/map-core": "0.0.0-dev"
+    "@ivanov-gv/map-core": "0.8.0"
   },
   "devDependencies": {
-    "@ivanov-gv/map-contracts": "0.1.0",
+    "@ivanov-gv/map-contracts": "0.4.0",
     "@ivanov-gv/map-data": "0.1.0",
     "@playwright/test": "1.56.1"
   }
