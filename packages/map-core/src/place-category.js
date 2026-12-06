@@ -1,4 +1,4 @@
-// POI symbols follow the kind alone (owner decision on #517, 2026-11-28), so version-5 data can drop `category`.
+// POI symbols follow the selected role value, not the owner's geometry kind.
 import {otherCategory} from './poi-icons.js';
 
 const categoriesByKind = new Map(
@@ -28,5 +28,5 @@ const categoriesByKind = new Map(
 
 // Returns the category whose symbol a POI gets, or 'other' for a kind nobody has classified.
 export function placeCategory(properties) {
-  return categoriesByKind.get(properties.kind) ?? otherCategory;
+  return categoriesByKind.get(properties.role) ?? otherCategory;
 }

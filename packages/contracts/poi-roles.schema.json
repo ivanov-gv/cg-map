@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/ivanov-gv/cg-map/contracts/poi-roles/v1",
+  "title": "Independent source POI role facts",
+  "description": "The shared optional scalar properties for sourced OSM POI role values. Each property preserves one tag domain independently.",
+  "type": "object",
+  "allOf": [{"$ref": "#/$defs/roleFacts"}],
+  "unevaluatedProperties": false,
+  "$defs": {
+    "roleValue": {
+      "description": "A nonblank source tag value of at most 64 characters.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "pattern": "\\S"
+    },
+    "roleFacts": {
+      "type": "object",
+      "properties": {
+        "amenity": {"$ref": "#/$defs/roleValue"},
+        "shop": {"$ref": "#/$defs/roleValue"},
+        "tourism": {"$ref": "#/$defs/roleValue"},
+        "historic": {"$ref": "#/$defs/roleValue"},
+        "craft": {"$ref": "#/$defs/roleValue"},
+        "office": {"$ref": "#/$defs/roleValue"},
+        "healthcare": {"$ref": "#/$defs/roleValue"},
+        "man_made": {"$ref": "#/$defs/roleValue"},
+        "leisure": {"$ref": "#/$defs/roleValue"}
+      }
+    },
+    "rolePresence": {
+      "type": "object",
+      "anyOf": [
+        {"required": ["amenity"]},
+        {"required": ["shop"]},
+        {"required": ["tourism"]},
+        {"required": ["historic"]},
+        {"required": ["craft"]},
+        {"required": ["office"]},
+        {"required": ["healthcare"]},
+        {"required": ["man_made"]},
+        {"required": ["leisure"]}
+      ]
+    }
+  }
+}

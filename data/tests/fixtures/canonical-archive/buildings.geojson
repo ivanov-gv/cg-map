@@ -1,0 +1,58 @@
+{
+  "type": "FeatureCollection",
+  "entitySchemaVersion": 2,
+  "features": [
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              19.26,
+              42.44
+            ],
+            [
+              19.262,
+              42.44
+            ],
+            [
+              19.262,
+              42.442
+            ],
+            [
+              19.26,
+              42.442
+            ],
+            [
+              19.26,
+              42.44
+            ]
+          ]
+        ]
+      },
+      "properties": {
+        "entityId": "way/300",
+        "entityVersion": 1,
+        "sourceMemberships": [
+          {
+            "sourceEntityId": "way/300",
+            "sourceEntityVersion": 1
+          }
+        ],
+        "kind": "building",
+        "building": "yes",
+        "name": "Fixture cafe",
+        "amenity": "cafe",
+        "iconPoint": [
+          19.261,
+          42.441
+        ],
+        "labelPoint": [
+          19.261,
+          42.441
+        ]
+      }
+    }
+  ]
+}

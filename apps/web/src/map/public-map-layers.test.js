@@ -1,28 +1,61 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {markerKeys} from '@ivanov-gv/map-core';
-import {searchResultMarkerData} from './public-map-layers.js';
+import {mapStyle, parseVisibilityConfig} from '@ivanov-gv/map-core';
+import {installPlaceDirectoryLayers} from './public-map-layers.js';
 
-const place = (id, coordinates, visibilityLevel) => ({
-  type: 'Feature',
-  geometry: {type: 'Point', coordinates},
-  properties: {id, name: id, category: 'food', visibilityLevel}
+const rawVisibilityConfig = {
+  version: 1,
+  legacyFallbackLevel: 5,
+  levels: [12, 14, 15, 16, 17].map((minZoom, index) => ({level: index + 1, minZoom}))
+};
+const visibilityConfig = parseVisibilityConfig(rawVisibilityConfig);
+
+function layerRanges(layers) {
+  return layers.map(({id, minzoom, maxzoom}) => ({id, minzoom, maxzoom}));
+}
+
+test('directory layers use each published visibility threshold and do not cluster places', () => {
+  const places = visibilityConfig.levels.map(level => ({
+    type: 'Feature',
+    geometry: {type: 'Point', coordinates: [19.26 + level / 1000, 42.44]},
+    properties: {
+      id: `place-${level}`,
+      name: `Place ${level}`,
+      category: 'sights',
+      visibilityLevel: level
+    }
+  }));
+  const additions = [];
+  const map = {
+    addLayer(layer, beforeId) {
+      additions.push({layer, beforeId});
+    }
+  };
+
+  const installedLayers = installPlaceDirectoryLayers(map, places, visibilityConfig);
+  const expectedIconRanges = [...visibilityConfig.levels]
+    .reverse()
+    .map(level => ({
+      id: `place-icons-${level}-open`,
+      minzoom: visibilityConfig.thresholds.get(level),
+      maxzoom: undefined
+    }));
+  const expectedNameRanges = expectedIconRanges.map(({id, minzoom, maxzoom}) => ({
+    id: id.replace('place-icons-', 'place-names-'),
+    minzoom,
+    maxzoom
+  }));
+
+  assert.deepEqual(layerRanges(installedLayers.icons), expectedIconRanges);
+  assert.deepEqual(layerRanges(installedLayers.names), expectedNameRanges);
+  assert.ok(additions.every(({beforeId}) => beforeId === 'road-labels'));
+  assert.equal(additions.some(({layer}) => layer.id === 'clusters'), false);
 });
 
-test('result markers include below-threshold places and every member of a shared location', () => {
-  const levelFive = place('node/1', [19.26, 42.44], 5);
-  const levelOne = place('node/2', [19.26, 42.44], 1);
-  const separate = place('node/3', [19.27, 42.45], 5);
-  const places = [levelFive, levelOne, separate];
-  const keys = markerKeys(places);
+test('the basemap keeps footways, paths, cycleways and steps in separate layers', () => {
+  const expectedLayerIds = ['footways', 'paths', 'cycleways', 'steps'];
+  const mapLayers = mapStyle('pmtiles://archive', 'https://local.test/').layers;
+  const mapLayerIds = new Set(mapLayers.map(layer => layer.id));
 
-  const data = searchResultMarkerData(places, keys);
-
-  assert.equal(data.features.length, 2);
-  const shared = data.features.find(feature => feature.properties.markerKey === keys.get('node/1'));
-  assert.deepEqual(shared.geometry.coordinates, [19.26, 42.44]);
-  assert.deepEqual(JSON.parse(shared.properties.activeIds), ['node/2', 'node/1']);
-  const isolated = data.features.find(feature => feature.properties.markerKey === 'node/3');
-  assert.deepEqual(JSON.parse(isolated.properties.activeIds), ['node/3']);
-  assert.ok(data.features.every(feature => feature.properties.icon));
+  assert.deepEqual(expectedLayerIds.filter(layerId => mapLayerIds.has(layerId)), expectedLayerIds);
 });

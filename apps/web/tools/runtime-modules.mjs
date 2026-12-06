@@ -17,7 +17,7 @@ const publishedCoreEntry = '@ivanov-gv/map-core';
 // Per-folder rules: a module may import its own folder, the folders listed here, and the published map-core entry.
 // app.js is the root entry and may import any feature folder. sw.js has no local imports.
 const folderDependencyRules = new Map([
-  ['', new Set(['shared', 'map', 'selection', 'routing', 'transport', 'offline', 'location', 'interface'])],
+  ['', new Set(['shared', 'map', 'selection', 'routing', 'transport', 'offline', 'location', 'interface', 'search'])],
   ['shared', new Set(['shared'])],
   ['map', new Set(['shared', 'map'])],
   ['selection', new Set(['shared', 'selection', 'interface'])],
@@ -25,7 +25,8 @@ const folderDependencyRules = new Map([
   ['transport', new Set(['shared', 'transport'])],
   ['offline', new Set(['shared', 'transport', 'offline'])],
   ['location', new Set(['shared', 'location'])],
-  ['interface', new Set(['shared', 'interface'])]
+  ['interface', new Set(['shared', 'interface', 'search'])],
+  ['search', new Set(['shared', 'search'])]
 ]);
 
 // Modules that existed on main with no local imports may not gain any, even inside their folder.

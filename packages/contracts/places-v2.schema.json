@@ -1,0 +1,122 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/ivanov-gv/cg-map/contracts/places/v2",
+  "title": "Places v2",
+  "description": "Independent role-classified POIs with authoritative Point, Polygon or MultiPolygon geometry preserved from the source. A primary name is optional and is never copied from a localized name. A reviewed Point may be retained as iconPoint when the place has non-Point geometry; no icon position is generated from area geometry. Stand-alone POIs and POIs inside another object may use the owner-set buildingEntityId link. Same-object building/summit/waterbody POI facts remain on that object.",
+  "type": "object",
+  "required": ["type", "entitySchemaVersion", "features"],
+  "additionalProperties": false,
+  "properties": {
+    "type": {"const": "FeatureCollection"},
+    "entitySchemaVersion": {"const": 2},
+    "features": {
+      "type": "array",
+      "items": {"$ref": "#/$defs/feature"}
+    }
+  },
+  "$defs": {
+    "position": {
+      "description": "WGS84 [longitude, latitude] within the map bounds.",
+      "type": "array",
+      "prefixItems": [
+        {"type": "number", "minimum": 17.8, "maximum": 21},
+        {"type": "number", "minimum": 41.3, "maximum": 44.1}
+      ],
+      "items": false,
+      "minItems": 2,
+      "maxItems": 2
+    },
+    "linearRing": {
+      "description": "A ring of at least four WGS84 positions.",
+      "type": "array",
+      "items": {"$ref": "#/$defs/position"},
+      "minItems": 4
+    },
+    "polygonCoordinates": {
+      "type": "array",
+      "items": {"$ref": "#/$defs/linearRing"},
+      "minItems": 1
+    },
+    "feature": {
+      "type": "object",
+      "required": ["type", "geometry", "properties"],
+      "additionalProperties": false,
+      "properties": {
+        "type": {"const": "Feature"},
+        "geometry": {
+          "oneOf": [
+            {
+              "type": "object",
+              "required": ["type", "coordinates"],
+              "additionalProperties": false,
+              "properties": {
+                "type": {"const": "Point"},
+                "coordinates": {"$ref": "#/$defs/position"}
+              }
+            },
+            {
+              "type": "object",
+              "required": ["type", "coordinates"],
+              "additionalProperties": false,
+              "properties": {
+                "type": {"const": "Polygon"},
+                "coordinates": {"$ref": "#/$defs/polygonCoordinates"}
+              }
+            },
+            {
+              "type": "object",
+              "required": ["type", "coordinates"],
+              "additionalProperties": false,
+              "properties": {
+                "type": {"const": "MultiPolygon"},
+                "coordinates": {
+                  "type": "array",
+                  "items": {"$ref": "#/$defs/polygonCoordinates"},
+                  "minItems": 1
+                }
+              }
+            }
+          ]
+        },
+        "properties": {
+          "type": "object",
+          "required": ["entityId", "entityVersion", "sourceMemberships", "kind"],
+          "properties": {
+            "kind": {"const": "place"},
+            "iconPoint": {"$ref": "#/$defs/position"},
+            "entityPart": {"type": "integer", "minimum": 0},
+            "name": {"type": "string", "minLength": 1, "maxLength": 120, "pattern": "\\S"},
+            "name:en": {"type": "string", "maxLength": 120},
+            "name:sr-Latn": {"type": "string", "maxLength": 120},
+            "addr:housenumber": {"type": "string", "maxLength": 128},
+            "addr:city": {"type": "string", "maxLength": 120},
+            "addr:postcode": {"type": "string", "maxLength": 32},
+            "addr:flats": {"type": "string", "maxLength": 128},
+            "addr:floor": {"type": "string", "maxLength": 128},
+            "phone": {"type": "string", "maxLength": 64},
+            "website": {"type": "string", "maxLength": 512},
+            "email": {"type": "string", "maxLength": 128},
+            "opening_hours": {"type": "string", "maxLength": 256},
+            "wheelchair": {"enum": ["yes", "limited", "no", "designated"]},
+            "level": {"type": "string", "maxLength": 16},
+            "cuisine": {"type": "string"},
+            "wikidata": {"type": "string", "maxLength": 64},
+            "wikipedia": {"type": "string", "maxLength": 128},
+            "buildingEntityId": {
+              "$ref": "https://github.com/ivanov-gv/cg-map/contracts/entity-lineage/v2#/$defs/entityId"
+            },
+            "addr:streetEntityId": {
+              "$ref": "https://github.com/ivanov-gv/cg-map/contracts/entity-lineage/v2#/$defs/entityId"
+            }
+          },
+          "allOf": [
+            {"$ref": "https://github.com/ivanov-gv/cg-map/contracts/entity-lineage/v2"},
+            {"$ref": "https://github.com/ivanov-gv/cg-map/contracts/poi-roles/v1#/$defs/roleFacts"},
+            {"$ref": "https://github.com/ivanov-gv/cg-map/contracts/poi-roles/v1#/$defs/rolePresence"}
+          ],
+          "unevaluatedProperties": false
+        }
+      }
+    }
+  }
+}

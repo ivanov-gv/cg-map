@@ -5,14 +5,12 @@ import {placeIconId, sharedPlaceIcon} from './poi-icons.js';
 // Above MapLibre's maximum zoom: with no requested place, the marker layer is never cut off.
 const unboundedMaxZoom = 24;
 
-// Version 5 stores only `entityId`; the released data pin still stores only `id`, so that legacy copy is read until
-// data switches. No feature ever has two competing identities: `entityId` wins when both are present.
-const entityIdOf = feature => feature.properties.entityId ?? feature.properties.id;
+const entityIdOf = feature => feature.properties.entityId;
 
 function assertEntityIdentity(feature) {
   const entityId = entityIdOf(feature);
   if (typeof entityId !== 'string' || !entityId)
-    throw new Error(`Place ${feature.properties.entityId ?? feature.properties.id ?? 'unknown'}: missing entity identity`);
+    throw new Error(`Place ${feature.properties.entityId ?? 'unknown'}: missing entity identity`);
 }
 
 // A JSON object may replace its own `toString`, so never use string interpolation to report an invalid value.
@@ -78,11 +76,11 @@ function checkedVisibilityLevel(feature, source, level, config) {
   return level;
 }
 
-// An exact kind rule precedes the category default; the category comes from the kind, not a stored copy.
+// An exact role value rule precedes its category default.
 function policyDefaultLevel(feature, config) {
-  const {kind} = feature.properties;
-  if (typeof kind === 'string' && kind && Object.hasOwn(config.kindDefaults, kind))
-    return config.kindDefaults[kind];
+  const {role} = feature.properties;
+  if (typeof role === 'string' && role && Object.hasOwn(config.kindDefaults, role))
+    return config.kindDefaults[role];
   const category = placeCategory(feature.properties);
   return Object.hasOwn(config.categoryDefaults, category) ? config.categoryDefaults[category] : config.fallback;
 }
@@ -91,11 +89,9 @@ function policyDefaultLevel(feature, config) {
 // visibly rather than being replaced by a lower-priority default.
 export function placeVisibilityLevel(feature, config) {
   assertEntityIdentity(feature);
-  const {visibilityOverride, visibilityLevel} = feature.properties;
+  const {visibilityOverride} = feature.properties;
   if (visibilityOverride !== undefined)
     return checkedVisibilityLevel(feature, 'visibilityOverride', visibilityOverride, config);
-  if (visibilityLevel !== undefined)
-    return checkedVisibilityLevel(feature, 'visibilityLevel', visibilityLevel, config);
   return checkedVisibilityLevel(feature, 'visibility policy default', policyDefaultLevel(feature, config), config);
 }
 
@@ -104,15 +100,6 @@ export function normalizePlaces(features, config) {
     ...feature,
     properties: {...feature.properties, visibilityLevel: placeVisibilityLevel(feature, config)}
   }));
-}
-
-// Producers require explicit reviewed levels; consumers resolve a missing level from the policy, else the fallback.
-export function assertPublishedPlaces(features, config) {
-  for (const feature of features) {
-    assertEntityIdentity(feature);
-    if (!config.thresholds.has(feature.properties.visibilityLevel))
-      throw new Error(`Place ${entityIdOf(feature)}: published snapshot needs a valid visibilityLevel`);
-  }
 }
 
 // Use code-point order, independent of browser locale and input order.
@@ -181,7 +168,7 @@ export function placeBands(directory, config) {
 const placeLabel = properties => properties['name:en'] ?? properties.name ?? '';
 
 // Keep display labels separate from stable marker identity and membership.
-function markerProperties(activeMembers, markerKey, band, isFirstBand) {
+function markerProperties(activeMembers, markerKey, band, isFirstBand, newlyActiveMembers = activeMembers) {
   const leadProperties = activeMembers[0].properties;
   const isShared = activeMembers.length > 1;
   const category = placeCategory(leadProperties);
@@ -194,8 +181,11 @@ function markerProperties(activeMembers, markerKey, band, isFirstBand) {
     icon: isShared ? sharedPlaceIcon : placeIconId(category),
     count: isShared ? String(activeMembers.length) : '',
     label: isShared ? '' : placeLabel(leadProperties),
-    // Keep the wire name for consumers; version 5 fills it with stable entity IDs.
-    activeIds: JSON.stringify(activeMembers.map(entityIdOf))
+    activeParts: JSON.stringify(Object.fromEntries(activeMembers
+      .filter(member => member.properties.entityPart !== undefined)
+      .map(member => [entityIdOf(member), member.properties.entityPart]))),
+    newlyActiveIds: newlyActiveMembers.map(entityIdOf),
+    activeIds: activeMembers.map(entityIdOf)
   };
 }
 
@@ -209,6 +199,7 @@ export function buildPlaceMarkers(features, markerKeysByEntityId) {
     const markerKey = markerKeysByEntityId.get(entityIdOf(sortedMembers[0]));
     levels.forEach((start, index) => {
       const activeMembers = sortedMembers.filter(feature => feature.properties.visibilityLevel <= start);
+      const newlyActiveMembers = sortedMembers.filter(feature => feature.properties.visibilityLevel === start);
       markers.push({
         type: 'Feature',
         geometry: {
@@ -216,7 +207,7 @@ export function buildPlaceMarkers(features, markerKeysByEntityId) {
           coordinates: [...sortedMembers[0].geometry.coordinates]
         },
         properties: {
-          ...markerProperties(activeMembers, markerKey, bandId(start, levels[index + 1]), index === 0),
+          ...markerProperties(activeMembers, markerKey, bandId(start, levels[index + 1]), index === 0, newlyActiveMembers),
           start
         }
       });
@@ -314,14 +305,43 @@ export function placeLayers(bands, config) {
   return {names, icons};
 }
 
-// Listings under a map tap: every marker's admitted members, once each, in a stable order.
-export function listingsAtHits(hits, placesByEntityId) {
+// GeoJSON keeps activeIds as an array for MapLibre's `in` expression. queryRenderedFeatures serializes array properties
+// as JSON strings, while direct source features still carry the original array.
+function activeIdsAtHit(properties) {
+  if (properties.activeIds === undefined) {
+    return properties.entityId ? [properties.entityId] : [];
+  }
+  return Array.isArray(properties.activeIds) ? properties.activeIds : JSON.parse(properties.activeIds);
+}
+
+// Listings under a map tap: every marker's admitted members, once each, in rendered hit order.
+// A surface water area with riverEntityId belongs to its river body; resolve to that owner.
+// Lake/pond polygons have no riverEntityId and resolve to themselves.
+export function listingsAtHits(hits, resolver) {
   const listings = new Map();
   for (const hit of hits) {
-    const activeIds = JSON.parse(hit.properties.activeIds ?? '[]');
-    for (const entityId of activeIds) {
-      if (placesByEntityId.has(entityId)) listings.set(entityId, placesByEntityId.get(entityId));
+    const activeIds = activeIdsAtHit(hit.properties);
+    const activeParts = JSON.parse(hit.properties.activeParts ?? '{}');
+
+    // A bridge deck owns each linked part, ahead of the part's street or its own identity.
+    const bridgeEntityId = hit.properties.activeIds === undefined ? hit.properties.bridgeEntityId : undefined;
+    // Direct road features belong to their linked street where one is stored.
+    const hasStreetEntityId = hit.properties.activeIds === undefined && hit.properties.streetEntityId;
+    // Direct surface water areas with riverEntityId belong to the river owner instead of the area.
+    const hasRiverEntityId = hit.properties.activeIds === undefined && hit.properties.riverEntityId;
+    const entityIdsToResolve = bridgeEntityId
+      ? [bridgeEntityId]
+      : hasStreetEntityId
+        ? [hit.properties.streetEntityId]
+        : hasRiverEntityId
+          ? [hit.properties.riverEntityId]
+          : activeIds;
+
+    for (const entityId of entityIdsToResolve) {
+      const entityPart = hit.properties.entityId === entityId ? hit.properties.entityPart : activeParts[entityId];
+      if (!listings.has(entityId) || entityPart !== undefined)
+        listings.set(entityId, resolver.resolve(entityId, entityPart));
     }
   }
-  return [...listings.values()].sort(comparePlaces);
+  return [...listings.values()];
 }

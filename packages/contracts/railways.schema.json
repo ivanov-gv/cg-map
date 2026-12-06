@@ -1,0 +1,57 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/ivanov-gv/cg-map/contracts/railways/v1",
+  "title": "Railways v1",
+  "description": "Tracks, platforms and stations. Kind fits the geometry. No invented routing or proximity requirement.",
+  "type": "object",
+  "required": ["type", "entitySchemaVersion", "features"],
+  "additionalProperties": false,
+  "properties": {
+    "type": {"const": "FeatureCollection"},
+    "entitySchemaVersion": {"const": 2},
+    "features": {
+      "type": "array",
+      "items": {"$ref": "#/$defs/feature"}
+    }
+  },
+  "$defs": {
+    "feature": {
+      "type": "object",
+      "required": ["type", "geometry", "properties"],
+      "additionalProperties": false,
+      "properties": {
+        "type": {"const": "Feature"},
+        "geometry": {
+          "type": "object",
+          "required": ["type", "coordinates"],
+          "properties": {
+            "type": {"enum": ["Point", "LineString", "Polygon"]}
+          }
+        },
+        "properties": {
+          "type": "object",
+          "required": ["entityId", "entityVersion", "sourceMemberships", "kind"],
+          "properties": {
+            "kind": {
+              "enum": ["disused_rail", "halt", "platform", "rail", "station"]
+            },
+            "entityPart": {"type": "integer", "minimum": 0},
+            "name": {"type": "string", "maxLength": 128},
+            "bridge": {"enum": ["yes", "no", "viaduct", "boardwalk", "cantilever", "covered", "movable", "aqueduct"]},
+            "bridgeEntityId": {
+              "$ref": "https://github.com/ivanov-gv/cg-map/contracts/entity-lineage/v2#/$defs/entityId"
+            },
+            "tunnel": {"enum": ["yes", "no", "building_passage", "avalanche_protector", "passage", "culvert", "covered"]},
+            "layer": {"enum": ["-5", "-4", "-3", "-2", "-1", "0", "1", "2", "3", "4", "5"]},
+            "gauge": {"type": "string", "maxLength": 128},
+            "ref": {"type": "string", "maxLength": 128}
+          },
+          "allOf": [
+            {"$ref": "https://github.com/ivanov-gv/cg-map/contracts/entity-lineage/v2"}
+          ],
+          "unevaluatedProperties": false
+        }
+      }
+    }
+  }
+}

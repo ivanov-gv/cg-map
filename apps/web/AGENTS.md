@@ -14,7 +14,8 @@ Read [README.md](README.md), [architecture](../../docs/system-architecture/archi
   Modules that existed on main keep their reviewed imports transitively, and every module with no local imports on main
   (for example `shared/core.js` and `shared/dom.js`) may not gain any. The build keeps each path and the offline shell
   is derived from the artifact. Colocated tests and support files never reach either.
-- tests/ owns component tests and tests/e2e browser acceptance; playwright.config.mjs owns browser projects and ports.
+- tests/ owns component tests; browser acceptance lives beside its component as `src/**/*.browser.test.js` or in
+  tests/e2e. playwright.config.mjs owns browser projects and ports.
 - The browser suite is split into the shards counted in `browser-jobs.json`; `tools/browser-matrix.mjs` builds the CI
   matrix from that one number. Keep the number in web, never in platform tooling. Any web change runs all shards;
   [workflow testing](../../.github/TESTING.md#on-github) owns the smoke and full-run rule. Keep specs and per-file area

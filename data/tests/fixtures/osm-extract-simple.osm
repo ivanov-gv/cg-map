@@ -947,6 +947,9 @@
     <tag k="railway" v="rail"/>
     <tag k="name" v="Test Rail"/>
     <tag k="gauge" v="1435"/>
+    <tag k="bridge" v="viaduct"/>
+    <tag k="tunnel" v="no"/>
+    <tag k="layer" v="1"/>
   </way>
   <node id="9513" version="1" lat="42.447" lon="19.26"/>
   <node id="9514" version="1" lat="42.448" lon="19.262"/>

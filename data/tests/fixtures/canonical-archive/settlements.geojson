@@ -1,0 +1,21 @@
+{
+  "type": "FeatureCollection",
+  "entitySchemaVersion": 2,
+  "features": [
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[[19.24, 42.42], [19.25, 42.42], [19.25, 42.43], [19.24, 42.43], [19.24, 42.42]]]
+      },
+      "properties": {
+        "entityId": "way/520",
+        "entityVersion": 1,
+        "sourceMemberships": [{"sourceEntityId": "way/520", "sourceEntityVersion": 1}],
+        "kind": "settlement",
+        "name": "Fixture village",
+        "place": "village"
+      }
+    }
+  ]
+}

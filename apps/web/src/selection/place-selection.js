@@ -1,4 +1,4 @@
-import {isInFocusZone} from '../interface/interface.js';
+import {isInFocusZone} from '../interface/geometry.js';
 import {requestedPlaceMarker} from '@ivanov-gv/map-core';
 import {featureCollection, selectNearestPlaces} from '../shared/core.js';
 import {elementById} from '../shared/dom.js';

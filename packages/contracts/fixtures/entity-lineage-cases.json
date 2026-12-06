@@ -1,0 +1,227 @@
+{
+  "valid": [
+    {
+      "name": "untouched OSM way lists its own source",
+      "properties": {
+        "entityId": "way/456",
+        "entityVersion": 7,
+        "sourceMemberships": [{"sourceEntityId": "way/456", "sourceEntityVersion": 7}]
+      }
+    },
+    {
+      "name": "joined object lists every contributing OSM way in order",
+      "properties": {
+        "entityId": "local:550e8400-e29b-41d4-a716-446655440000",
+        "entityVersion": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "sourceMemberships": [
+          {"sourceEntityId": "way/10", "sourceEntityVersion": 3},
+          {"sourceEntityId": "way/11", "sourceEntityVersion": 4}
+        ]
+      }
+    },
+    {
+      "name": "split part keeps the source membership",
+      "properties": {
+        "entityId": "way/456",
+        "entityVersion": 7,
+        "entityPart": 0,
+        "sourceMemberships": [{"sourceEntityId": "way/456", "sourceEntityVersion": 7}]
+      }
+    },
+    {
+      "name": "new local object has no upstream source",
+      "properties": {
+        "entityId": "local:550e8400-e29b-41d4-a716-446655440000",
+        "entityVersion": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "sourceMemberships": []
+      }
+    },
+    {
+      "name": "feed and OSM sources share one canonical stop",
+      "properties": {
+        "entityId": "epodgorica:17",
+        "entityVersion": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "sourceMemberships": [
+          {
+            "sourceEntityId": "epodgorica:17",
+            "sourceEntityVersion": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+          },
+          {"sourceEntityId": "node/123", "sourceEntityVersion": 4}
+        ]
+      }
+    },
+    {
+      "name": "OSM identity before its version is recovered",
+      "properties": {
+        "entityId": "node/123",
+        "entityVersion": "sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "sourceMemberships": [
+          {
+            "sourceEntityId": "node/123",
+            "sourceEntityVersion": "sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+          }
+        ]
+      }
+    }
+  ],
+  "validCollections": [
+    {
+      "name": "adopted collection with one unsplit object",
+      "collection": {
+        "type": "FeatureCollection",
+        "entitySchemaVersion": 2,
+        "features": [
+          {
+            "type": "Feature",
+            "geometry": {"type": "Point", "coordinates": [19.25, 42.44]},
+            "properties": {
+              "entityId": "way/456",
+              "entityVersion": 7,
+              "sourceMemberships": [{"sourceEntityId": "way/456", "sourceEntityVersion": 7}]
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "invalid": [
+    {
+      "name": "missing source memberships",
+      "properties": {
+        "entityId": "way/456",
+        "entityVersion": 7
+      },
+      "expectedError": "required"
+    },
+    {
+      "name": "membership without a source identity",
+      "properties": {
+        "entityId": "way/456",
+        "entityVersion": 7,
+        "sourceMemberships": [{"sourceEntityVersion": 7}]
+      },
+      "expectedError": "required"
+    },
+    {
+      "name": "membership without a source version",
+      "properties": {
+        "entityId": "way/456",
+        "entityVersion": 7,
+        "sourceMemberships": [{"sourceEntityId": "way/456"}]
+      },
+      "expectedError": "required"
+    },
+    {
+      "name": "exact duplicate source membership",
+      "properties": {
+        "entityId": "way/456",
+        "entityVersion": 7,
+        "sourceMemberships": [
+          {"sourceEntityId": "way/456", "sourceEntityVersion": 7},
+          {"sourceEntityId": "way/456", "sourceEntityVersion": 7}
+        ]
+      },
+      "expectedError": "uniqueItems"
+    },
+    {
+      "name": "unknown source namespace",
+      "properties": {
+        "entityId": "way/456",
+        "entityVersion": 7,
+        "sourceMemberships": [
+          {
+            "sourceEntityId": "osm:456",
+            "sourceEntityVersion": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          }
+        ]
+      },
+      "expectedError": "pattern"
+    },
+    {
+      "name": "non-OSM source claims an OSM version",
+      "properties": {
+        "entityId": "local:550e8400-e29b-41d4-a716-446655440000",
+        "entityVersion": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "sourceMemberships": [{"sourceEntityId": "derived:ocean", "sourceEntityVersion": 2}]
+      },
+      "expectedError": "type"
+    },
+    {
+      "name": "membership states an extra derived fact",
+      "properties": {
+        "entityId": "way/456",
+        "entityVersion": 7,
+        "sourceMemberships": [
+          {"sourceEntityId": "way/456", "sourceEntityVersion": 7, "role": "main"}
+        ]
+      },
+      "expectedError": "additionalProperties"
+    },
+    {
+      "name": "negative entity part",
+      "properties": {
+        "entityId": "way/456",
+        "entityVersion": 7,
+        "entityPart": -1,
+        "sourceMemberships": [{"sourceEntityId": "way/456", "sourceEntityVersion": 7}]
+      },
+      "expectedError": "minimum"
+    },
+    {
+      "name": "non-OSM object claims an OSM version",
+      "properties": {
+        "entityId": "local:550e8400-e29b-41d4-a716-446655440000",
+        "entityVersion": 7,
+        "sourceMemberships": []
+      },
+      "expectedError": "type"
+    }
+  ],
+  "invalidCollections": [
+    {
+      "name": "version-1 source collection is not a version-2 collection",
+      "collection": {
+        "type": "FeatureCollection",
+        "entitySchemaVersion": 1,
+        "features": [
+          {
+            "type": "Feature",
+            "geometry": {"type": "Point", "coordinates": [19.25, 42.44]},
+            "properties": {
+              "entityId": "way/456",
+              "entityVersion": 7,
+              "sourceMemberships": [{"sourceEntityId": "way/456", "sourceEntityVersion": 7}]
+            }
+          }
+        ]
+      },
+      "expectedError": "const"
+    }
+  ],
+  "invalidRules": [
+    {
+      "name": "one source identity appears at two versions",
+      "rule": "uniqueSourceIdentity",
+      "properties": {
+        "entityId": "local:550e8400-e29b-41d4-a716-446655440000",
+        "entityVersion": "sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+        "sourceMemberships": [
+          {"sourceEntityId": "way/456", "sourceEntityVersion": 7},
+          {"sourceEntityId": "way/456", "sourceEntityVersion": 8}
+        ]
+      }
+    },
+    {
+      "name": "source memberships are not sorted by source identity",
+      "rule": "sortedMemberships",
+      "properties": {
+        "entityId": "local:550e8400-e29b-41d4-a716-446655440000",
+        "entityVersion": "sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+        "sourceMemberships": [
+          {"sourceEntityId": "way/11", "sourceEntityVersion": 4},
+          {"sourceEntityId": "way/10", "sourceEntityVersion": 3}
+        ]
+      }
+    }
+  ]
+}
