@@ -15,5 +15,6 @@ The archived map attributes OpenStreetMap contributors under ODbL; each retained
 status.
 
 `sources/provenance.json` is the one canonical provenance record used for archive metadata. It records the OSM snapshot,
-Natural Earth, ePodgorica, and Copernicus sources and their licences. Archive assembly includes an attribution only when
-the canonical documents retain that source's declared membership or owner document.
+input URL and PBF SHA-256; Natural Earth and ePodgorica attributions; and Copernicus DEM tile names and hashes,
+acquisition URLs, licence, Article 6(a) notice and adapted-product attribution. Archive assembly includes an attribution
+only when the canonical documents retain that source's declared membership or owner document.

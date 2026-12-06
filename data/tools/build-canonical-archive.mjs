@@ -65,8 +65,10 @@ function canonicalSourceMetadata(canonicalBundleDirectory) {
   const attributions = [];
   for (const [sourceName, source] of Object.entries(provenance.sources)) {
     if (!sourceIsPresent(source, memberships, documentHashes)) continue;
-    if (source.attribution) attributions.push(source.attribution);
-    else attributions.push(`${sourceName === 'ePodgorica' ? 'ePodgorica' : sourceName} (${source.sourceUi}; ${source.license})`);
+    if (typeof source.attribution !== 'string' || !source.attribution.trim()) {
+      throw new Error(`Canonical provenance source ${sourceName} has no attribution`);
+    }
+    attributions.push(source.attribution);
   }
   if (attributions.length === 0) throw new Error('Canonical provenance has no attribution for source documents');
   const {openStreetMap, copernicus} = provenance.sources;

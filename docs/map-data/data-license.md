@@ -3,10 +3,10 @@
 Application code: MIT, see LICENSE. Library and data licenses are separate.
 
 - OpenStreetMap-derived geometry and places: © OpenStreetMap contributors, ODbL 1.0.
-  <https://www.openstreetmap.org/copyright> and <https://opendatacommons.org/licenses/odbl/1-0/> . Derived source layers
-  are included in data/sources/; places are in data/sources/places.geojson. The extract originated from Geofabrik
-  Montenegro downloaded 2026-11-21, source timestamp 2026-11-20T21:21:21Z. Data is simplified and incomplete. Railway
-  tracks, platforms, stations and halts in data/sources/railways.geojson come from the same extract and remain ©
+  <https://www.openstreetmap.org/copyright> and <https://opendatacommons.org/licenses/odbl/1-0/> . Canonical OSM-owned
+  features are in `data/sources/`; places are in `data/sources/places.geojson`. The extract originated from Geofabrik
+  Montenegro downloaded 2026-11-21, source timestamp 2026-11-20T21:21:21Z; its exact URL and PBF SHA-256 are in
+  `data/sources/provenance.json`. Data is simplified and incomplete. Railway features in `railways.geojson` remain ©
   OpenStreetMap contributors, ODbL 1.0; `kind` distinguishes active, disused and abandoned objects.
 - Surrounding-country outlines: Natural Earth public domain, through <https://github.com/johan/world.geo.json> . These
   and the inherited Montenegro coastline define the demonstration sea fill.
@@ -37,14 +37,10 @@ The dated ePodgorica stop snapshot is attributed to Glavni grad Podgorica / ePod
 data/sources/transport-stops.provenance.json. No explicit reuse license was found; this dataset is not relicensed by the
 application's MIT license or the basemap's ODbL.
 
-Bus route patterns and stop coordinates in data/sources/transit-network.json are separately attributed to ePodgorica /
-Glavni grad Podgorica. Their provenance file records source and sampling. No explicit reuse license was found; they are
-not relicensed as MIT or ODbL. Road/foot routing uses FOSSGIS/OSRM with OpenStreetMap attribution retained in the route
-panel.
-
-Building address labels in data/sources/building-labels.geojson are derived from the same reviewed OpenStreetMap extract
-and remain under ODbL 1.0 with OpenStreetMap attribution. Their provenance retains footprint, input and source identity
-information.
+The adopted `transit-routes.json` combines OpenStreetMap route relations and ePodgorica route patterns; stop locations
+in `transport-stops.geojson` are attributed to ePodgorica / Glavni grad Podgorica. Their provenance sidecars retain
+source and sampling details. No explicit reuse license was found for ePodgorica; its data is not relicensed as MIT or
+ODbL. Road/foot routing uses FOSSGIS/OSRM with OpenStreetMap attribution retained in the route panel.
 
 ## Copernicus DEM GLO-30 relief
 
@@ -60,15 +56,15 @@ The derived vectors also carry the Article 6(b) adapted-product notice:
 > produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided
 > under COPERNICUS by the European Union and ESA; all rights reserved
 
-The source references recorded in data/sources/provenance.json are the
+The provenance record stores the seven DEM tile names and SHA-256 hashes, along with the source
 [bucket](https://copernicus-dem-30m.s3.amazonaws.com/), the
 [licence PDF](https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N42_00_E019_00_DEM/INFO/eula_F.pdf) and
 the
 [CDSE collection description](https://dataspace.copernicus.eu/explore-data/data-collections/copernicus-contributing-missions/collections-description/COP-DEM).
-They are not relicensed as MIT, ODbL or Natural Earth public-domain data.
+It also records the Article 6(a) notice. Copernicus-derived data is not relicensed as MIT, ODbL or Natural Earth
+public-domain data.
 
-The reviewed PMTiles archive contains contour, summit, slope, ridge and canyon-rim layers derived from that DEM, so its
-header attribution also carries the Article 6(b) adapted-product notice quoted above. The canonical archive builder
-reads the attribution from `data/sources/provenance.json` and passes it to `data/tools/pack.py` as validated archive
-metadata; the packer requires that metadata instead of maintaining a second attribution string. Consumers of the
-archive, including the TileJSON served by the Go host, must keep that notice with the map.
+The canonical PMTiles archive carries the Article 6(b) adapted-product notice when its source documents retain
+Copernicus-derived content. The archive builder reads the explicit attribution from `data/sources/provenance.json` and
+passes it to `data/tools/pack.py` as validated archive metadata. Consumers, including the TileJSON served by the Go
+host, must keep that notice with the map.
