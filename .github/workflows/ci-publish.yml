@@ -376,6 +376,8 @@ jobs:
           ref: ${{ steps.commit.outputs.commit }}
           path: source
       - uses: ./source/.github/actions/setup-web
+        with:
+          directory: source
       - name: Build each app
         run: |
           mkdir site
