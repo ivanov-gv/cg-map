@@ -1,5 +1,7 @@
 """Tests for linking canonical transport parts to stored bridge decks."""
 
+from math import cos
+from math import radians
 import unittest
 
 from data.tools.osm_extract.canonical_bridges import assign_bridge_links
@@ -37,6 +39,11 @@ def deck(entity_id, west, south, east, north):
         {'type': 'Polygon', 'coordinates': [ring]},
         bridge_entity_id=None,
     )
+
+
+def longitude_offset_degrees(distance_metres, latitude_degrees):
+    """Return an approximate WGS84 longitude offset for a short distance."""
+    return distance_metres / (111_320 * cos(radians(latitude_degrees)))
 
 
 class CanonicalBridgesTest(unittest.TestCase):
@@ -151,6 +158,81 @@ class CanonicalBridgesTest(unittest.TestCase):
                 'way/6': {'linkedCount': 0, 'reportedCount': 1},
             },
         })
+
+    def test_applies_mapping_tolerance_without_changing_ambiguity_reporting(self):
+        latitude_degrees = 42.5
+        deck_east = 19.01
+        road_document = {
+            'features': [
+                feature(
+                    'way/10',
+                    'residential',
+                    line([
+                        [19.005, 42.505],
+                        [
+                            deck_east + longitude_offset_degrees(2, latitude_degrees),
+                            42.505,
+                        ],
+                    ]),
+                    'yes',
+                ),
+                feature(
+                    'way/11',
+                    'residential',
+                    line([
+                        [
+                            deck_east - longitude_offset_degrees(1, latitude_degrees),
+                            42.505,
+                        ],
+                        [
+                            deck_east + longitude_offset_degrees(6, latitude_degrees),
+                            42.505,
+                        ],
+                    ]),
+                    'yes',
+                ),
+                feature(
+                    'way/12',
+                    'residential',
+                    line([[19.025, 42.505], [19.026, 42.505]]),
+                    'yes',
+                ),
+            ]
+        }
+        railway_document = {'features': []}
+        bridge_document = {
+            'features': [
+                deck('way/1', 19, 42.5, deck_east, 42.51),
+                deck('way/2', 19.02, 42.5, 19.03, 42.51),
+                deck('way/3', 19.02, 42.5, 19.03, 42.51),
+            ]
+        }
+
+        report = assign_bridge_links(
+            road_document,
+            railway_document,
+            bridge_document,
+        )
+
+        roads_by_id = {
+            item['properties']['entityId']: item['properties']
+            for item in road_document['features']
+        }
+        self.assertEqual(roads_by_id['way/10']['bridgeEntityId'], 'way/1')
+        self.assertNotIn('bridgeEntityId', roads_by_id['way/11'])
+        self.assertNotIn('bridgeEntityId', roads_by_id['way/12'])
+        self.assertEqual(report['reportedCases'], [
+            {
+                'entityId': 'way/11',
+                'reason': 'partially_on_deck',
+                'candidateDeckEntityIds': ['way/1'],
+            },
+            {
+                'entityId': 'way/12',
+                'reason': 'multiple_candidate_decks',
+                'candidateDeckEntityIds': ['way/2', 'way/3'],
+            },
+        ])
 
 
 if __name__ == '__main__':
