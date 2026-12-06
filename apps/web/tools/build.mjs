@@ -25,13 +25,12 @@ function relocatePublishedCoreImports(sourceText, corePrefix) {
     return `${beforeSpecifier}${quote}${relativeSpecifier}${quote}`;
   });
 }
-// A non-release build takes the pinned core and checked-out data and contracts. Test targets and a release use the pins
-// this app declares; WEB_RELEASE marks the release invocation so another root cannot be substituted.
+// Every build uses the pins this app declares; WEB_RELEASE refuses a substituted root.
 const releaseBuild = process.env.WEB_RELEASE === '1';
 const coreRoot = resolveCoreRoot({release: releaseBuild});
 const {copyMapCore, copyRuntimeAssets} = await importCoreModule('tools/assemble.mjs', coreRoot);
 const {parseVisibilityConfig, assertPublishedPlaces} = await importCoreModule('src/place-visibility.js', coreRoot);
-const dataRoot = resolveDataRoot(path.join(root, 'data'), {release: releaseBuild});
+const dataRoot = resolveDataRoot({release: releaseBuild});
 const contractsRoot = resolveContractsRoot({release: releaseBuild});
 const dataToolsURL = pathToFileURL(path.join(dataRoot, 'tools/app-data.mjs')).href;
 const {readVerifiedRelease} = await import(dataToolsURL);

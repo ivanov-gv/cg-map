@@ -2,8 +2,7 @@
 
 ## Status
 
-Accepted. Partially supersedes the app-core rule in [ADR 0005](0005-packages-releases-and-dev-pages.md) for apps/editor
-and, from the outcome below, apps/web. Implements steps 1 and 2 of #424.
+Superseded by [ADR 0051](0051-builds-use-their-pinned-packages.md).
 
 ## Context
 
@@ -82,9 +81,3 @@ services/transit-relay's `relay.mjs` and `worker.mjs` import only each other; it
 only lints and runs those tests, and the hosted deployment is a recorded manual copy of `relay.mjs`. It resolves no
 map-core, map-data or map-contracts package, path, embed or generated code in dev, CI or tests, so it already follows
 the rule without a code change.
-
-## Outcome: Web and Editor dev builds pin map-core until migrated (2026-12-06, #808)
-
-Canonical map-core no longer fits the version-5 apps: Editor code would otherwise need to work with both cores. Every
-non-release Web and Editor build therefore uses its app pin, while Core-demo keeps HEAD. #647 removes Web's temporary
-pin and restores HEAD core after its canonical-data migration; #646 does the same for Editor.

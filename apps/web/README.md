@@ -626,14 +626,12 @@ exist only in dist/web.
 
 ### Build inputs
 
-Plain `make -C apps/web build`, `dev`, `dev-mock` and the ci-publish image/Pages builds take the pinned map-core and
-data and contracts from the checked-out commit. This temporary split keeps version-5 Web builds compatible until #647
-migrates Web to canonical data. Verification targets (`verify`, `test`, `test-built`, `offline-check`, `e2e`,
-`e2e-built`) build and test from the pins in [package.json](package.json); `make -C apps/web build-release` and
-`npm run release:prepare` take exactly those pins and refuse another core, data or contracts root. Platform's hosting
-test calls `make -C apps/web build-pinned-core` with its own data and contracts pins; Web's target supplies its core pin
-without release enforcement. A package change cannot change a test without a pin bump
-([ADR 0046](../../docs/decisions/0046-editor-builds-take-their-own-core.md)).
+Every build — `make -C apps/web build`, `dev`, `dev-mock`, ci-publish image/Pages, verification and release — takes the
+exact map-core, map-data and map-contracts versions pinned in [package.json](package.json). `MAP_*_ROOT` lets tests and
+tools select an explicit root; `make -C apps/web build-release` and `npm run release:prepare` refuse a root outside
+those pins. Platform's hosting test calls `make -C apps/web build-pinned-core` with its own data and contracts pins;
+Web's target supplies its core pin without release enforcement. A package change cannot change a build or test without a
+pin bump ([ADR 0051](../../docs/decisions/0051-builds-use-their-pinned-packages.md)).
 
 Geometry changes require make -C data build-data with its optional Python dependencies. UI changes need only a web
 build. GitHub Actions validates dist/web on a PR and publishes it from main. Do not commit built output. See

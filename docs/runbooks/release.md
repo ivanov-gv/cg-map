@@ -28,28 +28,20 @@ Every merge to main updates it, with no tags or releases:
    completes successfully on main, [cd-dev-pages](../../.github/workflows/cd-dev-pages.yml) is triggered via
    `workflow_run` — it pulls the image by commit SHA, extracts the site, and deploys. CD only runs for a successful push
    build on main, never for a CI test run or any other run. A deploy replaces the whole site, so it always takes all
-   three. Those builds take each app's own commit packages, as described below.
+   three. Web and Editor use their exact pins; Core-demo uses its own commit packages, as described below.
 
 ### Contracts in app builds and tests
 
-Contracts follow the same dependency modes as data:
+Web and Editor use their exact contracts pin in every build. Core-demo remains map-core's dev environment:
 
-- **Dev builds:** plain local `make -C apps/<name> build` and `dev`, plus ci-publish's image and `pages` builds and the
-  site cd-dev-pages deploys, read repository `packages/contracts` at HEAD. Each app has one build resolver that defaults
-  there and honours `MAP_CONTRACTS_ROOT`; do not add another relative contracts path.
-- **Tests:** unit, built, browser and offline-check targets read the app's exact `@ivanov-gv/map-contracts` pin. The
-  app's test targets set `MAP_CONTRACTS_ROOT` from its own `tests/pinned-contracts.mjs`, alongside `MAP_DATA_ROOT` and
-  `MAP_CORE_ROOT`. Platform's `build-web` sets data and contracts from its own pins and calls apps/web's
+- **Web and Editor:** plain local `build` and `dev`, CI artifacts, Pages builds, tests and releases resolve core, data
+  and contracts from each app's exact pins. Their resolvers honour `MAP_*_ROOT`; releases refuse another root.
+- **Core-demo:** plain local and Pages builds read repository data and contracts at HEAD; its tests and releases use its
+  workspace core and package pins. Platform's `build-web` sets data and contracts from its own pins and calls apps/web's
   `build-pinned-core` target for Web's core pin. A contract-only change therefore selects no app pipeline.
-- **Release builds:** `make -C apps/web build-release`, `npm run release:prepare`, `make -C apps/editor build-release`
-  and `make -C apps/core-demo build-release` pin core, data and contracts. A future app production release will follow
-  the same rule. No production app release exists yet, so these are local release-candidate commands, not CD.
 
-All three apps' cores follow the same split through their own `tools/core-root.mjs`: plain local `build`, `dev` and
-ci-publish image/Pages builds use this commit's `packages/map-core`, while `make verify`, the automated tests and
-`build-release` use the exact `@ivanov-gv/map-core` pin. A release refuses another core root. Core-demo pins the
-workspace `0.0.0-dev` core because it is core's dev environment, so its pin and its HEAD core are the same package until
-a core release is published ([ADR 0046](../decisions/0046-editor-builds-take-their-own-core.md)).
+Core-demo pins the workspace `0.0.0-dev` core because it is core's dev environment, so its pin and its HEAD core are the
+same package until a core release is published ([ADR 0051](../decisions/0051-builds-use-their-pinned-packages.md)).
 
 ### Backend contracts
 
@@ -214,11 +206,10 @@ browser jobs in one PR.
 
 ## Upgrading an app to a new core
 
-Web and editor pin an exact released version for `make verify`, automated tests and release builds; their plain dev
-builds, CI artifacts and dev Pages site take the core of their own commit. Core-demo stays on the workspace `0.0.0-dev`
-pin: its verification, tests and `build-release` resolve that pin through `tests/pinned-core.mjs`, while plain builds
-and the Pages artifact take `packages/map-core` by path. Each app upgrades in its own change, which changes its
-workspace entries in `package-lock.json` and runs that app's pipeline plus platform's pin checks:
+Web and Editor use their exact released core pin in every build. Core-demo stays on the workspace `0.0.0-dev` pin: its
+verification, tests and `build-release` resolve that pin through `tests/pinned-core.mjs`, while plain builds and the
+Pages artifact take `packages/map-core` by path. Each app upgrades in its own change, which changes its workspace
+entries in `package-lock.json` and runs that app's pipeline plus platform's pin checks:
 
 ```sh
 npm install --workspace apps/editor --save-exact @ivanov-gv/map-core@0.2.0

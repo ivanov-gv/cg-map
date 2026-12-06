@@ -13,7 +13,7 @@ function preserveEnvironment(t) {
   delete process.env.MAP_CORE_ROOT;
 }
 
-test('non-release builds select this app’s pinned core', t => {
+test('all builds select this app’s pinned core', t => {
   preserveEnvironment(t);
   assert.equal(resolveCoreRoot(), pinnedCoreRoot);
 });

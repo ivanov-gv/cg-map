@@ -2,7 +2,7 @@ import path from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {pinnedCoreRoot} from '../tests/pinned-core.mjs';
 
-// shortcut: web stays on its pinned map-core until #647 migrates it to canonical data; ADR 0046 outcome.
+// Every Web build uses the exact map-core version pinned in this app's package.json.
 
 // Returns the core root for this run; an explicitly empty input is a configuration error, not a silent fallback.
 export function resolveCoreRoot(options = {}) {

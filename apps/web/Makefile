@@ -1,7 +1,7 @@
 ROOT := ../..
 PORT ?= $(shell node $(ROOT)/platform/tools/dev-port.mjs)
 E2E_ARGS ?=
-# Core is pinned for every build; data and contracts resolve from this commit outside release and test targets.
+# Every build resolves core, data and contracts from this app's exact package pins.
 PINNED_DATA_ROOT = $(shell node tests/pinned-data.mjs)
 PINNED_CONTRACTS_ROOT = $(shell node tests/pinned-contracts.mjs)
 PINNED_CORE_ROOT = $(shell node tests/pinned-core.mjs)
