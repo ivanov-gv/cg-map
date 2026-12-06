@@ -188,17 +188,26 @@ test('repo boundary rejects bare repository contract paths outside the shared he
   assert.match(output, /pinned @ivanov-gv\/map-contracts package/, output);
 });
 
-test('each app build has one sanctioned repository contracts root', () => {
+test('Web and Editor default to pinned contracts while Core-demo defaults to repository contracts', () => {
   const guard = fs.readFileSync(path.join(repoRoot, 'platform/tools/check-repo.mjs'), 'utf8');
   const cleanEnv = {...process.env};
   delete cleanEnv.MAP_CONTRACTS_ROOT;
-  for (const application of ['apps/web', 'apps/editor', 'apps/core-demo']) {
+  const applications = [
+    ['apps/web', path.join(repoRoot, 'apps/web/node_modules/@ivanov-gv/map-contracts'), false],
+    ['apps/editor', path.join(repoRoot, 'apps/editor/node_modules/@ivanov-gv/map-contracts'), false],
+    ['apps/core-demo', path.join(repoRoot, 'packages/contracts'), true]
+  ];
+  for (const [application, expectedRoot, allowsRepositoryRoot] of applications) {
     const resolver = `${application}/tools/contracts-root.mjs`;
     assert.ok(fs.existsSync(path.join(repoRoot, resolver)), resolver);
-    assert.ok(guard.includes(resolver), `the repo guard must allow ${resolver}`);
+    assert.equal(
+      guard.includes(`'${resolver}'`),
+      allowsRepositoryRoot,
+      `the repository guard must ${allowsRepositoryRoot ? 'allow' : 'reject'} ${resolver}`
+    );
     const result = spawnSync('node', [resolver], {cwd: repoRoot, encoding: 'utf8', env: cleanEnv});
     assert.equal(result.status, 0, result.stderr);
-    assert.equal(result.stdout.trim(), path.join(repoRoot, 'packages/contracts'));
+    assert.equal(result.stdout.trim(), expectedRoot);
   }
 });
 

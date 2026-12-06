@@ -83,7 +83,7 @@ ci-publish dev-image/Pages builds default to repository `packages/map-core`, whi
 workspace `0.0.0-dev` pin. Platform's hosting-test web build calls apps/web's `build-pinned-core` target for Web's pin.
 The tests/ integration build and direct core imports use Web's pin temporarily. Web and Editor also use their exact
 pinned data and contracts in every build; Core-demo's non-release builds and integration tests default to repository
-roots. See [ADR 0051](../decisions/0051-builds-use-their-pinned-packages.md).
+roots. See [ADR 0052](../decisions/0052-builds-use-their-pinned-packages.md).
 
 ### Map data modes
 

@@ -2,7 +2,7 @@
 
 ## Status
 
-Superseded by [ADR 0051](0051-builds-use-their-pinned-packages.md).
+Superseded by [ADR 0052](0052-builds-use-their-pinned-packages.md).
 
 ## Context
 

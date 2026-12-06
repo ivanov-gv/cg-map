@@ -84,7 +84,7 @@ test('every consumer pins its own exact published contracts release, never the l
 const pinnedContractsAssignment = 'MAP_CONTRACTS_ROOT="$(node tests/pinned-contracts.mjs)"';
 
 for (const application of ['apps/web', 'apps/editor', 'apps/core-demo']) {
-  test(`${application} builds HEAD contracts and tests resolve the app pin`, () => {
+  test(`${application} builds through its contracts resolver and tests resolve the app pin`, () => {
     const makefile = fileSystem.readFileSync(path.join(repositoryRoot, application, 'Makefile'), 'utf8');
     const dataTargets = makefile.match(/^(.+): export MAP_DATA_ROOT/m)?.[1];
     const contractsTargets = makefile.match(/^(.+): export MAP_CONTRACTS_ROOT/m)?.[1];
@@ -92,7 +92,7 @@ for (const application of ['apps/web', 'apps/editor', 'apps/core-demo']) {
     assert.equal(contractsTargets, dataTargets, 'contracts and data must use the same test targets');
 
     const appPackage = readJSON(`${application}/package.json`);
-    assert.equal(appPackage.scripts.build, 'node tools/build.mjs', 'dev builds must keep repository contracts');
+    assert.equal(appPackage.scripts.build, 'node tools/build.mjs', 'builds must use the app-owned contracts resolver');
     const buildSource = fileSystem.readFileSync(path.join(repositoryRoot, application, 'tools/build.mjs'), 'utf8');
     const contractsCall = application === 'apps/web'
       ? /resolveContractsRoot\(\{release: releaseBuild\}\)/
@@ -198,7 +198,7 @@ for (const application of ['apps/web', 'apps/editor', 'apps/core-demo']) {
       'devDependencies'
     );
     const appPackage = readJSON(`${application}/package.json`);
-    assert.equal(appPackage.scripts.build, 'node tools/build.mjs', 'dev builds must keep the repository data root');
+    assert.equal(appPackage.scripts.build, 'node tools/build.mjs', 'builds must use the app-owned data resolver');
 
     const lifecycleBuilds = ['pretest', 'pretest:built', 'pretest:e2e'].filter(name => appPackage.scripts[name]);
     assert.ok(lifecycleBuilds.length > 0, 'a test lifecycle must build from the pinned package');

@@ -631,7 +631,7 @@ exact map-core, map-data and map-contracts versions pinned in [package.json](pac
 tools select an explicit root; `make -C apps/web build-release` and `npm run release:prepare` refuse a root outside
 those pins. Platform's hosting test calls `make -C apps/web build-pinned-core` with its own data and contracts pins;
 Web's target supplies its core pin without release enforcement. A package change cannot change a build or test without a
-pin bump ([ADR 0051](../../docs/decisions/0051-builds-use-their-pinned-packages.md)).
+pin bump ([ADR 0052](../../docs/decisions/0052-builds-use-their-pinned-packages.md)).
 
 Geometry changes require make -C data build-data with its optional Python dependencies. UI changes need only a web
 build. GitHub Actions validates dist/web on a PR and publishes it from main. Do not commit built output. See

@@ -41,7 +41,7 @@ Web and Editor use their exact contracts pin in every build. Core-demo remains m
   `build-pinned-core` target for Web's core pin. A contract-only change therefore selects no app pipeline.
 
 Core-demo pins the workspace `0.0.0-dev` core because it is core's dev environment, so its pin and its HEAD core are the
-same package until a core release is published ([ADR 0051](../decisions/0051-builds-use-their-pinned-packages.md)).
+same package until a core release is published ([ADR 0052](../decisions/0052-builds-use-their-pinned-packages.md)).
 
 ### Backend contracts
 

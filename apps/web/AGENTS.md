@@ -28,7 +28,7 @@ Read [README.md](README.md), [architecture](../../docs/system-architecture/archi
 - `make verify` builds the artifact CI uploads from the pinned packages. `make -C apps/web build-release` and
   `npm run release:prepare` also refuse a root outside the exact `@ivanov-gv/map-core`, `@ivanov-gv/map-data` and
   `@ivanov-gv/map-contracts` pins in package.json
-  ([ADR 0051](../../docs/decisions/0051-builds-use-their-pinned-packages.md)). Platform's hosting test calls
+  ([ADR 0052](../../docs/decisions/0052-builds-use-their-pinned-packages.md)). Platform's hosting test calls
   `build-pinned-core`: the caller supplies data and contracts pins, and Web supplies its own core pin without release
   enforcement. No production release has been published yet.
 - tests/ reads core through tests/pinned-core.mjs, data through tests/pinned-data.mjs and contracts through

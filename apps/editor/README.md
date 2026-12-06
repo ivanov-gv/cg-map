@@ -6,8 +6,9 @@ exported as a changeset for the data-owned importer.
 
 ## Build inputs
 
-`build`, `dev`, `lan`, the CI artifact, the dev Pages site, automated tests and the browser suite use the exact core,
-data and contracts versions pinned in `package.json`. `make -C apps/editor build-release` refuses any other core.
+Every Editor build — `build`, `dev`, `lan`, the CI artifact, the dev Pages site, automated tests and the browser suite —
+uses the exact core, data and contracts versions pinned in `package.json`. `make -C apps/editor build-release` uses
+those pins and refuses another core root.
 
 Run `make -C apps/editor dev` and open the printed local URL. The standalone artifact is `dist/editor`; it is never
 included in `dist/web`. Pages serves it at [/editor/](https://ivanov-gv.github.io/cg-map/editor/), which is the simplest
