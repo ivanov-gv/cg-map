@@ -26,35 +26,9 @@ export function readVerifiedRelease(dataRoot = localDataRoot) {
   return {release, archiveBytes};
 }
 
-// Copies verified data into an artifact; legacy mode requires the consumer's visibility contract path, while canonical
-// mode requires the source bundle and its caller-owned contracts directory.
+// Packages a validated canonical source bundle and its reviewed or explicitly bound archive.
 export function copyMapData(outputDirectory, options = {}) {
-  const {mode = 'legacy', dataRoot = localDataRoot, contractPath} = options;
-  if (mode === 'canonical-v6') {
-    return copyCanonicalMapData(outputDirectory, options);
-  }
-  if (mode !== 'legacy') {
-    throw new Error(`copyMapData: unsupported mode ${mode}`);
-  }
-  if (options.canonicalArchiveDirectory || options.canonicalBundleDirectory) {
-    throw new Error('copyMapData: canonical archive options require canonical-v6 mode');
-  }
-  if (!contractPath)
-    throw new Error('copyMapData: a contractPath is required; the published data package does not contain contracts');
-  const root = path.resolve(dataRoot);
-  const {release, archiveBytes} = readVerifiedRelease(root);
-  const dataDirectory = path.join(outputDirectory, 'data');
-  fs.mkdirSync(dataDirectory, {recursive: true});
-  fs.writeFileSync(path.join(dataDirectory, release.archive.file), archiveBytes);
-  fs.writeFileSync(path.join(dataDirectory, 'map.json'), JSON.stringify({archive: release.archive.file}));
-  for (const filename of ['places.geojson', 'building-labels.geojson']) {
-    fs.copyFileSync(path.join(root, 'sources', filename), path.join(dataDirectory, filename));
-  }
-  fs.copyFileSync(contractPath, path.join(dataDirectory, 'place-visibility.json'));
-  fs.cpSync(path.join(root, 'imagery/podgorica'), path.join(dataDirectory, 'satellite'), {
-    recursive: true,
-    filter: source => !source.endsWith('.md')
-  });
+  return copyCanonicalMapData(outputDirectory, options);
 }
 
 // Packages a validated catalog with source owner positions and the reviewed or explicitly bound preview archive.

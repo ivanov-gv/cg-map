@@ -105,12 +105,7 @@ test('reviewed-release consumers refuse fixture archives', t => {
   const fixtureRelease = writeFixtureRelease(artifactDirectory, sourceDirectory);
 
   assert.throws(() => readVerifiedRelease(dataDirectory), /Fixture archive is not a reviewed release/);
-  assert.throws(() => copyMapData(path.join(directory, 'legacy-output'), {
-    dataRoot: dataDirectory,
-    contractPath: 'unused'
-  }), /Fixture archive is not a reviewed release/);
   assert.throws(() => copyMapData(path.join(directory, 'canonical-output'), {
-    mode: 'canonical-v6',
     dataRoot: dataDirectory,
     canonicalSourceDirectory: sourceDirectory,
     contractsDirectory
@@ -124,7 +119,6 @@ test('canonical preview refuses a fixture archive', t => {
   writeFixtureRelease(archiveDirectory, archiveFixtureDirectory);
 
   assert.throws(() => copyMapData(path.join(directory, 'preview-output'), {
-    mode: 'canonical-v6',
     canonicalArchiveDirectory: archiveDirectory,
     canonicalBundleDirectory: archiveFixtureDirectory,
     contractsDirectory

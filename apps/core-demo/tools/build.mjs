@@ -76,7 +76,7 @@ async function buildPreview() {
     }
     assembleStaticApplication(applicationRoot, outputDirectory);
     copyMapData(outputDirectory, {
-      mode: 'canonical-v6', dataRoot, contractsDirectory: contractsRoot,
+      dataRoot, contractsDirectory: contractsRoot,
       canonicalArchiveDirectory: archiveDirectory, canonicalBundleDirectory: sourceDirectory
     });
   } finally {

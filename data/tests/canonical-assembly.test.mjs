@@ -172,7 +172,7 @@ test('explicit canonical preview verifies candidate bytes and preserves output o
   fs.writeFileSync(releasePath, JSON.stringify(release));
   const {outputDirectory, assembledDataDirectory} = appDataOutputWithPreviousFiles(directory);
   const options = {
-    mode: 'canonical-v6', dataRoot: dataRootDirectory, contractsDirectory,
+    dataRoot: dataRootDirectory, contractsDirectory,
     canonicalArchiveDirectory: archiveDirectory, canonicalBundleDirectory: bundleDirectory
   };
 
@@ -223,7 +223,6 @@ test('canonical source assembly rejects a reviewed archive bound to different do
 
   assert.throws(
     () => copyMapData(outputDirectory, {
-      mode: 'canonical-v6',
       dataRoot: dataRootDirectory,
       canonicalSourceDirectory: sourceDirectory,
       contractsDirectory
@@ -299,7 +298,6 @@ test('canonical copy emits the versioned owner catalog without legacy geometry c
   fs.mkdirSync(assembledDataDirectory, {recursive: true});
   fs.writeFileSync(path.join(assembledDataDirectory, 'stale.txt'), 'old artifact');
   copyMapData(outputDirectory, {
-    mode: 'canonical-v6',
     dataRoot: dataRootDirectory,
     canonicalSourceDirectory: bundleDirectory,
     contractsDirectory
@@ -358,7 +356,6 @@ test('canonical app data copies stored and Point-owner POI positions', t => {
   bindReviewedReleaseToCanonicalSource(dataRootDirectory, sourceDirectory);
   const outputDirectory = path.join(directory, 'artifact');
   copyMapData(outputDirectory, {
-    mode: 'canonical-v6',
     dataRoot: dataRootDirectory,
     canonicalSourceDirectory: sourceDirectory,
     contractsDirectory
@@ -411,7 +408,6 @@ test('canonical assembly rejects a missing map-catalog output schema before repl
 
   assert.throws(
     () => copyMapData(outputDirectory, {
-      mode: 'canonical-v6',
       dataRoot: dataRootDirectory,
       canonicalSourceDirectory: sourceDirectory,
       contractsDirectory: ownContractsDirectory
@@ -435,7 +431,6 @@ test('canonical assembly rejects an incompatible map-catalog output schema befor
 
   assert.throws(
     () => copyMapData(outputDirectory, {
-      mode: 'canonical-v6',
       dataRoot: dataRootDirectory,
       canonicalSourceDirectory: sourceDirectory,
       contractsDirectory: ownContractsDirectory
@@ -512,7 +507,6 @@ test('invalid canonical data preserves existing app-data output', t => {
 
   assert.throws(
     () => copyMapData(outputDirectory, {
-      mode: 'canonical-v6',
       dataRoot: dataRootDirectory,
       canonicalSourceDirectory: invalidSourceDirectory,
       contractsDirectory
@@ -537,7 +531,6 @@ test('a staged imagery failure preserves existing app-data output', t => {
 
   assert.throws(
     () => copyMapData(outputDirectory, {
-      mode: 'canonical-v6',
       dataRoot: dataRootDirectory,
       canonicalSourceDirectory: sourceDirectory,
       contractsDirectory
@@ -560,7 +553,6 @@ test('canonical app-data refuses output paths overlapping source and release roo
 
   assert.throws(
     () => copyMapData(sourceOutputDirectory, {
-      mode: 'canonical-v6',
       dataRoot: dataRootDirectory,
       canonicalSourceDirectory: overlappingSourceDirectory,
       contractsDirectory
@@ -571,7 +563,6 @@ test('canonical app-data refuses output paths overlapping source and release roo
 
   assert.throws(
     () => copyMapData(directory, {
-      mode: 'canonical-v6',
       dataRoot: dataRootDirectory,
       canonicalSourceDirectory: separateSourceDirectory,
       contractsDirectory
