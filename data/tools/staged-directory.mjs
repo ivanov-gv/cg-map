@@ -50,6 +50,65 @@ export function assertDirectoriesDoNotOverlap(firstDirectory, secondDirectory, c
   }
 }
 
+// Through a staged file and a rename, like the forward path: a plain write truncates first, so running out of disk in the
+// middle of a restore would destroy the file. If this throws, the file still has its previous content.
+function restoreFile(file, bytes) {
+  if (!bytes) {
+    fs.rmSync(file, {force: true});
+    return;
+  }
+  const restoringPath = `${file}.restoring-${process.pid}`;
+  try {
+    fs.writeFileSync(restoringPath, bytes);
+    fs.renameSync(restoringPath, file);
+  } finally {
+    fs.rmSync(restoringPath, {force: true});
+  }
+}
+
+// Keeps going past a failure, because every other file still needs restoring. Returns a sentence naming what failed.
+function restoreOriginals(originals) {
+  const unrestoredFiles = [];
+  for (const [file, bytes] of originals) {
+    try {
+      restoreFile(file, bytes);
+    } catch {
+      unrestoredFiles.push(file);
+    }
+  }
+  return unrestoredFiles.length > 0 ? ` Could not restore: ${unrestoredFiles.join(', ')}.` : '';
+}
+
+// Says whether the reviewed files are as they were, which a caller that goes on must know.
+function refusedWith(message, cause, restoreNote) {
+  return Object.assign(new Error(message, {cause}), {hasUnrestoredFiles: restoreNote !== ''});
+}
+
+// Every target's bytes are written beside it first, so a failed write touches no reviewed file, which matters most on a
+// full disk. A failed rename restores only the files already replaced. Returns a function that restores them all and
+// reports what it could not.
+export function writeStaged(root, writes) {
+  const stagedPath = relative => `${path.join(root, relative)}.staged-${process.pid}`;
+  const originals = writes.map(([relative]) => {
+    const file = path.join(root, relative);
+    return [file, fs.existsSync(file) ? fs.readFileSync(file) : null];
+  });
+  let replacedCount = 0;
+  try {
+    for (const [relative, bytes] of writes) fs.writeFileSync(stagedPath(relative), bytes);
+    for (const [relative] of writes) {
+      fs.renameSync(stagedPath(relative), path.join(root, relative));
+      replacedCount += 1;
+    }
+  } catch (error) {
+    const restoreNote = restoreOriginals(originals.slice(0, replacedCount));
+    throw refusedWith(`Changeset not applied: ${error.message}.${restoreNote}`, error, restoreNote);
+  } finally {
+    for (const [relative] of writes) fs.rmSync(stagedPath(relative), {force: true});
+  }
+  return () => restoreOriginals(originals);
+}
+
 // Replaces a directory only after its full staged contents are ready, restoring the old output if installation fails.
 export function replaceDirectory(directory, writeStagedDirectory) {
   const targetDirectory = path.resolve(directory);

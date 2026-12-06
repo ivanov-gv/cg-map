@@ -591,8 +591,8 @@ activate.
 | [data/tools/build-tiles.mjs](../../data/tools/build-tiles.mjs)                   | Build-time geometry tiling and MVT encoding                          |
 | [data/tools/pack.py](../../data/tools/pack.py)                                   | PMTiles packaging                                                    |
 | [apps/web/tools/finalize.mjs](../../apps/web/tools/finalize.mjs)                 | Hashes, archive name, offline manifests                              |
-| [data/tools/extract-osm.py](../../data/tools/extract-osm.py)                     | Added CLI adaptation of the original small OSM extractor             |
-| [data/tools/add-ocean.py](../../data/tools/add-ocean.py)                         | Derive sea geometry from supplied country shapes                     |
+| `data/tools/extract-osm.py` (removed)                                            | Added CLI adaptation of the original small OSM extractor             |
+| `data/tools/add-ocean.py` (removed)                                              | Derive sea geometry from supplied country shapes                     |
 | [platform/tools/serve.py](../../platform/tools/serve.py)                         | Standard-library development host with range support                 |
 | [services/backend/cmd/server/main.go](../../services/backend/cmd/server/main.go) | Optional standard-library Go host serving an asset directory         |
 | `tests/`                                                                         | Data, style, API-contract, offline, transport, and handler checks    |

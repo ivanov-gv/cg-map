@@ -119,7 +119,7 @@ const cases = [
   ],
   ['data check behind the importer', ['data/tools/check-data.mjs'], ['data', 'tests']],
   ['level policy behind the importer', ['data/tools/apply-place-visibility.mjs'], ['data', 'tests']],
-  ['web test fixture in data', ['data/tests/fixtures/podgorica-places.geojson'], ['data']],
+  ['canonical source fixture in data', ['data/tests/fixtures/canonical-archive/places.geojson'], ['data']],
   [
     'preview port tool used by every map application',
     ['platform/tools/dev-port.mjs'],
@@ -481,7 +481,7 @@ test('make check runs every project, and every project has a pipeline that verif
     'apps/web': ['lint', 'build', 'test-built', 'offline-check'],
     'apps/editor': ['lint', 'build', 'test'],
     'apps/core-demo': ['lint', 'build', 'test'],
-    data: ['lint', 'check', 'test', 'python-test', 'python-check', 'check-topology'],
+    data: ['lint', 'check', 'test', 'python-test', 'python-check'],
     'packages/contracts': ['lint', 'test'],
     'services/transit-relay': ['lint', 'test'],
     platform: ['lint', 'markdown-check', 'repo', 'agents-check', 'build-web', 'test', 'python-test', 'python-check'],

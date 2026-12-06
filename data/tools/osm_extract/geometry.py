@@ -1,12 +1,13 @@
-"""Geometry normalisation shared by the OSM layer modules."""
+"""Geometry helpers shared by canonical OSM normalizers."""
 
 import json
 
 import osmium
 from shapely.geometry import LineString, MultiLineString, box, mapping, shape
-from shapely.ops import polygonize, unary_union
 
 from .identity import make_feature
+
+COORDINATE_DECIMALS = 6
 
 
 def rounded_geometry(geometry):
@@ -19,7 +20,7 @@ def rounded_geometry(geometry):
     if isinstance(geometry, (list, tuple)):
         return [rounded_geometry(value) for value in geometry]
     if isinstance(geometry, float):
-        return round(geometry, 6)
+        return round(geometry, COORDINATE_DECIMALS)
     return geometry
 
 
@@ -38,15 +39,6 @@ def area_geometry(area):
     """Return GeoJSON for an OSM area, keeping relation or way identity."""
     factory = osmium.geom.GeoJSONFactory()
     return json.loads(factory.create_multipolygon(area))
-
-
-def usable_area_geometry(area):
-    """Skip malformed assembled areas without dropping the rest of a layer."""
-    try:
-        return area_geometry(area)
-    except RuntimeError as error:
-        print(f'Area skipped {area.id}: {error}')
-        return None
 
 
 def area_source(area):
@@ -157,23 +149,3 @@ def clipped_features(
         clipped, identity, properties, part_numbers, simplify_tolerance,
         kept_points
     )
-
-
-def polygonize_land(country_geometry, coastlines, anchor):
-    """Cut territorial sea from a country outline using the OSM coastline."""
-    country = shape(country_geometry)
-    if not coastlines:
-        return country
-    rings = unary_union([country.boundary, unary_union(coastlines)])
-    polygons = list(polygonize(rings))
-    if not polygons:
-        return country
-    mainland = max(polygons, key=lambda polygon: polygon.area)
-    if not mainland.contains(anchor):
-        return country
-    islands = [
-        polygon for polygon in polygons
-        if polygon is not mainland and polygon.area < 0.001
-        and country.covers(polygon.representative_point())
-    ]
-    return unary_union([mainland, *islands])

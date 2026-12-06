@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
+import {spawnSync} from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -12,7 +13,7 @@ import {compileCanonicalAppData} from '../tools/canonical-app-data.mjs';
 
 const repositoryRoot = fileURLToPath(new URL('../..', import.meta.url));
 const dataRoot = path.join(repositoryRoot, 'data');
-const contractsDirectory = path.join(repositoryRoot, 'packages/contracts');
+const contractsDirectory = path.join(dataRoot, 'node_modules/@ivanov-gv/map-contracts');
 const canonicalFixtureDirectory = path.join(dataRoot, 'tests/fixtures/pending-v6');
 const canonicalArchiveFixtureDirectory = path.join(dataRoot, 'tests/fixtures/canonical-archive');
 const canonicalBundleTools = await import('../tools/editor-bundle.mjs');
@@ -84,6 +85,7 @@ function dataRootWithVerifiedArchive(directory, dataRootName = 'release') {
 
   fs.mkdirSync(path.join(dataRootDirectory, 'artifacts'), {recursive: true});
   fs.mkdirSync(path.join(dataRootDirectory, 'imagery/podgorica'), {recursive: true});
+  fs.mkdirSync(path.join(dataRootDirectory, 'sources'), {recursive: true});
   fs.writeFileSync(path.join(dataRootDirectory, 'artifacts', archive), archiveBytes);
   fs.writeFileSync(
     path.join(dataRootDirectory, 'artifacts/release.json'),
@@ -91,6 +93,7 @@ function dataRootWithVerifiedArchive(directory, dataRootName = 'release') {
   );
   fs.writeFileSync(path.join(dataRootDirectory, 'imagery/podgorica/manifest.json'), '{"local":true}');
   fs.writeFileSync(path.join(dataRootDirectory, 'imagery/podgorica/sample.png'), Buffer.from('local imagery'));
+  fs.writeFileSync(path.join(dataRootDirectory, 'sources/place-visibility-policy.json'), '{"policy":true}');
   return {dataRootDirectory, archive, archiveBytes};
 }
 
@@ -128,12 +131,31 @@ function appDataOutputWithPreviousFiles(directory) {
   };
 }
 
+test('rejects the obsolete candidate archive option', t => {
+  const directory = temporaryDirectory(t);
+  const candidateDirectory = copyCanonicalFixture(path.join(directory, 'candidate'));
+  const outputDirectory = path.join(directory, 'output');
+  fs.mkdirSync(outputDirectory);
+  const missingContractsDirectory = path.join(directory, 'missing-contracts');
+
+  const result = spawnSync(process.execPath, [
+    path.join(dataRoot, 'tools/build-canonical-archive.mjs'),
+    '--candidate', candidateDirectory,
+    '--output-directory', outputDirectory,
+    '--contracts-directory', missingContractsDirectory
+  ], {encoding: 'utf8'});
+
+  assert.equal(result.status, 1, result.stderr);
+  assert.match(result.stderr, /Unknown option: --candidate/);
+  assert.doesNotMatch(result.stderr, /stage-report/);
+});
+
 test('explicit canonical preview verifies candidate bytes and preserves output on failures', t => {
   const directory = temporaryDirectory(t);
   const bundleDirectory = copyCanonicalFixture(path.join(directory, 'bundle'));
   const {dataRootDirectory} = dataRootWithVerifiedArchive(directory);
   const policyDirectory = path.join(dataRootDirectory, 'sources');
-  fs.mkdirSync(policyDirectory);
+  fs.mkdirSync(policyDirectory, {recursive: true});
   fs.writeFileSync(path.join(policyDirectory, 'place-visibility-policy.json'), '{"policy":true}');
   const archiveDirectory = path.join(directory, 'candidate-archive');
   fs.mkdirSync(archiveDirectory);
@@ -150,7 +172,7 @@ test('explicit canonical preview verifies candidate bytes and preserves output o
   fs.writeFileSync(releasePath, JSON.stringify(release));
   const {outputDirectory, assembledDataDirectory} = appDataOutputWithPreviousFiles(directory);
   const options = {
-    mode: 'canonical-v6', dataRoot: dataRootDirectory, contractsDirectory,
+    dataRoot: dataRootDirectory, contractsDirectory,
     canonicalArchiveDirectory: archiveDirectory, canonicalBundleDirectory: bundleDirectory
   };
 
@@ -201,7 +223,6 @@ test('canonical source assembly rejects a reviewed archive bound to different do
 
   assert.throws(
     () => copyMapData(outputDirectory, {
-      mode: 'canonical-v6',
       dataRoot: dataRootDirectory,
       canonicalSourceDirectory: sourceDirectory,
       contractsDirectory
@@ -277,7 +298,6 @@ test('canonical copy emits the versioned owner catalog without legacy geometry c
   fs.mkdirSync(assembledDataDirectory, {recursive: true});
   fs.writeFileSync(path.join(assembledDataDirectory, 'stale.txt'), 'old artifact');
   copyMapData(outputDirectory, {
-    mode: 'canonical-v6',
     dataRoot: dataRootDirectory,
     canonicalSourceDirectory: bundleDirectory,
     contractsDirectory
@@ -296,6 +316,7 @@ test('canonical copy emits the versioned owner catalog without legacy geometry c
   assert.deepEqual(fs.readFileSync(path.join(assembledDataDirectory, archive)), archiveBytes);
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(assembledDataDirectory, 'map.json'), 'utf8')), {archive});
   assert.equal(fs.readFileSync(path.join(assembledDataDirectory, 'satellite/sample.png')).toString(), 'local imagery');
+  assert.equal(fs.readFileSync(path.join(assembledDataDirectory, 'place-visibility-policy.json'), 'utf8'), '{"policy":true}');
   for (const legacyFilename of ['places.geojson', 'building-labels.geojson', 'place-visibility.json']) {
     assert.equal(fs.existsSync(path.join(assembledDataDirectory, legacyFilename)), false, legacyFilename);
   }
@@ -335,7 +356,6 @@ test('canonical app data copies stored and Point-owner POI positions', t => {
   bindReviewedReleaseToCanonicalSource(dataRootDirectory, sourceDirectory);
   const outputDirectory = path.join(directory, 'artifact');
   copyMapData(outputDirectory, {
-    mode: 'canonical-v6',
     dataRoot: dataRootDirectory,
     canonicalSourceDirectory: sourceDirectory,
     contractsDirectory
@@ -388,7 +408,6 @@ test('canonical assembly rejects a missing map-catalog output schema before repl
 
   assert.throws(
     () => copyMapData(outputDirectory, {
-      mode: 'canonical-v6',
       dataRoot: dataRootDirectory,
       canonicalSourceDirectory: sourceDirectory,
       contractsDirectory: ownContractsDirectory
@@ -412,7 +431,6 @@ test('canonical assembly rejects an incompatible map-catalog output schema befor
 
   assert.throws(
     () => copyMapData(outputDirectory, {
-      mode: 'canonical-v6',
       dataRoot: dataRootDirectory,
       canonicalSourceDirectory: sourceDirectory,
       contractsDirectory: ownContractsDirectory
@@ -489,7 +507,6 @@ test('invalid canonical data preserves existing app-data output', t => {
 
   assert.throws(
     () => copyMapData(outputDirectory, {
-      mode: 'canonical-v6',
       dataRoot: dataRootDirectory,
       canonicalSourceDirectory: invalidSourceDirectory,
       contractsDirectory
@@ -514,7 +531,6 @@ test('a staged imagery failure preserves existing app-data output', t => {
 
   assert.throws(
     () => copyMapData(outputDirectory, {
-      mode: 'canonical-v6',
       dataRoot: dataRootDirectory,
       canonicalSourceDirectory: sourceDirectory,
       contractsDirectory
@@ -537,7 +553,6 @@ test('canonical app-data refuses output paths overlapping source and release roo
 
   assert.throws(
     () => copyMapData(sourceOutputDirectory, {
-      mode: 'canonical-v6',
       dataRoot: dataRootDirectory,
       canonicalSourceDirectory: overlappingSourceDirectory,
       contractsDirectory
@@ -548,7 +563,6 @@ test('canonical app-data refuses output paths overlapping source and release roo
 
   assert.throws(
     () => copyMapData(directory, {
-      mode: 'canonical-v6',
       dataRoot: dataRootDirectory,
       canonicalSourceDirectory: separateSourceDirectory,
       contractsDirectory

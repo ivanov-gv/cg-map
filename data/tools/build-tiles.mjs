@@ -1,86 +1,22 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import vtpbf from 'vt-pbf';
-import {fileURLToPath, pathToFileURL} from 'node:url';
+import {pathToFileURL} from 'node:url';
 import {
   CANONICAL_TILE_LAYERS,
   MAX_GENERATED_ZOOM,
   MAX_TILE_ZOOM,
-  TILE_LAYERS,
-  canonicalTileLayerMetadata,
-  tileLayerMetadata
+  canonicalTileLayerMetadata
 } from './tile-layers.mjs';
 import {projectCanonicalTileLayers} from './canonical-tile-layers.mjs';
 import {buildIndex} from './tile-index.mjs';
 import {readCanonicalBundle} from './editor-bundle.mjs';
 import {contractsDirectoryFrom} from './contracts.mjs';
-import {greenAreaTest} from './green-areas.mjs';
-import {greenAreaLabelLines} from './green-area-labels.mjs';
 import {assertDirectoriesDoNotOverlap, replaceDirectory} from './staged-directory.mjs';
 
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const legacyTileDirectory = path.join(root, '.build/tiles');
-const legacySourceDirectory = path.join(root, 'data/sources');
 const tileExtent = 8192;
 const defaultTileBounds = [18.35, 41.75, 20.4, 43.6];
 const zoomBands = [[0, 8], [9, 12], [13, 16]];
-
-// Empty strings would make TileJSON fields look present in a style's `has` expressions.
-function selectedProperties(properties, fields) {
-  const selected = {};
-  for (const field of fields) {
-    const value = properties[field];
-    if (value === undefined || value === null || value === '') continue;
-    selected[field] = value;
-  }
-  return selected;
-}
-
-function municipalityLabel(feature, fields) {
-  return {
-    type: 'Feature',
-    geometry: {type: 'Point', coordinates: feature.properties.labelPoint},
-    properties: selectedProperties(feature.properties, fields)
-  };
-}
-
-function readSource(fileName) {
-  return JSON.parse(fs.readFileSync(path.join(legacySourceDirectory, fileName), 'utf8'));
-}
-
-// The relief build's reviewed list of green land kinds; derived layers use it so all agree on what is green.
-function greenKinds() {
-  return readSource('provenance.json').relief.buildParameters.greenKinds;
-}
-
-// Paths through parks and woods are drawn as park routes.
-function roadsWithGreenAreaFlag(roads) {
-  const isInGreenArea = greenAreaTest(readSource('land.geojson').features, greenKinds());
-  return roads.map(road => {
-    if (!isInGreenArea(road)) return road;
-    return {...road, properties: {...road.properties, inGreenArea: true}};
-  });
-}
-
-function layerFeatures(layer, collection) {
-  if (layer.name === 'municipalities') {
-    return collection.features.map(feature => municipalityLabel(feature, layer.fields));
-  }
-  if (layer.name === 'green_area_labels') {
-    const protectedAreas = readSource('protected-areas.geojson').features;
-    return greenAreaLabelLines(collection.features, greenKinds(), protectedAreas).map(line => ({
-      ...line,
-      properties: selectedProperties(line.properties, layer.fields)
-    }));
-  }
-  const sourceFeatures = layer.name === 'roads' ? roadsWithGreenAreaFlag(collection.features) : collection.features;
-  return sourceFeatures.map(feature => ({
-    type: 'Feature',
-    id: feature.id,
-    geometry: feature.geometry,
-    properties: selectedProperties(feature.properties, layer.fields)
-  }));
-}
 
 function indexedFeatures(layer, features, generateId) {
   const index = buildIndex(
@@ -157,17 +93,6 @@ function writeTileDirectory(layers, indexes, outputDirectory, metadata, bounds, 
   printLayerBytes(stats, layers);
 }
 
-// Builds the unchanged legacy tile set used by the default pack/finalize pipeline.
-export function buildLegacyTiles() {
-  fs.mkdirSync(legacyTileDirectory, {recursive: true});
-  const indexes = new Map(TILE_LAYERS.map(layer => {
-    const collection = readSource(layer.sourceFile);
-    const features = layerFeatures(layer, collection);
-    return [layer.name, indexedFeatures(layer, features, true)];
-  }));
-  writeTileDirectory(TILE_LAYERS, indexes, legacyTileDirectory, tileLayerMetadata(), defaultTileBounds, MAX_GENERATED_ZOOM);
-}
-
 // Rejects malformed bounds and zooms outside the existing tile builder's supported range.
 function assertCanonicalTileOptions(bounds, maxGeneratedZoom) {
   const isFourFiniteBounds = Array.isArray(bounds) && bounds.length === 4 && bounds.every(Number.isFinite);
@@ -200,7 +125,12 @@ function assertProjectedPropertiesMatchMetadata(layer, collection) {
 
 // Builds a separate canonical tile set from validated owner projections without generating IDs or source geometry.
 export function buildCanonicalTiles(sourceDirectory, outputDirectory, options = {}) {
-  const {contractsDirectory, tileBounds = defaultTileBounds, maxGeneratedZoom = MAX_GENERATED_ZOOM} = options;
+  const {
+    contractsDirectory,
+    tileBounds = defaultTileBounds,
+    maxGeneratedZoom = MAX_GENERATED_ZOOM,
+    allowAdditionalFiles = false
+  } = options;
   if (!contractsDirectory) {
     throw new Error('buildCanonicalTiles: a contracts directory is required');
   }
@@ -210,7 +140,7 @@ export function buildCanonicalTiles(sourceDirectory, outputDirectory, options = 
   assertCanonicalTileOptions(tileBounds, maxGeneratedZoom);
   assertDirectoriesDoNotOverlap(sourceDirectory, outputDirectory, 'Canonical tile build');
 
-  const {documents} = readCanonicalBundle(sourceDirectory, contractsDirectory);
+  const {documents} = readCanonicalBundle(sourceDirectory, contractsDirectory, {allowAdditionalFiles});
   const collections = projectCanonicalTileLayers(documents);
   const indexes = new Map(CANONICAL_TILE_LAYERS.map(layer => {
     const collection = collections.get(layer.name);
@@ -237,11 +167,6 @@ function optionValue(argv, option) {
 }
 
 function runBuild(argv) {
-  if (argv.length === 0) {
-    buildLegacyTiles();
-    return;
-  }
-
   const sourceDirectory = optionValue(argv, '--canonical-bundle');
   const outputDirectory = optionValue(argv, '--output-directory');
   if (!sourceDirectory || !outputDirectory) {

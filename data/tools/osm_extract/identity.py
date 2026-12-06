@@ -46,31 +46,3 @@ def feature_content_version(feature):
     return content_version({
         'geometry': feature['geometry'], 'properties': properties
     })
-
-
-def adopt_collection(collection, identifier):
-    """Add identity to a static source without changing domain properties."""
-    features = []
-    for feature in collection['features']:
-        properties = feature['properties']
-        is_already_adopted = (
-            collection.get('entitySchemaVersion') == 1
-            and properties.get('entityId')
-            and properties.get('entityVersion')
-        )
-        entity_id = properties.get('entityId') or identifier(feature)
-        entity_version = (
-            properties.get('entityVersion') if is_already_adopted
-            else feature_content_version(feature)
-        )
-        identity = {'entityId': entity_id, 'entityVersion': entity_version}
-        if 'entityPart' in properties:
-            identity['entityPart'] = properties['entityPart']
-        features.append({
-            **feature, 'properties': {**properties, **identity}
-        })
-    return {
-        'type': 'FeatureCollection',
-        'entitySchemaVersion': 1,
-        'features': features,
-    }

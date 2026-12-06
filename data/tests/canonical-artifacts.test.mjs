@@ -12,7 +12,7 @@ import {validateCanonicalMapCatalog} from '../tools/validate-pending-data.mjs';
 import {canonicalDocuments} from './fixtures/canonical-documents.mjs';
 import {fileURLToPath} from 'node:url';
 
-const contractsDirectory = fileURLToPath(new URL('../../packages/contracts', import.meta.url));
+const contractsDirectory = fileURLToPath(new URL('../node_modules/@ivanov-gv/map-contracts', import.meta.url));
 
 function removeUnrelatedMultipartRecords(documents) {
   for (const [filename, entityId] of [

@@ -4,12 +4,15 @@ import gzip
 import hashlib
 import json
 import random
+import sys
 import tempfile
 import unittest
+from contextlib import redirect_stderr
+from io import StringIO
 from pathlib import Path
 from unittest.mock import patch
 
-from data.tools.pack import normalize_archive_gzip_timestamps, pack_archive
+from data.tools.pack import normalize_archive_gzip_timestamps, pack_archive, parse_arguments
 from pmtiles.tile import (
     Compression,
     TileType,
@@ -24,6 +27,13 @@ PMTILES_HEADER_SIZE = 127
 
 
 class PackTests(unittest.TestCase):
+    def test_requires_canonical_archive_metadata(self):
+        with patch.object(sys, 'argv', ['pack.py']), redirect_stderr(StringIO()):
+            with self.assertRaises(SystemExit) as error:
+                parse_arguments()
+
+        self.assertEqual(error.exception.code, 2)
+
     def test_normalizes_gzip_timestamps_in_leaf_directories(self):
         with tempfile.TemporaryDirectory() as temporary_directory:
             archive_path = Path(temporary_directory) / 'fixture.pmtiles'

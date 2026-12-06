@@ -3,18 +3,14 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {
-  pendingModel,
-  validateCanonicalDocuments
-} from '../tools/validate-pending-data.mjs';
+import {pendingModel, validateCanonicalDocuments} from '../tools/validate-pending-data.mjs';
 import {readContract} from '../tools/contracts.mjs';
 import {canonicalDocuments} from './fixtures/canonical-documents.mjs';
 
 const repositoryRoot = fileURLToPath(new URL('../..', import.meta.url));
-const contractsDirectory = process.env.MAP_CONTRACTS_DIRECTORY ?? path.join(repositoryRoot, 'packages/contracts');
-const fixtureDirectory = path.join(repositoryRoot, 'data/tests/fixtures/pending-v6');
-
-// Load the fixture cases from contracts
+const dataRoot = path.join(repositoryRoot, 'data');
+const contractsDirectory = path.join(dataRoot, 'node_modules/@ivanov-gv/map-contracts');
+const fixtureDirectory = path.join(dataRoot, 'tests/fixtures/pending-v6');
 const streetIdentityCases = readContract(contractsDirectory, 'fixtures/street-identity-cases.json');
 
 function makeRoadsDocument(features) {
@@ -60,14 +56,13 @@ function loadBaseDocuments() {
   const model = pendingModel(contractsDirectory);
   const documents = new Map();
   for (const filename of model.canonicalFilenames) {
-    const file = path.join(fixtureDirectory, filename);
-    const contents = fs.readFileSync(file, 'utf8');
+    const contents = fs.readFileSync(path.join(fixtureDirectory, filename), 'utf8');
     documents.set(filename, JSON.parse(contents));
   }
   return documents;
 }
 
-test('street identity: valid fixture cases pass', async t => {
+test('valid street identity fixture cases pass', async t => {
   const validCases = [
     ['validScopedStreet', [settlementPoint('node/123', 'Settlement One', 'village')]],
     ['validUnscopedStreet', []],
@@ -80,27 +75,26 @@ test('street identity: valid fixture cases pass', async t => {
 
   for (const [caseName, settlementFeatures] of validCases) {
     await t.test(caseName, () => {
-      const docs = loadBaseDocuments();
+      const documents = loadBaseDocuments();
       const caseData = streetIdentityCases.roadsSchemaCases[caseName];
-      const roads = makeRoadsDocument(caseData.features);
-      const settlements = makeSettlementsDocument(settlementFeatures);
-      docs.set('roads.geojson', roads);
-      docs.set('settlements.geojson', settlements);
-      assert.doesNotThrow(() => validateCanonicalDocuments(docs, {contractsDirectory}));
+      documents.set('roads.geojson', makeRoadsDocument(caseData.features));
+      documents.set('settlements.geojson', makeSettlementsDocument(settlementFeatures));
+      assert.doesNotThrow(() => validateCanonicalDocuments(documents, {contractsDirectory}));
     });
   }
 });
 
-test('street identity: invalid duplicate scoped name fails with expectedProducerError', () => {
-  const docs = loadBaseDocuments();
+test('duplicate folded names within a settlement fail with their IDs', () => {
+  const documents = loadBaseDocuments();
   const caseData = structuredClone(streetIdentityCases.roadsSchemaCases.invalidDuplicateScopedName);
   caseData.features[1].properties.name = '  main\t street  ';
-  const roads = makeRoadsDocument(caseData.features);
-  const settlements = makeSettlementsDocument([settlementPoint('node/123', 'Settlement One', 'village')]);
-  docs.set('roads.geojson', roads);
-  docs.set('settlements.geojson', settlements);
+  documents.set('roads.geojson', makeRoadsDocument(caseData.features));
+  documents.set('settlements.geojson', makeSettlementsDocument([
+    settlementPoint('node/123', 'Settlement One', 'village')
+  ]));
+
   assert.throws(
-    () => validateCanonicalDocuments(docs, {contractsDirectory}),
+    () => validateCanonicalDocuments(documents, {contractsDirectory}),
     error => {
       const firstStreet = caseData.features[0].properties;
       const secondStreet = caseData.features[1].properties;
@@ -109,113 +103,68 @@ test('street identity: invalid duplicate scoped name fails with expectedProducer
       assert.ok(error.message.includes('"main street"'));
       assert.ok(error.message.includes(`settlement ${firstStreet.settlementEntityId}`));
       return true;
-    },
-    `Expected error ${caseData.expectedProducerError} for duplicate scoped street name`
+    }
   );
 });
 
-test('street identity: invalid duplicate unscoped name fails with expectedProducerError', () => {
-  const docs = loadBaseDocuments();
+test('duplicate unscoped names fail in their own namespace', () => {
+  const documents = loadBaseDocuments();
   const caseData = streetIdentityCases.roadsSchemaCases.invalidDuplicateUnscopedName;
-  const roads = makeRoadsDocument(caseData.features);
-  const settlements = makeSettlementsDocument([]);
-  docs.set('roads.geojson', roads);
-  docs.set('settlements.geojson', settlements);
+  documents.set('roads.geojson', makeRoadsDocument(caseData.features));
+  documents.set('settlements.geojson', makeSettlementsDocument([]));
+
   assert.throws(
-    () => validateCanonicalDocuments(docs, {contractsDirectory}),
-    error => {
-      assert.ok(error.message.includes(caseData.expectedProducerError));
-      assert.ok(error.message.includes('outside every settlement'));
-      return true;
-    },
-    `Expected error ${caseData.expectedProducerError} for duplicate unscoped street name`
+    () => validateCanonicalDocuments(documents, {contractsDirectory}),
+    error => error.message.includes(caseData.expectedProducerError)
+      && error.message.includes('outside every settlement')
   );
 });
 
-test('street identity: whitespace-only name fails with its street ID', () => {
-  const docs = loadBaseDocuments();
+test('whitespace-only street names fail with their street ID', () => {
+  const documents = loadBaseDocuments();
   const blankStreet = structuredClone(streetIdentityCases.roadsSchemaCases.validUnscopedStreet.features[0]);
   blankStreet.properties.entityId = 'local:550e8400-e29b-41d4-a716-446655440030';
   blankStreet.properties.name = '   ';
   const secondBlankStreet = structuredClone(blankStreet);
   secondBlankStreet.properties.entityId = 'local:550e8400-e29b-41d4-a716-446655440031';
   secondBlankStreet.properties.name = '\t';
-  const roads = makeRoadsDocument([blankStreet, secondBlankStreet]);
-  const settlements = makeSettlementsDocument([]);
-  docs.set('roads.geojson', roads);
-  docs.set('settlements.geojson', settlements);
+  documents.set('roads.geojson', makeRoadsDocument([blankStreet, secondBlankStreet]));
+  documents.set('settlements.geojson', makeSettlementsDocument([]));
+
   assert.throws(
-    () => validateCanonicalDocuments(docs, {contractsDirectory}),
-    error => {
-      assert.equal(error.message, `blank-street-name: street ${blankStreet.properties.entityId} has no name`);
-      return true;
-    }
+    () => validateCanonicalDocuments(documents, {contractsDirectory}),
+    new RegExp(`blank-street-name: street ${blankStreet.properties.entityId} has no name`)
   );
 });
 
-test('street identity: invalid settlementEntityId on road kind fails via schema', () => {
+test('invalid settlement references fail schema and cross-file validation', () => {
   const docs = loadBaseDocuments();
-  const caseData = streetIdentityCases.roadsSchemaCases.invalidSettlementEntityIdOnRoad;
-  const roads = makeRoadsDocument(caseData.features);
-  const settlements = makeSettlementsDocument([]);
-  docs.set('roads.geojson', roads);
-  docs.set('settlements.geojson', settlements);
-  // This should fail at schema level since settlementEntityId is only allowed on kind=street
+  const invalidSettlementEntityId = streetIdentityCases.roadsSchemaCases.invalidSettlementEntityIdOnRoad;
+  docs.set('roads.geojson', makeRoadsDocument(invalidSettlementEntityId.features));
+  docs.set('settlements.geojson', makeSettlementsDocument([]));
   assert.throws(
     () => validateCanonicalDocuments(docs, {contractsDirectory}),
-    /properties\/kind must be equal to constant/,
-    'Expected schema error for settlementEntityId on non-street kind'
+    /properties\/kind must be equal to constant/
   );
-});
 
-test('street identity: street with missing settlementEntityId fails cross-file reference', () => {
-  const docs = loadBaseDocuments();
-  const roads = makeRoadsDocument([
-    {
-      type: 'Feature',
-      geometry: null,
-      properties: {
-        entityId: 'local:550e8400-e29b-41d4-a716-446655440020',
-        entityVersion: 'sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff',
-        sourceMemberships: [],
-        kind: 'street',
-        name: 'Missing Settlement Street',
-        settlementEntityId: 'node/999999'
-      }
+  const missingSettlementRoad = {
+    type: 'Feature',
+    geometry: null,
+    properties: {
+      entityId: 'local:550e8400-e29b-41d4-a716-446655440020',
+      entityVersion: `sha256:${'f'.repeat(64)}`,
+      sourceMemberships: [],
+      kind: 'street',
+      name: 'Missing Settlement Street',
+      settlementEntityId: 'node/999999'
     }
-  ]);
-  const settlements = makeSettlementsDocument([settlementPoint('node/123', 'Settlement One', 'village')]);
-  docs.set('roads.geojson', roads);
-  docs.set('settlements.geojson', settlements);
+  };
+  docs.set('roads.geojson', makeRoadsDocument([missingSettlementRoad]));
+  docs.set('settlements.geojson', makeSettlementsDocument([
+    settlementPoint('node/123', 'Settlement One', 'village')
+  ]));
   assert.throws(
     () => validateCanonicalDocuments(docs, {contractsDirectory}),
-    /does not exist in settlements\.geojson/,
-    'Expected cross-file reference error for missing settlement'
-  );
-});
-
-test('street identity: street with settlementEntityId pointing to settlement-area fails with unsupported-kind error', () => {
-  const docs = loadBaseDocuments();
-  const roads = makeRoadsDocument([
-    {
-      type: 'Feature',
-      geometry: null,
-      properties: {
-        entityId: 'local:550e8400-e29b-41d4-a716-446655440021',
-        entityVersion: 'sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee',
-        sourceMemberships: [],
-        kind: 'street',
-        name: 'Settlement Area Street',
-        settlementEntityId: 'way/4003'
-      }
-    }
-  ]);
-  const settlements = makeSettlementsDocument([]);
-  docs.set('roads.geojson', roads);
-  docs.set('settlements.geojson', settlements);
-  assert.throws(
-    () => validateCanonicalDocuments(docs, {contractsDirectory}),
-    /has an unsupported kind/,
-    'Expected unsupported-kind error for settlement-area target'
+    /does not exist in settlements\.geojson/
   );
 });

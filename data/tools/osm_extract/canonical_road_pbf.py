@@ -5,12 +5,11 @@ from pathlib import Path
 
 import osmium
 
-from .canonical_roads import ROAD_TAGS
-from .road_nodes import ROAD_NODE_KINDS
-from .roads import MAJOR_KINDS, SKIPPED_KINDS
+from .canonical_roads import MAJOR_KINDS, ROAD_NODE_KINDS, ROAD_TAGS
 
 DETAIL_BBOX = (19.15, 42.37, 19.34, 42.51)
 ROAD_NODE_IDS = frozenset(ROAD_NODE_KINDS)
+SKIPPED_KINDS = {'proposed', 'construction', 'platform'}
 
 
 def collect_road_sources(
@@ -152,27 +151,6 @@ def _read_raw_source_records(
         'building_node_ids': building_node_ids,
         'building_relation_way_ids': building_relation_way_ids,
     }
-
-
-def collect_bridge_relation_members(pbf_path, bridge_relation_ids):
-    """Read member-way IDs for reviewed OSM bridge relation owners."""
-    bridge_relation_ids = _validated_bridge_relation_ids(bridge_relation_ids)
-    bridge_relations = {}
-    if not bridge_relation_ids:
-        return bridge_relations
-
-    for relation in osmium.FileProcessor(str(Path(pbf_path))):
-        if not relation.is_relation():
-            continue
-        relation_entity_id = f'relation/{relation.id}'
-        if relation_entity_id not in bridge_relation_ids:
-            continue
-        bridge_relations[relation_entity_id] = sorted(
-            f'way/{member.ref}'
-            for member in relation.members
-            if member.type == 'w'
-        )
-    return bridge_relations
 
 
 def _validated_bridge_relation_ids(bridge_relation_ids):

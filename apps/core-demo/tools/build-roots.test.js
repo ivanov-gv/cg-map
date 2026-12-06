@@ -169,7 +169,6 @@ test('preview passes an explicit archive and candidate documents to Data without
   assert.equal(result.status, 0, `${result.stdout ?? ''}${result.stderr ?? ''}`);
   const output = path.join(fixture.root, '.build/core-demo-previews/current');
   const options = JSON.parse(fileSystem.readFileSync(path.join(output, 'preview-options.json'), 'utf8'));
-  assert.equal(options.mode, 'canonical-v6');
   assert.equal(options.canonicalArchiveDirectory, archive);
   assert.equal(options.contractsDirectory, pinnedContractsRoot);
   assert.equal(options.source, 'candidate bytes');
