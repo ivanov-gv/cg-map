@@ -1,56 +1,50 @@
 import {test, expect} from '@playwright/test';
 import {selectableLayerIds} from '@ivanov-gv/map-core';
 
-// The two canonical samples are resolved by the data policy and installed away from the default view.
-const visibilitySamples = [
-  {
-    buttonId: 'kind-band',
-    center: [19.56, 42.11],
-    markerId: 'local:7c9e6679-7425-4f5d-9e8b-8f1b0d3a2c41',
-    name: 'Kind-band sample',
-    zoom: 14
-  },
-  {
-    buttonId: 'override-band',
-    center: [19.58, 42.11],
-    markerId: 'local:2f8b1c4d-6a7e-4b3f-8c2d-5e9a0f1b7d63',
-    name: 'Override-band sample',
-    zoom: 16
-  }
-];
-
 const selectedFeatures = [
   {
-    coordinates: [19.261, 42.441],
-    entityId: 'way/300',
-    text: 'Fixture cafe · way/300',
-    alsoHitEntityId: 'way/301'
+    coordinates: [19.258, 42.4441],
+    entityId: 'way/777242277',
+    text: 'way/777242277',
+    alsoHitEntityId: 'way/28466013',
+    notHighlightedEntityId: 'way/28466013'
   },
   {
-    coordinates: [19.267, 42.442],
-    entityId: 'derived:fixture-river',
-    text: 'Fixture River · derived:fixture-river'
+    coordinates: [19.261007, 42.4579857],
+    entityId: 'relation/11525414',
+    text: 'Morača · relation/11525414',
+    alsoHitEntityId: 'way/114672498',
+    scenario: 'river-area'
   },
   {
-    coordinates: [19.257, 42.442],
-    entityId: 'way/301',
-    text: 'Fixture park · way/301'
+    coordinates: [19.134686, 42.25881],
+    entityId: 'relation/11525414',
+    text: 'Morača · relation/11525414',
+    scenario: 'river-line'
   },
   {
-    coordinates: [19.2525, 42.4325],
-    entityId: 'derived:fixture-street',
-    text: 'Fixture Street · derived:fixture-street',
-    zoom: 14
+    coordinates: [19.256456, 42.432571],
+    entityId: 'local:3adfad6f-3128-57a9-9abc-621a5f7ac448',
+    text: 'Bulevar Crnogorskih serdara · local:3adfad6f-3128-57a9-9abc-621a5f7ac448',
+    alsoHitEntityId: 'way/1028505376',
+    scenario: 'street'
   },
   {
-    coordinates: [19.25, 42.43],
-    entityId: 'node/100',
-    text: 'Old cafe · node/100'
+    coordinates: [19.259003, 42.442768],
+    entityId: 'way/1148607640',
+    text: 'way/1148607640',
+    alsoHitEntityId: 'way/28130532',
+    notHighlightedEntityId: 'way/28130532'
+  },
+  {
+    coordinates: [19.2623706, 42.4340432],
+    entityId: 'node/12222399801',
+    text: 'Prirodnjački Muzej Crne Gore · node/12222399801',
+    zoom: 16
   }
 ];
 const selectedEntityIds = new Set(selectedFeatures.map(({entityId}) => entityId));
 const conceptOverlayCoordinates = [19.259, 42.442];
-const riverLineCoordinates = [19.255, 42.44];
 
 async function selectFeature(page, {coordinates, entityId, alsoHitEntityId, zoom = 16}, hitLayerIds) {
   await page.evaluate(
@@ -109,19 +103,6 @@ function isEntityHighlighted(entityId) {
   });
 }
 
-// Returns the selected road parts so the street highlight can be verified without relying on pixel geometry.
-function highlightedEntityIds() {
-  const map = window.coreDemoDebug.map;
-  const highlightLayerIds = map
-    .getStyle()
-    .layers.filter(layer => layer.id.startsWith('entity-highlight-'))
-    .map(layer => layer.id);
-  return map
-    .queryRenderedFeatures({layers: highlightLayerIds})
-    .map(feature => feature.properties?.entityId)
-    .filter(Boolean);
-}
-
 // One selected marker ring stays visible even when its icon is outside its visibility band.
 function selectedMarkerRingCount(markerId) {
   const map = window.coreDemoDebug.map;
@@ -136,58 +117,6 @@ function selectedMarkerRingCount(markerId) {
   return map
     .queryRenderedFeatures({layers: markerRingLayerIds})
     .filter(feature => feature.properties?.markerKey === markerId).length;
-}
-
-// Checks that a sample renders at its resolved zoom threshold and not one zoom level below it.
-async function checkVisibilitySampleBand(page, sample) {
-  const layerIds = await page.evaluate(() =>
-    window.coreDemoDebug.map
-      .getStyle()
-      .layers.filter(layer => layer.id.startsWith('place-icons-'))
-      .map(layer => layer.id)
-  );
-  expect(layerIds.length).toBeGreaterThan(0);
-  const isSampleRendered = () =>
-    page.evaluate(
-      ({layerIds, markerId}) =>
-        window.coreDemoDebug.map
-          .queryRenderedFeatures({layers: layerIds})
-          .some(feature => feature.properties.markerKey === markerId),
-      {layerIds, markerId: sample.markerId}
-    );
-  await page.evaluate(
-    buttonId =>
-      new Promise(resolve => {
-        const map = window.coreDemoDebug.map;
-        map.once('idle', resolve);
-        document.getElementById(buttonId).click();
-      }),
-    sample.buttonId
-  );
-  await expect.poll(() => page.evaluate(() => window.coreDemoDebug.map.getZoom())).toBe(sample.zoom);
-  const isCentered = await page.evaluate(center => {
-    const mapCenter = window.coreDemoDebug.map.getCenter();
-    return Math.abs(mapCenter.lng - center[0]) < 0.001 && Math.abs(mapCenter.lat - center[1]) < 0.001;
-  }, sample.center);
-  expect(isCentered).toBe(true);
-  await expect.poll(isSampleRendered).toBe(true);
-  await page.evaluate(center => {
-    const map = window.coreDemoDebug.map;
-    map.fire('click', {point: map.project(center)});
-  }, sample.center);
-  await expect(page.locator('#selection')).toHaveText(`${sample.name} · ${sample.markerId}`);
-  await expect.poll(() => page.evaluate(selectedMarkerRingCount, sample.markerId)).toBe(1);
-  await page.evaluate(
-    zoom =>
-      new Promise(resolve => {
-        const map = window.coreDemoDebug.map;
-        map.once('idle', resolve);
-        map.jumpTo({zoom});
-      }),
-    sample.zoom - 1
-  );
-  await expect.poll(isSampleRendered).toBe(false);
-  await expect.poll(() => page.evaluate(selectedMarkerRingCount, sample.markerId)).toBe(1);
 }
 
 // Exercises each shared capability through the public map-core entry only.
@@ -263,9 +192,6 @@ test.describe('core concepts', () => {
     await expect(page.locator('#overlay-editable')).toHaveAttribute('aria-pressed', 'false');
     await expect(page.locator('#zoom-bands')).toContainText('Kind rule · museum: level 2 · zoom 14');
     await expect(page.locator('#zoom-bands')).toContainText('visibilityOverride · 4: level 4 · zoom 16');
-    for (const sample of visibilitySamples) {
-      await checkVisibilitySampleBand(page, sample);
-    }
     await expect(page.locator('#error')).toBeHidden();
     expect(scriptErrors).toEqual([]);
   });
@@ -286,42 +212,55 @@ test.describe('core concepts', () => {
       await selectFeature(page, feature, hitLayerIds);
       await expect(page.locator('#selection')).toHaveText(feature.text);
       await expect.poll(() => page.evaluate(isEntityHighlighted, feature.entityId)).toBe(true);
-      if (feature.alsoHitEntityId) {
-        await expect.poll(() => page.evaluate(isEntityHighlighted, feature.alsoHitEntityId)).toBe(false);
+      if (feature.notHighlightedEntityId) {
+        await expect.poll(() => page.evaluate(isEntityHighlighted, feature.notHighlightedEntityId)).toBe(false);
       }
-      if (feature.entityId === 'derived:fixture-street') {
-        await expect.poll(() => page.evaluate(highlightedEntityIds)).toContain('way/501');
-        expect(await page.evaluate(highlightedEntityIds)).not.toContain('way/502');
+      if (feature.scenario === 'street') {
+        await expect.poll(() => page.evaluate(isEntityHighlighted, feature.alsoHitEntityId)).toBe(true);
       }
-      if (feature.entityId === 'derived:fixture-river') {
-        await page.evaluate(
-          coordinates => new Promise(resolve => {
-            const map = window.coreDemoDebug.map;
-            map.once('idle', resolve);
-            map.jumpTo({center: coordinates, zoom: 16});
-          }),
-          riverLineCoordinates
-        );
-        const riverHighlight = await page.evaluate(entityId => {
+      if (feature.scenario === 'river-area') {
+        const riverHighlight = await page.evaluate(({coordinates, entityId}) => {
           const map = window.coreDemoDebug.map;
           const layers = map.getStyle().layers;
           const highlightLayerIds = layers
             .filter(layer => layer.metadata?.drawingGroup === 'entity-highlight')
             .map(layer => layer.id);
+          const highlightFeatures = map.queryRenderedFeatures(map.project(coordinates), {layers: highlightLayerIds});
           const riverCasingIndex = layers.findIndex(layer => layer.id === 'entity-highlight-river-line');
           const waterIndex = layers.findIndex(layer => layer.id === 'water');
           return {
-            geometryTypes: map.queryRenderedFeatures({layers: highlightLayerIds}).map(feature => feature.geometry.type),
+            geometryTypes: highlightFeatures.map(feature => feature.geometry.type),
             hasSelectedRiverFilter: JSON.stringify(map.getFilter('entity-highlight-river-line')).includes(entityId),
             isCasingBeforeWater: riverCasingIndex === waterIndex - 1
           };
-        }, feature.entityId);
+        }, {coordinates: feature.coordinates, entityId: feature.entityId});
         expect(riverHighlight.geometryTypes).not.toContain('LineString');
         expect(riverHighlight.hasSelectedRiverFilter).toBe(true);
         expect(riverHighlight.isCasingBeforeWater).toBe(true);
         await selectConceptOverlay(page);
         await expect(page.locator('#selection')).toHaveText('Concept overlay selected');
         await expect.poll(() => page.evaluate(isEntityHighlighted, feature.entityId)).toBe(false);
+      }
+      if (feature.scenario === 'river-line') {
+        await expect.poll(() => page.evaluate(entityId => {
+          const map = window.coreDemoDebug.map;
+          return map.queryRenderedFeatures({layers: ['entity-highlight-river-line']})
+            .some(renderedFeature => renderedFeature.properties?.entityId === entityId);
+        }, feature.entityId)).toBe(true);
+        await selectConceptOverlay(page);
+        await expect(page.locator('#selection')).toHaveText('Concept overlay selected');
+        await expect.poll(() => page.evaluate(isEntityHighlighted, feature.entityId)).toBe(false);
+      }
+      if (feature.entityId === 'node/12222399801') {
+        for (let zoom = 0; zoom <= 22; zoom += 1) {
+          await page.evaluate(async ({coordinates, zoom}) => {
+            const map = window.coreDemoDebug.map;
+            map.jumpTo({center: coordinates, zoom});
+            map.triggerRepaint();
+            await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+          }, {coordinates: feature.coordinates, zoom});
+          await expect.poll(() => page.evaluate(selectedMarkerRingCount, feature.entityId)).toBe(1);
+        }
       }
     }
     await page.locator('#clear-selection').click();

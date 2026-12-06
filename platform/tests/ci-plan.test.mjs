@@ -96,12 +96,12 @@ const cases = [
   [
     'shared map runtime',
     ['packages/map-core/src/poi-icons.js'],
-    ['platform', 'map-core', 'apps-core-demo']
+    ['platform', 'map-core']
   ],
   [
     'shared map build helpers',
     ['packages/map-core/tools/assemble.mjs'],
-    ['platform', 'map-core', 'apps-core-demo']
+    ['platform', 'map-core']
   ],
   ['editor source', ['apps/editor/src/app.js'], ['tests', 'apps-editor']],
   ['editor browser job count', ['apps/editor/browser-jobs.json'], ['tests', 'apps-editor']],
@@ -448,7 +448,7 @@ test('a merge publishes the image of each app it selected, and no other', () => 
   const appsFor = file => imageMatrix(planChanges([file]).folders).include.map(({app}) => app);
   assert.deepEqual(appsFor('apps/web/src/interface/interface.js'), ['web']);
   assert.deepEqual(appsFor('apps/editor/src/sw.js'), ['editor']);
-  assert.deepEqual(appsFor('packages/map-core/src/map.js'), ['core-demo'], 'only core-demo runs unreleased core');
+  assert.deepEqual(appsFor('packages/map-core/src/map.js'), [], 'apps wait for a released core pin bump');
   assert.deepEqual(appsFor('packages/contracts/place-visibility.json'), [], 'consumers pin a published release');
   assert.deepEqual(appsFor('docs/README.md'), []);
 });
@@ -544,7 +544,11 @@ test('each browser project checks only itself, and only the public app reaches t
   for (const project of ['apps/web', 'apps/editor', 'apps/core-demo']) {
     const packageFile = JSON.parse(fs.readFileSync(path.join(repoRoot, project, 'package.json')));
     assert.match(packageFile.scripts['pretest:e2e'], /npm run build$/, project);
-    assert.match(packageFile.scripts['pretest:e2e'], /MAP_DATA_ROOT=.*pinned-data\.mjs/, project);
+    if (project === 'apps/core-demo') {
+      assert.equal(packageFile.scripts['pretest:e2e'], 'npm run build');
+    } else {
+      assert.match(packageFile.scripts['pretest:e2e'], /MAP_DATA_ROOT=.*pinned-data\.mjs/, project);
+    }
     assert.equal(packageFile.scripts['pretest:e2e:built'], undefined, project);
   }
   const editorWorkflow = fs.readFileSync(path.join(repoRoot, '.github/workflows/ci-apps-editor.yml'), 'utf8');
