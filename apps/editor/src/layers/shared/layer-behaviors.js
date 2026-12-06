@@ -128,7 +128,7 @@ export function createBehaviorContext({
   };
 }
 
-// What can be added on each layer. properties are the facts the choice itself states.
+// What can be added on each canonical layer. properties are the facts the choice itself states.
 const drawChoices = {
   buildings: [
     {
@@ -141,7 +141,9 @@ const drawChoices = {
   places: [{label: 'Add place', filename: 'places.geojson', shape: 'Point', properties: {}}],
   roads: [
     {label: 'Draw road', filename: 'roads.geojson', shape: 'LineString', properties: {}},
-    {label: 'Draw path', filename: 'roads.geojson', shape: 'LineString', properties: {kind: 'path'}},
+    {label: 'Draw path', filename: 'roads.geojson', shape: 'LineString', properties: {kind: 'path'}}
+  ],
+  bridges: [
     {
       label: 'Draw bridge',
       filename: 'bridges.geojson',
@@ -150,68 +152,34 @@ const drawChoices = {
       properties: {kind: 'bridge', method: 'traced'}
     }
   ],
-  green: [
-    {label: 'Draw area', filename: 'land.geojson', shape: 'Polygon', properties: {}},
-    {
-      label: 'Draw protected area',
-      filename: 'protected-areas.geojson',
-      shape: 'Polygon',
-      properties: {kind: 'protected-area', osmTag: 'boundary=protected_area'}
-    }
+  'green-areas': [
+    {label: 'Draw green area', filename: 'green-areas.geojson', shape: 'Polygon', properties: {kind: 'park'}}
   ],
-  water: [
-    {label: 'Draw water area', filename: 'water.geojson', shape: 'Polygon', properties: {}},
-    {label: 'Draw river', filename: 'water.geojson', shape: 'LineString', properties: {}}
+  surface: [
+    {label: 'Draw water area', filename: 'surface.geojson', shape: 'Polygon', properties: {kind: 'lake'}},
+    {label: 'Draw waterway', filename: 'surface.geojson', shape: 'LineString', properties: {kind: 'stream'}}
   ],
   relief: [
     {
       label: 'Draw contour',
-      filename: 'contours.geojson',
+      filename: 'relief.geojson',
       shape: 'LineString',
       properties: {kind: 'contour', index: false},
       isDesktopOnly: true
     },
-    {
-      label: 'Add summit',
-      filename: 'summits.geojson',
-      shape: 'Point',
-      properties: {kind: 'summit', natural: 'peak'}
-    }
+    {label: 'Add summit', filename: 'relief.geojson', shape: 'Point', properties: {kind: 'summit', natural: 'peak'}}
   ],
-  stops: [{label: 'Add stop', filename: 'transport-stops.geojson', shape: 'Point', properties: {}}],
+  'canyon-rims': [
+    {label: 'Draw canyon rim', filename: 'canyon-rims.geojson', shape: 'LineString', properties: {kind: 'canyon-rim'}}
+  ],
   railways: [
-    {
-      label: 'Add station',
-      filename: 'railways.geojson',
-      shape: 'Point',
-      properties: {kind: 'station', osmTag: 'railway=station'}
-    },
-    {
-      label: 'Add halt',
-      filename: 'railways.geojson',
-      shape: 'Point',
-      properties: {kind: 'halt', osmTag: 'railway=halt'}
-    },
-    {
-      label: 'Draw rail',
-      filename: 'railways.geojson',
-      shape: 'LineString',
-      properties: {kind: 'rail', osmTag: 'railway=rail'}
-    },
-    {
-      label: 'Draw disused rail',
-      filename: 'railways.geojson',
-      shape: 'LineString',
-      properties: {kind: 'disused_rail', osmTag: 'disused:railway=rail'}
-    },
-    {
-      label: 'Draw platform',
-      filename: 'railways.geojson',
-      shape: 'Polygon',
-      properties: {kind: 'platform', osmTag: 'railway=platform'}
-    }
+    {label: 'Add station', filename: 'railways.geojson', shape: 'Point', properties: {kind: 'station'}},
+    {label: 'Add halt', filename: 'railways.geojson', shape: 'Point', properties: {kind: 'halt'}},
+    {label: 'Draw rail', filename: 'railways.geojson', shape: 'LineString', properties: {kind: 'rail'}},
+    {label: 'Draw disused rail', filename: 'railways.geojson', shape: 'LineString', properties: {kind: 'disused_rail'}},
+    {label: 'Draw platform', filename: 'railways.geojson', shape: 'Polygon', properties: {kind: 'platform'}}
   ],
-  routes: [
+  'transit-routes': [
     {
       label: 'New line',
       filename: 'transit-routes.json',
@@ -221,14 +189,7 @@ const drawChoices = {
     }
   ],
   settlements: [
-    {label: 'Add town', filename: 'settlements.geojson', shape: 'Point', properties: {kind: 'settlement'}},
-    {
-      label: 'Draw settlement area',
-      filename: 'settlement-areas.geojson',
-      shape: 'Polygon',
-      properties: {kind: 'settlement-area'},
-      isDesktopOnly: true
-    }
+    {label: 'Add town', filename: 'settlements.geojson', shape: 'Point', properties: {kind: 'settlement'}}
   ]
 };
 

@@ -1,12 +1,10 @@
 import {derivedGeometryProblem, geometryProblem} from '../../geometry/geometry-validation.js';
 
-// The same checks as data/tools/apply-changeset.mjs, so a refusal happens at the edit and not after the export.
-// The shared fixtures in the pinned @ivanov-gv/map-contracts package and tests/integration keep the two in step; the
-// importer stays the final authority.
+// Local checks use the projected pinned rules so invalid edits are refused before export; the importer stays final.
 const placesFile = 'places.geojson';
 const stopsFile = 'transport-stops.geojson';
-// Version 1 rules lack typed values and limited kinds. The editor still reads them with an older reviewed bundle.
-const supportedRulesVersions = [1, 2];
+// Version 1 rules lack typed values and limited kinds; version 3 is the canonical data-client proposal.
+const supportedRulesVersions = [1, 2, 3];
 const placeIdentityFields = ['id', 'source'];
 const newFeatureFields = ['type', 'properties', 'geometry'];
 const isSameJSON = (first, second) => JSON.stringify(first) === JSON.stringify(second);
@@ -123,6 +121,9 @@ export function propertyProblem(properties, propertyRules, levels, previousPrope
     const isCategoryChange = propertyRule.isLevel && !isSameJSON(properties.category, previousProperties.category);
     if (isSameJSON(value, previousProperties[name]) && !isCategoryChange) continue;
     if (value === null && propertyRule.allowsNull) continue;
+    if (propertyRule.allowedForKinds && !propertyRule.allowedForKinds.includes(properties.kind)) {
+      return `${name} is not allowed for ${properties.kind}`;
+    }
     const findProblem = problemByType[propertyRule.type] ?? textProblem;
     const problem = propertyRule.isLevel
       ? levelProblem(name, properties, propertyRule, levels)
@@ -147,7 +148,17 @@ function rulesForFeature(rule, feature) {
 // Whether the rules of its file cover this kind at all.
 function isListedKind(feature, rule) {
   const {kind} = feature.properties;
-  return !rule.editableKinds || rule.editableKinds.includes(kind) || Object.hasOwn(rule.limitedKinds ?? {}, kind);
+  return (
+    kind === undefined ||
+    !rule.editableKinds?.length ||
+    rule.editableKinds.includes(kind) ||
+    Object.hasOwn(rule.limitedKinds ?? {}, kind)
+  );
+}
+
+function geometriesForFeature(feature, rule) {
+  const geometriesByClass = rule.geometriesForKinds?.[feature.properties.kind];
+  return geometriesByClass ? Object.values(geometriesByClass).flat() : rule.geometries;
 }
 
 // Returns why a working feature cannot be recorded, or null. before is its source state, if it has one: geometry
@@ -156,7 +167,8 @@ export function featureProblem(feature, rule, levels, before = null) {
   const {isDerived} = rulesForFeature(rule, before);
   const findGeometryProblem = isDerived ? derivedGeometryProblem : geometryProblem;
   const isSameGeometry = before && isSameJSON(before.geometry, feature.geometry);
-  const invalidGeometry = isSameGeometry ? null : findGeometryProblem(feature.geometry, rule.geometries);
+  const allowedGeometries = geometriesForFeature(feature, rule);
+  const invalidGeometry = isSameGeometry ? null : findGeometryProblem(feature.geometry, allowedGeometries);
   const problem = invalidGeometry ?? propertyProblem(feature.properties, rule.properties, levels, before?.properties);
   if (problem) return problem;
   const hasRequiredAny = !rule.requiredAny || rule.requiredAny.some(name => feature.properties[name] !== undefined);
@@ -215,6 +227,7 @@ function addedFeatureProblem({filename, reference, before, after}, rule, localPl
     ([name, propertyRule]) => propertyRule.requiredOnAdd && after.properties[name] === undefined
   );
   if (missing) return `a new feature needs ${missing[0]}`;
+  if (!isListedKind(after, rule)) return 'this kind is inspect-only';
   if (Object.hasOwn(rule.limitedKinds ?? {}, after.properties.kind)) return `${after.properties.kind} cannot be added`;
   if (isPlace) return addedPlaceProblem(after, localId, localPlaceSource);
   return filename === stopsFile ? addedStopProblem(after, localId) : null;
@@ -244,7 +257,8 @@ export function layerLockReason(rule) {
 // the ocean polygon is a MultiPolygon derived by the pipeline, and country shapes mirror their source.
 export function featureCapabilities(feature, rule) {
   const limits = rulesForFeature(rule, feature);
-  const isListedGeometry = !feature.geometry || rule.geometries.includes(feature.geometry.type);
+  const allowedGeometries = geometriesForFeature(feature, rule);
+  const isListedGeometry = !feature.geometry || allowedGeometries.includes(feature.geometry.type);
   // A shape outside the rules can still be renamed when the rules say exactly what it allows.
   const isEditableShape = isListedGeometry || Boolean(limits.propertyNames) || rule.geometries.length === 0;
   const isAllowed = isEditableShape && isListedKind(feature, rule);

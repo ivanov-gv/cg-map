@@ -69,7 +69,7 @@ const sketchItem = {
   id: 'local:1',
   type: 'sketch',
   createdAt: '2026-11-25T14:20:00Z',
-  layer: 'green',
+  layer: 'green-areas',
   what: 'Parking',
   geometry: {type: 'Polygon', coordinates: [[[19, 42], [19.1, 42], [19.1, 42.1], [19, 42]]]}
 };

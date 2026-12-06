@@ -4,9 +4,9 @@ Read [README.md](README.md), [architecture](../../docs/system-architecture/archi
 [JavaScript](../../docs/engineering/javascript.md), [UI](../../docs/engineering/ui.md),
 [readability](../../docs/engineering/readability.md), and [contracts](../../packages/contracts/README.md).
 
-- Source layout and unit test locations are in [README.md](README.md#source-layout). The ten layers are listed in
-  `src/layers/shared/editor-layers.js`. One layer is active; a command or undo step may change only that layer's files,
-  as one step; an imported changeset is the exception and is taken back whole
+- Source layout and unit test locations are in [README.md](README.md#source-layout). The 13 canonical layers are listed
+  in `src/layers/shared/editor-layers.js`, one file per layer. One layer is active; a command or undo step may change
+  only that file as one step; an imported changeset is the exception and is taken back whole
   ([ADR 0038](../../docs/decisions/0038-editor-layers-span-files.md)). What a layer does differently belongs in its
   behavior (`src/layers/shared/layer-behaviors.js`), never in `app.js`.
 - Consume the verified data-owned source bundle and public map-core entry; never import web implementation or pipeline

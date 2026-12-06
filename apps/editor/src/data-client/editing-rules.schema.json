@@ -1,0 +1,167 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/ivanov-gv/cg-map/contracts/editor-layers/proposal-next",
+  "title": "Canonical editing rules (proposal for next map-contracts release)",
+  "description": "Proposal for the next map-contracts editor-layers release. This Editor data-client view projects the pinned contract onto the canonical bundle.",
+  "type": "object",
+  "required": ["version", "bundleVersion", "proposal", "localPlaceSource", "layers"],
+  "additionalProperties": false,
+  "properties": {
+    "version": {"const": 3},
+    "bundleVersion": {"const": 6},
+    "proposal": {"type": "string"},
+    "localPlaceSource": {"type": "string", "minLength": 1},
+    "layers": {
+      "type": "object",
+      "required": [
+        "administrative.geojson",
+        "bridges.geojson",
+        "buildings.geojson",
+        "canyon-rims.geojson",
+        "green-areas.geojson",
+        "places.geojson",
+        "railways.geojson",
+        "relief.geojson",
+        "roads.geojson",
+        "settlements.geojson",
+        "surface.geojson",
+        "transit-routes.json",
+        "transport-stops.geojson"
+      ],
+      "minProperties": 13,
+      "maxProperties": 13,
+      "propertyNames": {"$ref": "#/$defs/canonicalFilename"},
+      "additionalProperties": {"$ref": "#/$defs/fileRule"}
+    }
+  },
+  "$defs": {
+    "canonicalFilename": {
+      "enum": [
+        "administrative.geojson",
+        "bridges.geojson",
+        "buildings.geojson",
+        "canyon-rims.geojson",
+        "green-areas.geojson",
+        "places.geojson",
+        "railways.geojson",
+        "relief.geojson",
+        "roads.geojson",
+        "settlements.geojson",
+        "surface.geojson",
+        "transit-routes.json",
+        "transport-stops.geojson"
+      ]
+    },
+    "fileRule": {
+      "type": "object",
+      "required": ["operations", "geometries", "stableIdField", "editableKinds", "properties"],
+      "additionalProperties": false,
+      "properties": {
+        "operations": {
+          "type": "array",
+          "items": {"enum": ["add", "modify", "delete"]},
+          "uniqueItems": true
+        },
+        "geometries": {
+          "type": "array",
+          "items": {"enum": ["Point", "LineString", "Polygon", "MultiPolygon", "None"]}
+        },
+        "stableIdField": {
+          "description": "The stable identity field used to address an object across refreshes.",
+          "const": "entityId"
+        },
+        "editableKinds": {
+          "description": "Kinds that may be edited in this file; an empty array means the facts define no kinds.",
+          "type": "array",
+          "items": {"type": "string", "minLength": 1},
+          "uniqueItems": true
+        },
+        "properties": {
+          "type": "object",
+          "additionalProperties": {"$ref": "#/$defs/propertyRule"}
+        },
+        "requiredAny": {
+          "type": "array",
+          "items": {"type": "string", "minLength": 1},
+          "minItems": 1
+        },
+        "derivedGeometry": {"type": "boolean"},
+        "inspectOnlyReason": {"type": "string"},
+        "readOnlyReason": {"type": "string"},
+        "geometriesForKinds": {
+          "type": "object",
+          "additionalProperties": {"$ref": "#/$defs/geometryClasses"}
+        },
+        "limitedKinds": {
+          "type": "object",
+          "additionalProperties": {"$ref": "#/$defs/kindRule"}
+        },
+        "records": {
+          "type": "object",
+          "additionalProperties": {"$ref": "#/$defs/recordRule"}
+        }
+      }
+    },
+    "geometries": {
+      "type": "array",
+      "items": {"enum": ["Point", "LineString", "Polygon", "MultiPolygon", "None"]},
+      "uniqueItems": true
+    },
+    "geometryClasses": {
+      "type": "object",
+      "propertyNames": {"enum": ["area", "line", "none", "point"]},
+      "additionalProperties": {"$ref": "#/$defs/geometries"}
+    },
+    "kindRule": {
+      "type": "object",
+      "required": ["operations"],
+      "properties": {
+        "operations": {
+          "type": "array",
+          "items": {"enum": ["add", "modify", "delete"]},
+          "uniqueItems": true
+        },
+        "geometry": {"type": "boolean"},
+        "properties": {"type": "array", "items": {"type": "string"}, "uniqueItems": true}
+      },
+      "additionalProperties": false
+    },
+    "recordRule": {
+      "type": "object",
+      "required": ["operations", "properties"],
+      "properties": {
+        "operations": {
+          "type": "array",
+          "items": {"enum": ["add", "modify", "delete"]},
+          "uniqueItems": true
+        },
+        "properties": {"type": "object", "additionalProperties": {"$ref": "#/$defs/propertyRule"}}
+      },
+      "additionalProperties": false
+    },
+    "propertyRule": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "required": {"type": "boolean"},
+        "requiredOnAdd": {"type": "boolean"},
+        "addOnly": {"type": "boolean"},
+        "maxLength": {"type": "integer", "minimum": 1},
+        "pattern": {"type": "string"},
+        "enum": {"type": "array"},
+        "type": {"type": "string"},
+        "minimum": {"type": "number"},
+        "maximum": {"type": "number"},
+        "multipleOf": {"type": "number"},
+        "allowsNull": {"type": "boolean"},
+        "isLevel": {"type": "boolean"},
+        "landmarkLevel": {"type": "integer"},
+        "landmarkCategory": {"type": "string"},
+        "ignoredCharactersPattern": {"type": "string"},
+        "forbiddenValues": {"type": "array", "items": {"type": "string"}},
+        "allowedForKinds": {"type": "array", "items": {"type": "string", "minLength": 1}, "uniqueItems": true},
+        "reference": {"type": "string"}
+      }
+    }
+  }
+}

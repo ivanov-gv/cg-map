@@ -55,15 +55,31 @@ const version3Files = [
 const version4Files = [...version3Files, 'bridges.geojson', 'railways.geojson']
   .filter(filename => filename !== 'slopes.geojson')
   .sort();
+const version6Files = [
+  'administrative.geojson',
+  'bridges.geojson',
+  'buildings.geojson',
+  'canyon-rims.geojson',
+  'green-areas.geojson',
+  'places.geojson',
+  'railways.geojson',
+  'relief.geojson',
+  'roads.geojson',
+  'settlements.geojson',
+  'surface.geojson',
+  'transit-routes.json',
+  'transport-stops.geojson'
+];
 
 export const bundleFilesByVersion = {
   1: version1Files,
   2: version2Files,
   3: version3Files,
-  4: version4Files
+  4: version4Files,
+  6: version6Files
 };
 
-// The reviewed producer still emits version 3; version 4 is ready to read when it emits it.
+// The generic bundle test helper still defaults to the older v3 fixture format.
 export const currentBundleVersion = 3;
 export const sourceFiles = bundleFilesByVersion[currentBundleVersion];
 
@@ -105,7 +121,7 @@ export async function decodeSource(bytes, metadata) {
   return collection;
 }
 
-// No APIs: a separately built local source bundle is the sole editable-data input.
+// Loads a bundle from static files without an API endpoint.
 export async function loadSourceBundle(baseURL, request = fetch) {
   const manifestResponse = await request(new URL('manifest.json', baseURL));
   if (!manifestResponse.ok) throw new Error(`Source bundle: HTTP ${manifestResponse.status}`);

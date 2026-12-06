@@ -39,7 +39,7 @@ import {greenBehaviors} from './layers/green/layer-green.js';
 import {reliefBehaviors} from './layers/relief/layer-relief.js';
 import {layerJoints, levelFacts} from './layers/shared/layer-joints.js';
 import {roadBehaviors} from './layers/roads/layer-roads.js';
-import {isPickableEntry, roadsJointsToShow, roadsPickableEntries} from './layers/roads/roads-host.js';
+import {roadsJointsToShow, roadsPickableEntries} from './layers/roads/roads-host.js';
 import {routeBehaviors} from './layers/routes/layer-routes.js';
 import {railwayBehaviors} from './layers/transport/layer-railways.js';
 import {settlementBehaviors} from './layers/settlements/layer-settlements.js';
@@ -55,7 +55,6 @@ import {ObjectList} from './map-tools/object-list.js';
 import {objectListContents} from './map-tools/object-list-view.js';
 import {startOfflineCopy} from './offline/offline-install.js';
 import {ReviewPanel} from './editing/review-panel.js';
-import {loadSourceBundle} from './source-data/source-bundle.js';
 import {createSourceOverlay, guideMinZoom, overlayCollection, sourceEntriesForHits} from './source-data/source-overlay.js';
 import {showLevelPicker} from './layers/roads/level-picker.js';
 import {hideToast, showToast} from './map-tools/toast.js';
@@ -139,15 +138,9 @@ function clearError() {
   setStatus(layerStatus());
 }
 
-async function loadJSON(url) {
-  const response = await fetch(url);
-  if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`);
-  return response.json();
-}
-
 // The status for what the map shows, with nothing selected and fully rendered.
 function layerStatus() {
-  const objectCount = activeEntries.filter(isPickable).length;
+  const objectCount = activeEntries.length;
   const isEditable = activeLayer?.files.some(filename => !layerLockReason(rules.layers[filename])) ?? false;
   return layerStatusOf({
     layer: activeLayer,
@@ -156,9 +149,6 @@ function layerStatus() {
     filterHeading: activeFilter?.heading ?? null
   });
 }
-
-// Kinds that only follow from other objects, and files another layer edits, are drawn and never picked.
-const isPickable = entry => isPickableEntry(entry, activeLayer);
 
 // The working objects of a file, or none when the bundle does not have it.
 const entriesOf = filename => (sources.has(filename) ? session.workingEntries(filename) : []);
@@ -174,7 +164,7 @@ function behaviorContext() {
     isPhone: () => phoneLayout.matches,
     isMagnetOn,
     entriesOf,
-    // A version 4 bundle has no derived slopes, so their behavior cannot follow a moved ridge there.
+    // Behaviors can check whether a related canonical file is present before following an edit.
     hasFile: filename => sources.has(filename),
     // The one level of the road graph that is shown, or null for all.
     shownLevel: () => shownLevel,
@@ -275,12 +265,7 @@ function clearSelection() {
 }
 
 // A filter shows other objects over the map as it is, without drawing the files of its layer again.
-const shownFiles = () => {
-  if (activeFilter) return [];
-  if (!activeLayer) return [];
-  const isLimited = phoneLayout.matches && activeLayer.phoneFiles;
-  return [...(isLimited ? activeLayer.phoneFiles : activeLayer.files), ...activeLayer.contextFiles];
-};
+const shownFiles = () => (activeFilter || !activeLayer ? [] : activeLayer.files);
 
 function changedFeaturesOf(filename) {
   return session.changes(filename).map(({after}) => after).filter(feature => feature?.geometry);
@@ -311,7 +296,6 @@ function refreshOverlay() {
   const changedFeatures = new Set(session.changedFiles().flatMap(changedFeaturesOf));
   const stateOf = entry => {
     if (activeFilter) return activeFilter.state;
-    if (!isPickable(entry)) return 'context';
     return changedFeatures.has(entry.feature) ? 'applied' : 'editable';
   };
   const factsOf = entry => ({...levelFacts(entry), ...derivedFacts(entry, entriesOf)});
@@ -712,8 +696,7 @@ function chooseLayer(layer) {
 function afterLayerSwitch() {
   showPanel(null);
   elementById('current-layer').focus();
-  const pickable = activeEntries.filter(isPickable);
-  const hasOnlyRecords = pickable.length > 0 && pickable.every(({feature}) => !feature.geometry);
+  const hasOnlyRecords = activeEntries.length > 0 && activeEntries.every(({feature}) => !feature.geometry);
   if (!hasOnlyRecords) return;
   // Lines have no place of their own on the map, so they are picked from their list.
   showPanel('objects-panel', elementById('open-objects'));
@@ -727,7 +710,7 @@ function selectableLayerIds() {
 }
 
 const pickableEntries = hits =>
-  roadsPickableEntries({hits, entries: activeEntries, layer: activeLayer, shownLevel});
+  roadsPickableEntries({hits, entries: activeEntries, shownLevel});
 
 // Rendered hits limit the directory to visible objects in the current map view. Objects without geometry have no place
 // on the map, so they are always listed.
@@ -739,7 +722,7 @@ function renderObjectList() {
     isMoving: map.isMoving(),
     candidates: clickCandidates,
     visibleEntries: () => pickableEntries(map.queryRenderedFeatures({layers: selectableLayerIds()})),
-    unplacedEntries: () => activeEntries.filter(entry => !entry.feature.geometry && isPickable(entry))
+    unplacedEntries: () => activeEntries.filter(entry => !entry.feature.geometry)
   });
   objectList.render(entries, heading, message);
 }
@@ -1054,22 +1037,25 @@ function enableControls() {
   };
 }
 
-// Sources are verified before the map starts, so a layer can never open on unverified data.
+// Sources come from the pinned canonical editor bundle; editing rules are the data-client view for that bundle.
 async function start() {
   installWorkspaceControls();
   const canReloadNow = () => !editing?.hasUnappliedEdit && !drafts?.hasOnlyInMemoryChanges();
   startOfflineCopy(canReloadNow, () => Boolean(map?.loaded()));
   const dataClient = createMapDataClient();
-  const [bundle, catalog, mapAssets, placeVisibility, resolver, layerRules] = await Promise.all([
-    loadSourceBundle(new URL('sources/', location.href)),
+  const [editorBundle, catalog, mapAssets, placeVisibility, resolver] = await Promise.all([
+    dataClient.loadEditorBundle(),
     dataClient.loadCatalog(),
     dataClient.mapAssets(),
     dataClient.visibilityConfig(),
-    dataClient.entityResolver(),
-    loadJSON('data/editor-layers.json')
+    dataClient.entityResolver()
   ]);
-  sources = bundle;
-  rules = validateLayerRules(layerRules, [...sources.keys()]);
+  const sourceEntries = editorBundle.manifest.layers.map(metadata => {
+    const collection = editorBundle.collections.get(metadata.filename);
+    return [metadata.filename, {metadata, collection}];
+  });
+  sources = new Map(sourceEntries);
+  rules = validateLayerRules(editorBundle.rules, [...sources.keys()]);
   rules = {...rules, layers: {...rules.layers, [sketchFile]: sketchRule}};
   rules = {...rules, layers: {...rules.layers, [junctionFile]: junctionRule}};
   layers = availableLayers([...sources.keys()]);

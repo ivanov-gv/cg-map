@@ -1,4 +1,5 @@
 import {archiveFilenamePattern, createCanonicalEntityResolver, parseVisibilityConfig} from '@ivanov-gv/map-core';
+import {decodeSource, validateBundleManifest} from '../source-data/source-bundle.js';
 
 const catalogFilename = 'data/map-catalog.json';
 const mapMetadataFilename = 'data/map.json';
@@ -6,6 +7,19 @@ const visibilityConfigFilename = 'data/place-visibility.json';
 const visibilityPolicyFilename = 'data/place-visibility-policy.json';
 const editorBundleDirectory = 'data/editor-bundle/';
 const editorBundleManifestFilename = 'manifest.json';
+const editingRulesFilename = 'data/editing-rules.json';
+
+async function loadCanonicalCollections(manifest, baseURL, request) {
+  const collections = await Promise.all(manifest.layers.map(async metadata => {
+    const pathname = `${editorBundleDirectory}${metadata.filename}`;
+    const response = await request(new URL(pathname, baseURL));
+    if (!response.ok) throw new Error(`${pathname}: HTTP ${response.status}`);
+    const sourceBytes = await response.arrayBuffer();
+    const collection = await decodeSource(sourceBytes, metadata);
+    return [metadata.filename, collection];
+  }));
+  return new Map(collections);
+}
 
 // Reads the immutable map-data artifact and exposes the Editor's canonical runtime views.
 export function createMapDataClient({baseURL = location.href, request = fetch} = {}) {
@@ -63,22 +77,24 @@ export function createMapDataClient({baseURL = location.href, request = fetch} =
 
   async function bundleManifest() {
     if (!manifest) {
-      manifest = await loadJSON(`${editorBundleDirectory}${editorBundleManifestFilename}`);
-      if (manifest.version !== 6 || !Array.isArray(manifest.layers)) {
-        throw new Error('Unsupported canonical editor bundle.');
-      }
+      manifest = validateBundleManifest(await loadJSON(`${editorBundleDirectory}${editorBundleManifestFilename}`));
     }
     return manifest;
   }
 
   async function loadEditorBundle() {
     if (!editorBundle) {
-      const manifest = await bundleManifest();
-      const documents = await Promise.all(manifest.layers.map(async layer => {
-        const document = await loadJSON(`${editorBundleDirectory}${layer.filename}`);
-        return [layer.filename, document];
-      }));
-      editorBundle = {manifest, documents: new Map(documents)};
+      const [manifest, rules] = await Promise.all([bundleManifest(), loadJSON(editingRulesFilename)]);
+      const manifestFilenames = manifest.layers.map(({filename}) => filename).sort();
+      const rulesFilenames = Object.keys(rules?.layers ?? {}).sort();
+      const rulesMatchBundle =
+        rules?.version === 3 &&
+        rules.bundleVersion === manifest.version &&
+        JSON.stringify(rulesFilenames) === JSON.stringify(manifestFilenames);
+      if (!rulesMatchBundle) throw new Error('Editing rules do not match the canonical editor bundle.');
+
+      const collections = await loadCanonicalCollections(manifest, baseURL, request);
+      editorBundle = {manifest, rules, collections};
     }
     return editorBundle;
   }

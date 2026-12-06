@@ -65,6 +65,22 @@ test('manifest accepts every bundle version and requires one entry per supported
       bundleFilesByVersion[version].length
     );
   }
+  assert.deepEqual(bundleFilesByVersion[6], [
+    'administrative.geojson',
+    'bridges.geojson',
+    'buildings.geojson',
+    'canyon-rims.geojson',
+    'green-areas.geojson',
+    'places.geojson',
+    'railways.geojson',
+    'relief.geojson',
+    'roads.geojson',
+    'settlements.geojson',
+    'surface.geojson',
+    'transit-routes.json',
+    'transport-stops.geojson'
+  ]);
+  assert.equal(validateBundleManifest(manifest(6)).layers.length, 13);
   const duplicate = manifest();
   duplicate.layers[1] = duplicate.layers[0];
   assert.throws(() => validateBundleManifest(duplicate), /exactly the 22/);

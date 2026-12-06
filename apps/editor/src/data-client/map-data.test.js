@@ -15,7 +15,8 @@ function artifactRequest(url) {
   return {
     ok: true,
     status: 200,
-    json: async () => JSON.parse(fileSystem.readFileSync(pathname, 'utf8'))
+    json: async () => JSON.parse(fileSystem.readFileSync(pathname, 'utf8')),
+    arrayBuffer: async () => fileSystem.readFileSync(pathname)
   };
 }
 
@@ -43,6 +44,18 @@ test('the data client reads the pinned 13-file canonical editor bundle', async (
   assert.equal(manifest.version, 6);
   assert.equal(manifest.layers.length, 13);
   assert.equal(bundle.manifest, manifest);
-  assert.equal(bundle.documents.size, 13);
-  assert.ok(bundle.documents.has('transit-routes.json'));
+  assert.equal(bundle.collections.size, 13);
+  assert.equal(bundle.collections.get('transit-routes.json').features.length, 256);
+  assert.equal(bundle.rules.layers['transit-routes.json'].stableIdField, 'entityId');
+});
+
+test('the data client refuses a canonical source whose verified bytes changed', async () => {
+  const request = async url => {
+    const response = artifactRequest(url);
+    if (!url.pathname.endsWith('/buildings.geojson')) return response;
+    return {...response, arrayBuffer: async () => new TextEncoder().encode('tampered')};
+  };
+  const client = createMapDataClient({baseURL: artifactURL, request});
+
+  await assert.rejects(client.loadEditorBundle(), /integrity mismatch: buildings\.geojson/);
 });

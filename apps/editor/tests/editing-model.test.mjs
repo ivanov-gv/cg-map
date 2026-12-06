@@ -14,6 +14,7 @@ import {
 } from '../src/editing/draft-store.js';
 import {EditSession} from '../src/editing/edit-session.js';
 import {editorLayers} from '../src/layers/shared/editor-layers.js';
+import {canonicalEditableFilenames, canonicalEditingRules} from '../src/data-client/editing-rules.js';
 import {newDeletionMark} from '../src/editing/field-items.js';
 import {
   insertVertex,
@@ -35,6 +36,10 @@ import {
 const readContract = name =>
   JSON.parse(fileSystem.readFileSync(new URL(import.meta.resolve(`@ivanov-gv/map-contracts/${name}`))));
 const rules = readContract('editor-layers.json');
+const canonicalRules = canonicalEditingRules(
+  {version: 6, layers: canonicalEditableFilenames.map(filename => ({filename}))},
+  rules
+);
 const geometryCases = readContract('fixtures/editor-geometry-cases.json');
 const levels = new Set(readContract('place-visibility.json').levels.map(({level}) => level));
 
@@ -113,6 +118,19 @@ test('invalid details are refused by the rules of their file', () => {
   const missing = placeFeature();
   delete missing.properties.kind;
   assert.match(featureProblem(missing, rule, levels), /kind is required/);
+});
+
+test('canonical visibility overrides outside the contract range are refused', () => {
+  const building = footprintFeature();
+  building.properties.visibilityOverride = 99;
+  const rule = canonicalRules.layers['buildings.geojson'];
+  assert.match(featureProblem(building, rule, levels), /visibilityOverride is above 5/);
+  const wrongGeometry = {...footprintFeature(), geometry: {type: 'Point', coordinates: [19, 42]}};
+  assert.notEqual(featureProblem(wrongGeometry, rule, levels), null);
+  assert.match(
+    propertyProblem({kind: 'place', visibilityOverride: 2}, {visibilityOverride: rule.properties.visibilityOverride}, levels),
+    /visibilityOverride is not allowed for place/
+  );
 });
 
 test('files and kinds outside the rules stay inspect-only, with a reason', () => {
@@ -254,30 +272,32 @@ test('a changeset carries base hashes, fingerprints and both states, and imports
 test('an import over several layers is taken back and made again as a whole', async () => {
   const sources = sourcesWith({
     'buildings.geojson': [footprintFeature()],
-    'building-labels.geojson': [labelFeature()],
-    'places.geojson': [placeFeature(), placeFeature()]
+    'roads.geojson': [
+      {type: 'Feature', properties: {kind: 'residential'}, geometry: {type: 'LineString', coordinates: square.slice(0, 2)}},
+      {type: 'Feature', properties: {kind: 'path'}, geometry: {type: 'LineString', coordinates: square.slice(0, 2)}}
+    ]
   });
   const session = new EditSession(sources);
   const move = feature => ({...feature, geometry: translateGeometry(feature.geometry, 0.0001, 0)});
   session.recordEdit('buildings.geojson', '0', move(footprintFeature()));
-  session.recordEdit('building-labels.geojson', '0', move(labelFeature()));
-  session.recordEdit('places.geojson', '0', renamed(placeFeature(), 'Renamed'));
+  session.recordEdit('roads.geojson', '0', move(sources.get('roads.geojson').collection.features[0]));
   const changeset = await buildChangeset(session, sources, envelope);
   const desk = new EditSession(sources);
-  await importChangeset(changeset, desk, sources, rules, levels);
-  // Later work on another object of one of the layers does not keep the import from being taken back on the others.
-  desk.recordEdits('places', [{filename: 'places.geojson', key: '1', after: renamed(placeFeature(), 'Later')}]);
+  await importChangeset(changeset, desk, sources, canonicalRules, levels);
+  // Later work on another road does not keep the import from being taken back across files.
+  const otherRoad = sources.get('roads.geojson').collection.features[1];
+  desk.recordEdits('roads', [{filename: 'roads.geojson', key: '1', after: move(otherRoad)}]);
   const resumed = new EditSession(sources);
   resumed.restoreDraft(JSON.parse(JSON.stringify(desk.exportDraft())));
   for (const desks of [desk, resumed]) {
     assert.ok(desks.undo('buildings'));
-    assert.deepEqual(desks.changedFiles(), ['places.geojson']);
+    assert.deepEqual(desks.changedFiles(), ['roads.geojson']);
     assert.equal(desks.changeCount(), 1);
-    assert.equal(desks.canUndo('addresses'), false, 'the same step is gone from the other layers');
-    assert.ok(desks.undo('places'), 'the later work has its own step');
+    assert.equal(desks.canUndo('buildings'), false, 'the shared import is gone from the other layer history');
+    assert.ok(desks.undo('roads'), 'the later work has its own step');
     assert.equal(desks.hasChanges(), false);
-    assert.ok(desks.redo('addresses'));
-    assert.equal(desks.changeCount(), 3);
+    assert.ok(desks.redo('buildings'));
+    assert.equal(desks.changeCount(), 2);
   }
 });
 
@@ -429,28 +449,11 @@ test('commands reach only the files of the active layer, and nothing at all with
   activeLayer = places;
   commands.recordEdits([rename]);
   activeLayer = roads;
-  assert.throws(() => commands.recordEdits([rename]), /Roads & paths cannot change places.geojson/);
+  assert.throws(() => commands.recordEdits([rename]), /Roads cannot change places.geojson/);
   assert.equal(commands.undo(), null, 'another layer has its own history');
   assert.deepEqual(session.changedFiles(), ['places.geojson']);
 });
 
-test('one step changes several files and is undone as a whole, unless one of them was edited since', () => {
-  const sources = sourcesWith({'buildings.geojson': [footprintFeature()], 'building-labels.geojson': [labelFeature()]});
-  const session = new EditSession(sources);
-  const step = [
-    {filename: 'buildings.geojson', key: '0', after: null},
-    {filename: 'building-labels.geojson', key: '0', after: null}
-  ];
-  session.recordEdits('buildings', step);
-  assert.equal(session.changeCount(), 2);
-  session.undo('buildings');
-  assert.equal(session.changeCount(), 0);
-  session.redo('buildings');
-  session.recordEdits('addresses', [{filename: 'building-labels.geojson', key: '0', after: labelFeature()}]);
-  assert.equal(session.canUndo('buildings'), false, 'undoing would drop the edit made on the other layer');
-  session.undo('addresses');
-  assert.equal(session.canUndo('buildings'), true);
-});
 
 test('a draft from before layers had histories keeps its edits and its history', () => {
   const sources = sourcesWith({'places.geojson': [placeFeature()]});

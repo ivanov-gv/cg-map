@@ -3,9 +3,8 @@ const isSameJSON = (first, second) => JSON.stringify(first) === JSON.stringify(s
 
 const stepEdits = step => step.edits ?? [step];
 
-// All pending edits, per source file, and the steps that made them. A step can change several files at once, such as a
-// border and the municipalities on both sides of it. Each layer has its own history, so a step never reaches outside
-// the files of its layer. A feature key is its source array index, or the local ID of a feature added here.
+// All pending edits and their history. Local edits stay in one file; an imported step may span layers and stays shared.
+// A feature key is its source array index, or the local ID of a feature added here.
 export class EditSession {
   #sources;
   #changesByFile = new Map();
