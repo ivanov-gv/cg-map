@@ -28,7 +28,13 @@ result lists free; avoid expensive application work during gestures.
 | [style.css](public/style.css)                                                   | Layout, positioning and visual states (device-specific @media rules)                   |
 | [device-class.js](src/shared/device-class.js)                                   | Device classes (Flip/Mobile/Desktop): media query strings and runtime detection        |
 | [core.js](src/shared/core.js)                                                   | Small data functions: search, distances, categories, Discover scale and location rules |
-| [app.js](src/app.js)                                                            | Startup, directory data, controller wiring and public map events                       |
+| [search.js](src/search/search.js)                                               | Visible roads, candidate collection, ranking and the highlighted result set            |
+| [search-state.js](src/search/search-state.js)                                   | Search bar states, clear buttons, standalone chips, bounds and active-filter rules     |
+| [search-highlights.js](src/search/search-highlights.js)                         | Green result markers, rings, building outlines and street-outline filters              |
+| [app.js](src/app.js)                                                            | Startup, directory data and application controller wiring                              |
+| [map-lifecycle.js](src/map/map-lifecycle.js)                                    | Map construction, map-owned controls, load lifecycle and startup warning               |
+| [map-events.js](src/map/map-events.js)                                          | Public map movement, tap, attribution and failure events                               |
+| [public-map-layers.js](src/map/public-map-layers.js)                            | Public-app overlays and directory map layers                                           |
 | [data-mode.js](src/transport/data-mode.js)                                      | Server or mock data: which basemap and vehicle URLs to use                             |
 | [vehicle-direction.js](src/transport/vehicle-direction.js)                      | Direction of travel for vehicle markers (movement, or route estimate)                  |
 | [config.json](public/config.json)                                               | Static hosts' data mode (`mock`); the Go server answers `server` instead               |
@@ -51,11 +57,14 @@ Application modules load directly as browser ES modules; vendor bundles are comm
 The [interface feature](../../docs/ui-ux/features/interface.md) defines the implemented composition. The map fills the
 viewport and starts with the dock closed. A single burger/search header keeps its geometry when the dock opens, and the
 × keeps its slot in every search-bar state so the input never changes width. [interface.js](src/interface/interface.js)
-owns closed/dock/mobile-search states, the shared result panel, Empty/Open/Filled search bar states, phone card states
-and swipes, focus restoration, visible-viewport geometry, and live device-class mapping. It has no dependency on data
+wires the controls and keeps the state and getters; [dock.js](src/interface/dock.js),
+[card-behaviour.js](src/interface/card-behaviour.js), [history.js](src/interface/history.js),
+[viewport.js](src/interface/viewport.js) and [gestures.js](src/interface/gestures.js) own the behavior. Together they
+cover closed/dock/mobile-search states, the shared result panel, Empty/Open/Filled search bar states, phone card states
+and swipes, focus restoration, visible-viewport geometry, and live device-class mapping. They have no dependency on data
 producers or backend code.
 
-When a foldable phone crosses the Flip breakpoint, `interface.js` maps the current view and card state into the new
+When a foldable phone crosses the Flip breakpoint, `viewport.js` maps the current view and card state into the new
 layout instead of rebuilding them: Mobile search or dock becomes the Flip list, any Flip dock becomes the Mobile dock,
 and card steps follow the issue #290 mapping. Camera, query, category, result highlights, selection and the open card
 stay. The outgoing search controls are hidden while a card covers its mapped dock, then return when the card closes.
@@ -130,16 +139,16 @@ stays at the top, full width with its gutters. The menu button closes the dock o
 button's Close state does it, as described below. The dock content ends above the keyboard because it uses the
 keyboard-aware visible viewport variables (--visible-top, --visible-height). While the dock is open, the route panel is
 hidden under it. On Mobile, opening a place from the list switches to the search view with the card (`placeCardOpened`
-in interface.js calls `setView('search')` when the dock is open). On Flip it closes the dock and opens the card in Peek;
-the Icon Button becomes × and brings the same dock list back. Desktop keeps the side dock unchanged (narrower than the
-viewport). The place card and route panel keep their current behavior when the dock is closed.
+in card-behaviour.js calls `setView('search')` when the dock is open). On Flip it closes the dock and opens the card in
+Peek; the Icon Button becomes × and brings the same dock list back. Desktop keeps the side dock unchanged (narrower than
+the viewport). The place card and route panel keep their current behavior when the dock is closed.
 
 **Flip icon button** (issue #247): on Flip, the menu icon button (#menu-toggle) cycles through three screens. See
 [the interface requirements](../../docs/ui-ux/features/interface.md#flip-three-state-icon-button) for behavior.
 Source-level details:
 
 - `interface.js` tracks `flipDockScreen` (`'list'` | `'modes'` | `null`). When `null`, the dock is closed
-  (`view === 'closed'`). The icon and label are derived from `view` + `flipDockScreen` in `syncMenuIcon()`.
+  (`view === 'closed'`). `dock.js` derives the icon and label from `view` + `flipDockScreen` in `syncMenuIcon()`.
 - `syncDockContent()` hides only `#results` on the modes screen; `#categories` stays visible above the footer tiles.
 - `syncDockContent()` is the sole owner of Flip footer visibility: the list screen always hides the footer, including
   with zero results and after keyboard/viewport events; only the modes screen shows it.
@@ -523,16 +532,17 @@ rebuild map sources or tiles.
 MapInterface switches the shared result panel between the full dock, the desktop search panel, and the mobile search
 bubble. The category navigation stays outside the scrolling list and begins with the All chip. There is no count/reset
 row; clicking an active category or its × returns to All without clearing the query. When the row is off screen on
-Mobile, interface.js shows one active category chip under the header from the same directoryState value. On Flip it
-shows a top-row pair: the same category chip plus a query chip from the search field, governed by the pure
-`isQueryChipVisible` rule in [interface.js](src/interface/interface.js). Both use the same `openChipTarget()` path, so
-tapping a label opens the control that owns its row. Both hide while a dock or bubble covers the map; Flip chips also
-hide while any Flip card is open, whereas the Mobile chip stays above a Peek or Full card and hides only in Fullscreen.
-The bubble extends to the visible viewport's midpoint. visualViewport resize/scroll events update the bubble cap and
-hide the phone dock's options when a keyboard reduces the visible area; the camera stays still until the keyboard
-closes. On phones (not Flip), selecting a search or dock result keeps search open and shows the card in Peek, stepping
-up through a continuous top-edge drag to Full and Fullscreen; a map pick opens the card in Full. The selected feature
-stays in the visible map area and the burger/search header is never replaced or moved.
+Mobile, dock.js shows one active category chip under the header from the same directoryState value. On Flip it shows a
+top-row pair: the same category chip plus a query chip from the search field, governed by the pure `isQueryChipVisible`
+rule in [search-state.js](src/search/search-state.js). Both use the same `openChipTarget()` path in
+[dock.js](src/interface/dock.js), so tapping a label opens the control that owns its row. Both hide while a dock or
+bubble covers the map; Flip chips also hide while any Flip card is open, whereas the Mobile chip stays above a Peek or
+Full card and hides only in Fullscreen. The bubble extends to the visible viewport's midpoint. visualViewport
+resize/scroll events update the bubble cap and hide the phone dock's options when a keyboard reduces the visible area;
+the camera stays still until the keyboard closes. On phones (not Flip), selecting a search or dock result keeps search
+open and shows the card in Peek, stepping up through a continuous top-edge drag to Full and Fullscreen; a map pick opens
+the card in Full. The selected feature stays in the visible map area and the burger/search header is never replaced or
+moved.
 
 When changing mobile CSS, test rotation, keyboard opening, long place names, scrolling and closing panels. A desktop
 window made narrow does not reproduce an Android GPU or browser lifecycle.
@@ -560,7 +570,7 @@ with a slightly larger cover screen still matches, without catching a phone in a
 Folding between 412×840 and 340×250 is a live class change covered by [fold.spec.mjs](tests/e2e/fold.spec.mjs).
 `viewForDeviceClass()` maps Mobile search/dock to the Flip list and Flip panels to their Mobile owners, while an open
 card keeps the Flip screen to itself; `cardStateForDeviceClass()` maps Peek/Full/Fullscreen as the interface rule
-states. Both are pure helpers with unit tests in [interface.test.mjs](tests/interface.test.mjs).
+states. Both are pure helpers with unit tests in [device-mapping.test.js](src/interface/device-mapping.test.js).
 `applyViewForDeviceClass()` and `applyCardForDeviceClass()` apply that mapping and keep the Flip card's dock origin, and
 `onViewportResize()` also handles a resize that arrives before the media-query listener. `app.js` passes the
 device-change reason to `PlaceSelection.viewportChanged()`, which holds reframing until an explicit selection;
@@ -571,21 +581,22 @@ adding a separate Playwright project; pass a viewport object for a real cover sc
 
 ## 12. How to make common changes
 
-| Goal                        | Start here                                                    | Follow-up                                          |
-| --------------------------- | ------------------------------------------------------------- | -------------------------------------------------- |
-| Change button wording       | index.html or app.js, depending on who creates it             | Regenerate offline manifests                       |
-| Change sidebar/card spacing | style.css                                                     | Check desktop and mobile                           |
-| Change road/building colors | map-core/map-style.js                                         | No geometry rebuild needed                         |
-| Change marker colors        | map-core/palette.js                                           | Check list icons and map                           |
-| Change search fields/rules  | matchesPlaceSearch() in core.js                               | Add a meaningful search regression test            |
-| Change result limit         | selectNearestPlaces() in core.js                              | Consider list cost/usability                       |
-| Change initial center/zoom  | createMap options in app.js                                   | Test cold startup                                  |
-| Add a card field            | renderPlaceDetails() in place-details.js and place properties | Use textContent and safe links                     |
-| Add/edit a place            | ../../data/sources/places.geojson                             | Reapply levels (data runbook); review count tests  |
-| Change when a place appears | ../../data/sources/place-visibility-policy.json               | Follow the data runbook's level steps              |
-| Change building footprint   | ../../data/sources/buildings.geojson                          | Rebuild vector tiles, then publish                 |
-| Expand satellite coverage   | map-core/satellite.js, tiles, preview, provenance             | Keep bounds, corners and tile inventory consistent |
-| Change offline assets       | public/, src/, or map-core assets                             | Rebuild; both manifests are generated              |
+| Goal                         | Start here                                                    | Follow-up                                          |
+| ---------------------------- | ------------------------------------------------------------- | -------------------------------------------------- |
+| Change button wording        | index.html or app.js, depending on who creates it             | Regenerate offline manifests                       |
+| Change sidebar/card spacing  | style.css                                                     | Check desktop and mobile                           |
+| Change road/building colors  | map-core/map-style.js                                         | No geometry rebuild needed                         |
+| Change marker colors         | map-core/palette.js                                           | Check list icons and map                           |
+| Change search fields/rules   | matchesPlaceSearch() in core.js                               | Add a meaningful search regression test            |
+| Change ranking or highlights | search.js and search-highlights.js in src/search              | Keep colocated unit tests beside the change        |
+| Change result limit          | selectNearestPlaces() in core.js                              | Consider list cost/usability                       |
+| Change initial center/zoom   | createMap options in app.js                                   | Test cold startup                                  |
+| Add a card field             | renderPlaceDetails() in place-details.js and place properties | Use textContent and safe links                     |
+| Add/edit a place             | ../../data/sources/places.geojson                             | Reapply levels (data runbook); review count tests  |
+| Change when a place appears  | ../../data/sources/place-visibility-policy.json               | Follow the data runbook's level steps              |
+| Change building footprint    | ../../data/sources/buildings.geojson                          | Rebuild vector tiles, then publish                 |
+| Expand satellite coverage    | map-core/satellite.js, tiles, preview, provenance             | Keep bounds, corners and tile inventory consistent |
+| Change offline assets        | public/, src/, or map-core assets                             | Rebuild; both manifests are generated              |
 
 A new module under src/ needs no per-file list: build.mjs copies it at its own path and finalize.mjs derives the offline
 shell from the built artifact. Modules that existed on main keep their reviewed imports transitively; every module with
@@ -645,6 +656,9 @@ npm run test:e2e -- --project=pages-mobile --grep 'transport toggles'
 # Routing scenarios on desktop
 npm run test:e2e -- --project=root-desktop --grep 'route modes|route errors'
 
+# Search component cases beside src/search
+npm run test:e2e -- --project=root-desktop src/search/search.browser.test.js
+
 # Service-worker update scenarios on both deployment projects
 npm run test:e2e -- tests/e2e/updates.spec.mjs
 
@@ -688,7 +702,7 @@ changes do not need browser tests.
 
 CI splits the browser suite into shards counted in `browser-jobs.json`; see
 [browser test shards](../../docs/verification/testing.md#browser-test-shards). Shared helpers are in
-tests/e2e/helpers.mjs.
+tests/e2e/helpers.mjs; a component browser test mounts its own controls through a harness in tests/e2e/support.
 
 Card gesture specs size step swipes from the measured card box and viewport edge, so distance alone crosses the settle
 threshold on a slow runner. Flick specs dispatch DOM touches with explicit `timeStamp` values because the app reads

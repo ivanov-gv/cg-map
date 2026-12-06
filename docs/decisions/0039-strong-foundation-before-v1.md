@@ -52,3 +52,16 @@ breaks a data format, a contract, saved drafts or an API.
 - Drafts and changesets of the editor made before such a change can become unusable; the PR tells their owner.
 - Later changes have less to keep in step, and no rule or tolerance to please.
 - From v1 on, compatibility needs a new decision.
+
+## Outcome note (2026-12-02, #639)
+
+The owner-updated Wiki ([Data - 1.Layers](https://github.com/ivanov-gv/cg-map/wiki/Data---1.Layers), revision `1dc3025`)
+refines the data-model guidance this record illustrated with a country/border example. Features #637, #638, and #639
+track that alignment work. Administrative areas are stored as polygons; this supersedes the "country links to its border
+lines" example, not the record's rule to store each fact once and derive the rest. Municipality polygons may leave
+reviewed unassigned water such as Lake Skadar and must not be expanded to fill it; unassigned water stays water/lake and
+is not sea by default. Upstream source lineage may be many-to-many, objects keep stable IDs, and facts are not
+duplicated across objects or files. Transit uses canonical stops and ID-only route/pattern references; stop side is not
+a required model fact. Independent patches merge at fact granularity; same-fact local edits conflict, and Editor changes
+win an external refresh, including upstream deletion, with a non-blocking warning. This note aligns guidance only; it
+does not claim the current code or data already implement the pending model.

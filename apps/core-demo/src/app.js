@@ -1,14 +1,18 @@
 import {
   archiveFilenamePattern,
   createGeoJSONOverlay,
+  createCanonicalEntityResolver,
   createMap,
   defaultCenter,
   hitTest,
+  installEntityHighlight,
   installPlaces,
+  listingsAtHits,
   offsetCoordinate,
   parseVisibilityConfig,
   registerArchiveProtocol,
   satelliteBounds,
+  selectableLayerIds,
   setSatelliteVisible,
   whenMapReady
 } from '@ivanov-gv/map-core';
@@ -16,7 +20,9 @@ import {
 const elementById = id => document.getElementById(id);
 let map;
 let overlay;
+let highlight;
 let places;
+let installedPlaces;
 let visibilityConfig;
 let archiveURL;
 let overlayFeature;
@@ -25,17 +31,95 @@ let isOverlayVisible = true;
 let isOverlayEditable = false;
 const overlayShiftPixels = 20;
 
+// Explicit sample placements sit outside the fixture's view and exercise policy and override separately.
+// Each sample now includes iconPoint directly in the entity (catalog format).
+export const demoVisibilitySamples = [
+  {
+    id: 'kind-band',
+    label: 'Kind rule · museum',
+    entity: {
+        entityId: 'local:7c9e6679-7425-4f5d-9e8b-8f1b0d3a2c41',
+        entityVersion: 'sha256:29b088dea7f03528cf7cce8d0e3207955073d27da72ed35293b713d2b0c883fb',
+        owner: 'places.geojson', kind: 'place', facts: {tourism: 'museum', name: 'Kind-band sample'}, links: {},
+        iconPoint: [19.56, 42.11]
+    }
+  },
+  {
+    id: 'override-band',
+    label: 'visibilityOverride · 4',
+    entity: {
+        entityId: 'local:2f8b1c4d-6a7e-4b3f-8c2d-5e9a0f1b7d63',
+        entityVersion: 'sha256:542759f9156598cb6a34227545b8c6c41a020f4326884a321818bdeca18d4730',
+        owner: 'places.geojson', kind: 'place',
+        facts: {tourism: 'museum', name: 'Override-band sample', visibilityOverride: 4}, links: {},
+        iconPoint: [19.58, 42.11]
+    }
+  }
+];
+
+// A failed policy fetch leaves no resolved levels, so the card must not sit at "Loading" beside the error banner.
+function showZoomBandsUnavailable() {
+  const readout = elementById('zoom-bands');
+  if (readout.textContent === 'Loading zoom bands') readout.textContent = 'Zoom bands unavailable';
+}
+
 // Errors stay visible even if only part of a map rendered successfully.
 function showError(error) {
   elementById('error').textContent = error.message;
   elementById('error').hidden = false;
   elementById('status').textContent = 'Map needs attention';
+  showZoomBandsUnavailable();
 }
 
 async function loadJSON(url) {
   const response = await fetch(url);
   if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`);
   return response.json();
+}
+
+// Parses the data-owned policy once, then states the level each sample POI will use when it is installed.
+export function resolveDemoVisibility(rawConfig, policy) {
+  const config = parseVisibilityConfig(rawConfig, policy);
+  const resolver = createCanonicalEntityResolver({
+    entities: demoVisibilitySamples.map(sample => sample.entity)
+  }, config);
+  const samples = demoVisibilitySamples.map(sample => {
+    const entity = resolver.resolve(sample.entity.entityId);
+    const level = entity.visibilityLevel;
+    return {
+      id: sample.id,
+      label: sample.label,
+      level,
+      zoom: config.thresholds.get(level),
+      coordinates: entity.iconPoint
+    };
+  });
+  return {config, samples};
+}
+
+function showZoomBandReadout(samples) {
+  const descriptions = samples.map(sample => `${sample.label}: level ${sample.level} · zoom ${sample.zoom}`);
+  elementById('zoom-bands').textContent = descriptions.join(' · ');
+}
+
+// A selected listing always identifies the canonical owner, including the river behind a water area.
+export function selectionText({entityId, facts}) {
+  return facts.name ? `${facts.name} · ${entityId}` : entityId;
+}
+
+function clearSelection() {
+  overlay.setSelection(null);
+  highlight.clear();
+  elementById('selection').textContent = 'Nothing selected';
+}
+
+function showSelectedListing(selected) {
+  if (!selected) {
+    clearSelection();
+    return;
+  }
+  elementById('selection').textContent = selectionText(selected);
+  highlight.show(selected.entityId);
 }
 
 // Controls need a live map, so they stay disabled during startup and map recreation.
@@ -64,7 +148,7 @@ function updateMapReadouts() {
     .layers.filter(layer => layer.id.startsWith('place-icons-'))
     .map(layer => layer.id);
   const visiblePlaces = hitTest(map, canvasCenter, placeIconLayers, Math.max(clientWidth, clientHeight));
-  elementById('pois').textContent = `${places.features.length} source POIs · ${visiblePlaces.length} visible markers`;
+  elementById('pois').textContent = `${installedPlaces.directory.length} source POIs · ${visiblePlaces.length} visible markers`;
 }
 
 // Recreating exercises the core's teardown without creating simultaneous maps or app dependencies.
@@ -90,7 +174,10 @@ async function createConceptMap() {
   };
   map.on('error', event => showError(event.error ?? new Error('Map asset failed.')));
   await whenMapReady(map);
-  installPlaces(map, places.features, visibilityConfig);
+  await new Promise(resolve => map.once('idle', resolve));
+  installedPlaces = installPlaces(map, {
+    entities: [...places.entities, ...demoVisibilitySamples.map(sample => sample.entity)]
+  }, visibilityConfig);
   overlayFeature = {
     type: 'Feature',
     id: 'concept',
@@ -98,6 +185,7 @@ async function createConceptMap() {
     geometry: {type: 'Point', coordinates: [...defaultCenter]}
   };
   overlay = createGeoJSONOverlay(map, 'concept', {type: 'FeatureCollection', features: [overlayFeature]});
+  highlight = installEntityHighlight(map);
   map.on('click', selectOverlayAtClick);
   map.on('idle', updateMapReadouts);
   updateOverlayReadout();
@@ -119,14 +207,22 @@ async function recreateConceptMap() {
 function selectOverlayAtClick(event) {
   const feature = hitTest(map, event.point, overlay.layerIds)[0];
   overlay.setSelection(feature);
-  elementById('selection').textContent = feature ? 'Concept overlay selected' : 'Nothing selected';
+  if (feature) {
+    highlight.clear();
+    elementById('selection').textContent = 'Concept overlay selected';
+    return;
+  }
+  const hits = hitTest(map, event.point, [
+    ...selectableLayerIds(installedPlaces.layerIds)
+  ]);
+  const selected = listingsAtHits(hits, installedPlaces.resolver)[0];
+  showSelectedListing(selected);
 }
 
 // Selection refers to the previous geometry, so any overlay change clears it.
 function showOverlayFeature() {
   overlay.setData({type: 'FeatureCollection', features: [overlayFeature]});
-  overlay.setSelection(null);
-  elementById('selection').textContent = 'Nothing selected';
+  clearSelection();
   updateOverlayReadout();
 }
 
@@ -179,12 +275,11 @@ function toggleOverlayEditable() {
 }
 
 function clearOverlaySelection() {
-  overlay.setSelection(null);
-  elementById('selection').textContent = 'Nothing selected';
+  clearSelection();
 }
 
 // Handlers read the current map, so they stay valid when the map is recreated.
-function registerConceptControls() {
+function registerConceptControls(samples) {
   elementById('reset').onclick = () => map.jumpTo({center: defaultCenter, zoom: 15, bearing: 0, pitch: 0});
   elementById('recreate').onclick = recreateConceptMap;
   elementById('satellite').onclick = toggleSatellite;
@@ -195,22 +290,29 @@ function registerConceptControls() {
   elementById('overlay-toggle').onclick = toggleOverlay;
   elementById('overlay-editable').onclick = toggleOverlayEditable;
   elementById('clear-selection').onclick = clearOverlaySelection;
+  for (const sample of samples) {
+    elementById(sample.id).onclick = () => map.jumpTo({center: sample.coordinates, zoom: sample.zoom});
+  }
 }
 
 // Loads shared inputs once; only the map itself is recreated by the lifecycle control.
 async function start() {
-  const [mapMetadata, sourcePlaces, rawVisibilityConfig] = await Promise.all([
+  const [mapMetadata, sourcePlaces, rawVisibilityConfig, rawVisibilityPolicy] = await Promise.all([
     loadJSON('data/map.json'),
-    loadJSON('data/places.geojson'),
-    loadJSON('data/place-visibility.json')
+    loadJSON('data/map-catalog.json'),
+    loadJSON('data/place-visibility.json'),
+    loadJSON('data/place-visibility-policy.json')
   ]);
   places = sourcePlaces;
   if (!archiveFilenamePattern.test(mapMetadata.archive)) throw new Error('Invalid map archive metadata.');
-  visibilityConfig = parseVisibilityConfig(rawVisibilityConfig);
+  const {config, samples} = resolveDemoVisibility(rawVisibilityConfig, rawVisibilityPolicy);
+  visibilityConfig = config;
+  showZoomBandReadout(samples);
   archiveURL = 'pmtiles://' + new URL(`data/${mapMetadata.archive}`, location.href).href;
   registerArchiveProtocol(maplibregl, pmtiles);
-  registerConceptControls();
+  registerConceptControls(samples);
   await recreateConceptMap();
 }
 
-start().catch(showError);
+// Consumer tests import the resolver without a DOM; only a browser starts the app.
+if (typeof document !== 'undefined') start().catch(showError);

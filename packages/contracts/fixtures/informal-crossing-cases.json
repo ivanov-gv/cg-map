@@ -1,0 +1,23 @@
+{
+  "validCollection": {
+    "type": "FeatureCollection",
+    "entitySchemaVersion": 2,
+    "features": [
+      {
+        "type": "Feature",
+        "geometry": {"type": "Point", "coordinates": [19.25, 42.44]},
+        "properties": {
+          "entityId": "local:550e8400-e29b-41d4-a716-446655440031",
+          "entityVersion": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+          "sourceMemberships": [],
+          "kind": "junction",
+          "crossing": "informal",
+          "junctionKind": "crossing"
+        }
+      }
+    ]
+  },
+  "invalidValues": ["unlisted-crossing-value"],
+  "invalidTypes": [123, true],
+  "invalidKinds": ["residential"]
+}

@@ -7,29 +7,22 @@ export const summitIconId = 'summit-triangle';
 const summitIconSizePixels = 9;
 const summitIconPixelRatio = 2;
 
-// Slopes come from the relief layer, published only inside green areas, so built-up areas stay flat. The two tones
-// mean volume only: sunlit faces south (east through west), shaded faces north.
-function slopeLayer(aspect, group, color) {
-  return inDrawingGroup(group, {
-    id: `${aspect}-slopes`,
-    type: 'fill',
-    source,
-    'source-layer': 'slopes',
-    minzoom: reliefMinZoom,
-    filter: ['==', ['get', 'aspect'], aspect],
-    paint: {'fill-color': color, 'fill-antialias': false}
-  });
-}
-
-// OSM height first; the terrain model's when OSM has none, rounded to whole metres like a printed map.
-const summitHeight = ['round', ['coalesce', ['get', 'ele'], ['get', 'demElevation']]];
+// Only the summit's own stored OSM height is shown, rounded to whole metres like a printed map. The terrain
+// model's height never stands in for a missing one (ADR 0049).
+const hasElevation = ['!=', ['get', 'ele'], null];
+const heightText = ['to-string', ['round', ['get', 'ele']]];
 const hasName = ['all', ['has', 'name'], ['!=', ['get', 'name'], '']];
-// "Gorica · 130 m"; an unnamed summit shows its height only.
+// "Gorica · 130 m". Without `ele` the name stands alone: no separator, no unit and no invented number.
 export const summitText = [
   'case',
-  hasName,
-  ['concat', ['get', 'name'], ' · ', ['to-string', summitHeight], ' m'],
-  ['concat', ['to-string', summitHeight], ' m']
+  hasElevation,
+  [
+    'case',
+    hasName,
+    ['concat', ['get', 'name'], ' · ', heightText, ' m'],
+    ['concat', heightText, ' m']
+  ],
+  ['case', hasName, ['get', 'name'], '']
 ];
 
 function summitLayer() {
@@ -37,9 +30,10 @@ function summitLayer() {
     id: 'summits',
     type: 'symbol',
     source,
-    'source-layer': 'summits',
+    'source-layer': 'relief',
     minzoom: reliefMinZoom,
-    filter: ['any', hasName, ['>=', ['zoom'], 15]],
+    filter: ['all', ['==', ['geometry-type'], 'Point'], ['==', ['get', 'kind'], 'summit'],
+      ['any', hasName, ['>=', ['zoom'], 15]]],
     layout: {
       'icon-image': summitIconId,
       'icon-allow-overlap': false,
@@ -58,13 +52,16 @@ function summitLayer() {
   });
 }
 
-// Park names run along the long side of the area (green_area_labels lines from the tile builder).
+// Park names use only their owner's stored label line.
 function parkNameLayer() {
   return inDrawingGroup('labels', {
     id: 'park-names',
     type: 'symbol',
     source,
-    'source-layer': 'green_area_labels',
+    'source-layer': 'label_lines',
+    filter: ['all', ['==', ['geometry-type'], 'LineString'], ['in', ['get', 'kind'], ['literal', [
+      'park', 'garden', 'woods', 'meadow', 'grass', 'scrub', 'sports', 'cemetery', 'playground', 'protected-area'
+    ]]]],
     minzoom: 14,
     layout: {
       'symbol-placement': 'line-center',
@@ -83,10 +80,18 @@ function parkNameLayer() {
   });
 }
 
-export function slopeLayers() {
+// Stored shade polygons use the former shaded-slope tone, without synthesizing sunlit faces.
+export function shadeLayers() {
   return [
-    slopeLayer('shaded', 'shaded-slopes', colors.shadedSlope),
-    slopeLayer('sunlit', 'sunlit-slopes', colors.sunlitSlope)
+    inDrawingGroup('shades', {
+      id: 'shades',
+      type: 'fill',
+      source,
+      'source-layer': 'green_areas',
+      minzoom: reliefMinZoom,
+      filter: ['all', ['==', ['geometry-type'], 'Polygon'], ['==', ['get', 'kind'], 'shade']],
+      paint: {'fill-color': colors.shadedSlope, 'fill-antialias': false}
+    })
   ];
 }
 

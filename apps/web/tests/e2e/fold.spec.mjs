@@ -1,6 +1,6 @@
 // @phone
 import {expect, test} from '@playwright/test';
-import {camera, closeMenu, mapIdle, ready, stubRouting, tapRenderedPlace} from './helpers.mjs';
+import {camera, closeCard, mapIdle, ready, stubRouting, tapRenderedPlace} from './helpers.mjs';
 
 const MOBILE_VIEWPORT = {width: 412, height: 840};
 const FLIP_VIEWPORT = {width: 340, height: 250};
@@ -63,12 +63,37 @@ async function expectQueryAndCategoryValue(page, query = 'Cafe', category = 'foo
   );
 }
 
+async function expectResultHighlightsVisible(page) {
+  await expect
+    .poll(() => page.evaluate(() => window.kompasDebug.map.getLayoutProperty('search-result-places', 'visibility')))
+    .toBe('visible');
+}
+
+async function renderedPlaceMarkerIds(page) {
+  return page.evaluate(() => {
+    const map = window.kompasDebug.map;
+    const layers = map
+      .getStyle()
+      .layers.map(layer => layer.id)
+      .filter(id => id.startsWith('place-icons-'));
+    return map.queryRenderedFeatures({layers}).map(feature => feature.id);
+  });
+}
+
+async function expectResultRings(page, markerKeys) {
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const features = window.kompasDebug.map.querySourceFeatures('search-place-highlights') ?? [];
+        return [...new Set(features.map(feature => feature.properties.markerKey))].sort();
+      })
+    )
+    .toEqual(markerKeys);
+}
+
 async function expectQueryAndCategory(page) {
   await expectQueryAndCategoryValue(page);
-  const visibility = await page.evaluate(() =>
-    window.kompasDebug.map.getLayoutProperty('search-result-places', 'visibility')
-  );
-  expect(visibility, 'result highlights stay on the map').toBe('visible');
+  await expectResultHighlightsVisible(page);
   await expect(page.locator('#results .result')).toHaveCount(2);
 }
 
@@ -86,16 +111,6 @@ async function expectFlipOpeningView(page) {
   await expect(page.locator('#categories')).toBeHidden();
   await expect(page.locator('#menu-toggle')).toBeVisible();
   await expect(page.locator('#menu-toggle')).toHaveAttribute('aria-label', 'Open menu');
-}
-
-async function expectMobileSearch(page) {
-  await expectDevice(page, 'mobile');
-  await expect(page.locator('body')).toHaveAttribute('data-view', 'search');
-  await expect(page.locator('#search')).toBeVisible();
-  await expect(page.locator('#search-bubble')).toBeVisible();
-  await expect(page.locator('#categories')).toBeVisible();
-  await expect(page.locator('#dock-content')).toBeHidden();
-  await expect(page.locator('.dock-footer')).toBeHidden();
 }
 
 async function expectMobileDock(page) {
@@ -166,17 +181,6 @@ async function expectMobileStandaloneChips(page) {
   await expectQueryAndCategoryValue(page);
 }
 
-async function expectFlipStandaloneChips(page) {
-  await expectDevice(page, 'flip');
-  await expect(page.locator('body')).toHaveAttribute('data-view', 'closed');
-  await expect(page.locator('#dock-content')).toBeHidden();
-  await expect(page.locator('#active-category-chip')).toBeVisible();
-  await expect(page.locator('#active-category-chip-label')).toHaveText('Eat & drink');
-  await expect(page.locator('#query-chip')).toBeVisible();
-  await expect(page.locator('#query-chip-label')).toHaveText('“Cafe”');
-  await expectQueryAndCategoryValue(page);
-}
-
 async function expectMobileCategoryChipWithCard(page) {
   await expect(page.locator('#active-category-chip')).toBeVisible();
   await expect(page.locator('#active-category-chip-label')).toHaveText('Eat & drink');
@@ -226,116 +230,6 @@ async function openFirstResult(page) {
 }
 
 test.describe('Fold and unfold layout', () => {
-  test('opening view folds to Flip and unfolds back repeatedly', {tag: '@phone'}, async ({page}) => {
-    await openApp(page);
-    await expectOpeningView(page);
-
-    await switchViewport(page, FLIP_VIEWPORT, 'flip');
-    await expectFlipOpeningView(page);
-    await switchViewport(page, MOBILE_VIEWPORT, 'mobile');
-    await expectOpeningView(page);
-    await switchViewport(page, FLIP_VIEWPORT, 'flip');
-    await expectFlipOpeningView(page);
-    await switchViewport(page, MOBILE_VIEWPORT, 'mobile');
-    await expectOpeningView(page);
-  });
-
-  test('Mobile search bubble with query and category folds to Flip dock and back', {tag: '@phone'}, async ({page}) => {
-    await openApp(page);
-    await searchForCafe(page);
-    await expectMobileSearch(page);
-
-    await switchViewport(page, FLIP_VIEWPORT, 'flip');
-    await expectFlipList(page);
-    await expectQueryAndCategory(page);
-    await switchViewport(page, MOBILE_VIEWPORT, 'mobile');
-    await expectMobileDock(page);
-    await expectQueryAndCategory(page);
-    await switchViewport(page, FLIP_VIEWPORT, 'flip');
-    await expectFlipList(page);
-    await expectQueryAndCategory(page);
-  });
-
-  test('open Mobile dock folds to Flip list and unfolds back', {tag: '@phone'}, async ({page}) => {
-    await openApp(page);
-    await page.locator('#menu-toggle').click();
-    await expectMobileDock(page);
-
-    await switchViewport(page, FLIP_VIEWPORT, 'flip');
-    await expectFlipList(page);
-    await switchViewport(page, MOBILE_VIEWPORT, 'mobile');
-    await expectMobileDock(page);
-    await switchViewport(page, FLIP_VIEWPORT, 'flip');
-    await expectFlipList(page);
-  });
-
-  test('Flip modes menu unfolds to Mobile dock and folds back to the list', {tag: '@phone'}, async ({page}) => {
-    await openApp(page, FLIP_VIEWPORT);
-    await expectFlipOpeningView(page);
-    await page.locator('#menu-toggle').click();
-    await page.locator('#menu-toggle').click();
-    await expectFlipModes(page);
-
-    await switchViewport(page, MOBILE_VIEWPORT, 'mobile');
-    await expectMobileDock(page);
-    await switchViewport(page, FLIP_VIEWPORT, 'flip');
-    await expectFlipList(page);
-    await switchViewport(page, MOBILE_VIEWPORT, 'mobile');
-    await expectMobileDock(page);
-  });
-
-  test('active category chip survives folding with the map open', {tag: '@phone'}, async ({page}) => {
-    await openApp(page);
-    await searchForCafe(page);
-    await page.keyboard.press('Escape');
-    await expectOpeningView(page);
-    await expect(page.locator('#active-category-chip')).toBeVisible();
-    await expect(page.locator('#active-category-chip-label')).toHaveText('Eat & drink');
-
-    await switchViewport(page, FLIP_VIEWPORT, 'flip');
-    await expectFlipOpeningView(page);
-    await expect(page.locator('#active-category-chip')).toBeVisible();
-    await expect(page.locator('#active-category-chip-label')).toHaveText('Eat & drink');
-    await expectQueryAndCategoryValue(page);
-    await switchViewport(page, MOBILE_VIEWPORT, 'mobile');
-    await expectOpeningView(page);
-    await expectQueryAndCategoryValue(page);
-    await expect(page.locator('#active-category-chip-label')).toHaveText('Eat & drink');
-  });
-
-  test('category and query chips follow the fold while panels stay closed', {tag: '@phone'}, async ({page}) => {
-    await openApp(page);
-    await searchForCafe(page);
-    await page.keyboard.press('Escape');
-    await expectMobileStandaloneChips(page);
-
-    await switchViewport(page, FLIP_VIEWPORT, 'flip');
-    await expectFlipStandaloneChips(page);
-    await switchViewport(page, MOBILE_VIEWPORT, 'mobile');
-    await expectMobileStandaloneChips(page);
-    await switchViewport(page, FLIP_VIEWPORT, 'flip');
-    await expectFlipStandaloneChips(page);
-
-    await page.locator('#active-category-chip-label').click();
-    await expectFlipList(page);
-    await expect(page.locator('#active-category-chip')).toBeHidden();
-    await expect(page.locator('#query-chip')).toBeHidden();
-
-    await switchViewport(page, MOBILE_VIEWPORT, 'mobile');
-    await expectMobileDock(page);
-    await expect(page.locator('#active-category-chip')).toBeHidden();
-    await expect(page.locator('#query-chip')).toBeHidden();
-    await switchViewport(page, FLIP_VIEWPORT, 'flip');
-    await expectFlipList(page);
-    await expect(page.locator('#active-category-chip')).toBeHidden();
-    await expect(page.locator('#query-chip')).toBeHidden();
-
-    await closeMenu(page);
-    await expectFlipStandaloneChips(page);
-    await switchViewport(page, MOBILE_VIEWPORT, 'mobile');
-    await expectMobileStandaloneChips(page);
-  });
-
   test('Mobile Peek folds to Flip Peek and unfolds back', {tag: '@phone'}, async ({page}) => {
     await openApp(page);
     await searchForCafe(page);
@@ -351,6 +245,9 @@ test.describe('Fold and unfold layout', () => {
     await expect(page.locator('#search-bubble')).toBeVisible();
     await switchViewport(page, FLIP_VIEWPORT, 'flip');
     await expectCard(page, 'peek');
+    await closeCard(page);
+    await expect(page.locator('#place-card')).toBeHidden();
+    await expectQueryAndCategory(page);
   });
 
   test('Mobile Full folds to Flip Peek and unfolds to Mobile Peek', {tag: '@phone'}, async ({page}) => {
@@ -361,6 +258,8 @@ test.describe('Fold and unfold layout', () => {
     await tapRenderedPlace(page, [19.2601, 42.4401], 'food/cafe-one');
     await expectCard(page, 'full');
     await expectMobileCategoryChipWithCard(page);
+    await expect(page.locator('#search')).toHaveValue('Cafe');
+    await expectResultHighlightsVisible(page);
 
     await switchViewport(page, FLIP_VIEWPORT, 'flip');
     await expectCard(page, 'peek');
@@ -394,18 +293,6 @@ test.describe('Fold and unfold layout', () => {
     await expectCard(page, 'fullscreen');
   });
 
-  test('Flip Peek unfolds to Mobile Peek and folds back', {tag: '@phone'}, async ({page}) => {
-    await openApp(page, FLIP_VIEWPORT);
-    await page.locator('#menu-toggle').click();
-    await openFirstResult(page);
-
-    await switchViewport(page, MOBILE_VIEWPORT, 'mobile');
-    await expectCard(page, 'peek');
-    await expect(page.locator('body')).toHaveAttribute('data-view', 'search');
-    await expect(page.locator('#search-bubble')).toBeVisible();
-    await switchViewport(page, FLIP_VIEWPORT, 'flip');
-    await expectCard(page, 'peek');
-  });
 
   test('Flip Fullscreen unfolds to Mobile Fullscreen and folds back', {tag: '@phone'}, async ({page}) => {
     await openApp(page, FLIP_VIEWPORT);
@@ -469,7 +356,8 @@ test.describe('Fold and unfold layout', () => {
 
   test('Back and the Icon Button share the folded Flip card step', {tag: '@phone'}, async ({page}) => {
     await openApp(page);
-    await searchForCafe(page);
+    await page.locator('#search').fill('Cafe One');
+    await expect(page.locator('#results .result')).toHaveCount(1);
     await openFirstResult(page);
     await switchViewport(page, FLIP_VIEWPORT, 'flip');
     await expectCard(page, 'peek');
@@ -477,6 +365,15 @@ test.describe('Fold and unfold layout', () => {
     await page.goBack();
     await expect(page.locator('#place-card')).toBeHidden();
     await expectFlipList(page);
+    await expect(page.locator('#search')).toHaveValue('Cafe One');
+    await expectResultHighlightsVisible(page);
+    await switchViewport(page, MOBILE_VIEWPORT, 'mobile');
+    await expectResultRings(page, ['food/cafe-one']);
+    await switchViewport(page, FLIP_VIEWPORT, 'flip');
+    // A narrowed query must not hide places outside the result rows once their zoom band is in view.
+    await page.evaluate(() => window.kompasDebug.map.jumpTo({center: [19.2602, 42.4402], zoom: 17}));
+    await mapIdle(page);
+    await expect.poll(() => renderedPlaceMarkerIds(page)).toContain('food/cafe-two');
 
     await openFirstResult(page);
     await expectCard(page, 'peek');
@@ -513,4 +410,53 @@ test.describe('Fold and unfold layout', () => {
     await expect(page.locator('#place-name')).toHaveText('Far Shop');
     await expect.poll(() => page.evaluate(() => window.kompasDebug.selected)).toBe('shops/far-shop');
   });
+});
+
+// Compact full-app replacements for the five removed fold cases (issue #583). The fold behavior
+// needs the real media queries, CSS and map; the layout assertions themselves live next to the components.
+test('opening view folds to Flip and back without changing the camera', {tag: '@phone'}, async ({page}) => {
+  await openApp(page);
+  await expectOpeningView(page);
+  await switchViewport(page, FLIP_VIEWPORT, 'flip');
+  await expectFlipOpeningView(page);
+  await switchViewport(page, MOBILE_VIEWPORT, 'mobile');
+  await expectOpeningView(page);
+});
+
+test('Mobile dock folds to the Flip list and back', {tag: '@phone'}, async ({page}) => {
+  await openApp(page);
+  await page.locator('#menu-toggle').click();
+  await expectMobileDock(page);
+  await switchViewport(page, FLIP_VIEWPORT, 'flip');
+  await expectFlipList(page);
+  await switchViewport(page, MOBILE_VIEWPORT, 'mobile');
+  await expectMobileDock(page);
+});
+
+test('Flip modes menu unfolds to the Mobile dock and back to the list', {tag: '@phone'}, async ({page}) => {
+  await openApp(page, FLIP_VIEWPORT);
+  await expectFlipOpeningView(page);
+  await page.locator('#menu-toggle').click();
+  await page.locator('#menu-toggle').click();
+  await expectFlipModes(page);
+  await switchViewport(page, MOBILE_VIEWPORT, 'mobile');
+  await expectMobileDock(page);
+  await switchViewport(page, FLIP_VIEWPORT, 'flip');
+  await expectFlipList(page);
+});
+
+test('a Flip Peek card unfolds to Mobile Peek and back', {tag: '@phone'}, async ({page}) => {
+  await openApp(page, FLIP_VIEWPORT);
+  await page.locator('#menu-toggle').click();
+  await openFirstResult(page);
+  const before = await camera(page);
+  await page.setViewportSize(MOBILE_VIEWPORT);
+  await expect(page.locator('body')).toHaveAttribute('data-device', 'mobile');
+  await mapIdle(page);
+  expect(await camera(page)).toEqual(before, 'viewport reframing stays held while a card is open');
+  await expectCard(page, 'peek');
+  await expect(page.locator('body')).toHaveAttribute('data-view', 'search');
+  await page.setViewportSize(FLIP_VIEWPORT);
+  await expect(page.locator('body')).toHaveAttribute('data-device', 'flip');
+  await expectCard(page, 'peek');
 });

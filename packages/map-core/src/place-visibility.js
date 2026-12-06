@@ -1,11 +1,46 @@
 // Stable POI visibility (docs/ui-ux/features/poi-visibility.md). Pure policy: no DOM, storage, or map access.
+import {placeCategory} from './place-category.js';
 import {placeIconId, sharedPlaceIcon} from './poi-icons.js';
 
 // Above MapLibre's maximum zoom: with no requested place, the marker layer is never cut off.
 const unboundedMaxZoom = 24;
 
-// Validate the shared level table before any marker is admitted.
-export function parseVisibilityConfig(rawConfig) {
+const entityIdOf = feature => feature.properties.entityId;
+
+function assertEntityIdentity(feature) {
+  const entityId = entityIdOf(feature);
+  if (typeof entityId !== 'string' || !entityId)
+    throw new Error(`Place ${feature.properties.entityId ?? 'unknown'}: missing entity identity`);
+}
+
+// A JSON object may replace its own `toString`, so never use string interpolation to report an invalid value.
+function formatInvalidLevel(level) {
+  if (level === null || typeof level !== 'object') return String(level);
+  try {
+    return JSON.stringify(level) ?? typeof level;
+  } catch {
+    return typeof level;
+  }
+}
+
+function assertPolicyDefaults(defaults, label, thresholds) {
+  if (defaults === undefined) return;
+  if (defaults === null || typeof defaults !== 'object' || Array.isArray(defaults))
+    throw new Error(`Place visibility: ${label} defaults must be an object`);
+  for (const [name, level] of Object.entries(defaults)) {
+    if (level === 1 || !thresholds.has(level))
+      throw new Error(`Place visibility: ${label} ${name}: invalid default level ${formatInvalidLevel(level)}`);
+  }
+}
+
+function assertFallbackLevel(level, thresholds, origin) {
+  if (!thresholds.has(level) || level === 1)
+    throw new Error(`Place visibility: invalid ${origin} fallback level ${formatInvalidLevel(level)}`);
+}
+
+// Validate the shared level table and any policy defaults before any marker is admitted. A supplied policy owns the
+// fallback; a consumer that has not loaded one still gets today's fallback for a POI with no level.
+export function parseVisibilityConfig(rawConfig, policy) {
   if (rawConfig?.version !== 1 || !Array.isArray(rawConfig.levels) || !rawConfig.levels.length)
     throw new Error('Place visibility: unsupported configuration');
   rawConfig.levels.forEach((levelEntry, index) => {
@@ -17,36 +52,54 @@ export function parseVisibilityConfig(rawConfig) {
       throw new Error('Place visibility: levels must be consecutive with increasing zoom');
   });
   const thresholds = new Map(rawConfig.levels.map(levelEntry => [levelEntry.level, levelEntry.minZoom]));
-  // A place with no level must never reach the earliest, individually reviewed level.
-  if (!thresholds.has(rawConfig.legacyFallbackLevel) || rawConfig.legacyFallbackLevel === 1)
-    throw new Error('Place visibility: invalid fallback level');
+  const hasPolicy = policy !== undefined && policy !== null;
+  const fallback = hasPolicy ? policy.fallbackLevel : rawConfig.legacyFallbackLevel;
+  const policyKinds = policy?.kinds ?? {};
+  const policyCategories = policy?.categories ?? {};
+  // Neither the fallback nor a policy default may reach the earliest, individually reviewed level.
+  assertFallbackLevel(fallback, thresholds, hasPolicy ? 'policy' : 'contract');
+  assertPolicyDefaults(policyKinds, 'kind', thresholds);
+  assertPolicyDefaults(policyCategories, 'category', thresholds);
   return {
     levels: rawConfig.levels.map(levelEntry => levelEntry.level),
     thresholds,
-    fallback: rawConfig.legacyFallbackLevel
+    fallback,
+    // Copy the validated tables: a caller mutating its policy later must not bypass validation.
+    kindDefaults: {...policyKinds},
+    categoryDefaults: {...policyCategories}
   };
 }
 
-// A missing level is a legacy input and takes the latest fallback. A present but invalid level fails visibly:
-// it must never silently become high priority.
-export function normalizePlaces(features, config) {
-  return features.map(feature => {
-    const level =
-      feature.properties.visibilityLevel === undefined ? config.fallback : feature.properties.visibilityLevel;
-    if (!config.thresholds.has(level))
-      throw new Error(`Place ${feature.properties.id}: invalid visibilityLevel ${level}`);
-    return {
-      ...feature,
-      properties: {...feature.properties, visibilityLevel: level}
-    };
-  });
+function checkedVisibilityLevel(feature, source, level, config) {
+  if (!config.thresholds.has(level))
+    throw new Error(`Place ${entityIdOf(feature)}: invalid ${source} ${formatInvalidLevel(level)}`);
+  return level;
 }
 
-// Producers require explicit reviewed levels; consumers may normalize only missing legacy values.
-export function assertPublishedPlaces(features, config) {
-  for (const feature of features)
-    if (!config.thresholds.has(feature.properties.visibilityLevel))
-      throw new Error(`Place ${feature.properties.id}: published snapshot needs a valid visibilityLevel`);
+// An exact role value rule precedes its category default.
+function policyDefaultLevel(feature, config) {
+  const {role} = feature.properties;
+  if (typeof role === 'string' && role && Object.hasOwn(config.kindDefaults, role))
+    return config.kindDefaults[role];
+  const category = placeCategory(feature.properties);
+  return Object.hasOwn(config.categoryDefaults, category) ? config.categoryDefaults[category] : config.fallback;
+}
+
+// Returns one POI's zoom-band level for the Editor's preview and for normalizePlaces. A present invalid value fails
+// visibly rather than being replaced by a lower-priority default.
+export function placeVisibilityLevel(feature, config) {
+  assertEntityIdentity(feature);
+  const {visibilityOverride} = feature.properties;
+  if (visibilityOverride !== undefined)
+    return checkedVisibilityLevel(feature, 'visibilityOverride', visibilityOverride, config);
+  return checkedVisibilityLevel(feature, 'visibility policy default', policyDefaultLevel(feature, config), config);
+}
+
+export function normalizePlaces(features, config) {
+  return features.map(feature => ({
+    ...feature,
+    properties: {...feature.properties, visibilityLevel: placeVisibilityLevel(feature, config)}
+  }));
 }
 
 // Use code-point order, independent of browser locale and input order.
@@ -66,7 +119,7 @@ export function compareCodePoints(left, right) {
 
 export const comparePlaces = (left, right) =>
   left.properties.visibilityLevel - right.properties.visibilityLevel ||
-  compareCodePoints(left.properties.id, right.properties.id);
+  compareCodePoints(entityIdOf(left), entityIdOf(right));
 
 const coordinateKey = feature => feature.geometry.coordinates.join(',');
 
@@ -85,9 +138,9 @@ function groupByCoordinates(features) {
 export function markerKeys(directory) {
   const keys = new Map();
   for (const members of groupByCoordinates(directory).values()) {
-    const ids = members.map(feature => feature.properties.id).sort(compareCodePoints);
+    const ids = members.map(entityIdOf).sort(compareCodePoints);
     const key = ids.length === 1 ? ids[0] : `shared:${JSON.stringify(ids)}`;
-    for (const id of ids) keys.set(id, key);
+    for (const entityId of ids) keys.set(entityId, key);
   }
   return keys;
 }
@@ -115,32 +168,38 @@ export function placeBands(directory, config) {
 const placeLabel = properties => properties['name:en'] ?? properties.name ?? '';
 
 // Keep display labels separate from stable marker identity and membership.
-function markerProperties(activeMembers, markerKey, band, isFirstBand) {
+function markerProperties(activeMembers, markerKey, band, isFirstBand, newlyActiveMembers = activeMembers) {
   const leadProperties = activeMembers[0].properties;
   const isShared = activeMembers.length > 1;
+  const category = placeCategory(leadProperties);
   return {
     markerKey,
     band,
     first: isFirstBand,
-    category: leadProperties.category,
+    category,
     visibilityLevel: leadProperties.visibilityLevel,
-    icon: isShared ? sharedPlaceIcon : placeIconId(leadProperties.category),
+    icon: isShared ? sharedPlaceIcon : placeIconId(category),
     count: isShared ? String(activeMembers.length) : '',
     label: isShared ? '' : placeLabel(leadProperties),
-    activeIds: JSON.stringify(activeMembers.map(feature => feature.properties.id))
+    activeParts: JSON.stringify(Object.fromEntries(activeMembers
+      .filter(member => member.properties.entityPart !== undefined)
+      .map(member => [entityIdOf(member), member.properties.entityPart]))),
+    newlyActiveIds: newlyActiveMembers.map(entityIdOf),
+    activeIds: activeMembers.map(entityIdOf)
   };
 }
 
 // One feature per marker per zoom band. Built only when the filter changes, never during camera movement.
 // rank is a total order from the band's level and stable ID; it does not depend on input order or the camera.
-export function buildPlaceMarkers(features, markerKeysById) {
+export function buildPlaceMarkers(features, markerKeysByEntityId) {
   const markers = [];
   for (const members of groupByCoordinates(features).values()) {
     const sortedMembers = [...members].sort(comparePlaces);
     const levels = [...new Set(sortedMembers.map(feature => feature.properties.visibilityLevel))];
-    const markerKey = markerKeysById.get(sortedMembers[0].properties.id);
+    const markerKey = markerKeysByEntityId.get(entityIdOf(sortedMembers[0]));
     levels.forEach((start, index) => {
       const activeMembers = sortedMembers.filter(feature => feature.properties.visibilityLevel <= start);
+      const newlyActiveMembers = sortedMembers.filter(feature => feature.properties.visibilityLevel === start);
       markers.push({
         type: 'Feature',
         geometry: {
@@ -148,7 +207,7 @@ export function buildPlaceMarkers(features, markerKeysById) {
           coordinates: [...sortedMembers[0].geometry.coordinates]
         },
         properties: {
-          ...markerProperties(activeMembers, markerKey, bandId(start, levels[index + 1]), index === 0),
+          ...markerProperties(activeMembers, markerKey, bandId(start, levels[index + 1]), index === 0, newlyActiveMembers),
           start
         }
       });
@@ -167,14 +226,14 @@ export function buildPlaceMarkers(features, markerKeysById) {
 
 // The one requested listing below its threshold. It hands over to the ordinary marker at the earliest zoom where
 // any listing at that location is admitted, so the same position never holds two icons.
-export function requestedPlaceMarker(place, filtered, markerKeysById, config) {
+export function requestedPlaceMarker(place, filtered, markerKeysByEntityId, config) {
   if (!place) return {features: [], maxzoom: unboundedMaxZoom};
   const placeCoordinateKey = coordinateKey(place);
   const levels = filtered
     .filter(feature => coordinateKey(feature) === placeCoordinateKey)
     .map(feature => feature.properties.visibilityLevel);
   const properties = {
-    ...markerProperties([place], markerKeysById.get(place.properties.id), 'requested', false),
+    ...markerProperties([place], markerKeysByEntityId.get(entityIdOf(place)), 'requested', false),
     label: place.properties.name
   };
   return {
@@ -246,14 +305,43 @@ export function placeLayers(bands, config) {
   return {names, icons};
 }
 
-// Listings under a map tap: every marker's admitted members, once each, in a stable order.
-export function listingsAtHits(hits, placesById) {
+// GeoJSON keeps activeIds as an array for MapLibre's `in` expression. queryRenderedFeatures serializes array properties
+// as JSON strings, while direct source features still carry the original array.
+function activeIdsAtHit(properties) {
+  if (properties.activeIds === undefined) {
+    return properties.entityId ? [properties.entityId] : [];
+  }
+  return Array.isArray(properties.activeIds) ? properties.activeIds : JSON.parse(properties.activeIds);
+}
+
+// Listings under a map tap: every marker's admitted members, once each, in rendered hit order.
+// A surface water area with riverEntityId belongs to its river body; resolve to that owner.
+// Lake/pond polygons have no riverEntityId and resolve to themselves.
+export function listingsAtHits(hits, resolver) {
   const listings = new Map();
   for (const hit of hits) {
-    const activeIds = JSON.parse(hit.properties.activeIds ?? '[]');
-    for (const id of activeIds) {
-      if (placesById.has(id)) listings.set(id, placesById.get(id));
+    const activeIds = activeIdsAtHit(hit.properties);
+    const activeParts = JSON.parse(hit.properties.activeParts ?? '{}');
+
+    // A bridge deck owns each linked part, ahead of the part's street or its own identity.
+    const bridgeEntityId = hit.properties.activeIds === undefined ? hit.properties.bridgeEntityId : undefined;
+    // Direct road features belong to their linked street where one is stored.
+    const hasStreetEntityId = hit.properties.activeIds === undefined && hit.properties.streetEntityId;
+    // Direct surface water areas with riverEntityId belong to the river owner instead of the area.
+    const hasRiverEntityId = hit.properties.activeIds === undefined && hit.properties.riverEntityId;
+    const entityIdsToResolve = bridgeEntityId
+      ? [bridgeEntityId]
+      : hasStreetEntityId
+        ? [hit.properties.streetEntityId]
+        : hasRiverEntityId
+          ? [hit.properties.riverEntityId]
+          : activeIds;
+
+    for (const entityId of entityIdsToResolve) {
+      const entityPart = hit.properties.entityId === entityId ? hit.properties.entityPart : activeParts[entityId];
+      if (!listings.has(entityId) || entityPart !== undefined)
+        listings.set(entityId, resolver.resolve(entityId, entityPart));
     }
   }
-  return [...listings.values()].sort(comparePlaces);
+  return [...listings.values()];
 }

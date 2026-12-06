@@ -17,6 +17,38 @@ bytes.
 
 The current version-2 reviewed source bundle has thirteen GeoJSON files; the frozen version-1 bundle has the original
 eight without `building-entrances.geojson` or the later settlement and border files.
+
+The opt-in canonical-v6 assembly is a separate staged input, not a change to this inventory or the current release. Its
+bundle manifest hashes the exact validated canonical source bytes; it does not add, replace, or infer provenance. The
+explicit canonical archive build records the staged PBF hash, reviewed-source hashes, and canonical document hashes in
+its temporary release metadata, and derives its snapshot, coverage, and attribution from the committed provenance. It
+does not change this inventory or the reviewed archive for the released v5 model.
+
+The default build continues to use today's reviewed sources, whose producer still emits editor bundle version 3.
+Canonical app-data mode without the explicit preview option still copies the existing reviewed archive, which was not
+built from the staged v6 bundle.
+
+For the canonical surface candidate, the owner decision on #736 treats the reviewed v5 land outline as the physical land
+input and the Natural Earth context countries as separately identified land owners. The original context copies in
+`land.geojson` are reported as superseded by `context-countries.geojson`; mapped inland water is subtracted. A one-time
+comparison against the pinned PBF coastline used a 50 m buffer in UTM zone 34N. It classified none of the nine remaining
+land components as seaward by the nearest directed coastline segment; sampled 60 m seaward segment midpoints were
+outside the reviewed land. This screening is not a survey of side changes within a component. Inland land is now stored
+separately, and sea is the remaining coverage after land and mapped water. This check does not alter the reviewed inputs
+or their provenance.
+
+`sources/inland-land.geojson` is a separately reviewed canonical-stage input, not an adopted v5 display layer. Lead
+review decided it on 2026-12-05 for #736: the 30 polygons capture inland coverage missing country/neighbour outlines,
+including Kosovo and Natural Earth/OSM border slivers. They were seeded once from the 30 parts of `derived:inland-land`
+in the reviewed candidate surface whose SHA-256 is `fd19b4a0bc34f8857e6aa48638dbb5624b8bb27c332936d3528e1853604082d5`;
+they retain its source memberships and receive distinct stable local UUIDs. The source is 2,084,862 bytes, SHA-256
+`539049b074580ef80a0c620f20117e28d50d11821f329d1f4e7c28f6810b62b9`. This seed does not replace the legacy archive.
+
+Do not regenerate these identities on a normal stage or refresh. To reconsider the source, compare candidate inland gaps
+and the stored polygons against the reviewed inputs, review each added, removed or changed geometry and its source
+memberships with the owner, retain each unchanged object's UUID, and record the decision, count and source hash here.
+Only after that review should the new source be committed and a candidate staged; a disconnected sea blocks staging.
+
 `sources/building-entrances.geojson` is an OSM extract of 157 tagged entrance nodes on or within one metre of a
 published footprint, with 28 nearby candidates left unjoined. The refreshed `sources/buildings.geojson` carries 43,978
 `building` values, 445 `building:levels`, three `building:material`, one `start_date`, 265 `name`, 142 `roof:levels`,
@@ -38,6 +70,30 @@ restrictions, places, context countries, binary archive and release metadata wer
 before and after values. It is what tells a local correction from an imported upstream fact: an edited feature keeps its
 upstream attribution, so read the ledger to see what changed locally. Its references are bound to one snapshot and do
 not survive a re-extract, which replaces the source files.
+
+`sources/source-corrections.json` records reviewed corrections to raw PBF tag values, bound to an exact source entity
+ID, version and raw value. The original value remains in the ledger and correction reports retain both raw and reviewed
+values with source lineage. Corrections apply only to matching source facts; missing objects, changed versions or
+changed raw values make candidate staging fail rather than applying a stale decision to a different fact.
+
+`sources/green-resolutions.json` records the lead re-review of same-ID green exclusions and owner-fact transfers for
+Task #711, bound to the inspected PBF snapshot. Stale PBF bindings, source versions or transferred raw values block the
+stage. This ledger is a reviewed input, not a generated candidate or an adoption of the staged data.
+
+`sources/green-area-label-lines.json` stores owner-ID placements derived with the existing long-axis rule from named
+green and protected-area owners in a bootstrap canonical `green-areas.geojson` document. The seed clips the derived axis
+to its owner and stores the longest in-owner segment. Its provenance records the rule, green-kind list and exact SHA-256
+of that bootstrap document; the seed's own byte count and SHA-256 are in `sources/provenance.json`. The importer
+attaches each stored line by owner ID, and the canonical schema permits lines on both green and protected-area owners.
+The completed stage validates every line against its canonical owner. Regeneration is a reviewed placement change, not
+part of a normal stage or data refresh.
+
+`sources/surface-label-points.json` stores one six-decimal pole-of-inaccessibility placement for each named still-water
+owner in a bootstrap canonical `surface.geojson` document. For a multipart owner the seed uses its largest polygon part.
+The importer attaches each reviewed point by exact owner ID and reports unmatched or ambiguous records; it never
+recomputes placements during staging. The seed bytes, count, and bootstrap surface hash are recorded in
+`sources/provenance.json`. `tools/seed-surface-label-points.py` records the Shapely `polylabel` rule in the seed and
+recreates it from that bootstrap stage; regeneration is a reviewed placement change.
 
 `visibilityLevel` on each place is editorial product metadata from `sources/place-visibility-policy.json`, not an OSM
 fact or a measure of significance. `places_facts_sha256` in `sources/provenance.json` covers the snapshot without that
@@ -75,11 +131,13 @@ major roads have their end nodes and levels beyond the detail box, and road node
 published roads. It adds `sources/settlement-areas.geojson` (`--layers settlements`): 257 areas from OSM `place` areas
 and administrative boundaries of levels 8–10, of which 242 name their settlement.
 
-Issue #489 adds `sources/railways.geojson` from the same reviewed PBF (`--layers railways`): 167 features inside the
-detail box — 159 `rail` ways, four station platforms (two areas and two lines), one station and two halts, plus one
+Issue #489 adds `sources/railways.geojson` from the reviewed PBF (`--layers railways`): 167 features inside the detail
+box — 159 `rail` ways, four station platforms (two areas and two lines), one station and two halts, plus one
 `disused_rail` way. Active features keep the OSM `railway` value; disused and abandoned features use `disused_*` or
-`abandoned_*` kinds selected from `disused:railway` and `abandoned:railway`. The file is 62,929 bytes (SHA-256
-`d6ac41d70a2492faa77ad155e38ed9e17ecc45a508c1018ee87cef8617506033`). Features keep their OSM `node/N` or `way/N`
+`abandoned_*` kinds selected from `disused:railway` and `abandoned:railway`. Issue #744 regenerated the railway source
+from the same pinned PBF dated 2026-11-21, retaining source `bridge`, `tunnel` and `layer` tags on 26, 6 and 34 features
+respectively; no railway level is derived. The file is 63,828 bytes (SHA-256
+`38fe7f24c98fd7cdf7cad9280704a125a571cc449ade3e7d1d35188fa7391ffa`). Features keep their OSM `node/N` or `way/N`
 identity and upstream version. `railway_counts` records one disused way candidate, no abandoned candidates and one
 imported disused object; zero counts are explicit. The archive layer carries `kind`, `name`, mapped `name:en` and `ref`.
 This step publishes display geometry only, so the staged source stays outside the pinned editor bundle until a later

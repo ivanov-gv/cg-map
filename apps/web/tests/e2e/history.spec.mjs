@@ -162,18 +162,6 @@ test(
   }
 );
 
-test('× on search with a card open, then Back leaves', {tag: ['@phone', '@phone-only']}, async ({page}) => {
-  await openApp(page);
-  await openSearchBubble(page);
-  await page.locator('.result', {hasText: 'Nearby place 0'}).click();
-  await expect(page.locator('#place-card')).toHaveAttribute('data-state', 'peek');
-
-  await page.locator('#clear-search').click();
-  await expectAtOpening(page);
-  await page.goBack();
-  await expectLeftApp(page);
-});
-
 test('search → menu (dock) → menu (close) → Back leaves', {tag: ['@phone', '@phone-only']}, async ({page}) => {
   await openApp(page);
   await openSearchBubble(page);

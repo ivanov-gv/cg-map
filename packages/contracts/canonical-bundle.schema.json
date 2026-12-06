@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/ivanov-gv/cg-map/contracts/canonical-bundle/v6",
+  "title": "Canonical source bundle v6",
+  "description": "The exact version-6 source bundle. Each canonical filename is validated by its registered source schema.",
+  "type": "object",
+  "required": [
+    "administrative.geojson",
+    "bridges.geojson",
+    "buildings.geojson",
+    "canyon-rims.geojson",
+    "green-areas.geojson",
+    "places.geojson",
+    "railways.geojson",
+    "relief.geojson",
+    "roads.geojson",
+    "settlements.geojson",
+    "surface.geojson",
+    "transit-routes.json",
+    "transport-stops.geojson"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "administrative.geojson": {"$ref": "https://github.com/ivanov-gv/cg-map/contracts/administrative/v1"},
+    "bridges.geojson": {"$ref": "https://github.com/ivanov-gv/cg-map/contracts/bridges/v1"},
+    "buildings.geojson": {"$ref": "https://github.com/ivanov-gv/cg-map/contracts/buildings/v2"},
+    "canyon-rims.geojson": {"$ref": "https://github.com/ivanov-gv/cg-map/contracts/canyon-rims/v1"},
+    "green-areas.geojson": {"$ref": "https://github.com/ivanov-gv/cg-map/contracts/green-areas/v1"},
+    "places.geojson": {"$ref": "https://github.com/ivanov-gv/cg-map/contracts/places/v2"},
+    "railways.geojson": {"$ref": "https://github.com/ivanov-gv/cg-map/contracts/railways/v1"},
+    "relief.geojson": {"$ref": "https://github.com/ivanov-gv/cg-map/contracts/relief/v2"},
+    "roads.geojson": {"$ref": "https://github.com/ivanov-gv/cg-map/contracts/roads/v1"},
+    "settlements.geojson": {"$ref": "https://github.com/ivanov-gv/cg-map/contracts/settlements/v1"},
+    "surface.geojson": {"$ref": "https://github.com/ivanov-gv/cg-map/contracts/surface/v1"},
+    "transit-routes.json": {"$ref": "https://github.com/ivanov-gv/cg-map/contracts/transit-routes/v2"},
+    "transport-stops.geojson": {"$ref": "https://github.com/ivanov-gv/cg-map/contracts/transport-stops/v2"}
+  }
+}

@@ -1,0 +1,107 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/ivanov-gv/cg-map/contracts/settlements/v1",
+  "title": "Settlements v1",
+  "description": "A settlement may use its sourced Point or polygon as its one authoritative geometry and owns its name and place plus any known population and source facts. A separately mapped optional area links to a settlement Point without copying those facts; when no point is known, do not fabricate one.",
+  "type": "object",
+  "required": ["type", "entitySchemaVersion", "features"],
+  "additionalProperties": false,
+  "properties": {
+    "type": {"const": "FeatureCollection"},
+    "entitySchemaVersion": {"const": 2},
+    "features": {
+      "type": "array",
+      "items": {"$ref": "#/$defs/feature"}
+    }
+  },
+  "$defs": {
+    "feature": {
+      "type": "object",
+      "required": ["type", "geometry", "properties"],
+      "additionalProperties": false,
+      "properties": {
+        "type": {"const": "Feature"},
+        "geometry": {
+          "type": "object",
+          "required": ["type", "coordinates"],
+          "properties": {
+            "type": {"enum": ["Point", "Polygon", "MultiPolygon"]}
+          }
+        },
+        "properties": {
+          "type": "object",
+          "required": ["entityId", "entityVersion", "sourceMemberships", "kind"],
+          "properties": {
+            "kind": {"enum": ["settlement", "settlement-area"]},
+            "entityPart": {"type": "integer", "minimum": 0},
+            "name": {"type": "string", "maxLength": 120},
+            "name:en": {"type": "string", "maxLength": 120},
+            "place": {"enum": ["city", "town", "village", "hamlet", "suburb", "quarter", "neighbourhood"]},
+            "population": {"type": "integer", "minimum": 0},
+            "source": {"type": "string", "maxLength": 64},
+            "wikidata": {"type": "string"},
+            "capital": {"type": "string"},
+            "admin_level": {"type": "integer"},
+            "settlementEntityId": {
+              "$ref": "https://github.com/ivanov-gv/cg-map/contracts/entity-lineage/v2#/$defs/entityId"
+            }
+          },
+          "allOf": [
+            {"$ref": "https://github.com/ivanov-gv/cg-map/contracts/entity-lineage/v2"},
+            {
+              "if": {"properties": {"kind": {"const": "settlement"}}, "required": ["kind"]},
+              "then": {
+                "required": ["name", "place"],
+                "properties": {
+                  "name": {"maxLength": 120},
+                  "place": {"enum": ["city", "town", "village", "hamlet", "suburb", "quarter", "neighbourhood"]},
+                  "population": {"type": "integer", "minimum": 0}
+                }
+              }
+            },
+            {
+              "if": {"properties": {"kind": {"const": "settlement-area"}}, "required": ["kind"]},
+              "then": {
+                "required": ["settlementEntityId"],
+                "properties": {
+                  "settlementEntityId": {"$ref": "https://github.com/ivanov-gv/cg-map/contracts/entity-lineage/v2#/$defs/entityId"}
+                },
+                "not": {
+                  "anyOf": [
+                    {"required": ["name"]},
+                    {"required": ["name:en"]},
+                    {"required": ["place"]},
+                    {"required": ["population"]},
+                    {"required": ["source"]},
+                    {"required": ["wikidata"]},
+                    {"required": ["capital"]},
+                    {"required": ["admin_level"]}
+                  ]
+                }
+              }
+            }
+          ],
+          "unevaluatedProperties": false
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "properties": {
+                "properties": {"kind": {"const": "settlement-area"}},
+                "required": ["kind"]
+              }
+            },
+            "required": ["properties"]
+          },
+          "then": {
+            "properties": {
+              "geometry": {"properties": {"type": {"enum": ["Polygon", "MultiPolygon"]}}}
+            }
+          }
+        }
+      ]
+    }
+  }
+}

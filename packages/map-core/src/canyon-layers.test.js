@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createPropertyExpression, latest} from '@maplibre/maplibre-gl-style-spec';
+import {createPropertyExpression, featureFilter, latest} from '@maplibre/maplibre-gl-style-spec';
 import {mapStyle} from './map-style.js';
 
 const referenceZoom = 16;
@@ -99,7 +99,9 @@ test('painted widths use ground distance unless the scaled no-width edge is wide
 test('an edge with no width grows like the ground and keeps a 2 px floor', () => {
   assert.ok(wallLayers.length > 0);
   for (const layer of wallLayers) {
-    assert.equal(layer.filter, undefined, layer.id);
+    const matches = featureFilter(layer.filter).filter;
+    assert.equal(matches({zoom: 16}, {type: 2, properties: {kind: 'canyon-rim'}}), true, layer.id);
+    assert.equal(matches({zoom: 16}, {type: 2, properties: {kind: 'other'}}), false, layer.id);
   }
   for (const bandIndex of bandIndices) {
     const widthShare = widthShareFor(bandIndex);

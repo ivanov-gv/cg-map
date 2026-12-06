@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/ivanov-gv/cg-map/contracts/source-entities/v2",
+  "title": "Source GeoJSON entity identities and lineage v2",
+  "description": "An additive identity and lineage contract for every version-6 source GeoJSON file. Domain properties and geometry remain governed by their own contracts. Within a file an entity is unsplit, or all its parts have distinct entityPart numbers, the same entityVersion and the same source membership list; check-data enforces those collection constraints, source membership ordering and uniqueness by source identity.",
+  "type": "object",
+  "required": [
+    "type",
+    "entitySchemaVersion",
+    "features"
+  ],
+  "properties": {
+    "type": {
+      "const": "FeatureCollection"
+    },
+    "entitySchemaVersion": {
+      "const": 2
+    },
+    "features": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "type",
+          "geometry",
+          "properties"
+        ],
+        "properties": {
+          "type": {
+            "const": "Feature"
+          },
+          "geometry": {
+            "oneOf": [
+              {"type": "null"},
+              {"type": "object"}
+            ]
+          },
+          "properties": {
+            "$ref": "https://github.com/ivanov-gv/cg-map/contracts/entity-lineage/v2"
+          }
+        }
+      }
+    }
+  }
+}

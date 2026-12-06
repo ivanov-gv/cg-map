@@ -4,6 +4,7 @@ import {inDrawingGroup} from './drawing-order.js';
 const basemapSource = 'basemap';
 const canyonSourceLayer = 'canyon_rims';
 const canyonMinZoom = 13;
+const canyonRimFilter = ['all', ['==', ['geometry-type'], 'LineString'], ['==', ['get', 'kind'], 'canyon-rim']];
 const wallMaxZoom = 20;
 const wallReferenceZoom = 16;
 const metresAroundEquator = 40075016.68557849;
@@ -81,8 +82,8 @@ function colorForDepth(bandIndex) {
   ];
 }
 
-// Band 0 is widest and reaches the water; each next band is narrower and lighter, so the rim ends lightest.
-// Rims run with the river on their right (relief contract), so a positive offset moves a band toward the water.
+// Band 0 is widest; each next band is narrower and lighter, so the rim ends lightest. The old look offsets right;
+// canonical independent rims do not guarantee that this is toward water.
 function wallBand(bandIndex) {
   const widthShare = (wallBandCount - bandIndex) / wallBandCount;
   const paintedWidthPixelsAtZoom16 = ['*', ['coalesce', ['get', 'width'], 0], groundPixelsPerMetreAtZoom16];
@@ -91,6 +92,7 @@ function wallBand(bandIndex) {
     type: 'line',
     source: basemapSource,
     'source-layer': canyonSourceLayer,
+    filter: canyonRimFilter,
     minzoom: canyonMinZoom,
     layout: {'line-cap': 'butt', 'line-join': 'round'},
     paint: {
@@ -109,6 +111,7 @@ export function canyonLayers() {
     type: 'line',
     source: basemapSource,
     'source-layer': canyonSourceLayer,
+    filter: canyonRimFilter,
     minzoom: canyonMinZoom,
     layout: {'line-cap': 'round', 'line-join': 'round'},
     paint: {'line-color': colors.canyonRim, 'line-width': 1}
