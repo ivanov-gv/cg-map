@@ -13,9 +13,15 @@ from .canonical_road_identity import (
 )
 from .geometry import clipped_features, geometry_features, rounded_geometry
 from .identity import content_version, feature_content_version
-from .road_nodes import ROAD_NODE_KINDS
-from .roads import MAJOR_KINDS
 
+MAJOR_KINDS = {
+    'motorway', 'trunk', 'primary', 'secondary', 'tertiary',
+    'motorway_link', 'trunk_link', 'primary_link', 'secondary_link',
+}
+ROAD_NODE_KINDS = {
+    'traffic_signals', 'crossing', 'stop', 'give_way',
+    'mini_roundabout', 'turning_circle',
+}
 ROAD_TAGS = (
     'bridge', 'tunnel', 'layer', 'oneway', 'access', 'motor_vehicle',
     'foot', 'bicycle', 'maxspeed', 'surface', 'lit', 'sac_scale',

@@ -5,12 +5,11 @@ from pathlib import Path
 
 import osmium
 
-from .canonical_roads import ROAD_TAGS
-from .road_nodes import ROAD_NODE_KINDS
-from .roads import MAJOR_KINDS, SKIPPED_KINDS
+from .canonical_roads import MAJOR_KINDS, ROAD_NODE_KINDS, ROAD_TAGS
 
 DETAIL_BBOX = (19.15, 42.37, 19.34, 42.51)
 ROAD_NODE_IDS = frozenset(ROAD_NODE_KINDS)
+SKIPPED_KINDS = {'proposed', 'construction', 'platform'}
 
 
 def collect_road_sources(
