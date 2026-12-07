@@ -3,6 +3,7 @@
 import {test, expect} from '@playwright/test';
 import {openSearchHarness} from '../../tests/e2e/support/search-harness.mjs';
 import {readPinnedArtifact} from '../../tests/pinned-data.mjs';
+import {pinnedLocateView} from '../../tests/pinned-locate-view.mjs';
 import {
   alphaSearchPlaces,
   categoryThresholdPlaces,
@@ -10,8 +11,8 @@ import {
   queryExceptionPlaces
 } from '../../tests/e2e/support/search-fixtures.mjs';
 
-const CENTRE = [19.2607, 42.4419];
 const BULEVAR_STREET_ID = 'local:3adfad6f-3128-57a9-9abc-621a5f7ac448';
+const CENTRE = pinnedLocateView().view.entities[BULEVAR_STREET_ID].point;
 const place = (id, name, coordinates, category = 'food', visibilityLevel = 5) => ({
   type: 'Feature',
   geometry: {type: 'Point', coordinates},
@@ -47,8 +48,8 @@ test.use({serviceWorkers: 'block'});
 test.beforeEach(async ({page}, testInfo) => {
   await openSearchHarness(page, testInfo.project.use.baseURL);
   await page.evaluate(
-    ({places, streets, roads, centre}) => window.installSearchHarness({places, streets, roads, centre}),
-    {places: PLACES, streets, roads: ROADS, centre: CENTRE}
+    ({places, streets, roads, centre, baseURL}) => window.installSearchHarness({places, streets, roads, centre, baseURL}),
+    {places: PLACES, streets, roads: ROADS, centre: CENTRE, baseURL: testInfo.project.use.baseURL}
   );
 });
 

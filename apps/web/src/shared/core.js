@@ -89,60 +89,31 @@ export function matchesStreetName(name, query) {
   return queryWords.every(queryWord => nameWords.some(nameWord => nameWord.startsWith(queryWord)));
 }
 
-// Current map hits supply coordinates for the canonical street identity.
-function streetLocations(features) {
-  return features.flatMap(feature => {
-    const geometry = feature.geometry;
-    const coordinates = geometry?.type === 'LineString'
-      ? geometry.coordinates
-      : geometry?.type === 'MultiLineString'
-        ? geometry.coordinates.flat()
-        : [];
-    return coordinates
-      .filter(coordinate => Array.isArray(coordinate) && coordinate.length >= 2)
-      .map(coordinate => ({feature, coordinates: coordinate}));
-  });
-}
-
-function nearestStreetSource(sources, referencePoint) {
-  return sources.reduce((nearest, source) => {
-    if (!nearest) return source;
-    if (!referencePoint) return nearest;
-    return distanceKilometres(referencePoint, source.coordinates) <
-      distanceKilometres(referencePoint, nearest.coordinates)
-      ? source
-      : nearest;
-  }, null);
-}
-
-// One result per matching canonical street, using the nearest visible linked road segment for its point.
-export function collectStreetCandidates({streets = [], roads = [], query = '', referencePoint = null}) {
-  const locationsByStreetId = new Map();
-  for (const feature of roads) {
-    const streetEntityId = feature.properties?.streetEntityId;
-    if (typeof streetEntityId !== 'string') continue;
-    if (!locationsByStreetId.has(streetEntityId)) locationsByStreetId.set(streetEntityId, []);
-    locationsByStreetId.get(streetEntityId).push(feature);
-  }
-
+// One result per matching named street with its canonical position and focus target.
+export function collectStreetCandidates({streets = [], query = '', locateEntity, focusEntity}) {
   const candidates = [];
   for (const street of streets) {
     const name = street.facts?.name;
     if (typeof name !== 'string' || !matchesStreetName(name, query)) continue;
-    const visibleLocations = streetLocations(locationsByStreetId.get(street.entityId) ?? []);
-    if (!visibleLocations.length) continue;
-    const nearest = nearestStreetSource(visibleLocations, referencePoint);
+    const location = locateEntity?.(street.entityId);
+    if (!location) continue;
     const entityId = street.entityId;
+    const feature = {
+      type: 'Feature',
+      geometry: {type: 'Point', coordinates: [...location.point]},
+      properties: {entityId, kind: 'street', name}
+    };
     candidates.push({
       kind: 'street',
       id: entityId,
       entityId,
       label: name,
       name,
-      feature: nearest.feature,
+      feature,
       facts: street.facts,
       links: street.links,
-      coordinates: [...nearest.coordinates]
+      coordinates: [...location.point],
+      focus: focusEntity?.(entityId) ?? null
     });
   }
   return candidates;
@@ -152,11 +123,11 @@ export function collectStreetCandidates({streets = [], roads = [], query = '', r
 export function collectSearchResults({
   places = [],
   streets = [],
-  roads = [],
   query = '',
   category = null,
   markerKeys = new Map(),
-  referencePoint = null
+  locateEntity,
+  focusEntity
 }) {
   const results = places.map(feature => ({
     kind: 'place',
@@ -166,7 +137,7 @@ export function collectSearchResults({
     coordinates: feature.geometry.coordinates
   }));
   if (category !== null || !normalizeSearchText(query)) return results;
-  results.push(...collectStreetCandidates({streets, roads, query, referencePoint}));
+  results.push(...collectStreetCandidates({streets, query, locateEntity, focusEntity}));
   return results;
 }
 
@@ -191,12 +162,12 @@ export function rankSearchResults(results, center, {limit = 40, origin = null} =
 export function selectSearchResults({
   places = [],
   streets = [],
-  roads = [],
   query = '',
   category = null,
   center,
   origin = null,
-  referencePoint = null,
+  locateEntity,
+  focusEntity,
   markerKeys = new Map(),
   limit = 40
 }) {
@@ -204,11 +175,11 @@ export function selectSearchResults({
   const candidates = collectSearchResults({
     places: matchingPlaces,
     streets,
-    roads,
     query,
     category,
     markerKeys,
-    referencePoint
+    locateEntity,
+    focusEntity
   });
   return rankSearchResults(candidates, center, {origin, limit});
 }

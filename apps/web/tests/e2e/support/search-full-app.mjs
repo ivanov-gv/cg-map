@@ -2,6 +2,7 @@
 import {closeMenu, mapIdle, ready, routePinnedCatalog, stubRouting} from '../helpers.mjs';
 
 const CENTRE = [19.2607, 42.4419];
+export const JEREVANSKA_CENTRE = [19.250864, 42.422188];
 export const JEREVANSKA_ENTITY_ID = 'local:b0c1248d-9321-5486-880c-27621af418d3';
 
 export async function openSearchFullApp(page, centre = CENTRE) {
@@ -46,16 +47,15 @@ export const streetHighlight = page =>
 export const selectedRoad = page =>
   page.evaluate(entityId => {
     const map = window.kompasDebug.map;
-    const layers = window.kompasDebug.selectableLayers;
     const highlight = map.getStyle().layers.find(layer => layer.id === 'entity-highlight-roads');
     return {
       filter: map.getFilter(highlight.id),
       color: map.getPaintProperty(highlight.id, 'line-color'),
       entityIds: [
         ...new Set(
-          map.queryRenderedFeatures({layers})
-            .filter(feature => feature.properties.streetEntityId === entityId)
+          map.queryRenderedFeatures({layers: [highlight.id]})
             .map(feature => feature.properties.streetEntityId)
+            .filter(streetEntityId => streetEntityId === entityId)
         )
       ]
     };

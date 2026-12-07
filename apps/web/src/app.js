@@ -39,6 +39,7 @@ import {registerAppUpdates} from './offline/app-updates.js';
 import {resolveDataMode, dataEndpoints, basemapURL} from './transport/data-mode.js';
 import {
   loadCatalog,
+  loadLocateView,
   mapAssets,
   stopsView,
   transitView,
@@ -252,19 +253,16 @@ function searchQuery() {
 }
 
 function computeSearchCandidates() {
-  const referencePoint = locationControls.distanceOrigin ?? mapState.map?.getCenter().toArray() ?? null;
   return searchCandidatesFor({
     places: directoryState.filteredPlaces,
     streets: directoryState.streets,
-    roads: directoryState.visibleRoadSegments,
     query: searchQuery(),
     category: directoryState.activeCategory,
-    markerKeys: directoryState.markerKeysByEntityId,
-    referencePoint
+    markerKeys: directoryState.markerKeysByEntityId
   });
 }
 
-// Street candidates use only map-visible segments; rebuilding them keeps results in step with the view.
+// Visible road segments drive street highlights, while candidate locations come from the pinned locate view.
 function refreshVisibleStreetSegments() {
   const hasExplicitFilter = Boolean(searchQuery()) || directoryState.activeCategory !== null;
   const canQueryStreets = mapState.isMapReady && mapState.map;
@@ -327,8 +325,6 @@ function applyDistanceRefresh() {
     directoryState.hasPendingDistanceRerank = true;
     return;
   }
-  // The representative point of a multi-segment street also follows a new fix, not only the row's ranking.
-  directoryState.searchCandidates = computeSearchCandidates();
   refreshSearchResults();
 }
 
@@ -463,10 +459,11 @@ async function start() {
 function loadDirectoryData() {
   return Promise.all([
     loadCatalog(),
+    loadLocateView(),
     visibilityConfig(),
     visibilityPolicy()
   ])
-    .then(([catalog, config, policy]) => {
+    .then(([catalog, , config, policy]) => {
       if (!Array.isArray(catalog?.entities)) throw new Error('Map catalog: missing entities');
       directoryState.canonicalCatalog = catalog;
       directoryState.streets = catalog.entities.filter(entity => {
@@ -478,7 +475,7 @@ function loadDirectoryData() {
     .catch(error => {
       console.error(error);
       directoryState.loadingError = error.message;
-      notify(`Map catalog could not load (${error.message}). Streets and buildings are still shown.`);
+      notify(`Map data could not load (${error.message}). Search results are unavailable.`);
       renderSearchResults();
     });
 }

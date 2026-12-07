@@ -14,9 +14,10 @@ alternatives.
 | Build process          | tools/ and pinned Data/Contracts packages through tools/data-client/               | Assemble the web artifact and generate offline manifests; Data owns tile generation      |
 | Static host            | GitHub Pages                                                                       | Serve the verified dist/web artifact directly at /cg-map/, including archive byte ranges |
 
-`src/data-client/` is the only runtime module that names data files. Its transit, stops and visibility-policy schemas
-are proposals for the next Contracts/Data release; `tools/data-client/` isolates the pinned package layout at build
-time.
+`src/data-client/` is the only runtime module that names data files. It loads the Web locate view and exposes canonical
+entity positions and camera targets; its locate-view, transit, stops and visibility-policy schemas are proposals for the
+next Contracts/Data release. `tools/data-client/` isolates the pinned package layout at build time and derives the
+locate view from those pinned sources.
 
 The browser keeps one MapLibre instance alive. Search, selection and layer switching update existing DOM elements and
 map sources/layers. There is no per-interaction backend request.

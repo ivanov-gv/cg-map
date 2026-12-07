@@ -23,7 +23,9 @@ import {
 } from './helpers.mjs';
 import {TAP_BLOCK_AFTER_MOVE_MILLISECONDS} from './support/map-tap-timing.mjs';
 import {nearbyPlaces} from './support/search-fixtures.mjs';
+import {pinnedLocateView} from '../../tests/pinned-locate-view.mjs';
 import {
+  JEREVANSKA_CENTRE,
   JEREVANSKA_ENTITY_ID,
   openSearchFullApp,
   placeRingKeys,
@@ -32,6 +34,7 @@ import {
   streetHighlight
 } from './support/search-full-app.mjs';
 
+const JEREVANSKA_BOUNDS = pinnedLocateView().view.entities[JEREVANSKA_ENTITY_ID].bounds;
 // A little over the card's own WHEEL_GESTURE_MILLISECONDS.
 const WHEEL_GESTURE_GAP_MILLISECONDS = 650;
 const TAP_ACTION_WINDOW_MILLISECONDS = 650;
@@ -1276,7 +1279,7 @@ test.describe('Search Bar states and All category', () => {
   });
 
   test('a street row opens the same Road card as a map tap', async ({page}) => {
-    await openSearchFullApp(page);
+    await openSearchFullApp(page, JEREVANSKA_CENTRE);
     const roadPoint = await renderedRoadPoint(page);
     expect(roadPoint).not.toBeNull();
     // MapLibre ignores taps for a moment after a camera move; the reference tap follows that window.
@@ -1312,6 +1315,31 @@ test.describe('Search Bar states and All category', () => {
     await closeCard(page);
     await expect.poll(async () => (await selectedRoad(page)).entityIds).toEqual([]);
     await expect.poll(async () => (await streetHighlight(page)).entityIds).toEqual([JEREVANSKA_ENTITY_ID]);
+  });
+
+  test('a street search result fits the pinned road bounds', async ({page}) => {
+    await openSearchFullApp(page);
+    await page.evaluate(() => {
+      const map = window.kompasDebug.map;
+      const fitBounds = map.fitBounds.bind(map);
+      window.streetFocusTarget = null;
+      map.fitBounds = (bounds, options) => {
+        window.streetFocusTarget = {bounds, padding: options.padding, maxZoom: options.maxZoom};
+        return fitBounds(bounds, options);
+      };
+    });
+
+    await page.locator('#search').fill('jerevanska');
+    await page.locator('.result[data-kind="street"]').click();
+    await expect(page.locator('#place-card')).toBeVisible();
+    await expect.poll(() => page.evaluate(() => window.streetFocusTarget)).toEqual({
+      bounds: JEREVANSKA_BOUNDS,
+      padding: 48,
+      maxZoom: 17
+    });
+    await expect.poll(() => page.evaluate(bounds =>
+      bounds.every(point => window.kompasDebug.map.getBounds().contains(point)), JEREVANSKA_BOUNDS
+    )).toBe(true);
   });
 
   test('result rings survive a card close', async ({page}) => {

@@ -1,6 +1,7 @@
 // Search work that the public app owns: candidates from the loaded directory, row ranking, and the set of results that
 // deserves a green mark. Matching, distance and formatting stay in shared/core.js; this module holds the app's policy.
 import {collectSearchResults, rankSearchResults} from '../shared/core.js';
+import {focusFor, locate} from '../data-client/map-data.js';
 import {hasActiveSearchFilter} from './search-state.js';
 
 // Query the current tile view once per settled camera change. Segment identity and name dedupe repeated tile copies.
@@ -20,7 +21,7 @@ export function visibleStreetSegments(map, layers) {
   return features;
 }
 
-// Street candidates depend on the current view; rebuilding them keeps a moved map's green roads and row order in step.
+// Visible street segments depend on the current view and keep green road highlights in step with the map.
 export function visibleStreetSegmentsFor({map, layers, hasExplicitFilter}) {
   return hasExplicitFilter ? visibleStreetSegments(map, layers) : [];
 }
@@ -30,15 +31,15 @@ export function streetEntityIdsOf(features) {
 }
 
 // Collect every candidate once: the app keeps this set so a camera move never matches the same listings twice.
-export function searchCandidatesFor({places, streets, roads, query, category, markerKeys, referencePoint}) {
+export function searchCandidatesFor({places, streets, query, category, markerKeys}) {
   return collectSearchResults({
     places,
     streets,
-    roads,
     query,
     category,
     markerKeys,
-    referencePoint
+    locateEntity: locate,
+    focusEntity: focusFor
   });
 }
 

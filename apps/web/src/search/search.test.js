@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readPinnedArtifact} from '../../tests/pinned-data.mjs';
+import {pinnedLocateView} from '../../tests/pinned-locate-view.mjs';
+import {focusFor, loadLocateView, locate} from '../data-client/map-data.js';
 import {
   highlightResults,
   rankedResults,
@@ -16,13 +18,17 @@ const place = (id, name, coordinates, category = 'food') => ({
   properties: {entityId: id, name, category, kind: category === 'food' ? 'cafe' : 'museum'}
 });
 
-const CENTRE = [19.2607, 42.4419];
 const CAFE = place('node/1', 'Bulevar Cafe', [19.26065, 42.44195]);
 const MARKET = place('node/2', 'Bulevar Market', [19.26085, 42.44205]);
 const streets = JSON.parse(readPinnedArtifact('map-catalog.json')).entities;
 const BULEVAR_STREET = streets.find(entity => entity.entityId === 'local:3adfad6f-3128-57a9-9abc-621a5f7ac448');
 const ROAD = featureLine(BULEVAR_STREET.entityId, [19.250864, 42.422188]);
 const BULEVAR_ROAD = featureLine(BULEVAR_STREET.entityId, [19.2607, 42.4419]);
+const {view: locateView} = pinnedLocateView();
+await loadLocateView({
+  request: async () => ({ok: true, json: async () => locateView})
+});
+const CENTRE = locate(BULEVAR_STREET.entityId).point;
 
 function featureLine(streetEntityId, firstCoordinate) {
   return {
@@ -61,11 +67,9 @@ test('candidate collection keeps places and returns matching canonical streets b
   const candidates = searchCandidatesFor({
     places: [CAFE, MARKET],
     streets: [BULEVAR_STREET],
-    roads: [BULEVAR_ROAD],
     query: 'bulevar',
     category: null,
-    markerKeys: new Map(),
-    referencePoint: CENTRE
+    markerKeys: new Map()
   });
 
   assert.deepEqual(
@@ -78,16 +82,15 @@ test('candidate collection keeps places and returns matching canonical streets b
   );
   assert.equal(candidates[2].label, BULEVAR_STREET.facts.name);
   assert.deepEqual(candidates[2].coordinates, CENTRE);
+  assert.deepEqual(candidates[2].focus, focusFor(BULEVAR_STREET.entityId));
 });
 
 test('a category suppresses canonical street rows', () => {
   const categoryOnly = searchCandidatesFor({
     places: [CAFE, MARKET],
     streets: [BULEVAR_STREET],
-    roads: [BULEVAR_ROAD],
     query: 'bulevar',
-    category: 'food',
-    referencePoint: CENTRE
+    category: 'food'
   });
   assert.deepEqual(categoryOnly.map(candidate => candidate.id), ['node/1', 'node/2']);
 });
@@ -96,10 +99,8 @@ test('ranking orders from the map centre without a fix and from the fix when one
   const candidates = searchCandidatesFor({
     places: [CAFE, MARKET],
     streets: [BULEVAR_STREET],
-    roads: [BULEVAR_ROAD],
     query: 'bulevar',
-    category: null,
-    referencePoint: CENTRE
+    category: null
   });
   const fromCentre = rankedResults(candidates, CENTRE, null);
   assert.deepEqual(fromCentre.map(result => result.id), [BULEVAR_STREET.entityId, 'node/1', 'node/2']);
@@ -108,7 +109,7 @@ test('ranking orders from the map centre without a fix and from the fix when one
   const fromFix = rankedResults(candidates, CENTRE, MARKET.geometry.coordinates);
   assert.deepEqual(fromFix.map(result => result.id), ['node/2', 'node/1', BULEVAR_STREET.entityId]);
   assert.equal(fromFix[0].distanceText, '0 m');
-  assert.match(fromFix[2].distanceText, /^\d+ m$/);
+  assert.equal(fromFix[2].distanceText, '1.1 km');
   assert.deepEqual(rankedResults(candidates, null, null), []);
 
   const westPlace = place('west', 'West Place', [19.25, 42.44]);
@@ -116,10 +117,8 @@ test('ranking orders from the map centre without a fix and from the fix when one
   const nearbyPlaces = searchCandidatesFor({
     places: [westPlace, eastPlace],
     streets: [],
-    roads: [],
     query: 'Place',
-    category: null,
-    referencePoint: [19.26, 42.44]
+    category: null
   });
   const fromWest = rankedResults(nearbyPlaces, [19.25, 42.44], null);
   const fromEast = rankedResults(nearbyPlaces, [19.28, 42.44], null);

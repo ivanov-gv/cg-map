@@ -101,7 +101,20 @@ export class PlaceSelection {
     if (!this.#state.pendingReveal || !coordinates || this.#interface.keyboardOpen()) return;
     const options = this.#state.pendingReveal;
     this.#state.pendingReveal = null;
-    this.revealCoordinates(coordinates, options);
+    if (options.focus?.bounds) {
+      this.#context.onExploreMap();
+      this.#map.fitBounds(options.focus.bounds, {
+        padding: options.focus.padding,
+        maxZoom: options.focus.maxZoom,
+        offset: this.#interface.mapOffset(),
+        duration: this.#context.prefersReducedMotion ? 0 : selectionCameraDurationMilliseconds
+      });
+      return;
+    }
+    this.revealCoordinates(options.focus?.center ?? coordinates, {
+      zoom: options.focus?.zoom ?? options.zoom,
+      duration: options.duration
+    });
   }
 
   // Admission is fixed by each band's zoom range. The chosen listing, or otherwise the leading search match, may also
@@ -226,7 +239,8 @@ export class PlaceSelection {
       name: result.label ?? properties.name ?? result.name ?? result.id,
       kind: result.kind,
       coordinates: [...result.coordinates],
-      facts: result.facts ?? properties
+      facts: result.facts ?? properties,
+      focus: result.focus
     };
     elementById('search').blur();
     this.showPoint(point, {trigger, reveal: true});
@@ -258,9 +272,10 @@ export class PlaceSelection {
     this.#state.revealOnlyWhenNeeded = reveal;
     const needsReveal =
       reveal &&
-      (this.#map.getZoom() < 15 ||
+      (point.focus?.bounds ||
+        this.#map.getZoom() < (point.focus?.zoom ?? 15) ||
         !isInFocusZone(this.#map.project(point.coordinates), this.#interface.mapArea()));
-    if (needsReveal) this.#state.pendingReveal = {zoom: 15};
+    if (needsReveal) this.#state.pendingReveal = {zoom: 15, focus: point.focus};
     if (needsReveal) this.flushPendingReveal();
     else if (!reveal) this.revealCoordinates(point.coordinates, {zoom: this.#map.getZoom()});
     this.#interface.focusCardControl();

@@ -27,7 +27,7 @@ const folderDependencyRules = new Map([
   ['offline', new Set(['shared', 'transport', 'offline'])],
   ['location', new Set(['shared', 'location'])],
   ['interface', new Set(['shared', 'interface', 'search'])],
-  ['search', new Set(['shared', 'search'])]
+  ['search', new Set(['shared', 'search', 'data-client'])]
 ]);
 
 // Modules that existed on main with no local imports may not gain any, even inside their folder.

@@ -6,6 +6,7 @@ import {matchesPlaceSearch} from '__APP_BASE__shared/core.js';
 import {renderPlaceResults} from '__APP_BASE__selection/place-details.js';
 import {SearchHighlights, searchResultMarkerData} from '__APP_BASE__search/search-highlights.js';
 import {hasActiveSearchFilter} from '__APP_BASE__search/search-state.js';
+import {loadLocateView} from '__APP_BASE__data-client/map-data.js';
 import {
   rankedResults,
   streetEntityIdsOf,
@@ -62,6 +63,10 @@ function createMap(center, roads) {
     easeTo: ({center: destination, zoom}) => {
       camera.center = [...destination];
       if (zoom !== undefined) camera.zoom = zoom;
+    },
+    fitBounds: (bounds, {maxZoom}) => {
+      camera.center = [(bounds[0][0] + bounds[1][0]) / 2, (bounds[0][1] + bounds[1][1]) / 2];
+      camera.zoom = maxZoom;
     }
   };
 }
@@ -88,11 +93,9 @@ function refresh() {
   state.candidates = searchCandidatesFor({
     places,
     streets: state.streets,
-    roads,
     query,
     category: state.category,
-    markerKeys: state.markerKeys,
-    referencePoint: state.map.getCenter().toArray()
+    markerKeys: state.markerKeys
   });
   state.visibleStreetEntityIds = streetEntityIdsOf(roads);
   const results = rankedResults(state.candidates, state.map.getCenter().toArray(), state.origin?.coordinates ?? null);
@@ -118,7 +121,11 @@ function refresh() {
 
 function chooseResult(result) {
   state.selectedId = String(result.id);
-  if (!state.map.getBounds().contains(result.coordinates)) {
+  if (result.focus?.bounds) {
+    state.map.fitBounds(result.focus.bounds, result.focus);
+  } else if (result.focus?.center) {
+    state.map.easeTo({center: result.focus.center, zoom: result.focus.zoom});
+  } else if (!state.map.getBounds().contains(result.coordinates)) {
     state.map.easeTo({center: result.coordinates, zoom: 16});
   }
   // A card freezes the order at the first selection; a replacement card keeps that same order.
@@ -159,7 +166,8 @@ function snapshot() {
   };
 }
 
-export function installSearchHarness({places, streets, roads, centre, category = null}) {
+export async function installSearchHarness({places, streets, roads, centre, baseURL, category = null}) {
+  await loadLocateView({baseURL});
   state = {
     places,
     streets,

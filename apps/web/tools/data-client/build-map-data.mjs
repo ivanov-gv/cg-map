@@ -1,6 +1,7 @@
 import fileSystem from 'node:fs';
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
+import {buildLocateView, locateSourceFilenames} from './locate-view.mjs';
 
 const sourceDirectoryName = 'sources';
 const canonicalSourceDirectoryName = '.canonical-source';
@@ -12,7 +13,7 @@ const mapMetadataFilename = 'map.json';
 const transitRoutesFilename = 'transit-routes.json';
 const transportStopsFilename = 'transport-stops.geojson';
 const provenanceFilename = 'provenance.json';
-
+const locateViewFilename = 'locate-view.json';
 // Copies Web's runtime data views from the exact pinned Data and Contracts packages.
 export async function copyWebMapData({outputDirectory, dataRoot, contractsRoot}) {
   const appDataURL = pathToFileURL(path.join(dataRoot, appDataToolFilename)).href;
@@ -34,6 +35,18 @@ export async function copyWebMapData({outputDirectory, dataRoot, contractsRoot})
       canonicalSourceDirectory,
       contractsDirectory: contractsRoot
     });
+    const locateSources = new Map(
+      locateSourceFilenames.map(filename => [
+        filename,
+        JSON.parse(fileSystem.readFileSync(path.join(canonicalSourceDirectory, filename), 'utf8'))
+      ])
+    );
+    locateSources.set(
+      'map-catalog.json',
+      JSON.parse(fileSystem.readFileSync(path.join(dataDirectory, 'map-catalog.json'), 'utf8'))
+    );
+    const locateView = buildLocateView(locateSources);
+    fileSystem.writeFileSync(path.join(dataDirectory, locateViewFilename), JSON.stringify(locateView));
     fileSystem.writeFileSync(path.join(dataDirectory, mapMetadataFilename), JSON.stringify({archive: release.archive}));
     fileSystem.copyFileSync(
       path.join(contractsRoot, visibilityConfigFilename),

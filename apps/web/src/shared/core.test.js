@@ -92,13 +92,6 @@ test('the map layer keeps category places that the query does not match', () => 
 });
 const streets = JSON.parse(readPinnedArtifact('map-catalog.json')).entities;
 const JEREVANSKA = streets.find(entity => entity.entityId === 'local:b0c1248d-9321-5486-880c-27621af418d3');
-const roadFeature = (streetEntityId, coordinates) => ({
-  type: 'Feature',
-  id: 1,
-  geometry: {type: 'LineString', coordinates: [coordinates, coordinates]},
-  properties: {streetEntityId}
-});
-
 test('street search matches every query word against words in the street name', () => {
   assert.equal(matchesStreetName('Jerevanska', 'jerevan'), true);
   assert.equal(matchesStreetName('Jerevanska', 'Jerevanska'), true);
@@ -108,15 +101,14 @@ test('street search matches every query word against words in the street name', 
   assert.equal(matchesStreetName('Jerevanska', ''), false);
 });
 
-test('street candidates join the canonical owner to its nearest visible road segment', () => {
-  const nearRoad = roadFeature(JEREVANSKA.entityId, [19.25, 42.43]);
-  const farRoad = roadFeature(JEREVANSKA.entityId, [19.26, 42.44]);
-  const unlinkedRoad = roadFeature(undefined, [19.24, 42.42]);
+test('street candidates use the canonical locate point and camera target', () => {
+  const location = {point: [19.25, 42.43], bounds: [[19.24, 42.42], [19.26, 42.44]]};
+  const focus = {bounds: location.bounds, padding: 48, maxZoom: 17};
   const results = collectStreetCandidates({
     query: 'jerevanska',
     streets: [JEREVANSKA],
-    roads: [farRoad, nearRoad, unlinkedRoad],
-    referencePoint: [19.25, 42.43]
+    locateEntity: entityId => entityId === JEREVANSKA.entityId ? location : null,
+    focusEntity: entityId => entityId === JEREVANSKA.entityId ? focus : null
   });
 
   assert.equal(results.length, 1);
@@ -124,19 +116,21 @@ test('street candidates join the canonical owner to its nearest visible road seg
   assert.equal(results[0].id, JEREVANSKA.entityId);
   assert.equal(results[0].entityId, JEREVANSKA.entityId);
   assert.equal(results[0].name, 'Jerevanska');
-  assert.deepEqual(results[0].coordinates, [19.25, 42.43]);
-  assert.equal(results[0].feature, nearRoad);
+  assert.deepEqual(results[0].coordinates, location.point);
+  assert.deepEqual(results[0].feature.geometry.coordinates, location.point);
+  assert.deepEqual(results[0].focus, focus);
+  assert.deepEqual(collectStreetCandidates({streets: [JEREVANSKA], query: 'jerevanska'}), []);
 });
 
 test('search combines canonical street owners with places and supports category filtering', () => {
-  const road = roadFeature(JEREVANSKA.entityId, [19.25, 42.43]);
+  const location = {point: [19.25, 42.43]};
   const cafe = feature('Jerevanska Cafe', 'food', [19.26, 42.44]);
   const center = [19.25, 42.43];
   const search = {
     places: [cafe],
     streets: [JEREVANSKA],
-    roads: [road],
     center,
+    locateEntity: () => location,
     markerKeys: new Map([[cafe.properties.entityId, 'place-key']])
   };
 
