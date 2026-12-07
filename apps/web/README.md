@@ -6,13 +6,18 @@ alternatives.
 
 ## 1. Runtime boundaries
 
-| Context                | Code                                                                                | Responsibility                                                                           |
-| ---------------------- | ----------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| Browser main thread    | app.js, shared/core.js, offline/offline.js, location/position.js, packages/map-core | UI state, event handlers, map configuration and archive access                           |
-| MapLibre internals     | vendor/maplibre-gl.js and its workers                                               | Tile preparation, label placement and WebGL rendering                                    |
-| Service-worker context | sw.js, offline-manifest.js                                                          | Serve cached application assets and manage shell-cache lifecycle                         |
-| Build process          | tools/ plus ../../data/                                                             | Assemble the web artifact and generate offline manifests; data owns tile generation      |
-| Static host            | GitHub Pages                                                                        | Serve the verified dist/web artifact directly at /cg-map/, including archive byte ranges |
+| Context                | Code                                                                               | Responsibility                                                                           |
+| ---------------------- | ---------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| Browser main thread    | app.js, src/data-client/, shared/core.js, offline/offline.js, location/position.js | UI state, runtime data views, map configuration and archive access                       |
+| MapLibre internals     | vendor/maplibre-gl.js and its workers                                              | Tile preparation, label placement and WebGL rendering                                    |
+| Service-worker context | sw.js, offline-manifest.js                                                         | Serve cached application assets and manage shell-cache lifecycle                         |
+| Build process          | tools/ and pinned Data/Contracts packages through tools/data-client/               | Assemble the web artifact and generate offline manifests; Data owns tile generation      |
+| Static host            | GitHub Pages                                                                       | Serve the verified dist/web artifact directly at /cg-map/, including archive byte ranges |
+
+`src/data-client/` is the only runtime module that names data files. It loads the Web locate view and exposes canonical
+entity positions and camera targets; its locate-view, transit, stops and visibility-policy schemas are proposals for the
+next Contracts/Data release. `tools/data-client/` copies the reviewed release and runtime inputs from the pinned
+packages without rerunning Data validation, then derives the locate view from pinned sources.
 
 The browser keeps one MapLibre instance alive. Search, selection and layer switching update existing DOM elements and
 map sources/layers. There is no per-interaction backend request.
@@ -28,13 +33,13 @@ result lists free; avoid expensive application work during gestures.
 | [style.css](public/style.css)                                                   | Layout, positioning and visual states (device-specific @media rules)                   |
 | [device-class.js](src/shared/device-class.js)                                   | Device classes (Flip/Mobile/Desktop): media query strings and runtime detection        |
 | [core.js](src/shared/core.js)                                                   | Small data functions: search, distances, categories, Discover scale and location rules |
-| [search.js](src/search/search.js)                                               | Visible roads, candidate collection, ranking and the highlighted result set            |
+| [search.js](src/search/search.js)                                               | Canonical street/building/address search, ranking and highlighted result set           |
 | [search-state.js](src/search/search-state.js)                                   | Search bar states, clear buttons, standalone chips, bounds and active-filter rules     |
-| [search-highlights.js](src/search/search-highlights.js)                         | Green result markers, rings, building outlines and street-outline filters              |
+| [search-highlights.js](src/search/search-highlights.js)                         | Green result marks filtered by canonical street and entity identities                  |
 | [app.js](src/app.js)                                                            | Startup, directory data and application controller wiring                              |
 | [map-lifecycle.js](src/map/map-lifecycle.js)                                    | Map construction, map-owned controls, load lifecycle and startup warning               |
 | [map-events.js](src/map/map-events.js)                                          | Public map movement, tap, attribution and failure events                               |
-| [public-map-layers.js](src/map/public-map-layers.js)                            | Public-app overlays and directory map layers                                           |
+| [interaction-layers.js](src/map/interaction-layers.js)                          | The allow-list of Web-owned interaction overlays                                       |
 | [data-mode.js](src/transport/data-mode.js)                                      | Server or mock data: which basemap and vehicle URLs to use                             |
 | [vehicle-direction.js](src/transport/vehicle-direction.js)                      | Direction of travel for vehicle markers (movement, or route estimate)                  |
 | [config.json](public/config.json)                                               | Static hosts' data mode (`mock`); the Go server answers `server` instead               |
@@ -112,25 +117,29 @@ quotes, ellipsises long text, and is named `Search: <query>`; its × is named `C
 query, keeping the category and refreshing the green result highlights. Both chips are hidden while the dock or search
 bubble is open and while any Flip card is open, including Peek.
 
-A query or category keeps the same in-view result marks as every device — rings for places and outlines for buildings,
-addresses and streets — with the dock open and after its Close step hides the list. Closing the dock does not clear the
-filter.
+A query or category keeps the same in-view result marks as every device — rings for places and an outline filtered by
+canonical street identity — with the dock open and after its Close step hides the list. Closing the dock does not clear
+the filter.
 
-**Search result kinds and highlights** (issues #248, #263, #309): with **All** active (no category filter), a query
-lists matching places, buildings and addresses, nearest first. An active category narrows the list to places in that
-category; buildings and addresses are not searchable while a category is selected. A typed query never removes a place
-from the map: the base `places` source and its all-zoom category overlay keep every place in the active category, while
-the query narrows only result rows and rings. Only choosing a category other than **All** hides places outside that
-category. Every matching building or address inside the current view gets a green outline. While a query or a
-non-**All** category is active, every place result inside the view gets a marker drawn and a green ring at any zoom,
-even below its usual POI threshold; names may collide, markers may not. With no query and **All**, the ordinary
-visibility thresholds still decide which markers appear. Marks include matches past the 40-row list limit; an unchosen
-result never gets the red preview. Choosing a row uses the red selection and reveals an off-screen result by the
-focus-zone rule below. The marks follow the query and category on every device, not the result list's visibility: they
-stay while results are open, minimised, compacted, covered by a card or dock, or closed with the query still in the bar.
-Closing a card, closing search, or changing view recomputes them. The × in Filled clears only the query and keeps an
-active category's results and highlights; the × in Open closes the results without resetting the category or its marks.
-Only an empty query with **All** clears every mark. See
+**Search result kinds and highlights**: with **All** active (no category filter), a query lists matching places, named
+streets, and numbered buildings and address entities nearest first. Building and address rows join a recorded house
+number to the linked canonical street name when one exists; without a street link, the row is labeled `Building <n>`.
+Entrance references and section labels are searchable through their linked building row. Result identity, position and
+focus come from the pinned catalog and locate view. A category narrows the list to places only. Canonical address and
+entrance hits take priority over a co-located search marker. A typed query never removes a place from the map: the
+`places` source uses map-core's marker builder and thresholds for the active category, and the all-zoom category overlay
+keeps every place in that category, while the query narrows only result rows and rings. Only choosing a category other
+than **All** hides places outside that category. While a query or a non-**All** category is active, every place result
+inside the view gets a marker and green ring at any zoom, even below its usual POI threshold; names may collide, but
+markers may not. Matching visible street segments are highlighted by their `streetEntityId`; building polygons and
+address points use separate entityId-filtered interaction outlines over the basemap tiles. With no query and **All**,
+the ordinary visibility thresholds decide which markers appear. Marks include matches past the 40-row list limit; an
+unchosen result never gets the red selection highlight. Choosing a row reveals an off-screen result using
+`focusFor(entityId)` and the focus-zone rule below. Marks follow the query and category on every device, not the result
+list's visibility: they stay while results are open, minimised, compacted, covered by a card or dock, or closed with the
+query still in the bar. Closing a card, closing search, or changing view recomputes them. The × in Filled clears only
+the query and keeps an active category's results and highlights; the × in Open closes the results without resetting the
+category or its marks. Only an empty query with **All** clears every mark. See
 [ADR 0018](../../docs/decisions/0018-search-result-kinds-and-highlights.md).
 
 **Full-screen dock on Mobile and Flip** (issue #104): on Mobile (≤ 720 px) and Flip (≤ 400×400 px), opening the dock
@@ -179,11 +188,11 @@ with a 20 px bottom gap. It is centered on screen with the dock closed and cente
 when it opens; the size never changes, and the width shrinks only when that area cannot keep 20 px side margins. The
 joined search panel keeps its content height and is capped 16 px above the card, so a short list does not stretch to the
 card. Its frame stays put while `#card-layout` scrolls, so the plain 40 px × cannot scroll away, and closing it returns
-focus to the chosen row. The grid gives identity, contacts or addresses/entrances, and hours with nearby or inside-place
-sections explicit 280/270/260 px columns; the two detail stacks keep their own rows. Narrower cards step through two
-columns to one. `syncLocateClearance()` sets `body[data-card-at-locate]` from the card and Locate boxes, so Locate rises
-16 px above the card only when their columns overlap. The scale bar and OSM credit stay fixed in the map's bottom-left
-corner: any card, panel or dock covering that corner paints over them. See
+focus to the chosen row. The grid gives identity, contacts, opening hours, nearby places and related entities explicit
+280/270/260 px columns; the two detail stacks keep their own rows. Narrower cards step through two columns to one.
+`syncLocateClearance()` sets `body[data-card-at-locate]` from the card and Locate boxes, so Locate rises 16 px above the
+card only when their columns overlap. The scale bar and OSM credit stay fixed in the map's bottom-left corner: any card,
+panel or dock covering that corner paints over them. See
 [the interface requirements](../../docs/ui-ux/features/interface.md#desktop-selected-object-card).
 
 On phones (not Flip), the card steps through Peek, Full, and Fullscreen. A search or dock result opens in Peek under the
@@ -245,14 +254,15 @@ offline controls and app-owned map layers now have explicit modules; each applic
 4. Module-level code creates category buttons and registers UI handlers.
 5. start() begins asynchronous initialization.
 6. It rejects file:/content: opening and checks that vendor libraries loaded.
-7. It fetches data/manifest.json, data/places.geojson, and data/place-visibility.json.
-8. It validates each place's level and builds placesById and the marker keys from the stable place ID.
+7. It fetches the generated manifest, reviewed map metadata, canonical map catalog, and pinned visibility
+   contract/policy.
+8. It passes canonical entities to map-core, which resolves stable IDs, placements, visibility, and map layers.
 9. It registers the service worker where supported in a secure context.
 10. ArchiveSource.init() checks for an activated local archive in OPFS.
 11. It registers the PMTiles protocol with MapLibre.
 12. It creates one MapLibre Map using mapStyle(), initially over Podgorica.
 13. It adds a ResizeObserver. map-core also adds a NavigationControl, but the zoom buttons are hidden via CSS.
-14. When MapLibre emits load, it installs satellite sources, place layers, the selected-place overlay and city labels.
+14. When MapLibre emits load, map-core installs canonical map content; Web installs satellite and interaction layers.
 15. It enables the satellite button, hides the loading message and builds the result list.
 
 MapLibre's load event is not a guarantee that every later camera position, hidden image or future tile is already
@@ -268,7 +278,7 @@ transient state with the behavior that changes it:
 | Owner                                                 | State and responsibility                                                                                     |
 | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
 | `mapState`                                            | The single MapLibre map, its interface/controllers, readiness, optional layers and camera-exploration policy |
-| `directoryState`                                      | Loaded places, visibility rules, stable marker keys, building addresses and the active search                |
+| `directoryState`                                      | Canonical place/street records, visibility rules, marker keys and the active search                          |
 | `startupState`                                        | Host data mode, endpoint URLs, service-worker registration and offline adapters                              |
 | `routeEndpoints`                                      | In-memory From/To points passed to the route planner                                                         |
 | [PlaceSelection](src/selection/place-selection.js)    | The selected listing or point, leading preview, deferred camera framing and return-focus target              |
@@ -279,15 +289,14 @@ transient state with the behavior that changes it:
 Controllers read the map and directory through getters because those inputs finish loading independently after the
 controls are bound. Selection and location keep their transient state private; app.js wires their effects together.
 
-[place-details.js](src/selection/place-details.js) renders details and result rows without owning the selection. It
-preserves the focused row when a camera move rebuilds the list and patches a late building-address row without
-rebuilding the card. [map-selection.js](src/selection/map-selection.js) chooses the most specific hit and calls the
-matching selection action, opening the first identity of the topmost rendered listing marker directly.
-[public-map-layers.js](src/map/public-map-layers.js) installs app-owned overlays; shared rendering remains in map-core.
+[place-details.js](src/selection/place-details.js) renders canonical facts, linked entities and result rows without
+owning the selection. [map-selection.js](src/selection/map-selection.js) preserves Web interaction priorities, then
+resolves selectable canonical hits through map-core. [interaction-layers.js](src/map/interaction-layers.js) guards the
+small set of app-owned overlays; shared cartography remains in map-core.
 [status-messages.js](src/shared/status-messages.js) keeps transport/location wording pure. Map gestures are MapLibre's
 own, unchanged ([ADR 0015](../../docs/decisions/0015-maplibre-gestures-unchanged.md)).
 
-Nearest results from `selectNearestPlaces()` carry `feature` and `distanceKilometres`. Search normalization is
+Nearest places from `selectNearestPlaces()` carry `feature` and `distanceKilometres`. Search normalization is
 `normalizeSearchText()`, its predicate is `matchesPlaceSearch()`, and GeoJSON construction is `featureCollection()`.
 Scale helpers consistently use metres; position limits spell out milliseconds and metres.
 
@@ -306,15 +315,16 @@ Suppose the user types "museum".
 4. applyPlaceSearch() uses placesForMapLayer() to keep every place in the current category.
 5. It calls matchesPlaceSearch() on those places; matchesPlaceSearch() normalizes text: lower case, diacritic folding
    and supported Cyrillic transliteration.
-6. Search checks name, name:en, kind and addr:street.
+6. Place search checks name, name:en, kind and addr:street; street search matches words against canonical street names.
 7. It assigns the query-and-category result array to directoryState.filteredPlaces.
 8. If the map is ready, it calls setData() on the category-only places GeoJSON source and on the explicit-filter result
    marker source.
 9. It closes the current place card if that place no longer matches.
-10. collectSearchResults() collects matching places and labelled buildings once, then rankSearchCandidates() sorts those
-    candidates by approximate distance from the usable GPS fix when one exists, otherwise from the map center, and
-    renderSearchResults() creates up to 40 result buttons. In-view highlights come from the full candidate set, not the
-    40 rows. The camera does not move, and map moves do not reorder the list while any card is open.
+10. collectSearchResults() joins the loaded place/street entities with visible street-owner segments, then
+    rankSearchCandidates() sorts candidates by approximate distance from the usable GPS fix when one exists, otherwise
+    from the map center, and renderSearchResults() creates up to 40 result buttons. In-view highlights come from the
+    full candidate set, not the 40 rows. The camera does not move, and map moves do not reorder the list while any card
+    is open.
 
 This is substring search over an in-memory dataset. It is not fuzzy search, a full-text index or a server request.
 
@@ -341,31 +351,26 @@ This distinction keeps thousands of map features out of the DOM.
 
 Sources hold geometry or imagery. Layers apply rendering rules to a source; changing a layer does not replace its data.
 
-[Stable POI visibility](../../docs/ui-ux/features/poi-visibility.md) decides which markers exist. The `places` source
-holds marker features built by map-core/place-visibility.js for every place in the active category; changing only the
-query leaves this source intact. An explicit query or category also fills `search-result-markers` with the all-zoom,
-app-owned markers: query result locations under **All**, or every place in the active category. Query results alone
-receive rings:
+[Stable POI visibility](../../docs/ui-ux/features/poi-visibility.md) and map-content layers are owned by map-core. Its
+`places` source contains canonical place markers; Web filters that directory for its result list but does not recreate
+map-content layers. Web-owned additions are interaction overlays only:
 
-| Layer                | Purpose                                                                                                         |
-| -------------------- | --------------------------------------------------------------------------------------------------------------- |
-| place-icons-`<band>` | Icon only, one layer per zoom band, ignoring all collisions. Earlier levels draw above later ones               |
-| place-names-`<band>` | Name only, collision-aware, below road names and house numbers. A missing name never affects its icon           |
-| search-place         | The selected listing or leading explicit result, from `requested-place`, shown only below its marker's zoom     |
-| search-result-places | Every active-category place, or query result locations under **All**, from `search-result-markers`, at any zoom |
-| place-highlight      | Invisible ring that becomes the selection highlight through feature state                                       |
+| Layer                   | Purpose                                                                         |
+| ----------------------- | ------------------------------------------------------------------------------- |
+| search-place            | Selected/leading place marker when its core visibility threshold is not yet met |
+| search-result-places    | All-zoom place markers for the active query/category                            |
+| search-place-rings      | In-view search result rings                                                     |
+| search-street-outline   | In-view road segments filtered by canonical `streetEntityId`                    |
+| search-building-outline | In-view building polygons filtered by canonical `entityId`                      |
+| search-address-outline  | In-view address points filtered by canonical `entityId`                         |
+| route-point-circles     | User-selected From/To endpoints                                                 |
+| transport-*             | Transit stops, routes and live vehicle interactions                             |
+| position-*              | The in-memory device-location state and accuracy ring                           |
 
-A band is a zoom range: `4-open` starts at level 4's zoom and never ends. Layer `minzoom`/`maxzoom` are compared with
-the continuous zoom, unlike a filter's `['zoom']`, so thresholds are exact at fractional zooms and need no work during
-gestures. Closed bands such as `2-5` exist only for co-located listings of different levels, whose shared marker gains
-members at a later threshold. Marker and feature-state identity is the stable place ID, or a `shared:` key built from
-all co-located IDs. Never use array positions.
-
-map-core/poi-icons.js draws the category icons at runtime, so no sprite file is needed. position.js owns device
-location: its state machine, accuracy ring and layers; coordinates never leave memory.
-
-Selection fill/outline layers filter the original basemap source layer by feature ID, preserving full polygons across
-tiles and zoom levels. Area selection adds no extra point marker.
+Map-core resolves place visibility and installs place markers, names, address labels, geographic features and
+entity-selection highlights. Web derives identity from canonical `entityId`; it does not depend on map-content layer
+names or feature-array positions. `map-core/poi-icons.js` draws the category icons at runtime, so no sprite file is
+needed. `position.js` owns device location; coordinates never leave memory.
 
 The basemap source is vector tiles. Its source-layer fields refer to named datasets inside each tile, such as roads and
 buildings. A MapLibre layer ID and an MVT source-layer name are different identifiers.
@@ -387,31 +392,36 @@ CSS does not set vector-road colors. Change map-core/map-style.js for cartograph
 
 ## 7. Selecting and closing a place
 
-Map clicks use queryRenderedFeatures() on the place icon, place name, and search-place layers. Places are not clustered;
-one below its level's zoom is reached through the result list. Road line ids come from map-core's `roadLayerIds`: app.js
-passes them to selection and visible-road search, and keeps the `road-labels` symbol layer separate. A later core
-release can add `-on-bridge` copies of those layers without a Web-side list to update.
+Map clicks prioritize route endpoints, transport stops, and Web-owned search markers. Other map hits go through
+map-core's `hitTest()`, `selectableLayerIds()` and canonical entity resolver. Web leaves incidental features
+unselectable: buildings and places are direct owners; bridges are meaningful map objects; paths, tracks, service roads,
+green/water areas and streets need names; protected areas stay meaningful without names; address points and entrances
+need recorded address facts. Web does not query basemap layer IDs or interpret tile properties to reconstruct a map
+entity.
 
-- A listing hit passes the first active ID of the first rendered marker hit to PlaceSelection.showPlace(); there is no
-  chooser for co-located or overlapping listings.
+- A shared search marker passes the first known canonical ID from the first rendered marker hit to
+  `PlaceSelection.showPlace()`; there is no chooser for co-located listings.
+- A canonical map hit opens the card for the resolved entity ID and retains its kind, facts, links and placement.
 - A background click closes the card.
-- A result-list button calls PlaceSelection.showPlace() directly.
+- A place result calls `PlaceSelection.showPlace()`; a building or address result calls `showSearchResult()` and opens
+  the same canonical point card as its map hit.
 
 PlaceSelection.showPlace():
 
-1. Looks up the feature in placesById.
-2. Stores selected and the originating control, when supplied.
-3. Fills card text and safe links.
+1. Looks up the rendered place feature by `entityId` and resolves the canonical entity.
+2. Stores the entity and originating control, when supplied.
+3. Fills the card from recorded facts and links.
 4. Shows the existing card element.
-5. Uses the building rendered under the place as the address source and keeps that address for the selection. A place
-   pick still shows only its marker ring; the footprint highlight belongs to a separate building pick.
+5. Shows the core entity highlight for the selected `entityId`.
 6. Moves the camera only if the place is outside the focus zone, or zooms in if the map is below street level.
 7. Focuses the close button, which on phones is available only to screen readers.
 
-PlaceSelection.close() clears the feature, hides the card, clears the selection filters and restores focus when
-possible. Escape also closes the mobile results panel.
+`PlaceSelection.close()` clears the entity highlight, hides the card and restores focus when possible. Escape also
+closes the mobile results panel.
 
-This is all local interaction with already loaded data. No detail endpoint is called.
+Address cards follow their canonical street/building links. Building/address search labels use their recorded house
+number and linked street name; no footprint-derived address associations, point-in-polygon “inside this building” lists,
+or detail endpoint are used.
 
 ## 8. How the satellite switch works
 
@@ -581,22 +591,22 @@ adding a separate Playwright project; pass a viewport object for a real cover sc
 
 ## 12. How to make common changes
 
-| Goal                         | Start here                                                    | Follow-up                                          |
-| ---------------------------- | ------------------------------------------------------------- | -------------------------------------------------- |
-| Change button wording        | index.html or app.js, depending on who creates it             | Regenerate offline manifests                       |
-| Change sidebar/card spacing  | style.css                                                     | Check desktop and mobile                           |
-| Change road/building colors  | map-core/map-style.js                                         | No geometry rebuild needed                         |
-| Change marker colors         | map-core/palette.js                                           | Check list icons and map                           |
-| Change search fields/rules   | matchesPlaceSearch() in core.js                               | Add a meaningful search regression test            |
-| Change ranking or highlights | search.js and search-highlights.js in src/search              | Keep colocated unit tests beside the change        |
-| Change result limit          | selectNearestPlaces() in core.js                              | Consider list cost/usability                       |
-| Change initial center/zoom   | createMap options in app.js                                   | Test cold startup                                  |
-| Add a card field             | renderPlaceDetails() in place-details.js and place properties | Use textContent and safe links                     |
-| Add/edit a place             | ../../data/sources/places.geojson                             | Reapply levels (data runbook); review count tests  |
-| Change when a place appears  | ../../data/sources/place-visibility-policy.json               | Follow the data runbook's level steps              |
-| Change building footprint    | ../../data/sources/buildings.geojson                          | Rebuild vector tiles, then publish                 |
-| Expand satellite coverage    | map-core/satellite.js, tiles, preview, provenance             | Keep bounds, corners and tile inventory consistent |
-| Change offline assets        | public/, src/, or map-core assets                             | Rebuild; both manifests are generated              |
+| Goal                         | Start here                                                     | Follow-up                                           |
+| ---------------------------- | -------------------------------------------------------------- | --------------------------------------------------- |
+| Change button wording        | index.html or app.js, depending on who creates it              | Regenerate offline manifests                        |
+| Change sidebar/card spacing  | style.css                                                      | Check desktop and mobile                            |
+| Change road/building colors  | map-core/map-style.js                                          | No geometry rebuild needed                          |
+| Change marker colors         | map-core/palette.js                                            | Check list icons and map                            |
+| Change search fields/rules   | matchesPlaceSearch() in core.js                                | Add a meaningful search regression test             |
+| Change ranking or highlights | search.js and search-highlights.js in src/search               | Keep colocated unit tests beside the change         |
+| Change result limit          | selectNearestPlaces() in core.js                               | Consider list cost/usability                        |
+| Change initial center/zoom   | createMap options in app.js                                    | Test cold startup                                   |
+| Add a card field             | renderPlaceDetails() in place-details.js and place properties  | Use textContent and safe links                      |
+| Change canonical place facts | Data producer and its published `@ivanov-gv/map-data` pin      | Validate/release data; update the pin intentionally |
+| Change when a place appears  | Published visibility contract/policy and `@ivanov-gv/map-data` | Follow the data runbook's level steps               |
+| Change map geometry/style    | Data producer and `@ivanov-gv/map-core`                        | Rebuild/publish data or core as appropriate         |
+| Expand satellite coverage    | map-core/satellite.js, tiles, preview, provenance              | Keep bounds, corners and tile inventory consistent  |
+| Change offline assets        | public/, src/, or map-core assets                              | Rebuild; both manifests are generated               |
 
 A new module under src/ needs no per-file list: build.mjs copies it at its own path and finalize.mjs derives the offline
 shell from the built artifact. Modules that existed on main keep their reviewed imports transitively; every module with
@@ -620,9 +630,9 @@ make -C apps/web e2e
 ```
 
 make -C apps/web dev builds the app and runs the Go backend on dist/web at localhost:8080 (server mode); make -C
-apps/web dev-mock serves it statically (mock mode). Rebuild after edits; there is no hot reload. The build consumes
-reviewed data/artifacts, data/sources/places.geojson, and data/imagery without regenerating geography. Offline manifests
-exist only in dist/web.
+apps/web dev-mock serves it statically (mock mode). Rebuild after edits; there is no hot reload. The build consumes the
+exact pinned map-data and map-contracts packages through their copy/validation helpers; it does not regenerate
+geography. Offline manifests exist only in dist/web.
 
 ### Build inputs
 
@@ -752,10 +762,10 @@ geometry need different fixes.
 
 ## 15. What tests prove, and what they do not
 
-Node tests cover archive decoding/style validity, search, link safety, download transactions, service-worker responses,
-HTTP transport fallback and satellite configuration/assets. Logic that needs no rendered engine—POI level bands, search
-filters and highlight state, and route/transport errors—lives in tests/*.test.mjs; browser specs keep the journeys that
-need MapLibre, layout or real input. There are also Python server tests and an optional browser script in
+Node tests cover canonical search, card details, link safety, download transactions, service-worker responses, HTTP
+transport fallback and satellite configuration/assets. Map-core owns place visibility bands and canonical hit testing;
+Web tests cover its own search/filter/highlight state, route estimates and selection journeys. Browser specs keep cases
+that need MapLibre, layout or real input. There are also Python server tests and an optional browser script in
 ../tests/browser-check.mjs.
 
 Unit tests can prove a generated style is valid or original tile hashes match. They cannot prove a phone's pinch zoom is
@@ -796,32 +806,33 @@ copies the reviewed stop snapshot into the offline shell; live vehicle responses
 
 ## Point selection
 
-[point-selection.js](src/selection/point-selection.js) describes clicked features and installs the A/B endpoint layers.
-app.js presents the shared details card and stores From/To session state.
-[object-selection.js](src/selection/object-selection.js) highlights source polygons with a contour and translucent fill,
-or lines with a stroke. A picked place or stop keeps only its existing marker ring; a separate building pick owns the
-footprint highlight. Bare coordinates use a small circle. No extra pin is added. See
-[point selection](../../docs/ui-ux/features/point-selection.md) for hit priority, available metadata, and offline
-behavior.
+[map-selection.js](src/selection/map-selection.js) handles route endpoints and stops first, then uses map-core's
+canonical hit tester and `listingsAtHits()` to resolve basemap and Web search-marker identities. Web applies its address
+priority and selectable-entity policy to those listings. [place-selection.js](src/selection/place-selection.js) stores
+the resolved entity identity and renders its facts/links; map-core owns the selection highlight. Route endpoints remain
+in-memory interaction state. See [point selection](../../docs/ui-ux/features/point-selection.md) for hit priority and
+offline behavior.
 
 ## Routes
 
 [routing.js](src/routing/routing.js) handles car/foot requests, [transit-routing.js](src/routing/transit-routing.js)
-searches local bus patterns, and [route-planner.js](src/routing/route-planner.js) owns mode controls, cancellation, line
-layers, and itinerary rendering. See [routing](../../docs/ui-ux/features/routing.md) before changing providers, transit
-assumptions, or offline behavior.
+joins canonical route variants, directions, lines and timing profiles, and
+[route-planner.js](src/routing/route-planner.js) owns mode controls, cancellation, line layers, and itinerary rendering.
+See [routing](../../docs/ui-ux/features/routing.md) before changing providers, transit assumptions, or offline behavior.
 
 ## Building addresses
 
-map-core/map-style.js loads the reviewed building-labels.geojson as a separate local source and renders interior house
-numbers from the 100 m scale. point-selection.js joins polygon IDs to the reviewed address index, so building details
-remain consistent even when number labels are hidden. The web build includes this source in the offline shell; the
-basemap archive is unchanged. See [building numbers](../../docs/map-data/building-numbers.md).
+Address and building entities are resolved from the pinned canonical catalog when map-core reports their stable IDs.
+Cards use their recorded facts and links; address names follow the linked street entity. Web no longer loads a separate
+house-number index, derives building addresses from polygon membership, or creates “inside this building” lists. Search
+can list visible named streets joined by canonical `streetEntityId`, but the pinned catalog has no global address-label
+placements for listing all buildings/addresses. See [building numbers](../../docs/map-data/building-numbers.md) for the
+data pipeline, not a Web-owned runtime source.
 
 ## Shared map runtime and additional apps
 
-The public app consumes [packages/map-core](../../packages/map-core/README.md) for map lifecycle and shared rendering.
-Cartography, satellite, POI icons and visibility policy live only there. The core has no public UI, offline download
-state or editorial commands. Asset assembly includes its modules in the public offline manifest. The separately built
+The public app consumes [packages/map-core](../../packages/map-core/README.md) for map lifecycle, canonical resolution,
+cartography, satellite, POI icons and visibility policy. The core has no public UI, offline download state or editorial
+commands. Asset assembly includes its modules in the public offline manifest. The separately built
 [concept app](../core-demo/README.md) and [source viewer](../editor/README.md) use the same core; their artifacts and
 source bundle never enter dist/web.

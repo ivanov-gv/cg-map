@@ -80,77 +80,8 @@ export function placesForMapLayer(places, category) {
   return places.filter(feature => matchesPlaceCategory(feature, category));
 }
 
-// A building record contributes one result at most. Street names describe addresses; numbers and entrance
-// references describe the building itself. A query naming both is an address in either word order.
-function buildingSearchText(properties) {
-  const entrances = properties.entrances ?? [];
-  const streets = [properties['addr:street'], ...entrances.map(entrance => entrance.street)].filter(Boolean);
-  const numbers = [
-    properties['addr:housenumber'],
-    properties.building_number && `Zgrada ${properties.building_number}`,
-    properties.lamela && `Lamela ${properties.lamela}`,
-    ...entrances.flatMap(entrance => [
-      entrance.ref && `Ulaz ${entrance.ref}`,
-      entrance.number,
-      entrance.lamela && `Lamela ${entrance.lamela}`
-    ])
-  ].filter(Boolean);
-  const streetTerms = [
-    ...new Set(streets.flatMap(street => normalizeSearchText(street).split(/\s+/)).filter(Boolean))
-  ];
-  return {
-    address: normalizeSearchText(streets.join(' ')),
-    number: normalizeSearchText(numbers.join(' ')),
-    streetTerms,
-    numberTerms: numbers.map(normalizeSearchText).filter(Boolean)
-  };
-}
 
-// Normalise each reviewed label once, when labels load. An existing index is returned unchanged so callers never
-// repeat that work when the view moves.
-export function indexBuildingLabels(labels) {
-  if (Array.isArray(labels)) return labels;
-  return (labels?.features ?? []).map(feature => ({
-    feature,
-    search: buildingSearchText(feature.properties ?? {})
-  }));
-}
-
-// Returns which part of the label matched a query word, or null when no word of this label starts with it.
-// An exact number identifier wins over a street prefix so "lamela b" stays a building, not street "Bulevar".
-function matchedWordSource(word, streetWords, numberWords) {
-  if (numberWords.includes(word)) return 'number';
-  if (streetWords.includes(word)) return 'street';
-  if (numberWords.some(numberWord => numberWord.startsWith(word))) return 'number';
-  if (streetWords.some(streetWord => streetWord.startsWith(word))) return 'street';
-  return null;
-}
-
-// Returns the result kind for a matching building label, or null when any query word is unmatched here.
-// Address wins when the query names a street, with or without a number attached to this building.
-export function classifyBuildingMatch(feature, query, search = buildingSearchText(feature.properties ?? {})) {
-  const needle = normalizeSearchText(query);
-  if (!needle) return null;
-  const streetWords = search.streetTerms.flatMap(term => term.split(/\s+/)).filter(Boolean);
-  const numberWords = search.numberTerms.flatMap(term => term.split(/\s+/)).filter(Boolean);
-  const wordSources = needle
-    .split(/\s+/)
-    .filter(Boolean)
-    .map(word => matchedWordSource(word, streetWords, numberWords));
-  if (wordSources.includes(null)) return null;
-  return {kind: wordSources.includes('street') ? 'address' : 'building'};
-}
-
-// Row title for a building/address result, using only recorded address attributes.
-export function buildingResultLabel(properties) {
-  const number = properties.building_number ?? properties['addr:housenumber'];
-  const street = properties['addr:street'];
-  if (street && number) return `${street} ${number}`;
-  if (street) return street;
-  return number ? `Building ${number}` : 'Building';
-}
-
-// A street query uses the building rule: every word starts a word in the street name. A number is never a street word.
+// Every query word must start a word in the street name.
 export function matchesStreetName(name, query) {
   const queryWords = normalizeSearchText(query).split(/\s+/).filter(Boolean);
   const nameWords = normalizeSearchText(name).split(/\s+/).filter(Boolean);
@@ -158,106 +89,113 @@ export function matchesStreetName(name, query) {
   return queryWords.every(queryWord => nameWords.some(nameWord => nameWord.startsWith(queryWord)));
 }
 
-// Rendered road segments and address labels both supply candidate points; a label may be a pre-built index entry.
-function streetSourceCandidates(feature, name, layerId, isRoad) {
-  if (typeof name !== 'string' || !name.trim()) return [];
-  const {type, coordinates} = feature?.geometry ?? {};
-  let points;
-  if (type === 'Point') points = [coordinates];
-  else if (type === 'LineString') points = coordinates;
-  else if (type === 'MultiLineString') points = coordinates.flat();
-  else points = [];
-  return points
-    .filter(point => Array.isArray(point) && point.length >= 2)
-    .map(point => ({name: name.trim(), coordinates: point, layerId, isRoad, feature}));
-}
-
-function nearestStreetSource(sources, referencePoint) {
-  return sources.reduce((nearest, source) => {
-    if (!nearest) return source;
-    if (!referencePoint) return nearest;
-    return distanceKilometres(referencePoint, source.coordinates) <
-      distanceKilometres(referencePoint, nearest.coordinates)
-      ? source
-      : nearest;
-  }, null);
-}
-
-// One row per street name, even when many road segments and building labels carry it. Road features supply the card's
-// source attributes; every source supplies the representative point used for ranking and reveal.
-export function collectStreetCandidates({query = '', labels = [], roads = [], referencePoint = null}) {
-  const byStreetName = new Map();
-  const addSources = (features, nameFor, layerIdFor, isRoad) => {
-    for (const entry of features) {
-      const feature = entry?.feature ?? entry;
-      for (const source of streetSourceCandidates(feature, nameFor(feature), layerIdFor(feature), isRoad)) {
-        if (!matchesStreetName(source.name, query)) continue;
-        const key = normalizeSearchText(source.name);
-        if (!byStreetName.has(key)) byStreetName.set(key, []);
-        byStreetName.get(key).push(source);
-      }
-    }
-  };
-  addSources(roads, feature => feature?.properties?.name, feature => feature?.layer?.id ?? null, true);
-  addSources(indexBuildingLabels(labels), feature => feature?.properties?.['addr:street'], () => null, false);
-
-  return [...byStreetName.entries()].map(([key, sources]) => {
-    const nearest = nearestStreetSource(sources, referencePoint);
-    const roadSources = sources.filter(source => source.isRoad);
-    const representative = nearestStreetSource(roadSources.length ? roadSources : sources, referencePoint);
-    const feature = representative.isRoad
-      ? representative.feature
-      : {
-          type: 'Feature',
-          properties: {name: representative.name},
-          geometry: {type: 'Point', coordinates: [...representative.coordinates]}
-        };
-    return {
-      kind: 'street',
-      id: `street/${key.replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}`,
-      name: representative.name,
-      streetName: representative.name,
-      label: representative.name,
-      feature,
-      coordinates: [...nearest.coordinates],
-      layerId: representative.isRoad ? representative.layerId : null
+// One result per matching named street with its canonical position and focus target.
+export function collectStreetCandidates({streets = [], query = '', locateEntity, focusEntity}) {
+  const candidates = [];
+  for (const street of streets) {
+    const name = street.facts?.name;
+    if (typeof name !== 'string' || !matchesStreetName(name, query)) continue;
+    const location = locateEntity?.(street.entityId);
+    if (!location) continue;
+    const entityId = street.entityId;
+    const feature = {
+      type: 'Feature',
+      geometry: {type: 'Point', coordinates: [...location.point]},
+      properties: {entityId, kind: 'street', name}
     };
-  });
+    candidates.push({
+      kind: 'street',
+      id: entityId,
+      entityId,
+      label: name,
+      name,
+      feature,
+      facts: street.facts,
+      links: street.links,
+      coordinates: [...location.point],
+      bounds: location.bounds,
+      focus: focusEntity?.(entityId) ?? null
+    });
+  }
+  return candidates;
 }
 
-// Collect every candidate once. Places supplied here already satisfy the active query and category; the app keeps
-// that filtered set so a camera move never matches the same listings twice. Labels can be a pre-built index.
+// Numbered addresses use their linked street when available; entrance references stay with their building owner.
+export function collectAddressCandidates({addressedEntities = [], streets = [], query = '', locateEntity, focusEntity}) {
+  const streetsById = new Map(streets.map(street => [street.entityId, street]));
+  const entranceReferencesByBuildingId = new Map();
+  for (const entity of addressedEntities) {
+    const buildingEntityId = entity.links?.buildingEntityId;
+    const reference = entity.facts?.ref;
+    if (entity.kind !== 'entrance' || typeof buildingEntityId !== 'string' || typeof reference !== 'string') continue;
+    if (!reference.trim()) continue;
+    const references = entranceReferencesByBuildingId.get(buildingEntityId) ?? [];
+    references.push(`Ulaz ${reference}`);
+    entranceReferencesByBuildingId.set(buildingEntityId, references);
+  }
+
+  const candidates = [];
+  for (const entity of addressedEntities) {
+    if (entity.kind !== 'building' && entity.kind !== 'address') continue;
+    const houseNumber = entity.facts?.['addr:housenumber'];
+    const street = streetsById.get(entity.links?.['addr:streetEntityId']);
+    const streetName = street?.facts?.name;
+    const hasHouseNumber = typeof houseNumber === 'string' && Boolean(houseNumber.trim());
+    const hasStreetName = typeof streetName === 'string' && Boolean(streetName.trim());
+    const entranceReferences = entranceReferencesByBuildingId.get(entity.entityId) ?? [];
+    if (!hasHouseNumber && !entranceReferences.length) continue;
+    const label = hasStreetName && hasHouseNumber
+      ? `${streetName} ${houseNumber}`
+      : hasHouseNumber
+        ? `Building ${houseNumber}`
+        : 'Building';
+    if (!matchesStreetName(label, query) && !entranceReferences.some(reference => matchesStreetName(reference, query)))
+      continue;
+    const location = locateEntity?.(entity.entityId);
+    if (!location) continue;
+    const kind = hasStreetName ? entity.kind : 'building';
+    const feature = {
+      type: 'Feature',
+      geometry: {type: 'Point', coordinates: [...location.point]},
+      properties: {entityId: entity.entityId, kind, name: label}
+    };
+    candidates.push({
+      kind,
+      id: entity.entityId,
+      entityId: entity.entityId,
+      label,
+      feature,
+      facts: entity.facts,
+      links: entity.links,
+      relatedStreetName: hasStreetName ? streetName : undefined,
+      coordinates: [...location.point],
+      focus: focusEntity?.(entity.entityId) ?? null
+    });
+  }
+  return candidates;
+}
+
+// Places supplied here already satisfy the active query and category; the app keeps this set between camera moves.
 export function collectSearchResults({
   places = [],
-  buildingLabels = [],
-  roads = [],
+  streets = [],
+  addressedEntities = [],
   query = '',
   category = null,
   markerKeys = new Map(),
-  referencePoint = null
+  locateEntity,
+  focusEntity
 }) {
   const results = places.map(feature => ({
     kind: 'place',
-    id: feature.properties.id,
-    markerKey: markerKeys.get(feature.properties.id) ?? String(feature.properties.id),
+    id: feature.properties.entityId,
+    markerKey: markerKeys.get(feature.properties.entityId) ?? feature.properties.entityId,
     feature,
     coordinates: feature.geometry.coordinates
   }));
   if (category !== null || !normalizeSearchText(query)) return results;
-  for (const {feature, search} of indexBuildingLabels(buildingLabels)) {
-    const match = classifyBuildingMatch(feature, query, search);
-    if (!match) continue;
-    const properties = feature.properties;
-    results.push({
-      kind: match.kind,
-      id: `footprint/${properties.footprintIndex}`,
-      footprintIndex: properties.footprintIndex,
-      label: buildingResultLabel(properties),
-      feature,
-      coordinates: feature.geometry.coordinates
-    });
-  }
-  results.push(...collectStreetCandidates({query, labels: buildingLabels, roads, referencePoint}));
+  results.push(...collectStreetCandidates({streets, query, locateEntity, focusEntity}));
+  results.push(...collectAddressCandidates({addressedEntities, streets, query, locateEntity, focusEntity}));
   return results;
 }
 
@@ -267,7 +205,16 @@ export function rankSearchResults(results, center, {limit = 40, origin = null} =
   const rankOrigin = origin ?? center;
   return results
     .map(result => {
-      const kilometres = distanceKilometres(rankOrigin, result.coordinates);
+      let distanceCoordinates = result.coordinates;
+      if (result.bounds) {
+        const [southWest, northEast] = result.bounds;
+        distanceCoordinates = [
+          Math.max(southWest[0], Math.min(northEast[0], rankOrigin[0])),
+          Math.max(southWest[1], Math.min(northEast[1], rankOrigin[1]))
+        ];
+      }
+      // shortcut: bounds include empty space, retain entity geometry to calculate exact shape distance.
+      const kilometres = distanceKilometres(rankOrigin, distanceCoordinates);
       return {
         ...result,
         distanceKilometres: kilometres,
@@ -278,28 +225,30 @@ export function rankSearchResults(results, center, {limit = 40, origin = null} =
     .slice(0, limit);
 }
 
-// Pure convenience for callers that hold unfiltered places and a raw label collection.
+// Pure convenience for callers that hold unfiltered places and canonical street entities.
 export function selectSearchResults({
   places = [],
-  buildingLabels = [],
-  roads = [],
+  streets = [],
+  addressedEntities = [],
   query = '',
   category = null,
   center,
   origin = null,
-  referencePoint = null,
+  locateEntity,
+  focusEntity,
   markerKeys = new Map(),
   limit = 40
 }) {
   const matchingPlaces = places.filter(feature => matchesPlaceSearch(feature, query, category));
   const candidates = collectSearchResults({
     places: matchingPlaces,
-    buildingLabels,
-    roads,
+    streets,
+    addressedEntities,
     query,
     category,
     markerKeys,
-    referencePoint
+    locateEntity,
+    focusEntity
   });
   return rankSearchResults(candidates, center, {origin, limit});
 }

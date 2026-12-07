@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fileSystem from 'node:fs';
 import path from 'node:path';
-import {pinnedDataRoot, readPinnedSource, readPinnedFixture} from './pinned-data.mjs';
+import {pinnedDataRoot, readPinnedSource} from './pinned-data.mjs';
 
 const applicationRoot = new URL('..', import.meta.url);
 const pinnedDataRule = 'web tests must read data and data tools from the pinned @ivanov-gv/map-data package, not the repository data folder';
@@ -21,10 +21,10 @@ test('web tests read sources and fixtures from the pinned package', () => {
   const pin = appPackage.devDependencies['@ivanov-gv/map-data'];
   assert.match(pin, /^\d+\.\d+\.\d+$/);
   assert.equal(pin, installed.version);
-  const labels = JSON.parse(readPinnedSource('building-labels.geojson'));
-  assert.ok(labels.features.length > 0);
-  const fixture = JSON.parse(readPinnedFixture('podgorica-places.geojson'));
-  assert.ok(fixture.features.length > 0);
+  const catalog = JSON.parse(fileSystem.readFileSync(path.join(pinnedDataRoot, 'artifacts/map-catalog.json'), 'utf8'));
+  assert.ok(catalog.entities.some(entity => entity.entityId === 'node/12222399801'));
+  const stops = JSON.parse(readPinnedSource('transport-stops.geojson'));
+  assert.ok(stops.features.some(feature => feature.properties.entityId === 'epodgorica:1'));
 });
 
 function webTestFiles() {

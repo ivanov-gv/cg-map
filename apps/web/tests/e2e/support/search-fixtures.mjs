@@ -15,7 +15,7 @@ export const nearbyPlaces = {
     type: 'Feature',
     geometry: {type: 'Point', coordinates: [19.26 + index * 0.004, 42.44]},
     properties: {
-      id: 'nearby/' + index,
+      entityId: 'nearby/' + index,
       name: 'Nearby place ' + index,
       category: index % 2 ? 'food' : 'shops',
       kind: 'shop'
@@ -44,7 +44,7 @@ export function createPlaceFeature(
         CENTER_LATITUDE_DEGREES + latitudeOffsetDegrees
       ]
     },
-    properties: {id, name: `Place ${id}`, category: 'shops', kind: 'shop', visibilityLevel, ...extra}
+    properties: {entityId: id, name: `Place ${id}`, category: 'shops', kind: 'shop', visibilityLevel, ...extra}
   };
 }
 
@@ -65,7 +65,7 @@ function createNamedPlace(id, name, coordinates, category, kind) {
   return {
     type: 'Feature',
     geometry: {type: 'Point', coordinates},
-    properties: {id, name, category, kind, visibilityLevel: 4}
+    properties: {entityId: id, name, category, kind, visibilityLevel: 4}
   };
 }
 

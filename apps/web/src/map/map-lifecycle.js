@@ -25,6 +25,7 @@ export function installPublicMapDebug({
   isOffline,
   getSelectedPlace,
   getPlaceCount,
+  getSelectableLayers,
   isTransportEnabled,
   getDataMode,
   getPosition
@@ -44,6 +45,9 @@ export function installPublicMapDebug({
     },
     get placeCount() {
       return getPlaceCount();
+    },
+    get selectableLayers() {
+      return getSelectableLayers();
     },
     get satellite() {
       return mapState.isSatelliteVisible;

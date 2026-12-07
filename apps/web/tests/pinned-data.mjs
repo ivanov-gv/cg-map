@@ -12,10 +12,12 @@ export function readPinnedSource(filename) {
   return fileSystem.readFileSync(path.join(pinnedDataRoot, 'sources', filename), 'utf8');
 }
 
+export function readPinnedArtifact(filename) {
+  return fileSystem.readFileSync(path.join(pinnedDataRoot, 'artifacts', filename), 'utf8');
+}
+
 export function readPinnedFixture(filename) {
   return fileSystem.readFileSync(path.join(pinnedDataRoot, 'tests/fixtures', filename), 'utf8');
 }
-
-export {entranceBearing} from '@ivanov-gv/map-data/tools/building-entrances.mjs';
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) console.log(pinnedDataRoot);

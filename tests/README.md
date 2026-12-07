@@ -64,5 +64,5 @@ checks that copy byte-for-byte against the pin. See
 
 The `build-web` target uses Web's pinned `@ivanov-gv/map-data`, `@ivanov-gv/map-contracts` and `@ivanov-gv/map-core`
 packages. Its artifact therefore cannot read repository Data or a candidate package selected for the integration suite.
-Integration imports outside the built artifact use [core-root.mjs](core-root.mjs) to resolve modules from Web's map-core
-pin. This map-core import is temporary until the Web Feature migrates Web to the canonical map-core.
+Map rendering and data-view integration checks inspect this built artifact, including its `map-core/` modules and
+`data/` views.

@@ -38,8 +38,6 @@ function registerMapFailures(map, {mapState, notify, hideError}) {
   const failures = {
     basemap:
       'Streets, buildings and water could not load. Check your connection or save the map for offline use.',
-    'building-addresses': 'House numbers could not load.',
-    'building-entrances': 'Building entrances could not load.',
     'satellite-preview': 'Satellite imagery could not load.',
     'satellite-tiles': 'Satellite imagery could not load.',
     places: 'Places could not be drawn.',

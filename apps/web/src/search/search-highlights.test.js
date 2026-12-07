@@ -7,6 +7,7 @@ import {SearchHighlights, searchResultMarkerData} from './search-highlights.js';
 function highlightEnvironment() {
   const sources = new Map();
   const filters = new Map();
+  const layers = new Map();
   const layout = new Map();
   const writes = [];
   const source = name => {
@@ -23,6 +24,7 @@ function highlightEnvironment() {
   const map = {
     addSource: name => source(name),
     addLayer: layer => {
+      layers.set(layer.id, layer);
       layout.set(layer.id, {...layer.layout, visibility: 'visible'});
     },
     getSource: source,
@@ -33,15 +35,16 @@ function highlightEnvironment() {
     }
   };
   layout.set('search-result-places', {visibility: 'visible'});
-  return {highlights: new SearchHighlights(map), sources, filters, layout, writes};
+  return {highlights: new SearchHighlights(map), sources, filters, layers, layout, writes};
 }
 
 const visibleResults = [
   {id: 'cafe', kind: 'place', markerKey: 'shared:cafe', coordinates: [19.26, 42.44]},
   {id: 'other-cafe', kind: 'place', markerKey: 'shared:cafe', coordinates: [19.26, 42.44]},
-  {id: 'building', kind: 'building', footprintIndex: 42},
-  {id: 'street-a', kind: 'street', streetName: 'Jerevanska'},
-  {id: 'street-b', kind: 'street', streetName: 'Jerevanska'}
+  {id: 'street-a', entityId: 'street/1', kind: 'street'},
+  {id: 'street-b', entityId: 'street/1', kind: 'street'},
+  {id: 'building', entityId: 'way/1024226640', kind: 'building'},
+  {id: 'address', entityId: 'node/10564088183', kind: 'address'}
 ];
 
 test('result markers cover every match, including low-visibility places beyond the row limit', () => {
@@ -50,12 +53,13 @@ test('result markers cover every match, including low-visibility places beyond t
     geometry: {type: 'Point', coordinates: [19.26 + index / 100000, 42.44]},
     properties: {
       id: `place-${index}`,
+      entityId: `place-${index}`,
       name: `Place ${index}`,
       category: 'food',
       visibilityLevel: index % 2 ? 1 : 5
     }
   }));
-  const markerKeysById = new Map(places.map((place, index) => [place.properties.id, `marker-${index}`]));
+  const markerKeysById = markerKeys(places);
   const markers = searchResultMarkerData(places, markerKeysById).features;
 
   assert.equal(markers.length, 41);
@@ -63,19 +67,28 @@ test('result markers cover every match, including low-visibility places beyond t
     markers.map(marker => marker.properties.markerKey).sort(),
     [...markerKeysById.values()].sort()
   );
-  assert.equal(markers.filter(marker => marker.properties.activeIds === '["place-1"]').length, 1);
+  assert.equal(markers.filter(marker => marker.properties.activeIds.includes('place-1')).length, 1);
 });
 
-test('one highlight update writes place rings, building footprints and unique street names', () => {
-  const {highlights, sources, filters, writes} = highlightEnvironment();
+test('one highlight update writes place rings and canonical street, building and address filters', () => {
+  const {highlights, sources, filters, layers, layout, writes} = highlightEnvironment();
   highlights.update(visibleResults);
   assert.deepEqual(writes, ['search-place-highlights']);
   assert.deepEqual(
     sources.get('search-place-highlights').data.features.map(feature => feature.properties.markerKey),
     ['shared:cafe']
   );
-  assert.deepEqual(filters.get('search-building-outline'), ['in', ['id'], ['literal', [42]]]);
-  assert.deepEqual(filters.get('search-street-outline'), ['in', ['get', 'name'], ['literal', ['Jerevanska']]]);
+  assert.deepEqual(filters.get('search-street-outline'), ['in', ['get', 'streetEntityId'], ['literal', ['street/1']]]);
+  const addressedEntityIds = ['way/1024226640', 'node/10564088183'];
+  const addressedFilter = ['in', ['get', 'entityId'], ['literal', addressedEntityIds]];
+  assert.deepEqual(filters.get('search-building-outline'), addressedFilter);
+  assert.deepEqual(filters.get('search-address-outline'), addressedFilter);
+  assert.equal(layers.get('search-building-outline').type, 'line');
+  assert.equal(layers.get('search-building-outline')['source-layer'], 'buildings');
+  assert.equal(layers.get('search-address-outline').type, 'circle');
+  assert.equal(layers.get('search-address-outline')['source-layer'], 'buildings');
+  assert.equal(layout.has('search-building-outline'), true);
+  assert.equal(layout.has('search-address-outline'), true);
 });
 
 test('an unchanged visible set touches no source during camera moves', () => {
@@ -87,22 +100,23 @@ test('an unchanged visible set touches no source during camera moves', () => {
   assert.equal(writes.length, 2);
 });
 
-test('clearing a query hides the result source and empties every outline filter', () => {
+test('clearing a query hides the result source and empties canonical outlines', () => {
   const {highlights, sources, filters, layout, writes} = highlightEnvironment();
   highlights.setResultMarkers({type: 'FeatureCollection', features: [{}]});
   highlights.update(visibleResults);
   highlights.clear();
   assert.equal(layout.get('search-result-places').visibility, 'none');
   assert.deepEqual(sources.get('search-place-highlights').data.features, []);
-  assert.deepEqual(filters.get('search-building-outline'), ['in', ['id'], ['literal', []]]);
-  assert.deepEqual(filters.get('search-street-outline'), ['in', ['get', 'name'], ['literal', []]]);
+  assert.deepEqual(filters.get('search-street-outline'), ['in', ['get', 'streetEntityId'], ['literal', []]]);
+  assert.deepEqual(filters.get('search-building-outline'), ['in', ['get', 'entityId'], ['literal', []]]);
+  assert.deepEqual(filters.get('search-address-outline'), ['in', ['get', 'entityId'], ['literal', []]]);
   assert.equal(writes.length, 3);
 });
 
 const place = (id, coordinates, visibilityLevel) => ({
   type: 'Feature',
   geometry: {type: 'Point', coordinates},
-  properties: {id, name: id, category: 'food', visibilityLevel}
+  properties: {id, entityId: id, name: id, category: 'food', visibilityLevel}
 });
 
 test('result markers include below-threshold places and every member of a shared location', () => {
@@ -117,8 +131,8 @@ test('result markers include below-threshold places and every member of a shared
   assert.equal(data.features.length, 2);
   const shared = data.features.find(feature => feature.properties.markerKey === keys.get('node/1'));
   assert.deepEqual(shared.geometry.coordinates, [19.26, 42.44]);
-  assert.deepEqual(JSON.parse(shared.properties.activeIds), ['node/2', 'node/1']);
+  assert.deepEqual(shared.properties.activeIds, ['node/2', 'node/1']);
   const isolated = data.features.find(feature => feature.properties.markerKey === 'node/3');
-  assert.deepEqual(JSON.parse(isolated.properties.activeIds), ['node/3']);
+  assert.deepEqual(isolated.properties.activeIds, ['node/3']);
   assert.ok(data.features.every(feature => feature.properties.icon));
 });

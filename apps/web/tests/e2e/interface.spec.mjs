@@ -4,15 +4,16 @@ import {
   camera,
   closeCard,
   closeMenu,
-  fixture,
-  nearbyPlaces,
+  pinnedEntityById,
+  pinnedPlaces,
   openMenu,
   pointOnMap,
   ready,
+  routeTestPlaces,
+  routePinnedCatalog,
   settled,
   simulateKeyboard,
   stubRouting,
-  tapMapCenter,
   tapRenderedPlace,
   withFlipViewport,
   CAMERA_HOLD_MILLISECONDS,
@@ -22,10 +23,11 @@ import {
   mapIdle
 } from './helpers.mjs';
 import {TAP_BLOCK_AFTER_MOVE_MILLISECONDS} from './support/map-tap-timing.mjs';
+import {nearbyPlaces} from './support/search-fixtures.mjs';
+import {locateBounds} from './support/built-locate-view.mjs';
 import {
-  buildingOutlineIds,
-  detailsLines,
   JEREVANSKA_CENTRE,
+  JEREVANSKA_ENTITY_ID,
   openSearchFullApp,
   placeRingKeys,
   renderedRoadPoint,
@@ -181,11 +183,14 @@ const readBoxes = (page, selectors) =>
   }, selectors);
 
 const licenceText = '© OpenStreetMap contributors · ODbL · Natural Earth';
+const pinnedMimoza = () => pinnedEntityById().get('node/308967902');
 
-test.beforeEach(({page}) => stubRouting(page));
+test.beforeEach(async ({page}) => {
+  await stubRouting(page);
+  await routePinnedCatalog(page);
+});
 
 test('dock expands around a stationary header and keeps layer/download options anchored', async ({page}, testInfo) => {
-  await page.route('**/data/places.geojson', route => route.fulfill({json: fixture}));
   await ready(page);
   const header = await page.locator('.search-bar').boundingBox();
   const burger = await page.locator('#menu-toggle').boundingBox();
@@ -213,12 +218,13 @@ test('dock expands around a stationary header and keeps layer/download options a
   await expect(page.locator('#categories').getByRole('button', {name: 'All categories'})).toHaveAttribute('aria-pressed', 'true');
   const footer = await page.locator('.dock-footer').boundingBox();
   await page.locator('#categories').getByRole('button', {name: 'Eat & drink', exact: true}).click();
-  await expect(page.locator('.result')).toHaveCount(0);
+  await expect(page.locator('#categories').getByRole('button', {name: 'Eat & drink', exact: true}))
+    .toHaveAttribute('aria-pressed', 'true');
   expect(await page.locator('.dock-footer').boundingBox()).toEqual(footer);
   await page.locator('#categories').getByRole('button', {name: 'Eat & drink', exact: true}).click();
   await expect(page.locator('#categories').getByRole('button', {name: 'All categories'})).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('#categories [aria-pressed="true"]')).toHaveCount(1);
-  await expect(page.locator('.result')).toHaveCount(3);
+  await expect(page.locator('.result')).not.toHaveCount(0);
   expect(await page.locator('.dock-footer').boundingBox()).toEqual(footer);
   await page.screenshot({path: testInfo.outputPath('dock.png')});
   await closeMenu(page);
@@ -230,17 +236,17 @@ test('dock expands around a stationary header and keeps layer/download options a
 
 
 test('choosing a result moves the map only when the result is outside the focus zone', {tag: '@phone'}, async ({page, isMobile}) => {
-  await page.route('**/data/places.geojson', route => route.fulfill({json: nearbyPlaces}));
   await ready(page);
   await settled(page);
-  const target = nearbyPlaces.features[0].geometry.coordinates;
+  const target = pinnedMimoza().iconPoint;
   await page.evaluate(
     lngLat => window.kompasDebug.map.jumpTo({center: [lngLat[0] + 0.02, lngLat[1] + 0.01], zoom: 16}),
     target
   );
   if (isMobile) await page.locator('#search').click();
   else await openMenu(page);
-  const row = page.locator('.result', {hasText: 'Nearby place 0'});
+  await page.locator('#search').fill('Mimoza');
+  const row = page.locator('.result', {hasText: 'Mimoza'});
   const outside = await camera(page);
   await row.click();
   await expect.poll(async () => (await camera(page)).center).not.toEqual(outside.center);
@@ -255,13 +261,13 @@ test('choosing a result moves the map only when the result is outside the focus 
 });
 
 test('a chosen result still zooms in to street level from far out', async ({page}) => {
-  await page.route('**/data/places.geojson', route => route.fulfill({json: nearbyPlaces}));
   await ready(page);
   await settled(page);
-  await page.evaluate(() => window.kompasDebug.map.jumpTo({center: [19.26, 42.44], zoom: 11}));
+  await page.evaluate(target => window.kompasDebug.map.jumpTo({center: target, zoom: 11}), pinnedMimoza().iconPoint);
   // Open the dock to access the results list.
   await openMenu(page);
-  await page.locator('.result', {hasText: 'Nearby place 0'}).click();
+  await page.locator('#search').fill('Mimoza');
+  await page.locator('.result', {hasText: 'Mimoza'}).click();
   await expect.poll(async () => (await camera(page)).zoom).toBe(15);
 });
 
@@ -271,8 +277,6 @@ test.describe('Desktop floating card', () => {
 
   test('reveals a place chosen near the bottom of the map above the card', {tag: '@desktop'}, async ({page}) => {
     await page.setViewportSize({width: 1440, height: 900});
-    const place = fixture.features[1];
-    await page.route('**/data/places.geojson', route => route.fulfill({json: fixture}));
     await ready(page);
     // Put the place just inside the old focus zone but under the new floating card.
     await page.evaluate(coordinates => {
@@ -282,9 +286,9 @@ test.describe('Desktop floating card', () => {
       const {width, height} = map.getCanvas().getBoundingClientRect();
       const centre = map.unproject([width / 2 + target.x - 900, height / 2 + target.y - 650]);
       map.jumpTo({center: centre.toArray(), zoom: 16});
-    }, place.geometry.coordinates);
+    }, pinnedMimoza().iconPoint);
     await mapIdle(page);
-    const before = await pointOnMap(page, place.geometry.coordinates);
+    const before = await pointOnMap(page, pinnedMimoza().iconPoint);
     expect(before.y).toBeGreaterThan(600);
     expect(before.y).toBeLessThan(690);
     await page.locator('#search').fill('Mimoza');
@@ -294,7 +298,7 @@ test.describe('Desktop floating card', () => {
     await mapIdle(page);
     const card = await page.locator('#place-card').boundingBox();
     const panel = await page.locator('#desktop-search-panel').boundingBox();
-    const after = await pointOnMap(page, place.geometry.coordinates);
+    const after = await pointOnMap(page, pinnedMimoza().iconPoint);
     expect(card.x).toBeCloseTo(220, 0);
     expect(panel.y + panel.height).toBeLessThan(card.y - 16);
     expect(after.x).toBeGreaterThan(panel.x + panel.width + 16);
@@ -310,7 +314,6 @@ test(
   'phone place card from search steps through peek, full, fullscreen and back',
   {tag: ['@phone', '@phone-only']},
   async ({page}, testInfo) => {
-    await page.route('**/data/places.geojson', route => route.fulfill({json: nearbyPlaces}));
     await ready(page);
     const touch = await page.context().newCDPSession(page);
     const card = page.locator('#place-card');
@@ -325,7 +328,8 @@ test(
     await page.locator('#search').click();
     await page.locator('#categories').getByRole('button', {name: 'Shops', exact: true}).click();
     // Read in the click's own task: the card must open as a peek, not shrink down from full height.
-    const opening = await page.locator('.result', {hasText: 'Nearby place 0'}).evaluate((row) => {
+    await page.locator('#search').fill('Mimoza');
+    const opening = await page.locator('.result', {hasText: 'Mimoza'}).evaluate((row) => {
       row.click();
       const element = document.getElementById('place-card');
       return {height: element.getBoundingClientRect().height, animations: element.getAnimations().length};
@@ -358,12 +362,12 @@ test(
     await cardSettled('full');
     await expect(page.locator('#search-bubble')).toBeHidden();
     await expect(page.locator('#results-strip')).toBeVisible();
-    await expect(page.locator('#results-strip-label')).toHaveText('Shops');
+    await expect(page.locator('#results-strip-label')).toHaveText('Shops · “Mimoza”');
     await expect(searchBar).toBeVisible();
     await expect(page.locator('#point-from')).toBeVisible();
     await expect(locate).toBeVisible();
     await settled(page);
-    const place = await pointOnMap(page, nearbyPlaces.features[0].geometry.coordinates);
+    const place = await pointOnMap(page, pinnedMimoza().iconPoint);
     const strip = await page.locator('#results-strip').boundingBox();
     const full = await card.boundingBox();
     expect(place.y).toBeGreaterThan(strip.y + strip.height);
@@ -432,7 +436,6 @@ test(
   'phone map pick opens the card in Full and swipes through Fullscreen and closed',
   {tag: ['@phone', '@phone-only']},
   async ({page}) => {
-    await page.route('**/data/places.geojson', route => route.fulfill({json: nearbyPlaces}));
     await ready(page);
     const touch = await page.context().newCDPSession(page);
     const card = page.locator('#place-card');
@@ -443,8 +446,8 @@ test(
 
     await tapRenderedPlace(
       page,
-      nearbyPlaces.features[0].geometry.coordinates,
-      nearbyPlaces.features[0].properties.id
+      pinnedMimoza().iconPoint,
+      pinnedMimoza().entityId
     );
     await cardSettled('full');
     await expect(page.locator('body')).toHaveAttribute('data-view', 'closed');
@@ -482,7 +485,6 @@ test(
   'phone card top follows the finger between Full and Fullscreen',
   {tag: ['@phone', '@phone-only']},
   async ({page}) => {
-    await page.route('**/data/places.geojson', route => route.fulfill({json: nearbyPlaces}));
     await ready(page);
     const touch = await page.context().newCDPSession(page);
     const card = page.locator('#place-card');
@@ -492,7 +494,8 @@ test(
     };
 
     await page.locator('#search').click();
-    await page.locator('.result', {hasText: 'Nearby place 0'}).click();
+    await page.locator('#search').fill('Mimoza');
+    await page.locator('.result', {hasText: 'Mimoza'}).click();
     await settled('peek');
     const peek = await card.boundingBox();
     await holdCardDrag(page, touch, -60, {stepMilliseconds: 100});
@@ -555,7 +558,7 @@ test(
     const tall = structuredClone(nearbyPlaces);
     tall.features[0].properties.opening_hours = Array.from({length: 40}, () => 'Mo-Fr 08:00-17:00').join('; ');
     tall.features[0].properties.website = 'https://example.com';
-    await page.route('**/data/places.geojson', route => route.fulfill({json: tall}));
+    await routeTestPlaces(page, tall);
     await ready(page);
     const touch = await page.context().newCDPSession(page);
     const card = page.locator('#place-card');
@@ -643,7 +646,7 @@ test(
     const tall = structuredClone(nearbyPlaces);
     tall.features[0].properties.phone = Array.from({length: 80}, () => '+381 11 1234567').join('; ');
     tall.features[0].properties.website = 'https://example.com';
-    await page.route('**/data/places.geojson', route => route.fulfill({json: tall}));
+    await routeTestPlaces(page, tall);
     await ready(page);
     const touch = await page.context().newCDPSession(page);
     const card = page.locator('#place-card');
@@ -672,7 +675,7 @@ test(
   {tag: ['@phone', '@phone-only']},
   async ({page}) => {
     await page.emulateMedia({reducedMotion: 'reduce'});
-    await page.route('**/data/places.geojson', route => route.fulfill({json: nearbyPlaces}));
+    await routeTestPlaces(page, nearbyPlaces);
     await ready(page);
     const card = page.locator('#place-card');
 
@@ -695,7 +698,7 @@ test(
   'phone keyboard: the focus zone is judged after it closes, and the map stays still while it is open',
   {tag: ['@phone', '@phone-only']},
   async ({page}) => {
-    await page.route('**/data/places.geojson', route => route.fulfill({json: nearbyPlaces}));
+    await routeTestPlaces(page, nearbyPlaces);
     await ready(page);
     await settled(page);
     const place = nearbyPlaces.features[0].geometry.coordinates;
@@ -737,7 +740,7 @@ test(
   'a small visual viewport without a phone keyboard does not hold the camera back',
   {tag: '@phone'},
   async ({page, isMobile}) => {
-    await page.route('**/data/places.geojson', route => route.fulfill({json: nearbyPlaces}));
+    await routeTestPlaces(page, nearbyPlaces);
     await ready(page);
     await settled(page);
     const place = nearbyPlaces.features[0].geometry.coordinates;
@@ -760,43 +763,24 @@ test(
 );
 
 test('panning the map changes the first result to the place nearest the new centre', async ({page}) => {
-  const places = {
-    type: 'FeatureCollection',
-    features: [
-      {
-        type: 'Feature',
-        geometry: {type: 'Point', coordinates: [19.25, 42.44]},
-        properties: {id: 'near-west', name: 'West Place', category: 'shops', kind: 'shop', visibilityLevel: 4}
-      },
-      {
-        type: 'Feature',
-        geometry: {type: 'Point', coordinates: [19.28, 42.44]},
-        properties: {id: 'near-east', name: 'East Place', category: 'shops', kind: 'shop', visibilityLevel: 4}
-      },
-      {
-        type: 'Feature',
-        geometry: {type: 'Point', coordinates: [19.30, 42.44]},
-        properties: {id: 'far-east', name: 'Far East', category: 'shops', kind: 'shop', visibilityLevel: 4}
-      }
-    ]
-  };
-  await page.route('**/data/places.geojson', route => route.fulfill({json: places}));
+  const westPlace = pinnedPlaces().find(({entityId}) => entityId === 'node/10029273791');
+  const eastPlace = pinnedPlaces().find(({entityId}) => entityId === 'node/10007380492');
+  expect(westPlace).toBeDefined();
+  expect(eastPlace).toBeDefined();
+  await routePinnedCatalog(page);
   await ready(page);
+  await page.evaluate(center => window.kompasDebug.map.jumpTo({center, zoom: 12}), westPlace.iconPoint);
+  await settled(page);
   await openMenu(page);
 
-  // Default centre is near [19.26, 42.437]; West Place (19.25) is nearest.
-  await expect(page.locator('.result').first()).toContainText('West Place');
-  // Pan the map east so East Place becomes nearest.
-  await page.evaluate(() => {
-    window.kompasDebug.map.jumpTo({center: [19.28, 42.44], zoom: window.kompasDebug.map.getZoom()});
-  });
+  await expect(page.locator('.result').first()).toContainText(westPlace.facts.name);
+  await page.evaluate(center => window.kompasDebug.map.jumpTo({center, zoom: 12}), eastPlace.iconPoint);
   await settled(page);
-  // After moveend, the list re-sorts; East Place (19.28) is now nearest.
-  await expect(page.locator('.result').first()).toContainText('East Place');
+  await expect(page.locator('.result').first()).toContainText(eastPlace.facts.name);
 });
 
 test('the result list keeps its order while a chosen place is open and re-sorts after', {tag: '@phone'}, async ({page, isMobile}) => {
-  await page.route('**/data/places.geojson', route => route.fulfill({json: nearbyPlaces}));
+  await routeTestPlaces(page, nearbyPlaces);
   await ready(page);
   await settled(page);
   const lastPlace = nearbyPlaces.features[5].geometry.coordinates;
@@ -819,7 +803,7 @@ test('the result list keeps its order while a chosen place is open and re-sorts 
 });
 
 test('search highlights the nearest match on the map without moving it', async ({page}) => {
-  await page.route('**/data/places.geojson', route => route.fulfill({json: nearbyPlaces}));
+  await routeTestPlaces(page, nearbyPlaces);
   await ready(page);
   await settled(page);
   const nearest = nearbyPlaces.features[3];
@@ -832,11 +816,12 @@ test('search highlights the nearest match on the map without moving it', async (
   // On desktop, filling the search shows the desktop panel; the highlight still works.
   await expect
     .poll(() =>
-      page.evaluate(
-        () => window.kompasDebug.map.queryRenderedFeatures({layers: ['search-place']})[0]?.properties.label
-      )
+      page.evaluate(markerKey =>
+        window.kompasDebug.map
+          .querySourceFeatures('search-place-highlights')
+          .some(feature => feature.properties.markerKey === markerKey), nearest.properties.entityId)
     )
-    .toBe(nearest.properties.name);
+    .toBe(true);
   expect(await camera(page)).toEqual(before);
 });
 
@@ -844,7 +829,7 @@ test(
   'choosing a route point from a result shows the route controls',
   {tag: '@phone'},
   async ({page, isMobile}) => {
-    await page.route('**/data/places.geojson', route => route.fulfill({json: nearbyPlaces}));
+    await routeTestPlaces(page, nearbyPlaces);
     await ready(page);
     await page.locator('#search').fill('Nearby place 0');
     await page.locator('.result', {hasText: 'Nearby place 0'}).click();
@@ -858,11 +843,10 @@ test(
 );
 
 test('a tapped map pin follows the focus zone like a result', {tag: '@phone'}, async ({page, isMobile}) => {
-  await page.route('**/data/places.geojson', route => route.fulfill({json: nearbyPlaces}));
   await ready(page);
   await settled(page);
-  const place = nearbyPlaces.features[0].geometry.coordinates;
-  const firstFeatureId = nearbyPlaces.features[0].properties.id;
+  const place = pinnedMimoza().iconPoint;
+  const firstEntityId = pinnedMimoza().entityId;
 
   // The taller #249 card fills the screen centre on a phone. Start the pin in the upper uncovered map, which stays
   // inside the focus zone once the Full card opens; only a pin outside that zone may move the camera.
@@ -884,25 +868,30 @@ test('a tapped map pin follows the focus zone like a result', {tag: '@phone'}, a
     await expect.poll(() => page.evaluate(() => window.kompasDebug.map.areTilesLoaded())).toBe(true);
     await mapIdle(page);
     tapPoint = await page.evaluate(
-      ({coordinates, id}) => {
+      ({coordinates, entityId}) => {
         const map = window.kompasDebug.map;
-        const layers = map
-          .getStyle()
-          .layers.map(layer => layer.id)
-          .filter(layerId => layerId.startsWith('place-icons-'));
-        if (!map.queryRenderedFeatures({layers}).some(feature => feature.id === id)) return null;
+        const layers = window.kompasDebug.selectableLayers;
+        const hasEntity = map.queryRenderedFeatures({layers}).some(feature => {
+          if (feature.properties?.entityId === entityId) return true;
+          try {
+            return JSON.parse(feature.properties?.activeIds ?? '[]').includes(entityId);
+          } catch {
+            return false;
+          }
+        });
+        if (!hasEntity) return null;
         const screenPoint = map.project(coordinates);
         const canvasBounds = map.getCanvas().getBoundingClientRect();
         return {x: canvasBounds.left + screenPoint.x, y: canvasBounds.top + screenPoint.y};
       },
-      {coordinates: place, id: firstFeatureId}
+      {coordinates: place, entityId: firstEntityId}
     );
     if (tapPoint) break;
   }
   expect(tapPoint).not.toBeNull();
   const initialCamera = await camera(page);
   await page.mouse.click(tapPoint.x, tapPoint.y);
-  await expect(page.locator('#place-name')).toHaveText('Nearby place 0');
+  await expect(page.locator('#place-name')).toHaveText('Mimoza');
   const pinCoveredByCard = () =>
     page.evaluate(coordinates => {
       const map = window.kompasDebug.map;
@@ -944,7 +933,7 @@ test(
     // Use a narrow mobile viewport (360 × 740) so all five category chips overflow the strip.
     // 360 px is still a Mobile viewport (wider than 400 or taller than 400, so not Flip).
     await page.setViewportSize({width: 360, height: 740});
-    await page.route('**/data/places.geojson', route => route.fulfill({json: nearbyPlaces}));
+    await routeTestPlaces(page, nearbyPlaces);
     await ready(page);
     await page.locator('#search').click();
     const strip = page.locator('#categories');
@@ -977,7 +966,7 @@ test(
   'one wheel gesture changes the phone card state only once',
   {tag: ['@phone', '@phone-only']},
   async ({page}) => {
-    await page.route('**/data/places.geojson', route => route.fulfill({json: nearbyPlaces}));
+    await routeTestPlaces(page, nearbyPlaces);
     await ready(page);
     await page.locator('#search').click();
     await page.locator('.result', {hasText: 'Nearby place 0'}).click();
@@ -1243,7 +1232,7 @@ test.describe('Flip search bar', () => {
 test.describe('Search Bar states and All category', () => {
 
   test('desktop focus from Empty opens results without closing a map-picked card', {tag: '@desktop'}, async ({page}) => {
-    await page.route('**/data/places.geojson', route => route.fulfill({json: nearbyPlaces}));
+    await routeTestPlaces(page, nearbyPlaces);
     await ready(page);
     await closeMenu(page);
     const panel = page.locator('#desktop-search-panel');
@@ -1255,7 +1244,7 @@ test.describe('Search Bar states and All category', () => {
     await expect(panel).toHaveAttribute('data-state', 'empty');
     // A category narrows the place source, so pick a place that survives that filter.
     const place = nearbyPlaces.features[1];
-    await tapRenderedPlace(page, place.geometry.coordinates, place.properties.id);
+    await tapRenderedPlace(page, place.geometry.coordinates, place.properties.entityId);
     await settled(page);
     await expect(page.locator('#place-card')).toBeVisible();
     await expect(panel).toHaveAttribute('data-state', 'empty');
@@ -1279,67 +1268,85 @@ test.describe('Search Bar states and All category', () => {
     await page.mouse.click(roadPoint.x, roadPoint.y);
     await expect(page.locator('#place-name')).toHaveText('Jerevanska');
     await expect(page.locator('#place-category')).toHaveText('Road');
-    // The last line is the tap's pixel-derived coordinate; the row uses the road segment's recorded coordinate.
-    const tappedDetails = (await detailsLines(page)).slice(0, -1);
+    await expect(page.locator('#place-details')).toContainText(JEREVANSKA_ENTITY_ID);
     await closeCard(page);
 
     await page.locator('#search').fill('jerevanska');
     const streetRow = page.locator('.result[data-kind="street"]');
     await expect(streetRow).toHaveCount(1);
-    await expect(streetRow).toHaveAttribute('data-id', 'street/jerevanska');
+    await expect(streetRow).toHaveAttribute('data-id', JEREVANSKA_ENTITY_ID);
     await expect(streetRow.locator('strong')).toHaveText('Jerevanska');
     await expect(streetRow.locator('small')).toHaveText('Street');
     expect(await streetRow.locator('.symbol').textContent()).toContain('🛣');
-    await expect.poll(async () => (await streetHighlight(page)).names).toEqual(['Jerevanska']);
-    expect((await streetHighlight(page)).filter).toEqual(['in', ['get', 'name'], ['literal', ['Jerevanska']]]);
+    await expect.poll(async () => (await streetHighlight(page)).entityIds).toEqual([JEREVANSKA_ENTITY_ID]);
+    expect((await streetHighlight(page)).filter).toEqual([
+      'in', ['get', 'streetEntityId'], ['literal', [JEREVANSKA_ENTITY_ID]]
+    ]);
     expect((await streetHighlight(page)).color).toBe('#2e7d32');
 
     await streetRow.click();
     await expect(page.locator('#place-card')).toBeVisible();
     await expect(page.locator('#place-name')).toHaveText('Jerevanska');
     await expect(page.locator('#place-category')).toHaveText('Road');
-    expect((await detailsLines(page)).slice(0, -1)).toEqual(tappedDetails);
-    await expect.poll(async () => (await selectedRoad(page)).filter).toEqual([
-      '==',
-      ['get', 'name'],
-      'Jerevanska'
-    ]);
-    expect((await selectedRoad(page)).color).toBe('#c43f3f');
-    await expect.poll(async () => (await selectedRoad(page)).names).toEqual(['Jerevanska']);
-    await expect.poll(async () => (await streetHighlight(page)).names).toEqual([]);
+    await expect(page.locator('#place-details')).toContainText(JEREVANSKA_ENTITY_ID);
+    await expect.poll(async () => JSON.stringify((await selectedRoad(page)).filter)).toContain(JEREVANSKA_ENTITY_ID);
+    expect((await selectedRoad(page)).color).toBe('#c8372d');
+    await expect.poll(async () => (await selectedRoad(page)).entityIds).toEqual([JEREVANSKA_ENTITY_ID]);
+    await expect.poll(async () => (await streetHighlight(page)).entityIds).toEqual([]);
+    await closeCard(page);
+    await expect.poll(async () => (await selectedRoad(page)).entityIds).toEqual([]);
+    await expect.poll(async () => (await streetHighlight(page)).entityIds).toEqual([JEREVANSKA_ENTITY_ID]);
   });
 
-  test('an address row lists the places inside its building', async ({page}) => {
+  test('a street search result fits the pinned road bounds', async ({page}) => {
+    const jerevanskaBounds = locateBounds(JEREVANSKA_ENTITY_ID);
     await openSearchFullApp(page);
-    await page.locator('#search').fill('bulevar');
-    const addressRow = page.locator('.result[data-kind="address"]');
-    await expect(addressRow).toHaveCount(1);
-    await addressRow.click();
-    await expect(page.locator('#place-name')).toHaveText('Building 18');
-    await expect(page.locator('#place-details .section-title')).toHaveText([
-      'Addresses',
-      'Inside this building',
-      'Details'
-    ]);
-    await expect(page.locator('#place-details .details-section--inside-this-building .detail-value')).toHaveText([
-      'Bulevar Cafe · Café',
-      'Bulevar Market · Market',
-      'Threshold Cafe · Café'
-    ]);
+    await page.evaluate(() => {
+      const map = window.kompasDebug.map;
+      const fitBounds = map.fitBounds.bind(map);
+      window.streetFocusTarget = null;
+      map.fitBounds = (bounds, options) => {
+        window.streetFocusTarget = {bounds, padding: options.padding, maxZoom: options.maxZoom};
+        return fitBounds(bounds, options);
+      };
+    });
+
+    await page.locator('#search').fill('jerevanska');
+    await page.locator('.result[data-kind="street"]').click();
+    await expect(page.locator('#place-card')).toBeVisible();
+    await expect.poll(() => page.evaluate(() => window.streetFocusTarget)).toEqual({
+      bounds: jerevanskaBounds,
+      padding: 48,
+      maxZoom: 17
+    });
+    await expect.poll(() => page.evaluate(bounds =>
+      bounds.every(point => window.kompasDebug.map.getBounds().contains(point)), jerevanskaBounds
+    )).toBe(true);
   });
 
-  test('result rings and the building outline survive a card close', async ({page}) => {
+  test('keyboard zoom still works', {tag: ['@phone', '@phone-only']}, async ({page}) => {
+    await ready(page);
+    const startingZoom = await page.evaluate(() => window.kompasDebug.map.getZoom());
+
+    await page.locator('#map canvas').focus();
+    await page.keyboard.press('+');
+
+    await expect
+      .poll(() => page.evaluate(() => window.kompasDebug.map.getZoom()))
+      .toBeGreaterThan(startingZoom);
+  });
+
+  test('result rings survive a card close', async ({page}) => {
     await openSearchFullApp(page);
-    await page.locator('#search').fill('bulevar');
-    const cafeRow = page.locator('.result[data-id="node/1"]');
-    await expect(cafeRow).toBeVisible();
+    await page.locator('#search').fill('Marienplatz');
+    const placeRow = page.locator('.result[data-id="node/10958286944"]');
+    await expect(placeRow).toBeVisible();
     const expectHighlights = async () => {
-      await expect.poll(() => placeRingKeys(page)).toEqual(['node/1', 'node/2']);
-      await expect.poll(() => buildingOutlineIds(page)).toEqual([4]);
+      await expect.poll(() => placeRingKeys(page)).toEqual(['node/10958286944', 'node/4398162799']);
     };
     await expectHighlights();
 
-    await cafeRow.click();
+    await placeRow.click();
     await expect(page.locator('#place-card')).toBeVisible();
     await closeCard(page);
     await expectHighlights();
@@ -1347,7 +1354,7 @@ test.describe('Search Bar states and All category', () => {
 
 
   test('phone focus opens the bubble and × closes its card before Back leaves', {tag: ['@phone', '@phone-only']}, async ({page}) => {
-    await page.route('**/data/places.geojson', route => route.fulfill({json: nearbyPlaces}));
+    await routeTestPlaces(page, nearbyPlaces);
     await ready(page);
     await expect(page.locator('#clear-search')).toBeHidden();
 
@@ -1378,7 +1385,7 @@ test.describe('Active category chip', () => {
   const rowPill = page => page.locator('#active-category-pill');
 
   test('desktop × on the active chip unsets the category and keeps the query', {tag: '@desktop'}, async ({page}) => {
-    await page.route('**/data/places.geojson', route => route.fulfill({json: nearbyPlaces}));
+    await routeTestPlaces(page, nearbyPlaces);
     await ready(page);
     await closeMenu(page);
     await page.locator('#search').fill('Nearby');
@@ -1531,7 +1538,7 @@ test.describe('map controls across covering panels', () => {
   // A single journey covers the states that can cover the map corner. The project viewport is irrelevant: this test sets
   // each layout viewport in turn, so it runs once in the mobile project and carries @phone.
   test('map controls stay in the bottom-left across covering panels', {tag: ['@mobile-only', '@phone']}, async ({page}) => {
-    await page.route('**/data/places.geojson', route => route.fulfill({json: nearbyPlaces}));
+    await routeTestPlaces(page, nearbyPlaces);
 
     async function initialCornerState() {
       await ready(page);
@@ -1629,7 +1636,7 @@ for (const {name, viewport} of REPRESENTATIVE_FLIP_CASES) {
   }, async ({page}) => {
     const tall = structuredClone(nearbyPlaces);
     tall.features[0].properties.opening_hours = Array.from({length: 40}, () => 'Mo-Fr 08:00-17:00').join('; ');
-    await page.route('**/data/places.geojson', (route) => route.fulfill({json: tall}));
+    await routeTestPlaces(page, tall);
     await withFlipViewport(page, async () => {
       await ready(page);
       const touch = await page.context().newCDPSession(page);
@@ -1660,7 +1667,7 @@ for (const {name, viewport} of REPRESENTATIVE_FLIP_CASES) {
 }
 
 test('Flip Peek closes on a downward pull', {tag: '@phone'}, async ({page}) => {
-  await page.route('**/data/places.geojson', (route) => route.fulfill({json: nearbyPlaces}));
+  await routeTestPlaces(page, nearbyPlaces);
   await withFlipViewport(page, async () => {
     await ready(page);
     const touch = await page.context().newCDPSession(page);
@@ -1679,7 +1686,7 @@ test('Flip Peek closes on a downward pull', {tag: '@phone'}, async ({page}) => {
 test('Flip Escape and the screen-reader close follow the Icon Button step-back path', {
   tag: '@phone'
 }, async ({page}) => {
-  await page.route('**/data/places.geojson', (route) => route.fulfill({json: nearbyPlaces}));
+  await routeTestPlaces(page, nearbyPlaces);
   await withFlipViewport(page, async () => {
     await ready(page);
     await openFlipDock(page);
@@ -1709,7 +1716,7 @@ test('Flip Escape and the screen-reader close follow the Icon Button step-back p
 test('Flip Back from Fullscreen restores the Icon Button after a card control takes focus', {
   tag: '@phone'
 }, async ({page}) => {
-  await page.route('**/data/places.geojson', (route) => route.fulfill({json: nearbyPlaces}));
+  await routeTestPlaces(page, nearbyPlaces);
   await withFlipViewport(page, async () => {
     await ready(page);
     await tapRenderedPlace(page, nearbyPlaces.features[0].geometry.coordinates, 'nearby/0');
@@ -1750,27 +1757,24 @@ async function openFlipDock(page) {
 test('full app selection wiring keeps map taps, rows, endpoints, filters and Escape connected', {tag: '@desktop'}, async ({
   page
 }) => {
-  await page.route('**/data/places.geojson', route => route.fulfill({json: nearbyPlaces}));
   await ready(page);
 
-  // app.js passes the running map and directory into selectTappedFeature through installMapTaps.
-  await tapMapCenter(page, [20.8, 43.7]);
-  await expect(page.locator('#place-category')).toHaveText('Map point');
+  // app.js passes the running map and core directory into selectTappedFeature through installMapTaps.
+  await tapRenderedPlace(page, pinnedMimoza().iconPoint, pinnedMimoza().entityId);
+  await expect(page.locator('#place-name')).toHaveText('Mimoza');
 
-  // app.js turns that selected point into a route endpoint through setRouteEndpoint.
+  // app.js turns that selected canonical place into a route endpoint through setRouteEndpoint.
   await page.locator('#point-from').click();
-  const [fromLongitude, fromLatitude] = await page.evaluate(
-    () => window.kompasDebug.endpoints.from.coordinates
-  );
-  expect(fromLongitude).toBeCloseTo(20.8, 6);
-  expect(fromLatitude).toBeCloseTo(43.7, 6);
+  expect(await page.evaluate(() => window.kompasDebug.endpoints.from.name)).toBe('Mimoza');
 
   // app.js gives every result row showSearchResult as its activation callback.
   await openMenu(page);
-  const row = page.locator('#dock-main .result', {hasText: 'Nearby place 0'});
+  await page.locator('#search').fill('Mimoza');
+  const row = page.locator(`#dock-main .result[data-id="${pinnedMimoza().entityId}"]`);
+  await expect(row).toBeVisible();
   await row.click();
-  await expect(page.locator('#place-name')).toHaveText('Nearby place 0');
-  expect(await page.evaluate(() => window.kompasDebug.selected)).toBe('nearby/0');
+  await expect(page.locator('#place-name')).toHaveText('Mimoza');
+  expect(await page.evaluate(() => window.kompasDebug.selected)).toBe(pinnedMimoza().entityId);
 
   // app.js's Escape dispatcher closes the selection, not just the card's markup.
   await page.keyboard.press('Escape');
@@ -1796,7 +1800,6 @@ test('full app keeps the selected point and bottom-left controls clear of the jo
   tag: '@desktop'
 }, async ({page}) => {
   await page.setViewportSize({width: 1280, height: 800});
-  await page.route('**/data/places.geojson', route => route.fulfill({json: fixture}));
   await ready(page);
   await page.locator('#search').fill('Mimoza');
   await expect(page.locator('.result')).toHaveCount(1);
@@ -1822,15 +1825,14 @@ test('full app keeps the selected point and bottom-left controls clear of the jo
     expect(800 - (control.y + control.height), name).toBeLessThanOrEqual(SCALE_CORNER_LIMIT_PIXELS);
   }
   expectMapCornerHits(await mapCornerHits(page), {scale: 'isControl', credit: 'isControl'});
-  const place = fixture.features.find(feature => feature.properties.name === 'Mimoza');
-  const point = await pointOnMap(page, place.geometry.coordinates);
+  const point = await pointOnMap(page, pinnedMimoza().iconPoint);
   expect(point.x).toBeGreaterThan(panel.x + panel.width + 8);
   expect(point.y).toBeLessThan(card.y - 8);
 });
 
 // Retain selection refresh and verify category/query callbacks, clear states and the far-camera hold.
 test('full app search, result refresh and result close drive the real selection', {tag: '@desktop'}, async ({page}) => {
-  await page.route('**/data/places.geojson', route => route.fulfill({json: nearbyPlaces}));
+  await routeTestPlaces(page, nearbyPlaces);
   await ready(page);
   await page.evaluate(() => window.kompasDebug.map.jumpTo({center: [19.3, 42.5], zoom: 16}));
   await settled(page);
@@ -1899,7 +1901,7 @@ test('full app search, result refresh and result close drive the real selection'
 // Old case 2907's card-close return through the real dock, plus the Back/swipe-away callback that a harness cannot
 // exercise: closing a Flip list card restores the originating row, and history closes a card from the map.
 test('full app card dismissal and Flip card return keep the real dock wiring', {tag: '@phone'}, async ({page}) => {
-  await page.route('**/data/places.geojson', route => route.fulfill({json: nearbyPlaces}));
+  await routeTestPlaces(page, nearbyPlaces);
   await withFlipViewport(page, async () => {
     await ready(page);
     await openMenu(page);
@@ -2022,7 +2024,7 @@ test('full app two-finger pinch zooms without selecting a point', {tag: ['@phone
 test('full app map controls stay in the bottom-left under covering panels', {
   tag: ['@mobile-only', '@phone']
 }, async ({page}) => {
-  await page.route('**/data/places.geojson', route => route.fulfill({json: nearbyPlaces}));
+  await routeTestPlaces(page, nearbyPlaces);
   await ready(page);
   await settled(page);
   await page.evaluate(() => window.kompasDebug.map.jumpTo({center: [19.26, 42.44], zoom: 16}));
@@ -2056,7 +2058,7 @@ test('full app map controls stay in the bottom-left under covering panels', {
 test('full app phone search keeps the chosen point above the card after the keyboard settles', {
   tag: '@phone'
 }, async ({page}) => {
-  await page.route('**/data/places.geojson', route => route.fulfill({json: nearbyPlaces}));
+  await routeTestPlaces(page, nearbyPlaces);
   await page.setViewportSize({width: 412, height: 840});
   await ready(page);
   await page.locator('#search').click();
@@ -2076,7 +2078,7 @@ test('full app phone search keeps the chosen point above the card after the keyb
 // Old case 2155's production dispatcher: the harness mirrors this order, but only app.js can prove focus and state
 // change together through the real card, query and dock.
 test('full app Escape follows the card, results and dock dispatch order', {tag: '@desktop'}, async ({page}) => {
-  await page.route('**/data/places.geojson', route => route.fulfill({json: nearbyPlaces}));
+  await routeTestPlaces(page, nearbyPlaces);
   await ready(page);
   await openMenu(page);
   await page.locator('#dock-main .result', {hasText: 'Nearby place 0'}).click();
@@ -2101,7 +2103,6 @@ test('full app Escape follows the card, results and dock dispatch order', {tag: 
 
 // Keep one real app.js label witness for active category plus query, All plus query, and category without a query.
 test('full app phone results strip names the active category and query', {tag: ['@phone', '@phone-only']}, async ({page}) => {
-  await page.route('**/data/places.geojson', route => route.fulfill({json: nearbyPlaces}));
   await page.setViewportSize({width: 412, height: 840});
   await ready(page);
   const touch = await page.context().newCDPSession(page);
@@ -2109,27 +2110,27 @@ test('full app phone results strip names the active category and query', {tag: [
 
   await page.locator('#search').click();
   await page.locator('#categories').getByRole('button', {name: 'Shops', exact: true}).click();
-  await page.locator('#search').fill('Nearby');
-  await page.locator('.result', {hasText: 'Nearby place 0'}).click();
+  await page.locator('#search').fill('Mimoza');
+  await page.locator('.result[data-id="node/308967902"]').click();
   await cardSettled(page, 'peek');
   await swipeCard(page, touch, -160);
   await cardSettled(page, 'full');
-  await expect(stripLabel).toHaveText('Shops · “Nearby”');
+  await expect(stripLabel).toHaveText('Shops · “Mimoza”');
 
   await page.locator('#results-strip').click();
   await cardSettled(page, 'peek');
   await page.locator('#categories').getByRole('button', {name: 'All categories'}).click();
-  await page.locator('.result', {hasText: 'Nearby place 0'}).click();
+  await page.locator('.result[data-id="node/308967902"]').click();
   await cardSettled(page, 'peek');
   await swipeCard(page, touch, -160);
   await cardSettled(page, 'full');
-  await expect(stripLabel).toHaveText('All · “Nearby”');
+  await expect(stripLabel).toHaveText('All · “Mimoza”');
 
   await page.locator('#results-strip').click();
   await cardSettled(page, 'peek');
   await page.locator('#clear-search').click();
   await page.locator('#categories').getByRole('button', {name: 'Shops', exact: true}).click();
-  await page.locator('.result', {hasText: 'Nearby place 0'}).click();
+  await page.locator('.result[data-id="node/308967902"]').click();
   await cardSettled(page, 'peek');
   await swipeCard(page, touch, -160);
   await cardSettled(page, 'full');

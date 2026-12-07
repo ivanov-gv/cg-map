@@ -31,6 +31,30 @@ export default [
   {files: [serviceWorkerFile], languageOptions: {sourceType: 'script', globals: globals.serviceworker}},
   {files: nodeFiles, languageOptions: {globals: {...globals.node, ...globals.browser}}},
   {files: ['**/*.js', '**/*.mjs'], rules: {...commonRules, ...appReadabilityRules}},
+  {
+    files: runtimeFiles,
+    ignores: ['src/data-client/**/*.js'],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        {selector: 'Literal[value=/^data\\//]', message: 'Runtime data files are accessed through src/data-client.'},
+        {
+          selector: 'TemplateLiteral > TemplateElement[value.raw=/^data\\//]',
+          message: 'Runtime data files are accessed through src/data-client.'
+        },
+        {
+          selector:
+            "MemberExpression[object.type='MemberExpression'][object.object.name='hit'][object.property.name='properties'][property.name=/^(entityId|streetEntityId|riverEntityId|activeIds)$/]",
+          message: 'Canonical hit identities are resolved by map-core listingsAtHits().'
+        },
+        {
+          selector:
+            "MemberExpression[object.type='MemberExpression'][object.object.name='hit'][object.property.name='properties'][computed=true][property.value=/^(entityId|streetEntityId|riverEntityId|activeIds)$/]",
+          message: 'Canonical hit identities are resolved by map-core listingsAtHits().'
+        }
+      ]
+    }
+  },
   {files: [...runtimeFiles, ...toolFiles], ignores: sourceTestFiles, rules: appFunctionRules},
   {files: runtimeFiles, ignores: sourceTestFiles, rules: webRuntimeImportRules},
   {files: pureModules, rules: pureModuleRules},

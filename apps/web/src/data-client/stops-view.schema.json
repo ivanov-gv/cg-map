@@ -1,0 +1,7 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/ivanov-gv/cg-map/web/data-client/stops-view/v1",
+  "title": "Web stops view v1",
+  "description": "Proposal for the next Contracts/Data release. The Web data-client stops view follows the canonical transport stops v2 contract.",
+  "$ref": "https://github.com/ivanov-gv/cg-map/contracts/transport-stops/v2"
+}

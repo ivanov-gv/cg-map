@@ -1,6 +1,12 @@
 import {test, expect} from '@playwright/test';
-import {readPinnedSource} from '../pinned-data.mjs';
-import {CAMERA_HOLD_MILLISECONDS, expectToHold, mapIdle} from './helpers.mjs';
+import {
+  CAMERA_HOLD_MILLISECONDS,
+  expectToHold,
+  mapIdle,
+  pinnedEntityById,
+  routePinnedCatalog,
+  routeTestPlaces
+} from './helpers.mjs';
 import {
   CENTER_LATITUDE_DEGREES,
   categoryThresholdPlaces,
@@ -25,7 +31,7 @@ const ladder = () =>
 const eligible = (data, zoom) =>
   data.features
     .filter((feature) => zoom >= THRESHOLDS[feature.properties.visibilityLevel])
-    .map((feature) => feature.properties.id)
+    .map((feature) => feature.properties.entityId)
     .sort();
 
 async function open(
@@ -34,43 +40,49 @@ async function open(
   center = [TILE_BOUNDARY_LONGITUDE_DEGREES, CENTER_LATITUDE_DEGREES],
   zoom = 17
 ) {
-  if (data) await page.route('**/data/places.geojson', (route) => route.fulfill({json: data}));
+  if (data) await routeTestPlaces(page, data);
   await page.goto('./');
   await page.waitForFunction(
     () => window.kompasDebug?.map?.isStyleLoaded() && window.kompasDebug.map.getLayer('search-place')
   );
   await expect(page.locator('#loading')).toBeHidden();
   await camera(page, {center, zoom});
+  await mapIdle(page);
 }
 const camera = (page, options) =>
   page.evaluate((cameraOptions) => window.kompasDebug.map.jumpTo(cameraOptions), options);
+
+const listedIds = properties => {
+  const activeIds = properties.activeIds;
+  if (Array.isArray(activeIds)) return activeIds;
+  try {
+    const parsedIds = JSON.parse(activeIds ?? '[]');
+    if (Array.isArray(parsedIds)) return parsedIds;
+    return typeof parsedIds === 'string' ? [parsedIds] : [];
+  } catch {
+    return typeof activeIds === 'string' ? [activeIds] : [];
+  }
+};
+
 // What the icon layers actually drew, expanded from shared markers to the original listing IDs.
-const iconIds = (page) =>
+const renderedPlaceProperties = page =>
   page.evaluate(() => {
     const map = window.kompasDebug.map;
-    const layers = map
-      .getStyle()
-      .layers.map((layer) => layer.id)
-      .filter((id) => id.startsWith('place-icons-') || id === 'search-place');
-    return [
-      ...new Set(
-        map.queryRenderedFeatures({layers}).flatMap((feature) => JSON.parse(feature.properties.activeIds))
-      )
-    ].sort();
+    const iconLayers = window.kompasDebug.selectableLayers.filter(layer => layer.startsWith('place-icons-'));
+    const layers = [...iconLayers, 'search-place'];
+    return map.queryRenderedFeatures({layers}).map(feature => feature.properties);
   });
+
+const iconIds = async page => {
+  const properties = await renderedPlaceProperties(page);
+  return [...new Set(properties.flatMap(listedIds))].sort();
+};
+
 // One entry per drawn marker, without de-duplicating, so a listing drawn twice is visible.
-const drawnListings = (page) =>
-  page.evaluate(() => {
-    const map = window.kompasDebug.map;
-    const layers = map
-      .getStyle()
-      .layers.map((layer) => layer.id)
-      .filter((id) => id.startsWith('place-icons-') || id === 'search-place');
-    return map
-      .queryRenderedFeatures({layers})
-      .flatMap((feature) => JSON.parse(feature.properties.activeIds))
-      .sort();
-  });
+const drawnListings = async page => {
+  const properties = await renderedPlaceProperties(page);
+  return properties.flatMap(listedIds).sort();
+};
 const expectIcons = (page, expected) => expect.poll(() => iconIds(page)).toEqual([...expected].sort());
 const screenPoint = (page, coordinates) =>
   page.evaluate((coordinates) => {
@@ -98,37 +110,6 @@ test.describe('stability', () => {
 
 });
 
-test('an icon on a house number keeps both the icon and the address label', async ({page}) => {
-  const label = JSON.parse(
-    readPinnedSource('building-labels.geojson')
-  ).features[0];
-  const data = featureCollection([
-    {
-      type: 'Feature',
-      geometry: {type: 'Point', coordinates: label.geometry.coordinates},
-      properties: {
-        id: 'on-address',
-        name: 'A deliberately long business name on an address',
-        category: 'shops',
-        kind: 'shop',
-        visibilityLevel: 4
-      }
-    }
-  ]);
-  await open(page, data, label.geometry.coordinates, 20);
-  await expectIcons(page, ['on-address']);
-  await expect
-    .poll(() =>
-      page.evaluate(
-        (id) =>
-          window.kompasDebug.map
-            .queryRenderedFeatures({layers: ['building-numbers']})
-            .some((feature) => feature.properties.osm_id === id),
-        label.id
-      )
-    )
-    .toBe(true);
-});
 
 
 
@@ -138,9 +119,10 @@ test(
   'the camera holds still for a selected marker while the phone keyboard is open',
   {tag: ['@phone', '@phone-only']},
   async ({page}) => {
-    const data = featureCollection([place('near-a', 4, 0, 0), place('near-b', 4, 0.00002, 0)]);
-    const coordinates = data.features[0].geometry.coordinates;
-    await open(page, data, coordinates);
+    const MIMOZA = pinnedEntityById().get('node/308967902');
+    const coordinates = MIMOZA.iconPoint;
+    await routePinnedCatalog(page);
+    await open(page, null, coordinates);
     await page.locator('#search').click();
     await page.evaluate(() => {
       const viewport = new EventTarget();
@@ -150,10 +132,10 @@ test(
     });
     // Below the search panel, but near the edge of the small visible area, so a reveal would have to move the map.
     await page.evaluate(() => window.kompasDebug.map.panBy([150, 110], {duration: 0}));
-    await expectIcons(page, ['near-a', 'near-b']);
+    await expect.poll(() => iconIds(page)).toContain(MIMOZA.entityId);
     const before = await page.evaluate(() => window.kompasDebug.map.getCenter().toArray());
     await tap(page, coordinates);
-    await expect(page.locator('#place-name')).toHaveText('Place near-b');
+    await expect(page.locator('#place-name')).toHaveText(MIMOZA.facts.name);
     await expectToHold(
       async () => expect(await page.evaluate(() => window.kompasDebug.map.getCenter().toArray())).toEqual(before),
       CAMERA_HOLD_MILLISECONDS
@@ -201,10 +183,10 @@ test('a broad filter admits only eligible matches plus one exception that moves 
   const leading = await page.evaluate(() =>
     window.kompasDebug.map
       .getSource('requested-place')
-      ._data.features.map((feature) => JSON.parse(feature.properties.activeIds)[0])
+      ._data.features.map(feature => feature.properties.activeIds)
   );
   expect(leading).toHaveLength(1);
-  await expectIcons(page, leading);
+  await expectIcons(page, leading.flatMap(activeIds => listedIds({activeIds})));
 
   // Choosing another result moves the single exception and keeps it through zooming out.
   await page.locator('.result[data-id="l5-east"]').click();
@@ -251,7 +233,7 @@ test('a category keeps thresholds, untoggles cleanly, and leaves the directory c
   const leading = await page.evaluate(
     () => window.kompasDebug.map.getSource('requested-place')._data.features[0].properties.activeIds
   );
-  await expectIcons(page, [...new Set(['cafe-low', ...JSON.parse(leading)])]);
+  await expectIcons(page, [...new Set(['cafe-low', ...listedIds({activeIds: leading})])]);
   await food.click();
   await camera(page, {center: [TILE_BOUNDARY_LONGITUDE_DEGREES, CENTER_LATITUDE_DEGREES], zoom: 15});
   await expectIcons(page, ['cafe-low', 'shop']);
@@ -272,13 +254,17 @@ test('level metadata is an offline shell asset and offline reload keeps the same
   expect(manifest.shell).toEqual(
     expect.arrayContaining([
       'data/place-visibility.json',
+      'data/place-visibility-policy.json',
+      'data/map-catalog.json',
+      'data/transit-routes.json',
+      'data/transport-stops.geojson',
       'map-core/place-visibility.js',
-      'data/places.geojson'
     ])
   );
   await page.locator('#menu-toggle').click();
   await camera(page, {center: [19.2627, 42.4411], zoom: 17});
   await expect.poll(() => page.evaluate(() => window.kompasDebug.map.areTilesLoaded())).toBe(true);
+  await mapIdle(page);
   const online = await iconIds(page);
   await context.setOffline(true);
   await page.reload();
@@ -287,5 +273,7 @@ test('level metadata is an offline shell asset and offline reload keeps the same
   );
   await expect(page.locator('#loading')).toBeHidden();
   await camera(page, {center: [19.2627, 42.4411], zoom: 17});
+  await expect.poll(() => page.evaluate(() => window.kompasDebug.map.areTilesLoaded())).toBe(true);
+  await mapIdle(page);
   await expectIcons(page, online);
 });

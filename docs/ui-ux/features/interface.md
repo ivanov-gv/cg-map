@@ -329,48 +329,44 @@ names and at least 76px height.
 ### Search result kinds and visible highlights (US-02, US-04)
 
 Current behavior: with the **All** chip active (no category filter) and a typed query, the nearest-first list combines
-places, recorded building addresses from the local label snapshot, and named streets from the loaded map data. A street
-name alone is one **Street** row (🛣), titled with the name and subtitled `Street`; all query words must start words in
-that name, and a number that is not part of the name, such as `42` in `Jerevanska 42`, does not list a street. A street
-name with a number still yields **Address** rows (📍) for matching labels. A standalone house, building, section, or
-entrance identifier is one **Building** row (🏢). Each building label yields at most one row, with Address winning when
-both forms match; each street name yields at most one Street row however many road segments or labels carry it. Street
-names come only from rendered road lines and `addr:street` on loaded address labels, with no data refresh. Because road
-names are read from the current view, a Street row can appear or disappear as the visible road set changes; a wider view
-may show a name that a narrower one omits at the same zoom. Matching is local and lexical, using the existing
-Latin/Cyrillic normaliser; it does not imply a ranking service or an authoritative address identity. An empty query
-keeps the nearby place list, and choosing any category lists places only.
+matching places, named canonical streets, and locatable canonical `building` and `address` entities that have an
+`addr:housenumber`. A linked named street joins the row label to its number; without a street link the row is labeled
+`Building <n>`. Entrance `ref` values, including section labels such as `Lamela 2`, are searchable through their linked
+building row. Every row keeps its canonical owner ID and uses the pinned locate point. Matching is local and lexical,
+using the existing Latin/Cyrillic normaliser; it does not imply a ranking service or an authoritative address identity.
+An empty query keeps the nearby place list, and choosing any category lists places only.
 
-Every building or address match inside the current view gets a green footprint outline. Every in-view result street name
-also gets a green road outline: the road layer is filtered to the names of visible Street rows. A typed query never
-hides a place: the base source and the all-zoom category overlay keep every place in the active category, while the
-query narrows only result rows and green rings. Only a category other than **All** removes places outside that category
-from the map. While a query or a category other than **All** is active, every place result inside the current view gets
-its marker drawn at any zoom, even below its usual POI threshold, and a green ring. Names may yield to collisions, but
-markers may not; one app-owned GeoJSON source and symbol layer draw them so hundreds of results do not stall panning.
-With no query and **All**, ordinary POI levels apply as before and no result marks are drawn. The marks follow the query
-and category on every device, not the result list's visibility: they stay when results are open, minimised or compacted
-to a strip, covered by a card or the dock, or closed while the query remains in the bar. Closing a card, closing search,
-or changing view recomputes them; only an empty query with **All** clears every mark. The 40-row list limit does not cap
-the marks. Unchosen results are never painted with the red preview; only a chosen row removes its green mark and uses
-the existing red selection instead. Choosing a street turns every rendered segment of that named road red and opens the
-same Road card as tapping the road, using its recorded attributes. Choosing a building or address opens the same point
-card as tapping that building on the map. Every chosen result is revealed by the focus-zone rule above when it is
-off-screen, with a zoom floor of 15. Clearing the query keeps an active category and expands its rows to every matching
-place and its marks to those in view; clearing both query and category removes every green mark, including road
-outlines. The matching rules, the #263 marker exception, the #264 street rule, chosen-result behavior, and why the marks
-are app-owned are recorded in [ADR 0018](../../decisions/0018-search-result-kinds-and-highlights.md).
+Every matching building or address whose canonical locate point is in the current view gets a green outline from a Web
+interaction layer filtering map-core's `buildings` tile features by `entityId` (building polygons use a line outline;
+address points use a circle outline). Every in-view result street name also gets a green road outline, filtered by
+canonical `streetEntityId`. A typed query never hides a place: the base source and all-zoom category overlay keep every
+place in the active category, while the query narrows only result rows and green rings. Only a category other than
+**All** removes places outside that category from the map. While a query or a category other than **All** is active,
+every place result inside the current view gets its marker drawn at any zoom, even below its usual POI threshold, and a
+green ring. Names may yield to collisions, but markers may not; one app-owned GeoJSON source and symbol layer draw them
+so hundreds of results do not stall panning. With no query and **All**, ordinary POI levels apply as before and no
+result marks are drawn. The marks follow the query and category on every device, not the result list's visibility: they
+stay when results are open, minimised or compacted to a strip, covered by a card or the dock, or closed while the query
+remains in the bar. Closing a card, closing search, or changing view recomputes them; only an empty query with **All**
+clears every mark. The 40-row list limit does not cap the marks. Unchosen results are never painted with the red
+selection; choosing a building or address opens its canonical point card and uses the existing entity selection
+highlight. Every chosen result is revealed by `focusFor(entityId)` and the focus-zone rule above when it is off-screen,
+with a zoom floor of 15. Clearing the query keeps an active category and expands its rows to every matching place and
+its marks to those in view; clearing both query and category removes every green mark, including road outlines. The
+matching rules, chosen-result behavior, and why the marks are app-owned are recorded in
+[ADR 0018](../../decisions/0018-search-result-kinds-and-highlights.md).
 
 ### Distance comes from the person, not the camera (US-03, US-13)
 
 Current behavior: result rows in the dock, mobile bubble, desktop panel and Flip dock measure and order distance from a
 usable device fix. A fresh or approximate fix supplies distance text for places, buildings, addresses and streets alike,
-so a person can compare options that are genuinely near them. Any other location state — acquiring, stale, denied,
-unavailable, outside coverage, or no fix — keeps map-centre ordering but omits the distance text entirely, because the
-camera is not the person's position. A changed fix re-ranks and redraws the list after a short throttle. While any card
-is open, the row order stays frozen and the deferred update is applied when the card closes. The details card itself is
-unchanged. The reason the camera is never a distance proxy is recorded in
-[ADR 0018](../../decisions/0018-search-result-kinds-and-highlights.md#distance-rule-issue-262).
+so a person can compare options that are genuinely near them. Point results use their stored position; street results
+use the nearest point in their stored bounds, so distances for long streets remain approximate. Any other location state
+— acquiring, stale, denied, unavailable, outside coverage, or no fix — keeps map-centre ordering but omits the distance
+text entirely, because the camera is not the person's position. A changed fix re-ranks and redraws the list after a
+short throttle. While any card is open, the row order stays frozen and the deferred update is applied when the card
+closes. POI cards include their canonical Entity ID in Details. The reason the camera is never a distance proxy is
+recorded in [ADR 0018](../../decisions/0018-search-result-kinds-and-highlights.md#distance-rule-issue-262).
 
 ### Mobile search keeps the map visible
 

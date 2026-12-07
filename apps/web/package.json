@@ -20,11 +20,11 @@
     "dev:mock": "python3 ../../platform/tools/serve.py --port ${PORT:-$(node ../../platform/tools/dev-port.mjs)}"
   },
   "devDependencies": {
-    "@ivanov-gv/map-contracts": "0.1.0",
-    "@ivanov-gv/map-data": "0.1.0",
+    "@ivanov-gv/map-contracts": "0.4.0",
+    "@ivanov-gv/map-data": "0.3.0",
     "@playwright/test": "1.56.1"
   },
   "dependencies": {
-    "@ivanov-gv/map-core": "0.5.0"
+    "@ivanov-gv/map-core": "0.8.0"
   }
 }

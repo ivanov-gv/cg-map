@@ -1,100 +1,75 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {coreModuleURL} from '../core-root.mjs';
-import {selectTappedFeature} from '../../apps/web/src/selection/map-selection.js';
-import {describePoint} from '../../apps/web/src/selection/point-selection.js';
-import {readContractJSON} from '../contracts-root.mjs';
+import fs from 'node:fs';
+import path from 'node:path';
+import {PMTiles} from 'pmtiles';
+import {VectorTile} from '@mapbox/vector-tile';
+import Pbf from 'pbf';
+import {mapStyle, selectableLayerIds} from '../../dist/web/map-core/map-style.js';
 
-const {mapStyle, roadLayerIds} = await import(coreModuleURL('map-style.js'));
-const preservedLandKinds = new Set(['country', 'context']);
-const derivedWaterKinds = new Set(['ocean']);
-// Integration reads sibling sources at HEAD, so mirror the road layers app.js passes to selection.
-const roadLayers = roadLayerIds([
-  'steps',
-  'cycleways',
-  'paths',
-  'footways',
-  'park-routes',
-  'pedestrian-streets',
-  'minor-roads',
-  'major-roads'
-]);
+const webDirectory = path.resolve('dist/web');
+const dataDirectory = path.join(webDirectory, 'data');
+const manifest = JSON.parse(fs.readFileSync(path.join(dataDirectory, 'manifest.json')));
+const archiveBytes = fs.readFileSync(path.join(webDirectory, manifest.archive.path));
+const archive = new PMTiles({
+  getKey: () => manifest.archive.path,
+  getBytes: async (offset, length) => {
+    const endOffset = Math.min(offset + length, archiveBytes.length);
+    return {
+      data: archiveBytes.buffer.slice(archiveBytes.byteOffset + offset, archiveBytes.byteOffset + endOffset)
+    };
+  }
+});
 
-// The shared rules are not versioned: they already offer the pending version-5 shade, while data and consumers still
-// use the kinds extracted at HEAD.
-const pendingEditorLandKinds = ['shade'];
-
-function greenKindsFromStyle() {
-  const style = mapStyle('pmtiles://archive', 'https://local.test/');
-  const landLayer = style.layers.find(layer => layer.id === 'land');
-  const [operator, condition] = landLayer.paint['fill-color'];
-  assert.equal(operator, 'case');
-  assert.deepEqual(condition.slice(0, 2), ['in', ['get', 'kind']]);
-  return condition[2][1];
+function tileCoordinates(longitude, latitude, zoom) {
+  const x = Math.floor(((longitude + 180) / 360) * 2 ** zoom);
+  const y = Math.floor(((1 - Math.asinh(Math.tan((latitude * Math.PI) / 180)) / Math.PI) / 2) * 2 ** zoom);
+  return [x, y];
 }
 
-function selectedName(kind) {
-  const hit = {
-    layer: {id: 'land'},
-    properties: {kind, name: `Named ${kind}`},
-    geometry: {coordinates: [19, 42]}
-  };
-  const map = {
-    getLayer: () => ({}),
-    queryRenderedFeatures(_point, {layers}) {
-      return layers.includes('land') ? [hit] : [];
+function filterHasKind(filter, kind) {
+  if (!Array.isArray(filter)) return false;
+  if (filter[0] === '==' && filter[1]?.[1] === 'kind') return filter[2] === kind;
+  if (filter[0] === 'in' && filter[1]?.[1] === 'kind') return filter[2]?.[1]?.includes(kind) ?? false;
+  return filter.some(term => filterHasKind(term, kind));
+}
+
+test('canonical land and water kinds use the Web artifact map-core layers', async () => {
+  const zoom = 16;
+  const [x, y] = tileCoordinates(19.26, 42.437, zoom);
+  const tile = await archive.getZxy(zoom, x, y);
+  assert.ok(tile, `${zoom}/${x}/${y}`);
+  const decoded = new VectorTile(new Pbf(tile.data));
+  const style = mapStyle(`pmtiles://${manifest.archive.path}`, 'http://localhost:8080/');
+  const selectableIds = new Set(selectableLayerIds([]));
+
+  for (const sourceLayerName of ['surface', 'green_areas']) {
+    const sourceLayer = decoded.layers[sourceLayerName];
+    assert.ok(sourceLayer?.length, sourceLayerName);
+
+    for (let featureIndex = 0; featureIndex < sourceLayer.length; featureIndex += 1) {
+      const feature = sourceLayer.feature(featureIndex);
+      const {kind} = feature.properties;
+      const styleType = feature.type === 3 ? 'fill' : feature.type === 2 ? 'line' : null;
+      assert.equal(typeof kind, 'string', `${sourceLayerName} feature ${featureIndex} must have a kind`);
+      assert.ok(styleType, `${sourceLayerName}/${kind}: unsupported geometry type ${feature.type}`);
+
+      const matchingLayers = style.layers.filter(
+        layer =>
+          layer['source-layer'] === sourceLayerName &&
+          layer.type === styleType &&
+          filterHasKind(layer.filter, kind)
+      );
+      assert.ok(matchingLayers.length, `${sourceLayerName}/${kind}: no matching map-core style layer`);
+
+      // The base land fill is a background, not a selectable entity.
+      const isBackgroundLand = sourceLayerName === 'surface' && kind === 'land';
+      if (!isBackgroundLand) {
+        assert.ok(
+          matchingLayers.some(layer => selectableIds.has(layer.id)),
+          `${sourceLayerName}/${kind}: no selectable map-core layer`
+        );
+      }
     }
-  };
-  const selected = [];
-  selectTappedFeature(map, {point: {}, lngLat: {toArray: () => [19, 42]}}, {
-    isMapReady: true,
-    buildingAddresses: new Map(),
-    placeHitLayers: [],
-    placesById: new Map(),
-    roadLayers,
-    showPlace: () => {},
-    showPoint: point => selected.push(point.name)
-  });
-  return selected;
-}
-
-test('extracted land and water kinds stay in step with validation and consumers', () => {
-  const contract = readContractJSON('source-land-water.schema.json');
-  const editorRules = readContractJSON('editor-layers.json');
-  const landKinds = contract.$defs.landKind.enum.filter(
-    kind => !preservedLandKinds.has(kind)
-  );
-  const waterKinds = contract.$defs.waterKind.enum;
-  const editableWaterKinds = waterKinds.filter(kind => !derivedWaterKinds.has(kind));
-  assert.ok(pendingEditorLandKinds.every(kind => !landKinds.includes(kind)), 'shade is not yet extracted');
-
-  assert.deepEqual(greenKindsFromStyle().slice().sort(), landKinds.slice().sort());
-  for (const [filename, expectedKinds] of [
-    ['land.geojson', [...landKinds, ...pendingEditorLandKinds]],
-    ['water.geojson', editableWaterKinds]
-  ]) {
-    const rule = editorRules.layers[filename];
-    assert.deepEqual(rule.editableKinds.slice().sort(), expectedKinds.slice().sort(), filename);
-    assert.equal(rule.properties.kind.required, true, filename);
-    assert.deepEqual(rule.properties.kind.enum.slice().sort(), expectedKinds.slice().sort(), filename);
-  }
-
-  for (const kind of landKinds) {
-    assert.deepEqual(selectedName(kind), [`Named ${kind}`], kind);
-    const point = describePoint(
-      {layer: {id: 'land'}, properties: {kind, name: `Named ${kind}`}},
-      [19, 42]
-    );
-    assert.equal(point.kind, kind === 'park' ? 'Park' : 'Land', kind);
-    assert.equal(point.name, `Named ${kind}`, kind);
-  }
-
-  for (const kind of waterKinds) {
-    const point = describePoint(
-      {layer: {id: 'water'}, properties: {kind, name: `Named ${kind}`}},
-      [19, 42]
-    );
-    assert.equal(point.kind, 'Water', kind);
-    assert.equal(point.name, `Named ${kind}`, kind);
   }
 });

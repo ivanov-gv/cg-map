@@ -1,5 +1,6 @@
 import {DirectionTracker} from './vehicle-direction.js';
 import {RELAY_URL} from './data-mode.js';
+import {transitView as loadTransitView} from '../data-client/map-data.js';
 export const TRANSPORT_INTERVAL_MILLISECONDS = 13000;
 const maximumFeedAgeMilliseconds = 60000;
 const maximumFeedFeatures = 2000;
@@ -48,7 +49,7 @@ function validateVehicle(feature) {
 }
 
 export function installTransport(map) {
-  map.addSource('transport-stops', {type: 'geojson', data: 'data/transport-stops.geojson'});
+  map.addSource('transport-stops', {type: 'geojson', data: empty()});
   map.addLayer({
     id: 'transport-stops',
     type: 'circle',
@@ -167,34 +168,34 @@ export class TransportFeed {
     map,
     {
       url = RELAY_URL,
-      networkURL = 'data/transit-network.json',
       directions = new DirectionTracker(),
       fetchImpl = (...argumentsList) => fetch(...argumentsList),
       onStatus = () => {},
       now = Date.now,
       schedule = (...argumentsList) => setTimeout(...argumentsList),
-      cancel = (timer) => clearTimeout(timer)
+      cancel = (timer) => clearTimeout(timer),
+      transitView
     } = {}
   ) {
-    Object.assign(this, {map, url, networkURL, directions, fetchImpl, onStatus, now, schedule, cancel});
+    Object.assign(this, {map, url, directions, fetchImpl, onStatus, now, schedule, cancel});
+    this.transitView = transitView ?? (options => loadTransitView({...options, request: fetchImpl}));
     this.isEnabled = false;
     this.generation = 0;
     this.snapshot = null;
-    this.network = null;
+    this.routesReady = null;
   }
   // Route shapes for estimating the direction of buses that have not moved yet. Without them,
   // direction comes from movement only; the failure is reported, the feed keeps working.
-  loadNetwork() {
-    this.network ??= this.fetchImpl(this.networkURL)
-      .then(async (response) => {
-        if (!response.ok) throw new Error('HTTP ' + response.status);
-        this.directions.setNetwork(await response.json());
+  loadRoutes() {
+    this.routesReady ??= this.transitView({signal: this.controller?.signal})
+      .then(({routes, stops}) => {
+        this.directions.setRoutes(routes, stops);
       })
       .catch((error) => {
         console.error('Bus route shapes unavailable; directions use movement only', error);
-        this.network = null;
+        this.routesReady = null;
       });
-    return this.network;
+    return this.routesReady;
   }
   clearTimer() {
     if (this.timer !== undefined) this.cancel(this.timer);
@@ -236,7 +237,7 @@ export class TransportFeed {
     try {
       const [response] = await Promise.all([
         this.fetchImpl(this.url, {signal: this.controller.signal, credentials: 'omit', cache: 'no-store'}),
-        this.loadNetwork()
+        this.loadRoutes()
       ]);
       if (!response.ok) throw new Error('Bus feed unavailable');
       const data = validTransportFeed(await response.json(), this.now());

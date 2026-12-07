@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/ivanov-gv/cg-map/web/data-client/transit-view/v1",
+  "title": "Web transit view v1",
+  "description": "Proposal for the next Contracts/Data release. Web combines the normalized transit routes v2 document and canonical stops v2 GeoJSON for its transit consumers.",
+  "type": "object",
+  "required": ["routes", "stops"],
+  "additionalProperties": false,
+  "properties": {
+    "routes": {
+      "$ref": "https://github.com/ivanov-gv/cg-map/contracts/transit-routes/v2"
+    },
+    "stops": {
+      "$ref": "https://github.com/ivanov-gv/cg-map/contracts/transport-stops/v2"
+    }
+  }
+}

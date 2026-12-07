@@ -1,6 +1,6 @@
 // Shared by the browser specs. Each spec covers one area, which CI runs as its own job.
 import {expect} from '@playwright/test';
-import {readPinnedFixture} from '../pinned-data.mjs';
+import {readPinnedArtifact} from '../pinned-data.mjs';
 
 const HOLD_CHECK_MILLISECONDS = 50;
 // Longer than the selection camera's animation, so a move that should not start has had its chance.
@@ -12,7 +12,55 @@ export const stubRouting = (page) =>
     route.fulfill({status: 503, json: {code: 'Unavailable'}})
   );
 
-export const fixture = JSON.parse(readPinnedFixture('podgorica-places.geojson'));
+let catalog;
+let places;
+let entityById;
+
+export function pinnedCatalog() {
+  catalog ??= JSON.parse(readPinnedArtifact('map-catalog.json'));
+  return catalog;
+}
+
+export function pinnedPlaces() {
+  places ??= pinnedCatalog().entities.filter(entity => entity.kind === 'place');
+  return places;
+}
+
+export function pinnedEntityById() {
+  entityById ??= new Map(pinnedCatalog().entities.map(entity => [entity.entityId, entity]));
+  return entityById;
+}
+
+export function routePinnedCatalog(page) {
+  return page.route('**/data/map-catalog.json', route => route.fulfill({json: pinnedCatalog()}));
+}
+
+const roleFactsByCategory = {
+  food: {amenity: 'cafe'},
+  sights: {tourism: 'museum'},
+  shops: {shop: 'convenience'},
+  stay: {tourism: 'hotel'},
+  essentials: {amenity: 'pharmacy'}
+};
+
+export function routeTestPlaces(page, placeCollection) {
+  const testEntities = placeCollection.features.map(feature => {
+    const {entityId, name, category, visibilityLevel, ...facts} = feature.properties;
+    delete facts.kind;
+    const entityFacts = {...roleFactsByCategory[category], name, ...facts};
+    if (visibilityLevel !== undefined) entityFacts.visibilityOverride = visibilityLevel;
+    return {
+      entityId,
+      owner: 'web-tests',
+      kind: 'place',
+      facts: entityFacts,
+      links: {},
+      iconPoint: feature.geometry.coordinates
+    };
+  });
+  const testCatalog = {version: pinnedCatalog().version, entities: testEntities};
+  return page.route('**/data/map-catalog.json', route => route.fulfill({json: testCatalog}));
+}
 export async function openMenu(page) {
   if ((await page.locator('#menu-toggle').getAttribute('aria-expanded')) !== 'true')
     await page.locator('#menu-toggle').click();
@@ -94,11 +142,16 @@ export async function tapRenderedPlace(page, coordinates, id) {
     point = await page.evaluate(
       ({coordinates, id}) => {
         const map = window.kompasDebug.map;
-        const layers = map
-          .getStyle()
-          .layers.map((layer) => layer.id)
-          .filter((layer) => layer.startsWith('place-icons-'));
-        if (!map.queryRenderedFeatures({layers}).some((feature) => feature.id === id)) return null;
+        const layers = window.kompasDebug.selectableLayers;
+        const hasEntity = map.queryRenderedFeatures({layers}).some(feature => {
+          if (feature.properties?.entityId === id) return true;
+          try {
+            return JSON.parse(feature.properties?.activeIds ?? '[]').includes(id);
+          } catch {
+            return false;
+          }
+        });
+        if (!hasEntity) return null;
         const screenPoint = map.project(coordinates);
         const canvasBounds = map.getCanvas().getBoundingClientRect();
         return {x: canvasBounds.left + screenPoint.x, y: canvasBounds.top + screenPoint.y};

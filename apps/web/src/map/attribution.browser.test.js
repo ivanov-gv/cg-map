@@ -3,12 +3,17 @@ import {test, expect} from '@playwright/test';
 import {readFileSync} from 'node:fs';
 import {openMapHarness} from '../../tests/e2e/support/map-harness.mjs';
 
-const webPackage = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8'));
 const appName = 'Kompas';
-const compactFooterPrefix = `${appName} ${webPackage.version} · `;
 const licenceText = '© OpenStreetMap contributors · ODbL · Natural Earth';
 const shortCommit = 'a';
 const longCommit = 'a'.repeat(200);
+let webPackage;
+let compactFooterPrefix;
+
+test.beforeAll(() => {
+  webPackage = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8'));
+  compactFooterPrefix = `${appName} ${webPackage.version} · `;
+});
 
 test.beforeEach(async ({page}, testInfo) => {
   const build = {name: appName, version: webPackage.version, commit: shortCommit};

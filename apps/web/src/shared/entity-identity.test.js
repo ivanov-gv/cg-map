@@ -1,24 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {normalizePlaces, parseVisibilityConfig, markerKeys} from '@ivanov-gv/map-core';
-import {matchesPlaceSearch, selectNearestPlaces} from './core.js';
+import {createCanonicalEntityResolver, parseVisibilityConfig} from '@ivanov-gv/map-core';
+import {pinnedDataRoot} from '../../tests/pinned-data.mjs';
 
 const readContract = name => JSON.parse(readFileSync(new URL(import.meta.resolve(`@ivanov-gv/map-contracts/${name}`))));
-const fixture = readContract('fixtures/entity-identity-cases.json');
-const levels = parseVisibilityConfig(readContract('place-visibility.json'));
+const catalog = JSON.parse(readFileSync(`${pinnedDataRoot}/artifacts/map-catalog.json`));
+const policy = JSON.parse(readFileSync(`${pinnedDataRoot}/sources/place-visibility-policy.json`));
+const resolver = createCanonicalEntityResolver(catalog, parseVisibilityConfig(readContract('place-visibility.json'), policy));
 
-// Source metadata must not replace the public directory's ID or disappear during normalization and search.
-for (const {name, properties} of fixture.valid) {
-  test(`web preserves entity metadata for ${name}`, () => {
-    const source = structuredClone(fixture.sources['places.geojson'].features[0]);
-    Object.assign(source.properties, properties);
-    const before = structuredClone(source);
-    const [place] = normalizePlaces([source], levels);
-    assert.deepEqual(place, before);
-    assert.deepEqual(source, before);
-    assert.equal(markerKeys([place]).get(before.properties.id), before.properties.id);
-    assert.equal(matchesPlaceSearch(place, 'cafe', 'food'), true);
-    assert.equal(selectNearestPlaces([place], [19.25, 42.44])[0].feature, place);
-  });
-}
+test('the canonical resolver keeps the real pinned POI identity and facts', () => {
+  const museum = resolver.resolve('node/12222399801');
+  assert.equal(museum.entityId, 'node/12222399801');
+  assert.equal(museum.facts.name, 'Prirodnjački Muzej Crne Gore');
+  assert.deepEqual(museum.iconPoint, [19.2623706, 42.4340432]);
+});

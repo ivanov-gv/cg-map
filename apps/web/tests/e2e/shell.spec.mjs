@@ -1,18 +1,19 @@
 import {test, expect} from '@playwright/test';
 import {readPinnedSource} from '../pinned-data.mjs';
-import {closeCard, fixture, openMenu, ready, stubRouting, tapMapCenter} from './helpers.mjs';
+import {closeCard, openMenu, ready, routeTestPlaces, stubRouting, tapMapCenter} from './helpers.mjs';
+import {nearbyPlaces} from './support/search-fixtures.mjs';
 
 test.beforeEach(({page}) => stubRouting(page));
 
 test(
-  'map, fixture search, selection, and satellite preserve the map instance',
+  'map, canonical test search, selection, and satellite preserve the map instance',
   {tag: '@phone'},
   async ({page, isMobile}) => {
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
-    await page.route('**/data/places.geojson', route => route.fulfill({json: fixture}));
+    await routeTestPlaces(page, nearbyPlaces);
     await ready(page);
-    expect(await page.evaluate(() => window.kompasDebug.placeCount)).toBe(fixture.features.length);
+    expect(await page.evaluate(() => window.kompasDebug.placeCount)).toBe(nearbyPlaces.features.length);
     await openMenu(page);
     await page.locator('.result').first().click();
     await expect(page.locator('#place-card')).toBeVisible();
@@ -21,10 +22,10 @@ test(
     // Choosing a result leaves the phone dock for compact search; the desktop dock stays. Either way the row is kept.
     await expect(page.locator('.result').first()).toBeFocused();
     await expect(page.locator('body')).toHaveAttribute('data-view', isMobile ? 'search' : 'dock');
-    await page.locator('#search').fill(fixture.features[0].properties.name);
+    await page.locator('#search').fill(nearbyPlaces.features[0].properties.name);
     await expect.poll(() => page.locator('.result').count()).toBeGreaterThan(0);
     await page.locator('#search').fill('');
-    await expect(page.locator('.result')).toHaveCount(fixture.features.length);
+    await expect(page.locator('.result')).toHaveCount(nearbyPlaces.features.length);
     await page.evaluate(() => {
       window.originalMap = window.kompasDebug.map;
     });
@@ -74,53 +75,26 @@ test(
     await expect(page.locator('#place-category')).toHaveText('Bus stop');
     await page.getByRole('button', {name: 'From', exact: true}).click();
     await expect(page.locator('#route-from')).toContainText('Ul. 13. jula (B)');
-    const busNetwork = JSON.parse(
-      readPinnedSource('transit-network.json')
-    );
-    const pattern = busNetwork.patterns.find(pattern => pattern.offsets.at(-1) > 0);
-    await tapMapCenter(page, busNetwork.stops[pattern.stops[0]].coordinates);
+    const routes = JSON.parse(readPinnedSource('transit-routes.json'));
+    const stops = JSON.parse(readPinnedSource('transport-stops.geojson'));
+    const stopsByEntityId = new Map(stops.features.map(feature => [feature.properties.entityId, feature]));
+    const variant = routes.variants.find(candidate => {
+      const profile = routes.timingProfiles.find(record => record.variantEntityId === candidate.entityId);
+      return (
+        profile?.offsets.length === candidate.stops.length &&
+        profile.offsets.at(-1) > 0 &&
+        candidate.stops.every(entityId => stopsByEntityId.has(entityId))
+      );
+    });
+    const stopCoordinates = stopId => stopsByEntityId.get(stopId).geometry.coordinates;
+    await tapMapCenter(page, stopCoordinates(variant.stops[0]));
     await page.getByRole('button', {name: 'From', exact: true}).click();
-    await tapMapCenter(page, busNetwork.stops[pattern.stops.at(-1)].coordinates);
+    await tapMapCenter(page, stopCoordinates(variant.stops.at(-1)));
     await page.getByRole('button', {name: 'To', exact: true}).click();
     await expect(page.locator('#route-status')).toContainText('internet connection');
     await page.getByRole('button', {name: 'Public transport', exact: true}).click();
     await expect(page.locator('#route-status')).toHaveAttribute('data-state', 'ready');
     await expect(page.locator('#route-status')).toContainText('+ waiting');
-    const numbered = JSON.parse(
-      readPinnedSource('building-labels.geojson')
-    ).features[0];
-    await page.evaluate(
-      coordinates => window.kompasDebug.map.jumpTo({center: coordinates, zoom: 20}),
-      numbered.geometry.coordinates
-    );
-    await expect
-      .poll(() =>
-        page.evaluate(
-          id =>
-            window.kompasDebug.map
-              .queryRenderedFeatures({layers: ['building-numbers']})
-              .some(feature => feature.properties.osm_id === id),
-          numbered.id
-        )
-      )
-      .toBe(true);
-    await page.evaluate(() =>
-      window.kompasDebug.map.setLayoutProperty('building-numbers', 'visibility', 'none')
-    );
-    await tapMapCenter(page, [19.26539, 42.43437]);
-    await expect(page.locator('#place-name')).toHaveText('Building 105,107');
-    await expect(page.locator('#place-details .details-section--addresses .detail-value')).toHaveText(
-      'Oktobarske revolucije 105,107'
-    );
-    await expect
-      .poll(() =>
-        page.evaluate(() =>
-          window.kompasDebug.map
-            .queryRenderedFeatures({layers: ['selected-buildings-fill']})
-            .some(feature => feature.id === 71)
-        )
-      )
-      .toBe(true);
     expect(errors).toEqual([]);
   }
 );
@@ -222,17 +196,17 @@ test('server mode switches the basemap to an offline download made during the se
     .toMatch(/\/api\/v1\/layers$/);
 });
 
-test('a failed places request names the failure and keeps the map usable', async ({page}) => {
-  await page.route('**/data/places.geojson', route => route.fulfill({status: 500, body: 'no'}));
+test('a failed canonical catalog request names the failure and keeps the map usable', async ({page}) => {
+  await page.route('**/data/map-catalog.json', route => route.fulfill({status: 500, body: 'no'}));
   await page.goto('./');
   await page.waitForFunction(() => window.kompasDebug?.map?.getLayer('search-place'));
-  await expect(page.locator('#error-text')).toContainText('Places could not load');
+  await expect(page.locator('#error-text')).toContainText('Map catalog: HTTP 500');
   await expect(page.locator('#loading')).toBeHidden();
   // Not presented as an empty search result, before or after moving the map.
   await page.evaluate(() => window.kompasDebug.map.jumpTo({center: [19.25, 42.44], zoom: 16}));
-  await expect(page.locator('#results')).toContainText('Places could not load');
+  await expect(page.locator('#results')).toContainText('Places could not load (Map catalog: HTTP 500)');
   await expect(page.locator('#results')).not.toContainText('No places found');
-  expect(await page.evaluate(() => window.kompasDebug.map.getLayer('buildings') !== undefined)).toBe(true);
+  expect(await page.evaluate(() => window.kompasDebug.map.getLayer('search-place') !== undefined)).toBe(true);
   await openMenu(page);
   expect(
     await page.evaluate(() => {

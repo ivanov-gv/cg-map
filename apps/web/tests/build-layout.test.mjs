@@ -5,8 +5,11 @@ import path from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {createFixtureProject, runFixtureTool} from './fixture-project.mjs';
 
-test('build keeps nested source paths, local imports and asset strings, and excludes tests and support files', async testContext => {
+test('build keeps nested paths and imports, and excludes tests, support files and proposal schemas', async testContext => {
   const fixture = createFixtureProject(testContext);
+  const proposalSchema = path.join(fixture.source, 'data-client/locate-view.schema.json');
+  fs.mkdirSync(path.dirname(proposalSchema), {recursive: true});
+  fs.writeFileSync(proposalSchema, '{}\n');
   const result = runFixtureTool(fixture, 'build.mjs');
   assert.equal(result.status, 0, `${result.stdout ?? ''}${result.stderr ?? ''}`);
 
@@ -35,4 +38,6 @@ test('build keeps nested source paths, local imports and asset strings, and excl
   assert.ok(!fs.existsSync(path.join(fixture.output, 'shared/feature/nested.test.js')));
   assert.ok(!fs.existsSync(path.join(fixture.output, 'shared/feature/nested.browser.test.js')));
   assert.ok(!fs.existsSync(path.join(fixture.output, 'test-support')));
+  const shippedSchemas = fs.readdirSync(fixture.output, {recursive: true}).filter(filename => filename.endsWith('.schema.json'));
+  assert.deepEqual(shippedSchemas, [], 'proposal schemas must not ship in dist/web');
 });

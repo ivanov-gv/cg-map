@@ -1,5 +1,5 @@
 import {openComponentHarness} from './interface-harness.mjs';
-import {roadResponseFor, transitNetwork} from './routing-fixtures.mjs';
+import {roadResponseFor, transitRoutes, transitStops} from './routing-fixtures.mjs';
 import {openSelectionHarness, selectionSnapshot} from './selection-harness.mjs';
 
 const moduleName = 'routing-harness-browser.mjs';
@@ -10,7 +10,7 @@ export async function openRoutingHarness(page, appBase) {
     moduleName,
     pageName,
     installerName: 'installRoutingHarness',
-    options: {transitNetwork}
+    options: {transitRoutes, transitStops}
   });
   await page.waitForFunction(() => window.routingHarness !== undefined);
 }
