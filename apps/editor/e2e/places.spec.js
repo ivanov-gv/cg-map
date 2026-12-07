@@ -27,12 +27,15 @@ function expectedReferenceOf(feature) {
 }
 
 function isIsolatedAt(features, index) {
+  const feature = features[index];
+  if (feature.geometry.type !== 'Point') return false;
   const separationDegrees = 0.0004;
-  const [longitude, latitude] = features[index].geometry.coordinates;
+  const [longitude, latitude] = feature.geometry.coordinates;
   return features.every((other, otherIndex) => {
+    if (otherIndex === index || other.geometry.type !== 'Point') return true;
     const [otherLongitude, otherLatitude] = other.geometry.coordinates;
     const distanceDegrees = Math.hypot(otherLongitude - longitude, otherLatitude - latitude);
-    return otherIndex === index || distanceDegrees > separationDegrees;
+    return distanceDegrees > separationDegrees;
   });
 }
 
@@ -43,7 +46,7 @@ async function selectPlace(page, chooseLayer = true) {
     await layerButton(page, placesFile).click();
     await expect(page.locator('#status')).toContainText('objects');
   }
-  const response = await page.request.get(new URL(`sources/${placesFile}`, page.url()).href);
+  const response = await page.request.get(new URL(`data/editor-bundle/${placesFile}`, page.url()).href);
   const features = (await response.json()).features;
   const index = features.findIndex((_feature, position) => isIsolatedAt(features, position));
   expect(index).toBeGreaterThanOrEqual(0);
@@ -64,7 +67,7 @@ async function selectPlace(page, chooseLayer = true) {
     return {x: bounds.left + point.x, y: bounds.top + point.y};
   }, features[index].geometry.coordinates);
   await page.mouse.click(x, y);
-  await expect(page.locator('#selection-source')).toHaveText(`${placesFile} · feature ${index}`);
+  await expect(page.locator('#selection-source')).toHaveText(`${placesFile} · ${features[index].properties.entityId}`);
   await expect(page.locator('#editor')).toBeVisible();
   return {index, feature: features[index]};
 }

@@ -29,7 +29,7 @@ const modeStatus = (page, manifest, filename) => {
 };
 
 const fetchSource = async (page, filename) => {
-  const response = await page.request.get(new URL(`sources/${filename}`, page.url()).href);
+  const response = await page.request.get(new URL(`data/editor-bundle/${filename}`, page.url()).href);
   return response.json();
 };
 
@@ -163,7 +163,7 @@ test.describe('source viewer', () => {
   });
 
   test('source viewer rejects tampered source bytes before enabling modes', async ({page}) => {
-    await page.route('**/sources/buildings.geojson', route =>
+    await page.route('**/data/editor-bundle/buildings.geojson', route =>
       route.fulfill({json: {type: 'FeatureCollection', features: []}})
     );
     await page.goto('./');

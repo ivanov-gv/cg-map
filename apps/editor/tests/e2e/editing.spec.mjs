@@ -9,6 +9,7 @@ import {
   leaveMode,
   startMode
 } from './workspace.mjs';
+import {interiorPoint} from '../../src/geometry/interior-point.js';
 
 // Panel navigation keeps the same editing and review assertions usable at either viewport size.
 async function openPanel(page, name) {
@@ -71,7 +72,7 @@ test.describe('source editing', () => {
   };
 
   const fetchFeatures = async (page, filename) => {
-    const response = await page.request.get(new URL(`sources/${filename}`, page.url()).href);
+    const response = await page.request.get(new URL(`data/editor-bundle/${filename}`, page.url()).href);
     return (await response.json()).features;
   };
 
@@ -91,12 +92,15 @@ test.describe('source editing', () => {
 
   // No neighbour shares the click target, so the selection can only be this point.
   const isIsolatedAt = (features, index) => {
+    const feature = features[index];
+    if (feature.geometry.type !== 'Point') return false;
     const separationDegrees = 0.0004;
-    const [longitude, latitude] = features[index].geometry.coordinates;
+    const [longitude, latitude] = feature.geometry.coordinates;
     return features.every((other, otherIndex) => {
+      if (otherIndex === index || other.geometry.type !== 'Point') return true;
       const [otherLongitude, otherLatitude] = other.geometry.coordinates;
       const distanceDegrees = Math.hypot(otherLongitude - longitude, otherLatitude - latitude);
-      return otherIndex === index || distanceDegrees > separationDegrees;
+      return distanceDegrees > separationDegrees;
     });
   };
   const isolatedPlaceIndex = features => features.findIndex((_feature, index) => isIsolatedAt(features, index));
@@ -166,7 +170,7 @@ test.describe('source editing', () => {
     await centerMapOn(page, features[index].geometry.coordinates);
     await expect(page.locator('#status')).toContainText('objects');
     await tapMapAt(page, features[index].geometry.coordinates);
-    await expect(page.locator('#selection-source')).toHaveText(`${placesFile} · feature ${index}`);
+    await expect(page.locator('#selection-source')).toHaveText(`${placesFile} · ${features[index].properties.entityId}`);
     await expect(page.locator('#editor')).toBeVisible();
     return {index, feature: features[index], features};
   };
@@ -1306,33 +1310,31 @@ test.describe('source editing', () => {
   });
 
   // A simple footprint, so that one moved corner can only produce a valid shape.
-  const selectNumberedBuilding = async page => {
+  const selectSimpleBuilding = async page => {
     const maxSimpleRingLength = 7;
-    const labels = await fetchFeatures(page, labelsFile);
     const footprints = await fetchFeatures(page, buildingsFile);
-    const labelIndex = labels.findIndex(({properties}) => {
-      const [outerRing] = footprints[properties.footprintIndex].geometry.coordinates;
-      return outerRing.length <= maxSimpleRingLength;
+    const footprint = footprints.find(({geometry}) => {
+      return geometry.type === 'Polygon' && geometry.coordinates[0].length <= maxSimpleRingLength;
     });
-    const label = labels[labelIndex];
-    const footprintIndex = label.properties.footprintIndex;
+    expect(footprint).toBeTruthy();
+    const point = interiorPoint(footprint.geometry.coordinates);
     await chooseMode(page, buildingsFile);
-    await centerMapOn(page, label.geometry.coordinates, 18);
+    await centerMapOn(page, point, 18);
     await expect(page.locator('#status')).toContainText('objects');
-    await tapMapAt(page, label.geometry.coordinates);
-    await expect(page.locator('#selection-source')).toHaveText(`${buildingsFile} · feature ${footprintIndex}`);
-    return {label, footprint: footprints[footprintIndex]};
+    await tapMapAt(page, point);
+    await expect(page.locator('#selection-source')).toHaveText(`${buildingsFile} · ${footprint.properties.entityId}`);
+    return {footprint, point};
   };
 
   test('moving a footprint takes its label with it in one step, and the ring stays closed', async ({
     page
   }, testInfo) => {
     await openEditor(page);
-    const {label, footprint} = await selectNumberedBuilding(page);
+    const {point, footprint} = await selectSimpleBuilding(page);
     await openInspector(page);
     await startMode(page, 'tool-move');
     await expect(page.locator('.inspector')).toBeHidden();
-    await dragMap(page, label.geometry.coordinates, 150, 0);
+    await dragMap(page, point, 150, 0);
     await applyAndWait(page);
     await expect(page.locator('#review-problems')).toBeEmpty();
 
@@ -1345,13 +1347,13 @@ test.describe('source editing', () => {
     expect(ring[0]).toEqual(ring.at(-1));
     expect(ring).toHaveLength(footprint.geometry.coordinates[0].length);
     const labelOperation = changeset.operations.find(({filename}) => filename === labelsFile);
-    expect(labelOperation.after.geometry.coordinates[0]).toBeGreaterThan(label.geometry.coordinates[0]);
+    expect(labelOperation.after.geometry.coordinates[0]).toBeGreaterThan(point[0]);
   });
 
   test('footprint corners are edited through handles and stay a closed ring', async ({page}, testInfo) => {
     await openEditor(page);
-    const {footprint, label} = await selectNumberedBuilding(page);
-    await centerMapOn(page, label.geometry.coordinates, 19);
+    const {footprint, point} = await selectSimpleBuilding(page);
+    await centerMapOn(page, point, 19);
     await openInspector(page);
     await startMode(page, 'tool-vertices');
     await expect(page.locator('#vertex-remove')).toBeDisabled();
@@ -1373,7 +1375,7 @@ test.describe('source editing', () => {
     page
   }, testInfo) => {
     await openEditor(page);
-    const {footprint} = await selectNumberedBuilding(page);
+    const {footprint} = await selectSimpleBuilding(page);
     const [outerRing] = footprint.geometry.coordinates;
     const corner = outerRing[0];
     const corners = outerRing.slice(0, -1);

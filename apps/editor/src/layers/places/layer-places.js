@@ -44,8 +44,12 @@ function mayContain([longitude, latitude], ring) {
 // The building at a place. Where buildings overlap it is the smallest, as the data pipeline resolves it.
 export function buildingAt(coordinate, context) {
   const containing = context.entriesOf(buildingsFile).filter(({feature}) => {
-    const rings = feature.geometry.coordinates;
-    return mayContain(coordinate, rings[0]) && isInside(coordinate, rings);
+    const geometry = feature.geometry;
+    if (!geometry) return false;
+    const polygons = geometry.type === 'Polygon'
+      ? [geometry.coordinates]
+      : geometry.type === 'MultiPolygon' ? geometry.coordinates : [];
+    return polygons.some(rings => rings[0] && mayContain(coordinate, rings[0]) && isInside(coordinate, rings));
   });
   const areaOf = ({feature}) => geometryAreaSquareMetres(feature.geometry);
   return containing.sort((first, second) => areaOf(first) - areaOf(second))[0] ?? null;

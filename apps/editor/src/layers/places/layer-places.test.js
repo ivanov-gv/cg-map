@@ -44,6 +44,22 @@ test('buildingAt takes the smallest building where footprints overlap', () => {
   assert.equal(buildingAt([11, 11], context), null);
 });
 
+test('buildingAt ignores point entrances in the canonical buildings file', () => {
+  const entrance = {type: 'Feature', properties: {kind: 'entrance'}, geometry: {type: 'Point', coordinates: [0.5, 0.5]}};
+  const context = contextWith([entrance, square('way/1', 10)]);
+  assert.equal(buildingAt([0.5, 0.5], context).feature.properties.entityId, 'way/1');
+});
+
+test('buildingAt finds a place within a MultiPolygon footprint', () => {
+  const building = square('relation/1', 1);
+  const shiftedRing = building.geometry.coordinates[0].map(([longitude, latitude]) => [longitude + 10, latitude + 10]);
+  const multipolygon = {
+    ...building,
+    geometry: {type: 'MultiPolygon', coordinates: [building.geometry.coordinates, [shiftedRing]]}
+  };
+  assert.equal(buildingAt([10.5, 10.5], contextWith([multipolygon])).feature.properties.entityId, 'relation/1');
+});
+
 test('a new place says which building it is in, or that it stands alone', () => {
   const context = contextWith([square('way/2', 2)]);
   const inside = placedFeature(pointAt([1, 1]), context, {isNew: true, key: 'new'});
