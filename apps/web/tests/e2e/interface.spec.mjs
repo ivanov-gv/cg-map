@@ -35,7 +35,6 @@ import {
   streetHighlight
 } from './support/search-full-app.mjs';
 
-const JEREVANSKA_BOUNDS = locateBounds(JEREVANSKA_ENTITY_ID);
 // A little over the card's own WHEEL_GESTURE_MILLISECONDS.
 const WHEEL_GESTURE_GAP_MILLISECONDS = 650;
 const TAP_ACTION_WINDOW_MILLISECONDS = 650;
@@ -184,7 +183,7 @@ const readBoxes = (page, selectors) =>
   }, selectors);
 
 const licenceText = '© OpenStreetMap contributors · ODbL · Natural Earth';
-const MIMOZA = pinnedEntityById.get('node/308967902');
+const pinnedMimoza = () => pinnedEntityById().get('node/308967902');
 
 test.beforeEach(async ({page}) => {
   await stubRouting(page);
@@ -239,7 +238,7 @@ test('dock expands around a stationary header and keeps layer/download options a
 test('choosing a result moves the map only when the result is outside the focus zone', {tag: '@phone'}, async ({page, isMobile}) => {
   await ready(page);
   await settled(page);
-  const target = MIMOZA.iconPoint;
+  const target = pinnedMimoza().iconPoint;
   await page.evaluate(
     lngLat => window.kompasDebug.map.jumpTo({center: [lngLat[0] + 0.02, lngLat[1] + 0.01], zoom: 16}),
     target
@@ -264,7 +263,7 @@ test('choosing a result moves the map only when the result is outside the focus 
 test('a chosen result still zooms in to street level from far out', async ({page}) => {
   await ready(page);
   await settled(page);
-  await page.evaluate(target => window.kompasDebug.map.jumpTo({center: target, zoom: 11}), MIMOZA.iconPoint);
+  await page.evaluate(target => window.kompasDebug.map.jumpTo({center: target, zoom: 11}), pinnedMimoza().iconPoint);
   // Open the dock to access the results list.
   await openMenu(page);
   await page.locator('#search').fill('Mimoza');
@@ -287,9 +286,9 @@ test.describe('Desktop floating card', () => {
       const {width, height} = map.getCanvas().getBoundingClientRect();
       const centre = map.unproject([width / 2 + target.x - 900, height / 2 + target.y - 650]);
       map.jumpTo({center: centre.toArray(), zoom: 16});
-    }, MIMOZA.iconPoint);
+    }, pinnedMimoza().iconPoint);
     await mapIdle(page);
-    const before = await pointOnMap(page, MIMOZA.iconPoint);
+    const before = await pointOnMap(page, pinnedMimoza().iconPoint);
     expect(before.y).toBeGreaterThan(600);
     expect(before.y).toBeLessThan(690);
     await page.locator('#search').fill('Mimoza');
@@ -299,7 +298,7 @@ test.describe('Desktop floating card', () => {
     await mapIdle(page);
     const card = await page.locator('#place-card').boundingBox();
     const panel = await page.locator('#desktop-search-panel').boundingBox();
-    const after = await pointOnMap(page, MIMOZA.iconPoint);
+    const after = await pointOnMap(page, pinnedMimoza().iconPoint);
     expect(card.x).toBeCloseTo(220, 0);
     expect(panel.y + panel.height).toBeLessThan(card.y - 16);
     expect(after.x).toBeGreaterThan(panel.x + panel.width + 16);
@@ -368,7 +367,7 @@ test(
     await expect(page.locator('#point-from')).toBeVisible();
     await expect(locate).toBeVisible();
     await settled(page);
-    const place = await pointOnMap(page, MIMOZA.iconPoint);
+    const place = await pointOnMap(page, pinnedMimoza().iconPoint);
     const strip = await page.locator('#results-strip').boundingBox();
     const full = await card.boundingBox();
     expect(place.y).toBeGreaterThan(strip.y + strip.height);
@@ -447,8 +446,8 @@ test(
 
     await tapRenderedPlace(
       page,
-      MIMOZA.iconPoint,
-      MIMOZA.entityId
+      pinnedMimoza().iconPoint,
+      pinnedMimoza().entityId
     );
     await cardSettled('full');
     await expect(page.locator('body')).toHaveAttribute('data-view', 'closed');
@@ -764,8 +763,8 @@ test(
 );
 
 test('panning the map changes the first result to the place nearest the new centre', async ({page}) => {
-  const westPlace = pinnedPlaces.find(({entityId}) => entityId === 'node/10029273791');
-  const eastPlace = pinnedPlaces.find(({entityId}) => entityId === 'node/10007380492');
+  const westPlace = pinnedPlaces().find(({entityId}) => entityId === 'node/10029273791');
+  const eastPlace = pinnedPlaces().find(({entityId}) => entityId === 'node/10007380492');
   expect(westPlace).toBeDefined();
   expect(eastPlace).toBeDefined();
   await routePinnedCatalog(page);
@@ -846,8 +845,8 @@ test(
 test('a tapped map pin follows the focus zone like a result', {tag: '@phone'}, async ({page, isMobile}) => {
   await ready(page);
   await settled(page);
-  const place = MIMOZA.iconPoint;
-  const firstEntityId = MIMOZA.entityId;
+  const place = pinnedMimoza().iconPoint;
+  const firstEntityId = pinnedMimoza().entityId;
 
   // The taller #249 card fills the screen centre on a phone. Start the pin in the upper uncovered map, which stays
   // inside the focus zone once the Full card opens; only a pin outside that zone may move the camera.
@@ -1300,6 +1299,7 @@ test.describe('Search Bar states and All category', () => {
   });
 
   test('a street search result fits the pinned road bounds', async ({page}) => {
+    const jerevanskaBounds = locateBounds(JEREVANSKA_ENTITY_ID);
     await openSearchFullApp(page);
     await page.evaluate(() => {
       const map = window.kompasDebug.map;
@@ -1315,12 +1315,12 @@ test.describe('Search Bar states and All category', () => {
     await page.locator('.result[data-kind="street"]').click();
     await expect(page.locator('#place-card')).toBeVisible();
     await expect.poll(() => page.evaluate(() => window.streetFocusTarget)).toEqual({
-      bounds: JEREVANSKA_BOUNDS,
+      bounds: jerevanskaBounds,
       padding: 48,
       maxZoom: 17
     });
     await expect.poll(() => page.evaluate(bounds =>
-      bounds.every(point => window.kompasDebug.map.getBounds().contains(point)), JEREVANSKA_BOUNDS
+      bounds.every(point => window.kompasDebug.map.getBounds().contains(point)), jerevanskaBounds
     )).toBe(true);
   });
 
@@ -1760,7 +1760,7 @@ test('full app selection wiring keeps map taps, rows, endpoints, filters and Esc
   await ready(page);
 
   // app.js passes the running map and core directory into selectTappedFeature through installMapTaps.
-  await tapRenderedPlace(page, MIMOZA.iconPoint, MIMOZA.entityId);
+  await tapRenderedPlace(page, pinnedMimoza().iconPoint, pinnedMimoza().entityId);
   await expect(page.locator('#place-name')).toHaveText('Mimoza');
 
   // app.js turns that selected canonical place into a route endpoint through setRouteEndpoint.
@@ -1770,11 +1770,11 @@ test('full app selection wiring keeps map taps, rows, endpoints, filters and Esc
   // app.js gives every result row showSearchResult as its activation callback.
   await openMenu(page);
   await page.locator('#search').fill('Mimoza');
-  const row = page.locator(`#dock-main .result[data-id="${MIMOZA.entityId}"]`);
+  const row = page.locator(`#dock-main .result[data-id="${pinnedMimoza().entityId}"]`);
   await expect(row).toBeVisible();
   await row.click();
   await expect(page.locator('#place-name')).toHaveText('Mimoza');
-  expect(await page.evaluate(() => window.kompasDebug.selected)).toBe(MIMOZA.entityId);
+  expect(await page.evaluate(() => window.kompasDebug.selected)).toBe(pinnedMimoza().entityId);
 
   // app.js's Escape dispatcher closes the selection, not just the card's markup.
   await page.keyboard.press('Escape');
@@ -1825,7 +1825,7 @@ test('full app keeps the selected point and bottom-left controls clear of the jo
     expect(800 - (control.y + control.height), name).toBeLessThanOrEqual(SCALE_CORNER_LIMIT_PIXELS);
   }
   expectMapCornerHits(await mapCornerHits(page), {scale: 'isControl', credit: 'isControl'});
-  const point = await pointOnMap(page, MIMOZA.iconPoint);
+  const point = await pointOnMap(page, pinnedMimoza().iconPoint);
   expect(point.x).toBeGreaterThan(panel.x + panel.width + 8);
   expect(point.y).toBeLessThan(card.y - 8);
 });

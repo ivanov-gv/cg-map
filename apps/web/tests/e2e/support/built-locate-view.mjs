@@ -1,9 +1,14 @@
 import {readFileSync} from 'node:fs';
 
-const locateView = JSON.parse(
-  readFileSync(new URL('../../../../../dist/web/data/locate-view.json', import.meta.url), 'utf8')
-);
+let locateView;
+
+function loadLocateView() {
+  locateView ??= JSON.parse(
+    readFileSync(new URL('../../../../../dist/web/data/locate-view.json', import.meta.url), 'utf8')
+  );
+  return locateView;
+}
 
 export function locateBounds(entityId) {
-  return locateView.entities[entityId].bounds;
+  return loadLocateView().entities[entityId].bounds;
 }

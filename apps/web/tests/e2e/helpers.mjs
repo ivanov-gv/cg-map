@@ -12,12 +12,27 @@ export const stubRouting = (page) =>
     route.fulfill({status: 503, json: {code: 'Unavailable'}})
   );
 
-export const pinnedCatalog = JSON.parse(readPinnedArtifact('map-catalog.json'));
-export const pinnedPlaces = pinnedCatalog.entities.filter(entity => entity.kind === 'place');
-export const pinnedEntityById = new Map(pinnedCatalog.entities.map(entity => [entity.entityId, entity]));
+let catalog;
+let places;
+let entityById;
+
+export function pinnedCatalog() {
+  catalog ??= JSON.parse(readPinnedArtifact('map-catalog.json'));
+  return catalog;
+}
+
+export function pinnedPlaces() {
+  places ??= pinnedCatalog().entities.filter(entity => entity.kind === 'place');
+  return places;
+}
+
+export function pinnedEntityById() {
+  entityById ??= new Map(pinnedCatalog().entities.map(entity => [entity.entityId, entity]));
+  return entityById;
+}
 
 export function routePinnedCatalog(page) {
-  return page.route('**/data/map-catalog.json', route => route.fulfill({json: pinnedCatalog}));
+  return page.route('**/data/map-catalog.json', route => route.fulfill({json: pinnedCatalog()}));
 }
 
 const roleFactsByCategory = {
@@ -43,8 +58,8 @@ export function routeTestPlaces(page, placeCollection) {
       iconPoint: feature.geometry.coordinates
     };
   });
-  const catalog = {version: pinnedCatalog.version, entities: testEntities};
-  return page.route('**/data/map-catalog.json', route => route.fulfill({json: catalog}));
+  const testCatalog = {version: pinnedCatalog().version, entities: testEntities};
+  return page.route('**/data/map-catalog.json', route => route.fulfill({json: testCatalog}));
 }
 export async function openMenu(page) {
   if ((await page.locator('#menu-toggle').getAttribute('aria-expanded')) !== 'true')

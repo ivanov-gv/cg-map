@@ -19,9 +19,14 @@ import {
 import {readPinnedArtifact} from '../../tests/pinned-data.mjs';
 
 const SOURCE_DATE = '2026-10-17T20:20:51Z';
-const pinnedEntities = new Map(
-  JSON.parse(readPinnedArtifact('map-catalog.json')).entities.map(entity => [entity.entityId, entity])
-);
+let pinnedEntities;
+
+function pinnedEntityById() {
+  pinnedEntities ??= new Map(
+    JSON.parse(readPinnedArtifact('map-catalog.json')).entities.map(entity => [entity.entityId, entity])
+  );
+  return pinnedEntities;
+}
 
 function openMapHarness(page, baseURL, options) {
   return openSelectionHarness(page, baseURL, {sourceDate: SOURCE_DATE, ...options});
@@ -85,8 +90,8 @@ test('a canonical building pick supplies both route endpoints and clears togethe
 });
 
 test('a pinned bridge-deck tap selects and highlights the bridge owner', async ({page}, testInfo) => {
-  const bridgeEntity = pinnedEntities.get('way/777242277');
-  const streetEntity = pinnedEntities.get('local:0f9ed6ff-0a60-58c8-ba09-0f42a76b2d2e');
+  const bridgeEntity = pinnedEntityById().get('way/777242277');
+  const streetEntity = pinnedEntityById().get('local:0f9ed6ff-0a60-58c8-ba09-0f42a76b2d2e');
   expect(bridgeEntity).toBeTruthy();
   expect(streetEntity).toBeTruthy();
 

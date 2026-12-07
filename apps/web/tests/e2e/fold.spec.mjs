@@ -14,7 +14,6 @@ import {
 
 const MOBILE_VIEWPORT = {width: 412, height: 840};
 const FLIP_VIEWPORT = {width: 340, height: 250};
-const MIMOZA = pinnedEntityById.get('node/308967902');
 
 const foldPlaces = {
   type: 'FeatureCollection',
@@ -274,6 +273,7 @@ test.describe('Fold and unfold layout', () => {
   });
 
   test('Mobile Full folds to Flip Peek and unfolds to Mobile Peek', {tag: '@phone'}, async ({page}) => {
+    const MIMOZA = pinnedEntityById().get('node/308967902');
     await openPinnedApp(page);
     await page.locator('#search').fill('Mimoza');
     await page.locator('#categories button[data-category="shops"]').click();
@@ -408,6 +408,7 @@ test.describe('Fold and unfold layout', () => {
   });
 
   test('a Flip card opened from the map unfolds and folds back with its step', {tag: '@phone'}, async ({page}) => {
+    const MIMOZA = pinnedEntityById().get('node/308967902');
     await openPinnedApp(page, FLIP_VIEWPORT);
     await tapRenderedPlace(page, MIMOZA.iconPoint, MIMOZA.entityId);
     await expectCard(page, 'peek', {name: MIMOZA.facts.name, entityId: MIMOZA.entityId});

@@ -12,18 +12,11 @@ import {
 } from '../../tests/e2e/support/search-fixtures.mjs';
 
 const BULEVAR_STREET_ID = 'local:3adfad6f-3128-57a9-9abc-621a5f7ac448';
-const locatedEntities = pinnedLocateView().view.entities;
-const CENTRE = locatedEntities[BULEVAR_STREET_ID].point;
 const place = (id, name, coordinates, category = 'food', visibilityLevel = 5) => ({
   type: 'Feature',
   geometry: {type: 'Point', coordinates},
   properties: {entityId: id, name, category, kind: category === 'food' ? 'cafe' : 'museum', visibilityLevel}
 });
-const pinnedEntities = JSON.parse(readPinnedArtifact('map-catalog.json')).entities;
-const streets = pinnedEntities.filter(entity =>
-  ['local:3adfad6f-3128-57a9-9abc-621a5f7ac448', 'local:b0c1248d-9321-5486-880c-27621af418d3']
-    .includes(entity.entityId)
-);
 const road = (streetEntityId, firstCoordinate) => ({
   type: 'Feature',
   id: `way/${streetEntityId}`,
@@ -43,20 +36,42 @@ const ROADS = [
   road('local:b0c1248d-9321-5486-880c-27621af418d3', [19.250864, 42.422188])
 ];
 const FIRST_FIX = {coordinates: [19.26085, 42.44205], accuracy: 18};
-const CENTRE_FIX = {coordinates: CENTRE, accuracy: 19};
-const pinnedEntityById = new Map(pinnedEntities.map(entity => [entity.entityId, entity]));
-const BUILDING = pinnedEntityById.get('way/1024226640');
-const BUILDING_STREET = pinnedEntityById.get(BUILDING.links['addr:streetEntityId']);
-const BUILDING_CENTER = locatedEntities[BUILDING.entityId].point;
-const BUILDING_QUERY = `${BUILDING_STREET.facts.name} ${BUILDING.facts['addr:housenumber']}`;
+
+let pinnedSearchData;
+function pinnedSearchFixtures() {
+  if (pinnedSearchData) return pinnedSearchData;
+
+  const locatedEntities = pinnedLocateView().view.entities;
+  const pinnedEntities = JSON.parse(readPinnedArtifact('map-catalog.json')).entities;
+  const streets = pinnedEntities.filter(entity =>
+    ['local:3adfad6f-3128-57a9-9abc-621a5f7ac448', 'local:b0c1248d-9321-5486-880c-27621af418d3']
+      .includes(entity.entityId)
+  );
+  const pinnedEntityById = new Map(pinnedEntities.map(entity => [entity.entityId, entity]));
+  const building = pinnedEntityById.get('way/1024226640');
+  const buildingStreet = pinnedEntityById.get(building.links['addr:streetEntityId']);
+  const centre = locatedEntities[BULEVAR_STREET_ID].point;
+
+  pinnedSearchData = {
+    streets,
+    centre,
+    centreFix: {coordinates: centre, accuracy: 19},
+    building,
+    buildingStreet,
+    buildingCenter: locatedEntities[building.entityId].point,
+    buildingQuery: `${buildingStreet.facts.name} ${building.facts['addr:housenumber']}`
+  };
+  return pinnedSearchData;
+}
 
 test.use({serviceWorkers: 'block'});
 
 test.beforeEach(async ({page}, testInfo) => {
+  const {centre, streets} = pinnedSearchFixtures();
   await openSearchHarness(page, testInfo.project.use.baseURL);
   await page.evaluate(
     ({places, streets, roads, centre, baseURL}) => window.installSearchHarness({places, streets, roads, centre, baseURL}),
-    {places: PLACES, streets, roads: ROADS, centre: CENTRE, baseURL: testInfo.project.use.baseURL}
+    {places: PLACES, streets, roads: ROADS, centre, baseURL: testInfo.project.use.baseURL}
   );
 });
 
@@ -75,7 +90,7 @@ test('a typed query lists canonical street and place rows with no invented dista
     'node/2'
   ]);
   expect(currentSnapshot.rings).toEqual(['node/1', 'node/2']);
-  expect(currentSnapshot.center).toEqual(CENTRE);
+  expect(currentSnapshot.center).toEqual(pinnedSearchFixtures().centre);
   const currentRows = currentSnapshot.rows;
   expect(currentRows.find(row => row.id === 'node/1')).toMatchObject({kind: 'place', symbol: 'C'});
   expect(currentRows.find(row => row.id === BULEVAR_STREET_ID)).toMatchObject({
@@ -88,39 +103,40 @@ test('a typed query lists canonical street and place rows with no invented dista
 });
 
 test('a pinned house-number query lists and highlights its building, opens its card, and category hides it', async ({page}) => {
+  const {building, buildingStreet, buildingCenter, buildingQuery} = pinnedSearchFixtures();
   await page.evaluate(
     ({addressedEntities, streets, centre}) => {
       window.searchHarness.setCanonicalSearchEntities({addressedEntities, streets});
       window.searchHarness.jumpTo(centre);
       window.searchHarness.setOrigin({coordinates: centre, accuracy: 18});
     },
-    {addressedEntities: [BUILDING], streets: [BUILDING_STREET], centre: BUILDING_CENTER}
+    {addressedEntities: [building], streets: [buildingStreet], centre: buildingCenter}
   );
-  await page.locator('#search').fill(BUILDING_QUERY);
+  await page.locator('#search').fill(buildingQuery);
 
   let currentSnapshot = await snapshot(page);
   expect(currentSnapshot.rows).toEqual([
     expect.objectContaining({
-      id: BUILDING.entityId,
+      id: building.entityId,
       kind: 'building',
       symbol: '🏢',
-      label: BUILDING_QUERY,
+      label: buildingQuery,
       distance: '0 m'
     })
   ]);
-  const buildingFilter = ['in', ['get', 'entityId'], ['literal', [BUILDING.entityId]]];
+  const buildingFilter = ['in', ['get', 'entityId'], ['literal', [building.entityId]]];
   expect(currentSnapshot.buildingFilter).toEqual(buildingFilter);
   expect(currentSnapshot.addressFilter).toEqual(buildingFilter);
 
-  await page.locator(`[data-id="${BUILDING.entityId}"]`).click();
+  await page.locator(`[data-id="${building.entityId}"]`).click();
   currentSnapshot = await snapshot(page);
   expect(currentSnapshot.cardHidden).toBe(false);
-  expect(currentSnapshot.cardTitle).toBe(BUILDING_QUERY);
+  expect(currentSnapshot.cardTitle).toBe(buildingQuery);
 
   await page.locator('#card-close').click();
   await page.evaluate(() => window.searchHarness.setCategory('food'));
   currentSnapshot = await snapshot(page);
-  expect(currentSnapshot.rows.map(row => row.id)).not.toContain(BUILDING.entityId);
+  expect(currentSnapshot.rows.map(row => row.id)).not.toContain(building.entityId);
   expect(currentSnapshot.buildingFilter).toEqual(['in', ['get', 'entityId'], ['literal', []]]);
 });
 
@@ -231,7 +247,7 @@ test('a GPS fix orders rows by distance and a card freezes that order until it c
   expect(withFix[2].distance).toMatch(/^\d+ m$/);
 
   await page.locator('.result[data-id="node/2"]').click();
-  await page.evaluate(origin => window.searchHarness.setOrigin(origin), CENTRE_FIX);
+  await page.evaluate(origin => window.searchHarness.setOrigin(origin), pinnedSearchFixtures().centreFix);
   await expect(page.locator('#position-status')).toHaveText('±19 m');
   expect(await rowIds(page)).toEqual(['node/2', 'node/1', BULEVAR_STREET_ID]);
 
@@ -254,7 +270,7 @@ test('an off-screen place reveals its location, while an in-focus one keeps the 
   expect(revealed.zoom).toBeGreaterThanOrEqual(15);
 
   await page.locator('#card-close').click();
-  await page.evaluate(centre => window.searchHarness.jumpTo(centre), CENTRE);
+  await page.evaluate(centre => window.searchHarness.jumpTo(centre), pinnedSearchFixtures().centre);
   await page.locator('#search').fill('Bulevar Cafe');
   const atCentre = await snapshot(page);
   await page.locator('.result').click();

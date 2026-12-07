@@ -155,11 +155,11 @@ test('stop snapshot renders and selects independently of live bus availability',
 });
 
 test('a pinned building number opens its address details and route actions', async ({page}) => {
-  const building = pinnedEntityById.get('way/154644839');
+  const building = pinnedEntityById().get('way/154644839');
   const buildings = JSON.parse(readPinnedSource('buildings.geojson'));
   const buildingFeature = buildings.features.find(feature => feature.properties.entityId === building.entityId);
   const labelPoint = buildingFeature.properties.labelPoint;
-  const street = pinnedEntityById.get(building.links['addr:streetEntityId']);
+  const street = pinnedEntityById().get(building.links['addr:streetEntityId']);
   const addressName = `${street.facts.name} ${building.facts['addr:housenumber']}`;
   const buildingType = building.facts.building.replaceAll('_', ' ');
   const buildingCategory = buildingType[0].toUpperCase() + buildingType.slice(1);
@@ -199,8 +199,8 @@ test('a pinned building number opens its address details and route actions', asy
 });
 
 test('a pinned place card resolves its linked street address', async ({page}) => {
-  const place = pinnedEntityById.get('node/10007380492');
-  const street = pinnedEntityById.get(place.links['addr:streetEntityId']);
+  const place = pinnedEntityById().get('node/10007380492');
+  const street = pinnedEntityById().get(place.links['addr:streetEntityId']);
   const address = `${street.facts.name} ${place.facts['addr:housenumber']}`;
   await ready(page);
   await tapRenderedPlace(page, place.iconPoint, place.entityId);

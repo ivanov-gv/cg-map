@@ -20,7 +20,6 @@ import {
 test.describe.configure({timeout: 400000});
 
 const THRESHOLDS = {1: 12, 2: 14, 3: 15, 4: 16, 5: 17};
-const MIMOZA = pinnedEntityById.get('node/308967902');
 // Interior of every viewport at zoom 17: 412 wide means about ±0.0011 degrees of longitude.
 const ladder = () =>
   featureCollection(
@@ -120,6 +119,7 @@ test(
   'the camera holds still for a selected marker while the phone keyboard is open',
   {tag: ['@phone', '@phone-only']},
   async ({page}) => {
+    const MIMOZA = pinnedEntityById().get('node/308967902');
     const coordinates = MIMOZA.iconPoint;
     await routePinnedCatalog(page);
     await open(page, null, coordinates);
