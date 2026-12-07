@@ -55,8 +55,11 @@ const localIdPattern = /^local:[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-
 // The OSM number of a road or junction, or the local ID of one that came from the editor.
 const isIdentifier = value => (Number.isSafeInteger(value) && value > 0) || localIdPattern.test(value);
 
-function identifiersProblem(name, value) {
-  const areIdentifiers = Array.isArray(value) && value.every(isIdentifier);
+function identifiersProblem(name, value, propertyRule) {
+  const isAllowedIdentifier = propertyRule.pattern
+    ? identifier => typeof identifier === 'string' && new RegExp(propertyRule.pattern).test(identifier)
+    : isIdentifier;
+  const areIdentifiers = Array.isArray(value) && value.every(isAllowedIdentifier);
   return areIdentifiers ? null : `${name} must be a list of OSM numbers or local IDs`;
 }
 

@@ -71,7 +71,7 @@ test('source overlay selects polygons and lines from full source geometry, and t
   await openOverlay(page, testInfo);
   await chooseMode(page, 'buildings.geojson');
   await centreOn(page, [2, 2], 18);
-  await clickMapCenter(page, 'edit-preview-buildings');
+  await clickMapCenter(page, 'buildings');
   await expect(page.locator('#selection-title')).toHaveText('No address');
   await expect(page.locator('#selection-source')).toContainText('buildings.geojson · feature');
   await expect
@@ -82,7 +82,7 @@ test('source overlay selects polygons and lines from full source geometry, and t
 
   await chooseMode(page, 'roads.geojson');
   await centreOn(page, [3, 0], 18);
-  await clickMapCenter(page, 'edit-preview-minor-roads');
+  await clickMapCenter(page, 'minor-roads');
   await expect(page.locator('#selection-source')).toContainText('roads.geojson · feature');
   await expect
     .poll(() =>
@@ -154,7 +154,7 @@ test('applied changes use amber guides, refresh normal rendering, and undo resto
   const changedState = () => page.evaluate(id => {
     const {map} = window.editorDebug;
     return {
-      guide: map.querySourceFeatures('editor-source').find(hit => hit.properties.id === id)?.properties.objectState,
+      guide: map.querySourceFeatures('editor-source').find(hit => hit.properties.entityId === id)?.properties.objectState,
       label: map.querySourceFeatures('places').find(hit => JSON.parse(hit.properties.activeIds).includes(id))?.properties.label
     };
   }, 'node/21');

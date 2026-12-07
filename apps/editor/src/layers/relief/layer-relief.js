@@ -25,10 +25,15 @@ const isDesk = context => !context.isPhone();
 // A version 4 bundle leaves derived slopes to the style, so a ridge cannot recolour them there.
 const hasSlopes = context => !context.hasFile || context.hasFile(slopesFile);
 
+const isCanonicalRelief = context =>
+  context.hasFile?.(reliefFile) === true && context.hasFile?.(contoursFile) === false;
 const reliefFileOf = (context, kind) =>
-  context.hasFile?.(reliefFile) ? reliefFile : kind === 'contour' ? contoursFile : summitsFile;
-const reliefEntriesOf = (context, kind) =>
-  context.entriesOf(reliefFileOf(context, kind)).filter(({feature}) => feature.properties.kind === kind);
+  isCanonicalRelief(context) ? reliefFile : kind === 'contour' ? contoursFile : summitsFile;
+const reliefEntriesOf = (context, kind) => {
+  const filename = reliefFileOf(context, kind);
+  const entries = context.entriesOf(filename);
+  return filename === reliefFile ? entries.filter(({feature}) => feature.properties.kind === kind) : entries;
+};
 
 const otherContourLines = (key, context) =>
   reliefEntriesOf(context, 'contour')
@@ -203,7 +208,7 @@ export const reliefBehaviors = {
       }
     ],
     prepared: (feature, context) =>
-      context.hasFile?.(reliefFile) || feature.properties.kind !== 'contour' ? feature : withIndexFlag(feature),
+      isCanonicalRelief(context) || feature.properties.kind !== 'contour' ? feature : withIndexFlag(feature),
     problem: (edit, context) =>
       (edit.feature.properties.kind === 'contour' ? contourProblem : summitProblem)(edit, context),
     limitedGeometry: (geometry, edit, context) =>

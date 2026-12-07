@@ -13,27 +13,25 @@ function sourceEntriesOfFixture() {
   places.features.push(
     {
       type: 'Feature',
-      id: 'node/21',
       properties: {
-        id: 'node/21',
+        entityId: 'node/21',
+        entityVersion: 1,
+        sourceMemberships: [],
         source: 'OpenStreetMap',
         name: 'Quiet square',
-        category: 'sights',
-        kind: 'square',
-        visibilityLevel: 4
+        tourism: 'attraction'
       },
       geometry: {type: 'Point', coordinates: at(12, -12)}
     },
     {
       type: 'Feature',
-      id: 'node/22',
       properties: {
-        id: 'node/22',
+        entityId: 'node/22',
+        entityVersion: 1,
+        sourceMemberships: [],
         source: 'OpenStreetMap',
         name: 'Moving cafe',
-        category: 'food',
-        kind: 'cafe',
-        visibilityLevel: 3
+        amenity: 'cafe'
       },
       geometry: {type: 'Point', coordinates: at(-12, 12)}
     }

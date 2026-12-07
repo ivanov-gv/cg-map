@@ -1,7 +1,7 @@
 // What may be driven at a joint: the ways out of it, the turns between them, and what the recorded rules say.
 import {metricOffset} from '../../geometry/geometry-measures.js';
 import {isSamePoint} from './road-shapes.js';
-import {nodeOf, roadId} from './road-graph.js';
+import {hasCanonicalJunctions, nodeOf, roadId} from './road-graph.js';
 
 const straightAheadDegrees = 30;
 const uTurnDegrees = 160;
@@ -103,8 +103,14 @@ export function turnRule(restrictions, fromId, toId, node) {
 }
 
 // The rule of one turn at a joint.
-export function ruleOfTurn(restrictions, from, to, members) {
-  return turnRule(restrictions, roadId(from.member.entry), roadId(to.member.entry), nodeOf(members));
+export function ruleOfTurn(restrictions, from, to, members, context) {
+  const isCanonical = context && hasCanonicalJunctions(context.rules);
+  return turnRule(
+    restrictions,
+    roadId(from.member.entry, isCanonical),
+    roadId(to.member.entry, isCanonical),
+    nodeOf(members)
+  );
 }
 
 export const isOnWay = ({feature}, way) => {
@@ -116,8 +122,8 @@ const lostBySplit = 'This road has turn rules that a split would lose. Remove th
 
 // Turn rules of a road that is split: those at the end of its second half name that half from then on, those through it
 // would be lost. Returns {edits: [{entry, renamed(properties)}], problem}; a rule can belong to two roads that are split.
-export function rulesAfterSplit(restrictions, entry, secondKey) {
-  const way = roadId(entry);
+export function rulesAfterSplit(restrictions, entry, secondKey, isCanonical = false) {
+  const way = roadId(entry, isCanonical);
   const {startNode, endNode} = entry.feature.properties;
   const edits = [];
   for (const rule of restrictions.filter(restriction => isOnWay(restriction, way))) {

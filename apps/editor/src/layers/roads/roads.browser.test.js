@@ -93,7 +93,7 @@ test('joints are shown, and a junction is opened, given a turn rule, disconnecte
   const mainStreet = roads.find(({properties}) => properties.entityId === 'way/30');
   const sideStreet = roads.find(({properties}) => properties.entityId === 'way/31');
   expect(mainStreet.properties.endNode).toBe(sideStreet.properties.startNode);
-  expect(rule.after.properties.viaNodes).toEqual([`node/${mainStreet.properties.endNode}`]);
+  expect(rule.after.properties.viaNodes).toEqual([mainStreet.properties.endNode]);
   expect(operationsOn(changeset, 'roads.geojson').filter(({after}) => after.geometry?.type === 'LineString')).toEqual([]);
 
   await page.getByRole('button', {name: 'Close'}).last().click();

@@ -15,6 +15,7 @@ import {
 } from '../src/layers/roads/road-edits.js';
 import {
   boundsOf,
+  canNameJunctions,
   createKeptBox,
   jointAt,
   jointNear,
@@ -51,7 +52,7 @@ function contextWith({roads, nodes = [], rules = []}) {
   return {
     entriesOf: filename => entries[filename] ?? [],
     isPhone: () => false,
-    rules: {layers: {'roads.geojson': {properties}, 'road-nodes.geojson': {}}}
+    rules: {layers: {'roads.geojson': {properties}, 'road-nodes.geojson': {}, 'turn-restrictions.json': {}}}
   };
 }
 
@@ -76,6 +77,20 @@ test('road records without line geometry keep their canonical level', () => {
   const restriction = {geometry: null, properties: {kind: 'restriction'}};
   assert.deepEqual(levelsOf(junction), [2]);
   assert.deepEqual(levelsOf(restriction), [0]);
+});
+
+test('junctions are nameable in both split-node and canonical road rules', () => {
+  const legacyRules = {layers: {'roads.geojson': {properties: {startNode: {type: 'identifier'}}}, 'road-nodes.geojson': {}}};
+  const canonicalRules = {layers: {'roads.geojson': {properties: {
+    kind: {enum: ['street', 'junction']},
+    startNode: {pattern: '^node/[0-9]+$'},
+    endNode: {pattern: '^node/[0-9]+$'},
+    junctionKind: {allowedForKinds: ['junction']}
+  }}}};
+  const unsupportedRules = {layers: {'roads.geojson': {properties: {}}}};
+  assert.equal(canNameJunctions(legacyRules), true);
+  assert.equal(canNameJunctions(canonicalRules), true);
+  assert.equal(canNameJunctions(unsupportedRules), false);
 });
 
 test('road joints ignore point and geometry-less records in the shared roads file', () => {

@@ -13,12 +13,20 @@ import {
   levelChoiceKey,
   splitEdits
 } from './road-edits.js';
-import {boundsAround, entriesWithin, jointNear, levelAtPlace, pointKey} from './road-graph.js';
+import {
+  boundsAround,
+  entriesWithin,
+  hasCanonicalJunctions,
+  jointNear,
+  junctionEntriesOf,
+  levelAtPlace,
+  pointKey,
+  restrictionEntriesOf
+} from './road-graph.js';
 import {compassOf, nodeEntryAt, ruleOfTurn, turnKey, turnsAt} from './road-junctions.js';
 
 const roadsFile = 'roads.geojson';
 const nodesFile = 'road-nodes.geojson';
-const restrictionsFile = 'turn-restrictions.json';
 const highestLevel = 5;
 
 // The name under which the inspector knows a junction.
@@ -163,7 +171,8 @@ function openRoad(entry, edit) {
 
 // One list of what stands here: what it is, or what kind of crossing or light.
 function furnitureList(title, name, value, edit, onChosen) {
-  const values = edit.context.rules.layers[nodesFile].properties[name].enum;
+  const filename = hasCanonicalJunctions(edit.context.rules) ? roadsFile : nodesFile;
+  const values = edit.context.rules.layers[filename].properties[name].enum;
   const label = createElementWithText('label', title);
   const select = document.createElement('select');
   const options = ['', ...values].map(listed => {
@@ -183,9 +192,11 @@ const furnitureDetails = {crossing: 'Kind of crossing', traffic_signals: 'Kind o
 
 function furnitureControls(joint, edit) {
   const {context, extras} = edit;
-  const known = nodeEntryAt(context.entriesOf(nodesFile), joint.coordinate)?.feature.properties ?? {};
-  const kind = extras.furniture ?? known.kind;
-  const main = furnitureList('What stands here', 'kind', kind, edit, value => edit.setExtras({furniture: value}));
+  const isCanonical = hasCanonicalJunctions(context.rules);
+  const known = nodeEntryAt(junctionEntriesOf(context), joint.coordinate)?.feature.properties ?? {};
+  const kindProperty = isCanonical ? 'junctionKind' : 'kind';
+  const kind = extras.furniture ?? known[kindProperty];
+  const main = furnitureList('What stands here', kindProperty, kind, edit, value => edit.setExtras({furniture: value}));
   if (!furnitureDetails[kind]) return [main];
   const detail = extras[kind] ?? known[kind];
   return [main, furnitureList(furnitureDetails[kind], kind, detail, edit, value => edit.setExtras({[kind]: value}))];
@@ -196,7 +207,7 @@ const armName = ({member, next}, coordinate) => `${roadName(member.entry.feature
 
 function turnRow(from, turn, members, joint, edit) {
   const {to, kind, canRecord} = turn;
-  const rule = ruleOfTurn(edit.context.entriesOf(restrictionsFile), from, to, members);
+  const rule = ruleOfTurn(restrictionEntriesOf(edit.context), from, to, members, edit.context);
   const key = turnKey(from, to);
   const label = document.createElement('label');
   label.className = 'choice-row';

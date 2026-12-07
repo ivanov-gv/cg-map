@@ -90,7 +90,7 @@ test('turns are named by their angle, and only roads on the same level meet', ()
 function contextWith(featuresByFile) {
   return {
     isPhone: () => false,
-    rules: {layers: {'roads.geojson': {properties: {}}}},
+    rules: {layers: {'roads.geojson': {properties: {}}, 'turn-restrictions.json': {}}},
     entriesOf: filename =>
       (featuresByFile[filename] ?? []).map((feature, index) => ({filename, key: String(index), feature}))
   };

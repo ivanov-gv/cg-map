@@ -37,8 +37,12 @@ export function overlayCollection(entries, stateOf = () => 'editable', factsOf =
 export function sourceEntriesForHits(hits, entries) {
   const indices = new Set();
   const placeIndices = new Map();
-  entries.forEach(({filename, feature}, index) => {
-    if (filename === placesFile) placeIndices.set(feature.properties.id, index);
+  const keyedIndices = new Map();
+  entries.forEach(({filename, key}, index) => {
+    const sourceKey = `${filename}\0${key}`;
+    keyedIndices.set(sourceKey, index);
+    const {feature} = entries[index];
+    if (filename === placesFile) placeIndices.set(feature.properties.entityId ?? feature.properties.id, index);
   });
   for (const hit of hits) {
     if (hit?.source === 'places' && hit.properties.activeIds) {
@@ -46,8 +50,11 @@ export function sourceEntriesForHits(hits, entries) {
       for (const index of visibleIndices.filter(index => index !== undefined)) indices.add(index);
       continue;
     }
-    const entry = Number.isInteger(hit?.id) ? entries[hit.id] : null;
-    if (entry && hit.properties?.sourceFile === entry.filename) indices.add(hit.id);
+    const filename = hit?.properties?.sourceFile;
+    if (!Number.isInteger(hit?.id) || !filename) continue;
+    const directEntry = entries[hit.id];
+    const index = directEntry?.filename === filename ? hit.id : keyedIndices.get(`${filename}\0${hit.id}`);
+    if (index !== undefined) indices.add(index);
   }
   return [...indices].sort((first, second) => first - second).map(index => entries[index]);
 }

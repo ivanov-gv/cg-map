@@ -3,9 +3,16 @@
 // test: the source overlay, the workspace panels or the object list. The basemap style is local: fixture entries
 // override canonical bundle features in GeoJSON sources, so no archive is needed.
 import {
+  buildPlaceMarkers,
+  createCanonicalEntityResolver,
   hitTest,
   installPlaces,
+  installPlaceIcons,
   mapStyle,
+  markerKeys,
+  placeBands,
+  placeColors,
+  placeLayers,
   satelliteLayerIds,
   setSatelliteVisible
 } from '__APP_BASE__map-core/index.js';
@@ -73,17 +80,96 @@ function featuresOf(sourceEntries, filename) {
   return sourceEntries.find(([name]) => name === filename)?.[1].collection.features ?? [];
 }
 
+function catalogWithWorkingPlaces(catalog, session) {
+  const places = session.workingEntries('places.geojson').flatMap(({feature}) => {
+    if (feature.geometry?.type !== 'Point') return [];
+    const facts = {...feature.properties};
+    const {entityId, buildingEntityId} = facts;
+    for (const name of ['entityId', 'buildingEntityId', 'entityVersion', 'sourceMemberships', 'kind']) delete facts[name];
+    return [{
+      entityId,
+      owner: 'places.geojson',
+      facts,
+      links: buildingEntityId ? {buildingEntityId} : {},
+      iconPoint: feature.geometry.coordinates
+    }];
+  });
+  const placeIds = new Set(places.map(({entityId}) => entityId));
+  return {
+    ...catalog,
+    entities: [...catalog.entities.filter(({entityId}) => !placeIds.has(entityId)), ...places]
+  };
+}
+
+function placesDirectoryOf(catalog, config) {
+  const resolver = createCanonicalEntityResolver(catalog, config);
+  const directory = [];
+  for (const entity of catalog.entities) {
+    if (!entity.iconPoint) continue;
+    let resolved = resolver.resolve(entity.entityId);
+    if (!resolved.roles.length && entity.parts) {
+      const partKeys = Object.keys(entity.parts)
+        .map(Number)
+        .filter(key => Number.isInteger(key) && key >= 0)
+        .sort((left, right) => left - right);
+      const partWithRole = partKeys.map(key => resolver.resolve(entity.entityId, key)).find(part => part.roles.length);
+      if (partWithRole) resolved = partWithRole;
+    }
+    if (!resolved.roles.length) continue;
+    directory.push({
+      type: 'Feature',
+      geometry: {type: 'Point', coordinates: resolved.iconPoint},
+      properties: {
+        ...resolved.facts,
+        entityId: resolved.entityId,
+        role: resolved.roles[0].value,
+        visibilityLevel: resolved.visibilityLevel,
+        entityPart: resolved.entityPart
+      }
+    });
+  }
+  return directory;
+}
+
+function refreshPlaces(state) {
+  const catalog = catalogWithWorkingPlaces(state.catalog, state.session);
+  const directory = placesDirectoryOf(catalog, state.visibility);
+  const markers = buildPlaceMarkers(directory, markerKeys(directory));
+  const data = {type: 'FeatureCollection', features: markers};
+  const {names, icons} = placeLayers(placeBands(directory, state.visibility), state.visibility);
+  const source = state.map.getSource('places');
+  if (source) {
+    for (const id of state.placeLayerIds) state.map.removeLayer(id);
+    source.setData(data);
+  } else {
+    installPlaceIcons(state.map, placeColors);
+    state.map.addSource('places', {type: 'geojson', data, promoteId: 'markerKey'});
+  }
+  for (const layer of [...names, ...icons]) state.map.addLayer(layer, 'road-labels');
+  state.placeLayerIds = [...icons, ...names].map(layer => layer.id);
+}
+
 function localStyleOf(sourceEntries, appBase) {
   const published = mapStyle('pmtiles://fixture', appBase);
   const featuresByFilename = new Map(sourceEntries);
+  const stopFeatures = featuresOf(sourceEntries, 'transport-stops.geojson').map((feature, index) => ({
+    ...feature,
+    id: index,
+    properties: {...feature.properties, sourceFile: 'transport-stops.geojson'}
+  }));
   const sources = {
-    'harness-stops': {type: 'geojson', data: {type: 'FeatureCollection', features: featuresOf(sourceEntries, 'transport-stops.geojson')}},
+    'harness-stops': {type: 'geojson', data: {type: 'FeatureCollection', features: stopFeatures}},
     'building-addresses': {type: 'geojson', data: {type: 'FeatureCollection', features: featuresOf(sourceEntries, 'buildings.geojson')}}
   };
   for (const tileLayer of new Set(published.layers.filter(layer => layer.source === 'basemap').map(layer => layer['source-layer']))) {
     const filename = tileLayerFiles[tileLayer];
-    const collection = filename ? featuresByFilename.get(filename)?.collection ?? emptyCollection() : emptyCollection();
-    sources[`basemap-${tileLayer}`] = {type: 'geojson', data: collection};
+    const sourceCollection = filename ? featuresByFilename.get(filename)?.collection ?? emptyCollection() : emptyCollection();
+    const features = sourceCollection.features.map((feature, index) => ({
+      ...feature,
+      id: index,
+      properties: {...feature.properties, sourceFile: filename}
+    }));
+    sources[`basemap-${tileLayer}`] = {type: 'geojson', data: {...sourceCollection, features}};
   }
   const layers = published.layers.map(layer => {
     if (layer.source === 'basemap') {
@@ -139,6 +225,7 @@ function createState({sourceEntries, rulesConfig, catalog, visibilityConfig, app
     appBase,
     mount,
     map,
+    catalog,
     sources,
     rules,
     visibility,
@@ -157,13 +244,14 @@ function createState({sourceEntries, rulesConfig, catalog, visibilityConfig, app
     isPhone,
     clickCandidates: null,
     clickCount: 0,
-    remembered: []
+    remembered: [],
+    placeLayerIds: []
   };
   if (mount === 'workspace') return state;
   state.commands = createActiveLayerCommands(session, () => state.activeLayer);
   state.overlay = createSourceOverlay(map);
   state.jointLayer = createJointLayer(map);
-  installPlaces(map, catalog, visibility);
+  state.placeLayerIds = installPlaces(map, catalogWithWorkingPlaces(catalog, session), visibility).layerIds;
   // The same behaviours app.js registers, so a picked feature reads and titles as it does in the app.
   for (const behaviors of [
     buildingBehaviors,
@@ -201,6 +289,7 @@ function behaviorContextOf(state) {
     layer: state.activeLayer,
     isPhone: () => false,
     entriesOf: filename => (state.sources.has(filename) ? state.session.workingEntries(filename) : []),
+    hasFile: filename => state.sources.has(filename),
     shownLevel: () => null,
     select: entry => selectObject(state, entry, true),
     startNew: () => {},
@@ -519,6 +608,7 @@ function installControls(state) {
   element('undo').disabled = false;
   element('undo').onclick = () => {
     state.commands.undo();
+    refreshPlaces(state);
     refreshOverlay(state);
   };
 }
@@ -586,10 +676,12 @@ export async function mountViewerHarness({sourceEntries, appBase, mount, draft, 
       const before = places[index].feature;
       const after = {...before, properties: {...before.properties, ...properties}};
       state.commands.recordEdits([{filename: 'places.geojson', key: String(index), after}]);
+      refreshPlaces(state);
       refreshOverlay(state);
     },
     undo: () => {
       state.commands.undo();
+      refreshPlaces(state);
       refreshOverlay(state);
     },
     // A list entry captured before an edit lets a test prove that selection resolves the current working feature.
@@ -599,6 +691,7 @@ export async function mountViewerHarness({sourceEntries, appBase, mount, draft, 
     selectRemembered: index => selectObject(state, state.remembered[index], true),
     discardAll: () => {
       state.session.discardAll();
+      refreshPlaces(state);
       refreshOverlay(state);
     },
     exportDraft: () => state.session.exportDraft()

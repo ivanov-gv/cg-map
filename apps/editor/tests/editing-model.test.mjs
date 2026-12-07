@@ -585,6 +585,12 @@ test('source geometry left as it was is not judged again, so a flawed footprint 
   assert.equal(featureProblem(footprintFeature(), rule, levels, flawed), null);
 });
 
+test('identifier lists honor canonical IDs from their pinned property pattern', () => {
+  const viaNodes = canonicalRules.layers['roads.geojson'].properties.viaNodes;
+  assert.equal(propertyProblem({kind: 'restriction', viaNodes: ['node/301']}, {viaNodes}, levels), null);
+  assert.match(propertyProblem({kind: 'restriction', viaNodes: ['unknown']}, {viaNodes}, levels), /viaNodes must be a list/);
+});
+
 test('an operation that breaks identity or the rules is refused like the importer refuses it', () => {
   const modify = after => ({
     filename: 'places.geojson',

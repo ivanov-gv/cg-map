@@ -422,7 +422,22 @@ function canonicalFixtureFeatures(legacy) {
   const park = legacy['land.geojson'].find(({properties}) => properties.kind === 'park');
   const roadJunctions = legacy['road-nodes.geojson'].map(feature => ({
     ...feature,
-    properties: {...feature.properties, kind: 'junction'}
+    properties: {
+      ...feature.properties,
+      sourceMemberships: [],
+      kind: 'junction',
+      junctionKind: feature.properties.kind
+    }
+  }));
+  const roads = legacy['roads.geojson'].map(({properties, geometry}) => ({
+    type: 'Feature',
+    properties: {
+      ...properties,
+      sourceMemberships: [],
+      startNode: `node/${properties.startNode}`,
+      endNode: `node/${properties.endNode}`
+    },
+    geometry
   }));
   const settlements = legacy['settlements.geojson'].map(({properties, geometry}) => ({
     type: 'Feature',
@@ -464,7 +479,7 @@ function canonicalFixtureFeatures(legacy) {
     ...legacy,
     'buildings.geojson': [...buildings, address, ...entrances],
     'places.geojson': places,
-    'roads.geojson': [...legacy['roads.geojson'], ...roadJunctions],
+    'roads.geojson': [...roads, ...roadJunctions],
     'administrative.geojson': administrative,
     'surface.geojson': [land, ...water],
     'green-areas.geojson': [park],

@@ -80,6 +80,16 @@ test('a public POI marker resolves only to its currently visible members', () =>
   assert.deepEqual(sourceEntriesForHits([hit], roadEntries), []);
 });
 
+test('public POIs and normal source hits resolve canonical IDs and file-local indices', () => {
+  const canonicalPlace = placeEntry('0', {...stop, properties: {entityId: 'node/301', name: 'Cafe'}});
+  const canonicalStop = entry('0', {...stop, properties: {entityId: 'node/401', name: 'Stop'}});
+  const entries = [entry('0', stop, 'buildings.geojson'), canonicalPlace, canonicalStop];
+  const marker = {source: 'places', properties: {activeIds: '["node/301"]'}};
+  const stopHit = {id: 0, properties: {sourceFile: stopsFile}};
+  assert.deepEqual(sourceEntriesForHits([marker], entries), [canonicalPlace]);
+  assert.deepEqual(sourceEntriesForHits([stopHit], entries), [canonicalStop]);
+});
+
 // Records style operations without a DOM or rendering engine.
 function overlayMap() {
   const layers = [{id: 'normal-name', type: 'symbol'}];

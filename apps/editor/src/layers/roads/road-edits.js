@@ -8,7 +8,10 @@ import {nodeEntryAt, restrictionFor, ruleOfTurn, rulesAfterSplit, turnKey, turns
 import {
   canNameJunctions,
   entriesNear,
+  hasCanonicalJunctions,
   isRing,
+  junctionEntriesOf,
+  junctionsFileOf,
   jointFrom,
   levelAt,
   levelAtPlace,
@@ -19,13 +22,13 @@ import {
   nodeOf,
   nodeOfMember,
   pointKey,
+  restrictionEntriesOf,
+  restrictionsFileOf,
   roadId
 } from './road-graph.js';
 import {splitRoad, withJunctionAt} from './road-shapes.js';
 
 const roadsFile = 'roads.geojson';
-const nodesFile = 'road-nodes.geojson';
-const restrictionsFile = 'turn-restrictions.json';
 // A point put on another road lies on it up to rounding.
 const touchMetres = 0.2;
 // A road passing this close has a point of its own to join.
@@ -110,14 +113,15 @@ function junctionInPlaceOf(node, before, after) {
 
 // What becomes of the turn rules when roads change their junctions. A rule goes where both of its roads went, and one
 // whose road left the junction is gone.
-function rulesFollowing(changedRoads, context, rules = new Changes(restrictionsFile)) {
-  const roadsById = Map.groupBy(changedRoads.filter(({after}) => after), ({entry}) => roadId(entry));
+function rulesFollowing(changedRoads, context, rules = new Changes(restrictionsFileOf(context.rules))) {
+  const isCanonical = hasCanonicalJunctions(context.rules);
+  const roadsById = Map.groupBy(changedRoads.filter(({after}) => after), ({entry}) => roadId(entry, isCanonical));
   if (roadsById.size === 0) return rules;
   const junctionOf = (id, node) => {
     const road = (roadsById.get(id) ?? []).find(({entry}) => endNodes(entry.feature).includes(node));
     return road ? junctionInPlaceOf(node, road.entry.feature, road.after) : node;
   };
-  for (const entry of context.entriesOf(restrictionsFile)) {
+  for (const entry of restrictionEntriesOf(context)) {
     const {from, to, viaNodes = []} = entry.feature.properties;
     if (viaNodes.length !== 1 || (!roadsById.has(from) && !roadsById.has(to))) continue;
     const [node] = viaNodes;
@@ -268,15 +272,15 @@ function touchRoads(roads, coordinate, level, context, exceptKeys) {
 }
 
 function movedFurniture(from, to, context) {
-  const node = nodeEntryAt(context.entriesOf(nodesFile), from);
+  const node = nodeEntryAt(junctionEntriesOf(context), from);
   if (!node) return [];
-  return [{filename: nodesFile, key: node.key, after: {...node.feature, geometry: {...node.feature.geometry, coordinates: to}}}];
+  return [{filename: node.filename, key: node.key, after: {...node.feature, geometry: {...node.feature.geometry, coordinates: to}}}];
 }
 
 // Ends every road that passes here, so that its turns can have rules. One step.
 export function splitEdits(joint, context) {
   const roads = new RoadChanges(context);
-  const rules = new Changes(restrictionsFile);
+  const rules = new Changes(restrictionsFileOf(context.rules));
   const propertyRules = context.rules.layers[roadsFile].properties;
   const added = [];
   for (const {level, members} of joint.groups) {
@@ -288,7 +292,7 @@ export function splitEdits(joint, context) {
     }
     for (const {entry, index} of passing) {
       const key = newLocalId();
-      const {edits, problem} = rulesAfterSplit(context.entriesOf(restrictionsFile), entry, key);
+      const {edits, problem} = rulesAfterSplit(restrictionEntriesOf(context), entry, key, hasCanonicalJunctions(context.rules));
       if (problem) return refused(problem);
       for (const {entry: rule, renamed} of edits) rules.change(rule, feature => withProperties(feature, renamed(feature.properties)));
       const [first, second] = splitRoad(roads.afterOf(entry), index, propertyRules, {node, level});
@@ -303,16 +307,19 @@ export function splitEdits(joint, context) {
 const furnitureFacts = ['crossing', 'traffic_signals'];
 
 // What stands at a junction once its choices are applied, or null for nothing.
-function furnitureAfter(known, choices) {
+function furnitureAfter(known, choices, isCanonical) {
   const properties = known?.feature.properties ?? {};
-  const kind = choices.furniture ?? properties.kind ?? '';
+  const kindProperty = isCanonical ? 'junctionKind' : 'kind';
+  const kind = choices.furniture ?? properties[kindProperty] ?? '';
   if (!kind) return null;
   // A source can say both of a crossing with lights. Only another kind makes the facts of the one before wrong.
-  const isSameKind = kind === properties.kind;
+  const isSameKind = kind === properties[kindProperty];
   const isKept = ([name]) => isSameKind || !furnitureFacts.includes(name);
   const kept = Object.fromEntries(Object.entries(properties).filter(isKept));
   const isChosen = furnitureFacts.includes(kind) && choices[kind] !== undefined;
-  const stated = {...kept, ...(isChosen ? {[kind]: choices[kind]} : {}), kind};
+  const stated = isCanonical
+    ? {...kept, ...(isChosen ? {[kind]: choices[kind]} : {}), kind: 'junction', junctionKind: kind}
+    : {...kept, ...(isChosen ? {[kind]: choices[kind]} : {}), kind};
   // Nothing recorded is no value.
   return Object.fromEntries(Object.entries(stated).filter(([, value]) => value !== ''));
 }
@@ -321,14 +328,17 @@ const isFurnitureChosen = choices => ['furniture', ...furnitureFacts].some(name 
 
 function furnitureEdit(coordinate, choices, context) {
   if (!isFurnitureChosen(choices)) return [];
-  const known = nodeEntryAt(context.entriesOf(nodesFile), coordinate);
-  const properties = furnitureAfter(known, choices);
-  if (!properties) return known ? [{filename: nodesFile, key: known.key, after: null}] : [];
-  const isUnchanged = known && [...furnitureFacts, 'kind'].every(name => known.feature.properties[name] === properties[name]);
+  const filename = junctionsFileOf(context.rules);
+  const known = nodeEntryAt(junctionEntriesOf(context), coordinate);
+  const isCanonical = hasCanonicalJunctions(context.rules);
+  const properties = furnitureAfter(known, choices, isCanonical);
+  if (!properties) return known ? [{filename, key: known.key, after: null}] : [];
+  const kindProperty = isCanonical ? 'junctionKind' : 'kind';
+  const isUnchanged = known && [...furnitureFacts, kindProperty].every(name => known.feature.properties[name] === properties[name]);
   if (isUnchanged) return [];
-  if (known) return [{filename: nodesFile, key: known.key, after: {...known.feature, properties}}];
+  if (known) return [{filename, key: known.key, after: {...known.feature, properties}}];
   const geometry = {type: 'Point', coordinates: coordinate};
-  return [{filename: nodesFile, key: newLocalId(), after: {type: 'Feature', properties, geometry}}];
+  return [{filename, key: newLocalId(), after: {type: 'Feature', properties, geometry}}];
 }
 
 export const levelChoiceKey = ({entry, index}) => `level:${entry.key}/${index}`;
@@ -377,13 +387,13 @@ const jointAfter = (joint, roads) =>
 
 // What was chosen about the turns of a joint. A junction without an ID gets one for its first rule.
 function applyTurnChoices(roads, rules, joint, choices, context) {
-  const restrictions = context.entriesOf(restrictionsFile);
+  const restrictions = restrictionEntriesOf(context);
   const added = [];
   for (const {from, members, turns} of turnsAt(joint)) {
     for (const {to, kind, canRecord} of turns) {
       const isAllowed = choices[turnKey(from, to)];
       if (isAllowed === undefined || !canRecord) continue;
-      const {recorded, onlyRule} = ruleOfTurn(restrictions, from, to, members);
+      const {recorded, onlyRule} = ruleOfTurn(restrictions, from, to, members, context);
       if (onlyRule || Boolean(recorded) === !isAllowed) continue;
       if (recorded) {
         rules.change(recorded, () => null);
@@ -404,24 +414,35 @@ function nameJunction(roads, members) {
 }
 
 // The added rules, at the junction where their roads are once everything is moved.
-function addedRuleEdits(added, roads) {
+function addedRuleEdits(added, roads, context) {
   return added.map(({restriction, from, to}) => {
     const node = roads.afterOf(from.entry).properties[nodeNameOf(from.end)];
-    const properties = {restriction, from: roadId(from.entry), to: roadId(to.entry), viaNodes: [node]};
-    return {filename: restrictionsFile, key: newLocalId(), after: {type: 'Feature', properties, geometry: null}};
+    const properties = {
+      ...(hasCanonicalJunctions(context.rules) ? {kind: 'restriction'} : {}),
+      restriction,
+      from: roadId(from.entry, hasCanonicalJunctions(context.rules)),
+      to: roadId(to.entry, hasCanonicalJunctions(context.rules)),
+      viaNodes: [node]
+    };
+    return {
+      filename: restrictionsFileOf(context.rules),
+      key: newLocalId(),
+      after: {type: 'Feature', properties, geometry: null}
+    };
   });
 }
 
 // Everything one Apply of a junction records: levels, lights, turns and its place.
 export function junctionEdits(joint, coordinate, choices, context) {
   const roads = new RoadChanges(context);
-  const rules = new Changes(restrictionsFile);
+  const rules = new Changes(restrictionsFileOf(context.rules));
   applyLevelChoices(roads, withChosenLevels(joint, choices));
   const chosen = jointAfter(joint, roads);
   const addedRules = applyTurnChoices(roads, rules, chosen, choices, context);
   const furniture = furnitureEdit(joint.coordinate, choices, context);
   const isMoved = pointKey(coordinate) !== pointKey(joint.coordinate);
-  const everyEdit = moved => done([...withRules(roads, context, rules).edits, ...addedRuleEdits(addedRules, roads), ...moved]);
+  const everyEdit = moved =>
+    done([...withRules(roads, context, rules).edits, ...addedRuleEdits(addedRules, roads, context), ...moved]);
   if (!isMoved) return everyEdit(furniture);
   const place = roundedCoordinate(coordinate);
   const problem = moveJoint(roads, chosen, place, context);

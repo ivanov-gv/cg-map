@@ -6,13 +6,23 @@ import {formatLength, lineLengthMetres} from '../../geometry/geometry-measures.j
 import {joinableRoads, junctionEntry, jointStatusText, levelOptions} from './layer-junctions.js';
 import {joiningPoint, withPoint} from '../../geometry/line-joining.js';
 import {companionsOfRoad, disconnectedRoad, disconnectProblem, roadWithEnds} from './road-edits.js';
-import {canNameJunctions, isRing, jointWith, levelAt, membersAt, nodeOf, pointKey, roadId, sharedPointsOf} from './road-graph.js';
+import {
+  canNameJunctions,
+  hasCanonicalJunctions,
+  isRing,
+  jointWith,
+  levelAt,
+  membersAt,
+  nodeOf,
+  pointKey,
+  roadId,
+  sharedPointsOf,
+  restrictionEntriesOf
+} from './road-graph.js';
 import {isOnWay, rulesAfterSplit} from './road-junctions.js';
 import {endsOf, joinedRoad, splitProblem, splitRoad} from './road-shapes.js';
 
 const roadsFile = 'roads.geojson';
-const nodesFile = 'road-nodes.geojson';
-const restrictionsFile = 'turn-restrictions.json';
 const longestLinkMetres = 500;
 
 const kindGroups = [
@@ -76,6 +86,9 @@ function kindControl(value) {
 }
 
 function roadSections({properties}, {context}) {
+  if (properties.kind === 'junction') {
+    return [{title: 'Junction', fields: ['junctionKind', 'crossing', 'traffic_signals']}];
+  }
   const road = {title: 'Road', fields: ['name', 'name:en', 'kind', 'ref']};
   const access = {title: 'Who may use it', fields: ['motor_vehicle', 'foot', 'bicycle']};
   const driving = {title: 'Driving', fields: ['maxspeed', 'parking:both', 'parking:left', 'parking:right']};
@@ -143,6 +156,7 @@ function endRow(end, edit) {
 
 // Both ends by the letters the map shows, so that nobody has to guess which end is meant.
 function renderEnds(container, edit) {
+  if (edit.feature.geometry?.type !== 'LineString') return;
   const isDrawn = edit.feature.geometry?.coordinates.length > 1;
   if (!isDrawn || edit.isNew || !canNameJunctions(edit.context.rules)) return;
   const heading = createElementWithText('h3', isRing(edit.feature) ? 'Where the ring begins' : 'Ends');
@@ -193,7 +207,12 @@ function splitTool(feature, handle, edit) {
       if (edit.hasUnappliedEdit()) return edit.showProblem('Apply or Cancel this edit before you split the road.');
       const {context, key} = edit;
       const secondKey = `local:${crypto.randomUUID()}`;
-      const {edits, problem} = rulesAfterSplit(context.entriesOf(restrictionsFile), {key, feature}, secondKey);
+      const {edits, problem} = rulesAfterSplit(
+        restrictionEntriesOf(context),
+        {key, feature},
+        secondKey,
+        hasCanonicalJunctions(context.rules)
+      );
       if (problem) return edit.showProblem(problem);
       const ruleEdits = edits.map(({entry: {filename, key: ruleKey, feature: rule}, renamed}) => ({
         filename,
@@ -218,10 +237,11 @@ function splitJunction(feature, {vertexIndex}, {context, key}) {
 
 // Turn rules of either road that a join would break: the other road's way is gone, and so is the junction between them.
 function hasRulesLostByJoin({key, feature}, otherEntry, context) {
-  const restrictions = context.entriesOf(restrictionsFile);
+  const restrictions = restrictionEntriesOf(context);
   const other = otherEntry.feature;
-  const otherWay = roadId(otherEntry);
-  const way = roadId({key, feature});
+  const isCanonical = hasCanonicalJunctions(context.rules);
+  const otherWay = roadId(otherEntry, isCanonical);
+  const way = roadId({key, feature}, isCanonical);
   const [, end] = endsOf(feature);
   const isJoinedAtEnd = endsOf(other).some(point => pointKey(point) === pointKey(end));
   const joinedNode = isJoinedAtEnd ? feature.properties.endNode : feature.properties.startNode;
@@ -250,7 +270,7 @@ async function joinWithPicked(edit) {
 }
 
 function lengthFacts({geometry}, before) {
-  if (!geometry) return [];
+  if (geometry?.type !== 'LineString') return [];
   const length = lineLengthMetres(geometry.coordinates);
   const facts = [`Length ${formatLength(length)}`];
   if (length > longestLinkMetres && !before) facts.push('Long for one road link: split it at about 200–500 m.');
@@ -259,8 +279,8 @@ function lengthFacts({geometry}, before) {
 
 // Turn rules of a deleted road would name a road that is gone.
 function roadDeletion(entry, context) {
-  const way = roadId(entry);
-  const restrictions = context.entriesOf(restrictionsFile).filter(restriction => isOnWay(restriction, way));
+  const way = roadId(entry, hasCanonicalJunctions(context.rules));
+  const restrictions = restrictionEntriesOf(context).filter(restriction => isOnWay(restriction, way));
   return {
     message: restrictions.length > 0 ? `${restrictions.length} turn rules go with it.` : '',
     edits: restrictions.map(({filename, key}) => ({filename, key, after: null}))
@@ -269,26 +289,31 @@ function roadDeletion(entry, context) {
 
 // The road graph is the desk's work.
 function roadVertexTools(feature, handle, edit) {
-  if (edit.isNew || edit.context.isPhone()) return [];
+  if (feature.geometry?.type !== 'LineString' || edit.isNew || edit.context.isPhone()) return [];
   const split = splitTool(feature, handle, edit);
   return canNameJunctions(edit.context.rules) ? [disconnectTool(feature, handle, edit), split] : [split];
 }
 
 function preparedRoad(feature, context, edit) {
-  if (!canNameJunctions(context.rules) || !feature.geometry) return feature;
+  if (feature.geometry?.type !== 'LineString' || !canNameJunctions(context.rules)) return feature;
   const before = context.session.workingFeature(roadsFile, edit.key);
   return roadWithEnds(graphEdit({...edit, feature, before}), context);
 }
 
-const roadCompanions = (edit, context) => companionsOfRoad(graphEdit(edit), context);
+const roadCompanions = (edit, context) =>
+  edit.feature.geometry?.type === 'LineString' ? companionsOfRoad(graphEdit(edit), context) : {edits: [], problem: null};
 
 export const roadBehaviors = {
   [roadsFile]: {
-    kind: ({properties}) => `Road · ${valueLabel('kind', properties.kind ?? 'new')}`,
+    kind: ({properties}) =>
+      properties.kind === 'junction' ? 'Junction' : `Road · ${valueLabel('kind', properties.kind ?? 'new')}`,
     title: roadName,
     sections: roadSections,
-    controls: () => ({kind: kindControl}),
-    tools: (_feature, edit) => (edit.isNew ? [] : [{label: 'Join roads', isDesktopOnly: true, run: () => joinWithPicked(edit)}]),
+    controls: edit => (edit.feature.properties.kind === 'junction' ? {} : {kind: kindControl}),
+    tools: (feature, edit) =>
+      (feature.geometry?.type !== 'LineString' || edit.isNew
+        ? []
+        : [{label: 'Join roads', isDesktopOnly: true, run: () => joinWithPicked(edit)}]),
     vertexTools: roadVertexTools,
     snappedPoint: ({lngLat}, context) => joinedRoadPoint(lngLat.toArray(), context),
     limitedGeometry: snappedWhileDragged,
@@ -301,9 +326,6 @@ export const roadBehaviors = {
     prepared: preparedRoad,
     problem: (edit, context) => roadCompanions(edit, context).problem,
     companionEdits: (edit, context) => roadCompanions(edit, context).edits,
-    deletion: roadDeletion
-  },
-  [nodesFile]: {
-    sections: () => [{title: 'Junction', fields: ['kind', 'crossing', 'traffic_signals']}]
+    deletion: (entry, context) => (entry.feature.properties.kind === 'junction' ? {message: '', edits: []} : roadDeletion(entry, context))
   }
 };

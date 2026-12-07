@@ -9,6 +9,9 @@ const nearMissMetres = 1;
 const touchMetres = 0.3;
 const bridgeLevel = 1;
 const tunnelLevel = -1;
+const roadsFile = 'roads.geojson';
+const nodesFile = 'road-nodes.geojson';
+const restrictionsFile = 'turn-restrictions.json';
 
 // Roads that share a point have it digit for digit, up to the rounding of the sources.
 export const pointKey = ([longitude, latitude]) => `${longitude.toFixed(keyDecimals)} ${latitude.toFixed(keyDecimals)}`;
@@ -94,8 +97,32 @@ export function boundsAround(coordinate, map, pixels = 16) {
 }
 
 // Rules from before roads had junctions of the editor cannot say where an end is.
-export const canNameJunctions = rules =>
-  rules.layers['roads.geojson']?.properties.startNode?.type === 'identifier' && Boolean(rules.layers['road-nodes.geojson']);
+export const hasCanonicalJunctions = rules =>
+  Boolean(
+    rules.layers[roadsFile]?.properties.kind?.enum?.includes('junction') &&
+      rules.layers[roadsFile]?.properties.startNode?.pattern &&
+      rules.layers[roadsFile]?.properties.endNode?.pattern &&
+      rules.layers[roadsFile]?.properties.junctionKind?.allowedForKinds?.includes('junction')
+  );
+
+export const canNameJunctions = rules => Boolean(rules.layers[nodesFile] || hasCanonicalJunctions(rules));
+
+export const junctionsFileOf = rules => (hasCanonicalJunctions(rules) ? roadsFile : nodesFile);
+
+export const restrictionsFileOf = rules =>
+  rules.layers[restrictionsFile] ? restrictionsFile : roadsFile;
+
+export function junctionEntriesOf(context) {
+  const entries = context.entriesOf(junctionsFileOf(context.rules));
+  return hasCanonicalJunctions(context.rules) ? entries.filter(({feature}) => feature.properties.kind === 'junction') : entries;
+}
+
+export function restrictionEntriesOf(context) {
+  const entries = context.entriesOf(restrictionsFileOf(context.rules));
+  return hasCanonicalJunctions(context.rules)
+    ? entries.filter(({feature}) => feature.properties.kind === 'restriction')
+    : entries;
+}
 
 const metresPerDegree = 111200;
 
@@ -356,7 +383,8 @@ export function nodeOf(members) {
 }
 
 // How turn rules name a road: an OSM way by its number, one added in the editor by its local ID.
-export function roadId({key, feature}) {
+export function roadId({key, feature}, isCanonical = false) {
+  if (isCanonical) return feature.properties.entityId ?? key;
   const match = /^way\/(\d+)$/.exec(feature.properties.entityId ?? '');
   return match ? Number(match[1]) : (feature.properties.entityId ?? key);
 }
