@@ -10,6 +10,25 @@ const namedAreaKinds = new Set([
 const namedPathKinds = new Set(['footway', 'cycleway', 'path', 'steps', 'track', 'service']);
 const directlySelectableKinds = new Set(['building', 'place', 'bridge']);
 
+// Returns each bridge's distinct linked street names, joined for its card title.
+export function createBridgeTitlesByEntityId(entities) {
+  const entitiesById = new Map(entities.map(entity => [entity.entityId, entity]));
+  const streetNamesByBridgeId = new Map();
+  for (const entity of entities) {
+    const bridgeEntityId = entity.links?.bridgeEntityId;
+    const streetEntityId = entity.links?.streetEntityId;
+    const streetName = entitiesById.get(streetEntityId)?.facts?.name;
+    if (!bridgeEntityId || typeof streetName !== 'string' || !streetName.trim()) continue;
+    const streetNames = streetNamesByBridgeId.get(bridgeEntityId) ?? new Set();
+    streetNames.add(streetName);
+    streetNamesByBridgeId.set(bridgeEntityId, streetNames);
+  }
+  return new Map([...streetNamesByBridgeId].map(([bridgeEntityId, streetNames]) => [
+    bridgeEntityId,
+    [...streetNames].join(' / ')
+  ]));
+}
+
 function hasName(facts) {
   return typeof facts.name === 'string' && Boolean(facts.name.trim());
 }
@@ -102,15 +121,18 @@ function selectTappedStop(map, event, showPoint) {
   return false;
 }
 
-function selectCanonicalEntity(listing, canonicalPlaces, event, showPoint) {
+function selectCanonicalEntity(listing, canonicalPlaces, event, context) {
   const streetEntityId = listing.links?.['addr:streetEntityId'];
   const linkedStreet = streetEntityId ? canonicalPlaces.resolver.resolve(streetEntityId) : null;
   const addressName = linkedStreet?.facts.name
     ? [linkedStreet.facts.name, listing.facts['addr:housenumber']].filter(Boolean).join(' ')
     : '';
+  const bridgeTitle = listing.kind === 'bridge'
+    ? context.bridgeTitlesByEntityId?.get(listing.entityId) ?? 'Bridge'
+    : null;
   const fallbackName = listing.kind === 'building' ? 'Building' : listing.entityId;
-  const name = listing.facts.name ?? (addressName || fallbackName);
-  showPoint({
+  const name = bridgeTitle ?? listing.facts.name ?? (addressName || fallbackName);
+  context.showPoint({
     id: listing.entityId,
     entityId: listing.entityId,
     name,
@@ -139,14 +161,14 @@ export function selectTappedFeature(map, event, context) {
   const canonicalEntityHits = hits.filter(hit => !searchListingLayerIds.includes(hit.layer.id));
   const entities = canonicalPlaces ? listingsFromHits(canonicalEntityHits, canonicalPlaces.resolver) : [];
   const address = entities.find(entity => addressKinds.has(entity.kind) && isSelectableCanonicalEntity(entity));
-  if (address) return selectCanonicalEntity(address, canonicalPlaces, event, context.showPoint);
+  if (address) return selectCanonicalEntity(address, canonicalPlaces, event, context);
   const searchListing = canonicalPlaces && listingsFromHits(searchListingHits, canonicalPlaces.resolver).find(
     entity => context.placesByEntityId.has(entity.entityId)
   );
   if (searchListing) return context.showPlace(searchListing.entityId);
   const entity = entities.find(isSelectableCanonicalEntity);
   if (entity?.kind === 'place') return context.showPlace(entity.entityId);
-  if (entity) return selectCanonicalEntity(entity, canonicalPlaces, event, context.showPoint);
+  if (entity) return selectCanonicalEntity(entity, canonicalPlaces, event, context);
   if (context.onEmptyTap?.()) return;
   context.showPoint({
     name: 'Map point',

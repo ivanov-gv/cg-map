@@ -401,7 +401,9 @@ entity.
 
 - A shared search marker passes the first known canonical ID from the first rendered marker hit to
   `PlaceSelection.showPlace()`; there is no chooser for co-located listings.
-- A canonical map hit opens the card for the resolved entity ID and retains its kind, facts, links and placement.
+- A canonical map hit opens the card for the resolved entity ID and retains its kind, facts, links and placement. Bridge
+  card titles use distinct street names linked from deck roads, joined with “ / ”, or “Bridge” when none are named; the
+  card details retain the bridge Entity ID.
 - A background click closes the card.
 - A place result calls `PlaceSelection.showPlace()`; a building or address result calls `showSearchResult()` and opens
   the same canonical point card as its map hit.

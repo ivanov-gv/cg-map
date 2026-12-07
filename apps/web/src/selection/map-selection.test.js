@@ -1,10 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readPinnedArtifact} from '../../tests/pinned-data.mjs';
-import {isSelectableCanonicalEntity, selectTappedFeature} from './map-selection.js';
+import {
+  createBridgeTitlesByEntityId,
+  isSelectableCanonicalEntity,
+  selectTappedFeature
+} from './map-selection.js';
 
 const entities = JSON.parse(readPinnedArtifact('map-catalog.json')).entities;
 const entityById = new Map(entities.map(entity => [entity.entityId, entity]));
+const bridgeTitlesByEntityId = createBridgeTitlesByEntityId(entities);
 
 function selectWithEvents(hits, overrides = {}) {
   const selected = {places: [], points: []};
@@ -17,6 +22,7 @@ function selectWithEvents(hits, overrides = {}) {
   selectTappedFeature(map, {point: {x: 10, y: 10}, lngLat: {toArray: () => [19, 42]}}, {
     isMapReady: true,
     placesByEntityId: new Map(),
+    bridgeTitlesByEntityId,
     showPlace: entityId => selected.places.push(entityId),
     canonicalPlaces: () => ({
       layerIds: ['canonical-places'],
@@ -58,24 +64,65 @@ test('a road hit selects its linked canonical street owner', () => {
   assert.equal(selected.points[0].name, 'Jerevanska');
 });
 
-test('a pinned bridge-deck hit selects its bridge owner instead of the linked street', () => {
-  const bridgeEntityId = 'way/777242277';
-  const deckStreetEntityId = 'local:0f9ed6ff-0a60-58c8-ba09-0f42a76b2d2e';
-  assert.ok(entityById.has(bridgeEntityId), 'pinned catalog must include the bridge');
-  assert.ok(entityById.has(deckStreetEntityId), 'pinned catalog must include the deck street');
+test('pinned bridge-deck hits select their owner and use linked street names as card titles', () => {
+  const bridgeCases = [
+    ['way/1132053052', 'Union Bridge'],
+    ['way/777242277', 'Moskovski most']
+  ];
 
+  for (const [bridgeEntityId, expectedTitle] of bridgeCases) {
+    const bridgeEntity = entityById.get(bridgeEntityId);
+    const deckRoad = entities.find(entity =>
+      entity.links?.bridgeEntityId === bridgeEntityId && entity.links.streetEntityId
+    );
+    assert.ok(bridgeEntity, `pinned catalog must include ${bridgeEntityId}`);
+    assert.ok(deckRoad, `pinned catalog must include a named deck road for ${bridgeEntityId}`);
+
+    const selected = selectWithEvents([{
+      layer: {id: 'canonical-places'},
+      properties: {
+        entityId: deckRoad.entityId,
+        streetEntityId: deckRoad.links.streetEntityId,
+        bridgeEntityId
+      },
+      geometry: {type: 'LineString', coordinates: [[19.258687, 42.443891], [19.259, 42.444]]}
+    }]);
+
+    assert.equal(selected.points[0].entityId, bridgeEntityId);
+    assert.equal(selected.points[0].name, expectedTitle);
+    assert.deepEqual(selected.points[0].facts, bridgeEntity.facts);
+  }
+});
+
+test('bridge title index joins distinct street names and skips missing links', () => {
+  const titlesByBridgeId = createBridgeTitlesByEntityId([
+    {entityId: 'local:street-one', facts: {name: 'First Road'}},
+    {entityId: 'local:street-two', facts: {name: 'Second Road'}},
+    {entityId: 'way:road-one', links: {bridgeEntityId: 'way:bridge-one', streetEntityId: 'local:street-one'}},
+    {entityId: 'way:road-two', links: {bridgeEntityId: 'way:bridge-one', streetEntityId: 'local:street-two'}},
+    {entityId: 'way:road-three', links: {bridgeEntityId: 'way:bridge-one', streetEntityId: 'local:street-one'}},
+    {entityId: 'way:road-four', links: {bridgeEntityId: 'way:bridge-two', streetEntityId: 'local:missing'}}
+  ]);
+
+  assert.equal(titlesByBridgeId.get('way:bridge-one'), 'First Road / Second Road');
+  assert.equal(titlesByBridgeId.has('way:bridge-two'), false);
+});
+
+test('a bridge without a linked street name uses Bridge instead of its entity ID', () => {
+  const bridgeEntityId = 'way/777242277';
+  const deckRoad = entities.find(entity => entity.links?.bridgeEntityId === bridgeEntityId);
   const selected = selectWithEvents([{
     layer: {id: 'canonical-places'},
     properties: {
-      entityId: 'way/28466013',
-      streetEntityId: deckStreetEntityId,
+      entityId: deckRoad.entityId,
+      streetEntityId: deckRoad.links.streetEntityId,
       bridgeEntityId
     },
     geometry: {type: 'LineString', coordinates: [[19.258687, 42.443891], [19.259, 42.444]]}
-  }]);
+  }], {bridgeTitlesByEntityId: new Map()});
 
+  assert.equal(selected.points[0].name, 'Bridge');
   assert.equal(selected.points[0].entityId, bridgeEntityId);
-  assert.deepEqual(selected.points[0].facts, entityById.get(bridgeEntityId).facts);
 });
 
 test('selection admits useful canonical owners and rejects incidental map context', () => {

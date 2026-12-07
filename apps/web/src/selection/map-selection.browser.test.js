@@ -17,6 +17,7 @@ import {
   routeEndpointHit
 } from '../../tests/e2e/support/selection-fixtures.mjs';
 import {readPinnedArtifact} from '../../tests/pinned-data.mjs';
+import {createBridgeTitlesByEntityId} from './map-selection.js';
 
 const SOURCE_DATE = '2026-10-17T20:20:51Z';
 let pinnedEntities;
@@ -94,9 +95,11 @@ test('a pinned bridge-deck tap selects and highlights the bridge owner', async (
   const streetEntity = pinnedEntityById().get('local:0f9ed6ff-0a60-58c8-ba09-0f42a76b2d2e');
   expect(bridgeEntity).toBeTruthy();
   expect(streetEntity).toBeTruthy();
+  const bridgeTitle = createBridgeTitlesByEntityId([...pinnedEntityById().values()]).get(bridgeEntity.entityId);
 
   await openMapHarness(page, testInfo.project.use.baseURL, {
     canonicalEntities: [bridgeEntity, streetEntity],
+    bridgeTitlesByEntityId: {[bridgeEntity.entityId]: bridgeTitle},
     hits: [{
       layer: {id: 'canonical-entities'},
       properties: {
@@ -110,7 +113,9 @@ test('a pinned bridge-deck tap selects and highlights the bridge owner', async (
 
   await tapSelectionMap(page);
   const state = await selectionSnapshot(page);
+  expect(state.cardTitle).toBe('Moskovski most');
   expect(state.selected.point.entityId).toBe(bridgeEntity.entityId);
+  expect(state.detailRows.find(row => row.label === 'Entity ID')?.value).toBe(bridgeEntity.entityId);
   expect(state.featureStates[JSON.stringify({source: 'canonical-entities', id: bridgeEntity.entityId})])
     .toEqual({selected: true});
 });
