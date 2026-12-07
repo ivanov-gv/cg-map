@@ -1,10 +1,12 @@
-// Green search highlights live in the public app, not in shared cartography. Places use their own point source;
-// buildings and addresses filter the original footprint tiles so whole outlines are drawn at any zoom.
+// Green search highlights are Web interaction layers. Building polygons and address points filter the canonical tile
+// source by entityId; places use their own point source.
 import {buildPlaceMarkers} from '@ivanov-gv/map-core';
 import {featureCollection, SEARCH_HIGHLIGHT_COLOR} from '../shared/core.js';
 
 const noStreetEntityIds = ['in', ['get', 'streetEntityId'], ['literal', []]];
 const streetEntityFilter = entityIds => ['in', ['get', 'streetEntityId'], ['literal', entityIds]];
+const noAddressedEntityIds = ['in', ['get', 'entityId'], ['literal', []]];
+const addressedEntityFilter = entityIds => ['in', ['get', 'entityId'], ['literal', entityIds]];
 
 // One marker per result location, carrying every matching listing at that point. The highest band already holds all
 // members at a shared location, so it gives the icon and activeIds without any level's zoom threshold.
@@ -124,6 +126,38 @@ export class SearchHighlights {
       },
       'road-labels'
     );
+    map.addLayer(
+      {
+        id: 'search-building-outline',
+        type: 'line',
+        source: 'basemap',
+        'source-layer': 'buildings',
+        filter: noAddressedEntityIds,
+        paint: {
+          'line-color': SEARCH_HIGHLIGHT_COLOR,
+          'line-width': 4
+        },
+        layout: {'line-join': 'round', 'line-cap': 'round'}
+      },
+      'road-labels'
+    );
+    map.addLayer(
+      {
+        id: 'search-address-outline',
+        type: 'circle',
+        source: 'basemap',
+        'source-layer': 'buildings',
+        filter: noAddressedEntityIds,
+        paint: {
+          'circle-radius': 15,
+          'circle-color': SEARCH_HIGHLIGHT_COLOR,
+          'circle-opacity': 0,
+          'circle-stroke-color': SEARCH_HIGHLIGHT_COLOR,
+          'circle-stroke-width': 3
+        }
+      },
+      'road-labels'
+    );
   }
 
   // One source update when the filter changes, never one per result or per camera move. An empty set hides the layer
@@ -155,6 +189,16 @@ export class SearchHighlights {
       ...new Set(visibleResults.filter(result => result.kind === 'street').map(result => result.entityId))
     ];
     this.map.setFilter('search-street-outline', streetEntityFilter(streetEntityIds));
+    const addressedEntityIds = [
+      ...new Set(
+        visibleResults
+          .filter(result => ['building', 'address'].includes(result.kind))
+          .map(result => result.entityId)
+      )
+    ];
+    const filter = addressedEntityFilter(addressedEntityIds);
+    this.map.setFilter('search-building-outline', filter);
+    this.map.setFilter('search-address-outline', filter);
   }
 
   clear() {

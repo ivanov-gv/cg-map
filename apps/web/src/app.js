@@ -111,6 +111,7 @@ const mapState = {
 const directoryState = {
   allPlaces: [],
   streets: [],
+  addressedEntities: [],
   filteredPlaces: [],
   placesByEntityId: new Map(),
   activeCategory: null,
@@ -256,6 +257,7 @@ function computeSearchCandidates() {
   return searchCandidatesFor({
     places: directoryState.filteredPlaces,
     streets: directoryState.streets,
+    addressedEntities: directoryState.addressedEntities,
     query: searchQuery(),
     category: directoryState.activeCategory,
     markerKeys: directoryState.markerKeysByEntityId
@@ -470,6 +472,9 @@ function loadDirectoryData() {
         const name = entity.facts?.name;
         return entity.kind === 'street' && typeof name === 'string' && name.trim();
       });
+      directoryState.addressedEntities = catalog.entities.filter(entity =>
+        (entity.kind === 'building' || entity.kind === 'address') && entity.facts?.['addr:housenumber']
+      );
       directoryState.visibilityConfig = parseVisibilityConfig(config, policy);
     })
     .catch(error => {

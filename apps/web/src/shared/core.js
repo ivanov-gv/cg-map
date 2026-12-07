@@ -120,10 +120,47 @@ export function collectStreetCandidates({streets = [], query = '', locateEntity,
   return candidates;
 }
 
+// Numbered buildings and address points use their linked street owner and canonical locate position.
+export function collectAddressCandidates({addressedEntities = [], streets = [], query = '', locateEntity, focusEntity}) {
+  const streetsById = new Map(streets.map(street => [street.entityId, street]));
+  const candidates = [];
+  for (const entity of addressedEntities) {
+    if (entity.kind !== 'building' && entity.kind !== 'address') continue;
+    const houseNumber = entity.facts?.['addr:housenumber'];
+    const street = streetsById.get(entity.links?.['addr:streetEntityId']);
+    const streetName = street?.facts?.name;
+    if (typeof houseNumber !== 'string' || !houseNumber.trim()) continue;
+    if (typeof streetName !== 'string' || !streetName.trim()) continue;
+    const label = `${streetName} ${houseNumber}`;
+    if (!matchesStreetName(label, query)) continue;
+    const location = locateEntity?.(entity.entityId);
+    if (!location) continue;
+    const feature = {
+      type: 'Feature',
+      geometry: {type: 'Point', coordinates: [...location.point]},
+      properties: {entityId: entity.entityId, kind: entity.kind, name: label}
+    };
+    candidates.push({
+      kind: entity.kind,
+      id: entity.entityId,
+      entityId: entity.entityId,
+      label,
+      feature,
+      facts: entity.facts,
+      links: entity.links,
+      relatedStreetName: streetName,
+      coordinates: [...location.point],
+      focus: focusEntity?.(entity.entityId) ?? null
+    });
+  }
+  return candidates;
+}
+
 // Places supplied here already satisfy the active query and category; the app keeps this set between camera moves.
 export function collectSearchResults({
   places = [],
   streets = [],
+  addressedEntities = [],
   query = '',
   category = null,
   markerKeys = new Map(),
@@ -139,6 +176,7 @@ export function collectSearchResults({
   }));
   if (category !== null || !normalizeSearchText(query)) return results;
   results.push(...collectStreetCandidates({streets, query, locateEntity, focusEntity}));
+  results.push(...collectAddressCandidates({addressedEntities, streets, query, locateEntity, focusEntity}));
   return results;
 }
 
@@ -172,6 +210,7 @@ export function rankSearchResults(results, center, {limit = 40, origin = null} =
 export function selectSearchResults({
   places = [],
   streets = [],
+  addressedEntities = [],
   query = '',
   category = null,
   center,
@@ -185,6 +224,7 @@ export function selectSearchResults({
   const candidates = collectSearchResults({
     places: matchingPlaces,
     streets,
+    addressedEntities,
     query,
     category,
     markerKeys,

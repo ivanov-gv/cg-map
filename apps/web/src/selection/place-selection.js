@@ -240,7 +240,9 @@ export class PlaceSelection {
       kind: result.kind,
       coordinates: [...result.coordinates],
       facts: result.facts ?? properties,
-      focus: result.focus
+      links: result.links,
+      focus: result.focus,
+      relatedStreetName: result.relatedStreetName
     };
     elementById('search').blur();
     this.showPoint(point, {trigger, reveal: true});

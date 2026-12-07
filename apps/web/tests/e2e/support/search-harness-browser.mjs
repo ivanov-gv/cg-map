@@ -93,6 +93,7 @@ function refresh() {
   state.candidates = searchCandidatesFor({
     places,
     streets: state.streets,
+    addressedEntities: state.addressedEntities,
     query,
     category: state.category,
     markerKeys: state.markerKeys
@@ -157,6 +158,8 @@ function snapshot() {
     center: map.getCenter().toArray(),
     zoom: map.getZoom(),
     streetFilter: map.getFilter('search-street-outline'),
+    buildingFilter: map.getFilter('search-building-outline'),
+    addressFilter: map.getFilter('search-address-outline'),
     rings: map.getSource('search-place-highlights').data.features.map(feature => feature.properties.markerKey).sort(),
     markerVisibility: map.getLayoutProperty('search-result-places', 'visibility'),
     cardTitle: element('card-title').textContent,
@@ -166,11 +169,20 @@ function snapshot() {
   };
 }
 
-export async function installSearchHarness({places, streets, roads, centre, baseURL, category = null}) {
+export async function installSearchHarness({
+  places,
+  streets,
+  addressedEntities = [],
+  roads,
+  centre,
+  baseURL,
+  category = null
+}) {
   await loadLocateView({baseURL});
   state = {
     places,
     streets,
+    addressedEntities,
     markerKeys: markerKeys(places),
     category,
     map: createMap(centre, roads),
@@ -200,6 +212,11 @@ export async function installSearchHarness({places, streets, roads, centre, base
     setPlaces(places) {
       state.places = places;
       state.markerKeys = markerKeys(state.places);
+      refresh();
+    },
+    setCanonicalSearchEntities({addressedEntities, streets}) {
+      state.addressedEntities = addressedEntities;
+      state.streets = streets;
       refresh();
     },
     setCategory(value) {

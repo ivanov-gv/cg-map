@@ -329,37 +329,31 @@ names and at least 76px height.
 ### Search result kinds and visible highlights (US-02, US-04)
 
 Current behavior: with the **All** chip active (no category filter) and a typed query, the nearest-first list combines
-places, recorded building addresses from the local label snapshot, and named streets from the loaded map data. A street
-name alone is one **Street** row (🛣), titled with the name and subtitled `Street`; all query words must start words in
-that name, and a number that is not part of the name, such as `42` in `Jerevanska 42`, does not list a street. A street
-name with a number still yields **Address** rows (📍) for matching labels. A standalone house, building, section, or
-entrance identifier is one **Building** row (🏢). Each building label yields at most one row, with Address winning when
-both forms match; each street name yields at most one Street row however many road segments or labels carry it. Street
-names come only from rendered road lines and `addr:street` on loaded address labels, with no data refresh. Because road
-names are read from the current view, a Street row can appear or disappear as the visible road set changes; a wider view
-may show a name that a narrower one omits at the same zoom. Matching is local and lexical, using the existing
-Latin/Cyrillic normaliser; it does not imply a ranking service or an authoritative address identity. An empty query
-keeps the nearby place list, and choosing any category lists places only.
+matching places, named canonical streets, and locatable canonical `building` and `address` entities that have an
+`addr:housenumber` and a link to a named street. Each building/address label joins the linked street name and house
+number; its row keeps that entity's canonical ID. Matching is local and lexical, using the existing Latin/Cyrillic
+normaliser; it does not imply a ranking service or an authoritative address identity. An empty query keeps the nearby
+place list, and choosing any category lists places only.
 
-Every building or address match inside the current view gets a green footprint outline. Every in-view result street name
-also gets a green road outline: the road layer is filtered to the names of visible Street rows. A typed query never
-hides a place: the base source and the all-zoom category overlay keep every place in the active category, while the
-query narrows only result rows and green rings. Only a category other than **All** removes places outside that category
-from the map. While a query or a category other than **All** is active, every place result inside the current view gets
-its marker drawn at any zoom, even below its usual POI threshold, and a green ring. Names may yield to collisions, but
-markers may not; one app-owned GeoJSON source and symbol layer draw them so hundreds of results do not stall panning.
-With no query and **All**, ordinary POI levels apply as before and no result marks are drawn. The marks follow the query
-and category on every device, not the result list's visibility: they stay when results are open, minimised or compacted
-to a strip, covered by a card or the dock, or closed while the query remains in the bar. Closing a card, closing search,
-or changing view recomputes them; only an empty query with **All** clears every mark. The 40-row list limit does not cap
-the marks. Unchosen results are never painted with the red preview; only a chosen row removes its green mark and uses
-the existing red selection instead. Choosing a street turns every rendered segment of that named road red and opens the
-same Road card as tapping the road, using its recorded attributes. Choosing a building or address opens the same point
-card as tapping that building on the map. Every chosen result is revealed by the focus-zone rule above when it is
-off-screen, with a zoom floor of 15. Clearing the query keeps an active category and expands its rows to every matching
-place and its marks to those in view; clearing both query and category removes every green mark, including road
-outlines. The matching rules, the #263 marker exception, the #264 street rule, chosen-result behavior, and why the marks
-are app-owned are recorded in [ADR 0018](../../decisions/0018-search-result-kinds-and-highlights.md).
+Every matching building or address whose canonical locate point is in the current view gets a green outline from a Web
+interaction layer filtering map-core's `buildings` tile features by `entityId` (building polygons use a line outline;
+address points use a circle outline). Every in-view result street name also gets a green road outline, filtered by
+canonical `streetEntityId`. A typed query never hides a place: the base source and all-zoom category overlay keep every
+place in the active category, while the query narrows only result rows and green rings. Only a category other than
+**All** removes places outside that category from the map. While a query or a category other than **All** is active,
+every place result inside the current view gets its marker drawn at any zoom, even below its usual POI threshold, and a
+green ring. Names may yield to collisions, but markers may not; one app-owned GeoJSON source and symbol layer draw them
+so hundreds of results do not stall panning. With no query and **All**, ordinary POI levels apply as before and no
+result marks are drawn. The marks follow the query and category on every device, not the result list's visibility: they
+stay when results are open, minimised or compacted to a strip, covered by a card or the dock, or closed while the query
+remains in the bar. Closing a card, closing search, or changing view recomputes them; only an empty query with **All**
+clears every mark. The 40-row list limit does not cap the marks. Unchosen results are never painted with the red
+selection; choosing a building or address opens its canonical point card and uses the existing entity selection
+highlight. Every chosen result is revealed by `focusFor(entityId)` and the focus-zone rule above when it is off-screen,
+with a zoom floor of 15. Clearing the query keeps an active category and expands its rows to every matching place and
+its marks to those in view; clearing both query and category removes every green mark, including road outlines. The
+matching rules, chosen-result behavior, and why the marks are app-owned are recorded in
+[ADR 0018](../../decisions/0018-search-result-kinds-and-highlights.md).
 
 ### Distance comes from the person, not the camera (US-03, US-13)
 

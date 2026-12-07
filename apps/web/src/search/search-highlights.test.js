@@ -7,6 +7,7 @@ import {SearchHighlights, searchResultMarkerData} from './search-highlights.js';
 function highlightEnvironment() {
   const sources = new Map();
   const filters = new Map();
+  const layers = new Map();
   const layout = new Map();
   const writes = [];
   const source = name => {
@@ -23,6 +24,7 @@ function highlightEnvironment() {
   const map = {
     addSource: name => source(name),
     addLayer: layer => {
+      layers.set(layer.id, layer);
       layout.set(layer.id, {...layer.layout, visibility: 'visible'});
     },
     getSource: source,
@@ -33,14 +35,16 @@ function highlightEnvironment() {
     }
   };
   layout.set('search-result-places', {visibility: 'visible'});
-  return {highlights: new SearchHighlights(map), sources, filters, layout, writes};
+  return {highlights: new SearchHighlights(map), sources, filters, layers, layout, writes};
 }
 
 const visibleResults = [
   {id: 'cafe', kind: 'place', markerKey: 'shared:cafe', coordinates: [19.26, 42.44]},
   {id: 'other-cafe', kind: 'place', markerKey: 'shared:cafe', coordinates: [19.26, 42.44]},
   {id: 'street-a', entityId: 'street/1', kind: 'street'},
-  {id: 'street-b', entityId: 'street/1', kind: 'street'}
+  {id: 'street-b', entityId: 'street/1', kind: 'street'},
+  {id: 'building', entityId: 'way/1024226640', kind: 'building'},
+  {id: 'address', entityId: 'node/10564088183', kind: 'address'}
 ];
 
 test('result markers cover every match, including low-visibility places beyond the row limit', () => {
@@ -66,8 +70,8 @@ test('result markers cover every match, including low-visibility places beyond t
   assert.equal(markers.filter(marker => marker.properties.activeIds.includes('place-1')).length, 1);
 });
 
-test('one highlight update writes place rings and unique street names without a building overlay', () => {
-  const {highlights, sources, filters, layout, writes} = highlightEnvironment();
+test('one highlight update writes place rings and canonical street, building and address filters', () => {
+  const {highlights, sources, filters, layers, layout, writes} = highlightEnvironment();
   highlights.update(visibleResults);
   assert.deepEqual(writes, ['search-place-highlights']);
   assert.deepEqual(
@@ -75,7 +79,16 @@ test('one highlight update writes place rings and unique street names without a 
     ['shared:cafe']
   );
   assert.deepEqual(filters.get('search-street-outline'), ['in', ['get', 'streetEntityId'], ['literal', ['street/1']]]);
-  assert.equal(layout.has('search-building-outline'), false);
+  const addressedEntityIds = ['way/1024226640', 'node/10564088183'];
+  const addressedFilter = ['in', ['get', 'entityId'], ['literal', addressedEntityIds]];
+  assert.deepEqual(filters.get('search-building-outline'), addressedFilter);
+  assert.deepEqual(filters.get('search-address-outline'), addressedFilter);
+  assert.equal(layers.get('search-building-outline').type, 'line');
+  assert.equal(layers.get('search-building-outline')['source-layer'], 'buildings');
+  assert.equal(layers.get('search-address-outline').type, 'circle');
+  assert.equal(layers.get('search-address-outline')['source-layer'], 'buildings');
+  assert.equal(layout.has('search-building-outline'), true);
+  assert.equal(layout.has('search-address-outline'), true);
 });
 
 test('an unchanged visible set touches no source during camera moves', () => {
@@ -87,7 +100,7 @@ test('an unchanged visible set touches no source during camera moves', () => {
   assert.equal(writes.length, 2);
 });
 
-test('clearing a query hides the result source and empties street outlines', () => {
+test('clearing a query hides the result source and empties canonical outlines', () => {
   const {highlights, sources, filters, layout, writes} = highlightEnvironment();
   highlights.setResultMarkers({type: 'FeatureCollection', features: [{}]});
   highlights.update(visibleResults);
@@ -95,6 +108,8 @@ test('clearing a query hides the result source and empties street outlines', () 
   assert.equal(layout.get('search-result-places').visibility, 'none');
   assert.deepEqual(sources.get('search-place-highlights').data.features, []);
   assert.deepEqual(filters.get('search-street-outline'), ['in', ['get', 'streetEntityId'], ['literal', []]]);
+  assert.deepEqual(filters.get('search-building-outline'), ['in', ['get', 'entityId'], ['literal', []]]);
+  assert.deepEqual(filters.get('search-address-outline'), ['in', ['get', 'entityId'], ['literal', []]]);
   assert.equal(writes.length, 3);
 });
 

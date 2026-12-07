@@ -33,9 +33,9 @@ result lists free; avoid expensive application work during gestures.
 | [style.css](public/style.css)                                                   | Layout, positioning and visual states (device-specific @media rules)                   |
 | [device-class.js](src/shared/device-class.js)                                   | Device classes (Flip/Mobile/Desktop): media query strings and runtime detection        |
 | [core.js](src/shared/core.js)                                                   | Small data functions: search, distances, categories, Discover scale and location rules |
-| [search.js](src/search/search.js)                                               | Canonical street search, candidate collection, ranking and the highlighted result set  |
+| [search.js](src/search/search.js)                                               | Canonical street/building/address search, ranking and highlighted result set           |
 | [search-state.js](src/search/search-state.js)                                   | Search bar states, clear buttons, standalone chips, bounds and active-filter rules     |
-| [search-highlights.js](src/search/search-highlights.js)                         | Green result markers/rings and canonical street-owner highlights                       |
+| [search-highlights.js](src/search/search-highlights.js)                         | Green result marks filtered by canonical street and entity identities                  |
 | [app.js](src/app.js)                                                            | Startup, directory data and application controller wiring                              |
 | [map-lifecycle.js](src/map/map-lifecycle.js)                                    | Map construction, map-owned controls, load lifecycle and startup warning               |
 | [map-events.js](src/map/map-events.js)                                          | Public map movement, tap, attribution and failure events                               |
@@ -121,18 +121,19 @@ A query or category keeps the same in-view result marks as every device — ring
 canonical street identity — with the dock open and after its Close step hides the list. Closing the dock does not clear
 the filter.
 
-**Search result kinds and highlights**: with **All** active (no category filter), a query lists matching places and
-visible named streets joined to canonical street entities, nearest first. A category narrows the list to places in that
-category. Building and address entities remain selectable on the map through their canonical owners, but the catalog
-does not provide global label positions for listing every building/address as a search result. Canonical address and
-entrance hits take priority over a co-located search marker. A typed query never removes a place from the map: the
-`places` source uses map-core's marker builder and thresholds for the active category, and the all-zoom category overlay
-keeps every place in that category, while the query narrows only result rows and rings. Only choosing a category other
-than **All** hides places outside that category. While a query or a non-**All** category is active, every place result
-inside the view gets a marker and green ring at any zoom, even below its usual POI threshold; names may collide, markers
-may not. Matching visible street segments are highlighted by their `streetEntityId`. With no query and **All**, the
-ordinary visibility thresholds decide which markers appear. Marks include matches past the 40-row list limit; an
-unchosen result never gets the red selection highlight. Choosing a row reveals an off-screen result by the focus-zone
+**Search result kinds and highlights**: with **All** active (no category filter), a query lists matching places, named
+streets, and numbered buildings and address entities nearest first. Building and address rows join the entity's
+`addr:housenumber` to the name of its linked canonical street; their identity, position and focus come from the pinned
+catalog and locate view. A category narrows the list to places only. Canonical address and entrance hits take priority
+over a co-located search marker. A typed query never removes a place from the map: the `places` source uses map-core's
+marker builder and thresholds for the active category, and the all-zoom category overlay keeps every place in that
+category, while the query narrows only result rows and rings. Only choosing a category other than **All** hides places
+outside that category. While a query or a non-**All** category is active, every place result inside the view gets a
+marker and green ring at any zoom, even below its usual POI threshold; names may collide, markers may not. Matching
+visible street segments are highlighted by their `streetEntityId`; building polygons and address points use separate
+entityId-filtered interaction outlines over the basemap tiles. With no query and **All**, the ordinary visibility
+thresholds decide which markers appear. Marks include matches past the 40-row list limit; an unchosen result never gets
+the red selection highlight. Choosing a row reveals an off-screen result using `focusFor(entityId)` and the focus-zone
 rule below. Marks follow the query and category on every device, not the result list's visibility: they stay while
 results are open, minimised, compacted, covered by a card or dock, or closed with the query still in the bar. Closing a
 card, closing search, or changing view recomputes them. The × in Filled clears only the query and keeps an active
@@ -353,15 +354,17 @@ Sources hold geometry or imagery. Layers apply rendering rules to a source; chan
 `places` source contains canonical place markers; Web filters that directory for its result list but does not recreate
 map-content layers. Web-owned additions are interaction overlays only:
 
-| Layer                 | Purpose                                                                         |
-| --------------------- | ------------------------------------------------------------------------------- |
-| search-place          | Selected/leading place marker when its core visibility threshold is not yet met |
-| search-result-places  | All-zoom place markers for the active query/category                            |
-| search-place-rings    | In-view search result rings                                                     |
-| search-street-outline | In-view road segments filtered by canonical `streetEntityId`                    |
-| route-point-circles   | User-selected From/To endpoints                                                 |
-| transport-*           | Transit stops, routes and live vehicle interactions                             |
-| position-*            | The in-memory device-location state and accuracy ring                           |
+| Layer                   | Purpose                                                                         |
+| ----------------------- | ------------------------------------------------------------------------------- |
+| search-place            | Selected/leading place marker when its core visibility threshold is not yet met |
+| search-result-places    | All-zoom place markers for the active query/category                            |
+| search-place-rings      | In-view search result rings                                                     |
+| search-street-outline   | In-view road segments filtered by canonical `streetEntityId`                    |
+| search-building-outline | In-view building polygons filtered by canonical `entityId`                      |
+| search-address-outline  | In-view address points filtered by canonical `entityId`                         |
+| route-point-circles     | User-selected From/To endpoints                                                 |
+| transport-*             | Transit stops, routes and live vehicle interactions                             |
+| position-*              | The in-memory device-location state and accuracy ring                           |
 
 Map-core resolves place visibility and installs place markers, names, address labels, geographic features and
 entity-selection highlights. Web derives identity from canonical `entityId`; it does not depend on map-content layer
@@ -399,7 +402,8 @@ entity.
   `PlaceSelection.showPlace()`; there is no chooser for co-located listings.
 - A canonical map hit opens the card for the resolved entity ID and retains its kind, facts, links and placement.
 - A background click closes the card.
-- A result-list button calls PlaceSelection.showPlace() directly.
+- A place result calls `PlaceSelection.showPlace()`; a building or address result calls `showSearchResult()` and opens
+  the same canonical point card as its map hit.
 
 PlaceSelection.showPlace():
 
@@ -414,8 +418,9 @@ PlaceSelection.showPlace():
 `PlaceSelection.close()` clears the entity highlight, hides the card and restores focus when possible. Escape also
 closes the mobile results panel.
 
-Address cards follow their canonical street/building links. Building/address search labels, footprint-derived address
-associations and point-in-polygon “inside this building” lists are not synthesized by Web; no detail endpoint is called.
+Address cards follow their canonical street/building links. Building/address search labels use their recorded house
+number and linked street name; no footprint-derived address associations, point-in-polygon “inside this building” lists,
+or detail endpoint are used.
 
 ## 8. How the satellite switch works
 

@@ -239,8 +239,8 @@ export function clearCardContent() {
 }
 
 // Street rows have a distinct symbol; place rows use their canonical category icon.
-const kindSymbols = {street: '🛣'};
-const kindLabels = {street: 'Street'};
+const kindSymbols = {building: '🏢', address: '📍', street: '🛣'};
+const kindLabels = {building: 'Building', address: 'Address', street: 'Street'};
 
 export function listingButton(place, onClick, distanceText, {kind = 'place', id = null, label = null} = {}) {
   const properties = place.properties;

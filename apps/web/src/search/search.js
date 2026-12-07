@@ -31,10 +31,18 @@ export function streetEntityIdsOf(features) {
 }
 
 // Collect every candidate once: the app keeps this set so a camera move never matches the same listings twice.
-export function searchCandidatesFor({places, streets, query, category, markerKeys}) {
+export function searchCandidatesFor({
+  places,
+  streets,
+  addressedEntities = [],
+  query,
+  category,
+  markerKeys
+}) {
   return collectSearchResults({
     places,
     streets,
+    addressedEntities,
     query,
     category,
     markerKeys,

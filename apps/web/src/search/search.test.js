@@ -20,10 +20,24 @@ const place = (id, name, coordinates, category = 'food') => ({
 
 const CAFE = place('node/1', 'Bulevar Cafe', [19.26065, 42.44195]);
 const MARKET = place('node/2', 'Bulevar Market', [19.26085, 42.44205]);
-const streets = JSON.parse(readPinnedArtifact('map-catalog.json')).entities;
+const catalogEntities = JSON.parse(readPinnedArtifact('map-catalog.json')).entities;
+const entitiesById = new Map(catalogEntities.map(entity => [entity.entityId, entity]));
+const streets = catalogEntities;
 const BULEVAR_STREET = streets.find(entity => entity.entityId === 'local:3adfad6f-3128-57a9-9abc-621a5f7ac448');
 const ROAD = featureLine(BULEVAR_STREET.entityId, [19.250864, 42.422188]);
 const BULEVAR_ROAD = featureLine(BULEVAR_STREET.entityId, [19.2607, 42.4419]);
+const ADDRESSED_ENTITIES = ['way/1024226640', 'node/10564088183'].map(entityId => {
+  const entity = entitiesById.get(entityId);
+  assert.ok(entity, `pinned catalog must include ${entityId}`);
+  return entity;
+});
+const ADDRESSED_STREETS = [...new Set(
+  ADDRESSED_ENTITIES.map(entity => entity.links['addr:streetEntityId'])
+)].map(entityId => {
+  const entity = entitiesById.get(entityId);
+  assert.ok(entity, `pinned catalog must include linked street ${entityId}`);
+  return entity;
+});
 const {view: locateView} = pinnedLocateView();
 await loadLocateView({
   request: async () => ({ok: true, json: async () => locateView})
@@ -93,6 +107,41 @@ test('a category suppresses canonical street rows', () => {
     category: 'food'
   });
   assert.deepEqual(categoryOnly.map(candidate => candidate.id), ['node/1', 'node/2']);
+});
+
+test('house-number search uses canonical building and address identities, locations and focus', () => {
+  const [building, address] = ADDRESSED_ENTITIES;
+  const streetById = new Map(ADDRESSED_STREETS.map(street => [street.entityId, street]));
+  for (const entity of [building, address]) {
+    const street = streetById.get(entity.links['addr:streetEntityId']);
+    const location = locate(entity.entityId);
+    const query = `${street.facts.name} ${entity.facts['addr:housenumber']}`;
+    const candidates = searchCandidatesFor({
+      places: [],
+      streets: ADDRESSED_STREETS,
+      addressedEntities: ADDRESSED_ENTITIES,
+      query,
+      category: null
+    });
+    const [candidate] = candidates.filter(result => result.id === entity.entityId);
+
+    assert.ok(candidate, `${entity.kind} ${entity.entityId} should match ${query}`);
+    assert.equal(candidate.kind, entity.kind);
+    assert.equal(candidate.label, query);
+    assert.deepEqual(candidate.coordinates, location.point);
+    assert.deepEqual(candidate.focus, focusFor(entity.entityId));
+    assert.equal(rankedResults([candidate], location.point, location.point)[0].distanceText, '0 m');
+    assert.equal(candidate.relatedStreetName, street.facts.name);
+  }
+
+  const categoryResults = searchCandidatesFor({
+    places: [],
+    streets: ADDRESSED_STREETS,
+    addressedEntities: ADDRESSED_ENTITIES,
+    query: '7',
+    category: 'food'
+  });
+  assert.deepEqual(categoryResults, []);
 });
 
 test('ranking uses the map centre without a fix and street bounds from the fix', () => {

@@ -8,6 +8,8 @@ export const interactionLayerIds = new Set([
   'position-dot',
   'route-point-circles',
   'route-point-labels',
+  'search-address-outline',
+  'search-building-outline',
   'search-place',
   'search-place-rings',
   'search-result-places',
