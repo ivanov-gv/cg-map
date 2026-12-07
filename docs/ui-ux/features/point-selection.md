@@ -25,9 +25,11 @@ polygon-address inference, or map-layer-ID identity is used. See [building numbe
 for the canonical address data and placements.
 
 The same card and actions work for directory results. Card content comes from the resolved entity's facts and links;
-addresses follow their canonical street link, and source links preserve the stable entity ID. Bus-stop details use the
-dated ePodgorica snapshot. All selection works with the downloaded offline map; From/To are independent of live bus
-availability. Coordinates come from a place or stop placement when one exists, otherwise from the rendered hit.
+addresses follow their canonical street link, and source links preserve the stable entity ID. Bridge cards use distinct
+street names linked from deck roads, joined with “ / ”, or “Bridge” when none are named; details retain the bridge
+Entity ID. Bus-stop details use the dated ePodgorica snapshot. All selection works with the downloaded offline map;
+From/To are independent of live bus availability. Coordinates come from a place or stop placement when one exists,
+otherwise from the rendered hit.
 
 The basemap archive is unchanged; Web consumes the pinned catalog and does not load a separate building-label index or
 entrance overlay. Browser coverage exercises canonical entity hits, stops, directory selection, endpoint

@@ -10,7 +10,7 @@ import {
   searchCandidatesFor,
   visibleStreetSegmentsFor
 } from './search/search.js';
-import {selectTappedFeature} from './selection/map-selection.js';
+import {createBridgeTitlesByEntityId, selectTappedFeature} from './selection/map-selection.js';
 import {OfflineControls, renderConnectionBadge} from './offline/offline-controls.js';
 import {transportStatusText} from './shared/status-messages.js';
 import {
@@ -125,6 +125,7 @@ const directoryState = {
   visibilityConfig: null,
   markerKeysByEntityId: new Map(),
   canonicalCatalog: null,
+  bridgeTitlesByEntityId: new Map(),
   canonicalPlaces: null,
   entityHighlight: null,
   placeHitLayers: ['search-place', 'search-result-places'],
@@ -444,6 +445,7 @@ async function start() {
       selectTappedFeature(mapState.map, event, {
         isMapReady: mapState.isMapReady,
         placesByEntityId: directoryState.placesByEntityId,
+        bridgeTitlesByEntityId: directoryState.bridgeTitlesByEntityId,
         canonicalPlaces: () => mapState.canonicalPlaces,
         showPlace: placeSelection.showPlace,
         showPoint: placeSelection.showPoint,
@@ -468,6 +470,7 @@ function loadDirectoryData() {
     .then(([catalog, , config, policy]) => {
       if (!Array.isArray(catalog?.entities)) throw new Error('Map catalog: missing entities');
       directoryState.canonicalCatalog = catalog;
+      directoryState.bridgeTitlesByEntityId = createBridgeTitlesByEntityId(catalog.entities);
       directoryState.streets = catalog.entities.filter(entity => {
         const name = entity.facts?.name;
         return entity.kind === 'street' && typeof name === 'string' && name.trim();

@@ -504,6 +504,7 @@ function selectMapEvent(event) {
   selectTappedFeature(state.map, event, {
     isMapReady: true,
     placesByEntityId: state.directory.placesByEntityId,
+    bridgeTitlesByEntityId: state.directory.bridgeTitlesByEntityId,
     canonicalPlaces: () => state.directory.canonicalPlaces,
     showPlace: state.placeSelection.showPlace,
     showPoint: state.placeSelection.showPoint,
@@ -558,6 +559,7 @@ async function setupSelection(options) {
     activeCategory: options.category ?? null,
     loadingError: options.loadingError ?? null,
     sourceDate: options.sourceDate ?? '2026-10-17T20:20:51Z',
+    bridgeTitlesByEntityId: new Map(Object.entries(options.bridgeTitlesByEntityId ?? {})),
     visibilityConfig,
     markerKeysByEntityId: new Map(allPlaces.map(place => [place.properties.entityId, place.properties.entityId])),
     canonicalPlaces: {
