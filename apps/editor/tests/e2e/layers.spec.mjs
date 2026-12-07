@@ -89,7 +89,7 @@ test('a shape is drawn at the desk, moved, taken back from the toast and deleted
   await expect(page.locator('#change-count')).toHaveText('3');
 
   const {changeset} = await exportChangeset(page, testInfo);
-  expect(changeset.version).toBe(2);
+  expect(changeset.version).toBe(3);
   const operations = operationsOn(changeset, 'buildings.geojson');
   const operationOf = kind => operations.find(({operation}) => operation === kind);
   expect(operationOf('add').after.geometry.coordinates[0].map(stepsOf)).toEqual([
@@ -143,9 +143,7 @@ test('a phone draws with the fixed cross and only marks for deletion', {tag: '@p
     [3, 1]
   ]);
   expect(changeset.operations).toHaveLength(1);
-  expect(changeset.fieldItems.map(({type, target}) => [type, target.reference])).toEqual([
-    ['deletion', {entityId: 'way/3'}]
-  ]);
+  expect(changeset).not.toHaveProperty('fieldItems');
 });
 
 const boxOf = async locator => {

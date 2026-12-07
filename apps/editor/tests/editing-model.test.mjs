@@ -1,7 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fileSystem from 'node:fs';
-import {buildChangeset, importChangeset, materializedLayer} from '../src/editing/changeset.js';
+import {
+  buildChangeset,
+  importChangeset,
+  materializedLayer
+} from '../src/editing/changeset.js';
 import {labelJoinProblems} from '../src/editing/cross-file-checks.js';
 import {createActiveLayerCommands} from '../src/editing/active-layer-commands.js';
 import {
@@ -54,6 +58,9 @@ const placeFeature = (name = 'Cafe') => ({
   type: 'Feature',
   properties: {
     id: 'node/1',
+    entityId: 'node/1',
+    entityVersion: 1,
+    sourceMemberships: [{sourceEntityId: 'node/1', sourceEntityVersion: 1}],
     name,
     category: 'food',
     kind: 'cafe',
@@ -65,7 +72,13 @@ const placeFeature = (name = 'Cafe') => ({
 });
 const footprintFeature = () => ({
   type: 'Feature',
-  properties: {kind: 'building', building: 'yes'},
+  properties: {
+    entityId: 'way/1',
+    entityVersion: 1,
+    sourceMemberships: [{sourceEntityId: 'way/1', sourceEntityVersion: 1}],
+    kind: 'building',
+    building: 'yes'
+  },
   geometry: {type: 'Polygon', coordinates: [square]}
 });
 const labelFeature = () => ({
@@ -253,12 +266,15 @@ test('a whole-footprint move keeps the shape and the closed ring', () => {
   assert.equal(ringProblem(moved.coordinates[0]), null);
 });
 
-test('a changeset carries base hashes, fingerprints and both states, and imports on the same snapshot', async () => {
+test('a v3 changeset carries stable references, base hashes and both states', async () => {
   const sources = sourcesWith({'places.geojson': [placeFeature()]});
   const session = new EditSession(sources);
   session.recordEdit('places.geojson', '0', renamed(placeFeature(), 'Renamed'));
   const changeset = await buildChangeset(session, sources, envelope);
+  assert.equal(changeset.version, 3);
   assert.deepEqual(changeset.bases, {'places.geojson': 'a'.repeat(64)});
+  assert.deepEqual(changeset.operations[0].reference, {entityId: 'node/1'});
+  assert.equal('fieldItems' in changeset, false);
   assert.match(changeset.operations[0].beforeFingerprint, /^[a-f0-9]{64}$/);
   assert.equal(changeset.operations[0].before.properties.name, 'Cafe');
   const resumed = new EditSession(sources);
@@ -269,12 +285,44 @@ test('a changeset carries base hashes, fingerprints and both states, and imports
   assert.equal(resumed.hasChanges(), false, 'an import can be taken back on its layer');
 });
 
+test('a v2 changeset remains readable by its snapshot-bound feature index', async () => {
+  const sources = sourcesWith({'places.geojson': [placeFeature()]});
+  const session = new EditSession(sources);
+  session.recordEdit('places.geojson', '0', renamed(placeFeature(), 'Renamed'));
+  const v3Changeset = await buildChangeset(session, sources, envelope);
+  const legacyChangeset = structuredClone(v3Changeset);
+  legacyChangeset.version = 2;
+  legacyChangeset.operations[0].reference = {featureIndex: 0};
+
+  const resumed = new EditSession(sources);
+  await importChangeset(legacyChangeset, resumed, sources, rules, levels);
+  assert.equal(resumed.workingFeature('places.geojson', '0').properties.name, 'Renamed');
+});
+
 test('an import over several layers is taken back and made again as a whole', async () => {
   const sources = sourcesWith({
     'buildings.geojson': [footprintFeature()],
     'roads.geojson': [
-      {type: 'Feature', properties: {kind: 'residential'}, geometry: {type: 'LineString', coordinates: square.slice(0, 2)}},
-      {type: 'Feature', properties: {kind: 'path'}, geometry: {type: 'LineString', coordinates: square.slice(0, 2)}}
+      {
+        type: 'Feature',
+        properties: {
+          entityId: 'way/2',
+          entityVersion: 1,
+          sourceMemberships: [{sourceEntityId: 'way/2', sourceEntityVersion: 1}],
+          kind: 'residential'
+        },
+        geometry: {type: 'LineString', coordinates: square.slice(0, 2)}
+      },
+      {
+        type: 'Feature',
+        properties: {
+          entityId: 'way/3',
+          entityVersion: 1,
+          sourceMemberships: [{sourceEntityId: 'way/3', sourceEntityVersion: 1}],
+          kind: 'path'
+        },
+        geometry: {type: 'LineString', coordinates: square.slice(0, 2)}
+      }
     ]
   });
   const session = new EditSession(sources);
@@ -283,7 +331,7 @@ test('an import over several layers is taken back and made again as a whole', as
   session.recordEdit('roads.geojson', '0', move(sources.get('roads.geojson').collection.features[0]));
   const changeset = await buildChangeset(session, sources, envelope);
   const desk = new EditSession(sources);
-  await importChangeset(changeset, desk, sources, canonicalRules, levels);
+  await importChangeset(changeset, desk, sources, rules, levels);
   // Later work on another road does not keep the import from being taken back across files.
   const otherRoad = sources.get('roads.geojson').collection.features[1];
   desk.recordEdits('roads', [{filename: 'roads.geojson', key: '1', after: move(otherRoad)}]);
@@ -301,7 +349,7 @@ test('an import over several layers is taken back and made again as a whole', as
   }
 });
 
-test('an import is refused whole when the snapshot, fingerprint or rules disagree', async () => {
+test('a stable-reference import tolerates unrelated snapshot changes but refuses a changed target', async () => {
   const sources = sourcesWith({'places.geojson': [placeFeature()]});
   const session = new EditSession(sources);
   session.recordEdit('places.geojson', '0', renamed(placeFeature(), 'Renamed'));
@@ -312,8 +360,15 @@ test('an import is refused whole when the snapshot, fingerprint or rules disagre
     await assert.rejects(importChangeset(tampered, target, sources, rules, levels), pattern);
     assert.deepEqual(target.changedFiles(), []);
   };
-  await refuses({...changeset, bases: {'places.geojson': 'b'.repeat(64)}}, /differs from this snapshot/);
-  await refuses({...changeset, version: 3}, /unsupported changeset version/);
+  const changedBase = sourcesWith({'places.geojson': [placeFeature()]});
+  changedBase.get('places.geojson').metadata.sha256 = 'b'.repeat(64);
+  const rebased = new EditSession(changedBase);
+  await importChangeset(changeset, rebased, changedBase, rules, levels);
+  assert.equal(rebased.workingEntries('places.geojson')[0].feature.properties.name, 'Renamed');
+  await refuses({...changeset, version: 1}, /unsupported changeset version/);
+  const positional = structuredClone(changeset);
+  positional.operations[0].reference = {entityId: 'node/1', featureIndex: 0};
+  await refuses(positional, /v3 references must use stable entity IDs/);
   const mismatched = structuredClone(changeset);
   mismatched.operations[0].beforeFingerprint = 'c'.repeat(64);
   await refuses(mismatched, /has changed/);
@@ -324,7 +379,16 @@ test('an import is refused whole when the snapshot, fingerprint or rules disagre
 });
 
 test('the work of two devices comes together unless both changed one object', async () => {
-  const sources = sourcesWith({'places.geojson': [placeFeature(), {...placeFeature(), properties: {...placeFeature().properties, id: 'second'}}]});
+  const secondPlace = {
+    ...placeFeature('Library'),
+    properties: {
+      ...placeFeature('Library').properties,
+      id: 'node/2',
+      entityId: 'node/2',
+      sourceMemberships: [{sourceEntityId: 'node/2', sourceEntityVersion: 1}]
+    }
+  };
+  const sources = sourcesWith({'places.geojson': [placeFeature(), secondPlace]});
   const exportOf = async key => {
     const device = new EditSession(sources);
     device.recordEdit('places.geojson', key, renamed(device.baseFeature('places.geojson', key), `From ${key}`));
@@ -337,7 +401,7 @@ test('the work of two devices comes together unless both changed one object', as
   await assert.rejects(importChangeset(await exportOf('1'), desk, sources, rules, levels), /changed here too/);
 });
 
-test('an object with source identity is named by it, and is found after others of its file were removed', async () => {
+test('a v3 reference still finds its entity after another entity is removed', async () => {
   const identified = number => ({
     ...placeFeature(),
     properties: {...placeFeature().properties, id: `node/${number}`, entityId: `node/${number}`, entityVersion: 1}
@@ -347,8 +411,6 @@ test('an object with source identity is named by it, and is found after others o
   session.recordEdit('places.geojson', '1', renamed(identified(2), 'Renamed'));
   const changeset = await buildChangeset(session, sources, envelope);
   assert.deepEqual(changeset.operations[0].reference, {entityId: 'node/2'});
-  const earlier = await buildChangeset(session, sources, envelope, {version: 1});
-  assert.deepEqual([earlier.version, earlier.operations[0].reference], [1, {featureIndex: 1}], 'an earlier importer reads its version');
   const refreshed = sourcesWith({'places.geojson': [identified(2)]});
   refreshed.get('places.geojson').metadata.sha256 = 'b'.repeat(64);
   const resumed = new EditSession(refreshed);
@@ -472,23 +534,35 @@ test('a draft from before layers had histories keeps its edits and its history',
   assert.equal(session.changeCount(), 0);
 });
 
-test('field items travel in the changeset and in the draft, and never as operations', async () => {
+test('field items stay in drafts and review, but are absent from exported changesets', async () => {
   const sources = sourcesWith({'places.geojson': [placeFeature()]});
   const session = new EditSession(sources);
   const mark = newDeletionMark({filename: 'places.geojson', key: '0', feature: placeFeature()}, 'Cafe', 'places');
   session.saveFieldItem(mark);
+  session.recordEdit('places.geojson', '0', renamed(placeFeature(), 'Renamed'));
   const changeset = await buildChangeset(session, sources, envelope);
-  assert.deepEqual([changeset.operations, changeset.fieldItems], [[], [mark]]);
+  assert.equal(changeset.operations.length, 1);
+  assert.equal('fieldItems' in changeset, false);
+
   const desk = new EditSession(sources);
-  await importChangeset(changeset, desk, sources, rules, levels);
+  const importedFieldItems = {...changeset, operations: [], bases: {}, fieldItems: [mark]};
+  await importChangeset(importedFieldItems, desk, sources, rules, levels);
   assert.deepEqual(desk.fieldItems(), [mark]);
+
   const resumed = new EditSession(sources);
   resumed.restoreDraft(session.exportDraft());
   assert.deepEqual(resumed.fieldItems(), [mark]);
+
   const shapeless = {...changeset, fieldItems: [{...mark, type: 'sketch', what: 'Park', geometry: null}]};
-  await assert.rejects(importChangeset(shapeless, new EditSession(sources), sources, rules, levels), /needs what it is and a shape/);
+  await assert.rejects(
+    importChangeset(shapeless, new EditSession(sources), sources, rules, levels),
+    /needs what it is and a shape/
+  );
   const tampered = {...changeset, fieldItems: [{...mark, type: 'shopping'}]};
-  await assert.rejects(importChangeset(tampered, new EditSession(sources), sources, rules, levels), /unsupported field item/);
+  await assert.rejects(
+    importChangeset(tampered, new EditSession(sources), sources, rules, levels),
+    /unsupported field item/
+  );
 });
 
 const propertyCases = readContract('fixtures/editor-property-cases.json').cases;
@@ -549,9 +623,11 @@ test('an operation that breaks identity or the rules is refused like the importe
   };
   assert.match(operationProblem(added, rules, levels), /needs a local ID/);
   const fabricated = {...added, reference: {localId: 'local:1'}};
-  assert.match(operationProblem(fabricated, rules, levels), /must use its local ID as its id/);
+  assert.match(operationProblem(fabricated, rules, levels), /must not claim entityId/);
   const localPlace = placeFeature();
-  delete localPlace.id;
+  delete localPlace.properties.entityId;
+  delete localPlace.properties.entityVersion;
+  delete localPlace.properties.sourceMemberships;
   localPlace.properties.id = 'local:1';
   const ownId = {...fabricated, after: localPlace};
   assert.match(operationProblem(ownId, rules, levels), /must have source "Local correction"/);

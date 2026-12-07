@@ -316,7 +316,13 @@ export async function mountBuildingsHarness({sourceEntries, rulesConfig, appBase
   window.buildingsHarness = {
     clickCount: () => state.clickCount,
     exportChangeset: envelope =>
-      buildChangeset(state.session, state.sources, envelope ?? {author: 'Browser Test', reason: 'Browser test'}, state.rules),
+      buildChangeset(
+        state.session,
+        state.sources,
+        envelope ?? {id: 'browser-test', createdAt: new Date().toISOString(), author: 'Browser Test', reason: 'Browser test'},
+        state.rules,
+        state.levels
+      ),
     exportDraft: () => state.session.exportDraft()
   };
 }

@@ -1,5 +1,4 @@
-// Rough work from the field: what it is and how it is listed. Items travel in the exported changeset and wait in
-// Changes for the desk. The importer never writes them to a source.
+// Rough work from the field stays in the local draft and waits in Changes; it is not exported or written to a source.
 import {editorLayers} from '../layers/shared/editor-layers.js';
 import {isValidCoordinate} from '../geometry/geometry-validation.js';
 import {kindLabel} from '../layers/shared/object-names.js';

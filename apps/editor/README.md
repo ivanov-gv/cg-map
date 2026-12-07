@@ -2,7 +2,8 @@
 
 A separately built real-map source editor on `@ivanov-gv/map-core`, like the public app. Every build bundles the exact
 pinned core; a release refuses any other core root. It changes nothing by itself: edits stay in the browser until
-exported as a changeset for the data-owned importer.
+exported as a v3 changeset for the data-owned importer. Before download, the data client validates the changeset's
+stable references and reviewed fingerprints against the pinned contract.
 
 ## Build inputs
 
@@ -70,8 +71,9 @@ The canonical files keep related facts together:
 
 Each selected file is edited according to its pinned per-file rules. Derived views are not separate editable layers.
 
-Sketches, notes and deletion marks from the field travel in the exported file. At the desk they wait in Changes under
-From the field; choosing one opens its layer, over satellite for a sketch, and Apply becomes Apply and resolve.
+Sketches, notes and deletion marks stay in the local draft and wait in Changes under From the field; choosing one opens
+its layer, over satellite for a sketch, and Apply becomes Apply and resolve. They are not included in exported
+changesets.
 
 ## Editing
 
@@ -106,8 +108,8 @@ and waterways join others the same way. The `Magnet` button in the modes where i
 in the bar and in the inspector; it is not refused, because some sources do overlap
 ([area-magnet.js](src/geometry/area-magnet.js), [area-overlap.js](src/geometry/area-overlap.js)).
 
-Deleting asks first at the desk. On a phone it only marks the object: the mark travels in the exported file and the desk
-confirms it. Marks wait in Changes under From the field and are never written to a source.
+Deleting asks first at the desk. On a phone it only marks the object; the mark waits locally in Changes under From the
+field and is never exported or written to a source.
 
 Cancel discards the open edit. Escape interrupts a drag, then ends a move or corner mode, then closes the foremost
 surface and returns focus to its opener. Apply, Cancel and Delete return keyboard focus to the status message. Switching
@@ -154,7 +156,7 @@ measure a phone, or edits and export at these sizes.
 ### Limits
 
 - Changed files are not a rebuild: see above. The importer says when tiles need one.
-- This step supplies the canonical rules view; editor-changeset-v3 export remains the next step.
+- Editor exports v3 changesets by stable identity; v2 changesets remain readable for existing imports.
 - Zoom levels of towns and summits, energy classes and stop turn points are recorded but not yet drawn by map-core.
 - A border or coastline edit needs `make -C data check-topology` after it is applied. A coastline that the sea, the
   country, its border or a municipality cannot follow is refused; a few detailed stretches are.

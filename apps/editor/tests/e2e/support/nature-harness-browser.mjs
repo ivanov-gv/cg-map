@@ -282,6 +282,12 @@ export async function mountNatureHarness({sourceEntries, rulesConfig, appBase, l
   refreshOverlay(state);
   window.natureHarness = {
     exportChangeset: envelope =>
-      buildChangeset(state.session, state.sources, envelope ?? {author: 'Browser Test', reason: 'Browser test'}, state.rules)
+      buildChangeset(
+        state.session,
+        state.sources,
+        envelope ?? {id: 'browser-test', createdAt: new Date().toISOString(), author: 'Browser Test', reason: 'Browser test'},
+        state.rules,
+        state.levels
+      )
   };
 }

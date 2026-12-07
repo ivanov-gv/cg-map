@@ -4,6 +4,9 @@ import fileSystem from 'node:fs';
 import {fileURLToPath, pathToFileURL} from 'node:url';
 import path from 'node:path';
 import {createMapDataClient} from './map-data.js';
+import {sha256Hex} from '../shared/hashing.js';
+import {validateEditorChangeset as validatePinnedChangeset} from '@ivanov-gv/map-data/tools/validate-pending-data.mjs';
+import {pinnedContractsRoot} from '../../tests/pinned-contracts.mjs';
 
 const artifactDirectory = fileURLToPath(new URL('../../../../dist/editor/', import.meta.url));
 const artifactURL = pathToFileURL(`${artifactDirectory}${path.sep}`).href;
@@ -58,4 +61,43 @@ test('the data client refuses a canonical source whose verified bytes changed', 
   const client = createMapDataClient({baseURL: artifactURL, request});
 
   await assert.rejects(client.loadEditorBundle(), /integrity mismatch: buildings\.geojson/);
+});
+
+test('the data client validates export changesets with the pinned v3 contract', async () => {
+  const client = createMapDataClient({baseURL: artifactURL, request: artifactRequest});
+  const before = {
+    type: 'Feature',
+    properties: {entityId: 'node/1', entityVersion: 1, sourceMemberships: []},
+    geometry: null
+  };
+  const changeset = {
+    version: 3,
+    id: 'editor-test',
+    createdAt: '2026-12-01T10:00:00.000Z',
+    author: 'Editor test',
+    reason: 'Validate the export',
+    bases: {'places.geojson': 'a'.repeat(64)},
+    operations: [{
+      filename: 'places.geojson',
+      operation: 'modify',
+      reference: {entityId: 'node/1'},
+      beforeFingerprint: await sha256Hex(JSON.stringify(before)),
+      before,
+      after: {...before, properties: {...before.properties, name: 'Updated'}}
+    }]
+  };
+
+  assert.equal(await client.validateEditorChangeset(changeset), changeset);
+  assert.equal(validatePinnedChangeset(changeset, {contractsDirectory: pinnedContractsRoot}), changeset);
+  await assert.rejects(
+    client.validateEditorChangeset({...changeset, extra: true}),
+    /additional property extra/
+  );
+  await assert.rejects(
+    client.validateEditorChangeset({
+      ...changeset,
+      operations: [{...changeset.operations[0], beforeFingerprint: 'f'.repeat(64)}]
+    }),
+    /reviewed before fingerprint does not match/
+  );
 });

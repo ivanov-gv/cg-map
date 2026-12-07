@@ -44,7 +44,7 @@ export class ReviewPanel {
       ...problems.map(({filename, message}) => createElementWithText('li', `${filename}: ${message}`))
     );
     const isBlocked = hasOpenEdit();
-    elementById('export-changeset').disabled = isBlocked || !session.hasChanges() || problems.length > 0;
+    elementById('export-changeset').disabled = isBlocked || session.changeCount() === 0 || problems.length > 0;
     elementById('discard-changes').disabled = isBlocked || !session.hasChanges();
     elementById('import-changeset').disabled = isBlocked;
   }
@@ -81,8 +81,9 @@ export class ReviewPanel {
     }
     const createdAt = new Date().toISOString();
     const envelope = {id: crypto.randomUUID(), createdAt, author, reason};
-    const {session, sources, rules} = this.#context;
-    const changeset = await buildChangeset(session, sources, envelope, rules);
+    const {session, sources, rules, levels, dataClient} = this.#context;
+    const changeset = await buildChangeset(session, sources, envelope, rules, levels);
+    await dataClient.validateEditorChangeset(changeset);
     downloadJSON(`changeset-${createdAt.slice(0, 10)}.json`, changeset);
     return changeset;
   }
@@ -119,7 +120,7 @@ export class ReviewPanel {
         this.#errorElement.hidden = false;
         return;
       }
-      const changeCount = result.operations.length + (result.fieldItems?.length ?? 0);
+      const changeCount = result.operations.length;
       this.#closeDialogAndFocusOpener();
       this.showMessage(
         `Exported ${changeCount} changes. Apply them with make -C data apply-changeset CHANGESET=<absolute path>.`

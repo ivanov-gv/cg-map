@@ -9,7 +9,7 @@ test('a saved sketch waits in Changes and opens through its callback', async ({p
   await expect(page.locator('#field-items li')).toHaveCount(1);
   await expect(page.locator('#field-items')).toContainText('New · Water');
   await expect(page.locator('#field-items')).toContainText('Pond beside the path');
-  await expect(page.locator('#export-changeset')).toBeEnabled();
+  await expect(page.locator('#export-changeset')).toBeDisabled();
 
   await page.locator('#field-items').getByRole('button', {name: /Water/}).click();
   await expect(page.locator('#chosen-item')).toHaveText(savedSketch.id);

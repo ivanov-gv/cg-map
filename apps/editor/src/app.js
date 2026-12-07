@@ -865,7 +865,7 @@ function createInspectorEditing() {
   });
 }
 
-function startEditing(visibilityConfig) {
+function startEditing(visibilityConfig, dataClient) {
   levels = new Set(visibilityConfig.levels.map(({level}) => level));
   session = new EditSession(sources);
   commands = createActiveLayerCommands(session, () => activeLayer);
@@ -875,6 +875,7 @@ function startEditing(visibilityConfig) {
     sources,
     rules,
     levels,
+    dataClient,
     hasOpenEdit: () => editing.hasUnappliedEdit,
     onChanged: showSessionChange,
     onFieldItemChosen: openFieldItem,
@@ -1061,7 +1062,7 @@ async function start() {
   layers = availableLayers([...sources.keys()]);
   await createEditorMap(mapAssets.archiveURL);
   installMapLayers(catalog, placeVisibility, resolver);
-  startEditing(placeVisibility);
+  startEditing(placeVisibility, dataClient);
   installMapInteraction();
   renderLayerChoices(layers, chooseLayer);
   renderSourceTable(sources);

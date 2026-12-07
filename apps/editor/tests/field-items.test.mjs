@@ -14,7 +14,7 @@ const building = {
   }
 };
 
-test('a field item names its object by identity, so another device finds the same one', () => {
+test('a field item target uses its entity identity when available', () => {
   assert.deepEqual(referenceTo(building), {entityId: 'way/9', entityPart: 1});
   assert.deepEqual(referenceTo({key: 'local:1', feature: {properties: {}}}), {localId: 'local:1'});
   assert.deepEqual(referenceTo({key: '4', feature: {properties: {}}}), {featureIndex: 4});

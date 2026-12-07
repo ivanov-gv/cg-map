@@ -1,5 +1,6 @@
 import {test, expect} from '@playwright/test';
 import fileSystem from 'node:fs';
+import {createHash} from 'node:crypto';
 import {
   browseStatus,
   drawChoice,
@@ -74,10 +75,10 @@ test.describe('source editing', () => {
     return (await response.json()).features;
   };
 
-  // An object with source identity is exported by that identity, not by its position in the snapshot.
-  const expectedReferenceOf = (feature, index) => {
+  // Every existing operation uses canonical source identity, never an array position.
+  const expectedReferenceOf = feature => {
     const {entityId, entityPart} = feature.properties;
-    if (entityId === undefined) return {featureIndex: index};
+    expect(entityId).toBeTruthy();
     return entityPart === undefined ? {entityId} : {entityId, entityPart};
   };
 
@@ -577,15 +578,28 @@ test.describe('source editing', () => {
     await expect(page.locator('#undo')).toBeDisabled();
   });
 
-  test('a changeset from another snapshot is refused whole', async ({page}, testInfo) => {
+  test('a changeset whose target changed is refused whole', async ({page}, testInfo) => {
     await openEditor(page);
     const {feature} = await selectPlace(page);
     const refusedPath = testInfo.outputPath('other-snapshot.json');
+    const before = {...feature, properties: {...feature.properties, name: 'Changed elsewhere'}};
+    const after = {...before, properties: {...before.properties, name: 'Changed elsewhere again'}};
     const changeset = {
-      version: 1,
+      version: 3,
+      id: 'other-snapshot',
+      createdAt: '2026-12-01T10:00:00.000Z',
+      author: 'Another editor',
+      reason: 'Edit from another snapshot',
       bases: {[placesFile]: 'f'.repeat(64)},
       operations: [
-        {filename: placesFile, operation: 'modify', reference: {featureIndex: 0}, before: feature, after: feature}
+        {
+          filename: placesFile,
+          operation: 'modify',
+          reference: expectedReferenceOf(feature),
+          beforeFingerprint: createHash('sha256').update(JSON.stringify(before)).digest('hex'),
+          before,
+          after
+        }
       ]
     };
     fileSystem.writeFileSync(refusedPath, JSON.stringify(changeset));
@@ -593,7 +607,7 @@ test.describe('source editing', () => {
     await openPanel(page, 'Changes');
     await page.locator('#review-secondary summary').click();
     await page.locator('#import-changeset').setInputFiles(refusedPath);
-    await expect(page.locator('#review-message')).toContainText('differs from this snapshot');
+    await expect(page.locator('#review-message')).toContainText('has changed');
     await openPanel(page, 'Changes');
     await expect(page.locator('#review-empty')).toBeVisible();
   });
@@ -1441,7 +1455,7 @@ test.describe('source editing', () => {
     await page.locator('[name="name"]').fill(editedName);
     await applyAndWait(page);
     const {changeset} = await exportChangeset(page, testInfo);
-    expect(changeset.operations[0].reference).toEqual(expectedReferenceOf(stop, index));
+    expect(changeset.operations[0].reference).toEqual(expectedReferenceOf(stop));
     expect(changeset.operations[0].after.properties).toEqual({...stop.properties, name: editedName});
   });
 

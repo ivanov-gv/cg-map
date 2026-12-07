@@ -170,8 +170,7 @@ export class EditSession {
     return entries;
   }
 
-  // Rough work for the desk: sketches, notes and deletion marks. They travel in the exported file and never become
-  // source data.
+  // Rough work stays in this draft for review and never becomes source data or a changeset operation.
   fieldItems() {
     return [...this.#fieldItems.values()];
   }

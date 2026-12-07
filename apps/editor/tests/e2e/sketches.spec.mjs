@@ -14,7 +14,7 @@ async function drawOutline(page, testInfo) {
   await page.locator('#mode-done').click();
 }
 
-test('a sketch and a note travel to the desk, and the sketch is resolved there', {tag: '@phone'}, async ({page}, testInfo) => {
+test('a sketch and a note stay in review while source changes remain separate', {tag: '@phone'}, async ({page}, testInfo) => {
   await openFixtureCity(page);
   await chooseLayer(page, 'green', [2, -3]);
   const tools = page.getByRole('button', {name: 'Tools', exact: true});
@@ -33,16 +33,7 @@ test('a sketch and a note travel to the desk, and the sketch is resolved there',
   await page.locator('#note-save').click();
   await page.locator('#cancel-edit').click();
   await expect(page.locator('#change-count')).toHaveText('2');
-  const field = await exportChangeset(page, testInfo);
-  expect(field.changeset.operations).toEqual([]);
-  expect(field.changeset.fieldItems.map(({type}) => type)).toEqual(['sketch', 'note']);
-
-  // Another device: the exported file arrives under From the field.
-  await page.evaluate(() => localStorage.clear());
-  await openFixtureCity(page);
-  await page.getByRole('button', {name: /^Changes/}).click();
-  await page.locator('#review-secondary summary').click();
-  await page.locator('#import-changeset').setInputFiles(field.savedPath);
+  await expect(page.locator('#export-changeset')).toBeDisabled();
   await expect(page.locator('#field-items')).toContainText('Note on Town park');
   await page.locator('#field-items').getByRole('button', {name: /Playground/}).click();
   await expect(page.locator('#resolve-bar')).toContainText('Sand and two swings');
@@ -75,12 +66,12 @@ test('a sketch and a note travel to the desk, and the sketch is resolved there',
 
   const desk = await exportChangeset(page, testInfo);
   expect(operationsOn(desk.changeset, 'land.geojson').map(({after}) => after.properties)).toEqual([{kind: 'playground'}]);
-  expect(desk.changeset.fieldItems.map(({type}) => type)).toEqual(['note']);
+  expect(desk.changeset).not.toHaveProperty('fieldItems');
 });
 
 // What a phone exports after someone marked a cafe for deletion.
 const phoneFile = {
-  version: 2,
+  version: 3,
   id: 'phone',
   createdAt: '2026-11-25T14:20:00.000Z',
   author: 'Field',
@@ -122,6 +113,6 @@ test('a mark from the phone is confirmed at the desk, and unrelated work leaves 
   await page.locator('#delete-dialog').getByRole('button', {name: 'Delete'}).click();
   await expect(page.locator('#resolve-bar')).toBeHidden();
   const {changeset} = await exportChangeset(page, testInfo);
-  expect(changeset.fieldItems ?? []).toEqual([]);
+  expect(changeset).not.toHaveProperty('fieldItems');
   expect(operationsOn(changeset, 'places.geojson').map(({operation}) => operation)).toEqual(['delete']);
 });

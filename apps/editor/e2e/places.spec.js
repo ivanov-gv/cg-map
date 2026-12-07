@@ -19,10 +19,10 @@ async function uncoverMap(page) {
   if (await closeInspector.isVisible()) await closeInspector.click();
 }
 
-// An object with source identity is exported by that identity, not by its position in the snapshot.
-function expectedReferenceOf(feature, index) {
+// Every existing object is exported by its canonical source identity.
+function expectedReferenceOf(feature) {
   const {entityId, entityPart} = feature.properties;
-  if (entityId === undefined) return {featureIndex: index};
+  expect(entityId).toBeTruthy();
   return entityPart === undefined ? {entityId} : {entityId, entityPart};
 }
 
@@ -89,11 +89,11 @@ test('a source place can be deleted or marked and undone, and its details surviv
 }, async ({page}, testInfo) => {
   await page.goto('./');
   await expect(page.locator('#status')).toHaveText(browseStatus);
-  const {index, feature} = await selectPlace(page);
+  const {feature} = await selectPlace(page);
   await openInspector(page);
 
   if (isPhone(testInfo)) {
-    // The mark stays for the desk; only the mark itself is taken back here.
+    // The mark stays in the local Changes panel; only the mark itself is taken back here.
     await expect(page.locator('#delete-feature')).toHaveText('Mark for deletion');
     await deleteObject(page);
     await expect(page.locator('#editor')).toHaveAttribute('hidden', '');
@@ -120,17 +120,17 @@ test('a source place can be deleted or marked and undone, and its details surviv
   await selectPlace(page, false);
   await openInspector(page);
   await page.locator('[name="name"]').fill(editedName);
-  await page.locator('[name="visibilityLevel"]').selectOption('2');
   await applyAndWait(page);
   await expect(page.locator(`[data-changed-file="${placesFile}"] > h3`)).toHaveText(`${placesFile} · 1 change`);
 
   const {savedPath, changeset} = await exportChangeset(page, testInfo);
+  expect(changeset.version).toBe(3);
   expect(Object.keys(changeset.bases)).toEqual([placesFile]);
   const [operation] = changeset.operations;
   expect(operation.operation).toBe('modify');
-  expect(operation.reference).toEqual(expectedReferenceOf(feature, index));
+  expect(operation.reference).toEqual(expectedReferenceOf(feature));
   expect(operation.before).toEqual(feature);
-  expect(operation.after.properties).toEqual({...feature.properties, name: editedName, visibilityLevel: 2});
+  expect(operation.after.properties).toEqual({...feature.properties, name: editedName});
   expect(operation.after.geometry).toEqual(feature.geometry);
 
   page.once('dialog', dialog => dialog.accept());

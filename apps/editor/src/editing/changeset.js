@@ -2,37 +2,61 @@ import {layerIdOfFile} from '../layers/shared/editor-layers.js';
 import {fieldItemProblem} from './field-items.js';
 import {featureFingerprint} from '../shared/hashing.js';
 import {operationProblem} from '../layers/shared/layer-rules.js';
+import {objectName} from '../layers/shared/object-names.js';
 
-const latestVersion = 2;
-const readableVersions = [1, latestVersion];
+const latestVersion = 3;
+const readableVersions = [2, latestVersion];
 const entityKey = ({entityId, entityPart}) => `${entityId}#${entityPart ?? ''}`;
 
-// An object with source identity is named by it, so the change still applies after others of its file changed. Objects
-// without one, such as a route, keep their position in this snapshot.
-function exportedReference(reference, before) {
+function stableReference(filename, operation, reference, before) {
+  if (operation === 'add') {
+    if (filename === 'transit-routes.json') {
+      // shortcut: the UI adds only lines, map each record kind if other transit additions are introduced.
+      return {...reference, recordKind: 'line'};
+    }
+    return reference;
+  }
   const {entityId, entityPart} = before?.properties ?? {};
-  if (entityId === undefined) return reference;
+  if (typeof entityId !== 'string') throw new Error(`${filename}: changed source object has no stable entityId`);
   return entityPart === undefined ? {entityId} : {entityId, entityPart};
 }
 
-// Builds the reviewable export described by the editor-changeset schema, in the version that the importer of these rules
-// reads.
-export async function buildChangeset(session, sources, {id, createdAt, author, reason}, rules = {version: latestVersion}) {
-  const fieldItems = session.fieldItems();
-  // Earlier changesets have no field items.
-  const version = fieldItems.length > 0 ? latestVersion : Math.min(rules.version, latestVersion);
+// V3 carries new identity in reference.localId; local place origin is empty source membership.
+function exportedAfter(filename, operation, after) {
+  if (operation !== 'add' || filename === 'transit-routes.json') return after;
+  const properties = {...after.properties};
+  delete properties.id;
+  if (filename === 'places.geojson') delete properties.source;
+  return {...after, properties};
+}
+
+// Builds a v3 export: object positions stay private to this session, and field items stay in its local draft.
+export async function buildChangeset(session, sources, {id, createdAt, author, reason}, rules, levels) {
   const bases = {};
   const operations = [];
   for (const filename of session.changedFiles()) {
     bases[filename] = sources.get(filename).metadata.sha256;
     for (const {operation, reference, before, after} of session.changes(filename)) {
       const beforeFingerprint = before ? await featureFingerprint(before) : null;
-      const exported = version === 1 ? reference : exportedReference(reference, before);
-      operations.push({filename, operation, reference: exported, beforeFingerprint, before, after});
+      const changesetReference = stableReference(filename, operation, reference, before);
+      const operationForValidation = {
+        filename,
+        operation,
+        reference: changesetReference,
+        beforeFingerprint,
+        before,
+        after
+      };
+      const problem = rules && operationProblem(operationForValidation, rules, levels);
+      if (problem) {
+        const name = objectName(after ?? before, filename);
+        const target = name === 'Unnamed' ? (reference.entityId ?? reference.localId ?? filename) : name;
+        throw new Error(`${target}: ${problem}`);
+      }
+      operations.push({...operationForValidation, after: exportedAfter(filename, operation, after)});
     }
   }
-  const changeset = {version, id, createdAt, author, reason, bases, operations};
-  return fieldItems.length > 0 ? {...changeset, fieldItems} : changeset;
+  return {version: latestVersion, id, createdAt, author, reason, bases, operations};
 }
 
 // A plain GeoJSON view of one changed file for GIS inspection. It never replaces a source file.
@@ -57,7 +81,7 @@ function sessionKey({reference}, entityIndex) {
   return index === undefined ? null : String(index);
 }
 
-// A revision-bound reference means nothing unless the feature is still exactly what the changeset recorded.
+// Stable identity does not replace checking that the current target still matches the reviewed state.
 async function checkAgainstSnapshot({filename, reference, before, beforeFingerprint}, key, source) {
   const name = reference.entityId ?? `feature ${reference.featureIndex}`;
   const current = source.collection.features[key];
@@ -83,16 +107,18 @@ export async function importChangeset(changeset, session, sources, rules, levels
   const fieldItems = changeset.fieldItems ?? [];
   const hasContent = Array.isArray(operations) && operations.length + fieldItems.length > 0;
   requireImportable(hasContent, 'no operations');
-  const boundFiles = new Set(
-    operations
-      .filter(({reference}) => changeset.version === 1 || reference?.featureIndex !== undefined)
-      .map(({filename}) => filename)
+  const positionalV3Reference = operations.find(
+    ({reference}) => changeset.version === latestVersion && reference?.featureIndex !== undefined
+  );
+  requireImportable(!positionalV3Reference, 'v3 references must use stable entity IDs');
+  const entityIndexByFile = new Map();
+  const positionBoundFiles = new Set(
+    operations.filter(({reference}) => reference?.featureIndex !== undefined).map(({filename}) => filename)
   );
   for (const [filename, base] of Object.entries(bases ?? {})) {
-    const isSameRevision = sources.get(filename)?.metadata.sha256 === base;
-    requireImportable(isSameRevision || !boundFiles.has(filename), `${filename} differs from this snapshot`);
+    const sameRevision = sources.get(filename)?.metadata.sha256 === base;
+    requireImportable(sameRevision || !positionBoundFiles.has(filename), `${filename} differs from this snapshot`);
   }
-  const entityIndexByFile = new Map();
   for (const {filename} of operations) {
     requireImportable(bases?.[filename], `${filename} has no base hash`);
     requireImportable(sources.has(filename), `unknown source file ${filename}`);
