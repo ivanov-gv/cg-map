@@ -58,29 +58,41 @@ test('a road hit selects its linked canonical street owner', () => {
   assert.equal(selected.points[0].name, 'Jerevanska');
 });
 
-test('selection admits canonical owners but ignores incidental unnamed map context', () => {
-  for (const entityId of [
-    'way/1148607640',
-    'node/12222399801',
-    'node/10564088183',
-    'node/10134166495',
-    'way/28130532',
-    'way/777242277',
-    'relation/11525414',
-    'local:3adfad6f-3128-57a9-9abc-621a5f7ac448',
-    'relation/10147977'
-  ]) {
-    assert.equal(isSelectableCanonicalEntity(entityById.get(entityId)), true, entityId);
+test('selection admits useful canonical owners and rejects incidental map context', () => {
+  const selectableEntities = [
+    ['building', 'way/1148607640'],
+    ['place', 'node/12222399801'],
+    ['address point', 'node/10564088183'],
+    ['addressed entrance', 'node/10134166495'],
+    ['named green area', 'way/28130532'],
+    ['bridge', 'way/777242277'],
+    ['named water area', 'relation/11525414'],
+    ['named street', 'local:3adfad6f-3128-57a9-9abc-621a5f7ac448'],
+    ['protected area', 'relation/10147977'],
+    ['named lake', 'relation/12851982']
+  ];
+  const unselectableEntities = [
+    ['unaddressed entrance', 'node/10006242074'],
+    ['link ramp', 'way/1043686430'],
+    ['unnamed green area', 'way/1127731577'],
+    ['unnamed footway', 'way/1004606155'],
+    ['summit', 'node/10287682035'],
+    // The pinned catalog has no unnamed settlement; all settlement kinds remain unselectable.
+    ['settlement', 'node/10157763094'],
+    ['unnamed service road', 'way/1011079095'],
+    ['unnamed lake', 'relation/11934309'],
+    ['junction', 'node/10005161777']
+  ];
+
+  for (const [entityClass, entityId] of selectableEntities) {
+    const entity = entityById.get(entityId);
+    assert.ok(entity, `pinned catalog must include ${entityId}`);
+    assert.equal(isSelectableCanonicalEntity(entity), true, `${entityClass}: ${entityId}`);
   }
-  for (const entityId of [
-    'node/10006242074',
-    'way/1043686430',
-    'way/1127731577',
-    'way/1004606155',
-    'node/10287682035',
-    'node/10157763094'
-  ]) {
-    assert.equal(isSelectableCanonicalEntity(entityById.get(entityId)), false, entityId);
+  for (const [entityClass, entityId] of unselectableEntities) {
+    const entity = entityById.get(entityId);
+    assert.ok(entity, `pinned catalog must include ${entityId}`);
+    assert.equal(isSelectableCanonicalEntity(entity), false, `${entityClass}: ${entityId}`);
   }
 });
 

@@ -17,7 +17,11 @@ function hasAddressFacts(facts) {
   return Object.entries(facts).some(([key, value]) => key.startsWith('addr:') && typeof value === 'string' && value.trim());
 }
 
-// Select useful canonical owners, not incidental terrain or transport context rendered beneath a tap.
+/*
+ * After map-core identifies a hit, Web leaves incidental features unselectable. Buildings and places are direct owners;
+ * bridges are meaningful map objects; paths, tracks, service roads, green/water areas and streets need names; protected
+ * areas stay meaningful without names; address points and entrances need recorded address facts.
+ */
 export function isSelectableCanonicalEntity(entity) {
   if (!entity || typeof entity.kind !== 'string') return false;
   if (directlySelectableKinds.has(entity.kind)) return true;

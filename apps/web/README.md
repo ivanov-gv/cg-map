@@ -389,9 +389,11 @@ CSS does not set vector-road colors. Change map-core/map-style.js for cartograph
 ## 7. Selecting and closing a place
 
 Map clicks prioritize route endpoints, transport stops, and Web-owned search markers. Other map hits go through
-map-core's `hitTest()`, `selectableLayerIds()` and canonical entity resolver; selection policy admits buildings, places,
-bridges, address facts, named areas/paths and linked street entities. Web does not query basemap layer IDs or interpret
-tile properties to reconstruct a map entity.
+map-core's `hitTest()`, `selectableLayerIds()` and canonical entity resolver. Web leaves incidental features
+unselectable: buildings and places are direct owners; bridges are meaningful map objects; paths, tracks, service roads,
+green/water areas and streets need names; protected areas stay meaningful without names; address points and entrances
+need recorded address facts. Web does not query basemap layer IDs or interpret tile properties to reconstruct a map
+entity.
 
 - A shared search marker passes the first known canonical ID from the first rendered marker hit to
   `PlaceSelection.showPlace()`; there is no chooser for co-located listings.
