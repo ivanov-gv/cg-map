@@ -5,6 +5,7 @@ import {
   closeCard,
   closeMenu,
   pinnedEntityById,
+  pinnedPlaces,
   openMenu,
   pointOnMap,
   ready,
@@ -763,39 +764,20 @@ test(
 );
 
 test('panning the map changes the first result to the place nearest the new centre', async ({page}) => {
-  const places = {
-    type: 'FeatureCollection',
-    features: [
-      {
-        type: 'Feature',
-        geometry: {type: 'Point', coordinates: [19.25, 42.44]},
-        properties: {entityId: 'node/90000001', name: 'West Place', category: 'shops', kind: 'shop', visibilityLevel: 4}
-      },
-      {
-        type: 'Feature',
-        geometry: {type: 'Point', coordinates: [19.28, 42.44]},
-        properties: {entityId: 'node/90000002', name: 'East Place', category: 'shops', kind: 'shop', visibilityLevel: 4}
-      },
-      {
-        type: 'Feature',
-        geometry: {type: 'Point', coordinates: [19.30, 42.44]},
-        properties: {entityId: 'node/90000003', name: 'Far East', category: 'shops', kind: 'shop', visibilityLevel: 4}
-      }
-    ]
-  };
-  await routeTestPlaces(page, places);
+  const westPlace = pinnedPlaces.find(({entityId}) => entityId === 'node/10029273791');
+  const eastPlace = pinnedPlaces.find(({entityId}) => entityId === 'node/10007380492');
+  expect(westPlace).toBeDefined();
+  expect(eastPlace).toBeDefined();
+  await routePinnedCatalog(page);
   await ready(page);
+  await page.evaluate(center => window.kompasDebug.map.jumpTo({center, zoom: 12}), westPlace.iconPoint);
+  await settled(page);
   await openMenu(page);
 
-  // Default centre is near [19.26, 42.437]; West Place (19.25) is nearest.
-  await expect(page.locator('.result').first()).toContainText('West Place');
-  // Pan the map east so East Place becomes nearest.
-  await page.evaluate(() => {
-    window.kompasDebug.map.jumpTo({center: [19.28, 42.44], zoom: window.kompasDebug.map.getZoom()});
-  });
+  await expect(page.locator('.result').first()).toContainText(westPlace.facts.name);
+  await page.evaluate(center => window.kompasDebug.map.jumpTo({center, zoom: 12}), eastPlace.iconPoint);
   await settled(page);
-  // After moveend, the list re-sorts; East Place (19.28) is now nearest.
-  await expect(page.locator('.result').first()).toContainText('East Place');
+  await expect(page.locator('.result').first()).toContainText(eastPlace.facts.name);
 });
 
 test('the result list keeps its order while a chosen place is open and re-sorts after', {tag: '@phone'}, async ({page, isMobile}) => {

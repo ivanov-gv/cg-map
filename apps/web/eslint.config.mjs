@@ -37,7 +37,11 @@ export default [
     rules: {
       'no-restricted-syntax': [
         'error',
-        {selector: 'Literal[value=/^data\\//]', message: 'Runtime data files are accessed through src/data-client.'}
+        {selector: 'Literal[value=/^data\\//]', message: 'Runtime data files are accessed through src/data-client.'},
+        {
+          selector: 'TemplateLiteral > TemplateElement[value.raw=/^data\\//]',
+          message: 'Runtime data files are accessed through src/data-client.'
+        }
       ]
     }
   },

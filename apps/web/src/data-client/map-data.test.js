@@ -68,8 +68,7 @@ test('named data views load the pinned documents and resolve the archive beneath
     'place-visibility-policy.json',
     'map.json',
     'transport-stops.geojson',
-    'transit-routes.json',
-    'transport-stops.geojson'
+    'transit-routes.json'
   ]);
 });
 

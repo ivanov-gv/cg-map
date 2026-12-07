@@ -12,6 +12,7 @@ const transitFailureMessage = 'Bus route data could not load. Download the map b
 const focusPaddingPixels = 48;
 const maximumFocusZoom = 17;
 let locationsByEntityId = new Map();
+let stopsPromise;
 
 function defaultBaseURL() {
   return globalThis.location?.href ?? 'http://localhost/';
@@ -74,7 +75,13 @@ export async function mapAssets(options = {}) {
 }
 
 export function stopsView(options) {
-  return loadJSON(transportStopsFilename, 'Bus stops', options);
+  if (!stopsPromise) {
+    stopsPromise = loadJSON(transportStopsFilename, 'Bus stops', options).catch(error => {
+      stopsPromise = null;
+      throw error;
+    });
+  }
+  return stopsPromise;
 }
 
 export async function transitView(options = {}) {

@@ -1,10 +1,32 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {placeCategory} from '@ivanov-gv/map-core';
 import {readPinnedArtifact} from '../../tests/pinned-data.mjs';
 import {buildObjectCard, buildPlaceCard, formatCoordinates, openingHourRows} from './place-details.js';
 
+const pinnedEntities = JSON.parse(readPinnedArtifact('map-catalog.json')).entities;
+const pinnedEntityById = new Map(pinnedEntities.map(entity => [entity.entityId, entity]));
 const sectionById = (card, id) => card.sections.find(section => section.id === id);
 const rowByLabel = (section, label) => section.rows.find(row => row.label === label);
+
+function pinnedPlace(entityId) {
+  const place = pinnedEntityById.get(entityId);
+  assert.ok(place?.kind === 'place', `pinned catalog must include place ${entityId}`);
+  return place;
+}
+
+function placeFeature(place) {
+  const role = place.facts.amenity ?? place.facts.shop ?? place.facts.tourism;
+  return {
+    geometry: {type: 'Point', coordinates: place.iconPoint},
+    properties: {
+      entityId: place.entityId,
+      name: place.facts.name,
+      category: placeCategory({role}),
+      kind: role
+    }
+  };
+}
 
 test('coordinates use latitude first and reject incomplete positions', () => {
   assert.equal(formatCoordinates([19.262, 42.441]), '42.44100° N, 19.26200° E');
@@ -42,15 +64,15 @@ test('a POI card exposes only recorded canonical facts', () => {
   };
   const nearbyPlaces = [
     {
-      feature: {properties: {entityId: 'node/2', name: 'Bakery', category: 'food', kind: 'bakery'}},
+      feature: placeFeature(pinnedPlace('node/10007380492')),
       distanceKilometres: 0.12
     },
     {
-      feature: {properties: {entityId: 'node/3', name: 'Bookshop', category: 'shops', kind: 'books'}},
+      feature: placeFeature(pinnedPlace('node/10029273791')),
       distanceKilometres: 0.26
     },
     {
-      feature: {properties: {entityId: 'node/4', name: 'Far café', category: 'food', kind: 'cafe'}},
+      feature: placeFeature(pinnedPlace('node/10033350088')),
       distanceKilometres: 0.61
     }
   ];
@@ -83,22 +105,23 @@ test('a POI card exposes only recorded canonical facts', () => {
   ]);
   assert.deepEqual(
     sectionById(card, 'nearby').rows.map(row => row.value),
-    ['Bakery · Eat & drink · 120 m', 'Bookshop · Shops · 260 m']
+    ['CKB · Essentials · 120 m', 'IDEA · Shops · 260 m']
   );
 });
 
 test('a POI card keeps its identity while omitting absent fact sections', () => {
-  const card = buildPlaceCard({
-    geometry: {type: 'Point', coordinates: [19.26, 42.44]},
-    properties: {entityId: 'node/42', name: 'Unlabelled place', kind: 'bench', source: 'OpenStreetMap'}
-  });
-  assert.equal(card.subtitle, 'Bench');
+  const place = pinnedPlace('node/10029273791');
+  const card = buildPlaceCard(placeFeature(place));
+  assert.equal(card.subtitle, 'Supermarket');
   assert.deepEqual(
     card.sections.map(section => section.id),
     ['location-and-contacts', 'details']
   );
-  assert.equal(rowByLabel(sectionById(card, 'location-and-contacts'), 'Coordinates').value, '42.44000° N, 19.26000° E');
-  assert.equal(rowByLabel(sectionById(card, 'details'), 'Entity ID').value, 'node/42');
+  assert.equal(
+    rowByLabel(sectionById(card, 'location-and-contacts'), 'Coordinates').value,
+    formatCoordinates(place.iconPoint)
+  );
+  assert.equal(rowByLabel(sectionById(card, 'details'), 'Entity ID').value, place.entityId);
   assert.equal(card.source, 'Source: OpenStreetMap.');
 });
 
