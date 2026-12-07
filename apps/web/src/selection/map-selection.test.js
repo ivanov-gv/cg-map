@@ -58,6 +58,26 @@ test('a road hit selects its linked canonical street owner', () => {
   assert.equal(selected.points[0].name, 'Jerevanska');
 });
 
+test('a pinned bridge-deck hit selects its bridge owner instead of the linked street', () => {
+  const bridgeEntityId = 'way/777242277';
+  const deckStreetEntityId = 'local:0f9ed6ff-0a60-58c8-ba09-0f42a76b2d2e';
+  assert.ok(entityById.has(bridgeEntityId), 'pinned catalog must include the bridge');
+  assert.ok(entityById.has(deckStreetEntityId), 'pinned catalog must include the deck street');
+
+  const selected = selectWithEvents([{
+    layer: {id: 'canonical-places'},
+    properties: {
+      entityId: 'way/28466013',
+      streetEntityId: deckStreetEntityId,
+      bridgeEntityId
+    },
+    geometry: {type: 'LineString', coordinates: [[19.258687, 42.443891], [19.259, 42.444]]}
+  }]);
+
+  assert.equal(selected.points[0].entityId, bridgeEntityId);
+  assert.deepEqual(selected.points[0].facts, entityById.get(bridgeEntityId).facts);
+});
+
 test('selection admits useful canonical owners and rejects incidental map context', () => {
   const selectableEntities = [
     ['building', 'way/1148607640'],
@@ -97,10 +117,14 @@ test('selection admits useful canonical owners and rejects incidental map contex
 });
 
 test('a shared search marker opens its first known identity and skips malformed or unknown ids', () => {
-  const placesByEntityId = new Map([
-    ['node/2', {properties: {entityId: 'node/2'}}],
-    ['node/3', {properties: {entityId: 'node/3'}}]
-  ]);
+  const firstPlace = entityById.get('node/10029273791');
+  const secondPlace = entityById.get('node/10007380492');
+  assert.ok(firstPlace, 'pinned catalog must include the first place');
+  assert.ok(secondPlace, 'pinned catalog must include the second place');
+  const placesByEntityId = new Map([firstPlace, secondPlace].map(entity => [
+    entity.entityId,
+    {properties: {entityId: entity.entityId}}
+  ]));
   const hit = activeIds => ({
     layer: {id: 'search-place'},
     properties: {activeIds}
@@ -108,14 +132,18 @@ test('a shared search marker opens its first known identity and skips malformed 
   const selected = selectWithEvents(
     [
       hit('{bad json'),
-      hit(JSON.stringify(['node/missing', 'node/2', 'node/3']))
+      hit(JSON.stringify(['node/missing', firstPlace.entityId, secondPlace.entityId]))
     ],
     {placesByEntityId}
   );
-  assert.deepEqual(selected.places, ['node/2']);
+  assert.deepEqual(selected.places, [firstPlace.entityId]);
   assert.deepEqual(selected.points, []);
-  assert.deepEqual(selectWithEvents([hit('node/3')], {placesByEntityId}).places, ['node/3']);
+  assert.deepEqual(
+    selectWithEvents([hit(JSON.stringify([secondPlace.entityId]))], {placesByEntityId}).places,
+    [secondPlace.entityId]
+  );
   assert.deepEqual(selectWithEvents([hit(JSON.stringify(['node/missing']))]).places, []);
+  assert.deepEqual(selectWithEvents([hit(JSON.stringify([firstPlace.entityId]))]).places, []);
 });
 
 test('a missing canonical tile id does not prevent resolving the next hit identity', () => {

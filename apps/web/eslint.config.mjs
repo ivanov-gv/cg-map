@@ -41,6 +41,16 @@ export default [
         {
           selector: 'TemplateLiteral > TemplateElement[value.raw=/^data\\//]',
           message: 'Runtime data files are accessed through src/data-client.'
+        },
+        {
+          selector:
+            "MemberExpression[object.type='MemberExpression'][object.object.name='hit'][object.property.name='properties'][property.name=/^(entityId|streetEntityId|riverEntityId|activeIds)$/]",
+          message: 'Canonical hit identities are resolved by map-core listingsAtHits().'
+        },
+        {
+          selector:
+            "MemberExpression[object.type='MemberExpression'][object.object.name='hit'][object.property.name='properties'][computed=true][property.value=/^(entityId|streetEntityId|riverEntityId|activeIds)$/]",
+          message: 'Canonical hit identities are resolved by map-core listingsAtHits().'
         }
       ]
     }

@@ -68,6 +68,16 @@ test('runtime data filenames are confined to the data client', async () => {
   assert.ok((await ruleIdsAt(unitTest, templateDataPath)).includes('no-restricted-syntax'));
 });
 
+test('canonical hit identities are resolved only through map-core listingsAtHits', async () => {
+  for (const property of ['entityId', 'streetEntityId', 'riverEntityId', 'activeIds']) {
+    const code = `export const identity = hit.properties.${property};\n`;
+    const [result] = await eslint.lintText(code, {filePath: path.join(appRoot, nestedRuntime)});
+    const restriction = result.messages.find(message => message.ruleId === 'no-restricted-syntax');
+    assert.ok(restriction, `${property} should be rejected`);
+    assert.match(restriction.message, /listingsAtHits/);
+  }
+});
+
 test('pure modules still reject browser, storage and network globals', async () => {
   const code = 'export const width = window.innerWidth;\n';
   for (const filePath of [

@@ -806,11 +806,12 @@ copies the reviewed stop snapshot into the offline shell; live vehicle responses
 
 ## Point selection
 
-[map-selection.js](src/selection/map-selection.js) handles Web-owned route endpoints, stops, and search markers before
-delegating other hits to map-core's canonical hit tester and resolver.
-[place-selection.js](src/selection/place-selection.js) stores the resolved entity identity and renders its facts/links;
-map-core owns the selection highlight. Route endpoints remain in-memory interaction state. See
-[point selection](../../docs/ui-ux/features/point-selection.md) for hit priority and offline behavior.
+[map-selection.js](src/selection/map-selection.js) handles route endpoints and stops first, then uses map-core's
+canonical hit tester and `listingsAtHits()` to resolve basemap and Web search-marker identities. Web applies its address
+priority and selectable-entity policy to those listings. [place-selection.js](src/selection/place-selection.js) stores
+the resolved entity identity and renders its facts/links; map-core owns the selection highlight. Route endpoints remain
+in-memory interaction state. See [point selection](../../docs/ui-ux/features/point-selection.md) for hit priority and
+offline behavior.
 
 ## Routes
 

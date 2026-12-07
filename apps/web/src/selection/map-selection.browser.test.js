@@ -16,8 +16,12 @@ import {
   placeHit,
   routeEndpointHit
 } from '../../tests/e2e/support/selection-fixtures.mjs';
+import {readPinnedArtifact} from '../../tests/pinned-data.mjs';
 
 const SOURCE_DATE = '2026-10-17T20:20:51Z';
+const pinnedEntities = new Map(
+  JSON.parse(readPinnedArtifact('map-catalog.json')).entities.map(entity => [entity.entityId, entity])
+);
 
 function openMapHarness(page, baseURL, options) {
   return openSelectionHarness(page, baseURL, {sourceDate: SOURCE_DATE, ...options});
@@ -78,6 +82,32 @@ test('a canonical building pick supplies both route endpoints and clears togethe
   expect(state.endpoints).toEqual({from: null, to: null});
   expect(state.sources['route-points']).toEqual([]);
   expect(state.routeEndpointsHidden).toBe(true);
+});
+
+test('a pinned bridge-deck tap selects and highlights the bridge owner', async ({page}, testInfo) => {
+  const bridgeEntity = pinnedEntities.get('way/777242277');
+  const streetEntity = pinnedEntities.get('local:0f9ed6ff-0a60-58c8-ba09-0f42a76b2d2e');
+  expect(bridgeEntity).toBeTruthy();
+  expect(streetEntity).toBeTruthy();
+
+  await openMapHarness(page, testInfo.project.use.baseURL, {
+    canonicalEntities: [bridgeEntity, streetEntity],
+    hits: [{
+      layer: {id: 'canonical-entities'},
+      properties: {
+        entityId: 'way/28466013',
+        streetEntityId: streetEntity.entityId,
+        bridgeEntityId: bridgeEntity.entityId
+      },
+      geometry: {type: 'LineString', coordinates: [[19.258687, 42.443891], [19.259, 42.444]]}
+    }]
+  });
+
+  await tapSelectionMap(page);
+  const state = await selectionSnapshot(page);
+  expect(state.selected.point.entityId).toBe(bridgeEntity.entityId);
+  expect(state.featureStates[JSON.stringify({source: 'canonical-entities', id: bridgeEntity.entityId})])
+    .toEqual({selected: true});
 });
 
 // The harness uses the real selection modules and stylesheet with a canonical entity hit.

@@ -1,7 +1,8 @@
 // Resolve map taps using explicit current directory state and selection callbacks.
-import {hitTest, selectableLayerIds} from '@ivanov-gv/map-core';
+import {hitTest, listingsAtHits as coreListingsAtHits, selectableLayerIds} from '@ivanov-gv/map-core';
 
 const addressKinds = new Set(['address', 'entrance']);
+const searchListingLayerIds = ['search-place', 'search-result-places'];
 const namedAreaKinds = new Set([
   'park', 'cemetery', 'playground', 'sports', 'woods', 'meadow', 'grass', 'scrub',
   'lake', 'pond', 'reservoir', 'river', 'canal', 'basin', 'water', 'sea', 'stream', 'ditch', 'land'
@@ -32,39 +33,37 @@ export function isSelectableCanonicalEntity(entity) {
   return false;
 }
 
-function activeIdsFromHit(hit) {
-  const activeIds = hit.properties.activeIds;
-  if (Array.isArray(activeIds)) return activeIds;
+// Core resolves identities; tolerate stale IDs and malformed optional marker properties without hiding other hits.
+function hitHasValidListingProperties(hit, resolver) {
   try {
-    const parsedIds = JSON.parse(activeIds ?? '[]');
-    if (Array.isArray(parsedIds)) return parsedIds;
-    return typeof parsedIds === 'string' ? [parsedIds] : [];
-  } catch {
-    return typeof activeIds === 'string' ? [activeIds] : [];
-  }
-}
-
-function resolveCanonicalEntity(resolver, entityId, entityPart) {
-  try {
-    return resolver.resolve(entityId, entityPart);
+    coreListingsAtHits([hit], resolver);
+    return true;
   } catch (error) {
-    if (error instanceof Error && error.message === `Missing canonical entity ${entityId}`) return null;
+    if (error instanceof SyntaxError) return false;
     throw error;
   }
 }
 
-// The first rendered hit and its first active identity win; co-located places stay reachable through search and buildings.
-function selectTappedListing(map, event, context) {
-  const hits = map.queryRenderedFeatures(event.point, {layers: ['search-place', 'search-result-places']});
-  for (const hit of hits) {
-    for (const id of activeIdsFromHit(hit)) {
-      const feature = context.placesByEntityId.get(id);
-      if (!feature) continue;
-      context.showPlace(feature.properties.entityId);
-      return true;
+function listingsFromHits(hits, resolver) {
+  const tolerantResolver = {
+    resolve(entityId, entityPart) {
+      try {
+        return resolver.resolve(entityId, entityPart);
+      } catch (error) {
+        if (error instanceof Error && error.message === `Missing canonical entity ${entityId}`) return null;
+        throw error;
+      }
     }
+  };
+
+  try {
+    return coreListingsAtHits(hits, tolerantResolver).filter(Boolean);
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error;
   }
-  return false;
+
+  const validHits = hits.filter(hit => hitHasValidListingProperties(hit, tolerantResolver));
+  return coreListingsAtHits(validHits, tolerantResolver).filter(Boolean);
 }
 
 function selectTappedRoutePoint(map, event, showPoint) {
@@ -103,24 +102,6 @@ function selectTappedStop(map, event, showPoint) {
   return false;
 }
 
-function canonicalEntitiesAtHit(map, event, canonicalPlaces) {
-  const layerIds = selectableLayerIds(canonicalPlaces.layerIds);
-  const hits = hitTest(map, event.point, layerIds);
-  const entities = [];
-  for (const hit of hits) {
-    const activeEntityIds = activeIdsFromHit(hit);
-    const entityIds = activeEntityIds.length
-      ? activeEntityIds
-      : [hit.properties.streetEntityId ?? hit.properties.entityId].filter(entityId => typeof entityId === 'string');
-    for (const entityId of entityIds) {
-      const entityPart = Number.isInteger(hit.properties.entityPart) ? hit.properties.entityPart : undefined;
-      const entity = resolveCanonicalEntity(canonicalPlaces.resolver, entityId, entityPart);
-      if (entity) entities.push(entity);
-    }
-  }
-  return entities;
-}
-
 function selectCanonicalEntity(listing, canonicalPlaces, event, showPoint) {
   const streetEntityId = listing.links?.['addr:streetEntityId'];
   const linkedStreet = streetEntityId ? canonicalPlaces.resolver.resolve(streetEntityId) : null;
@@ -147,10 +128,22 @@ export function selectTappedFeature(map, event, context) {
   if (selectTappedRoutePoint(map, event, context.showPoint)) return;
   if (selectTappedStop(map, event, context.showPoint)) return;
   const canonicalPlaces = context.canonicalPlaces?.();
-  const entities = canonicalPlaces ? canonicalEntitiesAtHit(map, event, canonicalPlaces) : [];
+  const hits = canonicalPlaces
+    ? hitTest(
+      map,
+      event.point,
+      selectableLayerIds([...canonicalPlaces.layerIds, ...searchListingLayerIds])
+    )
+    : [];
+  const searchListingHits = hits.filter(hit => searchListingLayerIds.includes(hit.layer.id));
+  const canonicalEntityHits = hits.filter(hit => !searchListingLayerIds.includes(hit.layer.id));
+  const entities = canonicalPlaces ? listingsFromHits(canonicalEntityHits, canonicalPlaces.resolver) : [];
   const address = entities.find(entity => addressKinds.has(entity.kind) && isSelectableCanonicalEntity(entity));
   if (address) return selectCanonicalEntity(address, canonicalPlaces, event, context.showPoint);
-  if (selectTappedListing(map, event, context)) return;
+  const searchListing = canonicalPlaces && listingsFromHits(searchListingHits, canonicalPlaces.resolver).find(
+    entity => context.placesByEntityId.has(entity.entityId)
+  );
+  if (searchListing) return context.showPlace(searchListing.entityId);
   const entity = entities.find(isSelectableCanonicalEntity);
   if (entity?.kind === 'place') return context.showPlace(entity.entityId);
   if (entity) return selectCanonicalEntity(entity, canonicalPlaces, event, context.showPoint);
