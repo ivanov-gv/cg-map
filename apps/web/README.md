@@ -16,8 +16,8 @@ alternatives.
 
 `src/data-client/` is the only runtime module that names data files. It loads the Web locate view and exposes canonical
 entity positions and camera targets; its locate-view, transit, stops and visibility-policy schemas are proposals for the
-next Contracts/Data release. `tools/data-client/` isolates the pinned package layout at build time and derives the
-locate view from those pinned sources.
+next Contracts/Data release. `tools/data-client/` copies the reviewed release and runtime inputs from the pinned
+packages without rerunning Data validation, then derives the locate view from pinned sources.
 
 The browser keeps one MapLibre instance alive. Search, selection and layer switching update existing DOM elements and
 map sources/layers. There is no per-interaction backend request.
