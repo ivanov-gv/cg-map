@@ -33,11 +33,12 @@ const label = pointFeature(
 const entrance = pointFeature({kind: 'entrance', entrance: 'main', ref: '1', buildingEntityId: 'way/1'}, [19.2505, 42.44]);
 const place = pointFeature({name: 'Cafe', kind: 'cafe', buildingEntityId: 'way/1'}, [19.2509, 42.4409]);
 
-function contextWith(featuresByFile, picked = null) {
+function contextWith(featuresByFile, picked = null, hasFile = () => true) {
   const entriesOf = filename =>
     (featuresByFile[filename] ?? []).map((feature, index) => ({filename, key: String(index), feature}));
   return {
     entriesOf,
+    hasFile,
     findEntity: (filename, entityId) => entriesOf(filename).find(({feature}) => feature.properties.entityId === entityId),
     pick: async () => picked
   };
@@ -96,6 +97,20 @@ test('the address of a building and its label stay one address', () => {
 test('a building marked as having no number loses its number', () => {
   const contradicting = buildingFeature(19.25, {nohousenumber: 'yes', 'addr:housenumber': '14'});
   assert.equal(behavior.prepared(contradicting).properties['addr:housenumber'], undefined);
+});
+
+test('a canonical building keeps its label point inside the footprint without a legacy label file', () => {
+  const before = buildingFeature(19.25, {labelPoint: [19.2505, 42.4405]});
+  const moved = buildingFeature(19.251, {labelPoint: before.properties.labelPoint});
+  const context = contextWith({'buildings.geojson': [before]}, null, filename => filename === 'buildings.geojson');
+
+  const movedFeature = behavior.prepared(moved, context, {before});
+  assert.deepEqual(rounded(movedFeature.properties.labelPoint), [19.2515, 42.4405]);
+  assert.deepEqual(behavior.companionEdits({key: '0', feature: movedFeature, before}, context), []);
+
+  const narrowed = {...before, geometry: {type: 'Polygon', coordinates: [square(19.25, 42.44, 0.0004)]}};
+  const reshapedFeature = behavior.prepared(narrowed, context, {before});
+  assert.ok(isInside(reshapedFeature.properties.labelPoint, narrowed.geometry.coordinates));
 });
 
 test('deleting a building takes its address and entrances, and asks about the places inside', async () => {

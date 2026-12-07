@@ -655,7 +655,7 @@ function startNewFeature({label, filename, shape, properties, geometry}) {
   clearSelection();
   showPanel(null);
   const localId = `local:${crypto.randomUUID()}`;
-  const fields = newFeatureFields(filename, localId, rules);
+  const fields = newFeatureFields(filename, localId, rules, properties);
   setHeading('New', label);
   elementById('selection-source').textContent = filename === sketchFile ? '' : `${filename} · new feature`;
   if (geometry || shape === 'None') showInspector();
@@ -785,8 +785,7 @@ function finishPick(entry) {
   resolve(entry);
 }
 
-// Clicks wait for the layer to finish loading. Only the interaction joint keeps an editable entry; a normal tap is
-// resolved by map-core and kept to the picked layer, so no guide index and no source file name selects anything.
+// Clicks wait for the layer to finish loading. Prefer canonical map-core entries, then fall back to visible source guides.
 function selectFeatureAtClick(event) {
   if (editing.hasGeometryTool && !isLayerLoading && !pendingPick) {
     editing.tap(event);
@@ -812,16 +811,21 @@ function selectFeatureAtClick(event) {
   const listings = canonicalSelection?.selectAt(activeLayer.id, event.point) ?? [];
   const hadClickCandidates = clickCandidates !== null;
   clickCandidates = null;
+  const entries = listings.length
+    ? listings
+    : sourceEntriesForHits(hitTest(map, event.point, selectableLayerIds()), activeEntries);
   if (hadClickCandidates && !elementById('objects-panel').hidden) showPanel(null);
-  if (listings.length === 0) {
+  if (entries.length === 0) {
     clearSelection();
     return;
   }
-  if (listings.length === 1) {
-    showListing(listings[0]);
+  if (entries.length === 1) {
+    const [entry] = entries;
+    if (entry.feature === undefined) showListing(entry);
+    else selectObject(entry);
     return;
   }
-  clickCandidates = listings;
+  clickCandidates = entries;
   showPanel('objects-panel');
   setPanelOpener(elementById('open-objects'));
   renderObjectList();

@@ -35,5 +35,6 @@ export const jointOnShownLevel = ({members, level}, shownLevel) =>
 export function levelFacts({filename, feature}) {
   const levels = levelsByFile[filename]?.(feature);
   if (!levels) return {};
-  return {levelKeys: `,${levels.join(',')},`, ownLevel: filename === roadsFile ? roadLevel(feature.properties) : 0};
+  const ownLevel = filename === roadsFile && feature.geometry?.type === 'LineString' ? roadLevel(feature.properties) : levels[0] ?? 0;
+  return {levelKeys: `,${levels.join(',')},`, ownLevel};
 }

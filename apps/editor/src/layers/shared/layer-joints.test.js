@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {entryOnShownLevel, jointOnShownLevel} from './layer-joints.js';
+import {entryOnShownLevel, jointOnShownLevel, levelFacts} from './layer-joints.js';
 
 const road = (startLevel, endLevel = startLevel) => ({
   filename: 'roads.geojson',
@@ -34,4 +34,14 @@ test('a joint stays with any road that stays on the shown level', () => {
   assert.equal(jointOnShownLevel(ground, 2), false);
   assert.equal(jointOnShownLevel({level: -1}, -1), true, 'a joint without members uses its own level');
   assert.equal(jointOnShownLevel({level: -1}, 0), false);
+});
+
+test('canonical junction points keep their own level and restrictions stay on the ground', () => {
+  const junction = {
+    filename: 'roads.geojson',
+    feature: {properties: {kind: 'junction', level: 2}, geometry: {type: 'Point', coordinates: [19.25, 42.44]}}
+  };
+  const restriction = {filename: 'roads.geojson', feature: {properties: {kind: 'restriction'}, geometry: null}};
+  assert.deepEqual(levelFacts(junction), {levelKeys: ',2,', ownLevel: 2});
+  assert.deepEqual(levelFacts(restriction), {levelKeys: ',0,', ownLevel: 0});
 });

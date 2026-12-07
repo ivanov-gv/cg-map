@@ -164,10 +164,10 @@ const drawChoices = {
       label: 'Draw contour',
       filename: 'relief.geojson',
       shape: 'LineString',
-      properties: {kind: 'contour', index: false},
+      properties: {kind: 'contour'},
       isDesktopOnly: true
     },
-    {label: 'Add summit', filename: 'relief.geojson', shape: 'Point', properties: {kind: 'summit', natural: 'peak'}}
+    {label: 'Add summit', filename: 'relief.geojson', shape: 'Point', properties: {kind: 'summit'}}
   ],
   'canyon-rims': [
     {label: 'Draw canyon rim', filename: 'canyon-rims.geojson', shape: 'LineString', properties: {kind: 'canyon-rim'}}
@@ -188,6 +188,7 @@ const drawChoices = {
       isDesktopOnly: true
     }
   ],
+  'transport-stops': [{label: 'Add stop', filename: 'transport-stops.geojson', shape: 'Point', properties: {}}],
   settlements: [
     {label: 'Add town', filename: 'settlements.geojson', shape: 'Point', properties: {kind: 'settlement'}}
   ]
@@ -201,9 +202,11 @@ export function drawChoicesOf(layer, rules) {
 }
 
 // A new object states its own identity where the contract asks for it: a place and a stop carry their local ID.
-export function newFeatureFields(filename, localId, rules) {
+export function newFeatureFields(filename, localId, rules, properties = {}) {
   if (filename === 'places.geojson') return {properties: {id: localId, source: rules.localPlaceSource}};
-  if (filename === 'settlements.geojson') return {properties: {source: rules.localPlaceSource}};
+  if (filename === 'settlements.geojson' && properties.kind === 'settlement') {
+    return {properties: {source: rules.localPlaceSource}};
+  }
   if (filename === 'transport-stops.geojson') return {id: localId, properties: {stopId: localId}};
   return {properties: {}};
 }

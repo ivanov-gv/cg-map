@@ -20,12 +20,26 @@ function isLabelOf(label, building) {
   return String(footprintIndex) === building.key;
 }
 
-export const labelOf = (building, context) => context.entriesOf(labelsFile).find(label => isLabelOf(label, building));
+const hasFile = (context, filename) => context?.hasFile?.(filename) ?? true;
+
+export const labelOf = (building, context) => {
+  const hasLegacyLabels = hasFile(context, labelsFile);
+  const filename = hasLegacyLabels ? labelsFile : buildingsFile;
+  return context.entriesOf(filename).find(label =>
+    hasLegacyLabels
+      ? isLabelOf(label, building)
+      : label.feature.properties.kind === 'address' &&
+        label.feature.properties.buildingEntityId === buildingId(building)
+  );
+};
 
 const belongingTo = (filename, building, context) =>
   context.entriesOf(filename).filter(({feature}) => feature.properties.buildingEntityId === buildingId(building));
 
-export const entrancesOf = (building, context) => belongingTo(entrancesFile, building, context);
+export const entrancesOf = (building, context) => {
+  const filename = hasFile(context, entrancesFile) ? entrancesFile : buildingsFile;
+  return belongingTo(filename, building, context).filter(({feature}) => feature.properties.kind === 'entrance');
+};
 export const placesInside = (building, context) => belongingTo(placesFile, building, context);
 
 // How far a shape was moved as a whole, or null when its corners changed relative to each other.
@@ -93,6 +107,7 @@ function newLabel(building, entityId) {
 
 // The label edit that follows from a building edit, if any.
 function labelEdit({key, feature, before}, context) {
+  if (!hasFile(context, labelsFile)) return [];
   const entry = {key, feature: before ?? feature};
   const label = labelOf(entry, context);
   if (!label) {
@@ -118,7 +133,7 @@ function belongingEdits({key, feature, before}, context) {
   const entranceEdits = entrancesOf(building, context).map(entrance => {
     const onWall = nearestPointOnOutline(moved(entrance.feature.geometry).coordinates, rings).coordinate;
     const geometry = {type: 'Point', coordinates: roundedCoordinate(onWall)};
-    return {filename: entrancesFile, key: entrance.key, after: {...entrance.feature, geometry}};
+    return {filename: entrance.filename, key: entrance.key, after: {...entrance.feature, geometry}};
   });
   const placeEdits = placesInside(building, context).map(place => {
     const geometry = moved(place.feature.geometry);
@@ -130,9 +145,23 @@ function belongingEdits({key, feature, before}, context) {
 }
 
 // A building with a number cannot also have none.
-function preparedBuilding(feature) {
-  if (feature.properties.nohousenumber !== 'yes') return feature;
-  return {...feature, properties: withProperty(feature.properties, 'addr:housenumber', undefined)};
+function preparedBuilding(feature, context, {before} = {}) {
+  let prepared = feature;
+  if (feature.properties.nohousenumber === 'yes') {
+    prepared = {...feature, properties: withProperty(feature.properties, 'addr:housenumber', undefined)};
+  }
+  if (hasFile(context, labelsFile) || !before?.properties.labelPoint) return prepared;
+  if (JSON.stringify(before.geometry) === JSON.stringify(prepared.geometry)) return prepared;
+
+  const offset = wholeOffset(before.geometry, prepared.geometry);
+  const previous = before.properties.labelPoint;
+  const moved = offset
+    ? translateGeometry({type: 'Point', coordinates: previous}, ...offset).coordinates
+    : previous;
+  const labelPoint = isInside(moved, prepared.geometry.coordinates)
+    ? moved
+    : roundedCoordinate(interiorPoint(prepared.geometry.coordinates));
+  return {...prepared, properties: {...prepared.properties, labelPoint}};
 }
 
 function rowButton(title, detail, run) {
@@ -179,7 +208,7 @@ function startEntrance(building, context) {
   );
   context.startNew({
     label: 'Add entrance',
-    filename: entrancesFile,
+    filename: hasFile(context, entrancesFile) ? entrancesFile : buildingsFile,
     shape: 'Point',
     properties: {
       kind: 'entrance',

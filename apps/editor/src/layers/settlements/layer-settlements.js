@@ -6,6 +6,7 @@ import {isInside} from '../../geometry/interior-point.js';
 import {changedStretch, crossesItself, followingEdits} from '../../geometry/shared-shapes.js';
 
 const settlementsFile = 'settlements.geojson';
+const administrativeFile = 'administrative.geojson';
 const areasFile = 'settlement-areas.geojson';
 const bordersFile = 'border-edges.geojson';
 const municipalitiesFile = 'municipalities.geojson';
@@ -18,12 +19,53 @@ const municipalityToleranceMetres = 1;
 const countryToleranceMetres = 60;
 const seaSide = 'sea';
 
+const hasFile = (context, filename) => context?.hasFile?.(filename) ?? true;
+const areaFileOf = context => (hasFile(context, areasFile) ? areasFile : settlementsFile);
+const isSettlementArea = feature => feature.properties.kind === 'settlement-area';
+const isPosition = value => Array.isArray(value) && value.length === 2 && value.every(Number.isFinite);
+
 const polygonsOf = ({type, coordinates}) => (type === 'Polygon' ? [coordinates] : coordinates);
 
 function municipalityAt(coordinate, context) {
   return context
     .entriesOf(municipalitiesFile)
     .find(({feature}) => polygonsOf(feature.geometry).some(rings => isInside(coordinate, rings)))?.feature;
+}
+
+function changedPositions(before, after, changes = []) {
+  if (isPosition(before) && isPosition(after)) {
+    if (before[0] !== after[0] || before[1] !== after[1]) changes.push({before, after});
+    return changes;
+  }
+  if (!Array.isArray(before) || !Array.isArray(after)) return changes;
+  before.forEach((point, index) => changedPositions(point, after[index], changes));
+  return changes;
+}
+
+function positionsIn(coordinates) {
+  return isPosition(coordinates) ? [coordinates] : coordinates.flatMap(positionsIn);
+}
+
+function withSharedPositions(coordinates, replacements) {
+  if (isPosition(coordinates)) return replacements.get(coordinates.join(',')) ?? coordinates;
+  return coordinates.map(point => withSharedPositions(point, replacements));
+}
+
+function administrativeFollowers({before, feature}, context) {
+  const changes = changedPositions(before.geometry.coordinates, feature.geometry.coordinates);
+  if (changes.length === 0) return [];
+
+  const replacements = new Map(changes.map(({before: point, after}) => [point.join(','), after]));
+  return context.entriesOf(administrativeFile).flatMap(entry => {
+    if (entry.feature.properties.entityId === before.properties.entityId) return [];
+    const shared = positionsIn(entry.feature.geometry.coordinates).some(point => replacements.has(point.join(',')));
+    if (!shared) return [];
+    const geometry = {
+      ...entry.feature.geometry,
+      coordinates: withSharedPositions(entry.feature.geometry.coordinates, replacements)
+    };
+    return [{filename: administrativeFile, key: entry.key, after: {...entry.feature, geometry}}];
+  });
 }
 
 // The rank of every type of settlement, as the data pipeline derives it. Only its capital is above that.
@@ -39,7 +81,9 @@ const settlementId = ({key, feature}) => feature.properties.entityId ?? key;
 
 function areaOf(entry, context) {
   const id = settlementId(entry);
-  return context.entriesOf(areasFile).find(({feature}) => feature.properties.settlementEntityId === id);
+  return context.entriesOf(areaFileOf(context)).find(({feature}) =>
+    isSettlementArea(feature) && feature.properties.settlementEntityId === id
+  );
 }
 
 function button(label, run) {
@@ -60,7 +104,7 @@ function drawArea(edit) {
   const names = englishName === undefined ? {name} : {name, 'name:en': englishName};
   edit.context.startNew({
     label: `Area of ${name}`,
-    filename: areasFile,
+    filename: areaFileOf(edit.context),
     shape: 'Polygon',
     properties: {kind: 'settlement-area', ...names, settlementEntityId: settlementId(edit)}
   });
@@ -68,8 +112,9 @@ function drawArea(edit) {
 
 function renderSettlementExtras(container, edit) {
   const {context, isNew} = edit;
+  const filename = areaFileOf(context);
   // An older bundle has no areas.
-  if (isNew || context.isPhone() || !context.rules.layers[areasFile]) return;
+  if (isNew || context.isPhone() || !context.rules.layers[filename]) return;
   const area = areaOf(edit, context);
   const run = area ? () => context.select(area) : () => drawArea(edit);
   container.append(button(area ? 'Open its area' : 'Draw its area', () => goTo(edit, run)));
@@ -93,11 +138,12 @@ function renderAreaExtras(container, edit) {
 function settlementDeletion(entry, context) {
   const area = areaOf(entry, context);
   if (!area) return {message: '', edits: []};
-  return {message: 'Its area goes with it.', edits: [{filename: areasFile, key: area.key, after: null}]};
+  return {message: 'Its area goes with it.', edits: [{filename: area.filename, key: area.key, after: null}]};
 }
 
 // A town says which municipality it is in, wherever it is put.
 function placedSettlement(feature, context, {key}) {
+  if (!hasFile(context, municipalitiesFile)) return feature;
   const before = context.session.workingFeature(settlementsFile, key);
   const isMoved = JSON.stringify(before?.geometry) !== JSON.stringify(feature.geometry);
   const properties = withTypeAndRank(feature.properties);
@@ -110,6 +156,42 @@ function placedSettlement(feature, context, {key}) {
 
 function settlementProblem({feature}) {
   return feature.properties.municipality ? null : 'A town must be inside a municipality.';
+}
+
+function settlementKind(feature) {
+  return isSettlementArea(feature)
+    ? 'Settlement area'
+    : `Settlement · ${feature.properties.place ?? 'new'}`;
+}
+
+function settlementSections(feature, {context}) {
+  return isSettlementArea(feature)
+    ? [{title: 'Area', fields: ['name', 'name:en']}]
+    : [
+        {
+          title: 'Settlement',
+          fields: hasFile(context, municipalitiesFile)
+            ? ['name', 'name:en', 'place', 'rank', 'minzoom']
+            : ['name', 'name:en', 'place', 'population', 'source']
+        }
+      ];
+}
+
+function prepareSettlement(feature, context, edit) {
+  return isSettlementArea(feature) ? feature : placedSettlement(feature, context, edit);
+}
+
+function settlementProblemForFeature(edit) {
+  return isSettlementArea(edit.feature) || !hasFile(edit.context, municipalitiesFile) ? null : settlementProblem(edit);
+}
+
+function renderSettlementFeatureExtras(container, edit) {
+  if (isSettlementArea(edit.feature)) renderAreaExtras(container, edit);
+  else renderSettlementExtras(container, edit);
+}
+
+function deleteSettlementFeature(entry, context) {
+  return isSettlementArea(entry.feature) ? {message: '', edits: []} : settlementDeletion(entry, context);
 }
 
 const sidesOf = ({properties}) => [properties.left, properties.right];
@@ -196,17 +278,24 @@ function neighbourEdits({feature}, context) {
 
 export const settlementBehaviors = {
   [settlementsFile]: {
-    kind: ({properties}) => `Settlement · ${properties.place ?? 'new'}`,
-    sections: () => [{title: 'Settlement', fields: ['name', 'name:en', 'place', 'rank', 'minzoom']}],
-    prepared: placedSettlement,
-    problem: settlementProblem,
-    renderExtras: renderSettlementExtras,
-    deletion: settlementDeletion
+    kind: settlementKind,
+    sections: settlementSections,
+    measures: (feature, before) => isSettlementArea(feature) ? areaFacts(feature, before) : [],
+    prepared: prepareSettlement,
+    problem: settlementProblemForFeature,
+    renderExtras: renderSettlementFeatureExtras,
+    deletion: deleteSettlementFeature
   },
   [areasFile]: {
     sections: () => [{title: 'Area', fields: ['name', 'name:en']}],
     measures: areaFacts,
     renderExtras: renderAreaExtras
+  },
+  [administrativeFile]: {
+    kind: ({properties}) => `Administrative area · ${properties.kind}`,
+    title: ({properties}) => properties.name,
+    sections: () => [{title: 'Administrative area', fields: ['name', 'name:en', 'ISO3166-2', 'population']}],
+    companionEdits: administrativeFollowers
   },
   [bordersFile]: {
     kind: feature => (isCountryBorder(feature) ? 'Border · country' : 'Border · municipality'),

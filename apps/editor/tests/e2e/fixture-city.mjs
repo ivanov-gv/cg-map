@@ -366,17 +366,33 @@ function canonicalFixtureFeatures(legacy) {
   const address = feature('node/11', {
     kind: 'address',
     buildingEntityId: 'way/1',
+    sourceMemberships: [],
     'addr:street': addressLabel.properties['addr:street'],
     'addr:housenumber': addressLabel.properties['addr:housenumber']
   }, addressLabel.geometry, {id: 'node/11'});
-  const entrances = legacy['building-entrances.geojson'];
+  const buildings = legacy['buildings.geojson'].map((building, index) => {
+    const properties = {...building.properties};
+    delete properties.osm_id;
+    return {
+      ...building,
+      properties: {
+        ...properties,
+        sourceMemberships: [],
+        ...(index === 0 ? {labelPoint: addressLabel.geometry.coordinates} : {})
+      }
+    };
+  });
+  const entrances = legacy['building-entrances.geojson'].map(entrance => ({
+    ...entrance,
+    properties: {...entrance.properties, sourceMemberships: []}
+  }));
   const places = legacy['places.geojson'].map(place => {
     const properties = {...place.properties};
     delete properties.category;
     delete properties.id;
     delete properties.source;
     delete properties.visibilityLevel;
-    return {...place, properties: {...properties, kind: 'place', amenity: 'cafe'}};
+    return {...place, properties: {...properties, sourceMemberships: [], kind: 'place', amenity: 'cafe'}};
   });
   const country = legacy['land.geojson'].find(({properties}) => properties.kind === 'country');
   const landRing = country.geometry.coordinates[0];
@@ -385,24 +401,18 @@ function canonicalFixtureFeatures(legacy) {
     geometry: {...country.geometry, coordinates: [[...landRing.slice(0, -1), [-600, 0], landRing.at(-1)]]},
     properties: {...country.properties, kind: 'land'}
   };
-  const municipality = legacy['municipalities.geojson'].find(({properties}) => properties.name === 'West');
-  const municipalityRing = municipality.geometry.coordinates[0];
-  const coastlineIndex = municipalityRing.findIndex(([longitude, latitude]) => longitude === -600 && latitude === -600);
-  const administrative = {
-    ...municipality,
-    geometry: {
-      ...municipality.geometry,
-      coordinates: [[...municipalityRing.slice(0, coastlineIndex), [-600, 0], ...municipalityRing.slice(coastlineIndex)]]
-    },
+  const administrative = legacy['municipalities.geojson'].map(({properties, geometry}) => ({
+    type: 'Feature',
     properties: {
-      entityId: municipality.properties.entityId,
-      entityVersion: municipality.properties.entityVersion,
+      entityId: properties.entityId,
+      entityVersion: properties.entityVersion,
       sourceMemberships: [],
       kind: 'municipality',
-      'ISO3166-2': municipality.properties['ISO3166-2'],
-      name: municipality.properties.name
-    }
-  };
+      'ISO3166-2': properties['ISO3166-2'],
+      name: properties.name
+    },
+    geometry
+  }));
   const water = legacy['water.geojson']
     .filter(({properties}) => properties.kind !== 'coastline')
     .map(feature => ({
@@ -414,21 +424,67 @@ function canonicalFixtureFeatures(legacy) {
     ...feature,
     properties: {...feature.properties, kind: 'junction'}
   }));
+  const settlements = legacy['settlements.geojson'].map(({properties, geometry}) => ({
+    type: 'Feature',
+    properties: {
+      entityId: properties.entityId,
+      entityVersion: properties.entityVersion,
+      sourceMemberships: [],
+      kind: 'settlement',
+      name: properties.name,
+      place: properties.place,
+      source: properties.source
+    },
+    geometry
+  }));
+  const settlementAreas = legacy['settlement-areas.geojson'].map(({properties, geometry}) => ({
+    type: 'Feature',
+    properties: {
+      entityId: properties.entityId,
+      entityVersion: properties.entityVersion,
+      sourceMemberships: [],
+      kind: 'settlement-area',
+      name: properties.name,
+      settlementEntityId: properties.settlementEntityId
+    },
+    geometry
+  }));
+  const contours = legacy['contours.geojson'].map(({properties, geometry}) => ({
+    type: 'Feature',
+    properties: {
+      entityId: properties.entityId,
+      entityVersion: properties.entityVersion,
+      sourceMemberships: [],
+      kind: 'contour',
+      elevation: properties.elevation
+    },
+    geometry
+  }));
   return {
     ...legacy,
-    'buildings.geojson': [...legacy['buildings.geojson'], address, ...entrances],
+    'buildings.geojson': [...buildings, address, ...entrances],
     'places.geojson': places,
     'roads.geojson': [...legacy['roads.geojson'], ...roadJunctions],
-    'administrative.geojson': [administrative],
+    'administrative.geojson': administrative,
     'surface.geojson': [land, ...water],
     'green-areas.geojson': [park],
     'relief.geojson': [
-      ...legacy['contours.geojson'],
-      ...legacy['summits.geojson'],
-      ...legacy['slopes.geojson'],
-      ...legacy['ridges.geojson']
+      ...contours,
+      ...legacy['summits.geojson'].map(({properties, geometry}) => ({
+        type: 'Feature',
+        properties: {
+          entityId: properties.entityId,
+          entityVersion: properties.entityVersion,
+          sourceMemberships: [],
+          kind: 'summit',
+          name: properties.name,
+          ele: properties.ele
+        },
+        geometry
+      }))
     ],
-    'canyon-rims.geojson': legacy['canyon-rims.geojson']
+    'canyon-rims.geojson': legacy['canyon-rims.geojson'],
+    'settlements.geojson': [...settlements, ...settlementAreas]
   };
 }
 
@@ -470,5 +526,6 @@ export async function openFixtureCity(page) {
     return route.fulfill({body: files.get(filename), contentType: 'application/json'});
   });
   await page.goto('./');
+  await page.locator('[data-layer="transit-routes"]').waitFor({state: 'attached'});
   await page.locator('#status').filter({hasText: 'Browse'}).waitFor({state: 'attached'});
 }

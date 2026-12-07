@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createBehaviorContext} from './layer-behaviors.js';
+import {createBehaviorContext, drawChoicesOf, newFeatureFields} from './layer-behaviors.js';
 
 const entries = [
   {key: 'way/1', feature: {properties: {entityId: 'way/1'}}},
@@ -52,4 +52,22 @@ test('a behavior context passes the host state to its hooks', () => {
   shownLevel = -1;
   assert.equal(context.shownLevel(), -1, 'the context reads the level when asked, not when it was made');
   assert.equal(context.select({key: 'way/1'}), 'way/1');
+});
+
+test('pinned transport-stop rules offer a new point stop', () => {
+  const layer = {id: 'transport-stops', files: ['transport-stops.geojson']};
+  const rules = {layers: {'transport-stops.geojson': {operations: ['add']}}};
+  assert.deepEqual(drawChoicesOf(layer, rules), [
+    {label: 'Add stop', filename: 'transport-stops.geojson', shape: 'Point', properties: {}}
+  ]);
+});
+
+test('only new settlements get a source claim, not their linked areas', () => {
+  const rules = {localPlaceSource: 'Local correction'};
+  assert.deepEqual(newFeatureFields('settlements.geojson', 'local:town', rules, {kind: 'settlement'}), {
+    properties: {source: 'Local correction'}
+  });
+  assert.deepEqual(newFeatureFields('settlements.geojson', 'local:area', rules, {kind: 'settlement-area'}), {
+    properties: {}
+  });
 });

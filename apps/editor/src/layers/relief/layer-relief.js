@@ -8,6 +8,7 @@ import {changedStretch, crossesItself, followingEdits} from '../../geometry/shar
 
 const contoursFile = 'contours.geojson';
 const summitsFile = 'summits.geojson';
+const reliefFile = 'relief.geojson';
 const ridgesFile = 'ridges.geojson';
 const slopesFile = 'slopes.geojson';
 const indexStepMetres = 100;
@@ -24,9 +25,13 @@ const isDesk = context => !context.isPhone();
 // A version 4 bundle leaves derived slopes to the style, so a ridge cannot recolour them there.
 const hasSlopes = context => !context.hasFile || context.hasFile(slopesFile);
 
+const reliefFileOf = (context, kind) =>
+  context.hasFile?.(reliefFile) ? reliefFile : kind === 'contour' ? contoursFile : summitsFile;
+const reliefEntriesOf = (context, kind) =>
+  context.entriesOf(reliefFileOf(context, kind)).filter(({feature}) => feature.properties.kind === kind);
+
 const otherContourLines = (key, context) =>
-  context
-    .entriesOf(contoursFile)
+  reliefEntriesOf(context, 'contour')
     .filter(entry => entry.key !== key)
     .map(({feature}) => feature.geometry.coordinates);
 
@@ -63,7 +68,7 @@ function limitedContour(geometry, {key, previousGeometry}, context) {
 // Summits that a closed line would pass at or above their own height.
 function summitsBelow({geometry, properties}, context) {
   if (!isClosedLine(geometry.coordinates)) return [];
-  return context.entriesOf(summitsFile).filter(({feature}) => {
+  return reliefEntriesOf(context, 'summit').filter(({feature}) => {
     const {ele} = feature.properties;
     const isBelow = Number.isFinite(ele) && ele <= properties.elevation;
     return isBelow && surrounds(geometry.coordinates, feature.geometry.coordinates);
@@ -90,7 +95,7 @@ const withIndexFlag = feature => ({
 });
 
 function summitProblem({feature}, context) {
-  const height = highestContourAround(feature.geometry.coordinates, context.entriesOf(contoursFile));
+  const height = highestContourAround(feature.geometry.coordinates, reliefEntriesOf(context, 'contour'));
   const {ele} = feature.properties;
   if (height === null || ele === null || ele > height) return null;
   return `A summit here must be higher than ${height} m, the highest contour around it.`;
@@ -120,7 +125,7 @@ function summitTools(feature, edit) {
 
 function renderSummitExtras(container, {feature, context}) {
   if (!feature.geometry) return;
-  const height = highestContourAround(feature.geometry.coordinates, context.entriesOf(contoursFile));
+  const height = highestContourAround(feature.geometry.coordinates, reliefEntriesOf(context, 'contour'));
   const heightText = height === null ? 'No closed contour around it.' : `Must be higher than ${height} m, the contour around it.`;
   const note = createElementWithText('p', heightText);
   note.className = 'hint';
@@ -188,6 +193,28 @@ function renderRidgeExtras(container, {feature, context}) {
 }
 
 export const reliefBehaviors = {
+  [reliefFile]: {
+    kind: ({properties}) => (properties.kind === 'contour' ? 'Contour line' : 'Summit'),
+    title: ({properties}) => (properties.kind === 'contour' ? `${properties.elevation} m` : properties.name || 'Summit'),
+    sections: ({properties}) => [
+      {
+        title: properties.kind === 'contour' ? 'Contour line' : 'Summit',
+        fields: properties.kind === 'contour' ? ['elevation'] : ['name', 'name:en', 'ele']
+      }
+    ],
+    prepared: (feature, context) =>
+      context.hasFile?.(reliefFile) || feature.properties.kind !== 'contour' ? feature : withIndexFlag(feature),
+    problem: (edit, context) =>
+      (edit.feature.properties.kind === 'contour' ? contourProblem : summitProblem)(edit, context),
+    limitedGeometry: (geometry, edit, context) =>
+      (edit.feature.properties.kind === 'contour' ? limitedContour : (_geometry => _geometry))(geometry, edit, context),
+    closesLines: true,
+    isReshapable: isDesk,
+    tools: (feature, edit) => (feature.properties.kind === 'summit' ? summitTools(feature, edit) : []),
+    renderExtras: (container, edit) => {
+      if (edit.feature.properties.kind === 'summit') renderSummitExtras(container, edit);
+    }
+  },
   [contoursFile]: {
     sections: () => [{title: 'Contour line', fields: ['elevation']}],
     prepared: withIndexFlag,

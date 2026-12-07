@@ -67,6 +67,7 @@ test.describe('source editing', () => {
 
   const openEditor = async page => {
     await page.goto('./');
+    await layerButton(page, 'transit-routes.json').waitFor({state: 'attached'});
     await expect(page.locator('#status')).toHaveText(browseStatus);
   };
 

@@ -13,7 +13,16 @@ import {
   roadWithEnds,
   splitEdits
 } from '../src/layers/roads/road-edits.js';
-import {createKeptBox, jointAt, jointNear, jointsIn, levelsOf, nearestToGround, roadLevel} from '../src/layers/roads/road-graph.js';
+import {
+  boundsOf,
+  createKeptBox,
+  jointAt,
+  jointNear,
+  jointsIn,
+  levelsOf,
+  nearestToGround,
+  roadLevel
+} from '../src/layers/roads/road-graph.js';
 import {ruleOfTurn, turnKey, turnsAt} from '../src/layers/roads/road-junctions.js';
 
 const origin = [19.25, 42.44];
@@ -54,6 +63,27 @@ test('a road has the level of its layer, or of a bridge or tunnel, and its ends 
   const stairs = road([[0, 0], [1, 0]], {layer: '-1', startLevel: -1, endLevel: 0});
   assert.deepEqual(levelsOf(stairs), [-1, 0]);
   assert.deepEqual([[2, 1], [-2, -1], [-1, 1]].map(nearestToGround), [1, -1, 1]);
+});
+
+test('bounds include point geometries in canonical source files', () => {
+  const coordinate = at(2, 3);
+  const point = {geometry: {type: 'Point', coordinates: coordinate}};
+  assert.deepEqual(boundsOf(point), [...coordinate, ...coordinate]);
+});
+
+test('road records without line geometry keep their canonical level', () => {
+  const junction = {geometry: {type: 'Point', coordinates: at(1, 1)}, properties: {kind: 'junction', level: 2}};
+  const restriction = {geometry: null, properties: {kind: 'restriction'}};
+  assert.deepEqual(levelsOf(junction), [2]);
+  assert.deepEqual(levelsOf(restriction), [0]);
+});
+
+test('road joints ignore point and geometry-less records in the shared roads file', () => {
+  const entries = entriesFrom('roads.geojson', [
+    {geometry: {type: 'Point', coordinates: at(1, 1)}, properties: {kind: 'junction'}},
+    {geometry: null, properties: {kind: 'restriction'}}
+  ]);
+  assert.deepEqual(jointsIn(everything, entries), []);
 });
 
 test('roads join where they share a point on one level, at an end or in the middle', () => {

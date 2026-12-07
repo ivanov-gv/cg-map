@@ -20,6 +20,35 @@ const isPhone = testInfo => testInfo.project.name === 'pages-mobile';
 const includesStep = ({after}, expected) =>
   after.geometry.coordinates[0].some(point => String(stepsOf(point)) === String(expected));
 
+test('canonical contours stop at their neighbours and new summits must be higher', async ({page}, testInfo) => {
+  test.skip(isPhone(testInfo), 'Contours are desk work.');
+  await chooseLayer(page, 'relief', [15, 4], 18);
+  await tapAt(page, [15, 2]);
+  await editCorners(page);
+  await dragFromTo(page, [12, 2], [8.5, 1]);
+  await page.locator('#mode-done').click();
+  await applyEdit(page);
+
+  await startDrawing(page, 'Add summit');
+  await tapAt(page, [13, 7]);
+  await page.locator('[name="name"]').fill('Small hill');
+  await page.locator('[name="ele"]').fill('55');
+  await page.locator('#apply-edit').click();
+  await expect(page.locator('#edit-problem')).toContainText('higher than 60 m');
+  await page.locator('[name="ele"]').fill('71');
+  await applyEdit(page);
+
+  const {changeset} = await exportChangeset(page, testInfo);
+  const reliefOperations = operationsOn(changeset, 'relief.geojson');
+  const contour = reliefOperations.find(({after}) => after.properties.kind === 'contour');
+  const [corner] = contour.after.geometry.coordinates;
+  expect(corner[0]).toBeGreaterThan(at(10, 0)[0]);
+  expect(corner[0]).toBeLessThan(at(10.2, 0)[0]);
+  expect(contour.after.geometry.coordinates.at(-1)).toEqual(corner);
+  const summit = reliefOperations.find(({after}) => after.properties.kind === 'summit');
+  expect(summit.after.properties).toMatchObject({kind: 'summit', name: 'Small hill', ele: 71});
+});
+
 test('a contour stops at its neighbour, a summit must be above them, and a ridge recolours both sides', async ({
   page
 }, testInfo) => {
@@ -110,26 +139,27 @@ test("an edited canyon edge is drawn at once with map-core's own canyon layers",
 
 test('a town is renamed and added, and on the phone only towns can be picked', {tag: '@phone'}, async ({page}, testInfo) => {
   await chooseLayer(page, 'settlements', [0, 6], 18);
-  await expect(page.locator('#status')).toContainText(isPhone(testInfo) ? '1 objects' : '6 objects');
+  await expect(page.locator('#status')).toContainText(isPhone(testInfo) ? '1 objects' : '14 objects');
   await tapAt(page, [-3, 8]);
   await expect(page.locator('#selection-title')).toHaveText('Town');
-  await page.locator('[name="rank"]').selectOption('city');
+  await page.locator('[name="place"]').selectOption('city');
   await applyEdit(page);
   await startDrawing(page, 'Add town');
   await tapAt(page, [4, 6]);
   await page.locator('[name="name"]').fill('New village');
-  await page.locator('[name="rank"]').selectOption('village');
+  await page.locator('[name="place"]').selectOption('village');
   await applyEdit(page);
   const {changeset} = await exportChangeset(page, testInfo);
   const added = changeset.operations.find(({operation}) => operation === 'add');
-  expect(added.after.properties).toEqual({
+  expect(added.after.properties).toMatchObject({
     kind: 'settlement',
     source: 'Local correction',
     name: 'New village',
     rank: 'village',
-    place: 'village',
-    municipality: 'ME-02'
+    place: 'village'
   });
+  expect(added.after.properties).not.toHaveProperty('rank');
+  expect(added.after.properties).not.toHaveProperty('municipality');
 });
 
 test('the area of a settlement is shown, opened from it, reshaped and drawn where there is none', async ({page}, testInfo) => {
@@ -148,7 +178,6 @@ test('the area of a settlement is shown, opened from it, reshaped and drawn wher
   await tapAt(page, [4, 8]);
   await page.locator('[name="name"]').fill('New quarter');
   await page.locator('[name="place"]').selectOption('neighbourhood');
-  await page.locator('[name="rank"]').selectOption('village');
   await applyEdit(page);
   await tapAt(page, [4, 8]);
   await expect(page.locator('#selection-kind')).toHaveText('Settlement · neighbourhood');
@@ -158,11 +187,12 @@ test('the area of a settlement is shown, opened from it, reshaped and drawn wher
   await applyEdit(page);
 
   const {changeset} = await exportChangeset(page, testInfo);
-  const areas = operationsOn(changeset, 'settlement-areas.geojson');
-  const town = operationsOn(changeset, 'settlements.geojson').find(({operation}) => operation === 'add');
-  expect(town.after.properties).toMatchObject({place: 'neighbourhood', rank: 'village'});
+  const settlementOperations = operationsOn(changeset, 'settlements.geojson');
+  const areas = settlementOperations.filter(({after, before}) => (after ?? before).properties.kind === 'settlement-area');
+  const town = settlementOperations.find(({operation, after}) => operation === 'add' && after.properties.kind === 'settlement');
+  expect(town.after.properties).toMatchObject({place: 'neighbourhood'});
   expect(includesStep(areas.find(({operation}) => operation === 'modify'), [0, 10])).toBe(true);
-  expect(areas.find(({operation}) => operation === 'add').after.properties).toEqual({
+  expect(areas.find(({operation}) => operation === 'add').after.properties).toMatchObject({
     kind: 'settlement-area',
     name: 'New quarter',
     settlementEntityId: town.reference.localId
@@ -190,16 +220,16 @@ test('the end of a ridge slides along the outline of its hill', async ({page}, t
 
 test('a municipality border moves both sides at once', async ({page}, testInfo) => {
   test.skip(isPhone(testInfo), 'Borders need a big screen.');
-  await chooseLayer(page, 'settlements', [0, 0], 18);
-  await tapAt(page, [0, 3]);
-  await expect(page.locator('#selection-title')).toHaveText('West | East');
+  await chooseLayer(page, 'administrative', [0, 0], 18);
+  await tapAt(page, [-2, 0]);
+  await expect(page.locator('#selection-title')).toHaveText('West');
   await editCorners(page);
   await dragFromTo(page, [0, 0], [2, 0]);
   await page.locator('#mode-done').click();
   await applyEdit(page);
-  await expect(page.locator('#change-count')).toHaveText('3');
+  await expect(page.locator('#change-count')).toHaveText('2');
   const {changeset} = await exportChangeset(page, testInfo);
-  const municipalities = operationsOn(changeset, 'municipalities.geojson');
+  const municipalities = operationsOn(changeset, 'administrative.geojson');
   expect(municipalities.map(({reference}) => reference.entityId)).toEqual(['relation/90', 'relation/91']);
   for (const municipality of municipalities) expect(includesStep(municipality, [2, 0])).toBe(true);
 });
