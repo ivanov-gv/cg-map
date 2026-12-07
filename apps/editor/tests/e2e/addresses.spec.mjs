@@ -8,7 +8,7 @@ test.beforeEach(async ({page}, testInfo) => {
 });
 
 test('an address takes a street from the roads, and gaps are filled one after another', async ({page}, testInfo) => {
-  await chooseLayer(page, 'addresses');
+  await chooseLayer(page, 'buildings');
   await tapAt(page, [-2, 2]);
   await expect(page.locator('#selection-title')).toHaveText('Main street 14');
   await page.locator('[name="addr:housenumber"]').fill('bb');
@@ -29,18 +29,22 @@ test('an address takes a street from the roads, and gaps are filled one after an
   await page.locator('[name="addr:housenumber"]').fill('16');
   await page.keyboard.press('Enter');
   // The form of the next building without a number opens by itself.
-  await expect(page.locator('#selection-source')).toHaveText('buildings.geojson · feature 2');
+  await expect(page.locator('#selection-source')).toHaveText('buildings.geojson · way/2');
   await page.locator('[name="nohousenumber"]').check();
   await page.locator('#apply-edit').click();
   await expect(page.locator('#toast')).toContainText('No more buildings');
 
   const {changeset} = await exportChangeset(page, testInfo);
-  const labels = operationsOn(changeset, 'building-labels.geojson');
-  const changedLabel = labels.find(({operation}) => operation === 'modify');
-  const addedLabel = labels.find(({operation}) => operation === 'add');
-  expect(changedLabel.after.properties).toMatchObject({'addr:housenumber': '14a', 'addr:street': 'Side street'});
-  expect(addedLabel.after.properties).toMatchObject({'addr:housenumber': '16', buildingEntityId: 'way/2'});
-  const buildings = operationsOn(changeset, 'buildings.geojson').map(({reference, after}) => [
+  const addresses = operationsOn(changeset, 'buildings.geojson').filter(({before, after}) =>
+    (after ?? before).properties.kind === 'address'
+  );
+  const changedAddress = addresses.find(({operation}) => operation === 'modify');
+  const addedAddress = addresses.find(({operation}) => operation === 'add');
+  expect(changedAddress.after.properties).toMatchObject({'addr:housenumber': '14a', 'addr:street': 'Side street'});
+  expect(addedAddress.after.properties).toMatchObject({'addr:housenumber': '16', buildingEntityId: 'way/2'});
+  const buildings = operationsOn(changeset, 'buildings.geojson')
+    .filter(({before, after}) => (after ?? before).properties.kind === 'building')
+    .map(({reference, after}) => [
     reference.entityId,
     after.properties['addr:housenumber'] ?? after.properties.nohousenumber
   ]);

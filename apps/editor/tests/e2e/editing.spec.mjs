@@ -63,7 +63,6 @@ test.describe('source editing', () => {
   const placesFile = 'places.geojson';
   const roadsFile = 'roads.geojson';
   const buildingsFile = 'buildings.geojson';
-  const labelsFile = 'building-labels.geojson';
   const editedName = 'Edited by the browser test';
 
   const openEditor = async page => {
@@ -715,12 +714,13 @@ test.describe('source editing', () => {
 
   test('typed edit with invalid field stays on current mode and shows problem', async ({page}) => {
     await openEditor(page);
-    // Select a building label where "n/a" is a forbidden address value
-    const labels = await fetchFeatures(page, labelsFile);
-    await chooseMode(page, labelsFile);
-    await centerMapOn(page, labels[0].geometry.coordinates, 18);
+    // Select an address record where "n/a" is a forbidden housenumber value.
+    const buildings = await fetchFeatures(page, buildingsFile);
+    const address = buildings.find(({properties}) => properties.kind === 'address');
+    await chooseMode(page, buildingsFile);
+    await centerMapOn(page, address.geometry.coordinates, 18);
     await expect(page.locator('#status')).toContainText('objects');
-    await tapMapAt(page, labels[0].geometry.coordinates);
+    await tapMapAt(page, address.geometry.coordinates);
     await openInspector(page);
     await page.locator('[name="addr:housenumber"]').fill('n/a');
     await openPanel(page, 'Layers');
@@ -729,7 +729,7 @@ test.describe('source editing', () => {
     await clickDialogApply(page);
     // Validation fails: dialog closes, stays on current mode, inspector shows problem
     await expectDialogClosed(page);
-    await expect(layerButton(page, labelsFile)).toHaveAttribute('aria-pressed', 'true');
+    await expect(layerButton(page, buildingsFile)).toHaveAttribute('aria-pressed', 'true');
     await expect(page.locator('#edit-problem')).toContainText('placeholder');
     await expect(page.locator('#edit-problem')).toBeFocused();
     await expect(page.locator('[name="addr:housenumber"]')).toHaveValue('n/a');
@@ -1049,13 +1049,14 @@ test.describe('source editing', () => {
     await expect(page.locator('#undo')).toBeDisabled();
   });
 
-  test('a placeholder address and a reserved level are refused at Apply', async ({page}) => {
+  test('a placeholder address is refused at Apply', async ({page}) => {
     await openEditor(page);
-    const labels = await fetchFeatures(page, labelsFile);
-    await chooseMode(page, labelsFile);
-    await centerMapOn(page, labels[0].geometry.coordinates, 18);
+    const buildings = await fetchFeatures(page, buildingsFile);
+    const address = buildings.find(({properties}) => properties.kind === 'address');
+    await chooseMode(page, buildingsFile);
+    await centerMapOn(page, address.geometry.coordinates, 18);
     await expect(page.locator('#status')).toContainText('objects');
-    await tapMapAt(page, labels[0].geometry.coordinates);
+    await tapMapAt(page, address.geometry.coordinates);
     await openInspector(page);
     await page.locator('[name="addr:housenumber"]').fill('n/a');
     await openInspector(page);
@@ -1063,20 +1064,6 @@ test.describe('source editing', () => {
     await expect(page.locator('#edit-problem')).toContainText('placeholder');
     await openInspector(page);
     await page.locator('#cancel-edit').click();
-
-    const places = await fetchFeatures(page, placesFile);
-    const nonLandmark = places.findIndex(
-      (place, index, features) => place.properties.category === 'food' && isIsolatedAt(features, index)
-    );
-    await chooseMode(page, placesFile);
-    await centerMapOn(page, places[nonLandmark].geometry.coordinates);
-    await expect(page.locator('#status')).toContainText('objects');
-    await tapMapAt(page, places[nonLandmark].geometry.coordinates);
-    await openInspector(page);
-    await page.locator('[name="visibilityLevel"]').selectOption('1');
-    await openInspector(page);
-    await page.locator('#apply-edit').click();
-    await expect(page.locator('#edit-problem')).toContainText('reserved for sights landmarks');
   });
 
   test('a typed edit survives stray taps and Escape until explicitly cancelled', async ({page}) => {
@@ -1316,8 +1303,9 @@ test.describe('source editing', () => {
   const selectSimpleBuilding = async page => {
     const maxSimpleRingLength = 7;
     const footprints = await fetchFeatures(page, buildingsFile);
-    const footprint = footprints.find(({geometry}) => {
-      return geometry.type === 'Polygon' && geometry.coordinates[0].length <= maxSimpleRingLength;
+    const footprint = footprints.find(({geometry, properties}) => {
+      return properties.kind === 'building' && properties.labelPoint && geometry.type === 'Polygon'
+        && geometry.coordinates[0].length <= maxSimpleRingLength;
     });
     expect(footprint).toBeTruthy();
     const point = interiorPoint(footprint.geometry.coordinates);
@@ -1342,15 +1330,14 @@ test.describe('source editing', () => {
     await expect(page.locator('#review-problems')).toBeEmpty();
 
     const {changeset} = await exportChangeset(page, testInfo);
-    expect(changeset.operations.map(({filename}) => filename).toSorted()).toEqual(
-      [labelsFile, buildingsFile].toSorted()
+    expect(changeset.operations.every(({filename}) => filename === buildingsFile)).toBe(true);
+    const footprintOperation = changeset.operations.find(({filename, after}) =>
+      filename === buildingsFile && after.properties.kind === 'building'
     );
-    const footprintOperation = changeset.operations.find(({filename}) => filename === buildingsFile);
     const ring = footprintOperation.after.geometry.coordinates[0];
     expect(ring[0]).toEqual(ring.at(-1));
     expect(ring).toHaveLength(footprint.geometry.coordinates[0].length);
-    const labelOperation = changeset.operations.find(({filename}) => filename === labelsFile);
-    expect(labelOperation.after.geometry.coordinates[0]).toBeGreaterThan(point[0]);
+    expect(footprintOperation.after.properties.labelPoint[0]).toBeGreaterThan(point[0]);
   });
 
   test('footprint corners are edited through handles and stay a closed ring', async ({page}, testInfo) => {
@@ -1430,9 +1417,9 @@ test.describe('source editing', () => {
 
   test('a shape that only frames the map is drawn and never picked', async ({page}) => {
     await openEditor(page);
-    await chooseMode(page, 'land.geojson');
-    const land = await fetchFeatures(page, 'land.geojson');
-    const country = land.find(({properties}) => properties.kind === 'context');
+    await chooseMode(page, 'surface.geojson');
+    const surface = await fetchFeatures(page, 'surface.geojson');
+    const country = surface.find(({properties}) => properties.kind === 'land');
     const borderPoint = country.geometry.coordinates[0][0];
     await centerMapOn(page, borderPoint, 8);
     await expect(page.locator('#status')).toContainText('objects');

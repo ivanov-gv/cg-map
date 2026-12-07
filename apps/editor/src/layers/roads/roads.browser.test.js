@@ -10,7 +10,7 @@ import {
   tapAt,
   waitForRepaint
 } from '../../../tests/e2e/city-steps.mjs';
-import {stepsOf} from '../../../tests/e2e/fixture-city.mjs';
+import {fixtureBundle, stepsOf} from '../../../tests/e2e/fixture-city.mjs';
 import {openRoadsHarness} from '../../../tests/e2e/support/roads-harness.mjs';
 
 test.beforeEach(async ({page}, testInfo) => {
@@ -60,10 +60,11 @@ test('a road gets its access, and its ends open the junctions they are at', asyn
   await page.getByLabel('What stands here').selectOption('traffic_signals');
   await applyEdit(page);
   const changeset = await changesetOf(page);
-  const [road] = operationsOn(changeset, 'roads.geojson');
-  const [light] = operationsOn(changeset, 'road-nodes.geojson');
+  const roadOperations = operationsOn(changeset, 'roads.geojson');
+  const road = roadOperations.find(({after}) => after.geometry.type === 'LineString');
+  const light = roadOperations.find(({after}) => after.properties.kind === 'junction');
   expect(road.after.properties).toMatchObject({kind: 'pedestrian', motor_vehicle: 'no', smoothness: 'very_bad'});
-  expect(light.after.properties).toEqual({kind: 'traffic_signals'});
+  expect(light.after.properties).toMatchObject({kind: 'junction', junctionKind: 'traffic_signals'});
   expect(stepsOf(light.after.geometry.coordinates)).toEqual([6, 0]);
 });
 
@@ -81,11 +82,19 @@ test('joints are shown, and a junction is opened, given a turn rule, disconnecte
   await page.getByText('From Main street, west').click();
   await expect(page.getByLabel(/Left onto Side street/)).not.toBeChecked();
   const changeset = await changesetOf(page);
-  const [rule] = operationsOn(changeset, 'turn-restrictions.json');
-  expect(rule.after.properties).toMatchObject({restriction: 'no_left_turn', from: 30, to: 31});
-  // Both roads already end at the junction that the rule names.
-  expect(rule.after.properties.viaNodes).toEqual([301]);
-  expect(operationsOn(changeset, 'roads.geojson')).toEqual([]);
+  const [rule] = operationsOn(changeset, 'roads.geojson').filter(({after}) => after.properties.kind === 'restriction');
+  expect(rule.after.properties).toMatchObject({
+    kind: 'restriction',
+    restriction: 'no_left_turn',
+    from: 'way/30',
+    to: 'way/31'
+  });
+  const roads = JSON.parse(fixtureBundle().files.get('roads.geojson')).features;
+  const mainStreet = roads.find(({properties}) => properties.entityId === 'way/30');
+  const sideStreet = roads.find(({properties}) => properties.entityId === 'way/31');
+  expect(mainStreet.properties.endNode).toBe(sideStreet.properties.startNode);
+  expect(rule.after.properties.viaNodes).toEqual([`node/${mainStreet.properties.endNode}`]);
+  expect(operationsOn(changeset, 'roads.geojson').filter(({after}) => after.geometry?.type === 'LineString')).toEqual([]);
 
   await page.getByRole('button', {name: 'Close'}).last().click();
   await tapAt(page, [6, 0]);

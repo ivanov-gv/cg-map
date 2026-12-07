@@ -341,7 +341,30 @@ function canonicalFixtureFeatures(legacy) {
     return {...place, properties: {...properties, kind: 'place', amenity: 'cafe'}};
   });
   const country = legacy['land.geojson'].find(({properties}) => properties.kind === 'country');
-  const land = {...country, properties: {...country.properties, kind: 'land'}};
+  const landRing = country.geometry.coordinates[0];
+  const land = {
+    ...country,
+    geometry: {...country.geometry, coordinates: [[...landRing.slice(0, -1), [-600, 0], landRing.at(-1)]]},
+    properties: {...country.properties, kind: 'land'}
+  };
+  const municipality = legacy['municipalities.geojson'].find(({properties}) => properties.name === 'West');
+  const municipalityRing = municipality.geometry.coordinates[0];
+  const coastlineIndex = municipalityRing.findIndex(([longitude, latitude]) => longitude === -600 && latitude === -600);
+  const administrative = {
+    ...municipality,
+    geometry: {
+      ...municipality.geometry,
+      coordinates: [[...municipalityRing.slice(0, coastlineIndex), [-600, 0], ...municipalityRing.slice(coastlineIndex)]]
+    },
+    properties: {
+      entityId: municipality.properties.entityId,
+      entityVersion: municipality.properties.entityVersion,
+      sourceMemberships: [],
+      kind: 'municipality',
+      'ISO3166-2': municipality.properties['ISO3166-2'],
+      name: municipality.properties.name
+    }
+  };
   const water = legacy['water.geojson']
     .filter(({properties}) => properties.kind !== 'coastline')
     .map(feature => ({
@@ -358,6 +381,7 @@ function canonicalFixtureFeatures(legacy) {
     'buildings.geojson': [...legacy['buildings.geojson'], address, ...entrances],
     'places.geojson': places,
     'roads.geojson': [...legacy['roads.geojson'], ...roadJunctions],
+    'administrative.geojson': [administrative],
     'surface.geojson': [land, ...water],
     'green-areas.geojson': [park],
     'relief.geojson': [

@@ -7,14 +7,13 @@ import {openNatureHarness} from '../../../tests/e2e/support/nature-harness.mjs';
 
 test.beforeEach(async ({page}, testInfo) => {
   test.skip(testInfo.project.name === 'pages-mobile', 'The lake and coast gestures are desk work.');
-  await openNatureHarness(page, testInfo.project.use.baseURL, 'water');
+  await openNatureHarness(page, testInfo.project.use.baseURL, 'surface');
 });
 
 const changesetOf = page => page.evaluate(() => window.natureHarness.exportChangeset());
 
-// Bug: moving a shore takes a river's mouth with it, reversing the river changes where it flows, and moving the coast
-// takes the sea, country, border and municipality with it in one step.
-test('a stream keeps its join with the lake and is reversed, and the sea follows a moved coastline', async ({page}) => {
+// Bug: a river keeps its joins as shores move, and shared land and municipality boundaries move with the sea.
+test('a stream keeps its join with the lake and is reversed, and the sea follows a moved land boundary', async ({page}) => {
   await centreOn(page, [-8, 5]);
   const joints = () =>
     page.evaluate(async () => {
@@ -41,30 +40,27 @@ test('a stream keeps its join with the lake and is reversed, and the sea follows
 
   await centreOn(page, [-600, 0]);
   await tapAt(page, [-600, 1]);
-  await expect(page.locator('#selection-kind')).toHaveText('Coastline');
+  await expect(page.locator('#selection-kind')).toHaveText('Land');
   await editCorners(page);
   await dragFromTo(page, [-600, 0], [-597, 0]);
   await page.locator('#mode-done').click();
   await applyEdit(page);
 
   const {operations} = await changesetOf(page);
-  const waterOperations = operationsOn({operations}, 'water.geojson');
-  const stream = waterOperations.find(({reference}) => reference.entityId === 'way/61');
+  const surfaceOperations = operationsOn({operations}, 'surface.geojson');
+  const stream = surfaceOperations.find(({reference}) => reference.entityId === 'way/61');
   expect(stream, 'the stream is reversed').toBeDefined();
   expect(stepsOf(stream.after.geometry.coordinates[1])).toEqual([-9, 8]);
-  const coast = waterOperations.find(({reference}) => reference.entityId === 'way/62');
-  expect(coast, 'the coast is moved').toBeDefined();
-  const [, movedPoint] = coast.after.geometry.coordinates;
+  const land = surfaceOperations.find(({reference}) => reference.entityId === 'relation/1');
+  expect(land, 'the land boundary is moved').toBeDefined();
+  const movedPoint = land.after.geometry.coordinates[0][4];
   expect(stepsOf(movedPoint)[0]).toBeGreaterThan(-599);
-  const isFollowing = ({after}) => JSON.stringify(after.geometry.coordinates).includes(JSON.stringify(movedPoint));
-  for (const [filename, entityId] of [
-    ['water.geojson', 'derived:ocean'],
-    ['land.geojson', 'relation/1'],
-    ['border-edges.geojson', 'derived:edge-2'],
-    ['municipalities.geojson', 'relation/90']
-  ]) {
-    const operation = operationsOn({operations}, filename).find(({reference}) => reference.entityId === entityId);
-    expect(operation, `${filename} ${entityId}`).toBeDefined();
-    expect(isFollowing(operation), filename).toBe(true);
-  }
+  const sea = surfaceOperations.find(({reference}) => reference.entityId === 'derived:ocean');
+  expect(sea, 'the sea follows the land').toBeDefined();
+  expect(JSON.stringify(sea.after.geometry.coordinates)).toContain(JSON.stringify(movedPoint));
+  const municipality = operationsOn({operations}, 'administrative.geojson').find(
+    ({reference}) => reference.entityId === 'relation/90'
+  );
+  expect(municipality, 'the municipality boundary follows the land').toBeDefined();
+  expect(JSON.stringify(municipality.after.geometry.coordinates)).toContain(JSON.stringify(movedPoint));
 });

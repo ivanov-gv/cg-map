@@ -54,9 +54,10 @@ test('a building is drawn, described, given an entrance and a place, and exporte
   await chooseLayer(page, 'buildings');
 
   const {changeset} = await exportChangeset(page, testInfo);
-  const [building] = operationsOn(changeset, 'buildings.geojson');
-  const [label] = operationsOn(changeset, 'building-labels.geojson');
-  const [entrance] = operationsOn(changeset, 'building-entrances.geojson');
+  const buildingOperations = operationsOn(changeset, 'buildings.geojson');
+  const building = buildingOperations.find(({after}) => after.geometry.type === 'Polygon');
+  const label = buildingOperations.find(({after}) => after.properties.kind === 'address');
+  const entrance = buildingOperations.find(({after}) => after.properties.kind === 'entrance');
   const [place] = operationsOn(changeset, 'places.geojson');
   const buildingId = building.reference.localId;
   expect(building.after.properties).toMatchObject({'building:levels': '3', energy_class: 'B'});

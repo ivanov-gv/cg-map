@@ -166,14 +166,14 @@ test('applied changes use amber guides, refresh normal rendering, and undo resto
 
 test('every file keeps normal cartography and guide-off hits require rendered geometry', async ({page}, testInfo) => {
   await openOverlay(page, testInfo);
-  const publishedLayers = {
-    'buildings.geojson': 'buildings',
-    'roads.geojson': 'minor-roads',
-    'land.geojson': 'land',
-    'water.geojson': 'water',
-    'building-labels.geojson': 'building-numbers'
-  };
-  for (const [filename, id] of Object.entries(publishedLayers)) {
+  const publishedLayers = [
+    {filename: 'buildings.geojson', id: 'buildings'},
+    {filename: 'roads.geojson', id: 'minor-roads'},
+    {filename: 'surface.geojson', id: 'land'},
+    {filename: 'surface.geojson', id: 'water'},
+    {filename: 'buildings.geojson', id: 'building-numbers'}
+  ];
+  for (const {filename, id} of publishedLayers) {
     const normal = await page.evaluate(layerId => {
       const {map} = window.editorDebug;
       return map.getStyle().layers.find(layer => layer.id === layerId);

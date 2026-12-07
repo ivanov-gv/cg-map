@@ -65,11 +65,11 @@ test('a moved building takes everything with it in one step, and its removal ask
   await tapAt(page, [2, 2]);
   await expect(page.locator('#change-count')).toHaveText('4');
   const changeset = await changesetOf(page);
-  expect(changeset.operations.map(({filename, operation}) => [filename, operation]).toSorted()).toEqual([
-    ['building-entrances.geojson', 'delete'],
-    ['building-labels.geojson', 'delete'],
-    ['buildings.geojson', 'delete'],
-    ['places.geojson', 'modify']
+  const buildingOperations = operationsOn(changeset, 'buildings.geojson');
+  expect(buildingOperations.map(({operation, before}) => [operation, before.properties.kind]).toSorted()).toEqual([
+    ['delete', 'address'],
+    ['delete', 'building'],
+    ['delete', 'entrance']
   ]);
   const [place] = operationsOn(changeset, 'places.geojson');
   expect(place.after.properties.buildingEntityId).toBe('way/2');

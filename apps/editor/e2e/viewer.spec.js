@@ -7,10 +7,10 @@ import {availableLayers, layerIdOfFile} from '../src/layers/shared/editor-layers
 import {pinnedContractsRoot} from '../tests/pinned-contracts.mjs';
 import {browseStatus, drawChoice, layerButton} from '../tests/e2e/workspace.mjs';
 
-const pinnedRules = JSON.parse(fileSystem.readFileSync(path.join(pinnedContractsRoot, 'editor-layers.json'), 'utf8'));
+const pinnedRules = JSON.parse(fileSystem.readFileSync(path.join(pinnedContractsRoot, 'editor-layers.json'), 'utf8')).bundleRules['6'];
 
 // Shapes that only frame the map, such as neighbour countries, are drawn and never counted as objects.
-const framingCounts = {'land.geojson': 7, 'water.geojson': 1};
+const framingCounts = {'surface.geojson': 36};
 const sourceFilenames = manifest => manifest.layers.map(({filename}) => filename);
 const layerOfFile = (manifest, filename) =>
   availableLayers(sourceFilenames(manifest)).find(({id}) => id === layerIdOfFile(filename));
@@ -91,28 +91,17 @@ test.describe('source viewer', () => {
     await layerButton(page, 'places.geojson').click();
     await expect(page.locator('#status')).toHaveText(modeStatus(page, manifest, 'places.geojson'));
     const places = await fetchSource(page, 'places.geojson');
-    const place = places.features.find(
-      feature =>
-        feature.properties.name && feature.properties.visibilityLevel === 4 && isIsolatedPoint(feature, places.features)
+    const place = places.features.find(feature =>
+      feature.properties.name && isIsolatedPoint(feature, places.features)
     );
     expect(place).toBeTruthy();
-    await centerSourceMap(page, place.geometry.coordinates, 15);
+    await centerSourceMap(page, place.geometry.coordinates, 17);
     await clickMapCenter(page, 'editor-source-point');
-    const published = await page.evaluate(placeId => {
-      const map = window.editorDebug.map;
-      const layers = map.getStyle().layers.filter(layer => layer.source === 'places');
-      return {
-        zoom: map.getZoom(),
-        minZoom: layers.find(layer => layer.id === 'place-icons-4-open').minzoom,
-        visible: map.queryRenderedFeatures({layers: layers.map(layer => layer.id)})
-          .filter(hit => JSON.parse(hit.properties.activeIds).includes(placeId)).length
-      };
-    }, place.properties.id);
-    expect(published).toEqual({zoom: 15, minZoom: 16, visible: 0});
     await expect(page.locator('#selection-title')).toHaveText(place.properties.name);
     await expect(page.locator('#selection-source')).toContainText('places.geojson · feature');
     await expect(page.locator('#identity')).toContainText('Pinned source SHA-256');
-    await expect(page.locator('#properties')).toContainText('visibilityLevel');
+    await expect(page.locator('#properties')).toContainText('entityId');
+    await expect(page.locator('#properties')).toContainText('sourceMemberships');
     await expect(page.locator('#status')).toContainText('selected');
     await expect
       .poll(() =>
@@ -129,15 +118,17 @@ test.describe('source viewer', () => {
     const stop = stops.features.find(feature => isIsolatedPoint(feature, stops.features));
     await centerSourceMap(page, stop.geometry.coordinates, 15);
     await clickMapCenter(page, 'editor-source-point');
-    await expect(page.locator('#source-id')).toHaveText(`Source feature ID: ${stop.id}`);
-    await page.getByRole('button', {name: 'Layers', exact: true}).click();
-    await layerButton(page, 'building-labels.geojson').click();
-    await expect(page.locator('#properties')).toBeEmpty();
-    await expect(page.locator('#source-id')).toBeEmpty();
-    await expect(page.locator('.inspector')).toBeHidden();
+    await expect(page.locator('#properties')).toContainText(stop.properties.entityId);
     await page.getByRole('button', {name: 'Layers', exact: true}).click();
     await layerButton(page, 'buildings.geojson').click();
-    await expect(layerButton(page, 'building-labels.geojson')).toHaveAttribute('aria-pressed', 'false');
+    await expect(page.locator('[data-source="buildings.geojson"]')).toBeVisible();
+    const buildings = await fetchSource(page, 'buildings.geojson');
+    const address = buildings.features.find(({properties}) => properties.kind === 'address');
+    await centerSourceMap(page, address.geometry.coordinates, 17);
+    await clickMapCenter(page, 'editor-source-point');
+    await expect(page.locator('#selection-source')).toContainText('buildings.geojson · feature');
+    await expect(page.locator('#properties')).toContainText('buildingEntityId');
+    await expect(page.locator('#properties')).toContainText('addr:housenumber');
     const publishedBuildingsFilter = () => page.evaluate(() => window.editorDebug.map.getFilter('buildings') ?? null);
     expect(await publishedBuildingsFilter()).not.toBeNull();
     await page.getByRole('button', {name: 'Layers', exact: true}).click();

@@ -25,18 +25,21 @@ test('every layer of the wiki can be chosen, one at a time, and the map stays wh
   const before = await view();
   await page.getByRole('button', {name: 'Layers', exact: true}).click();
   await expect(page.locator('[data-layer]')).toHaveText([
+    /^Administrative/,
+    /^Settlements/,
     /^Buildings/,
-    /^Addresses/,
-    /^Places & points/,
-    /^Roads & paths/,
-    /^Parks & green/,
-    /^Water/,
+    /^Places/,
+    /^Roads/,
+    /^Bridges/,
+    /^Surface & water/,
+    /^Green areas/,
     /^Relief/,
-    /^Settlements & borders/,
-    /^Stops/,
-    /^Routes/
+    /^Canyon rims/,
+    /^Railways/,
+    /^Transport stops/,
+    /^Transit routes/
   ]);
-  for (const layerId of ['buildings', 'relief', 'routes']) {
+  for (const layerId of ['buildings', 'relief', 'transit-routes']) {
     const layers = page.getByRole('button', {name: 'Layers', exact: true});
     if ((await layers.getAttribute('aria-expanded')) !== 'true') await layers.click();
     await page.locator(`[data-layer="${layerId}"]`).click();
