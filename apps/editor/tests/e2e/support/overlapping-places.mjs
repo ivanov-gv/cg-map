@@ -12,12 +12,15 @@ function placesDocument(count) {
   const {files} = fixtureBundle();
   const source = JSON.parse(files.get('places.geojson'));
   const template = source.features[0];
-  const place = (index, coordinates, name) => ({
-    ...template,
-    id: `node/${9000 + index}`,
-    properties: {...template.properties, id: `node/${9000 + index}`, name},
-    geometry: {type: 'Point', coordinates}
-  });
+  const place = (index, coordinates, name) => {
+    const entityId = `node/${9000 + index}`;
+    return {
+      ...template,
+      id: entityId,
+      properties: {...template.properties, entityId, id: entityId, name},
+      geometry: {type: 'Point', coordinates}
+    };
+  };
   const features = Array.from({length: count}, (_unused, index) =>
     place(index, overlapCentre, `Overlap ${index + 1}`)
   );
