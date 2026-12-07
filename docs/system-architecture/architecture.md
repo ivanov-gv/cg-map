@@ -27,7 +27,7 @@ Projects depend on each other only through these concrete contracts:
 | Contract                                       | Producer           | Consumers                                                                                                                   |
 | ---------------------------------------------- | ------------------ | --------------------------------------------------------------------------------------------------------------------------- |
 | Published `@ivanov-gv/map-core` package        | packages/map-core  | every app build; platform via web's pin                                                                                     |
-| Web pinned `@ivanov-gv/map-core`               | packages/map-core  | every Web build, and tests/ integration build-web and direct core imports, via `apps/web/tests/pinned-core.mjs`             |
+| Web pinned `@ivanov-gv/map-core`               | packages/map-core  | every Web build; tests/ integration build-web via Web's pin                                                                 |
 | Published `@ivanov-gv/map-data` package        | data               | every app build; platform hosting tests                                                                                     |
 | Published `@ivanov-gv/map-contracts` package   | packages/contracts | every app build, map-core tests, backend generate/release and platform hosting tests                                        |
 | Reviewed sources, release archive and imagery  | data               | published map-data package, data checks and cross-component tests                                                           |
@@ -76,8 +76,9 @@ Rules:
 All three apps own one resolver, `tools/core-root.mjs`, and honour `MAP_CORE_ROOT`; their builds and tests default to
 the exact pinned `@ivanov-gv/map-core` version. Web and Editor release builds refuse another core root. Core-demo's
 plain build is the approved preview, and its `dev` and ci-publish Pages builds use the same pinned packages. Platform's
-hosting-test web build calls apps/web's `build-pinned-core` target for Web's pin. The tests/ integration build and
-direct core imports use Web's pin temporarily. See [ADR 0052](../decisions/0052-builds-use-their-pinned-packages.md) and
+hosting-test web build calls apps/web's `build-pinned-core` target for Web's pin. The tests/ integration build calls
+that target, and map-core integration assertions inspect the resulting artifact rather than importing a core source
+tree. See [ADR 0052](../decisions/0052-builds-use-their-pinned-packages.md) and
 [ADR 0053](../decisions/0053-core-demo-builds-use-pinned-packages.md).
 
 ### Map data modes

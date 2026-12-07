@@ -20,7 +20,5 @@ Read [README.md](README.md), [JavaScript](../docs/engineering/javascript.md) and
 - Integration tests run Data's producer geometry checks via Python (`data/tools/canonical_geometry.py`); they require
   the interpreter with dependencies from `data/tools/requirements.txt` (notably `shapely`). See the
   [Python dependency for integration tests](README.md#python-dependency-for-integration-tests) section in README.md.
-- The Web artifact uses Web's pinned data, contracts and map-core packages. Integration imports outside the built
-  artifact use Web's map-core pin through [core-root.mjs](core-root.mjs). Artifact tests may use Web's
-  `tests/pinned-contracts.mjs` to compare the artifact with that same pin. Only the map-core import is temporary, until
-  the Web Feature migrates Web to the canonical map-core.
+- Map-rendering and data-view integration assertions use the built Web artifact, not map-core source imports. Use Web's
+  [pinned-contracts helper](../apps/web/tests/pinned-contracts.mjs) when comparing its contract data with that same pin.
