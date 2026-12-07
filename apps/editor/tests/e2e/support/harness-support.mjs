@@ -12,10 +12,13 @@ export function appBaseOf(appBase) {
 // The fixture city is the app's own source content, not a repository data checkout.
 export function sourceEntriesOfFixture() {
   const {files, manifest} = fixtureBundle();
-  return manifest.layers.filter(({filename}) => canonicalEditableFilenames.includes(filename)).map(({filename, sha256, bytes, featureCount}) => [
-    filename,
-    {metadata: {filename, sha256, bytes, featureCount}, collection: collectionOf(filename, JSON.parse(files.get(filename)))}
-  ]);
+  const metadataByFilename = new Map(manifest.layers.map(layer => [layer.filename, layer]));
+  return canonicalEditableFilenames.map(filename => {
+    const source = collectionOf(filename, JSON.parse(files.get(filename)));
+    const collection = {...source, features: [...source.features]};
+    const metadata = metadataByFilename.get(filename);
+    return [filename, {metadata, collection}];
+  });
 }
 
 // documentOf receives the served root and the module URL, as each component's document needs different controls.

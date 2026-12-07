@@ -69,9 +69,11 @@ export async function openReviewHarness(page, appBase) {
     mountName: 'mountReviewHarness',
     documentOf: harnessDocument
   });
+  // The saved-sketch harness still uses its own v2 rule fixture.
+  const reviewSources = sourceEntriesOfFixture().filter(([filename]) => Object.hasOwn(rules.layers, filename));
   await page.evaluate(
     ({sourceEntries, rulesConfig, baseURL, sketch}) =>
       window.mountReviewHarness({sourceEntries, rulesConfig, appBase: baseURL, sketch}),
-    {sourceEntries: sourceEntriesOfFixture(), rulesConfig: rules, baseURL, sketch: savedSketch}
+    {sourceEntries: reviewSources, rulesConfig: rules, baseURL, sketch: savedSketch}
   );
 }

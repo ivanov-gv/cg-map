@@ -27,6 +27,7 @@ const square = (west, south, size) => [
 ];
 const hash = `sha256:${'a'.repeat(64)}`;
 const bundleCache = new Map();
+const sampledSourceFeatureCount = 12;
 
 function feature(entityId, properties, geometry, fields = {}) {
   const entityVersion = /^(node|way|relation)\//.test(entityId) ? 1 : hash;
@@ -303,24 +304,61 @@ const featureCountOf = (filename, features) =>
 // Every source file of the city as text, with the manifest the editor verifies it by.
 export function fixtureBundle(version = currentBundleVersion) {
   if (bundleCache.has(version)) return bundleCache.get(version);
+
+  if (version === currentBundleVersion) {
+    const bundle = canonicalFixtureBundle();
+    bundleCache.set(version, bundle);
+    return bundle;
+  }
+
   const features = cityFeatures();
   const filenames = bundleFilesByVersion[version];
-  const fixtureFeatures = version === currentBundleVersion ? canonicalFixtureFeatures(features) : features;
-  const files = new Map(filenames.map(filename => [
-    filename,
-    version === currentBundleVersion ? canonicalSourceText(filename, fixtureFeatures[filename]) : sourceText(filename, features)
-  ]));
+  const files = new Map(filenames.map(filename => [filename, sourceText(filename, features)]));
   const layers = filenames.map(filename => ({
     filename,
     sha256: createHash('sha256').update(files.get(filename)).digest('hex'),
     bytes: Buffer.byteLength(files.get(filename)),
-    featureCount: version === currentBundleVersion
-      ? featureCountOfDocument(JSON.parse(files.get(filename)))
-      : featureCountOf(filename, features)
+    featureCount: featureCountOf(filename, features)
   }));
   const bundle = {files, manifest: {version, layers}};
   bundleCache.set(version, bundle);
   return bundle;
+}
+
+function canonicalFixtureBundle() {
+  const fixtureFeatures = canonicalFixtureFeatures(cityFeatures());
+  const files = new Map();
+  const layers = [];
+  for (const filename of bundleFilesByVersion[currentBundleVersion]) {
+    let document;
+    if (filename === 'transit-routes.json') {
+      document = canonicalTransitRoutes();
+    } else {
+      const fixtureRecords = fixtureFeatures[filename] ?? [];
+      document = canonicalSourceDocument(filename, fixtureRecords);
+    }
+    const text = JSON.stringify(document);
+    files.set(filename, text);
+    layers.push({
+      filename,
+      sha256: createHash('sha256').update(text).digest('hex'),
+      bytes: Buffer.byteLength(text),
+      featureCount: featureCountOfDocument(document)
+    });
+  }
+  return {files, manifest: {version: currentBundleVersion, layers}};
+}
+
+function canonicalSourceDocument(filename, fixtureRecords) {
+  const source = JSON.parse(readPinnedSource(filename));
+  const overriddenIds = new Set(fixtureRecords.map(({properties}) => properties.entityId));
+  const sourceRecords = [];
+  for (const record of source.features) {
+    if (overriddenIds.has(record.properties.entityId)) continue;
+    sourceRecords.push(record);
+    if (sourceRecords.length === sampledSourceFeatureCount) break;
+  }
+  return {...source, features: [...fixtureRecords, ...sourceRecords]};
 }
 
 function canonicalFixtureFeatures(legacy) {
@@ -394,18 +432,6 @@ function canonicalFixtureFeatures(legacy) {
   };
 }
 
-function canonicalSourceText(filename, fixtureFeatures) {
-  if (filename === 'transit-routes.json') return JSON.stringify(canonicalTransitRoutes());
-  const source = JSON.parse(readPinnedSource(filename));
-  const fixtureRecords = fixtureFeatures ?? [];
-  const overriddenIds = new Set(fixtureRecords.map(({properties}) => properties.entityId));
-  const features = [
-    ...fixtureRecords,
-    ...source.features.filter(({properties}) => !overriddenIds.has(properties.entityId))
-  ];
-  return JSON.stringify({...source, features});
-}
-
 function canonicalTransitRoutes() {
   const identity = entityId => ({entityId, entityVersion: 1, sourceMemberships: []});
   const lineEntityId = 'relation/600';
@@ -440,8 +466,8 @@ export async function openFixtureCity(page) {
   const {files, manifest} = fixtureBundle();
   await page.route('**/data/editor-bundle/*', route => {
     const filename = new URL(route.request().url()).pathname.split('/').pop();
-    const body = filename === 'manifest.json' ? JSON.stringify(manifest) : files.get(filename);
-    return route.fulfill({body, contentType: 'application/json'});
+    if (filename === 'manifest.json') return route.fulfill({json: manifest});
+    return route.fulfill({body: files.get(filename), contentType: 'application/json'});
   });
   await page.goto('./');
   await page.locator('#status').filter({hasText: 'Browse'}).waitFor({state: 'attached'});
