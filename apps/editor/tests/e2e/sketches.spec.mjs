@@ -16,7 +16,7 @@ async function drawOutline(page, testInfo) {
 
 test('a sketch and a note stay in review while source changes remain separate', {tag: '@phone'}, async ({page}, testInfo) => {
   await openFixtureCity(page);
-  await chooseLayer(page, 'green', [2, -3]);
+  await chooseLayer(page, 'green-areas', [2, -3]);
   const tools = page.getByRole('button', {name: 'Tools', exact: true});
   await tools.click();
   await page.getByRole('button', {name: 'Sketch an area'}).click();
@@ -65,7 +65,7 @@ test('a sketch and a note stay in review while source changes remain separate', 
   await expect(page.locator('#field-items li')).toHaveCount(1);
 
   const desk = await exportChangeset(page, testInfo);
-  expect(operationsOn(desk.changeset, 'land.geojson').map(({after}) => after.properties)).toEqual([{kind: 'playground'}]);
+  expect(operationsOn(desk.changeset, 'green-areas.geojson').map(({after}) => after.properties)).toEqual([{kind: 'playground'}]);
   expect(desk.changeset).not.toHaveProperty('fieldItems');
 });
 

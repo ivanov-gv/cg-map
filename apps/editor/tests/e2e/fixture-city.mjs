@@ -1,12 +1,8 @@
-// A city of a few objects per layer, small enough to read, with everything the current bundle version holds. A caller
-// can also ask for version 4, which has bridge outlines and railways instead of derived slopes. Layers the pinned
-// reviewed bundle does not emit yet are tested on it. The rules beside it are this app's own copy for tests: they match
-// the pinned contracts for new files, while ridges stay view-only here until #490.
+// A small test city for the Editor's canonical v6 bundle. fixtureBundle can still construct older shapes for unit tests.
 import {createHash} from 'node:crypto';
-import {readFileSync} from 'node:fs';
 import {bundleFilesByVersion, currentBundleVersion} from '../../src/source-data/source-bundle.js';
+import {readPinnedSource} from '../pinned-data.mjs';
 
-const rules = JSON.parse(readFileSync(new URL('../fixtures/editor-layers.json', import.meta.url)));
 export const cityCentre = [19.26, 42.44];
 // About 11 m north and 8 m east: close enough that a whole block fits the smallest test window at zoom 18.
 const step = 0.0001;
@@ -30,6 +26,7 @@ const square = (west, south, size) => [
   [west, south + size]
 ];
 const hash = `sha256:${'a'.repeat(64)}`;
+const bundleCache = new Map();
 
 function feature(entityId, properties, geometry, fields = {}) {
   const entityVersion = /^(node|way|relation)\//.test(entityId) ? 1 : hash;
@@ -305,27 +302,123 @@ const featureCountOf = (filename, features) =>
 
 // Every source file of the city as text, with the manifest the editor verifies it by.
 export function fixtureBundle(version = currentBundleVersion) {
+  if (bundleCache.has(version)) return bundleCache.get(version);
   const features = cityFeatures();
   const filenames = bundleFilesByVersion[version];
-  const files = new Map(filenames.map(filename => [filename, sourceText(filename, features)]));
+  const fixtureFeatures = version === currentBundleVersion ? canonicalFixtureFeatures(features) : features;
+  const files = new Map(filenames.map(filename => [
+    filename,
+    version === currentBundleVersion ? canonicalSourceText(filename, fixtureFeatures[filename]) : sourceText(filename, features)
+  ]));
   const layers = filenames.map(filename => ({
     filename,
     sha256: createHash('sha256').update(files.get(filename)).digest('hex'),
     bytes: Buffer.byteLength(files.get(filename)),
-    featureCount: featureCountOf(filename, features)
+    featureCount: version === currentBundleVersion
+      ? featureCountOfDocument(JSON.parse(files.get(filename)))
+      : featureCountOf(filename, features)
   }));
-  return {files, manifest: {version, layers}};
+  const bundle = {files, manifest: {version, layers}};
+  bundleCache.set(version, bundle);
+  return bundle;
 }
 
-// Opens the editor on the fixture city and waits for Browse. Version 4 is for the files the producer has not emitted yet.
-export async function openFixtureCity(page, version = currentBundleVersion) {
-  const {files, manifest} = fixtureBundle(version);
-  await page.route('**/sources/*', route => {
+function canonicalFixtureFeatures(legacy) {
+  const addressLabel = legacy['building-labels.geojson'][0];
+  const address = feature('node/11', {
+    kind: 'address',
+    buildingEntityId: 'way/1',
+    'addr:street': addressLabel.properties['addr:street'],
+    'addr:housenumber': addressLabel.properties['addr:housenumber']
+  }, addressLabel.geometry, {id: 'node/11'});
+  const entrances = legacy['building-entrances.geojson'];
+  const places = legacy['places.geojson'].map(place => {
+    const properties = {...place.properties};
+    delete properties.category;
+    delete properties.id;
+    delete properties.source;
+    delete properties.visibilityLevel;
+    return {...place, properties: {...properties, kind: 'place', amenity: 'cafe'}};
+  });
+  const country = legacy['land.geojson'].find(({properties}) => properties.kind === 'country');
+  const land = {...country, properties: {...country.properties, kind: 'land'}};
+  const water = legacy['water.geojson']
+    .filter(({properties}) => properties.kind !== 'coastline')
+    .map(feature => ({
+      ...feature,
+      properties: {...feature.properties, kind: feature.properties.kind === 'ocean' ? 'sea' : feature.properties.kind}
+    }));
+  const park = legacy['land.geojson'].find(({properties}) => properties.kind === 'park');
+  const roadJunctions = legacy['road-nodes.geojson'].map(feature => ({
+    ...feature,
+    properties: {...feature.properties, kind: 'junction'}
+  }));
+  return {
+    ...legacy,
+    'buildings.geojson': [...legacy['buildings.geojson'], address, ...entrances],
+    'places.geojson': places,
+    'roads.geojson': [...legacy['roads.geojson'], ...roadJunctions],
+    'surface.geojson': [land, ...water],
+    'green-areas.geojson': [park],
+    'relief.geojson': [
+      ...legacy['contours.geojson'],
+      ...legacy['summits.geojson'],
+      ...legacy['slopes.geojson'],
+      ...legacy['ridges.geojson']
+    ],
+    'canyon-rims.geojson': legacy['canyon-rims.geojson']
+  };
+}
+
+function canonicalSourceText(filename, fixtureFeatures) {
+  if (filename === 'transit-routes.json') return JSON.stringify(canonicalTransitRoutes());
+  const source = JSON.parse(readPinnedSource(filename));
+  const fixtureRecords = fixtureFeatures ?? [];
+  const overriddenIds = new Set(fixtureRecords.map(({properties}) => properties.entityId));
+  const features = [
+    ...fixtureRecords,
+    ...source.features.filter(({properties}) => !overriddenIds.has(properties.entityId))
+  ];
+  return JSON.stringify({...source, features});
+}
+
+function canonicalTransitRoutes() {
+  const identity = entityId => ({entityId, entityVersion: 1, sourceMemberships: []});
+  const lineEntityId = 'relation/600';
+  const westDirectionId = 'relation/601';
+  const eastDirectionId = 'relation/602';
+  return {
+    version: 2,
+    retrievedAt: '2026-10-18T19:54:19Z',
+    source: 'fixture',
+    lines: [{...identity(lineEntityId), number: '6', name: 'Line 6', network: 'bus'}],
+    directions: [
+      {...identity(westDirectionId), lineEntityId, headsign: 'West'},
+      {...identity(eastDirectionId), lineEntityId, headsign: 'East'}
+    ],
+    variants: [
+      {...identity('relation/603'), directionEntityId: westDirectionId, stops: ['epodgorica:1', 'epodgorica:2', 'epodgorica:3']},
+      {...identity('relation/604'), directionEntityId: eastDirectionId, stops: ['epodgorica:3', 'epodgorica:2', 'epodgorica:1']}
+    ],
+    timingProfiles: []
+  };
+}
+
+function featureCountOfDocument(document) {
+  const recordCollections = Array.isArray(document.features)
+    ? [document.features]
+    : Object.values(document).filter(Array.isArray);
+  return recordCollections.reduce((total, records) => total + records.length, 0);
+}
+
+// Opens the Editor on the canonical fixture city and waits for Browse.
+export async function openFixtureCity(page) {
+  const {files, manifest} = fixtureBundle();
+  await page.route('**/data/editor-bundle/*', route => {
     const filename = new URL(route.request().url()).pathname.split('/').pop();
     const body = filename === 'manifest.json' ? JSON.stringify(manifest) : files.get(filename);
     return route.fulfill({body, contentType: 'application/json'});
   });
-  await page.route('**/data/editor-layers.json', route => route.fulfill({json: rules}));
   await page.goto('./');
   await page.locator('#status').filter({hasText: 'Browse'}).waitFor({state: 'attached'});
 }

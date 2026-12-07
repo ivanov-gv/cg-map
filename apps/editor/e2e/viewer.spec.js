@@ -29,8 +29,12 @@ const modeStatus = (page, manifest, filename) => {
 };
 
 const fetchSource = async (page, filename) => {
-  const response = await page.request.get(new URL(`data/editor-bundle/${filename}`, page.url()).href);
-  return response.json();
+  return page.evaluate(async filename => {
+    const url = new URL(`data/editor-bundle/${filename}`, location.href);
+    const response = await fetch(url);
+    if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`);
+    return response.json();
+  }, filename);
 };
 
 test.describe('source viewer', () => {

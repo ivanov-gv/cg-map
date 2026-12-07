@@ -53,39 +53,42 @@ function operationFor(filename, operation, feature, after) {
   };
 }
 
-test('a saved place with visibility level 99 is refused by name without changing the map', async () => {
+test('a saved building with visibility override 99 is refused by name without changing the map', async () => {
   const {sources, rules} = await readEditorBundle();
   const levels = new Set([1, 2, 3, 4, 5]);
-  const places = sources.get('places.geojson').collection.features;
-  const placeIndex = places.findIndex(feature => {
-    if (typeof feature.properties.name !== 'string' || feature.properties.name.length === 0) return false;
-    const renamedPlace = {...feature, properties: {...feature.properties, name: `${feature.properties.name} reviewed`}};
-    if (operationProblem(operationFor('places.geojson', 'modify', feature, renamedPlace), rules, levels) !== null) {
-      return false;
-    }
-    const invalidPlace = {...feature, properties: {...feature.properties, visibilityLevel: 99}};
-    const problem = operationProblem(operationFor('places.geojson', 'modify', feature, invalidPlace), rules, levels);
-    return problem?.includes('visibilityLevel');
-  });
-  assert.notEqual(placeIndex, -1);
+  const buildings = sources.get('buildings.geojson').collection.features;
+  const buildingIndex = buildings.findIndex(({properties}) =>
+    properties.kind === 'building' && properties.visibilityOverride === undefined
+  );
+  assert.notEqual(buildingIndex, -1);
 
-  const originalPlace = places[placeIndex];
+  const originalBuilding = buildings[buildingIndex];
   const session = new EditSession(sources);
-  const invalidPlace = {...originalPlace, properties: {...originalPlace.properties, visibilityLevel: 99}};
-  session.recordEdit('places.geojson', String(placeIndex), invalidPlace);
+  const invalidBuilding = {...originalBuilding, properties: {...originalBuilding.properties, visibilityOverride: 99}};
+  session.recordEdit('buildings.geojson', String(buildingIndex), invalidBuilding);
   const envelope = {
     id: 'editor-invalid-visibility-test',
     createdAt: '2026-12-01T10:00:00.000Z',
     author: 'Editor test',
-    reason: 'Refuse an invalid visibility level'
+    reason: 'Refuse an invalid visibility override'
   };
 
   await assert.rejects(
     buildChangeset(session, sources, envelope, rules, levels),
-    error => error.message.includes(originalPlace.properties.name) && error.message.includes('visibilityLevel')
+    error => error.message.includes('visibilityOverride')
   );
-  assert.equal(session.workingFeature('places.geojson', String(placeIndex)).properties.visibilityLevel, 99);
-  assert.deepEqual(places[placeIndex], originalPlace);
+  assert.equal(session.workingFeature('buildings.geojson', String(buildingIndex)).properties.visibilityOverride, 99);
+  assert.deepEqual(buildings[buildingIndex], originalBuilding);
+});
+
+test('an empty place name is rejected by the pinned property rule', async () => {
+  const {sources, rules} = await readEditorBundle();
+  const levels = new Set([1, 2, 3, 4, 5]);
+  const places = sources.get('places.geojson').collection.features;
+  const place = places.find(({properties}) => typeof properties.name === 'string' && properties.name.length > 0);
+  assert.ok(place);
+  const after = {...place, properties: {...place.properties, name: ''}};
+  assert.equal(operationProblem(operationFor('places.geojson', 'modify', place, after), rules, levels), 'name must be nonempty text');
 });
 
 test('v3 add, modify and delete operations apply to a scratch copy of pinned sources', async t => {

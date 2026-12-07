@@ -4,8 +4,7 @@ import {editTools} from '../../editing/edit-transaction.js';
 import {withoutHole} from '../../geometry/geometry-editing.js';
 import {formatArea, geometryAreaSquareMetres, ringAreaSquareMetres} from '../../geometry/geometry-measures.js';
 
-const landFile = 'land.geojson';
-const protectedAreasFile = 'protected-areas.geojson';
+const greenAreasFile = 'green-areas.geojson';
 
 const isPolygon = geometry => geometry?.type === 'Polygon';
 
@@ -48,15 +47,11 @@ function renderGreenExtras(container, edit) {
 }
 
 export const greenBehaviors = {
-  [landFile]: {
+  [greenAreasFile]: {
     kind: () => 'Green area',
-    sections: () => [{title: 'Type and name', fields: ['kind', 'name', 'name:en', 'destination']}],
+    sections: () => [{title: 'Type and name', fields: ['kind', 'name', 'name:en', 'destination', 'osmTag']}],
     tools: holeTool('Cut a hole'),
     renderExtras: renderGreenExtras,
-    measures: areaFacts
-  },
-  [protectedAreasFile]: {
-    sections: () => [{title: 'Type and name', fields: ['osmTag', 'name', 'name:en']}],
     measures: areaFacts
   }
 };

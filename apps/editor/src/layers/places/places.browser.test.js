@@ -26,14 +26,13 @@ test.beforeEach(async ({page}, testInfo) => {
 
 const changesetOf = page => page.evaluate(() => window.placesHarness.exportChangeset());
 
-// A place that was moved belongs to the smallest building under its new point, or stands alone.
+// A moved place belongs to the smallest building under its new point, or has no building link.
 function expectedPropertiesAfterMove(feature, coordinate) {
   const properties = {...feature.properties};
   delete properties.buildingEntityId;
   delete properties.standalone;
   const building = buildingAt(coordinate, {entriesOf: () => buildingEntries});
   if (building) properties.buildingEntityId = buildingId(building);
-  else properties.standalone = true;
   return properties;
 }
 
@@ -81,12 +80,12 @@ async function setOpeningHours(page) {
   await expect(page.locator('[name="opening_hours"]')).toHaveValue(openingHours);
 }
 
-// Bug: the name, visibility and hours of a source place must survive the changes the editor exports.
+// Bug: the name, phone and hours of a source place must survive the changes the editor exports.
 test('a place keeps its details and hours through the changeset', async ({page}) => {
   await tapAt(page, [-2.5, 2.5]);
   await expect(page.locator('#inspector-extras')).toContainText('Inside Main street 14');
   await page.locator('[name="name"]').fill(editedName);
-  await page.locator('[name="visibilityLevel"]').selectOption('2');
+  await page.locator('[name="phone"]').fill('+382 20 123 456');
   await setOpeningHours(page);
   await applyEdit(page);
 
@@ -95,28 +94,27 @@ test('a place keeps its details and hours through the changeset', async ({page})
   expect(operation.operation).toBe('modify');
   expect(operation.reference).toEqual({entityId: 'node/20'});
   expect(operation.before).toEqual(fixturePlace);
-  expect(operation.after.properties).toEqual({...fixturePlace.properties, name: editedName, visibilityLevel: 2, opening_hours: openingHours});
+  expect(operation.after.properties).toEqual({
+    ...fixturePlace.properties,
+    name: editedName,
+    phone: '+382 20 123 456',
+    opening_hours: openingHours
+  });
   expect(operation.after.geometry).toEqual(fixturePlace.geometry);
 });
 
 // Bug: a drawn place needs every required field, remembers the building it is put on, and keeps a local identity when it
 // has no source ID yet.
-test('a new place needs its fields, gets hours, and belongs to the building it is moved onto', async ({page}) => {
+test('a new place needs its name, gets hours, and belongs to the building it is moved onto', async ({page}) => {
   await tapAt(page, [-2.5, 2.5]);
   await expect(page.locator('.inspector')).toBeVisible();
   await startDrawing(page, 'Add place');
   await expect(page.locator('.inspector')).toBeHidden();
   await tapAt(page, [0, 2]);
   await expect(page.locator('#inspector-extras')).toContainText('Stands on its own');
+  await page.locator('#apply-edit').click();
+  await expect(page.locator('#edit-problem')).toContainText('name');
   await page.locator('[name="name"]').fill('New bakery');
-  await page.locator('[data-list-for="kind"]').selectOption({label: 'Other…'});
-  await page.locator('[name="kind"]').fill('bakery');
-  await page.locator('#apply-edit').click();
-  await expect(page.locator('#edit-problem')).toContainText('category is required');
-  await page.locator('[name="category"]').selectOption('food');
-  await page.locator('#apply-edit').click();
-  await expect(page.locator('#edit-problem')).toContainText('visibilityLevel is required');
-  await page.locator('[name="visibilityLevel"]').selectOption('4');
   await setOpeningHours(page);
 
   await page.locator('#tool-move').click();
@@ -136,11 +134,9 @@ test('a new place needs its fields, gets hours, and belongs to the building it i
   expect(operation.after.properties.id).toBe(operation.reference.localId);
   expect(operation.after.properties.source).toBe('Local correction');
   expect(operation.after.properties.osm_id).toBeUndefined();
-  expect(operation.after.properties.visibilityLevel).toBe(4);
   expect(operation.after.properties).toMatchObject({
     name: 'New bakery',
-    category: 'food',
-    kind: 'bakery',
+    kind: 'place',
     buildingEntityId: 'way/2',
     opening_hours: openingHours
   });

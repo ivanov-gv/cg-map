@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {buildingAt, placedFeature} from './layer-places.js';
+import {buildingAt, placeBehaviors, placedFeature} from './layer-places.js';
 
 const placesFile = 'places.geojson';
 const buildingsFile = 'buildings.geojson';
@@ -60,18 +60,24 @@ test('buildingAt finds a place within a MultiPolygon footprint', () => {
   assert.equal(buildingAt([10.5, 10.5], contextWith([multipolygon])).feature.properties.entityId, 'relation/1');
 });
 
-test('a new place says which building it is in, or that it stands alone', () => {
+test('a new place records a building link only when it is inside one', () => {
   const context = contextWith([square('way/2', 2)]);
   const inside = placedFeature(pointAt([1, 1]), context, {isNew: true, key: 'new'});
-  assert.deepEqual(inside.properties, {name: 'Corner cafe', buildingEntityId: 'way/2'});
+  assert.deepEqual(inside.properties, {name: 'Corner cafe', kind: 'place', buildingEntityId: 'way/2'});
   const outside = placedFeature(pointAt([3, 3]), context, {isNew: true, key: 'new'});
-  assert.deepEqual(outside.properties, {name: 'Corner cafe', standalone: true});
+  assert.deepEqual(outside.properties, {name: 'Corner cafe', kind: 'place'});
+});
+
+test('a place is a point when it has no building link', () => {
+  const placeKind = placeBehaviors[placesFile].kind;
+  assert.equal(placeKind({properties: {buildingEntityId: 'way/1'}}), 'Place');
+  assert.equal(placeKind({properties: {}}), 'Point');
 });
 
 test('a moved place changes building, while an untouched one keeps what it says', () => {
   const context = contextWith([square('way/2', 2)], pointAt([1, 1]));
   const moved = placedFeature(pointAt([3, 3]), context, {isNew: false, key: '0'});
-  assert.deepEqual(moved.properties, {name: 'Corner cafe', standalone: true});
+  assert.deepEqual(moved.properties, {name: 'Corner cafe'});
 
   const unchanged = pointAt([1, 1]);
   unchanged.properties.buildingEntityId = 'way/9';

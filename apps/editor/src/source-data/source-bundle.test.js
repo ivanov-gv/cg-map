@@ -83,17 +83,20 @@ test('manifest accepts every bundle version and requires one entry per supported
   assert.equal(validateBundleManifest(manifest(6)).layers.length, 13);
   const duplicate = manifest();
   duplicate.layers[1] = duplicate.layers[0];
-  assert.throws(() => validateBundleManifest(duplicate), /exactly the 22/);
+  assert.throws(() => validateBundleManifest(duplicate), /exactly the 13/);
   const v1WithEntrance = manifest(1);
   v1WithEntrance.layers.push(metadata('building-entrances.geojson'));
   assert.throws(() => validateBundleManifest(v1WithEntrance), /exactly the 8/);
   const withoutFile = filename => ({
-    version: 3,
+    version: currentBundleVersion,
     layers: sourceFiles.filter(entry => entry !== filename).map(metadata)
   });
-  for (const filename of ['building-entrances.geojson', 'settlements.geojson']) {
-    assert.throws(() => validateBundleManifest(withoutFile(filename)), /exactly the 22/);
+  for (const filename of ['surface.geojson', 'settlements.geojson']) {
+    assert.throws(() => validateBundleManifest(withoutFile(filename)), /exactly the 13/);
   }
+  const withLegacyFile = manifest();
+  withLegacyFile.layers.push(metadata('building-entrances.geojson'));
+  assert.throws(() => validateBundleManifest(withLegacyFile), /exactly the 13/);
   for (const invalid of [
     {version: 5, layers: sourceFiles.map(metadata)},
     {version: 4, layers: bundleFilesByVersion[4].map(metadata).slice(1)},

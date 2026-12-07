@@ -1,54 +1,90 @@
 // The only Editor build adapter that knows how the pinned map-data package is laid out.
 import fileSystem from 'node:fs';
+import {createHash} from 'node:crypto';
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {canonicalEditingRules} from '../../src/data-client/editing-rules.js';
 
-const canonicalSourceDirectory = 'sources';
 const editorBundleDirectory = 'editor-bundle';
 const editingRulesFilename = 'editing-rules.json';
 const visibilityConfigFilename = 'place-visibility.json';
 
-// Copies the checked application view and canonical source bundle from the exact pinned packages.
+// Copies reviewed release assets and the pinned source bytes without rerunning Data's Python validation pipeline.
 export async function copyEditorMapData({outputDirectory, dataRoot, contractsRoot}) {
-  const appDataURL = pathToFileURL(path.join(dataRoot, 'tools/app-data.mjs')).href;
-  const editorBundleURL = pathToFileURL(path.join(dataRoot, 'tools/editor-bundle.mjs')).href;
   const tileLayersURL = pathToFileURL(path.join(dataRoot, 'tools/canonical-tile-layers.mjs')).href;
-  const {copyMapData, readVerifiedRelease} = await import(appDataURL);
-  const {writeCanonicalBundle} = await import(editorBundleURL);
   const {CANONICAL_SOURCE_FILES} = await import(tileLayersURL);
-  const sourceDirectory = path.join(dataRoot, canonicalSourceDirectory);
-  const canonicalSources = path.join(outputDirectory, '.canonical-source');
   const dataDirectory = path.join(outputDirectory, 'data');
+  const sourceDirectory = path.join(dataRoot, 'sources');
+  const release = JSON.parse(fileSystem.readFileSync(path.join(dataRoot, 'artifacts/release.json'), 'utf8'));
+  const archiveMetadata = release?.archive;
+  if (
+    !/^montenegro-[a-f0-9]{16}\.pmtiles$/.test(archiveMetadata?.file) ||
+    !/^[a-f0-9]{64}$/.test(archiveMetadata.sha256) ||
+    !Number.isSafeInteger(archiveMetadata.bytes) ||
+    archiveMetadata.bytes <= 0
+  ) {
+    throw new Error('Invalid canonical map archive metadata');
+  }
+  const archiveBytes = fileSystem.readFileSync(path.join(dataRoot, 'artifacts', archiveMetadata.file));
+  const archiveHash = createHash('sha256').update(archiveBytes).digest('hex');
+  if (archiveHash !== archiveMetadata.sha256 || archiveBytes.length !== archiveMetadata.bytes) {
+    throw new Error('Canonical map archive integrity check failed');
+  }
+  const sourceHashes = release.source?.canonicalDocumentHashes;
+  if (!sourceHashes || Object.keys(sourceHashes).length !== CANONICAL_SOURCE_FILES.length) {
+    throw new Error('Reviewed release is missing canonical source hashes');
+  }
 
-  fileSystem.mkdirSync(canonicalSources);
-  for (const filename of CANONICAL_SOURCE_FILES) {
-    fileSystem.copyFileSync(path.join(sourceDirectory, filename), path.join(canonicalSources, filename));
+  fileSystem.mkdirSync(dataDirectory, {recursive: true});
+  fileSystem.writeFileSync(path.join(dataDirectory, release.archive.file), archiveBytes);
+  fileSystem.writeFileSync(path.join(dataDirectory, 'map.json'), JSON.stringify({archive: release.archive.file}));
+  fileSystem.copyFileSync(path.join(dataRoot, 'artifacts/map-catalog.json'), path.join(dataDirectory, 'map-catalog.json'));
+  fileSystem.copyFileSync(
+    path.join(contractsRoot, visibilityConfigFilename),
+    path.join(dataDirectory, visibilityConfigFilename)
+  );
+  fileSystem.copyFileSync(
+    path.join(sourceDirectory, 'place-visibility-policy.json'),
+    path.join(dataDirectory, 'place-visibility-policy.json')
+  );
+  fileSystem.cpSync(path.join(dataRoot, 'imagery/podgorica'), path.join(dataDirectory, 'satellite'), {
+    recursive: true,
+    filter: source => !source.endsWith('.md')
+  });
+
+  const manifest = writeEditorBundle(sourceDirectory, path.join(dataDirectory, editorBundleDirectory),
+    CANONICAL_SOURCE_FILES, sourceHashes);
+  const contractRules = JSON.parse(fileSystem.readFileSync(path.join(contractsRoot, 'editor-layers.json'), 'utf8'));
+  const editingRules = canonicalEditingRules(manifest, contractRules);
+  fileSystem.writeFileSync(
+    path.join(dataDirectory, editingRulesFilename),
+    `${JSON.stringify(editingRules, null, 2)}\n`
+  );
+  return release;
+}
+
+function writeEditorBundle(sourceDirectory, outputDirectory, filenames, expectedHashes) {
+  fileSystem.mkdirSync(outputDirectory, {recursive: true});
+  const layers = [];
+  for (const filename of filenames) {
+    const bytes = fileSystem.readFileSync(path.join(sourceDirectory, filename));
+    const sha256 = createHash('sha256').update(bytes).digest('hex');
+    if (sha256 !== expectedHashes[filename]) throw new Error(`Reviewed source integrity check failed: ${filename}`);
+
+    let document;
+    try {
+      document = JSON.parse(bytes.toString('utf8'));
+    } catch (error) {
+      throw new Error(`${filename}: reviewed source is not valid JSON`, {cause: error});
+    }
+    const recordCollections = Array.isArray(document.features)
+      ? [document.features]
+      : Object.values(document).filter(Array.isArray);
+    const featureCount = recordCollections.reduce((total, records) => total + records.length, 0);
+    fileSystem.writeFileSync(path.join(outputDirectory, filename), bytes);
+    layers.push({filename, sha256, bytes: bytes.length, featureCount});
   }
-  try {
-    copyMapData(outputDirectory, {
-      dataRoot,
-      canonicalSourceDirectory: canonicalSources,
-      contractsDirectory: contractsRoot
-    });
-    fileSystem.copyFileSync(
-      path.join(contractsRoot, visibilityConfigFilename),
-      path.join(dataDirectory, visibilityConfigFilename)
-    );
-    writeCanonicalBundle(canonicalSources, path.join(dataDirectory, editorBundleDirectory), contractsRoot);
-    const manifestPath = path.join(dataDirectory, editorBundleDirectory, 'manifest.json');
-    const manifestText = fileSystem.readFileSync(manifestPath, 'utf8');
-    const manifest = JSON.parse(manifestText);
-    const contractRulesPath = path.join(contractsRoot, 'editor-layers.json');
-    const contractRulesText = fileSystem.readFileSync(contractRulesPath, 'utf8');
-    const contractRules = JSON.parse(contractRulesText);
-    const editingRules = canonicalEditingRules(manifest, contractRules);
-    fileSystem.writeFileSync(
-      path.join(dataDirectory, editingRulesFilename),
-      `${JSON.stringify(editingRules, null, 2)}\n`
-    );
-  } finally {
-    fileSystem.rmSync(canonicalSources, {recursive: true, force: true});
-  }
-  return readVerifiedRelease(dataRoot).release;
+  const manifest = {version: 6, layers};
+  fileSystem.writeFileSync(path.join(outputDirectory, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
+  return manifest;
 }

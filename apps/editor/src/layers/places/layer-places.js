@@ -3,7 +3,6 @@ import {createElementWithText} from '../../shared/dom.js';
 import {geometryAreaSquareMetres} from '../../geometry/geometry-measures.js';
 import {isInside} from '../../geometry/interior-point.js';
 import {addressText, buildingId} from '../shared/object-names.js';
-import {byFrequency} from '../../inspector/usual-values.js';
 
 const buildingsFile = 'buildings.geojson';
 const placesFile = 'places.geojson';
@@ -68,18 +67,18 @@ export function placedFeature(feature, context, {isNew, key}) {
   if (!isNew && !isMoved) return feature;
   const building = buildingAt(feature.geometry.coordinates, context);
   const properties = {...feature.properties};
+  if (isNew) properties.kind = 'place';
   delete properties.buildingEntityId;
   delete properties.standalone;
   if (building) properties.buildingEntityId = buildingId(building);
-  else properties.standalone = true;
   return {...feature, properties};
 }
 
 function placeSections({properties}) {
   const hasMore = ['cuisine', 'wikidata', 'wikipedia', 'name:sr-Latn'].some(name => properties[name] !== undefined);
   return [
-    {title: '', fields: ['name', 'name:en', 'category', 'kind', 'visibilityLevel']},
-    {title: 'Where', fields: ['addr:street', 'addr:housenumber', 'level']},
+    {title: '', fields: ['name', 'name:en', 'amenity', 'shop', 'tourism', 'historic', 'craft', 'office', 'healthcare', 'man_made', 'leisure']},
+    {title: 'Where', fields: ['addr:housenumber', 'addr:city', 'addr:postcode', 'addr:flats', 'addr:floor', 'level']},
     {title: 'Contacts', fields: ['phone', 'website', 'email']},
     {title: 'Open', fields: ['opening_hours', 'wheelchair']},
     {title: 'More', fields: ['name:sr-Latn', 'cuisine', 'wikidata', 'wikipedia'], isCollapsed: !hasMore}
@@ -95,19 +94,15 @@ function renderWhere(container, {feature, context}) {
   container.append(where);
 }
 
-// The kinds other places of the category have, most common first.
-function usualPlaceValues({properties}, context) {
-  const isOfCategory = ({feature}) => properties.category === undefined || feature.properties.category === properties.category;
-  const kinds = byFrequency(context.entriesOf(placesFile).filter(isOfCategory).map(({feature}) => feature.properties.kind));
-  return {kind: kinds, cuisine: usualCuisines};
+function usualPlaceValues() {
+  return {cuisine: usualCuisines};
 }
 
 export const placeBehaviors = {
   [placesFile]: {
-    kind: ({properties}) => (properties.standalone ? 'Point' : 'Place'),
+    kind: ({properties}) => (properties.buildingEntityId === undefined ? 'Point' : 'Place'),
     sections: placeSections,
     usualValues: usualPlaceValues,
-    listsDependOn: ['category'],
     prepared: placedFeature,
     renderExtras: renderWhere,
     dragTarget(geometry, context) {

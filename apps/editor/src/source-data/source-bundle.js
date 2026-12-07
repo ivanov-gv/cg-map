@@ -79,8 +79,7 @@ export const bundleFilesByVersion = {
   6: version6Files
 };
 
-// The generic bundle test helper still defaults to the older v3 fixture format.
-export const currentBundleVersion = 3;
+export const currentBundleVersion = 6;
 export const sourceFiles = bundleFilesByVersion[currentBundleVersion];
 
 // Reject unknown/duplicate/missing sources rather than silently providing incomplete editing modes.

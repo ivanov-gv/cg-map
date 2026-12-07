@@ -46,9 +46,15 @@ async function selectPlace(page, chooseLayer = true) {
     await layerButton(page, placesFile).click();
     await expect(page.locator('#status')).toContainText('objects');
   }
-  const response = await page.request.get(new URL(`data/editor-bundle/${placesFile}`, page.url()).href);
-  const features = (await response.json()).features;
-  const index = features.findIndex((_feature, position) => isIsolatedAt(features, position));
+  const features = await page.evaluate(async filename => {
+    const url = new URL(`data/editor-bundle/${filename}`, location.href);
+    const response = await fetch(url);
+    if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`);
+    return (await response.json()).features;
+  }, placesFile);
+  const index = features.findIndex((feature, position) =>
+    typeof feature.properties.name === 'string' && feature.properties.name.length > 0 && isIsolatedAt(features, position)
+  );
   expect(index).toBeGreaterThanOrEqual(0);
   await page.evaluate(
     ({coordinate}) =>

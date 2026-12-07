@@ -12,7 +12,7 @@ test('a stop is added on the side that is clicked, moved along the road and kept
   page
 }, testInfo) => {
   test.skip(isPhone(testInfo), 'The phone takes the same path, with the fixed cross.');
-  await chooseLayer(page, 'stops');
+  await chooseLayer(page, 'transport-stops');
   await startDrawing(page, 'Add stop');
   await tapAt(page, [3, -0.6]);
   await page.locator('[name="name"]').fill('New stop');
@@ -37,8 +37,8 @@ test('a stop is added on the side that is clicked, moved along the road and kept
 
 test('a line is picked from the list, gets a stop and a turn, and a new one is made and copied', async ({page}, testInfo) => {
   test.skip(isPhone(testInfo), 'Lines are view only on the phone.');
-  await chooseLayer(page, 'routes');
-  await page.getByRole('button', {name: /Line 6/}).click();
+  await chooseLayer(page, 'transit-routes');
+  await page.getByRole('button', {name: /^Line 6 ·/}).click();
   await expect(page.locator('#selection-title')).toHaveText('Line 6');
   const pathCount = () =>
     page.evaluate(() => window.editorDebug.map.queryRenderedFeatures({layers: ['editor-path']}).length);
@@ -87,8 +87,8 @@ async function startNewLine(page) {
 
 test('on the phone a line can be read and not changed', {tag: '@phone'}, async ({page}, testInfo) => {
   test.skip(!isPhone(testInfo), 'The desk edits lines.');
-  await chooseLayer(page, 'routes');
-  await page.getByRole('button', {name: /Line 6/}).click();
+  await chooseLayer(page, 'transit-routes');
+  await page.getByRole('button', {name: /^Line 6 ·/}).click();
   await expect(page.locator('.route-stop span').first()).toHaveText('1 · West stop');
   await expect(page.locator('#apply-edit')).toBeHidden();
   await expect(page.locator('#property-form input')).toHaveCount(0);

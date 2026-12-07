@@ -71,10 +71,12 @@ test.describe('source editing', () => {
     await expect(page.locator('#status')).toHaveText(browseStatus);
   };
 
-  const fetchFeatures = async (page, filename) => {
-    const response = await page.request.get(new URL(`data/editor-bundle/${filename}`, page.url()).href);
+  const fetchFeatures = (page, filename) => page.evaluate(async filename => {
+    const url = new URL(`data/editor-bundle/${filename}`, location.href);
+    const response = await fetch(url);
+    if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`);
     return (await response.json()).features;
-  };
+  }, filename);
 
   // Every existing operation uses canonical source identity, never an array position.
   const expectedReferenceOf = feature => {
@@ -103,7 +105,9 @@ test.describe('source editing', () => {
       return distanceDegrees > separationDegrees;
     });
   };
-  const isolatedPlaceIndex = features => features.findIndex((_feature, index) => isIsolatedAt(features, index));
+  const isolatedPlaceIndex = features => features.findIndex((feature, index) =>
+    typeof feature.properties.name === 'string' && feature.properties.name.length > 0 && isIsolatedAt(features, index)
+  );
 
   const centerMapOn = async (page, coordinate, zoom = 17) => {
     await page.evaluate(
@@ -210,7 +214,7 @@ test.describe('source editing', () => {
     await page.getByRole('button', {name: 'Tools', exact: true}).click();
     await page.locator('#open-inspector').click();
     await expect(page.locator('[name="name"]')).toHaveValue(editedName);
-    await expect(page.locator('#current-layer')).toContainText('Places & points');
+    await expect(page.locator('#current-layer')).toContainText('Places');
     expect(await page.evaluate(() => ({
       center: window.editorDebug.map.getCenter().toArray(),
       zoom: window.editorDebug.map.getZoom()
@@ -312,7 +316,7 @@ test.describe('source editing', () => {
     await page.keyboard.press('Enter');
     await expect(page.locator('.inspector')).toBeHidden();
     await expect(page.locator('#status')).toBeFocused();
-    expect(await page.evaluate(() => window.statusAtFocus)).toBe('Loading Places & points…');
+    expect(await page.evaluate(() => window.statusAtFocus)).toBe('Loading Places…');
     await expect.poll(() => page.evaluate(() => window.editorDebug.map.isSourceLoaded('editor-source'))).toBe(true);
     await expect(page.locator('#status')).toContainText('objects');
     await expect(page.locator('#status')).not.toHaveClass(/attention/);
@@ -406,8 +410,7 @@ test.describe('source editing', () => {
   test('a wrapped validation message preserves the active field and actions with a short keyboard', {tag: '@phone'}, async ({page}) => {
     await openEditor(page);
     await selectPlace(page);
-    await page.locator('[name="category"]').selectOption('food');
-    await page.locator('[name="visibilityLevel"]').selectOption('1');
+    await page.locator('[name="addr:housenumber"]').fill('n/a');
     const field = page.locator('[name="website"]');
     await field.focus();
     await page.evaluate(() => {
@@ -419,7 +422,7 @@ test.describe('source editing', () => {
       document.querySelector('#property-form').requestSubmit();
     });
     const problem = page.locator('#edit-problem');
-    await expect(problem).toContainText('reserved for sights landmarks');
+    await expect(problem).toContainText('placeholder, not a value');
     await expect(field).toBeInViewport({ratio: 1});
     const fieldBounds = await field.boundingBox();
     const headingBounds = await page.locator('.inspector-heading').boundingBox();
@@ -570,12 +573,12 @@ test.describe('source editing', () => {
 
   test('invalid details are refused and record nothing', async ({page}) => {
     await openEditor(page);
-    await selectPlace(page);
-    await openInspector(page);
-    await page.locator('[name="name"]').fill('');
-    await openInspector(page);
+    await chooseMode(page, placesFile);
+    await openPanel(page, 'Tools');
+    await drawChoice(page).click();
+    await placeAtCentre(page);
     await page.locator('#apply-edit').click();
-    await expect(page.locator('#edit-problem')).toContainText('name must be nonempty');
+    await expect(page.locator('#edit-problem')).toContainText('one of amenity, shop');
     await page.getByRole('button', {name: 'Changes', exact: true}).click();
     await openPanel(page, 'Changes');
     await expect(page.locator('#review-empty')).toBeVisible();

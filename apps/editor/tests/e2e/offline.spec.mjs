@@ -195,9 +195,7 @@ test.describe('offline-first install', () => {
     });
     await page.mouse.click(center.x, center.y);
     await page.locator('[name="name"]').fill('Added offline');
-    await page.locator('[name="category"]').selectOption('food');
-    await page.locator('[data-list-for="kind"]').selectOption('cafe');
-    await page.locator('[name="visibilityLevel"]').selectOption('4');
+    await page.locator('[name="phone"]').fill('+382 20 123 456');
     await page.locator('#apply-edit').click();
     await expect(page.locator('#editor')).toHaveAttribute('hidden', '');
 
@@ -214,6 +212,7 @@ test.describe('offline-first install', () => {
     await download.saveAs(savedPath);
     const {operations} = JSON.parse(fileSystem.readFileSync(savedPath));
     expect(operations[0].after.properties.name).toBe('Added offline');
+    expect(operations[0].after.properties.phone).toBe('+382 20 123 456');
   });
 
   test('a new release waits for a click, then replaces the map and its caches', async ({page}) => {
@@ -305,9 +304,7 @@ test.describe('offline-first install', () => {
     });
     await page.mouse.click(center.x, center.y);
     await page.locator('[name="name"]').fill('Only in memory');
-    await page.locator('[name="category"]').selectOption('food');
-    await page.locator('[data-list-for="kind"]').selectOption('cafe');
-    await page.locator('[name="visibilityLevel"]').selectOption('4');
+    await page.locator('[name="phone"]').fill('+382 20 123 456');
     await page.locator('#apply-edit').click();
     await expect(page.locator('#error')).toContainText('Draft not saved');
     await expect(page.locator('#update-app')).toBeDisabled();

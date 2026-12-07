@@ -161,8 +161,8 @@ test('a placed or moved place belongs to the smallest building it is on, or stan
   });
   const {prepared} = placeBehaviors['places.geojson'];
   const edit = {isNew: true, key: 'local:1'};
-  assert.deepEqual(prepared(place([19.2508, 42.4408]), context, edit).properties, {name: 'Cafe', buildingEntityId: 'way/1'});
-  assert.deepEqual(prepared(place([19.3, 42.4408]), context, edit).properties, {name: 'Cafe', standalone: true});
+  assert.deepEqual(prepared(place([19.2508, 42.4408]), context, edit).properties, {name: 'Cafe', kind: 'place', buildingEntityId: 'way/1'});
+  assert.deepEqual(prepared(place([19.3, 42.4408]), context, edit).properties, {name: 'Cafe', kind: 'place'});
   const unmoved = place([19.3, 42.44]);
   const openContext = {...context, session: {workingFeature: () => unmoved}};
   assert.equal(prepared(unmoved, openContext, {isNew: false, key: '0'}), unmoved, 'an unmoved place keeps what it says');
