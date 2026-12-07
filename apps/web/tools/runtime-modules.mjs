@@ -102,14 +102,15 @@ function relativePathFrom(sourceDirectory, filePath) {
   return path.relative(sourceDirectory, filePath).split(path.sep).join('/');
 }
 
-// Tests and their fixtures are not runtime modules. A runtime import of one would break the built artifact, so the same
-// rule applies to both source discovery and dependency checks.
+// Tests, proposal schemas and their fixtures are not runtime modules. Leave them out of source copies and dependency
+// checks.
 export function isRuntimeSourcePath(relativePath) {
   const segments = relativePath.split('/');
   const filename = segments.at(-1);
   const isTestFile = /\.(?:browser\.)?test\.(?:js|mjs)$/.test(filename);
+  const isProposalSchema = filename.endsWith('.schema.json');
   const isSupportFile = segments.some(segment => supportDirectoryNames.has(segment));
-  return !isTestFile && !isSupportFile;
+  return !isTestFile && !isProposalSchema && !isSupportFile;
 }
 
 // Returns sorted runtime module paths relative to the source directory, at every nesting depth.
