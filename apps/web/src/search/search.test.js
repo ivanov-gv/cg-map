@@ -31,6 +31,9 @@ const ADDRESSED_ENTITIES = ['way/1024226640', 'node/10564088183'].map(entityId =
   assert.ok(entity, `pinned catalog must include ${entityId}`);
   return entity;
 });
+const UNLINKED_BUILDING = entitiesById.get('way/1024236929');
+const SECTION_BUILDING = entitiesById.get('way/203273189');
+const SECTION_ENTRANCE = entitiesById.get('node/13134438020');
 const ADDRESSED_STREETS = [...new Set(
   ADDRESSED_ENTITIES.map(entity => entity.links['addr:streetEntityId'])
 )].map(entityId => {
@@ -142,6 +145,43 @@ test('house-number search uses canonical building and address identities, locati
     category: 'food'
   });
   assert.deepEqual(categoryResults, []);
+});
+
+test('a number query yields a building row for a pinned entity without a street link', () => {
+  assert.ok(UNLINKED_BUILDING, 'pinned catalog must include a streetless numbered building');
+  const [candidate] = searchCandidatesFor({
+    places: [],
+    streets: [],
+    addressedEntities: [UNLINKED_BUILDING],
+    query: UNLINKED_BUILDING.facts['addr:housenumber'],
+    category: null
+  });
+
+  assert.equal(candidate.id, UNLINKED_BUILDING.entityId);
+  assert.equal(candidate.kind, 'building');
+  assert.equal(candidate.label, `Building ${UNLINKED_BUILDING.facts['addr:housenumber']}`);
+  assert.deepEqual(candidate.coordinates, locate(UNLINKED_BUILDING.entityId).point);
+  assert.deepEqual(candidate.focus, focusFor(UNLINKED_BUILDING.entityId));
+});
+
+test('building search uses pinned entrance and section identifiers', () => {
+  assert.ok(SECTION_BUILDING, 'pinned catalog must include a numbered section building');
+  assert.ok(SECTION_ENTRANCE, 'pinned catalog must include its section entrance');
+  const candidates = searchCandidatesFor({
+    places: [],
+    streets: [],
+    addressedEntities: [SECTION_BUILDING, SECTION_ENTRANCE],
+    query: 'Ulaz Lamela 2',
+    category: null
+  });
+  const [candidate] = candidates;
+
+  assert.equal(candidates.length, 1);
+  assert.equal(candidate.id, SECTION_BUILDING.entityId);
+  assert.equal(candidate.kind, 'building');
+  assert.equal(candidate.label, 'Building 24');
+  assert.deepEqual(candidate.coordinates, locate(SECTION_BUILDING.entityId).point);
+  assert.deepEqual(candidate.focus, focusFor(SECTION_BUILDING.entityId));
 });
 
 test('ranking uses the map centre without a fix and street bounds from the fix', () => {

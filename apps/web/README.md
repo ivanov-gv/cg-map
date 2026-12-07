@@ -122,23 +122,24 @@ canonical street identity — with the dock open and after its Close step hides 
 the filter.
 
 **Search result kinds and highlights**: with **All** active (no category filter), a query lists matching places, named
-streets, and numbered buildings and address entities nearest first. Building and address rows join the entity's
-`addr:housenumber` to the name of its linked canonical street; their identity, position and focus come from the pinned
-catalog and locate view. A category narrows the list to places only. Canonical address and entrance hits take priority
-over a co-located search marker. A typed query never removes a place from the map: the `places` source uses map-core's
-marker builder and thresholds for the active category, and the all-zoom category overlay keeps every place in that
-category, while the query narrows only result rows and rings. Only choosing a category other than **All** hides places
-outside that category. While a query or a non-**All** category is active, every place result inside the view gets a
-marker and green ring at any zoom, even below its usual POI threshold; names may collide, markers may not. Matching
-visible street segments are highlighted by their `streetEntityId`; building polygons and address points use separate
-entityId-filtered interaction outlines over the basemap tiles. With no query and **All**, the ordinary visibility
-thresholds decide which markers appear. Marks include matches past the 40-row list limit; an unchosen result never gets
-the red selection highlight. Choosing a row reveals an off-screen result using `focusFor(entityId)` and the focus-zone
-rule below. Marks follow the query and category on every device, not the result list's visibility: they stay while
-results are open, minimised, compacted, covered by a card or dock, or closed with the query still in the bar. Closing a
-card, closing search, or changing view recomputes them. The × in Filled clears only the query and keeps an active
-category's results and highlights; the × in Open closes the results without resetting the category or its marks. Only an
-empty query with **All** clears every mark. See
+streets, and numbered buildings and address entities nearest first. Building and address rows join a recorded house
+number to the linked canonical street name when one exists; without a street link, the row is labeled `Building <n>`.
+Entrance references and section labels are searchable through their linked building row. Result identity, position and
+focus come from the pinned catalog and locate view. A category narrows the list to places only. Canonical address and
+entrance hits take priority over a co-located search marker. A typed query never removes a place from the map: the
+`places` source uses map-core's marker builder and thresholds for the active category, and the all-zoom category overlay
+keeps every place in that category, while the query narrows only result rows and rings. Only choosing a category other
+than **All** hides places outside that category. While a query or a non-**All** category is active, every place result
+inside the view gets a marker and green ring at any zoom, even below its usual POI threshold; names may collide, but
+markers may not. Matching visible street segments are highlighted by their `streetEntityId`; building polygons and
+address points use separate entityId-filtered interaction outlines over the basemap tiles. With no query and **All**,
+the ordinary visibility thresholds decide which markers appear. Marks include matches past the 40-row list limit; an
+unchosen result never gets the red selection highlight. Choosing a row reveals an off-screen result using
+`focusFor(entityId)` and the focus-zone rule below. Marks follow the query and category on every device, not the result
+list's visibility: they stay while results are open, minimised, compacted, covered by a card or dock, or closed with the
+query still in the bar. Closing a card, closing search, or changing view recomputes them. The × in Filled clears only
+the query and keeps an active category's results and highlights; the × in Open closes the results without resetting the
+category or its marks. Only an empty query with **All** clears every mark. See
 [ADR 0018](../../docs/decisions/0018-search-result-kinds-and-highlights.md).
 
 **Full-screen dock on Mobile and Flip** (issue #104): on Mobile (≤ 720 px) and Flip (≤ 400×400 px), opening the dock

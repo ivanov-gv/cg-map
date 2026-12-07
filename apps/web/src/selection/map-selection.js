@@ -44,6 +44,15 @@ function activeIdsFromHit(hit) {
   }
 }
 
+function resolveCanonicalEntity(resolver, entityId, entityPart) {
+  try {
+    return resolver.resolve(entityId, entityPart);
+  } catch (error) {
+    if (error instanceof Error && error.message === `Missing canonical entity ${entityId}`) return null;
+    throw error;
+  }
+}
+
 // The first rendered hit and its first active identity win; co-located places stay reachable through search and buildings.
 function selectTappedListing(map, event, context) {
   const hits = map.queryRenderedFeatures(event.point, {layers: ['search-place', 'search-result-places']});
@@ -105,7 +114,8 @@ function canonicalEntitiesAtHit(map, event, canonicalPlaces) {
       : [hit.properties.streetEntityId ?? hit.properties.entityId].filter(entityId => typeof entityId === 'string');
     for (const entityId of entityIds) {
       const entityPart = Number.isInteger(hit.properties.entityPart) ? hit.properties.entityPart : undefined;
-      entities.push(canonicalPlaces.resolver.resolve(entityId, entityPart));
+      const entity = resolveCanonicalEntity(canonicalPlaces.resolver, entityId, entityPart);
+      if (entity) entities.push(entity);
     }
   }
   return entities;

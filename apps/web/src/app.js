@@ -473,7 +473,8 @@ function loadDirectoryData() {
         return entity.kind === 'street' && typeof name === 'string' && name.trim();
       });
       directoryState.addressedEntities = catalog.entities.filter(entity =>
-        (entity.kind === 'building' || entity.kind === 'address') && entity.facts?.['addr:housenumber']
+        ((entity.kind === 'building' || entity.kind === 'address') && entity.facts?.['addr:housenumber']) ||
+        (entity.kind === 'entrance' && entity.facts?.ref && entity.links?.buildingEntityId)
       );
       directoryState.visibilityConfig = parseVisibilityConfig(config, policy);
     })

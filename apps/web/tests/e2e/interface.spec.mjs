@@ -23,7 +23,7 @@ import {
 } from './helpers.mjs';
 import {TAP_BLOCK_AFTER_MOVE_MILLISECONDS} from './support/map-tap-timing.mjs';
 import {nearbyPlaces} from './support/search-fixtures.mjs';
-import {pinnedLocateView} from '../../tests/pinned-locate-view.mjs';
+import {locateBounds} from './support/built-locate-view.mjs';
 import {
   JEREVANSKA_CENTRE,
   JEREVANSKA_ENTITY_ID,
@@ -34,7 +34,7 @@ import {
   streetHighlight
 } from './support/search-full-app.mjs';
 
-const JEREVANSKA_BOUNDS = pinnedLocateView().view.entities[JEREVANSKA_ENTITY_ID].bounds;
+const JEREVANSKA_BOUNDS = locateBounds(JEREVANSKA_ENTITY_ID);
 // A little over the card's own WHEEL_GESTURE_MILLISECONDS.
 const WHEEL_GESTURE_GAP_MILLISECONDS = 650;
 const TAP_ACTION_WINDOW_MILLISECONDS = 650;
@@ -1340,6 +1340,18 @@ test.describe('Search Bar states and All category', () => {
     await expect.poll(() => page.evaluate(bounds =>
       bounds.every(point => window.kompasDebug.map.getBounds().contains(point)), JEREVANSKA_BOUNDS
     )).toBe(true);
+  });
+
+  test('keyboard zoom still works', {tag: ['@phone', '@phone-only']}, async ({page}) => {
+    await ready(page);
+    const startingZoom = await page.evaluate(() => window.kompasDebug.map.getZoom());
+
+    await page.locator('#map canvas').focus();
+    await page.keyboard.press('+');
+
+    await expect
+      .poll(() => page.evaluate(() => window.kompasDebug.map.getZoom()))
+      .toBeGreaterThan(startingZoom);
   });
 
   test('result rings survive a card close', async ({page}) => {

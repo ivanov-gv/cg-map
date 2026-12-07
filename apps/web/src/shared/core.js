@@ -120,35 +120,54 @@ export function collectStreetCandidates({streets = [], query = '', locateEntity,
   return candidates;
 }
 
-// Numbered buildings and address points use their linked street owner and canonical locate position.
+// Numbered addresses use their linked street when available; entrance references stay with their building owner.
 export function collectAddressCandidates({addressedEntities = [], streets = [], query = '', locateEntity, focusEntity}) {
   const streetsById = new Map(streets.map(street => [street.entityId, street]));
+  const entranceReferencesByBuildingId = new Map();
+  for (const entity of addressedEntities) {
+    const buildingEntityId = entity.links?.buildingEntityId;
+    const reference = entity.facts?.ref;
+    if (entity.kind !== 'entrance' || typeof buildingEntityId !== 'string' || typeof reference !== 'string') continue;
+    if (!reference.trim()) continue;
+    const references = entranceReferencesByBuildingId.get(buildingEntityId) ?? [];
+    references.push(`Ulaz ${reference}`);
+    entranceReferencesByBuildingId.set(buildingEntityId, references);
+  }
+
   const candidates = [];
   for (const entity of addressedEntities) {
     if (entity.kind !== 'building' && entity.kind !== 'address') continue;
     const houseNumber = entity.facts?.['addr:housenumber'];
     const street = streetsById.get(entity.links?.['addr:streetEntityId']);
     const streetName = street?.facts?.name;
-    if (typeof houseNumber !== 'string' || !houseNumber.trim()) continue;
-    if (typeof streetName !== 'string' || !streetName.trim()) continue;
-    const label = `${streetName} ${houseNumber}`;
-    if (!matchesStreetName(label, query)) continue;
+    const hasHouseNumber = typeof houseNumber === 'string' && Boolean(houseNumber.trim());
+    const hasStreetName = typeof streetName === 'string' && Boolean(streetName.trim());
+    const entranceReferences = entranceReferencesByBuildingId.get(entity.entityId) ?? [];
+    if (!hasHouseNumber && !entranceReferences.length) continue;
+    const label = hasStreetName && hasHouseNumber
+      ? `${streetName} ${houseNumber}`
+      : hasHouseNumber
+        ? `Building ${houseNumber}`
+        : 'Building';
+    if (!matchesStreetName(label, query) && !entranceReferences.some(reference => matchesStreetName(reference, query)))
+      continue;
     const location = locateEntity?.(entity.entityId);
     if (!location) continue;
+    const kind = hasStreetName ? entity.kind : 'building';
     const feature = {
       type: 'Feature',
       geometry: {type: 'Point', coordinates: [...location.point]},
-      properties: {entityId: entity.entityId, kind: entity.kind, name: label}
+      properties: {entityId: entity.entityId, kind, name: label}
     };
     candidates.push({
-      kind: entity.kind,
+      kind,
       id: entity.entityId,
       entityId: entity.entityId,
       label,
       feature,
       facts: entity.facts,
       links: entity.links,
-      relatedStreetName: streetName,
+      relatedStreetName: hasStreetName ? streetName : undefined,
       coordinates: [...location.point],
       focus: focusEntity?.(entity.entityId) ?? null
     });

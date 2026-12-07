@@ -330,10 +330,11 @@ names and at least 76px height.
 
 Current behavior: with the **All** chip active (no category filter) and a typed query, the nearest-first list combines
 matching places, named canonical streets, and locatable canonical `building` and `address` entities that have an
-`addr:housenumber` and a link to a named street. Each building/address label joins the linked street name and house
-number; its row keeps that entity's canonical ID. Matching is local and lexical, using the existing Latin/Cyrillic
-normaliser; it does not imply a ranking service or an authoritative address identity. An empty query keeps the nearby
-place list, and choosing any category lists places only.
+`addr:housenumber`. A linked named street joins the row label to its number; without a street link the row is labeled
+`Building <n>`. Entrance `ref` values, including section labels such as `Lamela 2`, are searchable through their linked
+building row. Every row keeps its canonical owner ID and uses the pinned locate point. Matching is local and lexical,
+using the existing Latin/Cyrillic normaliser; it does not imply a ranking service or an authoritative address identity.
+An empty query keeps the nearby place list, and choosing any category lists places only.
 
 Every matching building or address whose canonical locate point is in the current view gets a green outline from a Web
 interaction layer filtering map-core's `buildings` tile features by `entityId` (building polygons use a line outline;

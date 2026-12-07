@@ -118,6 +118,32 @@ test('a shared search marker opens its first known identity and skips malformed 
   assert.deepEqual(selectWithEvents([hit(JSON.stringify(['node/missing']))]).places, []);
 });
 
+test('a missing canonical tile id does not prevent resolving the next hit identity', () => {
+  const entityId = 'node/10564088183';
+  const selected = selectWithEvents(
+    [{
+      layer: {id: 'canonical-places'},
+      properties: {activeIds: ['way/not-in-catalog', entityId]},
+      geometry: {type: 'Point', coordinates: [19.26, 42.44]}
+    }],
+    {
+      canonicalPlaces: () => ({
+        layerIds: ['canonical-places'],
+        resolver: {
+          resolve(id) {
+            const entity = entityById.get(id);
+            if (!entity) throw new Error(`Missing canonical entity ${id}`);
+            return entity;
+          }
+        }
+      })
+    }
+  );
+
+  assert.equal(selected.points[0].entityId, entityId);
+  assert.equal(selected.points[0].name, 'Ulica 6 17');
+});
+
 test('route endpoints and transport stops win over listing hits in map-tap order', () => {
   const feature = (layer, properties = {}) => ({
     layer: {id: layer},
