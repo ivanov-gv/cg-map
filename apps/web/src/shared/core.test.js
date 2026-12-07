@@ -6,6 +6,7 @@ import {
   matchesPlaceSearch,
   matchesStreetName,
   collectStreetCandidates,
+  distanceKilometres,
   placesForMapLayer,
   rankSearchResults,
   selectNearestPlaces,
@@ -117,9 +118,24 @@ test('street candidates use the canonical locate point and camera target', () =>
   assert.equal(results[0].entityId, JEREVANSKA.entityId);
   assert.equal(results[0].name, 'Jerevanska');
   assert.deepEqual(results[0].coordinates, location.point);
+  assert.deepEqual(results[0].bounds, location.bounds);
   assert.deepEqual(results[0].feature.geometry.coordinates, location.point);
   assert.deepEqual(results[0].focus, focus);
   assert.deepEqual(collectStreetCandidates({streets: [JEREVANSKA], query: 'jerevanska'}), []);
+});
+
+test('ranking measures a street from the nearest point in its stored bounds', () => {
+  const origin = [19.26085, 42.44205];
+  const street = {
+    id: 'Bulevar',
+    coordinates: [19.254817887307333, 42.43323532657446],
+    bounds: [[19.253495, 42.431918], [19.258294, 42.434541]]
+  };
+
+  const [rankedStreet] = rankSearchResults([street], origin, {origin});
+
+  assert.ok(rankedStreet.distanceKilometres < distanceKilometres(origin, street.coordinates));
+  assert.match(rankedStreet.distanceText, /^\d+ m$/);
 });
 
 test('search combines canonical street owners with places and supports category filtering', () => {

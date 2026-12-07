@@ -95,7 +95,7 @@ test('a category suppresses canonical street rows', () => {
   assert.deepEqual(categoryOnly.map(candidate => candidate.id), ['node/1', 'node/2']);
 });
 
-test('ranking orders from the map centre without a fix and from the fix when one exists', () => {
+test('ranking uses the map centre without a fix and street bounds from the fix', () => {
   const candidates = searchCandidatesFor({
     places: [CAFE, MARKET],
     streets: [BULEVAR_STREET],
@@ -109,7 +109,7 @@ test('ranking orders from the map centre without a fix and from the fix when one
   const fromFix = rankedResults(candidates, CENTRE, MARKET.geometry.coordinates);
   assert.deepEqual(fromFix.map(result => result.id), ['node/2', 'node/1', BULEVAR_STREET.entityId]);
   assert.equal(fromFix[0].distanceText, '0 m');
-  assert.equal(fromFix[2].distanceText, '1.1 km');
+  assert.equal(fromFix[2].distanceText, '861 m');
   assert.deepEqual(rankedResults(candidates, null, null), []);
 
   const westPlace = place('west', 'West Place', [19.25, 42.44]);

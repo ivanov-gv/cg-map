@@ -113,6 +113,7 @@ export function collectStreetCandidates({streets = [], query = '', locateEntity,
       facts: street.facts,
       links: street.links,
       coordinates: [...location.point],
+      bounds: location.bounds,
       focus: focusEntity?.(entityId) ?? null
     });
   }
@@ -147,7 +148,16 @@ export function rankSearchResults(results, center, {limit = 40, origin = null} =
   const rankOrigin = origin ?? center;
   return results
     .map(result => {
-      const kilometres = distanceKilometres(rankOrigin, result.coordinates);
+      let distanceCoordinates = result.coordinates;
+      if (result.bounds) {
+        const [southWest, northEast] = result.bounds;
+        distanceCoordinates = [
+          Math.max(southWest[0], Math.min(northEast[0], rankOrigin[0])),
+          Math.max(southWest[1], Math.min(northEast[1], rankOrigin[1]))
+        ];
+      }
+      // shortcut: bounds include empty space, retain entity geometry to calculate exact shape distance.
+      const kilometres = distanceKilometres(rankOrigin, distanceCoordinates);
       return {
         ...result,
         distanceKilometres: kilometres,

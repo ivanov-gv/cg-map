@@ -365,12 +365,13 @@ are app-owned are recorded in [ADR 0018](../../decisions/0018-search-result-kind
 
 Current behavior: result rows in the dock, mobile bubble, desktop panel and Flip dock measure and order distance from a
 usable device fix. A fresh or approximate fix supplies distance text for places, buildings, addresses and streets alike,
-so a person can compare options that are genuinely near them. Any other location state — acquiring, stale, denied,
-unavailable, outside coverage, or no fix — keeps map-centre ordering but omits the distance text entirely, because the
-camera is not the person's position. A changed fix re-ranks and redraws the list after a short throttle. While any card
-is open, the row order stays frozen and the deferred update is applied when the card closes. The details card itself is
-unchanged. The reason the camera is never a distance proxy is recorded in
-[ADR 0018](../../decisions/0018-search-result-kinds-and-highlights.md#distance-rule-issue-262).
+so a person can compare options that are genuinely near them. Point results use their stored position; street results
+use the nearest point in their stored bounds, so distances for long streets remain approximate. Any other location state
+— acquiring, stale, denied, unavailable, outside coverage, or no fix — keeps map-centre ordering but omits the distance
+text entirely, because the camera is not the person's position. A changed fix re-ranks and redraws the list after a
+short throttle. While any card is open, the row order stays frozen and the deferred update is applied when the card
+closes. POI cards include their canonical Entity ID in Details. The reason the camera is never a distance proxy is
+recorded in [ADR 0018](../../decisions/0018-search-result-kinds-and-highlights.md#distance-rule-issue-262).
 
 ### Mobile search keeps the map visible
 

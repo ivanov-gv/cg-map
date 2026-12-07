@@ -40,12 +40,12 @@ recorded source and published snapshot date, and adds “Hours are as recorded, 
 cards use the release manifest's snapshot date; bus-stop cards use the dated ePodgorica snapshot.
 
 Named sections carry only recorded facts. A POI gets **Location and contacts** (address, coordinates, phone, website and
-source link), **Opening hours**, and **Nearby** with up to three other already loaded directory places within 500 m,
-each shown as name · category · rounded distance. Hours keep their weekday labels; an unsupported expression is shown
-exactly as recorded. Buildings, addresses, streets and other map entities get their recorded type, stable ID, linked
-entity IDs and available address/contact facts. There is no footprint-derived address association, entrance overlay, or
-point-in-polygon “inside this building” list. Missing facts omit their row or section rather than claiming a value is
-absent in the world.
+source link), **Opening hours**, **Nearby** with up to three other already loaded directory places within 500 m (each
+shown as name · category · rounded distance), and **Details** with its canonical Entity ID. Hours keep their weekday
+labels; an unsupported expression is shown exactly as recorded. Buildings, addresses, streets and other map entities get
+their recorded type, stable ID, linked entity IDs and available address/contact facts. There is no footprint-derived
+address association, entrance overlay, or point-in-polygon “inside this building” list. Missing facts omit their row or
+section rather than claiming a value is absent in the world.
 
 The topmost rendered marker selects its first active place; other selectable map hits resolve to their canonical owner.
 Picking another subject replaces both the card and its highlight. Close or Escape clears the inspection highlight while

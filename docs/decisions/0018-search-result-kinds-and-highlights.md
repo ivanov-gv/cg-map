@@ -116,6 +116,14 @@ position. Fix-based order can differ from the camera's order by design. Throttli
 the trailing run adds a short delay, and the card freeze keeps a chosen row from jumping. Current behavior is documented
 in [the interface guide](../ui-ux/features/interface.md#distance-comes-from-the-person-not-the-camera).
 
+## Outcome note: canonical locate bounds (issue #822, 7 December 2026)
+
+The pinned locate view gives searchable entities a stable point for camera focus and, where available, bounds. A
+street's representative point can be far from a usable fix even when the street extent is nearby, so ranking uses the
+nearest point in its stored bounds while focus continues to use the canonical point or bounds. The bounding rectangle
+can include empty space around an irregular street; distances remain approximate until the locate view retains geometry
+for exact shape-distance calculations.
+
 ## Consequences
 
 - The row symbol and accessible `small` label name the kind, so an address is not mistaken for a category listing.
