@@ -1,7 +1,6 @@
 // Installs the roads harness on a page served from the editor's own origin, then mounts only its components. The
 // page never loads app.js: Playwright supplies the document and the harness module, and the editor serves its modules.
 import {installHarness, sourceEntriesOfFixture} from './harness-support.mjs';
-import rules from '../../fixtures/editor-layers.json' with {type: 'json'};
 
 const harnessPageName = 'roads-harness.html';
 const harnessModuleName = 'roads-harness-browser.mjs';
@@ -70,8 +69,8 @@ function harnessDocument(baseURL, moduleURL) {
 
 async function mountComponents(page, baseURL) {
   await page.evaluate(
-    ({sourceEntries, rulesConfig, appBase}) => window.mountRoadsHarness({sourceEntries, rulesConfig, appBase}),
-    {sourceEntries: sourceEntriesOfFixture(), rulesConfig: rules, appBase: baseURL}
+    ({sourceEntries, appBase}) => window.mountRoadsHarness({sourceEntries, appBase}),
+    {sourceEntries: sourceEntriesOfFixture(), appBase: baseURL}
   );
 }
 

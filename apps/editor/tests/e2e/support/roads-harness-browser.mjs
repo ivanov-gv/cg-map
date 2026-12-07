@@ -1,6 +1,7 @@
 // Browser-side harness for roads and junctions. The test replaces __APP_BASE__ with the served editor root, so this
 // module imports the same component modules as app.js and mounts only those, on a small map and a small DOM.
 import {hitTest} from '__APP_BASE__map-core/index.js';
+import {createMapDataClient} from '__APP_BASE__data-client/map-data.js';
 import {hideToast, showToast} from '__APP_BASE__map-tools/toast.js';
 import {createActiveLayerCommands} from '__APP_BASE__editing/active-layer-commands.js';
 import {buildChangeset} from '__APP_BASE__editing/changeset.js';
@@ -201,7 +202,7 @@ function renderLevels(state) {
 
 function refreshOverlay(state) {
   const {activeLayer, overlay, session} = state;
-  state.activeEntries = [...activeLayer.files, ...activeLayer.contextFiles].flatMap(state.entriesOf);
+  state.activeEntries = activeLayer.files.flatMap(state.entriesOf);
   const changedFeatures = new Set(
     session.changedFiles().flatMap(filename => session.changes(filename).map(({after}) => after).filter(Boolean))
   );
@@ -255,9 +256,15 @@ function installMapListeners(state) {
 
 // Mounts the roads layer as the app registers it: two behaviors, a session, the inspector and the map overlays. No
 // app.js, side panel, toolbar or source table: only the elements these modules actually read.
-export async function mountRoadsHarness({sourceEntries, rulesConfig, appBase}) {
+export async function mountRoadsHarness({sourceEntries, appBase}) {
+  const {manifest, collections, rules: rulesConfig} = await createMapDataClient({baseURL: appBase}).loadEditorBundle();
+  const fixtureSources = new Map(sourceEntries);
+  const canonicalSources = manifest.layers.map(metadata => [
+    metadata.filename,
+    fixtureSources.get(metadata.filename) ?? {metadata, collection: collections.get(metadata.filename)}
+  ]);
   const map = await createHarnessMap(appBase);
-  const state = createHarnessState({sourceEntries, rulesConfig, map});
+  const state = createHarnessState({sourceEntries: canonicalSources, rulesConfig, map});
   window.editorDebug = {map};
   state.editing = createEditing(state);
   state.editing.registerActions();

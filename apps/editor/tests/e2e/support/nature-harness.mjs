@@ -2,7 +2,6 @@
 // Playwright supplies the document and this module mounts green or water, with the fixture city as its context, on a
 // small map and the small DOM those components actually use.
 import {appBaseOf, installHarness, sourceEntriesOfFixture} from './harness-support.mjs';
-import rules from '../../fixtures/editor-layers.json' with {type: 'json'};
 
 const harnessPageName = 'nature-harness.html';
 const harnessModuleName = 'nature-harness-browser.mjs';
@@ -93,16 +92,14 @@ export async function openNatureHarness(page, appBase, layerId) {
 
 export async function mountNatureHarness(page, appBase, layerId) {
   await page.evaluate(
-    ({sourceEntries, rulesConfig, baseURL, natureLayer}) =>
+    ({sourceEntries, baseURL, natureLayer}) =>
       window.mountNatureHarness({
         sourceEntries,
-        rulesConfig,
         appBase: baseURL,
         layerId: natureLayer
       }),
     {
       sourceEntries: sourceEntriesOfFixture(),
-      rulesConfig: rules,
       baseURL: appBaseOf(appBase),
       natureLayer: layerId
     }

@@ -2,7 +2,6 @@
 // supplies the document and this module mounts only the places component on a small map, with buildings around it so a
 // place can say which one it is in.
 import {appBaseOf, installHarness, sourceEntriesOfFixture} from './harness-support.mjs';
-import rules from '../../fixtures/editor-layers.json' with {type: 'json'};
 
 const harnessPageName = 'places-harness.html';
 const harnessModuleName = 'places-harness-browser.mjs';
@@ -110,8 +109,8 @@ export async function openPlacesHarness(page, appBase) {
 
 export async function mountPlacesHarness(page, appBase, draft) {
   await page.evaluate(
-    ({sourceEntries, rulesConfig, baseURL, savedDraft}) =>
-      window.mountPlacesHarness({sourceEntries, rulesConfig, appBase: baseURL, draft: savedDraft}),
-    {sourceEntries: sourceEntriesOfFixture(), rulesConfig: rules, baseURL: appBaseOf(appBase), savedDraft: draft}
+    ({sourceEntries, baseURL, savedDraft}) =>
+      window.mountPlacesHarness({sourceEntries, appBase: baseURL, draft: savedDraft}),
+    {sourceEntries: sourceEntriesOfFixture(), baseURL: appBaseOf(appBase), savedDraft: draft}
   );
 }

@@ -2,6 +2,7 @@
 // the same component modules as app.js and mounts only places, with buildings as the context a place belongs to, on a
 // small map and a small DOM.
 import {hitTest} from '__APP_BASE__map-core/index.js';
+import {createMapDataClient} from '__APP_BASE__data-client/map-data.js';
 import {hideToast, showToast} from '__APP_BASE__map-tools/toast.js';
 import {createActiveLayerCommands} from '__APP_BASE__editing/active-layer-commands.js';
 import {buildChangeset} from '__APP_BASE__editing/changeset.js';
@@ -21,7 +22,7 @@ import {
 } from '__APP_BASE__layers/shared/layer-behaviors.js';
 import {validateLayerRules} from '__APP_BASE__layers/shared/layer-rules.js';
 import {placeBehaviors} from '__APP_BASE__layers/places/layer-places.js';
-import {isPickableEntry, roadsPickableEntries} from '__APP_BASE__layers/roads/roads-host.js';
+import {roadsPickableEntries} from '__APP_BASE__layers/roads/roads-host.js';
 import {createSourceOverlay, overlayCollection} from '__APP_BASE__source-data/source-overlay.js';
 
 const element = id => document.getElementById(id);
@@ -171,7 +172,7 @@ function updateChangeCount(state) {
 }
 
 function showStatus(state) {
-  const count = state.entries.filter(entry => isPickableEntry(entry, state.activeLayer)).length;
+  const count = state.entries.length;
   setStatus(`Places · ${count} objects · editable`);
 }
 
@@ -264,9 +265,15 @@ function installMapListeners(state) {
 
 // Mounts the places layer as the app registers it: behaviors, a session, the inspector and the map overlays. No app.js,
 // side panel, toolbar or source table: only the elements these modules actually read.
-export async function mountPlacesHarness({sourceEntries, rulesConfig, appBase, draft}) {
+export async function mountPlacesHarness({sourceEntries, appBase, draft}) {
+  const {manifest, collections, rules: rulesConfig} = await createMapDataClient({baseURL: appBase}).loadEditorBundle();
+  const fixtureSources = new Map(sourceEntries);
+  const canonicalSources = manifest.layers.map(metadata => [
+    metadata.filename,
+    fixtureSources.get(metadata.filename) ?? {metadata, collection: collections.get(metadata.filename)}
+  ]);
   const map = await createHarnessMap(appBase);
-  const state = createHarnessState({sourceEntries, rulesConfig, map, draft});
+  const state = createHarnessState({sourceEntries: canonicalSources, rulesConfig, map, draft});
   window.editorDebug = {map};
   state.editing = createEditing(state);
   state.editing.registerActions();

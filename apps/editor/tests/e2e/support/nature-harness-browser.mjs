@@ -1,6 +1,7 @@
 // Browser-side harness for the nature components. The test replaces __APP_BASE__ with the served editor root, so this
 // module imports the same component modules as app.js and mounts only green or water, on a small map and a small DOM.
 import {hitTest} from '__APP_BASE__map-core/index.js';
+import {createMapDataClient} from '__APP_BASE__data-client/map-data.js';
 import {hideToast, showToast} from '__APP_BASE__map-tools/toast.js';
 import {createActiveLayerCommands} from '__APP_BASE__editing/active-layer-commands.js';
 import {buildChangeset} from '__APP_BASE__editing/changeset.js';
@@ -20,7 +21,7 @@ import {
 import {validateLayerRules} from '__APP_BASE__layers/shared/layer-rules.js';
 import {greenBehaviors} from '__APP_BASE__layers/green/layer-green.js';
 import {waterBehaviors} from '__APP_BASE__layers/water/layer-water.js';
-import {isPickableEntry, roadsClickTarget, roadsJointsToShow} from '__APP_BASE__layers/roads/roads-host.js';
+import {roadsClickTarget, roadsJointsToShow} from '__APP_BASE__layers/roads/roads-host.js';
 import {createSourceOverlay, overlayCollection} from '__APP_BASE__source-data/source-overlay.js';
 
 const element = id => document.getElementById(id);
@@ -68,7 +69,8 @@ function createHarnessState({sourceEntries, rulesConfig, map, layerId}) {
   const sources = new Map(sourceEntries.map(([filename, source]) => [filename, source]));
   const rules = validateLayerRules(rulesConfig, [...sources.keys()]);
   const session = new EditSession(sources);
-  const activeLayer = availableLayers([...sources.keys()]).find(layer => layer.id === layerId);
+  const layerFilename = layerId === 'green' ? 'green-areas.geojson' : 'surface.geojson';
+  const activeLayer = availableLayers([...sources.keys()]).find(layer => layer.files.includes(layerFilename));
   const state = {
     map,
     sources,
@@ -82,7 +84,7 @@ function createHarnessState({sourceEntries, rulesConfig, map, layerId}) {
     handles: createHandleLayer(map),
     entries: []
   };
-  state.filenames = [...activeLayer.files, ...activeLayer.contextFiles];
+  state.filenames = activeLayer.files;
   state.entriesOf = filename => (sources.has(filename) ? session.workingEntries(filename) : []);
   state.context = () => behaviorContextOf(state);
   return state;
@@ -147,7 +149,7 @@ function updateChangeCount(state) {
 }
 
 function showStatus(state) {
-  const count = state.entries.filter(entry => isPickableEntry(entry, state.activeLayer)).length;
+  const count = state.entries.length;
   setStatus(`${state.activeLayer.name} · ${count} objects · editable`);
 }
 
@@ -191,7 +193,7 @@ const viewBounds = state => {
 
 // The whole app draws water joints through the shared roads host; the harness calls that same code.
 function renderJoints(state) {
-  if (state.activeLayer.id !== 'water') {
+  if (state.activeLayer.id !== 'surface') {
     state.jointLayer.show([]);
     return;
   }
@@ -213,7 +215,7 @@ function refreshOverlay(state) {
   );
   const collection = overlayCollection(
     state.entries,
-    entry => (changedFeatures.has(entry.feature) ? 'applied' : isPickableEntry(entry, state.activeLayer) ? 'editable' : 'context'),
+    entry => (changedFeatures.has(entry.feature) ? 'applied' : 'editable'),
     () => ({})
   );
   state.overlay.setData(collection);
@@ -261,9 +263,16 @@ function installMapListeners(state) {
 
 // Mounts one nature layer as the app registers it: its behavior, a session, the inspector and the map overlays. No
 // app.js, side panel, toolbar or source table: only the elements these modules actually read.
-export async function mountNatureHarness({sourceEntries, rulesConfig, appBase, layerId}) {
+export async function mountNatureHarness({sourceEntries, appBase, layerId}) {
+  const dataClient = createMapDataClient({baseURL: appBase});
+  const {manifest, collections, rules: rulesConfig} = await dataClient.loadEditorBundle();
+  const fixtureSources = new Map(sourceEntries);
+  const canonicalSources = manifest.layers.map(metadata => [
+    metadata.filename,
+    fixtureSources.get(metadata.filename) ?? {metadata, collection: collections.get(metadata.filename)}
+  ]);
   const map = await createHarnessMap(appBase);
-  const state = createHarnessState({sourceEntries, rulesConfig, map, layerId});
+  const state = createHarnessState({sourceEntries: canonicalSources, rulesConfig, map, layerId});
   window.editorDebug = {map};
   state.editing = createEditing(state);
   state.editing.registerActions();

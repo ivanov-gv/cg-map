@@ -1,7 +1,6 @@
 // Installs the buildings harness on a page served from the editor's own origin. The page never loads app.js: Playwright
 // supplies the document and this module mounts only the buildings, entrance and place components on a small map.
 import {appBaseOf, installHarness, sourceEntriesOfFixture} from './harness-support.mjs';
-import rules from '../../fixtures/editor-layers.json' with {type: 'json'};
 
 const harnessPageName = 'buildings-harness.html';
 const harnessModuleName = 'buildings-harness-browser.mjs';
@@ -98,16 +97,16 @@ export async function openBuildingsHarness(page, appBase) {
 export async function remountBuildingsHarness(page, appBase, draft) {
   await page.waitForFunction(() => typeof window.mountBuildingsHarness === 'function');
   return page.evaluate(
-    ({sourceEntries, rulesConfig, baseURL, savedDraft}) =>
-      window.mountBuildingsHarness({sourceEntries, rulesConfig, appBase: baseURL, draft: savedDraft}),
-    {sourceEntries: sourceEntriesOfFixture(), rulesConfig: rules, baseURL: appBaseOf(appBase), savedDraft: draft}
+    ({sourceEntries, baseURL, savedDraft}) =>
+      window.mountBuildingsHarness({sourceEntries, appBase: baseURL, draft: savedDraft}),
+    {sourceEntries: sourceEntriesOfFixture(), baseURL: appBaseOf(appBase), savedDraft: draft}
   );
 }
 
 export async function mountBuildingsHarness(page, appBase, draft) {
   await page.evaluate(
-    ({sourceEntries, rulesConfig, baseURL, savedDraft}) =>
-      window.mountBuildingsHarness({sourceEntries, rulesConfig, appBase: baseURL, draft: savedDraft}),
-    {sourceEntries: sourceEntriesOfFixture(), rulesConfig: rules, baseURL: appBaseOf(appBase), savedDraft: draft}
+    ({sourceEntries, baseURL, savedDraft}) =>
+      window.mountBuildingsHarness({sourceEntries, appBase: baseURL, draft: savedDraft}),
+    {sourceEntries: sourceEntriesOfFixture(), baseURL: appBaseOf(appBase), savedDraft: draft}
   );
 }

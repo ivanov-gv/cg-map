@@ -1,17 +1,11 @@
 // Installs the viewer harness on a page served from the editor's own origin. Each mount starts only the component the
-// browser test owns: the source overlay, the workspace panels or the object list. The page never loads app.js, the
-// source bundle or the basemap archive; the fixture city supplies the sources.
-import {readFile} from 'node:fs/promises';
+// browser test owns: the source overlay, the workspace panels or the object list. The page never loads app.js or the
+// basemap archive; fixture entries override the canonical bundle loaded by the data client.
 import {at, fixtureBundle} from '../fixture-city.mjs';
 import {installHarness, sourceEntriesOfFixture as fixtureSourceEntries} from './harness-support.mjs';
-import rules from '../../fixtures/editor-layers.json' with {type: 'json'};
 
 const harnessPageName = 'viewer-harness.html';
 const harnessModuleName = 'viewer-harness-browser.mjs';
-// The harness reads the app's pinned visibility contract, so fixture values cannot drift from the shared file.
-const visibilityConfig = JSON.parse(
-  await readFile(new URL(import.meta.resolve('@ivanov-gv/map-contracts/place-visibility.json')), 'utf8')
-);
 
 function sourceEntriesOfFixture() {
   const entries = fixtureSourceEntries();
@@ -202,12 +196,10 @@ export async function openViewerHarness(page, appBase, mount = 'overlay', option
     mountName: 'mountViewerHarness'
   });
   await page.evaluate(
-    ({sourceEntries, rulesConfig, visibility, baseURL, mount, draft, isPhone}) =>
-      window.mountViewerHarness({sourceEntries, rulesConfig, visibility, appBase: baseURL, mount, draft, isPhone}),
+    ({sourceEntries, baseURL, mount, draft, isPhone}) =>
+      window.mountViewerHarness({sourceEntries, appBase: baseURL, mount, draft, isPhone}),
     {
       sourceEntries: options.sourceEntries ?? sourceEntriesOfFixture(),
-      rulesConfig: rules,
-      visibility: visibilityConfig,
       baseURL,
       mount,
       draft: options.draft ?? null,

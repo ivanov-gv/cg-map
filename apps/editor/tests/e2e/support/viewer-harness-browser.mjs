@@ -1,15 +1,15 @@
 // Browser-side harness for the viewer cases that need a map but not app.js. The test replaces __APP_BASE__ with the
 // served editor root, so this module imports the same components app.js imports and mounts only the one named by the
-// test: the source overlay, the workspace panels or the object list. The basemap style is local: published layers carry
-// fixture-city features in GeoJSON sources, so no archive or network is needed.
+// test: the source overlay, the workspace panels or the object list. The basemap style is local: fixture entries
+// override canonical bundle features in GeoJSON sources, so no archive is needed.
 import {
   hitTest,
   installPlaces,
   mapStyle,
-  parseVisibilityConfig,
   satelliteLayerIds,
   setSatelliteVisible
 } from '__APP_BASE__map-core/index.js';
+import {createMapDataClient} from '__APP_BASE__data-client/map-data.js';
 import {browseStatus, layerStatusOf} from '__APP_BASE__app/status-messages.js';
 import {
   hideInspector,
@@ -39,7 +39,7 @@ import {availableLayers, layerIdOfFile} from '__APP_BASE__layers/shared/editor-l
 import {behaviorOf, createBehaviorContext, registerBehaviors} from '__APP_BASE__layers/shared/layer-behaviors.js';
 import {levelFacts} from '__APP_BASE__layers/shared/layer-joints.js';
 import {createJointLayer} from '__APP_BASE__layers/shared/joint-layer.js';
-import {isPickableEntry, roadsClickTarget, roadsPickableEntries} from '__APP_BASE__layers/roads/roads-host.js';
+import {roadsClickTarget, roadsPickableEntries} from '__APP_BASE__layers/roads/roads-host.js';
 import {featureCapabilities, validateLayerRules} from '__APP_BASE__layers/shared/layer-rules.js';
 import {ObjectList} from '__APP_BASE__map-tools/object-list.js';
 import {objectListContents} from '__APP_BASE__map-tools/object-list-view.js';
@@ -58,15 +58,15 @@ const tileLayerFiles = {
   buildings: 'buildings.geojson',
   bridges: 'bridges.geojson',
   canyon_rims: 'canyon-rims.geojson',
-  contours: 'contours.geojson',
-  green_area_labels: 'protected-areas.geojson',
-  land: 'land.geojson',
-  protected_areas: 'protected-areas.geojson',
+  contours: 'relief.geojson',
+  green_area_labels: 'green-areas.geojson',
+  land: 'surface.geojson',
+  protected_areas: 'green-areas.geojson',
   railways: 'railways.geojson',
   roads: 'roads.geojson',
-  slopes: 'slopes.geojson',
-  summits: 'summits.geojson',
-  water: 'water.geojson'
+  slopes: 'relief.geojson',
+  summits: 'relief.geojson',
+  water: 'surface.geojson'
 };
 
 function featuresOf(sourceEntries, filename) {
@@ -78,7 +78,7 @@ function localStyleOf(sourceEntries, appBase) {
   const featuresByFilename = new Map(sourceEntries);
   const sources = {
     'harness-stops': {type: 'geojson', data: {type: 'FeatureCollection', features: featuresOf(sourceEntries, 'transport-stops.geojson')}},
-    'building-addresses': {type: 'geojson', data: {type: 'FeatureCollection', features: featuresOf(sourceEntries, 'building-labels.geojson')}}
+    'building-addresses': {type: 'geojson', data: {type: 'FeatureCollection', features: featuresOf(sourceEntries, 'buildings.geojson')}}
   };
   for (const tileLayer of new Set(published.layers.filter(layer => layer.source === 'basemap').map(layer => layer['source-layer']))) {
     const filename = tileLayerFiles[tileLayer];
@@ -129,10 +129,10 @@ async function createHarnessMap(style, mount) {
   return map;
 }
 
-function createState({sourceEntries, rulesConfig, visibilityConfig, appBase, mount, draft, isPhone, map}) {
+function createState({sourceEntries, rulesConfig, catalog, visibilityConfig, appBase, mount, draft, isPhone, map}) {
   const sources = new Map(sourceEntries.map(([filename, source]) => [filename, source]));
   const rules = validateLayerRules(rulesConfig, [...sources.keys()]);
-  const visibility = parseVisibilityConfig(visibilityConfig);
+  const visibility = visibilityConfig;
   const session = new EditSession(sources);
   if (draft) session.restoreDraft(draft);
   const state = {
@@ -163,7 +163,7 @@ function createState({sourceEntries, rulesConfig, visibilityConfig, appBase, mou
   state.commands = createActiveLayerCommands(session, () => state.activeLayer);
   state.overlay = createSourceOverlay(map);
   state.jointLayer = createJointLayer(map);
-  installPlaces(map, featuresOf(sourceEntries, 'places.geojson'), visibility);
+  installPlaces(map, catalog, visibility);
   // The same behaviours app.js registers, so a picked feature reads and titles as it does in the app.
   for (const behaviors of [
     buildingBehaviors,
@@ -254,7 +254,7 @@ function setStatus(message) {
 }
 
 function layerStatus(state) {
-  const count = state.activeEntries.filter(entry => isPickableEntry(entry, state.activeLayer)).length;
+  const count = state.activeEntries.length;
   const isEditable = state.activeLayer?.files.some(filename => !isReadOnly(state.rules, filename)) ?? false;
   return layerStatusOf({
     layer: state.activeLayer,
@@ -332,9 +332,7 @@ function refreshOverlay(state) {
     setStatus(browseStatus);
     return;
   }
-  state.activeEntries = activeLayer.files.flatMap(filename =>
-    session.workingEntries(filename).filter(entry => isPickableEntry(entry, activeLayer))
-  );
+  state.activeEntries = activeLayer.files.flatMap(filename => session.workingEntries(filename));
   const changed = new Set(
     session.changedFiles().flatMap(filename => session.changes(filename).map(({after}) => after).filter(Boolean))
   );
@@ -440,7 +438,7 @@ function renderObjectList(state) {
       layer: state.activeLayer,
       shownLevel: null
     }),
-    unplacedEntries: () => state.activeEntries.filter(entry => !entry.feature.geometry && isPickableEntry(entry, state.activeLayer))
+    unplacedEntries: () => state.activeEntries.filter(entry => !entry.feature.geometry)
   });
   list.render(entries, heading, message);
 }
@@ -493,10 +491,10 @@ function installControls(state) {
     'places.geojson': 'places.geojson',
     'roads.geojson': 'roads.geojson',
     'buildings.geojson': 'buildings.geojson',
-    'land.geojson': 'land.geojson',
-    'water.geojson': 'water.geojson',
-    'building-labels.geojson': 'building-labels.geojson',
-    'transport-stops.geojson': 'transport-stops.geojson'
+    'surface.geojson': 'surface.geojson',
+    'green-areas.geojson': 'green-areas.geojson',
+    'transport-stops.geojson': 'transport-stops.geojson',
+    'transit-routes.json': 'transit-routes.json'
   };
   for (const filename of Object.values(layerFiles)) {
     const button = document.createElement('button');
@@ -540,15 +538,27 @@ function installWorkspaceHarness() {
   setStatus(layerStatusOf({layer: {name: 'Places & points'}, objectCount: 3, isEditable: true}));
 }
 
-export async function mountViewerHarness({sourceEntries, rulesConfig, visibility, appBase, mount, draft, isPhone}) {
-  const style = localStyleOf(sourceEntries, appBase);
+export async function mountViewerHarness({sourceEntries, appBase, mount, draft, isPhone}) {
+  const dataClient = createMapDataClient({baseURL: appBase});
+  const [{manifest, collections, rules: rulesConfig}, catalog, visibilityConfig] = await Promise.all([
+    dataClient.loadEditorBundle(),
+    dataClient.loadCatalog(),
+    dataClient.visibilityConfig()
+  ]);
+  const fixtureSources = new Map(sourceEntries);
+  const canonicalSources = manifest.layers.map(metadata => [
+    metadata.filename,
+    fixtureSources.get(metadata.filename) ?? {metadata, collection: collections.get(metadata.filename)}
+  ]);
+  const style = localStyleOf(canonicalSources, appBase);
   const map = await createHarnessMap(mount === 'workspace' ? {version: 8, sources: {}, layers: [
     {id: 'harness-background', type: 'background', paint: {'background-color': '#f2efe9'}}
   ]} : style, mount);
   const state = createState({
-    sourceEntries,
+    sourceEntries: canonicalSources,
     rulesConfig,
-    visibilityConfig: visibility,
+    catalog,
+    visibilityConfig,
     appBase,
     mount,
     draft,
