@@ -143,14 +143,12 @@ export function buildPlaceCard(feature, context = {}) {
   const hours = detailsSection('opening-hours', 'Opening hours', openingHourRows(properties.opening_hours));
   const nearby = detailsSection('nearby', 'Nearby', nearbyRows(context.nearbyPlaces));
   const relatedEntities = detailsSection('related-entities', 'Related entities', linkedEntityRows(context.links));
-  const details = detailsSection('details', 'Details');
-  addIfPresent(details.rows, 'Entity ID', feature?.properties?.entityId);
   return {
     eyebrow: categoryLabel,
     title: properties.name ?? '',
     subtitle: [kindLabel, address].filter(Boolean).join(' · '),
     source: sourceLine(properties.source ?? 'OpenStreetMap', context.sourceDate, Boolean(properties.opening_hours)),
-    sections: [location, hours, nearby, relatedEntities, details].filter(
+    sections: [location, hours, nearby, relatedEntities].filter(
       section => section.rows.length || section.links.length
     )
   };

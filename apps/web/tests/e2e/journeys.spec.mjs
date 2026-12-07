@@ -205,7 +205,10 @@ test('a pinned place card resolves its linked street address', async ({page}) =>
   await ready(page);
   await tapRenderedPlace(page, place.iconPoint, place.entityId);
   await expect(page.locator('#place-name')).toHaveText(place.facts.name);
-  await expect(page.locator('#place-details')).toContainText(place.entityId);
+  const sourceUrl = `https://www.openstreetmap.org/${place.entityId}`;
+  const sourceLink = page.locator('#place-details').getByRole('link', {name: 'View source ↗'});
+  await expect(sourceLink).toHaveAttribute('href', sourceUrl);
+  await expect.poll(() => page.evaluate(() => window.kompasDebug.selected)).toBe(place.entityId);
   await expect(page.locator('#place-details')).toContainText(address);
   await expect(page.locator('#point-from')).toBeVisible();
 });

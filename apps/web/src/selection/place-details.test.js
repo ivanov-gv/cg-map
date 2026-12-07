@@ -90,7 +90,7 @@ test('a POI card exposes only recorded canonical facts', () => {
   );
   assert.deepEqual(
     card.sections.map(section => section.id),
-    ['location-and-contacts', 'opening-hours', 'nearby', 'details']
+    ['location-and-contacts', 'opening-hours', 'nearby']
   );
   const location = sectionById(card, 'location-and-contacts');
   assert.equal(rowByLabel(location, 'Address').value, 'Njegoševa 12');
@@ -109,19 +109,18 @@ test('a POI card exposes only recorded canonical facts', () => {
   );
 });
 
-test('a POI card keeps its identity while omitting absent fact sections', () => {
+test('a POI card omits sections with no recorded facts', () => {
   const place = pinnedPlace('node/10029273791');
   const card = buildPlaceCard(placeFeature(place));
   assert.equal(card.subtitle, 'Supermarket');
   assert.deepEqual(
     card.sections.map(section => section.id),
-    ['location-and-contacts', 'details']
+    ['location-and-contacts']
   );
   assert.equal(
     rowByLabel(sectionById(card, 'location-and-contacts'), 'Coordinates').value,
     formatCoordinates(place.iconPoint)
   );
-  assert.equal(rowByLabel(sectionById(card, 'details'), 'Entity ID').value, place.entityId);
   assert.equal(card.source, 'Source: OpenStreetMap.');
 });
 
@@ -187,7 +186,6 @@ test('a place card follows its canonical street link when the number has no stre
   });
 
   assert.equal(rowByLabel(sectionById(card, 'location-and-contacts'), 'Address').value, `${street.facts.name} 30`);
-  assert.equal(rowByLabel(sectionById(card, 'details'), 'Entity ID').value, place.entityId);
 });
 
 test('other map objects use the same card without duplicating their source line', () => {
