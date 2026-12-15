@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ivanov-gv/cg-map/services/backend/internal/service/vehicles"
 )
@@ -17,14 +18,15 @@ func newTestClient(t *testing.T, handler http.HandlerFunc) *Client {
 	server := httptest.NewServer(handler)
 	t.Cleanup(server.Close)
 	source := NewClient(server.Client())
-	source.url = server.URL
+	source.vehiclesURL = server.URL + "/vehicles"
+	source.carParksURL = server.URL + "/car-parks"
 	return source
 }
 
 func TestClientVehicles(t *testing.T) {
-	var accept, cookie string
+	var accept, cookie, path string
 	source := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
-		accept, cookie = r.Header.Get("Accept"), r.Header.Get("Cookie")
+		accept, cookie, path = r.Header.Get("Accept"), r.Header.Get("Cookie"), r.URL.Path
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`[{"routeName":"6A","latitude":42.454,"longitude":19.263},` +
 			`{"routeName":6,"latitude":42.4,"longitude":19.2},` +
@@ -36,8 +38,8 @@ func TestClientVehicles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if accept != "application/json" || cookie != "" {
-		t.Fatalf("request headers: Accept=%q Cookie=%q", accept, cookie)
+	if accept != "application/json" || cookie != "" || path != "/vehicles" {
+		t.Fatalf("request: Accept=%q Cookie=%q path=%q", accept, cookie, path)
 	}
 	if len(rows) != 6 {
 		t.Fatalf("rows = %d, want 6 (sources do not filter)", len(rows))
@@ -126,5 +128,79 @@ func TestClientRefusesRedirects(t *testing.T) {
 	_, err := source.Vehicles(context.Background())
 	if !errors.Is(err, ErrUpstreamRedirect) {
 		t.Fatalf("err = %v, want ErrUpstreamRedirect", err)
+	}
+}
+
+func TestClientCarParks(t *testing.T) {
+	var accept, cookie, path string
+	source := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		accept, cookie, path = r.Header.Get("Accept"), r.Header.Get("Cookie"), r.URL.Path
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"success":true,"message":null,"data":{"updatedAt":"2026-12-15T21:18:23.943482+00:00","isStale":false,"lots":[` +
+			`{"id":5,"name":"G4 - Bazar","address":"...","latitude":42.448127,"longitude":19.244735,"freeSpots":308},` +
+			`{"id":6,"name":"P1","freeSpots":null},` +
+			`{"id":7,"name":"P2"},` +
+			`{"id":8,"name":"P3","freeSpots":0}` +
+			`]}}`))
+	})
+
+	report, err := source.CarParks(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if accept != "application/json" || cookie != "" || path != "/car-parks" {
+		t.Fatalf("request: Accept=%q Cookie=%q path=%q", accept, cookie, path)
+	}
+	wantUpdatedAt := time.Date(2026, 12, 15, 21, 18, 23, 943482000, time.UTC)
+	if !report.UpdatedAt.Equal(wantUpdatedAt) || report.IsStale {
+		t.Fatalf("report header = %+v", report)
+	}
+	if len(report.CarParks) != 4 {
+		t.Fatalf("len(carParks) = %d, want 4", len(report.CarParks))
+	}
+	if report.CarParks[0].ID != 5 || report.CarParks[0].FreeSpots == nil || *report.CarParks[0].FreeSpots != 308 {
+		t.Fatalf("first lot = %+v", report.CarParks[0])
+	}
+	if report.CarParks[1].FreeSpots != nil {
+		t.Fatalf("null freeSpots must be unknown, got %+v", report.CarParks[1].FreeSpots)
+	}
+	if report.CarParks[2].FreeSpots != nil {
+		t.Fatalf("absent freeSpots must be unknown, got %+v", report.CarParks[2].FreeSpots)
+	}
+	if report.CarParks[3].FreeSpots == nil || *report.CarParks[3].FreeSpots != 0 {
+		t.Fatalf("zero freeSpots must be kept, got %+v", report.CarParks[3])
+	}
+}
+
+func TestClientCarParksErrors(t *testing.T) {
+	tooManyLots := "[" + strings.Repeat(`{"id":1,"freeSpots":1},`, maxCarParkLots) + `{"id":999,"freeSpots":1}]`
+	tests := []struct {
+		name    string
+		body    string
+		wantErr error
+	}{
+		{name: "success not true", body: `{"success":false,"data":{"updatedAt":"2026-12-15T21:18:23Z","isStale":false,"lots":[]}}`, wantErr: ErrCarParksNotSuccessful},
+		{name: "missing data", body: `{"success":true}`, wantErr: ErrCarParksInvalidAnswer},
+		{name: "missing lots", body: `{"success":true,"data":{"updatedAt":"2026-12-15T21:18:23Z","isStale":false}}`, wantErr: ErrCarParksInvalidAnswer},
+		{name: "missing updatedAt", body: `{"success":true,"data":{"isStale":false,"lots":[]}}`, wantErr: ErrCarParksInvalidAnswer},
+		{name: "invalid updatedAt", body: `{"success":true,"data":{"updatedAt":"not-a-time","isStale":false,"lots":[]}}`, wantErr: ErrCarParksInvalidAnswer},
+		{name: "missing isStale", body: `{"success":true,"data":{"updatedAt":"2026-12-15T21:18:23Z","lots":[]}}`, wantErr: ErrCarParksInvalidAnswer},
+		{name: "wrongly typed isStale", body: `{"success":true,"data":{"updatedAt":"2026-12-15T21:18:23Z","isStale":"false","lots":[]}}`, wantErr: ErrCarParksInvalidAnswer},
+		{name: "duplicate ids", body: `{"success":true,"data":{"updatedAt":"2026-12-15T21:18:23Z","isStale":false,"lots":[{"id":5,"freeSpots":1},{"id":5,"freeSpots":2}]}}`, wantErr: ErrCarParksInvalidAnswer},
+		{name: "non-positive id", body: `{"success":true,"data":{"updatedAt":"2026-12-15T21:18:23Z","isStale":false,"lots":[{"id":0,"freeSpots":1}]}}`, wantErr: ErrCarParksInvalidAnswer},
+		{name: "too many lots", body: `{"success":true,"data":{"updatedAt":"2026-12-15T21:18:23Z","isStale":false,"lots":` + tooManyLots + `}}`, wantErr: ErrCarParksTooManyLots},
+		{name: "negative freeSpots", body: `{"success":true,"data":{"updatedAt":"2026-12-15T21:18:23Z","isStale":false,"lots":[{"id":1,"freeSpots":-1}]}}`, wantErr: ErrCarParksInvalidAnswer},
+		{name: "fractional freeSpots", body: `{"success":true,"data":{"updatedAt":"2026-12-15T21:18:23Z","isStale":false,"lots":[{"id":1,"freeSpots":1.5}]}}`, wantErr: ErrCarParksInvalidAnswer},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			source := newTestClient(t, func(w http.ResponseWriter, _ *http.Request) {
+				_, _ = w.Write([]byte(test.body))
+			})
+			_, err := source.CarParks(context.Background())
+			if !errors.Is(err, test.wantErr) {
+				t.Fatalf("err = %v, want %v", err, test.wantErr)
+			}
+		})
 	}
 }

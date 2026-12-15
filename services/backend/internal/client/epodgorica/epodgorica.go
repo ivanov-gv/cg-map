@@ -1,4 +1,4 @@
-// Package epodgorica reads live bus positions from the public ePodgorica endpoint.
+// Package epodgorica reads live bus positions and car park counts from public ePodgorica endpoints.
 package epodgorica
 
 import (
@@ -10,15 +10,18 @@ import (
 	"io"
 	"math"
 	"net/http"
+	"time"
 
+	"github.com/ivanov-gv/cg-map/services/backend/internal/service/carparks"
 	"github.com/ivanov-gv/cg-map/services/backend/internal/service/vehicles"
 )
 
-// Client reads live positions from the fixed public endpoint. It implements vehicles.Source and
-// sends no credentials, cookies or caller-supplied headers.
+// Client reads live positions and car park counts from fixed public endpoints. It implements
+// vehicles.Source and sends no credentials, cookies or caller-supplied headers.
 type Client struct {
-	httpClient *http.Client
-	url        string
+	httpClient  *http.Client
+	vehiclesURL string
+	carParksURL string
 }
 
 // NewClient returns the live source using a copy of httpClient (nil: a default client) that refuses
@@ -31,12 +34,43 @@ func NewClient(httpClient *http.Client) *Client {
 	}
 	// the upstream is fixed: never follow it elsewhere
 	noRedirectClient.CheckRedirect = func(*http.Request, []*http.Request) error { return ErrUpstreamRedirect }
-	return &Client{httpClient: noRedirectClient, url: upstreamURL}
+	return &Client{
+		httpClient:  noRedirectClient,
+		vehiclesURL: upstreamURL,
+		carParksURL: carParksURL,
+	}
 }
 
 // Vehicles fetches and decodes the upstream rows without filtering; the feed filters them.
 func (c *Client) Vehicles(ctx context.Context) ([]vehicles.UpstreamVehicle, error) {
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, c.url, nil)
+	body, err := c.getJSONBody(ctx, c.vehiclesURL)
+	if err != nil {
+		return nil, fmt.Errorf("Client.Vehicles: %w", err)
+	}
+	rows, err := decodeVehicles(body)
+	if err != nil {
+		return nil, fmt.Errorf("Client.Vehicles: %w", err)
+	}
+	return rows, nil
+}
+
+// CarParks fetches and decodes the public car park report.
+func (c *Client) CarParks(ctx context.Context) (carparks.Report, error) {
+	body, err := c.getJSONBody(ctx, c.carParksURL)
+	if err != nil {
+		return carparks.Report{}, fmt.Errorf("Client.CarParks: %w", err)
+	}
+	report, err := decodeCarParks(body)
+	if err != nil {
+		return carparks.Report{}, fmt.Errorf("Client.CarParks: %w", err)
+	}
+	return report, nil
+}
+
+// getJSONBody reads a JSON body from a fixed endpoint, rejecting redirects, bad statuses and
+// oversized answers.
+func (c *Client) getJSONBody(ctx context.Context, url string) ([]byte, error) {
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return nil, fmt.Errorf("http.NewRequestWithContext: %w", err)
 	}
@@ -47,7 +81,7 @@ func (c *Client) Vehicles(ctx context.Context) ([]vehicles.UpstreamVehicle, erro
 	}
 	defer func() { _ = response.Body.Close() }()
 	if response.StatusCode < http.StatusOK || response.StatusCode >= http.StatusMultipleChoices {
-		return nil, fmt.Errorf("Client.Vehicles [status=%d]: %w", response.StatusCode, ErrUpstreamStatus)
+		return nil, fmt.Errorf("upstream status %d: %w", response.StatusCode, ErrUpstreamStatus)
 	}
 
 	// read one byte past the limit to tell "exactly at the limit" from "too large"
@@ -56,9 +90,9 @@ func (c *Client) Vehicles(ctx context.Context) ([]vehicles.UpstreamVehicle, erro
 		return nil, fmt.Errorf("io.ReadAll: %w", err)
 	}
 	if len(body) > maxUpstreamBytes {
-		return nil, fmt.Errorf("Client.Vehicles [limit=%d]: %w", maxUpstreamBytes, ErrUpstreamTooLarge)
+		return nil, fmt.Errorf("upstream body over %d bytes: %w", maxUpstreamBytes, ErrUpstreamTooLarge)
 	}
-	return decodeVehicles(body)
+	return body, nil
 }
 
 // decodeVehicles maps upstream rows the way relay.mjs reads them: routeName must be a JSON string
@@ -95,6 +129,68 @@ func decodeVehicles(body []byte) ([]vehicles.UpstreamVehicle, error) {
 		})
 	}
 	return rows, nil
+}
+
+type carParksResponse struct {
+	Success bool          `json:"success"`
+	Data    *carParksData `json:"data"`
+}
+
+type carParksData struct {
+	UpdatedAt *time.Time   `json:"updatedAt"`
+	IsStale   *bool        `json:"isStale"`
+	Lots      []carParkLot `json:"lots"`
+}
+
+type carParkLot struct {
+	ID        int64 `json:"id"`
+	FreeSpots *int  `json:"freeSpots"`
+}
+
+func decodeCarParks(body []byte) (carparks.Report, error) {
+	var response carParksResponse
+	if err := json.Unmarshal(body, &response); err != nil {
+		return carparks.Report{}, fmt.Errorf("decodeCarParks: %w: %w", ErrCarParksInvalidAnswer, err)
+	}
+	if !response.Success {
+		return carparks.Report{}, fmt.Errorf("decodeCarParks: %w", ErrCarParksNotSuccessful)
+	}
+	if response.Data == nil {
+		return carparks.Report{}, fmt.Errorf("decodeCarParks: missing data: %w", ErrCarParksInvalidAnswer)
+	}
+	if response.Data.UpdatedAt == nil {
+		return carparks.Report{}, fmt.Errorf("decodeCarParks: missing updatedAt: %w", ErrCarParksInvalidAnswer)
+	}
+	if response.Data.IsStale == nil {
+		return carparks.Report{}, fmt.Errorf("decodeCarParks: missing isStale: %w", ErrCarParksInvalidAnswer)
+	}
+	if response.Data.Lots == nil {
+		return carparks.Report{}, fmt.Errorf("decodeCarParks: missing lots: %w", ErrCarParksInvalidAnswer)
+	}
+	if len(response.Data.Lots) > maxCarParkLots {
+		return carparks.Report{}, fmt.Errorf("decodeCarParks [lots=%d]: %w", len(response.Data.Lots), ErrCarParksTooManyLots)
+	}
+
+	seenIDs := make(map[int64]struct{}, len(response.Data.Lots))
+	lots := make([]carparks.CarPark, 0, len(response.Data.Lots))
+	for _, lot := range response.Data.Lots {
+		if lot.ID <= 0 {
+			return carparks.Report{}, fmt.Errorf("decodeCarParks: invalid car park id: %w", ErrCarParksInvalidAnswer)
+		}
+		if _, exists := seenIDs[lot.ID]; exists {
+			return carparks.Report{}, fmt.Errorf("decodeCarParks [id=%d]: duplicate id: %w", lot.ID, ErrCarParksInvalidAnswer)
+		}
+		if lot.FreeSpots != nil && *lot.FreeSpots < 0 {
+			return carparks.Report{}, fmt.Errorf("decodeCarParks [id=%d]: negative freeSpots: %w", lot.ID, ErrCarParksInvalidAnswer)
+		}
+		seenIDs[lot.ID] = struct{}{}
+		lots = append(lots, carparks.CarPark{ID: lot.ID, FreeSpots: lot.FreeSpots})
+	}
+	return carparks.Report{
+		UpdatedAt: *response.Data.UpdatedAt,
+		IsStale:   *response.Data.IsStale,
+		CarParks:  lots,
+	}, nil
 }
 
 // stringOrEmpty returns a JSON string's value, or "" for any other JSON value.
