@@ -6,6 +6,8 @@ import (
 	"os"
 	"testing"
 	"time"
+
+	"github.com/ivanov-gv/cg-map/services/backend/internal/service/geo"
 )
 
 func vehicleAt(route string, longitude, latitude float64) Vehicle {
@@ -48,8 +50,8 @@ type directionCases struct {
 // Each check is [milliseconds since start, [vehicle, ...]].
 func runFixtureChecks(t *testing.T, checks []json.RawMessage) []Vehicle {
 	t.Helper()
-	var tracker directionTracker
-	var output []Vehicle
+	tracker := NewTracker(TrackerState{})
+	var output []TrackedVehicle
 	for _, check := range checks {
 		var elapsedMilliseconds int64
 		var rows [][3]json.RawMessage
@@ -61,9 +63,13 @@ func runFixtureChecks(t *testing.T, checks []json.RawMessage) []Vehicle {
 		for index, row := range rows {
 			vehicles[index] = decodeFixtureVehicle(t, row)
 		}
-		output = tracker.update(vehicles, startTime.Add(time.Duration(elapsedMilliseconds)*time.Millisecond))
+		output = tracker.Update(vehicles, startTime.Add(time.Duration(elapsedMilliseconds)*time.Millisecond))
 	}
-	return output
+	vehicles := make([]Vehicle, len(output))
+	for index, trackedVehicle := range output {
+		vehicles[index] = trackedVehicle.Vehicle
+	}
+	return vehicles
 }
 
 func TestDirectionTracker(t *testing.T) {
@@ -102,12 +108,268 @@ func formatWant(want *float64) any {
 	return *want
 }
 
+type trackerStep struct {
+	after         time.Duration
+	vehicles      []Vehicle
+	wantIDs       []string
+	wantDirection []bool
+}
+
+func checkTrackerStep(t *testing.T, tracker *Tracker, start time.Time, stepIndex int, step trackerStep) {
+	t.Helper()
+	trackedVehicles := tracker.Update(step.vehicles, start.Add(step.after))
+	if trackedVehicles == nil {
+		t.Fatalf("step %d: got nil", stepIndex)
+	}
+
+	gotIDs := make([]string, len(trackedVehicles))
+	for index, trackedVehicle := range trackedVehicles {
+		gotIDs[index] = trackedVehicle.ID
+	}
+	if len(gotIDs) != len(step.wantIDs) {
+		t.Fatalf("step %d: ids = %v, want %v", stepIndex, gotIDs, step.wantIDs)
+	}
+	for index, gotID := range gotIDs {
+		if gotID != step.wantIDs[index] {
+			t.Fatalf("step %d: ids = %v, want %v", stepIndex, gotIDs, step.wantIDs)
+		}
+	}
+	if step.wantDirection == nil {
+		return
+	}
+	for index, trackedVehicle := range trackedVehicles {
+		hasDirection := trackedVehicle.Vehicle.DirectionDegrees != nil
+		if hasDirection != step.wantDirection[index] {
+			t.Fatalf("step %d vehicle %d has direction = %v, want %v", stepIndex, index, hasDirection, step.wantDirection[index])
+		}
+	}
+}
+
+func TestTrackerUpdate(t *testing.T) {
+	start := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
+	tests := []struct {
+		name  string
+		steps []trackerStep
+	}{
+		{
+			name: "first sight assigns a new id and no direction",
+			steps: []trackerStep{
+				{after: 0, vehicles: []Vehicle{vehicleAt("6A", 19.26, 42.44)}, wantIDs: []string{"1"}, wantDirection: []bool{false}},
+			},
+		},
+		{
+			name: "same id after a move",
+			steps: []trackerStep{
+				{after: 0, vehicles: []Vehicle{vehicleAt("6A", 19.26, 42.44)}, wantIDs: []string{"1"}, wantDirection: []bool{false}},
+				{after: 13 * time.Second, vehicles: []Vehicle{vehicleAt("6A", 19.261, 42.44)}, wantIDs: []string{"1"}, wantDirection: []bool{true}},
+			},
+		},
+		{
+			name: "two buses of one line keep their ids when they pass each other at a plausible distance",
+			steps: []trackerStep{
+				{
+					after: 0,
+					vehicles: []Vehicle{
+						vehicleAt("6", 19.26, 42.440),
+						vehicleAt("6", 19.26, 42.442),
+					},
+					wantIDs: []string{"1", "2"},
+				},
+				{
+					// Both buses cross and reverse their order along the route.
+					after: 13 * time.Second,
+					vehicles: []Vehicle{
+						vehicleAt("6", 19.26, 42.4415),
+						vehicleAt("6", 19.26, 42.4405),
+					},
+					wantIDs:       []string{"2", "1"},
+					wantDirection: []bool{true, true},
+				},
+			},
+		},
+		{
+			name: "gap gives new ids that were never used",
+			steps: []trackerStep{
+				{after: 0, vehicles: []Vehicle{vehicleAt("6A", 19.26, 42.44)}, wantIDs: []string{"1"}},
+				{after: 2 * time.Minute, vehicles: []Vehicle{vehicleAt("6A", 19.26, 42.44)}, wantIDs: []string{"2"}},
+			},
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			tracker := NewTracker(TrackerState{})
+			for stepIndex, step := range test.steps {
+				checkTrackerStep(t, tracker, start, stepIndex, step)
+			}
+		})
+	}
+}
+
+func TestTrackerKeepsAlternatingVehicles(t *testing.T) {
+	start := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
+	tracker := NewTracker(TrackerState{})
+	firstPosition := geo.Position{Longitude: 19, Latitude: 42}
+	secondPosition := geo.Move(firstPosition, 5_000, 0)
+	positions := []geo.Position{firstPosition, secondPosition}
+	wantIDs := []string{"1", "2"}
+
+	for reportIndex := range 6 {
+		vehicleIndex := reportIndex % len(positions)
+		position := positions[vehicleIndex]
+		vehicles := tracker.Update(
+			[]Vehicle{vehicleAt("16", position.Longitude, position.Latitude)},
+			start.Add(time.Duration(reportIndex)*13*time.Second),
+		)
+		if len(vehicles) != 1 || vehicles[0].ID != wantIDs[vehicleIndex] {
+			t.Fatalf("report %d ids = %v, want [%s]", reportIndex+1, vehicles, wantIDs[vehicleIndex])
+		}
+	}
+
+	if len(tracker.State().PreviousVehicles) != len(wantIDs) {
+		t.Fatalf("remembered vehicles = %+v, want both ids", tracker.State().PreviousVehicles)
+	}
+}
+
+func TestTrackerPrioritizesLastReportOverRememberedVehicles(t *testing.T) {
+	start := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
+	origin := geo.Position{Longitude: 19, Latitude: 42}
+	olderA := geo.Move(origin, 130, 0)
+	olderB := geo.Move(origin, -380, 0)
+	currentB := geo.Move(origin, -250, 0)
+	tracker := NewTracker(TrackerState{})
+
+	tracker.Update([]Vehicle{
+		vehicleAt("16", olderA.Longitude, olderA.Latitude),
+		vehicleAt("16", olderB.Longitude, olderB.Latitude),
+	}, start.Add(-13*time.Second))
+	firstReport := tracker.Update([]Vehicle{
+		vehicleAt("16", origin.Longitude, origin.Latitude),
+		vehicleAt("16", currentB.Longitude, currentB.Latitude),
+	}, start)
+	if len(firstReport) != 2 || firstReport[0].ID != "1" || firstReport[1].ID != "2" {
+		t.Fatalf("first report ids = %v, want [1 2]", firstReport)
+	}
+	aDirection := firstReport[0].Vehicle.DirectionDegrees
+	if aDirection == nil || math.Abs(*aDirection-270) > 0.1 {
+		t.Fatalf("A direction = %v, want west (270)", formatWant(aDirection))
+	}
+
+	middleB := geo.Move(origin, -130, 0)
+	tracker.Update([]Vehicle{vehicleAt("16", middleB.Longitude, middleB.Latitude)}, start.Add(13*time.Second))
+	lastB := geo.Move(origin, -10, 0)
+	lastReport := tracker.Update([]Vehicle{vehicleAt("16", lastB.Longitude, lastB.Latitude)}, start.Add(26*time.Second))
+	if len(lastReport) != 1 || lastReport[0].ID != "2" {
+		t.Fatalf("last report = %v, want bus B id 2", lastReport)
+	}
+	bDirection := lastReport[0].Vehicle.DirectionDegrees
+	if bDirection == nil || math.Abs(*bDirection-90) > 0.1 {
+		t.Fatalf("B direction = %v, want east (90)", formatWant(bDirection))
+	}
+}
+
+func TestTrackerMatchingUsesTimeSinceBusLastSeen(t *testing.T) {
+	start := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
+	tracker := NewTracker(TrackerState{})
+	firstPosition := geo.Position{Longitude: 19, Latitude: 42}
+	firstReport := tracker.Update([]Vehicle{vehicleAt("16", firstPosition.Longitude, firstPosition.Latitude)}, start)
+	if len(firstReport) != 1 || firstReport[0].ID != "1" {
+		t.Fatalf("first report = %v, want id 1", firstReport)
+	}
+
+	for _, elapsed := range []time.Duration{13, 26} {
+		tracker.Update(nil, start.Add(elapsed*time.Second))
+	}
+	returnedPosition := geo.Move(firstPosition, 750, 0)
+	returned := tracker.Update([]Vehicle{
+		vehicleAt("16", returnedPosition.Longitude, returnedPosition.Latitude),
+	}, start.Add(39*time.Second))
+	if len(returned) != 1 || returned[0].ID != "1" {
+		t.Fatalf("return after two missing reports = %v, want remembered id 1", returned)
+	}
+}
+
+func TestTrackerMatchesNearestRememberedVehicle(t *testing.T) {
+	start := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
+	tracker := NewTracker(TrackerState{})
+	firstPosition := geo.Position{Longitude: 19, Latitude: 42}
+	secondPosition := geo.Move(firstPosition, 400, 0)
+	tracker.Update([]Vehicle{
+		vehicleAt("16", firstPosition.Longitude, firstPosition.Latitude),
+		vehicleAt("16", secondPosition.Longitude, secondPosition.Latitude),
+	}, start)
+
+	currentPosition := geo.Move(firstPosition, 410, 0)
+	vehicles := tracker.Update([]Vehicle{
+		vehicleAt("16", currentPosition.Longitude, currentPosition.Latitude),
+	}, start.Add(13*time.Second))
+	if len(vehicles) != 1 || vehicles[0].ID != "2" {
+		t.Fatalf("present vehicle id = %v, want nearest remembered id 2", vehicles)
+	}
+	if len(tracker.State().PreviousVehicles) != 2 {
+		t.Fatalf("remembered vehicles = %+v, want present and missing buses", tracker.State().PreviousVehicles)
+	}
+}
+
+func TestTrackerExpiresMissingVehicleAfterSixtySeconds(t *testing.T) {
+	start := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
+	tracker := NewTracker(TrackerState{})
+	vehicle := vehicleAt("16", 19, 42)
+	firstReport := tracker.Update([]Vehicle{vehicle}, start)
+	if len(firstReport) != 1 || firstReport[0].ID != "1" {
+		t.Fatalf("first report = %v, want id 1", firstReport)
+	}
+
+	for _, elapsed := range []time.Duration{13, 26, 39, 52, 60} {
+		trackedVehicles := tracker.Update(nil, start.Add(elapsed*time.Second))
+		if len(trackedVehicles) != 0 {
+			t.Fatalf("empty report at %s returned %v", elapsed*time.Second, trackedVehicles)
+		}
+	}
+	if len(tracker.State().PreviousVehicles) != 1 {
+		t.Fatalf("vehicle expired at 60 seconds: %+v", tracker.State().PreviousVehicles)
+	}
+
+	returned := tracker.Update([]Vehicle{vehicle}, start.Add(61*time.Second))
+	if len(returned) != 1 || returned[0].ID != "2" {
+		t.Fatalf("return after 61 seconds = %v, want new id 2", returned)
+	}
+	state := tracker.State()
+	if len(state.PreviousVehicles) != 1 || state.PreviousVehicles[0].ID != "2" {
+		t.Fatalf("state after expiry = %+v, want only id 2", state.PreviousVehicles)
+	}
+}
+
+func TestTrackerStateRoundTrip(t *testing.T) {
+	start := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
+	tracker := NewTracker(TrackerState{})
+	tracker.Update([]Vehicle{vehicleAt("6A", 19.26, 42.44)}, start)
+	tracker.Update([]Vehicle{vehicleAt("6A", 19.261, 42.44)}, start.Add(13*time.Second))
+
+	raw, err := json.Marshal(tracker.State())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var state TrackerState
+	if err := json.Unmarshal(raw, &state); err != nil {
+		t.Fatal(err)
+	}
+	restored := NewTracker(state)
+
+	got := restored.Update([]Vehicle{vehicleAt("6A", 19.262, 42.44)}, start.Add(26*time.Second))
+	if len(got) != 1 || got[0].ID != "1" {
+		t.Fatalf("id = %v, want 1", got)
+	}
+	if got[0].Vehicle.DirectionDegrees == nil {
+		t.Fatal("direction missing after state round trip")
+	}
+}
+
 func TestDirectionStaysBelow360(t *testing.T) {
-	var tracker directionTracker
-	tracker.update([]Vehicle{vehicleAt("6", 19.26, 42.44)}, startTime)
+	tracker := NewTracker(TrackerState{})
+	tracker.Update([]Vehicle{vehicleAt("6", 19.26, 42.44)}, startTime)
 	// almost due north, slightly west: rounds to 360.0 before wrapping
-	output := tracker.update([]Vehicle{vehicleAt("6", 19.2599999, 42.441)}, startTime.Add(13*time.Second))
-	if got := *output[0].DirectionDegrees; got < 0 || got >= 360 {
+	output := tracker.Update([]Vehicle{vehicleAt("6", 19.2599999, 42.441)}, startTime.Add(13*time.Second))
+	if got := *output[0].Vehicle.DirectionDegrees; got < 0 || got >= 360 {
 		t.Fatalf("direction = %v, want [0, 360)", got)
 	}
 }

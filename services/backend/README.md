@@ -114,15 +114,25 @@ bump when that comparison is wanted. Do not edit generated files. Regular Go bui
 need neither Buf nor raw geography; they still need no npm. The explicit ConnectRPC dependency follows the requirement
 for a protobuf-defined server API; its Go 1.26 minimum is also the module's minimum.
 
+### Regenerate routes
+
+Run `make -C services/backend generate-routes MAP_DATA_PACKAGE=../../platform/node_modules/@ivanov-gv/map-data` from the
+repository root. The generator refuses the repository development package. `routes.json` comes from map-data, whose
+`PROVENANCE.md` identifies OpenStreetMap (ODbL) and ePodgorica as its sources.
+
 ## Layout
 
 - `cmd/server`: flags and graceful shutdown (`main.go`), wiring and routes (`app.go`).
 - `cmd/map-changes`: compares a newest PMTiles archive with older ones and writes tile change files.
+- `cmd/generate-routes`: derives committed route geometry from a published map-data package.
+- `internal/service/geo`: city-scale geographic positions and calculations shared by services.
+- `internal/service/routes`: embedded route geometry, vehicle placement, and forward route following.
 - `internal/server/web`: static files, web config, health checks and the API 404.
 - `internal/service/vehicles`: the live vehicle domain, with no HTTP or wire formats. `Feed` caches normalized
-  snapshots, `Observer` keeps it refreshed and gates it until movement is known, and `direction.go` derives directions,
-  mirroring apps/web/src/transport/vehicle-direction.js. Its test reads a `testdata/` copy of the pinned fixture;
-  `tests/` checks that copy byte-for-byte against the pinned contracts package. Data comes from a `vehicles.Source`.
+  snapshots, `Observer` keeps it refreshed and gates it until movement is known, `direction.go` derives directions, and
+  `movement.go` builds second-by-second movement paths. Direction tracking mirrors
+  apps/web/src/transport/vehicle-direction.js. Its test reads a `testdata/` copy of the pinned fixture; `tests/` checks
+  that copy byte-for-byte against the pinned contracts package. Data comes from a `vehicles.Source`.
 - `internal/service/carparks`: the car park domain, with no HTTP or wire formats. It decides which reported free-spot
   counts a person can trust.
 - `internal/service/mapchanges`: compares tile contents between two archives by coordinate.

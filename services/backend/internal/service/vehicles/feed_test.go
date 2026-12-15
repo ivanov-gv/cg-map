@@ -357,6 +357,37 @@ func TestFeedNormalizationFailureIsUnavailable(t *testing.T) {
 	}
 }
 
+func TestFeedPublishesVehiclesWhenClockDoesNotAdvance(t *testing.T) {
+	tests := []struct {
+		name   string
+		offset time.Duration
+	}{
+		{name: "same time", offset: 0},
+		{name: "earlier time", offset: -time.Second},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			vehicleFeed, clock := newTestFeed(&fakeSource{})
+			firstSnapshot, err := vehicleFeed.fetchSnapshot()
+			if err != nil {
+				t.Fatalf("first snapshot: %v", err)
+			}
+			if len(firstSnapshot.Vehicles) != 1 {
+				t.Fatalf("first snapshot vehicles = %v, want one", firstSnapshot.Vehicles)
+			}
+
+			clock.Set(test.offset)
+			snapshot, err := vehicleFeed.fetchSnapshot()
+			if err != nil {
+				t.Fatalf("second snapshot: %v", err)
+			}
+			if len(snapshot.Vehicles) != 1 {
+				t.Fatalf("second snapshot vehicles = %v, want one", snapshot.Vehicles)
+			}
+		})
+	}
+}
+
 func TestFeedLogsFailuresRateLimitedAndRecovery(t *testing.T) {
 	source := &fakeSource{fail: true}
 	vehicleFeed, clock := newTestFeed(source)

@@ -29,6 +29,7 @@ Projects depend on each other only through these concrete contracts:
 | Published `@ivanov-gv/map-core` package        | packages/map-core  | every app build; platform via web's pin                                                                                     |
 | Web pinned `@ivanov-gv/map-core`               | packages/map-core  | every Web build; tests/ integration build-web via Web's pin                                                                 |
 | Published `@ivanov-gv/map-data` package        | data               | every app build; platform hosting tests                                                                                     |
+| Published `@ivanov-gv/map-data` route sources  | data               | services/backend's committed route geometry                                                                                 |
 | Published `@ivanov-gv/map-contracts` package   | packages/contracts | every app build, map-core tests, backend generate/release and platform hosting tests                                        |
 | Reviewed sources, release archive and imagery  | data               | published map-data package, data checks and cross-component tests                                                           |
 | Shared formats and schemas at HEAD             | packages/contracts | data validation, tests/ integration and backend dev generation                                                              |

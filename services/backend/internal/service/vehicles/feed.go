@@ -31,7 +31,7 @@ type Feed struct {
 	failures      failureReporter
 
 	// directions is used only inside fetchSnapshot, which runs for one refresh at a time
-	directions directionTracker
+	directions Tracker
 }
 
 // refreshCall is one in-flight upstream refresh shared by every concurrent request.
@@ -191,6 +191,10 @@ func (f *Feed) fetchSnapshot() (*Snapshot, error) {
 	// check time after the fetch, at JS Date (millisecond) precision
 	fetchedAt := f.now().UTC().Truncate(time.Millisecond)
 	// only the single in-flight refresh reaches here, so the tracker needs no lock
-	vehicles = f.directions.update(vehicles, fetchedAt)
-	return &Snapshot{Vehicles: vehicles, FetchedAt: fetchedAt}, nil
+	trackedVehicles := f.directions.Update(vehicles, fetchedAt)
+	publishedVehicles := make([]Vehicle, len(trackedVehicles))
+	for vehicleIndex, trackedVehicle := range trackedVehicles {
+		publishedVehicles[vehicleIndex] = trackedVehicle.Vehicle
+	}
+	return &Snapshot{Vehicles: publishedVehicles, FetchedAt: fetchedAt}, nil
 }

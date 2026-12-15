@@ -3,7 +3,10 @@ package vehicles
 import (
 	"math"
 	"sort"
+	"strconv"
 	"time"
+
+	"github.com/ivanov-gv/cg-map/services/backend/internal/service/geo"
 )
 
 // Direction tracking constants, identical to apps/web/src/transport/vehicle-direction.js.
@@ -20,91 +23,161 @@ const (
 	degreesPerCircle = 360
 	// publishedStepsPerDegree rounds published directions to one decimal place.
 	publishedStepsPerDegree = 10
-
-	earthRadiusMetres = 6371008.8
-	radiansPerDegree  = math.Pi / 180
 )
 
-// trackedVehicle is one vehicle remembered from the previous check.
-type trackedVehicle struct {
-	route string
-	// movementAnchor is the position that movement is measured from.
-	// It stays in place until the vehicle moves minMovementMetres away, so small steps add up.
-	movementAnchor coordinates
-	// direction is in degrees clockwise from north. It is nil while unknown, because 0 means north.
-	direction *float64
+// TrackedVehicle is a vehicle with a stable id and, when known, a direction.
+// Moved is true when the vehicle moved at least minMovementMetres from its anchor.
+type TrackedVehicle struct {
+	ID      string
+	Vehicle Vehicle
+	Moved   bool
 }
 
-// directionTracker sets DirectionDegrees on vehicles that moved between feed checks.
+// TrackedVehicleState is one remembered vehicle and its most recent sighting.
+type TrackedVehicleState struct {
+	ID             string       `json:"id"`
+	Route          string       `json:"route"`
+	MovementAnchor geo.Position `json:"movementAnchor"`
+	LastSeenAt     time.Time    `json:"lastSeenAt"`
+	// Direction is in degrees clockwise from north. It is nil while unknown, because 0 means north.
+	Direction *float64 `json:"direction"`
+}
+
+// TrackerState is the saved tracker state. Its zero value is a fresh start.
+type TrackerState struct {
+	PreviousVehicles  []TrackedVehicleState `json:"previousVehicles"`
+	PreviousCheckedAt time.Time             `json:"previousCheckedAt"`
+	NextID            int                   `json:"nextId"`
+}
+
+// Tracker matches vehicles between feed checks and keeps a stable id for each one.
 // It is not safe for concurrent use; the feed calls it from its single in-flight refresh.
-type directionTracker struct {
-	previouslyTracked []trackedVehicle
-	previousFetchedAt time.Time
+type Tracker struct {
+	state TrackerState
 }
 
-// update returns vehicles with DirectionDegrees set for vehicles whose movement is known, and
-// remembers this check. Vehicles that have not moved since first seen get no direction.
-func (t *directionTracker) update(vehicles []Vehicle, fetchedAt time.Time) []Vehicle {
-	elapsed := fetchedAt.Sub(t.previousFetchedAt)
-	// after a pause, positions are too far apart in time to match reliably; a repeated check has elapsed 0
-	if t.previousFetchedAt.IsZero() || elapsed < 0 || elapsed > maxTrackingGap {
-		t.previouslyTracked = nil
-	}
-	maxMatchDistanceMetres := maxSpeedMetresPerSecond*elapsed.Seconds() + matchToleranceMetres
-	matches := t.matchToPreviouslyTracked(vehicles, maxMatchDistanceMetres)
+// NewTracker returns a tracker that continues from state.
+func NewTracker(state TrackerState) *Tracker {
+	state.PreviousVehicles = append([]TrackedVehicleState(nil), state.PreviousVehicles...)
+	return &Tracker{state: state}
+}
 
-	publishedVehicles := make([]Vehicle, len(vehicles))
-	currentlyTracked := make([]trackedVehicle, len(vehicles))
+// State returns the tracker state as plain data that survives a JSON round trip.
+func (tracker *Tracker) State() TrackerState {
+	state := tracker.state
+	state.PreviousVehicles = append([]TrackedVehicleState(nil), tracker.state.PreviousVehicles...)
+	return state
+}
+
+// Update returns vehicles with stable ids and DirectionDegrees set for vehicles whose movement is known, and
+// remembers this check.
+func (tracker *Tracker) Update(vehicles []Vehicle, checkedAt time.Time) []TrackedVehicle {
+	elapsed := checkedAt.Sub(tracker.state.PreviousCheckedAt)
+	// after a pause, positions are too far apart in time to match reliably
+	if tracker.state.PreviousCheckedAt.IsZero() || elapsed < 0 || elapsed > maxTrackingGap {
+		tracker.state.PreviousVehicles = nil
+	} else {
+		tracker.retainRecentVehicles(checkedAt)
+	}
+	matches := tracker.matchToPreviousVehicles(vehicles, checkedAt)
+
+	trackedVehicles := make([]TrackedVehicle, len(vehicles))
+	nextVehicles := make([]TrackedVehicleState, 0, len(vehicles)+len(tracker.state.PreviousVehicles))
+	matchedPrevious := make(map[int]bool, len(matches))
+	for _, match := range matches {
+		matchedPrevious[match.previousIndex] = true
+	}
 	for vehicleIndex, vehicle := range vehicles {
-		// a vehicle without a match is new: it starts here with an unknown direction
 		position := vehicle.position()
-		tracked := trackedVehicle{route: vehicle.Route, movementAnchor: position}
+		// a vehicle without a match is new: it starts here with an unknown direction and a new id
+		trackedState := TrackedVehicleState{Route: vehicle.Route, MovementAnchor: position}
+		moved := false
 		match, isMatched := matches[vehicleIndex]
 		if isMatched {
-			previousVehicle := t.previouslyTracked[match.previousIndex]
-			tracked = previousVehicle.movedTo(position, match.separationMetres)
+			previousVehicle := tracker.state.PreviousVehicles[match.previousIndex]
+			trackedState = previousVehicle.movedTo(position, match.separationMetres)
+			moved = match.separationMetres >= minMovementMetres
+		} else {
+			trackedState.ID = tracker.nextVehicleID()
 		}
-		currentlyTracked[vehicleIndex] = tracked
-		publishedVehicles[vehicleIndex] = vehicle
-		if tracked.direction == nil {
+		trackedState.LastSeenAt = checkedAt
+		nextVehicles = append(nextVehicles, trackedState)
+		trackedVehicles[vehicleIndex] = TrackedVehicle{ID: trackedState.ID, Vehicle: vehicle, Moved: moved}
+		if trackedState.Direction == nil {
 			continue
 		}
 
 		// publish one decimal place; a direction that rounds up to 360.0 wraps to 0.0
-		roundedDirection := math.Mod(math.Round(*tracked.direction*publishedStepsPerDegree)/publishedStepsPerDegree, degreesPerCircle)
-		publishedVehicles[vehicleIndex].DirectionDegrees = &roundedDirection
+		roundedDirection := roundDirection(*trackedState.Direction)
+		trackedVehicles[vehicleIndex].Vehicle.DirectionDegrees = &roundedDirection
 	}
 
-	t.previouslyTracked, t.previousFetchedAt = currentlyTracked, fetchedAt
-	return publishedVehicles
+	for previousIndex, previousVehicle := range tracker.state.PreviousVehicles {
+		if matchedPrevious[previousIndex] {
+			continue
+		}
+		nextVehicles = append(nextVehicles, previousVehicle)
+	}
+	tracker.state.PreviousVehicles = nextVehicles
+	tracker.state.PreviousCheckedAt = checkedAt
+	return trackedVehicles
+}
+
+func (tracker *Tracker) retainRecentVehicles(checkedAt time.Time) {
+	rememberedVehicles := make([]TrackedVehicleState, 0, len(tracker.state.PreviousVehicles))
+	for _, previousVehicle := range tracker.state.PreviousVehicles {
+		timeSinceLastSeen := checkedAt.Sub(previousVehicle.LastSeenAt)
+		if timeSinceLastSeen < 0 || timeSinceLastSeen > maxTrackingGap {
+			continue
+		}
+		rememberedVehicles = append(rememberedVehicles, previousVehicle)
+	}
+	tracker.state.PreviousVehicles = rememberedVehicles
+}
+
+func roundDirection(direction float64) float64 {
+	return math.Mod(math.Round(direction*publishedStepsPerDegree)/publishedStepsPerDegree, degreesPerCircle)
+}
+
+func (tracker *Tracker) nextVehicleID() string {
+	tracker.state.NextID++
+	return strconv.Itoa(tracker.state.NextID)
 }
 
 // vehicleMatch links a vehicle in the current check to a vehicle from the previous check.
 type vehicleMatch struct {
 	vehicleIndex, previousIndex int
 	separationMetres            float64 // from the previous vehicle's movement anchor to the current vehicle's position
+	wasReportedLastCheck        bool
 }
 
-// matchToPreviouslyTracked returns the matches keyed by vehicle index. The upstream has no vehicle IDs, so
-// a vehicle is assumed to be the nearest plausible previous vehicle on its route. Each side is used at most once, and the
-// closest available pair wins.
-func (t *directionTracker) matchToPreviouslyTracked(vehicles []Vehicle, maxDistanceMetres float64) map[int]vehicleMatch {
+// matchToPreviousVehicles returns each current vehicle's nearest plausible remembered vehicle on its route.
+// The upstream has no vehicle IDs, and each side can be used at most once.
+func (tracker *Tracker) matchToPreviousVehicles(vehicles []Vehicle, checkedAt time.Time) map[int]vehicleMatch {
 	// collect every plausible pair
 	var candidates []vehicleMatch
 	for vehicleIndex, vehicle := range vehicles {
-		for previousIndex, previousVehicle := range t.previouslyTracked {
-			if previousVehicle.route != vehicle.Route {
+		for previousIndex, previousVehicle := range tracker.state.PreviousVehicles {
+			if previousVehicle.Route != vehicle.Route {
 				continue
 			}
-			separationMetres := distanceMetres(previousVehicle.movementAnchor, vehicle.position())
+			timeSinceLastSeen := checkedAt.Sub(previousVehicle.LastSeenAt)
+			maxDistanceMetres := maxSpeedMetresPerSecond*timeSinceLastSeen.Seconds() + matchToleranceMetres
+			separationMetres := geo.DistanceMetres(previousVehicle.MovementAnchor, vehicle.position())
 			if separationMetres <= maxDistanceMetres {
-				candidates = append(candidates, vehicleMatch{vehicleIndex: vehicleIndex, previousIndex: previousIndex, separationMetres: separationMetres})
+				candidates = append(candidates, vehicleMatch{
+					vehicleIndex: vehicleIndex, previousIndex: previousIndex, separationMetres: separationMetres,
+					wasReportedLastCheck: previousVehicle.LastSeenAt.Equal(tracker.state.PreviousCheckedAt),
+				})
 			}
 		}
 	}
 
-	// nearest pairs first; stable order keeps equal distances deterministic
+	// Match the last report first; stable order keeps equal distances deterministic.
 	sort.SliceStable(candidates, func(left, right int) bool {
+		if candidates[left].wasReportedLastCheck != candidates[right].wasReportedLastCheck {
+			return candidates[left].wasReportedLastCheck
+		}
 		return candidates[left].separationMetres < candidates[right].separationMetres
 	})
 
@@ -124,30 +197,10 @@ func (t *directionTracker) matchToPreviouslyTracked(vehicles []Vehicle, maxDista
 
 // movedTo returns the vehicle after it was seen at position, separationMetres from its movement anchor.
 // A vehicle that barely moved keeps its anchor and its last direction.
-func (tracked trackedVehicle) movedTo(position coordinates, separationMetres float64) trackedVehicle {
+func (tracked TrackedVehicleState) movedTo(position geo.Position, separationMetres float64) TrackedVehicleState {
 	if separationMetres < minMovementMetres {
 		return tracked
 	}
-	direction := compassDirection(tracked.movementAnchor, position)
-	return trackedVehicle{route: tracked.route, movementAnchor: position, direction: &direction}
-}
-
-// offsetMetres returns how far point lies east and north of origin. It projects both onto a flat plane
-// (equirectangular; fine at city scale).
-func offsetMetres(origin, point coordinates) (east, north float64) {
-	east = (point.longitude - origin.longitude) * radiansPerDegree * math.Cos(origin.latitude*radiansPerDegree) * earthRadiusMetres
-	north = (point.latitude - origin.latitude) * radiansPerDegree * earthRadiusMetres
-	return east, north
-}
-
-// distanceMetres returns the distance between two positions.
-func distanceMetres(from, to coordinates) float64 {
-	east, north := offsetMetres(from, to)
-	return math.Hypot(east, north)
-}
-
-// compassDirection returns the direction from one position to another in degrees clockwise from north, in [0, 360).
-func compassDirection(from, to coordinates) float64 {
-	east, north := offsetMetres(from, to)
-	return math.Mod(math.Atan2(east, north)/radiansPerDegree+degreesPerCircle, degreesPerCircle)
+	direction := geo.CompassDirection(tracked.MovementAnchor, position)
+	return TrackedVehicleState{ID: tracked.ID, Route: tracked.Route, MovementAnchor: position, Direction: &direction}
 }

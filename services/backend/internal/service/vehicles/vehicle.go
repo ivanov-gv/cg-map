@@ -7,6 +7,8 @@ import (
 	"context"
 	"fmt"
 	"time"
+
+	"github.com/ivanov-gv/cg-map/services/backend/internal/service/geo"
 )
 
 // Vehicle is one position from a feed check: deduplicated, and with a direction once its movement is known.
@@ -19,14 +21,9 @@ type Vehicle struct {
 	DirectionDegrees *float64
 }
 
-// coordinates is a position in degrees.
-type coordinates struct {
-	longitude, latitude float64
-}
-
 // position returns where the vehicle is.
-func (v Vehicle) position() coordinates {
-	return coordinates{longitude: v.Longitude, latitude: v.Latitude}
+func (v Vehicle) position() geo.Position {
+	return geo.Position{Longitude: v.Longitude, Latitude: v.Latitude}
 }
 
 // Snapshot is one successful check of the upstream. Vehicles and their DirectionDegrees are
