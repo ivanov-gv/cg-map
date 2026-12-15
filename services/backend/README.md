@@ -117,6 +117,7 @@ for a protobuf-defined server API; its Go 1.26 minimum is also the module's mini
 ## Layout
 
 - `cmd/server`: flags and graceful shutdown (`main.go`), wiring and routes (`app.go`).
+- `cmd/map-changes`: compares a newest PMTiles archive with older ones and writes tile change files.
 - `internal/server/web`: static files, web config, health checks and the API 404.
 - `internal/service/vehicles`: the live vehicle domain, with no HTTP or wire formats. `Feed` caches normalized
   snapshots, `Observer` keeps it refreshed and gates it until movement is known, and `direction.go` derives directions,
@@ -124,6 +125,7 @@ for a protobuf-defined server API; its Go 1.26 minimum is also the module's mini
   `tests/` checks that copy byte-for-byte against the pinned contracts package. Data comes from a `vehicles.Source`.
 - `internal/service/carparks`: the car park domain, with no HTTP or wire formats. It decides which reported free-spot
   counts a person can trust.
+- `internal/service/mapchanges`: compares tile contents between two archives by coordinate.
 - `internal/client/epodgorica`: the live `vehicles.Source` and car park reader (fixed upstreams, no credentials, the
   relay's body/status/array checks). `vehicles.Unavailable` replaces it when live transport is off. Live positions are
   never written to disk; tests use local fakes, never the upstream.
@@ -134,6 +136,26 @@ for a protobuf-defined server API; its Go 1.26 minimum is also the module's mini
 - `internal/server/layers`: the layers API on top of the reader.
 
 A service never imports a server package.
+
+## Map changes
+
+`cmd/map-changes` compares one newest PMTiles archive with one or more older archives and writes a JSON file per older
+release:
+
+```sh
+go run ./cmd/map-changes -newest montenegro-0000000000000002.pmtiles -output ./changes montenegro-0000000000000001.pmtiles
+```
+
+Each file is named `<older archive name>.json` and contains:
+
+```json
+{"version":1,"from":"montenegro-0000000000000001","to":"montenegro-0000000000000002","changed":["z/x/y"],"removed":["z/x/y"]}
+```
+
+`changed` lists tiles whose decompressed content differs or that are new in the newest archive. `removed` lists tiles
+present only in the older archive. Both lists are always arrays in tile ID order. When more than half of the newest
+archive's tiles changed, the command writes no file and removes a stale file for that release: a release without a file
+means everything may have changed. Publishing these files to GitHub Pages is not wired yet.
 
 Future listing, editing/moderation, authentication, and online search capabilities belong here as concrete requirements
 arrive. Public formats go in [contracts](../../packages/contracts/README.md). Do not add empty services.

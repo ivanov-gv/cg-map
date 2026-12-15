@@ -42,3 +42,59 @@ func TileID(z uint8, x, y uint32) (uint64, error) {
 	}
 	return tilesOnLowerZooms + hilbertIndex, nil
 }
+
+// TileCoordinates converts a PMTiles tile ID back to tile coordinates.
+// It is the inverse of TileID.
+func TileCoordinates(tileID uint64) (z uint8, x, y uint32, err error) {
+	z, hilbertIndex, err := zoomAndHilbertIndex(tileID)
+	if err != nil {
+		return 0, 0, 0, err
+	}
+	x, y = hilbertIndexToCoordinates(z, hilbertIndex)
+	return z, x, y, nil
+}
+
+// zoomAndHilbertIndex finds the zoom level containing tileID and the Hilbert index within it.
+//
+//nolint:mnd // 2 bits per zoom level in the 4^z tile count
+func zoomAndHilbertIndex(tileID uint64) (z uint8, hilbertIndex uint64, err error) {
+	var tilesOnLowerZooms uint64
+	for zoom := uint8(0); zoom <= MaxZoom; zoom++ {
+		tilesOnThisZoom := uint64(1) << (2 * uint64(zoom))
+		// The sum fits uint64 at MaxZoom: (4^32 - 1) / 3 < 2^64.
+		tilesThroughThisZoom := tilesOnLowerZooms + tilesOnThisZoom
+		if tileID < tilesThroughThisZoom {
+			return zoom, tileID - tilesOnLowerZooms, nil
+		}
+		tilesOnLowerZooms = tilesThroughThisZoom
+	}
+	return 0, 0, fmt.Errorf("TileCoordinates [tileID=%d]: %w", tileID, ErrInvalidTileCoordinates)
+}
+
+// hilbertIndexToCoordinates decodes a Hilbert curve index into tile coordinates on zoom z.
+//
+//nolint:mnd // Hilbert curve bit extraction: 2 bits per level, 4 quadrants
+func hilbertIndexToCoordinates(z uint8, hilbertIndex uint64) (x, y uint32) {
+	var coordinateX, coordinateY uint64
+	for quadrantSide := uint64(1); quadrantSide < uint64(1)<<z; quadrantSide *= 2 {
+		xBit := 1 & (hilbertIndex / 2)
+		yBit := 1 & (hilbertIndex ^ xBit)
+		coordinateX, coordinateY = rotateQuadrant(quadrantSide, coordinateX, coordinateY, xBit, yBit)
+		coordinateX += quadrantSide * xBit
+		coordinateY += quadrantSide * yBit
+		hilbertIndex /= 4
+	}
+	return uint32(coordinateX), uint32(coordinateY)
+}
+
+// rotateQuadrant applies the Hilbert curve quadrant rotation, the inverse of the rotation in TileID.
+func rotateQuadrant(quadrantSide, coordinateX, coordinateY, xBit, yBit uint64) (uint64, uint64) {
+	if yBit != 0 {
+		return coordinateX, coordinateY
+	}
+	if xBit == 1 {
+		coordinateX = quadrantSide - 1 - coordinateX
+		coordinateY = quadrantSide - 1 - coordinateY
+	}
+	return coordinateY, coordinateX
+}
