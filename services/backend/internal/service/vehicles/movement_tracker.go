@@ -58,7 +58,7 @@ type MovementTracker struct {
 }
 
 // NewMovementTracker returns a movement tracker that continues from state.
-func NewMovementTracker(network *routes.Network, state movement.MovementState) *MovementTracker {
+func NewMovementTracker(network *routes.Network, state movement.State) *MovementTracker {
 	return &MovementTracker{
 		network:         network,
 		identityTracker: NewIdentityTracker(state.TrackerState),
@@ -67,8 +67,8 @@ func NewMovementTracker(network *routes.Network, state movement.MovementState) *
 }
 
 // State returns the movement tracker state as plain data that survives a JSON round trip.
-func (movementTracker *MovementTracker) State() movement.MovementState {
-	return movement.MovementState{
+func (movementTracker *MovementTracker) State() movement.State {
+	return movement.State{
 		TrackerState: movementTracker.identityTracker.State(),
 		BusMovements: maps.Clone(movementTracker.buses),
 	}

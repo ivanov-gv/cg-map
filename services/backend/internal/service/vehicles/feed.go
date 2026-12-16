@@ -112,7 +112,7 @@ func (f *Feed) freshSnapshotOrRefresh() (*Snapshot, *refreshCall, error) {
 func (f *Feed) staleOrUnavailable(cause error) (Snapshot, error) {
 	previousSnapshot := f.unexpiredSnapshot()
 	if previousSnapshot == nil {
-		return Snapshot{}, fmt.Errorf("%w: %w", ErrUnavailable, cause)
+		return Snapshot{}, fmt.Errorf("snapshot [available=false]: %w: %w", ErrUnavailable, cause)
 	}
 	staleSnapshot := *previousSnapshot
 	staleSnapshot.Stale = true
@@ -189,7 +189,7 @@ func (f *Feed) fetchSnapshot() (*Snapshot, error) {
 		return nil, fmt.Errorf("Source.Vehicles [timeout=%s]: %w", f.refreshTimeout, ctx.Err())
 	}
 	if fetched.err != nil {
-		return nil, fmt.Errorf("Source.Vehicles [timeout=%s response]: %w", f.refreshTimeout, fetched.err)
+		return nil, fmt.Errorf("Source.Vehicles [timeout=%s, response='error']: %w", f.refreshTimeout, fetched.err)
 	}
 
 	vehicles, err := normalize(fetched.rows)

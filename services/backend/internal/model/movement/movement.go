@@ -28,9 +28,9 @@ type MovingPosition struct {
 	DirectionDegrees mo.Option[float64]
 }
 
-// MovementState is the saved movement tracker state. Its zero value is a fresh start.
+// State is the saved movement tracker state. Its zero value is a fresh start.
 // It contains the TrackerState plus per-bus movement history for position interpolation.
-type MovementState struct { //nolint:revive // distinguishes MovementTracker state from TrackerState
+type State struct {
 	TrackerState TrackerState                `json:"trackerState"`
 	BusMovements map[string]BusMovementState `json:"busMovements"`
 }

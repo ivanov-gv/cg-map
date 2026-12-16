@@ -33,11 +33,11 @@ func (o *Observer) Ready() bool {
 // completes, instead of a snapshot without directions.
 func (o *Observer) Current(ctx context.Context) (Snapshot, error) {
 	if !o.Ready() {
-		return Snapshot{}, fmt.Errorf("[awaitingMovement=true]: %w", ErrUnavailable)
+		return Snapshot{}, fmt.Errorf("observer [ready=false]: %w", ErrUnavailable)
 	}
 	snapshot, err := o.feed.Current(ctx)
 	if err != nil {
-		return Snapshot{}, fmt.Errorf("Feed.Current [viewer request]: %w", err)
+		return Snapshot{}, fmt.Errorf("Feed.Current [request='viewer']: %w", err)
 	}
 	return snapshot, nil
 }
@@ -88,7 +88,7 @@ func (o *Observer) observeUntilMovementKnown(ctx context.Context) error {
 		return fmt.Errorf("Feed.Current [snapshot='first']: %w", err)
 	}
 	if firstSnapshot.Stale {
-		return fmt.Errorf("[snapshot='first' stale]: %w", ErrUnavailable)
+		return fmt.Errorf("snapshot [stage='first', stale=true]: %w", ErrUnavailable)
 	}
 
 	pollTicker := time.NewTicker(o.pollInterval)
@@ -104,7 +104,7 @@ func (o *Observer) observeUntilMovementKnown(ctx context.Context) error {
 			return fmt.Errorf("Feed.Current [snapshot='next']: %w", err)
 		}
 		if nextSnapshot.Stale {
-			return fmt.Errorf("[snapshot='next' stale]: %w", ErrUnavailable)
+			return fmt.Errorf("snapshot [stage='next', stale=true]: %w", ErrUnavailable)
 		}
 		if !nextSnapshot.FetchedAt.Equal(firstSnapshot.FetchedAt) {
 			return nil

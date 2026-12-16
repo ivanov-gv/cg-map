@@ -133,7 +133,7 @@ func TestMovementContinuity(t *testing.T) {
 func TestMovementContinuesUnplayedPath(t *testing.T) {
 	start := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
 	startPosition := geo.Position{Longitude: 19, Latitude: 42}
-	movementTracker := NewMovementTracker(routes.NewNetwork(straightRouteVariants), movement.MovementState{})
+	movementTracker := NewMovementTracker(routes.NewNetwork(straightRouteVariants), movement.State{})
 	movementTracker.Update([]Vehicle{vehicleAt("unknown", startPosition.Longitude, startPosition.Latitude)}, start)
 
 	secondPosition := geomath.Move(startPosition, 260, 0)
@@ -163,7 +163,7 @@ func TestMovementContinuesUnplayedPath(t *testing.T) {
 func TestMovementInterpolatesDrawnPositionBetweenSeconds(t *testing.T) {
 	start := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
 	startPosition := geo.Position{Longitude: 19, Latitude: 42}
-	movementTracker := NewMovementTracker(routes.NewNetwork(straightRouteVariants), movement.MovementState{})
+	movementTracker := NewMovementTracker(routes.NewNetwork(straightRouteVariants), movement.State{})
 	movementTracker.Update([]Vehicle{vehicleAt("unknown", startPosition.Longitude, startPosition.Latitude)}, start)
 
 	secondPosition := geomath.Move(startPosition, 260, 0)
@@ -189,7 +189,7 @@ func TestMovementInterpolatesDrawnPositionBetweenSeconds(t *testing.T) {
 
 func TestMovementRestKeepsCornerDirections(t *testing.T) {
 	start := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
-	movementTracker := NewMovementTracker(routes.NewNetwork(longCornerRouteVariants), movement.MovementState{})
+	movementTracker := NewMovementTracker(routes.NewNetwork(longCornerRouteVariants), movement.State{})
 	movementTracker.Update([]Vehicle{vehicleAt("1", 19, 42)}, start)
 	previous := movementTracker.Update([]Vehicle{vehicleAt("1", 19.003, 42.001)}, start.Add(26*time.Second))
 	continued := movementTracker.Update([]Vehicle{vehicleAt("1", 19.003, 42.001)}, start.Add(39*time.Second))
@@ -229,7 +229,7 @@ func TestMovementRestKeepsCornerDirections(t *testing.T) {
 func TestMovementStoppedBusPlaysOutRest(t *testing.T) {
 	start := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
 	startPosition := geo.Position{Longitude: 19, Latitude: 42}
-	movementTracker := NewMovementTracker(routes.NewNetwork(straightRouteVariants), movement.MovementState{})
+	movementTracker := NewMovementTracker(routes.NewNetwork(straightRouteVariants), movement.State{})
 	vehicle := vehicleAt("unknown", startPosition.Longitude, startPosition.Latitude)
 	movementTracker.Update([]Vehicle{vehicle}, start)
 	stoppedPosition := geomath.Move(startPosition, 260, 0)
@@ -276,7 +276,7 @@ func TestMovementStateRetainsMissingBuses(t *testing.T) {
 
 func TestMovementTrackerReturnsRememberedBusAcrossJSONRoundTrip(t *testing.T) {
 	start := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
-	movementTracker := NewMovementTracker(routes.NewNetwork(straightRouteVariants), movement.MovementState{})
+	movementTracker := NewMovementTracker(routes.NewNetwork(straightRouteVariants), movement.State{})
 	firstPosition := vehicleAt("1", 19, 42)
 	firstMovement := movementTracker.Update([]Vehicle{firstPosition}, start)
 	firstMovingVehicle, _ := lo.First(firstMovement.Vehicles)
@@ -304,7 +304,7 @@ func TestMovementTrackerReturnsRememberedBusAcrossJSONRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var restoredState movement.MovementState
+	var restoredState movement.State
 	if err := json.Unmarshal(raw, &restoredState); err != nil {
 		t.Fatal(err)
 	}
@@ -328,7 +328,7 @@ func TestMovementTrackerReturnsRememberedBusAcrossJSONRoundTrip(t *testing.T) {
 
 func TestMovementTrackerForgetsExpiredBusState(t *testing.T) {
 	start := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
-	movementTracker := NewMovementTracker(routes.NewNetwork(straightRouteVariants), movement.MovementState{})
+	movementTracker := NewMovementTracker(routes.NewNetwork(straightRouteVariants), movement.State{})
 	vehicle := vehicleAt("1", 19, 42)
 	firstMovement := movementTracker.Update([]Vehicle{vehicle}, start)
 	firstVehicle, _ := lo.First(firstMovement.Vehicles)
@@ -361,7 +361,7 @@ func TestMovementTrackerForgetsExpiredBusState(t *testing.T) {
 func TestMovementFirstSightBesideRoute(t *testing.T) {
 	start := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
 	network := routes.NewNetwork(straightRouteVariants)
-	movementTracker := NewMovementTracker(network, movement.MovementState{})
+	movementTracker := NewMovementTracker(network, movement.State{})
 	initialVehicle := vehicleAt("other", 19, 42)
 	initialMovement := movementTracker.Update([]Vehicle{initialVehicle}, start)
 	if len(initialMovement.Vehicles) != 1 {
@@ -389,7 +389,7 @@ func TestMovementJoinUsesRouteDirection(t *testing.T) {
 	network := routes.NewNetwork(straightRouteVariants)
 	previousPosition := position(19.0002, 42.000072)
 	previousDirection := 180.0
-	state := movement.MovementState{
+	state := movement.State{
 		TrackerState: movement.TrackerState{
 			PreviousVehicles:  []movement.TrackedVehicleState{{ID: "bus-1", Route: "1", MovementAnchor: previousPosition, LastSeenAt: start, Direction: knownDirection(previousDirection)}},
 			PreviousCheckedAt: start,
@@ -419,7 +419,7 @@ func TestMovementJoinUsesRouteDirection(t *testing.T) {
 func TestMovementStateJSONRoundTrip(t *testing.T) {
 	start := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
 	network := routes.NewNetwork(cornerRouteVariants)
-	movementTracker := NewMovementTracker(network, movement.MovementState{})
+	movementTracker := NewMovementTracker(network, movement.State{})
 	movementTracker.Update([]Vehicle{vehicleAt("1", 19, 42)}, start)
 	previous := movementTracker.Update([]Vehicle{vehicleAt("1", 19.001, 42.001)}, start.Add(26*time.Second))
 	previousVehicle, _ := lo.First(previous.Vehicles)
@@ -428,7 +428,7 @@ func TestMovementStateJSONRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var restoredState movement.MovementState
+	var restoredState movement.State
 	if err := json.Unmarshal(raw, &restoredState); err != nil {
 		t.Fatal(err)
 	}
@@ -462,7 +462,7 @@ func runMovementTestCases(t *testing.T, testCases []movementTestCase) {
 }
 
 func runMovementTestCase(t *testing.T, start time.Time, testCase movementTestCase) *MovementTracker {
-	movementTracker := NewMovementTracker(routes.NewNetwork(testCase.variants), movement.MovementState{})
+	movementTracker := NewMovementTracker(routes.NewNetwork(testCase.variants), movement.State{})
 	var lastGivenOut geo.Position
 	for stepIndex, step := range testCase.steps {
 		result := movementTracker.Update([]Vehicle{step.vehicle}, start.Add(step.after))
@@ -511,7 +511,7 @@ func validateStep(t *testing.T, stepIndex int, step movementStep, movingVehicle 
 
 func assertMovementStateRetainsMissingBuses(t *testing.T) {
 	start := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
-	movementTracker := NewMovementTracker(routes.NewNetwork(straightRouteVariants), movement.MovementState{BusMovements: map[string]movement.BusMovementState{}})
+	movementTracker := NewMovementTracker(routes.NewNetwork(straightRouteVariants), movement.State{BusMovements: map[string]movement.BusMovementState{}})
 	firstVehicles := []Vehicle{vehicleAt("1", 19, 42), vehicleAt("2", 19, 42)}
 	firstMovement := movementTracker.Update(firstVehicles, start)
 	if len(firstMovement.Vehicles) != len(firstVehicles) {

@@ -419,8 +419,8 @@ func TestIdentityTrackerDirectionStaysBelow360(t *testing.T) {
 	// almost due north, slightly west: rounds to 360.0 before wrapping
 	output := identityTracker.Update([]Vehicle{vehicleAt("6", 19.2599999, 42.441)}, startTime.Add(13*time.Second))
 	firstOutput, _ := lo.First(output)
-	got, _ := firstOutput.Vehicle.DirectionDegrees.Get()
-	if got < 0 || got >= 360 {
+	got, isKnown := firstOutput.Vehicle.DirectionDegrees.Get()
+	if !isKnown || got < 0 || got >= 360 {
 		t.Fatalf("direction = %v, want [0, 360)", got)
 	}
 }

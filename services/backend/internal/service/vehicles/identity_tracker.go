@@ -85,9 +85,6 @@ func (identityTracker *IdentityTracker) Update(vehicles []Vehicle, checkedAt tim
 
 	trackedVehicles := make([]TrackedVehicle, len(vehicles))
 	var nextVehicles []movement.TrackedVehicleState
-	if capacity := len(vehicles) + len(identityTracker.state.PreviousVehicles); capacity > 0 {
-		nextVehicles = make([]movement.TrackedVehicleState, 0, capacity)
-	}
 	matchedPrevious := make(map[int]bool, len(matches))
 	for _, match := range matches {
 		matchedPrevious[match.previousIndex] = true

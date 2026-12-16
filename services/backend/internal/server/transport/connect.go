@@ -5,12 +5,14 @@ package transport
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log"
 
 	"connectrpc.com/connect/v2"
 	transportv1 "github.com/ivanov-gv/cg-map/services/backend/gen/cgmap/transport/v1"
 	"github.com/ivanov-gv/cg-map/services/backend/gen/cgmap/transport/v1/transportv1connect"
 	"github.com/ivanov-gv/cg-map/services/backend/internal/service/vehicles"
+	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 // VehicleFeed supplies the current snapshot, or an error wrapping vehicles.ErrUnavailable.
@@ -39,12 +41,18 @@ func (s *Server) ListVehicles(ctx context.Context, _ *transportv1.ListVehiclesRe
 	if err != nil {
 		return nil, toConnectError(ctx, err)
 	}
-	response, err := toListVehiclesResponse(snapshot)
-	if err != nil {
-		log.Printf("transport: toListVehiclesResponse: %v", err)
+	if snapshot.FetchedAt.IsZero() {
+		err := fmt.Errorf("snapshot [fetchedAt=%s]: %w", snapshot.FetchedAt, ErrMissingCheckTime)
+		log.Printf("transport: Server.ListVehicles: %v", err)
 		return nil, connect.NewError(connect.CodeInternal, "invalid vehicle snapshot")
 	}
-	return response, nil
+	fetchedAt := timestamppb.New(snapshot.FetchedAt)
+	if err := fetchedAt.CheckValid(); err != nil {
+		err := fmt.Errorf("Timestamp.CheckValid [timestamp=%s]: %w", fetchedAt, err)
+		log.Printf("transport: Server.ListVehicles: %v", err)
+		return nil, connect.NewError(connect.CodeInternal, "invalid vehicle snapshot")
+	}
+	return toListVehiclesResponse(snapshot), nil
 }
 
 // toConnectError maps a feed error to a public RPC error, without exposing upstream details.
