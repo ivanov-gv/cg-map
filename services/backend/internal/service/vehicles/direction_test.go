@@ -8,7 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ivanov-gv/cg-map/services/backend/internal/service/geo"
+	"github.com/ivanov-gv/cg-map/services/backend/internal/model/geo"
+	"github.com/ivanov-gv/cg-map/services/backend/internal/utils/geomath"
 	"github.com/samber/mo"
 )
 
@@ -214,7 +215,7 @@ func TestTrackerKeepsAlternatingVehicles(t *testing.T) {
 	start := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
 	tracker := NewTracker(TrackerState{})
 	firstPosition := geo.Position{Longitude: 19, Latitude: 42}
-	secondPosition := geo.Move(firstPosition, 5_000, 0)
+	secondPosition := geomath.Move(firstPosition, 5_000, 0)
 	positions := []geo.Position{firstPosition, secondPosition}
 	wantIDs := []string{"1", "2"}
 
@@ -238,9 +239,9 @@ func TestTrackerKeepsAlternatingVehicles(t *testing.T) {
 func TestTrackerPrioritizesLastReportOverRememberedVehicles(t *testing.T) {
 	start := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
 	origin := geo.Position{Longitude: 19, Latitude: 42}
-	olderA := geo.Move(origin, 130, 0)
-	olderB := geo.Move(origin, -380, 0)
-	currentB := geo.Move(origin, -250, 0)
+	olderA := geomath.Move(origin, 130, 0)
+	olderB := geomath.Move(origin, -380, 0)
+	currentB := geomath.Move(origin, -250, 0)
 	tracker := NewTracker(TrackerState{})
 
 	tracker.Update([]Vehicle{
@@ -259,9 +260,9 @@ func TestTrackerPrioritizesLastReportOverRememberedVehicles(t *testing.T) {
 		t.Fatalf("A direction = %v, want west (270)", aDirection)
 	}
 
-	middleB := geo.Move(origin, -130, 0)
+	middleB := geomath.Move(origin, -130, 0)
 	tracker.Update([]Vehicle{vehicleAt("16", middleB.Longitude, middleB.Latitude)}, start.Add(13*time.Second))
-	lastB := geo.Move(origin, -10, 0)
+	lastB := geomath.Move(origin, -10, 0)
 	lastReport := tracker.Update([]Vehicle{vehicleAt("16", lastB.Longitude, lastB.Latitude)}, start.Add(26*time.Second))
 	if len(lastReport) != 1 || lastReport[0].ID != "2" {
 		t.Fatalf("last report = %v, want bus B id 2", lastReport)
@@ -284,7 +285,7 @@ func TestTrackerMatchingUsesTimeSinceBusLastSeen(t *testing.T) {
 	for _, elapsed := range []time.Duration{13, 26} {
 		tracker.Update(nil, start.Add(elapsed*time.Second))
 	}
-	returnedPosition := geo.Move(firstPosition, 750, 0)
+	returnedPosition := geomath.Move(firstPosition, 750, 0)
 	returned := tracker.Update([]Vehicle{
 		vehicleAt("16", returnedPosition.Longitude, returnedPosition.Latitude),
 	}, start.Add(39*time.Second))
@@ -297,13 +298,13 @@ func TestTrackerMatchesNearestRememberedVehicle(t *testing.T) {
 	start := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
 	tracker := NewTracker(TrackerState{})
 	firstPosition := geo.Position{Longitude: 19, Latitude: 42}
-	secondPosition := geo.Move(firstPosition, 400, 0)
+	secondPosition := geomath.Move(firstPosition, 400, 0)
 	tracker.Update([]Vehicle{
 		vehicleAt("16", firstPosition.Longitude, firstPosition.Latitude),
 		vehicleAt("16", secondPosition.Longitude, secondPosition.Latitude),
 	}, start)
 
-	currentPosition := geo.Move(firstPosition, 410, 0)
+	currentPosition := geomath.Move(firstPosition, 410, 0)
 	vehicles := tracker.Update([]Vehicle{
 		vehicleAt("16", currentPosition.Longitude, currentPosition.Latitude),
 	}, start.Add(13*time.Second))

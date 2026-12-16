@@ -7,7 +7,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/ivanov-gv/cg-map/services/backend/internal/service/geo"
+	"github.com/ivanov-gv/cg-map/services/backend/internal/model/geo"
 	"github.com/samber/mo"
 )
 

@@ -6,7 +6,8 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/ivanov-gv/cg-map/services/backend/internal/service/geo"
+	"github.com/ivanov-gv/cg-map/services/backend/internal/model/geo"
+	"github.com/ivanov-gv/cg-map/services/backend/internal/utils/geomath"
 	"github.com/samber/mo"
 )
 
@@ -165,7 +166,7 @@ func (tracker *Tracker) matchToPreviousVehicles(vehicles []Vehicle, checkedAt ti
 			}
 			timeSinceLastSeen := checkedAt.Sub(previousVehicle.LastSeenAt)
 			maxDistanceMetres := maxSpeedMetresPerSecond*timeSinceLastSeen.Seconds() + matchToleranceMetres
-			separationMetres := geo.DistanceMetres(previousVehicle.MovementAnchor, vehicle.position())
+			separationMetres := geomath.DistanceMetres(previousVehicle.MovementAnchor, vehicle.position())
 			if separationMetres <= maxDistanceMetres {
 				candidates = append(candidates, vehicleMatch{
 					vehicleIndex: vehicleIndex, previousIndex: previousIndex, separationMetres: separationMetres,
@@ -203,6 +204,6 @@ func movedTo(tracked TrackedVehicleState, position geo.Position, separationMetre
 	if separationMetres < minMovementMetres {
 		return tracked
 	}
-	direction := geo.CompassDirection(tracked.MovementAnchor, position)
+	direction := geomath.CompassDirection(tracked.MovementAnchor, position)
 	return TrackedVehicleState{ID: tracked.ID, Route: tracked.Route, MovementAnchor: position, Direction: mo.Some(direction)}
 }

@@ -5,8 +5,9 @@ import (
 	"math"
 	"time"
 
-	"github.com/ivanov-gv/cg-map/services/backend/internal/service/geo"
+	"github.com/ivanov-gv/cg-map/services/backend/internal/model/geo"
 	"github.com/ivanov-gv/cg-map/services/backend/internal/service/routes"
+	"github.com/ivanov-gv/cg-map/services/backend/internal/utils/geomath"
 	"github.com/samber/mo"
 )
 
@@ -142,13 +143,13 @@ func (tracker *MovementTracker) way(line string, previous BusMovementState, repo
 	pieces := make([]piece, 0, len(points)-1)
 	for index := 1; index < len(points); index++ {
 		start, end := points[index-1], points[index]
-		lengthMetres := geo.DistanceMetres(start, end)
+		lengthMetres := geomath.DistanceMetres(start, end)
 		if lengthMetres == 0 {
 			continue
 		}
 		direction := lastDirection
 		if moved {
-			direction = mo.Some(roundDirection(geo.CompassDirection(start, end)))
+			direction = mo.Some(roundDirection(geomath.CompassDirection(start, end)))
 		}
 		pieces = append(pieces, piece{start: start, end: end, lengthMetres: lengthMetres, direction: direction})
 	}
@@ -170,8 +171,8 @@ func continueFrom(positions []MovingPosition, elapsedSeconds float64) (geo.Posit
 	fraction := elapsedSeconds - float64(positionIndex)
 	drawnPosition := positions[positionIndex].Position
 	if fraction > 0 {
-		east, north := geo.OffsetMetres(positions[positionIndex].Position, positions[positionIndex+1].Position)
-		drawnPosition = geo.Move(drawnPosition, east*fraction, north*fraction)
+		east, north := geomath.OffsetMetres(positions[positionIndex].Position, positions[positionIndex+1].Position)
+		drawnPosition = geomath.Move(drawnPosition, east*fraction, north*fraction)
 	}
 
 	var pieces []piece
@@ -179,7 +180,7 @@ func continueFrom(positions []MovingPosition, elapsedSeconds float64) (geo.Posit
 	direction := positions[positionIndex].DirectionDegrees
 	for index := positionIndex + 1; index <= lastPositionIndex; index++ {
 		end := positions[index].Position
-		lengthMetres := geo.DistanceMetres(start, end)
+		lengthMetres := geomath.DistanceMetres(start, end)
 		if lengthMetres > 0 {
 			pieces = append(pieces, piece{start: start, end: end, lengthMetres: lengthMetres, direction: direction})
 		}
@@ -215,8 +216,8 @@ func play(pieces []piece, count int) []MovingPosition {
 		if positionIndex == len(positions)-1 {
 			position = pieces[len(pieces)-1].end
 		} else if pieceFraction > 0 {
-			east, north := geo.OffsetMetres(currentPiece.start, currentPiece.end)
-			position = geo.Move(currentPiece.start, east*pieceFraction, north*pieceFraction)
+			east, north := geomath.OffsetMetres(currentPiece.start, currentPiece.end)
+			position = geomath.Move(currentPiece.start, east*pieceFraction, north*pieceFraction)
 		}
 		positions[positionIndex] = MovingPosition{Position: position, DirectionDegrees: currentPiece.direction}
 	}

@@ -47,16 +47,3 @@ type stopFeature struct {
 		EntityID string `json:"entityId"`
 	} `json:"properties"`
 }
-
-// output is the generated route network saved as routes.json.
-type output struct {
-	MapDataVersion string          `json:"mapDataVersion"`
-	Variants       []outputVariant `json:"variants"`
-}
-
-// outputVariant is one route variant in the generated file.
-type outputVariant struct {
-	Line     string       `json:"line"`
-	EntityID string       `json:"entityId"`
-	Path     [][2]float64 `json:"path"`
-}

@@ -1,83 +1,28 @@
-// Package routes loads published transit route geometry and places positions on it.
+// Package routes places positions on published transit route geometry.
 package routes
 
 import (
-	_ "embed"
-	"encoding/json"
-	"fmt"
 	"math"
+	"slices"
 
-	"github.com/ivanov-gv/cg-map/services/backend/internal/service/geo"
+	"github.com/ivanov-gv/cg-map/services/backend/internal/model/geo"
+	"github.com/ivanov-gv/cg-map/services/backend/internal/model/route"
+	"github.com/ivanov-gv/cg-map/services/backend/internal/utils/geomath"
 )
 
-const (
-	routeToleranceMetres = 10.0
-	minimumPathPoints    = 2
-	coordinateCount      = 2
-)
-
-//go:embed routes.json
-var embeddedRoutes []byte
-
-type variant struct {
-	Line     string
-	EntityID string
-	Path     []geo.Position
-}
+const routeToleranceMetres = 10.0
 
 // Network is the immutable set of published route variants.
-type Network struct{ variants []variant }
+type Network struct{ variants []route.Variant }
 
-// Load returns the validated route network committed from the published map-data package.
-func Load() (*Network, error) {
-	network, err := Parse(embeddedRoutes)
-	if err != nil {
-		return nil, fmt.Errorf("Parse [source='routes.json']: %w", err)
+// NewNetwork returns an immutable network containing the supplied route variants.
+func NewNetwork(variants []route.Variant) *Network {
+	clonedVariants := make([]route.Variant, len(variants))
+	for index, current := range variants {
+		clonedVariants[index] = current
+		clonedVariants[index].Path = slices.Clone(current.Path)
 	}
-	return network, nil
-}
-
-// Parse builds a Network from the given JSON bytes (same format as the embedded routes.json).
-func Parse(raw []byte) (*Network, error) {
-	var file routeFile
-	if err := json.Unmarshal(raw, &file); err != nil {
-		return nil, fmt.Errorf("json.Unmarshal [data='routes.json']: %w", err)
-	}
-	variants := make([]variant, len(file.Variants))
-	for index, encoded := range file.Variants {
-		path, err := decodePath(encoded.Path)
-		if err != nil {
-			return nil, fmt.Errorf("decodePath [entityId='%s']: %w", encoded.EntityID, err)
-		}
-		positions := make([]geo.Position, len(path))
-		for pathIndex, pair := range path {
-			positions[pathIndex] = geo.Position{Longitude: pair[0], Latitude: pair[1]}
-		}
-		variants[index] = variant{Line: encoded.Line, EntityID: encoded.EntityID, Path: positions}
-	}
-	return &Network{variants: variants}, nil
-}
-
-func decodePath(raw json.RawMessage) ([][2]float64, error) {
-	var pairs []json.RawMessage
-	if err := json.Unmarshal(raw, &pairs); err != nil {
-		return nil, fmt.Errorf("json.Unmarshal [field='path']: %w", err)
-	}
-	if len(pairs) < minimumPathPoints {
-		return nil, fmt.Errorf("[pointCount=%d]: %w", len(pairs), ErrTooFewPathPoints)
-	}
-	path := make([][2]float64, len(pairs))
-	for index, pair := range pairs {
-		var coordinates []float64
-		if err := json.Unmarshal(pair, &coordinates); err != nil {
-			return nil, fmt.Errorf("json.Unmarshal [point=%d]: %w", index, err)
-		}
-		if len(coordinates) != coordinateCount {
-			return nil, fmt.Errorf("[point=%d coordinateCount=%d]: %w", index, len(coordinates), ErrInvalidPathPoint)
-		}
-		path[index] = [2]float64{coordinates[0], coordinates[1]}
-	}
-	return path, nil
+	return &Network{variants: clonedVariants}
 }
 
 // Place returns the nearest point on a named route when it is within ten metres.
@@ -134,15 +79,23 @@ func (network *Network) closest(line string, point geo.Position) (projection, bo
 	return best, found
 }
 
-func projections(current variant, point geo.Position) []projection {
+func projections(current route.Variant, point geo.Position) []projection {
 	var matches []projection
 	lengthBeforeSegmentMetres := 0.0
 	var nearest projection
 	hasNearest := false
-	for index := 0; index < len(current.Path)-1; index++ {
-		candidate, segmentLengthMetres := projectSegment(current.Path[index], current.Path[index+1], point)
+	var previousPosition geo.Position
+	hasPreviousPosition := false
+	segmentIndex := 0
+	for _, currentPosition := range current.Path {
+		if !hasPreviousPosition {
+			previousPosition = currentPosition
+			hasPreviousPosition = true
+			continue
+		}
+		candidate, segmentLengthMetres := projectSegment(previousPosition, currentPosition, point)
 		candidate.atMetres += lengthBeforeSegmentMetres
-		candidate.segment = index
+		candidate.segment = segmentIndex
 		if candidate.distanceMetres <= routeToleranceMetres {
 			if !hasNearest || candidate.distanceMetres < nearest.distanceMetres {
 				nearest = candidate
@@ -153,6 +106,8 @@ func projections(current variant, point geo.Position) []projection {
 			hasNearest = false
 		}
 		lengthBeforeSegmentMetres += segmentLengthMetres
+		previousPosition = currentPosition
+		segmentIndex++
 	}
 	if hasNearest {
 		matches = append(matches, nearest)
@@ -161,25 +116,30 @@ func projections(current variant, point geo.Position) []projection {
 }
 
 func projectSegment(start, end, point geo.Position) (projection, float64) {
-	east, north := geo.OffsetMetres(start, end)
-	pointEast, pointNorth := geo.OffsetMetres(start, point)
+	east, north := geomath.OffsetMetres(start, end)
+	pointEast, pointNorth := geomath.OffsetMetres(start, point)
 	segmentLengthMetres := math.Hypot(east, north)
 	fraction := 0.0
 	if segmentLengthMetres > 0 {
 		fraction = math.Max(0, math.Min(1, (pointEast*east+pointNorth*north)/(segmentLengthMetres*segmentLengthMetres)))
 	}
-	projected := geo.Move(start, east*fraction, north*fraction)
-	return projection{position: projected, distanceMetres: geo.DistanceMetres(point, projected), atMetres: segmentLengthMetres * fraction}, segmentLengthMetres
+	projected := geomath.Move(start, east*fraction, north*fraction)
+	return projection{position: projected, distanceMetres: geomath.DistanceMetres(point, projected), atMetres: segmentLengthMetres * fraction}, segmentLengthMetres
 }
 
-func section(current variant, start, end projection) ([]geo.Position, float64) {
+func section(current route.Variant, start, end projection) ([]geo.Position, float64) {
 	path := []geo.Position{start.position}
-	for index := start.segment + 1; index <= end.segment; index++ {
-		if path[len(path)-1] != current.Path[index] {
-			path = append(path, current.Path[index])
+	lastPosition := start.position
+	for positionIndex, position := range current.Path {
+		if positionIndex <= start.segment || positionIndex > end.segment {
+			continue
 		}
+		if lastPosition != position {
+			path = append(path, position)
+		}
+		lastPosition = position
 	}
-	if path[len(path)-1] != end.position {
+	if lastPosition != end.position {
 		path = append(path, end.position)
 	}
 	return path, end.atMetres - start.atMetres

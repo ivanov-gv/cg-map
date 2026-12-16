@@ -61,7 +61,7 @@ generate-check:
 
 generate-routes:
 	@test -n "$(MAP_DATA_PACKAGE)" || (echo "MAP_DATA_PACKAGE is required" >&2; exit 1)
-	go run ./cmd/generate-routes -package "$(MAP_DATA_PACKAGE)" -output internal/service/routes/routes.json
+	go run ./cmd/generate-routes -package "$(MAP_DATA_PACKAGE)" -output gen/routes/routes.go
 
 check-roots:
 	sh tools/contracts-root.test.sh

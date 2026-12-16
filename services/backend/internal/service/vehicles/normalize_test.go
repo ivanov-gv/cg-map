@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ivanov-gv/cg-map/services/backend/internal/service/geo"
+	"github.com/ivanov-gv/cg-map/services/backend/internal/model/geo"
 )
 
 var sampleRow = UpstreamVehicle{Route: "6A", Longitude: 19.26, Latitude: 42.44}
