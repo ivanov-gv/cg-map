@@ -73,7 +73,7 @@ func TestClientErrors(t *testing.T) {
 		wantText []string
 	}{
 		{name: "non-2xx status", status: http.StatusBadGateway, body: `[]`, wantErr: ErrUpstreamStatus, wantText: []string{"httpClient.Do [url='", "status=502"}},
-		{name: "oversized body", status: http.StatusOK, body: "[" + strings.Repeat(" ", maxUpstreamBytes) + "]", wantErr: ErrUpstreamTooLarge, wantText: []string{"body over the limit [url='", "maxBytes=512000"}},
+		{name: "oversized body", status: http.StatusOK, body: "[" + strings.Repeat(" ", maxUpstreamBytes) + "]", wantErr: ErrUpstreamTooLarge, wantText: []string{"io.ReadAll: body over the limit [url='", "maxBytes=512000"}},
 		{name: "object instead of array", status: http.StatusOK, body: `{"vehicles":[]}`, wantErr: ErrUpstreamNotArray, wantText: []string{"json.Unmarshal [bytes=15, type='object']"}},
 		{name: "null instead of array", status: http.StatusOK, body: `null`, wantErr: ErrUpstreamNotArray},
 		{name: "too many rows", status: http.StatusOK, body: "[" + strings.Repeat("{},", vehicles.MaxVehicleRows) + "{}]", wantErr: vehicles.ErrTooManyVehicles},

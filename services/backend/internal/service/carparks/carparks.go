@@ -16,7 +16,8 @@ func NewService() *Service {
 	return &Service{}
 }
 
-// TrustedFreeSpots returns None when the report cannot be trusted; otherwise it returns trusted counts, leaving unknown counts out; an empty map is a valid trusted answer.
+// TrustedFreeSpots returns None when the report cannot be trusted.
+// Unknown counts are left out, so an empty map is a valid trusted answer.
 func (s *Service) TrustedFreeSpots(report carpark.Report, now time.Time) mo.Option[carpark.TrustedFreeSpots] {
 	trustedUntil := report.UpdatedAt.Add(trustedAgeLimit)
 	if report.IsStale || now.After(trustedUntil) {

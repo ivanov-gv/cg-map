@@ -93,7 +93,7 @@ func (c *Client) getJSONBody(ctx context.Context, url string) ([]byte, error) {
 		return nil, fmt.Errorf("io.ReadAll [url='%s', maxBytes=%d]: %w", url, maxUpstreamBytes, err)
 	}
 	if len(body) > maxUpstreamBytes {
-		return nil, fmt.Errorf("body over the limit [url='%s', maxBytes=%d]: %w", url, maxUpstreamBytes, ErrUpstreamTooLarge)
+		return nil, fmt.Errorf("io.ReadAll: body over the limit [url='%s', maxBytes=%d]: %w", url, maxUpstreamBytes, ErrUpstreamTooLarge)
 	}
 	return body, nil
 }
