@@ -41,13 +41,11 @@ type Header struct {
 }
 
 // decodeHeader parses and validates the first HeaderBytes bytes of an archive
-//
-//nolint:mnd // byte offsets from the PMTiles v3 header layout
 func decodeHeader(headerData []byte) (Header, error) {
 	if len(headerData) < HeaderBytes || string(headerData[:len(magic)]) != magic {
 		return Header{}, ErrInvalidMagic
 	}
-	version := headerData[versionOffset]
+	version := headerData[specVersionOffset]
 	if version != specVersion {
 		return Header{}, fmt.Errorf("decodeHeader [version=%d]: %w", version, ErrUnsupportedVersion)
 	}
@@ -58,32 +56,31 @@ func decodeHeader(headerData []byte) (Header, error) {
 		return float64(int32(binary.LittleEndian.Uint32(headerData[offset:]))) / storedUnitsPerDegree
 	}
 
-	// the numbers are byte offsets from the PMTiles v3 header layout
 	return Header{
 		SpecVersion:           version,
-		RootDirectoryOffset:   uint64At(8),
-		RootDirectoryLength:   uint64At(16),
-		MetadataOffset:        uint64At(24),
-		MetadataLength:        uint64At(32),
-		LeafDirectoriesOffset: uint64At(40),
-		LeafDirectoriesLength: uint64At(48),
-		TileDataOffset:        uint64At(56),
-		TileDataLength:        uint64At(64),
-		AddressedTiles:        uint64At(72),
-		TileEntries:           uint64At(80),
-		TileContents:          uint64At(88),
-		Clustered:             headerData[96] == 1,
-		InternalCompression:   Compression(headerData[97]),
-		TileCompression:       Compression(headerData[98]),
-		TileType:              TileType(headerData[99]),
-		MinZoom:               headerData[100],
-		MaxZoom:               headerData[101],
-		MinLongitude:          degreesAt(102),
-		MinLatitude:           degreesAt(106),
-		MaxLongitude:          degreesAt(110),
-		MaxLatitude:           degreesAt(114),
-		CenterZoom:            headerData[118],
-		CenterLongitude:       degreesAt(119),
-		CenterLatitude:        degreesAt(123),
+		RootDirectoryOffset:   uint64At(rootDirOffset),
+		RootDirectoryLength:   uint64At(rootDirBytes),
+		MetadataOffset:        uint64At(jsonMetadataOffset),
+		MetadataLength:        uint64At(jsonMetadataBytes),
+		LeafDirectoriesOffset: uint64At(leafDirOffset),
+		LeafDirectoriesLength: uint64At(leafDirBytes),
+		TileDataOffset:        uint64At(tileDataOffset),
+		TileDataLength:        uint64At(tileDataBytes),
+		AddressedTiles:        uint64At(numAddressedTiles),
+		TileEntries:           uint64At(numTileEntries),
+		TileContents:          uint64At(numTileContents),
+		Clustered:             headerData[clustered] == clusteredFlag,
+		InternalCompression:   Compression(headerData[internalCompression]),
+		TileCompression:       Compression(headerData[tileCompression]),
+		TileType:              TileType(headerData[tileType]),
+		MinZoom:               headerData[minZoom],
+		MaxZoom:               headerData[maxZoom],
+		MinLongitude:          degreesAt(minLonE7),
+		MinLatitude:           degreesAt(minLatE7),
+		MaxLongitude:          degreesAt(maxLonE7),
+		MaxLatitude:           degreesAt(maxLatE7),
+		CenterZoom:            headerData[centerZoom],
+		CenterLongitude:       degreesAt(centerLonE7),
+		CenterLatitude:        degreesAt(centerLatE7),
 	}, nil
 }

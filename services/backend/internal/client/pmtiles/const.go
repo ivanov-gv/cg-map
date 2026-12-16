@@ -6,9 +6,10 @@ const (
 	// MaxZoom is the deepest zoom whose tile coordinates fit uint32 and whose tile IDs fit uint64
 	MaxZoom = 31
 
-	magic         = "PMTiles"
-	versionOffset = len(magic)
-	specVersion   = 3
+	magic             = "PMTiles"
+	specVersionOffset = len(magic)
+	specVersion       = 3
+	clusteredFlag     = 1
 	// storedUnitsPerDegree converts header positions, stored in units of 1e-7 degrees
 	storedUnitsPerDegree = 1e7
 
@@ -26,6 +27,34 @@ const (
 	maxTileBytes = 16 << 20
 	// minEntryBytes is the smallest encoding of one directory entry: four 1-byte uvarints
 	minEntryBytes = 4
+)
+
+// PMTiles v3 header field byte offsets, named as in the specification.
+const (
+	rootDirOffset       = 8
+	rootDirBytes        = 16
+	jsonMetadataOffset  = 24
+	jsonMetadataBytes   = 32
+	leafDirOffset       = 40
+	leafDirBytes        = 48
+	tileDataOffset      = 56
+	tileDataBytes       = 64
+	numAddressedTiles   = 72
+	numTileEntries      = 80
+	numTileContents     = 88
+	clustered           = 96
+	internalCompression = 97
+	tileCompression     = 98
+	tileType            = 99
+	minZoom             = 100
+	maxZoom             = 101
+	minLonE7            = 102
+	minLatE7            = 106
+	maxLonE7            = 110
+	maxLatE7            = 114
+	centerZoom          = 118
+	centerLonE7         = 119
+	centerLatE7         = 123
 )
 
 // Compression is the PMTiles compression enum used for internal sections and tiles

@@ -13,6 +13,7 @@ import (
 
 	"github.com/ivanov-gv/cg-map/services/backend/internal/model/carpark"
 	"github.com/ivanov-gv/cg-map/services/backend/internal/service/vehicles"
+	"github.com/samber/lo"
 )
 
 // Client reads live positions and car park counts from fixed public endpoints. It implements
@@ -149,7 +150,7 @@ func numberOrNaN(raw json.RawMessage) float64 {
 		return math.NaN()
 	}
 	// json.Unmarshal into a float also accepts null, so check the first character
-	firstCharacter := trimmed[0]
+	firstCharacter, _ := lo.First(trimmed)
 	startsLikeNumber := firstCharacter == '-' || (firstCharacter >= '0' && firstCharacter <= '9')
 	if !startsLikeNumber {
 		return math.NaN()

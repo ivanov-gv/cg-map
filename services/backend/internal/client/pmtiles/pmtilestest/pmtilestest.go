@@ -10,6 +10,7 @@ import (
 	"sort"
 
 	"github.com/ivanov-gv/cg-map/services/backend/internal/client/pmtiles"
+	"github.com/samber/lo"
 )
 
 // Tile is one tile to store; Data is written as given (already compressed if TileCompression says so)
@@ -140,10 +141,11 @@ func writeTileData(sortedTiles []addressedTile) (tileData []byte, entries []entr
 			offsetsByContent[string(tile.data)] = offset
 			buffer.Write(tile.data)
 		}
-		if len(entries) > 0 {
-			lastEntry := &entries[len(entries)-1]
+		lastEntry, hasLastEntry := lo.Last(entries)
+		if hasLastEntry {
 			if lastEntry.offset == offset && lastEntry.tileID+lastEntry.runLength == tile.id {
 				lastEntry.runLength++
+				entries = append(entries[:len(entries)-1], lastEntry)
 				continue
 			}
 		}
@@ -161,7 +163,7 @@ func buildLeafDirectories(tileEntries []entry, options Options) (rootEntries []e
 	}
 	var buffer bytes.Buffer
 	depth := max(options.LeafDepth, 1)
-	for level := 0; level < depth; level++ {
+	for range depth {
 		var parentEntries []entry
 		for start := 0; start < len(rootEntries); start += options.LeafSize {
 			end := min(start+options.LeafSize, len(rootEntries))
@@ -181,42 +183,37 @@ func buildLeafDirectories(tileEntries []entry, options Options) (rootEntries []e
 //
 //nolint:mnd // byte offsets and units from the PMTiles v3 header layout
 func encodeHeader(sections archiveSections, counts tileCounts, options Options) []byte {
-	header := make([]byte, pmtiles.HeaderBytes)
-	copy(header, "PMTiles")
-	header[7] = 3
+	header := make([]byte, 0, pmtiles.HeaderBytes)
+	header = append(header, "PMTiles"...)
+	header = append(header, 3)
 	rootOffset := uint64(pmtiles.HeaderBytes)
 	metadataOffset := rootOffset + uint64(len(sections.rootDirectory))
 	leafOffset := metadataOffset + uint64(len(sections.metadata))
 	tileDataOffset := leafOffset + uint64(len(sections.leafDirectories))
-	putUint64 := func(offset int, value uint64) { binary.LittleEndian.PutUint64(header[offset:], value) }
+	appendUint64 := func(value uint64) { header = binary.LittleEndian.AppendUint64(header, value) }
 	// positions are stored as signed integers in units of 1e-7 degrees
-	putDegrees := func(offset int, degrees float64) {
-		binary.LittleEndian.PutUint32(header[offset:], uint32(int32(math.Round(degrees*1e7))))
+	appendDegrees := func(degrees float64) {
+		header = binary.LittleEndian.AppendUint32(header, uint32(int32(math.Round(degrees*1e7))))
 	}
-	putUint64(8, rootOffset)
-	putUint64(16, uint64(len(sections.rootDirectory)))
-	putUint64(24, metadataOffset)
-	putUint64(32, uint64(len(sections.metadata)))
-	putUint64(40, leafOffset)
-	putUint64(48, uint64(len(sections.leafDirectories)))
-	putUint64(56, tileDataOffset)
-	putUint64(64, uint64(len(sections.tileData)))
-	putUint64(72, uint64(counts.addressed))
-	putUint64(80, uint64(counts.entries))
-	putUint64(88, uint64(counts.contents))
-	header[96] = 1 // clustered: tiles are written in tile ID order
-	header[97] = byte(options.InternalCompression)
-	header[98] = byte(options.TileCompression)
-	header[99] = byte(options.TileType)
-	header[100] = options.MinZoom
-	header[101] = options.MaxZoom
-	putDegrees(102, options.MinLongitude)
-	putDegrees(106, options.MinLatitude)
-	putDegrees(110, options.MaxLongitude)
-	putDegrees(114, options.MaxLatitude)
-	header[118] = options.CenterZoom
-	putDegrees(119, options.CenterLongitude)
-	putDegrees(123, options.CenterLatitude)
+	appendUint64(rootOffset)
+	appendUint64(uint64(len(sections.rootDirectory)))
+	appendUint64(metadataOffset)
+	appendUint64(uint64(len(sections.metadata)))
+	appendUint64(leafOffset)
+	appendUint64(uint64(len(sections.leafDirectories)))
+	appendUint64(tileDataOffset)
+	appendUint64(uint64(len(sections.tileData)))
+	appendUint64(uint64(counts.addressed))
+	appendUint64(uint64(counts.entries))
+	appendUint64(uint64(counts.contents))
+	header = append(header, 1, byte(options.InternalCompression), byte(options.TileCompression), byte(options.TileType), options.MinZoom, options.MaxZoom)
+	appendDegrees(options.MinLongitude)
+	appendDegrees(options.MinLatitude)
+	appendDegrees(options.MaxLongitude)
+	appendDegrees(options.MaxLatitude)
+	header = append(header, options.CenterZoom)
+	appendDegrees(options.CenterLongitude)
+	appendDegrees(options.CenterLatitude)
 	return header
 }
 

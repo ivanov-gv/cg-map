@@ -41,18 +41,23 @@ func (s *Server) ListVehicles(ctx context.Context, _ *transportv1.ListVehiclesRe
 	if err != nil {
 		return nil, toConnectError(ctx, err)
 	}
-	if snapshot.FetchedAt.IsZero() {
-		err := fmt.Errorf("snapshot [fetchedAt=%s]: %w", snapshot.FetchedAt, ErrMissingCheckTime)
-		log.Printf("transport: Server.ListVehicles: %v", err)
-		return nil, connect.NewError(connect.CodeInternal, "invalid vehicle snapshot")
-	}
-	fetchedAt := timestamppb.New(snapshot.FetchedAt)
-	if err := fetchedAt.CheckValid(); err != nil {
-		err := fmt.Errorf("Timestamp.CheckValid [timestamp=%s]: %w", fetchedAt, err)
-		log.Printf("transport: Server.ListVehicles: %v", err)
+	if err := validateSnapshot(snapshot); err != nil {
+		log.Printf("transport: validateSnapshot [vehicles=%d]: %v", len(snapshot.Vehicles), err)
 		return nil, connect.NewError(connect.CodeInternal, "invalid vehicle snapshot")
 	}
 	return toListVehiclesResponse(snapshot), nil
+}
+
+// validateSnapshot checks that a snapshot has a valid check time.
+func validateSnapshot(snapshot vehicles.Snapshot) error {
+	if snapshot.FetchedAt.IsZero() {
+		return fmt.Errorf("snapshot [fetchedAt=%s]: %w", snapshot.FetchedAt, ErrMissingCheckTime)
+	}
+	fetchedAt := timestamppb.New(snapshot.FetchedAt)
+	if err := fetchedAt.CheckValid(); err != nil {
+		return fmt.Errorf("Timestamp.CheckValid [timestamp=%s]: %w", fetchedAt, err)
+	}
+	return nil
 }
 
 // toConnectError maps a feed error to a public RPC error, without exposing upstream details.

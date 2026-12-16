@@ -17,6 +17,7 @@ import (
 	"github.com/ivanov-gv/cg-map/services/backend/internal/server/transport"
 	"github.com/ivanov-gv/cg-map/services/backend/internal/server/web"
 	"github.com/ivanov-gv/cg-map/services/backend/internal/service/vehicles"
+	"github.com/samber/lo"
 )
 
 const (
@@ -102,5 +103,6 @@ func findArchive(directory string) (string, error) {
 	if len(archivePaths) > 1 {
 		return "", fmt.Errorf("%w: %s", errMultipleArchives, strings.Join(archivePaths, ", "))
 	}
-	return archivePaths[0], nil
+	archivePath, _ := lo.First(archivePaths)
+	return archivePath, nil
 }
