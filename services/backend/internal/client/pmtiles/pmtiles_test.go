@@ -389,12 +389,22 @@ func TestTileCoordinatesRejectsInvalidID(t *testing.T) {
 }
 
 func TestTileIDRoundTrip(t *testing.T) {
+	type tileCoordinate struct {
+		x, y uint32
+	}
+
 	zooms := []uint8{0, 1, 2, 3, 4, 5, 6, 7, 8, 12, 14, 20, 26, 31}
 	for _, zoom := range zooms {
 		tilesPerSide := uint32(1) << zoom
-		coordinates := [][2]uint32{{0, 0}, {tilesPerSide - 1, tilesPerSide - 1}, {tilesPerSide / 2, tilesPerSide / 3}}
+		coordinates := []tileCoordinate{{x: 0, y: 0}}
+		if zoom > 0 {
+			coordinates = append(coordinates,
+				tileCoordinate{x: tilesPerSide - 1, y: tilesPerSide - 1},
+				tileCoordinate{x: tilesPerSide / 2, y: tilesPerSide / 3},
+			)
+		}
 		for _, coordinate := range coordinates {
-			x, y := coordinate[0], coordinate[1]
+			x, y := coordinate.x, coordinate.y
 			t.Run(fmt.Sprintf("%d/%d/%d", zoom, x, y), func(t *testing.T) {
 				tileID, err := pmtiles.TileID(zoom, x, y)
 				if err != nil {
@@ -451,18 +461,18 @@ func collectTiles(t *testing.T, archive *pmtiles.Archive) []pmtiles.Tile {
 
 func assertTilesInTileIDOrder(t *testing.T, tiles []pmtiles.Tile) {
 	t.Helper()
-	for index := 1; index < len(tiles); index++ {
-		previousID, err := pmtiles.TileID(tiles[index-1].Z, tiles[index-1].X, tiles[index-1].Y)
+	var previousID uint64
+	hasPreviousTile := false
+	for _, tile := range tiles {
+		currentID, err := pmtiles.TileID(tile.Z, tile.X, tile.Y)
 		if err != nil {
 			t.Fatal(err)
 		}
-		currentID, err := pmtiles.TileID(tiles[index].Z, tiles[index].X, tiles[index].Y)
-		if err != nil {
-			t.Fatal(err)
+		if hasPreviousTile && previousID >= currentID {
+			t.Fatalf("tile IDs are not increasing: %d >= %d", previousID, currentID)
 		}
-		if previousID >= currentID {
-			t.Fatalf("tiles[%d] id %d >= tiles[%d] id %d", index-1, previousID, index, currentID)
-		}
+		previousID = currentID
+		hasPreviousTile = true
 	}
 }
 

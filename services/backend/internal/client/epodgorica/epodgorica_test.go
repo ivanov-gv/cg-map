@@ -6,6 +6,7 @@ import (
 	"math"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -178,6 +179,24 @@ func TestClientCarParks(t *testing.T) {
 	zeroFreeSpots, isKnown := report.CarParks[3].FreeSpots.Get()
 	if !isKnown || zeroFreeSpots != 0 {
 		t.Fatalf("zero freeSpots must be kept, got %+v", report.CarParks[3])
+	}
+}
+
+func TestClientCarParksValidationContext(t *testing.T) {
+	body := `{"success":true,"data":{"updatedAt":"2026-12-15T21:18:23Z","isStale":false,"lots":[{"id":0,"freeSpots":1}]}}`
+	source := newTestClient(t, func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(body))
+	})
+
+	_, err := source.CarParks(context.Background())
+	if !errors.Is(err, ErrCarParksInvalidAnswer) {
+		t.Fatalf("err = %v, want ErrCarParksInvalidAnswer", err)
+	}
+	validationContext := "validateCarParksResponse [bytes=" + strconv.Itoa(len(body)) + "]"
+	for _, wantText := range []string{validationContext, "validateCarParkLots [lots=1]"} {
+		if !strings.Contains(err.Error(), wantText) {
+			t.Fatalf("err = %q, want it to contain %q", err, wantText)
+		}
 	}
 }
 
