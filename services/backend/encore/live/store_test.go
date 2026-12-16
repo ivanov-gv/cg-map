@@ -163,7 +163,7 @@ func TestLoadSeesAnotherInstanceSave(t *testing.T) {
 	if _, err := reader.Load(t.Context()); err != nil {
 		t.Fatalf("prime reader cache: %v", err)
 	}
-	lastHomeReportAt := time.Unix(12345, 0)
+	lastHomeReportAt := time.Unix(12345, 0).UTC()
 	state := backendLive.State{LastCarPark: carparks.Report{UpdatedAt: lastHomeReportAt, IsStale: true}}
 	if _, err := (&store{}).Update(t.Context(), func(saved backendLive.Saved) (backendLive.Saved, bool) {
 		saved.LastHomeReportAt = lastHomeReportAt
