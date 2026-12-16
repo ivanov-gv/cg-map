@@ -7,9 +7,14 @@ The live backend has two parts:
 - **The watcher at home** (`services/backend/cmd/watcher`) asks ePodgorica every 13 seconds and sends what it sees to
   the service. It only sends, so the home server needs no open port.
 
-**Nobody has deployed this yet.** The service and its database are tested only on a local machine. The Encore steps
-below come from Encore's documentation. Encore's free limits are tested in
-[#837](https://github.com/ivanov-gv/cg-map/issues/837). Correct this page after the first deploy.
+The service runs on Encore Cloud in the environment `staging` since 16 December 2026. The watcher is not installed on
+the home server yet: it was only run by hand. What Encore's free plan allows is in
+[#837](https://github.com/ivanov-gv/cg-map/issues/837).
+
+Encore closes every stream after 5 minutes, so a viewer has to connect again. This is normal.
+
+The database is in use now: change it with a new file in `services/backend/encore/live/migrations`, and never edit an
+old one, because Encore does not run it again.
 
 ## Put the service on Encore
 
@@ -39,10 +44,12 @@ You need an Encore account and the [Encore CLI](https://encore.dev/docs/installa
    encore deploy new --env staging --branch main --skip-tests --wait
    ```
 
-   `--skip-tests` is needed: two tests start the service themselves, and that does not work inside Encore's build. The
-   same tests run on GitHub for every pull request.
+   `--skip-tests` is needed: the tests need the Postgres and the configuration that
+   `make -C services/backend/encore test` gives them. They run on GitHub for every pull request that changes the
+   backend.
 
-4. `encore env list` shows the address. Below it is `<address>`.
+4. `encore env list` shows the address of the gateway `api`, such as `api-staging-cg-map-vzfi.encr.app`. Below it is
+   `<address>`.
 
 ## Run the watcher at home
 
