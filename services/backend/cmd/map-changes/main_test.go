@@ -1,10 +1,12 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -13,11 +15,47 @@ import (
 	"github.com/ivanov-gv/cg-map/services/backend/internal/model/mapchange"
 )
 
+func TestRunRejectsMissingFlags(t *testing.T) {
+	tests := []struct {
+		name            string
+		newestPath      string
+		previousPath    string
+		outputDirectory string
+	}{
+		{name: "-newest", previousPath: "previous", outputDirectory: "output"},
+		{name: "-previous", newestPath: "newest", outputDirectory: "output"},
+		{name: "-output", newestPath: "newest", previousPath: "previous"},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			err := newApp().run(test.newestPath, test.previousPath, test.outputDirectory, nil)
+			if !errors.Is(err, ErrMissingFlag) {
+				t.Fatalf("error = %v, want ErrMissingFlag", err)
+			}
+			wantError := "validateInputs [newestPath='" + test.newestPath + "', previousPath='" + test.previousPath + "', outputDirectory='" + test.outputDirectory + "', arguments=0]: flag [name='" + test.name + "']: required flag is missing"
+			if err.Error() != wantError {
+				t.Fatalf("error = %q, want %q", err, wantError)
+			}
+		})
+	}
+}
+
+func TestRunRejectsUnexpectedArguments(t *testing.T) {
+	err := newApp().run("newest", "previous", "output", []string{"positional.pmtiles"})
+	if !errors.Is(err, ErrUnexpectedArguments) {
+		t.Fatalf("error = %v, want ErrUnexpectedArguments", err)
+	}
+	wantError := "validateInputs [newestPath='newest', previousPath='previous', outputDirectory='output', arguments=1]: arguments [count=1]: unexpected positional arguments"
+	if err.Error() != wantError {
+		t.Fatalf("error = %q, want %q", err, wantError)
+	}
+}
+
 func TestRunWritesChanges(t *testing.T) {
 	directory := t.TempDir()
-	olderPath := filepath.Join(directory, "montenegro-0000000000000001.pmtiles")
+	previousPath := filepath.Join(directory, "montenegro-0000000000000001.pmtiles")
 	newestPath := filepath.Join(directory, "montenegro-0000000000000002.pmtiles")
-	writeArchive(t, olderPath, []pmtilestest.Tile{
+	writeArchive(t, previousPath, []pmtilestest.Tile{
 		{Z: 0, X: 0, Y: 0, Data: []byte("root")},
 		{Z: 1, X: 0, Y: 0, Data: []byte("old")},
 		{Z: 1, X: 0, Y: 1, Data: []byte("same")},
@@ -31,7 +69,7 @@ func TestRunWritesChanges(t *testing.T) {
 	}, pmtilestest.Options{MaxZoom: 1, TileCompression: pmtiles.CompressionNone})
 
 	outputDirectory := filepath.Join(directory, "changes")
-	err := newApp().run(newestPath, outputDirectory, []string{olderPath})
+	err := newApp().run(newestPath, previousPath, outputDirectory, nil)
 	if err != nil {
 		t.Fatalf("run: %v", err)
 	}
@@ -71,9 +109,9 @@ func TestRunWritesChanges(t *testing.T) {
 
 func TestRunSkipsWhenMoreThanHalfChanged(t *testing.T) {
 	directory := t.TempDir()
-	olderPath := filepath.Join(directory, "montenegro-0000000000000001.pmtiles")
+	previousPath := filepath.Join(directory, "montenegro-0000000000000001.pmtiles")
 	newestPath := filepath.Join(directory, "montenegro-0000000000000002.pmtiles")
-	writeArchive(t, olderPath, []pmtilestest.Tile{
+	writeArchive(t, previousPath, []pmtilestest.Tile{
 		{Z: 0, X: 0, Y: 0, Data: []byte("same")},
 		{Z: 1, X: 0, Y: 0, Data: []byte("old")},
 	}, pmtilestest.Options{MaxZoom: 1, TileCompression: pmtiles.CompressionNone})
@@ -94,8 +132,14 @@ func TestRunSkipsWhenMoreThanHalfChanged(t *testing.T) {
 	if err != nil {
 		t.Fatalf("WriteFile: %v", err)
 	}
+	earlierReleaseFile := filepath.Join(outputDirectory, "montenegro-0000000000000000.json")
+	earlierReleaseContents := []byte(`{"earlier":true}`)
+	err = os.WriteFile(earlierReleaseFile, earlierReleaseContents, 0o644)
+	if err != nil {
+		t.Fatalf("WriteFile: %v", err)
+	}
 
-	err = newApp().run(newestPath, outputDirectory, []string{olderPath})
+	err = newApp().run(newestPath, previousPath, outputDirectory, nil)
 	if err != nil {
 		t.Fatalf("run: %v", err)
 	}
@@ -104,30 +148,43 @@ func TestRunSkipsWhenMoreThanHalfChanged(t *testing.T) {
 	if !os.IsNotExist(err) {
 		t.Fatalf("stale file should be removed, stat err = %v", err)
 	}
+	gotEarlierReleaseContents, err := os.ReadFile(earlierReleaseFile)
+	if err != nil {
+		t.Fatalf("ReadFile earlier release: %v", err)
+	}
+	if !bytes.Equal(gotEarlierReleaseContents, earlierReleaseContents) {
+		t.Fatalf("earlier release file = %q, want %q", gotEarlierReleaseContents, earlierReleaseContents)
+	}
 }
 
-func TestRunRefusesOlderArchiveWithNewestName(t *testing.T) {
+func TestRunRefusesPreviousArchiveWithNewestName(t *testing.T) {
 	directory := t.TempDir()
 	archivePath := filepath.Join(directory, "montenegro-0000000000000001.pmtiles")
 	writeArchive(t, archivePath, []pmtilestest.Tile{{Z: 0, X: 0, Y: 0, Data: []byte("x")}}, pmtilestest.Options{MaxZoom: 0, TileCompression: pmtiles.CompressionNone})
 
-	err := newApp().run(archivePath, filepath.Join(directory, "out"), []string{archivePath})
+	err := newApp().run(archivePath, archivePath, filepath.Join(directory, "out"), nil)
 	if err == nil {
 		t.Fatal("expected an error")
+	}
+	if !errors.Is(err, ErrSameReleaseName) {
+		t.Fatalf("error = %v, want ErrSameReleaseName", err)
 	}
 }
 
 func TestRunRejectsDifferentTileCompression(t *testing.T) {
 	directory := t.TempDir()
-	olderPath := filepath.Join(directory, "montenegro-0000000000000001.pmtiles")
+	previousPath := filepath.Join(directory, "montenegro-0000000000000001.pmtiles")
 	newestPath := filepath.Join(directory, "montenegro-0000000000000002.pmtiles")
-	writeArchive(t, olderPath, []pmtilestest.Tile{{Z: 0, X: 0, Y: 0, Data: []byte("x")}}, pmtilestest.Options{MaxZoom: 0, TileCompression: pmtiles.CompressionNone})
+	writeArchive(t, previousPath, []pmtilestest.Tile{{Z: 0, X: 0, Y: 0, Data: []byte("x")}}, pmtilestest.Options{MaxZoom: 0, TileCompression: pmtiles.CompressionNone})
 	writeArchive(t, newestPath, []pmtilestest.Tile{{Z: 0, X: 0, Y: 0, Data: pmtilestest.Gzip([]byte("x"))}}, pmtilestest.Options{MaxZoom: 0, TileCompression: pmtiles.CompressionGzip})
 
 	outputDirectory := filepath.Join(directory, "out")
-	err := newApp().run(newestPath, outputDirectory, []string{olderPath})
+	err := newApp().run(newestPath, previousPath, outputDirectory, nil)
 	if err == nil {
 		t.Fatal("expected an error")
+	}
+	if !errors.Is(err, ErrDifferentTileCompression) {
+		t.Fatalf("error = %v, want ErrDifferentTileCompression", err)
 	}
 	if !strings.Contains(err.Error(), "tile compression differs") {
 		t.Fatalf("error = %v, want tile compression reason", err)
@@ -139,17 +196,17 @@ func TestRunRejectsDifferentTileCompression(t *testing.T) {
 	}
 }
 
-func TestRunMissingOlderArchiveNamesOpenCall(t *testing.T) {
+func TestRunMissingPreviousArchiveNamesOpenCall(t *testing.T) {
 	directory := t.TempDir()
 	newestPath := filepath.Join(directory, "montenegro-0000000000000002.pmtiles")
-	missingOlderPath := filepath.Join(directory, "montenegro-0000000000000001.pmtiles")
+	missingPreviousPath := filepath.Join(directory, "montenegro-0000000000000001.pmtiles")
 	writeArchive(t, newestPath, []pmtilestest.Tile{{Z: 0, X: 0, Y: 0, Data: []byte("x")}}, pmtilestest.Options{MaxZoom: 0, TileCompression: pmtiles.CompressionNone})
 
-	err := newApp().run(newestPath, filepath.Join(directory, "out"), []string{missingOlderPath})
+	err := newApp().run(newestPath, missingPreviousPath, filepath.Join(directory, "out"), nil)
 	if !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("error = %v, want os.ErrNotExist", err)
 	}
-	wantError := "pmtiles.Open [path='" + missingOlderPath + "']"
+	wantError := "pmtiles.Open [path='" + missingPreviousPath + "']"
 	if !strings.Contains(err.Error(), wantError) {
 		t.Fatalf("error = %v, want %q", err, wantError)
 	}
@@ -162,9 +219,12 @@ func TestRunRejectsInvalidReleaseName(t *testing.T) {
 	newestPath := filepath.Join(directory, "montenegro-0000000000000002.pmtiles")
 	writeArchive(t, newestPath, []pmtilestest.Tile{{Z: 0, X: 0, Y: 0, Data: []byte("x")}}, pmtilestest.Options{MaxZoom: 0, TileCompression: pmtiles.CompressionNone})
 
-	err := newApp().run(newestPath, filepath.Join(directory, "out"), []string{badPath})
+	err := newApp().run(newestPath, badPath, filepath.Join(directory, "out"), nil)
 	if err == nil {
 		t.Fatal("expected an error")
+	}
+	if !errors.Is(err, ErrInvalidReleaseName) {
+		t.Fatalf("error = %v, want ErrInvalidReleaseName", err)
 	}
 	if err.Error() == "" || !strings.Contains(err.Error(), "bad-name.pmtiles") {
 		t.Fatalf("error = %v, want file name", err)
@@ -201,13 +261,15 @@ func assertJSONStrings(t *testing.T, value any, want []string) {
 	if !isArray {
 		t.Fatalf("value is not an array: %v", value)
 	}
-	if len(items) != len(want) {
-		t.Fatalf("len = %d, want %d (%v)", len(items), len(want), items)
-	}
-	for index := range want {
-		text, isString := items[index].(string)
-		if !isString || text != want[index] {
-			t.Fatalf("item[%d] = %v, want %q", index, items[index], want[index])
+	got := make([]string, 0, len(items))
+	for _, item := range items {
+		text, isString := item.(string)
+		if !isString {
+			t.Fatalf("item = %v, want string", item)
 		}
+		got = append(got, text)
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("items = %v, want %v", got, want)
 	}
 }

@@ -29,108 +29,112 @@ func newApp() *app {
 	return &app{mapChangesService: mapchanges.NewService()}
 }
 
-func (a *app) run(newestPath, outputDirectory string, olderPaths []string) error {
-	if newestPath == "" {
-		return fmt.Errorf("flag [name='-newest'] %w", ErrMissingFlag)
-	}
-	if outputDirectory == "" {
-		return fmt.Errorf("flag [name='-output'] %w", ErrMissingFlag)
-	}
-	if err := validateReleaseNames(newestPath, olderPaths); err != nil {
-		return fmt.Errorf("validateReleaseNames [newestPath='%s', older archives=%d]: %w", newestPath, len(olderPaths), err)
+func (a *app) run(newestPath, previousPath, outputDirectory string, arguments []string) error {
+	if err := validateInputs(newestPath, previousPath, outputDirectory, arguments); err != nil {
+		return fmt.Errorf("validateInputs [newestPath='%s', previousPath='%s', outputDirectory='%s', arguments=%d]: %w", newestPath, previousPath, outputDirectory, len(arguments), err)
 	}
 
-	newestArchive, err := pmtiles.Open(newestPath)
+	previousArchive, newestArchive, err := openArchives(previousPath, newestPath)
 	if err != nil {
-		return fmt.Errorf("pmtiles.Open [path='%s']: %w", newestPath, err)
+		return fmt.Errorf("openArchives [previousPath='%s', newestPath='%s']: %w", previousPath, newestPath, err)
 	}
+	defer func() { _ = previousArchive.Close() }()
 	defer func() { _ = newestArchive.Close() }()
 
-	newestName := archiveName(newestPath)
-	newestHashes, err := a.mapChangesService.CollectTileHashes(newestArchive)
-	if err != nil {
-		return fmt.Errorf("mapchanges.Service.CollectTileHashes [path='%s']: %w", newestPath, err)
+	if err := validateTileCompression(previousArchive, newestArchive); err != nil {
+		return fmt.Errorf("validateTileCompression [previousPath='%s', newestPath='%s']: %w", previousPath, newestPath, err)
 	}
-	newest := newestRelease{
-		name:            newestName,
-		tileCompression: newestArchive.Header().TileCompression,
-		hashes:          newestHashes,
+	previousHashes, newestHashes, err := a.collectTileHashes(previousArchive, newestArchive, previousPath, newestPath)
+	if err != nil {
+		return fmt.Errorf("a.collectTileHashes [previousPath='%s', newestPath='%s']: %w", previousPath, newestPath, err)
+	}
+	changes, err := a.mapChangesService.Compare(previousHashes, newestHashes)
+	if err != nil {
+		return fmt.Errorf("mapchanges.Service.Compare [previous='%s', newest='%s']: %w", archiveName(previousPath), archiveName(newestPath), err)
 	}
 
-	for _, olderPath := range olderPaths {
-		if err := a.writeChanges(olderPath, outputDirectory, newest); err != nil {
-			return fmt.Errorf("a.writeChanges [path='%s']: %w", olderPath, err)
+	previousName := archiveName(previousPath)
+	newestName := archiveName(newestPath)
+	changes.From = previousName
+	changes.To = newestName
+	newestTileCount := len(newestHashes.IDsInOrder)
+	if moreThanHalfChanged(len(changes.Changed), newestTileCount) {
+		if err := removeStaleChangesFile(outputDirectory, previousName); err != nil {
+			return fmt.Errorf("removeStaleChangesFile [directory='%s', release='%s']: %w", outputDirectory, previousName, err)
 		}
+		return nil
+	}
+	if err := writeChangesFile(outputDirectory, previousName, changes); err != nil {
+		return fmt.Errorf("writeChangesFile [directory='%s', release='%s']: %w", outputDirectory, previousName, err)
 	}
 	return nil
 }
 
-type newestRelease struct {
-	name            string
-	tileCompression pmtiles.Compression
-	hashes          mapchange.TileHashes
+func validateInputs(newestPath, previousPath, outputDirectory string, arguments []string) error {
+	if newestPath == "" {
+		return fmt.Errorf("flag [name='-newest']: %w", ErrMissingFlag)
+	}
+	if previousPath == "" {
+		return fmt.Errorf("flag [name='-previous']: %w", ErrMissingFlag)
+	}
+	if outputDirectory == "" {
+		return fmt.Errorf("flag [name='-output']: %w", ErrMissingFlag)
+	}
+	if len(arguments) > 0 {
+		return fmt.Errorf("arguments [count=%d]: %w", len(arguments), ErrUnexpectedArguments)
+	}
+	if err := validateReleaseName(newestPath); err != nil {
+		return fmt.Errorf("validateReleaseName [path='%s']: %w", newestPath, err)
+	}
+	if err := validateReleaseName(previousPath); err != nil {
+		return fmt.Errorf("validateReleaseName [path='%s']: %w", previousPath, err)
+	}
+	previousName := archiveName(previousPath)
+	newestName := archiveName(newestPath)
+	if previousName == newestName {
+		return fmt.Errorf("archive names [previous='%s', newest='%s']: %w", previousName, newestName, ErrSameReleaseName)
+	}
+	return nil
+}
+
+func openArchives(previousPath, newestPath string) (*pmtiles.Archive, *pmtiles.Archive, error) {
+	previousArchive, err := pmtiles.Open(previousPath)
+	if err != nil {
+		return nil, nil, fmt.Errorf("pmtiles.Open [path='%s']: %w", previousPath, err)
+	}
+	newestArchive, err := pmtiles.Open(newestPath)
+	if err != nil {
+		_ = previousArchive.Close()
+		return nil, nil, fmt.Errorf("pmtiles.Open [path='%s']: %w", newestPath, err)
+	}
+	return previousArchive, newestArchive, nil
+}
+
+func validateTileCompression(previousArchive, newestArchive *pmtiles.Archive) error {
+	previousCompression := previousArchive.Header().TileCompression
+	newestCompression := newestArchive.Header().TileCompression
+	if previousCompression != newestCompression {
+		return fmt.Errorf("tile compression [previous='%s', newest='%s']: %w", previousCompression, newestCompression, ErrDifferentTileCompression)
+	}
+	return nil
+}
+
+func (a *app) collectTileHashes(previousArchive, newestArchive *pmtiles.Archive, previousPath, newestPath string) (mapchange.TileHashes, mapchange.TileHashes, error) {
+	previousHashes, err := a.mapChangesService.CollectTileHashes(previousArchive)
+	if err != nil {
+		return mapchange.TileHashes{}, mapchange.TileHashes{}, fmt.Errorf("mapchanges.Service.CollectTileHashes [path='%s']: %w", previousPath, err)
+	}
+	newestHashes, err := a.mapChangesService.CollectTileHashes(newestArchive)
+	if err != nil {
+		return mapchange.TileHashes{}, mapchange.TileHashes{}, fmt.Errorf("mapchanges.Service.CollectTileHashes [path='%s']: %w", newestPath, err)
+	}
+	return previousHashes, newestHashes, nil
 }
 
 func validateReleaseName(path string) error {
 	name := archiveName(path)
 	if !releaseNamePattern.MatchString(name) {
-		return fmt.Errorf("release name [%s]: %w", filepath.Base(path), ErrInvalidReleaseName)
-	}
-	return nil
-}
-
-// validateReleaseNames checks every archive name before the app opens any archive.
-func validateReleaseNames(newestPath string, olderPaths []string) error {
-	releasePaths := make([]string, 0, len(olderPaths)+1)
-	releasePaths = append(releasePaths, newestPath)
-	releasePaths = append(releasePaths, olderPaths...)
-	for _, releasePath := range releasePaths {
-		if err := validateReleaseName(releasePath); err != nil {
-			return fmt.Errorf("validateReleaseName [path='%s']: %w", releasePath, err)
-		}
-	}
-	return nil
-}
-
-func (a *app) writeChanges(olderPath, outputDirectory string, newest newestRelease) error {
-	olderName := archiveName(olderPath)
-	if olderName == newest.name {
-		return fmt.Errorf("archive names [older='%s', newest='%s']: %w", olderName, newest.name, ErrSameReleaseName)
-	}
-	olderArchive, err := pmtiles.Open(olderPath)
-	if err != nil {
-		return fmt.Errorf("pmtiles.Open [path='%s']: %w", olderPath, err)
-	}
-	defer func() { _ = olderArchive.Close() }()
-
-	olderCompression := olderArchive.Header().TileCompression
-	if olderCompression != newest.tileCompression {
-		return fmt.Errorf(
-			"tile compression [older='%s', newest='%s']: %w",
-			olderCompression, newest.tileCompression, ErrDifferentTileCompression,
-		)
-	}
-
-	olderHashes, err := a.mapChangesService.CollectTileHashes(olderArchive)
-	if err != nil {
-		return fmt.Errorf("mapchanges.Service.CollectTileHashes [path='%s']: %w", olderPath, err)
-	}
-	changes, err := a.mapChangesService.Compare(olderHashes, newest.hashes)
-	if err != nil {
-		return fmt.Errorf("mapchanges.Service.Compare [older='%s', newest='%s']: %w", olderName, newest.name, err)
-	}
-	changes.From = olderName
-	changes.To = newest.name
-
-	newestTileCount := len(newest.hashes.IDsInOrder)
-	if moreThanHalfChanged(len(changes.Changed), newestTileCount) {
-		if err := removeStaleChangesFile(outputDirectory, olderName); err != nil {
-			return fmt.Errorf("removeStaleChangesFile [directory='%s', release='%s']: %w", outputDirectory, olderName, err)
-		}
-		return nil
-	}
-	if err := writeChangesFile(outputDirectory, olderName, changes); err != nil {
-		return fmt.Errorf("writeChangesFile [directory='%s', release='%s']: %w", outputDirectory, olderName, err)
+		return fmt.Errorf("release name [name='%s']: %w", filepath.Base(path), ErrInvalidReleaseName)
 	}
 	return nil
 }
@@ -139,8 +143,8 @@ func moreThanHalfChanged(changedCount, newestTileCount int) bool {
 	return changedCount*2 > newestTileCount
 }
 
-func removeStaleChangesFile(outputDirectory, olderName string) error {
-	targetPath := filepath.Join(outputDirectory, olderName+".json")
+func removeStaleChangesFile(outputDirectory, previousName string) error {
+	targetPath := filepath.Join(outputDirectory, previousName+".json")
 	err := os.Remove(targetPath)
 	if err == nil || errors.Is(err, os.ErrNotExist) {
 		return nil
@@ -148,19 +152,19 @@ func removeStaleChangesFile(outputDirectory, olderName string) error {
 	return fmt.Errorf("os.Remove [path='%s']: %w", targetPath, err)
 }
 
-func writeChangesFile(outputDirectory, olderName string, changes mapchange.Changes) error {
+func writeChangesFile(outputDirectory, previousName string, changes mapchange.Changes) error {
 	document := toChangesDocument(changes)
 	data, err := json.Marshal(document)
 	if err != nil {
-		return fmt.Errorf("json.Marshal [release='%s']: %w", olderName, err)
+		return fmt.Errorf("json.Marshal [release='%s']: %w", previousName, err)
 	}
 	err = os.MkdirAll(outputDirectory, outputDirectoryPermissions)
 	if err != nil {
 		return fmt.Errorf("os.MkdirAll [directory='%s', permissions=%#o]: %w", outputDirectory, outputDirectoryPermissions, err)
 	}
 
-	temporaryPattern := olderName + ".*.json.tmp"
-	targetPath := filepath.Join(outputDirectory, olderName+".json")
+	temporaryPattern := previousName + ".*.json.tmp"
+	targetPath := filepath.Join(outputDirectory, previousName+".json")
 	temporaryFile, err := os.CreateTemp(outputDirectory, temporaryPattern)
 	if err != nil {
 		return fmt.Errorf("os.CreateTemp [directory='%s', pattern='%s']: %w", outputDirectory, temporaryPattern, err)

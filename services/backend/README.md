@@ -143,23 +143,29 @@ A service never imports a server package.
 
 ## Map changes
 
-`cmd/map-changes` compares one newest PMTiles archive with one or more older archives and writes a JSON file per older
-release:
+`cmd/map-changes` compares the newest PMTiles archive with the release before it and writes one JSON file:
 
 ```sh
-go run ./cmd/map-changes -newest montenegro-0000000000000002.pmtiles -output ./changes montenegro-0000000000000001.pmtiles
+go run ./cmd/map-changes -previous montenegro-0000000000000001.pmtiles \
+  -newest montenegro-0000000000000002.pmtiles -output ./changes
 ```
 
-Each file is named `<older archive name>.json` and contains:
+The file is named `<previous archive name>.json` and contains:
 
 ```json
 {"version":1,"from":"montenegro-0000000000000001","to":"montenegro-0000000000000002","changed":["z/x/y"],"removed":["z/x/y"]}
 ```
 
 `changed` lists tiles whose decompressed content differs or that are new in the newest archive. `removed` lists tiles
-present only in the older archive. Both lists are always arrays in tile ID order. When more than half of the newest
+present only in the previous archive. Both lists are always arrays in tile ID order. When more than half of the newest
 archive's tiles changed, the command writes no file and removes a stale file for that release: a release without a file
-means everything may have changed. Publishing these files to GitHub Pages is not wired yet.
+means everything may have changed.
+
+Each release adds one file and earlier files stay as they are. A map that is several releases behind follows the chain:
+it reads the file of its own release, then the file of the release named in `to`, until it reaches the newest one. If a
+file in the chain is missing, the whole map is loaded again.
+
+Publishing these files to GitHub Pages is not wired yet.
 
 Future listing, editing/moderation, authentication, and online search capabilities belong here as concrete requirements
 arrive. Public formats go in [contracts](../../packages/contracts/README.md). Do not add empty services.

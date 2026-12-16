@@ -31,7 +31,7 @@ func (s *Service) CollectTileHashes(archive *pmtiles.Archive) (mapchange.TileHas
 	tileIDsInOrder := make([]uint64, 0)
 	for tile, err := range archive.Tiles() {
 		if err != nil {
-			return mapchange.TileHashes{}, fmt.Errorf("archive.Tiles []: %w", err)
+			return mapchange.TileHashes{}, fmt.Errorf("archive.Tiles: %w", err)
 		}
 		tileID, err := pmtiles.TileID(tile.Z, tile.X, tile.Y)
 		if err != nil {
@@ -49,20 +49,20 @@ func (s *Service) CollectTileHashes(archive *pmtiles.Archive) (mapchange.TileHas
 
 // Compare returns the tile coordinates that differ between two hashed archives.
 // Changed contains tiles whose content differs or that are new in newest.
-// Removed contains tiles only in older. Both lists are in tile ID order.
-func (s *Service) Compare(older, newest mapchange.TileHashes) (mapchange.Changes, error) {
-	changed, err := collectChangedTiles(older.ByID, newest)
+// Removed contains tiles only in previous. Both lists are in tile ID order.
+func (s *Service) Compare(previous, newest mapchange.TileHashes) (mapchange.Changes, error) {
+	changed, err := collectChangedTiles(previous.ByID, newest)
 	if err != nil {
 		return mapchange.Changes{}, fmt.Errorf(
-			"collectChangedTiles [older tiles=%d, newest tiles=%d]: %w",
-			len(older.IDsInOrder), len(newest.IDsInOrder), err,
+			"collectChangedTiles [previous tiles=%d, newest tiles=%d]: %w",
+			len(previous.IDsInOrder), len(newest.IDsInOrder), err,
 		)
 	}
-	removed, err := collectRemovedTiles(older.IDsInOrder, newest.ByID)
+	removed, err := collectRemovedTiles(previous.IDsInOrder, newest.ByID)
 	if err != nil {
 		return mapchange.Changes{}, fmt.Errorf(
-			"collectRemovedTiles [older tiles=%d, newest tiles=%d]: %w",
-			len(older.IDsInOrder), len(newest.IDsInOrder), err,
+			"collectRemovedTiles [previous tiles=%d, newest tiles=%d]: %w",
+			len(previous.IDsInOrder), len(newest.IDsInOrder), err,
 		)
 	}
 	return mapchange.Changes{Changed: changed, Removed: removed}, nil
@@ -72,12 +72,12 @@ func isSupportedTileCompression(compression pmtiles.Compression) bool {
 	return compression == pmtiles.CompressionNone || compression == pmtiles.CompressionGzip
 }
 
-func collectChangedTiles(olderHashes mapchange.TileIDToHash, newest mapchange.TileHashes) ([]string, error) {
+func collectChangedTiles(previousHashes mapchange.TileIDToHash, newest mapchange.TileHashes) ([]string, error) {
 	changed := make([]string, 0)
 	for _, tileID := range newest.IDsInOrder {
 		newestHash := newest.ByID[tileID]
-		olderHash, existsInOlder := olderHashes[tileID]
-		if existsInOlder && olderHash == newestHash {
+		previousHash, existsInPrevious := previousHashes[tileID]
+		if existsInPrevious && previousHash == newestHash {
 			continue
 		}
 		z, x, y, err := pmtiles.TileCoordinates(tileID)
@@ -89,9 +89,9 @@ func collectChangedTiles(olderHashes mapchange.TileIDToHash, newest mapchange.Ti
 	return changed, nil
 }
 
-func collectRemovedTiles(olderIDsInOrder []uint64, newestHashes mapchange.TileIDToHash) ([]string, error) {
+func collectRemovedTiles(previousIDsInOrder []uint64, newestHashes mapchange.TileIDToHash) ([]string, error) {
 	removed := make([]string, 0)
-	for _, tileID := range olderIDsInOrder {
+	for _, tileID := range previousIDsInOrder {
 		if _, existsInNewest := newestHashes[tileID]; existsInNewest {
 			continue
 		}
