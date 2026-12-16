@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Live stream</title>
+  <title>Live test page</title>
   <link rel="stylesheet" href="https://ivanov-gv.github.io/cg-map/core-demo/vendor/maplibre-gl.css">
   <script defer src="https://ivanov-gv.github.io/cg-map/core-demo/vendor/maplibre-gl.js"></script>
   <script defer src="https://ivanov-gv.github.io/cg-map/core-demo/vendor/pmtiles.js"></script>
@@ -23,15 +23,15 @@
 </head>
 <body>
   <div id="map" aria-label="Live vehicle map"></div>
-  <section id="panel" aria-label="Live stream test page">
-    <h1>Live stream · test page</h1>
+  <section id="panel" aria-label="Live test page">
+    <h1>Live test page</h1>
     <p id="map-status" role="status">Loading published map preview…</p>
     <p>Connection: <span id="connection">Connecting…</span></p>
     <p>Last message: <span id="last-message">Never</span></p>
     <p>Reconnects: <span id="reconnects">0</span></p>
-    <p>Buses: <span id="bus-count">0</span></p>
+    <p>Buses: <span id="bus-count">no data</span></p>
     <p>Car parks:</p>
-    <ul id="car-parks"></ul>
+    <ul id="car-parks"><li>no data</li></ul>
   </section>
   <script type="module">
     const previewURL = 'https://ivanov-gv.github.io/cg-map/core-demo/';
@@ -51,14 +51,6 @@
     let renderedCarParks;
     let renderedCarParksTrusted = false;
 
-    function bearingAt(startBearing, endBearing, progress) {
-      if (startBearing === null) return endBearing;
-      if (endBearing === null) return startBearing;
-      const clockwiseDifference = (endBearing - startBearing + 360) % 360;
-      const shortestDifference = clockwiseDifference > 180 ? clockwiseDifference - 360 : clockwiseDifference;
-      return (startBearing + shortestDifference * progress + 360) % 360;
-    }
-
     function positionAt(vehicle, secondsSinceStart) {
       const elapsedSeconds = Math.max(0, secondsSinceStart);
       const previousIndex = Math.min(Math.floor(elapsedSeconds), vehicle.positions.length - 1);
@@ -71,7 +63,7 @@
           previousPosition[0] + (nextPosition[0] - previousPosition[0]) * progress,
           previousPosition[1] + (nextPosition[1] - previousPosition[1]) * progress
         ],
-        bearing: bearingAt(previousPosition[2], nextPosition[2], progress)
+        bearing: previousPosition[2]
       };
     }
 
@@ -86,7 +78,6 @@
         if (Number.isFinite(startsAt)) {
           const secondsSinceStart = (serverNow - startsAt) / 1000;
           for (const vehicle of vehicles.items) {
-            if (vehicle.positions.length === 0) continue;
             const position = positionAt(vehicle, secondsSinceStart);
             features.push({
               type: 'Feature',
@@ -97,7 +88,7 @@
         }
       }
       liveSource?.setData({type: 'FeatureCollection', features});
-      busCount.textContent = String(features.length);
+      busCount.textContent = vehiclesAreTrusted ? String(features.length) : 'no data';
       const carParks = liveMessage?.carParks;
       const carParksAreTrusted = carParks && serverNow < Date.parse(carParks.trustedUntil);
       if (carParks !== renderedCarParks || carParksAreTrusted !== renderedCarParksTrusted) {
@@ -108,6 +99,10 @@
             item.textContent = `Car park ${carPark.id}: ${carPark.freeSpots}`;
             carParkList.append(item);
           }
+        } else {
+          const item = document.createElement('li');
+          item.textContent = 'no data';
+          carParkList.append(item);
         }
         renderedCarParks = carParks;
         renderedCarParksTrusted = carParksAreTrusted;
@@ -121,14 +116,33 @@
       const streamURL = new URL('/api/v1/live', location.href);
       streamURL.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
       const socket = new WebSocket(streamURL);
+      let silenceTimer;
+      let reconnectScheduled = false;
       connectionStatus.textContent = 'Connecting…';
+      function scheduleReconnect() {
+        window.clearTimeout(silenceTimer);
+        if (reconnectScheduled) return;
+        reconnectScheduled = true;
+        connectionStatus.textContent = 'Disconnected';
+        window.setTimeout(connectToStream, 1000);
+      }
+      function restartSilenceTimer() {
+        window.clearTimeout(silenceTimer);
+        silenceTimer = window.setTimeout(() => {
+          socket.close();
+          scheduleReconnect();
+        }, 90000);
+      }
+      restartSilenceTimer();
       socket.addEventListener('open', () => {
+        restartSilenceTimer();
         if (hasConnected) reconnects += 1;
         hasConnected = true;
         reconnectCount.textContent = String(reconnects);
         connectionStatus.textContent = 'Connected';
       });
       socket.addEventListener('message', event => {
+        restartSilenceTimer();
         try {
           const message = JSON.parse(event.data);
           const sentAt = Date.parse(message.sentAt);
@@ -141,13 +155,7 @@
           connectionStatus.textContent = 'Connected · invalid message';
         }
       });
-      socket.addEventListener('error', () => {
-        connectionStatus.textContent = 'Connection error';
-      });
-      socket.addEventListener('close', () => {
-        connectionStatus.textContent = 'Disconnected';
-        window.setTimeout(connectToStream, 1000);
-      });
+      socket.addEventListener('close', scheduleReconnect);
     }
 
     async function loadMap() {
@@ -167,12 +175,11 @@
           assetBaseURL: previewURL,
           options: {zoom: 13}
         });
-        let mapFailed = false;
         map.on('error', event => {
-          mapFailed = true;
-          mapStatus.textContent = `Map unavailable: ${event.error?.message ?? 'Map asset failed'}`;
+          mapStatus.textContent = `Map error: ${event.error?.message ?? 'Map asset failed'}`;
         });
         await whenMapReady(map);
+        mapStatus.textContent = 'Map ready';
         map.addSource('live-buses', {type: 'geojson', data: emptyCollection});
         map.addLayer({
           id: 'live-bus-circles', type: 'circle', source: 'live-buses',
@@ -192,14 +199,13 @@
           layout: {
             'text-field': '▲', 'text-font': ['Open Sans Semibold'], 'text-size': 9,
             'text-offset': [0, -1.5], 'text-rotate': ['get', 'bearing'],
-            'text-rotation-alignment': 'viewport', 'text-allow-overlap': true, 'text-ignore-placement': true
+            'text-rotation-alignment': 'map', 'text-allow-overlap': true, 'text-ignore-placement': true
           },
           paint: {'text-color': '#ffd166', 'text-halo-color': '#17212b', 'text-halo-width': 1}
         });
         liveSource = map.getSource('live-buses');
-        if (!mapFailed) mapStatus.textContent = 'Map ready';
       } catch (error) {
-        mapStatus.textContent = `Map unavailable: ${error.message}`;
+        mapStatus.textContent = `Map error: ${error.message}`;
       }
     }
 

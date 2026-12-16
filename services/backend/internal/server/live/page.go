@@ -8,7 +8,7 @@ import (
 //go:embed page.html
 var pageHTML []byte
 
-// NewPageHandler serves the test-only live inspector, which is not part of the Web app.
+// NewPageHandler serves the live test page, which is not part of the Web app.
 func NewPageHandler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")

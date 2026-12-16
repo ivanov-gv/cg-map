@@ -114,7 +114,7 @@ func newApp(directory, archivePath, publicURL string, vehicleSource vehicles.Sou
 	return _app, nil
 }
 
-// registerLiveRoutes wires the live stream and its test inspector to the server mux.
+// registerLiveRoutes wires the live stream and live test page to the server mux.
 func registerLiveRoutes(routes *http.ServeMux, broadcaster *live.Broadcaster) serverLive.StreamHandler {
 	streamHandler := serverLive.NewStreamHandler(broadcaster)
 	routes.Handle("/api/v1/live", streamHandler)

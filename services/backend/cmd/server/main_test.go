@@ -99,7 +99,7 @@ func TestRoutes(t *testing.T) {
 		bodyContains string
 	}{
 		{name: "static index", path: "/", status: http.StatusOK, contentType: "text/html; charset=utf-8", cacheControl: "no-cache"},
-		{name: "live inspector", path: "/live", status: http.StatusOK, contentType: "text/html; charset=utf-8", cacheControl: "no-cache", bodyContains: "<title>Live stream</title>"},
+		{name: "live test page", path: "/live", status: http.StatusOK, contentType: "text/html; charset=utf-8", cacheControl: "no-cache", bodyContains: "<title>Live test page</title>"},
 		{name: "tilejson", path: "/api/v1/layers", status: http.StatusOK, contentType: "application/json", cacheControl: "public, max-age=300"},
 		{name: "tile", path: "/api/v1/layers/montenegro-0123456789abcdef/tiles/0/0/0.mvt", status: http.StatusOK, contentType: "application/vnd.mapbox-vector-tile", cacheControl: "public, max-age=31536000, immutable"},
 		{name: "vehicles unavailable until a live source exists", path: "/api/v1/transport/vehicles", status: http.StatusServiceUnavailable, contentType: "application/json; charset=utf-8", cacheControl: "no-store"},
