@@ -17,10 +17,11 @@ func newTestClient(t *testing.T, handler http.HandlerFunc) *Client {
 	t.Helper()
 	server := httptest.NewServer(handler)
 	t.Cleanup(server.Close)
-	source := NewClient(server.Client())
-	source.vehiclesURL = server.URL + "/vehicles"
-	source.carParksURL = server.URL + "/car-parks"
-	return source
+	return NewClient(
+		WithHTTPClient(*server.Client()),
+		WithVehiclesURL(server.URL+"/vehicles"),
+		WithCarParksURL(server.URL+"/car-parks"),
+	)
 }
 
 func TestClientVehicles(t *testing.T) {
@@ -65,14 +66,15 @@ func TestClientVehicles(t *testing.T) {
 
 func TestClientErrors(t *testing.T) {
 	tests := []struct {
-		name    string
-		status  int
-		body    string
-		wantErr error
+		name     string
+		status   int
+		body     string
+		wantErr  error
+		wantText []string
 	}{
-		{name: "non-2xx status", status: http.StatusBadGateway, body: `[]`, wantErr: ErrUpstreamStatus},
-		{name: "oversized body", status: http.StatusOK, body: "[" + strings.Repeat(" ", maxUpstreamBytes) + "]", wantErr: ErrUpstreamTooLarge},
-		{name: "object instead of array", status: http.StatusOK, body: `{"vehicles":[]}`, wantErr: ErrUpstreamNotArray},
+		{name: "non-2xx status", status: http.StatusBadGateway, body: `[]`, wantErr: ErrUpstreamStatus, wantText: []string{"httpClient.Do [url='", "status=502"}},
+		{name: "oversized body", status: http.StatusOK, body: "[" + strings.Repeat(" ", maxUpstreamBytes) + "]", wantErr: ErrUpstreamTooLarge, wantText: []string{"io.ReadAll: body over the limit [url='", "maxBytes=512000"}},
+		{name: "object instead of array", status: http.StatusOK, body: `{"vehicles":[]}`, wantErr: ErrUpstreamNotArray, wantText: []string{"json.Unmarshal [bytes=15, type='object']"}},
 		{name: "null instead of array", status: http.StatusOK, body: `null`, wantErr: ErrUpstreamNotArray},
 		{name: "too many rows", status: http.StatusOK, body: "[" + strings.Repeat("{},", vehicles.MaxVehicleRows) + "{}]", wantErr: vehicles.ErrTooManyVehicles},
 	}
@@ -85,6 +87,11 @@ func TestClientErrors(t *testing.T) {
 			_, err := source.Vehicles(context.Background())
 			if !errors.Is(err, test.wantErr) {
 				t.Fatalf("err = %v, want %v", err, test.wantErr)
+			}
+			for _, wantText := range test.wantText {
+				if !strings.Contains(err.Error(), wantText) {
+					t.Fatalf("err = %q, want it to contain %q", err, wantText)
+				}
 			}
 		})
 	}
@@ -158,16 +165,18 @@ func TestClientCarParks(t *testing.T) {
 	if len(report.CarParks) != 4 {
 		t.Fatalf("len(carParks) = %d, want 4", len(report.CarParks))
 	}
-	if report.CarParks[0].ID != 5 || report.CarParks[0].FreeSpots == nil || *report.CarParks[0].FreeSpots != 308 {
+	firstFreeSpots, firstIsKnown := report.CarParks[0].FreeSpots.Get()
+	if report.CarParks[0].ID != 5 || !firstIsKnown || firstFreeSpots != 308 {
 		t.Fatalf("first lot = %+v", report.CarParks[0])
 	}
-	if report.CarParks[1].FreeSpots != nil {
+	if _, isKnown := report.CarParks[1].FreeSpots.Get(); isKnown {
 		t.Fatalf("null freeSpots must be unknown, got %+v", report.CarParks[1].FreeSpots)
 	}
-	if report.CarParks[2].FreeSpots != nil {
+	if _, isKnown := report.CarParks[2].FreeSpots.Get(); isKnown {
 		t.Fatalf("absent freeSpots must be unknown, got %+v", report.CarParks[2].FreeSpots)
 	}
-	if report.CarParks[3].FreeSpots == nil || *report.CarParks[3].FreeSpots != 0 {
+	zeroFreeSpots, isKnown := report.CarParks[3].FreeSpots.Get()
+	if !isKnown || zeroFreeSpots != 0 {
 		t.Fatalf("zero freeSpots must be kept, got %+v", report.CarParks[3])
 	}
 }

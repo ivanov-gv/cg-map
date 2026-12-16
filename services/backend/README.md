@@ -123,13 +123,16 @@ for a protobuf-defined server API; its Go 1.26 minimum is also the module's mini
   snapshots, `Observer` keeps it refreshed and gates it until movement is known, and `direction.go` derives directions,
   mirroring apps/web/src/transport/vehicle-direction.js. Its test reads a `testdata/` copy of the pinned fixture;
   `tests/` checks that copy byte-for-byte against the pinned contracts package. Data comes from a `vehicles.Source`.
-- `internal/service/carparks`: the car park domain, with no HTTP or wire formats. It decides which reported free-spot
-  counts a person can trust.
+- `internal/model/carpark`: provider-independent car park reports, counts and trust results shared by the client and
+  service.
+- `internal/service/carparks`: decides whether a report is recent and reliable enough to share; stale reports or reports
+  older than 60 seconds are not trusted.
 - `internal/model/mapchange`: pure tile-hash and tile-change data shared by the command and service.
 - `internal/service/mapchanges`: compares decompressed tile contents between two archives by coordinate.
 - `internal/client/epodgorica`: the live `vehicles.Source` and car park reader (fixed upstreams, no credentials, the
-  relay's body/status/array checks). `vehicles.Unavailable` replaces it when live transport is off. Live positions are
-  never written to disk; tests use local fakes, never the upstream.
+  relay's body/status/array checks). Provider response types stay here and are mapped into internal models.
+  `vehicles.Unavailable` replaces it when live transport is off. Live positions are never written to disk; tests use
+  local fakes, never the upstream.
 - `internal/client/pmtiles`: read-only PMTiles v3 reader (header, metadata, tiles, leaf directories, gzip).
   `pmtilestest` builds synthetic archives for tests.
 - `internal/server/transport`: publishes snapshots as the ConnectRPC API and the GeoJSON compatibility endpoint,
@@ -153,11 +156,10 @@ Each file is named `<older archive name>.json` and contains:
 {"version":1,"from":"montenegro-0000000000000001","to":"montenegro-0000000000000002","changed":["z/x/y"],"removed":["z/x/y"]}
 ```
 
-The JSON document is mapped at the command boundary; the service uses transport-neutral mapchange models. `changed`
-lists tiles whose decompressed content differs or that are new in the newest archive. `removed` lists tiles present only
-in the older archive. Both lists are always arrays in tile ID order. When more than half of the newest archive's tiles
-changed, the command writes no file and removes a stale file for that release: a release without a file means everything
-may have changed. Publishing these files to GitHub Pages is not wired yet.
+`changed` lists tiles whose decompressed content differs or that are new in the newest archive. `removed` lists tiles
+present only in the older archive. Both lists are always arrays in tile ID order. When more than half of the newest
+archive's tiles changed, the command writes no file and removes a stale file for that release: a release without a file
+means everything may have changed. Publishing these files to GitHub Pages is not wired yet.
 
 Future listing, editing/moderation, authentication, and online search capabilities belong here as concrete requirements
 arrive. Public formats go in [contracts](../../packages/contracts/README.md). Do not add empty services.
