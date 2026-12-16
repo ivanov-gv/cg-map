@@ -17,16 +17,6 @@ import (
 	"github.com/ivanov-gv/cg-map/services/backend/internal/service/vehicles"
 )
 
-func TestHostsShareReports(t *testing.T) {
-	network := loadNetwork(t)
-	synctest.Test(t, func(t *testing.T) {
-		hosts := newSharedHosts(t, network)
-		defer hosts.Close()
-		requireInitialReportsShared(t, hosts)
-		requireRemoteHomeReportShared(t, hosts)
-	})
-}
-
 func TestHostRejectsVehicleReportsOutsideServiceClock(t *testing.T) {
 	network := loadNetwork(t)
 	now := time.Now()
@@ -62,98 +52,6 @@ func TestHostRejectsVehicleReportsOutsideServiceClock(t *testing.T) {
 	}
 	if got := store.updateCalls.Load(); got != 1 {
 		t.Errorf("store updates for accepted report = %d, want 1", got)
-	}
-}
-
-type sharedHosts struct {
-	firstHost           *Host
-	secondHost          *Host
-	firstBroadcaster    *Broadcaster
-	secondBroadcaster   *Broadcaster
-	firstUpdates        <-chan Message
-	secondUpdates       <-chan Message
-	cancelFirstUpdates  func()
-	cancelSecondUpdates func()
-	cancel              context.CancelFunc
-	firstFinished       chan struct{}
-	secondFinished      chan struct{}
-}
-
-func newSharedHosts(t *testing.T, network *routes.Network) *sharedHosts {
-	hosts := &sharedHosts{
-		firstBroadcaster:  NewBroadcaster(),
-		secondBroadcaster: NewBroadcaster(),
-	}
-	store := &memoryStore{}
-	hosts.firstHost = NewHost(store, network, hosts.firstBroadcaster, time.Now)
-	hosts.secondHost = NewHost(store, network, hosts.secondBroadcaster, time.Now)
-	freeSpots := 308
-	homeReport := Report{
-		Vehicles: &VehicleReport{CheckedAt: time.Now(), Rows: []vehicles.UpstreamVehicle{{Route: "6A", Longitude: 19.26, Latitude: 42.44}}},
-		CarParks: &carparks.Report{UpdatedAt: time.Now(), CarParks: []carparks.CarPark{{ID: 5, FreeSpots: &freeSpots}}},
-	}
-	requireAcceptedReport(t, hosts.firstHost, homeReport, "home report")
-
-	ctx, cancel := context.WithCancel(context.Background())
-	hosts.cancel = cancel
-	hosts.firstFinished = make(chan struct{})
-	hosts.secondFinished = make(chan struct{})
-	go func() {
-		hosts.firstHost.Run(ctx)
-		close(hosts.firstFinished)
-	}()
-	go func() {
-		hosts.secondHost.Run(ctx)
-		close(hosts.secondFinished)
-	}()
-	synctest.Wait()
-	hosts.firstUpdates, hosts.cancelFirstUpdates = hosts.firstBroadcaster.Subscribe()
-	hosts.secondUpdates, hosts.cancelSecondUpdates = hosts.secondBroadcaster.Subscribe()
-	return hosts
-}
-
-func (hosts *sharedHosts) Close() {
-	hosts.cancel()
-	<-hosts.firstFinished
-	<-hosts.secondFinished
-	hosts.cancelFirstUpdates()
-	hosts.cancelSecondUpdates()
-	hosts.firstBroadcaster.Close()
-	hosts.secondBroadcaster.Close()
-}
-
-func requireInitialReportsShared(t *testing.T, hosts *sharedHosts) {
-	t.Helper()
-	firstMessage := <-hosts.firstUpdates
-	secondMessage := <-hosts.secondUpdates
-	isShared := sameLiveParts(firstMessage, secondMessage) && firstMessage.Vehicles != nil && firstMessage.CarParks != nil
-	if !isShared {
-		t.Fatalf("initial host messages = (%+v, %+v), want matching vehicles and car parks", firstMessage, secondMessage)
-	}
-}
-
-func requireRemoteHomeReportShared(t *testing.T, hosts *sharedHosts) {
-	t.Helper()
-	time.Sleep(time.Second)
-	synctest.Wait()
-	select {
-	case message := <-hosts.secondUpdates:
-		t.Fatalf("unchanged store version was published: %+v", message)
-	default:
-	}
-	updatedFreeSpots := 307
-	updatedHomeReport := Report{
-		Vehicles: &VehicleReport{CheckedAt: time.Now(), Rows: []vehicles.UpstreamVehicle{{Route: "6A", Longitude: 19.2601, Latitude: 42.44}}},
-		CarParks: &carparks.Report{UpdatedAt: time.Now(), CarParks: []carparks.CarPark{{ID: 5, FreeSpots: &updatedFreeSpots}}},
-	}
-	requireAcceptedReport(t, hosts.firstHost, updatedHomeReport, "updated home report")
-	time.Sleep(time.Second)
-	synctest.Wait()
-	firstMessage := latestMessage(hosts.firstUpdates)
-	secondMessage := latestMessage(hosts.secondUpdates)
-	hasUpdatedFreeSpots := secondMessage.CarParks != nil && len(secondMessage.CarParks.FreeSpots) == 1 && secondMessage.CarParks.FreeSpots[0].FreeSpots == 307
-	if !sameLiveParts(firstMessage, secondMessage) || !hasUpdatedFreeSpots {
-		t.Fatalf("messages after remote home report = (%+v, %+v), want equal messages with 307 free spots", firstMessage, secondMessage)
 	}
 }
 
@@ -244,7 +142,7 @@ func newRunningHostPair(t *testing.T, store Store, network *routes.Network) *run
 	}
 }
 
-func TestHostsExpireReportsAndShareRecovery(t *testing.T) {
+func TestHostsShareReportsExpireAndRecover(t *testing.T) {
 	network := loadNetwork(t)
 	synctest.Test(t, func(t *testing.T) {
 		reportAt := time.Now()
@@ -256,8 +154,28 @@ func TestHostsExpireReportsAndShareRecovery(t *testing.T) {
 		hosts := newRunningHostPair(t, store, network)
 		firstInitialMessage := latestMessage(hosts.firstUpdates)
 		secondInitialMessage := latestMessage(hosts.secondUpdates)
-		if firstInitialMessage.Vehicles == nil || firstInitialMessage.CarParks == nil || secondInitialMessage.Vehicles == nil || secondInitialMessage.CarParks == nil {
-			t.Fatalf("initial host messages = (%+v, %+v), want vehicles and car parks", firstInitialMessage, secondInitialMessage)
+		hasInitialReportParts := firstInitialMessage.Vehicles != nil && firstInitialMessage.CarParks != nil && secondInitialMessage.Vehicles != nil && secondInitialMessage.CarParks != nil
+		if !sameLiveParts(firstInitialMessage, secondInitialMessage) || !hasInitialReportParts {
+			t.Fatalf("initial host messages = (%+v, %+v), want matching vehicles and car parks", firstInitialMessage, secondInitialMessage)
+		}
+
+		time.Sleep(time.Second)
+		synctest.Wait()
+		select {
+		case message := <-hosts.secondUpdates:
+			t.Fatalf("unchanged store version was published: %+v", message)
+		default:
+		}
+
+		updatedFreeSpots := 307
+		requireAcceptedReport(t, hosts.firstHost, testHomeReport(time.Now(), 19.2601, updatedFreeSpots), "updated home report")
+		time.Sleep(time.Second)
+		synctest.Wait()
+		firstUpdatedMessage := latestMessage(hosts.firstUpdates)
+		secondUpdatedMessage := latestMessage(hosts.secondUpdates)
+		hasUpdatedFreeSpots := secondUpdatedMessage.CarParks != nil && len(secondUpdatedMessage.CarParks.FreeSpots) == 1 && secondUpdatedMessage.CarParks.FreeSpots[0].FreeSpots == updatedFreeSpots
+		if !sameLiveParts(firstUpdatedMessage, secondUpdatedMessage) || !hasUpdatedFreeSpots {
+			t.Fatalf("messages after remote home report = (%+v, %+v), want equal messages with %d free spots", firstUpdatedMessage, secondUpdatedMessage, updatedFreeSpots)
 		}
 
 		requireReportsExpire(t, hosts)
@@ -294,7 +212,8 @@ func requireReportsExpire(t *testing.T, hosts *runningHostPair) {
 	default:
 		t.Fatal("second host did not publish an expiry message")
 	}
-	if firstExpiredMessage.Vehicles != nil || firstExpiredMessage.CarParks != nil || secondExpiredMessage.Vehicles != nil || secondExpiredMessage.CarParks != nil {
+	hasExpiredLiveParts := firstExpiredMessage.Vehicles != nil || firstExpiredMessage.CarParks != nil || secondExpiredMessage.Vehicles != nil || secondExpiredMessage.CarParks != nil
+	if hasExpiredLiveParts {
 		t.Fatalf("messages after 61 seconds = (%+v, %+v), want expired vehicle and car park parts", firstExpiredMessage, secondExpiredMessage)
 	}
 }
