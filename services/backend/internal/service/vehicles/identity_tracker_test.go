@@ -17,13 +17,13 @@ import (
 )
 
 const (
-	fixtureRouteIndex     = 0
+	fixtureLineIndex      = 0
 	fixtureLongitudeIndex = 1
 	fixtureLatitudeIndex  = 2
 )
 
-func vehicleAt(route string, longitude, latitude float64) Vehicle {
-	return Vehicle{Route: route, Longitude: longitude, Latitude: latitude}
+func vehicleAt(line string, longitude, latitude float64) Vehicle {
+	return Vehicle{Route: line, Longitude: longitude, Latitude: latitude}
 }
 
 // directions returns each vehicle's direction, or -1 without one.
@@ -39,18 +39,18 @@ func directions(vehicles []Vehicle) []float64 {
 	return result
 }
 
-// decodeFixtureVehicle reads a fixture vehicle, written as [route, longitude, latitude].
+// decodeFixtureVehicle reads a fixture vehicle, written as [line, longitude, latitude].
 func decodeFixtureVehicle(t *testing.T, row [3]json.RawMessage) Vehicle {
 	t.Helper()
-	var route string
+	var line string
 	var longitude, latitude float64
-	routeErr := json.Unmarshal(row[fixtureRouteIndex], &route)
+	lineErr := json.Unmarshal(row[fixtureLineIndex], &line)
 	longitudeErr := json.Unmarshal(row[fixtureLongitudeIndex], &longitude)
 	latitudeErr := json.Unmarshal(row[fixtureLatitudeIndex], &latitude)
-	if routeErr != nil || longitudeErr != nil || latitudeErr != nil {
+	if lineErr != nil || longitudeErr != nil || latitudeErr != nil {
 		t.Fatalf("row %v", row)
 	}
-	return vehicleAt(route, longitude, latitude)
+	return vehicleAt(line, longitude, latitude)
 }
 
 // directionCases is a local copy of the pinned @ivanov-gv/map-contracts fixture. tests/ checks that the copy is current.
@@ -178,7 +178,7 @@ func TestIdentityTrackerUpdate(t *testing.T) {
 			},
 		},
 		{
-			name: "two buses of one line keep their ids when they pass each other at a plausible distance",
+			name: "two vehicles of one line keep their ids when they pass each other at a plausible distance",
 			steps: []identityTrackerStep{
 				{
 					after: 0,
@@ -189,7 +189,7 @@ func TestIdentityTrackerUpdate(t *testing.T) {
 					wantIDs: []string{"1", "2"},
 				},
 				{
-					// Both buses cross and reverse their order along the route.
+					// Both vehicles cross and reverse their order along the line.
 					after: 13 * time.Second,
 					vehicles: []Vehicle{
 						vehicleAt("6", 19.26, 42.4415),
@@ -276,7 +276,7 @@ func TestIdentityTrackerPrioritizesLastReportOverRememberedVehicles(t *testing.T
 	lastReport := identityTracker.Update([]Vehicle{vehicleAt("16", lastB.Longitude, lastB.Latitude)}, start.Add(26*time.Second))
 	lastReportedVehicle, _ := lo.First(lastReport)
 	if len(lastReport) != 1 || lastReportedVehicle.ID != "2" {
-		t.Fatalf("last report = %v, want bus B id 2", lastReport)
+		t.Fatalf("last report = %v, want vehicle B id 2", lastReport)
 	}
 	bDirection, hasDirection := lastReportedVehicle.Vehicle.DirectionDegrees.Get()
 	if !hasDirection || math.Abs(bDirection-90) > 0.1 {
@@ -284,7 +284,7 @@ func TestIdentityTrackerPrioritizesLastReportOverRememberedVehicles(t *testing.T
 	}
 }
 
-func TestIdentityTrackerMatchingUsesTimeSinceBusLastSeen(t *testing.T) {
+func TestIdentityTrackerMatchingUsesTimeSinceVehicleLastSeen(t *testing.T) {
 	start := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
 	identityTracker := NewIdentityTracker(movement.TrackerState{})
 	firstPosition := geo.Position{Longitude: 19, Latitude: 42}
@@ -326,7 +326,7 @@ func TestIdentityTrackerMatchesNearestRememberedVehicle(t *testing.T) {
 		t.Fatalf("present vehicle id = %v, want nearest remembered id 2", vehicles)
 	}
 	if len(identityTracker.State().PreviousVehicles) != 2 {
-		t.Fatalf("remembered vehicles = %+v, want present and missing buses", identityTracker.State().PreviousVehicles)
+		t.Fatalf("remembered vehicles = %+v, want present and missing vehicles", identityTracker.State().PreviousVehicles)
 	}
 }
 
@@ -371,6 +371,9 @@ func TestIdentityTrackerStateRoundTrip(t *testing.T) {
 	raw, err := json.Marshal(identityTracker.State())
 	if err != nil {
 		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), `"line":"6A"`) {
+		t.Fatalf("state JSON = %s, want line field", raw)
 	}
 	var state movement.TrackerState
 	if err := json.Unmarshal(raw, &state); err != nil {

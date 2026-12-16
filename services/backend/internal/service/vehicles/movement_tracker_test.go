@@ -3,6 +3,7 @@ package vehicles
 import (
 	"encoding/json"
 	"math"
+	"strings"
 	"testing"
 	"time"
 
@@ -85,7 +86,7 @@ func TestMovementRoutes(t *testing.T) {
 
 func TestMovementDirections(t *testing.T) {
 	runMovementTestCases(t, []movementTestCase{
-		{name: "standing bus keeps direction", variants: straightRouteVariants, steps: []movementStep{
+		{name: "standing vehicle keeps direction", variants: straightRouteVariants, steps: []movementStep{
 			{after: 0, vehicle: vehicleAt("1", 19, 42), wantPositionCount: 1, checkLastDirection: true},
 			{after: 13 * time.Second, vehicle: vehicleAt("1", 19.0005, 42), wantPositionCount: 14, wantLastDirection: knownDirection(90), checkLastDirection: true, expectFirstPositionEqualsLastGiven: true},
 			{after: 26 * time.Second, vehicle: vehicleAt("1", 19.0005001, 42), wantPositionCount: 14, wantLastDirection: knownDirection(90), checkLastDirection: true, expectFirstPositionEqualsLastGiven: true},
@@ -97,7 +98,7 @@ func TestMovementDirections(t *testing.T) {
 			{after: 0, vehicle: vehicleAt("1", 19, 42), wantPositionCount: 1, checkLastDirection: true},
 			{after: 13 * time.Second, vehicle: vehicleAt("1", 19.0001, 42), wantPositionCount: 14, checkLastDirection: true, expectFirstPositionEqualsLastGiven: true},
 		}},
-		{name: "slow bus gets a direction once 20m from its anchor", variants: straightRouteVariants, steps: []movementStep{
+		{name: "slow vehicle gets a direction once 20m from its anchor", variants: straightRouteVariants, steps: []movementStep{
 			{after: 0, vehicle: vehicleAt("1", 19, 42), wantPositionCount: 1},
 			{after: 13 * time.Second, vehicle: vehicleAt("1", 19.0001, 42), wantPositionCount: 14, checkLastDirection: true, expectFirstPositionEqualsLastGiven: true},
 			{after: 26 * time.Second, vehicle: vehicleAt("1", 19.0003, 42), wantPositionCount: 14, wantLastDirection: knownDirection(90), checkLastDirection: true, expectFirstPositionEqualsLastGiven: true},
@@ -128,6 +129,19 @@ func TestMovementContinuity(t *testing.T) {
 			{after: 90 * time.Second, vehicle: vehicleAt("1", 19.001, 42), wantPositionCount: 1},
 		}},
 	})
+}
+
+func TestMovementStartsAtAndTrustedUntil(t *testing.T) {
+	checkedAt := time.Date(2026, 11, 1, 12, 3, 4, 0, time.UTC)
+	movementTracker := NewMovementTracker(routes.NewNetwork(straightRouteVariants), movement.State{})
+	got := movementTracker.Update([]Vehicle{vehicleAt("1", 19, 42)}, checkedAt)
+	if !got.StartsAt.Equal(checkedAt) {
+		t.Fatalf("StartsAt = %v, want %v", got.StartsAt, checkedAt)
+	}
+	wantTrustedUntil := checkedAt.Add(60 * time.Second)
+	if !got.TrustedUntil.Equal(wantTrustedUntil) {
+		t.Fatalf("TrustedUntil = %v, want %v", got.TrustedUntil, wantTrustedUntil)
+	}
 }
 
 func TestMovementContinuesUnplayedPath(t *testing.T) {
@@ -226,7 +240,7 @@ func TestMovementRestKeepsCornerDirections(t *testing.T) {
 	}
 }
 
-func TestMovementStoppedBusPlaysOutRest(t *testing.T) {
+func TestMovementStoppedVehiclePlaysOutRest(t *testing.T) {
 	start := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
 	startPosition := geo.Position{Longitude: 19, Latitude: 42}
 	movementTracker := NewMovementTracker(routes.NewNetwork(straightRouteVariants), movement.State{})
@@ -239,19 +253,19 @@ func TestMovementStoppedBusPlaysOutRest(t *testing.T) {
 	previousVehicle, _ := lo.First(previous.Vehicles)
 	whileRestVehicle, _ := lo.First(whileRestRemains.Vehicles)
 	if len(whileRestVehicle.Positions) != 14 {
-		t.Fatalf("stopped bus positions while rest remains = %d, want 14", len(whileRestVehicle.Positions))
+		t.Fatalf("stopped vehicle positions while rest remains = %d, want 14", len(whileRestVehicle.Positions))
 	}
 	positionAfterThirteenSeconds := previousVehicle.Positions[13].Position
 	firstRemainingPosition, _ := lo.First(whileRestVehicle.Positions)
 	if distanceMetres := geomath.DistanceMetres(firstRemainingPosition.Position, positionAfterThirteenSeconds); distanceMetres > 0.01 {
-		t.Fatalf("stopped bus starts %.3fm from its remaining path", distanceMetres)
+		t.Fatalf("stopped vehicle starts %.3fm from its remaining path", distanceMetres)
 	}
 
 	standingMovement := movementTracker.Update([]Vehicle{stoppedVehicle}, start.Add(52*time.Second))
 	standingVehicle, _ := lo.First(standingMovement.Vehicles)
 	standing := standingVehicle.Positions
 	if len(standing) != 1 {
-		t.Fatalf("standing bus with no rest has %d positions, want 1", len(standing))
+		t.Fatalf("standing vehicle with no rest has %d positions, want 1", len(standing))
 	}
 	firstStanding, _ := lo.First(standing)
 	standingDirection, hasStandingDirection := firstStanding.DirectionDegrees.Get()
@@ -262,7 +276,7 @@ func TestMovementStoppedBusPlaysOutRest(t *testing.T) {
 
 func TestMovementState(t *testing.T) {
 	runMovementTestCases(t, []movementTestCase{
-		{name: "bus missing from report is not given out", variants: straightRouteVariants, steps: []movementStep{
+		{name: "vehicle missing from report is not given out", variants: straightRouteVariants, steps: []movementStep{
 			{after: 0, vehicle: vehicleAt("1", 19, 42), wantPositionCount: 1},
 			{after: 13 * time.Second, vehicle: vehicleAt("1", 19.0005, 42), wantPositionCount: 14, expectFirstPositionEqualsLastGiven: true},
 			{after: 26 * time.Second, vehicle: vehicleAt("2", 19, 42), wantPositionCount: 1},
@@ -270,25 +284,24 @@ func TestMovementState(t *testing.T) {
 	})
 }
 
-func TestMovementStateRetainsMissingBuses(t *testing.T) {
-	assertMovementStateRetainsMissingBuses(t)
+func TestMovementStateRetainsMissingVehicles(t *testing.T) {
+	assertMovementStateRetainsMissingVehicles(t)
 }
 
-func TestMovementTrackerReturnsRememberedBusAcrossJSONRoundTrip(t *testing.T) {
+func TestMovementTrackerReturnsRememberedVehicleAcrossJSONRoundTrip(t *testing.T) {
 	start := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
 	movementTracker := NewMovementTracker(routes.NewNetwork(straightRouteVariants), movement.State{})
-	firstPosition := vehicleAt("1", 19, 42)
-	firstMovement := movementTracker.Update([]Vehicle{firstPosition}, start)
+	firstMovement := movementTracker.Update([]Vehicle{vehicleAt("1", 19, 42)}, start)
 	firstMovingVehicle, _ := lo.First(firstMovement.Vehicles)
-	busID := firstMovingVehicle.ID
+	vehicleID := firstMovingVehicle.ID
 
 	movedPosition := vehicleAt("1", 19.0005, 42)
 	moving := movementTracker.Update([]Vehicle{movedPosition}, start.Add(13*time.Second))
-	movingBus, _ := lo.First(moving.Vehicles)
-	lastMovingPosition, _ := lo.Last(movingBus.Positions)
+	movingVehicle, _ := lo.First(moving.Vehicles)
+	lastMovingPosition, _ := lo.Last(movingVehicle.Positions)
 	lastDirection, hasLastDirection := lastMovingPosition.DirectionDegrees.Get()
 	if !hasLastDirection {
-		t.Fatal("moving bus has no direction")
+		t.Fatal("moving vehicle has no direction")
 	}
 	for _, elapsed := range []time.Duration{26, 39} {
 		result := movementTracker.Update(nil, start.Add(elapsed*time.Second))
@@ -296,37 +309,60 @@ func TestMovementTrackerReturnsRememberedBusAcrossJSONRoundTrip(t *testing.T) {
 			t.Fatalf("missing report at %s returned %v", elapsed*time.Second, result.Vehicles)
 		}
 	}
-	if len(movementTracker.State().BusMovements) != 1 {
-		t.Fatalf("movement state while missing = %+v, want remembered bus", movementTracker.State().BusMovements)
+	if len(movementTracker.State().VehicleMovements) != 1 {
+		t.Fatalf("movement state while missing = %+v, want remembered vehicle", movementTracker.State().VehicleMovements)
 	}
 
 	raw, err := json.Marshal(movementTracker.State())
 	if err != nil {
 		t.Fatal(err)
 	}
+	assertSavedMovementJSONKeys(t, string(raw))
 	var restoredState movement.State
 	if err := json.Unmarshal(raw, &restoredState); err != nil {
 		t.Fatal(err)
 	}
-	returned := NewMovementTracker(routes.NewNetwork(straightRouteVariants), restoredState).Update(
-		[]Vehicle{movedPosition}, start.Add(52*time.Second),
-	)
-	returnedVehicle, _ := lo.First(returned.Vehicles)
-	if len(returned.Vehicles) != 1 || returnedVehicle.ID != busID {
-		t.Fatalf("returned vehicle = %v, want remembered id %s", returned.Vehicles, busID)
-	}
-	positions := returnedVehicle.Positions
-	if len(positions) != 1 {
-		t.Fatalf("returned positions = %v, want one new position", positions)
-	}
-	firstReturnedPosition, _ := lo.First(positions)
-	returnedDirection, hasReturnedDirection := firstReturnedPosition.DirectionDegrees.Get()
-	if !hasReturnedDirection || math.Abs(returnedDirection-lastDirection) > 0.1 {
-		t.Fatalf("returned direction = %v, want previous direction %v", firstReturnedPosition.DirectionDegrees, lastDirection)
+	assertReturnedRememberedVehicle(t, restoredState, movedPosition, start.Add(52*time.Second), vehicleID, lastDirection)
+
+	fartherNorth := vehicleAt("1", 19.0006, 42.0008)
+	wantNorthDirection := roundDirection(geomath.CompassDirection(movedPosition.position(), fartherNorth.position()))
+	assertReturnedRememberedVehicle(t, restoredState, fartherNorth, start.Add(52*time.Second), vehicleID, wantNorthDirection)
+}
+
+func assertSavedMovementJSONKeys(t *testing.T, encoded string) {
+	t.Helper()
+	for _, wantKey := range []string{`"vehicleMovements":`, `"line":`, `"position":`, `"directionDegrees":`} {
+		if !strings.Contains(encoded, wantKey) {
+			t.Fatalf("saved movement state JSON missing %s: %s", wantKey, encoded)
+		}
 	}
 }
 
-func TestMovementTrackerForgetsExpiredBusState(t *testing.T) {
+func assertReturnedRememberedVehicle(
+	t *testing.T,
+	restoredState movement.State,
+	reported Vehicle,
+	checkedAt time.Time,
+	wantID string,
+	wantDirection float64,
+) {
+	t.Helper()
+	returned := NewMovementTracker(routes.NewNetwork(straightRouteVariants), restoredState).Update([]Vehicle{reported}, checkedAt)
+	returnedVehicle, _ := lo.First(returned.Vehicles)
+	if len(returned.Vehicles) != 1 || returnedVehicle.ID != wantID {
+		t.Fatalf("returned vehicle = %v, want remembered id %s", returned.Vehicles, wantID)
+	}
+	if len(returnedVehicle.Positions) != 1 {
+		t.Fatalf("returned positions = %v, want one new position", returnedVehicle.Positions)
+	}
+	firstReturnedPosition, _ := lo.First(returnedVehicle.Positions)
+	returnedDirection, hasReturnedDirection := firstReturnedPosition.DirectionDegrees.Get()
+	if !hasReturnedDirection || math.Abs(returnedDirection-wantDirection) > 0.1 {
+		t.Fatalf("returned direction = %v, want %.1f", firstReturnedPosition.DirectionDegrees, wantDirection)
+	}
+}
+
+func TestMovementTrackerForgetsExpiredVehicleState(t *testing.T) {
 	start := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
 	movementTracker := NewMovementTracker(routes.NewNetwork(straightRouteVariants), movement.State{})
 	vehicle := vehicleAt("1", 19, 42)
@@ -340,8 +376,8 @@ func TestMovementTrackerForgetsExpiredBusState(t *testing.T) {
 			t.Fatalf("empty report at %s returned %v", elapsed*time.Second, result.Vehicles)
 		}
 	}
-	if _, found := movementTracker.State().BusMovements[oldID]; !found {
-		t.Fatalf("bus %q expired at 60 seconds", oldID)
+	if _, found := movementTracker.State().VehicleMovements[oldID]; !found {
+		t.Fatalf("vehicle %q expired at 60 seconds", oldID)
 	}
 
 	returned := movementTracker.Update([]Vehicle{vehicle}, start.Add(61*time.Second))
@@ -350,11 +386,11 @@ func TestMovementTrackerForgetsExpiredBusState(t *testing.T) {
 		t.Fatalf("return after 61 seconds = %v, want a new id", returned.Vehicles)
 	}
 	state := movementTracker.State()
-	if len(state.BusMovements) != 1 {
-		t.Fatalf("movement state after expiry = %+v, want only the present bus", state.BusMovements)
+	if len(state.VehicleMovements) != 1 {
+		t.Fatalf("movement state after expiry = %+v, want only the present vehicle", state.VehicleMovements)
 	}
-	if _, found := state.BusMovements[oldID]; found {
-		t.Fatalf("expired bus %q remains in movement state", oldID)
+	if _, found := state.VehicleMovements[oldID]; found {
+		t.Fatalf("expired vehicle %q remains in movement state", oldID)
 	}
 }
 
@@ -391,12 +427,12 @@ func TestMovementJoinUsesRouteDirection(t *testing.T) {
 	previousDirection := 180.0
 	state := movement.State{
 		TrackerState: movement.TrackerState{
-			PreviousVehicles:  []movement.TrackedVehicleState{{ID: "bus-1", Route: "1", MovementAnchor: previousPosition, LastSeenAt: start, Direction: knownDirection(previousDirection)}},
+			PreviousVehicles:  []movement.TrackedVehicleState{{ID: "vehicle-1", Line: "1", MovementAnchor: previousPosition, LastSeenAt: start, Direction: knownDirection(previousDirection)}},
 			PreviousCheckedAt: start,
 			NextID:            1,
 		},
-		BusMovements: map[string]movement.BusMovementState{
-			"bus-1": {LastReportedPosition: previousPosition, Positions: []movement.MovingPosition{{Position: previousPosition, DirectionDegrees: knownDirection(previousDirection)}}},
+		VehicleMovements: map[string]movement.VehicleMovementState{
+			"vehicle-1": {LastReportedPosition: previousPosition, Positions: []movement.MovingPosition{{Position: previousPosition, DirectionDegrees: knownDirection(previousDirection)}}},
 		},
 	}
 	reported := vehicleAt("1", 19.0008, 42)
@@ -461,7 +497,7 @@ func runMovementTestCases(t *testing.T, testCases []movementTestCase) {
 	}
 }
 
-func runMovementTestCase(t *testing.T, start time.Time, testCase movementTestCase) *MovementTracker {
+func runMovementTestCase(t *testing.T, start time.Time, testCase movementTestCase) {
 	movementTracker := NewMovementTracker(routes.NewNetwork(testCase.variants), movement.State{})
 	var lastGivenOut geo.Position
 	for stepIndex, step := range testCase.steps {
@@ -474,7 +510,6 @@ func runMovementTestCase(t *testing.T, start time.Time, testCase movementTestCas
 		lastMovingPosition, _ := lo.Last(movingVehicle.Positions)
 		lastGivenOut = lastMovingPosition.Position
 	}
-	return movementTracker
 }
 
 func validateStep(t *testing.T, stepIndex int, step movementStep, movingVehicle movement.MovingVehicle, lastGivenOut geo.Position) {
@@ -509,9 +544,9 @@ func validateStep(t *testing.T, stepIndex int, step movementStep, movingVehicle 
 	}
 }
 
-func assertMovementStateRetainsMissingBuses(t *testing.T) {
+func assertMovementStateRetainsMissingVehicles(t *testing.T) {
 	start := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
-	movementTracker := NewMovementTracker(routes.NewNetwork(straightRouteVariants), movement.State{BusMovements: map[string]movement.BusMovementState{}})
+	movementTracker := NewMovementTracker(routes.NewNetwork(straightRouteVariants), movement.State{VehicleMovements: map[string]movement.VehicleMovementState{}})
 	firstVehicles := []Vehicle{vehicleAt("1", 19, 42), vehicleAt("2", 19, 42)}
 	firstMovement := movementTracker.Update(firstVehicles, start)
 	if len(firstMovement.Vehicles) != len(firstVehicles) {
@@ -530,15 +565,15 @@ func assertMovementStateRetainsMissingBuses(t *testing.T) {
 	if len(remainingMovement.Vehicles) != 1 || onlyRemaining.ID != remainingID {
 		t.Fatalf("remaining vehicles = %v, want only id %s", remainingMovement.Vehicles, remainingID)
 	}
-	buses := movementTracker.State().BusMovements
-	if len(buses) != 2 {
-		t.Fatalf("want two remembered buses in state, got %d", len(buses))
+	vehicleMovements := movementTracker.State().VehicleMovements
+	if len(vehicleMovements) != 2 {
+		t.Fatalf("want two remembered vehicles in state, got %d", len(vehicleMovements))
 	}
-	if _, found := buses[leftID]; !found {
-		t.Fatalf("missing bus %q was not retained", leftID)
+	if _, found := vehicleMovements[leftID]; !found {
+		t.Fatalf("missing vehicle %q was not retained", leftID)
 	}
-	if _, found := buses[remainingID]; !found {
-		t.Fatalf("bus %q missing from state", remainingID)
+	if _, found := vehicleMovements[remainingID]; !found {
+		t.Fatalf("vehicle %q missing from state", remainingID)
 	}
 }
 

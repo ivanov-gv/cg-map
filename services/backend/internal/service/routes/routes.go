@@ -7,9 +7,16 @@ import (
 	"github.com/ivanov-gv/cg-map/services/backend/internal/model/geo"
 	"github.com/ivanov-gv/cg-map/services/backend/internal/model/route"
 	"github.com/ivanov-gv/cg-map/services/backend/internal/utils/geomath"
+	"github.com/samber/lo"
 )
 
-const routeToleranceMetres = 10.0
+const (
+	routeToleranceMetres = 10.0
+	segmentEndpointCount = 2
+	// maxBendProjectionSpanMetres keeps projections around one bend (up to 34.6 m at 120 degrees within 10 m)
+	// in one match, while splitting way-in and way-out projections for stops more than 17.5 m from a dead-end tip.
+	maxBendProjectionSpanMetres = 35.0
+)
 
 // Network is the immutable set of published route variants.
 type Network struct{ variants []route.Variant }
@@ -19,13 +26,13 @@ func NewNetwork(variants []route.Variant) *Network {
 	return &Network{variants: variants}
 }
 
-// Place returns the nearest point on a named route when it is within ten metres.
+// Place returns the nearest point on a line when it is within ten metres.
 func (network *Network) Place(line string, point geo.Position) (geo.Position, bool) {
 	closest, found := network.closest(line, point)
 	return closest.position, found && closest.distanceMetres <= routeToleranceMetres
 }
 
-// Follow returns the shortest forward route stretch joining positions near the same named variant.
+// Follow returns the shortest forward route stretch joining positions near the same variant of a line.
 func (network *Network) Follow(line string, origin, destination geo.Position, maxMetres float64) ([]geo.Position, bool) {
 	var shortestPath []geo.Position
 	shortestLengthMetres := math.Inf(1)
@@ -78,19 +85,17 @@ func projections(current route.Variant, point geo.Position) []projection {
 	lengthBeforeSegmentMetres := 0.0
 	var nearest projection
 	hasNearest := false
-	var previousPosition geo.Position
-	hasPreviousPosition := false
-	segmentIndex := 0
-	for _, currentPosition := range current.Path {
-		if !hasPreviousPosition {
-			previousPosition = currentPosition
-			hasPreviousPosition = true
-			continue
-		}
-		candidate, segmentLengthMetres := projectSegment(previousPosition, currentPosition, point)
+	for segmentIndex, endpoints := range lo.Window(current.Path, segmentEndpointCount) {
+		segmentStart, _ := lo.First(endpoints)
+		segmentEnd, _ := lo.Last(endpoints)
+		candidate, segmentLengthMetres := projectSegment(segmentStart, segmentEnd, point)
 		candidate.atMetres += lengthBeforeSegmentMetres
 		candidate.segment = segmentIndex
 		if candidate.distanceMetres <= routeToleranceMetres {
+			if hasNearest && candidate.atMetres-nearest.atMetres > maxBendProjectionSpanMetres {
+				matches = append(matches, nearest)
+				hasNearest = false
+			}
 			if !hasNearest || candidate.distanceMetres < nearest.distanceMetres {
 				nearest = candidate
 				hasNearest = true
@@ -100,8 +105,6 @@ func projections(current route.Variant, point geo.Position) []projection {
 			hasNearest = false
 		}
 		lengthBeforeSegmentMetres += segmentLengthMetres
-		previousPosition = currentPosition
-		segmentIndex++
 	}
 	if hasNearest {
 		matches = append(matches, nearest)

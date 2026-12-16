@@ -26,51 +26,33 @@ type piece struct {
 // vehicleMovementUpdate holds one vehicle's current report, its previous movement and the check window.
 type vehicleMovementUpdate struct {
 	trackedVehicle TrackedVehicle
-	previous       movement.BusMovementState
+	previous       movement.VehicleMovementState
 	elapsedSeconds float64
 	positionCount  int
 	limitMetres    float64
 }
 
-type neighbourPair[T any] struct {
-	first  T
-	second T
-}
-
-func neighbourPairs[T any](items []T) []neighbourPair[T] {
-	if len(items) < minimumPositionCount {
-		return nil
-	}
-	pairs := make([]neighbourPair[T], 0, len(items)-1)
-	previous, _ := lo.First(items)
-	for _, current := range items[1:] {
-		pairs = append(pairs, neighbourPair[T]{first: previous, second: current})
-		previous = current
-	}
-	return pairs
-}
-
 // MovementTracker uses IdentityTracker's stable ids and adds second-by-second positions.
 type MovementTracker struct {
-	network         *routes.Network
-	identityTracker *IdentityTracker
-	buses           map[string]movement.BusMovementState
+	network          *routes.Network
+	identityTracker  *IdentityTracker
+	vehicleMovements map[string]movement.VehicleMovementState
 }
 
 // NewMovementTracker returns a movement tracker that continues from state.
 func NewMovementTracker(network *routes.Network, state movement.State) *MovementTracker {
 	return &MovementTracker{
-		network:         network,
-		identityTracker: NewIdentityTracker(state.TrackerState),
-		buses:           maps.Clone(state.BusMovements),
+		network:          network,
+		identityTracker:  NewIdentityTracker(state.TrackerState),
+		vehicleMovements: maps.Clone(state.VehicleMovements),
 	}
 }
 
 // State returns the movement tracker state as plain data that survives a JSON round trip.
 func (movementTracker *MovementTracker) State() movement.State {
 	return movement.State{
-		TrackerState: movementTracker.identityTracker.State(),
-		BusMovements: maps.Clone(movementTracker.buses),
+		TrackerState:     movementTracker.identityTracker.State(),
+		VehicleMovements: maps.Clone(movementTracker.vehicleMovements),
 	}
 }
 
@@ -87,27 +69,27 @@ func (movementTracker *MovementTracker) Update(vehicles []Vehicle, checkedAt tim
 	limitMetres := maxSpeedMetresPerSecond*elapsedSeconds + matchToleranceMetres
 
 	rememberedVehicleIDs := movementTracker.identityTracker.RememberedVehicleIDs()
-	rememberedBuses := make(map[string]movement.BusMovementState, len(rememberedVehicleIDs))
+	rememberedMovements := make(map[string]movement.VehicleMovementState, len(rememberedVehicleIDs))
 	for _, vehicleID := range rememberedVehicleIDs {
-		if busMovement, found := movementTracker.buses[vehicleID]; found {
-			rememberedBuses[vehicleID] = busMovement
+		if vehicleMovement, found := movementTracker.vehicleMovements[vehicleID]; found {
+			rememberedMovements[vehicleID] = vehicleMovement
 		}
 	}
 
 	movingVehicles := make([]movement.MovingVehicle, len(trackedVehicles))
 	for index, trackedVehicle := range trackedVehicles {
-		previousBusMovement := movementTracker.buses[trackedVehicle.ID]
+		previousMovement := movementTracker.vehicleMovements[trackedVehicle.ID]
 		movingVehicle, movementState := movementTracker.updateMovingVehicle(vehicleMovementUpdate{
 			trackedVehicle: trackedVehicle,
-			previous:       previousBusMovement,
+			previous:       previousMovement,
 			elapsedSeconds: elapsedSeconds,
 			positionCount:  positionCount,
 			limitMetres:    limitMetres,
 		})
-		rememberedBuses[trackedVehicle.ID] = movementState
+		rememberedMovements[trackedVehicle.ID] = movementState
 		movingVehicles[index] = movingVehicle
 	}
-	movementTracker.buses = rememberedBuses
+	movementTracker.vehicleMovements = rememberedMovements
 	return movement.Movement{
 		StartsAt:     checkedAt,
 		TrustedUntil: checkedAt.Add(maxStaleAge),
@@ -117,7 +99,7 @@ func (movementTracker *MovementTracker) Update(vehicles []Vehicle, checkedAt tim
 
 func (movementTracker *MovementTracker) updateMovingVehicle(
 	update vehicleMovementUpdate,
-) (movement.MovingVehicle, movement.BusMovementState) {
+) (movement.MovingVehicle, movement.VehicleMovementState) {
 	vehicle := update.trackedVehicle.Vehicle
 	reported := vehicle.position()
 	lastPosition, hasPreviousPositions := lo.Last(update.previous.Positions)
@@ -125,19 +107,23 @@ func (movementTracker *MovementTracker) updateMovingVehicle(
 
 	var positions []movement.MovingPosition
 	if !update.trackedVehicle.WasReportedLastCheck || !hasPreviousPositions {
+		direction := previousDirection
+		if update.trackedVehicle.Moved {
+			direction = vehicle.DirectionDegrees
+		}
 		placedPosition := movementTracker.placed(vehicle.Route, reported)
-		positions = []movement.MovingPosition{{Position: placedPosition, DirectionDegrees: previousDirection}}
+		positions = []movement.MovingPosition{{Position: placedPosition, DirectionDegrees: direction}}
 	} else {
 		drawnPosition, remainingPieces := continueFrom(update.previous.Positions, update.elapsedSeconds)
-		pieces := append(remainingPieces, movementTracker.way(update)...)
+		pieces := append(remainingPieces, movementTracker.piecesToReport(update)...)
 		if len(pieces) == 0 {
 			positions = []movement.MovingPosition{{Position: drawnPosition, DirectionDegrees: previousDirection}}
 		} else {
-			positions = play(pieces, update.positionCount)
+			positions = positionsAlong(pieces, update.positionCount)
 		}
 	}
 
-	movementState := movement.BusMovementState{
+	movementState := movement.VehicleMovementState{
 		LastReportedPosition: reported,
 		Positions:            positions,
 	}
@@ -149,7 +135,7 @@ func (movementTracker *MovementTracker) updateMovingVehicle(
 	return movingVehicle, movementState
 }
 
-func (movementTracker *MovementTracker) way(update vehicleMovementUpdate) []piece {
+func (movementTracker *MovementTracker) piecesToReport(update vehicleMovementUpdate) []piece {
 	vehicle := update.trackedVehicle.Vehicle
 	reported := vehicle.position()
 	routePath, isOnRoute := movementTracker.network.Follow(
@@ -164,18 +150,20 @@ func (movementTracker *MovementTracker) way(update vehicleMovementUpdate) []piec
 	lastMovingPosition, _ := lo.Last(update.previous.Positions)
 	points := append([]geo.Position{lastMovingPosition.Position}, routePath...)
 	pieces := make([]piece, 0, len(points)-1)
-	for _, pair := range neighbourPairs(points) {
-		lengthMetres := geomath.DistanceMetres(pair.first, pair.second)
+	for _, endpoints := range lo.Window(points, minimumPositionCount) {
+		start, _ := lo.First(endpoints)
+		end, _ := lo.Last(endpoints)
+		lengthMetres := geomath.DistanceMetres(start, end)
 		if lengthMetres == 0 {
 			continue
 		}
 		direction := lastMovingPosition.DirectionDegrees
 		if update.trackedVehicle.Moved {
-			direction = mo.Some(roundDirection(geomath.CompassDirection(pair.first, pair.second)))
+			direction = mo.Some(roundDirection(geomath.CompassDirection(start, end)))
 		}
 		pieces = append(pieces, piece{
-			start:        pair.first,
-			end:          pair.second,
+			start:        start,
+			end:          end,
 			lengthMetres: lengthMetres,
 			direction:    direction,
 		})
@@ -187,7 +175,7 @@ func (movementTracker *MovementTracker) way(update vehicleMovementUpdate) []piec
 }
 
 // leadBackOntoRouteWithRouteDirection gives a piece leading from the last drawn position back onto the
-// route the direction of the route itself, so rejoining a line does not briefly turn the bus sideways.
+// route the direction of the route itself, so rejoining a line does not briefly turn the vehicle sideways.
 func leadBackOntoRouteWithRouteDirection(
 	pieces []piece,
 	lastDrawnPosition geo.Position,
@@ -234,14 +222,16 @@ func continueFrom(positions []movement.MovingPosition, elapsedSeconds float64) (
 		remainingPositions[1:]...,
 	)
 	var pieces []piece
-	for _, pair := range neighbourPairs(unplayedSteps) {
-		lengthMetres := geomath.DistanceMetres(pair.first.Position, pair.second.Position)
+	for _, stepPair := range lo.Window(unplayedSteps, minimumPositionCount) {
+		firstStep, _ := lo.First(stepPair)
+		secondStep, _ := lo.Last(stepPair)
+		lengthMetres := geomath.DistanceMetres(firstStep.Position, secondStep.Position)
 		if lengthMetres > 0 {
 			pieces = append(pieces, piece{
-				start:        pair.first.Position,
-				end:          pair.second.Position,
+				start:        firstStep.Position,
+				end:          secondStep.Position,
 				lengthMetres: lengthMetres,
-				direction:    pair.first.DirectionDegrees,
+				direction:    firstStep.DirectionDegrees,
 			})
 		}
 	}
@@ -255,7 +245,7 @@ func (movementTracker *MovementTracker) placed(line string, reported geo.Positio
 	return reported
 }
 
-func play(pieces []piece, positionCount int) []movement.MovingPosition {
+func positionsAlong(pieces []piece, positionCount int) []movement.MovingPosition {
 	totalLengthMetres := 0.0
 	for _, currentPiece := range pieces {
 		totalLengthMetres += currentPiece.lengthMetres

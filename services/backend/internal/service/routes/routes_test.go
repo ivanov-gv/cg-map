@@ -7,6 +7,7 @@ import (
 	"github.com/ivanov-gv/cg-map/services/backend/internal/model/geo"
 	"github.com/ivanov-gv/cg-map/services/backend/internal/model/route"
 	"github.com/ivanov-gv/cg-map/services/backend/internal/utils/geomath"
+	"github.com/samber/lo"
 )
 
 func TestFollow(t *testing.T) {
@@ -81,6 +82,45 @@ func TestFollowUsesNearestProjectionAcrossNeighboringSegments(t *testing.T) {
 	assertPath(t, path, []geo.Position{origin, destination})
 }
 
+func TestFollowLeavesDeadEndForwards(t *testing.T) {
+	deadEnd := NewNetwork([]route.Variant{{
+		Line: "1",
+		Path: []geo.Position{point(19, 42), point(19.003, 42), point(19, 42)},
+	}})
+	for _, origin := range []geo.Position{point(19.002, 42), point(19.00275, 42)} {
+		destination := point(19.001, 42)
+		path, found := deadEnd.Follow("1", origin, destination, 1000)
+		if !found {
+			t.Fatalf("Follow(%v -> %v) not found", origin, destination)
+		}
+		assertPath(t, path, []geo.Position{origin, destination})
+	}
+
+	generatedNetwork := NewNetwork(generatedRoutes.Variants)
+	line4Path, found := generatedNetwork.Follow("4", point(19.24680, 42.44030), point(19.24736, 42.44139), 1000)
+	if !found {
+		t.Fatal("Follow() not found on line 4")
+	}
+	lengthMetres := pathLengthMetres(line4Path)
+	if lengthMetres < 125 || lengthMetres > 135 {
+		t.Fatalf("line 4 dead-end exit length = %.1f m, want ~130 m: %v", lengthMetres, line4Path)
+	}
+}
+
+func TestFollowChoosesShortestMatch(t *testing.T) {
+	network := NewNetwork([]route.Variant{
+		{Line: "1", EntityID: "medium-detour", Path: []geo.Position{point(19, 42), point(19, 42.001), point(19.001, 42.001), point(19.001, 42)}},
+		{Line: "1", EntityID: "direct", Path: []geo.Position{point(19, 42), point(19.001, 42)}},
+		{Line: "1", EntityID: "long-detour", Path: []geo.Position{point(19, 42), point(19, 42.002), point(19.001, 42.002), point(19.001, 42)}},
+	})
+	origin, destination := point(19.0001, 42), point(19.0009, 42)
+	path, found := network.Follow("1", origin, destination, 1000)
+	if !found {
+		t.Fatal("Follow() not found")
+	}
+	assertPath(t, path, []geo.Position{origin, destination})
+}
+
 func TestPlace(t *testing.T) {
 	network := NewNetwork([]route.Variant{{Line: "1", Path: []geo.Position{point(19, 42), point(19.001, 42)}}})
 	tests := []struct {
@@ -124,6 +164,16 @@ func TestGeneratedData(t *testing.T) {
 		previous = current
 		hasPrevious = true
 	}
+}
+
+func pathLengthMetres(path []geo.Position) float64 {
+	totalMetres := 0.0
+	for _, endpoints := range lo.Window(path, segmentEndpointCount) {
+		start, _ := lo.First(endpoints)
+		end, _ := lo.Last(endpoints)
+		totalMetres += geomath.DistanceMetres(start, end)
+	}
+	return totalMetres
 }
 
 func assertPath(t *testing.T, actual, want []geo.Position) {

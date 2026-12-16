@@ -24,19 +24,19 @@ type MovingVehicle struct {
 
 // MovingPosition is one second's position and direction.
 type MovingPosition struct {
-	Position         geo.Position
-	DirectionDegrees mo.Option[float64]
+	Position         geo.Position       `json:"position"`
+	DirectionDegrees mo.Option[float64] `json:"directionDegrees"`
 }
 
 // State is the saved movement tracker state. Its zero value is a fresh start.
-// It contains the TrackerState plus per-bus movement history for position interpolation.
+// It contains the TrackerState plus per-vehicle movement history for position interpolation.
 type State struct {
-	TrackerState TrackerState                `json:"trackerState"`
-	BusMovements map[string]BusMovementState `json:"busMovements"`
+	TrackerState     TrackerState                    `json:"trackerState"`
+	VehicleMovements map[string]VehicleMovementState `json:"vehicleMovements"`
 }
 
-// BusMovementState holds the movement history for a single bus.
-type BusMovementState struct {
+// VehicleMovementState holds the movement history for a single vehicle.
+type VehicleMovementState struct {
 	LastReportedPosition geo.Position     `json:"lastReportedPosition"`
 	Positions            []MovingPosition `json:"positions"`
 }
@@ -51,7 +51,7 @@ type TrackerState struct {
 // TrackedVehicleState is one remembered vehicle and its most recent sighting.
 type TrackedVehicleState struct {
 	ID             string       `json:"id"`
-	Route          string       `json:"route"`
+	Line           string       `json:"line"`
 	MovementAnchor geo.Position `json:"movementAnchor"`
 	LastSeenAt     time.Time    `json:"lastSeenAt"`
 	// Direction is in degrees clockwise from north. It is None while unknown; 0 means north.

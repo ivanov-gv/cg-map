@@ -115,7 +115,7 @@ func (identityTracker *IdentityTracker) trackVehicle(
 ) (TrackedVehicle, movement.TrackedVehicleState) {
 	position := vehicle.position()
 	// a vehicle without a match is new: it starts here with an unknown direction and a new id
-	trackedState := movement.TrackedVehicleState{Route: vehicle.Route, MovementAnchor: position}
+	trackedState := movement.TrackedVehicleState{Line: vehicle.Route, MovementAnchor: position}
 	moved := false
 	wasReportedLastCheck := false
 	if isMatched {
@@ -170,14 +170,14 @@ type vehicleMatch struct {
 	wasReportedLastCheck        bool
 }
 
-// matchToPreviousVehicles returns each current vehicle's nearest plausible remembered vehicle on its route.
+// matchToPreviousVehicles returns each current vehicle's nearest plausible remembered vehicle on its line.
 // The upstream has no vehicle IDs, and each side can be used at most once.
 func (identityTracker *IdentityTracker) matchToPreviousVehicles(vehicles []Vehicle, checkedAt time.Time) map[int]vehicleMatch {
 	// collect every plausible pair
 	var candidates []vehicleMatch
 	for vehicleIndex, vehicle := range vehicles {
 		for previousIndex, previousVehicle := range identityTracker.state.PreviousVehicles {
-			if previousVehicle.Route != vehicle.Route {
+			if previousVehicle.Line != vehicle.Route {
 				continue
 			}
 			timeSinceLastSeen := checkedAt.Sub(previousVehicle.LastSeenAt)
@@ -225,7 +225,7 @@ func movedTo(tracked movement.TrackedVehicleState, position geo.Position, separa
 	direction := geomath.CompassDirection(tracked.MovementAnchor, position)
 	return movement.TrackedVehicleState{
 		ID:             tracked.ID,
-		Route:          tracked.Route,
+		Line:           tracked.Line,
 		MovementAnchor: position,
 		Direction:      mo.Some(direction),
 	}
