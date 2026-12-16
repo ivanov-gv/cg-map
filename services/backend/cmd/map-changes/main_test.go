@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/ivanov-gv/cg-map/services/backend/internal/client/pmtiles"
 	"github.com/ivanov-gv/cg-map/services/backend/internal/client/pmtiles/pmtilestest"
+	"github.com/ivanov-gv/cg-map/services/backend/internal/model/mapchange"
 )
 
 func TestRunWritesChanges(t *testing.T) {
@@ -29,7 +31,7 @@ func TestRunWritesChanges(t *testing.T) {
 	}, pmtilestest.Options{MaxZoom: 1, TileCompression: pmtiles.CompressionNone})
 
 	outputDirectory := filepath.Join(directory, "changes")
-	err := run(newestPath, outputDirectory, []string{olderPath})
+	err := newApp().run(newestPath, outputDirectory, []string{olderPath})
 	if err != nil {
 		t.Fatalf("run: %v", err)
 	}
@@ -93,7 +95,7 @@ func TestRunSkipsWhenMoreThanHalfChanged(t *testing.T) {
 		t.Fatalf("WriteFile: %v", err)
 	}
 
-	err = run(newestPath, outputDirectory, []string{olderPath})
+	err = newApp().run(newestPath, outputDirectory, []string{olderPath})
 	if err != nil {
 		t.Fatalf("run: %v", err)
 	}
@@ -109,7 +111,7 @@ func TestRunRefusesOlderArchiveWithNewestName(t *testing.T) {
 	archivePath := filepath.Join(directory, "montenegro-0000000000000001.pmtiles")
 	writeArchive(t, archivePath, []pmtilestest.Tile{{Z: 0, X: 0, Y: 0, Data: []byte("x")}}, pmtilestest.Options{MaxZoom: 0, TileCompression: pmtiles.CompressionNone})
 
-	err := run(archivePath, filepath.Join(directory, "out"), []string{archivePath})
+	err := newApp().run(archivePath, filepath.Join(directory, "out"), []string{archivePath})
 	if err == nil {
 		t.Fatal("expected an error")
 	}
@@ -123,7 +125,7 @@ func TestRunRejectsDifferentTileCompression(t *testing.T) {
 	writeArchive(t, newestPath, []pmtilestest.Tile{{Z: 0, X: 0, Y: 0, Data: pmtilestest.Gzip([]byte("x"))}}, pmtilestest.Options{MaxZoom: 0, TileCompression: pmtiles.CompressionGzip})
 
 	outputDirectory := filepath.Join(directory, "out")
-	err := run(newestPath, outputDirectory, []string{olderPath})
+	err := newApp().run(newestPath, outputDirectory, []string{olderPath})
 	if err == nil {
 		t.Fatal("expected an error")
 	}
@@ -137,6 +139,22 @@ func TestRunRejectsDifferentTileCompression(t *testing.T) {
 	}
 }
 
+func TestRunMissingOlderArchiveNamesOpenCall(t *testing.T) {
+	directory := t.TempDir()
+	newestPath := filepath.Join(directory, "montenegro-0000000000000002.pmtiles")
+	missingOlderPath := filepath.Join(directory, "montenegro-0000000000000001.pmtiles")
+	writeArchive(t, newestPath, []pmtilestest.Tile{{Z: 0, X: 0, Y: 0, Data: []byte("x")}}, pmtilestest.Options{MaxZoom: 0, TileCompression: pmtiles.CompressionNone})
+
+	err := newApp().run(newestPath, filepath.Join(directory, "out"), []string{missingOlderPath})
+	if !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("error = %v, want os.ErrNotExist", err)
+	}
+	wantError := "pmtiles.Open [path='" + missingOlderPath + "']"
+	if !strings.Contains(err.Error(), wantError) {
+		t.Fatalf("error = %v, want %q", err, wantError)
+	}
+}
+
 func TestRunRejectsInvalidReleaseName(t *testing.T) {
 	directory := t.TempDir()
 	badPath := filepath.Join(directory, "bad-name.pmtiles")
@@ -144,12 +162,24 @@ func TestRunRejectsInvalidReleaseName(t *testing.T) {
 	newestPath := filepath.Join(directory, "montenegro-0000000000000002.pmtiles")
 	writeArchive(t, newestPath, []pmtilestest.Tile{{Z: 0, X: 0, Y: 0, Data: []byte("x")}}, pmtilestest.Options{MaxZoom: 0, TileCompression: pmtiles.CompressionNone})
 
-	err := run(newestPath, filepath.Join(directory, "out"), []string{badPath})
+	err := newApp().run(newestPath, filepath.Join(directory, "out"), []string{badPath})
 	if err == nil {
 		t.Fatal("expected an error")
 	}
 	if err.Error() == "" || !strings.Contains(err.Error(), "bad-name.pmtiles") {
 		t.Fatalf("error = %v, want file name", err)
+	}
+}
+
+func TestToChangesDocumentAlwaysUsesArrays(t *testing.T) {
+	document := toChangesDocument(mapchange.Changes{From: "old", To: "new"})
+	data, err := json.Marshal(document)
+	if err != nil {
+		t.Fatalf("Marshal: %v", err)
+	}
+	want := `{"version":1,"from":"old","to":"new","changed":[],"removed":[]}`
+	if string(data) != want {
+		t.Fatalf("json = %s, want %s", data, want)
 	}
 }
 

@@ -42,12 +42,12 @@ func (a *Archive) walkDirectory(directory []entry, depth int, yield func(Tile, e
 func (a *Archive) walkLeafEntry(leaf entry, depth int, yield func(Tile, error) bool) bool {
 	// Tile() allows at most maxDirectoryDepth-1 leaf descents (root + 3 leaf levels).
 	if depth >= maxDirectoryDepth-1 {
-		yield(Tile{}, fmt.Errorf("Tiles [depth=%d]: %w", depth, ErrMaxDirectoryDepth))
+		yield(Tile{}, fmt.Errorf("tile directory depth [depth=%d]: %w", depth, ErrMaxDirectoryDepth))
 		return false
 	}
 	leafEntries, err := a.leafDirectory(leaf)
 	if err != nil {
-		yield(Tile{}, fmt.Errorf("leafDirectory [offset=%d]: %w", leaf.Offset, err))
+		yield(Tile{}, fmt.Errorf("a.leafDirectory [offset=%d]: %w", leaf.Offset, err))
 		return false
 	}
 	return a.walkDirectory(leafEntries, depth+1, yield)
@@ -57,7 +57,7 @@ func (a *Archive) walkLeafEntry(leaf entry, depth int, yield func(Tile, error) b
 func (a *Archive) yieldTileRun(tileEntry entry, yield func(Tile, error) bool) bool {
 	tileBytes, err := a.readTile(tileEntry)
 	if err != nil {
-		yield(Tile{}, fmt.Errorf("readTile [tileID=%d]: %w", tileEntry.TileID, err))
+		yield(Tile{}, fmt.Errorf("a.readTile [tileID=%d]: %w", tileEntry.TileID, err))
 		return false
 	}
 	for runOffset := uint64(0); runOffset < tileEntry.RunLength; runOffset++ {

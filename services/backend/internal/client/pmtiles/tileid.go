@@ -48,7 +48,7 @@ func TileID(z uint8, x, y uint32) (uint64, error) {
 func TileCoordinates(tileID uint64) (z uint8, x, y uint32, err error) {
 	z, hilbertIndex, err := zoomAndHilbertIndex(tileID)
 	if err != nil {
-		return 0, 0, 0, err
+		return 0, 0, 0, fmt.Errorf("zoomAndHilbertIndex [tileID=%d]: %w", tileID, err)
 	}
 	x, y = hilbertIndexToCoordinates(z, hilbertIndex)
 	return z, x, y, nil
@@ -68,7 +68,7 @@ func zoomAndHilbertIndex(tileID uint64) (z uint8, hilbertIndex uint64, err error
 		}
 		tilesOnLowerZooms = tilesThroughThisZoom
 	}
-	return 0, 0, fmt.Errorf("TileCoordinates [tileID=%d]: %w", tileID, ErrInvalidTileCoordinates)
+	return 0, 0, fmt.Errorf("tile ID [tileID=%d]: %w", tileID, ErrInvalidTileCoordinates)
 }
 
 // hilbertIndexToCoordinates decodes a Hilbert curve index into tile coordinates on zoom z.

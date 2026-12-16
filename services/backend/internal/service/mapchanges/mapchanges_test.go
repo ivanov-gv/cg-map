@@ -3,11 +3,13 @@ package mapchanges_test
 import (
 	"bytes"
 	"compress/gzip"
-	"encoding/json"
+	"errors"
+	"fmt"
 	"testing"
 
 	"github.com/ivanov-gv/cg-map/services/backend/internal/client/pmtiles"
 	"github.com/ivanov-gv/cg-map/services/backend/internal/client/pmtiles/pmtilestest"
+	"github.com/ivanov-gv/cg-map/services/backend/internal/model/mapchange"
 	"github.com/ivanov-gv/cg-map/services/backend/internal/service/mapchanges"
 )
 
@@ -76,34 +78,31 @@ func TestCompareRecompressedButEqual(t *testing.T) {
 
 func TestCollectTileHashesRejectsUnsupportedCompression(t *testing.T) {
 	archive := buildArchive(t, []pmtilestest.Tile{{Z: 0, X: 0, Y: 0, Data: []byte("x")}}, pmtilestest.Options{MaxZoom: 0, TileCompression: pmtiles.CompressionBrotli})
-	_, err := mapchanges.CollectTileHashes(archive)
-	if err == nil {
-		t.Fatal("expected an error")
+	service := mapchanges.NewService()
+	_, err := service.CollectTileHashes(archive)
+	if !errors.Is(err, mapchanges.ErrUnsupportedTileCompression) {
+		t.Fatalf("error = %v, want ErrUnsupportedTileCompression", err)
 	}
 }
 
-func TestChangesMarshalJSON(t *testing.T) {
-	changes := mapchanges.Changes{From: "old", To: "new"}
-	data, err := json.Marshal(changes)
+func compareArchives(older, newest *pmtiles.Archive) (mapchange.Changes, error) {
+	service := mapchanges.NewService()
+	olderHashes, err := service.CollectTileHashes(older)
 	if err != nil {
-		t.Fatalf("Marshal: %v", err)
+		return mapchange.Changes{}, fmt.Errorf("service.CollectTileHashes [archive='older']: %w", err)
 	}
-	want := `{"version":1,"from":"old","to":"new","changed":[],"removed":[]}`
-	if string(data) != want {
-		t.Fatalf("json = %s, want %s", data, want)
-	}
-}
-
-func compareArchives(older, newest *pmtiles.Archive) (mapchanges.Changes, error) {
-	olderHashes, err := mapchanges.CollectTileHashes(older)
+	newestHashes, err := service.CollectTileHashes(newest)
 	if err != nil {
-		return mapchanges.Changes{}, err
+		return mapchange.Changes{}, fmt.Errorf("service.CollectTileHashes [archive='newest']: %w", err)
 	}
-	newestHashes, err := mapchanges.CollectTileHashes(newest)
+	changes, err := service.Compare(olderHashes, newestHashes)
 	if err != nil {
-		return mapchanges.Changes{}, err
+		return mapchange.Changes{}, fmt.Errorf(
+			"service.Compare [older tiles=%d, newest tiles=%d]: %w",
+			len(olderHashes.IDsInOrder), len(newestHashes.IDsInOrder), err,
+		)
 	}
-	return mapchanges.Compare(olderHashes, newestHashes)
+	return changes, nil
 }
 
 func buildArchive(t *testing.T, tiles []pmtilestest.Tile, options pmtilestest.Options) *pmtiles.Archive {
