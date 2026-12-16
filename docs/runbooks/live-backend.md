@@ -15,34 +15,34 @@ below come from Encore's documentation. Encore's free limits are tested in
 
 You need an Encore account and the [Encore CLI](https://encore.dev/docs/installation).
 
-1. Log in and create the app:
+1. Log in, and give Encore access to the repository. It opens a browser once:
 
    ```sh
    cd services/backend/encore
    encore auth login
-   encore platform link --github
+   encore platform link --attach cg-map-vzfi --github
    ```
 
-   `link` writes the app's ID to `encore.app.json`. Commit this change through a pull request. The app is not in the
-   root of the repository, so open the app in the Encore dashboard, go to **Settings** > **General**, and set **Root
-   Directory** to `services/backend/encore`.
+   The app exists already: `encore.app.json` has its ID, and Encore knows that the app is in this folder.
 
-2. Make a secret, and keep it for the watcher:
+2. Make the secret that the service and the watcher share, and give it to the service `live`. Do this before the first
+   deploy: without the secret the service does not start.
 
    ```sh
    openssl rand -hex 32
+   encore secret set LiveReportSecret --service live --env staging
    ```
 
-   Save it in the Encore dashboard as the app secret `LiveReportSecret`. Do this before the first deploy: without the
-   secret the service does not start.
-
-3. Deploy. Take the name of the environment from the dashboard:
+3. Deploy a branch that is on GitHub:
 
    ```sh
-   encore deploy new --env <environment> --branch main --wait
+   encore deploy new --env staging --branch main --skip-tests --wait
    ```
 
-4. Find the address of the gateway `api` in the dashboard. Below it is `<address>`.
+   `--skip-tests` is needed: two tests start the service themselves, and that does not work inside Encore's build. The
+   same tests run on GitHub for every pull request.
+
+4. `encore env list` shows the address. Below it is `<address>`.
 
 ## Run the watcher at home
 
@@ -114,8 +114,8 @@ new WebSocket('wss://<address>/api/v1/live').onmessage = event => console.log(JS
 
 ## Change the secret
 
-1. Change `LiveReportSecret` in the Encore dashboard and deploy again:
-   `encore deploy new --env <environment> --redeploy`.
+1. Set `LiveReportSecret` again as above, and then run
+   `encore deploy new --env staging --redeploy --force-redeploy --skip-tests`.
 2. Change it in `/etc/cg-map-watcher.env` and run `sudo systemctl restart cg-map-watcher`.
 
 Between the two steps the service refuses the reports. If that takes more than 60 seconds, the live data is gone until

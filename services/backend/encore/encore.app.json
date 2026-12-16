@@ -1,1 +1,4 @@
-{"$schema":"https://encore.dev/schemas/app.schema.json"}
+{
+  "$schema": "https://encore.dev/schemas/app.schema.json",
+  "id": "cg-map-vzfi"
+}
