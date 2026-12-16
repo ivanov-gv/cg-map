@@ -1,0 +1,8 @@
+{
+  "$schema": "https://encore.dev/schemas/gateway.schema.json",
+  "name": "api",
+  "expose": [
+    { "service": "live", "path": "/api/v1/live/reports" },
+    { "service": "live", "path": "/api/v1/live" }
+  ]
+}

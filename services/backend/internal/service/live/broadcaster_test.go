@@ -44,6 +44,23 @@ func TestBroadcasterSendsCurrentMessageToEverySubscriber(t *testing.T) {
 	})
 }
 
+func TestBroadcasterKeepsVersionZeroEmpty(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		broadcaster := NewBroadcaster()
+		defer broadcaster.Close()
+
+		now := time.Now()
+		broadcaster.publishVersioned(0, broadcasterTestState(now, now, 308))
+		updates, cancel := broadcaster.Subscribe()
+		defer cancel()
+
+		message := <-updates
+		if message.Vehicles != nil || message.CarParks != nil {
+			t.Fatalf("version zero message = %+v, want the empty state", message)
+		}
+	})
+}
+
 func TestBroadcasterSlowSubscriberGetsOnlyNewestMessage(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		broadcaster := NewBroadcaster()

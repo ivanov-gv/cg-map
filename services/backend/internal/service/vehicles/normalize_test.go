@@ -50,6 +50,14 @@ func TestNormalize(t *testing.T) { //nolint:funlen // mostly a table of cases
 			wantRoutes: []string{"6A"},
 		},
 		{
+			name: "routes containing NUL are discarded",
+			rows: []UpstreamVehicle{
+				{Route: "6\x00A", Longitude: 19.26, Latitude: 42.44},
+				sampleRow,
+			},
+			wantRoutes: []string{"6A"},
+		},
+		{
 			name:       "empty feed is valid",
 			rows:       nil,
 			wantRoutes: []string{},

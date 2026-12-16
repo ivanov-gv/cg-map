@@ -8,8 +8,8 @@ import (
 )
 
 // Normalize converts raw upstream rows into vehicles, mirroring relay.mjs normalizeVehicles:
-// routes are JS-trimmed and cut to 32 UTF-16 code units, rows with an empty route or an invalid or
-// out-of-region coordinate are skipped, and identical route+position rows are merged.
+// routes are JS-trimmed and cut to 32 UTF-16 code units, rows with an empty or NUL-containing route
+// or an invalid or out-of-region coordinate are skipped, and identical route+position rows are merged.
 // An empty input returns an empty slice. A non-empty input with no valid rows returns an error.
 func Normalize(rows []UpstreamVehicle) ([]Vehicle, error) {
 	// bound the feed to the contract size
@@ -26,7 +26,7 @@ func Normalize(rows []UpstreamVehicle) ([]Vehicle, error) {
 	for _, row := range rows {
 		route := truncateUTF16(strings.TrimFunc(row.Route, isJSWhitespace), maxRouteUTF16Units)
 		// skip unusable rows
-		if route == "" || !inRegion(row.Longitude, row.Latitude) {
+		if route == "" || strings.ContainsRune(route, '\x00') || !inRegion(row.Longitude, row.Latitude) {
 			continue
 		}
 		// merge provider duplicates

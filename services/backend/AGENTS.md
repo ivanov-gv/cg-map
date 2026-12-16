@@ -18,3 +18,8 @@ them manually. `tools/contracts-root.sh` owns contract resolution: dev generatio
 `generate-release` and `build-release` read the exact installed pin and refuse another root. Regular Go checks need no
 installed package. The module pins the Go toolchain and generator dependencies. Test RPCs through the generated client
 and Connect transport, including message presence for unknown versus northbound directions.
+
+`encore/` is a module of its own with a newer Go version; `make check` covers it too. Run its tests only with
+`make -C services/backend/encore test`: it starts a temporary Postgres (`PG_BIN` names the folder with `initdb`) and
+gives the Encore SDK its configuration. A plain `go test` there has no configuration and is refused. Only code that
+needs the Encore SDK belongs in `encore/`; the live state and its rules stay in `internal/service/live`.

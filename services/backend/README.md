@@ -1,10 +1,10 @@
 # Backend
 
-Ownership: backend/editorial team. An independent Go module using ConnectRPC and Protocol Buffers with one binary,
-`cmd/server` ("Kompas"). It hosts the built web artifact, serves map layers from the release PMTiles archive, and serves
-live transport from ePodgorica through GeoJSON, ConnectRPC and WebSocket APIs. Its `config.json` tells the web app to
-use the HTTP APIs (server mode). It is not an IAM service or editorial application. The published app on GitHub Pages
-runs without this server in mock mode; see [web data modes](../../apps/web/README.md#data-modes).
+Ownership: backend/editorial team. The Go server is an independent module using ConnectRPC and Protocol Buffers.
+`cmd/server` ("Kompas") hosts the built web artifact and map layers; `cmd/watcher` sends live reports to the separate
+Encore module in `encore/`, which shares its latest state through PostgreSQL. The server's `config.json` tells the web
+app to use its HTTP APIs (server mode). The published app on GitHub Pages runs without this server in mock mode; see
+[web data modes](../../apps/web/README.md#data-modes).
 
 ## Run
 
@@ -62,6 +62,9 @@ process manager, so that switchover belongs to the hosting setup.
 
 ## HTTP interface
 
+The table below describes the Go server. The Encore gateway separately exposes the live report and stream paths at its
+own URL; see the [live backend runbook](../../docs/runbooks/live-backend.md).
+
 | Path                                                 | Response                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `GET /api/v1/layers`                                 | TileJSON 3.0.0 (cached 5 min): absolute tile URL template for the current release, zooms, bounds, center, `vector_layers` for every published layer from the archive metadata                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
@@ -97,7 +100,8 @@ The response contains route, WGS84 longitude/latitude, optional movement directi
 source URL. Direction is a message with presence: absent means unknown; a present `bearing_degrees: 0` means north.
 There is no invented vehicle ID or GPS timestamp. During observation or after expiry, RPC callers receive `unavailable`;
 within the stale window they receive the existing snapshot with `stale: true`. RPC responses use
-`Cache-Control: no-store`. No live data is persisted.
+`Cache-Control: no-store`. The Go server does not persist live data; the Encore service persists the latest shared live
+state in PostgreSQL so instances retain the same vehicle identities and directions.
 
 ### Regenerate bindings
 
@@ -130,6 +134,9 @@ repository root. The generator refuses the repository development package. `rout
 ## Layout
 
 - `cmd/server`: flags and graceful shutdown (`main.go`), wiring and routes (`app.go`).
+- `cmd/watcher`: polls ePodgorica and submits live reports to the Encore service.
+- `encore/`: Encore service that accepts reports and serves viewers from shared PostgreSQL state
+  ([ADR 0055](../../docs/decisions/0055-the-encore-part-is-its-own-module.md)).
 - `cmd/map-changes`: compares a newest PMTiles archive with older ones and writes tile change files.
 - `cmd/generate-routes`: derives committed route geometry from a published map-data package.
 - `internal/service/geo`: city-scale geographic positions and calculations shared by services.
@@ -145,14 +152,18 @@ repository root. The generator refuses the repository development package. `rout
 - `internal/service/live`: combines vehicle and car park reports into a single state and message for all viewers.
 - `internal/service/mapchanges`: compares tile contents between two archives by coordinate.
 - `internal/client/epodgorica`: the live `vehicles.Source` and car park reader (fixed upstreams, no credentials, the
-  relay's body/status/array checks). `vehicles.Unavailable` replaces it when live transport is off. Live positions are
-  never written to disk; tests use local fakes, never the upstream.
+  relay's body/status/array checks). `vehicles.Unavailable` replaces it when live transport is off. The Go server does
+  not persist positions; the Encore service persists its latest shared state in PostgreSQL. Tests use local fakes, never
+  the upstream.
 - `internal/client/pmtiles`: read-only PMTiles v3 reader (header, metadata, tiles, leaf directories, gzip).
   `pmtilestest` builds synthetic archives for tests.
 - `internal/server/transport`: publishes snapshots as the ConnectRPC API and the GeoJSON compatibility endpoint,
   including their protobuf and GeoJSON mapping.
 - `internal/server/live`: streams complete live-state messages to WebSocket viewers.
 - `internal/server/layers`: the layers API on top of the reader.
+
+See [ADR 0055](../../docs/decisions/0055-the-encore-part-is-its-own-module.md) for the module boundary and the
+[live backend runbook](../../docs/runbooks/live-backend.md) for deployment and home-watcher setup.
 
 A service never imports a server package.
 

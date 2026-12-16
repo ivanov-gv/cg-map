@@ -12,12 +12,14 @@ by platform/agents/gen-agent-rules.mjs. Do not edit; run `make agent-rules`. -->
 
 # Go conventions
 
-Applies to `*.go`, `go.mod`, and `go.work`. Today this is the services/backend module only.
+Applies to `*.go`, `go.mod`, and `go.work`. Today these are two modules: services/backend and services/backend/encore.
 
 ## Module boundaries
 
 - services/backend is an independent module. It builds and tests without npm, Node, or raw geography. Enforced:
   `make check-go` and the backend CI workflow.
+- services/backend/encore holds only what needs Encore, and has its own Go version
+  ([why](docs/decisions/0055-the-encore-part-is-its-own-module.md)).
 - The server serves an explicitly selected artifact directory. It does not embed or read web source, data/sources, or
   pipeline output paths directly.
 - Do not scaffold placeholder services, APIs, or packages for future editorial work (see
