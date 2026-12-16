@@ -38,9 +38,10 @@ func toResponseVehicle(vehicle vehicles.Vehicle) *transportv1.Vehicle {
 		Longitude: vehicle.Longitude,
 		Latitude:  vehicle.Latitude,
 	}
-	if vehicle.DirectionDegrees != nil {
+	directionDegrees, isKnown := vehicle.DirectionDegrees.Get()
+	if isKnown {
 		responseVehicle.Direction = &transportv1.Direction{
-			BearingDegrees: *vehicle.DirectionDegrees,
+			BearingDegrees: directionDegrees,
 			Source:         transportv1.HeadingSource_HEADING_SOURCE_MOVEMENT,
 		}
 	}
@@ -66,8 +67,9 @@ func toFeatureCollection(snapshot vehicles.Snapshot) FeatureCollection {
 
 func toFeature(vehicle vehicles.Vehicle) Feature {
 	properties := FeatureProperties{Route: vehicle.Route}
-	if vehicle.DirectionDegrees != nil {
-		properties.Bearing = vehicle.DirectionDegrees
+	bearingDegrees, isKnown := vehicle.DirectionDegrees.Get()
+	if isKnown {
+		properties.Bearing = &bearingDegrees
 		properties.Heading = headingMovement
 	}
 	return Feature{

@@ -13,20 +13,11 @@ import (
 const (
 	routeToleranceMetres = 10.0
 	minimumPathPoints    = 2
+	coordinateCount      = 2
 )
 
 //go:embed routes.json
 var embeddedRoutes []byte
-
-type routeFile struct {
-	Variants []encodedVariant `json:"variants"`
-}
-
-type encodedVariant struct {
-	Line     string          `json:"line"`
-	EntityID string          `json:"entityId"`
-	Path     json.RawMessage `json:"path"`
-}
 
 type variant struct {
 	Line     string
@@ -39,20 +30,24 @@ type Network struct{ variants []variant }
 
 // Load returns the validated route network committed from the published map-data package.
 func Load() (*Network, error) {
-	return Parse(embeddedRoutes)
+	network, err := Parse(embeddedRoutes)
+	if err != nil {
+		return nil, fmt.Errorf("Parse [source='routes.json']: %w", err)
+	}
+	return network, nil
 }
 
 // Parse builds a Network from the given JSON bytes (same format as the embedded routes.json).
 func Parse(raw []byte) (*Network, error) {
 	var file routeFile
 	if err := json.Unmarshal(raw, &file); err != nil {
-		return nil, fmt.Errorf("decode routes: %w", err)
+		return nil, fmt.Errorf("json.Unmarshal [data='routes.json']: %w", err)
 	}
 	variants := make([]variant, len(file.Variants))
 	for index, encoded := range file.Variants {
 		path, err := decodePath(encoded.Path)
 		if err != nil {
-			return nil, fmt.Errorf("decode variant %q: %w", encoded.EntityID, err)
+			return nil, fmt.Errorf("decodePath [entityId='%s']: %w", encoded.EntityID, err)
 		}
 		positions := make([]geo.Position, len(path))
 		for pathIndex, pair := range path {
@@ -66,16 +61,19 @@ func Parse(raw []byte) (*Network, error) {
 func decodePath(raw json.RawMessage) ([][2]float64, error) {
 	var pairs []json.RawMessage
 	if err := json.Unmarshal(raw, &pairs); err != nil {
-		return nil, fmt.Errorf("decode path: %w", err)
+		return nil, fmt.Errorf("json.Unmarshal [field='path']: %w", err)
 	}
 	if len(pairs) < minimumPathPoints {
-		return nil, fmt.Errorf("path has %d points, want at least 2", len(pairs))
+		return nil, fmt.Errorf("[pointCount=%d]: %w", len(pairs), ErrTooFewPathPoints)
 	}
 	path := make([][2]float64, len(pairs))
 	for index, pair := range pairs {
 		var coordinates []float64
-		if err := json.Unmarshal(pair, &coordinates); err != nil || len(coordinates) != 2 {
-			return nil, fmt.Errorf("path point %d is not two numbers", index)
+		if err := json.Unmarshal(pair, &coordinates); err != nil {
+			return nil, fmt.Errorf("json.Unmarshal [point=%d]: %w", index, err)
+		}
+		if len(coordinates) != coordinateCount {
+			return nil, fmt.Errorf("[point=%d coordinateCount=%d]: %w", index, len(coordinates), ErrInvalidPathPoint)
 		}
 		path[index] = [2]float64{coordinates[0], coordinates[1]}
 	}

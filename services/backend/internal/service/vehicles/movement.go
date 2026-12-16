@@ -7,6 +7,7 @@ import (
 
 	"github.com/ivanov-gv/cg-map/services/backend/internal/service/geo"
 	"github.com/ivanov-gv/cg-map/services/backend/internal/service/routes"
+	"github.com/samber/mo"
 )
 
 // minimumPositionCount preserves both endpoints for a nonzero path.
@@ -16,7 +17,7 @@ const minimumPositionCount = 2
 type piece struct {
 	start, end   geo.Position
 	lengthMetres float64
-	direction    *float64
+	direction    mo.Option[float64]
 }
 
 // MovementState is the saved movement tracker state. Its zero value is a fresh start.
@@ -49,7 +50,7 @@ type MovingVehicle struct {
 // MovingPosition is one second's position and direction.
 type MovingPosition struct {
 	Position         geo.Position
-	DirectionDegrees *float64
+	DirectionDegrees mo.Option[float64]
 }
 
 // MovementTracker uses Tracker's stable ids and adds second-by-second positions.
@@ -106,7 +107,7 @@ func (tracker *MovementTracker) updateMovingVehicle(trackedVehicle TrackedVehicl
 	vehicle := trackedVehicle.Vehicle
 	reported := vehicle.position()
 	var positions []MovingPosition
-	var previousDirection *float64
+	previousDirection := mo.None[float64]()
 	if len(previous.Positions) > 0 {
 		previousDirection = previous.Positions[len(previous.Positions)-1].DirectionDegrees
 	}
@@ -131,7 +132,7 @@ func (tracker *MovementTracker) updateMovingVehicle(trackedVehicle TrackedVehicl
 	return movingVehicle, movementState
 }
 
-func (tracker *MovementTracker) way(line string, previous BusMovementState, reported geo.Position, limitMetres float64, moved bool, lastDirection *float64) []piece {
+func (tracker *MovementTracker) way(line string, previous BusMovementState, reported geo.Position, limitMetres float64, moved bool, lastDirection mo.Option[float64]) []piece {
 	path, found := tracker.network.Follow(line, previous.LastReportedPosition, reported, limitMetres)
 	if !found {
 		path = []geo.Position{tracker.placed(line, reported)}
@@ -147,8 +148,7 @@ func (tracker *MovementTracker) way(line string, previous BusMovementState, repo
 		}
 		direction := lastDirection
 		if moved {
-			roundedDirection := roundDirection(geo.CompassDirection(start, end))
-			direction = &roundedDirection
+			direction = mo.Some(roundDirection(geo.CompassDirection(start, end)))
 		}
 		pieces = append(pieces, piece{start: start, end: end, lengthMetres: lengthMetres, direction: direction})
 	}

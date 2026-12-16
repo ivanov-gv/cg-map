@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/ivanov-gv/cg-map/services/backend/internal/service/geo"
+	"github.com/samber/mo"
 )
 
 // Direction tracking constants, identical to apps/web/src/transport/vehicle-direction.js.
@@ -39,8 +40,8 @@ type TrackedVehicleState struct {
 	Route          string       `json:"route"`
 	MovementAnchor geo.Position `json:"movementAnchor"`
 	LastSeenAt     time.Time    `json:"lastSeenAt"`
-	// Direction is in degrees clockwise from north. It is nil while unknown, because 0 means north.
-	Direction *float64 `json:"direction"`
+	// Direction is in degrees clockwise from north. It is None while unknown; 0 means north.
+	Direction mo.Option[float64] `json:"direction"`
 }
 
 // TrackerState is the saved tracker state. Its zero value is a fresh start.
@@ -95,7 +96,7 @@ func (tracker *Tracker) Update(vehicles []Vehicle, checkedAt time.Time) []Tracke
 		match, isMatched := matches[vehicleIndex]
 		if isMatched {
 			previousVehicle := tracker.state.PreviousVehicles[match.previousIndex]
-			trackedState = previousVehicle.movedTo(position, match.separationMetres)
+			trackedState = movedTo(previousVehicle, position, match.separationMetres)
 			moved = match.separationMetres >= minMovementMetres
 		} else {
 			trackedState.ID = tracker.nextVehicleID()
@@ -103,13 +104,14 @@ func (tracker *Tracker) Update(vehicles []Vehicle, checkedAt time.Time) []Tracke
 		trackedState.LastSeenAt = checkedAt
 		nextVehicles = append(nextVehicles, trackedState)
 		trackedVehicles[vehicleIndex] = TrackedVehicle{ID: trackedState.ID, Vehicle: vehicle, Moved: moved}
-		if trackedState.Direction == nil {
+		direction, isKnown := trackedState.Direction.Get()
+		if !isKnown {
 			continue
 		}
 
 		// publish one decimal place; a direction that rounds up to 360.0 wraps to 0.0
-		roundedDirection := roundDirection(*trackedState.Direction)
-		trackedVehicles[vehicleIndex].Vehicle.DirectionDegrees = &roundedDirection
+		roundedDirection := roundDirection(direction)
+		trackedVehicles[vehicleIndex].Vehicle.DirectionDegrees = mo.Some(roundedDirection)
 	}
 
 	for previousIndex, previousVehicle := range tracker.state.PreviousVehicles {
@@ -195,12 +197,12 @@ func (tracker *Tracker) matchToPreviousVehicles(vehicles []Vehicle, checkedAt ti
 	return matches
 }
 
-// movedTo returns the vehicle after it was seen at position, separationMetres from its movement anchor.
-// A vehicle that barely moved keeps its anchor and its last direction.
-func (tracked TrackedVehicleState) movedTo(position geo.Position, separationMetres float64) TrackedVehicleState {
+// movedTo returns the vehicle's state after movement from its anchor is confirmed. A vehicle that barely
+// moved keeps its anchor and its last direction.
+func movedTo(tracked TrackedVehicleState, position geo.Position, separationMetres float64) TrackedVehicleState {
 	if separationMetres < minMovementMetres {
 		return tracked
 	}
 	direction := geo.CompassDirection(tracked.MovementAnchor, position)
-	return TrackedVehicleState{ID: tracked.ID, Route: tracked.Route, MovementAnchor: position, Direction: &direction}
+	return TrackedVehicleState{ID: tracked.ID, Route: tracked.Route, MovementAnchor: position, Direction: mo.Some(direction)}
 }

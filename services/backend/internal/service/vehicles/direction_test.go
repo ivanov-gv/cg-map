@@ -4,10 +4,12 @@ import (
 	"encoding/json"
 	"math"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/ivanov-gv/cg-map/services/backend/internal/service/geo"
+	"github.com/samber/mo"
 )
 
 func vehicleAt(route string, longitude, latitude float64) Vehicle {
@@ -19,8 +21,9 @@ func directions(vehicles []Vehicle) []float64 {
 	result := make([]float64, len(vehicles))
 	for index, vehicle := range vehicles {
 		result[index] = -1
-		if vehicle.DirectionDegrees != nil {
-			result[index] = *vehicle.DirectionDegrees
+		direction, isKnown := vehicle.DirectionDegrees.Get()
+		if isKnown {
+			result[index] = direction
 		}
 	}
 	return result
@@ -40,9 +43,9 @@ func decodeFixtureVehicle(t *testing.T, row [3]json.RawMessage) Vehicle {
 // directionCases is a local copy of the pinned @ivanov-gv/map-contracts fixture. tests/ checks that the copy is current.
 type directionCases struct {
 	Cases []struct {
-		Name   string            `json:"name"`
-		Checks []json.RawMessage `json:"checks"`
-		Want   []*float64        `json:"want"`
+		Name   string               `json:"name"`
+		Checks []json.RawMessage    `json:"checks"`
+		Want   []mo.Option[float64] `json:"want"`
 	} `json:"cases"`
 }
 
@@ -91,8 +94,9 @@ func TestDirectionTracker(t *testing.T) {
 			// fixture directions have one decimal place, so allow one rounding step
 			const directionTolerance = 0.11
 			for index, want := range test.Want {
-				isUnknownAsExpected := want == nil && got[index] == -1
-				isNearExpected := want != nil && math.Abs(got[index]-*want) <= directionTolerance
+				wantDirection, isKnown := want.Get()
+				isUnknownAsExpected := !isKnown && got[index] == -1
+				isNearExpected := isKnown && math.Abs(got[index]-wantDirection) <= directionTolerance
 				if !isUnknownAsExpected && !isNearExpected {
 					t.Fatalf("vehicle %d direction = %v, want %v", index, got[index], formatWant(want))
 				}
@@ -101,11 +105,12 @@ func TestDirectionTracker(t *testing.T) {
 	}
 }
 
-func formatWant(want *float64) any {
-	if want == nil {
+func formatWant(want mo.Option[float64]) any {
+	direction, isKnown := want.Get()
+	if !isKnown {
 		return "none"
 	}
-	return *want
+	return direction
 }
 
 type trackerStep struct {
@@ -138,7 +143,7 @@ func checkTrackerStep(t *testing.T, tracker *Tracker, start time.Time, stepIndex
 		return
 	}
 	for index, trackedVehicle := range trackedVehicles {
-		hasDirection := trackedVehicle.Vehicle.DirectionDegrees != nil
+		_, hasDirection := trackedVehicle.Vehicle.DirectionDegrees.Get()
 		if hasDirection != step.wantDirection[index] {
 			t.Fatalf("step %d vehicle %d has direction = %v, want %v", stepIndex, index, hasDirection, step.wantDirection[index])
 		}
@@ -249,9 +254,9 @@ func TestTrackerPrioritizesLastReportOverRememberedVehicles(t *testing.T) {
 	if len(firstReport) != 2 || firstReport[0].ID != "1" || firstReport[1].ID != "2" {
 		t.Fatalf("first report ids = %v, want [1 2]", firstReport)
 	}
-	aDirection := firstReport[0].Vehicle.DirectionDegrees
-	if aDirection == nil || math.Abs(*aDirection-270) > 0.1 {
-		t.Fatalf("A direction = %v, want west (270)", formatWant(aDirection))
+	aDirection, hasDirection := firstReport[0].Vehicle.DirectionDegrees.Get()
+	if !hasDirection || math.Abs(aDirection-270) > 0.1 {
+		t.Fatalf("A direction = %v, want west (270)", aDirection)
 	}
 
 	middleB := geo.Move(origin, -130, 0)
@@ -261,9 +266,9 @@ func TestTrackerPrioritizesLastReportOverRememberedVehicles(t *testing.T) {
 	if len(lastReport) != 1 || lastReport[0].ID != "2" {
 		t.Fatalf("last report = %v, want bus B id 2", lastReport)
 	}
-	bDirection := lastReport[0].Vehicle.DirectionDegrees
-	if bDirection == nil || math.Abs(*bDirection-90) > 0.1 {
-		t.Fatalf("B direction = %v, want east (90)", formatWant(bDirection))
+	bDirection, hasDirection := lastReport[0].Vehicle.DirectionDegrees.Get()
+	if !hasDirection || math.Abs(bDirection-90) > 0.1 {
+		t.Fatalf("B direction = %v, want east (90)", bDirection)
 	}
 }
 
@@ -359,8 +364,31 @@ func TestTrackerStateRoundTrip(t *testing.T) {
 	if len(got) != 1 || got[0].ID != "1" {
 		t.Fatalf("id = %v, want 1", got)
 	}
-	if got[0].Vehicle.DirectionDegrees == nil {
+	if _, isKnown := got[0].Vehicle.DirectionDegrees.Get(); !isKnown {
 		t.Fatal("direction missing after state round trip")
+	}
+
+	directionState := TrackerState{PreviousVehicles: []TrackedVehicleState{
+		{ID: "north", Direction: mo.Some(0.0)},
+		{ID: "unknown", Direction: mo.None[float64]()},
+	}}
+	directionJSON, err := json.Marshal(directionState)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(directionJSON), `"direction":0`) || !strings.Contains(string(directionJSON), `"direction":null`) {
+		t.Fatalf("direction JSON = %s, want 0 and null", directionJSON)
+	}
+	var restoredDirectionState TrackerState
+	if err := json.Unmarshal(directionJSON, &restoredDirectionState); err != nil {
+		t.Fatal(err)
+	}
+	knownDirection, isKnown := restoredDirectionState.PreviousVehicles[0].Direction.Get()
+	if !isKnown || knownDirection != 0 {
+		t.Fatalf("north direction = %v/%v, want 0/known", knownDirection, isKnown)
+	}
+	if _, isKnown := restoredDirectionState.PreviousVehicles[1].Direction.Get(); isKnown {
+		t.Fatal("unknown direction became known after JSON round trip")
 	}
 }
 
@@ -369,7 +397,8 @@ func TestDirectionStaysBelow360(t *testing.T) {
 	tracker.Update([]Vehicle{vehicleAt("6", 19.26, 42.44)}, startTime)
 	// almost due north, slightly west: rounds to 360.0 before wrapping
 	output := tracker.Update([]Vehicle{vehicleAt("6", 19.2599999, 42.441)}, startTime.Add(13*time.Second))
-	if got := *output[0].Vehicle.DirectionDegrees; got < 0 || got >= 360 {
+	got, _ := output[0].Vehicle.DirectionDegrees.Get()
+	if got < 0 || got >= 360 {
 		t.Fatalf("direction = %v, want [0, 360)", got)
 	}
 }

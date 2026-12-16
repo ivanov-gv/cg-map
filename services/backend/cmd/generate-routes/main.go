@@ -3,7 +3,6 @@ package main
 
 import (
 	"encoding/json"
-	"errors"
 	"flag"
 	"fmt"
 	"os"
@@ -14,53 +13,8 @@ import (
 const (
 	filePermissions   = 0o644
 	minimumPathPoints = 2
+	coordinateCount   = 2
 )
-
-type routes struct {
-	Lines      []line          `json:"lines"`
-	Directions []direction     `json:"directions"`
-	Variants   []sourceVariant `json:"variants"`
-}
-
-type line struct {
-	EntityID string `json:"entityId"`
-	Number   string `json:"number"`
-}
-
-type direction struct {
-	EntityID     string `json:"entityId"`
-	LineEntityID string `json:"lineEntityId"`
-}
-
-type sourceVariant struct {
-	EntityID          string            `json:"entityId"`
-	DirectionEntityID string            `json:"directionEntityId"`
-	Stops             []json.RawMessage `json:"stops"`
-}
-
-type stops struct {
-	Features []stopFeature `json:"features"`
-}
-
-type stopFeature struct {
-	Geometry struct {
-		Coordinates [2]float64 `json:"coordinates"`
-	} `json:"geometry"`
-	Properties struct {
-		EntityID string `json:"entityId"`
-	} `json:"properties"`
-}
-
-type output struct {
-	MapDataVersion string          `json:"mapDataVersion"`
-	Variants       []outputVariant `json:"variants"`
-}
-
-type outputVariant struct {
-	Line     string       `json:"line"`
-	EntityID string       `json:"entityId"`
-	Path     [][2]float64 `json:"path"`
-}
 
 func main() {
 	packageDirectory := flag.String("package", "", "installed @ivanov-gv/map-data package")
@@ -74,52 +28,53 @@ func main() {
 
 func run(packageDirectory, outputPath string) error {
 	if packageDirectory == "" || outputPath == "" {
-		return errors.New("-package and -output are required")
+		return fmt.Errorf("[package='%s' output='%s']: %w", packageDirectory, outputPath, ErrMissingFlags)
 	}
 	version, err := readVersion(packageDirectory)
 	if err != nil {
-		return err
+		return fmt.Errorf("readVersion [directory='%s']: %w", packageDirectory, err)
 	}
 	if version == "0.0.0-dev" {
-		return errors.New("refusing repository map-data version")
+		return fmt.Errorf("[version='%s']: %w", version, ErrRepositoryMapDataVersion)
 	}
 	result, err := build(packageDirectory, version)
 	if err != nil {
-		return err
+		return fmt.Errorf("build [directory='%s']: %w", packageDirectory, err)
 	}
 	raw, err := json.Marshal(result)
 	if err != nil {
-		return fmt.Errorf("encode output: %w", err)
+		return fmt.Errorf("json.Marshal [value='routes']: %w", err)
 	}
 	if err := os.WriteFile(outputPath, append(raw, '\n'), filePermissions); err != nil {
-		return fmt.Errorf("write output: %w", err)
+		return fmt.Errorf("os.WriteFile [path='%s']: %w", outputPath, err)
 	}
 	return nil
 }
 
 func readVersion(directory string) (string, error) {
-	var manifest struct {
-		Version string `json:"version"`
-	}
-	if err := readJSON(filepath.Join(directory, "package.json"), &manifest); err != nil {
-		return "", err
+	path := filepath.Join(directory, "package.json")
+	var manifest packageManifest
+	if err := readJSON(path, &manifest); err != nil {
+		return "", fmt.Errorf("readJSON [path='%s']: %w", path, err)
 	}
 	return manifest.Version, nil
 }
 
 func build(directory, version string) (output, error) {
 	var source routes
-	if err := readJSON(filepath.Join(directory, "sources/transit-routes.json"), &source); err != nil {
-		return output{}, err
+	routesPath := filepath.Join(directory, "sources/transit-routes.json")
+	if err := readJSON(routesPath, &source); err != nil {
+		return output{}, fmt.Errorf("readJSON [path='%s']: %w", routesPath, err)
 	}
 	var stopSource stops
-	if err := readJSON(filepath.Join(directory, "sources/transport-stops.geojson"), &stopSource); err != nil {
-		return output{}, err
+	stopsPath := filepath.Join(directory, "sources/transport-stops.geojson")
+	if err := readJSON(stopsPath, &stopSource); err != nil {
+		return output{}, fmt.Errorf("readJSON [path='%s']: %w", stopsPath, err)
 	}
 	indexes := indexSources(source, stopSource)
 	variants, err := buildVariants(source.Variants, indexes)
 	if err != nil {
-		return output{}, err
+		return output{}, fmt.Errorf("buildVariants [variantCount=%d]: %w", len(source.Variants), err)
 	}
 	sortVariants(variants)
 	return output{MapDataVersion: version, Variants: variants}, nil
@@ -150,7 +105,7 @@ func buildVariants(source []sourceVariant, indexes indexes) ([]outputVariant, er
 	for _, current := range source {
 		built, include, err := buildVariant(current, indexes)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("buildVariant [entityId='%s']: %w", current.EntityID, err)
 		}
 		if include {
 			result = append(result, built)
@@ -162,25 +117,25 @@ func buildVariants(source []sourceVariant, indexes indexes) ([]outputVariant, er
 func buildVariant(source sourceVariant, indexes indexes) (outputVariant, bool, error) {
 	lineEntityID, found := indexes.directionLines[source.DirectionEntityID]
 	if !found {
-		return outputVariant{}, false, fmt.Errorf("variant [key='%s']: unknown direction [key='%s']", source.EntityID, source.DirectionEntityID)
+		return outputVariant{}, false, fmt.Errorf("[directionEntityId='%s']: %w", source.DirectionEntityID, ErrUnknownDirection)
 	}
 	number, found := indexes.lineNumbers[lineEntityID]
 	if !found {
-		return outputVariant{}, false, fmt.Errorf("variant [key='%s']: unknown line [key='%s']", source.EntityID, lineEntityID)
+		return outputVariant{}, false, fmt.Errorf("[lineEntityId='%s']: %w", lineEntityID, ErrUnknownLine)
 	}
 	if number == "" {
 		return outputVariant{}, false, nil
 	}
 	path := make([][2]float64, 0, len(source.Stops))
-	for _, raw := range source.Stops {
+	for stopIndex, raw := range source.Stops {
 		point, err := resolveStop(raw, indexes.positions)
 		if err != nil {
-			return outputVariant{}, false, fmt.Errorf("variant [key='%s']: %w", source.EntityID, err)
+			return outputVariant{}, false, fmt.Errorf("resolveStop [variantId='%s' stopIndex=%d]: %w", source.EntityID, stopIndex, err)
 		}
 		path = append(path, point)
 	}
 	if len(path) < minimumPathPoints {
-		return outputVariant{}, false, fmt.Errorf("variant [key='%s'] has fewer than two points", source.EntityID)
+		return outputVariant{}, false, fmt.Errorf("[variantId='%s' pointCount=%d]: %w", source.EntityID, len(path), ErrTooFewPathPoints)
 	}
 	return outputVariant{Line: number, EntityID: source.EntityID, Path: path}, true, nil
 }
@@ -190,19 +145,25 @@ func resolveStop(raw json.RawMessage, positions map[string][2]float64) ([2]float
 	if err := json.Unmarshal(raw, &identifier); err == nil {
 		point, found := positions[identifier]
 		if !found {
-			return [2]float64{}, fmt.Errorf("unknown stop [key='%s']", identifier)
+			return [2]float64{}, fmt.Errorf("[stopId='%s']: %w", identifier, ErrUnknownStop)
 		}
 		return point, nil
 	}
 	var turn struct {
 		Turn json.RawMessage `json:"turn"`
 	}
-	if err := json.Unmarshal(raw, &turn); err != nil || len(turn.Turn) == 0 {
-		return [2]float64{}, errors.New("route point is neither a stop nor a turn")
+	if err := json.Unmarshal(raw, &turn); err != nil {
+		return [2]float64{}, fmt.Errorf("json.Unmarshal [routePoint='%s']: %w", raw, err)
+	}
+	if len(turn.Turn) == 0 {
+		return [2]float64{}, fmt.Errorf("[routePoint='%s']: %w", raw, ErrInvalidRoutePoint)
 	}
 	var coordinates []float64
-	if err := json.Unmarshal(turn.Turn, &coordinates); err != nil || len(coordinates) != 2 {
-		return [2]float64{}, errors.New("turn is not two numbers")
+	if err := json.Unmarshal(turn.Turn, &coordinates); err != nil {
+		return [2]float64{}, fmt.Errorf("json.Unmarshal [field='turn']: %w", err)
+	}
+	if len(coordinates) != coordinateCount {
+		return [2]float64{}, fmt.Errorf("[coordinateCount=%d]: %w", len(coordinates), ErrInvalidTurnCoordinates)
 	}
 	return [2]float64{coordinates[0], coordinates[1]}, nil
 }
@@ -219,10 +180,10 @@ func sortVariants(variants []outputVariant) {
 func readJSON(path string, value any) error {
 	raw, err := os.ReadFile(path)
 	if err != nil {
-		return fmt.Errorf("read %s: %w", path, err)
+		return fmt.Errorf("os.ReadFile [path='%s']: %w", path, err)
 	}
 	if err := json.Unmarshal(raw, value); err != nil {
-		return fmt.Errorf("decode %s: %w", path, err)
+		return fmt.Errorf("json.Unmarshal [path='%s']: %w", path, err)
 	}
 	return nil
 }

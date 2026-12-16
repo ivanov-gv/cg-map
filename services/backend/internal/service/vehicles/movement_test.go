@@ -8,6 +8,7 @@ import (
 
 	"github.com/ivanov-gv/cg-map/services/backend/internal/service/geo"
 	"github.com/ivanov-gv/cg-map/services/backend/internal/service/routes"
+	"github.com/samber/mo"
 )
 
 func position(longitude, latitude float64) geo.Position {
@@ -39,7 +40,7 @@ type movementStep struct {
 	vehicle                            Vehicle
 	wantPositionCount                  int
 	lastPositionToleranceMetres        float64
-	wantLastDirection                  *float64
+	wantLastDirection                  mo.Option[float64]
 	checkLastDirection                 bool
 	expectFirstPositionEqualsLastGiven bool
 }
@@ -50,16 +51,16 @@ func TestMovementRoutes(t *testing.T) {
 	runMovementTestCases(t, []movementTestCase{
 		{name: "follows corner and turns direction there", networkJSON: cornerRouteJSON, steps: []movementStep{
 			{after: 0, vehicle: vehicleAt("1", 19, 42), wantPositionCount: 1, checkLastDirection: true},
-			{after: 13 * time.Second, vehicle: vehicleAt("1", 19.0005, 42), wantPositionCount: 14, wantLastDirection: float64Pointer(90), checkLastDirection: true, expectFirstPositionEqualsLastGiven: true},
-			{after: 26 * time.Second, vehicle: vehicleAt("1", 19.001, 42.0005), wantPositionCount: 14, wantLastDirection: float64Pointer(0), checkLastDirection: true, expectFirstPositionEqualsLastGiven: true},
+			{after: 13 * time.Second, vehicle: vehicleAt("1", 19.0005, 42), wantPositionCount: 14, wantLastDirection: knownDirection(90), checkLastDirection: true, expectFirstPositionEqualsLastGiven: true},
+			{after: 26 * time.Second, vehicle: vehicleAt("1", 19.001, 42.0005), wantPositionCount: 14, wantLastDirection: knownDirection(0), checkLastDirection: true, expectFirstPositionEqualsLastGiven: true},
 		}},
 		{name: "off route straight line with exact reported end", networkJSON: straightRouteJSON, steps: []movementStep{
 			{after: 0, vehicle: vehicleAt("1", 19, 42), wantPositionCount: 1},
-			{after: 13 * time.Second, vehicle: vehicleAt("1", 19.0015, 42), wantPositionCount: 14, lastPositionToleranceMetres: 0.01, wantLastDirection: float64Pointer(90), checkLastDirection: true, expectFirstPositionEqualsLastGiven: true},
+			{after: 13 * time.Second, vehicle: vehicleAt("1", 19.0015, 42), wantPositionCount: 14, lastPositionToleranceMetres: 0.01, wantLastDirection: knownDirection(90), checkLastDirection: true, expectFirstPositionEqualsLastGiven: true},
 		}},
 		{name: "unknown line straight line", networkJSON: straightRouteJSON, steps: []movementStep{
 			{after: 0, vehicle: vehicleAt("unknown", 19, 42), wantPositionCount: 1},
-			{after: 13 * time.Second, vehicle: vehicleAt("unknown", 19.001, 42), wantPositionCount: 14, wantLastDirection: float64Pointer(90), checkLastDirection: true, expectFirstPositionEqualsLastGiven: true},
+			{after: 13 * time.Second, vehicle: vehicleAt("unknown", 19.001, 42), wantPositionCount: 14, wantLastDirection: knownDirection(90), checkLastDirection: true, expectFirstPositionEqualsLastGiven: true},
 		}},
 		{name: "route variant change continues correctly", networkJSON: twoVariantRouteJSON, steps: []movementStep{
 			{after: 0, vehicle: vehicleAt("1", 19, 42), wantPositionCount: 1},
@@ -82,8 +83,8 @@ func TestMovementDirections(t *testing.T) {
 	runMovementTestCases(t, []movementTestCase{
 		{name: "standing bus keeps direction", networkJSON: straightRouteJSON, steps: []movementStep{
 			{after: 0, vehicle: vehicleAt("1", 19, 42), wantPositionCount: 1, checkLastDirection: true},
-			{after: 13 * time.Second, vehicle: vehicleAt("1", 19.0005, 42), wantPositionCount: 14, wantLastDirection: float64Pointer(90), checkLastDirection: true, expectFirstPositionEqualsLastGiven: true},
-			{after: 26 * time.Second, vehicle: vehicleAt("1", 19.0005001, 42), wantPositionCount: 14, wantLastDirection: float64Pointer(90), checkLastDirection: true, expectFirstPositionEqualsLastGiven: true},
+			{after: 13 * time.Second, vehicle: vehicleAt("1", 19.0005, 42), wantPositionCount: 14, wantLastDirection: knownDirection(90), checkLastDirection: true, expectFirstPositionEqualsLastGiven: true},
+			{after: 26 * time.Second, vehicle: vehicleAt("1", 19.0005001, 42), wantPositionCount: 14, wantLastDirection: knownDirection(90), checkLastDirection: true, expectFirstPositionEqualsLastGiven: true},
 		}},
 		{name: "first sight has one position and nil direction", networkJSON: straightRouteJSON, steps: []movementStep{
 			{after: 0, vehicle: vehicleAt("1", 19, 42), wantPositionCount: 1, checkLastDirection: true},
@@ -95,12 +96,12 @@ func TestMovementDirections(t *testing.T) {
 		{name: "slow bus gets a direction once 20m from its anchor", networkJSON: straightRouteJSON, steps: []movementStep{
 			{after: 0, vehicle: vehicleAt("1", 19, 42), wantPositionCount: 1},
 			{after: 13 * time.Second, vehicle: vehicleAt("1", 19.0001, 42), wantPositionCount: 14, checkLastDirection: true, expectFirstPositionEqualsLastGiven: true},
-			{after: 26 * time.Second, vehicle: vehicleAt("1", 19.0003, 42), wantPositionCount: 14, wantLastDirection: float64Pointer(90), checkLastDirection: true, expectFirstPositionEqualsLastGiven: true},
+			{after: 26 * time.Second, vehicle: vehicleAt("1", 19.0003, 42), wantPositionCount: 14, wantLastDirection: knownDirection(90), checkLastDirection: true, expectFirstPositionEqualsLastGiven: true},
 		}},
 		{name: "10m move keeps known direction", networkJSON: straightRouteJSON, steps: []movementStep{
 			{after: 0, vehicle: vehicleAt("1", 19, 42), wantPositionCount: 1},
-			{after: 13 * time.Second, vehicle: vehicleAt("1", 19.0003, 42), wantPositionCount: 14, wantLastDirection: float64Pointer(90), checkLastDirection: true, expectFirstPositionEqualsLastGiven: true},
-			{after: 26 * time.Second, vehicle: vehicleAt("1", 19.0004, 42), wantPositionCount: 14, wantLastDirection: float64Pointer(90), checkLastDirection: true, expectFirstPositionEqualsLastGiven: true},
+			{after: 13 * time.Second, vehicle: vehicleAt("1", 19.0003, 42), wantPositionCount: 14, wantLastDirection: knownDirection(90), checkLastDirection: true, expectFirstPositionEqualsLastGiven: true},
+			{after: 26 * time.Second, vehicle: vehicleAt("1", 19.0004, 42), wantPositionCount: 14, wantLastDirection: knownDirection(90), checkLastDirection: true, expectFirstPositionEqualsLastGiven: true},
 		}},
 	})
 }
@@ -188,20 +189,25 @@ func TestMovementRestKeepsCornerDirections(t *testing.T) {
 	}
 	for index, continuedPosition := range continuedPositions {
 		previousPosition := previousPositions[index+13]
-		if (continuedPosition.DirectionDegrees == nil) != (previousPosition.DirectionDegrees == nil) {
+		continuedDirection, hasContinuedDirection := continuedPosition.DirectionDegrees.Get()
+		previousDirection, hasPreviousDirection := previousPosition.DirectionDegrees.Get()
+		if hasContinuedDirection != hasPreviousDirection {
 			t.Fatalf("position %d direction = %v, want retained %v", index, continuedPosition.DirectionDegrees, previousPosition.DirectionDegrees)
 		}
-		if continuedPosition.DirectionDegrees != nil && *continuedPosition.DirectionDegrees != *previousPosition.DirectionDegrees {
-			t.Fatalf("position %d direction = %v, want retained %v", index, *continuedPosition.DirectionDegrees, *previousPosition.DirectionDegrees)
+		if hasContinuedDirection && continuedDirection != previousDirection {
+			t.Fatalf("position %d direction = %v, want retained %v", index, continuedDirection, previousDirection)
 		}
 	}
-	if continuedPositions[0].DirectionDegrees == nil || *continuedPositions[0].DirectionDegrees != 90 {
+	firstRestDirection, hasFirstRestDirection := continuedPositions[0].DirectionDegrees.Get()
+	if !hasFirstRestDirection || firstRestDirection != 90 {
 		t.Fatalf("first rest direction = %v, want east (90)", continuedPositions[0].DirectionDegrees)
 	}
-	if continuedPositions[4].DirectionDegrees == nil || *continuedPositions[4].DirectionDegrees != 90 {
+	directionBeforeCorner, hasDirectionBeforeCorner := continuedPositions[4].DirectionDegrees.Get()
+	if !hasDirectionBeforeCorner || directionBeforeCorner != 90 {
 		t.Fatalf("direction before the corner = %v, want east (90)", continuedPositions[4].DirectionDegrees)
 	}
-	if continuedPositions[5].DirectionDegrees == nil || *continuedPositions[5].DirectionDegrees != 0 {
+	directionAfterCorner, hasDirectionAfterCorner := continuedPositions[5].DirectionDegrees.Get()
+	if !hasDirectionAfterCorner || directionAfterCorner != 0 {
 		t.Fatalf("direction after the corner = %v, want north (0)", continuedPositions[5].DirectionDegrees)
 	}
 }
@@ -228,7 +234,8 @@ func TestMovementStoppedBusPlaysOutRest(t *testing.T) {
 	if len(standing) != 1 {
 		t.Fatalf("standing bus with no rest has %d positions, want 1", len(standing))
 	}
-	if standing[0].DirectionDegrees == nil || *standing[0].DirectionDegrees != 90 {
+	standingDirection, hasStandingDirection := standing[0].DirectionDegrees.Get()
+	if !hasStandingDirection || standingDirection != 90 {
 		t.Fatalf("standing direction = %v, want last direction east (90)", standing[0].DirectionDegrees)
 	}
 }
@@ -256,8 +263,8 @@ func TestMovementTrackerReturnsRememberedBusAcrossJSONRoundTrip(t *testing.T) {
 
 	movedPosition := vehicleAt("1", 19.0005, 42)
 	moving := tracker.Update([]Vehicle{movedPosition}, start.Add(13*time.Second))
-	lastDirection := moving.Vehicles[0].Positions[len(moving.Vehicles[0].Positions)-1].DirectionDegrees
-	if lastDirection == nil {
+	lastDirection, hasLastDirection := moving.Vehicles[0].Positions[len(moving.Vehicles[0].Positions)-1].DirectionDegrees.Get()
+	if !hasLastDirection {
 		t.Fatal("moving bus has no direction")
 	}
 	for _, elapsed := range []time.Duration{26, 39} {
@@ -288,8 +295,9 @@ func TestMovementTrackerReturnsRememberedBusAcrossJSONRoundTrip(t *testing.T) {
 	if len(positions) != 1 {
 		t.Fatalf("returned positions = %v, want one new position", positions)
 	}
-	if positions[0].DirectionDegrees == nil || math.Abs(*positions[0].DirectionDegrees-*lastDirection) > 0.1 {
-		t.Fatalf("returned direction = %v, want previous direction %v", positions[0].DirectionDegrees, *lastDirection)
+	returnedDirection, hasReturnedDirection := positions[0].DirectionDegrees.Get()
+	if !hasReturnedDirection || math.Abs(returnedDirection-lastDirection) > 0.1 {
+		t.Fatalf("returned direction = %v, want previous direction %v", positions[0].DirectionDegrees, lastDirection)
 	}
 }
 
@@ -341,7 +349,8 @@ func TestMovementFirstSightBesideRoute(t *testing.T) {
 	got := movement.Vehicles[0]
 	validateStep(t, 1, movementStep{vehicle: reported, wantPositionCount: 1}, got, geo.Position{})
 	placed, found := network.Place("1", reported.position())
-	if !found || got.Positions[0].Position != placed || got.Positions[0].DirectionDegrees != nil {
+	_, hasDirection := got.Positions[0].DirectionDegrees.Get()
+	if !found || got.Positions[0].Position != placed || hasDirection {
 		t.Fatalf("first sight = %+v, want one placed position %v with no direction", got.Positions[0], placed)
 	}
 }
@@ -353,12 +362,12 @@ func TestMovementJoinUsesRouteDirection(t *testing.T) {
 	previousDirection := 180.0
 	state := MovementState{
 		TrackerState: TrackerState{
-			PreviousVehicles:  []TrackedVehicleState{{ID: "bus-1", Route: "1", MovementAnchor: previousPosition, LastSeenAt: start, Direction: &previousDirection}},
+			PreviousVehicles:  []TrackedVehicleState{{ID: "bus-1", Route: "1", MovementAnchor: previousPosition, LastSeenAt: start, Direction: knownDirection(previousDirection)}},
 			PreviousCheckedAt: start,
 			NextID:            1,
 		},
 		BusMovements: map[string]BusMovementState{
-			"bus-1": {LastReportedPosition: previousPosition, Positions: []MovingPosition{{Position: previousPosition, DirectionDegrees: &previousDirection}}},
+			"bus-1": {LastReportedPosition: previousPosition, Positions: []MovingPosition{{Position: previousPosition, DirectionDegrees: knownDirection(previousDirection)}}},
 		},
 	}
 	reported := vehicleAt("1", 19.0008, 42)
@@ -368,12 +377,12 @@ func TestMovementJoinUsesRouteDirection(t *testing.T) {
 	}
 	got := movement.Vehicles[0]
 	validateStep(t, 0, movementStep{vehicle: reported, wantPositionCount: 14, expectFirstPositionEqualsLastGiven: true}, got, previousPosition)
-	firstDirection := got.Positions[0].DirectionDegrees
-	if firstDirection == nil {
+	firstDirection, hasFirstDirection := got.Positions[0].DirectionDegrees.Get()
+	if !hasFirstDirection {
 		t.Fatal("joining piece has no direction, want route direction 90")
 	}
-	if math.Abs(*firstDirection-90) > 0.1 {
-		t.Fatalf("joining piece direction = %.1f, want route direction 90", *firstDirection)
+	if math.Abs(firstDirection-90) > 0.1 {
+		t.Fatalf("joining piece direction = %.1f, want route direction 90", firstDirection)
 	}
 }
 
@@ -404,7 +413,8 @@ func TestMovementStateJSONRoundTrip(t *testing.T) {
 		t.Fatalf("restored first position is %.3fm from position at 13s", distanceMetres)
 	}
 	for index, movingPosition := range got.Positions {
-		if movingPosition.DirectionDegrees == nil || math.Abs(*movingPosition.DirectionDegrees) > 0.1 {
+		direction, isKnown := movingPosition.DirectionDegrees.Get()
+		if !isKnown || math.Abs(direction) > 0.1 {
 			t.Fatalf("restored position %d direction = %v, want north", index, movingPosition.DirectionDegrees)
 		}
 	}
@@ -454,12 +464,13 @@ func validateStep(t *testing.T, stepIndex int, step movementStep, movingVehicle 
 	if !step.checkLastDirection {
 		return
 	}
-	gotDirection := movingVehicle.Positions[len(movingVehicle.Positions)-1].DirectionDegrees
-	if (gotDirection == nil) != (step.wantLastDirection == nil) {
+	gotDirection, hasDirection := movingVehicle.Positions[len(movingVehicle.Positions)-1].DirectionDegrees.Get()
+	wantDirection, hasWantDirection := step.wantLastDirection.Get()
+	if hasDirection != hasWantDirection {
 		t.Fatalf("step %d: last direction = %v, want %v", stepIndex, gotDirection, step.wantLastDirection)
 	}
-	if step.wantLastDirection != nil && math.Abs(*gotDirection-*step.wantLastDirection) > 0.1 {
-		t.Fatalf("step %d: last direction = %v, want %v", stepIndex, *gotDirection, *step.wantLastDirection)
+	if hasWantDirection && math.Abs(gotDirection-wantDirection) > 0.1 {
+		t.Fatalf("step %d: last direction = %v, want %v", stepIndex, gotDirection, wantDirection)
 	}
 }
 
@@ -493,6 +504,6 @@ func assertMovementStateRetainsMissingBuses(t *testing.T) {
 	}
 }
 
-func float64Pointer(value float64) *float64 {
-	return &value
+func knownDirection(degrees float64) mo.Option[float64] {
+	return mo.Some(degrees)
 }

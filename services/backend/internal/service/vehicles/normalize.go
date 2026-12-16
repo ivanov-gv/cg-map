@@ -13,7 +13,7 @@ import (
 func normalize(rows []UpstreamVehicle) ([]Vehicle, error) {
 	// bound the feed to the contract size
 	if len(rows) > MaxVehicleRows {
-		return nil, fmt.Errorf("normalize [rows=%d]: %w", len(rows), ErrTooManyVehicles)
+		return nil, fmt.Errorf("[rows=%d]: %w", len(rows), ErrTooManyVehicles)
 	}
 
 	type routePosition struct {
@@ -39,7 +39,7 @@ func normalize(rows []UpstreamVehicle) ([]Vehicle, error) {
 
 	// a non-empty feed without one usable row is a provider failure, not "no vehicles"
 	if len(rows) > 0 && len(vehicles) == 0 {
-		return nil, fmt.Errorf("normalize [rows=%d]: %w", len(rows), ErrNoValidVehicles)
+		return nil, fmt.Errorf("[rows=%d]: %w", len(rows), ErrNoValidVehicles)
 	}
 	return vehicles, nil
 }
