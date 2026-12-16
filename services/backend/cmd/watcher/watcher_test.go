@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http/httptest"
@@ -127,6 +128,54 @@ func TestWatchStopsWhenRequestIsCancelled(t *testing.T) {
 		<-requestCancelled
 		<-finished
 	})
+}
+
+func TestWatchForwardsCarParkPlace(t *testing.T) {
+	const secret = "report-secret"
+	const reportJSON = `{"CarParks":{"UpdatedAt":"2026-12-15T21:18:23Z","IsStale":false,"CarParks":[` +
+		`{"ID":5,"FreeSpots":306,"Place":{"Name":"G4 - Bazar","Longitude":19.244735,"Latitude":42.448127}}]}}`
+	var report serviceLive.Report
+	if err := json.Unmarshal([]byte(reportJSON), &report); err != nil {
+		t.Fatalf("json.Unmarshal [live report]: %v", err)
+	}
+	receivedReports := make(chan []byte, 1)
+	server := httptest.NewServer(serverLive.NewReportHandler(secret, func(_ context.Context, received serviceLive.Report) error {
+		data, err := json.Marshal(received)
+		if err != nil {
+			return err
+		}
+		receivedReports <- data
+		return nil
+	}))
+	defer server.Close()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	senderClient := liveClient.NewClient(server.URL, secret)
+	sender := senderFunc(func(ctx context.Context, report serviceLive.Report) error {
+		err := senderClient.Send(ctx, report)
+		cancel()
+		return err
+	})
+	checker := checkerFunc(func(context.Context) serviceLive.Report { return report })
+	watch(ctx, checker, sender, nil, time.Now, func(string, ...any) {})
+
+	var got struct {
+		CarParks struct {
+			CarParks []struct {
+				FreeSpots int             `json:"FreeSpots"`
+				Place     json.RawMessage `json:"Place"`
+			} `json:"CarParks"`
+		} `json:"CarParks"`
+	}
+	if err := json.Unmarshal(<-receivedReports, &got); err != nil {
+		t.Fatalf("json.Unmarshal [received report]: %v", err)
+	}
+	if len(got.CarParks.CarParks) != 1 || got.CarParks.CarParks[0].FreeSpots != 306 {
+		t.Fatalf("received car park report = %+v", got.CarParks)
+	}
+	if place := string(got.CarParks.CarParks[0].Place); place != `{"Name":"G4 - Bazar","Longitude":19.244735,"Latitude":42.448127}` {
+		t.Errorf("received place = %s", place)
+	}
 }
 
 func TestWatchLogsFailureAndRecoveryWhenServiceReturns(t *testing.T) {

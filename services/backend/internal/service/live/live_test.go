@@ -141,6 +141,72 @@ func TestStateJSONRoundTripContinuesIDs(t *testing.T) {
 	}
 }
 
+func TestCarParkPlaceSurvivesSavedStateAndMessageRoundTrip(t *testing.T) {
+	now := time.Date(2026, 12, 15, 21, 18, 23, 0, time.UTC)
+	t.Run("with place", func(t *testing.T) {
+		stateJSON := `{"LastCarPark":{"UpdatedAt":"2026-12-15T21:18:23Z","IsStale":false,"CarParks":[` +
+			`{"ID":5,"FreeSpots":306,"Place":{"Name":"G4 - Bazar","Longitude":19.244735,"Latitude":42.448127}}]}}`
+		placeJSON := `{"Name":"G4 - Bazar","Longitude":19.244735,"Latitude":42.448127}`
+		assertCarParkPlaceRoundTrip(t, now, stateJSON, placeJSON, "G4 - Bazar", []float64{19.244735, 42.448127})
+	})
+	t.Run("without place", func(t *testing.T) {
+		stateJSON := `{"LastCarPark":{"UpdatedAt":"2026-12-15T21:18:23Z","IsStale":false,"CarParks":[{"ID":5,"FreeSpots":306}]}}`
+		assertCarParkPlaceRoundTrip(t, now, stateJSON, "null", "", nil)
+	})
+}
+
+func assertCarParkPlaceRoundTrip(t *testing.T, now time.Time, stateJSON, wantSavedPlace, wantName string, wantPosition []float64) {
+	t.Helper()
+	var state State
+	if err := json.Unmarshal([]byte(stateJSON), &state); err != nil {
+		t.Fatalf("json.Unmarshal [saved state]: %v", err)
+	}
+	savedStateJSON := mustMarshal(t, state)
+	var persistedState struct {
+		LastCarPark struct {
+			CarParks []struct {
+				Place json.RawMessage `json:"Place"`
+			} `json:"CarParks"`
+		} `json:"LastCarPark"`
+	}
+	if err := json.Unmarshal(savedStateJSON, &persistedState); err != nil {
+		t.Fatalf("json.Unmarshal [persisted state]: %v", err)
+	}
+	if len(persistedState.LastCarPark.CarParks) != 1 {
+		t.Fatalf("persisted car parks = %d, want 1", len(persistedState.LastCarPark.CarParks))
+	}
+	for _, carPark := range persistedState.LastCarPark.CarParks {
+		if got := string(carPark.Place); got != wantSavedPlace {
+			t.Fatalf("persisted place = %s, want %s", got, wantSavedPlace)
+		}
+	}
+
+	var loadedState State
+	if err := json.Unmarshal(savedStateJSON, &loadedState); err != nil {
+		t.Fatalf("json.Unmarshal [persisted state]: %v", err)
+	}
+	messageJSON := mustMarshal(t, loadedState.Message(now))
+	var message struct {
+		CarParks *struct {
+			FreeSpots []struct {
+				Name     string    `json:"name"`
+				Position []float64 `json:"position"`
+			} `json:"freeSpots"`
+		} `json:"carParks"`
+	}
+	if err := json.Unmarshal(messageJSON, &message); err != nil {
+		t.Fatalf("json.Unmarshal [live message]: %v", err)
+	}
+	if message.CarParks == nil || len(message.CarParks.FreeSpots) != 1 {
+		t.Fatalf("message car parks = %+v, want one free-spots entry", message.CarParks)
+	}
+	for _, gotPlace := range message.CarParks.FreeSpots {
+		if gotPlace.Name != wantName || !reflect.DeepEqual(gotPlace.Position, wantPosition) {
+			t.Errorf("message place = %+v, want name %q and position %v", gotPlace, wantName, wantPosition)
+		}
+	}
+}
+
 func TestReportsThatMustNotChangeState(t *testing.T) {
 	network := loadNetwork(t)
 	now := time.Date(2026, 12, 15, 21, 18, 23, 900000000, time.UTC)

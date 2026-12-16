@@ -146,10 +146,12 @@ type CarParksBlock struct {
 	FreeSpots    []CarParkFreeSpots `json:"freeSpots"`
 }
 
-// CarParkFreeSpots is one car park with its free spots count.
+// CarParkFreeSpots is one car park's count with optional display metadata.
 type CarParkFreeSpots struct {
-	ID        int64 `json:"id"`
-	FreeSpots int   `json:"freeSpots"`
+	ID        int64       `json:"id"`
+	FreeSpots int         `json:"freeSpots"`
+	Name      string      `json:"name,omitempty"`
+	Position  *[2]float64 `json:"position,omitempty"`
 }
 
 func (state State) vehiclesMessage(now time.Time) (*VehiclesBlock, time.Time) {
@@ -191,9 +193,20 @@ func (state State) carParksMessage(now time.Time) (*CarParksBlock, time.Time) {
 		return nil, time.Time{}
 	}
 
+	placesByID := make(map[int64]carparks.Place, len(state.LastCarPark.CarParks))
+	for _, carPark := range state.LastCarPark.CarParks {
+		if carPark.Place.IsPresent() {
+			placesByID[carPark.ID] = carPark.Place.MustGet()
+		}
+	}
 	freeSpotsList := make([]CarParkFreeSpots, 0, len(freeSpots))
 	for id, spots := range freeSpots {
-		freeSpotsList = append(freeSpotsList, CarParkFreeSpots{ID: id, FreeSpots: spots})
+		carPark := CarParkFreeSpots{ID: id, FreeSpots: spots}
+		if place, hasPlace := placesByID[id]; hasPlace {
+			carPark.Name = place.Name
+			carPark.Position = &[2]float64{place.Longitude, place.Latitude}
+		}
+		freeSpotsList = append(freeSpotsList, carPark)
 	}
 	slices.SortFunc(freeSpotsList, func(a, b CarParkFreeSpots) int {
 		return cmp.Compare(a.ID, b.ID)

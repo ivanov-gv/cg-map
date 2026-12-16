@@ -11,10 +11,12 @@ import (
 	"math"
 	"net/http"
 	"time"
+	"unicode/utf8"
 
 	"github.com/ivanov-gv/cg-map/services/backend/internal/service/carparks"
 	"github.com/ivanov-gv/cg-map/services/backend/internal/service/live"
 	"github.com/ivanov-gv/cg-map/services/backend/internal/service/vehicles"
+	"github.com/samber/mo"
 )
 
 var _ live.CarParkSource = (*Client)(nil)
@@ -146,8 +148,11 @@ type carParksData struct {
 }
 
 type carParkLot struct {
-	ID        int64 `json:"id"`
-	FreeSpots *int  `json:"freeSpots"`
+	ID        int64           `json:"id"`
+	FreeSpots *int            `json:"freeSpots"`
+	Name      json.RawMessage `json:"name"`
+	Longitude json.RawMessage `json:"longitude"`
+	Latitude  json.RawMessage `json:"latitude"`
 }
 
 func decodeCarParks(body []byte) (carparks.Report, error) {
@@ -187,13 +192,43 @@ func decodeCarParks(body []byte) (carparks.Report, error) {
 			return carparks.Report{}, fmt.Errorf("decodeCarParks [id=%d]: negative freeSpots: %w", lot.ID, ErrCarParksInvalidAnswer)
 		}
 		seenIDs[lot.ID] = struct{}{}
-		lots = append(lots, carparks.CarPark{ID: lot.ID, FreeSpots: lot.FreeSpots})
+		lots = append(lots, mapCarParkLot(lot))
 	}
 	return carparks.Report{
 		UpdatedAt: *response.Data.UpdatedAt,
 		IsStale:   *response.Data.IsStale,
 		CarParks:  lots,
 	}, nil
+}
+
+// mapCarParkLot keeps invalid display metadata from discarding a usable count.
+func mapCarParkLot(lot carParkLot) carparks.CarPark {
+	carPark := carparks.CarPark{
+		ID:        lot.ID,
+		FreeSpots: lot.FreeSpots,
+		Place:     mo.None[carparks.Place](),
+	}
+	if !isValidCarParkPlace(lot) {
+		return carPark
+	}
+	carPark.Place = mo.Some(carparks.Place{
+		Name:      stringOrEmpty(lot.Name),
+		Longitude: numberOrNaN(lot.Longitude),
+		Latitude:  numberOrNaN(lot.Latitude),
+	})
+	return carPark
+}
+
+// isValidCarParkPlace validates only the optional display fields from the upstream lot.
+func isValidCarParkPlace(lot carParkLot) bool {
+	name := stringOrEmpty(lot.Name)
+	if name == "" || utf8.RuneCountInString(name) > maxCarParkNameLength {
+		return false
+	}
+	longitude := numberOrNaN(lot.Longitude)
+	latitude := numberOrNaN(lot.Latitude)
+	return longitude >= minCarParkLongitude && longitude <= maxCarParkLongitude &&
+		latitude >= minCarParkLatitude && latitude <= maxCarParkLatitude
 }
 
 // stringOrEmpty returns a JSON string's value, or "" for any other JSON value.

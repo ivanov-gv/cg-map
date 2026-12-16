@@ -1,17 +1,29 @@
 // Package carparks decides which reported car park counts a person can trust.
 package carparks
 
-import "time"
+import (
+	"time"
+
+	"github.com/samber/mo"
+)
 
 // maxTrustedAge is how long a car park count stays trusted after its observation time.
 // The Backend wiki page ("Only data a person can trust") sets this limit.
 const maxTrustedAge = 60 * time.Second
+
+// Place is display metadata for a car park.
+type Place struct {
+	Name      string
+	Longitude float64
+	Latitude  float64
+}
 
 // CarPark is one public parking lot and its reported free-spot count.
 type CarPark struct {
 	ID int64
 	// FreeSpots is the number of free spots, or nil when ePodgorica does not know it.
 	FreeSpots *int
+	Place     mo.Option[Place]
 }
 
 // Report is one car park answer from ePodgorica.

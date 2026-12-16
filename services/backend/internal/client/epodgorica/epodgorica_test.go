@@ -2,6 +2,7 @@ package epodgorica
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"math"
 	"net/http"
@@ -170,6 +171,96 @@ func TestClientCarParks(t *testing.T) {
 	if report.CarParks[3].FreeSpots == nil || *report.CarParks[3].FreeSpots != 0 {
 		t.Fatalf("zero freeSpots must be kept, got %+v", report.CarParks[3])
 	}
+}
+
+func TestClientCarParkPlaceValidationAcceptsValidPlaces(t *testing.T) {
+	nameWithOneHundredCharacters := strings.Repeat("é", 100)
+	testCases := []struct {
+		name      string
+		lot       string
+		wantPlace string
+	}{
+		{
+			name:      "regular name",
+			lot:       `{"id":5,"name":"G4 - Bazar","latitude":42.448127,"longitude":19.244735,"freeSpots":305}`,
+			wantPlace: `{"Name":"G4 - Bazar","Longitude":19.244735,"Latitude":42.448127}`,
+		},
+		{
+			name:      "100-character unicode name",
+			lot:       `{"id":6,"name":"` + nameWithOneHundredCharacters + `","latitude":42.448127,"longitude":19.244735,"freeSpots":306}`,
+			wantPlace: `{"Name":"` + nameWithOneHundredCharacters + `","Longitude":19.244735,"Latitude":42.448127}`,
+		},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			carParks := carParksFromLots(t, testCase.lot)
+			if len(carParks) != 1 {
+				t.Fatalf("car parks = %d, want 1", len(carParks))
+			}
+			for _, carPark := range carParks {
+				if got := string(carPark.Place); got != testCase.wantPlace {
+					t.Errorf("place = %s, want %s", got, testCase.wantPlace)
+				}
+			}
+		})
+	}
+}
+
+func TestClientInvalidCarParkPlacesKeepFreeSpots(t *testing.T) {
+	nameWithOneHundredOneCharacters := strings.Repeat("x", 101)
+	lots := []string{
+		`{"id":7,"latitude":42.448127,"longitude":19.244735,"freeSpots":307}`,
+		`{"id":8,"name":"","latitude":42.448127,"longitude":19.244735,"freeSpots":308}`,
+		`{"id":9,"name":"` + nameWithOneHundredOneCharacters + `","latitude":42.448127,"longitude":19.244735,"freeSpots":309}`,
+		`{"id":10,"name":"Missing longitude","latitude":42.448127,"freeSpots":310}`,
+		`{"id":11,"name":"Missing latitude","longitude":19.244735,"freeSpots":311}`,
+		`{"id":12,"name":"Low longitude","latitude":42.448127,"longitude":17.799999,"freeSpots":312}`,
+		`{"id":13,"name":"High longitude","latitude":42.448127,"longitude":21.000001,"freeSpots":313}`,
+		`{"id":14,"name":"Low latitude","latitude":41.299999,"longitude":19.244735,"freeSpots":314}`,
+		`{"id":15,"name":"High latitude","latitude":44.100001,"longitude":19.244735,"freeSpots":315}`,
+	}
+	carParks := carParksFromLots(t, lots...)
+	if len(carParks) != len(lots) {
+		t.Fatalf("car parks = %d, want %d", len(carParks), len(lots))
+	}
+	for _, carPark := range carParks {
+		if string(carPark.Place) != "null" {
+			t.Errorf("invalid place for car park %d = %s, want null", carPark.ID, carPark.Place)
+		}
+		if carPark.FreeSpots == nil || *carPark.FreeSpots != int(carPark.ID)+300 {
+			t.Errorf("car park %d free spots = %v, want %d", carPark.ID, carPark.FreeSpots, carPark.ID+300)
+		}
+	}
+}
+
+type reportedCarPark struct {
+	ID        int64           `json:"ID"`
+	FreeSpots *int            `json:"FreeSpots"`
+	Place     json.RawMessage `json:"Place"`
+}
+
+func carParksFromLots(t *testing.T, lots ...string) []reportedCarPark {
+	t.Helper()
+	body := `{"success":true,"data":{"updatedAt":"2026-12-15T21:18:23Z","isStale":false,"lots":[` +
+		strings.Join(lots, ",") + `]}}`
+	source := newTestClient(t, func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(body))
+	})
+	report, err := source.CarParks(context.Background())
+	if err != nil {
+		t.Fatalf("CarParks(): %v", err)
+	}
+	reportJSON, err := json.Marshal(report)
+	if err != nil {
+		t.Fatalf("json.Marshal [report]: %v", err)
+	}
+	var got struct {
+		CarParks []reportedCarPark `json:"CarParks"`
+	}
+	if err := json.Unmarshal(reportJSON, &got); err != nil {
+		t.Fatalf("json.Unmarshal [report]: %v", err)
+	}
+	return got.CarParks
 }
 
 func TestClientCarParksErrors(t *testing.T) {
