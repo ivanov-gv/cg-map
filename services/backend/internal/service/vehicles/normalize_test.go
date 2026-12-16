@@ -106,7 +106,7 @@ func TestNormalize(t *testing.T) { //nolint:funlen // mostly a table of cases
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			vehicles, err := normalize(test.rows)
+			vehicles, err := Normalize(test.rows)
 			if !errors.Is(err, test.wantErr) {
 				t.Fatalf("normalize error = %v, want %v", err, test.wantErr)
 			}
@@ -128,7 +128,7 @@ func TestNormalize(t *testing.T) { //nolint:funlen // mostly a table of cases
 }
 
 func TestNormalizeCoordinatesOrder(t *testing.T) {
-	vehicles, err := normalize([]UpstreamVehicle{sampleRow})
+	vehicles, err := Normalize([]UpstreamVehicle{sampleRow})
 	if err != nil {
 		t.Fatalf("normalize: %v", err)
 	}
@@ -142,7 +142,7 @@ func TestNormalizeAcceptsExactly2000Rows(t *testing.T) {
 	for index := range rows {
 		rows[index] = UpstreamVehicle{Route: "1", Longitude: 19 + float64(index)/10000, Latitude: 42}
 	}
-	vehicles, err := normalize(rows)
+	vehicles, err := Normalize(rows)
 	if err != nil || len(vehicles) != MaxVehicleRows {
 		t.Fatalf("normalize = %d vehicles, %v; want %d, nil", len(vehicles), err, MaxVehicleRows)
 	}

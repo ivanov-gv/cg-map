@@ -7,10 +7,11 @@ import (
 	"unicode"
 )
 
-// normalize converts raw upstream rows into vehicles, mirroring relay.mjs normalizeVehicles:
+// Normalize converts raw upstream rows into vehicles, mirroring relay.mjs normalizeVehicles:
 // routes are JS-trimmed and cut to 32 UTF-16 code units, rows with an empty route or an invalid or
 // out-of-region coordinate are skipped, and identical route+position rows are merged.
-func normalize(rows []UpstreamVehicle) ([]Vehicle, error) {
+// An empty input returns an empty slice. A non-empty input with no valid rows returns an error.
+func Normalize(rows []UpstreamVehicle) ([]Vehicle, error) {
 	// bound the feed to the contract size
 	if len(rows) > MaxVehicleRows {
 		return nil, fmt.Errorf("normalize [rows=%d]: %w", len(rows), ErrTooManyVehicles)

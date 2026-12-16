@@ -13,11 +13,14 @@ import (
 	"time"
 
 	"github.com/ivanov-gv/cg-map/services/backend/internal/service/carparks"
+	"github.com/ivanov-gv/cg-map/services/backend/internal/service/live"
 	"github.com/ivanov-gv/cg-map/services/backend/internal/service/vehicles"
 )
 
+var _ live.CarParkSource = (*Client)(nil)
+
 // Client reads live positions and car park counts from fixed public endpoints. It implements
-// vehicles.Source and sends no credentials, cookies or caller-supplied headers.
+// vehicles.Source and live.CarParkSource and sends no credentials, cookies or caller-supplied headers.
 type Client struct {
 	httpClient  *http.Client
 	vehiclesURL string

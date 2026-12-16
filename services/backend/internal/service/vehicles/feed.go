@@ -6,6 +6,8 @@ import (
 	"log"
 	"sync"
 	"time"
+
+	"github.com/ivanov-gv/cg-map/services/backend/internal/service"
 )
 
 // Feed caches the last normalized snapshot: a 13s fresh window, one shared in-flight refresh, and
@@ -28,7 +30,7 @@ type Feed struct {
 	// upstream no more requests than normal operation. A success needs no reset: its fresh window
 	// outlasts any earlier failure's backoff.
 	lastFailureAt time.Time
-	failures      failureReporter
+	failures      service.FailureReporter
 
 	// directions is used only inside fetchSnapshot, which runs for one refresh at a time
 	directions Tracker
@@ -48,6 +50,7 @@ func NewFeed(source Source, now func() time.Time) *Feed {
 		now:            now,
 		refreshTimeout: defaultRefreshTimeout,
 		logf:           log.Printf,
+		failures:       service.NewFailureReporter("vehicles: refresh failed", "vehicles: feed recovered"),
 	}
 }
 
@@ -147,7 +150,7 @@ func (f *Feed) publish(refresh *refreshCall, result *Snapshot, err error) string
 	}
 	f.inFlightRefresh = nil
 	refresh.result, refresh.err = result, err
-	return f.failures.recordOutcome(err, now)
+	return f.failures.RecordOutcome(err, now)
 }
 
 // markSourceFinished allows the next source call, once the previous one has returned.
@@ -184,9 +187,9 @@ func (f *Feed) fetchSnapshot() (*Snapshot, error) {
 		return nil, fmt.Errorf("Source.Vehicles: %w", fetched.err)
 	}
 
-	vehicles, err := normalize(fetched.rows)
+	vehicles, err := Normalize(fetched.rows)
 	if err != nil {
-		return nil, fmt.Errorf("normalize: %w", err)
+		return nil, fmt.Errorf("Normalize: %w", err)
 	}
 	// check time after the fetch, at JS Date (millisecond) precision
 	fetchedAt := f.now().UTC().Truncate(time.Millisecond)

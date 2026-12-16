@@ -19,8 +19,6 @@ const (
 	cacheTTL              = 13 * time.Second
 	maxStaleAge           = 60 * time.Second
 	defaultRefreshTimeout = 8 * time.Second
-	// failureLogInterval rate-limits upstream failure logs
-	failureLogInterval = time.Minute
 )
 
 // DefaultPollInterval is how often an Observer checks the cache; a refresh follows within a second of expiry.
