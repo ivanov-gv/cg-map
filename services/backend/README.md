@@ -122,11 +122,14 @@ for a protobuf-defined server API; its Go 1.26 minimum is also the module's mini
   snapshots, `Observer` keeps it refreshed and gates it until movement is known, and `direction.go` derives directions,
   mirroring apps/web/src/transport/vehicle-direction.js. Its test reads a `testdata/` copy of the pinned fixture;
   `tests/` checks that copy byte-for-byte against the pinned contracts package. Data comes from a `vehicles.Source`.
-- `internal/service/carparks`: the car park domain, with no HTTP or wire formats. It decides which reported free-spot
-  counts a person can trust.
+- `internal/model/carpark`: provider-independent car park reports, counts and trust results shared by the client and
+  service.
+- `internal/service/carparks`: decides whether a report is recent and reliable enough to share; stale reports or reports
+  older than 60 seconds are not trusted.
 - `internal/client/epodgorica`: the live `vehicles.Source` and car park reader (fixed upstreams, no credentials, the
-  relay's body/status/array checks). `vehicles.Unavailable` replaces it when live transport is off. Live positions are
-  never written to disk; tests use local fakes, never the upstream.
+  relay's body/status/array checks). Provider response types stay here and are mapped into internal models.
+  `vehicles.Unavailable` replaces it when live transport is off. Live positions are never written to disk; tests use
+  local fakes, never the upstream.
 - `internal/client/pmtiles`: read-only PMTiles v3 reader (header, metadata, tiles, leaf directories, gzip).
   `pmtilestest` builds synthetic archives for tests.
 - `internal/server/transport`: publishes snapshots as the ConnectRPC API and the GeoJSON compatibility endpoint,
