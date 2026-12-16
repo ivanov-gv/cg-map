@@ -103,11 +103,8 @@ live data.
 
 ## See that it works
 
-Run this in the console of a browser. A message comes at once, and then about every 13 seconds:
-
-```js
-new WebSocket('wss://<address>/api/v1/live').onmessage = event => console.log(JSON.parse(event.data))
-```
+Open `https://<address>/live`. It is a simple page for tests: the buses move on the map, and the free spots are in a
+list. A new message comes about every 13 seconds.
 
 `journalctl -u cg-map-watcher` shows when sending fails and when it works again. No lines means that it works.
 

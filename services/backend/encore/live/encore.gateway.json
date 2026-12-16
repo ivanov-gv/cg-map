@@ -3,6 +3,7 @@
   "name": "api",
   "expose": [
     { "service": "live", "path": "/api/v1/live/reports" },
-    { "service": "live", "path": "/api/v1/live" }
+    { "service": "live", "path": "/api/v1/live" },
+    { "service": "live", "path": "/live" }
   ]
 }

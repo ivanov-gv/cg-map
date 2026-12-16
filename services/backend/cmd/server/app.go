@@ -102,9 +102,7 @@ func newApp(directory, archivePath, publicURL string, vehicleSource vehicles.Sou
 	connecthttp.Mount(routes, connectServer, connecthttp.WithReadMaxBytes(maxRPCRequestBytes))
 	routes.Handle(layers.Path, layersHandler)
 	routes.Handle(layers.Path+"/", layersHandler)
-	streamHandler := serverLive.NewStreamHandler(broadcaster)
-	_app.streamWaiter = streamHandler
-	routes.Handle("/api/v1/live", streamHandler)
+	_app.streamWaiter = registerLiveRoutes(routes, broadcaster)
 	routes.Handle(transport.VehiclesPath, transport.NewVehiclesHandler(observer))
 	routes.HandleFunc("/api", web.ServeAPINotFound)
 	routes.HandleFunc("/api/", web.ServeAPINotFound)
@@ -114,6 +112,14 @@ func newApp(directory, archivePath, publicURL string, vehicleSource vehicles.Sou
 	routes.Handle("/", web.NewStaticHandler(directory))
 	_app.handler = routes
 	return _app, nil
+}
+
+// registerLiveRoutes wires the live stream and its test inspector to the server mux.
+func registerLiveRoutes(routes *http.ServeMux, broadcaster *live.Broadcaster) serverLive.StreamHandler {
+	streamHandler := serverLive.NewStreamHandler(broadcaster)
+	routes.Handle("/api/v1/live", streamHandler)
+	routes.Handle("GET /live", serverLive.NewPageHandler())
+	return streamHandler
 }
 
 // Close closes live streams and releases the archive.

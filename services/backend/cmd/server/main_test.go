@@ -96,8 +96,10 @@ func TestRoutes(t *testing.T) {
 		status       int
 		contentType  string
 		cacheControl string
+		bodyContains string
 	}{
 		{name: "static index", path: "/", status: http.StatusOK, contentType: "text/html; charset=utf-8", cacheControl: "no-cache"},
+		{name: "live inspector", path: "/live", status: http.StatusOK, contentType: "text/html; charset=utf-8", cacheControl: "no-cache", bodyContains: "<title>Live stream</title>"},
 		{name: "tilejson", path: "/api/v1/layers", status: http.StatusOK, contentType: "application/json", cacheControl: "public, max-age=300"},
 		{name: "tile", path: "/api/v1/layers/montenegro-0123456789abcdef/tiles/0/0/0.mvt", status: http.StatusOK, contentType: "application/vnd.mapbox-vector-tile", cacheControl: "public, max-age=31536000, immutable"},
 		{name: "vehicles unavailable until a live source exists", path: "/api/v1/transport/vehicles", status: http.StatusServiceUnavailable, contentType: "application/json; charset=utf-8", cacheControl: "no-store"},
@@ -119,6 +121,9 @@ func TestRoutes(t *testing.T) {
 			}
 			if got := response.Header().Get("Cache-Control"); test.cacheControl != "" && got != test.cacheControl {
 				t.Fatalf("Cache-Control = %q, want %q", got, test.cacheControl)
+			}
+			if test.bodyContains != "" && !strings.Contains(response.Body.String(), test.bodyContains) {
+				t.Fatalf("body does not contain %q", test.bodyContains)
 			}
 			if response.Header().Get("X-Content-Type-Options") != "nosniff" {
 				t.Fatal("missing nosniff")

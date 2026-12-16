@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"os"
@@ -41,6 +42,27 @@ func TestTwoEncoreProcessesShareReportsAndRestoreMovement(t *testing.T) {
 	resetStore(t)
 
 	firstProcess := startLiveServiceProcess(t, testReportSecret)
+	pageResponse, err := http.Get(firstProcess.url + "/live")
+	if err != nil {
+		t.Fatalf("get live page: %v", err)
+	}
+	defer func() { _ = pageResponse.Body.Close() }()
+	if pageResponse.StatusCode != http.StatusOK {
+		t.Fatalf("live page status = %d, want %d", pageResponse.StatusCode, http.StatusOK)
+	}
+	if got := pageResponse.Header.Get("Content-Type"); got != "text/html; charset=utf-8" {
+		t.Fatalf("live page Content-Type = %q", got)
+	}
+	if got := pageResponse.Header.Get("Cache-Control"); got != "no-cache" {
+		t.Fatalf("live page Cache-Control = %q", got)
+	}
+	pageBody, err := io.ReadAll(pageResponse.Body)
+	if err != nil {
+		t.Fatalf("read live page: %v", err)
+	}
+	if !strings.Contains(string(pageBody), "<title>Live stream</title>") {
+		t.Fatal("live page body does not contain its title")
+	}
 	secondProcess := startLiveServiceProcess(t, testReportSecret)
 	firstViewer := connectLiveViewer(t, firstProcess)
 	secondViewer := connectLiveViewer(t, secondProcess)
