@@ -19,4 +19,6 @@ var (
 	ErrUnknownLine = errors.New("unknown line")
 	// ErrTooFewPathPoints identifies a route variant with fewer than two positions.
 	ErrTooFewPathPoints = errors.New("fewer than two points")
+	// ErrTooFewRoadPointCoordinates identifies a road point without longitude and latitude.
+	ErrTooFewRoadPointCoordinates = errors.New("road point has fewer than two coordinates")
 )

@@ -5,6 +5,8 @@ import (
 	"slices"
 )
 
+const pathEndpointCount = 2 // Each graph result adds its projected start and end.
+
 type graphNode struct {
 	position point
 	edges    []edge
@@ -19,11 +21,6 @@ type segment struct {
 type edge struct {
 	to     int
 	length float64
-}
-
-type gridCell struct {
-	x int
-	y int
 }
 
 type pathResult struct {
