@@ -63,11 +63,10 @@ func (c *Client) CarParks(ctx context.Context) (carpark.Report, error) {
 	if err := json.Unmarshal(body, &response); err != nil {
 		return carpark.Report{}, fmt.Errorf("json.Unmarshal [bytes=%d]: %w: %w", len(body), ErrCarParksInvalidAnswer, err)
 	}
-	report, err := fromCarParksResponse(response)
-	if err != nil {
-		return carpark.Report{}, fmt.Errorf("fromCarParksResponse [bytes=%d]: %w", len(body), err)
+	if err := validateCarParksResponse(response); err != nil {
+		return carpark.Report{}, fmt.Errorf("validateCarParksResponse [bytes=%d]: %w", len(body), err)
 	}
-	return report, nil
+	return fromCarParksResponse(response), nil
 }
 
 // getJSONBody reads a JSON body from a fixed endpoint, rejecting redirects, bad statuses and
