@@ -179,9 +179,9 @@ func buildLeafDirectories(tileEntries []entry, options Options) (rootEntries []e
 	return rootEntries, buffer.Bytes(), nil
 }
 
-// encodeHeader writes the fixed-size header. The numbers are byte offsets from the PMTiles v3 header layout.
+// encodeHeader writes the fixed-size header.
 //
-//nolint:mnd // byte offsets and units from the PMTiles v3 header layout
+//nolint:mnd // fixed values and 1e-7-degree units from the PMTiles v3 header format
 func encodeHeader(sections archiveSections, counts tileCounts, options Options) []byte {
 	header := make([]byte, 0, pmtiles.HeaderBytes)
 	header = append(header, "PMTiles"...)
@@ -206,7 +206,12 @@ func encodeHeader(sections archiveSections, counts tileCounts, options Options) 
 	appendUint64(uint64(counts.addressed))
 	appendUint64(uint64(counts.entries))
 	appendUint64(uint64(counts.contents))
-	header = append(header, 1, byte(options.InternalCompression), byte(options.TileCompression), byte(options.TileType), options.MinZoom, options.MaxZoom)
+	header = append(header, 1) // clustered: tiles are written in tile ID order
+	header = append(header, byte(options.InternalCompression))
+	header = append(header, byte(options.TileCompression))
+	header = append(header, byte(options.TileType))
+	header = append(header, options.MinZoom)
+	header = append(header, options.MaxZoom)
 	appendDegrees(options.MinLongitude)
 	appendDegrees(options.MinLatitude)
 	appendDegrees(options.MaxLongitude)

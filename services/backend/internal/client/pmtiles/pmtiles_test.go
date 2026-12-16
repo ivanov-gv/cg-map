@@ -75,7 +75,7 @@ func sampleTiles() []pmtilestest.Tile {
 	for _, xy := range [][2]uint32{{0, 0}, {0, 1}, {1, 1}, {1, 0}} {
 		tiles = append(tiles, pmtilestest.Tile{Z: 1, X: xy[0], Y: xy[1], Data: []byte("ocean")})
 	}
-	for x := uint32(0); x < 4; x++ {
+	for x := range uint32(4) {
 		tiles = append(tiles, pmtilestest.Tile{Z: 2, X: x, Y: 1, Data: []byte(fmt.Sprintf("z2-%d", x))})
 	}
 	tiles = append(tiles, pmtilestest.Tile{Z: 2, X: 3, Y: 3, Data: []byte("root")})
@@ -347,11 +347,11 @@ func TestOpenFile(t *testing.T) {
 
 	// concurrent lookups share the leaf cache
 	var group sync.WaitGroup
-	for worker := 0; worker < 8; worker++ {
+	for range 8 {
 		group.Add(1)
 		go func() {
 			defer group.Done()
-			for x := uint32(0); x < 4; x++ {
+			for x := range uint32(4) {
 				data, isFound, err := archive.Tile(2, x, 1)
 				if err != nil || !isFound || string(data) != fmt.Sprintf("z2-%d", x) {
 					t.Errorf("Tile(2/%d/1) = %q, %v, %v", x, data, isFound, err)

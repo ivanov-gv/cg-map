@@ -40,47 +40,77 @@ type Header struct {
 	CenterLatitude  float64
 }
 
+// storedHeader is the PMTiles v3 header with the field order and sizes required by the format.
+type storedHeader struct {
+	Magic                 [7]byte
+	Version               uint8
+	RootDirectoryOffset   uint64
+	RootDirectoryLength   uint64
+	MetadataOffset        uint64
+	MetadataLength        uint64
+	LeafDirectoriesOffset uint64
+	LeafDirectoriesLength uint64
+	TileDataOffset        uint64
+	TileDataLength        uint64
+	AddressedTiles        uint64
+	TileEntries           uint64
+	TileContents          uint64
+	Clustered             uint8
+	InternalCompression   uint8
+	TileCompression       uint8
+	TileType              uint8
+	MinZoom               uint8
+	MaxZoom               uint8
+	MinLongitude          int32
+	MinLatitude           int32
+	MaxLongitude          int32
+	MaxLatitude           int32
+	CenterZoom            uint8
+	CenterLongitude       int32
+	CenterLatitude        int32
+}
+
 // decodeHeader parses and validates the first HeaderBytes bytes of an archive
 func decodeHeader(headerData []byte) (Header, error) {
 	if len(headerData) < HeaderBytes || string(headerData[:len(magic)]) != magic {
 		return Header{}, ErrInvalidMagic
 	}
-	version := headerData[specVersionOffset]
-	if version != specVersion {
-		return Header{}, fmt.Errorf("decodeHeader [version=%d]: %w", version, ErrUnsupportedVersion)
+	var stored storedHeader
+	if _, err := binary.Decode(headerData, binary.LittleEndian, &stored); err != nil {
+		return Header{}, fmt.Errorf("decodeHeader: %w", err)
 	}
-
-	uint64At := func(offset int) uint64 { return binary.LittleEndian.Uint64(headerData[offset:]) }
-	// positions are stored as signed integers in units of 1e-7 degrees
-	degreesAt := func(offset int) float64 {
-		return float64(int32(binary.LittleEndian.Uint32(headerData[offset:]))) / storedUnitsPerDegree
+	if stored.Version != specVersion {
+		return Header{}, fmt.Errorf("decodeHeader [version=%d]: %w", stored.Version, ErrUnsupportedVersion)
 	}
+	return stored.toHeader(), nil
+}
 
+func (stored storedHeader) toHeader() Header {
 	return Header{
-		SpecVersion:           version,
-		RootDirectoryOffset:   uint64At(rootDirOffset),
-		RootDirectoryLength:   uint64At(rootDirBytes),
-		MetadataOffset:        uint64At(jsonMetadataOffset),
-		MetadataLength:        uint64At(jsonMetadataBytes),
-		LeafDirectoriesOffset: uint64At(leafDirOffset),
-		LeafDirectoriesLength: uint64At(leafDirBytes),
-		TileDataOffset:        uint64At(tileDataOffset),
-		TileDataLength:        uint64At(tileDataBytes),
-		AddressedTiles:        uint64At(numAddressedTiles),
-		TileEntries:           uint64At(numTileEntries),
-		TileContents:          uint64At(numTileContents),
-		Clustered:             headerData[clustered] == clusteredFlag,
-		InternalCompression:   Compression(headerData[internalCompression]),
-		TileCompression:       Compression(headerData[tileCompression]),
-		TileType:              TileType(headerData[tileType]),
-		MinZoom:               headerData[minZoom],
-		MaxZoom:               headerData[maxZoom],
-		MinLongitude:          degreesAt(minLonE7),
-		MinLatitude:           degreesAt(minLatE7),
-		MaxLongitude:          degreesAt(maxLonE7),
-		MaxLatitude:           degreesAt(maxLatE7),
-		CenterZoom:            headerData[centerZoom],
-		CenterLongitude:       degreesAt(centerLonE7),
-		CenterLatitude:        degreesAt(centerLatE7),
-	}, nil
+		SpecVersion:           stored.Version,
+		RootDirectoryOffset:   stored.RootDirectoryOffset,
+		RootDirectoryLength:   stored.RootDirectoryLength,
+		MetadataOffset:        stored.MetadataOffset,
+		MetadataLength:        stored.MetadataLength,
+		LeafDirectoriesOffset: stored.LeafDirectoriesOffset,
+		LeafDirectoriesLength: stored.LeafDirectoriesLength,
+		TileDataOffset:        stored.TileDataOffset,
+		TileDataLength:        stored.TileDataLength,
+		AddressedTiles:        stored.AddressedTiles,
+		TileEntries:           stored.TileEntries,
+		TileContents:          stored.TileContents,
+		Clustered:             stored.Clustered == clusteredFlag,
+		InternalCompression:   Compression(stored.InternalCompression),
+		TileCompression:       Compression(stored.TileCompression),
+		TileType:              TileType(stored.TileType),
+		MinZoom:               stored.MinZoom,
+		MaxZoom:               stored.MaxZoom,
+		MinLongitude:          float64(stored.MinLongitude) / storedUnitsPerDegree,
+		MinLatitude:           float64(stored.MinLatitude) / storedUnitsPerDegree,
+		MaxLongitude:          float64(stored.MaxLongitude) / storedUnitsPerDegree,
+		MaxLatitude:           float64(stored.MaxLatitude) / storedUnitsPerDegree,
+		CenterZoom:            stored.CenterZoom,
+		CenterLongitude:       float64(stored.CenterLongitude) / storedUnitsPerDegree,
+		CenterLatitude:        float64(stored.CenterLatitude) / storedUnitsPerDegree,
+	}
 }

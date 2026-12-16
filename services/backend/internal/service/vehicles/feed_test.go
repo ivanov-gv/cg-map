@@ -278,7 +278,7 @@ func TestFeedDoesNotStackAbandonedSourceCalls(t *testing.T) {
 			_, _ = vehicleFeed.Current(context.Background())
 
 			// later requests must not start another source call
-			for attempt := 0; attempt < 3; attempt++ {
+			for attempt := range 3 {
 				snapshot, err := vehicleFeed.Current(context.Background())
 				if !errors.Is(err, test.wantErr) {
 					t.Fatalf("attempt %d: error = %v, want %v", attempt, err, test.wantErr)
@@ -307,7 +307,7 @@ func TestFeedBacksOffAfterFailure(t *testing.T) {
 	if !errors.Is(err, ErrUnavailable) || !errors.Is(err, errOffline) {
 		t.Fatalf("first failure: %v", err)
 	}
-	for attempt := 0; attempt < 3; attempt++ {
+	for attempt := range 3 {
 		_, err = current()
 		if !errors.Is(err, ErrUnavailable) || !errors.Is(err, ErrRefreshBackingOff) {
 			t.Fatalf("attempt %d: error = %v, want ErrRefreshBackingOff", attempt, err)
