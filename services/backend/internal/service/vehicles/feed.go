@@ -17,7 +17,7 @@ type Feed struct {
 	logf           func(format string, args ...any)
 	refreshTimeout time.Duration
 
-	// mutex guards the fields below it, up to directions
+	// mutex guards the fields below it, up to identityTracker
 	mutex           sync.Mutex
 	latestSnapshot  *Snapshot
 	inFlightRefresh *refreshCall
@@ -30,8 +30,8 @@ type Feed struct {
 	lastFailureAt time.Time
 	failures      failureReporter
 
-	// directions is used only inside fetchSnapshot, which runs for one refresh at a time
-	directions Tracker
+	// identityTracker is used only inside fetchSnapshot, which runs for one refresh at a time
+	identityTracker IdentityTracker
 }
 
 // refreshCall is one in-flight upstream refresh shared by every concurrent request.
@@ -199,7 +199,7 @@ func (f *Feed) fetchSnapshot() (*Snapshot, error) {
 	// check time after the fetch, at JS Date (millisecond) precision
 	fetchedAt := f.now().UTC().Truncate(time.Millisecond)
 	// only the single in-flight refresh reaches here, so the tracker needs no lock
-	trackedVehicles := f.directions.Update(vehicles, fetchedAt)
+	trackedVehicles := f.identityTracker.Update(vehicles, fetchedAt)
 	publishedVehicles := make([]Vehicle, len(trackedVehicles))
 	for vehicleIndex, trackedVehicle := range trackedVehicles {
 		publishedVehicles[vehicleIndex] = trackedVehicle.Vehicle

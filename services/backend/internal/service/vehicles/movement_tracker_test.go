@@ -7,9 +7,11 @@ import (
 	"time"
 
 	"github.com/ivanov-gv/cg-map/services/backend/internal/model/geo"
+	"github.com/ivanov-gv/cg-map/services/backend/internal/model/movement"
 	"github.com/ivanov-gv/cg-map/services/backend/internal/model/route"
 	"github.com/ivanov-gv/cg-map/services/backend/internal/service/routes"
 	"github.com/ivanov-gv/cg-map/services/backend/internal/utils/geomath"
+	"github.com/samber/lo"
 	"github.com/samber/mo"
 )
 
@@ -129,63 +131,72 @@ func TestMovementContinuity(t *testing.T) {
 }
 
 func TestMovementContinuesUnplayedPath(t *testing.T) {
-	startTime := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
+	start := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
 	startPosition := geo.Position{Longitude: 19, Latitude: 42}
-	tracker := NewMovementTracker(routes.NewNetwork(straightRouteVariants), MovementState{})
-	tracker.Update([]Vehicle{vehicleAt("unknown", startPosition.Longitude, startPosition.Latitude)}, startTime)
+	movementTracker := NewMovementTracker(routes.NewNetwork(straightRouteVariants), movement.MovementState{})
+	movementTracker.Update([]Vehicle{vehicleAt("unknown", startPosition.Longitude, startPosition.Latitude)}, start)
 
 	secondPosition := geomath.Move(startPosition, 260, 0)
-	secondMovement := tracker.Update(
+	secondMovement := movementTracker.Update(
 		[]Vehicle{vehicleAt("unknown", secondPosition.Longitude, secondPosition.Latitude)},
-		startTime.Add(26*time.Second),
+		start.Add(26*time.Second),
 	)
 	thirdPosition := geomath.Move(startPosition, 390, 0)
-	thirdMovement := tracker.Update(
+	thirdMovement := movementTracker.Update(
 		[]Vehicle{vehicleAt("unknown", thirdPosition.Longitude, thirdPosition.Latitude)},
-		startTime.Add(39*time.Second),
+		start.Add(39*time.Second),
 	)
-	positions := thirdMovement.Vehicles[0].Positions
-	positionAfterThirteenSeconds := secondMovement.Vehicles[0].Positions[13].Position
-	if distanceMetres := geomath.DistanceMetres(positions[0].Position, positionAfterThirteenSeconds); distanceMetres > 0.01 {
+	secondVehicle, _ := lo.First(secondMovement.Vehicles)
+	thirdVehicle, _ := lo.First(thirdMovement.Vehicles)
+	positions := thirdVehicle.Positions
+	firstThirdPosition, _ := lo.First(positions)
+	lastThirdPosition, _ := lo.Last(positions)
+	positionAfterThirteenSeconds := secondVehicle.Positions[13].Position
+	if distanceMetres := geomath.DistanceMetres(firstThirdPosition.Position, positionAfterThirteenSeconds); distanceMetres > 0.01 {
 		t.Fatalf("third report starts %.3fm from the second way at 13s", distanceMetres)
 	}
-	if distanceMetres := geomath.DistanceMetres(positions[len(positions)-1].Position, thirdPosition); distanceMetres > 0.01 {
+	if distanceMetres := geomath.DistanceMetres(lastThirdPosition.Position, thirdPosition); distanceMetres > 0.01 {
 		t.Fatalf("third report ends %.3fm from the new place", distanceMetres)
 	}
 }
 
 func TestMovementInterpolatesDrawnPositionBetweenSeconds(t *testing.T) {
-	startTime := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
+	start := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
 	startPosition := geo.Position{Longitude: 19, Latitude: 42}
-	tracker := NewMovementTracker(routes.NewNetwork(straightRouteVariants), MovementState{})
-	tracker.Update([]Vehicle{vehicleAt("unknown", startPosition.Longitude, startPosition.Latitude)}, startTime)
+	movementTracker := NewMovementTracker(routes.NewNetwork(straightRouteVariants), movement.MovementState{})
+	movementTracker.Update([]Vehicle{vehicleAt("unknown", startPosition.Longitude, startPosition.Latitude)}, start)
 
 	secondPosition := geomath.Move(startPosition, 260, 0)
-	secondMovement := tracker.Update(
+	secondMovement := movementTracker.Update(
 		[]Vehicle{vehicleAt("unknown", secondPosition.Longitude, secondPosition.Latitude)},
-		startTime.Add(26*time.Second),
+		start.Add(26*time.Second),
 	)
 	thirdPosition := geomath.Move(startPosition, 394, 0)
-	thirdMovement := tracker.Update(
+	thirdMovement := movementTracker.Update(
 		[]Vehicle{vehicleAt("unknown", thirdPosition.Longitude, thirdPosition.Latitude)},
-		startTime.Add(39400*time.Millisecond),
+		start.Add(39400*time.Millisecond),
 	)
-	positions := secondMovement.Vehicles[0].Positions
+	secondVehicle, _ := lo.First(secondMovement.Vehicles)
+	thirdVehicle, _ := lo.First(thirdMovement.Vehicles)
+	firstThirdPosition, _ := lo.First(thirdVehicle.Positions)
+	positions := secondVehicle.Positions
 	eastMetres, northMetres := geomath.OffsetMetres(positions[13].Position, positions[14].Position)
 	wantPosition := geomath.Move(positions[13].Position, eastMetres*0.4, northMetres*0.4)
-	if distanceMetres := geomath.DistanceMetres(thirdMovement.Vehicles[0].Positions[0].Position, wantPosition); distanceMetres > 0.01 {
+	if distanceMetres := geomath.DistanceMetres(firstThirdPosition.Position, wantPosition); distanceMetres > 0.01 {
 		t.Fatalf("fractional drawn position is %.3fm from want", distanceMetres)
 	}
 }
 
 func TestMovementRestKeepsCornerDirections(t *testing.T) {
-	startTime := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
-	tracker := NewMovementTracker(routes.NewNetwork(longCornerRouteVariants), MovementState{})
-	tracker.Update([]Vehicle{vehicleAt("1", 19, 42)}, startTime)
-	previous := tracker.Update([]Vehicle{vehicleAt("1", 19.003, 42.001)}, startTime.Add(26*time.Second))
-	continued := tracker.Update([]Vehicle{vehicleAt("1", 19.003, 42.001)}, startTime.Add(39*time.Second))
-	previousPositions := previous.Vehicles[0].Positions
-	continuedPositions := continued.Vehicles[0].Positions
+	start := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
+	movementTracker := NewMovementTracker(routes.NewNetwork(longCornerRouteVariants), movement.MovementState{})
+	movementTracker.Update([]Vehicle{vehicleAt("1", 19, 42)}, start)
+	previous := movementTracker.Update([]Vehicle{vehicleAt("1", 19.003, 42.001)}, start.Add(26*time.Second))
+	continued := movementTracker.Update([]Vehicle{vehicleAt("1", 19.003, 42.001)}, start.Add(39*time.Second))
+	previousVehicle, _ := lo.First(previous.Vehicles)
+	continuedVehicle, _ := lo.First(continued.Vehicles)
+	previousPositions := previousVehicle.Positions
+	continuedPositions := continuedVehicle.Positions
 	if len(continuedPositions) != 14 {
 		t.Fatalf("continued positions = %d, want 14", len(continuedPositions))
 	}
@@ -200,9 +211,10 @@ func TestMovementRestKeepsCornerDirections(t *testing.T) {
 			t.Fatalf("position %d direction = %v, want retained %v", index, continuedDirection, previousDirection)
 		}
 	}
-	firstRestDirection, hasFirstRestDirection := continuedPositions[0].DirectionDegrees.Get()
+	firstContinued, _ := lo.First(continuedPositions)
+	firstRestDirection, hasFirstRestDirection := firstContinued.DirectionDegrees.Get()
 	if !hasFirstRestDirection || firstRestDirection != 90 {
-		t.Fatalf("first rest direction = %v, want east (90)", continuedPositions[0].DirectionDegrees)
+		t.Fatalf("first rest direction = %v, want east (90)", firstContinued.DirectionDegrees)
 	}
 	directionBeforeCorner, hasDirectionBeforeCorner := continuedPositions[4].DirectionDegrees.Get()
 	if !hasDirectionBeforeCorner || directionBeforeCorner != 90 {
@@ -215,30 +227,36 @@ func TestMovementRestKeepsCornerDirections(t *testing.T) {
 }
 
 func TestMovementStoppedBusPlaysOutRest(t *testing.T) {
-	startTime := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
+	start := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
 	startPosition := geo.Position{Longitude: 19, Latitude: 42}
-	tracker := NewMovementTracker(routes.NewNetwork(straightRouteVariants), MovementState{})
+	movementTracker := NewMovementTracker(routes.NewNetwork(straightRouteVariants), movement.MovementState{})
 	vehicle := vehicleAt("unknown", startPosition.Longitude, startPosition.Latitude)
-	tracker.Update([]Vehicle{vehicle}, startTime)
+	movementTracker.Update([]Vehicle{vehicle}, start)
 	stoppedPosition := geomath.Move(startPosition, 260, 0)
 	stoppedVehicle := vehicleAt("unknown", stoppedPosition.Longitude, stoppedPosition.Latitude)
-	previous := tracker.Update([]Vehicle{stoppedVehicle}, startTime.Add(26*time.Second))
-	whileRestRemains := tracker.Update([]Vehicle{stoppedVehicle}, startTime.Add(39*time.Second))
-	if len(whileRestRemains.Vehicles[0].Positions) != 14 {
-		t.Fatalf("stopped bus positions while rest remains = %d, want 14", len(whileRestRemains.Vehicles[0].Positions))
+	previous := movementTracker.Update([]Vehicle{stoppedVehicle}, start.Add(26*time.Second))
+	whileRestRemains := movementTracker.Update([]Vehicle{stoppedVehicle}, start.Add(39*time.Second))
+	previousVehicle, _ := lo.First(previous.Vehicles)
+	whileRestVehicle, _ := lo.First(whileRestRemains.Vehicles)
+	if len(whileRestVehicle.Positions) != 14 {
+		t.Fatalf("stopped bus positions while rest remains = %d, want 14", len(whileRestVehicle.Positions))
 	}
-	positionAfterThirteenSeconds := previous.Vehicles[0].Positions[13].Position
-	if distanceMetres := geomath.DistanceMetres(whileRestRemains.Vehicles[0].Positions[0].Position, positionAfterThirteenSeconds); distanceMetres > 0.01 {
+	positionAfterThirteenSeconds := previousVehicle.Positions[13].Position
+	firstRemainingPosition, _ := lo.First(whileRestVehicle.Positions)
+	if distanceMetres := geomath.DistanceMetres(firstRemainingPosition.Position, positionAfterThirteenSeconds); distanceMetres > 0.01 {
 		t.Fatalf("stopped bus starts %.3fm from its remaining path", distanceMetres)
 	}
 
-	standing := tracker.Update([]Vehicle{stoppedVehicle}, startTime.Add(52*time.Second)).Vehicles[0].Positions
+	standingMovement := movementTracker.Update([]Vehicle{stoppedVehicle}, start.Add(52*time.Second))
+	standingVehicle, _ := lo.First(standingMovement.Vehicles)
+	standing := standingVehicle.Positions
 	if len(standing) != 1 {
 		t.Fatalf("standing bus with no rest has %d positions, want 1", len(standing))
 	}
-	standingDirection, hasStandingDirection := standing[0].DirectionDegrees.Get()
+	firstStanding, _ := lo.First(standing)
+	standingDirection, hasStandingDirection := firstStanding.DirectionDegrees.Get()
 	if !hasStandingDirection || standingDirection != 90 {
-		t.Fatalf("standing direction = %v, want last direction east (90)", standing[0].DirectionDegrees)
+		t.Fatalf("standing direction = %v, want last direction east (90)", firstStanding.DirectionDegrees)
 	}
 }
 
@@ -258,73 +276,80 @@ func TestMovementStateRetainsMissingBuses(t *testing.T) {
 
 func TestMovementTrackerReturnsRememberedBusAcrossJSONRoundTrip(t *testing.T) {
 	start := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
-	tracker := NewMovementTracker(routes.NewNetwork(straightRouteVariants), MovementState{})
+	movementTracker := NewMovementTracker(routes.NewNetwork(straightRouteVariants), movement.MovementState{})
 	firstPosition := vehicleAt("1", 19, 42)
-	firstMovement := tracker.Update([]Vehicle{firstPosition}, start)
-	busID := firstMovement.Vehicles[0].ID
+	firstMovement := movementTracker.Update([]Vehicle{firstPosition}, start)
+	firstMovingVehicle, _ := lo.First(firstMovement.Vehicles)
+	busID := firstMovingVehicle.ID
 
 	movedPosition := vehicleAt("1", 19.0005, 42)
-	moving := tracker.Update([]Vehicle{movedPosition}, start.Add(13*time.Second))
-	lastDirection, hasLastDirection := moving.Vehicles[0].Positions[len(moving.Vehicles[0].Positions)-1].DirectionDegrees.Get()
+	moving := movementTracker.Update([]Vehicle{movedPosition}, start.Add(13*time.Second))
+	movingBus, _ := lo.First(moving.Vehicles)
+	lastMovingPosition, _ := lo.Last(movingBus.Positions)
+	lastDirection, hasLastDirection := lastMovingPosition.DirectionDegrees.Get()
 	if !hasLastDirection {
 		t.Fatal("moving bus has no direction")
 	}
 	for _, elapsed := range []time.Duration{26, 39} {
-		movement := tracker.Update(nil, start.Add(elapsed*time.Second))
-		if len(movement.Vehicles) != 0 {
-			t.Fatalf("missing report at %s returned %v", elapsed*time.Second, movement.Vehicles)
+		result := movementTracker.Update(nil, start.Add(elapsed*time.Second))
+		if len(result.Vehicles) != 0 {
+			t.Fatalf("missing report at %s returned %v", elapsed*time.Second, result.Vehicles)
 		}
 	}
-	if len(tracker.State().BusMovements) != 1 {
-		t.Fatalf("movement state while missing = %+v, want remembered bus", tracker.State().BusMovements)
+	if len(movementTracker.State().BusMovements) != 1 {
+		t.Fatalf("movement state while missing = %+v, want remembered bus", movementTracker.State().BusMovements)
 	}
 
-	raw, err := json.Marshal(tracker.State())
+	raw, err := json.Marshal(movementTracker.State())
 	if err != nil {
 		t.Fatal(err)
 	}
-	var restoredState MovementState
+	var restoredState movement.MovementState
 	if err := json.Unmarshal(raw, &restoredState); err != nil {
 		t.Fatal(err)
 	}
 	returned := NewMovementTracker(routes.NewNetwork(straightRouteVariants), restoredState).Update(
 		[]Vehicle{movedPosition}, start.Add(52*time.Second),
 	)
-	if len(returned.Vehicles) != 1 || returned.Vehicles[0].ID != busID {
+	returnedVehicle, _ := lo.First(returned.Vehicles)
+	if len(returned.Vehicles) != 1 || returnedVehicle.ID != busID {
 		t.Fatalf("returned vehicle = %v, want remembered id %s", returned.Vehicles, busID)
 	}
-	positions := returned.Vehicles[0].Positions
+	positions := returnedVehicle.Positions
 	if len(positions) != 1 {
 		t.Fatalf("returned positions = %v, want one new position", positions)
 	}
-	returnedDirection, hasReturnedDirection := positions[0].DirectionDegrees.Get()
+	firstReturnedPosition, _ := lo.First(positions)
+	returnedDirection, hasReturnedDirection := firstReturnedPosition.DirectionDegrees.Get()
 	if !hasReturnedDirection || math.Abs(returnedDirection-lastDirection) > 0.1 {
-		t.Fatalf("returned direction = %v, want previous direction %v", positions[0].DirectionDegrees, lastDirection)
+		t.Fatalf("returned direction = %v, want previous direction %v", firstReturnedPosition.DirectionDegrees, lastDirection)
 	}
 }
 
 func TestMovementTrackerForgetsExpiredBusState(t *testing.T) {
 	start := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
-	tracker := NewMovementTracker(routes.NewNetwork(straightRouteVariants), MovementState{})
+	movementTracker := NewMovementTracker(routes.NewNetwork(straightRouteVariants), movement.MovementState{})
 	vehicle := vehicleAt("1", 19, 42)
-	firstMovement := tracker.Update([]Vehicle{vehicle}, start)
-	oldID := firstMovement.Vehicles[0].ID
+	firstMovement := movementTracker.Update([]Vehicle{vehicle}, start)
+	firstVehicle, _ := lo.First(firstMovement.Vehicles)
+	oldID := firstVehicle.ID
 
 	for _, elapsed := range []time.Duration{13, 26, 39, 52, 60} {
-		movement := tracker.Update(nil, start.Add(elapsed*time.Second))
-		if len(movement.Vehicles) != 0 {
-			t.Fatalf("empty report at %s returned %v", elapsed*time.Second, movement.Vehicles)
+		result := movementTracker.Update(nil, start.Add(elapsed*time.Second))
+		if len(result.Vehicles) != 0 {
+			t.Fatalf("empty report at %s returned %v", elapsed*time.Second, result.Vehicles)
 		}
 	}
-	if _, found := tracker.State().BusMovements[oldID]; !found {
+	if _, found := movementTracker.State().BusMovements[oldID]; !found {
 		t.Fatalf("bus %q expired at 60 seconds", oldID)
 	}
 
-	returned := tracker.Update([]Vehicle{vehicle}, start.Add(61*time.Second))
-	if len(returned.Vehicles) != 1 || returned.Vehicles[0].ID == oldID {
+	returned := movementTracker.Update([]Vehicle{vehicle}, start.Add(61*time.Second))
+	returnedVehicle, _ := lo.First(returned.Vehicles)
+	if len(returned.Vehicles) != 1 || returnedVehicle.ID == oldID {
 		t.Fatalf("return after 61 seconds = %v, want a new id", returned.Vehicles)
 	}
-	state := tracker.State()
+	state := movementTracker.State()
 	if len(state.BusMovements) != 1 {
 		t.Fatalf("movement state after expiry = %+v, want only the present bus", state.BusMovements)
 	}
@@ -336,24 +361,26 @@ func TestMovementTrackerForgetsExpiredBusState(t *testing.T) {
 func TestMovementFirstSightBesideRoute(t *testing.T) {
 	start := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
 	network := routes.NewNetwork(straightRouteVariants)
-	tracker := NewMovementTracker(network, MovementState{})
+	movementTracker := NewMovementTracker(network, movement.MovementState{})
 	initialVehicle := vehicleAt("other", 19, 42)
-	initialMovement := tracker.Update([]Vehicle{initialVehicle}, start)
+	initialMovement := movementTracker.Update([]Vehicle{initialVehicle}, start)
 	if len(initialMovement.Vehicles) != 1 {
 		t.Fatalf("initial: want one vehicle, got %d", len(initialMovement.Vehicles))
 	}
-	validateStep(t, 0, movementStep{vehicle: initialVehicle, wantPositionCount: 1}, initialMovement.Vehicles[0], geo.Position{})
+	firstInitialVehicle, _ := lo.First(initialMovement.Vehicles)
+	validateStep(t, 0, movementStep{vehicle: initialVehicle, wantPositionCount: 1}, firstInitialVehicle, geo.Position{})
 	reported := vehicleAt("1", 19.0005, 42.000072)
-	movement := tracker.Update([]Vehicle{reported}, start.Add(13*time.Second))
-	if len(movement.Vehicles) != 1 {
-		t.Fatalf("want one vehicle, got %d", len(movement.Vehicles))
+	result := movementTracker.Update([]Vehicle{reported}, start.Add(13*time.Second))
+	if len(result.Vehicles) != 1 {
+		t.Fatalf("want one vehicle, got %d", len(result.Vehicles))
 	}
-	got := movement.Vehicles[0]
+	got, _ := lo.First(result.Vehicles)
 	validateStep(t, 1, movementStep{vehicle: reported, wantPositionCount: 1}, got, geo.Position{})
 	placed, found := network.Place("1", reported.position())
-	_, hasDirection := got.Positions[0].DirectionDegrees.Get()
-	if !found || got.Positions[0].Position != placed || hasDirection {
-		t.Fatalf("first sight = %+v, want one placed position %v with no direction", got.Positions[0], placed)
+	firstGotPosition, _ := lo.First(got.Positions)
+	_, hasDirection := firstGotPosition.DirectionDegrees.Get()
+	if !found || firstGotPosition.Position != placed || hasDirection {
+		t.Fatalf("first sight = %+v, want one placed position %v with no direction", firstGotPosition, placed)
 	}
 }
 
@@ -362,24 +389,25 @@ func TestMovementJoinUsesRouteDirection(t *testing.T) {
 	network := routes.NewNetwork(straightRouteVariants)
 	previousPosition := position(19.0002, 42.000072)
 	previousDirection := 180.0
-	state := MovementState{
-		TrackerState: TrackerState{
-			PreviousVehicles:  []TrackedVehicleState{{ID: "bus-1", Route: "1", MovementAnchor: previousPosition, LastSeenAt: start, Direction: knownDirection(previousDirection)}},
+	state := movement.MovementState{
+		TrackerState: movement.TrackerState{
+			PreviousVehicles:  []movement.TrackedVehicleState{{ID: "bus-1", Route: "1", MovementAnchor: previousPosition, LastSeenAt: start, Direction: knownDirection(previousDirection)}},
 			PreviousCheckedAt: start,
 			NextID:            1,
 		},
-		BusMovements: map[string]BusMovementState{
-			"bus-1": {LastReportedPosition: previousPosition, Positions: []MovingPosition{{Position: previousPosition, DirectionDegrees: knownDirection(previousDirection)}}},
+		BusMovements: map[string]movement.BusMovementState{
+			"bus-1": {LastReportedPosition: previousPosition, Positions: []movement.MovingPosition{{Position: previousPosition, DirectionDegrees: knownDirection(previousDirection)}}},
 		},
 	}
 	reported := vehicleAt("1", 19.0008, 42)
-	movement := NewMovementTracker(network, state).Update([]Vehicle{reported}, start.Add(13*time.Second))
-	if len(movement.Vehicles) != 1 {
-		t.Fatalf("want one vehicle, got %d", len(movement.Vehicles))
+	result := NewMovementTracker(network, state).Update([]Vehicle{reported}, start.Add(13*time.Second))
+	if len(result.Vehicles) != 1 {
+		t.Fatalf("want one vehicle, got %d", len(result.Vehicles))
 	}
-	got := movement.Vehicles[0]
+	got, _ := lo.First(result.Vehicles)
 	validateStep(t, 0, movementStep{vehicle: reported, wantPositionCount: 14, expectFirstPositionEqualsLastGiven: true}, got, previousPosition)
-	firstDirection, hasFirstDirection := got.Positions[0].DirectionDegrees.Get()
+	firstGotPosition, _ := lo.First(got.Positions)
+	firstDirection, hasFirstDirection := firstGotPosition.DirectionDegrees.Get()
 	if !hasFirstDirection {
 		t.Fatal("joining piece has no direction, want route direction 90")
 	}
@@ -391,27 +419,29 @@ func TestMovementJoinUsesRouteDirection(t *testing.T) {
 func TestMovementStateJSONRoundTrip(t *testing.T) {
 	start := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
 	network := routes.NewNetwork(cornerRouteVariants)
-	tracker := NewMovementTracker(network, MovementState{})
-	tracker.Update([]Vehicle{vehicleAt("1", 19, 42)}, start)
-	previous := tracker.Update([]Vehicle{vehicleAt("1", 19.001, 42.001)}, start.Add(26*time.Second))
-	previousPositions := previous.Vehicles[0].Positions
-	raw, err := json.Marshal(tracker.State())
+	movementTracker := NewMovementTracker(network, movement.MovementState{})
+	movementTracker.Update([]Vehicle{vehicleAt("1", 19, 42)}, start)
+	previous := movementTracker.Update([]Vehicle{vehicleAt("1", 19.001, 42.001)}, start.Add(26*time.Second))
+	previousVehicle, _ := lo.First(previous.Vehicles)
+	previousPositions := previousVehicle.Positions
+	raw, err := json.Marshal(movementTracker.State())
 	if err != nil {
 		t.Fatal(err)
 	}
-	var restoredState MovementState
+	var restoredState movement.MovementState
 	if err := json.Unmarshal(raw, &restoredState); err != nil {
 		t.Fatal(err)
 	}
-	movement := NewMovementTracker(network, restoredState).Update([]Vehicle{vehicleAt("1", 19.001, 42.001)}, start.Add(39*time.Second))
-	if len(movement.Vehicles) != 1 {
-		t.Fatalf("restored: want one vehicle, got %d", len(movement.Vehicles))
+	result := NewMovementTracker(network, restoredState).Update([]Vehicle{vehicleAt("1", 19.001, 42.001)}, start.Add(39*time.Second))
+	if len(result.Vehicles) != 1 {
+		t.Fatalf("restored: want one vehicle, got %d", len(result.Vehicles))
 	}
-	got := movement.Vehicles[0]
+	got, _ := lo.First(result.Vehicles)
 	if len(got.Positions) != 14 {
 		t.Fatalf("restored positions = %d, want 14", len(got.Positions))
 	}
-	if distanceMetres := geomath.DistanceMetres(got.Positions[0].Position, previousPositions[13].Position); distanceMetres > 0.01 {
+	firstGotPosition, _ := lo.First(got.Positions)
+	if distanceMetres := geomath.DistanceMetres(firstGotPosition.Position, previousPositions[13].Position); distanceMetres > 0.01 {
 		t.Fatalf("restored first position is %.3fm from position at 13s", distanceMetres)
 	}
 	for index, movingPosition := range got.Positions {
@@ -432,29 +462,32 @@ func runMovementTestCases(t *testing.T, testCases []movementTestCase) {
 }
 
 func runMovementTestCase(t *testing.T, start time.Time, testCase movementTestCase) *MovementTracker {
-	tracker := NewMovementTracker(routes.NewNetwork(testCase.variants), MovementState{})
+	movementTracker := NewMovementTracker(routes.NewNetwork(testCase.variants), movement.MovementState{})
 	var lastGivenOut geo.Position
 	for stepIndex, step := range testCase.steps {
-		movement := tracker.Update([]Vehicle{step.vehicle}, start.Add(step.after))
-		if len(movement.Vehicles) != 1 {
-			t.Fatalf("step %d: want one vehicle, got %d", stepIndex, len(movement.Vehicles))
+		result := movementTracker.Update([]Vehicle{step.vehicle}, start.Add(step.after))
+		if len(result.Vehicles) != 1 {
+			t.Fatalf("step %d: want one vehicle, got %d", stepIndex, len(result.Vehicles))
 		}
-		movingVehicle := movement.Vehicles[0]
+		movingVehicle, _ := lo.First(result.Vehicles)
 		validateStep(t, stepIndex, step, movingVehicle, lastGivenOut)
-		lastGivenOut = movingVehicle.Positions[len(movingVehicle.Positions)-1].Position
+		lastMovingPosition, _ := lo.Last(movingVehicle.Positions)
+		lastGivenOut = lastMovingPosition.Position
 	}
-	return tracker
+	return movementTracker
 }
 
-func validateStep(t *testing.T, stepIndex int, step movementStep, movingVehicle MovingVehicle, lastGivenOut geo.Position) {
+func validateStep(t *testing.T, stepIndex int, step movementStep, movingVehicle movement.MovingVehicle, lastGivenOut geo.Position) {
 	t.Helper()
 	if len(movingVehicle.Positions) != step.wantPositionCount {
 		t.Fatalf("step %d: want %d positions, got %d", stepIndex, step.wantPositionCount, len(movingVehicle.Positions))
 	}
-	if step.expectFirstPositionEqualsLastGiven && movingVehicle.Positions[0].Position != lastGivenOut {
-		t.Fatalf("step %d: first position %v != last given out %v", stepIndex, movingVehicle.Positions[0].Position, lastGivenOut)
+	firstMovingPosition, _ := lo.First(movingVehicle.Positions)
+	if step.expectFirstPositionEqualsLastGiven && firstMovingPosition.Position != lastGivenOut {
+		t.Fatalf("step %d: first position %v != last given out %v", stepIndex, firstMovingPosition.Position, lastGivenOut)
 	}
-	lastPosition := movingVehicle.Positions[len(movingVehicle.Positions)-1].Position
+	lastMovingPosition, _ := lo.Last(movingVehicle.Positions)
+	lastPosition := lastMovingPosition.Position
 	distanceFromReport := geomath.DistanceMetres(lastPosition, step.vehicle.position())
 	lastPositionToleranceMetres := step.lastPositionToleranceMetres
 	if lastPositionToleranceMetres == 0 {
@@ -466,7 +499,7 @@ func validateStep(t *testing.T, stepIndex int, step movementStep, movingVehicle 
 	if !step.checkLastDirection {
 		return
 	}
-	gotDirection, hasDirection := movingVehicle.Positions[len(movingVehicle.Positions)-1].DirectionDegrees.Get()
+	gotDirection, hasDirection := lastMovingPosition.DirectionDegrees.Get()
 	wantDirection, hasWantDirection := step.wantLastDirection.Get()
 	if hasDirection != hasWantDirection {
 		t.Fatalf("step %d: last direction = %v, want %v", stepIndex, gotDirection, step.wantLastDirection)
@@ -478,23 +511,26 @@ func validateStep(t *testing.T, stepIndex int, step movementStep, movingVehicle 
 
 func assertMovementStateRetainsMissingBuses(t *testing.T) {
 	start := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
-	tracker := NewMovementTracker(routes.NewNetwork(straightRouteVariants), MovementState{BusMovements: map[string]BusMovementState{}})
+	movementTracker := NewMovementTracker(routes.NewNetwork(straightRouteVariants), movement.MovementState{BusMovements: map[string]movement.BusMovementState{}})
 	firstVehicles := []Vehicle{vehicleAt("1", 19, 42), vehicleAt("2", 19, 42)}
-	firstMovement := tracker.Update(firstVehicles, start)
+	firstMovement := movementTracker.Update(firstVehicles, start)
 	if len(firstMovement.Vehicles) != len(firstVehicles) {
 		t.Fatalf("want %d vehicles, got %d", len(firstVehicles), len(firstMovement.Vehicles))
 	}
 	for index, vehicle := range firstVehicles {
 		validateStep(t, index, movementStep{vehicle: vehicle, wantPositionCount: 1}, firstMovement.Vehicles[index], geo.Position{})
 	}
-	leftID := firstMovement.Vehicles[0].ID
-	remainingID := firstMovement.Vehicles[1].ID
+	leftVehicle, _ := lo.First(firstMovement.Vehicles)
+	remainingTracked, _ := lo.Last(firstMovement.Vehicles)
+	leftID := leftVehicle.ID
+	remainingID := remainingTracked.ID
 	remainingVehicle := vehicleAt("2", 19.0005, 42)
-	remainingMovement := tracker.Update([]Vehicle{remainingVehicle}, start.Add(13*time.Second))
-	if len(remainingMovement.Vehicles) != 1 || remainingMovement.Vehicles[0].ID != remainingID {
+	remainingMovement := movementTracker.Update([]Vehicle{remainingVehicle}, start.Add(13*time.Second))
+	onlyRemaining, _ := lo.First(remainingMovement.Vehicles)
+	if len(remainingMovement.Vehicles) != 1 || onlyRemaining.ID != remainingID {
 		t.Fatalf("remaining vehicles = %v, want only id %s", remainingMovement.Vehicles, remainingID)
 	}
-	buses := tracker.State().BusMovements
+	buses := movementTracker.State().BusMovements
 	if len(buses) != 2 {
 		t.Fatalf("want two remembered buses in state, got %d", len(buses))
 	}

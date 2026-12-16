@@ -4,13 +4,22 @@ import (
 	"encoding/json"
 	"math"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/ivanov-gv/cg-map/services/backend/internal/model/geo"
+	"github.com/ivanov-gv/cg-map/services/backend/internal/model/movement"
 	"github.com/ivanov-gv/cg-map/services/backend/internal/utils/geomath"
+	"github.com/samber/lo"
 	"github.com/samber/mo"
+)
+
+const (
+	fixtureRouteIndex     = 0
+	fixtureLongitudeIndex = 1
+	fixtureLatitudeIndex  = 2
 )
 
 func vehicleAt(route string, longitude, latitude float64) Vehicle {
@@ -35,7 +44,10 @@ func decodeFixtureVehicle(t *testing.T, row [3]json.RawMessage) Vehicle {
 	t.Helper()
 	var route string
 	var longitude, latitude float64
-	if json.Unmarshal(row[0], &route) != nil || json.Unmarshal(row[1], &longitude) != nil || json.Unmarshal(row[2], &latitude) != nil {
+	routeErr := json.Unmarshal(row[fixtureRouteIndex], &route)
+	longitudeErr := json.Unmarshal(row[fixtureLongitudeIndex], &longitude)
+	latitudeErr := json.Unmarshal(row[fixtureLatitudeIndex], &latitude)
+	if routeErr != nil || longitudeErr != nil || latitudeErr != nil {
 		t.Fatalf("row %v", row)
 	}
 	return vehicleAt(route, longitude, latitude)
@@ -50,11 +62,11 @@ type directionCases struct {
 	} `json:"cases"`
 }
 
-// runFixtureChecks feeds a fixture case's checks to a new tracker and returns the last output.
+// runFixtureChecks feeds a fixture case's checks to a new identity tracker and returns the last output.
 // Each check is [milliseconds since start, [vehicle, ...]].
 func runFixtureChecks(t *testing.T, checks []json.RawMessage) []Vehicle {
 	t.Helper()
-	tracker := NewTracker(TrackerState{})
+	identityTracker := NewIdentityTracker(movement.TrackerState{})
 	var output []TrackedVehicle
 	for _, check := range checks {
 		var elapsedMilliseconds int64
@@ -67,7 +79,7 @@ func runFixtureChecks(t *testing.T, checks []json.RawMessage) []Vehicle {
 		for index, row := range rows {
 			vehicles[index] = decodeFixtureVehicle(t, row)
 		}
-		output = tracker.Update(vehicles, startTime.Add(time.Duration(elapsedMilliseconds)*time.Millisecond))
+		output = identityTracker.Update(vehicles, startTime.Add(time.Duration(elapsedMilliseconds)*time.Millisecond))
 	}
 	vehicles := make([]Vehicle, len(output))
 	for index, trackedVehicle := range output {
@@ -76,7 +88,7 @@ func runFixtureChecks(t *testing.T, checks []json.RawMessage) []Vehicle {
 	return vehicles
 }
 
-func TestDirectionTracker(t *testing.T) {
+func TestIdentityTrackerDirections(t *testing.T) {
 	raw, err := os.ReadFile("testdata/vehicle-direction-cases.json")
 	if err != nil {
 		t.Fatal(err)
@@ -114,16 +126,16 @@ func formatWant(want mo.Option[float64]) any {
 	return direction
 }
 
-type trackerStep struct {
+type identityTrackerStep struct {
 	after         time.Duration
 	vehicles      []Vehicle
 	wantIDs       []string
 	wantDirection []bool
 }
 
-func checkTrackerStep(t *testing.T, tracker *Tracker, start time.Time, stepIndex int, step trackerStep) {
+func checkIdentityTrackerStep(t *testing.T, identityTracker *IdentityTracker, start time.Time, stepIndex int, step identityTrackerStep) {
 	t.Helper()
-	trackedVehicles := tracker.Update(step.vehicles, start.Add(step.after))
+	trackedVehicles := identityTracker.Update(step.vehicles, start.Add(step.after))
 	if trackedVehicles == nil {
 		t.Fatalf("step %d: got nil", stepIndex)
 	}
@@ -132,13 +144,8 @@ func checkTrackerStep(t *testing.T, tracker *Tracker, start time.Time, stepIndex
 	for index, trackedVehicle := range trackedVehicles {
 		gotIDs[index] = trackedVehicle.ID
 	}
-	if len(gotIDs) != len(step.wantIDs) {
+	if !slices.Equal(gotIDs, step.wantIDs) {
 		t.Fatalf("step %d: ids = %v, want %v", stepIndex, gotIDs, step.wantIDs)
-	}
-	for index, gotID := range gotIDs {
-		if gotID != step.wantIDs[index] {
-			t.Fatalf("step %d: ids = %v, want %v", stepIndex, gotIDs, step.wantIDs)
-		}
 	}
 	if step.wantDirection == nil {
 		return
@@ -151,28 +158,28 @@ func checkTrackerStep(t *testing.T, tracker *Tracker, start time.Time, stepIndex
 	}
 }
 
-func TestTrackerUpdate(t *testing.T) {
+func TestIdentityTrackerUpdate(t *testing.T) {
 	start := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
 	tests := []struct {
 		name  string
-		steps []trackerStep
+		steps []identityTrackerStep
 	}{
 		{
 			name: "first sight assigns a new id and no direction",
-			steps: []trackerStep{
+			steps: []identityTrackerStep{
 				{after: 0, vehicles: []Vehicle{vehicleAt("6A", 19.26, 42.44)}, wantIDs: []string{"1"}, wantDirection: []bool{false}},
 			},
 		},
 		{
 			name: "same id after a move",
-			steps: []trackerStep{
+			steps: []identityTrackerStep{
 				{after: 0, vehicles: []Vehicle{vehicleAt("6A", 19.26, 42.44)}, wantIDs: []string{"1"}, wantDirection: []bool{false}},
 				{after: 13 * time.Second, vehicles: []Vehicle{vehicleAt("6A", 19.261, 42.44)}, wantIDs: []string{"1"}, wantDirection: []bool{true}},
 			},
 		},
 		{
 			name: "two buses of one line keep their ids when they pass each other at a plausible distance",
-			steps: []trackerStep{
+			steps: []identityTrackerStep{
 				{
 					after: 0,
 					vehicles: []Vehicle{
@@ -195,7 +202,7 @@ func TestTrackerUpdate(t *testing.T) {
 		},
 		{
 			name: "gap gives new ids that were never used",
-			steps: []trackerStep{
+			steps: []identityTrackerStep{
 				{after: 0, vehicles: []Vehicle{vehicleAt("6A", 19.26, 42.44)}, wantIDs: []string{"1"}},
 				{after: 2 * time.Minute, vehicles: []Vehicle{vehicleAt("6A", 19.26, 42.44)}, wantIDs: []string{"2"}},
 			},
@@ -203,17 +210,17 @@ func TestTrackerUpdate(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			tracker := NewTracker(TrackerState{})
+			identityTracker := NewIdentityTracker(movement.TrackerState{})
 			for stepIndex, step := range test.steps {
-				checkTrackerStep(t, tracker, start, stepIndex, step)
+				checkIdentityTrackerStep(t, identityTracker, start, stepIndex, step)
 			}
 		})
 	}
 }
 
-func TestTrackerKeepsAlternatingVehicles(t *testing.T) {
+func TestIdentityTrackerKeepsAlternatingVehicles(t *testing.T) {
 	start := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
-	tracker := NewTracker(TrackerState{})
+	identityTracker := NewIdentityTracker(movement.TrackerState{})
 	firstPosition := geo.Position{Longitude: 19, Latitude: 42}
 	secondPosition := geomath.Move(firstPosition, 5_000, 0)
 	positions := []geo.Position{firstPosition, secondPosition}
@@ -222,154 +229,165 @@ func TestTrackerKeepsAlternatingVehicles(t *testing.T) {
 	for reportIndex := range 6 {
 		vehicleIndex := reportIndex % len(positions)
 		position := positions[vehicleIndex]
-		vehicles := tracker.Update(
+		vehicles := identityTracker.Update(
 			[]Vehicle{vehicleAt("16", position.Longitude, position.Latitude)},
 			start.Add(time.Duration(reportIndex)*13*time.Second),
 		)
-		if len(vehicles) != 1 || vehicles[0].ID != wantIDs[vehicleIndex] {
+		firstVehicle, hasVehicle := lo.First(vehicles)
+		if len(vehicles) != 1 || !hasVehicle || firstVehicle.ID != wantIDs[vehicleIndex] {
 			t.Fatalf("report %d ids = %v, want [%s]", reportIndex+1, vehicles, wantIDs[vehicleIndex])
 		}
 	}
 
-	if len(tracker.State().PreviousVehicles) != len(wantIDs) {
-		t.Fatalf("remembered vehicles = %+v, want both ids", tracker.State().PreviousVehicles)
+	if len(identityTracker.State().PreviousVehicles) != len(wantIDs) {
+		t.Fatalf("remembered vehicles = %+v, want both ids", identityTracker.State().PreviousVehicles)
 	}
 }
 
-func TestTrackerPrioritizesLastReportOverRememberedVehicles(t *testing.T) {
+func TestIdentityTrackerPrioritizesLastReportOverRememberedVehicles(t *testing.T) {
 	start := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
 	origin := geo.Position{Longitude: 19, Latitude: 42}
 	olderA := geomath.Move(origin, 130, 0)
 	olderB := geomath.Move(origin, -380, 0)
 	currentB := geomath.Move(origin, -250, 0)
-	tracker := NewTracker(TrackerState{})
+	identityTracker := NewIdentityTracker(movement.TrackerState{})
 
-	tracker.Update([]Vehicle{
+	identityTracker.Update([]Vehicle{
 		vehicleAt("16", olderA.Longitude, olderA.Latitude),
 		vehicleAt("16", olderB.Longitude, olderB.Latitude),
 	}, start.Add(-13*time.Second))
-	firstReport := tracker.Update([]Vehicle{
+	firstReport := identityTracker.Update([]Vehicle{
 		vehicleAt("16", origin.Longitude, origin.Latitude),
 		vehicleAt("16", currentB.Longitude, currentB.Latitude),
 	}, start)
-	if len(firstReport) != 2 || firstReport[0].ID != "1" || firstReport[1].ID != "2" {
+	firstReportedA, _ := lo.First(firstReport)
+	firstReportedB, _ := lo.Last(firstReport)
+	if len(firstReport) != 2 || firstReportedA.ID != "1" || firstReportedB.ID != "2" {
 		t.Fatalf("first report ids = %v, want [1 2]", firstReport)
 	}
-	aDirection, hasDirection := firstReport[0].Vehicle.DirectionDegrees.Get()
+	aDirection, hasDirection := firstReportedA.Vehicle.DirectionDegrees.Get()
 	if !hasDirection || math.Abs(aDirection-270) > 0.1 {
 		t.Fatalf("A direction = %v, want west (270)", aDirection)
 	}
 
 	middleB := geomath.Move(origin, -130, 0)
-	tracker.Update([]Vehicle{vehicleAt("16", middleB.Longitude, middleB.Latitude)}, start.Add(13*time.Second))
+	identityTracker.Update([]Vehicle{vehicleAt("16", middleB.Longitude, middleB.Latitude)}, start.Add(13*time.Second))
 	lastB := geomath.Move(origin, -10, 0)
-	lastReport := tracker.Update([]Vehicle{vehicleAt("16", lastB.Longitude, lastB.Latitude)}, start.Add(26*time.Second))
-	if len(lastReport) != 1 || lastReport[0].ID != "2" {
+	lastReport := identityTracker.Update([]Vehicle{vehicleAt("16", lastB.Longitude, lastB.Latitude)}, start.Add(26*time.Second))
+	lastReportedVehicle, _ := lo.First(lastReport)
+	if len(lastReport) != 1 || lastReportedVehicle.ID != "2" {
 		t.Fatalf("last report = %v, want bus B id 2", lastReport)
 	}
-	bDirection, hasDirection := lastReport[0].Vehicle.DirectionDegrees.Get()
+	bDirection, hasDirection := lastReportedVehicle.Vehicle.DirectionDegrees.Get()
 	if !hasDirection || math.Abs(bDirection-90) > 0.1 {
 		t.Fatalf("B direction = %v, want east (90)", bDirection)
 	}
 }
 
-func TestTrackerMatchingUsesTimeSinceBusLastSeen(t *testing.T) {
+func TestIdentityTrackerMatchingUsesTimeSinceBusLastSeen(t *testing.T) {
 	start := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
-	tracker := NewTracker(TrackerState{})
+	identityTracker := NewIdentityTracker(movement.TrackerState{})
 	firstPosition := geo.Position{Longitude: 19, Latitude: 42}
-	firstReport := tracker.Update([]Vehicle{vehicleAt("16", firstPosition.Longitude, firstPosition.Latitude)}, start)
-	if len(firstReport) != 1 || firstReport[0].ID != "1" {
+	firstReport := identityTracker.Update([]Vehicle{vehicleAt("16", firstPosition.Longitude, firstPosition.Latitude)}, start)
+	firstVehicle, _ := lo.First(firstReport)
+	if len(firstReport) != 1 || firstVehicle.ID != "1" {
 		t.Fatalf("first report = %v, want id 1", firstReport)
 	}
 
 	for _, elapsed := range []time.Duration{13, 26} {
-		tracker.Update(nil, start.Add(elapsed*time.Second))
+		identityTracker.Update(nil, start.Add(elapsed*time.Second))
 	}
 	returnedPosition := geomath.Move(firstPosition, 750, 0)
-	returned := tracker.Update([]Vehicle{
+	returned := identityTracker.Update([]Vehicle{
 		vehicleAt("16", returnedPosition.Longitude, returnedPosition.Latitude),
 	}, start.Add(39*time.Second))
-	if len(returned) != 1 || returned[0].ID != "1" {
+	returnedVehicle, _ := lo.First(returned)
+	if len(returned) != 1 || returnedVehicle.ID != "1" {
 		t.Fatalf("return after two missing reports = %v, want remembered id 1", returned)
 	}
 }
 
-func TestTrackerMatchesNearestRememberedVehicle(t *testing.T) {
+func TestIdentityTrackerMatchesNearestRememberedVehicle(t *testing.T) {
 	start := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
-	tracker := NewTracker(TrackerState{})
+	identityTracker := NewIdentityTracker(movement.TrackerState{})
 	firstPosition := geo.Position{Longitude: 19, Latitude: 42}
 	secondPosition := geomath.Move(firstPosition, 400, 0)
-	tracker.Update([]Vehicle{
+	identityTracker.Update([]Vehicle{
 		vehicleAt("16", firstPosition.Longitude, firstPosition.Latitude),
 		vehicleAt("16", secondPosition.Longitude, secondPosition.Latitude),
 	}, start)
 
 	currentPosition := geomath.Move(firstPosition, 410, 0)
-	vehicles := tracker.Update([]Vehicle{
+	vehicles := identityTracker.Update([]Vehicle{
 		vehicleAt("16", currentPosition.Longitude, currentPosition.Latitude),
 	}, start.Add(13*time.Second))
-	if len(vehicles) != 1 || vehicles[0].ID != "2" {
+	presentVehicle, _ := lo.First(vehicles)
+	if len(vehicles) != 1 || presentVehicle.ID != "2" {
 		t.Fatalf("present vehicle id = %v, want nearest remembered id 2", vehicles)
 	}
-	if len(tracker.State().PreviousVehicles) != 2 {
-		t.Fatalf("remembered vehicles = %+v, want present and missing buses", tracker.State().PreviousVehicles)
+	if len(identityTracker.State().PreviousVehicles) != 2 {
+		t.Fatalf("remembered vehicles = %+v, want present and missing buses", identityTracker.State().PreviousVehicles)
 	}
 }
 
-func TestTrackerExpiresMissingVehicleAfterSixtySeconds(t *testing.T) {
+func TestIdentityTrackerExpiresMissingVehicleAfterSixtySeconds(t *testing.T) {
 	start := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
-	tracker := NewTracker(TrackerState{})
+	identityTracker := NewIdentityTracker(movement.TrackerState{})
 	vehicle := vehicleAt("16", 19, 42)
-	firstReport := tracker.Update([]Vehicle{vehicle}, start)
-	if len(firstReport) != 1 || firstReport[0].ID != "1" {
+	firstReport := identityTracker.Update([]Vehicle{vehicle}, start)
+	firstVehicle, _ := lo.First(firstReport)
+	if len(firstReport) != 1 || firstVehicle.ID != "1" {
 		t.Fatalf("first report = %v, want id 1", firstReport)
 	}
 
 	for _, elapsed := range []time.Duration{13, 26, 39, 52, 60} {
-		trackedVehicles := tracker.Update(nil, start.Add(elapsed*time.Second))
+		trackedVehicles := identityTracker.Update(nil, start.Add(elapsed*time.Second))
 		if len(trackedVehicles) != 0 {
 			t.Fatalf("empty report at %s returned %v", elapsed*time.Second, trackedVehicles)
 		}
 	}
-	if len(tracker.State().PreviousVehicles) != 1 {
-		t.Fatalf("vehicle expired at 60 seconds: %+v", tracker.State().PreviousVehicles)
+	if len(identityTracker.State().PreviousVehicles) != 1 {
+		t.Fatalf("vehicle expired at 60 seconds: %+v", identityTracker.State().PreviousVehicles)
 	}
 
-	returned := tracker.Update([]Vehicle{vehicle}, start.Add(61*time.Second))
-	if len(returned) != 1 || returned[0].ID != "2" {
+	returned := identityTracker.Update([]Vehicle{vehicle}, start.Add(61*time.Second))
+	returnedVehicle, _ := lo.First(returned)
+	if len(returned) != 1 || returnedVehicle.ID != "2" {
 		t.Fatalf("return after 61 seconds = %v, want new id 2", returned)
 	}
-	state := tracker.State()
-	if len(state.PreviousVehicles) != 1 || state.PreviousVehicles[0].ID != "2" {
+	state := identityTracker.State()
+	onlyRemembered, _ := lo.First(state.PreviousVehicles)
+	if len(state.PreviousVehicles) != 1 || onlyRemembered.ID != "2" {
 		t.Fatalf("state after expiry = %+v, want only id 2", state.PreviousVehicles)
 	}
 }
 
-func TestTrackerStateRoundTrip(t *testing.T) {
+func TestIdentityTrackerStateRoundTrip(t *testing.T) {
 	start := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
-	tracker := NewTracker(TrackerState{})
-	tracker.Update([]Vehicle{vehicleAt("6A", 19.26, 42.44)}, start)
-	tracker.Update([]Vehicle{vehicleAt("6A", 19.261, 42.44)}, start.Add(13*time.Second))
+	identityTracker := NewIdentityTracker(movement.TrackerState{})
+	identityTracker.Update([]Vehicle{vehicleAt("6A", 19.26, 42.44)}, start)
+	identityTracker.Update([]Vehicle{vehicleAt("6A", 19.261, 42.44)}, start.Add(13*time.Second))
 
-	raw, err := json.Marshal(tracker.State())
+	raw, err := json.Marshal(identityTracker.State())
 	if err != nil {
 		t.Fatal(err)
 	}
-	var state TrackerState
+	var state movement.TrackerState
 	if err := json.Unmarshal(raw, &state); err != nil {
 		t.Fatal(err)
 	}
-	restored := NewTracker(state)
+	restored := NewIdentityTracker(state)
 
 	got := restored.Update([]Vehicle{vehicleAt("6A", 19.262, 42.44)}, start.Add(26*time.Second))
-	if len(got) != 1 || got[0].ID != "1" {
+	restoredVehicle, _ := lo.First(got)
+	if len(got) != 1 || restoredVehicle.ID != "1" {
 		t.Fatalf("id = %v, want 1", got)
 	}
-	if _, isKnown := got[0].Vehicle.DirectionDegrees.Get(); !isKnown {
+	if _, isKnown := restoredVehicle.Vehicle.DirectionDegrees.Get(); !isKnown {
 		t.Fatal("direction missing after state round trip")
 	}
 
-	directionState := TrackerState{PreviousVehicles: []TrackedVehicleState{
+	directionState := movement.TrackerState{PreviousVehicles: []movement.TrackedVehicleState{
 		{ID: "north", Direction: mo.Some(0.0)},
 		{ID: "unknown", Direction: mo.None[float64]()},
 	}}
@@ -380,26 +398,61 @@ func TestTrackerStateRoundTrip(t *testing.T) {
 	if !strings.Contains(string(directionJSON), `"direction":0`) || !strings.Contains(string(directionJSON), `"direction":null`) {
 		t.Fatalf("direction JSON = %s, want 0 and null", directionJSON)
 	}
-	var restoredDirectionState TrackerState
+	var restoredDirectionState movement.TrackerState
 	if err := json.Unmarshal(directionJSON, &restoredDirectionState); err != nil {
 		t.Fatal(err)
 	}
-	knownDirection, isKnown := restoredDirectionState.PreviousVehicles[0].Direction.Get()
+	northState, _ := lo.First(restoredDirectionState.PreviousVehicles)
+	knownDirection, isKnown := northState.Direction.Get()
 	if !isKnown || knownDirection != 0 {
 		t.Fatalf("north direction = %v/%v, want 0/known", knownDirection, isKnown)
 	}
-	if _, isKnown := restoredDirectionState.PreviousVehicles[1].Direction.Get(); isKnown {
+	unknownState, _ := lo.Last(restoredDirectionState.PreviousVehicles)
+	if _, isKnown := unknownState.Direction.Get(); isKnown {
 		t.Fatal("unknown direction became known after JSON round trip")
 	}
 }
 
-func TestDirectionStaysBelow360(t *testing.T) {
-	tracker := NewTracker(TrackerState{})
-	tracker.Update([]Vehicle{vehicleAt("6", 19.26, 42.44)}, startTime)
+func TestIdentityTrackerDirectionStaysBelow360(t *testing.T) {
+	identityTracker := NewIdentityTracker(movement.TrackerState{})
+	identityTracker.Update([]Vehicle{vehicleAt("6", 19.26, 42.44)}, startTime)
 	// almost due north, slightly west: rounds to 360.0 before wrapping
-	output := tracker.Update([]Vehicle{vehicleAt("6", 19.2599999, 42.441)}, startTime.Add(13*time.Second))
-	got, _ := output[0].Vehicle.DirectionDegrees.Get()
+	output := identityTracker.Update([]Vehicle{vehicleAt("6", 19.2599999, 42.441)}, startTime.Add(13*time.Second))
+	firstOutput, _ := lo.First(output)
+	got, _ := firstOutput.Vehicle.DirectionDegrees.Get()
 	if got < 0 || got >= 360 {
 		t.Fatalf("direction = %v, want [0, 360)", got)
+	}
+}
+
+func TestIdentityTrackerBorderForMovement(t *testing.T) {
+	start := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
+	identityTracker := NewIdentityTracker(movement.TrackerState{})
+	if !identityTracker.PreviousCheckedAt().IsZero() {
+		t.Fatalf("initial PreviousCheckedAt = %v, want zero", identityTracker.PreviousCheckedAt())
+	}
+
+	firstSight := identityTracker.Update([]Vehicle{vehicleAt("6A", 19.26, 42.44)}, start)
+	firstTracked, _ := lo.First(firstSight)
+	if firstTracked.WasReportedLastCheck || !identityTracker.PreviousCheckedAt().Equal(start) {
+		t.Fatalf("first sight = %+v, previousCheckedAt = %v", firstTracked, identityTracker.PreviousCheckedAt())
+	}
+
+	consecutiveCheck := start.Add(13 * time.Second)
+	secondSight := identityTracker.Update([]Vehicle{vehicleAt("6A", 19.261, 42.44)}, consecutiveCheck)
+	secondTracked, _ := lo.First(secondSight)
+	if !secondTracked.WasReportedLastCheck || !identityTracker.PreviousCheckedAt().Equal(consecutiveCheck) {
+		t.Fatalf("consecutive sight = %+v, want WasReportedLastCheck true", secondTracked)
+	}
+
+	identityTracker.Update(nil, start.Add(26*time.Second))
+	if !slices.Equal(identityTracker.RememberedVehicleIDs(), []string{"1"}) {
+		t.Fatalf("remembered after missing report = %v, want [1]", identityTracker.RememberedVehicleIDs())
+	}
+
+	returned := identityTracker.Update([]Vehicle{vehicleAt("6A", 19.262, 42.44)}, start.Add(39*time.Second))
+	returnedTracked, _ := lo.First(returned)
+	if returnedTracked.ID != "1" || returnedTracked.WasReportedLastCheck {
+		t.Fatalf("returned after missing report = %+v, want id 1 and WasReportedLastCheck false", returnedTracked)
 	}
 }
