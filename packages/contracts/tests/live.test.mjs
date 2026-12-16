@@ -34,6 +34,35 @@ test('map changes fixture is valid', () => {
   assert.equal(validateMapChanges(mapChanges), true, JSON.stringify(validateMapChanges.errors));
 });
 
+test('live car parks may include a name and position', () => {
+  const message = {
+    ...liveMessage,
+    carParks: {
+      ...liveMessage.carParks,
+      freeSpots: [{id: 5, freeSpots: 306, name: 'G4 - Bazar', position: [19.244735, 42.448127]}]
+    }
+  };
+
+  assert.equal(validateLive(message), true, JSON.stringify(validateLive.errors));
+});
+
+test('live car park position outside contract bounds is rejected', () => {
+  const message = {
+    ...liveMessage,
+    carParks: {
+      ...liveMessage.carParks,
+      freeSpots: [{id: 5, freeSpots: 306, name: 'G4 - Bazar', position: [21.000001, 42.448127]}]
+    }
+  };
+
+  rejectsWith(
+    'car park longitude outside contract bounds',
+    validateLive,
+    message,
+    {keyword: 'maximum', path: '/carParks/freeSpots/0/position/0'}
+  );
+});
+
 test('invalid live messages are rejected for their own reason', () => {
   const invalidMessages = [
     {
