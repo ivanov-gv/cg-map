@@ -154,7 +154,10 @@ func TestWatchForwardsCarParkPlace(t *testing.T) {
 	sender := senderFunc(func(ctx context.Context, report serviceLive.Report) error {
 		err := senderClient.Send(ctx, report)
 		cancel()
-		return err
+		if err != nil {
+			t.Fatalf("liveClient.Send: %v", err)
+		}
+		return nil
 	})
 	checker := checkerFunc(func(context.Context) serviceLive.Report { return report })
 	watch(ctx, checker, sender, nil, time.Now, func(string, ...any) {})
@@ -170,11 +173,16 @@ func TestWatchForwardsCarParkPlace(t *testing.T) {
 	if err := json.Unmarshal(<-receivedReports, &got); err != nil {
 		t.Fatalf("json.Unmarshal [received report]: %v", err)
 	}
-	if len(got.CarParks.CarParks) != 1 || got.CarParks.CarParks[0].FreeSpots != 306 {
+	if len(got.CarParks.CarParks) != 1 {
 		t.Fatalf("received car park report = %+v", got.CarParks)
 	}
-	if place := string(got.CarParks.CarParks[0].Place); place != `{"Name":"G4 - Bazar","Longitude":19.244735,"Latitude":42.448127}` {
-		t.Errorf("received place = %s", place)
+	for _, carPark := range got.CarParks.CarParks {
+		if carPark.FreeSpots != 306 {
+			t.Fatalf("received car park = %+v", carPark)
+		}
+		if place := string(carPark.Place); place != `{"Name":"G4 - Bazar","Longitude":19.244735,"Latitude":42.448127}` {
+			t.Errorf("received place = %s", place)
+		}
 	}
 }
 
