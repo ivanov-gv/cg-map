@@ -38,6 +38,30 @@ type stops struct {
 	Features []stopFeature `json:"features"`
 }
 
+// sourceRoads describes the roads.geojson feature collection.
+type sourceRoads struct {
+	Features []roadFeature `json:"features"`
+}
+
+// roadFeature contains a street geometry and its driving restrictions.
+type roadFeature struct {
+	Geometry   roadGeometry   `json:"geometry"`
+	Properties roadProperties `json:"properties"`
+}
+
+// roadGeometry contains a GeoJSON geometry type and its coordinates.
+type roadGeometry struct {
+	Type        string          `json:"type"`
+	Coordinates json.RawMessage `json:"coordinates"`
+}
+
+// roadProperties contains the street tags used by route generation.
+type roadProperties struct {
+	Kind         string `json:"kind"`
+	MotorVehicle string `json:"motor_vehicle"`
+	OneWay       string `json:"oneway"`
+}
+
 // stopFeature contains a stop identifier and its coordinates.
 type stopFeature struct {
 	Geometry struct {

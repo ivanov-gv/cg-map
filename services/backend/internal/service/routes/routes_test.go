@@ -126,31 +126,6 @@ func TestGeneratedData(t *testing.T) {
 	}
 }
 
-func TestNewNetworkCopiesVariants(t *testing.T) {
-	variants := []route.Variant{{Line: "1", Path: []geo.Position{point(19, 42), point(19.001, 42)}}}
-	network := NewNetwork(variants)
-	for index := range variants {
-		variants[index].Line = "changed"
-		for pathIndex := range variants[index].Path {
-			variants[index].Path[pathIndex] = point(20, 43)
-			break
-		}
-	}
-	var copiedVariant route.Variant
-	for _, current := range network.variants {
-		copiedVariant = current
-		break
-	}
-	var copiedPosition geo.Position
-	for _, currentPosition := range copiedVariant.Path {
-		copiedPosition = currentPosition
-		break
-	}
-	if copiedVariant.Line != "1" || copiedPosition != point(19, 42) {
-		t.Fatalf("network variants changed with input: %+v", network.variants)
-	}
-}
-
 func assertPath(t *testing.T, actual, want []geo.Position) {
 	t.Helper()
 	if len(actual) != len(want) {

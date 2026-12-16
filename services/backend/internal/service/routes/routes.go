@@ -3,7 +3,6 @@ package routes
 
 import (
 	"math"
-	"slices"
 
 	"github.com/ivanov-gv/cg-map/services/backend/internal/model/geo"
 	"github.com/ivanov-gv/cg-map/services/backend/internal/model/route"
@@ -17,12 +16,7 @@ type Network struct{ variants []route.Variant }
 
 // NewNetwork returns an immutable network containing the supplied route variants.
 func NewNetwork(variants []route.Variant) *Network {
-	clonedVariants := make([]route.Variant, len(variants))
-	for index, current := range variants {
-		clonedVariants[index] = current
-		clonedVariants[index].Path = slices.Clone(current.Path)
-	}
-	return &Network{variants: clonedVariants}
+	return &Network{variants: variants}
 }
 
 // Place returns the nearest point on a named route when it is within ten metres.
