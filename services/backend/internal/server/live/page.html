@@ -88,43 +88,56 @@
       return features;
     }
 
+    function buildCarParkFeatures(carParks, areTrusted) {
+      const features = [];
+      if (!areTrusted) return features;
+
+      for (const carPark of carParks.freeSpots) {
+        const position = carPark.position;
+        if (!Array.isArray(position) || position.length !== 2) continue;
+
+        const [longitude, latitude] = position;
+        if (!Number.isFinite(longitude) || !Number.isFinite(latitude)) continue;
+
+        features.push({
+          type: 'Feature',
+          properties: {name: carPark.name ?? '', freeSpots: carPark.freeSpots},
+          geometry: {type: 'Point', coordinates: position}
+        });
+      }
+      return features;
+    }
+
+    function renderCarParkList(carParks, areTrusted) {
+      carParkList.replaceChildren();
+      if (!areTrusted) {
+        const item = document.createElement('li');
+        item.textContent = 'no data';
+        carParkList.append(item);
+        return;
+      }
+
+      for (const carPark of carParks.freeSpots) {
+        const item = document.createElement('li');
+        item.textContent = carPark.name
+          ? `${carPark.name}: ${carPark.freeSpots}`
+          : `Car park ${carPark.id}: ${carPark.freeSpots}`;
+        carParkList.append(item);
+      }
+    }
+
     function renderCarParks(carParks, areTrusted) {
       const carParkDataChanged = carParks !== renderedCarParks;
       const carParkTrustChanged = areTrusted !== renderedCarParksTrusted;
       const carParkSourceChanged = carParkSource !== renderedCarParkSource;
-      if (carParkDataChanged || carParkTrustChanged || carParkSourceChanged) {
-        carParkList.replaceChildren();
-        const carParkFeatures = [];
-        if (areTrusted) {
-          for (const carPark of carParks.freeSpots) {
-            const item = document.createElement('li');
-            item.textContent = carPark.name
-              ? `${carPark.name}: ${carPark.freeSpots}`
-              : `Car park ${carPark.id}: ${carPark.freeSpots}`;
-            carParkList.append(item);
+      if (!carParkDataChanged && !carParkTrustChanged && !carParkSourceChanged) return;
 
-            const position = carPark.position;
-            if (Array.isArray(position) && position.length === 2) {
-              const [longitude, latitude] = position;
-              if (Number.isFinite(longitude) && Number.isFinite(latitude)) {
-                carParkFeatures.push({
-                  type: 'Feature',
-                  properties: {name: carPark.name ?? '', freeSpots: carPark.freeSpots},
-                  geometry: {type: 'Point', coordinates: position}
-                });
-              }
-            }
-          }
-        } else {
-          const item = document.createElement('li');
-          item.textContent = 'no data';
-          carParkList.append(item);
-        }
-        carParkSource?.setData({type: 'FeatureCollection', features: carParkFeatures});
-        renderedCarParks = carParks;
-        renderedCarParksTrusted = areTrusted;
-        renderedCarParkSource = carParkSource;
-      }
+      renderCarParkList(carParks, areTrusted);
+      const features = buildCarParkFeatures(carParks, areTrusted);
+      carParkSource?.setData({type: 'FeatureCollection', features});
+      renderedCarParks = carParks;
+      renderedCarParksTrusted = areTrusted;
+      renderedCarParkSource = carParkSource;
     }
 
     function updateView() {
