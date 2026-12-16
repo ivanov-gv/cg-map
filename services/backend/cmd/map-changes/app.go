@@ -29,9 +29,9 @@ func newApp() *app {
 	return &app{mapChangesService: mapchanges.NewService()}
 }
 
-func (a *app) run(newestPath, previousPath, outputDirectory string, arguments []string) error {
-	if err := validateInputs(newestPath, previousPath, outputDirectory, arguments); err != nil {
-		return fmt.Errorf("validateInputs [newestPath='%s', previousPath='%s', outputDirectory='%s', arguments=%d]: %w", newestPath, previousPath, outputDirectory, len(arguments), err)
+func (a *app) run(previousPath, newestPath, outputDirectory string, arguments []string) error {
+	if err := validateInputs(previousPath, newestPath, outputDirectory, arguments); err != nil {
+		return fmt.Errorf("validateInputs [previousPath='%s', newestPath='%s', outputDirectory='%s', arguments=%d]: %w", previousPath, newestPath, outputDirectory, len(arguments), err)
 	}
 
 	previousArchive, newestArchive, err := openArchives(previousPath, newestPath)
@@ -50,11 +50,11 @@ func (a *app) run(newestPath, previousPath, outputDirectory string, arguments []
 	}
 	changes, err := a.mapChangesService.Compare(previousHashes, newestHashes)
 	if err != nil {
-		return fmt.Errorf("mapchanges.Service.Compare [previous='%s', newest='%s']: %w", archiveName(previousPath), archiveName(newestPath), err)
+		return fmt.Errorf("mapchanges.Service.Compare [previous='%s', newest='%s']: %w", releaseName(previousPath), releaseName(newestPath), err)
 	}
 
-	previousName := archiveName(previousPath)
-	newestName := archiveName(newestPath)
+	previousName := releaseName(previousPath)
+	newestName := releaseName(newestPath)
 	changes.From = previousName
 	changes.To = newestName
 	newestTileCount := len(newestHashes.IDsInOrder)
@@ -70,12 +70,12 @@ func (a *app) run(newestPath, previousPath, outputDirectory string, arguments []
 	return nil
 }
 
-func validateInputs(newestPath, previousPath, outputDirectory string, arguments []string) error {
-	if newestPath == "" {
-		return fmt.Errorf("flag [name='-newest']: %w", ErrMissingFlag)
-	}
+func validateInputs(previousPath, newestPath, outputDirectory string, arguments []string) error {
 	if previousPath == "" {
 		return fmt.Errorf("flag [name='-previous']: %w", ErrMissingFlag)
+	}
+	if newestPath == "" {
+		return fmt.Errorf("flag [name='-newest']: %w", ErrMissingFlag)
 	}
 	if outputDirectory == "" {
 		return fmt.Errorf("flag [name='-output']: %w", ErrMissingFlag)
@@ -83,16 +83,16 @@ func validateInputs(newestPath, previousPath, outputDirectory string, arguments 
 	if len(arguments) > 0 {
 		return fmt.Errorf("arguments [count=%d]: %w", len(arguments), ErrUnexpectedArguments)
 	}
-	if err := validateReleaseName(newestPath); err != nil {
-		return fmt.Errorf("validateReleaseName [path='%s']: %w", newestPath, err)
-	}
 	if err := validateReleaseName(previousPath); err != nil {
-		return fmt.Errorf("validateReleaseName [path='%s']: %w", previousPath, err)
+		return fmt.Errorf("validateReleaseName [previousPath='%s']: %w", previousPath, err)
 	}
-	previousName := archiveName(previousPath)
-	newestName := archiveName(newestPath)
+	if err := validateReleaseName(newestPath); err != nil {
+		return fmt.Errorf("validateReleaseName [newestPath='%s']: %w", newestPath, err)
+	}
+	previousName := releaseName(previousPath)
+	newestName := releaseName(newestPath)
 	if previousName == newestName {
-		return fmt.Errorf("archive names [previous='%s', newest='%s']: %w", previousName, newestName, ErrSameReleaseName)
+		return fmt.Errorf("release names [previous='%s', newest='%s']: %w", previousName, newestName, ErrSameReleaseName)
 	}
 	return nil
 }
@@ -100,12 +100,12 @@ func validateInputs(newestPath, previousPath, outputDirectory string, arguments 
 func openArchives(previousPath, newestPath string) (*pmtiles.Archive, *pmtiles.Archive, error) {
 	previousArchive, err := pmtiles.Open(previousPath)
 	if err != nil {
-		return nil, nil, fmt.Errorf("pmtiles.Open [path='%s']: %w", previousPath, err)
+		return nil, nil, fmt.Errorf("pmtiles.Open [previousPath='%s']: %w", previousPath, err)
 	}
 	newestArchive, err := pmtiles.Open(newestPath)
 	if err != nil {
 		_ = previousArchive.Close()
-		return nil, nil, fmt.Errorf("pmtiles.Open [path='%s']: %w", newestPath, err)
+		return nil, nil, fmt.Errorf("pmtiles.Open [newestPath='%s']: %w", newestPath, err)
 	}
 	return previousArchive, newestArchive, nil
 }
@@ -122,17 +122,17 @@ func validateTileCompression(previousArchive, newestArchive *pmtiles.Archive) er
 func (a *app) collectTileHashes(previousArchive, newestArchive *pmtiles.Archive, previousPath, newestPath string) (mapchange.TileHashes, mapchange.TileHashes, error) {
 	previousHashes, err := a.mapChangesService.CollectTileHashes(previousArchive)
 	if err != nil {
-		return mapchange.TileHashes{}, mapchange.TileHashes{}, fmt.Errorf("mapchanges.Service.CollectTileHashes [path='%s']: %w", previousPath, err)
+		return mapchange.TileHashes{}, mapchange.TileHashes{}, fmt.Errorf("mapchanges.Service.CollectTileHashes [previousPath='%s']: %w", previousPath, err)
 	}
 	newestHashes, err := a.mapChangesService.CollectTileHashes(newestArchive)
 	if err != nil {
-		return mapchange.TileHashes{}, mapchange.TileHashes{}, fmt.Errorf("mapchanges.Service.CollectTileHashes [path='%s']: %w", newestPath, err)
+		return mapchange.TileHashes{}, mapchange.TileHashes{}, fmt.Errorf("mapchanges.Service.CollectTileHashes [newestPath='%s']: %w", newestPath, err)
 	}
 	return previousHashes, newestHashes, nil
 }
 
 func validateReleaseName(path string) error {
-	name := archiveName(path)
+	name := releaseName(path)
 	if !releaseNamePattern.MatchString(name) {
 		return fmt.Errorf("release name [name='%s']: %w", filepath.Base(path), ErrInvalidReleaseName)
 	}
@@ -199,7 +199,7 @@ func writeChangesFile(outputDirectory, previousName string, changes mapchange.Ch
 	return nil
 }
 
-func archiveName(path string) string {
+func releaseName(path string) string {
 	baseName := filepath.Base(path)
 	return strings.TrimSuffix(baseName, ".pmtiles")
 }

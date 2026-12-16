@@ -59,7 +59,7 @@ func TileCoordinates(tileID uint64) (z uint8, x, y uint32, err error) {
 //nolint:mnd // 2 bits per zoom level in the 4^z tile count
 func zoomAndHilbertIndex(tileID uint64) (z uint8, hilbertIndex uint64, err error) {
 	var tilesOnLowerZooms uint64
-	for zoom := uint8(0); zoom <= MaxZoom; zoom++ {
+	for zoom := range uint8(MaxZoom + 1) {
 		tilesOnThisZoom := uint64(1) << (2 * uint64(zoom))
 		// The sum fits uint64 at MaxZoom: (4^32 - 1) / 3 < 2^64.
 		tilesThroughThisZoom := tilesOnLowerZooms + tilesOnThisZoom

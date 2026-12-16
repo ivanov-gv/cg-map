@@ -161,9 +161,13 @@ present only in the previous archive. Both lists are always arrays in tile ID or
 archive's tiles changed, the command writes no file and removes a stale file for that release: a release without a file
 means everything may have changed.
 
-Each release adds one file and earlier files stay as they are. A map that is several releases behind follows the chain:
-it reads the file of its own release, then the file of the release named in `to`, until it reaches the newest one. If a
-file in the chain is missing, the whole map is loaded again.
+The command fails when both archives are the same release, or when their tiles are compressed in different ways or in a
+way other than gzip.
+
+Each release adds one file and earlier files stay as they are, unless a release is published again: its file is then
+written anew. A map that is several releases behind follows the chain: it reads the file of its own release, then the
+file of the release named in `to`, until it reaches the newest one. If a file in the chain is missing, the whole map is
+loaded again.
 
 Publishing these files to GitHub Pages is not wired yet.
 

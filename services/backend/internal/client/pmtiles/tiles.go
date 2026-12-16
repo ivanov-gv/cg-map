@@ -60,7 +60,7 @@ func (a *Archive) yieldTileRun(tileEntry entry, yield func(Tile, error) bool) bo
 		yield(Tile{}, fmt.Errorf("a.readTile [tileID=%d]: %w", tileEntry.TileID, err))
 		return false
 	}
-	for runOffset := uint64(0); runOffset < tileEntry.RunLength; runOffset++ {
+	for runOffset := range tileEntry.RunLength {
 		tileID := tileEntry.TileID + runOffset
 		z, x, y, err := TileCoordinates(tileID)
 		if err != nil {
