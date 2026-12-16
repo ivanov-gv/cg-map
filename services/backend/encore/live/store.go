@@ -3,7 +3,6 @@ package main
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"fmt"
 	"log"
@@ -36,8 +35,7 @@ func (store *store) Load(ctx context.Context) (backendLive.Saved, error) {
 
 	cachedVersion, cachedState := store.cached()
 	saved, stateJSON, err := scanSaved(database.QueryRow(queryContext, `
-		SELECT version, CASE WHEN version <> $1 THEN state END,
-			last_home_report_at, last_own_check_at
+		SELECT version, CASE WHEN version <> $1 THEN state END
 		FROM live_state
 		WHERE id = 1`, cachedVersion))
 	if err != nil {
@@ -56,8 +54,8 @@ func (store *store) Load(ctx context.Context) (backendLive.Saved, error) {
 	return saved, nil
 }
 
-// Update applies change under a row lock and increments the version only when it saves.
-func (store *store) Update(ctx context.Context, change func(backendLive.Saved) (backendLive.Saved, bool)) (backendLive.Saved, error) {
+// Update applies change under a row lock and increments the version.
+func (store *store) Update(ctx context.Context, change func(backendLive.State) backendLive.State) (backendLive.Saved, error) {
 	queryContext, cancel := context.WithTimeout(ctx, databaseOperationTimeout)
 	defer cancel()
 
@@ -68,7 +66,7 @@ func (store *store) Update(ctx context.Context, change func(backendLive.Saved) (
 	defer func() { _ = transaction.Rollback() }()
 
 	saved, stateJSON, err := scanSaved(transaction.QueryRow(queryContext, `
-		SELECT version, state, last_home_report_at, last_own_check_at
+		SELECT version, state
 		FROM live_state
 		WHERE id = 1
 		FOR UPDATE`))
@@ -79,31 +77,27 @@ func (store *store) Update(ctx context.Context, change func(backendLive.Saved) (
 		saved.State = backendLive.State{}
 		store.logDecodeFailure(saved.Version, err)
 	}
-	updated, shouldSave := change(saved)
+	updatedState := change(saved.State)
 	if err := queryContext.Err(); err != nil {
 		return backendLive.Saved{}, fmt.Errorf("cancel live state update: %w", err)
 	}
-	if !shouldSave {
-		store.remember(saved.Version, saved.State)
-		return saved, nil
-	}
-	updated.Version = saved.Version + 1
-	encodedState, err := json.Marshal(updated.State)
+	updatedVersion := saved.Version + 1
+	encodedState, err := json.Marshal(updatedState)
 	if err != nil {
 		return backendLive.Saved{}, fmt.Errorf("encode live state: %w", err)
 	}
 	_, err = transaction.Exec(queryContext, `
 		UPDATE live_state
-		SET version = $1, state = $2, last_home_report_at = $3, last_own_check_at = $4
-		WHERE id = 1`, updated.Version, encodedState, nullableTime(updated.LastHomeReportAt), nullableTime(updated.LastOwnCheckAt))
+		SET version = $1, state = $2
+		WHERE id = 1`, updatedVersion, encodedState)
 	if err != nil {
 		return backendLive.Saved{}, fmt.Errorf("write live state: %w", err)
 	}
 	if err := transaction.Commit(); err != nil {
 		return backendLive.Saved{}, fmt.Errorf("commit live state update: %w", err)
 	}
-	store.remember(updated.Version, updated.State)
-	return updated, nil
+	store.remember(updatedVersion, updatedState)
+	return backendLive.Saved{Version: updatedVersion, State: updatedState}, nil
 }
 
 // rowScanner is the shared Scan method of Encore query rows and transactions.
@@ -111,20 +105,12 @@ type rowScanner interface {
 	Scan(dest ...any) error
 }
 
-// scanSaved reads the version, optional JSON state, and coordination timestamps.
+// scanSaved reads the version and optional JSON state.
 func scanSaved(row rowScanner) (backendLive.Saved, []byte, error) {
 	var saved backendLive.Saved
 	var stateJSON []byte
-	var lastHomeReportAt sql.NullTime
-	var lastOwnCheckAt sql.NullTime
-	if err := row.Scan(&saved.Version, &stateJSON, &lastHomeReportAt, &lastOwnCheckAt); err != nil {
+	if err := row.Scan(&saved.Version, &stateJSON); err != nil {
 		return backendLive.Saved{}, nil, err
-	}
-	if lastHomeReportAt.Valid {
-		saved.LastHomeReportAt = lastHomeReportAt.Time
-	}
-	if lastOwnCheckAt.Valid {
-		saved.LastOwnCheckAt = lastOwnCheckAt.Time
 	}
 	return saved, stateJSON, nil
 }
@@ -162,12 +148,4 @@ func (store *store) markInvalidVersion(version int64) bool {
 	store.invalidVersion = version
 	store.hasInvalidVersion = true
 	return true
-}
-
-// nullableTime stores a zero Go time as SQL NULL.
-func nullableTime(value time.Time) any {
-	if value.IsZero() {
-		return nil
-	}
-	return value
 }

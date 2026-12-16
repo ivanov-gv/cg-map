@@ -12,35 +12,26 @@ import (
 )
 
 const (
-	homeSilenceLimit         = 30 * time.Second
 	maxReportClockDifference = 30 * time.Second
-	ownCheckInterval         = 13 * time.Second
 	hostPollInterval         = time.Second
 )
 
 // Store loads and atomically updates the newest saved live state across instances.
 type Store interface {
 	Load(context.Context) (Saved, error)
-	// Update uses the newest value; false means no save, and each save increments Version once.
-	Update(context.Context, func(Saved) (Saved, bool)) (Saved, error)
+	// Update uses the newest state and increments Version once for every update.
+	Update(context.Context, func(State) State) (Saved, error)
 }
 
-// Saved is shared live state and coordination timestamps; each save increments Version once.
+// Saved is shared live state; each update increments Version once.
 type Saved struct {
-	Version          int64
-	State            State
-	LastHomeReportAt time.Time
-	LastOwnCheckAt   time.Time
+	Version int64
+	State   State
 }
 
-type reportChecker interface {
-	Check(context.Context) Report
-}
-
-// Host stores live state, distributes reports between instances, and checks when home is silent.
+// Host accepts home reports and shares live state between instances.
 type Host struct {
 	store       Store
-	checker     reportChecker
 	network     *routes.Network
 	broadcaster *Broadcaster
 	now         func() time.Time
@@ -49,14 +40,12 @@ type Host struct {
 	failureMutex          sync.Mutex
 	loadFailureReporter   service.FailureReporter
 	updateFailureReporter service.FailureReporter
-	checks                sync.WaitGroup
 }
 
 // NewHost creates a host that shares state through store and publishes to broadcaster.
-func NewHost(store Store, checker reportChecker, network *routes.Network, broadcaster *Broadcaster, now func() time.Time) *Host {
+func NewHost(store Store, network *routes.Network, broadcaster *Broadcaster, now func() time.Time) *Host {
 	return &Host{
 		store:                 store,
-		checker:               checker,
 		network:               network,
 		broadcaster:           broadcaster,
 		now:                   now,
@@ -72,11 +61,9 @@ func (host *Host) Accept(ctx context.Context, report Report) error {
 		return ErrReportTimeMismatch
 	}
 
-	saved, err := host.store.Update(ctx, func(saved Saved) (Saved, bool) {
+	saved, err := host.store.Update(ctx, func(state State) State {
 		reportAt := host.now()
-		saved.State = Apply(saved.State, host.network, report, reportAt)
-		saved.LastHomeReportAt = reportAt
-		return saved, true
+		return Apply(state, host.network, report, reportAt)
 	})
 	if err != nil {
 		host.recordStoreOutcome(&host.updateFailureReporter, err)
@@ -87,12 +74,11 @@ func (host *Host) Accept(ctx context.Context, report Report) error {
 	return nil
 }
 
-// Run loads shared state before serving updates, then polls and checks once per second.
+// Run loads shared state before serving updates, then polls once per second.
 func (host *Host) Run(ctx context.Context) {
 	if ctx.Err() != nil {
 		return
 	}
-	defer host.checks.Wait()
 	ticker := time.NewTicker(hostPollInterval)
 	defer ticker.Stop()
 	for {
@@ -105,7 +91,7 @@ func (host *Host) Run(ctx context.Context) {
 	}
 }
 
-// refresh loads and publishes shared state, then considers a due own check.
+// refresh loads and publishes shared state.
 func (host *Host) refresh(ctx context.Context) {
 	saved, err := host.store.Load(ctx)
 	if err != nil {
@@ -116,79 +102,6 @@ func (host *Host) refresh(ctx context.Context) {
 	}
 	host.recordStoreOutcome(&host.loadFailureReporter, nil)
 	host.publish(saved)
-	host.checkWhenHomeIsSilent(ctx, saved)
-}
-
-func (host *Host) checkWhenHomeIsSilent(ctx context.Context, loaded Saved) {
-	now := host.now()
-	if !homeIsSilent(loaded.LastHomeReportAt, now) || !ownCheckIsDue(loaded.LastOwnCheckAt, now) {
-		return
-	}
-
-	var claimed bool
-	claimedState, err := host.store.Update(ctx, func(saved Saved) (Saved, bool) {
-		now := host.now()
-		canClaim := homeIsSilent(saved.LastHomeReportAt, now) && ownCheckIsDue(saved.LastOwnCheckAt, now)
-		if !canClaim {
-			claimed = false
-			return saved, false
-		}
-		saved.LastOwnCheckAt = now
-		claimed = true
-		return saved, true
-	})
-	if err != nil {
-		if ctx.Err() == nil {
-			host.recordStoreOutcome(&host.updateFailureReporter, err)
-		}
-		return
-	}
-	host.recordStoreOutcome(&host.updateFailureReporter, nil)
-	if !claimed || ctx.Err() != nil {
-		return
-	}
-	host.checks.Add(1)
-	go func() {
-		defer host.checks.Done()
-		host.checkAndSave(ctx, claimedState)
-	}()
-}
-
-func (host *Host) checkAndSave(ctx context.Context, claimedState Saved) {
-	report := host.checker.Check(ctx)
-	if ctx.Err() != nil {
-		return
-	}
-
-	var reportSaved bool
-	saved, err := host.store.Update(ctx, func(saved Saved) (Saved, bool) {
-		isClaimCurrent := saved.Version == claimedState.Version
-		if !isClaimCurrent {
-			reportSaved = false
-			return saved, false
-		}
-		saved.State = Apply(saved.State, host.network, report, host.now())
-		reportSaved = true
-		return saved, true
-	})
-	if err != nil {
-		if ctx.Err() == nil {
-			host.recordStoreOutcome(&host.updateFailureReporter, err)
-		}
-		return
-	}
-	host.recordStoreOutcome(&host.updateFailureReporter, nil)
-	if reportSaved {
-		host.publish(saved)
-	}
-}
-
-func homeIsSilent(lastHomeReportAt, now time.Time) bool {
-	return lastHomeReportAt.IsZero() || now.Sub(lastHomeReportAt) > homeSilenceLimit
-}
-
-func ownCheckIsDue(lastOwnCheckAt, now time.Time) bool {
-	return lastOwnCheckAt.IsZero() || now.Sub(lastOwnCheckAt) >= ownCheckInterval
 }
 
 func (host *Host) publish(saved Saved) {

@@ -16,6 +16,8 @@ yet (#837), so the host may still change.
 - `services/backend/encore` is a Go module of its own. It is the only place that uses the Encore SDK.
 - It holds only what depends on Encore: the start of the service, the database and the secret. Everything else is in
   `services/backend/internal`, and `cmd/server` runs the same code without Encore.
+- It never asks ePodgorica. Only the home server does; Encore is a public API that gives out what the home server sent.
+  So without the home server there is no live data after 60 seconds.
 - One row in Postgres holds the live state. An instance changes it only while it holds the lock on this row, so all
   instances give out the same buses.
 - The home server sends the buses and the car parks in one report, to make one request of it. A slow answer can hold up

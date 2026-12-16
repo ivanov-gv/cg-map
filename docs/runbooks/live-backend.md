@@ -3,6 +3,7 @@
 The live backend has two parts:
 
 - **The service on Encore** (`services/backend/encore`) keeps the live state in Postgres and streams it to the viewers.
+  It never asks ePodgorica: only the home server does.
 - **The watcher at home** (`services/backend/cmd/watcher`) asks ePodgorica every 13 seconds and sends what it sees to
   the service. It only sends, so the home server needs no open port.
 
@@ -46,8 +47,8 @@ You need an Encore account and the [Encore CLI](https://encore.dev/docs/installa
 ## Run the watcher at home
 
 These steps are for Linux with systemd. The clock of the home server must be right: `timedatectl` must say
-`System clock synchronized: yes`. The service refuses reports with a time more than 30 seconds off, and then asks
-ePodgorica itself.
+`System clock synchronized: yes`. The service refuses reports with a time more than 30 seconds off, and then there is no
+live data.
 
 1. Build the watcher and install it:
 
@@ -107,12 +108,9 @@ new WebSocket('wss://<address>/api/v1/live').onmessage = event => console.log(JS
 
 | What stops      | What happens                                                                                                                     |
 | --------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| The home server | After 30 seconds the service asks ePodgorica itself, every 13 seconds. It stops when the home server is back.                    |
+| The home server | After 60 seconds the buses and the free spots are gone. They come back with its next report.                                     |
 | Encore          | The stream closes. The watcher tries again every 13 seconds and does not keep old reports. After a restart buses keep their ids. |
 | ePodgorica      | After 60 seconds the buses and the free spots are gone. They come back with the next good answer.                                |
-
-When the home server reports but cannot reach ePodgorica itself, the service does not take over: it takes over only when
-the home server is silent.
 
 ## Change the secret
 
@@ -120,4 +118,5 @@ the home server is silent.
    `encore deploy new --env <environment> --redeploy`.
 2. Change it in `/etc/cg-map-watcher.env` and run `sudo systemctl restart cg-map-watcher`.
 
-Between the two steps the service refuses the reports and asks ePodgorica itself, so viewers notice little.
+Between the two steps the service refuses the reports. If that takes more than 60 seconds, the live data is gone until
+the second step.

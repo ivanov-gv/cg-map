@@ -17,16 +17,13 @@ import (
 	"github.com/ivanov-gv/cg-map/services/backend/internal/service/vehicles"
 )
 
-func TestHostsShareReportsAndCoordinateChecks(t *testing.T) {
+func TestHostsShareReports(t *testing.T) {
 	network := loadNetwork(t)
 	synctest.Test(t, func(t *testing.T) {
 		hosts := newSharedHosts(t, network)
 		defer hosts.Close()
 		requireInitialReportsShared(t, hosts)
 		requireRemoteHomeReportShared(t, hosts)
-		requireOwnCheckStartsAfterSilence(t, hosts)
-		requireOwnCheckInterval(t, hosts)
-		requireHomeReportsStopOwnChecks(t, hosts)
 	})
 }
 
@@ -44,7 +41,7 @@ func TestHostRejectsVehicleReportsOutsideServiceClock(t *testing.T) {
 			store := &memoryStore{}
 			broadcaster := NewBroadcaster()
 			defer broadcaster.Close()
-			host := NewHost(store, hostCheckerFunc(func(context.Context) Report { return Report{} }), network, broadcaster, func() time.Time { return now })
+			host := NewHost(store, network, broadcaster, func() time.Time { return now })
 
 			err := host.Accept(context.Background(), busReport(now.Add(testCase.delta), vehicles.UpstreamVehicle{Route: "6A", Longitude: 19.26, Latitude: 42.44}))
 			if !errors.Is(err, ErrReportTimeMismatch) {
@@ -59,7 +56,7 @@ func TestHostRejectsVehicleReportsOutsideServiceClock(t *testing.T) {
 	store := &memoryStore{}
 	broadcaster := NewBroadcaster()
 	defer broadcaster.Close()
-	host := NewHost(store, hostCheckerFunc(func(context.Context) Report { return Report{} }), network, broadcaster, func() time.Time { return now })
+	host := NewHost(store, network, broadcaster, func() time.Time { return now })
 	if err := host.Accept(context.Background(), busReport(now.Add(-29*time.Second), vehicles.UpstreamVehicle{Route: "6A", Longitude: 19.26, Latitude: 42.44})); err != nil {
 		t.Fatalf("accept report 29 seconds behind: %v", err)
 	}
@@ -68,47 +65,7 @@ func TestHostRejectsVehicleReportsOutsideServiceClock(t *testing.T) {
 	}
 }
 
-func TestWrongClockReportsDoNotDelayOwnChecks(t *testing.T) {
-	network := loadNetwork(t)
-	synctest.Test(t, func(t *testing.T) {
-		now := time.Now()
-		store := &memoryStore{}
-		var checkCalls atomic.Int32
-		broadcaster := NewBroadcaster()
-		defer broadcaster.Close()
-		host := NewHost(store, hostCheckerFunc(func(context.Context) Report {
-			checkCalls.Add(1)
-			return Report{}
-		}), network, broadcaster, func() time.Time { return now })
-		if err := host.Accept(context.Background(), busReport(now, vehicles.UpstreamVehicle{Route: "6A", Longitude: 19.26, Latitude: 42.44})); err != nil {
-			t.Fatalf("accept initial home report: %v", err)
-		}
-
-		for _, interval := range []time.Duration{13 * time.Second, 13 * time.Second, 4 * time.Second, time.Second} {
-			time.Sleep(interval)
-			now = now.Add(interval)
-			if interval == 13*time.Second {
-				err := host.Accept(context.Background(), busReport(now.Add(-31*time.Second), vehicles.UpstreamVehicle{Route: "6A", Longitude: 19.26, Latitude: 42.44}))
-				if !errors.Is(err, ErrReportTimeMismatch) {
-					t.Fatalf("accept wrong-clock report = %v, want %v", err, ErrReportTimeMismatch)
-				}
-			}
-			host.refresh(context.Background())
-			synctest.Wait()
-			if now.Sub(store.saved.LastHomeReportAt) <= homeSilenceLimit && checkCalls.Load() != 0 {
-				t.Fatalf("own checks before 30 seconds of silence = %d, want 0", checkCalls.Load())
-			}
-		}
-
-		if got := checkCalls.Load(); got != 1 {
-			t.Errorf("own checks after 31 seconds of silence = %d, want 1", got)
-		}
-	})
-}
-
 type sharedHosts struct {
-	homeReport          Report
-	checkCalls          atomic.Int32
 	firstHost           *Host
 	secondHost          *Host
 	firstBroadcaster    *Broadcaster
@@ -128,18 +85,14 @@ func newSharedHosts(t *testing.T, network *routes.Network) *sharedHosts {
 		secondBroadcaster: NewBroadcaster(),
 	}
 	store := &memoryStore{}
-	checker := hostCheckerFunc(func(context.Context) Report {
-		hosts.checkCalls.Add(1)
-		return Report{}
-	})
-	hosts.firstHost = NewHost(store, checker, network, hosts.firstBroadcaster, time.Now)
-	hosts.secondHost = NewHost(store, checker, network, hosts.secondBroadcaster, time.Now)
+	hosts.firstHost = NewHost(store, network, hosts.firstBroadcaster, time.Now)
+	hosts.secondHost = NewHost(store, network, hosts.secondBroadcaster, time.Now)
 	freeSpots := 308
-	hosts.homeReport = Report{
+	homeReport := Report{
 		Vehicles: &VehicleReport{CheckedAt: time.Now(), Rows: []vehicles.UpstreamVehicle{{Route: "6A", Longitude: 19.26, Latitude: 42.44}}},
 		CarParks: &carparks.Report{UpdatedAt: time.Now(), CarParks: []carparks.CarPark{{ID: 5, FreeSpots: &freeSpots}}},
 	}
-	requireAcceptedReport(t, hosts.firstHost, hosts.homeReport, "home report")
+	requireAcceptedReport(t, hosts.firstHost, homeReport, "home report")
 
 	ctx, cancel := context.WithCancel(context.Background())
 	hosts.cancel = cancel
@@ -202,48 +155,6 @@ func requireRemoteHomeReportShared(t *testing.T, hosts *sharedHosts) {
 	if !sameLiveParts(firstMessage, secondMessage) || !hasUpdatedFreeSpots {
 		t.Fatalf("messages after remote home report = (%+v, %+v), want equal messages with 307 free spots", firstMessage, secondMessage)
 	}
-	hosts.homeReport = updatedHomeReport
-}
-
-func requireOwnCheckStartsAfterSilence(t *testing.T, hosts *sharedHosts) {
-	t.Helper()
-	time.Sleep(29 * time.Second)
-	synctest.Wait()
-	requireCheckCount(t, &hosts.checkCalls, 0, "at 30 seconds of silence")
-	time.Sleep(time.Second)
-	synctest.Wait()
-	requireCheckCount(t, &hosts.checkCalls, 1, "after 31 seconds of silence")
-	time.Sleep(time.Second)
-	synctest.Wait()
-	firstMessage := latestMessage(hosts.firstUpdates)
-	secondMessage := latestMessage(hosts.secondUpdates)
-	if !sameLiveParts(firstMessage, secondMessage) {
-		t.Fatalf("host messages after remote check = (%+v, %+v), want equal", firstMessage, secondMessage)
-	}
-}
-
-func requireOwnCheckInterval(t *testing.T, hosts *sharedHosts) {
-	t.Helper()
-	time.Sleep(11 * time.Second)
-	synctest.Wait()
-	requireCheckCount(t, &hosts.checkCalls, 1, "12 seconds after claim")
-	time.Sleep(time.Second)
-	synctest.Wait()
-	requireCheckCount(t, &hosts.checkCalls, 2, "13 seconds after claim")
-}
-
-func requireHomeReportsStopOwnChecks(t *testing.T, hosts *sharedHosts) {
-	t.Helper()
-	homeReport := hosts.homeReport
-	homeReport.Vehicles.CheckedAt = time.Now()
-	homeReport.CarParks.UpdatedAt = time.Now()
-	requireAcceptedReport(t, hosts.firstHost, homeReport, "returning home report")
-	time.Sleep(30 * time.Second)
-	synctest.Wait()
-	requireCheckCount(t, &hosts.checkCalls, 2, "while home reports are recent")
-	time.Sleep(time.Second)
-	synctest.Wait()
-	requireCheckCount(t, &hosts.checkCalls, 3, "after home silence exceeds 30 seconds")
 }
 
 func TestNewHostContinuesStoredVehicleIDsAndDirections(t *testing.T) {
@@ -252,8 +163,7 @@ func TestNewHostContinuesStoredVehicleIDsAndDirections(t *testing.T) {
 	now := time.Date(2026, 12, 16, 0, 0, 0, 0, time.UTC)
 	firstBroadcaster := NewBroadcaster()
 	defer firstBroadcaster.Close()
-	checker := hostCheckerFunc(func(context.Context) Report { return Report{} })
-	firstHost := NewHost(store, checker, network, firstBroadcaster, func() time.Time { return now })
+	firstHost := NewHost(store, network, firstBroadcaster, func() time.Time { return now })
 
 	firstReport := busReport(now, vehicles.UpstreamVehicle{Route: "6A", Longitude: 19.26, Latitude: 42.44})
 	if err := firstHost.Accept(context.Background(), firstReport); err != nil {
@@ -267,7 +177,7 @@ func TestNewHostContinuesStoredVehicleIDsAndDirections(t *testing.T) {
 
 	secondBroadcaster := NewBroadcaster()
 	defer secondBroadcaster.Close()
-	secondHost := NewHost(store, hostCheckerFunc(func(context.Context) Report { return Report{} }), network, secondBroadcaster, func() time.Time { return now })
+	secondHost := NewHost(store, network, secondBroadcaster, func() time.Time { return now })
 	now = now.Add(13 * time.Second)
 	thirdReport := busReport(now, vehicles.UpstreamVehicle{Route: "6A", Longitude: 19.2604, Latitude: 42.44})
 	if err := secondHost.Accept(context.Background(), thirdReport); err != nil {
@@ -297,14 +207,14 @@ type runningHostPair struct {
 }
 
 // newRunningHostPair starts two hosts against one store and closes their resources with the test.
-func newRunningHostPair(t *testing.T, store Store, checker reportChecker, network *routes.Network) *runningHostPair {
+func newRunningHostPair(t *testing.T, store Store, network *routes.Network) *runningHostPair {
 	t.Helper()
 	firstBroadcaster := NewBroadcaster()
 	secondBroadcaster := NewBroadcaster()
 	firstUpdates, cancelFirstUpdates := firstBroadcaster.Subscribe()
 	secondUpdates, cancelSecondUpdates := secondBroadcaster.Subscribe()
-	firstHost := NewHost(store, checker, network, firstBroadcaster, time.Now)
-	secondHost := NewHost(store, checker, network, secondBroadcaster, time.Now)
+	firstHost := NewHost(store, network, firstBroadcaster, time.Now)
+	secondHost := NewHost(store, network, secondBroadcaster, time.Now)
 	ctx, cancel := context.WithCancel(context.Background())
 	firstFinished := make(chan struct{})
 	secondFinished := make(chan struct{})
@@ -316,6 +226,7 @@ func newRunningHostPair(t *testing.T, store Store, checker reportChecker, networ
 		secondHost.Run(ctx)
 		close(secondFinished)
 	}()
+	synctest.Wait()
 	t.Cleanup(func() {
 		cancel()
 		<-firstFinished
@@ -333,218 +244,74 @@ func newRunningHostPair(t *testing.T, store Store, checker reportChecker, networ
 	}
 }
 
-func TestHostsPublishOwnCheckReportToEveryViewer(t *testing.T) {
+func TestHostsExpireReportsAndShareRecovery(t *testing.T) {
 	network := loadNetwork(t)
 	synctest.Test(t, func(t *testing.T) {
-		now := time.Now()
-		freeSpots := 308
-		report := Report{
-			Vehicles: &VehicleReport{
-				CheckedAt: now,
-				Rows:      []vehicles.UpstreamVehicle{{Route: "6A", Longitude: 19.26, Latitude: 42.44}},
-			},
-			CarParks: &carparks.Report{
-				UpdatedAt: now,
-				CarParks:  []carparks.CarPark{{ID: 5, FreeSpots: &freeSpots}},
-			},
+		reportAt := time.Now()
+		store := &memoryStore{}
+		initialBroadcaster := NewBroadcaster()
+		defer initialBroadcaster.Close()
+		initialHost := NewHost(store, network, initialBroadcaster, time.Now)
+		requireAcceptedReport(t, initialHost, testHomeReport(reportAt, 19.26, 308), "last home report")
+		hosts := newRunningHostPair(t, store, network)
+		firstInitialMessage := latestMessage(hosts.firstUpdates)
+		secondInitialMessage := latestMessage(hosts.secondUpdates)
+		if firstInitialMessage.Vehicles == nil || firstInitialMessage.CarParks == nil || secondInitialMessage.Vehicles == nil || secondInitialMessage.CarParks == nil {
+			t.Fatalf("initial host messages = (%+v, %+v), want vehicles and car parks", firstInitialMessage, secondInitialMessage)
 		}
-		store := &memoryStore{saved: Saved{LastHomeReportAt: now.Add(-31 * time.Second)}}
-		var checkCalls atomic.Int32
-		checker := hostCheckerFunc(func(context.Context) Report {
-			checkCalls.Add(1)
-			return report
-		})
-		hosts := newRunningHostPair(t, store, checker, network)
 
-		time.Sleep(3 * time.Second)
-		synctest.Wait()
-		requireCheckCount(t, &checkCalls, 1, "for one shared own check")
-		firstMessage := latestMessage(hosts.firstUpdates)
-		secondMessage := latestMessage(hosts.secondUpdates)
-		hasOwnReport := firstMessage.CarParks != nil && len(firstMessage.CarParks.FreeSpots) == 1 && firstMessage.CarParks.FreeSpots[0].FreeSpots == 308
-		if !hasOwnReport || !sameLiveParts(firstMessage, secondMessage) {
-			t.Fatalf("host messages after own check = (%+v, %+v), want matching reports with 308 free spots", firstMessage, secondMessage)
-		}
+		requireReportsExpire(t, hosts)
+		requireHomeReportRecovery(t, hosts)
 	})
 }
 
-func TestHomeReportWinsOverCheckInProgress(t *testing.T) {
-	network := loadNetwork(t)
-	synctest.Test(t, func(t *testing.T) {
-		now := time.Now()
-		store := &memoryStore{saved: Saved{LastHomeReportAt: now.Add(-31 * time.Second)}}
-		checkStarted := make(chan struct{}, 1)
-		releaseCheck := make(chan struct{})
-		checker := hostCheckerFunc(func(context.Context) Report {
-			checkStarted <- struct{}{}
-			<-releaseCheck
-			checkedAt := time.Now()
-			freeSpots := 308
-			return Report{
-				Vehicles: &VehicleReport{
-					CheckedAt: checkedAt,
-					Rows:      []vehicles.UpstreamVehicle{{Route: "6A", Longitude: 19.26, Latitude: 42.44}},
-				},
-				CarParks: &carparks.Report{
-					UpdatedAt: checkedAt,
-					CarParks:  []carparks.CarPark{{ID: 5, FreeSpots: &freeSpots}},
-				},
-			}
-		})
-		hosts := newRunningHostPair(t, store, checker, network)
-		time.Sleep(time.Second)
-		synctest.Wait()
-		select {
-		case <-checkStarted:
-		case <-time.After(time.Second):
-			t.Fatal("own check did not start")
-		}
-
-		time.Sleep(time.Second)
-		homeFreeSpots := 301
-		homeReport := Report{
-			Vehicles: &VehicleReport{
-				CheckedAt: time.Now(),
-				Rows:      []vehicles.UpstreamVehicle{{Route: "6A", Longitude: 19.2601, Latitude: 42.44}},
-			},
-			CarParks: &carparks.Report{
-				UpdatedAt: time.Now(),
-				CarParks:  []carparks.CarPark{{ID: 5, FreeSpots: &homeFreeSpots}},
-			},
-		}
-		requireAcceptedReport(t, hosts.secondHost, homeReport, "home report during own check")
-		time.Sleep(time.Second)
-		close(releaseCheck)
-		synctest.Wait()
-		time.Sleep(time.Second)
-		synctest.Wait()
-		firstMessage := latestMessage(hosts.firstUpdates)
-		secondMessage := latestMessage(hosts.secondUpdates)
-		hasHomeReport := firstMessage.CarParks != nil && len(firstMessage.CarParks.FreeSpots) == 1 && firstMessage.CarParks.FreeSpots[0].FreeSpots == 301
-		if !hasHomeReport || !sameLiveParts(firstMessage, secondMessage) {
-			t.Fatalf("host messages after home report raced with own check = (%+v, %+v), want matching home reports with 301 free spots", firstMessage, secondMessage)
-		}
-	})
+func testHomeReport(checkedAt time.Time, longitude float64, freeSpots int) Report {
+	return Report{
+		Vehicles: &VehicleReport{
+			CheckedAt: checkedAt,
+			Rows:      []vehicles.UpstreamVehicle{{Route: "6A", Longitude: longitude, Latitude: 42.44}},
+		},
+		CarParks: &carparks.Report{
+			UpdatedAt: checkedAt,
+			CarParks:  []carparks.CarPark{{ID: 5, FreeSpots: &freeSpots}},
+		},
+	}
 }
 
-func TestHostClaimsOnlyWhenLoadedOwnCheckIsDue(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		now := time.Now()
-		store := &memoryStore{saved: Saved{
-			LastHomeReportAt: now.Add(-31 * time.Second),
-			LastOwnCheckAt:   now.Add(-time.Second),
-		}}
-		checkStarted := make(chan struct{}, 1)
-		checker := hostCheckerFunc(func(ctx context.Context) Report {
-			checkStarted <- struct{}{}
-			<-ctx.Done()
-			return Report{}
-		})
-		broadcaster := NewBroadcaster()
-		defer broadcaster.Close()
-		host := NewHost(store, checker, nil, broadcaster, time.Now)
-		ctx, cancel := context.WithCancel(context.Background())
-		finished := make(chan struct{})
-		go func() {
-			host.Run(ctx)
-			close(finished)
-		}()
-		defer func() {
-			cancel()
-			<-finished
-		}()
-		synctest.Wait()
-		time.Sleep(time.Second)
-		synctest.Wait()
-		requireUpdateCount(t, store, 0, "before the loaded check is due")
-		time.Sleep(10 * time.Second)
-		synctest.Wait()
-		requireUpdateCount(t, store, 0, "before the loaded check is due")
-		time.Sleep(time.Second)
-		synctest.Wait()
-		requireUpdateCount(t, store, 1, "when the loaded check becomes due")
-		select {
-		case <-checkStarted:
-		default:
-			t.Fatal("due own check did not start")
-		}
-	})
+func requireReportsExpire(t *testing.T, hosts *runningHostPair) {
+	t.Helper()
+	time.Sleep(61 * time.Second)
+	synctest.Wait()
+	var firstExpiredMessage Message
+	select {
+	case firstExpiredMessage = <-hosts.firstUpdates:
+	default:
+		t.Fatal("first host did not publish an expiry message")
+	}
+	var secondExpiredMessage Message
+	select {
+	case secondExpiredMessage = <-hosts.secondUpdates:
+	default:
+		t.Fatal("second host did not publish an expiry message")
+	}
+	if firstExpiredMessage.Vehicles != nil || firstExpiredMessage.CarParks != nil || secondExpiredMessage.Vehicles != nil || secondExpiredMessage.CarParks != nil {
+		t.Fatalf("messages after 61 seconds = (%+v, %+v), want expired vehicle and car park parts", firstExpiredMessage, secondExpiredMessage)
+	}
 }
 
-func TestRunWaitsForOwnCheckAfterCancellation(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		now := time.Now()
-		store := &memoryStore{saved: Saved{LastHomeReportAt: now.Add(-31 * time.Second)}}
-		checkStarted := make(chan struct{})
-		releaseCheck := make(chan struct{})
-		var releaseOnce sync.Once
-		release := func() { releaseOnce.Do(func() { close(releaseCheck) }) }
-		broadcaster := NewBroadcaster()
-		defer broadcaster.Close()
-		host := NewHost(store, hostCheckerFunc(func(context.Context) Report {
-			close(checkStarted)
-			<-releaseCheck
-			return Report{}
-		}), nil, broadcaster, time.Now)
-		ctx, cancel := context.WithCancel(context.Background())
-		finished := make(chan struct{})
-		go func() {
-			host.Run(ctx)
-			close(finished)
-		}()
-		defer func() {
-			cancel()
-			release()
-			<-finished
-		}()
-
-		synctest.Wait()
-		<-checkStarted
-		cancel()
-		synctest.Wait()
-		select {
-		case <-finished:
-			t.Fatal("Run returned before its own check finished")
-		default:
-		}
-
-		release()
-		synctest.Wait()
-		<-finished
-	})
-}
-
-func TestHostDoesNotCheckAfterAnotherInstanceClaims(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		now := time.Now()
-		store := &memoryStore{
-			saved: Saved{LastHomeReportAt: now.Add(-31 * time.Second)},
-			beforeChange: func(saved *Saved) {
-				saved.LastOwnCheckAt = time.Now()
-				saved.Version++
-			},
-		}
-		var checkCalls atomic.Int32
-		broadcaster := NewBroadcaster()
-		defer broadcaster.Close()
-		host := NewHost(store, hostCheckerFunc(func(context.Context) Report {
-			checkCalls.Add(1)
-			return Report{}
-		}), nil, broadcaster, time.Now)
-		ctx, cancel := context.WithCancel(context.Background())
-		finished := make(chan struct{})
-		go func() {
-			host.Run(ctx)
-			close(finished)
-		}()
-		time.Sleep(time.Second)
-		synctest.Wait()
-		if got := checkCalls.Load(); got != 0 {
-			t.Errorf("checks after losing atomic claim = %d, want 0", got)
-		}
-		cancel()
-		<-finished
-	})
+func requireHomeReportRecovery(t *testing.T, hosts *runningHostPair) {
+	t.Helper()
+	recoveredFreeSpots := 307
+	requireAcceptedReport(t, hosts.firstHost, testHomeReport(time.Now(), 19.2601, recoveredFreeSpots), "recovery home report")
+	time.Sleep(time.Second)
+	synctest.Wait()
+	firstRecoveredMessage := latestMessage(hosts.firstUpdates)
+	secondRecoveredMessage := latestMessage(hosts.secondUpdates)
+	hasRecoveredVehicleData := firstRecoveredMessage.Vehicles != nil && secondRecoveredMessage.Vehicles != nil
+	hasRecoveredCarParkData := firstRecoveredMessage.CarParks != nil && secondRecoveredMessage.CarParks != nil && len(secondRecoveredMessage.CarParks.FreeSpots) == 1 && secondRecoveredMessage.CarParks.FreeSpots[0].FreeSpots == recoveredFreeSpots
+	if !hasRecoveredVehicleData || !hasRecoveredCarParkData {
+		t.Fatalf("messages after recovery report = (%+v, %+v), want vehicles and 307 free spots", firstRecoveredMessage, secondRecoveredMessage)
+	}
 }
 
 func TestHostKeepsLastStateWhileStoreFailsAndRecovers(t *testing.T) {
@@ -556,11 +323,11 @@ func TestHostKeepsLastStateWhileStoreFailsAndRecovers(t *testing.T) {
 			Vehicles: &VehicleReport{CheckedAt: now, Rows: []vehicles.UpstreamVehicle{{Route: "6A", Longitude: 19.26, Latitude: 42.44}}},
 			CarParks: &carparks.Report{UpdatedAt: now, CarParks: []carparks.CarPark{{ID: 5, FreeSpots: &freeSpots}}},
 		}, now)
-		store := &memoryStore{saved: Saved{Version: 1, State: state, LastHomeReportAt: now}}
+		store := &memoryStore{saved: Saved{Version: 1, State: state}}
 		broadcaster := NewBroadcaster()
 		defer broadcaster.Close()
 		logs := make(chan string, 10)
-		host := NewHost(store, hostCheckerFunc(func(context.Context) Report { return Report{} }), network, broadcaster, time.Now)
+		host := NewHost(store, network, broadcaster, time.Now)
 		host.logf = func(format string, arguments ...any) {
 			logs <- fmt.Sprintf(format, arguments...)
 		}
@@ -616,7 +383,7 @@ func TestHostSeparatesLoadAndUpdateFailureReporting(t *testing.T) {
 		broadcaster := NewBroadcaster()
 		defer broadcaster.Close()
 		logs := make(chan string, 256)
-		host := NewHost(store, hostCheckerFunc(func(context.Context) Report { return Report{} }), nil, broadcaster, time.Now)
+		host := NewHost(store, nil, broadcaster, time.Now)
 		host.logf = func(format string, arguments ...any) {
 			logs <- fmt.Sprintf(format, arguments...)
 		}
@@ -631,6 +398,9 @@ func TestHostSeparatesLoadAndUpdateFailureReporting(t *testing.T) {
 			<-finished
 		}()
 
+		if err := host.Accept(context.Background(), Report{}); err == nil {
+			t.Fatal("accept report with read-only store succeeded")
+		}
 		synctest.Wait()
 		time.Sleep(59 * time.Second)
 		synctest.Wait()
@@ -654,13 +424,12 @@ func TestHostSeparatesLoadAndUpdateFailureReporting(t *testing.T) {
 }
 
 type memoryStore struct {
-	mutex        sync.Mutex
-	saved        Saved
-	loadErr      error
-	updateErr    error
-	beforeChange func(*Saved)
-	loadCalls    atomic.Int32
-	updateCalls  atomic.Int32
+	mutex       sync.Mutex
+	saved       Saved
+	loadErr     error
+	updateErr   error
+	loadCalls   atomic.Int32
+	updateCalls atomic.Int32
 }
 
 func (store *memoryStore) Load(ctx context.Context) (Saved, error) {
@@ -673,7 +442,7 @@ func (store *memoryStore) Load(ctx context.Context) (Saved, error) {
 	return store.saved, store.loadErr
 }
 
-func (store *memoryStore) Update(ctx context.Context, change func(Saved) (Saved, bool)) (Saved, error) {
+func (store *memoryStore) Update(ctx context.Context, change func(State) State) (Saved, error) {
 	if err := ctx.Err(); err != nil {
 		return Saved{}, err
 	}
@@ -683,15 +452,7 @@ func (store *memoryStore) Update(ctx context.Context, change func(Saved) (Saved,
 	if store.updateErr != nil {
 		return store.saved, store.updateErr
 	}
-	if store.beforeChange != nil {
-		store.beforeChange(&store.saved)
-		store.beforeChange = nil
-	}
-	updated, shouldSave := change(store.saved)
-	if shouldSave {
-		updated.Version = store.saved.Version + 1
-		store.saved = updated
-	}
+	store.saved = Saved{Version: store.saved.Version + 1, State: change(store.saved.State)}
 	return store.saved, nil
 }
 
@@ -702,28 +463,10 @@ func (store *memoryStore) setErrors(loadErr, updateErr error) {
 	store.updateErr = updateErr
 }
 
-type hostCheckerFunc func(context.Context) Report
-
-func (check hostCheckerFunc) Check(ctx context.Context) Report { return check(ctx) }
-
 func requireAcceptedReport(t *testing.T, host *Host, report Report, description string) {
 	t.Helper()
 	if err := host.Accept(context.Background(), report); err != nil {
 		t.Fatalf("accept %s: %v", description, err)
-	}
-}
-
-func requireCheckCount(t *testing.T, calls *atomic.Int32, want int32, description string) {
-	t.Helper()
-	if got := calls.Load(); got != want {
-		t.Fatalf("checks %s = %d, want %d", description, got, want)
-	}
-}
-
-func requireUpdateCount(t *testing.T, store *memoryStore, want int32, description string) {
-	t.Helper()
-	if got := store.updateCalls.Load(); got != want {
-		t.Fatalf("store updates %s = %d, want %d", description, got, want)
 	}
 }
 

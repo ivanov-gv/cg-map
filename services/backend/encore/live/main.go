@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/ivanov-gv/cg-map/services/backend/internal/client/epodgorica"
 	serverLive "github.com/ivanov-gv/cg-map/services/backend/internal/server/live"
 	serviceLive "github.com/ivanov-gv/cg-map/services/backend/internal/service/live"
 	"github.com/ivanov-gv/cg-map/services/backend/internal/service/routes"
@@ -19,22 +18,15 @@ import (
 
 var liveReportSecret = secrets.New[string]("LiveReportSecret")
 
-// reportChecker allows process tests to inject reports without contacting ePodgorica.
-type reportChecker interface {
-	Check(context.Context) serviceLive.Report
-}
-
-// main starts the service with the live ePodgorica checker.
+// main starts the service that receives live reports from the home server.
 func main() {
-	upstream := epodgorica.NewClient(nil)
-	checker := serviceLive.NewChecker(upstream, upstream, time.Now)
-	if err := run(checker, liveReportSecret.Value()); err != nil {
+	if err := run(liveReportSecret.Value()); err != nil {
 		log.Fatal(err)
 	}
 }
 
 // run wires the Encore HTTP server to the shared live host.
-func run(checker reportChecker, reportSecret string) error {
+func run(reportSecret string) error {
 	if reportSecret == "" {
 		log.Print("LiveReportSecret is empty; refusing all reports")
 	}
@@ -44,7 +36,7 @@ func run(checker reportChecker, reportSecret string) error {
 		return fmt.Errorf("load embedded routes: %w", err)
 	}
 	broadcaster := serviceLive.NewBroadcaster()
-	host := serviceLive.NewHost(&store{}, checker, network, broadcaster, time.Now)
+	host := serviceLive.NewHost(&store{}, network, broadcaster, time.Now)
 	streamHandler := serverLive.NewStreamHandler(broadcaster)
 
 	mux := http.NewServeMux()
