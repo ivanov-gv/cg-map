@@ -55,6 +55,7 @@ func TestTwoEncoreProcessesShareReportsAndRestoreMovement(t *testing.T) {
 	firstViewer := connectLiveViewer(t, firstProcess)
 	secondViewer := connectLiveViewer(t, secondProcess)
 
+	sentAt := time.Now()
 	sendMovementReports(t, firstProcess.url)
 
 	if got := submitReportCode(t, firstProcess.url, "wrong-secret"); got != connect.CodeUnauthenticated {
@@ -63,6 +64,9 @@ func TestTwoEncoreProcessesShareReportsAndRestoreMovement(t *testing.T) {
 
 	firstMessage := readPopulatedLiveState(t, firstViewer)
 	secondMessage := readPopulatedLiveState(t, secondViewer)
+	if elapsed := time.Since(sentAt); elapsed >= 15*time.Second {
+		t.Fatalf("second process viewer received state after %s, want delivery before 15s fallback", elapsed)
+	}
 	assertSameLiveParts(t, firstMessage, secondMessage)
 	if got := len(firstMessage.Vehicles.Vehicles); got != 1 {
 		t.Fatalf("vehicle count = %d, want 1", got)

@@ -386,3 +386,12 @@ func (store *reportHandlerStore) Update(ctx context.Context, change func(modelLi
 	store.saved = modelLive.Saved{Version: store.saved.Version + 1, State: change(store.saved.State)}
 	return store.saved, nil
 }
+
+func (store *reportHandlerStore) SavedVersions(ctx context.Context) <-chan int64 {
+	versions := make(chan int64)
+	go func() {
+		<-ctx.Done()
+		close(versions)
+	}()
+	return versions
+}

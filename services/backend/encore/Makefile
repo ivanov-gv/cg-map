@@ -18,7 +18,7 @@ lint:
 	$(GOLANGCI_LINT) run ./...
 
 test:
-	sh tools/test-with-postgres.sh
+	sh tools/test-with-redis.sh
 
 build:
 	mkdir -p $(ROOT)/.build

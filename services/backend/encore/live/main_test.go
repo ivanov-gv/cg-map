@@ -28,7 +28,7 @@ const (
 // TestMain requires the harness config so SDK tests never start a user's Encore daemon.
 func TestMain(m *testing.M) {
 	if os.Getenv(infraConfigPathEnvironment) == "" {
-		_, _ = fmt.Fprintln(os.Stderr, "ENCORE_INFRA_CONFIG_PATH is required; run tools/test-with-postgres.sh")
+		_, _ = fmt.Fprintln(os.Stderr, "ENCORE_INFRA_CONFIG_PATH is required; run tools/test-with-redis.sh")
 		os.Exit(1)
 	}
 	if os.Getenv(testServiceProcessEnv) == "1" {

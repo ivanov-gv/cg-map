@@ -286,3 +286,12 @@ func (store *jsonRoundTripStore) Update(ctx context.Context, change func(modelLi
 	store.rawJSON = encoded
 	return store.Load(ctx)
 }
+
+func (store *jsonRoundTripStore) SavedVersions(ctx context.Context) <-chan int64 {
+	versions := make(chan int64)
+	go func() {
+		<-ctx.Done()
+		close(versions)
+	}()
+	return versions
+}

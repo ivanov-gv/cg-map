@@ -231,6 +231,15 @@ func (store *reportTestStore) Update(
 	return store.saved, nil
 }
 
+func (store *reportTestStore) SavedVersions(ctx context.Context) <-chan int64 {
+	versions := make(chan int64)
+	go func() {
+		<-ctx.Done()
+		close(versions)
+	}()
+	return versions
+}
+
 func TestSendDoesNotFollowRedirect(t *testing.T) {
 	var redirectedRequests atomic.Int32
 	redirectTarget := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
