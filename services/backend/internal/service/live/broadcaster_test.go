@@ -116,6 +116,7 @@ func TestBroadcasterExpiresEachPartIndependently(t *testing.T) {
 		broadcaster := NewBroadcaster(NewService(routes.NewNetwork(nil), carparks.NewService()))
 		defer broadcaster.Close()
 
+		synctest.Wait()
 		baseTime := time.Now()
 		state := broadcasterTestState(baseTime, baseTime.Add(30*time.Second), 308)
 		broadcaster.Publish(state)
@@ -213,6 +214,23 @@ func TestBroadcasterCancelIsIdempotentAndCloseStopsTimer(t *testing.T) {
 			t.Fatal("expiry goroutine still running after Close")
 		}
 	})
+}
+
+func TestBroadcasterSubscribeAfterCloseReturnsClosedChannel(t *testing.T) {
+	broadcaster := NewBroadcaster(NewService(routes.NewNetwork(nil), carparks.NewService()))
+	broadcaster.Close()
+
+	updates, cancel := broadcaster.Subscribe()
+	defer cancel()
+
+	select {
+	case _, isOpen := <-updates:
+		if isOpen {
+			t.Fatal("Subscribe after Close returned an open channel")
+		}
+	default:
+		t.Fatal("Subscribe after Close returned a channel that did not close")
+	}
 }
 
 func broadcasterTestState(vehicleCheckedAt, carParkUpdatedAt time.Time, freeSpots int) modelLive.State {

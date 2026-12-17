@@ -166,14 +166,19 @@ func serveUntilShutdown(ctx context.Context, server *http.Server, listener net.L
 	defer cancel()
 	shutdownErr := server.Shutdown(shutdownCtx)
 	if shutdownErr != nil {
-		shutdownErr = errors.Join(shutdownErr, server.Close())
+		shutdownErr = fmt.Errorf("server.Shutdown [timeout=%s]: %w", shutdownTimeout, shutdownErr)
+		if closeErr := server.Close(); closeErr != nil {
+			shutdownErr = errors.Join(shutdownErr, fmt.Errorf("server.Close: %w", closeErr))
+		}
 	}
 	var waitErr error
 	for _, waiter := range streamWaiters {
-		waitErr = errors.Join(waitErr, waiter.Wait(shutdownCtx))
+		if err := waiter.Wait(shutdownCtx); err != nil {
+			waitErr = errors.Join(waitErr, fmt.Errorf("waiter.Wait [timeout=%s]: %w", shutdownTimeout, err))
+		}
 	}
 	if err := errors.Join(shutdownErr, waitErr); err != nil {
-		return fmt.Errorf("server.Shutdown [timeout=%s]: %w", shutdownTimeout, err)
+		return err
 	}
 	err := <-serveResult
 	if !errors.Is(err, http.ErrServerClosed) {

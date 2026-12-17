@@ -8,7 +8,7 @@ import (
 	"time"
 
 	modelLive "github.com/ivanov-gv/cg-map/services/backend/internal/model/live"
-	"github.com/ivanov-gv/cg-map/services/backend/internal/service"
+	"github.com/ivanov-gv/cg-map/services/backend/internal/utils/failurelog"
 )
 
 // Feed caches the last normalized snapshot: a 13s fresh window, one shared in-flight refresh, and
@@ -31,7 +31,7 @@ type Feed struct {
 	// upstream no more requests than normal operation. A success needs no reset: its fresh window
 	// outlasts any earlier failure's backoff.
 	lastFailureAt time.Time
-	failures      service.FailureReporter
+	failures      failurelog.FailureReporter
 
 	// identityTracker is used only inside fetchSnapshot, which runs for one refresh at a time
 	identityTracker IdentityTracker
@@ -51,7 +51,7 @@ func NewFeed(source Source, now func() time.Time) *Feed {
 		now:            now,
 		refreshTimeout: defaultRefreshTimeout,
 		logf:           log.Printf,
-		failures:       service.NewFailureReporter("vehicles: refresh failed", "vehicles: feed recovered"),
+		failures:       failurelog.NewFailureReporter("vehicles: refresh failed", "vehicles: feed recovered"),
 	}
 }
 

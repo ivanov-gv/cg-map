@@ -38,7 +38,8 @@ func NewBroadcaster(service *Service) *Broadcaster {
 	return broadcaster
 }
 
-// Publish replaces the state and sends its current trusted snapshot to every subscriber.
+// Publish trusts state already accepted by Service, replaces the current state and sends its trusted snapshot to every
+// subscriber.
 func (broadcaster *Broadcaster) Publish(state modelLive.State) {
 	broadcaster.mutex.Lock()
 	defer broadcaster.mutex.Unlock()

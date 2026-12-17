@@ -358,6 +358,34 @@ func TestFutureCarParkReportIsClamped(t *testing.T) {
 	}
 }
 
+func TestCarParkReportWithSameUpdatedAtIsAccepted(t *testing.T) {
+	service := newTestService(t)
+	updatedAt := time.Date(2026, 12, 15, 21, 18, 23, 900000000, time.UTC)
+	state, err := service.ApplyReport(
+		modelLive.State{},
+		carParkReport(updatedAt, false, carpark.CarPark{ID: 5, FreeSpots: mo.Some(301)}),
+		updatedAt,
+	)
+	if err != nil {
+		t.Fatalf("apply first car park report: %v", err)
+	}
+
+	state, err = service.ApplyReport(
+		state,
+		carParkReport(updatedAt, false, carpark.CarPark{ID: 5, FreeSpots: mo.Some(308)}),
+		updatedAt,
+	)
+	if err != nil {
+		t.Fatalf("apply car park report with unchanged updatedAt: %v", err)
+	}
+
+	storedReport, hasStoredReport := state.LastCarPark.Get()
+	storedCarPark, hasStoredCarPark := lo.First(storedReport.CarParks)
+	if !hasStoredReport || !hasStoredCarPark || storedCarPark.FreeSpots.OrElse(0) != 308 {
+		t.Fatalf("stored report = %+v, want the accepted report with 308 free spots", storedReport)
+	}
+}
+
 func newTestService(t *testing.T) *Service {
 	t.Helper()
 	return NewService(routes.NewNetwork(generatedRoutes.Variants), carparks.NewService())

@@ -12,7 +12,7 @@ import (
 )
 
 // toMessage maps a trusted live snapshot to its wire JSON message without performing checks.
-func toMessage(snapshot modelLive.Snapshot) Message {
+func toMessage(snapshot modelLive.Snapshot, sentAt time.Time) Message {
 	var vehiclesBlock *VehiclesBlock
 	if trustedVehicles, hasVehicles := snapshot.Vehicles.Get(); hasVehicles {
 		mappedVehicles := toVehiclesBlock(trustedVehicles)
@@ -27,7 +27,7 @@ func toMessage(snapshot modelLive.Snapshot) Message {
 
 	return Message{
 		Version:  messageFormatVersion,
-		SentAt:   formatMillis(snapshot.SentAt),
+		SentAt:   formatMillis(sentAt),
 		Vehicles: vehiclesBlock,
 		CarParks: carParksBlock,
 	}

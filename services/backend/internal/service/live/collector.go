@@ -9,8 +9,8 @@ import (
 
 	"github.com/ivanov-gv/cg-map/services/backend/internal/model/carpark"
 	modelLive "github.com/ivanov-gv/cg-map/services/backend/internal/model/live"
-	"github.com/ivanov-gv/cg-map/services/backend/internal/service"
 	"github.com/ivanov-gv/cg-map/services/backend/internal/service/vehicles"
+	"github.com/ivanov-gv/cg-map/services/backend/internal/utils/failurelog"
 	"github.com/samber/mo"
 )
 
@@ -29,11 +29,11 @@ type Collector struct {
 	logf          func(format string, arguments ...any)
 
 	vehicleFailureMutex sync.Mutex
-	vehicleFailures     service.FailureReporter
+	vehicleFailures     failurelog.FailureReporter
 
 	carParkMutex          sync.Mutex
 	carParkRequestRunning bool
-	carParkFailures       service.FailureReporter
+	carParkFailures       failurelog.FailureReporter
 }
 
 // NewCollector creates a collector that reads vehicles and car parks and publishes accepted reports to broadcaster.
@@ -47,8 +47,8 @@ func NewCollector(
 		carParkSource:   carParkSource,
 		broadcaster:     broadcaster,
 		logf:            log.Printf,
-		vehicleFailures: service.NewFailureReporter("live vehicles: report refused", "live vehicles: report accepted"),
-		carParkFailures: service.NewFailureReporter("car parks: refresh failed", "car parks: check recovered"),
+		vehicleFailures: failurelog.NewFailureReporter("live vehicles: report refused", "live vehicles: report accepted"),
+		carParkFailures: failurelog.NewFailureReporter("car parks: refresh failed", "car parks: check recovered"),
 	}
 }
 

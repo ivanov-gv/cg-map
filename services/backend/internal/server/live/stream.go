@@ -64,7 +64,7 @@ func (handler *StreamHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) 
 				_ = connection.Close(websocket.StatusGoingAway, "going away")
 				return
 			}
-			if err := writeStreamMessage(r.Context(), connection, toMessage(snapshot)); err != nil {
+			if err := writeStreamMessage(r.Context(), connection, toMessage(snapshot, time.Now())); err != nil {
 				return
 			}
 		case <-pingTicker.C:
@@ -101,7 +101,7 @@ func (handler *StreamHandler) removeViewer() {
 // Wait returns when all accepted stream handlers stop, or ctx expires.
 func (handler *StreamHandler) Wait(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
-		return fmt.Errorf("ctx.Err: %w", err)
+		return fmt.Errorf("ctx.Err [stage='before waiting for stream handlers']: %w", err)
 	}
 
 	finished := make(chan struct{})
@@ -113,7 +113,7 @@ func (handler *StreamHandler) Wait(ctx context.Context) error {
 	case <-finished:
 		return nil
 	case <-ctx.Done():
-		return fmt.Errorf("ctx.Err: %w", ctx.Err())
+		return fmt.Errorf("ctx.Err [stage='waiting for stream handlers']: %w", ctx.Err())
 	}
 }
 
