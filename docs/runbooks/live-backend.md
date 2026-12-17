@@ -103,8 +103,8 @@ live data.
 
 ## See that it works
 
-Open `https://<address>/live`. It is a simple page for tests: the buses move on the map, and the free spots are in a
-list. A new message comes about every 13 seconds.
+Open `https://<address>/live`. It is a simple page for tests: the buses move on the map, and the car parks are on the
+map and in a list with their free spots. A new message comes about every 13 seconds.
 
 `journalctl -u cg-map-watcher` shows when sending fails and when it works again. No lines means that it works.
 
