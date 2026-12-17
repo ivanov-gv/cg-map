@@ -15,6 +15,7 @@ import (
 	transportv1 "github.com/ivanov-gv/cg-map/services/backend/gen/cgmap/transport/v1"
 	"github.com/ivanov-gv/cg-map/services/backend/gen/cgmap/transport/v1/transportv1connect"
 	"github.com/ivanov-gv/cg-map/services/backend/internal/service/vehicles"
+	"github.com/samber/mo"
 )
 
 type fixedFeed struct {
@@ -26,7 +27,7 @@ func (f fixedFeed) Current(context.Context) (vehicles.Snapshot, error) {
 	return f.snapshot, f.err
 }
 
-func transportTestSnapshot(directionDegrees *float64, stale bool) vehicles.Snapshot {
+func transportTestSnapshot(directionDegrees mo.Option[float64], stale bool) vehicles.Snapshot {
 	return vehicles.Snapshot{
 		FetchedAt: time.Date(2026, 11, 5, 12, 0, 0, 123*int(time.Millisecond), time.UTC),
 		Stale:     stale,
@@ -35,12 +36,11 @@ func transportTestSnapshot(directionDegrees *float64, stale bool) vehicles.Snaps
 }
 
 func TestListVehiclesPresenceAndFreshness(t *testing.T) {
-	north := 0.0
 	for _, test := range []struct {
 		name    string
-		bearing *float64
+		bearing mo.Option[float64]
 		stale   bool
-	}{{"unknown", nil, false}, {"north", &north, false}, {"stale keeps direction", &north, true}} {
+	}{{"unknown", mo.None[float64](), false}, {"north", mo.Some(0.0), false}, {"stale keeps direction", mo.Some(0.0), true}} {
 		t.Run(test.name, func(t *testing.T) {
 			server := connect.NewServer()
 			transportv1connect.RegisterTransportServiceHandler(server, NewServer(fixedFeed{snapshot: transportTestSnapshot(test.bearing, test.stale)}))
@@ -61,7 +61,7 @@ func TestListVehiclesPresenceAndFreshness(t *testing.T) {
 			if vehicle.Route != "6A" || vehicle.Longitude != 19.26 || vehicle.Latitude != 42.44 {
 				t.Fatalf("vehicle = %v", vehicle)
 			}
-			if test.bearing == nil {
+			if _, isKnown := test.bearing.Get(); !isKnown {
 				if vehicle.Direction != nil {
 					t.Fatal("unknown direction must be absent")
 				}
@@ -122,9 +122,8 @@ func TestConnectErrorWhenRequestEnded(t *testing.T) {
 }
 
 func TestTransportProtocols(t *testing.T) {
-	north := 0.0
 	connectServer := connect.NewServer()
-	transportv1connect.RegisterTransportServiceHandler(connectServer, NewServer(fixedFeed{snapshot: transportTestSnapshot(&north, false)}))
+	transportv1connect.RegisterTransportServiceHandler(connectServer, NewServer(fixedFeed{snapshot: transportTestSnapshot(mo.Some(0.0), false)}))
 	routes := http.NewServeMux()
 	connecthttp.Mount(routes, connectServer)
 	server := httptest.NewUnstartedServer(routes)

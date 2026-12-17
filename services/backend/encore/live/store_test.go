@@ -10,10 +10,13 @@ import (
 	"testing"
 	"time"
 
+	generatedRoutes "github.com/ivanov-gv/cg-map/services/backend/gen/routes"
+	"github.com/ivanov-gv/cg-map/services/backend/internal/model/carpark"
+	modelLive "github.com/ivanov-gv/cg-map/services/backend/internal/model/live"
 	"github.com/ivanov-gv/cg-map/services/backend/internal/service/carparks"
-	backendLive "github.com/ivanov-gv/cg-map/services/backend/internal/service/live"
-	"github.com/ivanov-gv/cg-map/services/backend/internal/service/routes"
-	"github.com/ivanov-gv/cg-map/services/backend/internal/service/vehicles"
+	serviceLive "github.com/ivanov-gv/cg-map/services/backend/internal/service/live"
+	routeService "github.com/ivanov-gv/cg-map/services/backend/internal/service/routes"
+	"github.com/samber/mo"
 )
 
 func TestMigrationCreatesOneRow(t *testing.T) {
@@ -46,14 +49,14 @@ func TestLoadAndUpdateRecoverFromInvalidStateJSON(t *testing.T) {
 	if err != nil {
 		t.Fatalf("load invalid state: %v", err)
 	}
-	if loaded.Version != invalidVersion || !reflect.DeepEqual(loaded.State, backendLive.State{}) {
+	if loaded.Version != invalidVersion || !reflect.DeepEqual(loaded.State, modelLive.State{}) {
 		t.Fatalf("loaded saved state = %+v, want empty state with version %d", loaded, invalidVersion)
 	}
 
 	updatedAt := time.Unix(67890, 0).UTC()
-	replacementState := backendLive.State{LastCarPark: carparks.Report{UpdatedAt: updatedAt, IsStale: true}}
-	updated, err := instance.Update(t.Context(), func(state backendLive.State) backendLive.State {
-		if !reflect.DeepEqual(state, backendLive.State{}) {
+	replacementState := modelLive.State{LastCarPark: mo.Some(carpark.Report{UpdatedAt: updatedAt, IsStale: true})}
+	updated, err := instance.Update(t.Context(), func(state modelLive.State) modelLive.State {
+		if !reflect.DeepEqual(state, modelLive.State{}) {
 			t.Errorf("state passed to update = %+v, want empty state", state)
 		}
 		return replacementState
@@ -80,8 +83,12 @@ func TestParallelUpdatesKeepEveryChange(t *testing.T) {
 		go func() {
 			defer updates.Done()
 			instance := &store{}
-			_, err := instance.Update(t.Context(), func(state backendLive.State) backendLive.State {
-				state.LastCarPark = carparks.Report{UpdatedAt: state.LastCarPark.UpdatedAt.Add(time.Second), IsStale: true}
+			_, err := instance.Update(t.Context(), func(state modelLive.State) modelLive.State {
+				lastReport, hasLastReport := state.LastCarPark.Get()
+				if !hasLastReport {
+					lastReport = carpark.Report{}
+				}
+				state.LastCarPark = mo.Some(carpark.Report{UpdatedAt: lastReport.UpdatedAt.Add(time.Second), IsStale: true})
 				return state
 			})
 			updateErrors <- err
@@ -103,8 +110,9 @@ func TestParallelUpdatesKeepEveryChange(t *testing.T) {
 		t.Errorf("saved version = %d, want %d", saved.Version, updateCount)
 	}
 	wantUpdatedAt := time.Time{}.Add(updateCount * time.Second)
-	if !saved.State.LastCarPark.UpdatedAt.Equal(wantUpdatedAt) {
-		t.Errorf("last update time = %s, want %s", saved.State.LastCarPark.UpdatedAt, wantUpdatedAt)
+	lastReport, hasLastReport := saved.State.LastCarPark.Get()
+	if !hasLastReport || !lastReport.UpdatedAt.Equal(wantUpdatedAt) {
+		t.Errorf("last update time = %s, want %s", lastReport.UpdatedAt, wantUpdatedAt)
 	}
 }
 
@@ -116,7 +124,7 @@ func TestPanicInChangeReleasesRowLock(t *testing.T) {
 				t.Fatal("update did not propagate the change panic")
 			}
 		}()
-		_, _ = (&store{}).Update(t.Context(), func(backendLive.State) backendLive.State {
+		_, _ = (&store{}).Update(t.Context(), func(modelLive.State) modelLive.State {
 			panic("change failed")
 		})
 	}()
@@ -126,7 +134,7 @@ func TestPanicInChangeReleasesRowLock(t *testing.T) {
 func TestCancelledUpdateReleasesRowLock(t *testing.T) {
 	resetStore(t)
 	ctx, cancel := context.WithCancel(t.Context())
-	_, err := (&store{}).Update(ctx, func(state backendLive.State) backendLive.State {
+	_, err := (&store{}).Update(ctx, func(state modelLive.State) modelLive.State {
 		cancel()
 		return state
 	})
@@ -143,8 +151,8 @@ func TestLoadSeesAnotherInstanceSave(t *testing.T) {
 		t.Fatalf("prime reader cache: %v", err)
 	}
 	updatedAt := time.Unix(12345, 0).UTC()
-	state := backendLive.State{LastCarPark: carparks.Report{UpdatedAt: updatedAt, IsStale: true}}
-	if _, err := (&store{}).Update(t.Context(), func(backendLive.State) backendLive.State {
+	state := modelLive.State{LastCarPark: mo.Some(carpark.Report{UpdatedAt: updatedAt, IsStale: true})}
+	if _, err := (&store{}).Update(t.Context(), func(modelLive.State) modelLive.State {
 		return state
 	}); err != nil {
 		t.Fatalf("save from another instance: %v", err)
@@ -161,26 +169,29 @@ func TestLoadSeesAnotherInstanceSave(t *testing.T) {
 
 func TestMovementStateRoundTripsAfterTwoBusReports(t *testing.T) {
 	resetStore(t)
-	network, err := routes.Load()
-	if err != nil {
-		t.Fatalf("load route network: %v", err)
-	}
+	liveService := serviceLive.NewService(routeService.NewNetwork(generatedRoutes.Variants), carparks.NewService())
 	firstCheckedAt := time.Date(2026, 12, 16, 0, 0, 0, 0, time.UTC)
-	state := backendLive.Apply(backendLive.State{}, network, backendLive.Report{
-		Vehicles: &backendLive.VehicleReport{
+	state, err := liveService.ApplyReport(modelLive.State{}, modelLive.Report{
+		Vehicles: mo.Some(modelLive.VehicleReport{
 			CheckedAt: firstCheckedAt,
-			Rows:      []vehicles.UpstreamVehicle{{Route: "6A", Longitude: 19.26, Latitude: 42.44}},
-		},
+			Rows:      []modelLive.UpstreamVehicle{{Route: "6A", Longitude: 19.26, Latitude: 42.44}},
+		}),
 	}, firstCheckedAt)
+	if err != nil {
+		t.Fatalf("apply first vehicle report: %v", err)
+	}
 	secondCheckedAt := firstCheckedAt.Add(13 * time.Second)
-	state = backendLive.Apply(state, network, backendLive.Report{
-		Vehicles: &backendLive.VehicleReport{
+	state, err = liveService.ApplyReport(state, modelLive.Report{
+		Vehicles: mo.Some(modelLive.VehicleReport{
 			CheckedAt: secondCheckedAt,
-			Rows:      []vehicles.UpstreamVehicle{{Route: "6A", Longitude: 19.2603, Latitude: 42.44}},
-		},
+			Rows:      []modelLive.UpstreamVehicle{{Route: "6A", Longitude: 19.2603, Latitude: 42.44}},
+		}),
 	}, secondCheckedAt)
+	if err != nil {
+		t.Fatalf("apply second vehicle report: %v", err)
+	}
 
-	if _, err := (&store{}).Update(t.Context(), func(backendLive.State) backendLive.State {
+	if _, err := (&store{}).Update(t.Context(), func(modelLive.State) modelLive.State {
 		return state
 	}); err != nil {
 		t.Fatalf("save movement state: %v", err)
@@ -209,7 +220,7 @@ func assertStoreCanUpdate(t *testing.T) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
-	if _, err := (&store{}).Update(ctx, func(state backendLive.State) backendLive.State {
+	if _, err := (&store{}).Update(ctx, func(state modelLive.State) modelLive.State {
 		return state
 	}); err != nil {
 		t.Fatalf("update row after previous transaction: %v", err)

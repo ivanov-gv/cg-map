@@ -27,11 +27,13 @@ import (
 
 	"github.com/ivanov-gv/cg-map/services/backend/internal/client/pmtiles"
 	"github.com/ivanov-gv/cg-map/services/backend/internal/client/pmtiles/pmtilestest"
+	"github.com/ivanov-gv/cg-map/services/backend/internal/model/carpark"
+	modelLive "github.com/ivanov-gv/cg-map/services/backend/internal/model/live"
+	serverLive "github.com/ivanov-gv/cg-map/services/backend/internal/server/live"
 	"github.com/ivanov-gv/cg-map/services/backend/internal/server/transport"
 	"github.com/ivanov-gv/cg-map/services/backend/internal/server/web"
-	"github.com/ivanov-gv/cg-map/services/backend/internal/service/carparks"
-	serviceLive "github.com/ivanov-gv/cg-map/services/backend/internal/service/live"
 	"github.com/ivanov-gv/cg-map/services/backend/internal/service/vehicles"
+	"github.com/samber/mo"
 )
 
 // writeArtifact creates a web artifact directory with index.html and one synthetic MVT archive in data/
@@ -141,7 +143,7 @@ type startupSource struct {
 	once    sync.Once
 }
 
-func (s *startupSource) Vehicles(context.Context) ([]vehicles.UpstreamVehicle, error) {
+func (s *startupSource) Vehicles(context.Context) ([]modelLive.UpstreamVehicle, error) {
 	s.once.Do(func() { close(s.entered) })
 	<-s.release
 	close(s.exited)
@@ -483,30 +485,30 @@ type rpcSource struct {
 	carParkErr   error
 }
 
-func (s *rpcSource) Vehicles(context.Context) ([]vehicles.UpstreamVehicle, error) {
+func (s *rpcSource) Vehicles(context.Context) ([]modelLive.UpstreamVehicle, error) {
 	s.calls.Add(1)
-	return []vehicles.UpstreamVehicle{{Route: "6A", Longitude: 19.26, Latitude: 42.44}}, s.vehicleErr
+	return []modelLive.UpstreamVehicle{{Route: "6A", Longitude: 19.26, Latitude: 42.44}}, s.vehicleErr
 }
 
-func (s *rpcSource) CarParks(context.Context) (carparks.Report, error) {
+func (s *rpcSource) CarParks(context.Context) (carpark.Report, error) {
 	s.carParkCalls.Add(1)
 	freeSpots := 271
-	return carparks.Report{
+	return carpark.Report{
 		UpdatedAt: time.Now(),
-		CarParks:  []carparks.CarPark{{ID: 5, FreeSpots: &freeSpots}},
+		CarParks:  []carpark.CarPark{{ID: 5, FreeSpots: mo.Some(freeSpots)}},
 	}, s.carParkErr
 }
 
 type liveFeedTestSource struct {
-	vehicles func(context.Context) ([]vehicles.UpstreamVehicle, error)
-	carParks func(context.Context) (carparks.Report, error)
+	vehicles func(context.Context) ([]modelLive.UpstreamVehicle, error)
+	carParks func(context.Context) (carpark.Report, error)
 }
 
-func (source *liveFeedTestSource) Vehicles(ctx context.Context) ([]vehicles.UpstreamVehicle, error) {
+func (source *liveFeedTestSource) Vehicles(ctx context.Context) ([]modelLive.UpstreamVehicle, error) {
 	return source.vehicles(ctx)
 }
 
-func (source *liveFeedTestSource) CarParks(ctx context.Context) (carparks.Report, error) {
+func (source *liveFeedTestSource) CarParks(ctx context.Context) (carpark.Report, error) {
 	return source.carParks(ctx)
 }
 
@@ -518,18 +520,18 @@ func TestLiveFeedPublishesVehiclesBeforeCarParksFinish(t *testing.T) { //nolint:
 	releaseCarPark := func() { releaseCarParksOnce.Do(func() { close(releaseCarParks) }) }
 	busAnsweredAt := make(chan time.Time, 1)
 	source := &liveFeedTestSource{
-		vehicles: func(context.Context) ([]vehicles.UpstreamVehicle, error) {
+		vehicles: func(context.Context) ([]modelLive.UpstreamVehicle, error) {
 			busAnsweredAt <- time.Now().UTC().Truncate(time.Millisecond)
-			return []vehicles.UpstreamVehicle{{Route: "6A", Longitude: 19.26, Latitude: 42.44}}, nil
+			return []modelLive.UpstreamVehicle{{Route: "6A", Longitude: 19.26, Latitude: 42.44}}, nil
 		},
-		carParks: func(ctx context.Context) (carparks.Report, error) {
+		carParks: func(ctx context.Context) (carpark.Report, error) {
 			close(carParkStarted)
 			defer close(carParkFinished)
 			select {
 			case <-releaseCarParks:
-				return carparks.Report{UpdatedAt: time.Now()}, nil
+				return carpark.Report{UpdatedAt: time.Now()}, nil
 			case <-ctx.Done():
-				return carparks.Report{}, ctx.Err()
+				return carpark.Report{}, ctx.Err()
 			}
 		},
 	}
@@ -579,9 +581,9 @@ func TestLiveFeedPublishesVehiclesBeforeCarParksFinish(t *testing.T) { //nolint:
 		if !fetchedAt.Equal(busAnswer) {
 			t.Fatalf("GeoJSON fetchedAt = %s, bus answer = %s", fetchedAt, busAnswer)
 		}
-		message := <-updates
-		if message.Vehicles == nil || message.CarParks != nil {
-			t.Fatalf("message before car parks finish = %+v, want vehicles only", message)
+		snapshot := <-updates
+		if !snapshot.Vehicles.IsPresent() || snapshot.CarParks.IsPresent() {
+			t.Fatalf("snapshot before car parks finish = %+v, want vehicles only", snapshot)
 		}
 		releaseCarPark()
 		<-carParkFinished
@@ -593,18 +595,18 @@ func TestLiveFeedPublishesCarParksBeforeVehiclesFinish(t *testing.T) {
 	releaseVehicles := make(chan struct{})
 	carParkReturned := make(chan struct{})
 	source := &liveFeedTestSource{
-		vehicles: func(context.Context) ([]vehicles.UpstreamVehicle, error) {
+		vehicles: func(context.Context) ([]modelLive.UpstreamVehicle, error) {
 			close(vehicleStarted)
 			<-releaseVehicles
-			return []vehicles.UpstreamVehicle{{Route: "6A", Longitude: 19.26, Latitude: 42.44}}, nil
+			return []modelLive.UpstreamVehicle{{Route: "6A", Longitude: 19.26, Latitude: 42.44}}, nil
 		},
-		carParks: func(context.Context) (carparks.Report, error) {
+		carParks: func(context.Context) (carpark.Report, error) {
 			defer close(carParkReturned)
 			freeSpots := 271
 			updatedAt := time.Now()
-			return carparks.Report{
+			return carpark.Report{
 				UpdatedAt: updatedAt,
-				CarParks:  []carparks.CarPark{{ID: 5, FreeSpots: &freeSpots}},
+				CarParks:  []carpark.CarPark{{ID: 5, FreeSpots: mo.Some(freeSpots)}},
 			}, nil
 		},
 	}
@@ -634,9 +636,9 @@ func TestLiveFeedPublishesCarParksBeforeVehiclesFinish(t *testing.T) {
 		<-vehicleStarted
 		<-carParkReturned
 		select {
-		case message := <-updates:
-			if message.CarParks == nil || message.Vehicles != nil {
-				t.Fatalf("message before vehicles finish = %+v, want car parks only", message)
+		case snapshot := <-updates:
+			if !snapshot.CarParks.IsPresent() || snapshot.Vehicles.IsPresent() {
+				t.Fatalf("snapshot before vehicles finish = %+v, want car parks only", snapshot)
 			}
 		case <-carParkPublicationTimeout.C:
 			t.Fatal("car park result was not published while vehicles were pending")
@@ -778,7 +780,7 @@ func dialServerLiveStream(t *testing.T, serverURL string) *websocket.Conn {
 	return viewer
 }
 
-func readServerLiveMessage(t *testing.T, viewer *websocket.Conn) serviceLive.Message {
+func readServerLiveMessage(t *testing.T, viewer *websocket.Conn) serverLive.Message {
 	t.Helper()
 	readContext, cancelRead := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancelRead()
@@ -786,7 +788,7 @@ func readServerLiveMessage(t *testing.T, viewer *websocket.Conn) serviceLive.Mes
 	if err != nil {
 		t.Fatalf("read live message: %v", err)
 	}
-	var message serviceLive.Message
+	var message serverLive.Message
 	if err := json.Unmarshal(data, &message); err != nil {
 		t.Fatalf("decode live message: %v", err)
 	}

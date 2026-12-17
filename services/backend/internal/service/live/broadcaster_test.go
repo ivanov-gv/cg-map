@@ -6,14 +6,19 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/ivanov-gv/cg-map/services/backend/internal/model/carpark"
+	"github.com/ivanov-gv/cg-map/services/backend/internal/model/geo"
+	modelLive "github.com/ivanov-gv/cg-map/services/backend/internal/model/live"
+	"github.com/ivanov-gv/cg-map/services/backend/internal/model/movement"
 	"github.com/ivanov-gv/cg-map/services/backend/internal/service/carparks"
-	"github.com/ivanov-gv/cg-map/services/backend/internal/service/geo"
-	"github.com/ivanov-gv/cg-map/services/backend/internal/service/vehicles"
+	"github.com/ivanov-gv/cg-map/services/backend/internal/service/routes"
+	"github.com/samber/mo"
 )
 
-func TestBroadcasterSendsCurrentMessageToEverySubscriber(t *testing.T) {
+func TestBroadcasterSendsCurrentSnapshotToEverySubscriber(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		broadcaster := NewBroadcaster()
+		service := NewService(routes.NewNetwork(nil), carparks.NewService())
+		broadcaster := NewBroadcaster(service)
 		defer broadcaster.Close()
 
 		now := time.Now()
@@ -24,29 +29,31 @@ func TestBroadcasterSendsCurrentMessageToEverySubscriber(t *testing.T) {
 		secondUpdates, cancelSecond := broadcaster.Subscribe()
 		defer cancelSecond()
 
-		firstMessage := <-firstUpdates
-		secondMessage := <-secondUpdates
-		wantMessage := state.Message(now)
-		if !reflect.DeepEqual(firstMessage, wantMessage) || !reflect.DeepEqual(secondMessage, wantMessage) {
-			t.Fatalf("initial messages = (%+v, %+v), want %+v", firstMessage, secondMessage, wantMessage)
+		firstSnapshot := <-firstUpdates
+		secondSnapshot := <-secondUpdates
+		wantSnapshot := service.Snapshot(state, now)
+		if !reflect.DeepEqual(firstSnapshot, wantSnapshot) || !reflect.DeepEqual(secondSnapshot, wantSnapshot) {
+			t.Fatalf("initial snapshots = (%+v, %+v), want %+v", firstSnapshot, secondSnapshot, wantSnapshot)
 		}
 
 		updatedState := broadcasterTestState(now, now, 301)
 		broadcaster.Publish(updatedState)
-		firstMessage = <-firstUpdates
-		secondMessage = <-secondUpdates
-		if !reflect.DeepEqual(firstMessage, secondMessage) {
-			t.Fatalf("subscriber messages differ: %+v and %+v", firstMessage, secondMessage)
+		firstSnapshot = <-firstUpdates
+		secondSnapshot = <-secondUpdates
+		if !reflect.DeepEqual(firstSnapshot, secondSnapshot) {
+			t.Fatalf("subscriber snapshots differ: %+v and %+v", firstSnapshot, secondSnapshot)
 		}
-		if got := firstMessage.CarParks.FreeSpots[0].FreeSpots; got != 301 {
-			t.Fatalf("broadcast car park count = %d, want 301", got)
+		trustedCarParks, isTrusted := firstSnapshot.CarParks.Get()
+		if !isTrusted || trustedCarParks.FreeSpots[5] != 301 {
+			t.Fatalf("broadcast car park count = %+v, want 301", trustedCarParks)
 		}
 	})
 }
 
 func TestBroadcasterKeepsVersionZeroEmpty(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		broadcaster := NewBroadcaster()
+		service := NewService(routes.NewNetwork(nil), carparks.NewService())
+		broadcaster := NewBroadcaster(service)
 		defer broadcaster.Close()
 
 		now := time.Now()
@@ -55,15 +62,69 @@ func TestBroadcasterKeepsVersionZeroEmpty(t *testing.T) {
 		defer cancel()
 
 		message := <-updates
-		if message.Vehicles != nil || message.CarParks != nil {
+		if message.Vehicles.IsPresent() || message.CarParks.IsPresent() {
 			t.Fatalf("version zero message = %+v, want the empty state", message)
 		}
 	})
 }
 
-func TestBroadcasterSlowSubscriberGetsOnlyNewestMessage(t *testing.T) {
+func TestBroadcasterDoesNotReplaceNewerStateWithLateOlderPublish(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		broadcaster := NewBroadcaster()
+		service := NewService(routes.NewNetwork(nil), carparks.NewService())
+		broadcaster := NewBroadcaster(service)
+		defer broadcaster.Close()
+
+		now := time.Now()
+		newerState := broadcasterTestState(now, now, 302)
+		broadcaster.publishVersioned(2, newerState)
+		broadcaster.publishVersioned(1, broadcasterTestState(now, now, 301))
+
+		updates, cancel := broadcaster.Subscribe()
+		defer cancel()
+		got := <-updates
+		want := service.Snapshot(newerState, now)
+		if !reflect.DeepEqual(got, want) {
+			t.Fatalf("snapshot after late older publish = %+v, want version 2 state %+v", got, want)
+		}
+	})
+}
+
+func TestBroadcasterPublishesSnapshotAfterRefusedReport(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		service := NewService(routes.NewNetwork(nil), carparks.NewService())
+		broadcaster := NewBroadcaster(service)
+		defer broadcaster.Close()
+
+		now := time.Now()
+		state := broadcasterTestState(now, now, 308)
+		broadcaster.Publish(state)
+		updates, cancel := broadcaster.Subscribe()
+		defer cancel()
+		<-updates
+
+		refusedReport := modelLive.Report{
+			Vehicles: mo.Some(modelLive.VehicleReport{CheckedAt: now}),
+		}
+		if err := broadcaster.Apply(refusedReport, now); err == nil {
+			t.Fatal("Apply accepted an out-of-order report")
+		}
+
+		select {
+		case got := <-updates:
+			want := service.Snapshot(state, time.Now())
+			if !reflect.DeepEqual(got, want) {
+				t.Fatalf("snapshot after refused report = %+v, want current %+v", got, want)
+			}
+		default:
+			t.Fatal("refused report did not publish the current snapshot")
+		}
+	})
+}
+
+func TestBroadcasterSlowSubscriberGetsOnlyNewestSnapshot(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		service := NewService(routes.NewNetwork(nil), carparks.NewService())
+		broadcaster := NewBroadcaster(service)
 		defer broadcaster.Close()
 
 		now := time.Now()
@@ -77,13 +138,13 @@ func TestBroadcasterSlowSubscriberGetsOnlyNewestMessage(t *testing.T) {
 		broadcaster.Publish(newestState)
 
 		got := <-updates
-		want := newestState.Message(now)
+		want := service.Snapshot(newestState, now)
 		if !reflect.DeepEqual(got, want) {
-			t.Fatalf("slow subscriber message = %+v, want newest %+v", got, want)
+			t.Fatalf("slow subscriber snapshot = %+v, want newest %+v", got, want)
 		}
 		select {
-		case olderMessage := <-updates:
-			t.Fatalf("slow subscriber received an older message: %+v", olderMessage)
+		case olderSnapshot := <-updates:
+			t.Fatalf("slow subscriber received an older snapshot: %+v", olderSnapshot)
 		default:
 		}
 	})
@@ -91,35 +152,36 @@ func TestBroadcasterSlowSubscriberGetsOnlyNewestMessage(t *testing.T) {
 
 func TestBroadcasterExpiresEachPartIndependently(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		broadcaster := NewBroadcaster()
+		broadcaster := NewBroadcaster(NewService(routes.NewNetwork(nil), carparks.NewService()))
 		defer broadcaster.Close()
 
+		synctest.Wait()
 		baseTime := time.Now()
 		state := broadcasterTestState(baseTime, baseTime.Add(30*time.Second), 308)
 		broadcaster.Publish(state)
 		updates, cancel := broadcaster.Subscribe()
 		defer cancel()
 
-		initialMessage := <-updates
-		if initialMessage.Vehicles == nil || initialMessage.CarParks == nil {
-			t.Fatalf("initial message = %+v, want both parts", initialMessage)
+		initialSnapshot := <-updates
+		if !initialSnapshot.Vehicles.IsPresent() || !initialSnapshot.CarParks.IsPresent() {
+			t.Fatalf("initial snapshot = %+v, want both parts", initialSnapshot)
 		}
 
-		vehicleExpiredMessage := <-updates
-		if vehicleExpiredMessage.Vehicles != nil || vehicleExpiredMessage.CarParks == nil {
-			t.Fatalf("message after vehicle expiry = %+v, want only car parks", vehicleExpiredMessage)
+		vehicleExpiredSnapshot := <-updates
+		if vehicleExpiredSnapshot.Vehicles.IsPresent() || !vehicleExpiredSnapshot.CarParks.IsPresent() {
+			t.Fatalf("snapshot after vehicle expiry = %+v, want only car parks", vehicleExpiredSnapshot)
 		}
 
-		carParkExpiredMessage := <-updates
-		if carParkExpiredMessage.Vehicles != nil || carParkExpiredMessage.CarParks != nil {
-			t.Fatalf("message after car park expiry = %+v, want neither part", carParkExpiredMessage)
+		carParkExpiredSnapshot := <-updates
+		if carParkExpiredSnapshot.Vehicles.IsPresent() || carParkExpiredSnapshot.CarParks.IsPresent() {
+			t.Fatalf("snapshot after car park expiry = %+v, want neither part", carParkExpiredSnapshot)
 		}
 	})
 }
 
 func TestBroadcasterSchedulesExpiryFromPublishTime(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		broadcaster := NewBroadcaster()
+		broadcaster := NewBroadcaster(NewService(routes.NewNetwork(nil), carparks.NewService()))
 		defer broadcaster.Close()
 
 		publishedAt := time.Now()
@@ -134,15 +196,19 @@ func TestBroadcasterSchedulesExpiryFromPublishTime(t *testing.T) {
 	})
 }
 
-func TestBroadcasterSubscribeBuildsMessageAtCurrentTime(t *testing.T) {
+func TestBroadcasterSubscribeBuildsSnapshotAtCurrentTime(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		broadcaster := NewBroadcaster()
+		service := NewService(routes.NewNetwork(nil), carparks.NewService())
+		broadcaster := NewBroadcaster(service)
 		defer broadcaster.Close()
 
 		publishedAt := time.Now()
 		state := broadcasterTestState(publishedAt, publishedAt, 308)
 		state.LastMovement.TrustedUntil = publishedAt.Add(5 * time.Second)
-		state.LastCarPark.UpdatedAt = publishedAt.Add(-55 * time.Second)
+		state.LastCarPark = mo.Some(carpark.Report{
+			UpdatedAt: publishedAt.Add(-55 * time.Second),
+			CarParks:  []carpark.CarPark{{ID: 5, FreeSpots: mo.Some(308)}},
+		})
 		broadcaster.Publish(state)
 
 		time.Sleep(10 * time.Second)
@@ -150,16 +216,16 @@ func TestBroadcasterSubscribeBuildsMessageAtCurrentTime(t *testing.T) {
 		defer cancel()
 
 		got := <-updates
-		want := state.Message(time.Now())
+		want := service.Snapshot(state, time.Now())
 		if !reflect.DeepEqual(got, want) {
-			t.Fatalf("subscription message = %+v, want current message %+v", got, want)
+			t.Fatalf("subscription snapshot = %+v, want current snapshot %+v", got, want)
 		}
 	})
 }
 
 func TestBroadcasterCancelIsIdempotentAndCloseStopsTimer(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		broadcaster := NewBroadcaster()
+		broadcaster := NewBroadcaster(NewService(routes.NewNetwork(nil), carparks.NewService()))
 		baseTime := time.Now()
 		broadcaster.Publish(broadcasterTestState(baseTime, baseTime, 308))
 		firstUpdates, cancelFirst := broadcaster.Subscribe()
@@ -189,25 +255,42 @@ func TestBroadcasterCancelIsIdempotentAndCloseStopsTimer(t *testing.T) {
 	})
 }
 
-func broadcasterTestState(vehicleCheckedAt, carParkUpdatedAt time.Time, freeSpots int) State {
-	return State{
-		LastMovement: vehicles.Movement{
+func TestBroadcasterSubscribeAfterCloseReturnsClosedChannel(t *testing.T) {
+	broadcaster := NewBroadcaster(NewService(routes.NewNetwork(nil), carparks.NewService()))
+	broadcaster.Close()
+
+	updates, cancel := broadcaster.Subscribe()
+	defer cancel()
+
+	select {
+	case _, isOpen := <-updates:
+		if isOpen {
+			t.Fatal("Subscribe after Close returned an open channel")
+		}
+	default:
+		t.Fatal("Subscribe after Close returned a channel that did not close")
+	}
+}
+
+func broadcasterTestState(vehicleCheckedAt, carParkUpdatedAt time.Time, freeSpots int) modelLive.State {
+	return modelLive.State{
+		LastMovement: movement.Movement{
 			StartsAt:     vehicleCheckedAt,
 			TrustedUntil: vehicleCheckedAt.Add(maxReportAge),
-			Vehicles: []vehicles.MovingVehicle{{
+			Vehicles: []movement.MovingVehicle{{
 				ID:   "1",
 				Line: "6A",
-				Positions: []vehicles.MovingPosition{{
+				Positions: []movement.MovingPosition{{
 					Position: geo.Position{Longitude: 19.26, Latitude: 42.44},
 				}},
 			}},
 		},
-		LastCarPark: carparks.Report{
+		LastCarPark: mo.Some(carpark.Report{
 			UpdatedAt: carParkUpdatedAt,
-			CarParks: []carparks.CarPark{{
+			CarParks: []carpark.CarPark{{
 				ID:        5,
-				FreeSpots: &freeSpots,
+				FreeSpots: mo.Some(freeSpots),
 			}},
-		},
+		}),
 	}
 }

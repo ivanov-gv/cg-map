@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http/httptest"
@@ -13,8 +12,8 @@ import (
 	"time"
 
 	liveClient "github.com/ivanov-gv/cg-map/services/backend/internal/client/liveservice"
+	modelLive "github.com/ivanov-gv/cg-map/services/backend/internal/model/live"
 	serverLive "github.com/ivanov-gv/cg-map/services/backend/internal/server/live"
-	serviceLive "github.com/ivanov-gv/cg-map/services/backend/internal/service/live"
 )
 
 func TestParseConfigRequiresURLAndSecretAndRestrictsHTTP(t *testing.T) {
@@ -56,20 +55,20 @@ func TestWatchDoesNotOverlapChecksAndSends(t *testing.T) {
 		checkStarted := make(chan struct{}, 2)
 		releaseCheck := make(chan struct{})
 		var checkCalls atomic.Int32
-		checker := checkerFunc(func(context.Context) serviceLive.Report {
+		checker := checkerFunc(func(context.Context) modelLive.Report {
 			if checkCalls.Add(1) == 1 {
 				checkStarted <- struct{}{}
 				<-releaseCheck
-				return serviceLive.Report{}
+				return modelLive.Report{}
 			}
 			checkStarted <- struct{}{}
-			return serviceLive.Report{}
+			return modelLive.Report{}
 		})
 
 		sendStarted := make(chan struct{}, 1)
 		releaseSend := make(chan struct{})
 		var sendCalls atomic.Int32
-		sender := senderFunc(func(context.Context, serviceLive.Report) error {
+		sender := senderFunc(func(context.Context, modelLive.Report) error {
 			if sendCalls.Add(1) == 1 {
 				sendStarted <- struct{}{}
 				<-releaseSend
@@ -109,13 +108,13 @@ func TestWatchStopsWhenRequestIsCancelled(t *testing.T) {
 		ticks := make(chan time.Time)
 		requestStarted := make(chan struct{})
 		requestCancelled := make(chan struct{})
-		sender := senderFunc(func(ctx context.Context, _ serviceLive.Report) error {
+		sender := senderFunc(func(ctx context.Context, _ modelLive.Report) error {
 			close(requestStarted)
 			<-ctx.Done()
 			close(requestCancelled)
 			return ctx.Err()
 		})
-		checker := checkerFunc(func(context.Context) serviceLive.Report { return serviceLive.Report{} })
+		checker := checkerFunc(func(context.Context) modelLive.Report { return modelLive.Report{} })
 		ctx, cancel := context.WithCancel(context.Background())
 		finished := make(chan struct{})
 		go func() {
@@ -130,67 +129,11 @@ func TestWatchStopsWhenRequestIsCancelled(t *testing.T) {
 	})
 }
 
-func TestWatchForwardsCarParkPlace(t *testing.T) {
-	const secret = "report-secret"
-	const reportJSON = `{"CarParks":{"UpdatedAt":"2026-12-15T21:18:23Z","IsStale":false,"CarParks":[` +
-		`{"ID":5,"FreeSpots":306,"Place":{"Name":"G4 - Bazar","Longitude":19.244735,"Latitude":42.448127}}]}}`
-	var report serviceLive.Report
-	if err := json.Unmarshal([]byte(reportJSON), &report); err != nil {
-		t.Fatalf("json.Unmarshal [live report]: %v", err)
-	}
-	receivedReports := make(chan []byte, 1)
-	server := httptest.NewServer(serverLive.NewReportHandler(secret, func(_ context.Context, received serviceLive.Report) error {
-		data, err := json.Marshal(received)
-		if err != nil {
-			return err
-		}
-		receivedReports <- data
-		return nil
-	}))
-	defer server.Close()
-
-	ctx, cancel := context.WithCancel(context.Background())
-	senderClient := liveClient.NewClient(server.URL, secret)
-	sender := senderFunc(func(ctx context.Context, report serviceLive.Report) error {
-		err := senderClient.Send(ctx, report)
-		cancel()
-		if err != nil {
-			t.Fatalf("liveClient.Send: %v", err)
-		}
-		return nil
-	})
-	checker := checkerFunc(func(context.Context) serviceLive.Report { return report })
-	watch(ctx, checker, sender, nil, time.Now, func(string, ...any) {})
-
-	var got struct {
-		CarParks struct {
-			CarParks []struct {
-				FreeSpots int             `json:"FreeSpots"`
-				Place     json.RawMessage `json:"Place"`
-			} `json:"CarParks"`
-		} `json:"CarParks"`
-	}
-	if err := json.Unmarshal(<-receivedReports, &got); err != nil {
-		t.Fatalf("json.Unmarshal [received report]: %v", err)
-	}
-	if len(got.CarParks.CarParks) != 1 {
-		t.Fatalf("received car park report = %+v", got.CarParks)
-	}
-	for _, carPark := range got.CarParks.CarParks {
-		if carPark.FreeSpots != 306 {
-			t.Fatalf("received car park = %+v", carPark)
-		}
-		if place := string(carPark.Place); place != `{"Name":"G4 - Bazar","Longitude":19.244735,"Latitude":42.448127}` {
-			t.Errorf("received place = %s", place)
-		}
-	}
-}
-
 func TestWatchLogsFailureAndRecoveryWhenServiceReturns(t *testing.T) {
 	const secret = "report-secret"
 	var isAvailable atomic.Bool
 	attempts := make(chan struct{}, 2)
-	server := httptest.NewServer(serverLive.NewReportHandler(secret, func(context.Context, serviceLive.Report) error {
+	server := httptest.NewServer(serverLive.NewReportHandler(secret, func(context.Context, modelLive.Report) error {
 		attempts <- struct{}{}
 		if !isAvailable.Load() {
 			return errors.New("service offline")
@@ -201,7 +144,7 @@ func TestWatchLogsFailureAndRecoveryWhenServiceReturns(t *testing.T) {
 
 	logs := make(chan string, 2)
 	sender := liveClient.NewClient(server.URL, secret)
-	checker := checkerFunc(func(context.Context) serviceLive.Report { return serviceLive.Report{} })
+	checker := checkerFunc(func(context.Context) modelLive.Report { return modelLive.Report{} })
 	ticks := make(chan time.Time)
 	ctx, cancel := context.WithCancel(context.Background())
 	finished := make(chan struct{})
@@ -226,12 +169,12 @@ func TestWatchLogsFailureAndRecoveryWhenServiceReturns(t *testing.T) {
 	<-finished
 }
 
-type checkerFunc func(context.Context) serviceLive.Report
+type checkerFunc func(context.Context) modelLive.Report
 
-func (check checkerFunc) Check(ctx context.Context) serviceLive.Report { return check(ctx) }
+func (check checkerFunc) Check(ctx context.Context) modelLive.Report { return check(ctx) }
 
-type senderFunc func(context.Context, serviceLive.Report) error
+type senderFunc func(context.Context, modelLive.Report) error
 
-func (send senderFunc) Send(ctx context.Context, report serviceLive.Report) error {
+func (send senderFunc) Send(ctx context.Context, report modelLive.Report) error {
 	return send(ctx, report)
 }

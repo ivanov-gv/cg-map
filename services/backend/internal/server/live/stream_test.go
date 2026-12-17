@@ -3,24 +3,31 @@ package live
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/coder/websocket"
+	"github.com/ivanov-gv/cg-map/services/backend/internal/model/carpark"
+	"github.com/ivanov-gv/cg-map/services/backend/internal/model/geo"
+	modelLive "github.com/ivanov-gv/cg-map/services/backend/internal/model/live"
+	"github.com/ivanov-gv/cg-map/services/backend/internal/model/movement"
 	"github.com/ivanov-gv/cg-map/services/backend/internal/service/carparks"
-	"github.com/ivanov-gv/cg-map/services/backend/internal/service/geo"
 	serviceLive "github.com/ivanov-gv/cg-map/services/backend/internal/service/live"
-	"github.com/ivanov-gv/cg-map/services/backend/internal/service/vehicles"
+	"github.com/ivanov-gv/cg-map/services/backend/internal/service/routes"
+	"github.com/samber/lo"
+	"github.com/samber/mo"
 )
 
 func TestStreamHandlerBroadcastsCurrentMessageToViewers(t *testing.T) {
-	broadcaster := serviceLive.NewBroadcaster()
+	broadcaster := newTestBroadcaster()
 	defer broadcaster.Close()
 
 	now := time.Now()
@@ -44,13 +51,14 @@ func TestStreamHandlerBroadcastsCurrentMessageToViewers(t *testing.T) {
 	firstMessage = readStreamMessage(t, firstViewer)
 	secondMessage = readStreamMessage(t, secondViewer)
 	assertSameLiveData(t, firstMessage, secondMessage)
-	if got := firstMessage.CarParks.FreeSpots[0].FreeSpots; got != 301 {
-		t.Fatalf("broadcast car park count = %d, want 301", got)
+	firstFreeSpot, hasFreeSpot := lo.First(firstMessage.CarParks.FreeSpots)
+	if !hasFreeSpot || firstFreeSpot.FreeSpots != 301 {
+		t.Fatalf("broadcast car park count = %+v, want 301", firstMessage.CarParks.FreeSpots)
 	}
 }
 
 func TestStreamHandlerSlowViewerDoesNotDelayOtherViewers(t *testing.T) {
-	broadcaster := serviceLive.NewBroadcaster()
+	broadcaster := newTestBroadcaster()
 	defer broadcaster.Close()
 	server := httptest.NewServer(NewStreamHandler(broadcaster))
 	defer server.Close()
@@ -67,7 +75,10 @@ func TestStreamHandlerSlowViewerDoesNotDelayOtherViewers(t *testing.T) {
 	for updateIndex := range 16 {
 		freeSpots := updateIndex
 		updateState := largeState
-		updateState.LastCarPark.CarParks = []carparks.CarPark{{ID: 5, FreeSpots: &freeSpots}}
+		updateState.LastCarPark = mo.Some(carpark.Report{
+			UpdatedAt: time.Now(),
+			CarParks:  []carpark.CarPark{{ID: 5, FreeSpots: mo.Some(freeSpots)}},
+		})
 
 		publishFinished := make(chan struct{})
 		go func() {
@@ -81,14 +92,15 @@ func TestStreamHandlerSlowViewerDoesNotDelayOtherViewers(t *testing.T) {
 		}
 
 		message := readLargeStreamMessage(t, fastViewer)
-		if got := message.CarParks.FreeSpots[0].FreeSpots; got != updateIndex {
-			t.Fatalf("fast viewer car park count = %d, want latest %d", got, updateIndex)
+		firstFreeSpot, hasFreeSpot := lo.First(message.CarParks.FreeSpots)
+		if !hasFreeSpot || firstFreeSpot.FreeSpots != updateIndex {
+			t.Fatalf("fast viewer car park count = %+v, want latest %d", message.CarParks.FreeSpots, updateIndex)
 		}
 	}
 }
 
 func TestStreamHandlerAllowsOtherOriginsAndClosesOnViewerData(t *testing.T) {
-	broadcaster := serviceLive.NewBroadcaster()
+	broadcaster := newTestBroadcaster()
 	defer broadcaster.Close()
 	server := httptest.NewServer(NewStreamHandler(broadcaster))
 	defer server.Close()
@@ -109,8 +121,8 @@ func TestStreamHandlerAllowsOtherOriginsAndClosesOnViewerData(t *testing.T) {
 }
 
 func TestStreamHandlerBroadcasterCloseSendsGoingAwayAndStops(t *testing.T) {
-	broadcaster := serviceLive.NewBroadcaster()
-	handler := NewStreamHandler(broadcaster).(*streamHandler)
+	broadcaster := newTestBroadcaster()
+	handler := NewStreamHandler(broadcaster)
 	handlerStopped := make(chan struct{})
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		handler.ServeHTTP(w, r)
@@ -139,7 +151,7 @@ func TestStreamHandlerBroadcasterCloseSendsGoingAwayAndStops(t *testing.T) {
 }
 
 func TestStreamHandlerRequiresGETAndWebSocketUpgrade(t *testing.T) {
-	broadcaster := serviceLive.NewBroadcaster()
+	broadcaster := newTestBroadcaster()
 	defer broadcaster.Close()
 	server := httptest.NewServer(NewStreamHandler(broadcaster))
 	defer server.Close()
@@ -166,11 +178,11 @@ func TestStreamHandlerRequiresGETAndWebSocketUpgrade(t *testing.T) {
 	}
 }
 
-func TestStreamHandlerRejectsViewersOverLimit(t *testing.T) {
-	broadcaster := serviceLive.NewBroadcaster()
+func TestStreamHandlerRejectsViewersOverLimitAndWrapsWaitError(t *testing.T) {
+	broadcaster := newTestBroadcaster()
 	defer broadcaster.Close()
 
-	handler := NewStreamHandler(broadcaster).(*streamHandler)
+	handler := NewStreamHandler(broadcaster)
 	handler.maxViewers = 1
 	server := httptest.NewServer(handler)
 	defer server.Close()
@@ -178,6 +190,13 @@ func TestStreamHandlerRejectsViewersOverLimit(t *testing.T) {
 	firstViewer := dialStream(t, server.URL, nil)
 	defer func() { _ = firstViewer.CloseNow() }()
 	readStreamMessage(t, firstViewer)
+
+	expiredWaitContext, cancelExpiredWait := context.WithCancel(context.Background())
+	cancelExpiredWait()
+	waitErr := handler.Wait(expiredWaitContext)
+	if !errors.Is(waitErr, context.Canceled) || !strings.Contains(waitErr.Error(), "ctx.Err") {
+		t.Fatalf("Wait() error = %v, want ctx.Err wrapping context.Canceled", waitErr)
+	}
 
 	parsedURL, err := url.Parse(server.URL)
 	if err != nil {
@@ -202,6 +221,34 @@ func TestStreamHandlerRejectsViewersOverLimit(t *testing.T) {
 	secondViewer := dialStream(t, server.URL, nil)
 	defer func() { _ = secondViewer.CloseNow() }()
 	readStreamMessage(t, secondViewer)
+}
+
+func TestStreamHandlerWaitsForConnectedViewer(t *testing.T) {
+	broadcaster := newTestBroadcaster()
+	defer broadcaster.Close()
+	handler := NewStreamHandler(broadcaster)
+	server := httptest.NewServer(handler)
+	defer server.Close()
+
+	viewer := dialStream(t, server.URL, nil)
+	readStreamMessage(t, viewer)
+
+	waitContext, cancelWait := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancelWait()
+	if err := handler.Wait(waitContext); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("Wait() with connected viewer = %v, want context deadline", err)
+	}
+
+	_ = viewer.CloseNow()
+	finishedContext, cancelFinished := context.WithTimeout(context.Background(), time.Second)
+	defer cancelFinished()
+	if err := handler.Wait(finishedContext); err != nil {
+		t.Fatalf("Wait() after viewer disconnect: %v", err)
+	}
+}
+
+func newTestBroadcaster() *serviceLive.Broadcaster {
+	return serviceLive.NewBroadcaster(serviceLive.NewService(routes.NewNetwork(nil), carparks.NewService()))
 }
 
 func dialStream(t *testing.T, serverURL string, headers http.Header) *websocket.Conn {
@@ -250,7 +297,7 @@ func dialStreamWithSmallReceiveBuffer(t *testing.T, serverURL string) *websocket
 	return connection
 }
 
-func readStreamMessage(t *testing.T, connection *websocket.Conn) serviceLive.Message {
+func readStreamMessage(t *testing.T, connection *websocket.Conn) Message {
 	t.Helper()
 	readContext, cancelRead := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancelRead()
@@ -258,14 +305,14 @@ func readStreamMessage(t *testing.T, connection *websocket.Conn) serviceLive.Mes
 	if err != nil {
 		t.Fatalf("read stream message: %v", err)
 	}
-	var message serviceLive.Message
+	var message Message
 	if err := json.Unmarshal(data, &message); err != nil {
 		t.Fatalf("decode stream message: %v", err)
 	}
 	return message
 }
 
-func readLargeStreamMessage(t *testing.T, connection *websocket.Conn) serviceLive.Message {
+func readLargeStreamMessage(t *testing.T, connection *websocket.Conn) Message {
 	t.Helper()
 	readContext, cancelRead := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancelRead()
@@ -273,14 +320,14 @@ func readLargeStreamMessage(t *testing.T, connection *websocket.Conn) serviceLiv
 	if err != nil {
 		t.Fatalf("read large stream message: %v", err)
 	}
-	var message serviceLive.Message
+	var message Message
 	if err := json.Unmarshal(data, &message); err != nil {
 		t.Fatalf("decode large stream message: %v", err)
 	}
 	return message
 }
 
-func assertSameLiveData(t *testing.T, got, want serviceLive.Message) {
+func assertSameLiveData(t *testing.T, got, want Message) {
 	t.Helper()
 	haveSameLiveData := reflect.DeepEqual(got.Vehicles, want.Vehicles) && reflect.DeepEqual(got.CarParks, want.CarParks)
 	if !haveSameLiveData {
@@ -288,43 +335,43 @@ func assertSameLiveData(t *testing.T, got, want serviceLive.Message) {
 	}
 }
 
-func streamTestState(now time.Time, freeSpots int) serviceLive.State {
-	return serviceLive.State{
-		LastMovement: vehicles.Movement{
+func streamTestState(now time.Time, freeSpots int) modelLive.State {
+	return modelLive.State{
+		LastMovement: movement.Movement{
 			StartsAt:     now,
 			TrustedUntil: now.Add(time.Minute),
-			Vehicles: []vehicles.MovingVehicle{{
+			Vehicles: []movement.MovingVehicle{{
 				ID:   "vehicle-1",
 				Line: "6A",
-				Positions: []vehicles.MovingPosition{{
+				Positions: []movement.MovingPosition{{
 					Position: geo.Position{Longitude: 19.26, Latitude: 42.44},
 				}},
 			}},
 		},
-		LastCarPark: carparks.Report{
+		LastCarPark: mo.Some(carpark.Report{
 			UpdatedAt: now,
-			CarParks: []carparks.CarPark{{
+			CarParks: []carpark.CarPark{{
 				ID:        5,
-				FreeSpots: &freeSpots,
+				FreeSpots: mo.Some(freeSpots),
 			}},
-		},
+		}),
 	}
 }
 
-func largeStreamTestState(now time.Time) serviceLive.State {
+func largeStreamTestState(now time.Time) modelLive.State {
 	state := streamTestState(now, 0)
-	positions := make([]vehicles.MovingPosition, 62)
+	positions := make([]movement.MovingPosition, 62)
 	for positionIndex := range positions {
-		positions[positionIndex] = vehicles.MovingPosition{
+		positions[positionIndex] = movement.MovingPosition{
 			Position: geo.Position{
 				Longitude: 19.26 + float64(positionIndex)*0.000001,
 				Latitude:  42.44,
 			},
 		}
 	}
-	state.LastMovement.Vehicles = make([]vehicles.MovingVehicle, 400)
+	state.LastMovement.Vehicles = make([]movement.MovingVehicle, 400)
 	for vehicleIndex := range state.LastMovement.Vehicles {
-		state.LastMovement.Vehicles[vehicleIndex] = vehicles.MovingVehicle{
+		state.LastMovement.Vehicles[vehicleIndex] = movement.MovingVehicle{
 			ID:        fmt.Sprintf("vehicle-%d", vehicleIndex),
 			Line:      "6A",
 			Positions: positions,

@@ -5,12 +5,14 @@ package transport
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log"
 
 	"connectrpc.com/connect/v2"
 	transportv1 "github.com/ivanov-gv/cg-map/services/backend/gen/cgmap/transport/v1"
 	"github.com/ivanov-gv/cg-map/services/backend/gen/cgmap/transport/v1/transportv1connect"
 	"github.com/ivanov-gv/cg-map/services/backend/internal/service/vehicles"
+	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 // VehicleFeed supplies the current snapshot, or an error wrapping vehicles.ErrUnavailable.
@@ -39,12 +41,23 @@ func (s *Server) ListVehicles(ctx context.Context, _ *transportv1.ListVehiclesRe
 	if err != nil {
 		return nil, toConnectError(ctx, err)
 	}
-	response, err := toListVehiclesResponse(snapshot)
-	if err != nil {
-		log.Printf("transport: toListVehiclesResponse: %v", err)
+	if err := validateSnapshot(snapshot); err != nil {
+		log.Printf("transport: validateSnapshot [vehicles=%d]: %v", len(snapshot.Vehicles), err)
 		return nil, connect.NewError(connect.CodeInternal, "invalid vehicle snapshot")
 	}
-	return response, nil
+	return toListVehiclesResponse(snapshot), nil
+}
+
+// validateSnapshot checks that a snapshot has a valid check time.
+func validateSnapshot(snapshot vehicles.Snapshot) error {
+	if snapshot.FetchedAt.IsZero() {
+		return fmt.Errorf("snapshot [fetchedAt=%s]: %w", snapshot.FetchedAt, ErrMissingCheckTime)
+	}
+	fetchedAt := timestamppb.New(snapshot.FetchedAt)
+	if err := fetchedAt.CheckValid(); err != nil {
+		return fmt.Errorf("Timestamp.CheckValid [timestamp=%s]: %w", fetchedAt, err)
+	}
+	return nil
 }
 
 // toConnectError maps a feed error to a public RPC error, without exposing upstream details.

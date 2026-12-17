@@ -8,6 +8,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	modelLive "github.com/ivanov-gv/cg-map/services/backend/internal/model/live"
 )
 
 var (
@@ -55,7 +57,7 @@ type fakeSource struct {
 	gate  chan struct{} // nil: answer immediately
 }
 
-func (s *fakeSource) Vehicles(context.Context) ([]UpstreamVehicle, error) {
+func (s *fakeSource) Vehicles(context.Context) ([]modelLive.UpstreamVehicle, error) {
 	gate, fail := s.recordCall()
 	if gate != nil {
 		<-gate
@@ -63,7 +65,7 @@ func (s *fakeSource) Vehicles(context.Context) ([]UpstreamVehicle, error) {
 	if fail {
 		return nil, errOffline
 	}
-	return []UpstreamVehicle{sampleRow}, nil
+	return []modelLive.UpstreamVehicle{sampleRow}, nil
 }
 
 // recordCall counts a call and returns its behavior, so the call can block without holding the mutex.
@@ -122,9 +124,9 @@ func waitFor(t *testing.T, condition func() bool) {
 	}
 }
 
-type sourceFunc func(context.Context) ([]UpstreamVehicle, error)
+type sourceFunc func(context.Context) ([]modelLive.UpstreamVehicle, error)
 
-func (f sourceFunc) Vehicles(ctx context.Context) ([]UpstreamVehicle, error) { return f(ctx) }
+func (f sourceFunc) Vehicles(ctx context.Context) ([]modelLive.UpstreamVehicle, error) { return f(ctx) }
 
 func TestUnavailableSource(t *testing.T) {
 	_, err := Unavailable{}.Vehicles(context.Background())
@@ -278,7 +280,7 @@ func TestFeedDoesNotStackAbandonedSourceCalls(t *testing.T) {
 			_, _ = vehicleFeed.Current(context.Background())
 
 			// later requests must not start another source call
-			for attempt := 0; attempt < 3; attempt++ {
+			for attempt := range 3 {
 				snapshot, err := vehicleFeed.Current(context.Background())
 				if !errors.Is(err, test.wantErr) {
 					t.Fatalf("attempt %d: error = %v, want %v", attempt, err, test.wantErr)
@@ -307,7 +309,7 @@ func TestFeedBacksOffAfterFailure(t *testing.T) {
 	if !errors.Is(err, ErrUnavailable) || !errors.Is(err, errOffline) {
 		t.Fatalf("first failure: %v", err)
 	}
-	for attempt := 0; attempt < 3; attempt++ {
+	for attempt := range 3 {
 		_, err = current()
 		if !errors.Is(err, ErrUnavailable) || !errors.Is(err, ErrRefreshBackingOff) {
 			t.Fatalf("attempt %d: error = %v, want ErrRefreshBackingOff", attempt, err)
@@ -348,8 +350,8 @@ func TestFeedBacksOffAfterFailure(t *testing.T) {
 }
 
 func TestFeedNormalizationFailureIsUnavailable(t *testing.T) {
-	vehicleFeed, _ := newTestFeed(sourceFunc(func(context.Context) ([]UpstreamVehicle, error) {
-		return []UpstreamVehicle{{Route: "", Longitude: 19, Latitude: 42}}, nil
+	vehicleFeed, _ := newTestFeed(sourceFunc(func(context.Context) ([]modelLive.UpstreamVehicle, error) {
+		return []modelLive.UpstreamVehicle{{Route: "", Longitude: 19, Latitude: 42}}, nil
 	}))
 	_, err := vehicleFeed.Current(context.Background())
 	if !errors.Is(err, ErrUnavailable) || !errors.Is(err, ErrNoValidVehicles) {

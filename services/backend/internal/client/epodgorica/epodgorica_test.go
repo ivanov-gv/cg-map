@@ -2,15 +2,16 @@ package epodgorica
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"math"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	modelLive "github.com/ivanov-gv/cg-map/services/backend/internal/model/live"
 	"github.com/ivanov-gv/cg-map/services/backend/internal/service/vehicles"
 )
 
@@ -18,10 +19,11 @@ func newTestClient(t *testing.T, handler http.HandlerFunc) *Client {
 	t.Helper()
 	server := httptest.NewServer(handler)
 	t.Cleanup(server.Close)
-	source := NewClient(server.Client())
-	source.vehiclesURL = server.URL + "/vehicles"
-	source.carParksURL = server.URL + "/car-parks"
-	return source
+	return NewClient(
+		WithHTTPClient(*server.Client()),
+		WithVehiclesURL(server.URL+"/vehicles"),
+		WithCarParksURL(server.URL+"/car-parks"),
+	)
 }
 
 func TestClientVehicles(t *testing.T) {
@@ -45,7 +47,7 @@ func TestClientVehicles(t *testing.T) {
 	if len(rows) != 6 {
 		t.Fatalf("rows = %d, want 6 (sources do not filter)", len(rows))
 	}
-	if rows[0] != (vehicles.UpstreamVehicle{Route: "6A", Longitude: 19.263, Latitude: 42.454}) {
+	if rows[0] != (modelLive.UpstreamVehicle{Route: "6A", Longitude: 19.263, Latitude: 42.454}) {
 		t.Fatalf("first row = %+v", rows[0])
 	}
 	if rows[1].Route != "" {
@@ -66,14 +68,15 @@ func TestClientVehicles(t *testing.T) {
 
 func TestClientErrors(t *testing.T) {
 	tests := []struct {
-		name    string
-		status  int
-		body    string
-		wantErr error
+		name     string
+		status   int
+		body     string
+		wantErr  error
+		wantText []string
 	}{
-		{name: "non-2xx status", status: http.StatusBadGateway, body: `[]`, wantErr: ErrUpstreamStatus},
-		{name: "oversized body", status: http.StatusOK, body: "[" + strings.Repeat(" ", maxUpstreamBytes) + "]", wantErr: ErrUpstreamTooLarge},
-		{name: "object instead of array", status: http.StatusOK, body: `{"vehicles":[]}`, wantErr: ErrUpstreamNotArray},
+		{name: "non-2xx status", status: http.StatusBadGateway, body: `[]`, wantErr: ErrUpstreamStatus, wantText: []string{"httpClient.Do [url='", "status=502"}},
+		{name: "oversized body", status: http.StatusOK, body: "[" + strings.Repeat(" ", maxUpstreamBytes) + "]", wantErr: ErrUpstreamTooLarge, wantText: []string{"io.ReadAll: body over the limit [url='", "maxBytes=512000"}},
+		{name: "object instead of array", status: http.StatusOK, body: `{"vehicles":[]}`, wantErr: ErrUpstreamNotArray, wantText: []string{"json.Unmarshal [bytes=15, type='object']"}},
 		{name: "null instead of array", status: http.StatusOK, body: `null`, wantErr: ErrUpstreamNotArray},
 		{name: "too many rows", status: http.StatusOK, body: "[" + strings.Repeat("{},", vehicles.MaxVehicleRows) + "{}]", wantErr: vehicles.ErrTooManyVehicles},
 	}
@@ -86,6 +89,11 @@ func TestClientErrors(t *testing.T) {
 			_, err := source.Vehicles(context.Background())
 			if !errors.Is(err, test.wantErr) {
 				t.Fatalf("err = %v, want %v", err, test.wantErr)
+			}
+			for _, wantText := range test.wantText {
+				if !strings.Contains(err.Error(), wantText) {
+					t.Fatalf("err = %q, want it to contain %q", err, wantText)
+				}
 			}
 		})
 	}
@@ -159,108 +167,38 @@ func TestClientCarParks(t *testing.T) {
 	if len(report.CarParks) != 4 {
 		t.Fatalf("len(carParks) = %d, want 4", len(report.CarParks))
 	}
-	if report.CarParks[0].ID != 5 || report.CarParks[0].FreeSpots == nil || *report.CarParks[0].FreeSpots != 308 {
+	firstFreeSpots, firstIsKnown := report.CarParks[0].FreeSpots.Get()
+	if report.CarParks[0].ID != 5 || !firstIsKnown || firstFreeSpots != 308 {
 		t.Fatalf("first lot = %+v", report.CarParks[0])
 	}
-	if report.CarParks[1].FreeSpots != nil {
+	if _, isKnown := report.CarParks[1].FreeSpots.Get(); isKnown {
 		t.Fatalf("null freeSpots must be unknown, got %+v", report.CarParks[1].FreeSpots)
 	}
-	if report.CarParks[2].FreeSpots != nil {
+	if _, isKnown := report.CarParks[2].FreeSpots.Get(); isKnown {
 		t.Fatalf("absent freeSpots must be unknown, got %+v", report.CarParks[2].FreeSpots)
 	}
-	if report.CarParks[3].FreeSpots == nil || *report.CarParks[3].FreeSpots != 0 {
+	zeroFreeSpots, isKnown := report.CarParks[3].FreeSpots.Get()
+	if !isKnown || zeroFreeSpots != 0 {
 		t.Fatalf("zero freeSpots must be kept, got %+v", report.CarParks[3])
 	}
 }
 
-func TestClientCarParkPlaceValidationAcceptsValidPlaces(t *testing.T) {
-	nameWithOneHundredCharacters := strings.Repeat("é", 100)
-	testCases := []struct {
-		name      string
-		lot       string
-		wantPlace string
-	}{
-		{
-			name:      "regular name",
-			lot:       `{"id":5,"name":"G4 - Bazar","latitude":42.448127,"longitude":19.244735,"freeSpots":305}`,
-			wantPlace: `{"Name":"G4 - Bazar","Longitude":19.244735,"Latitude":42.448127}`,
-		},
-		{
-			name:      "100-character unicode name",
-			lot:       `{"id":6,"name":"` + nameWithOneHundredCharacters + `","latitude":42.448127,"longitude":19.244735,"freeSpots":306}`,
-			wantPlace: `{"Name":"` + nameWithOneHundredCharacters + `","Longitude":19.244735,"Latitude":42.448127}`,
-		},
-	}
-	for _, testCase := range testCases {
-		t.Run(testCase.name, func(t *testing.T) {
-			carParks := carParksFromLots(t, testCase.lot)
-			if len(carParks) != 1 {
-				t.Fatalf("car parks = %d, want 1", len(carParks))
-			}
-			for _, carPark := range carParks {
-				if got := string(carPark.Place); got != testCase.wantPlace {
-					t.Errorf("place = %s, want %s", got, testCase.wantPlace)
-				}
-			}
-		})
-	}
-}
-
-func TestClientInvalidCarParkPlacesKeepFreeSpots(t *testing.T) {
-	nameWithOneHundredOneCharacters := strings.Repeat("x", 101)
-	lots := []string{
-		`{"id":7,"latitude":42.448127,"longitude":19.244735,"freeSpots":307}`,
-		`{"id":8,"name":"","latitude":42.448127,"longitude":19.244735,"freeSpots":308}`,
-		`{"id":9,"name":"` + nameWithOneHundredOneCharacters + `","latitude":42.448127,"longitude":19.244735,"freeSpots":309}`,
-		`{"id":10,"name":"Missing longitude","latitude":42.448127,"freeSpots":310}`,
-		`{"id":11,"name":"Missing latitude","longitude":19.244735,"freeSpots":311}`,
-		`{"id":12,"name":"Low longitude","latitude":42.448127,"longitude":17.799999,"freeSpots":312}`,
-		`{"id":13,"name":"High longitude","latitude":42.448127,"longitude":21.000001,"freeSpots":313}`,
-		`{"id":14,"name":"Low latitude","latitude":41.299999,"longitude":19.244735,"freeSpots":314}`,
-		`{"id":15,"name":"High latitude","latitude":44.100001,"longitude":19.244735,"freeSpots":315}`,
-	}
-	carParks := carParksFromLots(t, lots...)
-	if len(carParks) != len(lots) {
-		t.Fatalf("car parks = %d, want %d", len(carParks), len(lots))
-	}
-	for _, carPark := range carParks {
-		if string(carPark.Place) != "null" {
-			t.Errorf("invalid place for car park %d = %s, want null", carPark.ID, carPark.Place)
-		}
-		if carPark.FreeSpots == nil || *carPark.FreeSpots != int(carPark.ID)+300 {
-			t.Errorf("car park %d free spots = %v, want %d", carPark.ID, carPark.FreeSpots, carPark.ID+300)
-		}
-	}
-}
-
-type reportedCarPark struct {
-	ID        int64           `json:"ID"`
-	FreeSpots *int            `json:"FreeSpots"`
-	Place     json.RawMessage `json:"Place"`
-}
-
-func carParksFromLots(t *testing.T, lots ...string) []reportedCarPark {
-	t.Helper()
-	body := `{"success":true,"data":{"updatedAt":"2026-12-15T21:18:23Z","isStale":false,"lots":[` +
-		strings.Join(lots, ",") + `]}}`
+func TestClientCarParksValidationContext(t *testing.T) {
+	body := `{"success":true,"data":{"updatedAt":"2026-12-15T21:18:23Z","isStale":false,"lots":[{"id":0,"freeSpots":1}]}}`
 	source := newTestClient(t, func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte(body))
 	})
-	report, err := source.CarParks(context.Background())
-	if err != nil {
-		t.Fatalf("CarParks(): %v", err)
+
+	_, err := source.CarParks(context.Background())
+	if !errors.Is(err, ErrCarParksInvalidAnswer) {
+		t.Fatalf("err = %v, want ErrCarParksInvalidAnswer", err)
 	}
-	reportJSON, err := json.Marshal(report)
-	if err != nil {
-		t.Fatalf("json.Marshal [report]: %v", err)
+	validationContext := "validateCarParksResponse [bytes=" + strconv.Itoa(len(body)) + "]"
+	for _, wantText := range []string{validationContext, "validateCarParkLots [lots=1]"} {
+		if !strings.Contains(err.Error(), wantText) {
+			t.Fatalf("err = %q, want it to contain %q", err, wantText)
+		}
 	}
-	var got struct {
-		CarParks []reportedCarPark `json:"CarParks"`
-	}
-	if err := json.Unmarshal(reportJSON, &got); err != nil {
-		t.Fatalf("json.Unmarshal [report]: %v", err)
-	}
-	return got.CarParks
 }
 
 func TestClientCarParksErrors(t *testing.T) {

@@ -8,9 +8,11 @@ import (
 	"net/http"
 	"time"
 
+	generatedRoutes "github.com/ivanov-gv/cg-map/services/backend/gen/routes"
 	serverLive "github.com/ivanov-gv/cg-map/services/backend/internal/server/live"
+	"github.com/ivanov-gv/cg-map/services/backend/internal/service/carparks"
 	serviceLive "github.com/ivanov-gv/cg-map/services/backend/internal/service/live"
-	"github.com/ivanov-gv/cg-map/services/backend/internal/service/routes"
+	routeService "github.com/ivanov-gv/cg-map/services/backend/internal/service/routes"
 	"sdk.encore.dev/v2"
 	"sdk.encore.dev/v2/secrets"
 	"sdk.encore.dev/v2/shutdown"
@@ -31,14 +33,34 @@ func run(reportSecret string) error {
 		log.Print("LiveReportSecret is empty; refusing all reports")
 	}
 
-	network, err := routes.Load()
-	if err != nil {
-		return fmt.Errorf("load embedded routes: %w", err)
-	}
-	broadcaster := serviceLive.NewBroadcaster()
-	host := serviceLive.NewHost(&store{}, network, broadcaster, time.Now)
-	streamHandler := serverLive.NewStreamHandler(broadcaster)
+	host, broadcaster, streamHandler := newLiveHost()
+	mux := newHTTPMux(reportSecret, host, streamHandler)
+	hostContext, stopHost := context.WithCancel(context.Background())
+	hostStopped := make(chan struct{})
+	shutdown.OnShutdown(func(drainContext context.Context) error {
+		return shutdownLiveHost(drainContext, stopHost, hostStopped, broadcaster, streamHandler)
+	})
+	startLiveHost(hostContext, host, hostStopped)
 
+	serveError := encore.Run(mux)
+	stopHost()
+	broadcaster.Close()
+	<-hostStopped
+	if serveError != nil {
+		return fmt.Errorf("encore.Run: %w", serveError)
+	}
+	return nil
+}
+
+func newLiveHost() (*serviceLive.Host, *serviceLive.Broadcaster, *serverLive.StreamHandler) {
+	liveService := serviceLive.NewService(routeService.NewNetwork(generatedRoutes.Variants), carparks.NewService())
+	broadcaster := serviceLive.NewBroadcaster(liveService)
+	host := serviceLive.NewHost(&store{}, liveService, broadcaster, time.Now)
+	streamHandler := serverLive.NewStreamHandler(broadcaster)
+	return host, broadcaster, streamHandler
+}
+
+func newHTTPMux(reportSecret string, host *serviceLive.Host, streamHandler *serverLive.StreamHandler) *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.Handle("POST /api/v1/live/reports", serverLive.NewReportHandler(reportSecret, host.Accept))
 	mux.Handle("GET /api/v1/live", streamHandler)
@@ -46,28 +68,33 @@ func run(reportSecret string) error {
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	})
+	return mux
+}
 
-	hostContext, stopHost := context.WithCancel(context.Background())
-	hostStopped := make(chan struct{})
-	shutdown.OnShutdown(func(drainContext context.Context) error {
-		broadcaster.Close()
-		streamError := streamHandler.Wait(drainContext)
-		stopHost()
-		select {
-		case <-hostStopped:
-			return streamError
-		case <-drainContext.Done():
-			return errors.Join(streamError, fmt.Errorf("wait for live host: %w", drainContext.Err()))
-		}
-	})
+func startLiveHost(hostContext context.Context, host *serviceLive.Host, hostStopped chan<- struct{}) {
 	go func() {
 		host.Run(hostContext)
 		close(hostStopped)
 	}()
+}
 
-	serveError := encore.Run(mux)
-	stopHost()
+func shutdownLiveHost(
+	drainContext context.Context,
+	stopHost context.CancelFunc,
+	hostStopped <-chan struct{},
+	broadcaster *serviceLive.Broadcaster,
+	streamHandler *serverLive.StreamHandler,
+) error {
 	broadcaster.Close()
-	<-hostStopped
-	return serveError
+	streamError := streamHandler.Wait(drainContext)
+	if streamError != nil {
+		streamError = fmt.Errorf("streamHandler.Wait: %w", streamError)
+	}
+	stopHost()
+	select {
+	case <-hostStopped:
+		return streamError
+	case <-drainContext.Done():
+		return errors.Join(streamError, fmt.Errorf("drainContext.Err [stage='waiting for live host']: %w", drainContext.Err()))
+	}
 }
