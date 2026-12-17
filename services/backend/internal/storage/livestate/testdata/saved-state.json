@@ -13,10 +13,20 @@
             },
             "lastSeenAt": "2026-12-16T00:00:00Z",
             "directionDegrees": 90
+          },
+          {
+            "id": "2",
+            "line": "6A",
+            "movementAnchor": {
+              "longitude": 19.27,
+              "latitude": 42.45
+            },
+            "lastSeenAt": "2026-12-16T00:00:00Z",
+            "directionDegrees": null
           }
         ],
         "previousCheckedAt": "2026-12-16T00:00:00Z",
-        "nextId": 2
+        "nextId": 3
       },
       "vehicleMovements": {
         "1": {
@@ -31,6 +41,21 @@
                 "latitude": 42.44
               },
               "directionDegrees": 90
+            }
+          ]
+        },
+        "2": {
+          "lastReportedPosition": {
+            "longitude": 19.27,
+            "latitude": 42.45
+          },
+          "positions": [
+            {
+              "position": {
+                "longitude": 19.27,
+                "latitude": 42.45
+              },
+              "directionDegrees": null
             }
           ]
         }
@@ -50,6 +75,19 @@
                 "latitude": 42.44
               },
               "directionDegrees": 90
+            }
+          ]
+        },
+        {
+          "id": "2",
+          "line": "6A",
+          "positions": [
+            {
+              "position": {
+                "longitude": 19.27,
+                "latitude": 42.45
+              },
+              "directionDegrees": null
             }
           ]
         }

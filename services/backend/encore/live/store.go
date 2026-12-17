@@ -10,6 +10,7 @@ import (
 
 	modelLive "github.com/ivanov-gv/cg-map/services/backend/internal/model/live"
 	backendLive "github.com/ivanov-gv/cg-map/services/backend/internal/service/live"
+	liveStorage "github.com/ivanov-gv/cg-map/services/backend/internal/storage/livestate"
 	"github.com/samber/mo"
 	"sdk.encore.dev/v2/storage/postgres"
 )
@@ -37,7 +38,7 @@ func (store *store) Load(ctx context.Context) (modelLive.Saved, error) {
 	defer cancel()
 
 	cachedVersion, cachedState := store.cached()
-	saved, stateJSON, err := scanSaved(database.QueryRow(queryContext, `
+	record, stateJSON, err := scanSaved(database.QueryRow(queryContext, `
 		SELECT version, CASE WHEN version <> $1 THEN state END
 		FROM live_state
 		WHERE id = 1`, cachedVersion))
@@ -45,14 +46,15 @@ func (store *store) Load(ctx context.Context) (modelLive.Saved, error) {
 		return modelLive.Saved{}, fmt.Errorf("scanSaved [query='load live state']: %w", err)
 	}
 	if stateJSON == nil {
-		if saved.Version != cachedVersion {
-			return modelLive.Saved{}, fmt.Errorf("live state [version=%d]: %w", saved.Version, errStateMissing)
+		if record.Version != cachedVersion {
+			return modelLive.Saved{}, fmt.Errorf("live state [version=%d]: %w", record.Version, errStateMissing)
 		}
-		saved.State = cachedState
-	} else if err := json.Unmarshal(stateJSON, &saved.State); err != nil {
-		saved.State = modelLive.State{}
-		store.logDecodeFailure(saved.Version, err)
+		record.State = liveStorage.ToRecord(modelLive.Saved{State: cachedState}).State
+	} else if err := json.Unmarshal(stateJSON, &record.State); err != nil {
+		record.State = liveStorage.State{}
+		store.logDecodeFailure(record.Version, err)
 	}
+	saved := liveStorage.FromRecord(record)
 	store.remember(saved.Version, saved.State)
 	return saved, nil
 }
@@ -72,7 +74,7 @@ func (store *store) Update(ctx context.Context, change func(modelLive.State) mod
 	}
 	defer func() { _ = transaction.Rollback() }()
 
-	saved, stateJSON, err := scanSaved(transaction.QueryRow(queryContext, `
+	record, stateJSON, err := scanSaved(transaction.QueryRow(queryContext, `
 		SELECT version, state
 		FROM live_state
 		WHERE id = 1
@@ -80,10 +82,11 @@ func (store *store) Update(ctx context.Context, change func(modelLive.State) mod
 	if err != nil {
 		return modelLive.Saved{}, fmt.Errorf("scanSaved [query='lock live state']: %w", err)
 	}
-	if err := json.Unmarshal(stateJSON, &saved.State); err != nil {
-		saved.State = modelLive.State{}
-		store.logDecodeFailure(saved.Version, err)
+	if err := json.Unmarshal(stateJSON, &record.State); err != nil {
+		record.State = liveStorage.State{}
+		store.logDecodeFailure(record.Version, err)
 	}
+	saved := liveStorage.FromRecord(record)
 	updatedState := change(saved.State)
 	if err := queryContext.Err(); err != nil {
 		return modelLive.Saved{}, fmt.Errorf(
@@ -92,8 +95,9 @@ func (store *store) Update(ctx context.Context, change func(modelLive.State) mod
 			err,
 		)
 	}
-	updatedVersion := saved.Version + 1
-	encodedState, err := json.Marshal(updatedState)
+	updatedVersion := record.Version + 1
+	updatedRecord := liveStorage.ToRecord(modelLive.Saved{State: updatedState})
+	encodedState, err := json.Marshal(updatedRecord.State)
 	if err != nil {
 		return modelLive.Saved{}, fmt.Errorf("json.Marshal [version=%d]: %w", updatedVersion, err)
 	}
@@ -112,13 +116,13 @@ func (store *store) Update(ctx context.Context, change func(modelLive.State) mod
 }
 
 // scanSaved reads the version and optional JSON state.
-func scanSaved(row rowScanner) (modelLive.Saved, []byte, error) {
-	var saved modelLive.Saved
+func scanSaved(row rowScanner) (liveStorage.Record, []byte, error) {
+	var record liveStorage.Record
 	var stateJSON []byte
-	if err := row.Scan(&saved.Version, &stateJSON); err != nil {
-		return modelLive.Saved{}, nil, fmt.Errorf("row.Scan: %w", err)
+	if err := row.Scan(&record.Version, &stateJSON); err != nil {
+		return liveStorage.Record{}, nil, fmt.Errorf("row.Scan [version, stateJSON]: %w", err)
 	}
-	return saved, stateJSON, nil
+	return record, stateJSON, nil
 }
 
 // cached returns the last state observed by this instance.

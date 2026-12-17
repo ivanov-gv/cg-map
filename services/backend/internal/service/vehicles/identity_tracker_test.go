@@ -10,7 +10,9 @@ import (
 	"time"
 
 	"github.com/ivanov-gv/cg-map/services/backend/internal/model/geo"
+	modelLive "github.com/ivanov-gv/cg-map/services/backend/internal/model/live"
 	"github.com/ivanov-gv/cg-map/services/backend/internal/model/movement"
+	liveStorage "github.com/ivanov-gv/cg-map/services/backend/internal/storage/livestate"
 	"github.com/ivanov-gv/cg-map/services/backend/internal/utils/geomath"
 	"github.com/samber/lo"
 	"github.com/samber/mo"
@@ -24,6 +26,10 @@ const (
 
 func vehicleAt(line string, longitude, latitude float64) Vehicle {
 	return Vehicle{Route: line, Longitude: longitude, Latitude: latitude}
+}
+
+func savedRecordForMovementState(state movement.State) liveStorage.Record {
+	return liveStorage.ToRecord(modelLive.Saved{State: modelLive.State{MovementState: state}})
 }
 
 // directions returns each vehicle's direction, or -1 without one.
@@ -368,18 +374,19 @@ func TestIdentityTrackerStateRoundTrip(t *testing.T) {
 	identityTracker.Update([]Vehicle{vehicleAt("6A", 19.26, 42.44)}, start)
 	identityTracker.Update([]Vehicle{vehicleAt("6A", 19.261, 42.44)}, start.Add(13*time.Second))
 
-	raw, err := json.Marshal(identityTracker.State())
+	raw, err := json.Marshal(savedRecordForMovementState(movement.State{TrackerState: identityTracker.State()}))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(string(raw), `"line":"6A"`) {
 		t.Fatalf("state JSON = %s, want line field", raw)
 	}
-	var state movement.TrackerState
-	if err := json.Unmarshal(raw, &state); err != nil {
+	var savedRecord liveStorage.Record
+	if err := json.Unmarshal(raw, &savedRecord); err != nil {
 		t.Fatal(err)
 	}
-	restored := NewIdentityTracker(state)
+	restoredState := liveStorage.FromRecord(savedRecord).State.MovementState.TrackerState
+	restored := NewIdentityTracker(restoredState)
 
 	got := restored.Update([]Vehicle{vehicleAt("6A", 19.262, 42.44)}, start.Add(26*time.Second))
 	restoredVehicle, _ := lo.First(got)
@@ -394,17 +401,18 @@ func TestIdentityTrackerStateRoundTrip(t *testing.T) {
 		{ID: "north", DirectionDegrees: mo.Some(0.0)},
 		{ID: "unknown", DirectionDegrees: mo.None[float64]()},
 	}}
-	directionJSON, err := json.Marshal(directionState)
+	directionJSON, err := json.Marshal(savedRecordForMovementState(movement.State{TrackerState: directionState}))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(string(directionJSON), `"directionDegrees":0`) || !strings.Contains(string(directionJSON), `"directionDegrees":null`) {
 		t.Fatalf("directionDegrees JSON = %s, want 0 and null", directionJSON)
 	}
-	var restoredDirectionState movement.TrackerState
-	if err := json.Unmarshal(directionJSON, &restoredDirectionState); err != nil {
+	var restoredDirectionRecord liveStorage.Record
+	if err := json.Unmarshal(directionJSON, &restoredDirectionRecord); err != nil {
 		t.Fatal(err)
 	}
+	restoredDirectionState := liveStorage.FromRecord(restoredDirectionRecord).State.MovementState.TrackerState
 	northState, _ := lo.First(restoredDirectionState.PreviousVehicles)
 	directionDegrees, isKnown := northState.DirectionDegrees.Get()
 	if !isKnown || directionDegrees != 0 {

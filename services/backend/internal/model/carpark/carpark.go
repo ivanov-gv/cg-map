@@ -13,20 +13,20 @@ type ID int64
 
 // CarPark holds the reported free-spot count and optional display metadata for a car park.
 type CarPark struct {
-	ID ID `json:"id"`
+	ID ID
 	// FreeSpots is None when the provider does not know the number.
-	FreeSpots mo.Option[int]          `json:"freeSpots"`
-	Name      mo.Option[string]       `json:"name"`
-	Position  mo.Option[geo.Position] `json:"position"`
+	FreeSpots mo.Option[int]
+	Name      mo.Option[string]
+	Position  mo.Option[geo.Position]
 }
 
 // Report is one car park answer and its provider metadata.
 type Report struct {
 	// UpdatedAt is the provider's report time, not limited here. Whoever receives a report must not
 	// store a time later than its arrival.
-	UpdatedAt time.Time `json:"updatedAt"`
-	IsStale   bool      `json:"isStale"`
-	CarParks  []CarPark `json:"carParks"`
+	UpdatedAt time.Time
+	IsStale   bool
+	CarParks  []CarPark
 }
 
 // TrustedCarPark holds the trusted free-spot count and optional display metadata of one car park.

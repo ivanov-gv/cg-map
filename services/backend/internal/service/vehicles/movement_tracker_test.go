@@ -11,6 +11,7 @@ import (
 	"github.com/ivanov-gv/cg-map/services/backend/internal/model/movement"
 	"github.com/ivanov-gv/cg-map/services/backend/internal/model/route"
 	"github.com/ivanov-gv/cg-map/services/backend/internal/service/routes"
+	liveStorage "github.com/ivanov-gv/cg-map/services/backend/internal/storage/livestate"
 	"github.com/ivanov-gv/cg-map/services/backend/internal/utils/geomath"
 	"github.com/samber/lo"
 	"github.com/samber/mo"
@@ -342,15 +343,16 @@ func TestMovementTrackerReturnsRememberedVehicleAcrossJSONRoundTrip(t *testing.T
 		t.Fatalf("movement state while missing = %+v, want remembered vehicle", movementTracker.State().VehicleMovements)
 	}
 
-	raw, err := json.Marshal(movementTracker.State())
+	raw, err := json.Marshal(savedRecordForMovementState(movementTracker.State()))
 	if err != nil {
 		t.Fatal(err)
 	}
 	assertSavedMovementJSONKeys(t, string(raw))
-	var restoredState movement.State
-	if err := json.Unmarshal(raw, &restoredState); err != nil {
+	var savedRecord liveStorage.Record
+	if err := json.Unmarshal(raw, &savedRecord); err != nil {
 		t.Fatal(err)
 	}
+	restoredState := liveStorage.FromRecord(savedRecord).State.MovementState
 	assertReturnedRememberedVehicle(t, restoredState, movedPosition, start.Add(52*time.Second), vehicleID, lastDirection)
 
 	fartherNorth := vehicleAt("1", 19.0006, 42.0008)
@@ -489,14 +491,15 @@ func TestMovementStateJSONRoundTrip(t *testing.T) {
 	previous := movementTracker.Update([]Vehicle{vehicleAt("1", 19.001, 42.001)}, start.Add(26*time.Second))
 	previousVehicle, _ := lo.First(previous.Vehicles)
 	previousPositions := previousVehicle.Positions
-	raw, err := json.Marshal(movementTracker.State())
+	raw, err := json.Marshal(savedRecordForMovementState(movementTracker.State()))
 	if err != nil {
 		t.Fatal(err)
 	}
-	var restoredState movement.State
-	if err := json.Unmarshal(raw, &restoredState); err != nil {
+	var savedRecord liveStorage.Record
+	if err := json.Unmarshal(raw, &savedRecord); err != nil {
 		t.Fatal(err)
 	}
+	restoredState := liveStorage.FromRecord(savedRecord).State.MovementState
 	result := NewMovementTracker(network, restoredState).Update([]Vehicle{vehicleAt("1", 19.001, 42.001)}, start.Add(39*time.Second))
 	if len(result.Vehicles) != 1 {
 		t.Fatalf("restored: want one vehicle, got %d", len(result.Vehicles))

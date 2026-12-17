@@ -15,34 +15,34 @@ import (
 // "", and a missing or non-numeric coordinate becomes math.NaN(). Normalize discards such rows,
 // as relay.mjs does.
 type UpstreamVehicle struct {
-	Route     string  `json:"route"`
-	Longitude float64 `json:"longitude"`
-	Latitude  float64 `json:"latitude"`
+	Route     string
+	Longitude float64
+	Latitude  float64
 }
 
 // VehicleReport is one vehicle feed check from the upstream.
 type VehicleReport struct {
-	CheckedAt time.Time         `json:"checkedAt"`
-	Rows      []UpstreamVehicle `json:"rows"`
+	CheckedAt time.Time
+	Rows      []UpstreamVehicle
 }
 
 // Report combines the vehicle and car park parts of an upstream check. An absent part means it was not read.
 type Report struct {
-	Vehicles mo.Option[VehicleReport]  `json:"vehicles"`
-	CarParks mo.Option[carpark.Report] `json:"carParks"`
+	Vehicles mo.Option[VehicleReport]
+	CarParks mo.Option[carpark.Report]
 }
 
 // State is the complete live state that survives a JSON round trip.
 type State struct {
-	MovementState movement.State            `json:"movementState"`
-	LastMovement  movement.Movement         `json:"lastMovement"`
-	LastCarPark   mo.Option[carpark.Report] `json:"lastCarPark"`
+	MovementState movement.State
+	LastMovement  movement.Movement
+	LastCarPark   mo.Option[carpark.Report]
 }
 
 // Saved is shared live state; each update increments Version once.
 type Saved struct {
-	Version int64 `json:"version"`
-	State   State `json:"state"`
+	Version int64
+	State   State
 }
 
 // Snapshot holds the live parts of state that viewers may currently trust.
