@@ -1,17 +1,16 @@
 package live
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"reflect"
-	"strings"
 	"testing"
 	"time"
 
+	livev1 "github.com/ivanov-gv/cg-map/services/backend/gen/cgmap/live/v1"
 	generatedRoutes "github.com/ivanov-gv/cg-map/services/backend/gen/routes"
 	"github.com/ivanov-gv/cg-map/services/backend/internal/client/epodgorica"
 	"github.com/ivanov-gv/cg-map/services/backend/internal/client/liveservice"
@@ -24,53 +23,40 @@ import (
 	routeService "github.com/ivanov-gv/cg-map/services/backend/internal/service/routes"
 	"github.com/samber/lo"
 	"github.com/samber/mo"
+	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
-func TestLiveMessageFixture(t *testing.T) {
-	// tests/integration/contracts.test.mjs checks this fixture against contracts at HEAD.
-	data, err := os.ReadFile("testdata/live-message.json")
+func TestLiveStateFixture(t *testing.T) {
+	data, err := os.ReadFile("testdata/live-state.json")
 	if err != nil {
-		t.Fatalf("read fixture: %v", err)
+		t.Fatalf("os.ReadFile [path='testdata/live-state.json']: %v", err)
 	}
-	var fixture Message
-	if err := json.Unmarshal(data, &fixture); err != nil {
-		t.Fatalf("unmarshal fixture: %v", err)
-	}
-	sentAt, err := time.Parse(time.RFC3339Nano, fixture.SentAt)
-	if err != nil {
-		t.Fatalf("parse fixture sentAt %q: %v", fixture.SentAt, err)
+	var want livev1.LiveState
+	if err := protojson.Unmarshal(data, &want); err != nil {
+		t.Fatalf("protojson.Unmarshal [path='testdata/live-state.json']: %v", err)
 	}
 
-	snapshot := buildFixtureSnapshot(fixture)
-	message := toMessage(snapshot, sentAt)
-
-	var wantBuffer, gotBuffer bytes.Buffer
-	if err := json.Compact(&wantBuffer, data); err != nil {
-		t.Fatalf("compact fixture: %v", err)
-	}
-	if err := json.Compact(&gotBuffer, mustMarshalMessage(t, message)); err != nil {
-		t.Fatalf("compact message: %v", err)
-	}
-	if wantBuffer.String() != gotBuffer.String() {
-		t.Errorf("fixture mismatch:\nwant: %s\ngot:  %s", wantBuffer.String(), gotBuffer.String())
+	sentAt := time.Date(2026, 12, 15, 21, 18, 24, 120_000_000, time.UTC)
+	got := toLiveState(fixtureSnapshot(), sentAt)
+	if !proto.Equal(got, &want) {
+		t.Fatalf("mapped live state = %v, want fixture %v", got, &want)
 	}
 }
 
-func buildFixtureSnapshot(fixture Message) modelLive.Snapshot {
-	startsAt, _ := time.Parse(time.RFC3339Nano, fixture.Vehicles.StartsAt)
-	vehiclesTrustedUntil, _ := time.Parse(time.RFC3339Nano, fixture.Vehicles.TrustedUntil)
-	carParksTrustedUntil, _ := time.Parse(time.RFC3339Nano, fixture.CarParks.TrustedUntil)
-
+func fixtureSnapshot() modelLive.Snapshot {
+	startsAt := time.Date(2026, 12, 15, 21, 18, 23, 900_000_000, time.UTC)
 	trustedMovement := movement.Movement{
 		StartsAt:     startsAt,
-		TrustedUntil: vehiclesTrustedUntil,
+		TrustedUntil: startsAt.Add(time.Minute),
 		Vehicles: []movement.MovingVehicle{
 			{
 				ID:   "17",
 				Line: "6A",
-				Positions: []movement.MovingPosition{
-					{Position: geo.Position{Longitude: 19.26, Latitude: 42.44}, DirectionDegrees: mo.None[float64]()},
-				},
+				Positions: []movement.MovingPosition{{
+					Position: geo.Position{Longitude: 19.26, Latitude: 42.44},
+				}},
 			},
 			{
 				ID:   "18",
@@ -83,48 +69,23 @@ func buildFixtureSnapshot(fixture Message) modelLive.Snapshot {
 			},
 		},
 	}
-
 	trustedCarParks := carpark.TrustedFreeSpots{
-		TrustedUntil: carParksTrustedUntil,
+		TrustedUntil: startsAt.Add(55*time.Second + 43*time.Millisecond),
 		CarParks: map[carpark.ID]carpark.TrustedCarPark{
 			5: {FreeSpots: 308},
 			6: {FreeSpots: 0},
 		},
 	}
-
 	return modelLive.Snapshot{
 		Vehicles: mo.Some(trustedMovement),
 		CarParks: mo.Some(trustedCarParks),
 	}
 }
 
-func TestFormatMillis(t *testing.T) {
-	baseTime := time.Date(2026, 12, 15, 22, 18, 23, 0, time.FixedZone("UTC+1", 60*60))
-	tests := []struct {
-		name  string
-		value time.Time
-		want  string
-	}{
-		{"zero milliseconds", baseTime, "2026-12-15T21:18:23.000Z"},
-		{"120 milliseconds", baseTime.Add(120 * time.Millisecond), "2026-12-15T21:18:23.120Z"},
-		{"943.6 milliseconds", baseTime.Add(943600 * time.Microsecond), "2026-12-15T21:18:23.943Z"},
-	}
-	for _, testCase := range tests {
-		t.Run(testCase.name, func(t *testing.T) {
-			if got := formatMillis(testCase.value); got != testCase.want {
-				t.Errorf("formatMillis() = %q, want %q", got, testCase.want)
-			}
-		})
-	}
-}
-
-func TestCarParkMessageSortsByIDAndKeepsEmptyArrays(t *testing.T) {
-	now := time.Date(2026, 12, 15, 21, 18, 23, 900000000, time.UTC)
+func TestToLiveStateMapsEmptyPartsAndSortsCarParks(t *testing.T) {
+	now := time.Date(2026, 12, 15, 21, 18, 23, 900_000_000, time.UTC)
 	snapshot := modelLive.Snapshot{
-		Vehicles: mo.Some(movement.Movement{
-			StartsAt:     now,
-			TrustedUntil: now.Add(time.Minute),
-		}),
+		Vehicles: mo.Some(movement.Movement{StartsAt: now, TrustedUntil: now.Add(time.Minute)}),
 		CarParks: mo.Some(carpark.TrustedFreeSpots{
 			TrustedUntil: now.Add(time.Minute),
 			CarParks: map[carpark.ID]carpark.TrustedCarPark{
@@ -134,50 +95,57 @@ func TestCarParkMessageSortsByIDAndKeepsEmptyArrays(t *testing.T) {
 			},
 		}),
 	}
-	message := toMessage(snapshot, now)
-	if message.CarParks == nil || len(message.CarParks.FreeSpots) != 3 {
-		t.Fatalf("expected three car parks, got %+v", message.CarParks)
+
+	got := toLiveState(snapshot, now)
+	if got.Vehicles == nil || len(got.Vehicles.Vehicles) != 0 {
+		t.Fatalf("empty vehicle state = %v, want present empty state", got.Vehicles)
 	}
-	gotIDs := lo.Map(message.CarParks.FreeSpots, func(entry CarParkFreeSpots, _ int) int64 {
-		return entry.ID
-	})
-	wantIDs := []int64{2, 5, 8}
-	if !reflect.DeepEqual(gotIDs, wantIDs) {
-		t.Errorf("car park IDs = %v, want %v", gotIDs, wantIDs)
+	if got.CarParks == nil {
+		t.Fatal("car park state = nil, want present state")
 	}
-	if messageJSON := string(mustMarshalMessage(t, message)); !strings.Contains(messageJSON, `"items":[]`) {
-		t.Errorf("empty vehicle items JSON lacks items: [], got %s", messageJSON)
+	gotCarParks := lo.Map(got.CarParks.CarParks, func(carPark *livev1.CarPark, _ int) int64 { return carPark.Id })
+	if wantCarParks := []int64{2, 5, 8}; !reflect.DeepEqual(gotCarParks, wantCarParks) {
+		t.Fatalf("car park IDs = %v, want %v", gotCarParks, wantCarParks)
 	}
 
-	emptyCarParksMessage := toMessage(modelLive.Snapshot{
-		CarParks: mo.Some(carpark.TrustedFreeSpots{
-			TrustedUntil: now.Add(time.Minute),
-			CarParks:     map[carpark.ID]carpark.TrustedCarPark{},
-		}),
-	}, now)
-	if messageJSON := string(mustMarshalMessage(t, emptyCarParksMessage)); !strings.Contains(messageJSON, `"freeSpots":[]`) {
-		t.Errorf("empty car parks JSON lacks freeSpots: [], got %s", messageJSON)
+	emptyCarParks := toLiveState(modelLive.Snapshot{CarParks: mo.Some(carpark.TrustedFreeSpots{
+		TrustedUntil: now.Add(time.Minute),
+		CarParks:     map[carpark.ID]carpark.TrustedCarPark{},
+	})}, now)
+	if emptyCarParks.CarParks == nil || len(emptyCarParks.CarParks.CarParks) != 0 {
+		t.Fatalf("empty car park state = %v, want present empty state", emptyCarParks.CarParks)
 	}
 
-	movingPosition := movement.MovingPosition{Position: geo.Position{Longitude: 19.2601237, Latitude: 42.44}}
-	movingVehicle := movement.MovingVehicle{Positions: []movement.MovingPosition{movingPosition}}
-	coordinateMessage := toMessage(modelLive.Snapshot{
-		Vehicles: mo.Some(movement.Movement{Vehicles: []movement.MovingVehicle{movingVehicle}}),
-	}, now)
-	vehicle, hasVehicle := lo.First(coordinateMessage.Vehicles.Items)
-	position, hasPosition := lo.First(vehicle.Positions)
-	longitude, hasLongitude := lo.First(position[:])
-	if !hasVehicle || !hasPosition || !hasLongitude || longitude != 19.260124 {
-		t.Errorf("rounded longitude = %v, want 19.260124", longitude)
+	coordinateSnapshot := modelLive.Snapshot{Vehicles: mo.Some(movement.Movement{
+		StartsAt:     now,
+		TrustedUntil: now.Add(time.Minute),
+		Vehicles: []movement.MovingVehicle{{Positions: []movement.MovingPosition{{
+			Position: geo.Position{Longitude: 19.2601237, Latitude: 42.44},
+		}}}},
+	})}
+	coordinateState := toLiveState(coordinateSnapshot, now)
+	if coordinateState.Vehicles == nil {
+		t.Fatal("rounded vehicle state is nil")
+	}
+	firstVehicle, hasVehicle := lo.First(coordinateState.Vehicles.Vehicles)
+	if !hasVehicle {
+		t.Fatal("rounded vehicle state is empty")
+	}
+	firstPosition, hasPosition := lo.First(firstVehicle.Positions)
+	if !hasPosition {
+		t.Fatal("rounded vehicle has no position")
+	}
+	if firstPosition.Longitude != 19.260124 {
+		t.Fatalf("rounded vehicle position = %v, want longitude 19.260124", firstPosition)
 	}
 }
 
-func TestCarParkFreeSpotsJSONFormat(t *testing.T) {
-	now := time.Date(2026, 12, 15, 21, 18, 23, 900000000, time.UTC)
+func TestCarParkMappingPreservesOptionalFields(t *testing.T) {
+	now := time.Date(2026, 12, 15, 21, 18, 23, 900_000_000, time.UTC)
 	testCases := []struct {
 		name           string
 		trustedCarPark carpark.TrustedCarPark
-		wantJSON       string
+		want           *livev1.CarPark
 	}{
 		{
 			name: "with name and rounded position",
@@ -186,17 +154,20 @@ func TestCarParkFreeSpotsJSONFormat(t *testing.T) {
 				Name:      mo.Some("G4 - Bazar"),
 				Position:  mo.Some(geo.Position{Longitude: 19.2447354, Latitude: 42.4481266}),
 			},
-			wantJSON: `{"id":5,"freeSpots":306,"name":"G4 - Bazar","position":[19.244735,42.448127]}`,
+			want: &livev1.CarPark{
+				Id: 5, FreeSpots: 306, Name: lo.ToPtr("G4 - Bazar"),
+				Position: &livev1.Position{Longitude: 19.244735, Latitude: 42.448127},
+			},
 		},
 		{
 			name:           "without name and position",
 			trustedCarPark: carpark.TrustedCarPark{FreeSpots: 306},
-			wantJSON:       `{"id":5,"freeSpots":306}`,
+			want:           &livev1.CarPark{Id: 5, FreeSpots: 306},
 		},
 		{
 			name:           "with name only",
 			trustedCarPark: carpark.TrustedCarPark{FreeSpots: 306, Name: mo.Some("G4 - Bazar")},
-			wantJSON:       `{"id":5,"freeSpots":306,"name":"G4 - Bazar"}`,
+			want:           &livev1.CarPark{Id: 5, FreeSpots: 306, Name: lo.ToPtr("G4 - Bazar")},
 		},
 		{
 			name: "with position only",
@@ -204,30 +175,27 @@ func TestCarParkFreeSpotsJSONFormat(t *testing.T) {
 				FreeSpots: 306,
 				Position:  mo.Some(geo.Position{Longitude: 19.244735, Latitude: 42.448127}),
 			},
-			wantJSON: `{"id":5,"freeSpots":306,"position":[19.244735,42.448127]}`,
+			want: &livev1.CarPark{
+				Id: 5, FreeSpots: 306,
+				Position: &livev1.Position{Longitude: 19.244735, Latitude: 42.448127},
+			},
 		},
 	}
-
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
-			message := toMessage(modelLive.Snapshot{
-				CarParks: mo.Some(carpark.TrustedFreeSpots{
-					TrustedUntil: now.Add(time.Minute),
-					CarParks:     map[carpark.ID]carpark.TrustedCarPark{5: testCase.trustedCarPark},
-				}),
-			}, now)
-			entry, hasEntry := lo.First(message.CarParks.FreeSpots)
-			if !hasEntry {
-				t.Fatal("expected mapped car park entry")
-			}
-			if gotJSON := string(mustMarshalMessage(t, entry)); gotJSON != testCase.wantJSON {
-				t.Errorf("car park JSON = %s, want %s", gotJSON, testCase.wantJSON)
+			snapshot := modelLive.Snapshot{CarParks: mo.Some(carpark.TrustedFreeSpots{
+				TrustedUntil: now.Add(time.Minute),
+				CarParks:     map[carpark.ID]carpark.TrustedCarPark{5: testCase.trustedCarPark},
+			})}
+			got, hasCarPark := lo.First(toLiveState(snapshot, now).CarParks.CarParks)
+			if !hasCarPark || !proto.Equal(got, testCase.want) {
+				t.Fatalf("mapped car park = %v, want %v", got, testCase.want)
 			}
 		})
 	}
 }
 
-func TestCarParkNameAndPositionFlowFromClientToLiveMessage(t *testing.T) {
+func TestCarParkNameAndPositionFlowFromClientToLiveState(t *testing.T) {
 	const secret = "flow-secret"
 	now := time.Date(2026, 12, 15, 21, 18, 24, 0, time.UTC)
 	upstreamServer := newCarParkFlowUpstreamServer(t)
@@ -254,14 +222,17 @@ func TestCarParkNameAndPositionFlowFromClientToLiveMessage(t *testing.T) {
 	if err != nil {
 		t.Fatalf("load saved state: %v", err)
 	}
-	message := toMessage(liveService.Snapshot(saved.State, now), now)
-	if message.CarParks == nil {
-		t.Fatalf("message carParks = nil, want trusted car parks")
+	got := toLiveState(liveService.Snapshot(saved.State, now), now).CarParks
+	want := &livev1.CarParkState{
+		TrustedUntil: timestamppb.New(time.Date(2026, 12, 15, 21, 19, 23, 0, time.UTC)),
+		CarParks: []*livev1.CarPark{
+			{Id: 5, FreeSpots: 306, Name: lo.ToPtr("G4 - Bazar"), Position: &livev1.Position{Longitude: 19.244735, Latitude: 42.448127}},
+			{Id: 6, FreeSpots: 12, Name: lo.ToPtr("Outside")},
+			{Id: 7, FreeSpots: 0},
+		},
 	}
-	gotJSON := string(mustMarshalMessage(t, message.CarParks.FreeSpots))
-	wantJSON := `[{"id":5,"freeSpots":306,"name":"G4 - Bazar","position":[19.244735,42.448127]},{"id":6,"freeSpots":12,"name":"Outside"},{"id":7,"freeSpots":0}]`
-	if gotJSON != wantJSON {
-		t.Errorf("freeSpots JSON = %s, want %s", gotJSON, wantJSON)
+	if !proto.Equal(got, want) {
+		t.Errorf("mapped car parks = %v, want %v", got, want)
 	}
 }
 
@@ -315,13 +286,4 @@ func (store *jsonRoundTripStore) Update(ctx context.Context, change func(modelLi
 	store.version = next.Version
 	store.rawJSON = encoded
 	return store.Load(ctx)
-}
-
-func mustMarshalMessage(t *testing.T, value any) []byte {
-	t.Helper()
-	data, err := json.Marshal(value)
-	if err != nil {
-		t.Fatalf("marshal JSON: %v", err)
-	}
-	return data
 }

@@ -3,7 +3,7 @@
   "name": "api",
   "expose": [
     { "service": "live", "path": "/api/v1/live/reports" },
-    { "service": "live", "path": "/api/v1/live" },
+    { "service": "live", "path": "/cgmap.live.v1.LiveService/Watch" },
     { "service": "live", "path": "/live" }
   ]
 }

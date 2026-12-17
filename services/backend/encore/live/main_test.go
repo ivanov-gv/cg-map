@@ -37,19 +37,19 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
-func TestShutdownLiveHostWrapsStreamWaitError(t *testing.T) {
+func TestShutdownLiveHostWrapsWatchWaitError(t *testing.T) {
 	liveService := serviceLive.NewService(routeService.NewNetwork(generatedRoutes.Variants), carparks.NewService())
 	broadcaster := serviceLive.NewBroadcaster(liveService)
-	streamHandler := serverLive.NewStreamHandler(broadcaster)
+	watchHandler := serverLive.NewWatchHandler(broadcaster)
 	hostStopped := make(chan struct{})
 	close(hostStopped)
 	drainContext, cancelDrain := context.WithCancel(context.Background())
 	cancelDrain()
 
-	err := shutdownLiveHost(drainContext, func() {}, hostStopped, broadcaster, streamHandler)
+	err := shutdownLiveHost(drainContext, func() {}, hostStopped, broadcaster, watchHandler)
 
-	if err == nil || !strings.Contains(err.Error(), "streamHandler.Wait:") {
-		t.Fatalf("shutdown error = %v, want streamHandler.Wait context", err)
+	if err == nil || !strings.Contains(err.Error(), "watchHandler.Wait:") {
+		t.Fatalf("shutdown error = %v, want watchHandler.Wait context", err)
 	}
 	if !errors.Is(err, context.Canceled) {
 		t.Errorf("shutdown error = %v, want context cancellation cause", err)

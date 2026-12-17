@@ -3,31 +3,34 @@ package main
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"os"
 	"os/exec"
-	"reflect"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
 	"time"
 
-	"github.com/coder/websocket"
+	"connectrpc.com/connect/v2"
+	"connectrpc.com/connect/v2/connecthttp"
+	livev1 "github.com/ivanov-gv/cg-map/services/backend/gen/cgmap/live/v1"
+	"github.com/ivanov-gv/cg-map/services/backend/gen/cgmap/live/v1/livev1connect"
 	"github.com/ivanov-gv/cg-map/services/backend/internal/client/liveservice"
 	"github.com/ivanov-gv/cg-map/services/backend/internal/model/carpark"
 	modelLive "github.com/ivanov-gv/cg-map/services/backend/internal/model/live"
-	serverLive "github.com/ivanov-gv/cg-map/services/backend/internal/server/live"
+	"github.com/samber/lo"
 	"github.com/samber/mo"
+	"google.golang.org/protobuf/proto"
 )
 
 const (
 	testReportSecret = "test-live-report-secret"
 	reportPath       = "/api/v1/live/reports"
-	streamPath       = "/api/v1/live"
 )
 
 // liveServiceProcess owns one child process and its captured output.
@@ -60,14 +63,17 @@ func TestTwoEncoreProcessesShareReportsAndRestoreMovement(t *testing.T) {
 		t.Fatalf("wrong secret status = %d, want %d", got, http.StatusUnauthorized)
 	}
 
-	firstMessage := readPopulatedLiveMessage(t, firstViewer)
-	secondMessage := readPopulatedLiveMessage(t, secondViewer)
+	firstMessage := readPopulatedLiveState(t, firstViewer)
+	secondMessage := readPopulatedLiveState(t, secondViewer)
 	assertSameLiveParts(t, firstMessage, secondMessage)
-	if got := len(firstMessage.Vehicles.Items); got != 1 {
+	if got := len(firstMessage.Vehicles.Vehicles); got != 1 {
 		t.Fatalf("vehicle count = %d, want 1", got)
 	}
-	wantVehicle := firstMessage.Vehicles.Items[0]
-	if wantVehicle.ID == "" {
+	wantVehicle, hasVehicle := lo.First(firstMessage.Vehicles.Vehicles)
+	if !hasVehicle {
+		t.Fatal("live state has no vehicle")
+	}
+	if wantVehicle.Id == "" {
 		t.Fatal("reported vehicle has an empty id")
 	}
 	wantDirection := lastVehicleDirection(t, wantVehicle)
@@ -113,27 +119,30 @@ func sendLiveReport(t *testing.T, sender *liveservice.Client, report modelLive.R
 }
 
 // assertMovementSurvivesRestart checks both instances serve the persisted bus and car park state.
-func assertMovementSurvivesRestart(t *testing.T, before serverLive.Message, wantVehicle serverLive.VehicleItem, wantDirection float64) {
+func assertMovementSurvivesRestart(t *testing.T, before *livev1.LiveState, wantVehicle *livev1.Vehicle, wantDirection float64) {
 	t.Helper()
 	restartedFirst := startLiveServiceProcess(t, testReportSecret)
 	restartedSecond := startLiveServiceProcess(t, testReportSecret)
 	restartedFirstViewer := connectLiveViewer(t, restartedFirst)
 	restartedSecondViewer := connectLiveViewer(t, restartedSecond)
-	restoredFirstMessage := readPopulatedLiveMessage(t, restartedFirstViewer)
-	restoredSecondMessage := readPopulatedLiveMessage(t, restartedSecondViewer)
+	restoredFirstMessage := readPopulatedLiveState(t, restartedFirstViewer)
+	restoredSecondMessage := readPopulatedLiveState(t, restartedSecondViewer)
 	assertSameLiveParts(t, restoredFirstMessage, restoredSecondMessage)
-	if !reflect.DeepEqual(restoredFirstMessage.Vehicles, before.Vehicles) {
+	if !proto.Equal(restoredFirstMessage.Vehicles, before.Vehicles) {
 		t.Fatalf("vehicles after restart = %+v, want %+v", restoredFirstMessage.Vehicles, before.Vehicles)
 	}
-	if !reflect.DeepEqual(restoredFirstMessage.CarParks, before.CarParks) {
+	if !proto.Equal(restoredFirstMessage.CarParks, before.CarParks) {
 		t.Fatalf("car parks after restart = %+v, want %+v", restoredFirstMessage.CarParks, before.CarParks)
 	}
-	if got := len(restoredFirstMessage.Vehicles.Items); got != 1 {
+	if got := len(restoredFirstMessage.Vehicles.Vehicles); got != 1 {
 		t.Fatalf("vehicle count after restart = %d, want 1", got)
 	}
-	gotVehicle := restoredFirstMessage.Vehicles.Items[0]
-	if gotVehicle.ID != wantVehicle.ID {
-		t.Errorf("vehicle id after restart = %q, want %q", gotVehicle.ID, wantVehicle.ID)
+	gotVehicle, hasVehicle := lo.First(restoredFirstMessage.Vehicles.Vehicles)
+	if !hasVehicle {
+		t.Fatal("restored live state has no vehicle")
+	}
+	if gotVehicle.Id != wantVehicle.Id {
+		t.Errorf("vehicle id after restart = %q, want %q", gotVehicle.Id, wantVehicle.Id)
 	}
 	if gotDirection := lastVehicleDirection(t, gotVehicle); gotDirection != wantDirection {
 		t.Errorf("vehicle direction after restart = %v, want %v", gotDirection, wantDirection)
@@ -207,48 +216,45 @@ func waitForLiveService(t *testing.T, process *liveServiceProcess) {
 	t.Fatalf("service did not become healthy: %v; output: %s", lastError, process.output.String())
 }
 
-// connectLiveViewer opens the production live stream with the existing WebSocket client.
-func connectLiveViewer(t *testing.T, process *liveServiceProcess) *websocket.Conn {
+// connectLiveViewer opens the production server-streaming RPC.
+func connectLiveViewer(t *testing.T, process *liveServiceProcess) *livev1connect.LiveServiceWatchClientStream {
 	t.Helper()
-	viewerContext, cancelViewer := context.WithTimeout(t.Context(), 5*time.Second)
-	defer cancelViewer()
-	viewerURL := "ws" + strings.TrimPrefix(process.url, "http") + streamPath
-	viewer, response, err := websocket.Dial(viewerContext, viewerURL, nil)
+	viewerContext, cancelViewer := context.WithTimeout(t.Context(), 10*time.Second)
+	client := livev1connect.NewLiveServiceClient(connect.NewClient(connecthttp.NewTransport(http.DefaultClient, process.url)))
+	viewer, err := client.Watch(viewerContext, &livev1.WatchRequest{})
 	if err != nil {
-		if response != nil {
-			_ = response.Body.Close()
-		}
+		cancelViewer()
 		t.Fatalf("connect live stream: %v", err)
 	}
-	t.Cleanup(func() { _ = viewer.CloseNow() })
-	return viewer
+	t.Cleanup(func() {
+		cancelViewer()
+		_ = viewer.Close()
+	})
+	return &viewer
 }
 
-// readPopulatedLiveMessage skips snapshots until car parks and a directional vehicle arrive.
-func readPopulatedLiveMessage(t *testing.T, viewer *websocket.Conn) serverLive.Message {
+// readPopulatedLiveState skips snapshots until car parks and a directional vehicle arrive.
+func readPopulatedLiveState(t *testing.T, viewer *livev1connect.LiveServiceWatchClientStream) *livev1.LiveState {
 	t.Helper()
-	readContext, cancelRead := context.WithTimeout(t.Context(), 10*time.Second)
-	defer cancelRead()
 	for {
-		_, messageBytes, err := viewer.Read(readContext)
+		response, err := viewer.Receive()
 		if err != nil {
-			t.Fatalf("read live message: %v", err)
+			t.Fatalf("read live state: %v", err)
 		}
-		var message serverLive.Message
-		if err := json.Unmarshal(messageBytes, &message); err != nil {
-			t.Fatalf("decode live message: %v", err)
+		if response.State == nil {
+			t.Fatal("live response has no state")
 		}
-		if message.Vehicles != nil && message.CarParks != nil && hasVehicleDirection(message) {
-			return message
+		if response.State.Vehicles != nil && response.State.CarParks != nil && hasVehicleDirection(response.State) {
+			return response.State
 		}
 	}
 }
 
 // hasVehicleDirection reports whether any vehicle position has a known direction.
-func hasVehicleDirection(message serverLive.Message) bool {
-	for _, vehicle := range message.Vehicles.Items {
+func hasVehicleDirection(state *livev1.LiveState) bool {
+	for _, vehicle := range state.Vehicles.Vehicles {
 		for _, position := range vehicle.Positions {
-			if _, isKnown := position[2].(float64); isKnown {
+			if position.DirectionDegrees != nil {
 				return true
 			}
 		}
@@ -257,25 +263,25 @@ func hasVehicleDirection(message serverLive.Message) bool {
 }
 
 // assertSameLiveParts checks the shared state without comparing per-message timestamps.
-func assertSameLiveParts(t *testing.T, got, want serverLive.Message) {
+func assertSameLiveParts(t *testing.T, got, want *livev1.LiveState) {
 	t.Helper()
-	if !reflect.DeepEqual(got.Vehicles, want.Vehicles) {
+	if !proto.Equal(got.Vehicles, want.Vehicles) {
 		t.Errorf("vehicles = %+v, want %+v", got.Vehicles, want.Vehicles)
 	}
-	if !reflect.DeepEqual(got.CarParks, want.CarParks) {
+	if !proto.Equal(got.CarParks, want.CarParks) {
 		t.Errorf("car parks = %+v, want %+v", got.CarParks, want.CarParks)
 	}
 }
 
 // lastVehicleDirection returns the latest known direction encoded in the stream positions.
-func lastVehicleDirection(t *testing.T, vehicle serverLive.VehicleItem) float64 {
+func lastVehicleDirection(t *testing.T, vehicle *livev1.Vehicle) float64 {
 	t.Helper()
-	for positionIndex := len(vehicle.Positions) - 1; positionIndex >= 0; positionIndex-- {
-		if direction, isKnown := vehicle.Positions[positionIndex][2].(float64); isKnown {
-			return direction
+	for _, position := range slices.Backward(vehicle.Positions) {
+		if position.DirectionDegrees != nil {
+			return *position.DirectionDegrees
 		}
 	}
-	t.Fatalf("vehicle %q has no direction: %+v", vehicle.ID, vehicle.Positions)
+	t.Fatalf("vehicle %q has no direction: %+v", vehicle.Id, vehicle.Positions)
 	return 0
 }
 
@@ -298,7 +304,7 @@ func postReportStatus(t *testing.T, serviceURL, secret string) int {
 }
 
 // stopLiveServiceProcess checks stream closure, sends SIGTERM, and waits for a clean exit.
-func stopLiveServiceProcess(t *testing.T, process *liveServiceProcess, viewer *websocket.Conn) {
+func stopLiveServiceProcess(t *testing.T, process *liveServiceProcess, viewer *livev1connect.LiveServiceWatchClientStream) {
 	t.Helper()
 	if process.stopped {
 		return
@@ -308,15 +314,23 @@ func stopLiveServiceProcess(t *testing.T, process *liveServiceProcess, viewer *w
 	}
 	if viewer != nil {
 		closeContext, cancelClose := context.WithTimeout(t.Context(), 10*time.Second)
-		for {
-			_, _, err := viewer.Read(closeContext)
-			if err == nil {
-				continue
+		viewerClosed := make(chan error, 1)
+		go func() {
+			for {
+				_, err := viewer.Receive()
+				if err != nil {
+					viewerClosed <- err
+					return
+				}
 			}
-			if status := websocket.CloseStatus(err); status != websocket.StatusGoingAway {
-				t.Errorf("viewer close status = %d (err %v), want %d", status, err, websocket.StatusGoingAway)
+		}()
+		select {
+		case err := <-viewerClosed:
+			if !errors.Is(err, io.EOF) {
+				t.Errorf("viewer stream error = %v, want EOF", err)
 			}
-			break
+		case <-closeContext.Done():
+			t.Errorf("live viewer did not close: %v", closeContext.Err())
 		}
 		cancelClose()
 	}

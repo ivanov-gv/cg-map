@@ -11,6 +11,7 @@ import (
 
 	"connectrpc.com/connect/v2"
 	"connectrpc.com/connect/v2/connecthttp"
+	"github.com/ivanov-gv/cg-map/services/backend/gen/cgmap/live/v1/livev1connect"
 	"github.com/ivanov-gv/cg-map/services/backend/gen/cgmap/transport/v1/transportv1connect"
 	generatedRoutes "github.com/ivanov-gv/cg-map/services/backend/gen/routes"
 	"github.com/ivanov-gv/cg-map/services/backend/internal/client/pmtiles"
@@ -40,7 +41,7 @@ type app struct {
 	archiveName    string
 	observer       *vehicles.Observer
 	broadcaster    *live.Broadcaster
-	streamWaiter   *serverLive.StreamHandler
+	watchWaiter    *serverLive.WatchHandler
 	isShuttingDown atomic.Bool
 }
 
@@ -83,10 +84,10 @@ func newApp(directory, archivePath, publicURL string, vehicleSource vehicles.Sou
 	transportv1connect.RegisterTransportServiceHandler(connectServer, transport.NewServer(observer))
 
 	routes := http.NewServeMux()
+	_app.watchWaiter = registerLiveRoutes(connectServer, routes, broadcaster)
 	connecthttp.Mount(routes, connectServer, connecthttp.WithReadMaxBytes(maxRPCRequestBytes))
 	routes.Handle(layers.Path, layersHandler)
 	routes.Handle(layers.Path+"/", layersHandler)
-	_app.streamWaiter = registerLiveRoutes(routes, broadcaster)
 	routes.Handle(transport.VehiclesPath, transport.NewVehiclesHandler(observer))
 	routes.HandleFunc("/api", web.ServeAPINotFound)
 	routes.HandleFunc("/api/", web.ServeAPINotFound)
@@ -98,15 +99,15 @@ func newApp(directory, archivePath, publicURL string, vehicleSource vehicles.Sou
 	return _app, nil
 }
 
-// registerLiveRoutes wires the live stream and live test page to the server mux.
-func registerLiveRoutes(routes *http.ServeMux, broadcaster *live.Broadcaster) *serverLive.StreamHandler {
-	streamHandler := serverLive.NewStreamHandler(broadcaster)
-	routes.Handle("/api/v1/live", streamHandler)
+// registerLiveRoutes wires the live RPC and live test page to the server mux.
+func registerLiveRoutes(connectServer *connect.Server, routes *http.ServeMux, broadcaster *live.Broadcaster) *serverLive.WatchHandler {
+	watchHandler := serverLive.NewWatchHandler(broadcaster)
+	livev1connect.RegisterLiveServiceHandler(connectServer, watchHandler)
 	routes.Handle("GET /live", serverLive.NewPageHandler())
-	return streamHandler
+	return watchHandler
 }
 
-// Close closes live streams and releases the archive.
+// Close closes live viewers and releases the archive.
 func (a *app) Close() error {
 	a.broadcaster.Close()
 	if err := a.archive.Close(); err != nil {

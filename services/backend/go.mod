@@ -6,7 +6,6 @@ toolchain go1.26.8
 
 require (
 	connectrpc.com/connect/v2 v2.0.2
-	github.com/coder/websocket v1.8.15
 	github.com/quasilyte/go-ruleguard/dsl v0.3.23
 	github.com/samber/lo v1.53.0
 	github.com/samber/mo v1.17.0
