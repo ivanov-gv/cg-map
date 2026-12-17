@@ -6,15 +6,14 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ivanov-gv/cg-map/services/backend/internal/model/carpark"
+	modelLive "github.com/ivanov-gv/cg-map/services/backend/internal/model/live"
 	"github.com/ivanov-gv/cg-map/services/backend/internal/service"
-	"github.com/ivanov-gv/cg-map/services/backend/internal/service/carparks"
 	"github.com/ivanov-gv/cg-map/services/backend/internal/service/vehicles"
+	"github.com/samber/mo"
 )
 
-const (
-	vehicleCheckTimeout = 8 * time.Second
-	carParkCheckTimeout = 5 * time.Second
-)
+const vehicleCheckTimeout = 8 * time.Second
 
 // Checker reads vehicle and car park reports concurrently, so either part can fail independently.
 type Checker struct {
@@ -29,8 +28,8 @@ type Checker struct {
 }
 
 type checkResult struct {
-	vehicleRows []vehicles.UpstreamVehicle
-	carPark     carparks.Report
+	vehicleRows []modelLive.UpstreamVehicle
+	carPark     carpark.Report
 	isVehicle   bool
 	err         error
 }
@@ -48,7 +47,7 @@ func NewChecker(vehicleSource vehicles.Source, carParkSource CarParkSource, now 
 }
 
 // Check reads both sources at once; a failed or timed-out part is left nil in the report.
-func (checker *Checker) Check(ctx context.Context) Report {
+func (checker *Checker) Check(ctx context.Context) modelLive.Report {
 	checkContext, cancelCheck := context.WithTimeout(ctx, vehicleCheckTimeout)
 	defer cancelCheck()
 
@@ -64,8 +63,8 @@ func (checker *Checker) Check(ctx context.Context) Report {
 		results <- checkResult{carPark: report, err: err}
 	}()
 
-	var report Report
-	for completedParts := 0; completedParts < 2; completedParts++ {
+	var report modelLive.Report
+	for range 2 {
 		result := <-results
 		now := checker.now()
 		if logLine := checker.recordOutcome(result.isVehicle, result.err, now); logLine != "" {
@@ -75,9 +74,9 @@ func (checker *Checker) Check(ctx context.Context) Report {
 			continue
 		}
 		if result.isVehicle {
-			report.Vehicles = &VehicleReport{CheckedAt: now, Rows: result.vehicleRows}
+			report.Vehicles = mo.Some(modelLive.VehicleReport{CheckedAt: now, Rows: result.vehicleRows})
 		} else {
-			report.CarParks = &result.carPark
+			report.CarParks = mo.Some(result.carPark)
 		}
 	}
 	return report

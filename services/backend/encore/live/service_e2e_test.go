@@ -18,9 +18,10 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/ivanov-gv/cg-map/services/backend/internal/client/liveservice"
-	"github.com/ivanov-gv/cg-map/services/backend/internal/service/carparks"
-	serviceLive "github.com/ivanov-gv/cg-map/services/backend/internal/service/live"
-	"github.com/ivanov-gv/cg-map/services/backend/internal/service/vehicles"
+	"github.com/ivanov-gv/cg-map/services/backend/internal/model/carpark"
+	modelLive "github.com/ivanov-gv/cg-map/services/backend/internal/model/live"
+	serverLive "github.com/ivanov-gv/cg-map/services/backend/internal/server/live"
+	"github.com/samber/mo"
 )
 
 const (
@@ -74,27 +75,27 @@ func sendMovementReports(t *testing.T, serviceURL string) {
 	firstCheckedAt := time.Now().Add(-13 * time.Second)
 	secondCheckedAt := firstCheckedAt.Add(13 * time.Second)
 	freeSpots := 27
-	firstReport := serviceLive.Report{
-		Vehicles: &serviceLive.VehicleReport{
+	firstReport := modelLive.Report{
+		Vehicles: mo.Some(modelLive.VehicleReport{
 			CheckedAt: firstCheckedAt,
-			Rows:      []vehicles.UpstreamVehicle{{Route: "6A", Longitude: 19.26, Latitude: 42.44}},
-		},
-		CarParks: &carparks.Report{
+			Rows:      []modelLive.UpstreamVehicle{{Route: "6A", Longitude: 19.26, Latitude: 42.44}},
+		}),
+		CarParks: mo.Some(carpark.Report{
 			UpdatedAt: firstCheckedAt,
-			CarParks:  []carparks.CarPark{{ID: 71, FreeSpots: &freeSpots}},
-		},
+			CarParks:  []carpark.CarPark{{ID: 71, FreeSpots: mo.Some(freeSpots)}},
+		}),
 	}
-	secondReport := serviceLive.Report{Vehicles: &serviceLive.VehicleReport{
+	secondReport := modelLive.Report{Vehicles: mo.Some(modelLive.VehicleReport{
 		CheckedAt: secondCheckedAt,
-		Rows:      []vehicles.UpstreamVehicle{{Route: "6A", Longitude: 19.2603, Latitude: 42.44}},
-	}}
+		Rows:      []modelLive.UpstreamVehicle{{Route: "6A", Longitude: 19.2603, Latitude: 42.44}},
+	})}
 	sender := liveservice.NewClient(serviceURL, testReportSecret)
 	sendLiveReport(t, sender, firstReport)
 	sendLiveReport(t, sender, secondReport)
 }
 
 // sendLiveReport posts one report with a bounded request context.
-func sendLiveReport(t *testing.T, sender *liveservice.Client, report serviceLive.Report) {
+func sendLiveReport(t *testing.T, sender *liveservice.Client, report modelLive.Report) {
 	t.Helper()
 	requestContext, cancelRequest := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancelRequest()
@@ -104,7 +105,7 @@ func sendLiveReport(t *testing.T, sender *liveservice.Client, report serviceLive
 }
 
 // assertMovementSurvivesRestart checks both instances serve the persisted bus and car park state.
-func assertMovementSurvivesRestart(t *testing.T, before serviceLive.Message, wantVehicle serviceLive.VehicleItem, wantDirection float64) {
+func assertMovementSurvivesRestart(t *testing.T, before serverLive.Message, wantVehicle serverLive.VehicleItem, wantDirection float64) {
 	t.Helper()
 	restartedFirst := startLiveServiceProcess(t, testReportSecret)
 	restartedSecond := startLiveServiceProcess(t, testReportSecret)
@@ -216,7 +217,7 @@ func connectLiveViewer(t *testing.T, process *liveServiceProcess) *websocket.Con
 }
 
 // readPopulatedLiveMessage skips snapshots until car parks and a directional vehicle arrive.
-func readPopulatedLiveMessage(t *testing.T, viewer *websocket.Conn) serviceLive.Message {
+func readPopulatedLiveMessage(t *testing.T, viewer *websocket.Conn) serverLive.Message {
 	t.Helper()
 	readContext, cancelRead := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancelRead()
@@ -225,7 +226,7 @@ func readPopulatedLiveMessage(t *testing.T, viewer *websocket.Conn) serviceLive.
 		if err != nil {
 			t.Fatalf("read live message: %v", err)
 		}
-		var message serviceLive.Message
+		var message serverLive.Message
 		if err := json.Unmarshal(messageBytes, &message); err != nil {
 			t.Fatalf("decode live message: %v", err)
 		}
@@ -236,7 +237,7 @@ func readPopulatedLiveMessage(t *testing.T, viewer *websocket.Conn) serviceLive.
 }
 
 // hasVehicleDirection reports whether any vehicle position has a known direction.
-func hasVehicleDirection(message serviceLive.Message) bool {
+func hasVehicleDirection(message serverLive.Message) bool {
 	for _, vehicle := range message.Vehicles.Items {
 		for _, position := range vehicle.Positions {
 			if _, isKnown := position[2].(float64); isKnown {
@@ -248,7 +249,7 @@ func hasVehicleDirection(message serviceLive.Message) bool {
 }
 
 // assertSameLiveParts checks the shared state without comparing per-message timestamps.
-func assertSameLiveParts(t *testing.T, got, want serviceLive.Message) {
+func assertSameLiveParts(t *testing.T, got, want serverLive.Message) {
 	t.Helper()
 	if !reflect.DeepEqual(got.Vehicles, want.Vehicles) {
 		t.Errorf("vehicles = %+v, want %+v", got.Vehicles, want.Vehicles)
@@ -259,7 +260,7 @@ func assertSameLiveParts(t *testing.T, got, want serviceLive.Message) {
 }
 
 // lastVehicleDirection returns the latest known direction encoded in the stream positions.
-func lastVehicleDirection(t *testing.T, vehicle serviceLive.VehicleItem) float64 {
+func lastVehicleDirection(t *testing.T, vehicle serverLive.VehicleItem) float64 {
 	t.Helper()
 	for positionIndex := len(vehicle.Positions) - 1; positionIndex >= 0; positionIndex-- {
 		if direction, isKnown := vehicle.Positions[positionIndex][2].(float64); isKnown {

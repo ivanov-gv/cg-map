@@ -1,24 +1,14 @@
 package transport
 
 import (
-	"errors"
-	"fmt"
-
 	transportv1 "github.com/ivanov-gv/cg-map/services/backend/gen/cgmap/transport/v1"
 	"github.com/ivanov-gv/cg-map/services/backend/internal/service/vehicles"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 // toListVehiclesResponse maps a snapshot to protobuf. A nil Direction means the direction is unknown.
-func toListVehiclesResponse(snapshot vehicles.Snapshot) (*transportv1.ListVehiclesResponse, error) {
-	if snapshot.FetchedAt.IsZero() {
-		return nil, errors.New("missing check time")
-	}
+func toListVehiclesResponse(snapshot vehicles.Snapshot) *transportv1.ListVehiclesResponse {
 	fetchedAt := timestamppb.New(snapshot.FetchedAt)
-	err := fetchedAt.CheckValid()
-	if err != nil {
-		return nil, fmt.Errorf("Timestamp.CheckValid: %w", err)
-	}
 
 	responseVehicles := make([]*transportv1.Vehicle, len(snapshot.Vehicles))
 	for index, vehicle := range snapshot.Vehicles {
@@ -29,7 +19,7 @@ func toListVehiclesResponse(snapshot vehicles.Snapshot) (*transportv1.ListVehicl
 		FetchedAt: fetchedAt,
 		Stale:     snapshot.Stale,
 		SourceUrl: sourceURL,
-	}, nil
+	}
 }
 
 func toResponseVehicle(vehicle vehicles.Vehicle) *transportv1.Vehicle {
@@ -38,9 +28,10 @@ func toResponseVehicle(vehicle vehicles.Vehicle) *transportv1.Vehicle {
 		Longitude: vehicle.Longitude,
 		Latitude:  vehicle.Latitude,
 	}
-	if vehicle.DirectionDegrees != nil {
+	directionDegrees, isKnown := vehicle.DirectionDegrees.Get()
+	if isKnown {
 		responseVehicle.Direction = &transportv1.Direction{
-			BearingDegrees: *vehicle.DirectionDegrees,
+			BearingDegrees: directionDegrees,
 			Source:         transportv1.HeadingSource_HEADING_SOURCE_MOVEMENT,
 		}
 	}
@@ -66,8 +57,9 @@ func toFeatureCollection(snapshot vehicles.Snapshot) FeatureCollection {
 
 func toFeature(vehicle vehicles.Vehicle) Feature {
 	properties := FeatureProperties{Route: vehicle.Route}
-	if vehicle.DirectionDegrees != nil {
-		properties.Bearing = vehicle.DirectionDegrees
+	bearingDegrees, isKnown := vehicle.DirectionDegrees.Get()
+	if isKnown {
+		properties.Bearing = &bearingDegrees
 		properties.Heading = headingMovement
 	}
 	return Feature{

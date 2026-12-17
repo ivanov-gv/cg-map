@@ -16,6 +16,7 @@ import (
 
 	"github.com/ivanov-gv/cg-map/services/backend/internal/client/epodgorica"
 	"github.com/ivanov-gv/cg-map/services/backend/internal/client/liveservice"
+	modelLive "github.com/ivanov-gv/cg-map/services/backend/internal/model/live"
 	"github.com/ivanov-gv/cg-map/services/backend/internal/service"
 	serviceLive "github.com/ivanov-gv/cg-map/services/backend/internal/service/live"
 )
@@ -31,11 +32,11 @@ type config struct {
 }
 
 type reportChecker interface {
-	Check(context.Context) serviceLive.Report
+	Check(context.Context) modelLive.Report
 }
 
 type reportSender interface {
-	Send(context.Context, serviceLive.Report) error
+	Send(context.Context, modelLive.Report) error
 }
 
 func main() {
@@ -56,7 +57,7 @@ func run() error {
 	ctx, stopHandlingSignals := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stopHandlingSignals()
 
-	upstream := epodgorica.NewClient(nil)
+	upstream := epodgorica.NewClient()
 	checker := serviceLive.NewChecker(upstream, upstream, time.Now)
 	sender := liveservice.NewClient(configuration.serviceURL, configuration.secret)
 	ticker := time.NewTicker(checkInterval)

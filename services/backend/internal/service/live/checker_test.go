@@ -10,21 +10,21 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/ivanov-gv/cg-map/services/backend/internal/service/carparks"
-	"github.com/ivanov-gv/cg-map/services/backend/internal/service/vehicles"
+	"github.com/ivanov-gv/cg-map/services/backend/internal/model/carpark"
+	modelLive "github.com/ivanov-gv/cg-map/services/backend/internal/model/live"
 )
 
 var errCheckerOffline = errors.New("checker source offline")
 
-type checkerVehicleSourceFunc func(context.Context) ([]vehicles.UpstreamVehicle, error)
+type checkerVehicleSourceFunc func(context.Context) ([]modelLive.UpstreamVehicle, error)
 
-func (source checkerVehicleSourceFunc) Vehicles(ctx context.Context) ([]vehicles.UpstreamVehicle, error) {
+func (source checkerVehicleSourceFunc) Vehicles(ctx context.Context) ([]modelLive.UpstreamVehicle, error) {
 	return source(ctx)
 }
 
-type checkerCarParkSourceFunc func(context.Context) (carparks.Report, error)
+type checkerCarParkSourceFunc func(context.Context) (carpark.Report, error)
 
-func (source checkerCarParkSourceFunc) CarParks(ctx context.Context) (carparks.Report, error) {
+func (source checkerCarParkSourceFunc) CarParks(ctx context.Context) (carpark.Report, error) {
 	return source(ctx)
 }
 
@@ -36,7 +36,7 @@ func TestCheckerCallsSourcesConcurrently(t *testing.T) {
 		releaseSources := func() { releaseOnce.Do(func() { close(release) }) }
 		defer releaseSources()
 
-		vehicleSource := checkerVehicleSourceFunc(func(ctx context.Context) ([]vehicles.UpstreamVehicle, error) {
+		vehicleSource := checkerVehicleSourceFunc(func(ctx context.Context) ([]modelLive.UpstreamVehicle, error) {
 			deadline, hasDeadline := ctx.Deadline()
 			if !hasDeadline {
 				t.Error("vehicle source has no deadline")
@@ -44,9 +44,9 @@ func TestCheckerCallsSourcesConcurrently(t *testing.T) {
 				started <- time.Until(deadline)
 			}
 			<-release
-			return []vehicles.UpstreamVehicle{{Route: "6A", Longitude: 19.26, Latitude: 42.44}}, nil
+			return []modelLive.UpstreamVehicle{{Route: "6A", Longitude: 19.26, Latitude: 42.44}}, nil
 		})
-		carParkSource := checkerCarParkSourceFunc(func(ctx context.Context) (carparks.Report, error) {
+		carParkSource := checkerCarParkSourceFunc(func(ctx context.Context) (carpark.Report, error) {
 			deadline, hasDeadline := ctx.Deadline()
 			if !hasDeadline {
 				t.Error("car park source has no deadline")
@@ -54,10 +54,10 @@ func TestCheckerCallsSourcesConcurrently(t *testing.T) {
 				started <- time.Until(deadline)
 			}
 			<-release
-			return carparks.Report{UpdatedAt: time.Now()}, nil
+			return carpark.Report{UpdatedAt: time.Now()}, nil
 		})
 		checker := NewChecker(vehicleSource, carParkSource, time.Now)
-		finished := make(chan Report, 1)
+		finished := make(chan modelLive.Report, 1)
 		go func() { finished <- checker.Check(context.Background()) }()
 
 		firstTimeout := <-started
@@ -74,7 +74,7 @@ func TestCheckerCallsSourcesConcurrently(t *testing.T) {
 		if firstTimeout == secondTimeout {
 			t.Errorf("both source timeouts = %s, want distinct limits", firstTimeout)
 		}
-		if report.Vehicles == nil || report.CarParks == nil {
+		if !report.Vehicles.IsPresent() || !report.CarParks.IsPresent() {
 			t.Fatalf("concurrent check report = %+v, want both parts", report)
 		}
 	})
@@ -83,18 +83,18 @@ func TestCheckerCallsSourcesConcurrently(t *testing.T) {
 func TestCheckerKeepsSuccessfulPartWhenOtherTimesOut(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		startedAt := time.Now()
-		vehicleSource := checkerVehicleSourceFunc(func(ctx context.Context) ([]vehicles.UpstreamVehicle, error) {
+		vehicleSource := checkerVehicleSourceFunc(func(ctx context.Context) ([]modelLive.UpstreamVehicle, error) {
 			<-ctx.Done()
 			return nil, ctx.Err()
 		})
-		carParkSource := checkerCarParkSourceFunc(func(context.Context) (carparks.Report, error) {
-			return carparks.Report{UpdatedAt: time.Now()}, nil
+		carParkSource := checkerCarParkSourceFunc(func(context.Context) (carpark.Report, error) {
+			return carpark.Report{UpdatedAt: time.Now()}, nil
 		})
 		checker := NewChecker(vehicleSource, carParkSource, time.Now)
 
 		report := checker.Check(context.Background())
 
-		if report.Vehicles != nil || report.CarParks == nil {
+		if report.Vehicles.IsPresent() || !report.CarParks.IsPresent() {
 			t.Fatalf("check report = %+v, want only car parks", report)
 		}
 		if elapsed := time.Since(startedAt); elapsed != vehicleCheckTimeout {
@@ -106,18 +106,18 @@ func TestCheckerKeepsSuccessfulPartWhenOtherTimesOut(t *testing.T) {
 func TestCheckerKeepsVehiclesWhenCarParksTimeOut(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		startedAt := time.Now()
-		vehicleSource := checkerVehicleSourceFunc(func(context.Context) ([]vehicles.UpstreamVehicle, error) {
-			return []vehicles.UpstreamVehicle{{Route: "6A", Longitude: 19.26, Latitude: 42.44}}, nil
+		vehicleSource := checkerVehicleSourceFunc(func(context.Context) ([]modelLive.UpstreamVehicle, error) {
+			return []modelLive.UpstreamVehicle{{Route: "6A", Longitude: 19.26, Latitude: 42.44}}, nil
 		})
-		carParkSource := checkerCarParkSourceFunc(func(ctx context.Context) (carparks.Report, error) {
+		carParkSource := checkerCarParkSourceFunc(func(ctx context.Context) (carpark.Report, error) {
 			<-ctx.Done()
-			return carparks.Report{}, ctx.Err()
+			return carpark.Report{}, ctx.Err()
 		})
 		checker := NewChecker(vehicleSource, carParkSource, time.Now)
 
 		report := checker.Check(context.Background())
 
-		if report.Vehicles == nil || report.CarParks != nil {
+		if !report.Vehicles.IsPresent() || report.CarParks.IsPresent() {
 			t.Fatalf("check report = %+v, want only vehicles", report)
 		}
 		if elapsed := time.Since(startedAt); elapsed != carParkCheckTimeout {
@@ -140,17 +140,17 @@ func TestCheckerKeepsSuccessfulPartWhenOtherFails(t *testing.T) {
 	}
 	for _, testCase := range tests {
 		t.Run(testCase.name, func(t *testing.T) {
-			vehicleSource := checkerVehicleSourceFunc(func(context.Context) ([]vehicles.UpstreamVehicle, error) {
-				return []vehicles.UpstreamVehicle{{Route: "6A", Longitude: 19.26, Latitude: 42.44}}, testCase.vehicleErr
+			vehicleSource := checkerVehicleSourceFunc(func(context.Context) ([]modelLive.UpstreamVehicle, error) {
+				return []modelLive.UpstreamVehicle{{Route: "6A", Longitude: 19.26, Latitude: 42.44}}, testCase.vehicleErr
 			})
-			carParkSource := checkerCarParkSourceFunc(func(context.Context) (carparks.Report, error) {
-				return carparks.Report{UpdatedAt: now}, testCase.carParkErr
+			carParkSource := checkerCarParkSourceFunc(func(context.Context) (carpark.Report, error) {
+				return carpark.Report{UpdatedAt: now}, testCase.carParkErr
 			})
 			checker := NewChecker(vehicleSource, carParkSource, func() time.Time { return now })
 
 			report := checker.Check(context.Background())
 
-			if (report.Vehicles != nil) != testCase.wantVehicles || (report.CarParks != nil) != testCase.wantCarParks {
+			if report.Vehicles.IsPresent() != testCase.wantVehicles || report.CarParks.IsPresent() != testCase.wantCarParks {
 				t.Fatalf("check report = %+v", report)
 			}
 		})
@@ -160,17 +160,17 @@ func TestCheckerKeepsSuccessfulPartWhenOtherFails(t *testing.T) {
 func TestCheckerRateLimitsLogsForEachSourceAndLogsRecovery(t *testing.T) {
 	now := time.Date(2026, 12, 15, 21, 18, 23, 900000000, time.UTC)
 	vehicleFails, carParksFail := true, true
-	vehicleSource := checkerVehicleSourceFunc(func(context.Context) ([]vehicles.UpstreamVehicle, error) {
+	vehicleSource := checkerVehicleSourceFunc(func(context.Context) ([]modelLive.UpstreamVehicle, error) {
 		if vehicleFails {
 			return nil, errCheckerOffline
 		}
-		return []vehicles.UpstreamVehicle{}, nil
+		return []modelLive.UpstreamVehicle{}, nil
 	})
-	carParkSource := checkerCarParkSourceFunc(func(context.Context) (carparks.Report, error) {
+	carParkSource := checkerCarParkSourceFunc(func(context.Context) (carpark.Report, error) {
 		if carParksFail {
-			return carparks.Report{}, errCheckerOffline
+			return carpark.Report{}, errCheckerOffline
 		}
-		return carparks.Report{UpdatedAt: now}, nil
+		return carpark.Report{UpdatedAt: now}, nil
 	})
 	checker := NewChecker(vehicleSource, carParkSource, func() time.Time { return now })
 	var logs []string

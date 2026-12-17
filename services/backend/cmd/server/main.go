@@ -75,7 +75,7 @@ func serve() int {
 	// open the archive and build all routes
 	var vehicleSource vehicles.Source = vehicles.Unavailable{}
 	if flags.liveTransport {
-		vehicleSource = epodgorica.NewClient(nil)
+		vehicleSource = epodgorica.NewClient()
 	}
 	_app, err := newApp(flags.assetDirectory, flags.archivePath, flags.publicURL, vehicleSource)
 	if err != nil {

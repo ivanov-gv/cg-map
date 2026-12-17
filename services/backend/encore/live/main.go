@@ -8,9 +8,11 @@ import (
 	"net/http"
 	"time"
 
+	generatedRoutes "github.com/ivanov-gv/cg-map/services/backend/gen/routes"
 	serverLive "github.com/ivanov-gv/cg-map/services/backend/internal/server/live"
+	"github.com/ivanov-gv/cg-map/services/backend/internal/service/carparks"
 	serviceLive "github.com/ivanov-gv/cg-map/services/backend/internal/service/live"
-	"github.com/ivanov-gv/cg-map/services/backend/internal/service/routes"
+	routeService "github.com/ivanov-gv/cg-map/services/backend/internal/service/routes"
 	"sdk.encore.dev/v2"
 	"sdk.encore.dev/v2/secrets"
 	"sdk.encore.dev/v2/shutdown"
@@ -31,12 +33,9 @@ func run(reportSecret string) error {
 		log.Print("LiveReportSecret is empty; refusing all reports")
 	}
 
-	network, err := routes.Load()
-	if err != nil {
-		return fmt.Errorf("load embedded routes: %w", err)
-	}
-	broadcaster := serviceLive.NewBroadcaster()
-	host := serviceLive.NewHost(&store{}, network, broadcaster, time.Now)
+	liveService := serviceLive.NewService(routeService.NewNetwork(generatedRoutes.Variants), carparks.NewService())
+	broadcaster := serviceLive.NewBroadcaster(liveService)
+	host := serviceLive.NewHost(&store{}, liveService, broadcaster, time.Now)
 	streamHandler := serverLive.NewStreamHandler(broadcaster)
 
 	mux := http.NewServeMux()
@@ -56,7 +55,7 @@ func run(reportSecret string) error {
 		case <-hostStopped:
 			return streamError
 		case <-drainContext.Done():
-			return errors.Join(streamError, fmt.Errorf("wait for live host: %w", drainContext.Err()))
+			return errors.Join(streamError, fmt.Errorf("drainContext.Err [stage='waiting for live host']: %w", drainContext.Err()))
 		}
 	})
 	go func() {

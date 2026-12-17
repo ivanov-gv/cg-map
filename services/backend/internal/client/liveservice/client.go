@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	serviceLive "github.com/ivanov-gv/cg-map/services/backend/internal/service/live"
+	modelLive "github.com/ivanov-gv/cg-map/services/backend/internal/model/live"
 )
 
 const (
@@ -40,29 +40,29 @@ func NewClient(serviceURL, secret string) *Client {
 }
 
 // Send posts one live report and includes at most 1 KB of a non-success response in its error.
-func (client *Client) Send(ctx context.Context, report serviceLive.Report) error {
+func (client *Client) Send(ctx context.Context, report modelLive.Report) error {
 	body, err := json.Marshal(report)
 	if err != nil {
-		return fmt.Errorf("json.Marshal: %w", err)
+		return fmt.Errorf("json.Marshal [hasVehicles=%t, hasCarParks=%t]: %w", report.Vehicles.IsPresent(), report.CarParks.IsPresent(), err)
 	}
 
 	endpoint := strings.TrimRight(client.serviceURL, "/") + reportPath
 	request, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
 	if err != nil {
-		return fmt.Errorf("http.NewRequestWithContext: %w", err)
+		return fmt.Errorf("http.NewRequestWithContext [method='%s', path='%s']: %w", http.MethodPost, reportPath, err)
 	}
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("Authorization", "Bearer "+client.secret)
 
 	response, err := client.httpClient.Do(request)
 	if err != nil {
-		return fmt.Errorf("httpClient.Do: %w", err)
+		return fmt.Errorf("client.httpClient.Do [method='%s', path='%s']: %w", http.MethodPost, reportPath, err)
 	}
 	defer func() { _ = response.Body.Close() }()
 	if response.StatusCode < http.StatusOK || response.StatusCode >= http.StatusMultipleChoices {
 		errorAnswer, err := io.ReadAll(io.LimitReader(response.Body, maxErrorAnswerBytes))
 		if err != nil {
-			return fmt.Errorf("read service error response: %w", err)
+			return fmt.Errorf("io.ReadAll [status=%d, maxBytes=%d]: %w", response.StatusCode, maxErrorAnswerBytes, err)
 		}
 		return fmt.Errorf("service status %d: %s", response.StatusCode, string(errorAnswer))
 	}

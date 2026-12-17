@@ -12,8 +12,8 @@ import (
 	"time"
 
 	liveClient "github.com/ivanov-gv/cg-map/services/backend/internal/client/liveservice"
+	modelLive "github.com/ivanov-gv/cg-map/services/backend/internal/model/live"
 	serverLive "github.com/ivanov-gv/cg-map/services/backend/internal/server/live"
-	serviceLive "github.com/ivanov-gv/cg-map/services/backend/internal/service/live"
 )
 
 func TestParseConfigRequiresURLAndSecretAndRestrictsHTTP(t *testing.T) {
@@ -55,20 +55,20 @@ func TestWatchDoesNotOverlapChecksAndSends(t *testing.T) {
 		checkStarted := make(chan struct{}, 2)
 		releaseCheck := make(chan struct{})
 		var checkCalls atomic.Int32
-		checker := checkerFunc(func(context.Context) serviceLive.Report {
+		checker := checkerFunc(func(context.Context) modelLive.Report {
 			if checkCalls.Add(1) == 1 {
 				checkStarted <- struct{}{}
 				<-releaseCheck
-				return serviceLive.Report{}
+				return modelLive.Report{}
 			}
 			checkStarted <- struct{}{}
-			return serviceLive.Report{}
+			return modelLive.Report{}
 		})
 
 		sendStarted := make(chan struct{}, 1)
 		releaseSend := make(chan struct{})
 		var sendCalls atomic.Int32
-		sender := senderFunc(func(context.Context, serviceLive.Report) error {
+		sender := senderFunc(func(context.Context, modelLive.Report) error {
 			if sendCalls.Add(1) == 1 {
 				sendStarted <- struct{}{}
 				<-releaseSend
@@ -108,13 +108,13 @@ func TestWatchStopsWhenRequestIsCancelled(t *testing.T) {
 		ticks := make(chan time.Time)
 		requestStarted := make(chan struct{})
 		requestCancelled := make(chan struct{})
-		sender := senderFunc(func(ctx context.Context, _ serviceLive.Report) error {
+		sender := senderFunc(func(ctx context.Context, _ modelLive.Report) error {
 			close(requestStarted)
 			<-ctx.Done()
 			close(requestCancelled)
 			return ctx.Err()
 		})
-		checker := checkerFunc(func(context.Context) serviceLive.Report { return serviceLive.Report{} })
+		checker := checkerFunc(func(context.Context) modelLive.Report { return modelLive.Report{} })
 		ctx, cancel := context.WithCancel(context.Background())
 		finished := make(chan struct{})
 		go func() {
@@ -133,7 +133,7 @@ func TestWatchLogsFailureAndRecoveryWhenServiceReturns(t *testing.T) {
 	const secret = "report-secret"
 	var isAvailable atomic.Bool
 	attempts := make(chan struct{}, 2)
-	server := httptest.NewServer(serverLive.NewReportHandler(secret, func(context.Context, serviceLive.Report) error {
+	server := httptest.NewServer(serverLive.NewReportHandler(secret, func(context.Context, modelLive.Report) error {
 		attempts <- struct{}{}
 		if !isAvailable.Load() {
 			return errors.New("service offline")
@@ -144,7 +144,7 @@ func TestWatchLogsFailureAndRecoveryWhenServiceReturns(t *testing.T) {
 
 	logs := make(chan string, 2)
 	sender := liveClient.NewClient(server.URL, secret)
-	checker := checkerFunc(func(context.Context) serviceLive.Report { return serviceLive.Report{} })
+	checker := checkerFunc(func(context.Context) modelLive.Report { return modelLive.Report{} })
 	ticks := make(chan time.Time)
 	ctx, cancel := context.WithCancel(context.Background())
 	finished := make(chan struct{})
@@ -169,12 +169,12 @@ func TestWatchLogsFailureAndRecoveryWhenServiceReturns(t *testing.T) {
 	<-finished
 }
 
-type checkerFunc func(context.Context) serviceLive.Report
+type checkerFunc func(context.Context) modelLive.Report
 
-func (check checkerFunc) Check(ctx context.Context) serviceLive.Report { return check(ctx) }
+func (check checkerFunc) Check(ctx context.Context) modelLive.Report { return check(ctx) }
 
-type senderFunc func(context.Context, serviceLive.Report) error
+type senderFunc func(context.Context, modelLive.Report) error
 
-func (send senderFunc) Send(ctx context.Context, report serviceLive.Report) error {
+func (send senderFunc) Send(ctx context.Context, report modelLive.Report) error {
 	return send(ctx, report)
 }

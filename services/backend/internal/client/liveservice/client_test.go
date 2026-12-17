@@ -1,8 +1,11 @@
 package liveservice
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -11,33 +14,33 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ivanov-gv/cg-map/services/backend/internal/model/carpark"
+	modelLive "github.com/ivanov-gv/cg-map/services/backend/internal/model/live"
 	serverLive "github.com/ivanov-gv/cg-map/services/backend/internal/server/live"
-	"github.com/ivanov-gv/cg-map/services/backend/internal/service/carparks"
-	serviceLive "github.com/ivanov-gv/cg-map/services/backend/internal/service/live"
-	"github.com/ivanov-gv/cg-map/services/backend/internal/service/vehicles"
+	"github.com/samber/mo"
 )
 
 func TestSendRoundTripsReportsWithNilParts(t *testing.T) {
 	secret := "report-secret"
-	wantReports := []serviceLive.Report{
+	wantReports := []modelLive.Report{
 		{
-			Vehicles: &serviceLive.VehicleReport{
+			Vehicles: mo.Some(modelLive.VehicleReport{
 				CheckedAt: time.Date(2026, 12, 15, 21, 18, 23, 900000000, time.UTC),
-				Rows:      []vehicles.UpstreamVehicle{{Route: "6A", Longitude: 19.26, Latitude: 42.44}},
-			},
+				Rows:      []modelLive.UpstreamVehicle{{Route: "6A", Longitude: 19.26, Latitude: 42.44}},
+			}),
 		},
 		{
-			CarParks: &carparks.Report{
+			CarParks: mo.Some(carpark.Report{
 				UpdatedAt: time.Date(2026, 12, 15, 21, 18, 24, 0, time.UTC),
-				CarParks:  []carparks.CarPark{{ID: 5}},
-			},
+				CarParks:  []carpark.CarPark{{ID: 5}},
+			}),
 		},
 	}
 
 	for _, wantReport := range wantReports {
-		t.Run(fmt.Sprintf("vehicles=%t car-parks=%t", wantReport.Vehicles != nil, wantReport.CarParks != nil), func(t *testing.T) {
-			gotReports := make(chan serviceLive.Report, 1)
-			reportHandler := serverLive.NewReportHandler(secret, func(_ context.Context, report serviceLive.Report) error {
+		t.Run(fmt.Sprintf("vehicles=%t car-parks=%t", wantReport.Vehicles.IsPresent(), wantReport.CarParks.IsPresent()), func(t *testing.T) {
+			gotReports := make(chan modelLive.Report, 1)
+			reportHandler := serverLive.NewReportHandler(secret, func(_ context.Context, report modelLive.Report) error {
 				gotReports <- report
 				return nil
 			})
@@ -45,6 +48,13 @@ func TestSendRoundTripsReportsWithNilParts(t *testing.T) {
 				if r.URL.Path != reportPath {
 					t.Errorf("request path = %q, want %q", r.URL.Path, reportPath)
 				}
+				body, err := io.ReadAll(r.Body)
+				if err != nil {
+					t.Errorf("read report body: %v", err)
+					return
+				}
+				assertMissingReportPartsAreNull(t, body, wantReport)
+				r.Body = io.NopCloser(bytes.NewReader(body))
 				reportHandler.ServeHTTP(w, r)
 			}))
 			defer server.Close()
@@ -61,6 +71,24 @@ func TestSendRoundTripsReportsWithNilParts(t *testing.T) {
 	}
 }
 
+func assertMissingReportPartsAreNull(t *testing.T, body []byte, report modelLive.Report) {
+	t.Helper()
+	var encodedReport struct {
+		Vehicles json.RawMessage
+		CarParks json.RawMessage
+	}
+	if err := json.Unmarshal(body, &encodedReport); err != nil {
+		t.Errorf("decode report body: %v", err)
+		return
+	}
+	if !report.Vehicles.IsPresent() && string(encodedReport.Vehicles) != "null" {
+		t.Errorf("missing vehicles part = %s, want null", encodedReport.Vehicles)
+	}
+	if !report.CarParks.IsPresent() && string(encodedReport.CarParks) != "null" {
+		t.Errorf("missing car parks part = %s, want null", encodedReport.CarParks)
+	}
+}
+
 func TestSendDoesNotFollowRedirect(t *testing.T) {
 	var redirectedRequests atomic.Int32
 	redirectTarget := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
@@ -73,7 +101,7 @@ func TestSendDoesNotFollowRedirect(t *testing.T) {
 	}))
 	defer redirectServer.Close()
 
-	err := NewClient(redirectServer.URL, "report-secret").Send(context.Background(), serviceLive.Report{})
+	err := NewClient(redirectServer.URL, "report-secret").Send(context.Background(), modelLive.Report{})
 	if err == nil {
 		t.Fatal("Send() succeeded after a redirect")
 	}
@@ -90,7 +118,7 @@ func TestSendLimitsErrorAnswerToOneKilobyte(t *testing.T) {
 	}))
 	defer server.Close()
 
-	err := NewClient(server.URL, "report-secret").Send(context.Background(), serviceLive.Report{})
+	err := NewClient(server.URL, "report-secret").Send(context.Background(), modelLive.Report{})
 	if err == nil {
 		t.Fatal("Send() succeeded for a service error")
 	}

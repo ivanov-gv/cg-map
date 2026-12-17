@@ -1,251 +1,169 @@
-// Package live combines vehicle and car park reports into a single state and message for all viewers.
+// Package live maintains the shared live state from vehicle and car park reports and broadcasts trusted snapshots.
 package live
 
 import (
-	"cmp"
-	"context"
-	"math"
-	"slices"
+	"errors"
+	"fmt"
 	"time"
 
+	"github.com/ivanov-gv/cg-map/services/backend/internal/model/carpark"
+	modelLive "github.com/ivanov-gv/cg-map/services/backend/internal/model/live"
+	"github.com/ivanov-gv/cg-map/services/backend/internal/model/movement"
 	"github.com/ivanov-gv/cg-map/services/backend/internal/service/carparks"
 	"github.com/ivanov-gv/cg-map/services/backend/internal/service/routes"
 	"github.com/ivanov-gv/cg-map/services/backend/internal/service/vehicles"
+	"github.com/samber/mo"
 )
 
-const (
-	maxReportAge    = 60 * time.Second
-	coordinateScale = 1_000_000
-)
-
-// CarParkSource reads one car park report and must honor context cancellation.
-type CarParkSource interface {
-	CarParks(ctx context.Context) (carparks.Report, error)
+// Service validates upstream live reports, updates the shared state, and computes what viewers may trust at a time.
+type Service struct {
+	network  *routes.Network
+	carParks *carparks.Service
 }
 
-// VehicleReport is one vehicle feed check from the upstream.
-type VehicleReport struct {
-	CheckedAt time.Time
-	Rows      []vehicles.UpstreamVehicle
-}
-
-// Report combines the vehicle and car park parts. A nil part means it could not be read.
-type Report struct {
-	Vehicles *VehicleReport
-	CarParks *carparks.Report
-}
-
-// State is the complete live state that survives a JSON round trip.
-type State struct {
-	MovementState vehicles.MovementState
-	LastMovement  vehicles.Movement
-	LastCarPark   carparks.Report
-}
-
-// Apply treats upstream reports as untrusted.
-func Apply(state State, network *routes.Network, report Report, now time.Time) State {
-	state = applyVehicleReport(state, network, report, now)
-	state = applyCarParkReport(state, report, now)
-	return state
-}
-
-func applyVehicleReport(state State, network *routes.Network, report Report, now time.Time) State {
-	if report.Vehicles == nil {
-		return state
+// NewService creates a live service using network for route placement and carParks for count trust rules.
+func NewService(network *routes.Network, carParks *carparks.Service) *Service {
+	return &Service{
+		network:  network,
+		carParks: carParks,
 	}
+}
 
-	vehicleReport := report.Vehicles
-
-	checkedAt, isValid := vehicleReportCheckedAt(vehicleReport, state, now)
-	if !isValid {
-		return state
+// ApplyReport treats upstream report parts as untrusted and updates state with any valid parts at now.
+// A refused part leaves its half of state unchanged and returns an error naming the checked part or called function.
+func (s *Service) ApplyReport(
+	state modelLive.State,
+	report modelLive.Report,
+	now time.Time,
+) (modelLive.State, error) {
+	var vehicleErr error
+	if vehicleReport, hasVehicles := report.Vehicles.Get(); hasVehicles {
+		state, vehicleErr = s.applyVehicleReport(state, vehicleReport, now)
 	}
+	var carParkErr error
+	if carParkReport, hasCarParks := report.CarParks.Get(); hasCarParks {
+		state, carParkErr = s.applyCarParkReport(state, carParkReport, now)
+	}
+	return state, errors.Join(vehicleErr, carParkErr)
+}
 
-	normalized, err := vehicles.Normalize(vehicleReport.Rows)
+func (s *Service) applyVehicleReport(
+	state modelLive.State,
+	report modelLive.VehicleReport,
+	now time.Time,
+) (modelLive.State, error) {
+	checkedAt, err := trustedVehicleCheckedAt(report.CheckedAt, state.LastMovement.StartsAt, now)
 	if err != nil {
-		return state
+		return state, fmt.Errorf("trustedVehicleCheckedAt: %w", err)
 	}
 
-	tracker := vehicles.NewMovementTracker(network, state.MovementState)
-	movement := tracker.Update(normalized, checkedAt)
+	normalizedVehicles, err := vehicles.Normalize(report.Rows)
+	if err != nil {
+		return state, fmt.Errorf("vehicles.Normalize [rows=%d]: %w", len(report.Rows), err)
+	}
+
+	tracker := vehicles.NewMovementTracker(s.network, state.MovementState)
+	nextMovement := tracker.Update(normalizedVehicles, checkedAt)
 
 	state.MovementState = tracker.State()
-	state.LastMovement = movement
-	return state
+	state.LastMovement = nextMovement
+	return state, nil
 }
 
-func vehicleReportCheckedAt(report *VehicleReport, state State, now time.Time) (time.Time, bool) {
-	if report.CheckedAt.Sub(now).Abs() > maxReportAge {
-		return time.Time{}, false
+func trustedVehicleCheckedAt(checkedAt, previousStartsAt, now time.Time) (time.Time, error) {
+	if now.Sub(checkedAt) > maxReportAge {
+		return time.Time{}, fmt.Errorf("vehicle report age [checkedAt=%s, now=%s]: %w", checkedAt, now, ErrReportTooOld)
 	}
-	checkedAt := report.CheckedAt
+	if checkedAt.Sub(now) > maxReportAge {
+		return time.Time{}, fmt.Errorf("vehicle report clock [checkedAt=%s, now=%s]: %w", checkedAt, now, ErrReportFromFuture)
+	}
 	if checkedAt.After(now) {
 		checkedAt = now
 	}
-	if !checkedAt.After(state.LastMovement.StartsAt) {
-		return time.Time{}, false
+	if !checkedAt.After(previousStartsAt) {
+		return time.Time{}, fmt.Errorf(
+			"vehicle report order [checkedAt=%s, previousStartsAt=%s]: %w",
+			checkedAt, previousStartsAt, ErrReportOutOfOrder,
+		)
 	}
-	return checkedAt, true
+	return checkedAt, nil
 }
 
-func applyCarParkReport(state State, report Report, now time.Time) State {
-	if report.CarParks == nil {
-		return state
-	}
-
-	carParkReport := report.CarParks
-	if carParkReport.IsStale {
-		state.LastCarPark.IsStale = true
-		return state
-	}
-
-	if carParkReport.UpdatedAt.Sub(now) > maxReportAge {
-		return state
-	}
-
-	if carParkReport.UpdatedAt.Before(state.LastCarPark.UpdatedAt) {
-		return state
-	}
-
-	storedReport := *carParkReport
-	if storedReport.UpdatedAt.After(now) {
-		storedReport.UpdatedAt = now
-	}
-	state.LastCarPark = storedReport
-	return state
-}
-
-// Message is the Go type of live.schema.json.
-type Message struct {
-	Version  int            `json:"version"`
-	SentAt   string         `json:"sentAt"`
-	Vehicles *VehiclesBlock `json:"vehicles,omitempty"`
-	CarParks *CarParksBlock `json:"carParks,omitempty"`
-}
-
-// VehiclesBlock is the vehicles part of the message.
-type VehiclesBlock struct {
-	StartsAt     string        `json:"startsAt"`
-	TrustedUntil string        `json:"trustedUntil"`
-	Items        []VehicleItem `json:"items"`
-}
-
-// VehicleItem is one vehicle in the message.
-type VehicleItem struct {
-	ID        string            `json:"id"`
-	Line      string            `json:"line"`
-	Positions []VehiclePosition `json:"positions"`
-}
-
-// VehiclePosition is one position entry [longitude, latitude, direction].
-type VehiclePosition [3]any
-
-// CarParksBlock is the car parks part of the message.
-type CarParksBlock struct {
-	TrustedUntil string             `json:"trustedUntil"`
-	FreeSpots    []CarParkFreeSpots `json:"freeSpots"`
-}
-
-// CarParkFreeSpots is one car park with its free spots count.
-type CarParkFreeSpots struct {
-	ID        int64 `json:"id"`
-	FreeSpots int   `json:"freeSpots"`
-}
-
-func (state State) vehiclesMessage(now time.Time) (*VehiclesBlock, time.Time) {
-	if !now.Before(state.LastMovement.TrustedUntil) {
-		return nil, time.Time{}
-	}
-
-	items := make([]VehicleItem, len(state.LastMovement.Vehicles))
-	for vehicleIndex, movingVehicle := range state.LastMovement.Vehicles {
-		positions := make([]VehiclePosition, len(movingVehicle.Positions))
-		for positionIndex, movingPosition := range movingVehicle.Positions {
-			position := [3]any{
-				roundCoordinate(movingPosition.Position.Longitude),
-				roundCoordinate(movingPosition.Position.Latitude),
-				nil,
-			}
-			if movingPosition.DirectionDegrees != nil {
-				position[2] = *movingPosition.DirectionDegrees
-			}
-			positions[positionIndex] = position
+func (s *Service) applyCarParkReport(
+	state modelLive.State,
+	report carpark.Report,
+	now time.Time,
+) (modelLive.State, error) {
+	if report.IsStale {
+		if storedReport, hasStoredReport := state.LastCarPark.Get(); hasStoredReport {
+			storedReport.IsStale = true
+			state.LastCarPark = mo.Some(storedReport)
 		}
-		items[vehicleIndex] = VehicleItem{
-			ID:        movingVehicle.ID,
-			Line:      movingVehicle.Line,
-			Positions: positions,
+		return state, nil
+	}
+	if now.Sub(report.UpdatedAt) > maxReportAge {
+		return state, fmt.Errorf("car park report age [updatedAt=%s, now=%s]: %w", report.UpdatedAt, now, ErrReportTooOld)
+	}
+	if report.UpdatedAt.Sub(now) > maxReportAge {
+		return state, fmt.Errorf("car park report clock [updatedAt=%s, now=%s]: %w", report.UpdatedAt, now, ErrReportFromFuture)
+	}
+	if storedReport, hasStoredReport := state.LastCarPark.Get(); hasStoredReport {
+		if report.UpdatedAt.Before(storedReport.UpdatedAt) {
+			return state, fmt.Errorf(
+				"car park report order [updatedAt=%s, previousUpdatedAt=%s]: %w",
+				report.UpdatedAt, storedReport.UpdatedAt, ErrReportOutOfOrder,
+			)
 		}
 	}
-	message := &VehiclesBlock{
-		StartsAt:     formatMillis(state.LastMovement.StartsAt),
-		TrustedUntil: formatMillis(state.LastMovement.TrustedUntil),
-		Items:        items,
+
+	if report.UpdatedAt.After(now) {
+		report.UpdatedAt = now
 	}
-	return message, state.LastMovement.TrustedUntil
+	state.LastCarPark = mo.Some(report)
+	return state, nil
 }
 
-func (state State) carParksMessage(now time.Time) (*CarParksBlock, time.Time) {
-	freeSpots, trustedUntil, isTrusted := state.LastCarPark.FreeSpots(now)
-	if !isTrusted {
-		return nil, time.Time{}
-	}
-
-	freeSpotsList := make([]CarParkFreeSpots, 0, len(freeSpots))
-	for id, spots := range freeSpots {
-		freeSpotsList = append(freeSpotsList, CarParkFreeSpots{ID: id, FreeSpots: spots})
-	}
-	slices.SortFunc(freeSpotsList, func(a, b CarParkFreeSpots) int {
-		return cmp.Compare(a.ID, b.ID)
-	})
-
-	message := &CarParksBlock{
-		TrustedUntil: formatMillis(trustedUntil),
-		FreeSpots:    freeSpotsList,
-	}
-	return message, trustedUntil
-}
-
-// Message converts the state to a message at the given time. Parts that are not trusted at now are omitted.
-func (state State) Message(now time.Time) Message {
-	vehicles, _ := state.vehiclesMessage(now)
-	carParks, _ := state.carParksMessage(now)
-	return Message{
-		Version:  1,
-		SentAt:   formatMillis(now),
-		Vehicles: vehicles,
-		CarParks: carParks,
+// Snapshot returns the live parts of state that viewers may trust at now.
+func (s *Service) Snapshot(state modelLive.State, now time.Time) modelLive.Snapshot {
+	return modelLive.Snapshot{
+		SentAt:   now,
+		Vehicles: trustedVehicles(state.LastMovement, now),
+		CarParks: s.trustedCarParks(state.LastCarPark, now),
 	}
 }
 
-func formatMillis(value time.Time) string {
-	return value.UTC().Format("2006-01-02T15:04:05.000Z")
+func trustedVehicles(lastMovement movement.Movement, now time.Time) mo.Option[movement.Movement] {
+	if !now.Before(lastMovement.TrustedUntil) {
+		return mo.None[movement.Movement]()
+	}
+	return mo.Some(lastMovement)
 }
 
-// NextExpiry returns the next time the message will change by itself (when a part expires).
-func (state State) NextExpiry(now time.Time) (time.Time, bool) {
+func (s *Service) trustedCarParks(
+	lastCarPark mo.Option[carpark.Report],
+	now time.Time,
+) mo.Option[carpark.TrustedFreeSpots] {
+	report, hasReport := lastCarPark.Get()
+	if !hasReport {
+		return mo.None[carpark.TrustedFreeSpots]()
+	}
+	return s.carParks.TrustedFreeSpots(report, now)
+}
+
+// NextExpiry returns the earliest time after now when a currently trusted part of state expires.
+func (s *Service) NextExpiry(state modelLive.State, now time.Time) mo.Option[time.Time] {
 	vehicleExpiry := state.LastMovement.TrustedUntil
 	hasVehicleExpiry := now.Before(vehicleExpiry)
-	_, carParkExpiry, hasCarParkExpiry := state.LastCarPark.FreeSpots(now)
+	trustedCarPark, hasCarParkExpiry := s.trustedCarParks(state.LastCarPark, now).Get()
+	carParkExpiry := trustedCarPark.TrustedUntil
 	if !hasVehicleExpiry {
-		return carParkExpiry, hasCarParkExpiry
+		if hasCarParkExpiry {
+			return mo.Some(carParkExpiry)
+		}
+		return mo.None[time.Time]()
 	}
 	if !hasCarParkExpiry || vehicleExpiry.Before(carParkExpiry) {
-		return vehicleExpiry, true
+		return mo.Some(vehicleExpiry)
 	}
-	return carParkExpiry, true
-}
-
-func (state State) nextExpiryAt(now time.Time) time.Time {
-	nextExpiry, hasExpiry := state.NextExpiry(now)
-	if !hasExpiry {
-		return time.Time{}
-	}
-	// Notify just after the trust limit, when the expired part is omitted from the message.
-	return nextExpiry.Add(time.Nanosecond)
-}
-
-// roundCoordinate rounds a coordinate to 6 decimal places.
-func roundCoordinate(coordinate float64) float64 {
-	return math.Round(coordinate*coordinateScale) / coordinateScale
+	return mo.Some(carParkExpiry)
 }

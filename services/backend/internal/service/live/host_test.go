@@ -12,13 +12,14 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/ivanov-gv/cg-map/services/backend/internal/service/carparks"
-	"github.com/ivanov-gv/cg-map/services/backend/internal/service/routes"
-	"github.com/ivanov-gv/cg-map/services/backend/internal/service/vehicles"
+	"github.com/ivanov-gv/cg-map/services/backend/internal/model/carpark"
+	modelLive "github.com/ivanov-gv/cg-map/services/backend/internal/model/live"
+	"github.com/samber/lo"
+	"github.com/samber/mo"
 )
 
 func TestHostRejectsVehicleReportsOutsideServiceClock(t *testing.T) {
-	network := loadNetwork(t)
+	liveService := newTestService(t)
 	now := time.Now()
 	for _, testCase := range []struct {
 		name  string
@@ -29,11 +30,11 @@ func TestHostRejectsVehicleReportsOutsideServiceClock(t *testing.T) {
 	} {
 		t.Run(testCase.name, func(t *testing.T) {
 			store := &memoryStore{}
-			broadcaster := NewBroadcaster()
+			broadcaster := NewBroadcaster(liveService)
 			defer broadcaster.Close()
-			host := NewHost(store, network, broadcaster, func() time.Time { return now })
+			host := NewHost(store, liveService, broadcaster, func() time.Time { return now })
 
-			err := host.Accept(context.Background(), busReport(now.Add(testCase.delta), vehicles.UpstreamVehicle{Route: "6A", Longitude: 19.26, Latitude: 42.44}))
+			err := host.Accept(context.Background(), busReport(now.Add(testCase.delta), modelLive.UpstreamVehicle{Route: "6A", Longitude: 19.26, Latitude: 42.44}))
 			if !errors.Is(err, ErrReportTimeMismatch) {
 				t.Fatalf("accept report error = %v, want %v", err, ErrReportTimeMismatch)
 			}
@@ -44,10 +45,10 @@ func TestHostRejectsVehicleReportsOutsideServiceClock(t *testing.T) {
 	}
 
 	store := &memoryStore{}
-	broadcaster := NewBroadcaster()
+	broadcaster := NewBroadcaster(liveService)
 	defer broadcaster.Close()
-	host := NewHost(store, network, broadcaster, func() time.Time { return now })
-	if err := host.Accept(context.Background(), busReport(now.Add(-29*time.Second), vehicles.UpstreamVehicle{Route: "6A", Longitude: 19.26, Latitude: 42.44})); err != nil {
+	host := NewHost(store, liveService, broadcaster, func() time.Time { return now })
+	if err := host.Accept(context.Background(), busReport(now.Add(-29*time.Second), modelLive.UpstreamVehicle{Route: "6A", Longitude: 19.26, Latitude: 42.44})); err != nil {
 		t.Fatalf("accept report 29 seconds behind: %v", err)
 	}
 	if got := store.updateCalls.Load(); got != 1 {
@@ -56,43 +57,44 @@ func TestHostRejectsVehicleReportsOutsideServiceClock(t *testing.T) {
 }
 
 func TestNewHostContinuesStoredVehicleIDsAndDirections(t *testing.T) {
-	network := loadNetwork(t)
+	liveService := newTestService(t)
 	store := &memoryStore{}
 	now := time.Date(2026, 12, 16, 0, 0, 0, 0, time.UTC)
-	firstBroadcaster := NewBroadcaster()
+	firstBroadcaster := NewBroadcaster(liveService)
 	defer firstBroadcaster.Close()
-	firstHost := NewHost(store, network, firstBroadcaster, func() time.Time { return now })
+	firstHost := NewHost(store, liveService, firstBroadcaster, func() time.Time { return now })
 
-	firstReport := busReport(now, vehicles.UpstreamVehicle{Route: "6A", Longitude: 19.26, Latitude: 42.44})
+	firstReport := busReport(now, modelLive.UpstreamVehicle{Route: "6A", Longitude: 19.26, Latitude: 42.44})
 	if err := firstHost.Accept(context.Background(), firstReport); err != nil {
 		t.Fatalf("accept first vehicle report: %v", err)
 	}
 	now = now.Add(13 * time.Second)
-	secondReport := busReport(now, vehicles.UpstreamVehicle{Route: "6A", Longitude: 19.2603, Latitude: 42.44})
+	secondReport := busReport(now, modelLive.UpstreamVehicle{Route: "6A", Longitude: 19.2603, Latitude: 42.44})
 	if err := firstHost.Accept(context.Background(), secondReport); err != nil {
 		t.Fatalf("accept second vehicle report: %v", err)
 	}
 
-	secondBroadcaster := NewBroadcaster()
+	secondBroadcaster := NewBroadcaster(liveService)
 	defer secondBroadcaster.Close()
-	secondHost := NewHost(store, network, secondBroadcaster, func() time.Time { return now })
+	secondHost := NewHost(store, liveService, secondBroadcaster, func() time.Time { return now })
 	now = now.Add(13 * time.Second)
-	thirdReport := busReport(now, vehicles.UpstreamVehicle{Route: "6A", Longitude: 19.2604, Latitude: 42.44})
+	thirdReport := busReport(now, modelLive.UpstreamVehicle{Route: "6A", Longitude: 19.2604, Latitude: 42.44})
 	if err := secondHost.Accept(context.Background(), thirdReport); err != nil {
 		t.Fatalf("accept vehicle report after restart: %v", err)
 	}
 
-	message := store.saved.State.Message(now)
-	if message.Vehicles == nil || len(message.Vehicles.Items) != 1 || len(message.Vehicles.Items[0].Positions) == 0 {
-		t.Fatalf("vehicles after restart = %v, want one", message.Vehicles)
+	trustedVehicles, hasVehicles := liveService.Snapshot(store.saved.State, now).Vehicles.Get()
+	vehicle, hasVehicle := lo.First(trustedVehicles.Vehicles)
+	if !hasVehicles || !hasVehicle || len(trustedVehicles.Vehicles) != 1 || len(vehicle.Positions) == 0 {
+		t.Fatalf("vehicles after restart = %v, want one", trustedVehicles.Vehicles)
 	}
-	vehicle := message.Vehicles.Items[0]
 	if vehicle.ID != "1" {
 		t.Errorf("vehicle ID after restart = %q, want stable ID 1", vehicle.ID)
 	}
-	lastPosition := vehicle.Positions[len(vehicle.Positions)-1]
-	if lastPosition[2] != 90.0 {
-		t.Errorf("vehicle direction after restart = %v, want 90 degrees", lastPosition[2])
+	lastPosition, hasLastPosition := lo.Last(vehicle.Positions)
+	directionDegrees, hasDirection := lastPosition.DirectionDegrees.Get()
+	if !hasLastPosition || !hasDirection || directionDegrees != 90.0 {
+		t.Errorf("vehicle direction after restart = %v, want 90 degrees", directionDegrees)
 	}
 }
 
@@ -100,19 +102,19 @@ func TestNewHostContinuesStoredVehicleIDsAndDirections(t *testing.T) {
 type runningHostPair struct {
 	firstHost     *Host
 	secondHost    *Host
-	firstUpdates  <-chan Message
-	secondUpdates <-chan Message
+	firstUpdates  <-chan modelLive.Snapshot
+	secondUpdates <-chan modelLive.Snapshot
 }
 
 // newRunningHostPair starts two hosts against one store and closes their resources with the test.
-func newRunningHostPair(t *testing.T, store Store, network *routes.Network) *runningHostPair {
+func newRunningHostPair(t *testing.T, store Store, liveService *Service) *runningHostPair {
 	t.Helper()
-	firstBroadcaster := NewBroadcaster()
-	secondBroadcaster := NewBroadcaster()
+	firstBroadcaster := NewBroadcaster(liveService)
+	secondBroadcaster := NewBroadcaster(liveService)
 	firstUpdates, cancelFirstUpdates := firstBroadcaster.Subscribe()
 	secondUpdates, cancelSecondUpdates := secondBroadcaster.Subscribe()
-	firstHost := NewHost(store, network, firstBroadcaster, time.Now)
-	secondHost := NewHost(store, network, secondBroadcaster, time.Now)
+	firstHost := NewHost(store, liveService, firstBroadcaster, time.Now)
+	secondHost := NewHost(store, liveService, secondBroadcaster, time.Now)
 	ctx, cancel := context.WithCancel(context.Background())
 	firstFinished := make(chan struct{})
 	secondFinished := make(chan struct{})
@@ -143,18 +145,18 @@ func newRunningHostPair(t *testing.T, store Store, network *routes.Network) *run
 }
 
 func TestHostsShareReportsExpireAndRecover(t *testing.T) {
-	network := loadNetwork(t)
+	liveService := newTestService(t)
 	synctest.Test(t, func(t *testing.T) {
 		reportAt := time.Now()
 		store := &memoryStore{}
-		initialBroadcaster := NewBroadcaster()
+		initialBroadcaster := NewBroadcaster(liveService)
 		defer initialBroadcaster.Close()
-		initialHost := NewHost(store, network, initialBroadcaster, time.Now)
+		initialHost := NewHost(store, liveService, initialBroadcaster, time.Now)
 		requireAcceptedReport(t, initialHost, testHomeReport(reportAt, 19.26, 308), "last home report")
-		hosts := newRunningHostPair(t, store, network)
+		hosts := newRunningHostPair(t, store, liveService)
 		firstInitialMessage := latestMessage(hosts.firstUpdates)
 		secondInitialMessage := latestMessage(hosts.secondUpdates)
-		hasInitialReportParts := firstInitialMessage.Vehicles != nil && firstInitialMessage.CarParks != nil && secondInitialMessage.Vehicles != nil && secondInitialMessage.CarParks != nil
+		hasInitialReportParts := firstInitialMessage.Vehicles.IsPresent() && firstInitialMessage.CarParks.IsPresent() && secondInitialMessage.Vehicles.IsPresent() && secondInitialMessage.CarParks.IsPresent()
 		if !sameLiveParts(firstInitialMessage, secondInitialMessage) || !hasInitialReportParts {
 			t.Fatalf("initial host messages = (%+v, %+v), want matching vehicles and car parks", firstInitialMessage, secondInitialMessage)
 		}
@@ -173,7 +175,8 @@ func TestHostsShareReportsExpireAndRecover(t *testing.T) {
 		synctest.Wait()
 		firstUpdatedMessage := latestMessage(hosts.firstUpdates)
 		secondUpdatedMessage := latestMessage(hosts.secondUpdates)
-		hasUpdatedFreeSpots := secondUpdatedMessage.CarParks != nil && len(secondUpdatedMessage.CarParks.FreeSpots) == 1 && secondUpdatedMessage.CarParks.FreeSpots[0].FreeSpots == updatedFreeSpots
+		updatedCarParks, hasCarParks := secondUpdatedMessage.CarParks.Get()
+		hasUpdatedFreeSpots := hasCarParks && updatedCarParks.FreeSpots[5] == updatedFreeSpots
 		if !sameLiveParts(firstUpdatedMessage, secondUpdatedMessage) || !hasUpdatedFreeSpots {
 			t.Fatalf("messages after remote home report = (%+v, %+v), want equal messages with %d free spots", firstUpdatedMessage, secondUpdatedMessage, updatedFreeSpots)
 		}
@@ -183,16 +186,16 @@ func TestHostsShareReportsExpireAndRecover(t *testing.T) {
 	})
 }
 
-func testHomeReport(checkedAt time.Time, longitude float64, freeSpots int) Report {
-	return Report{
-		Vehicles: &VehicleReport{
+func testHomeReport(checkedAt time.Time, longitude float64, freeSpots int) modelLive.Report {
+	return modelLive.Report{
+		Vehicles: mo.Some(modelLive.VehicleReport{
 			CheckedAt: checkedAt,
-			Rows:      []vehicles.UpstreamVehicle{{Route: "6A", Longitude: longitude, Latitude: 42.44}},
-		},
-		CarParks: &carparks.Report{
+			Rows:      []modelLive.UpstreamVehicle{{Route: "6A", Longitude: longitude, Latitude: 42.44}},
+		}),
+		CarParks: mo.Some(carpark.Report{
 			UpdatedAt: checkedAt,
-			CarParks:  []carparks.CarPark{{ID: 5, FreeSpots: &freeSpots}},
-		},
+			CarParks:  []carpark.CarPark{{ID: 5, FreeSpots: mo.Some(freeSpots)}},
+		}),
 	}
 }
 
@@ -200,19 +203,19 @@ func requireReportsExpire(t *testing.T, hosts *runningHostPair) {
 	t.Helper()
 	time.Sleep(61 * time.Second)
 	synctest.Wait()
-	var firstExpiredMessage Message
+	var firstExpiredMessage modelLive.Snapshot
 	select {
 	case firstExpiredMessage = <-hosts.firstUpdates:
 	default:
 		t.Fatal("first host did not publish an expiry message")
 	}
-	var secondExpiredMessage Message
+	var secondExpiredMessage modelLive.Snapshot
 	select {
 	case secondExpiredMessage = <-hosts.secondUpdates:
 	default:
 		t.Fatal("second host did not publish an expiry message")
 	}
-	hasExpiredLiveParts := firstExpiredMessage.Vehicles != nil || firstExpiredMessage.CarParks != nil || secondExpiredMessage.Vehicles != nil || secondExpiredMessage.CarParks != nil
+	hasExpiredLiveParts := firstExpiredMessage.Vehicles.IsPresent() || firstExpiredMessage.CarParks.IsPresent() || secondExpiredMessage.Vehicles.IsPresent() || secondExpiredMessage.CarParks.IsPresent()
 	if hasExpiredLiveParts {
 		t.Fatalf("messages after 61 seconds = (%+v, %+v), want expired vehicle and car park parts", firstExpiredMessage, secondExpiredMessage)
 	}
@@ -226,27 +229,28 @@ func requireHomeReportRecovery(t *testing.T, hosts *runningHostPair) {
 	synctest.Wait()
 	firstRecoveredMessage := latestMessage(hosts.firstUpdates)
 	secondRecoveredMessage := latestMessage(hosts.secondUpdates)
-	hasRecoveredVehicleData := firstRecoveredMessage.Vehicles != nil && secondRecoveredMessage.Vehicles != nil
-	hasRecoveredCarParkData := firstRecoveredMessage.CarParks != nil && secondRecoveredMessage.CarParks != nil && len(secondRecoveredMessage.CarParks.FreeSpots) == 1 && secondRecoveredMessage.CarParks.FreeSpots[0].FreeSpots == recoveredFreeSpots
+	firstCarParks, hasFirstCarParks := firstRecoveredMessage.CarParks.Get()
+	secondCarParks, hasSecondCarParks := secondRecoveredMessage.CarParks.Get()
+	hasRecoveredVehicleData := firstRecoveredMessage.Vehicles.IsPresent() && secondRecoveredMessage.Vehicles.IsPresent()
+	hasRecoveredCarParkData := hasFirstCarParks && hasSecondCarParks && firstCarParks.FreeSpots[5] == recoveredFreeSpots && secondCarParks.FreeSpots[5] == recoveredFreeSpots
 	if !hasRecoveredVehicleData || !hasRecoveredCarParkData {
 		t.Fatalf("messages after recovery report = (%+v, %+v), want vehicles and 307 free spots", firstRecoveredMessage, secondRecoveredMessage)
 	}
 }
 
 func TestHostKeepsLastStateWhileStoreFailsAndRecovers(t *testing.T) {
-	network := loadNetwork(t)
 	synctest.Test(t, func(t *testing.T) {
 		now := time.Now()
-		freeSpots := 308
-		state := Apply(State{}, network, Report{
-			Vehicles: &VehicleReport{CheckedAt: now, Rows: []vehicles.UpstreamVehicle{{Route: "6A", Longitude: 19.26, Latitude: 42.44}}},
-			CarParks: &carparks.Report{UpdatedAt: now, CarParks: []carparks.CarPark{{ID: 5, FreeSpots: &freeSpots}}},
-		}, now)
+		liveService := newTestService(t)
+		state, err := liveService.ApplyReport(modelLive.State{}, testHomeReport(now, 19.26, 308), now)
+		if err != nil {
+			t.Fatalf("apply initial report: %v", err)
+		}
 		store := &memoryStore{saved: Saved{Version: 1, State: state}}
-		broadcaster := NewBroadcaster()
+		broadcaster := NewBroadcaster(liveService)
 		defer broadcaster.Close()
 		logs := make(chan string, 10)
-		host := NewHost(store, network, broadcaster, time.Now)
+		host := NewHost(store, liveService, broadcaster, time.Now)
 		host.logf = func(format string, arguments ...any) {
 			logs <- fmt.Sprintf(format, arguments...)
 		}
@@ -263,7 +267,7 @@ func TestHostKeepsLastStateWhileStoreFailsAndRecovers(t *testing.T) {
 		synctest.Wait()
 		updates, cancelUpdates := broadcaster.Subscribe()
 		defer cancelUpdates()
-		if message := <-updates; message.Vehicles == nil || message.CarParks == nil {
+		if message := <-updates; !message.Vehicles.IsPresent() || !message.CarParks.IsPresent() {
 			t.Fatalf("initial message = %+v, want vehicles and car parks", message)
 		}
 
@@ -275,13 +279,13 @@ func TestHostKeepsLastStateWhileStoreFailsAndRecovers(t *testing.T) {
 		}
 		retainedUpdates, cancelRetainedUpdates := broadcaster.Subscribe()
 		defer cancelRetainedUpdates()
-		if message := <-retainedUpdates; message.Vehicles == nil || message.CarParks == nil {
+		if message := <-retainedUpdates; !message.Vehicles.IsPresent() || !message.CarParks.IsPresent() {
 			t.Fatalf("message while store is offline = %+v, want retained vehicles and car parks", message)
 		}
 		time.Sleep(61 * time.Second)
 		synctest.Wait()
 		message := latestMessage(retainedUpdates)
-		if message.Vehicles != nil || message.CarParks != nil {
+		if message.Vehicles.IsPresent() || message.CarParks.IsPresent() {
 			t.Fatalf("message while store is offline = %+v, want expired parts", message)
 		}
 		for len(logs) > 0 {
@@ -299,10 +303,11 @@ func TestHostKeepsLastStateWhileStoreFailsAndRecovers(t *testing.T) {
 func TestHostSeparatesLoadAndUpdateFailureReporting(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		store := &memoryStore{updateErr: errors.New("store is read-only")}
-		broadcaster := NewBroadcaster()
+		liveService := newTestService(t)
+		broadcaster := NewBroadcaster(liveService)
 		defer broadcaster.Close()
 		logs := make(chan string, 256)
-		host := NewHost(store, nil, broadcaster, time.Now)
+		host := NewHost(store, liveService, broadcaster, time.Now)
 		host.logf = func(format string, arguments ...any) {
 			logs <- fmt.Sprintf(format, arguments...)
 		}
@@ -317,7 +322,7 @@ func TestHostSeparatesLoadAndUpdateFailureReporting(t *testing.T) {
 			<-finished
 		}()
 
-		if err := host.Accept(context.Background(), Report{}); err == nil {
+		if err := host.Accept(context.Background(), modelLive.Report{}); err == nil {
 			t.Fatal("accept report with read-only store succeeded")
 		}
 		synctest.Wait()
@@ -361,7 +366,7 @@ func (store *memoryStore) Load(ctx context.Context) (Saved, error) {
 	return store.saved, store.loadErr
 }
 
-func (store *memoryStore) Update(ctx context.Context, change func(State) State) (Saved, error) {
+func (store *memoryStore) Update(ctx context.Context, change func(modelLive.State) modelLive.State) (Saved, error) {
 	if err := ctx.Err(); err != nil {
 		return Saved{}, err
 	}
@@ -382,15 +387,15 @@ func (store *memoryStore) setErrors(loadErr, updateErr error) {
 	store.updateErr = updateErr
 }
 
-func requireAcceptedReport(t *testing.T, host *Host, report Report, description string) {
+func requireAcceptedReport(t *testing.T, host *Host, report modelLive.Report, description string) {
 	t.Helper()
 	if err := host.Accept(context.Background(), report); err != nil {
 		t.Fatalf("accept %s: %v", description, err)
 	}
 }
 
-func latestMessage(updates <-chan Message) Message {
-	var latest Message
+func latestMessage(updates <-chan modelLive.Snapshot) modelLive.Snapshot {
+	var latest modelLive.Snapshot
 	for {
 		select {
 		case latest = <-updates:
@@ -400,7 +405,7 @@ func latestMessage(updates <-chan Message) Message {
 	}
 }
 
-func sameLiveParts(firstMessage, secondMessage Message) bool {
+func sameLiveParts(firstMessage, secondMessage modelLive.Snapshot) bool {
 	vehiclesMatch := reflect.DeepEqual(firstMessage.Vehicles, secondMessage.Vehicles)
 	carParksMatch := reflect.DeepEqual(firstMessage.CarParks, secondMessage.CarParks)
 	return vehiclesMatch && carParksMatch

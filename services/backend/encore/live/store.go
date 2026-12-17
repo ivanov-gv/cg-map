@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	modelLive "github.com/ivanov-gv/cg-map/services/backend/internal/model/live"
 	backendLive "github.com/ivanov-gv/cg-map/services/backend/internal/service/live"
 	"sdk.encore.dev/v2/storage/postgres"
 )
@@ -23,7 +24,7 @@ var _ backendLive.Store = (*store)(nil)
 type store struct {
 	mutex             sync.Mutex
 	version           int64
-	state             backendLive.State
+	state             modelLive.State
 	invalidVersion    int64
 	hasInvalidVersion bool
 }
@@ -39,15 +40,15 @@ func (store *store) Load(ctx context.Context) (backendLive.Saved, error) {
 		FROM live_state
 		WHERE id = 1`, cachedVersion))
 	if err != nil {
-		return backendLive.Saved{}, fmt.Errorf("load live state: %w", err)
+		return backendLive.Saved{}, fmt.Errorf("scanSaved [query='load live state']: %w", err)
 	}
 	if stateJSON == nil {
 		if saved.Version != cachedVersion {
-			return backendLive.Saved{}, fmt.Errorf("load live state version %d without its state", saved.Version)
+			return backendLive.Saved{}, fmt.Errorf("live state [version=%d]: missing state for unchanged version", saved.Version)
 		}
 		saved.State = cachedState
 	} else if err := json.Unmarshal(stateJSON, &saved.State); err != nil {
-		saved.State = backendLive.State{}
+		saved.State = modelLive.State{}
 		store.logDecodeFailure(saved.Version, err)
 	}
 	store.remember(saved.Version, saved.State)
@@ -55,13 +56,13 @@ func (store *store) Load(ctx context.Context) (backendLive.Saved, error) {
 }
 
 // Update applies change under a row lock and increments the version.
-func (store *store) Update(ctx context.Context, change func(backendLive.State) backendLive.State) (backendLive.Saved, error) {
+func (store *store) Update(ctx context.Context, change func(modelLive.State) modelLive.State) (backendLive.Saved, error) {
 	queryContext, cancel := context.WithTimeout(ctx, databaseOperationTimeout)
 	defer cancel()
 
 	transaction, err := database.Begin(queryContext)
 	if err != nil {
-		return backendLive.Saved{}, fmt.Errorf("begin live state update: %w", err)
+		return backendLive.Saved{}, fmt.Errorf("database.Begin [operation='update live state']: %w", err)
 	}
 	defer func() { _ = transaction.Rollback() }()
 
@@ -71,30 +72,30 @@ func (store *store) Update(ctx context.Context, change func(backendLive.State) b
 		WHERE id = 1
 		FOR UPDATE`))
 	if err != nil {
-		return backendLive.Saved{}, fmt.Errorf("lock live state: %w", err)
+		return backendLive.Saved{}, fmt.Errorf("scanSaved [query='lock live state']: %w", err)
 	}
 	if err := json.Unmarshal(stateJSON, &saved.State); err != nil {
-		saved.State = backendLive.State{}
+		saved.State = modelLive.State{}
 		store.logDecodeFailure(saved.Version, err)
 	}
 	updatedState := change(saved.State)
 	if err := queryContext.Err(); err != nil {
-		return backendLive.Saved{}, fmt.Errorf("cancel live state update: %w", err)
+		return backendLive.Saved{}, fmt.Errorf("queryContext.Err [operation='update live state']: %w", err)
 	}
 	updatedVersion := saved.Version + 1
 	encodedState, err := json.Marshal(updatedState)
 	if err != nil {
-		return backendLive.Saved{}, fmt.Errorf("encode live state: %w", err)
+		return backendLive.Saved{}, fmt.Errorf("json.Marshal [version=%d, value='live state']: %w", updatedVersion, err)
 	}
 	_, err = transaction.Exec(queryContext, `
 		UPDATE live_state
 		SET version = $1, state = $2
 		WHERE id = 1`, updatedVersion, encodedState)
 	if err != nil {
-		return backendLive.Saved{}, fmt.Errorf("write live state: %w", err)
+		return backendLive.Saved{}, fmt.Errorf("transaction.Exec [version=%d]: %w", updatedVersion, err)
 	}
 	if err := transaction.Commit(); err != nil {
-		return backendLive.Saved{}, fmt.Errorf("commit live state update: %w", err)
+		return backendLive.Saved{}, fmt.Errorf("transaction.Commit [version=%d]: %w", updatedVersion, err)
 	}
 	store.remember(updatedVersion, updatedState)
 	return backendLive.Saved{Version: updatedVersion, State: updatedState}, nil
@@ -116,14 +117,14 @@ func scanSaved(row rowScanner) (backendLive.Saved, []byte, error) {
 }
 
 // cached returns the last state observed by this instance.
-func (store *store) cached() (int64, backendLive.State) {
+func (store *store) cached() (int64, modelLive.State) {
 	store.mutex.Lock()
 	defer store.mutex.Unlock()
 	return store.version, store.state
 }
 
 // remember advances the local cache without replacing a newer version.
-func (store *store) remember(version int64, state backendLive.State) {
+func (store *store) remember(version int64, state modelLive.State) {
 	store.mutex.Lock()
 	defer store.mutex.Unlock()
 	if version <= store.version {

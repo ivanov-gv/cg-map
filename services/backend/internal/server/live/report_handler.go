@@ -11,18 +11,20 @@ import (
 	"net/http"
 	"strings"
 
+	modelLive "github.com/ivanov-gv/cg-map/services/backend/internal/model/live"
 	serviceLive "github.com/ivanov-gv/cg-map/services/backend/internal/service/live"
+	"github.com/samber/lo"
 )
 
 const maxReportBodyBytes = 1 << 20
 
 type reportHandler struct {
 	secret string
-	accept func(context.Context, serviceLive.Report) error
+	accept func(context.Context, modelLive.Report) error
 }
 
 // NewReportHandler accepts one authenticated live report and passes it to accept.
-func NewReportHandler(secret string, accept func(context.Context, serviceLive.Report) error) http.Handler {
+func NewReportHandler(secret string, accept func(context.Context, modelLive.Report) error) http.Handler {
 	return &reportHandler{secret: secret, accept: accept}
 }
 
@@ -73,20 +75,21 @@ func (handler *reportHandler) authorizes(authorization string) bool {
 	return hasBearerPrefix && subtle.ConstantTimeCompare([]byte(handler.secret), []byte(providedSecret)) == 1
 }
 
-func decodeReport(body []byte) (serviceLive.Report, error) {
+func decodeReport(body []byte) (modelLive.Report, error) {
 	trimmedBody := bytes.TrimSpace(body)
-	if len(trimmedBody) == 0 || trimmedBody[0] != '{' {
-		return serviceLive.Report{}, errors.New("report must be one JSON object")
+	firstByte, hasFirstByte := lo.First(trimmedBody)
+	if !hasFirstByte || firstByte != '{' {
+		return modelLive.Report{}, errors.New("report must be one JSON object")
 	}
 
 	decoder := json.NewDecoder(bytes.NewReader(body))
-	var report serviceLive.Report
+	var report modelLive.Report
 	if err := decoder.Decode(&report); err != nil {
-		return serviceLive.Report{}, fmt.Errorf("decode report: %w", err)
+		return modelLive.Report{}, fmt.Errorf("decodeReport [bytes=%d]: %w", len(body), err)
 	}
 	var trailingValue json.RawMessage
 	if err := decoder.Decode(&trailingValue); !errors.Is(err, io.EOF) {
-		return serviceLive.Report{}, errors.New("report must contain exactly one JSON value")
+		return modelLive.Report{}, errors.New("report must contain exactly one JSON value")
 	}
 	return report, nil
 }

@@ -1,36 +1,32 @@
 package main
 
 import (
-	"context"
 	"errors"
 	"fmt"
-	"log"
 	"net/http"
 	"path/filepath"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"time"
 
 	"connectrpc.com/connect/v2"
 	"connectrpc.com/connect/v2/connecthttp"
 	"github.com/ivanov-gv/cg-map/services/backend/gen/cgmap/transport/v1/transportv1connect"
+	generatedRoutes "github.com/ivanov-gv/cg-map/services/backend/gen/routes"
 	"github.com/ivanov-gv/cg-map/services/backend/internal/client/pmtiles"
 	"github.com/ivanov-gv/cg-map/services/backend/internal/server/layers"
 	serverLive "github.com/ivanov-gv/cg-map/services/backend/internal/server/live"
 	"github.com/ivanov-gv/cg-map/services/backend/internal/server/transport"
 	"github.com/ivanov-gv/cg-map/services/backend/internal/server/web"
-	"github.com/ivanov-gv/cg-map/services/backend/internal/service"
+	"github.com/ivanov-gv/cg-map/services/backend/internal/service/carparks"
 	"github.com/ivanov-gv/cg-map/services/backend/internal/service/live"
 	routeService "github.com/ivanov-gv/cg-map/services/backend/internal/service/routes"
 	"github.com/ivanov-gv/cg-map/services/backend/internal/service/vehicles"
+	"github.com/samber/lo"
 )
 
-const (
-	// maxRPCRequestBytes bounds RPC request bodies; the read-only API takes no real input.
-	maxRPCRequestBytes  = 1024
-	carParkCheckTimeout = 5 * time.Second
-)
+// maxRPCRequestBytes bounds RPC request bodies; the read-only API takes no real input.
+const maxRPCRequestBytes = 1024
 
 var (
 	errNoArchive        = errors.New("no *.pmtiles archive found")
@@ -44,7 +40,7 @@ type app struct {
 	archiveName    string
 	observer       *vehicles.Observer
 	broadcaster    *live.Broadcaster
-	streamWaiter   serverLive.StreamHandler
+	streamWaiter   *serverLive.StreamHandler
 	isShuttingDown atomic.Bool
 }
 
@@ -72,22 +68,10 @@ func newApp(directory, archivePath, publicURL string, vehicleSource vehicles.Sou
 		return nil, fmt.Errorf("layers.NewHandler [archive='%s']: %w", archiveName, err)
 	}
 
-	broadcaster := live.NewBroadcaster()
+	liveService := live.NewService(routeService.NewNetwork(generatedRoutes.Variants), carparks.NewService())
+	broadcaster := live.NewBroadcaster(liveService)
 	if carParkSource, hasCarParkSource := vehicleSource.(live.CarParkSource); hasCarParkSource {
-		network, err := routeService.Load()
-		if err != nil {
-			broadcaster.Close()
-			_ = archive.Close()
-			return nil, fmt.Errorf("routes.Load: %w", err)
-		}
-		vehicleSource = &liveFeedSource{
-			vehicleSource:   vehicleSource,
-			carParkSource:   carParkSource,
-			network:         network,
-			broadcaster:     broadcaster,
-			carParkFailures: service.NewFailureReporter("car parks: refresh failed", "car parks: check recovered"),
-			logf:            log.Printf,
-		}
+		vehicleSource = live.NewCollector(vehicleSource, carParkSource, broadcaster)
 	}
 
 	// both transport APIs read through the observer, so they share one cache and direction history
@@ -119,70 +103,10 @@ func newApp(directory, archivePath, publicURL string, vehicleSource vehicles.Sou
 // Close closes live streams and releases the archive.
 func (a *app) Close() error {
 	a.broadcaster.Close()
-	return a.archive.Close()
-}
-
-// liveFeedSource updates the shared state as each upstream report arrives.
-type liveFeedSource struct {
-	vehicleSource   vehicles.Source
-	carParkSource   live.CarParkSource
-	network         *routeService.Network
-	broadcaster     *live.Broadcaster
-	carParkFailures service.FailureReporter
-	logf            func(format string, arguments ...any)
-
-	stateMutex            sync.Mutex
-	state                 live.State
-	carParkRequestMutex   sync.Mutex
-	carParkRequestRunning bool
-}
-
-// Vehicles starts a car park check and returns the bus answer as soon as it arrives.
-func (source *liveFeedSource) Vehicles(ctx context.Context) ([]vehicles.UpstreamVehicle, error) {
-	source.startCarParkRequest(ctx)
-	rows, err := source.vehicleSource.Vehicles(ctx)
-	if err != nil {
-		return nil, err
+	if err := a.archive.Close(); err != nil {
+		return fmt.Errorf("archive.Close [archive='%s']: %w", a.archiveName, err)
 	}
-	now := time.Now()
-	source.publish(live.Report{Vehicles: &live.VehicleReport{CheckedAt: now, Rows: rows}}, now)
-	return rows, nil
-}
-
-func (source *liveFeedSource) startCarParkRequest(ctx context.Context) {
-	source.carParkRequestMutex.Lock()
-	if source.carParkRequestRunning {
-		source.carParkRequestMutex.Unlock()
-		return
-	}
-	source.carParkRequestRunning = true
-	source.carParkRequestMutex.Unlock()
-
-	go func() {
-		defer func() {
-			source.carParkRequestMutex.Lock()
-			defer source.carParkRequestMutex.Unlock()
-			source.carParkRequestRunning = false
-		}()
-
-		carParkContext, cancel := context.WithTimeout(context.WithoutCancel(ctx), carParkCheckTimeout)
-		defer cancel()
-		report, err := source.carParkSource.CarParks(carParkContext)
-		now := time.Now()
-		if logLine := source.carParkFailures.RecordOutcome(err, now); logLine != "" {
-			source.logf("%s", logLine)
-		}
-		if err == nil {
-			source.publish(live.Report{CarParks: &report}, now)
-		}
-	}()
-}
-
-func (source *liveFeedSource) publish(report live.Report, now time.Time) {
-	source.stateMutex.Lock()
-	defer source.stateMutex.Unlock()
-	source.state = live.Apply(source.state, source.network, report, now)
-	source.broadcaster.Publish(source.state)
+	return nil
 }
 
 // findArchive returns the only *.pmtiles file in directory
@@ -197,5 +121,6 @@ func findArchive(directory string) (string, error) {
 	if len(archivePaths) > 1 {
 		return "", fmt.Errorf("%w: %s", errMultipleArchives, strings.Join(archivePaths, ", "))
 	}
-	return archivePaths[0], nil
+	archivePath, _ := lo.First(archivePaths)
+	return archivePath, nil
 }

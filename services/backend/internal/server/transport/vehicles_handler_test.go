@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	modelLive "github.com/ivanov-gv/cg-map/services/backend/internal/model/live"
 	"github.com/ivanov-gv/cg-map/services/backend/internal/service/vehicles"
 )
 
@@ -31,7 +32,7 @@ const (
 var (
 	errOffline = errors.New("offline")
 	startTime  = time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
-	sampleRow  = vehicles.UpstreamVehicle{Route: "6A", Longitude: 19.26, Latitude: 42.44}
+	sampleRow  = modelLive.UpstreamVehicle{Route: "6A", Longitude: 19.26, Latitude: 42.44}
 )
 
 // fakeClock is a manually advanced clock.
@@ -59,14 +60,14 @@ type fakeSource struct {
 	fail  bool
 }
 
-func (s *fakeSource) Vehicles(context.Context) ([]vehicles.UpstreamVehicle, error) {
+func (s *fakeSource) Vehicles(context.Context) ([]modelLive.UpstreamVehicle, error) {
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
 	s.calls++
 	if s.fail {
 		return nil, errOffline
 	}
-	return []vehicles.UpstreamVehicle{sampleRow}, nil
+	return []modelLive.UpstreamVehicle{sampleRow}, nil
 }
 
 func (s *fakeSource) SetFail(fail bool) {
@@ -84,8 +85,8 @@ func (s *fakeSource) Calls() int {
 // emptySource reports a valid feed with no vehicles.
 type emptySource struct{}
 
-func (emptySource) Vehicles(context.Context) ([]vehicles.UpstreamVehicle, error) {
-	return []vehicles.UpstreamVehicle{}, nil
+func (emptySource) Vehicles(context.Context) ([]modelLive.UpstreamVehicle, error) {
+	return []modelLive.UpstreamVehicle{}, nil
 }
 
 // movingSource reports one vehicle that moves 0.001° north on every call.
@@ -94,11 +95,11 @@ type movingSource struct {
 	calls int
 }
 
-func (s *movingSource) Vehicles(context.Context) ([]vehicles.UpstreamVehicle, error) {
+func (s *movingSource) Vehicles(context.Context) ([]modelLive.UpstreamVehicle, error) {
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
 	s.calls++
-	return []vehicles.UpstreamVehicle{{Route: "6A", Longitude: 19.26, Latitude: 42.44 + 0.001*float64(s.calls)}}, nil
+	return []modelLive.UpstreamVehicle{{Route: "6A", Longitude: 19.26, Latitude: 42.44 + 0.001*float64(s.calls)}}, nil
 }
 
 func (s *movingSource) Calls() int {
