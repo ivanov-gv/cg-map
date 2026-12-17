@@ -113,11 +113,11 @@ new WebSocket('wss://<address>/api/v1/live').onmessage = event => console.log(JS
 
 ## When something stops
 
-| What stops      | What happens                                                                                                                     |
-| --------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| The home server | After 60 seconds the buses and the free spots are gone. They come back with its next report.                                     |
-| Encore          | The stream closes. The watcher tries again every 13 seconds and does not keep old reports. After a restart buses keep their ids. |
-| ePodgorica      | After 60 seconds the buses and the free spots are gone. They come back with the next good answer.                                |
+| What stops      | What happens                                                                                                                                                                              |
+| --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The home server | After 60 seconds the buses and the free spots are gone. They come back with its next report.                                                                                              |
+| Encore          | The stream closes. The watcher tries again every 13 seconds and does not keep old reports. After a restart buses keep their ids, if no more than 60 seconds pass between two bus reports. |
+| ePodgorica      | After 60 seconds the buses and the free spots are gone. They come back with the next good answer.                                                                                         |
 
 ## Change the secret
 
