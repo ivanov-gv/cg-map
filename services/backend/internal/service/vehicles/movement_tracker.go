@@ -18,9 +18,9 @@ const minimumPositionCount = 2
 
 // piece is one nonzero segment along the movement path.
 type piece struct {
-	start, end   geo.Position
-	lengthMetres float64
-	direction    mo.Option[float64]
+	start, end       geo.Position
+	lengthMetres     float64
+	directionDegrees mo.Option[float64]
 }
 
 // vehicleMovementUpdate holds one vehicle's current report, its previous movement and the check window.
@@ -157,15 +157,15 @@ func (movementTracker *MovementTracker) piecesToReport(update vehicleMovementUpd
 		if lengthMetres == 0 {
 			continue
 		}
-		direction := lastMovingPosition.DirectionDegrees
+		directionDegrees := lastMovingPosition.DirectionDegrees
 		if update.trackedVehicle.Moved {
-			direction = mo.Some(roundDirection(geomath.CompassDirection(start, end)))
+			directionDegrees = mo.Some(roundDirection(geomath.CompassDirection(start, end)))
 		}
 		pieces = append(pieces, piece{
-			start:        start,
-			end:          end,
-			lengthMetres: lengthMetres,
-			direction:    direction,
+			start:            start,
+			end:              end,
+			lengthMetres:     lengthMetres,
+			directionDegrees: directionDegrees,
 		})
 	}
 	if isOnRoute {
@@ -193,7 +193,7 @@ func leadBackOntoRouteWithRouteDirection(
 	if firstPiece.start != lastDrawnPosition || firstPiece.end != routeStart {
 		return pieces
 	}
-	firstPiece.direction = routePiece.direction
+	firstPiece.directionDegrees = routePiece.directionDegrees
 	return append([]piece{firstPiece}, pieces[1:]...)
 }
 
@@ -228,10 +228,10 @@ func continueFrom(positions []movement.MovingPosition, elapsedSeconds float64) (
 		lengthMetres := geomath.DistanceMetres(firstStep.Position, secondStep.Position)
 		if lengthMetres > 0 {
 			pieces = append(pieces, piece{
-				start:        firstStep.Position,
-				end:          secondStep.Position,
-				lengthMetres: lengthMetres,
-				direction:    firstStep.DirectionDegrees,
+				start:            firstStep.Position,
+				end:              secondStep.Position,
+				lengthMetres:     lengthMetres,
+				directionDegrees: firstStep.DirectionDegrees,
 			})
 		}
 	}
@@ -255,17 +255,17 @@ func positionsAlong(pieces []piece, positionCount int) []movement.MovingPosition
 	remainingPieces := pieces
 	currentPiece, _ := lo.First(remainingPieces)
 	lastPiece, _ := lo.Last(pieces)
-	distanceBeforePiece := 0.0
+	distanceBeforePieceMetres := 0.0
 	lastStepIndex := positionCount - 1
 
 	for stepIndex := range positionCount {
-		targetDistance := totalLengthMetres * float64(stepIndex) / float64(lastStepIndex)
-		for len(remainingPieces) > 1 && targetDistance > distanceBeforePiece+currentPiece.lengthMetres {
-			distanceBeforePiece += currentPiece.lengthMetres
+		targetDistanceMetres := totalLengthMetres * float64(stepIndex) / float64(lastStepIndex)
+		for len(remainingPieces) > 1 && targetDistanceMetres > distanceBeforePieceMetres+currentPiece.lengthMetres {
+			distanceBeforePieceMetres += currentPiece.lengthMetres
 			remainingPieces = remainingPieces[1:]
 			currentPiece, _ = lo.First(remainingPieces)
 		}
-		pieceFraction := (targetDistance - distanceBeforePiece) / currentPiece.lengthMetres
+		pieceFraction := (targetDistanceMetres - distanceBeforePieceMetres) / currentPiece.lengthMetres
 		position := currentPiece.start
 		if stepIndex == lastStepIndex {
 			position = lastPiece.end
@@ -273,7 +273,7 @@ func positionsAlong(pieces []piece, positionCount int) []movement.MovingPosition
 			eastMetres, northMetres := geomath.OffsetMetres(currentPiece.start, currentPiece.end)
 			position = geomath.Move(currentPiece.start, eastMetres*pieceFraction, northMetres*pieceFraction)
 		}
-		positions = append(positions, movement.MovingPosition{Position: position, DirectionDegrees: currentPiece.direction})
+		positions = append(positions, movement.MovingPosition{Position: position, DirectionDegrees: currentPiece.directionDegrees})
 	}
 	return positions
 }

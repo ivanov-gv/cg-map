@@ -46,9 +46,9 @@ func run(packageDirectory, outputPath string) error {
 	}
 	streetService := streetpaths.NewService(mapStreets(roads))
 	indexes := indexSources(documents.routes, documents.stops)
-	validatedVariants, err := validateVariants(documents.routes.Variants, indexes, streetService)
+	validatedVariants, err := buildVariants(documents.routes.Variants, indexes, streetService)
 	if err != nil {
-		return fmt.Errorf("validateVariants [variantCount=%d]: %w", len(documents.routes.Variants), err)
+		return fmt.Errorf("buildVariants [variantCount=%d]: %w", len(documents.routes.Variants), err)
 	}
 	variants := mapVariants(validatedVariants)
 	sortVariants(variants)

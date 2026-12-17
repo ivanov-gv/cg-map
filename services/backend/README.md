@@ -121,8 +121,8 @@ Run `make -C services/backend generate-routes MAP_DATA_PACKAGE=../../platform/no
 repository root and commit the new `gen/routes/routes.go`. The generator refuses the repository development package. Map
 data stores the stops of a line, not the way between them, so the generator finds that way along the streets, in the
 driving direction; where no street connects two stops, the route stays a straight line. `generate-routes-check` takes
-the same package and fails when the committed routes are outdated. Map data's `PROVENANCE.md` identifies OpenStreetMap
-(ODbL) and ePodgorica as its sources.
+the same package and fails when the committed routes are outdated. CI does not run it, so run it after a map-data pin
+bump. Map data's `PROVENANCE.md` identifies OpenStreetMap (ODbL) and ePodgorica as its sources.
 
 ## Layout
 

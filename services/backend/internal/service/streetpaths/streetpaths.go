@@ -13,6 +13,7 @@ import (
 )
 
 const (
+	segmentEndpointCount          = 2
 	candidateRadiusMetres         = 60 // Stops farther from roads use their original position.
 	maximumCandidateCount         = 8  // Limit per-stop route alternatives to keep path search bounded.
 	stopDistancePenaltyWeight     = 3  // Prefer road distance but penalize projections far from stops.
@@ -45,21 +46,15 @@ func NewService(streets []street.Street) *Service {
 	service := &Service{cells: make(map[gridCell][]int)}
 	nodeIDs := make(map[geo.Position]int)
 	for _, current := range streets {
-		var previousPosition geo.Position
-		hasPreviousPosition := false
-		for _, currentPosition := range current.Path {
-			if !hasPreviousPosition {
-				previousPosition = currentPosition
-				hasPreviousPosition = true
-				continue
-			}
+		for _, endpoints := range lo.Window(current.Path, segmentEndpointCount) {
+			start, _ := lo.First(endpoints)
+			end, _ := lo.Last(endpoints)
 			if current.IsForward {
-				service.addSegment(previousPosition, currentPosition, nodeIDs)
+				service.addSegment(start, end, nodeIDs)
 			}
 			if current.IsBackward {
-				service.addSegment(currentPosition, previousPosition, nodeIDs)
+				service.addSegment(end, start, nodeIDs)
 			}
-			previousPosition = currentPosition
 		}
 	}
 	return service

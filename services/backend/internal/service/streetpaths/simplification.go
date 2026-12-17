@@ -1,6 +1,9 @@
 package streetpaths
 
-import "github.com/samber/lo"
+import (
+	"github.com/samber/lo"
+	"github.com/samber/mo"
+)
 
 const (
 	pathSimplificationMetres  = 1    // Keep turns only when they move the line by at least one metre.
@@ -46,13 +49,14 @@ func simplifyPathPoints(path []point) []point {
 		current, _ := lo.Last(sections)
 		sections = sections[:len(sections)-1]
 		farthestIndex, farthestDistanceMetres := farthestPoint(path, current)
-		if farthestDistanceMetres <= pathSimplificationMetres {
+		farthestPointIndex, hasFarthestPoint := farthestIndex.Get()
+		if !hasFarthestPoint || farthestDistanceMetres <= pathSimplificationMetres {
 			continue
 		}
-		keepIndexes[farthestIndex] = struct{}{}
+		keepIndexes[farthestPointIndex] = struct{}{}
 		sections = append(sections,
-			pathSection{start: current.start, end: farthestIndex},
-			pathSection{start: farthestIndex, end: current.end},
+			pathSection{start: current.start, end: farthestPointIndex},
+			pathSection{start: farthestPointIndex, end: current.end},
 		)
 	}
 	return lo.FilterMap(path, func(position point, index int) (point, bool) {
@@ -61,8 +65,8 @@ func simplifyPathPoints(path []point) []point {
 	})
 }
 
-func farthestPoint(path []point, section pathSection) (int, float64) {
-	farthestIndex := -1
+func farthestPoint(path []point, section pathSection) (mo.Option[int], float64) {
+	farthestIndex := mo.None[int]()
 	farthestDistanceMetres := 0.0
 	for index, position := range path {
 		if index <= section.start || index >= section.end {
@@ -73,7 +77,7 @@ func farthestPoint(path []point, section pathSection) (int, float64) {
 		deviationMetres := distanceFromSegmentMetres(position, startPosition, endPosition)
 		if deviationMetres > farthestDistanceMetres {
 			farthestDistanceMetres = deviationMetres
-			farthestIndex = index
+			farthestIndex = mo.Some(index)
 		}
 	}
 	return farthestIndex, farthestDistanceMetres
