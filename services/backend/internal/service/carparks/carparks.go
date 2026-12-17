@@ -2,6 +2,7 @@
 package carparks
 
 import (
+	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -19,9 +20,24 @@ func NewService() *Service {
 	return &Service{}
 }
 
+// Normalize clears unusable names and positions, preserving counts and the caller's slice.
+func (s *Service) Normalize(report carpark.Report) carpark.Report {
+	if report.CarParks == nil {
+		return report
+	}
+
+	normalizedCarParks := make([]carpark.CarPark, 0, len(report.CarParks))
+	for _, reportedCarPark := range report.CarParks {
+		reportedCarPark.Name = normalizedName(reportedCarPark.Name)
+		reportedCarPark.Position = normalizedPosition(reportedCarPark.Position)
+		normalizedCarParks = append(normalizedCarParks, reportedCarPark)
+	}
+	report.CarParks = normalizedCarParks
+	return report
+}
+
 // TrustedFreeSpots returns None when the report cannot be trusted.
 // Unknown counts are left out, so an empty map is a valid trusted answer.
-// An invalid name or out-of-region position is left out on its own without discarding the count.
 func (s *Service) TrustedFreeSpots(report carpark.Report, now time.Time) mo.Option[carpark.TrustedFreeSpots] {
 	trustedUntil := report.UpdatedAt.Add(trustedAgeLimit)
 	if report.IsStale || now.After(trustedUntil) {
@@ -36,8 +52,8 @@ func (s *Service) TrustedFreeSpots(report carpark.Report, now time.Time) mo.Opti
 		}
 		trustedCarParks[reportedCarPark.ID] = carpark.TrustedCarPark{
 			FreeSpots: freeSpotsCount,
-			Name:      trustedName(reportedCarPark.Name),
-			Position:  trustedPosition(reportedCarPark.Position),
+			Name:      reportedCarPark.Name,
+			Position:  reportedCarPark.Position,
 		}
 	}
 
@@ -47,15 +63,15 @@ func (s *Service) TrustedFreeSpots(report carpark.Report, now time.Time) mo.Opti
 	})
 }
 
-func trustedName(reportedName mo.Option[string]) mo.Option[string] {
+func normalizedName(reportedName mo.Option[string]) mo.Option[string] {
 	name, hasName := reportedName.Get()
-	if !hasName || name == "" || utf8.RuneCountInString(name) > maxNameCharacters {
+	if !hasName || name == "" || strings.ContainsRune(name, '\x00') || utf8.RuneCountInString(name) > maxNameCharacters {
 		return mo.None[string]()
 	}
 	return mo.Some(name)
 }
 
-func trustedPosition(reportedPosition mo.Option[geo.Position]) mo.Option[geo.Position] {
+func normalizedPosition(reportedPosition mo.Option[geo.Position]) mo.Option[geo.Position] {
 	position, hasPosition := reportedPosition.Get()
 	if !hasPosition || !region.Contains(position) {
 		return mo.None[geo.Position]()

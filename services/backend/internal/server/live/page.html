@@ -202,6 +202,36 @@
       socket.addEventListener('close', scheduleReconnect);
     }
 
+    function addCarParkLayers(map) {
+      map.addSource('live-car-parks', {type: 'geojson', data: emptyCollection});
+      map.addLayer({
+        id: 'live-car-park-circles', type: 'circle', source: 'live-car-parks',
+        paint: {
+          'circle-radius': 10,
+          'circle-color': ['case', ['==', ['get', 'freeSpots'], 0], '#c62828', '#2e7d32'],
+          'circle-stroke-width': 2, 'circle-stroke-color': '#fff'
+        }
+      });
+      map.addLayer({
+        id: 'live-car-park-spots', type: 'symbol', source: 'live-car-parks',
+        layout: {
+          'text-field': ['to-string', ['get', 'freeSpots']], 'text-font': ['Open Sans Semibold'], 'text-size': 10,
+          'text-allow-overlap': true, 'text-ignore-placement': true
+        },
+        paint: {'text-color': '#fff'}
+      });
+      map.addLayer({
+        id: 'live-car-park-names', type: 'symbol', source: 'live-car-parks',
+        filter: ['!=', ['get', 'name'], ''],
+        layout: {
+          'text-field': ['get', 'name'], 'text-font': ['Open Sans Semibold'], 'text-size': 10,
+          'text-offset': [0, 1.5], 'text-allow-overlap': true, 'text-ignore-placement': true
+        },
+        paint: {'text-color': '#17212b', 'text-halo-color': '#fff', 'text-halo-width': 1}
+      });
+      return map.getSource('live-car-parks');
+    }
+
     async function loadMap() {
       try {
         const {archiveFilenamePattern, createMap, registerArchiveProtocol, whenMapReady} = await import(previewURL + 'map-core/index.js');
@@ -224,33 +254,7 @@
         });
         await whenMapReady(map);
         mapStatus.textContent = 'Map ready';
-        map.addSource('live-car-parks', {type: 'geojson', data: emptyCollection});
-        map.addLayer({
-          id: 'live-car-park-circles', type: 'circle', source: 'live-car-parks',
-          paint: {
-            'circle-radius': 10,
-            'circle-color': ['case', ['==', ['get', 'freeSpots'], 0], '#c62828', '#2e7d32'],
-            'circle-stroke-width': 2, 'circle-stroke-color': '#fff'
-          }
-        });
-        map.addLayer({
-          id: 'live-car-park-spots', type: 'symbol', source: 'live-car-parks',
-          layout: {
-            'text-field': ['to-string', ['get', 'freeSpots']], 'text-font': ['Open Sans Semibold'], 'text-size': 10,
-            'text-allow-overlap': true, 'text-ignore-placement': true
-          },
-          paint: {'text-color': '#fff'}
-        });
-        map.addLayer({
-          id: 'live-car-park-names', type: 'symbol', source: 'live-car-parks',
-          filter: ['!=', ['get', 'name'], ''],
-          layout: {
-            'text-field': ['get', 'name'], 'text-font': ['Open Sans Semibold'], 'text-size': 10,
-            'text-offset': [0, 1.5], 'text-allow-overlap': true, 'text-ignore-placement': true
-          },
-          paint: {'text-color': '#17212b', 'text-halo-color': '#fff', 'text-halo-width': 1}
-        });
-        carParkSource = map.getSource('live-car-parks');
+        carParkSource = addCarParkLayers(map);
         map.addSource('live-buses', {type: 'geojson', data: emptyCollection});
         map.addLayer({
           id: 'live-bus-circles', type: 'circle', source: 'live-buses',

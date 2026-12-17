@@ -43,8 +43,8 @@ func fromCarParkName(raw json.RawMessage) mo.Option[string] {
 func fromCarParkPosition(rawLongitude, rawLatitude json.RawMessage) mo.Option[geo.Position] {
 	longitude := numberOrNaN(rawLongitude)
 	latitude := numberOrNaN(rawLatitude)
-	hasInvalidLongitude := math.IsNaN(longitude) || math.IsInf(longitude, 0)
-	hasInvalidLatitude := math.IsNaN(latitude) || math.IsInf(latitude, 0)
+	hasInvalidLongitude := math.IsNaN(longitude)
+	hasInvalidLatitude := math.IsNaN(latitude)
 	if hasInvalidLongitude || hasInvalidLatitude {
 		return mo.None[geo.Position]()
 	}

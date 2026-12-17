@@ -295,6 +295,31 @@ func TestEmptyAndUnknownAndStale(t *testing.T) {
 	}
 }
 
+func TestApplyCarParkReportNormalizesBeforeStoring(t *testing.T) {
+	service := newTestService(t)
+	updatedAt := time.Date(2026, 12, 15, 21, 18, 23, 900000000, time.UTC)
+	report := carParkReport(updatedAt, false, carpark.CarPark{
+		ID: 5, FreeSpots: mo.Some(308), Name: mo.Some("G4\x00"),
+	})
+	state, err := service.ApplyReport(modelLive.State{}, report, updatedAt)
+	if err != nil {
+		t.Fatalf("apply car park report: %v", err)
+	}
+
+	storedReport, hasStoredReport := state.LastCarPark.Get()
+	if !hasStoredReport {
+		t.Fatal("state has no car park report")
+	}
+	if len(storedReport.CarParks) != 1 {
+		t.Fatalf("stored car parks = %+v, want one", storedReport.CarParks)
+	}
+	for _, storedCarPark := range storedReport.CarParks {
+		if storedCarPark.FreeSpots.OrElse(0) != 308 || storedCarPark.Name.IsPresent() {
+			t.Fatalf("stored car park = %+v, want count 308 without name", storedCarPark)
+		}
+	}
+}
+
 func TestNextExpiry(t *testing.T) {
 	service := newTestService(t)
 	baseTime := time.Date(2026, 12, 15, 21, 18, 23, 900000000, time.UTC)

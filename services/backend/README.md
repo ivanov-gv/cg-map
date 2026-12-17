@@ -159,10 +159,12 @@ bump. Map data's `PROVENANCE.md` identifies OpenStreetMap (ODbL) and ePodgorica 
 - `internal/service/streetpaths`: finds the way along the streets between the stops of a route; only the generator uses
   it.
 - `internal/utils/geomath`: distances, directions and offsets between positions.
+- `internal/utils/region`: the region limits of the contracts, shared by buses and car parks.
 - `internal/model/carpark`: provider-independent car park reports, counts and trust results shared by the client and
   service.
 - `internal/service/carparks`: decides whether a report is recent and reliable enough to share; stale reports or reports
-  older than 60 seconds are not trusted.
+  older than 60 seconds are not trusted. Leaves out an unusable name or a position outside the region before the report
+  is saved.
 - `internal/model/live`: raw vehicle rows, reports, the saved live state and the snapshot viewers may trust, without
   logic.
 - `internal/service/live`: `Service` applies reports to the state and decides what viewers may trust; a refused report
