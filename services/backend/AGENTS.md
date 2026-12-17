@@ -16,5 +16,7 @@ internal/server/transport; both APIs read the same `vehicles.Observer` until bro
 gen/ are committed: use `make -C services/backend generate` and `generate-check` from the root (Buf 1.75.0); never edit
 them manually. `tools/contracts-root.sh` owns contract resolution: dev generation reads this commit, while checks,
 `generate-release` and `build-release` read the exact installed pin and refuse another root. Regular Go checks need no
-installed package. The module pins the Go toolchain and generator dependencies. Test RPCs through the generated client
-and Connect transport, including message presence for unknown versus northbound directions.
+installed package. `gen/routes` is not a binding: `generate-routes` writes it from a published map-data package, and
+`generate-routes-check` finds outdated routes; run both after a map-data pin bump. `tools/lint/rules.go` holds the
+module's own lint rules. The module pins the Go toolchain and generator dependencies. Test RPCs through the generated
+client and Connect transport, including message presence for unknown versus northbound directions.

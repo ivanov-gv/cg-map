@@ -285,7 +285,36 @@ func TestMovementState(t *testing.T) {
 }
 
 func TestMovementStateRetainsMissingVehicles(t *testing.T) {
-	assertMovementStateRetainsMissingVehicles(t)
+	start := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
+	movementTracker := NewMovementTracker(routes.NewNetwork(straightRouteVariants), movement.State{VehicleMovements: map[string]movement.VehicleMovementState{}})
+	firstVehicles := []Vehicle{vehicleAt("1", 19, 42), vehicleAt("2", 19, 42)}
+	firstMovement := movementTracker.Update(firstVehicles, start)
+	if len(firstMovement.Vehicles) != len(firstVehicles) {
+		t.Fatalf("want %d vehicles, got %d", len(firstVehicles), len(firstMovement.Vehicles))
+	}
+	for index, vehicle := range firstVehicles {
+		validateStep(t, index, movementStep{vehicle: vehicle, wantPositionCount: 1}, firstMovement.Vehicles[index], geo.Position{})
+	}
+	leftVehicle, _ := lo.First(firstMovement.Vehicles)
+	remainingTracked, _ := lo.Last(firstMovement.Vehicles)
+	leftID := leftVehicle.ID
+	remainingID := remainingTracked.ID
+	remainingVehicle := vehicleAt("2", 19.0005, 42)
+	remainingMovement := movementTracker.Update([]Vehicle{remainingVehicle}, start.Add(13*time.Second))
+	onlyRemaining, _ := lo.First(remainingMovement.Vehicles)
+	if len(remainingMovement.Vehicles) != 1 || onlyRemaining.ID != remainingID {
+		t.Fatalf("remaining vehicles = %v, want only id %s", remainingMovement.Vehicles, remainingID)
+	}
+	vehicleMovements := movementTracker.State().VehicleMovements
+	if len(vehicleMovements) != 2 {
+		t.Fatalf("want two remembered vehicles in state, got %d", len(vehicleMovements))
+	}
+	if _, found := vehicleMovements[leftID]; !found {
+		t.Fatalf("missing vehicle %q was not retained", leftID)
+	}
+	if _, found := vehicleMovements[remainingID]; !found {
+		t.Fatalf("vehicle %q missing from state", remainingID)
+	}
 }
 
 func TestMovementTrackerReturnsRememberedVehicleAcrossJSONRoundTrip(t *testing.T) {
@@ -427,7 +456,7 @@ func TestMovementJoinUsesRouteDirection(t *testing.T) {
 	previousDirection := 180.0
 	state := movement.State{
 		TrackerState: movement.TrackerState{
-			PreviousVehicles:  []movement.TrackedVehicleState{{ID: "vehicle-1", Line: "1", MovementAnchor: previousPosition, LastSeenAt: start, Direction: knownDirection(previousDirection)}},
+			PreviousVehicles:  []movement.TrackedVehicleState{{ID: "vehicle-1", Line: "1", MovementAnchor: previousPosition, LastSeenAt: start, DirectionDegrees: knownDirection(previousDirection)}},
 			PreviousCheckedAt: start,
 			NextID:            1,
 		},
@@ -541,39 +570,6 @@ func validateStep(t *testing.T, stepIndex int, step movementStep, movingVehicle 
 	}
 	if hasWantDirection && math.Abs(gotDirection-wantDirection) > 0.1 {
 		t.Fatalf("step %d: last direction = %v, want %v", stepIndex, gotDirection, wantDirection)
-	}
-}
-
-func assertMovementStateRetainsMissingVehicles(t *testing.T) {
-	start := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
-	movementTracker := NewMovementTracker(routes.NewNetwork(straightRouteVariants), movement.State{VehicleMovements: map[string]movement.VehicleMovementState{}})
-	firstVehicles := []Vehicle{vehicleAt("1", 19, 42), vehicleAt("2", 19, 42)}
-	firstMovement := movementTracker.Update(firstVehicles, start)
-	if len(firstMovement.Vehicles) != len(firstVehicles) {
-		t.Fatalf("want %d vehicles, got %d", len(firstVehicles), len(firstMovement.Vehicles))
-	}
-	for index, vehicle := range firstVehicles {
-		validateStep(t, index, movementStep{vehicle: vehicle, wantPositionCount: 1}, firstMovement.Vehicles[index], geo.Position{})
-	}
-	leftVehicle, _ := lo.First(firstMovement.Vehicles)
-	remainingTracked, _ := lo.Last(firstMovement.Vehicles)
-	leftID := leftVehicle.ID
-	remainingID := remainingTracked.ID
-	remainingVehicle := vehicleAt("2", 19.0005, 42)
-	remainingMovement := movementTracker.Update([]Vehicle{remainingVehicle}, start.Add(13*time.Second))
-	onlyRemaining, _ := lo.First(remainingMovement.Vehicles)
-	if len(remainingMovement.Vehicles) != 1 || onlyRemaining.ID != remainingID {
-		t.Fatalf("remaining vehicles = %v, want only id %s", remainingMovement.Vehicles, remainingID)
-	}
-	vehicleMovements := movementTracker.State().VehicleMovements
-	if len(vehicleMovements) != 2 {
-		t.Fatalf("want two remembered vehicles in state, got %d", len(vehicleMovements))
-	}
-	if _, found := vehicleMovements[leftID]; !found {
-		t.Fatalf("missing vehicle %q was not retained", leftID)
-	}
-	if _, found := vehicleMovements[remainingID]; !found {
-		t.Fatalf("vehicle %q missing from state", remainingID)
 	}
 }
 

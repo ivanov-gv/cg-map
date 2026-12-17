@@ -13,14 +13,14 @@ type graphNode struct {
 }
 
 type segment struct {
-	from   int
-	to     int
-	length float64
+	from         int
+	to           int
+	lengthMetres float64
 }
 
 type edge struct {
-	to     int
-	length float64
+	to           int
+	lengthMetres float64
 }
 
 type pathResult struct {
@@ -28,20 +28,25 @@ type pathResult struct {
 	path           []point
 }
 
-func (service *Service) pathsFrom(source candidate, targets []candidate, maximumDistance float64) map[int]pathResult {
-	sourceSegment := service.segments[source.segment]
-	results := service.directPaths(source, sourceSegment, targets)
+func (service *Service) pathsFrom(source candidate, targets []candidate, maximumDistanceMetres float64) map[int]pathResult {
+	results := make(map[int]pathResult)
+	sourceSegmentIndex, hasSourceSegment := source.segment.Get()
+	if !hasSourceSegment {
+		return results
+	}
+	sourceSegment := service.segments[sourceSegmentIndex]
+	results = service.directPaths(sourceSegmentIndex, source, sourceSegment, targets)
 	targetNodes := service.targetStartNodes(targets)
 	if len(targetNodes) == 0 {
 		return results
 	}
 
 	startNode := sourceSegment.to
-	startingDistance := (1 - source.fraction) * sourceSegment.length
-	distances, previousNodes := service.shortestDistances(startNode, startingDistance, targetNodes, maximumDistance)
+	startingDistanceMetres := (1 - source.fraction) * sourceSegment.lengthMetres
+	distancesMetres, previousNodes := service.shortestDistances(startNode, startingDistanceMetres, targetNodes, maximumDistanceMetres)
 
 	for targetIndex, target := range targets {
-		path, found := service.pathToTarget(source, target, startNode, distances, previousNodes, maximumDistance)
+		path, found := service.pathToTarget(source, target, startNode, distancesMetres, previousNodes, maximumDistanceMetres)
 		if !found {
 			continue
 		}
@@ -53,13 +58,14 @@ func (service *Service) pathsFrom(source candidate, targets []candidate, maximum
 	return results
 }
 
-func (service *Service) directPaths(source candidate, sourceSegment segment, targets []candidate) map[int]pathResult {
+func (service *Service) directPaths(sourceSegmentIndex int, source candidate, sourceSegment segment, targets []candidate) map[int]pathResult {
 	results := make(map[int]pathResult)
 	for targetIndex, target := range targets {
-		if target.segment < 0 || source.segment != target.segment || target.fraction < source.fraction {
+		targetSegmentIndex, hasTargetSegment := target.segment.Get()
+		if !hasTargetSegment || sourceSegmentIndex != targetSegmentIndex || target.fraction < source.fraction {
 			continue
 		}
-		distanceMetres := (target.fraction - source.fraction) * sourceSegment.length
+		distanceMetres := (target.fraction - source.fraction) * sourceSegment.lengthMetres
 		results[targetIndex] = pathResult{
 			distanceMetres: distanceMetres,
 			path:           []point{source.position, target.position},
@@ -71,24 +77,25 @@ func (service *Service) directPaths(source candidate, sourceSegment segment, tar
 func (service *Service) targetStartNodes(targets []candidate) map[int]struct{} {
 	result := make(map[int]struct{})
 	for _, target := range targets {
-		if target.segment >= 0 {
-			result[service.segments[target.segment].from] = struct{}{}
+		segmentIndex, hasSegment := target.segment.Get()
+		if hasSegment {
+			result[service.segments[segmentIndex].from] = struct{}{}
 		}
 	}
 	return result
 }
 
-func (service *Service) shortestDistances(startNode int, startingDistance float64, targetNodes map[int]struct{}, maximumDistance float64) (map[int]float64, map[int]int) {
-	distances := map[int]float64{startNode: startingDistance}
+func (service *Service) shortestDistances(startNode int, startingDistanceMetres float64, targetNodes map[int]struct{}, maximumDistanceMetres float64) (map[int]float64, map[int]int) {
+	distancesMetres := map[int]float64{startNode: startingDistanceMetres}
 	previousNodes := make(map[int]int)
-	queue := priorityQueue{{node: startNode, distance: startingDistance}}
+	queue := priorityQueue{{node: startNode, distanceMetres: startingDistanceMetres}}
 	heap.Init(&queue)
 	for queue.Len() > 0 {
 		current := heap.Pop(&queue).(queueItem)
-		if current.distance > distances[current.node] {
+		if current.distanceMetres > distancesMetres[current.node] {
 			continue
 		}
-		if current.distance > maximumDistance {
+		if current.distanceMetres > maximumDistanceMetres {
 			break
 		}
 		if _, targetFound := targetNodes[current.node]; targetFound {
@@ -98,30 +105,31 @@ func (service *Service) shortestDistances(startNode int, startingDistance float6
 			}
 		}
 		for _, next := range service.nodes[current.node].edges {
-			distanceMetres := current.distance + next.length
-			previousDistance, found := distances[next.to]
-			if distanceMetres > maximumDistance || found && distanceMetres >= previousDistance {
+			distanceMetres := current.distanceMetres + next.lengthMetres
+			previousDistanceMetres, found := distancesMetres[next.to]
+			if distanceMetres > maximumDistanceMetres || found && distanceMetres >= previousDistanceMetres {
 				continue
 			}
-			distances[next.to] = distanceMetres
+			distancesMetres[next.to] = distanceMetres
 			previousNodes[next.to] = current.node
-			heap.Push(&queue, queueItem{node: next.to, distance: distanceMetres})
+			heap.Push(&queue, queueItem{node: next.to, distanceMetres: distanceMetres})
 		}
 	}
-	return distances, previousNodes
+	return distancesMetres, previousNodes
 }
 
-func (service *Service) pathToTarget(source, target candidate, startNode int, distances map[int]float64, previousNodes map[int]int, maximumDistance float64) (pathResult, bool) {
-	if target.segment < 0 {
+func (service *Service) pathToTarget(source, target candidate, startNode int, distancesMetres map[int]float64, previousNodes map[int]int, maximumDistanceMetres float64) (pathResult, bool) {
+	targetSegmentIndex, hasTargetSegment := target.segment.Get()
+	if !hasTargetSegment {
 		return pathResult{}, false
 	}
-	targetSegment := service.segments[target.segment]
-	distanceToStart, found := distances[targetSegment.from]
+	targetSegment := service.segments[targetSegmentIndex]
+	distanceToStartMetres, found := distancesMetres[targetSegment.from]
 	if !found {
 		return pathResult{}, false
 	}
-	distanceMetres := distanceToStart + target.fraction*targetSegment.length
-	if distanceMetres > maximumDistance {
+	distanceMetres := distanceToStartMetres + target.fraction*targetSegment.lengthMetres
+	if distanceMetres > maximumDistanceMetres {
 		return pathResult{}, false
 	}
 	nodes, found := service.nodePath(startNode, targetSegment.from, previousNodes)

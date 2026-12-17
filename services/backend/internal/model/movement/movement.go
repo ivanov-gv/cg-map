@@ -54,6 +54,6 @@ type TrackedVehicleState struct {
 	Line           string       `json:"line"`
 	MovementAnchor geo.Position `json:"movementAnchor"`
 	LastSeenAt     time.Time    `json:"lastSeenAt"`
-	// Direction is in degrees clockwise from north. It is None while unknown; 0 means north.
-	Direction mo.Option[float64] `json:"direction"`
+	// DirectionDegrees is clockwise from north. It is None while unknown; 0 means north.
+	DirectionDegrees mo.Option[float64] `json:"directionDegrees"`
 }

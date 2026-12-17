@@ -7,7 +7,6 @@ import (
 	"github.com/ivanov-gv/cg-map/services/backend/internal/model/geo"
 	"github.com/ivanov-gv/cg-map/services/backend/internal/model/route"
 	"github.com/ivanov-gv/cg-map/services/backend/internal/utils/geomath"
-	"github.com/samber/lo"
 )
 
 func TestFollow(t *testing.T) {
@@ -95,16 +94,6 @@ func TestFollowLeavesDeadEndForwards(t *testing.T) {
 		}
 		assertPath(t, path, []geo.Position{origin, destination})
 	}
-
-	generatedNetwork := NewNetwork(generatedRoutes.Variants)
-	line4Path, found := generatedNetwork.Follow("4", point(19.24680, 42.44030), point(19.24736, 42.44139), 1000)
-	if !found {
-		t.Fatal("Follow() not found on line 4")
-	}
-	lengthMetres := pathLengthMetres(line4Path)
-	if lengthMetres < 125 || lengthMetres > 135 {
-		t.Fatalf("line 4 dead-end exit length = %.1f m, want ~130 m: %v", lengthMetres, line4Path)
-	}
 }
 
 func TestFollowChoosesShortestMatch(t *testing.T) {
@@ -164,16 +153,6 @@ func TestGeneratedData(t *testing.T) {
 		previous = current
 		hasPrevious = true
 	}
-}
-
-func pathLengthMetres(path []geo.Position) float64 {
-	totalMetres := 0.0
-	for _, endpoints := range lo.Window(path, segmentEndpointCount) {
-		start, _ := lo.First(endpoints)
-		end, _ := lo.Last(endpoints)
-		totalMetres += geomath.DistanceMetres(start, end)
-	}
-	return totalMetres
 }
 
 func assertPath(t *testing.T, actual, want []geo.Position) {

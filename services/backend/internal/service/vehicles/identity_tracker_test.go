@@ -391,27 +391,27 @@ func TestIdentityTrackerStateRoundTrip(t *testing.T) {
 	}
 
 	directionState := movement.TrackerState{PreviousVehicles: []movement.TrackedVehicleState{
-		{ID: "north", Direction: mo.Some(0.0)},
-		{ID: "unknown", Direction: mo.None[float64]()},
+		{ID: "north", DirectionDegrees: mo.Some(0.0)},
+		{ID: "unknown", DirectionDegrees: mo.None[float64]()},
 	}}
 	directionJSON, err := json.Marshal(directionState)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(directionJSON), `"direction":0`) || !strings.Contains(string(directionJSON), `"direction":null`) {
-		t.Fatalf("direction JSON = %s, want 0 and null", directionJSON)
+	if !strings.Contains(string(directionJSON), `"directionDegrees":0`) || !strings.Contains(string(directionJSON), `"directionDegrees":null`) {
+		t.Fatalf("directionDegrees JSON = %s, want 0 and null", directionJSON)
 	}
 	var restoredDirectionState movement.TrackerState
 	if err := json.Unmarshal(directionJSON, &restoredDirectionState); err != nil {
 		t.Fatal(err)
 	}
 	northState, _ := lo.First(restoredDirectionState.PreviousVehicles)
-	knownDirection, isKnown := northState.Direction.Get()
-	if !isKnown || knownDirection != 0 {
-		t.Fatalf("north direction = %v/%v, want 0/known", knownDirection, isKnown)
+	directionDegrees, isKnown := northState.DirectionDegrees.Get()
+	if !isKnown || directionDegrees != 0 {
+		t.Fatalf("north direction = %v/%v, want 0/known", directionDegrees, isKnown)
 	}
 	unknownState, _ := lo.Last(restoredDirectionState.PreviousVehicles)
-	if _, isKnown := unknownState.Direction.Get(); isKnown {
+	if _, isKnown := unknownState.DirectionDegrees.Get(); isKnown {
 		t.Fatal("unknown direction became known after JSON round trip")
 	}
 }

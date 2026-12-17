@@ -127,8 +127,9 @@ for a protobuf-defined server API; its Go 1.26 minimum is also the module's mini
 Run `make -C services/backend generate-routes MAP_DATA_PACKAGE=../../platform/node_modules/@ivanov-gv/map-data` from the
 repository root and commit the new `gen/routes/routes.go`. The generator refuses the repository development package. Map
 data stores the stops of a line, not the way between them, so the generator finds that way along the streets, in the
-driving direction; where no street connects two stops, the route stays a straight line. Map data's `PROVENANCE.md`
-identifies OpenStreetMap (ODbL) and ePodgorica as its sources.
+driving direction; where no street connects two stops, the route stays a straight line. `generate-routes-check` takes
+the same package and fails when the committed routes are outdated. CI does not run it, so run it after a map-data pin
+bump. Map data's `PROVENANCE.md` identifies OpenStreetMap (ODbL) and ePodgorica as its sources.
 
 ## Layout
 
@@ -150,7 +151,11 @@ identifies OpenStreetMap (ODbL) and ePodgorica as its sources.
   service.
 - `internal/service/carparks`: decides whether a report is recent and reliable enough to share; stale reports or reports
   older than 60 seconds are not trusted.
-- `internal/service/live`: combines vehicle and car park reports into one state and one message for all viewers.
+- `internal/model/live`: raw vehicle rows, reports, the saved live state and the snapshot viewers may trust, without
+  logic.
+- `internal/service/live`: `Service` applies reports to the state and decides what viewers may trust; a refused report
+  is logged with its reason. `Collector` asks for buses and car parks without one delaying the other. `Broadcaster`
+  sends each snapshot to every viewer.
 - `internal/model/mapchange`: pure tile-hash and tile-change data shared by the command and service.
 - `internal/service/mapchanges`: compares decompressed tile contents between two archives by coordinate.
 - `internal/client/epodgorica`: the live `vehicles.Source` and car park reader (fixed upstreams, no credentials, the
@@ -161,7 +166,7 @@ identifies OpenStreetMap (ODbL) and ePodgorica as its sources.
   `pmtilestest` builds synthetic archives for tests.
 - `internal/server/transport`: publishes snapshots as the ConnectRPC API and the GeoJSON compatibility endpoint,
   including their protobuf and GeoJSON mapping.
-- `internal/server/live`: streams complete live-state messages to WebSocket viewers.
+- `internal/server/live`: maps snapshots to the message of `live.schema.json` and streams it to WebSocket viewers.
 - `internal/server/layers`: the layers API on top of the reader.
 
 A service never imports a server package.

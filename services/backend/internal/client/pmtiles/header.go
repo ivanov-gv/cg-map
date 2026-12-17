@@ -77,10 +77,10 @@ func decodeHeader(headerData []byte) (Header, error) {
 	}
 	var stored storedHeader
 	if _, err := binary.Decode(headerData, binary.LittleEndian, &stored); err != nil {
-		return Header{}, fmt.Errorf("decodeHeader: %w", err)
+		return Header{}, fmt.Errorf("binary.Decode [bytes=%d]: %w", len(headerData), err)
 	}
 	if stored.Version != specVersion {
-		return Header{}, fmt.Errorf("decodeHeader [version=%d]: %w", stored.Version, ErrUnsupportedVersion)
+		return Header{}, fmt.Errorf("header [version=%d]: %w", stored.Version, ErrUnsupportedVersion)
 	}
 	return stored.toHeader(), nil
 }

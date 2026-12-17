@@ -129,9 +129,9 @@ func (identityTracker *IdentityTracker) trackVehicle(
 	trackedState.LastSeenAt = checkedAt
 
 	publishedVehicle := vehicle
-	if direction, isKnown := trackedState.Direction.Get(); isKnown {
+	if directionDegrees, isKnown := trackedState.DirectionDegrees.Get(); isKnown {
 		// publish one decimal place; a direction that rounds up to 360.0 wraps to 0.0
-		publishedVehicle.DirectionDegrees = mo.Some(roundDirection(direction))
+		publishedVehicle.DirectionDegrees = mo.Some(roundDirection(directionDegrees))
 	}
 	trackedVehicle := TrackedVehicle{
 		ID:                   trackedState.ID,
@@ -222,11 +222,11 @@ func movedTo(tracked movement.TrackedVehicleState, position geo.Position, separa
 	if separationMetres < minMovementMetres {
 		return tracked
 	}
-	direction := geomath.CompassDirection(tracked.MovementAnchor, position)
+	directionDegrees := geomath.CompassDirection(tracked.MovementAnchor, position)
 	return movement.TrackedVehicleState{
-		ID:             tracked.ID,
-		Line:           tracked.Line,
-		MovementAnchor: position,
-		Direction:      mo.Some(direction),
+		ID:               tracked.ID,
+		Line:             tracked.Line,
+		MovementAnchor:   position,
+		DirectionDegrees: mo.Some(directionDegrees),
 	}
 }
