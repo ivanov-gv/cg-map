@@ -23,7 +23,8 @@ func TestRunRejectsInvalidPackagesWithoutWritingOutput(t *testing.T) {
 		{name: "long turn", version: "1.0.0", stops: `[]`, variants: `[{"entityId":"v","directionEntityId":"d","stops":[{"turn":[19,42,1]},{"turn":[19,43]}]}]`, lines: `[{"entityId":"line","number":"1"}]`, wantError: "turn is not two numbers"},
 		{name: "unknown direction", version: "1.0.0", stops: `[]`, variants: `[{"entityId":"v","directionEntityId":"missing","stops":[{"turn":[19,42]},{"turn":[19,43]}]}]`, lines: `[{"entityId":"line","number":"1"}]`, wantError: "unknown direction"},
 		{name: "unknown line", version: "1.0.0", stops: `[]`, variants: `[{"entityId":"v","directionEntityId":"d","stops":[{"turn":[19,42]},{"turn":[19,43]}]}]`, lines: `[]`, wantError: "unknown line"},
-		{name: "one point", version: "1.0.0", stops: `[]`, variants: `[{"entityId":"v","directionEntityId":"d","stops":[{"turn":[19,42]}]}]`, lines: `[{"entityId":"line","number":"1"}]`, wantError: "fewer than two points"},
+		{name: "one point", version: "1.0.0", stops: `[]`, variants: `[{"entityId":"v","directionEntityId":"d","stops":[{"turn":[19,42]}]}]`, lines: `[{"entityId":"line","number":"1"}]`, wantError: "stops [count=1]: fewer than two points"},
+		{name: "collapsed path", version: "1.0.0", stops: `[{"geometry":{"coordinates":[19,42]},"properties":{"entityId":"stop-a"}},{"geometry":{"coordinates":[19,42]},"properties":{"entityId":"stop-b"}}]`, variants: `[{"entityId":"v","directionEntityId":"d","stops":["stop-a","stop-b"]}]`, lines: `[{"entityId":"line","number":"1"}]`, wantError: "street path [points=1]: fewer than two points"},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {

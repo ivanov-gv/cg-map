@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+
+	"github.com/ivanov-gv/cg-map/services/backend/internal/service/streetpaths"
 )
 
 const (
@@ -34,19 +36,31 @@ func run(packageDirectory, outputPath string) error {
 	if version == "0.0.0-dev" {
 		return fmt.Errorf("map-data version [version='%s']: %w", version, ErrRepositoryMapDataVersion)
 	}
-	variants, err := build(packageDirectory)
+	documents, err := readSources(packageDirectory)
 	if err != nil {
-		return fmt.Errorf("build [directory='%s']: %w", packageDirectory, err)
+		return fmt.Errorf("readSources [directory='%s']: %w", packageDirectory, err)
 	}
-	source, err := generatedSource(version, variants)
+	roads, err := validateRoads(documents.roads)
 	if err != nil {
-		return fmt.Errorf("generatedSource [version='%s', variantCount=%d]: %w", version, len(variants), err)
+		return fmt.Errorf("validateRoads [features=%d]: %w", len(documents.roads.Features), err)
+	}
+	streetService := streetpaths.NewService(mapStreets(roads))
+	indexes := indexSources(documents.routes, documents.stops)
+	validatedVariants, err := validateVariants(documents.routes.Variants, indexes, streetService)
+	if err != nil {
+		return fmt.Errorf("validateVariants [variantCount=%d]: %w", len(documents.routes.Variants), err)
+	}
+	variants := mapVariants(validatedVariants)
+	sortVariants(variants)
+	generated, err := generatedRoutes(version, variants)
+	if err != nil {
+		return fmt.Errorf("generatedRoutes [version='%s', variantCount=%d]: %w", version, len(variants), err)
 	}
 	outputDirectory := filepath.Dir(outputPath)
 	if err := os.MkdirAll(outputDirectory, directoryPermissions); err != nil {
 		return fmt.Errorf("os.MkdirAll [path='%s']: %w", outputDirectory, err)
 	}
-	if err := os.WriteFile(outputPath, source, filePermissions); err != nil {
+	if err := os.WriteFile(outputPath, generated, filePermissions); err != nil {
 		return fmt.Errorf("os.WriteFile [path='%s']: %w", outputPath, err)
 	}
 	return nil

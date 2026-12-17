@@ -2,6 +2,13 @@ package main
 
 import "encoding/json"
 
+// sourceDocuments contains the decoded map-data input documents.
+type sourceDocuments struct {
+	routes routes
+	stops  stops
+	roads  sourceRoads
+}
+
 // packageManifest contains the installed map-data package version.
 type packageManifest struct {
 	Version string `json:"version"`
@@ -57,9 +64,10 @@ type roadGeometry struct {
 
 // roadProperties contains the street tags used by route generation.
 type roadProperties struct {
-	Kind         string `json:"kind"`
-	MotorVehicle string `json:"motor_vehicle"`
-	OneWay       string `json:"oneway"`
+	Kind         string  `json:"kind"`
+	MotorVehicle string  `json:"motor_vehicle"`
+	OneWay       *string `json:"oneway"`
+	Junction     string  `json:"junction"`
 }
 
 // stopFeature contains a stop identifier and its coordinates.
