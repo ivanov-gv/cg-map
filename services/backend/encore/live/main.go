@@ -46,7 +46,10 @@ func run(reportSecret string) error {
 	stopHost()
 	broadcaster.Close()
 	<-hostStopped
-	return serveError
+	if serveError != nil {
+		return fmt.Errorf("encore.Run: %w", serveError)
+	}
+	return nil
 }
 
 func newLiveHost() (*serviceLive.Host, *serviceLive.Broadcaster, *serverLive.StreamHandler) {
@@ -83,6 +86,9 @@ func shutdownLiveHost(
 ) error {
 	broadcaster.Close()
 	streamError := streamHandler.Wait(drainContext)
+	if streamError != nil {
+		streamError = fmt.Errorf("streamHandler.Wait: %w", streamError)
+	}
 	stopHost()
 	select {
 	case <-hostStopped:

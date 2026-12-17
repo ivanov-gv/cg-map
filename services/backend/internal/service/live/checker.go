@@ -80,7 +80,8 @@ func (checker *Checker) Check(ctx context.Context) modelLive.Report {
 	return report
 }
 
-// sanitizeVehicleCoordinates preserves invalid rows for service validation without putting non-finite values in JSON.
+// sanitizeVehicleCoordinates keeps non-finite values out of JSON with a 0, 0 fallback.
+// The fallback lies outside the region, so Service still rejects each invalid row.
 func sanitizeVehicleCoordinates(rows []modelLive.UpstreamVehicle) []modelLive.UpstreamVehicle {
 	safeRows := slices.Clone(rows)
 	for index, row := range safeRows {

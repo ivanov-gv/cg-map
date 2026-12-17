@@ -8,24 +8,34 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"strings"
+	"sync"
+	"time"
 
 	modelLive "github.com/ivanov-gv/cg-map/services/backend/internal/model/live"
 	serviceLive "github.com/ivanov-gv/cg-map/services/backend/internal/service/live"
+	"github.com/ivanov-gv/cg-map/services/backend/internal/utils/failurelog"
 	"github.com/samber/lo"
 )
 
 const maxReportBodyBytes = 1 << 20
 
 type reportHandler struct {
-	secret string
-	accept func(context.Context, modelLive.Report) error
+	secret                string
+	accept                func(context.Context, modelLive.Report) error
+	failureMutex          sync.Mutex
+	decodeFailureReporter failurelog.FailureReporter
 }
 
 // NewReportHandler accepts one authenticated live report and passes it to accept.
 func NewReportHandler(secret string, accept func(context.Context, modelLive.Report) error) http.Handler {
-	return &reportHandler{secret: secret, accept: accept}
+	return &reportHandler{
+		secret:                secret,
+		accept:                accept,
+		decodeFailureReporter: failurelog.NewFailureReporter("live report: decode failed", "live report: decode recovered"),
+	}
 }
 
 func (handler *reportHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -52,6 +62,7 @@ func (handler *reportHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) 
 	}
 
 	report, err := decodeReport(body)
+	handler.recordDecodeOutcome(err)
 	if err != nil {
 		writeReportError(w, http.StatusBadRequest)
 		return
@@ -73,6 +84,18 @@ func (handler *reportHandler) authorizes(authorization string) bool {
 	}
 	providedSecret, hasBearerPrefix := strings.CutPrefix(authorization, "Bearer ")
 	return hasBearerPrefix && subtle.ConstantTimeCompare([]byte(handler.secret), []byte(providedSecret)) == 1
+}
+
+func (handler *reportHandler) recordDecodeOutcome(err error) {
+	if logLine := handler.decodeFailureLogLine(err); logLine != "" {
+		log.Printf("%s", logLine)
+	}
+}
+
+func (handler *reportHandler) decodeFailureLogLine(err error) string {
+	handler.failureMutex.Lock()
+	defer handler.failureMutex.Unlock()
+	return handler.decodeFailureReporter.RecordOutcome(err, time.Now())
 }
 
 func decodeReport(body []byte) (modelLive.Report, error) {

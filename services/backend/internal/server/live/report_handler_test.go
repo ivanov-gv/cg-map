@@ -110,6 +110,31 @@ func TestReportHandlerRejectsInvalidBodies(t *testing.T) {
 	}
 }
 
+func TestReportHandlerLogsDecodeErrorWithoutRequestBody(t *testing.T) {
+	var logOutput bytes.Buffer
+	originalLogOutput := log.Writer()
+	log.SetOutput(&logOutput)
+	t.Cleanup(func() { log.SetOutput(originalLogOutput) })
+
+	body := `{"token":"private-value"`
+	handler := NewReportHandler("correct", func(context.Context, modelLive.Report) error { return nil })
+	request := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(body))
+	request.Header.Set("Authorization", "Bearer correct")
+	response := httptest.NewRecorder()
+
+	handler.ServeHTTP(response, request)
+
+	if response.Code != http.StatusBadRequest {
+		t.Errorf("status = %d, want %d", response.Code, http.StatusBadRequest)
+	}
+	if !strings.Contains(logOutput.String(), "unexpected EOF") {
+		t.Errorf("logs = %q, want the decode reason", logOutput.String())
+	}
+	if strings.Contains(logOutput.String(), body) {
+		t.Errorf("logs contain the report body: %q", logOutput.String())
+	}
+}
+
 func TestReportHandlerSavesValidCarParksWhenVehiclesAreOutOfOrder(t *testing.T) {
 	now := time.Now()
 	liveService := serviceLive.NewService(routeService.NewNetwork(generatedRoutes.Variants), carparks.NewService())

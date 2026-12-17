@@ -38,6 +38,10 @@ func TestHostRejectsVehicleReportsOutsideServiceClock(t *testing.T) {
 			if !errors.Is(err, ErrReportTimeMismatch) {
 				t.Fatalf("accept report error = %v, want %v", err, ErrReportTimeMismatch)
 			}
+			wantClockContext := fmt.Sprintf("vehicle report clock [checkedAt=%s, now=%s]", now.Add(testCase.delta), now)
+			if !strings.Contains(err.Error(), wantClockContext) {
+				t.Errorf("accept report error = %q, want context %q", err, wantClockContext)
+			}
 			if got := store.updateCalls.Load(); got != 0 {
 				t.Errorf("store updates = %d, want none", got)
 			}
@@ -53,6 +57,81 @@ func TestHostRejectsVehicleReportsOutsideServiceClock(t *testing.T) {
 	}
 	if got := store.updateCalls.Load(); got != 1 {
 		t.Errorf("store updates for accepted report = %d, want 1", got)
+	}
+}
+
+func TestHostReportsFailuresForEachReportedPart(t *testing.T) {
+	now := time.Date(2026, 12, 16, 0, 0, 0, 0, time.UTC)
+	liveService := newTestService(t)
+	store := &memoryStore{}
+	broadcaster := NewBroadcaster(liveService)
+	defer broadcaster.Close()
+	logs := make(chan string, 10)
+	host := NewHost(store, liveService, broadcaster, func() time.Time { return now })
+	host.logf = func(format string, arguments ...any) {
+		logs <- fmt.Sprintf(format, arguments...)
+	}
+
+	firstReport := modelLive.Report{
+		Vehicles: mo.Some(modelLive.VehicleReport{
+			CheckedAt: now,
+			Rows:      []modelLive.UpstreamVehicle{{Route: "6A", Longitude: 19.26, Latitude: 42.44}},
+		}),
+		CarParks: mo.Some(carpark.Report{UpdatedAt: now.Add(-maxReportAge - time.Second)}),
+	}
+	if err := host.Accept(context.Background(), firstReport); err != nil {
+		t.Fatalf("accept report with refused car parks: %v", err)
+	}
+
+	secondReport := modelLive.Report{
+		Vehicles: mo.Some(modelLive.VehicleReport{
+			CheckedAt: now,
+			Rows:      []modelLive.UpstreamVehicle{{Route: "6A", Longitude: 19.26, Latitude: 42.44}},
+		}),
+		CarParks: mo.Some(carpark.Report{UpdatedAt: now.Add(time.Second)}),
+	}
+	if err := host.Accept(context.Background(), secondReport); err != nil {
+		t.Fatalf("accept report with refused vehicles: %v", err)
+	}
+
+	var logOutput strings.Builder
+	for len(logs) > 0 {
+		fmt.Fprintln(&logOutput, <-logs)
+	}
+	if !strings.Contains(logOutput.String(), ErrReportOutOfOrder.Error()) {
+		t.Errorf("logs = %q, want the vehicle refusal reason despite the car park failure", logOutput.String())
+	}
+}
+
+func TestHostDoesNotRecoverAnOmittedVehicleReport(t *testing.T) {
+	now := time.Now()
+	liveService := newTestService(t)
+	broadcaster := NewBroadcaster(liveService)
+	defer broadcaster.Close()
+	logs := make(chan string, 10)
+	host := NewHost(&memoryStore{}, liveService, broadcaster, func() time.Time { return now })
+	host.logf = func(format string, arguments ...any) {
+		logs <- fmt.Sprintf(format, arguments...)
+	}
+
+	if err := host.Accept(context.Background(), busReport(now, modelLive.UpstreamVehicle{Route: "6A", Longitude: 19.26, Latitude: 42.44})); err != nil {
+		t.Fatalf("accept initial vehicle report: %v", err)
+	}
+	if err := host.Accept(context.Background(), busReport(now, modelLive.UpstreamVehicle{Route: "6A", Longitude: 19.26, Latitude: 42.44})); err != nil {
+		t.Fatalf("accept out-of-order vehicle report: %v", err)
+	}
+	if line := <-logs; !strings.Contains(line, ErrReportOutOfOrder.Error()) {
+		t.Fatalf("vehicle failure log = %q, want the out-of-order reason", line)
+	}
+
+	carParkOnlyReport := modelLive.Report{CarParks: mo.Some(carpark.Report{UpdatedAt: now})}
+	if err := host.Accept(context.Background(), carParkOnlyReport); err != nil {
+		t.Fatalf("accept report without vehicles: %v", err)
+	}
+	select {
+	case line := <-logs:
+		t.Errorf("report without vehicles logged an unrelated outcome: %q", line)
+	default:
 	}
 }
 
