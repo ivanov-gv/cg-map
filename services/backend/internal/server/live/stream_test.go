@@ -13,10 +13,11 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
-	"github.com/ivanov-gv/cg-map/services/backend/internal/service/carparks"
-	"github.com/ivanov-gv/cg-map/services/backend/internal/service/geo"
+	"github.com/ivanov-gv/cg-map/services/backend/internal/model/carpark"
+	"github.com/ivanov-gv/cg-map/services/backend/internal/model/geo"
+	"github.com/ivanov-gv/cg-map/services/backend/internal/model/movement"
 	serviceLive "github.com/ivanov-gv/cg-map/services/backend/internal/service/live"
-	"github.com/ivanov-gv/cg-map/services/backend/internal/service/vehicles"
+	"github.com/samber/mo"
 )
 
 func TestStreamHandlerBroadcastsCurrentMessageToViewers(t *testing.T) {
@@ -67,7 +68,7 @@ func TestStreamHandlerSlowViewerDoesNotDelayOtherViewers(t *testing.T) {
 	for updateIndex := range 16 {
 		freeSpots := updateIndex
 		updateState := largeState
-		updateState.LastCarPark.CarParks = []carparks.CarPark{{ID: 5, FreeSpots: &freeSpots}}
+		updateState.LastCarPark.CarParks = []carpark.CarPark{{ID: 5, FreeSpots: mo.Some(freeSpots)}}
 
 		publishFinished := make(chan struct{})
 		go func() {
@@ -290,22 +291,22 @@ func assertSameLiveData(t *testing.T, got, want serviceLive.Message) {
 
 func streamTestState(now time.Time, freeSpots int) serviceLive.State {
 	return serviceLive.State{
-		LastMovement: vehicles.Movement{
+		LastMovement: movement.Movement{
 			StartsAt:     now,
 			TrustedUntil: now.Add(time.Minute),
-			Vehicles: []vehicles.MovingVehicle{{
+			Vehicles: []movement.MovingVehicle{{
 				ID:   "vehicle-1",
 				Line: "6A",
-				Positions: []vehicles.MovingPosition{{
+				Positions: []movement.MovingPosition{{
 					Position: geo.Position{Longitude: 19.26, Latitude: 42.44},
 				}},
 			}},
 		},
-		LastCarPark: carparks.Report{
+		LastCarPark: carpark.Report{
 			UpdatedAt: now,
-			CarParks: []carparks.CarPark{{
+			CarParks: []carpark.CarPark{{
 				ID:        5,
-				FreeSpots: &freeSpots,
+				FreeSpots: mo.Some(freeSpots),
 			}},
 		},
 	}
@@ -313,18 +314,18 @@ func streamTestState(now time.Time, freeSpots int) serviceLive.State {
 
 func largeStreamTestState(now time.Time) serviceLive.State {
 	state := streamTestState(now, 0)
-	positions := make([]vehicles.MovingPosition, 62)
+	positions := make([]movement.MovingPosition, 62)
 	for positionIndex := range positions {
-		positions[positionIndex] = vehicles.MovingPosition{
+		positions[positionIndex] = movement.MovingPosition{
 			Position: geo.Position{
 				Longitude: 19.26 + float64(positionIndex)*0.000001,
 				Latitude:  42.44,
 			},
 		}
 	}
-	state.LastMovement.Vehicles = make([]vehicles.MovingVehicle, 400)
+	state.LastMovement.Vehicles = make([]movement.MovingVehicle, 400)
 	for vehicleIndex := range state.LastMovement.Vehicles {
-		state.LastMovement.Vehicles[vehicleIndex] = vehicles.MovingVehicle{
+		state.LastMovement.Vehicles[vehicleIndex] = movement.MovingVehicle{
 			ID:        fmt.Sprintf("vehicle-%d", vehicleIndex),
 			Line:      "6A",
 			Positions: positions,

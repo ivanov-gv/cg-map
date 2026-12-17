@@ -5,10 +5,10 @@ package vehicles
 
 import (
 	"context"
-	"fmt"
 	"time"
 
-	"github.com/ivanov-gv/cg-map/services/backend/internal/service/geo"
+	"github.com/ivanov-gv/cg-map/services/backend/internal/model/geo"
+	"github.com/samber/mo"
 )
 
 // Vehicle is one position from a feed check: deduplicated, and with a direction once its movement is known.
@@ -17,8 +17,8 @@ type Vehicle struct {
 	Longitude float64
 	Latitude  float64
 	// DirectionDegrees is clockwise from north, derived from movement (the upstream reports no direction).
-	// It is nil while unknown, because 0 means north.
-	DirectionDegrees *float64
+	// It is None while unknown; 0 means north.
+	DirectionDegrees mo.Option[float64]
 }
 
 // position returns where the vehicle is.
@@ -60,5 +60,5 @@ type Unavailable struct{}
 
 // Vehicles always fails with ErrSourceNotConfigured.
 func (Unavailable) Vehicles(context.Context) ([]UpstreamVehicle, error) {
-	return nil, fmt.Errorf("Unavailable.Vehicles: %w", ErrSourceNotConfigured)
+	return nil, ErrSourceNotConfigured
 }

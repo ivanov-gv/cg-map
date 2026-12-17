@@ -139,7 +139,7 @@ func (a *Archive) Tile(z uint8, x, y uint32) (tileBytes []byte, isFound bool, er
 
 	// walk root -> leaf directories until a tile run covers tileID
 	directory := a.rootDirectory
-	for depth := 0; depth < maxDirectoryDepth; depth++ {
+	for depth := range maxDirectoryDepth {
 		match, isCovered := findEntry(directory, tileID)
 		if !isCovered {
 			return nil, false, nil

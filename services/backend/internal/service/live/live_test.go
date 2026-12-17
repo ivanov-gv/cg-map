@@ -9,10 +9,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ivanov-gv/cg-map/services/backend/internal/service/carparks"
-	"github.com/ivanov-gv/cg-map/services/backend/internal/service/geo"
+	generatedRoutes "github.com/ivanov-gv/cg-map/services/backend/gen/routes"
+	"github.com/ivanov-gv/cg-map/services/backend/internal/model/carpark"
+	"github.com/ivanov-gv/cg-map/services/backend/internal/model/geo"
+	"github.com/ivanov-gv/cg-map/services/backend/internal/model/movement"
 	"github.com/ivanov-gv/cg-map/services/backend/internal/service/routes"
 	"github.com/ivanov-gv/cg-map/services/backend/internal/service/vehicles"
+	"github.com/samber/mo"
 )
 
 func TestLiveMessageFixture(t *testing.T) {
@@ -45,25 +48,25 @@ func buildFixtureState(fixture Message) State {
 	startsAt, _ := time.Parse(time.RFC3339Nano, fixture.Vehicles.StartsAt)
 	trustedUntil, _ := time.Parse(time.RFC3339Nano, fixture.Vehicles.TrustedUntil)
 
-	lastMovement := vehicles.Movement{
+	lastMovement := movement.Movement{
 		StartsAt:     startsAt,
 		TrustedUntil: trustedUntil,
-		Vehicles: []vehicles.MovingVehicle{
-			{ID: "17", Line: "6A", Positions: []vehicles.MovingPosition{{Position: geoPosition(19.26, 42.44), DirectionDegrees: nil}}},
-			{ID: "18", Line: "15|7", Positions: []vehicles.MovingPosition{
-				{Position: geoPosition(19.26, 42.44), DirectionDegrees: floatPtr(90)},
-				{Position: geoPosition(19.2601, 42.44), DirectionDegrees: floatPtr(90)},
-				{Position: geoPosition(19.2601, 42.4401), DirectionDegrees: floatPtr(0)},
+		Vehicles: []movement.MovingVehicle{
+			{ID: "17", Line: "6A", Positions: []movement.MovingPosition{{Position: geoPosition(19.26, 42.44), DirectionDegrees: mo.None[float64]()}}},
+			{ID: "18", Line: "15|7", Positions: []movement.MovingPosition{
+				{Position: geoPosition(19.26, 42.44), DirectionDegrees: mo.Some(90.0)},
+				{Position: geoPosition(19.2601, 42.44), DirectionDegrees: mo.Some(90.0)},
+				{Position: geoPosition(19.2601, 42.4401), DirectionDegrees: mo.Some(0.0)},
 			}},
 		},
 	}
 
-	lastCarPark := carparks.Report{
+	lastCarPark := carpark.Report{
 		UpdatedAt: time.Date(2026, 12, 15, 21, 18, 18, 943000000, time.UTC),
 		IsStale:   false,
-		CarParks: []carparks.CarPark{
-			{ID: 5, FreeSpots: intPtr(308)},
-			{ID: 6, FreeSpots: intPtr(0)},
+		CarParks: []carpark.CarPark{
+			{ID: 5, FreeSpots: mo.Some(308)},
+			{ID: 6, FreeSpots: mo.Some(0)},
 		},
 	}
 
@@ -79,7 +82,7 @@ func TestPartsExpireIndependently(t *testing.T) {
 	state = Apply(state, network, busReport(baseTime, vehicles.UpstreamVehicle{Route: "6A", Longitude: 19.26, Latitude: 42.44}), baseTime)
 	// Car parks applied 30s later, so they expire 30s after vehicles
 	carParkTime := baseTime.Add(30 * time.Second)
-	state = Apply(state, network, carParkReport(carParkTime, false, carparks.CarPark{ID: 5, FreeSpots: intPtr(308)}), carParkTime)
+	state = Apply(state, network, carParkReport(carParkTime, false, carpark.CarPark{ID: 5, FreeSpots: mo.Some(308)}), carParkTime)
 
 	// Both parts present at baseTime
 	msg := state.Message(baseTime)
@@ -111,7 +114,7 @@ func TestStateJSONRoundTripContinuesIDs(t *testing.T) {
 
 	state := State{}
 	state = Apply(state, network, busReport(now, vehicles.UpstreamVehicle{Route: "6A", Longitude: 19.26, Latitude: 42.44}), now)
-	state = Apply(state, network, carParkReport(now, false, carparks.CarPark{ID: 5, FreeSpots: intPtr(308)}), now)
+	state = Apply(state, network, carParkReport(now, false, carpark.CarPark{ID: 5, FreeSpots: mo.Some(308)}), now)
 	previousMessage := state.Message(now)
 	if previousMessage.Vehicles == nil || len(previousMessage.Vehicles.Items) != 1 || len(previousMessage.Vehicles.Items[0].Positions) == 0 {
 		t.Fatalf("expected vehicle position before loading, got %v", previousMessage.Vehicles)
@@ -148,7 +151,7 @@ func TestReportsThatMustNotChangeState(t *testing.T) {
 	// Setup initial state
 	state := State{}
 	state = Apply(state, network, busReport(now, vehicles.UpstreamVehicle{Route: "6A", Longitude: 19.26, Latitude: 42.44}), now)
-	state = Apply(state, network, carParkReport(now, false, carparks.CarPark{ID: 5, FreeSpots: intPtr(308)}), now)
+	state = Apply(state, network, carParkReport(now, false, carpark.CarPark{ID: 5, FreeSpots: mo.Some(308)}), now)
 
 	tests := []struct {
 		name   string
@@ -158,8 +161,8 @@ func TestReportsThatMustNotChangeState(t *testing.T) {
 		{"old vehicle report", busReport(now.Add(-61*time.Second), vehicles.UpstreamVehicle{Route: "6A", Longitude: 19.26, Latitude: 42.44})},
 		{"repeated vehicle report", busReport(now, vehicles.UpstreamVehicle{Route: "6A", Longitude: 19.26, Latitude: 42.44})},
 		{"broken vehicle rows", busReport(now.Add(time.Second), vehicles.UpstreamVehicle{Route: "6A", Longitude: 0, Latitude: 0})},
-		{"older car park report", carParkReport(now.Add(-10*time.Second), false, carparks.CarPark{ID: 5, FreeSpots: intPtr(100)})},
-		{"future car park report", carParkReport(now.Add(61*time.Second), false, carparks.CarPark{ID: 5, FreeSpots: intPtr(100)})},
+		{"older car park report", carParkReport(now.Add(-10*time.Second), false, carpark.CarPark{ID: 5, FreeSpots: mo.Some(100)})},
+		{"future car park report", carParkReport(now.Add(61*time.Second), false, carpark.CarPark{ID: 5, FreeSpots: mo.Some(100)})},
 	}
 
 	for _, testCase := range tests {
@@ -174,9 +177,9 @@ func TestReportsThatMustNotChangeState(t *testing.T) {
 
 func TestStaleCarParkReportKeepsStoredTimestampAndAllowsNewReport(t *testing.T) {
 	now := time.Date(2026, 12, 15, 21, 18, 23, 900000000, time.UTC)
-	state := Apply(State{}, nil, carParkReport(now, false, carparks.CarPark{ID: 5, FreeSpots: intPtr(308)}), now)
+	state := Apply(State{}, nil, carParkReport(now, false, carpark.CarPark{ID: 5, FreeSpots: mo.Some(308)}), now)
 	futureReportAt := time.Date(2099, 1, 1, 0, 0, 0, 0, time.UTC)
-	state = Apply(state, nil, carParkReport(futureReportAt, true, carparks.CarPark{ID: 5, FreeSpots: intPtr(308)}), now)
+	state = Apply(state, nil, carParkReport(futureReportAt, true, carpark.CarPark{ID: 5, FreeSpots: mo.Some(308)}), now)
 	if msg := state.Message(now); msg.CarParks != nil {
 		t.Fatalf("stale report left car parks visible: %v", msg.CarParks)
 	}
@@ -185,7 +188,7 @@ func TestStaleCarParkReportKeepsStoredTimestampAndAllowsNewReport(t *testing.T) 
 	}
 
 	newerArrival := now.Add(time.Second)
-	state = Apply(state, nil, carParkReport(newerArrival, false, carparks.CarPark{ID: 5, FreeSpots: intPtr(301)}), newerArrival)
+	state = Apply(state, nil, carParkReport(newerArrival, false, carpark.CarPark{ID: 5, FreeSpots: mo.Some(301)}), newerArrival)
 	if msg := state.Message(newerArrival); msg.CarParks == nil || len(msg.CarParks.FreeSpots) != 1 || msg.CarParks.FreeSpots[0].FreeSpots != 301 {
 		t.Fatalf("newer good report did not restore car parks: %v", msg.CarParks)
 	}
@@ -225,7 +228,7 @@ func TestEmptyAndUnknownAndStale(t *testing.T) {
 
 	// Unknown car park number -> freeSpots: []
 	state = State{}
-	state = Apply(state, network, carParkReport(now, false, carparks.CarPark{ID: 5}), now)
+	state = Apply(state, network, carParkReport(now, false, carpark.CarPark{ID: 5, FreeSpots: mo.None[int]()}), now)
 	msg = state.Message(now)
 	if msg.CarParks == nil || len(msg.CarParks.FreeSpots) != 0 {
 		t.Errorf("unknown number should give freeSpots: [], got %v", msg.CarParks)
@@ -237,7 +240,7 @@ func TestEmptyAndUnknownAndStale(t *testing.T) {
 	// Stale with older date stops numbers
 	state = State{}
 	oldDate := now.Add(-10 * time.Second)
-	state = Apply(state, network, carParkReport(oldDate, true, carparks.CarPark{ID: 5, FreeSpots: intPtr(308)}), now)
+	state = Apply(state, network, carParkReport(oldDate, true, carpark.CarPark{ID: 5, FreeSpots: mo.Some(308)}), now)
 	msg = state.Message(now)
 	if msg.CarParks != nil {
 		t.Errorf("stale report should omit carParks, got %v", msg.CarParks)
@@ -256,7 +259,7 @@ func TestNextExpiry(t *testing.T) {
 	state = Apply(state, network, busReport(baseTime, vehicles.UpstreamVehicle{Route: "6A", Longitude: 19.26, Latitude: 42.44}), baseTime)
 	// Car parks applied 30s later, so they expire 30s after vehicles
 	carParkTime := baseTime.Add(30 * time.Second)
-	state = Apply(state, network, carParkReport(carParkTime, false, carparks.CarPark{ID: 5, FreeSpots: intPtr(308)}), carParkTime)
+	state = Apply(state, network, carParkReport(carParkTime, false, carpark.CarPark{ID: 5, FreeSpots: mo.Some(308)}), carParkTime)
 
 	next, hasNext := state.NextExpiry(baseTime)
 	if !hasNext {
@@ -308,7 +311,7 @@ func TestFormatMillis(t *testing.T) {
 
 func TestFutureCarParkReportIsClamped(t *testing.T) {
 	arrival := time.Date(2026, 12, 15, 21, 18, 23, 900000000, time.UTC)
-	report := carParkReport(arrival.Add(30*time.Second), false, carparks.CarPark{ID: 5, FreeSpots: intPtr(308)})
+	report := carParkReport(arrival.Add(30*time.Second), false, carpark.CarPark{ID: 5, FreeSpots: mo.Some(308)})
 	state := Apply(State{}, nil, report, arrival)
 
 	message := state.Message(arrival)
@@ -325,9 +328,9 @@ func TestFutureCarParkReportIsClamped(t *testing.T) {
 func TestCarParkMessageSortsByID(t *testing.T) {
 	now := time.Date(2026, 12, 15, 21, 18, 23, 900000000, time.UTC)
 	report := carParkReport(now, false,
-		carparks.CarPark{ID: 8, FreeSpots: intPtr(8)},
-		carparks.CarPark{ID: 2, FreeSpots: intPtr(2)},
-		carparks.CarPark{ID: 5, FreeSpots: intPtr(5)},
+		carpark.CarPark{ID: 8, FreeSpots: mo.Some(8)},
+		carpark.CarPark{ID: 2, FreeSpots: mo.Some(2)},
+		carpark.CarPark{ID: 5, FreeSpots: mo.Some(5)},
 	)
 	state := Apply(State{}, nil, report, now)
 	message := state.Message(now)
@@ -343,19 +346,15 @@ func TestCarParkMessageSortsByID(t *testing.T) {
 
 func loadNetwork(t *testing.T) *routes.Network {
 	t.Helper()
-	network, err := routes.Load()
-	if err != nil {
-		t.Fatalf("load routes: %v", err)
-	}
-	return network
+	return routes.NewNetwork(generatedRoutes.Variants)
 }
 
 func busReport(checkedAt time.Time, rows ...vehicles.UpstreamVehicle) Report {
 	return Report{Vehicles: &VehicleReport{CheckedAt: checkedAt, Rows: rows}}
 }
 
-func carParkReport(updatedAt time.Time, isStale bool, carParks ...carparks.CarPark) Report {
-	return Report{CarParks: &carparks.Report{UpdatedAt: updatedAt, IsStale: isStale, CarParks: carParks}}
+func carParkReport(updatedAt time.Time, isStale bool, carParks ...carpark.CarPark) Report {
+	return Report{CarParks: &carpark.Report{UpdatedAt: updatedAt, IsStale: isStale, CarParks: carParks}}
 }
 
 func mustMarshal(t *testing.T, value any) []byte {
@@ -370,6 +369,3 @@ func mustMarshal(t *testing.T, value any) []byte {
 func geoPosition(longitude, latitude float64) geo.Position {
 	return geo.Position{Longitude: longitude, Latitude: latitude}
 }
-
-func floatPtr(value float64) *float64 { return &value }
-func intPtr(value int) *int           { return &value }

@@ -1,10 +1,11 @@
 # Backend
 
-Ownership: backend/editorial team. An independent Go module using ConnectRPC and Protocol Buffers with one binary,
-`cmd/server` ("Kompas"). It hosts the built web artifact, serves map layers from the release PMTiles archive, and serves
-live transport from ePodgorica through GeoJSON, ConnectRPC and WebSocket APIs. Its `config.json` tells the web app to
-use the HTTP APIs (server mode). It is not an IAM service or editorial application. The published app on GitHub Pages
-runs without this server in mock mode; see [web data modes](../../apps/web/README.md#data-modes).
+Ownership: backend/editorial team. An independent Go module using ConnectRPC and Protocol Buffers, with the `cmd/server`
+binary ("Kompas") and the `cmd/map-changes` and `cmd/generate-routes` tools. The server hosts the built web artifact,
+serves map layers from the release PMTiles archive, and serves live transport from ePodgorica through GeoJSON,
+ConnectRPC and WebSocket APIs. Its `config.json` tells the web app to use the HTTP APIs (server mode). It is not an IAM
+service or editorial application. The published app on GitHub Pages runs without this server in mock mode; see
+[web data modes](../../apps/web/README.md#data-modes).
 
 ## Run
 
@@ -124,29 +125,38 @@ for a protobuf-defined server API; its Go 1.26 minimum is also the module's mini
 ### Regenerate routes
 
 Run `make -C services/backend generate-routes MAP_DATA_PACKAGE=../../platform/node_modules/@ivanov-gv/map-data` from the
-repository root. The generator refuses the repository development package. `routes.json` comes from map-data, whose
-`PROVENANCE.md` identifies OpenStreetMap (ODbL) and ePodgorica as its sources.
+repository root and commit the new `gen/routes/routes.go`. The generator refuses the repository development package. Map
+data stores the stops of a line, not the way between them, so the generator finds that way along the streets, in the
+driving direction; where no street connects two stops, the route stays a straight line. Map data's `PROVENANCE.md`
+identifies OpenStreetMap (ODbL) and ePodgorica as its sources.
 
 ## Layout
 
 - `cmd/server`: flags and graceful shutdown (`main.go`), wiring and routes (`app.go`).
-- `cmd/map-changes`: compares a newest PMTiles archive with older ones and writes tile change files.
-- `cmd/generate-routes`: derives committed route geometry from a published map-data package.
-- `internal/service/geo`: city-scale geographic positions and calculations shared by services.
-- `internal/service/routes`: embedded route geometry, vehicle placement, and forward route following.
+- `cmd/map-changes`: flags in `main.go`, orchestration in `app.go`, and versioned change-file JSON mapping.
+- `cmd/generate-routes`: writes the bus routes into `gen/routes` from a published map-data package.
 - `internal/server/web`: static files, web config, health checks and the API 404.
-- `internal/service/vehicles`: the live vehicle domain, with no HTTP or wire formats. `Feed` caches normalized
-  snapshots, `Observer` keeps it refreshed and gates it until movement is known, `direction.go` derives directions, and
-  `movement.go` builds second-by-second movement paths. Direction tracking mirrors
-  apps/web/src/transport/vehicle-direction.js. Its test reads a `testdata/` copy of the pinned fixture; `tests/` checks
-  that copy byte-for-byte against the pinned contracts package. Data comes from a `vehicles.Source`.
-- `internal/service/carparks`: the car park domain, with no HTTP or wire formats. It decides which reported free-spot
-  counts a person can trust.
-- `internal/service/live`: combines vehicle and car park reports into a single state and message for all viewers.
-- `internal/service/mapchanges`: compares tile contents between two archives by coordinate.
+- `internal/service/vehicles`: the live vehicle domain, with no HTTP or wire formats. `Feed` caches normalized snapshots
+  and `Observer` keeps it refreshed and gates it until movement is known. `IdentityTracker` gives each bus a stable id
+  and direction, mirroring apps/web/src/transport/vehicle-direction.js; `MovementTracker` adds its second-by-second
+  positions along the route. The direction test reads a `testdata/` copy of the pinned fixture; `tests/` checks that
+  copy byte-for-byte against the pinned contracts package. Data comes from a `vehicles.Source`.
+- `internal/model/movement`: saved tracker state and published bus movements, without logic.
+- `internal/service/routes`: places a bus on its route and follows the route between two reports.
+- `internal/service/streetpaths`: finds the way along the streets between the stops of a route; only the generator uses
+  it.
+- `internal/utils/geomath`: distances, directions and offsets between positions.
+- `internal/model/carpark`: provider-independent car park reports, counts and trust results shared by the client and
+  service.
+- `internal/service/carparks`: decides whether a report is recent and reliable enough to share; stale reports or reports
+  older than 60 seconds are not trusted.
+- `internal/service/live`: combines vehicle and car park reports into one state and one message for all viewers.
+- `internal/model/mapchange`: pure tile-hash and tile-change data shared by the command and service.
+- `internal/service/mapchanges`: compares decompressed tile contents between two archives by coordinate.
 - `internal/client/epodgorica`: the live `vehicles.Source` and car park reader (fixed upstreams, no credentials, the
-  relay's body/status/array checks). `vehicles.Unavailable` replaces it when live transport is off. Live positions are
-  never written to disk; tests use local fakes, never the upstream.
+  relay's body/status/array checks). Provider response types stay here and are mapped into internal models.
+  `vehicles.Unavailable` replaces it when live transport is off. Live positions are never written to disk; tests use
+  local fakes, never the upstream.
 - `internal/client/pmtiles`: read-only PMTiles v3 reader (header, metadata, tiles, leaf directories, gzip).
   `pmtilestest` builds synthetic archives for tests.
 - `internal/server/transport`: publishes snapshots as the ConnectRPC API and the GeoJSON compatibility endpoint,
@@ -158,23 +168,33 @@ A service never imports a server package.
 
 ## Map changes
 
-`cmd/map-changes` compares one newest PMTiles archive with one or more older archives and writes a JSON file per older
-release:
+`cmd/map-changes` compares the newest PMTiles archive with the release before it and writes one JSON file:
 
 ```sh
-go run ./cmd/map-changes -newest montenegro-0000000000000002.pmtiles -output ./changes montenegro-0000000000000001.pmtiles
+go run ./cmd/map-changes -previous montenegro-0000000000000001.pmtiles \
+  -newest montenegro-0000000000000002.pmtiles -output ./changes
 ```
 
-Each file is named `<older archive name>.json` and contains:
+The file is named `<previous archive name>.json` and contains:
 
 ```json
 {"version":1,"from":"montenegro-0000000000000001","to":"montenegro-0000000000000002","changed":["z/x/y"],"removed":["z/x/y"]}
 ```
 
 `changed` lists tiles whose decompressed content differs or that are new in the newest archive. `removed` lists tiles
-present only in the older archive. Both lists are always arrays in tile ID order. When more than half of the newest
+present only in the previous archive. Both lists are always arrays in tile ID order. When more than half of the newest
 archive's tiles changed, the command writes no file and removes a stale file for that release: a release without a file
-means everything may have changed. Publishing these files to GitHub Pages is not wired yet.
+means everything may have changed.
+
+The command fails when both archives are the same release, or when their tiles are compressed in different ways or in a
+way other than gzip.
+
+Each release adds one file and earlier files stay as they are, unless a release is published again: its file is then
+written anew. A map that is several releases behind follows the chain: it reads the file of its own release, then the
+file of the release named in `to`, until it reaches the newest one. If a file in the chain is missing, the whole map is
+loaded again.
+
+Publishing these files to GitHub Pages is not wired yet.
 
 Future listing, editing/moderation, authentication, and online search capabilities belong here as concrete requirements
 arrive. Public formats go in [contracts](../../packages/contracts/README.md). Do not add empty services.

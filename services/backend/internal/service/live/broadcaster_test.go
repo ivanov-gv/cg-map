@@ -6,9 +6,10 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/ivanov-gv/cg-map/services/backend/internal/service/carparks"
-	"github.com/ivanov-gv/cg-map/services/backend/internal/service/geo"
-	"github.com/ivanov-gv/cg-map/services/backend/internal/service/vehicles"
+	"github.com/ivanov-gv/cg-map/services/backend/internal/model/carpark"
+	"github.com/ivanov-gv/cg-map/services/backend/internal/model/geo"
+	"github.com/ivanov-gv/cg-map/services/backend/internal/model/movement"
+	"github.com/samber/mo"
 )
 
 func TestBroadcasterSendsCurrentMessageToEverySubscriber(t *testing.T) {
@@ -174,22 +175,22 @@ func TestBroadcasterCancelIsIdempotentAndCloseStopsTimer(t *testing.T) {
 
 func broadcasterTestState(vehicleCheckedAt, carParkUpdatedAt time.Time, freeSpots int) State {
 	return State{
-		LastMovement: vehicles.Movement{
+		LastMovement: movement.Movement{
 			StartsAt:     vehicleCheckedAt,
 			TrustedUntil: vehicleCheckedAt.Add(maxReportAge),
-			Vehicles: []vehicles.MovingVehicle{{
+			Vehicles: []movement.MovingVehicle{{
 				ID:   "1",
 				Line: "6A",
-				Positions: []vehicles.MovingPosition{{
+				Positions: []movement.MovingPosition{{
 					Position: geo.Position{Longitude: 19.26, Latitude: 42.44},
 				}},
 			}},
 		},
-		LastCarPark: carparks.Report{
+		LastCarPark: carpark.Report{
 			UpdatedAt: carParkUpdatedAt,
-			CarParks: []carparks.CarPark{{
+			CarParks: []carpark.CarPark{{
 				ID:        5,
-				FreeSpots: &freeSpots,
+				FreeSpots: mo.Some(freeSpots),
 			}},
 		},
 	}

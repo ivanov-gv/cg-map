@@ -8,6 +8,8 @@ import (
 	"slices"
 	"time"
 
+	"github.com/ivanov-gv/cg-map/services/backend/internal/model/carpark"
+	"github.com/ivanov-gv/cg-map/services/backend/internal/model/movement"
 	"github.com/ivanov-gv/cg-map/services/backend/internal/service/carparks"
 	"github.com/ivanov-gv/cg-map/services/backend/internal/service/routes"
 	"github.com/ivanov-gv/cg-map/services/backend/internal/service/vehicles"
@@ -20,7 +22,7 @@ const (
 
 // CarParkSource reads one car park report and must honor context cancellation.
 type CarParkSource interface {
-	CarParks(ctx context.Context) (carparks.Report, error)
+	CarParks(ctx context.Context) (carpark.Report, error)
 }
 
 // VehicleReport is one vehicle feed check from the upstream.
@@ -32,14 +34,14 @@ type VehicleReport struct {
 // Report combines the vehicle and car park parts. A nil part means it could not be read.
 type Report struct {
 	Vehicles *VehicleReport
-	CarParks *carparks.Report
+	CarParks *carpark.Report
 }
 
 // State is the complete live state that survives a JSON round trip.
 type State struct {
-	MovementState vehicles.MovementState
-	LastMovement  vehicles.Movement
-	LastCarPark   carparks.Report
+	MovementState movement.State
+	LastMovement  movement.Movement
+	LastCarPark   carpark.Report
 }
 
 // Apply treats upstream reports as untrusted.
@@ -161,15 +163,15 @@ func (state State) vehiclesMessage(now time.Time) (*VehiclesBlock, time.Time) {
 	for vehicleIndex, movingVehicle := range state.LastMovement.Vehicles {
 		positions := make([]VehiclePosition, len(movingVehicle.Positions))
 		for positionIndex, movingPosition := range movingVehicle.Positions {
-			position := [3]any{
+			var direction any
+			if directionDegrees, isKnown := movingPosition.DirectionDegrees.Get(); isKnown {
+				direction = directionDegrees
+			}
+			positions[positionIndex] = VehiclePosition{
 				roundCoordinate(movingPosition.Position.Longitude),
 				roundCoordinate(movingPosition.Position.Latitude),
-				nil,
+				direction,
 			}
-			if movingPosition.DirectionDegrees != nil {
-				position[2] = *movingPosition.DirectionDegrees
-			}
-			positions[positionIndex] = position
 		}
 		items[vehicleIndex] = VehicleItem{
 			ID:        movingVehicle.ID,
@@ -186,24 +188,24 @@ func (state State) vehiclesMessage(now time.Time) (*VehiclesBlock, time.Time) {
 }
 
 func (state State) carParksMessage(now time.Time) (*CarParksBlock, time.Time) {
-	freeSpots, trustedUntil, isTrusted := state.LastCarPark.FreeSpots(now)
+	trustedReport, isTrusted := carparks.NewService().TrustedFreeSpots(state.LastCarPark, now).Get()
 	if !isTrusted {
 		return nil, time.Time{}
 	}
 
-	freeSpotsList := make([]CarParkFreeSpots, 0, len(freeSpots))
-	for id, spots := range freeSpots {
-		freeSpotsList = append(freeSpotsList, CarParkFreeSpots{ID: id, FreeSpots: spots})
+	freeSpotsList := make([]CarParkFreeSpots, 0, len(trustedReport.FreeSpots))
+	for id, spots := range trustedReport.FreeSpots {
+		freeSpotsList = append(freeSpotsList, CarParkFreeSpots{ID: int64(id), FreeSpots: spots})
 	}
 	slices.SortFunc(freeSpotsList, func(a, b CarParkFreeSpots) int {
 		return cmp.Compare(a.ID, b.ID)
 	})
 
 	message := &CarParksBlock{
-		TrustedUntil: formatMillis(trustedUntil),
+		TrustedUntil: formatMillis(trustedReport.TrustedUntil),
 		FreeSpots:    freeSpotsList,
 	}
-	return message, trustedUntil
+	return message, trustedReport.TrustedUntil
 }
 
 // Message converts the state to a message at the given time. Parts that are not trusted at now are omitted.
@@ -226,7 +228,8 @@ func formatMillis(value time.Time) string {
 func (state State) NextExpiry(now time.Time) (time.Time, bool) {
 	vehicleExpiry := state.LastMovement.TrustedUntil
 	hasVehicleExpiry := now.Before(vehicleExpiry)
-	_, carParkExpiry, hasCarParkExpiry := state.LastCarPark.FreeSpots(now)
+	trustedReport, hasCarParkExpiry := carparks.NewService().TrustedFreeSpots(state.LastCarPark, now).Get()
+	carParkExpiry := trustedReport.TrustedUntil
 	if !hasVehicleExpiry {
 		return carParkExpiry, hasCarParkExpiry
 	}

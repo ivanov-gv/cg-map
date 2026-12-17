@@ -9,8 +9,10 @@ linters:
     - errorlint
     - funlen # functions over 60 lines
     - gocognit # functions that are hard to follow
+    - gocritic # custom ruleguard checks
     - govet
     - ineffassign
+    - intrange # range loops are preferred
     - mnd # unnamed numbers, outside tests
     - nestif # deeply nested if statements
     - nolintlint # every suppression names its linter and gives a reason
@@ -26,6 +28,13 @@ linters:
       statements: -1
     gocognit:
       min-complexity: 25
+    gocritic:
+      disable-all: true
+      enabled-checks: [ruleguard]
+      settings:
+        ruleguard:
+          failOn: all
+          rules: ${base-path}/tools/lint/rules.go
     nolintlint:
       require-explanation: true
       require-specific: true
@@ -37,3 +46,7 @@ linters:
 formatters:
   enable:
     - gofmt
+
+issues:
+  max-same-issues: 0
+  max-issues-per-linter: 0

@@ -57,11 +57,11 @@ generate-check:
 	generated=$$(mktemp -d); trap 'rm -rf "$$generated"' EXIT; \
 	buf lint "$$contracts_root/proto"; \
 	buf generate "$$contracts_root/proto" --template buf.gen.yaml --output "$$generated"; \
-	diff -ru gen "$$generated/gen"
+	diff -ru gen/cgmap "$$generated/gen/cgmap"
 
 generate-routes:
 	@test -n "$(MAP_DATA_PACKAGE)" || (echo "MAP_DATA_PACKAGE is required" >&2; exit 1)
-	go run ./cmd/generate-routes -package "$(MAP_DATA_PACKAGE)" -output internal/service/routes/routes.json
+	go run ./cmd/generate-routes -package "$(MAP_DATA_PACKAGE)" -output gen/routes/routes.go
 
 check-roots:
 	sh tools/contracts-root.test.sh

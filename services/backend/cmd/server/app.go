@@ -15,6 +15,7 @@ import (
 	"connectrpc.com/connect/v2"
 	"connectrpc.com/connect/v2/connecthttp"
 	"github.com/ivanov-gv/cg-map/services/backend/gen/cgmap/transport/v1/transportv1connect"
+	generatedRoutes "github.com/ivanov-gv/cg-map/services/backend/gen/routes"
 	"github.com/ivanov-gv/cg-map/services/backend/internal/client/pmtiles"
 	"github.com/ivanov-gv/cg-map/services/backend/internal/server/layers"
 	serverLive "github.com/ivanov-gv/cg-map/services/backend/internal/server/live"
@@ -24,6 +25,7 @@ import (
 	"github.com/ivanov-gv/cg-map/services/backend/internal/service/live"
 	routeService "github.com/ivanov-gv/cg-map/services/backend/internal/service/routes"
 	"github.com/ivanov-gv/cg-map/services/backend/internal/service/vehicles"
+	"github.com/samber/lo"
 )
 
 const (
@@ -74,16 +76,10 @@ func newApp(directory, archivePath, publicURL string, vehicleSource vehicles.Sou
 
 	broadcaster := live.NewBroadcaster()
 	if carParkSource, hasCarParkSource := vehicleSource.(live.CarParkSource); hasCarParkSource {
-		network, err := routeService.Load()
-		if err != nil {
-			broadcaster.Close()
-			_ = archive.Close()
-			return nil, fmt.Errorf("routes.Load: %w", err)
-		}
 		vehicleSource = &liveFeedSource{
 			vehicleSource:   vehicleSource,
 			carParkSource:   carParkSource,
-			network:         network,
+			network:         routeService.NewNetwork(generatedRoutes.Variants),
 			broadcaster:     broadcaster,
 			carParkFailures: service.NewFailureReporter("car parks: refresh failed", "car parks: check recovered"),
 			logf:            log.Printf,
@@ -197,5 +193,6 @@ func findArchive(directory string) (string, error) {
 	if len(archivePaths) > 1 {
 		return "", fmt.Errorf("%w: %s", errMultipleArchives, strings.Join(archivePaths, ", "))
 	}
-	return archivePaths[0], nil
+	archivePath, _ := lo.First(archivePaths)
+	return archivePath, nil
 }

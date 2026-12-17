@@ -157,7 +157,7 @@ func parseTileCoordinates(zText, xText, file string) (z uint8, x, y uint32, isVa
 
 // parseCoordinate accepts only canonical unsigned decimals, so each tile has one URL
 func parseCoordinate(text string, bitSize int) (uint64, bool) {
-	if len(text) > 1 && text[0] == '0' {
+	if len(text) > 1 && strings.HasPrefix(text, "0") {
 		return 0, false
 	}
 	value, err := strconv.ParseUint(text, 10, bitSize)

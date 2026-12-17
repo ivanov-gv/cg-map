@@ -27,11 +27,12 @@ import (
 
 	"github.com/ivanov-gv/cg-map/services/backend/internal/client/pmtiles"
 	"github.com/ivanov-gv/cg-map/services/backend/internal/client/pmtiles/pmtilestest"
+	"github.com/ivanov-gv/cg-map/services/backend/internal/model/carpark"
 	"github.com/ivanov-gv/cg-map/services/backend/internal/server/transport"
 	"github.com/ivanov-gv/cg-map/services/backend/internal/server/web"
-	"github.com/ivanov-gv/cg-map/services/backend/internal/service/carparks"
 	serviceLive "github.com/ivanov-gv/cg-map/services/backend/internal/service/live"
 	"github.com/ivanov-gv/cg-map/services/backend/internal/service/vehicles"
+	"github.com/samber/mo"
 )
 
 // writeArtifact creates a web artifact directory with index.html and one synthetic MVT archive in data/
@@ -483,25 +484,25 @@ func (s *rpcSource) Vehicles(context.Context) ([]vehicles.UpstreamVehicle, error
 	return []vehicles.UpstreamVehicle{{Route: "6A", Longitude: 19.26, Latitude: 42.44}}, s.vehicleErr
 }
 
-func (s *rpcSource) CarParks(context.Context) (carparks.Report, error) {
+func (s *rpcSource) CarParks(context.Context) (carpark.Report, error) {
 	s.carParkCalls.Add(1)
 	freeSpots := 271
-	return carparks.Report{
+	return carpark.Report{
 		UpdatedAt: time.Now(),
-		CarParks:  []carparks.CarPark{{ID: 5, FreeSpots: &freeSpots}},
+		CarParks:  []carpark.CarPark{{ID: 5, FreeSpots: mo.Some(freeSpots)}},
 	}, s.carParkErr
 }
 
 type liveFeedTestSource struct {
 	vehicles func(context.Context) ([]vehicles.UpstreamVehicle, error)
-	carParks func(context.Context) (carparks.Report, error)
+	carParks func(context.Context) (carpark.Report, error)
 }
 
 func (source *liveFeedTestSource) Vehicles(ctx context.Context) ([]vehicles.UpstreamVehicle, error) {
 	return source.vehicles(ctx)
 }
 
-func (source *liveFeedTestSource) CarParks(ctx context.Context) (carparks.Report, error) {
+func (source *liveFeedTestSource) CarParks(ctx context.Context) (carpark.Report, error) {
 	return source.carParks(ctx)
 }
 
@@ -517,14 +518,14 @@ func TestLiveFeedPublishesVehiclesBeforeCarParksFinish(t *testing.T) { //nolint:
 			busAnsweredAt <- time.Now().UTC().Truncate(time.Millisecond)
 			return []vehicles.UpstreamVehicle{{Route: "6A", Longitude: 19.26, Latitude: 42.44}}, nil
 		},
-		carParks: func(ctx context.Context) (carparks.Report, error) {
+		carParks: func(ctx context.Context) (carpark.Report, error) {
 			close(carParkStarted)
 			defer close(carParkFinished)
 			select {
 			case <-releaseCarParks:
-				return carparks.Report{UpdatedAt: time.Now()}, nil
+				return carpark.Report{UpdatedAt: time.Now()}, nil
 			case <-ctx.Done():
-				return carparks.Report{}, ctx.Err()
+				return carpark.Report{}, ctx.Err()
 			}
 		},
 	}
@@ -593,13 +594,13 @@ func TestLiveFeedPublishesCarParksBeforeVehiclesFinish(t *testing.T) {
 			<-releaseVehicles
 			return []vehicles.UpstreamVehicle{{Route: "6A", Longitude: 19.26, Latitude: 42.44}}, nil
 		},
-		carParks: func(context.Context) (carparks.Report, error) {
+		carParks: func(context.Context) (carpark.Report, error) {
 			defer close(carParkReturned)
 			freeSpots := 271
 			updatedAt := time.Now()
-			return carparks.Report{
+			return carpark.Report{
 				UpdatedAt: updatedAt,
-				CarParks:  []carparks.CarPark{{ID: 5, FreeSpots: &freeSpots}},
+				CarParks:  []carpark.CarPark{{ID: 5, FreeSpots: mo.Some(freeSpots)}},
 			}, nil
 		},
 	}
