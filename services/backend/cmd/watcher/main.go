@@ -105,7 +105,10 @@ func parseConfig(serviceURL, secret string) (config, error) {
 }
 
 func isLocalhost(hostname string) bool {
-	if strings.EqualFold(strings.TrimSuffix(hostname, "."), "localhost") {
+	localhostName := strings.TrimSuffix(hostname, ".")
+	isLocalhostName := strings.EqualFold(localhostName, "localhost") ||
+		strings.HasSuffix(strings.ToLower(localhostName), ".localhost")
+	if isLocalhostName {
 		return true
 	}
 	address := net.ParseIP(hostname)

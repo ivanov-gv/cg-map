@@ -140,7 +140,7 @@ func TestReportOutcomeClassifiesConnectCodes(t *testing.T) {
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
 			if got := reportOutcome(testCase.err); got != testCase.wantOutcome {
-				t.Errorf("reportOutcome [case='%s'] = %q, want %q", testCase.name, got, testCase.wantOutcome)
+				t.Errorf("reportOutcome [case='%s']: got %q, want %q", testCase.name, got, testCase.wantOutcome)
 			}
 		})
 	}
