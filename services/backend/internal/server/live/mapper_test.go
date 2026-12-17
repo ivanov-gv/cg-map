@@ -19,7 +19,7 @@ import (
 
 func TestLiveMessageFixture(t *testing.T) {
 	// tests/integration/contracts.test.mjs checks this fixture against contracts at HEAD.
-	data, err := os.ReadFile("../../service/live/testdata/live-message.json")
+	data, err := os.ReadFile("testdata/live-message.json")
 	if err != nil {
 		t.Fatalf("read fixture: %v", err)
 	}
@@ -27,9 +27,13 @@ func TestLiveMessageFixture(t *testing.T) {
 	if err := json.Unmarshal(data, &fixture); err != nil {
 		t.Fatalf("unmarshal fixture: %v", err)
 	}
+	sentAt, err := time.Parse(time.RFC3339Nano, fixture.SentAt)
+	if err != nil {
+		t.Fatalf("parse fixture sentAt %q: %v", fixture.SentAt, err)
+	}
 
 	snapshot := buildFixtureSnapshot(fixture)
-	message := toMessage(snapshot)
+	message := toMessage(snapshot, sentAt)
 
 	var wantBuffer, gotBuffer bytes.Buffer
 	if err := json.Compact(&wantBuffer, data); err != nil {
@@ -44,7 +48,6 @@ func TestLiveMessageFixture(t *testing.T) {
 }
 
 func buildFixtureSnapshot(fixture Message) modelLive.Snapshot {
-	sentAt, _ := time.Parse(time.RFC3339Nano, fixture.SentAt)
 	startsAt, _ := time.Parse(time.RFC3339Nano, fixture.Vehicles.StartsAt)
 	vehiclesTrustedUntil, _ := time.Parse(time.RFC3339Nano, fixture.Vehicles.TrustedUntil)
 	carParksTrustedUntil, _ := time.Parse(time.RFC3339Nano, fixture.CarParks.TrustedUntil)
@@ -81,7 +84,6 @@ func buildFixtureSnapshot(fixture Message) modelLive.Snapshot {
 	}
 
 	return modelLive.Snapshot{
-		SentAt:   sentAt,
 		Vehicles: mo.Some(trustedMovement),
 		CarParks: mo.Some(trustedCarParks),
 	}
@@ -110,7 +112,6 @@ func TestFormatMillis(t *testing.T) {
 func TestCarParkMessageSortsByIDAndKeepsEmptyArrays(t *testing.T) {
 	now := time.Date(2026, 12, 15, 21, 18, 23, 900000000, time.UTC)
 	snapshot := modelLive.Snapshot{
-		SentAt: now,
 		Vehicles: mo.Some(movement.Movement{
 			StartsAt:     now,
 			TrustedUntil: now.Add(time.Minute),
@@ -124,7 +125,7 @@ func TestCarParkMessageSortsByIDAndKeepsEmptyArrays(t *testing.T) {
 			},
 		}),
 	}
-	message := toMessage(snapshot)
+	message := toMessage(snapshot, now)
 	if message.CarParks == nil || len(message.CarParks.FreeSpots) != 3 {
 		t.Fatalf("expected three car parks, got %+v", message.CarParks)
 	}
@@ -140,14 +141,25 @@ func TestCarParkMessageSortsByIDAndKeepsEmptyArrays(t *testing.T) {
 	}
 
 	emptyCarParksMessage := toMessage(modelLive.Snapshot{
-		SentAt: now,
 		CarParks: mo.Some(carpark.TrustedFreeSpots{
 			TrustedUntil: now.Add(time.Minute),
 			FreeSpots:    map[carpark.ID]int{},
 		}),
-	})
+	}, now)
 	if messageJSON := string(mustMarshalMessage(t, emptyCarParksMessage)); !strings.Contains(messageJSON, `"freeSpots":[]`) {
 		t.Errorf("empty car parks JSON lacks freeSpots: [], got %s", messageJSON)
+	}
+
+	movingPosition := movement.MovingPosition{Position: geo.Position{Longitude: 19.2601237, Latitude: 42.44}}
+	movingVehicle := movement.MovingVehicle{Positions: []movement.MovingPosition{movingPosition}}
+	coordinateMessage := toMessage(modelLive.Snapshot{
+		Vehicles: mo.Some(movement.Movement{Vehicles: []movement.MovingVehicle{movingVehicle}}),
+	}, now)
+	vehicle, hasVehicle := lo.First(coordinateMessage.Vehicles.Items)
+	position, hasPosition := lo.First(vehicle.Positions)
+	longitude, hasLongitude := lo.First(position[:])
+	if !hasVehicle || !hasPosition || !hasLongitude || longitude != 19.260124 {
+		t.Errorf("rounded longitude = %v, want 19.260124", longitude)
 	}
 }
 

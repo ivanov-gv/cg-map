@@ -39,9 +39,8 @@ type State struct {
 	LastCarPark   mo.Option[carpark.Report] `json:"lastCarPark"`
 }
 
-// Snapshot holds the live parts that viewers may trust at SentAt.
+// Snapshot holds the live parts of state that viewers may currently trust.
 type Snapshot struct {
-	SentAt   time.Time
 	Vehicles mo.Option[movement.Movement]
 	CarParks mo.Option[carpark.TrustedFreeSpots]
 }

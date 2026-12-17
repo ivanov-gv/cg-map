@@ -123,3 +123,35 @@ func TestCollectorLogsRefusedReports(t *testing.T) {
 		}
 	})
 }
+
+func TestCollectorStartsCarParkCheckForEachVehicleRequest(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		broadcaster := NewBroadcaster(NewService(routes.NewNetwork(nil), carparks.NewService()))
+		defer broadcaster.Close()
+
+		carParkRequests := make(chan struct{}, 3)
+		source := &collectorTestSource{
+			vehicles: func(context.Context) ([]modelLive.UpstreamVehicle, error) {
+				return nil, nil
+			},
+			carParks: func(context.Context) (carpark.Report, error) {
+				carParkRequests <- struct{}{}
+				return carpark.Report{UpdatedAt: time.Now()}, nil
+			},
+		}
+		collector := NewCollector(source, source, broadcaster)
+
+		for requestNumber := range 3 {
+			if requestNumber > 0 {
+				time.Sleep(13 * time.Second)
+			}
+			if _, err := collector.Vehicles(context.Background()); err != nil {
+				t.Fatalf("Vehicles() request %d: %v", requestNumber+1, err)
+			}
+			synctest.Wait()
+			if got := len(carParkRequests); got != requestNumber+1 {
+				t.Fatalf("car park requests after Vehicles() %d = %d, want %d", requestNumber+1, got, requestNumber+1)
+			}
+		}
+	})
+}

@@ -17,8 +17,8 @@ import (
 	"github.com/ivanov-gv/cg-map/services/backend/internal/client/epodgorica"
 	"github.com/ivanov-gv/cg-map/services/backend/internal/client/liveservice"
 	modelLive "github.com/ivanov-gv/cg-map/services/backend/internal/model/live"
-	"github.com/ivanov-gv/cg-map/services/backend/internal/service"
 	serviceLive "github.com/ivanov-gv/cg-map/services/backend/internal/service/live"
+	"github.com/ivanov-gv/cg-map/services/backend/internal/utils/failurelog"
 )
 
 const (
@@ -112,7 +112,7 @@ func isLocalhost(hostname string) bool {
 }
 
 func watch(ctx context.Context, checker reportChecker, sender reportSender, ticks <-chan time.Time, now func() time.Time, logf func(string, ...any)) {
-	failureReporter := service.NewFailureReporter("watcher: report send failed", "watcher: report send recovered")
+	failureReporter := failurelog.NewFailureReporter("watcher: report send failed", "watcher: report send recovered")
 	for ctx.Err() == nil {
 		report := checker.Check(ctx)
 		if ctx.Err() != nil {

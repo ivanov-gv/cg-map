@@ -8,8 +8,8 @@ import (
 
 	"github.com/ivanov-gv/cg-map/services/backend/internal/model/carpark"
 	modelLive "github.com/ivanov-gv/cg-map/services/backend/internal/model/live"
-	"github.com/ivanov-gv/cg-map/services/backend/internal/service"
 	"github.com/ivanov-gv/cg-map/services/backend/internal/service/vehicles"
+	"github.com/ivanov-gv/cg-map/services/backend/internal/utils/failurelog"
 	"github.com/samber/mo"
 )
 
@@ -23,8 +23,8 @@ type Checker struct {
 	logf          func(format string, arguments ...any)
 
 	reporterMutex          sync.Mutex
-	vehicleFailureReporter service.FailureReporter
-	carParkFailureReporter service.FailureReporter
+	vehicleFailureReporter failurelog.FailureReporter
+	carParkFailureReporter failurelog.FailureReporter
 }
 
 type checkResult struct {
@@ -41,8 +41,8 @@ func NewChecker(vehicleSource vehicles.Source, carParkSource CarParkSource, now 
 		carParkSource:          carParkSource,
 		now:                    now,
 		logf:                   log.Printf,
-		vehicleFailureReporter: service.NewFailureReporter("vehicles: refresh failed", "vehicles: check recovered"),
-		carParkFailureReporter: service.NewFailureReporter("car parks: refresh failed", "car parks: check recovered"),
+		vehicleFailureReporter: failurelog.NewFailureReporter("vehicles: refresh failed", "vehicles: check recovered"),
+		carParkFailureReporter: failurelog.NewFailureReporter("car parks: refresh failed", "car parks: check recovered"),
 	}
 }
 

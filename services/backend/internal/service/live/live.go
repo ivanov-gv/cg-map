@@ -39,10 +39,16 @@ func (s *Service) ApplyReport(
 	var vehicleErr error
 	if vehicleReport, hasVehicles := report.Vehicles.Get(); hasVehicles {
 		state, vehicleErr = s.applyVehicleReport(state, vehicleReport, now)
+		if vehicleErr != nil {
+			vehicleErr = fmt.Errorf("applyVehicleReport: %w", vehicleErr)
+		}
 	}
 	var carParkErr error
 	if carParkReport, hasCarParks := report.CarParks.Get(); hasCarParks {
 		state, carParkErr = s.applyCarParkReport(state, carParkReport, now)
+		if carParkErr != nil {
+			carParkErr = fmt.Errorf("applyCarParkReport: %w", carParkErr)
+		}
 	}
 	return state, errors.Join(vehicleErr, carParkErr)
 }
@@ -126,7 +132,6 @@ func (s *Service) applyCarParkReport(
 // Snapshot returns the live parts of state that viewers may trust at now.
 func (s *Service) Snapshot(state modelLive.State, now time.Time) modelLive.Snapshot {
 	return modelLive.Snapshot{
-		SentAt:   now,
 		Vehicles: trustedVehicles(state.LastMovement, now),
 		CarParks: s.trustedCarParks(state.LastCarPark, now),
 	}

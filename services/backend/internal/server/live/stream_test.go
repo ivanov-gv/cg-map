@@ -223,6 +223,30 @@ func TestStreamHandlerRejectsViewersOverLimitAndWrapsWaitError(t *testing.T) {
 	readStreamMessage(t, secondViewer)
 }
 
+func TestStreamHandlerWaitsForConnectedViewer(t *testing.T) {
+	broadcaster := newTestBroadcaster()
+	defer broadcaster.Close()
+	handler := NewStreamHandler(broadcaster)
+	server := httptest.NewServer(handler)
+	defer server.Close()
+
+	viewer := dialStream(t, server.URL, nil)
+	readStreamMessage(t, viewer)
+
+	waitContext, cancelWait := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancelWait()
+	if err := handler.Wait(waitContext); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("Wait() with connected viewer = %v, want context deadline", err)
+	}
+
+	_ = viewer.CloseNow()
+	finishedContext, cancelFinished := context.WithTimeout(context.Background(), time.Second)
+	defer cancelFinished()
+	if err := handler.Wait(finishedContext); err != nil {
+		t.Fatalf("Wait() after viewer disconnect: %v", err)
+	}
+}
+
 func newTestBroadcaster() *serviceLive.Broadcaster {
 	return serviceLive.NewBroadcaster(serviceLive.NewService(routes.NewNetwork(nil), carparks.NewService()))
 }
