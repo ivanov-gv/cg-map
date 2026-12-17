@@ -5,11 +5,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net/http"
-	"net/url"
 	"strings"
 	"time"
 
@@ -30,19 +28,18 @@ type Client struct {
 }
 
 // NewClient creates a sender with a five-second timeout that never follows redirects.
-func NewClient(serviceURL, secret string, options ...Option) *Client {
-	client := &Client{
-		serviceURL: serviceURL,
-		secret:     secret,
-		httpClient: &http.Client{
-			Timeout: requestTimeout,
+func NewClient(serviceURL, secret string) *Client {
+	httpClient := &http.Client{
+		Timeout: requestTimeout,
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
 		},
 	}
-	for _, option := range options {
-		option(client)
+	return &Client{
+		serviceURL: serviceURL,
+		secret:     secret,
+		httpClient: httpClient,
 	}
-	client.httpClient.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	return client
 }
 
 // Send posts one live report and includes at most 1 KB of a non-success response in its error.
@@ -59,7 +56,7 @@ func (client *Client) Send(ctx context.Context, report modelLive.Report) error {
 			"http.NewRequestWithContext [method='%s', path='%s']: %w",
 			http.MethodPost,
 			reportPath,
-			withoutRequestURL(err),
+			err,
 		)
 	}
 	request.Header.Set("Content-Type", "application/json")
@@ -71,7 +68,7 @@ func (client *Client) Send(ctx context.Context, report modelLive.Report) error {
 			"client.httpClient.Do [method='%s', path='%s']: %w",
 			http.MethodPost,
 			reportPath,
-			withoutRequestURL(err),
+			err,
 		)
 	}
 	defer func() { _ = response.Body.Close() }()
@@ -89,13 +86,4 @@ func (client *Client) Send(ctx context.Context, report modelLive.Report) error {
 		)
 	}
 	return nil
-}
-
-// withoutRequestURL keeps URL credentials out of errors returned to callers.
-func withoutRequestURL(err error) error {
-	var requestError *url.Error
-	if !errors.As(err, &requestError) {
-		return fmt.Errorf("%w", err)
-	}
-	return fmt.Errorf("%s request failed: %w", requestError.Op, withoutRequestURL(requestError.Err))
 }

@@ -39,6 +39,12 @@ type State struct {
 	LastCarPark   mo.Option[carpark.Report] `json:"lastCarPark"`
 }
 
+// Saved is shared live state; each update increments Version once.
+type Saved struct {
+	Version int64
+	State   State
+}
+
 // Snapshot holds the live parts of state that viewers may currently trust.
 type Snapshot struct {
 	Vehicles mo.Option[movement.Movement]

@@ -84,6 +84,7 @@ func parseConfig(serviceURL, secret string) (config, error) {
 
 	parsedURL, err := url.Parse(serviceURL)
 	if err != nil {
+		// url.Parse errors repeat the full URL, which could expose credentials.
 		return config{}, errInvalidServiceURL
 	}
 	hasNoQueryOrFragment := parsedURL.RawQuery == "" && !parsedURL.ForceQuery && !strings.Contains(serviceURL, "#")

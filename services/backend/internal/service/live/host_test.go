@@ -246,7 +246,7 @@ func TestHostKeepsLastStateWhileStoreFailsAndRecovers(t *testing.T) {
 		if err != nil {
 			t.Fatalf("apply initial report: %v", err)
 		}
-		store := &memoryStore{saved: Saved{Version: 1, State: state}}
+		store := &memoryStore{saved: modelLive.Saved{Version: 1, State: state}}
 		broadcaster := NewBroadcaster(liveService)
 		defer broadcaster.Close()
 		logs := make(chan string, 10)
@@ -274,7 +274,7 @@ func TestHostKeepsLastStateWhileStoreFailsAndRecovers(t *testing.T) {
 		store.setErrors(errors.New("store offline"), nil)
 		time.Sleep(time.Second)
 		synctest.Wait()
-		if line := <-logs; !strings.Contains(line, "live state: store failed") {
+		if line := <-logs; !strings.Contains(line, "live state: load failed") {
 			t.Fatalf("failure log = %q", line)
 		}
 		retainedUpdates, cancelRetainedUpdates := broadcaster.Subscribe()
@@ -294,7 +294,7 @@ func TestHostKeepsLastStateWhileStoreFailsAndRecovers(t *testing.T) {
 		store.setErrors(nil, nil)
 		time.Sleep(time.Second)
 		synctest.Wait()
-		if line := <-logs; !strings.Contains(line, "live state: store recovered") {
+		if line := <-logs; !strings.Contains(line, "live state: load recovered") {
 			t.Fatalf("recovery log = %q", line)
 		}
 	})
@@ -334,10 +334,10 @@ func TestHostSeparatesLoadAndUpdateFailureReporting(t *testing.T) {
 		failureLines, recoveryLines := 0, 0
 		for len(logs) > 0 {
 			line := <-logs
-			if strings.Contains(line, "live state: store failed") {
+			if strings.Contains(line, "live state: update failed") {
 				failureLines++
 			}
-			if strings.Contains(line, "live state: store recovered") {
+			if strings.Contains(line, "live state: update recovered") {
 				recoveryLines++
 			}
 		}
@@ -349,16 +349,16 @@ func TestHostSeparatesLoadAndUpdateFailureReporting(t *testing.T) {
 
 type memoryStore struct {
 	mutex       sync.Mutex
-	saved       Saved
+	saved       modelLive.Saved
 	loadErr     error
 	updateErr   error
 	loadCalls   atomic.Int32
 	updateCalls atomic.Int32
 }
 
-func (store *memoryStore) Load(ctx context.Context) (Saved, error) {
+func (store *memoryStore) Load(ctx context.Context) (modelLive.Saved, error) {
 	if err := ctx.Err(); err != nil {
-		return Saved{}, err
+		return modelLive.Saved{}, err
 	}
 	store.loadCalls.Add(1)
 	store.mutex.Lock()
@@ -366,9 +366,9 @@ func (store *memoryStore) Load(ctx context.Context) (Saved, error) {
 	return store.saved, store.loadErr
 }
 
-func (store *memoryStore) Update(ctx context.Context, change func(modelLive.State) modelLive.State) (Saved, error) {
+func (store *memoryStore) Update(ctx context.Context, change func(modelLive.State) modelLive.State) (modelLive.Saved, error) {
 	if err := ctx.Err(); err != nil {
-		return Saved{}, err
+		return modelLive.Saved{}, err
 	}
 	store.updateCalls.Add(1)
 	store.mutex.Lock()
@@ -376,7 +376,7 @@ func (store *memoryStore) Update(ctx context.Context, change func(modelLive.Stat
 	if store.updateErr != nil {
 		return store.saved, store.updateErr
 	}
-	store.saved = Saved{Version: store.saved.Version + 1, State: change(store.saved.State)}
+	store.saved = modelLive.Saved{Version: store.saved.Version + 1, State: change(store.saved.State)}
 	return store.saved, nil
 }
 

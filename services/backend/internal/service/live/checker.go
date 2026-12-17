@@ -22,16 +22,8 @@ type Checker struct {
 	now           func() time.Time
 	logf          func(format string, arguments ...any)
 
-	reporterMutex          sync.Mutex
 	vehicleFailureReporter failurelog.FailureReporter
 	carParkFailureReporter failurelog.FailureReporter
-}
-
-type checkResult struct {
-	vehicleRows []modelLive.UpstreamVehicle
-	carPark     carpark.Report
-	isVehicle   bool
-	err         error
 }
 
 // NewChecker creates a checker that timestamps successful vehicle reports with now.
@@ -51,42 +43,38 @@ func (checker *Checker) Check(ctx context.Context) modelLive.Report {
 	checkContext, cancelCheck := context.WithTimeout(ctx, vehicleCheckTimeout)
 	defer cancelCheck()
 
-	results := make(chan checkResult)
+	var vehicleRows []modelLive.UpstreamVehicle
+	var vehicleErr error
+	var carParkReport carpark.Report
+	var carParkErr error
+	var checks sync.WaitGroup
+	checks.Add(1)
 	go func() {
-		rows, err := checker.vehicleSource.Vehicles(checkContext)
-		results <- checkResult{vehicleRows: rows, isVehicle: true, err: err}
+		defer checks.Done()
+		vehicleRows, vehicleErr = checker.vehicleSource.Vehicles(checkContext)
 	}()
+	checks.Add(1)
 	go func() {
+		defer checks.Done()
 		carParkContext, cancel := context.WithTimeout(checkContext, carParkCheckTimeout)
 		defer cancel()
-		report, err := checker.carParkSource.CarParks(carParkContext)
-		results <- checkResult{carPark: report, err: err}
+		carParkReport, carParkErr = checker.carParkSource.CarParks(carParkContext)
 	}()
+	checks.Wait()
 
 	var report modelLive.Report
-	for range 2 {
-		result := <-results
-		now := checker.now()
-		if logLine := checker.recordOutcome(result.isVehicle, result.err, now); logLine != "" {
-			checker.logf("%s", logLine)
-		}
-		if result.err != nil {
-			continue
-		}
-		if result.isVehicle {
-			report.Vehicles = mo.Some(modelLive.VehicleReport{CheckedAt: now, Rows: result.vehicleRows})
-		} else {
-			report.CarParks = mo.Some(result.carPark)
-		}
+	vehicleCheckedAt := checker.now()
+	if logLine := checker.vehicleFailureReporter.RecordOutcome(vehicleErr, vehicleCheckedAt); logLine != "" {
+		checker.logf("%s", logLine)
+	}
+	if vehicleErr == nil {
+		report.Vehicles = mo.Some(modelLive.VehicleReport{CheckedAt: vehicleCheckedAt, Rows: vehicleRows})
+	}
+	if logLine := checker.carParkFailureReporter.RecordOutcome(carParkErr, checker.now()); logLine != "" {
+		checker.logf("%s", logLine)
+	}
+	if carParkErr == nil {
+		report.CarParks = mo.Some(carParkReport)
 	}
 	return report
-}
-
-func (checker *Checker) recordOutcome(isVehicle bool, err error, now time.Time) string {
-	checker.reporterMutex.Lock()
-	defer checker.reporterMutex.Unlock()
-	if isVehicle {
-		return checker.vehicleFailureReporter.RecordOutcome(err, now)
-	}
-	return checker.carParkFailureReporter.RecordOutcome(err, now)
 }

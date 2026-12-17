@@ -33,39 +33,61 @@ func run(reportSecret string) error {
 		log.Print("LiveReportSecret is empty; refusing all reports")
 	}
 
-	liveService := serviceLive.NewService(routeService.NewNetwork(generatedRoutes.Variants), carparks.NewService())
-	broadcaster := serviceLive.NewBroadcaster(liveService)
-	host := serviceLive.NewHost(&store{}, liveService, broadcaster, time.Now)
-	streamHandler := serverLive.NewStreamHandler(broadcaster)
-
-	mux := http.NewServeMux()
-	mux.Handle("POST /api/v1/live/reports", serverLive.NewReportHandler(reportSecret, host.Accept))
-	mux.Handle("GET /api/v1/live", streamHandler)
-	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusOK)
-	})
-
+	host, broadcaster, streamHandler := newLiveHost()
+	mux := newHTTPMux(reportSecret, host, streamHandler)
 	hostContext, stopHost := context.WithCancel(context.Background())
 	hostStopped := make(chan struct{})
 	shutdown.OnShutdown(func(drainContext context.Context) error {
-		broadcaster.Close()
-		streamError := streamHandler.Wait(drainContext)
-		stopHost()
-		select {
-		case <-hostStopped:
-			return streamError
-		case <-drainContext.Done():
-			return errors.Join(streamError, fmt.Errorf("drainContext.Err [stage='waiting for live host']: %w", drainContext.Err()))
-		}
+		return shutdownLiveHost(drainContext, stopHost, hostStopped, broadcaster, streamHandler)
 	})
-	go func() {
-		host.Run(hostContext)
-		close(hostStopped)
-	}()
+	startLiveHost(hostContext, host, hostStopped)
 
 	serveError := encore.Run(mux)
 	stopHost()
 	broadcaster.Close()
 	<-hostStopped
 	return serveError
+}
+
+func newLiveHost() (*serviceLive.Host, *serviceLive.Broadcaster, *serverLive.StreamHandler) {
+	liveService := serviceLive.NewService(routeService.NewNetwork(generatedRoutes.Variants), carparks.NewService())
+	broadcaster := serviceLive.NewBroadcaster(liveService)
+	host := serviceLive.NewHost(&store{}, liveService, broadcaster, time.Now)
+	streamHandler := serverLive.NewStreamHandler(broadcaster)
+	return host, broadcaster, streamHandler
+}
+
+func newHTTPMux(reportSecret string, host *serviceLive.Host, streamHandler *serverLive.StreamHandler) *http.ServeMux {
+	mux := http.NewServeMux()
+	mux.Handle("POST /api/v1/live/reports", serverLive.NewReportHandler(reportSecret, host.Accept))
+	mux.Handle("GET /api/v1/live", streamHandler)
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	})
+	return mux
+}
+
+func startLiveHost(hostContext context.Context, host *serviceLive.Host, hostStopped chan<- struct{}) {
+	go func() {
+		host.Run(hostContext)
+		close(hostStopped)
+	}()
+}
+
+func shutdownLiveHost(
+	drainContext context.Context,
+	stopHost context.CancelFunc,
+	hostStopped <-chan struct{},
+	broadcaster *serviceLive.Broadcaster,
+	streamHandler *serverLive.StreamHandler,
+) error {
+	broadcaster.Close()
+	streamError := streamHandler.Wait(drainContext)
+	stopHost()
+	select {
+	case <-hostStopped:
+		return streamError
+	case <-drainContext.Done():
+		return errors.Join(streamError, fmt.Errorf("drainContext.Err [stage='waiting for live host']: %w", drainContext.Err()))
+	}
 }

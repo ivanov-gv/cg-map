@@ -18,15 +18,9 @@ const (
 
 // Store loads and atomically updates the newest saved live state across instances.
 type Store interface {
-	Load(context.Context) (Saved, error)
+	Load(context.Context) (modelLive.Saved, error)
 	// Update uses the newest state and increments Version once for every update.
-	Update(context.Context, func(modelLive.State) modelLive.State) (Saved, error)
-}
-
-// Saved is shared live state; each update increments Version once.
-type Saved struct {
-	Version int64
-	State   modelLive.State
+	Update(context.Context, func(modelLive.State) modelLive.State) (modelLive.Saved, error)
 }
 
 // Host accepts home reports and shares live state between instances.
@@ -51,8 +45,8 @@ func NewHost(store Store, liveService *Service, broadcaster *Broadcaster, now fu
 		broadcaster:           broadcaster,
 		now:                   now,
 		logf:                  log.Printf,
-		loadFailureReporter:   failurelog.NewFailureReporter("live state: store failed", "live state: store recovered"),
-		updateFailureReporter: failurelog.NewFailureReporter("live state: store failed", "live state: store recovered"),
+		loadFailureReporter:   failurelog.NewFailureReporter("live state: load failed", "live state: load recovered"),
+		updateFailureReporter: failurelog.NewFailureReporter("live state: update failed", "live state: update recovered"),
 		reportFailureReporter: failurelog.NewFailureReporter("live report: part refused", "live report: accepted"),
 	}
 }
@@ -110,7 +104,7 @@ func (host *Host) refresh(ctx context.Context) {
 	host.publish(saved)
 }
 
-func (host *Host) publish(saved Saved) {
+func (host *Host) publish(saved modelLive.Saved) {
 	host.broadcaster.publishVersioned(saved.Version, saved.State)
 }
 

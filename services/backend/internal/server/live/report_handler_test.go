@@ -126,7 +126,7 @@ func TestReportHandlerSavesValidCarParksWhenVehiclesAreOutOfOrder(t *testing.T) 
 	if err != nil {
 		t.Fatalf("apply initial report: %v", err)
 	}
-	store := &reportHandlerStore{saved: serviceLive.Saved{Version: 1, State: initialState}}
+	store := &reportHandlerStore{saved: modelLive.Saved{Version: 1, State: initialState}}
 	broadcaster := serviceLive.NewBroadcaster(liveService)
 	defer broadcaster.Close()
 	host := serviceLive.NewHost(store, liveService, broadcaster, func() time.Time { return now })
@@ -266,20 +266,20 @@ func TestReportHandlerReturnsUnprocessableWhenReportTimeDiffers(t *testing.T) {
 }
 
 type reportHandlerStore struct {
-	saved serviceLive.Saved
+	saved modelLive.Saved
 }
 
-func (store *reportHandlerStore) Load(ctx context.Context) (serviceLive.Saved, error) {
+func (store *reportHandlerStore) Load(ctx context.Context) (modelLive.Saved, error) {
 	if err := ctx.Err(); err != nil {
-		return serviceLive.Saved{}, err
+		return modelLive.Saved{}, err
 	}
 	return store.saved, nil
 }
 
-func (store *reportHandlerStore) Update(ctx context.Context, change func(modelLive.State) modelLive.State) (serviceLive.Saved, error) {
+func (store *reportHandlerStore) Update(ctx context.Context, change func(modelLive.State) modelLive.State) (modelLive.Saved, error) {
 	if err := ctx.Err(); err != nil {
-		return serviceLive.Saved{}, err
+		return modelLive.Saved{}, err
 	}
-	store.saved = serviceLive.Saved{Version: store.saved.Version + 1, State: change(store.saved.State)}
+	store.saved = modelLive.Saved{Version: store.saved.Version + 1, State: change(store.saved.State)}
 	return store.saved, nil
 }
