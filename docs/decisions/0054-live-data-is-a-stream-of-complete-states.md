@@ -2,7 +2,8 @@
 
 ## Status
 
-Accepted.
+Accepted. Its WebSocket is replaced by a ConnectRPC stream in
+[ADR 0056](0056-live-data-is-a-connect-stream-kept-in-redis.md); a viewer still gets complete states.
 
 ## Context
 
