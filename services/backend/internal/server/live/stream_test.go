@@ -137,7 +137,7 @@ func TestWatchHandlerBroadcastsExpiredState(t *testing.T) {
 
 func TestWatchHandlerBroadcasterCloseEndsViewers(t *testing.T) {
 	broadcaster := newTestBroadcaster()
-	handler := NewWatchHandler(broadcaster)
+	handler := NewHandler(broadcaster, mo.None[ReportPart]())
 	server := newWatchTestServerWithHandler(t, handler)
 	defer broadcaster.Close()
 	viewer, _ := openWatch(t, newWatchClient(server.URL, server.Client()))
@@ -158,7 +158,7 @@ func TestWatchHandlerRejectsViewersOverLimitAndWrapsWaitError(t *testing.T) {
 	broadcaster := newTestBroadcaster()
 	defer broadcaster.Close()
 
-	handler := NewWatchHandler(broadcaster)
+	handler := NewHandler(broadcaster, mo.None[ReportPart]())
 	handler.maxViewers = 1
 	server := newWatchTestServerWithHandler(t, handler)
 	client := newWatchClient(server.URL, server.Client())
@@ -197,7 +197,7 @@ func TestWatchHandlerRejectsViewersOverLimitAndWrapsWaitError(t *testing.T) {
 func TestWatchHandlerWaitsForConnectedViewer(t *testing.T) {
 	broadcaster := newTestBroadcaster()
 	defer broadcaster.Close()
-	handler := NewWatchHandler(broadcaster)
+	handler := NewHandler(broadcaster, mo.None[ReportPart]())
 	server := newWatchTestServerWithHandler(t, handler)
 	viewer, cancelViewer := openWatch(t, newWatchClient(server.URL, server.Client()))
 	readWatchState(t, viewer)
@@ -226,15 +226,14 @@ func newTestBroadcaster() *serviceLive.Broadcaster {
 
 func newWatchTestServer(t *testing.T, broadcaster *serviceLive.Broadcaster) *httptest.Server {
 	t.Helper()
-	handler := NewWatchHandler(broadcaster)
+	handler := NewHandler(broadcaster, mo.None[ReportPart]())
 	return newWatchTestServerWithHandler(t, handler)
 }
 
-func newWatchTestServerWithHandler(t *testing.T, handler *WatchHandler) *httptest.Server {
+func newWatchTestServerWithHandler(t *testing.T, handler *Handler) *httptest.Server {
 	t.Helper()
-	connectServer := connect.NewServer()
-	liveHandler := NewReportHandler(handler, "", nil)
-	livev1connect.RegisterLiveServiceHandler(connectServer, liveHandler)
+	connectServer := connect.NewServer(handler.ReportInterceptor())
+	livev1connect.RegisterLiveServiceHandler(connectServer, handler)
 	routes := http.NewServeMux()
 	connecthttp.Mount(routes, connectServer)
 	server := httptest.NewServer(routes)

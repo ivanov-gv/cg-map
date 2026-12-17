@@ -16,6 +16,7 @@ import (
 	"github.com/ivanov-gv/cg-map/services/backend/internal/service/carparks"
 	serviceLive "github.com/ivanov-gv/cg-map/services/backend/internal/service/live"
 	routeService "github.com/ivanov-gv/cg-map/services/backend/internal/service/routes"
+	"github.com/samber/mo"
 	"sdk.encore.dev/v2"
 	"sdk.encore.dev/v2/secrets"
 	"sdk.encore.dev/v2/shutdown"
@@ -36,12 +37,12 @@ func run(reportSecret string) error {
 		log.Print("LiveReportSecret is empty; refusing all reports")
 	}
 
-	host, broadcaster, watchHandler := newLiveHost()
-	mux := newHTTPMux(reportSecret, host, watchHandler)
+	host, broadcaster, liveHandler := newLiveHost(reportSecret)
+	mux := newHTTPMux(liveHandler)
 	hostContext, stopHost := context.WithCancel(context.Background())
 	hostStopped := make(chan struct{})
 	shutdown.OnShutdown(func(drainContext context.Context) error {
-		return shutdownLiveHost(drainContext, stopHost, hostStopped, broadcaster, watchHandler)
+		return shutdownLiveHost(drainContext, stopHost, hostStopped, broadcaster, liveHandler)
 	})
 	startLiveHost(hostContext, host, hostStopped)
 
@@ -55,25 +56,27 @@ func run(reportSecret string) error {
 	return nil
 }
 
-func newLiveHost() (*serviceLive.Host, *serviceLive.Broadcaster, *serverLive.WatchHandler) {
+func newLiveHost(reportSecret string) (*serviceLive.Host, *serviceLive.Broadcaster, *serverLive.Handler) {
 	liveService := serviceLive.NewService(routeService.NewNetwork(generatedRoutes.Variants), carparks.NewService())
 	broadcaster := serviceLive.NewBroadcaster(liveService)
 	host := serviceLive.NewHost(&store{}, liveService, broadcaster, time.Now)
-	watchHandler := serverLive.NewWatchHandler(broadcaster)
-	return host, broadcaster, watchHandler
+	liveHandler := serverLive.NewHandler(broadcaster, mo.Some(serverLive.ReportPart{
+		Secret: reportSecret,
+		Accept: host.Accept,
+	}))
+	return host, broadcaster, liveHandler
 }
 
-func newHTTPMux(reportSecret string, host *serviceLive.Host, watchHandler *serverLive.WatchHandler) *http.ServeMux {
+func newHTTPMux(liveHandler *serverLive.Handler) *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/live", http.StatusTemporaryRedirect)
 	})
-	connectServer := connect.NewServer()
-	liveHandler := serverLive.NewReportHandler(watchHandler, reportSecret, host.Accept)
+	connectServer := connect.NewServer(liveHandler.ReportInterceptor())
 	livev1connect.RegisterLiveServiceHandler(connectServer, liveHandler)
 	connectRoutes := http.NewServeMux()
 	connecthttp.Mount(connectRoutes, connectServer, connecthttp.WithReadMaxBytes(serverLive.MaxReportBodyBytes))
-	mux.Handle("/cgmap.live.v1.LiveService/", serverLive.NewReportAuthHandler(reportSecret, connectRoutes))
+	mux.Handle("/cgmap.live.v1.LiveService/", connectRoutes)
 	mux.Handle("GET /live", serverLive.NewPageHandler())
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
@@ -93,12 +96,12 @@ func shutdownLiveHost(
 	stopHost context.CancelFunc,
 	hostStopped <-chan struct{},
 	broadcaster *serviceLive.Broadcaster,
-	watchHandler *serverLive.WatchHandler,
+	liveHandler *serverLive.Handler,
 ) error {
 	broadcaster.Close()
-	watchError := watchHandler.Wait(drainContext)
+	watchError := liveHandler.Wait(drainContext)
 	if watchError != nil {
-		watchError = fmt.Errorf("watchHandler.Wait: %w", watchError)
+		watchError = fmt.Errorf("liveHandler.Wait: %w", watchError)
 	}
 	stopHost()
 	select {

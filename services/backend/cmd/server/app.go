@@ -24,6 +24,7 @@ import (
 	routeService "github.com/ivanov-gv/cg-map/services/backend/internal/service/routes"
 	"github.com/ivanov-gv/cg-map/services/backend/internal/service/vehicles"
 	"github.com/samber/lo"
+	"github.com/samber/mo"
 )
 
 // maxRPCRequestBytes bounds RPC request bodies; the read-only API takes no real input.
@@ -41,7 +42,7 @@ type app struct {
 	archiveName    string
 	observer       *vehicles.Observer
 	broadcaster    *live.Broadcaster
-	watchWaiter    *serverLive.WatchHandler
+	watchWaiter    *serverLive.Handler
 	isShuttingDown atomic.Bool
 }
 
@@ -80,14 +81,17 @@ func newApp(directory, archivePath, publicURL string, vehicleSource vehicles.Sou
 
 	_app := &app{archive: archive, archiveName: archiveName, observer: observer, broadcaster: broadcaster}
 
-	connectServer := connect.NewServer()
+	liveHandler := serverLive.NewHandler(broadcaster, mo.None[serverLive.ReportPart]())
+	connectServer := connect.NewServer(liveHandler.ReportInterceptor())
 	transportv1connect.RegisterTransportServiceHandler(connectServer, transport.NewServer(observer))
 
 	routes := http.NewServeMux()
-	_app.watchWaiter = registerLiveRoutes(connectServer, routes, broadcaster)
+	_app.watchWaiter = liveHandler
+	livev1connect.RegisterLiveServiceHandler(connectServer, liveHandler)
+	routes.Handle("GET /live", serverLive.NewPageHandler())
 	connectRoutes := http.NewServeMux()
 	connecthttp.Mount(connectRoutes, connectServer, connecthttp.WithReadMaxBytes(maxRPCRequestBytes))
-	routes.Handle("/cgmap.live.v1.LiveService/", serverLive.NewReportAuthHandler("", connectRoutes))
+	routes.Handle("/cgmap.live.v1.LiveService/", connectRoutes)
 	routes.Handle("/cgmap.transport.v1.TransportService/", connectRoutes)
 	routes.Handle(layers.Path, layersHandler)
 	routes.Handle(layers.Path+"/", layersHandler)
@@ -100,15 +104,6 @@ func newApp(directory, archivePath, publicURL string, vehicleSource vehicles.Sou
 	routes.Handle("/", web.NewStaticHandler(directory))
 	_app.handler = routes
 	return _app, nil
-}
-
-// registerLiveRoutes wires the live RPC and live test page to the server mux.
-func registerLiveRoutes(connectServer *connect.Server, routes *http.ServeMux, broadcaster *live.Broadcaster) *serverLive.WatchHandler {
-	watchHandler := serverLive.NewWatchHandler(broadcaster)
-	liveHandler := serverLive.NewReportHandler(watchHandler, "", nil)
-	livev1connect.RegisterLiveServiceHandler(connectServer, liveHandler)
-	routes.Handle("GET /live", serverLive.NewPageHandler())
-	return watchHandler
 }
 
 // Close closes live viewers and releases the archive.

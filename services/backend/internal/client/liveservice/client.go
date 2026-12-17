@@ -15,9 +15,8 @@ import (
 )
 
 const (
-	reportPath          = livev1connect.LiveServiceSubmitReportProcedure
-	requestTimeout      = 5 * time.Second
-	maxErrorAnswerBytes = 1 << 10
+	reportPath     = livev1connect.LiveServiceSubmitReportProcedure
+	requestTimeout = 5 * time.Second
 )
 
 // Client sends reports to a live service without following redirects.
@@ -45,16 +44,11 @@ func NewClient(serviceURL, secret string) *Client {
 	}
 }
 
-// Send submits one live report and includes at most 1 KB of error detail in its error.
+// Send submits one live report.
 func (client *Client) Send(ctx context.Context, report modelLive.Report) error {
 	_, err := client.liveService.SubmitReport(ctx, toSubmitReportRequest(report))
 	if err != nil {
-		errorMessage := err.Error()
-		if len(errorMessage) > maxErrorAnswerBytes {
-			errorMessage = errorMessage[:maxErrorAnswerBytes]
-		}
-		wrappedError := boundedConnectError{message: errorMessage, cause: err}
-		return fmt.Errorf("liveService.SubmitReport [path='%s', answerBytes=%d]: %w", reportPath, len(errorMessage), wrappedError)
+		return fmt.Errorf("liveService.SubmitReport [procedure='%s']: %w", reportPath, err)
 	}
 	return nil
 }
@@ -70,12 +64,3 @@ func (transport authorizationRoundTripper) RoundTrip(request *http.Request) (*ht
 	request.Header.Set("Authorization", "Bearer "+transport.secret)
 	return transport.next.RoundTrip(request)
 }
-
-type boundedConnectError struct {
-	message string
-	cause   error
-}
-
-func (err boundedConnectError) Error() string { return err.message }
-
-func (err boundedConnectError) Unwrap() error { return err.cause }

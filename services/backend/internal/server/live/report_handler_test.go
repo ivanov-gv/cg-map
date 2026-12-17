@@ -55,10 +55,13 @@ func TestReportHandlerRefusesInvalidSecretsWithoutReadingBody(t *testing.T) {
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
 			acceptCalls := 0
-			handler := newReportTestHandler(t, testCase.configuredSecret, func(context.Context, modelLive.Report) error {
-				acceptCalls++
-				return nil
-			})
+			handler := newReportTestHandler(t, mo.Some(ReportPart{
+				Secret: testCase.configuredSecret,
+				Accept: func(context.Context, modelLive.Report) error {
+					acceptCalls++
+					return nil
+				},
+			}))
 			request := httptest.NewRequest(http.MethodPost, livev1connect.LiveServiceSubmitReportProcedure, strings.NewReader("private report"))
 			request.Header.Set("Content-Type", "application/proto")
 			body := &readCountingBody{reader: request.Body}
@@ -98,22 +101,24 @@ func TestReportHandlerRefusesInvalidSecretsWithoutReadingBody(t *testing.T) {
 
 func TestReportHandlerRejectsMalformedRequestsWithoutEchoingTheBody(t *testing.T) {
 	testCases := []struct {
-		name          string
-		body          string
-		decodeMessage string
+		name string
+		body string
 	}{
-		{name: "incomplete JSON", body: `{"token":"private-value"`, decodeMessage: "unexpected EOF"},
-		{name: "two JSON values", body: `{} {}`, decodeMessage: "unexpected token {"},
-		{name: "empty body", decodeMessage: "zero-length payload"},
+		{name: "incomplete JSON", body: `{"token":"private-value"`},
+		{name: "two JSON values", body: `{} {}`},
+		{name: "empty body"},
 	}
 
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
 			var acceptCalls int
-			handler := newReportTestHandler(t, "correct", func(context.Context, modelLive.Report) error {
-				acceptCalls++
-				return nil
-			})
+			handler := newReportTestHandler(t, mo.Some(ReportPart{
+				Secret: "correct",
+				Accept: func(context.Context, modelLive.Report) error {
+					acceptCalls++
+					return nil
+				},
+			}))
 			request := httptest.NewRequest(http.MethodPost, livev1connect.LiveServiceSubmitReportProcedure, strings.NewReader(testCase.body))
 			request.Header.Set("Content-Type", "application/json")
 			request.Header.Set("Authorization", "Bearer correct")
@@ -131,8 +136,14 @@ func TestReportHandlerRejectsMalformedRequestsWithoutEchoingTheBody(t *testing.T
 			if testCase.body != "" && strings.Contains(response.Body.String(), testCase.body) {
 				t.Errorf("Connect error contains the request body: %q", response.Body.String())
 			}
-			if !strings.Contains(logOutput.String(), testCase.decodeMessage) {
-				t.Errorf("logs = %q, want decode reason %q", logOutput.String(), testCase.decodeMessage)
+			if !strings.Contains(response.Body.String(), `"code":"invalid_argument"`) {
+				t.Errorf("response = %q, want invalid_argument", response.Body.String())
+			}
+			if got := strings.Count(logOutput.String(), "live report: report failed"); got != 1 {
+				t.Errorf("failure log count = %d, want 1; logs: %q", got, logOutput.String())
+			}
+			if !strings.Contains(logOutput.String(), "invalid_argument") {
+				t.Errorf("logs = %q, want Connect code invalid_argument", logOutput.String())
 			}
 			if testCase.body != "" && strings.Contains(logOutput.String(), testCase.body) {
 				t.Errorf("logs contain the request body: %q", logOutput.String())
@@ -261,7 +272,10 @@ func TestReportHandlerEnforcesOneMegabyteMessageLimit(t *testing.T) {
 }
 
 func TestReportHandlerRequiresPost(t *testing.T) {
-	handler := newReportTestHandler(t, "correct", func(context.Context, modelLive.Report) error { return nil })
+	handler := newReportTestHandler(t, mo.Some(ReportPart{
+		Secret: "correct",
+		Accept: func(context.Context, modelLive.Report) error { return nil },
+	}))
 	request := httptest.NewRequest(http.MethodGet, livev1connect.LiveServiceSubmitReportProcedure, nil)
 	request.Header.Set("Authorization", "Bearer correct")
 	response := httptest.NewRecorder()
@@ -276,6 +290,19 @@ func TestReportHandlerReturnsUnavailableWhenAcceptFails(t *testing.T) {
 	_, err := newReportTestClient(server.URL, "Bearer correct").SubmitReport(t.Context(), &livev1.SubmitReportRequest{})
 	if gotCode := connect.CodeOf(err); gotCode != connect.CodeUnavailable {
 		t.Fatalf("SubmitReport code = %s, want unavailable (error: %v)", gotCode, err)
+	}
+	if strings.Contains(err.Error(), io.ErrUnexpectedEOF.Error()) || !strings.Contains(err.Error(), errLiveStateUnavailable) {
+		t.Errorf("SubmitReport error = %v, want the generic live-state error", err)
+	}
+}
+
+func TestHandlerReturnsUnimplementedWithoutReportPart(t *testing.T) {
+	server := httptest.NewServer(newReportTestHandler(t, mo.None[ReportPart]()))
+	t.Cleanup(server.Close)
+
+	_, err := newReportTestClient(server.URL, "").SubmitReport(t.Context(), &livev1.SubmitReportRequest{})
+	if gotCode := connect.CodeOf(err); gotCode != connect.CodeUnimplemented {
+		t.Fatalf("SubmitReport code = %s, want unimplemented (error: %v)", gotCode, err)
 	}
 }
 
@@ -294,20 +321,24 @@ func TestReportHandlerReturnsFailedPreconditionWhenReportTimeDiffers(t *testing.
 
 func newReportTestServer(t *testing.T, secret string, accept func(context.Context, modelLive.Report) error) *httptest.Server {
 	t.Helper()
-	server := httptest.NewServer(newReportTestHandler(t, secret, accept))
+	server := httptest.NewServer(newReportTestHandler(t, mo.Some(ReportPart{
+		Secret: secret,
+		Accept: accept,
+	})))
 	t.Cleanup(server.Close)
 	return server
 }
 
-func newReportTestHandler(t *testing.T, secret string, accept func(context.Context, modelLive.Report) error) http.Handler {
+func newReportTestHandler(t *testing.T, report mo.Option[ReportPart]) http.Handler {
 	t.Helper()
 	broadcaster := newTestBroadcaster()
 	t.Cleanup(broadcaster.Close)
-	connectServer := connect.NewServer()
-	livev1connect.RegisterLiveServiceHandler(connectServer, NewReportHandler(NewWatchHandler(broadcaster), secret, accept))
+	liveHandler := NewHandler(broadcaster, report)
+	connectServer := connect.NewServer(liveHandler.ReportInterceptor())
+	livev1connect.RegisterLiveServiceHandler(connectServer, liveHandler)
 	routes := http.NewServeMux()
 	connecthttp.Mount(routes, connectServer, connecthttp.WithReadMaxBytes(MaxReportBodyBytes))
-	return NewReportAuthHandler(secret, routes)
+	return routes
 }
 
 func newReportTestClient(serverURL, authorization string) livev1connect.LiveServiceClient {

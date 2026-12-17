@@ -171,12 +171,15 @@ func newReportTestServer(
 	broadcaster := serviceLive.NewBroadcaster(liveService)
 	t.Cleanup(broadcaster.Close)
 	host := serviceLive.NewHost(store, liveService, broadcaster, func() time.Time { return now })
-	connectServer := connect.NewServer()
-	liveHandler := serverLive.NewReportHandler(serverLive.NewWatchHandler(broadcaster), reportTestSecret, host.Accept)
+	liveHandler := serverLive.NewHandler(broadcaster, mo.Some(serverLive.ReportPart{
+		Secret: reportTestSecret,
+		Accept: host.Accept,
+	}))
+	connectServer := connect.NewServer(liveHandler.ReportInterceptor())
 	livev1connect.RegisterLiveServiceHandler(connectServer, liveHandler)
 	connectRoutes := http.NewServeMux()
 	connecthttp.Mount(connectRoutes, connectServer, connecthttp.WithReadMaxBytes(serverLive.MaxReportBodyBytes))
-	server := httptest.NewServer(serverLive.NewReportAuthHandler(reportTestSecret, connectRoutes))
+	server := httptest.NewServer(connectRoutes)
 	t.Cleanup(server.Close)
 	return server, store, liveService
 }
@@ -249,8 +252,8 @@ func TestSendDoesNotFollowRedirect(t *testing.T) {
 	}
 }
 
-func TestSendLimitsErrorAnswerToOneKilobyte(t *testing.T) {
-	errorAnswer := strings.Repeat("x", maxErrorAnswerBytes+1) + "untrusted tail"
+func TestSendPreservesConnectError(t *testing.T) {
+	errorAnswer := strings.Repeat("x", 1<<10+1) + "untrusted tail"
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusServiceUnavailable)
@@ -265,11 +268,11 @@ func TestSendLimitsErrorAnswerToOneKilobyte(t *testing.T) {
 	if gotCode := connect.CodeOf(err); gotCode != connect.CodeUnavailable {
 		t.Errorf("Send() error code = %s, want unavailable", gotCode)
 	}
-	if len(err.Error()) > maxErrorAnswerBytes+256 {
-		t.Errorf("error length = %d, want no more than %d", len(err.Error()), maxErrorAnswerBytes+256)
+	if !strings.Contains(err.Error(), errorAnswer) {
+		t.Errorf("error does not preserve the Connect response: %q", err)
 	}
-	if strings.Contains(err.Error(), "untrusted tail") {
-		t.Errorf("error contains untrusted response tail: %q", err)
+	if !strings.Contains(err.Error(), fmt.Sprintf("liveService.SubmitReport [procedure='%s']:", reportPath)) {
+		t.Errorf("error = %q, want procedure context", err)
 	}
 }
 

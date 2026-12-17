@@ -4,31 +4,15 @@ package live
 import (
 	"context"
 	"fmt"
-	"sync"
 	"time"
 
 	"connectrpc.com/connect/v2"
 	livev1 "github.com/ivanov-gv/cg-map/services/backend/gen/cgmap/live/v1"
 	"github.com/ivanov-gv/cg-map/services/backend/gen/cgmap/live/v1/livev1connect"
-	serviceLive "github.com/ivanov-gv/cg-map/services/backend/internal/service/live"
 )
 
-// WatchHandler serves the current trusted state and its updates to live viewers.
-type WatchHandler struct {
-	broadcaster *serviceLive.Broadcaster
-	mutex       sync.Mutex
-	viewers     int
-	maxViewers  int
-	viewersDone chan struct{}
-}
-
-// NewWatchHandler creates a live Watch RPC handler backed by broadcaster.
-func NewWatchHandler(broadcaster *serviceLive.Broadcaster) *WatchHandler {
-	return &WatchHandler{broadcaster: broadcaster, maxViewers: maxWatchViewers}
-}
-
 // Watch sends the current state and every subsequent broadcaster update.
-func (handler *WatchHandler) Watch(ctx context.Context, _ *livev1.WatchRequest, stream livev1connect.LiveServiceWatchServerStream) error {
+func (handler *Handler) Watch(ctx context.Context, _ *livev1.WatchRequest, stream livev1connect.LiveServiceWatchServerStream) error {
 	callInfo, _ := connect.CallInfoForServerContext(ctx)
 	callInfo.ResponseHeader().Set("Cache-Control", "no-store")
 	if !handler.addViewer() {
@@ -56,7 +40,7 @@ func (handler *WatchHandler) Watch(ctx context.Context, _ *livev1.WatchRequest, 
 }
 
 // Wait waits for all active Watch RPC handlers to finish.
-func (handler *WatchHandler) Wait(ctx context.Context) error {
+func (handler *Handler) Wait(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return fmt.Errorf("ctx.Err [phase='before wait']: %w", err)
 	}
@@ -72,9 +56,9 @@ func (handler *WatchHandler) Wait(ctx context.Context) error {
 	}
 }
 
-func (handler *WatchHandler) addViewer() bool {
-	handler.mutex.Lock()
-	defer handler.mutex.Unlock()
+func (handler *Handler) addViewer() bool {
+	handler.viewerMutex.Lock()
+	defer handler.viewerMutex.Unlock()
 	if handler.viewers >= handler.maxViewers {
 		return false
 	}
@@ -85,18 +69,18 @@ func (handler *WatchHandler) addViewer() bool {
 	return true
 }
 
-func (handler *WatchHandler) removeViewer() {
-	handler.mutex.Lock()
-	defer handler.mutex.Unlock()
+func (handler *Handler) removeViewer() {
+	handler.viewerMutex.Lock()
+	defer handler.viewerMutex.Unlock()
 	handler.viewers--
 	if handler.viewers == 0 {
 		close(handler.viewersDone)
 	}
 }
 
-func (handler *WatchHandler) currentViewersDone() chan struct{} {
-	handler.mutex.Lock()
-	defer handler.mutex.Unlock()
+func (handler *Handler) currentViewersDone() chan struct{} {
+	handler.viewerMutex.Lock()
+	defer handler.viewerMutex.Unlock()
 	if handler.viewers == 0 {
 		return nil
 	}

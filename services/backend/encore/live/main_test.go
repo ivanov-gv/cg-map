@@ -16,6 +16,7 @@ import (
 	"github.com/ivanov-gv/cg-map/services/backend/internal/service/carparks"
 	serviceLive "github.com/ivanov-gv/cg-map/services/backend/internal/service/live"
 	routeService "github.com/ivanov-gv/cg-map/services/backend/internal/service/routes"
+	"github.com/samber/mo"
 )
 
 const (
@@ -43,16 +44,16 @@ func TestMain(m *testing.M) {
 func TestShutdownLiveHostWrapsWatchWaitError(t *testing.T) {
 	liveService := serviceLive.NewService(routeService.NewNetwork(generatedRoutes.Variants), carparks.NewService())
 	broadcaster := serviceLive.NewBroadcaster(liveService)
-	watchHandler := serverLive.NewWatchHandler(broadcaster)
+	liveHandler := serverLive.NewHandler(broadcaster, mo.None[serverLive.ReportPart]())
 	hostStopped := make(chan struct{})
 	close(hostStopped)
 	drainContext, cancelDrain := context.WithCancel(context.Background())
 	cancelDrain()
 
-	err := shutdownLiveHost(drainContext, func() {}, hostStopped, broadcaster, watchHandler)
+	err := shutdownLiveHost(drainContext, func() {}, hostStopped, broadcaster, liveHandler)
 
-	if err == nil || !strings.Contains(err.Error(), "watchHandler.Wait:") {
-		t.Fatalf("shutdown error = %v, want watchHandler.Wait context", err)
+	if err == nil || !strings.Contains(err.Error(), "liveHandler.Wait:") {
+		t.Fatalf("shutdown error = %v, want liveHandler.Wait context", err)
 	}
 	if !errors.Is(err, context.Canceled) {
 		t.Errorf("shutdown error = %v, want context cancellation cause", err)
@@ -64,7 +65,11 @@ func TestNewHTTPMuxRedirectsRootToLive(t *testing.T) {
 	broadcaster := serviceLive.NewBroadcaster(liveService)
 	t.Cleanup(broadcaster.Close)
 	host := serviceLive.NewHost(&store{}, liveService, broadcaster, time.Now)
-	mux := newHTTPMux("report-secret", host, serverLive.NewWatchHandler(broadcaster))
+	liveHandler := serverLive.NewHandler(broadcaster, mo.Some(serverLive.ReportPart{
+		Secret: "report-secret",
+		Accept: host.Accept,
+	}))
+	mux := newHTTPMux(liveHandler)
 	request := httptest.NewRequest(http.MethodGet, "/", nil)
 	response := httptest.NewRecorder()
 	mux.ServeHTTP(response, request)
