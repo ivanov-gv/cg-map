@@ -44,7 +44,7 @@ func (store *store) Load(ctx context.Context) (backendLive.Saved, error) {
 	}
 	if stateJSON == nil {
 		if saved.Version != cachedVersion {
-			return backendLive.Saved{}, fmt.Errorf("live state [version=%d]: missing state for unchanged version", saved.Version)
+			return backendLive.Saved{}, fmt.Errorf("live state [version=%d]: %w", saved.Version, errStateMissing)
 		}
 		saved.State = cachedState
 	} else if err := json.Unmarshal(stateJSON, &saved.State); err != nil {
@@ -62,7 +62,11 @@ func (store *store) Update(ctx context.Context, change func(modelLive.State) mod
 
 	transaction, err := database.Begin(queryContext)
 	if err != nil {
-		return backendLive.Saved{}, fmt.Errorf("database.Begin [operation='update live state']: %w", err)
+		return backendLive.Saved{}, fmt.Errorf(
+			"database.Begin [timeout=%s]: %w",
+			databaseOperationTimeout,
+			err,
+		)
 	}
 	defer func() { _ = transaction.Rollback() }()
 
@@ -80,12 +84,16 @@ func (store *store) Update(ctx context.Context, change func(modelLive.State) mod
 	}
 	updatedState := change(saved.State)
 	if err := queryContext.Err(); err != nil {
-		return backendLive.Saved{}, fmt.Errorf("queryContext.Err [operation='update live state']: %w", err)
+		return backendLive.Saved{}, fmt.Errorf(
+			"queryContext.Err [timeout=%s]: %w",
+			databaseOperationTimeout,
+			err,
+		)
 	}
 	updatedVersion := saved.Version + 1
 	encodedState, err := json.Marshal(updatedState)
 	if err != nil {
-		return backendLive.Saved{}, fmt.Errorf("json.Marshal [version=%d, value='live state']: %w", updatedVersion, err)
+		return backendLive.Saved{}, fmt.Errorf("json.Marshal [version=%d]: %w", updatedVersion, err)
 	}
 	_, err = transaction.Exec(queryContext, `
 		UPDATE live_state
@@ -111,7 +119,7 @@ func scanSaved(row rowScanner) (backendLive.Saved, []byte, error) {
 	var saved backendLive.Saved
 	var stateJSON []byte
 	if err := row.Scan(&saved.Version, &stateJSON); err != nil {
-		return backendLive.Saved{}, nil, err
+		return backendLive.Saved{}, nil, fmt.Errorf("row.Scan [version,state]: %w", err)
 	}
 	return saved, stateJSON, nil
 }

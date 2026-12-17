@@ -5,9 +5,11 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -28,15 +30,19 @@ type Client struct {
 }
 
 // NewClient creates a sender with a five-second timeout that never follows redirects.
-func NewClient(serviceURL, secret string) *Client {
-	return &Client{
+func NewClient(serviceURL, secret string, options ...Option) *Client {
+	client := &Client{
 		serviceURL: serviceURL,
 		secret:     secret,
 		httpClient: &http.Client{
-			Timeout:       requestTimeout,
-			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+			Timeout: requestTimeout,
 		},
 	}
+	for _, option := range options {
+		option(client)
+	}
+	client.httpClient.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	return client
 }
 
 // Send posts one live report and includes at most 1 KB of a non-success response in its error.
@@ -49,14 +55,24 @@ func (client *Client) Send(ctx context.Context, report modelLive.Report) error {
 	endpoint := strings.TrimRight(client.serviceURL, "/") + reportPath
 	request, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
 	if err != nil {
-		return fmt.Errorf("http.NewRequestWithContext [method='%s', path='%s']: %w", http.MethodPost, reportPath, err)
+		return fmt.Errorf(
+			"http.NewRequestWithContext [method='%s', path='%s']: %w",
+			http.MethodPost,
+			reportPath,
+			withoutRequestURL(err),
+		)
 	}
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("Authorization", "Bearer "+client.secret)
 
 	response, err := client.httpClient.Do(request)
 	if err != nil {
-		return fmt.Errorf("client.httpClient.Do [method='%s', path='%s']: %w", http.MethodPost, reportPath, err)
+		return fmt.Errorf(
+			"client.httpClient.Do [method='%s', path='%s']: %w",
+			http.MethodPost,
+			reportPath,
+			withoutRequestURL(err),
+		)
 	}
 	defer func() { _ = response.Body.Close() }()
 	if response.StatusCode < http.StatusOK || response.StatusCode >= http.StatusMultipleChoices {
@@ -64,7 +80,22 @@ func (client *Client) Send(ctx context.Context, report modelLive.Report) error {
 		if err != nil {
 			return fmt.Errorf("io.ReadAll [status=%d, maxBytes=%d]: %w", response.StatusCode, maxErrorAnswerBytes, err)
 		}
-		return fmt.Errorf("service status %d: %s", response.StatusCode, string(errorAnswer))
+		return fmt.Errorf(
+			"response [status=%d, answerBytes=%d]: %w: %s",
+			response.StatusCode,
+			len(errorAnswer),
+			errUnsuccessfulStatus,
+			errorAnswer,
+		)
 	}
 	return nil
+}
+
+// withoutRequestURL keeps URL credentials out of errors returned to callers.
+func withoutRequestURL(err error) error {
+	var requestError *url.Error
+	if !errors.As(err, &requestError) {
+		return fmt.Errorf("%w", err)
+	}
+	return fmt.Errorf("%s request failed: %w", requestError.Op, withoutRequestURL(requestError.Err))
 }

@@ -122,7 +122,12 @@ func TestSendLimitsErrorAnswerToOneKilobyte(t *testing.T) {
 	if err == nil {
 		t.Fatal("Send() succeeded for a service error")
 	}
-	gotAnswer := strings.TrimPrefix(err.Error(), fmt.Sprintf("service status %d: ", http.StatusServiceUnavailable))
+	gotAnswer := strings.TrimPrefix(err.Error(), fmt.Sprintf(
+		"response [status=%d, answerBytes=%d]: %s: ",
+		http.StatusServiceUnavailable,
+		maxErrorAnswerBytes,
+		errUnsuccessfulStatus,
+	))
 	if gotAnswer != strings.Repeat("x", maxErrorAnswerBytes) {
 		t.Errorf("error answer length = %d, want %d", len(gotAnswer), maxErrorAnswerBytes)
 	}

@@ -5,6 +5,7 @@ go 1.27.4
 require (
 	github.com/coder/websocket v1.8.15
 	github.com/ivanov-gv/cg-map/services/backend v0.0.0-00010101000000-000000000000
+	github.com/quasilyte/go-ruleguard/dsl v0.3.23
 	github.com/samber/mo v1.17.0
 	sdk.encore.dev/v2 v2.0.6
 )

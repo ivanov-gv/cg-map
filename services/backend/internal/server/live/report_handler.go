@@ -79,17 +79,17 @@ func decodeReport(body []byte) (modelLive.Report, error) {
 	trimmedBody := bytes.TrimSpace(body)
 	firstByte, hasFirstByte := lo.First(trimmedBody)
 	if !hasFirstByte || firstByte != '{' {
-		return modelLive.Report{}, errors.New("report must be one JSON object")
+		return modelLive.Report{}, errReportMustBeObject
 	}
 
 	decoder := json.NewDecoder(bytes.NewReader(body))
 	var report modelLive.Report
 	if err := decoder.Decode(&report); err != nil {
-		return modelLive.Report{}, fmt.Errorf("decodeReport [bytes=%d]: %w", len(body), err)
+		return modelLive.Report{}, fmt.Errorf("decoder.Decode [bytes=%d]: %w", len(body), err)
 	}
 	var trailingValue json.RawMessage
 	if err := decoder.Decode(&trailingValue); !errors.Is(err, io.EOF) {
-		return modelLive.Report{}, errors.New("report must contain exactly one JSON value")
+		return modelLive.Report{}, errReportMustContainOneJSONValue
 	}
 	return report, nil
 }
