@@ -6,13 +6,18 @@ import (
 	"math"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/ivanov-gv/cg-map/services/backend/internal/model/carpark"
+	"github.com/ivanov-gv/cg-map/services/backend/internal/model/geo"
 	modelLive "github.com/ivanov-gv/cg-map/services/backend/internal/model/live"
 	"github.com/ivanov-gv/cg-map/services/backend/internal/service/vehicles"
+	"github.com/samber/lo"
+	"github.com/samber/mo"
 )
 
 func newTestClient(t *testing.T, handler http.HandlerFunc) *Client {
@@ -180,6 +185,78 @@ func TestClientCarParks(t *testing.T) {
 	zeroFreeSpots, isKnown := report.CarParks[3].FreeSpots.Get()
 	if !isKnown || zeroFreeSpots != 0 {
 		t.Fatalf("zero freeSpots must be kept, got %+v", report.CarParks[3])
+	}
+}
+
+func TestClientCarParksNameAndPositionMapping(t *testing.T) {
+	bazarPosition := geo.Position{Longitude: 19.244735, Latitude: 42.448127}
+	longName := strings.Repeat("č", 101)
+	outsidePosition := geo.Position{Longitude: 25.0, Latitude: 48.0}
+	for _, testCase := range clientCarParkFieldCases(bazarPosition, longName, outsidePosition) {
+		t.Run(testCase.name, func(t *testing.T) {
+			source := newTestClient(t, func(w http.ResponseWriter, _ *http.Request) {
+				_, _ = w.Write([]byte(`{"success":true,"data":{"updatedAt":"2026-12-15T21:18:23Z","isStale":false,"lots":[` + testCase.lotJSON + `]}}`))
+			})
+			report, err := source.CarParks(context.Background())
+			if err != nil {
+				t.Fatalf("CarParks() error = %v", err)
+			}
+			gotCarPark, hasCarPark := lo.First(report.CarParks)
+			if !hasCarPark || !reflect.DeepEqual(gotCarPark, testCase.want) {
+				t.Fatalf("mapped car park = %#v, want %#v", gotCarPark, testCase.want)
+			}
+		})
+	}
+}
+
+type clientCarParkFieldCase struct {
+	name    string
+	lotJSON string
+	want    carpark.CarPark
+}
+
+func clientCarParkFieldCases(bazarPosition geo.Position, longName string, outsidePosition geo.Position) []clientCarParkFieldCase {
+	return []clientCarParkFieldCase{
+		{
+			name:    "valid name and position",
+			lotJSON: `{"id":5,"name":"G4 - Bazar","longitude":19.244735,"latitude":42.448127,"freeSpots":306}`,
+			want:    carpark.CarPark{ID: 5, FreeSpots: mo.Some(306), Name: mo.Some("G4 - Bazar"), Position: mo.Some(bazarPosition)},
+		},
+		{
+			name:    "number name keeps count and position",
+			lotJSON: `{"id":5,"name":5,"longitude":19.244735,"latitude":42.448127,"freeSpots":306}`,
+			want:    carpark.CarPark{ID: 5, FreeSpots: mo.Some(306), Position: mo.Some(bazarPosition)},
+		},
+		{
+			name:    "null name keeps count and position",
+			lotJSON: `{"id":5,"name":null,"longitude":19.244735,"latitude":42.448127,"freeSpots":306}`,
+			want:    carpark.CarPark{ID: 5, FreeSpots: mo.Some(306), Position: mo.Some(bazarPosition)},
+		},
+		{
+			name:    "empty name keeps count and position",
+			lotJSON: `{"id":5,"name":"","longitude":19.244735,"latitude":42.448127,"freeSpots":306}`,
+			want:    carpark.CarPark{ID: 5, FreeSpots: mo.Some(306), Position: mo.Some(bazarPosition)},
+		},
+		{
+			name:    "string longitude keeps count and name",
+			lotJSON: `{"id":5,"name":"G4 - Bazar","longitude":"19.2","latitude":42.448127,"freeSpots":306}`,
+			want:    carpark.CarPark{ID: 5, FreeSpots: mo.Some(306), Name: mo.Some("G4 - Bazar")},
+		},
+		{
+			name:    "null latitude keeps count and name",
+			lotJSON: `{"id":5,"name":"G4 - Bazar","longitude":19.244735,"latitude":null,"freeSpots":306}`,
+			want:    carpark.CarPark{ID: 5, FreeSpots: mo.Some(306), Name: mo.Some("G4 - Bazar")},
+		},
+		{
+			name:    "missing coordinate keeps count and name",
+			lotJSON: `{"id":5,"name":"G4 - Bazar","latitude":42.448127,"freeSpots":306}`,
+			want:    carpark.CarPark{ID: 5, FreeSpots: mo.Some(306), Name: mo.Some("G4 - Bazar")},
+		},
+		{
+			name:    "client leaves length and region checks to service",
+			lotJSON: `{"id":5,"name":"` + longName + `","longitude":25.0,"latitude":48.0,"freeSpots":306}`,
+			want:    carpark.CarPark{ID: 5, FreeSpots: mo.Some(306), Name: mo.Some(longName), Position: mo.Some(outsidePosition)},
+		},
 	}
 }
 

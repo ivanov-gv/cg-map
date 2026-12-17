@@ -16,16 +16,11 @@ import (
 
 func TestReportJSONMatchesFixtureAndReadsPreviousNames(t *testing.T) {
 	checkedAt := time.Date(2026, 12, 16, 0, 0, 0, 0, time.UTC)
-	want := Report{
-		Vehicles: mo.Some(VehicleReport{
-			CheckedAt: checkedAt,
-			Rows:      []UpstreamVehicle{{Route: "6A", Longitude: 19.26, Latitude: 42.44}},
-		}),
-		CarParks: mo.Some(carpark.Report{
-			UpdatedAt: checkedAt,
-			CarParks:  []carpark.CarPark{{ID: 5, FreeSpots: mo.Some(308)}},
-		}),
-	}
+	bazarPosition := geo.Position{Longitude: 19.244735, Latitude: 42.448127}
+	want := sampleReport(checkedAt,
+		carpark.CarPark{ID: 5, FreeSpots: mo.Some(308), Name: mo.Some("G4 - Bazar"), Position: mo.Some(bazarPosition)},
+		carpark.CarPark{ID: 6, FreeSpots: mo.Some(0)},
+	)
 	fixture := readJSONFixture(t, "testdata/report.json")
 	var got Report
 	if err := json.Unmarshal(fixture, &got); err != nil {
@@ -40,22 +35,94 @@ func TestReportJSONMatchesFixtureAndReadsPreviousNames(t *testing.T) {
 	}
 	assertJSONFixture(t, fixture, encoded)
 
-	previousNames := []byte(`{"Vehicles":{"CheckedAt":"2026-12-16T00:00:00Z","Rows":[{"Route":"6A","Longitude":19.26,"Latitude":42.44}]},"CarParks":{"UpdatedAt":"2026-12-16T00:00:00Z","IsStale":false,"CarParks":[{"ID":5,"FreeSpots":308}]}}`)
-	var previousReport Report
-	if err := json.Unmarshal(previousNames, &previousReport); err != nil {
-		t.Fatalf("decode report with previous field names: %v", err)
-	}
-	if !reflect.DeepEqual(previousReport, want) {
-		t.Errorf("report with previous field names = %#v, want %#v", previousReport, want)
+	wantWithoutPlace := sampleReport(checkedAt, carpark.CarPark{ID: 5, FreeSpots: mo.Some(308)})
+	for name, payload := range map[string][]byte{
+		"previous PascalCase names": []byte(`{"Vehicles":{"CheckedAt":"2026-12-16T00:00:00Z","Rows":[{"Route":"6A","Longitude":19.26,"Latitude":42.44}]},"CarParks":{"UpdatedAt":"2026-12-16T00:00:00Z","IsStale":false,"CarParks":[{"ID":5,"FreeSpots":308}]}}`),
+		"without name and position": []byte(`{"vehicles":{"checkedAt":"2026-12-16T00:00:00Z","rows":[{"route":"6A","longitude":19.26,"latitude":42.44}]},"carParks":{"updatedAt":"2026-12-16T00:00:00Z","isStale":false,"carParks":[{"id":5,"freeSpots":308}]}}`),
+	} {
+		t.Run(name, func(t *testing.T) {
+			var legacyReport Report
+			if err := json.Unmarshal(payload, &legacyReport); err != nil {
+				t.Fatalf("decode legacy report: %v", err)
+			}
+			if !reflect.DeepEqual(legacyReport, wantWithoutPlace) {
+				t.Errorf("legacy report = %#v, want %#v", legacyReport, wantWithoutPlace)
+			}
+		})
 	}
 }
 
 func TestSavedJSONMatchesFixture(t *testing.T) {
 	checkedAt := time.Date(2026, 12, 16, 0, 0, 0, 0, time.UTC)
+	bazarPosition := geo.Position{Longitude: 19.244735, Latitude: 42.448127}
+	want := sampleSaved(checkedAt,
+		carpark.CarPark{ID: 5, FreeSpots: mo.Some(308), Name: mo.Some("G4 - Bazar"), Position: mo.Some(bazarPosition)},
+		carpark.CarPark{ID: 6, FreeSpots: mo.Some(0)},
+	)
+	fixture := readJSONFixture(t, "testdata/saved-state.json")
+	var got Saved
+	if err := json.Unmarshal(fixture, &got); err != nil {
+		t.Fatalf("decode saved state fixture: %v", err)
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("decoded saved state = %#v, want %#v", got, want)
+	}
+	encoded, err := json.Marshal(want)
+	if err != nil {
+		t.Fatalf("encode saved state: %v", err)
+	}
+	assertJSONFixture(t, fixture, encoded)
+
+	legacySavedJSON := bytes.Replace(
+		fixture,
+		[]byte(`"carParks": [
+        {
+          "id": 5,
+          "freeSpots": 308,
+          "name": "G4 - Bazar",
+          "position": {
+            "longitude": 19.244735,
+            "latitude": 42.448127
+          }
+        },
+        {
+          "id": 6,
+          "freeSpots": 0,
+          "name": null,
+          "position": null
+        }
+      ]`),
+		[]byte(`"carParks": [{"id": 5, "freeSpots": 308}]`),
+		1,
+	)
+	var legacySaved Saved
+	if err := json.Unmarshal(legacySavedJSON, &legacySaved); err != nil {
+		t.Fatalf("decode saved state without name and position: %v", err)
+	}
+	wantLegacySaved := sampleSaved(checkedAt, carpark.CarPark{ID: 5, FreeSpots: mo.Some(308)})
+	if !reflect.DeepEqual(legacySaved, wantLegacySaved) {
+		t.Errorf("saved state without name and position = %#v, want %#v", legacySaved, wantLegacySaved)
+	}
+}
+
+func sampleReport(checkedAt time.Time, carParks ...carpark.CarPark) Report {
+	return Report{
+		Vehicles: mo.Some(VehicleReport{
+			CheckedAt: checkedAt,
+			Rows:      []UpstreamVehicle{{Route: "6A", Longitude: 19.26, Latitude: 42.44}},
+		}),
+		CarParks: mo.Some(carpark.Report{
+			UpdatedAt: checkedAt,
+			CarParks:  carParks,
+		}),
+	}
+}
+
+func sampleSaved(checkedAt time.Time, carParks ...carpark.CarPark) Saved {
 	position := geo.Position{Longitude: 19.26, Latitude: 42.44}
 	directionDegrees := mo.Some(90.0)
 	movingPosition := movement.MovingPosition{Position: position, DirectionDegrees: directionDegrees}
-	want := Saved{
+	return Saved{
 		Version: 7,
 		State: State{
 			MovementState: movement.State{
@@ -88,23 +155,10 @@ func TestSavedJSONMatchesFixture(t *testing.T) {
 			},
 			LastCarPark: mo.Some(carpark.Report{
 				UpdatedAt: checkedAt,
-				CarParks:  []carpark.CarPark{{ID: 5, FreeSpots: mo.Some(308)}},
+				CarParks:  carParks,
 			}),
 		},
 	}
-	fixture := readJSONFixture(t, "testdata/saved-state.json")
-	var got Saved
-	if err := json.Unmarshal(fixture, &got); err != nil {
-		t.Fatalf("decode saved state fixture: %v", err)
-	}
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("decoded saved state = %#v, want %#v", got, want)
-	}
-	encoded, err := json.Marshal(want)
-	if err != nil {
-		t.Fatalf("encode saved state: %v", err)
-	}
-	assertJSONFixture(t, fixture, encoded)
 }
 
 func readJSONFixture(t *testing.T, path string) []byte {

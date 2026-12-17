@@ -218,7 +218,7 @@ func TestStaleCarParkReportKeepsStoredTimestampAndAllowsNewReport(t *testing.T) 
 		t.Fatalf("restored car parks: %v", err)
 	}
 	trustedCarParks, isTrusted := service.Snapshot(state, newerArrival).CarParks.Get()
-	if !isTrusted || len(trustedCarParks.FreeSpots) != 1 || trustedCarParks.FreeSpots[5] != 301 {
+	if !isTrusted || len(trustedCarParks.CarParks) != 1 || trustedCarParks.CarParks[5].FreeSpots != 301 {
 		t.Fatalf("newer good report did not restore car parks: %+v", trustedCarParks)
 	}
 }
@@ -267,7 +267,7 @@ func TestEmptyAndUnknownAndStale(t *testing.T) {
 		t.Fatalf("unknown car park report: %v", err)
 	}
 	trustedCarParks, hasCarParks := service.Snapshot(state, now).CarParks.Get()
-	if !hasCarParks || len(trustedCarParks.FreeSpots) != 0 {
+	if !hasCarParks || len(trustedCarParks.CarParks) != 0 {
 		t.Errorf("unknown number should give empty map, got %+v", trustedCarParks)
 	}
 

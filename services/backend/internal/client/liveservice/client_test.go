@@ -104,7 +104,7 @@ func TestSendCheckerReportToHostKeepsGoodVehicleAndCarParks(t *testing.T) {
 		t.Fatalf("trusted vehicles = %+v, want the good 6A bus", trustedVehicles.Vehicles)
 	}
 	trustedCarParks, hasCarParks := snapshot.CarParks.Get()
-	if !hasCarParks || trustedCarParks.FreeSpots[5] != 308 {
+	if !hasCarParks || trustedCarParks.CarParks[5].FreeSpots != 308 {
 		t.Fatalf("trusted car parks = %+v, want car park 5 with 308 free spots", trustedCarParks)
 	}
 }
@@ -133,7 +133,7 @@ func TestSendCheckerReportWithOnlyUnusableVehiclesKeepsCarParks(t *testing.T) {
 		t.Errorf("trusted vehicles = %+v, want none", snapshot.Vehicles)
 	}
 	trustedCarParks, hasCarParks := snapshot.CarParks.Get()
-	if !hasCarParks || trustedCarParks.FreeSpots[5] != 308 {
+	if !hasCarParks || trustedCarParks.CarParks[5].FreeSpots != 308 {
 		t.Errorf("trusted car parks = %+v, want car park 5 with 308 free spots", trustedCarParks)
 	}
 

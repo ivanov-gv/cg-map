@@ -4,17 +4,20 @@ package carpark
 import (
 	"time"
 
+	"github.com/ivanov-gv/cg-map/services/backend/internal/model/geo"
 	"github.com/samber/mo"
 )
 
 // ID identifies a car park.
 type ID int64
 
-// CarPark holds the known free-spot count for a car park.
+// CarPark holds the reported free-spot count and optional display metadata for a car park.
 type CarPark struct {
 	ID ID `json:"id"`
 	// FreeSpots is None when the provider does not know the number.
-	FreeSpots mo.Option[int] `json:"freeSpots"`
+	FreeSpots mo.Option[int]          `json:"freeSpots"`
+	Name      mo.Option[string]       `json:"name"`
+	Position  mo.Option[geo.Position] `json:"position"`
 }
 
 // Report is one car park answer and its provider metadata.
@@ -26,8 +29,15 @@ type Report struct {
 	CarParks  []CarPark `json:"carParks"`
 }
 
-// TrustedFreeSpots holds counts callers may provide and the time they expire.
+// TrustedCarPark holds the trusted free-spot count and optional display metadata of one car park.
+type TrustedCarPark struct {
+	FreeSpots int
+	Name      mo.Option[string]
+	Position  mo.Option[geo.Position]
+}
+
+// TrustedFreeSpots holds car parks callers may provide and the time they expire.
 type TrustedFreeSpots struct {
-	FreeSpots    map[ID]int
+	CarParks     map[ID]TrustedCarPark
 	TrustedUntil time.Time
 }

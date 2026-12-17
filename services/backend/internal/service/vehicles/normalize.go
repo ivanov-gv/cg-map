@@ -2,11 +2,12 @@ package vehicles
 
 import (
 	"fmt"
-	"math"
 	"strings"
 	"unicode"
 
+	"github.com/ivanov-gv/cg-map/services/backend/internal/model/geo"
 	modelLive "github.com/ivanov-gv/cg-map/services/backend/internal/model/live"
+	"github.com/ivanov-gv/cg-map/services/backend/internal/utils/region"
 )
 
 // Normalize converts raw upstream rows into vehicles, mirroring relay.mjs normalizeVehicles:
@@ -27,8 +28,9 @@ func Normalize(rows []modelLive.UpstreamVehicle) ([]Vehicle, error) {
 	vehicles := make([]Vehicle, 0, len(rows))
 	for _, row := range rows {
 		route := truncateUTF16(strings.TrimFunc(row.Route, isJSWhitespace), maxRouteUTF16Units)
+		position := geo.Position{Longitude: row.Longitude, Latitude: row.Latitude}
 		// skip unusable rows
-		if route == "" || strings.ContainsRune(route, '\x00') || !inRegion(row.Longitude, row.Latitude) {
+		if route == "" || strings.ContainsRune(route, '\x00') || !region.Contains(position) {
 			continue
 		}
 		// merge provider duplicates
@@ -45,14 +47,6 @@ func Normalize(rows []modelLive.UpstreamVehicle) ([]Vehicle, error) {
 		return nil, fmt.Errorf("vehicles [rows=%d]: %w", len(rows), ErrNoValidVehicles)
 	}
 	return vehicles, nil
-}
-
-// inRegion reports whether a finite coordinate lies inside the contract's Montenegro bounds.
-func inRegion(longitude, latitude float64) bool {
-	if math.IsNaN(longitude) || math.IsInf(longitude, 0) || math.IsNaN(latitude) || math.IsInf(latitude, 0) {
-		return false
-	}
-	return longitude >= minLongitude && longitude <= maxLongitude && latitude >= minLatitude && latitude <= maxLatitude
 }
 
 // isJSWhitespace matches the characters removed by JS String.prototype.trim:

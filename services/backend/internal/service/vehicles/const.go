@@ -5,14 +5,8 @@ import "time"
 // MaxVehicleRows bounds the feed to the contract's size, identical to services/transit-relay/relay.mjs.
 const MaxVehicleRows = 2000
 
-// normalization limits, identical to services/transit-relay/relay.mjs
-const (
-	maxRouteUTF16Units = 32 // like JS String.prototype.slice
-	minLongitude       = 17.8
-	maxLongitude       = 21.0
-	minLatitude        = 41.3
-	maxLatitude        = 44.1
-)
+// normalization limit, identical to services/transit-relay/relay.mjs
+const maxRouteUTF16Units = 32 // like JS String.prototype.slice
 
 // cache timings, identical to services/transit-relay/relay.mjs; only Feed also waits cacheTTL after a failure
 const (
