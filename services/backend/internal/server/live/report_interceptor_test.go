@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"connectrpc.com/connect/v2"
 	"github.com/ivanov-gv/cg-map/services/backend/gen/cgmap/live/v1"
 	"github.com/ivanov-gv/cg-map/services/backend/gen/cgmap/live/v1/livev1connect"
 	modelLive "github.com/ivanov-gv/cg-map/services/backend/internal/model/live"
@@ -113,6 +114,33 @@ func TestReportInterceptorRecordsEachOutcomeOnce(t *testing.T) {
 			}
 			if got := recordedEvents.reportOutcomes[0]; got != testCase.wantOutcome {
 				t.Errorf("report outcome [case='%s'] = %q, want %q", testCase.name, got, testCase.wantOutcome)
+			}
+		})
+	}
+}
+
+func TestReportOutcomeClassifiesConnectCodes(t *testing.T) {
+	testCases := []struct {
+		name        string
+		err         error
+		wantOutcome ReportOutcome
+	}{
+		{
+			name:        "failed precondition",
+			err:         connect.NewError(connect.CodeFailedPrecondition, "unrelated precondition failure"),
+			wantOutcome: ReportOutcomeClockMismatch,
+		},
+		{
+			name:        "unrecognized code",
+			err:         connect.NewError(connect.CodeInternal, "internal failure"),
+			wantOutcome: ReportOutcomeOther,
+		},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			if got := reportOutcome(testCase.err); got != testCase.wantOutcome {
+				t.Errorf("reportOutcome [case='%s'] = %q, want %q", testCase.name, got, testCase.wantOutcome)
 			}
 		})
 	}

@@ -87,6 +87,7 @@ func TestMetricsRecorderWritesEvents(_ *testing.T) {
 		serverLive.ReportOutcomeInvalid,
 		serverLive.ReportOutcomeClockMismatch,
 		serverLive.ReportOutcomeUnavailable,
+		serverLive.ReportOutcomeOther,
 	} {
 		recorder.ReportReceived(outcome)
 	}

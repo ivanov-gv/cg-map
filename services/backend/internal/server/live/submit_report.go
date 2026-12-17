@@ -102,13 +102,11 @@ func reportOutcome(err error) ReportOutcome {
 	case connect.CodeInvalidArgument, connect.CodeResourceExhausted:
 		return ReportOutcomeInvalid
 	case connect.CodeFailedPrecondition:
-		if strings.Contains(err.Error(), serviceLive.ErrReportTimeMismatch.Error()) {
-			return ReportOutcomeClockMismatch
-		}
+		return ReportOutcomeClockMismatch
 	case connect.CodeUnavailable:
 		return ReportOutcomeUnavailable
 	}
-	return ReportOutcomeUnavailable
+	return ReportOutcomeOther
 }
 
 func (handler *Handler) reportOutcomeLogLine(outcome error) string {

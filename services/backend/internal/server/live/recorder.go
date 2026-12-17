@@ -14,6 +14,8 @@ const (
 	ReportOutcomeClockMismatch ReportOutcome = "clock_mismatch"
 	// ReportOutcomeUnavailable means the report could not be applied because live state was unavailable.
 	ReportOutcomeUnavailable ReportOutcome = "unavailable"
+	// ReportOutcomeOther means the report failed for another reason.
+	ReportOutcomeOther ReportOutcome = "other"
 )
 
 // Recorder receives home-report and app-stream events.
