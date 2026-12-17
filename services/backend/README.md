@@ -1,10 +1,11 @@
 # Backend
 
 Ownership: backend/editorial team. An independent Go module using ConnectRPC and Protocol Buffers, with the `cmd/server`
-binary ("Kompas") and the `cmd/map-changes` CLI. It hosts the built web artifact and serves two APIs: map layers from
-the release PMTiles archive, and live transport vehicles from ePodgorica. Its `config.json` tells the web app to use
-these APIs (server mode). It is not an IAM service or editorial application. The published app on GitHub Pages runs
-without this server in mock mode; see [web data modes](../../apps/web/README.md#data-modes).
+binary ("Kompas") and the `cmd/map-changes` and `cmd/generate-routes` tools. The server hosts the built web artifact and
+serves two APIs: map layers from the release PMTiles archive, and live transport vehicles from ePodgorica. Its
+`config.json` tells the web app to use these APIs (server mode). It is not an IAM service or editorial application. The
+published app on GitHub Pages runs without this server in mock mode; see
+[web data modes](../../apps/web/README.md#data-modes).
 
 ## Run
 
@@ -119,8 +120,9 @@ for a protobuf-defined server API; its Go 1.26 minimum is also the module's mini
 Run `make -C services/backend generate-routes MAP_DATA_PACKAGE=../../platform/node_modules/@ivanov-gv/map-data` from the
 repository root and commit the new `gen/routes/routes.go`. The generator refuses the repository development package. Map
 data stores the stops of a line, not the way between them, so the generator finds that way along the streets, in the
-driving direction; where no street connects two stops, the route stays a straight line. Map data's `PROVENANCE.md`
-identifies OpenStreetMap (ODbL) and ePodgorica as its sources.
+driving direction; where no street connects two stops, the route stays a straight line. `generate-routes-check` takes
+the same package and fails when the committed routes are outdated. Map data's `PROVENANCE.md` identifies OpenStreetMap
+(ODbL) and ePodgorica as its sources.
 
 ## Layout
 
