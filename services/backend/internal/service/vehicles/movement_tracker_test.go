@@ -352,7 +352,7 @@ func TestMovementTrackerReturnsRememberedVehicleAcrossJSONRoundTrip(t *testing.T
 	if err := json.Unmarshal(raw, &savedRecord); err != nil {
 		t.Fatal(err)
 	}
-	restoredState := liveStorage.FromRecord(savedRecord).State.MovementState
+	restoredState := liveStorage.FromRecord(savedRecord, 0).State.MovementState
 	assertReturnedRememberedVehicle(t, restoredState, movedPosition, start.Add(52*time.Second), vehicleID, lastDirection)
 
 	fartherNorth := vehicleAt("1", 19.0006, 42.0008)
@@ -499,7 +499,7 @@ func TestMovementStateJSONRoundTrip(t *testing.T) {
 	if err := json.Unmarshal(raw, &savedRecord); err != nil {
 		t.Fatal(err)
 	}
-	restoredState := liveStorage.FromRecord(savedRecord).State.MovementState
+	restoredState := liveStorage.FromRecord(savedRecord, 0).State.MovementState
 	result := NewMovementTracker(network, restoredState).Update([]Vehicle{vehicleAt("1", 19.001, 42.001)}, start.Add(39*time.Second))
 	if len(result.Vehicles) != 1 {
 		t.Fatalf("restored: want one vehicle, got %d", len(result.Vehicles))

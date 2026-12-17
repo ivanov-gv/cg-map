@@ -1,4 +1,3 @@
-// Package livestate maps live domain state to the JSON representation owned by storage.
 package livestate
 
 import (
@@ -12,7 +11,6 @@ import (
 // ToRecord maps saved live state to its storage representation.
 func ToRecord(saved modelLive.Saved) Record {
 	return Record{
-		Version: saved.Version,
 		State: State{
 			MovementState: toMovementState(saved.State.MovementState),
 			LastMovement:  toMovement(saved.State.LastMovement),
@@ -21,10 +19,10 @@ func ToRecord(saved modelLive.Saved) Record {
 	}
 }
 
-// FromRecord maps a storage record to saved live state.
-func FromRecord(record Record) modelLive.Saved {
+// FromRecord maps a storage record and its separate version to saved live state.
+func FromRecord(record Record, version int64) modelLive.Saved {
 	return modelLive.Saved{
-		Version: record.Version,
+		Version: version,
 		State: modelLive.State{
 			MovementState: fromMovementState(record.State.MovementState),
 			LastMovement:  fromMovement(record.State.LastMovement),
@@ -34,12 +32,12 @@ func FromRecord(record Record) modelLive.Saved {
 }
 
 func toMovementState(state movement.State) MovementState {
-	vehicleMovements := make(map[string]VehicleMovementState, len(state.VehicleMovements))
-	if state.VehicleMovements == nil {
-		vehicleMovements = nil
-	}
-	for vehicleID, vehicleState := range state.VehicleMovements {
-		vehicleMovements[vehicleID] = toVehicleMovementState(vehicleState)
+	var vehicleMovements map[string]VehicleMovementState
+	if state.VehicleMovements != nil {
+		vehicleMovements = make(map[string]VehicleMovementState, len(state.VehicleMovements))
+		for vehicleID, vehicleState := range state.VehicleMovements {
+			vehicleMovements[vehicleID] = toVehicleMovementState(vehicleState)
+		}
 	}
 	return MovementState{
 		TrackerState:     toTrackerState(state.TrackerState),
@@ -48,12 +46,12 @@ func toMovementState(state movement.State) MovementState {
 }
 
 func fromMovementState(state MovementState) movement.State {
-	vehicleMovements := make(map[string]movement.VehicleMovementState, len(state.VehicleMovements))
-	if state.VehicleMovements == nil {
-		vehicleMovements = nil
-	}
-	for vehicleID, vehicleState := range state.VehicleMovements {
-		vehicleMovements[vehicleID] = fromVehicleMovementState(vehicleState)
+	var vehicleMovements map[string]movement.VehicleMovementState
+	if state.VehicleMovements != nil {
+		vehicleMovements = make(map[string]movement.VehicleMovementState, len(state.VehicleMovements))
+		for vehicleID, vehicleState := range state.VehicleMovements {
+			vehicleMovements[vehicleID] = fromVehicleMovementState(vehicleState)
+		}
 	}
 	return movement.State{
 		TrackerState:     fromTrackerState(state.TrackerState),
@@ -62,42 +60,32 @@ func fromMovementState(state MovementState) movement.State {
 }
 
 func toTrackerState(state movement.TrackerState) TrackerState {
-	previousVehicles := make([]TrackedVehicleState, 0, len(state.PreviousVehicles))
-	if state.PreviousVehicles == nil {
-		previousVehicles = nil
-	}
-	for _, vehicle := range state.PreviousVehicles {
-		previousVehicles = append(previousVehicles, TrackedVehicleState{
-			ID:               vehicle.ID,
-			Line:             vehicle.Line,
-			MovementAnchor:   toPosition(vehicle.MovementAnchor),
-			LastSeenAt:       vehicle.LastSeenAt,
-			DirectionDegrees: vehicle.DirectionDegrees,
-		})
-	}
 	return TrackerState{
-		PreviousVehicles:  previousVehicles,
+		PreviousVehicles: mapSlice(state.PreviousVehicles, func(vehicle movement.TrackedVehicleState) TrackedVehicleState {
+			return TrackedVehicleState{
+				ID:               vehicle.ID,
+				Line:             vehicle.Line,
+				MovementAnchor:   toPosition(vehicle.MovementAnchor),
+				LastSeenAt:       vehicle.LastSeenAt,
+				DirectionDegrees: vehicle.DirectionDegrees,
+			}
+		}),
 		PreviousCheckedAt: state.PreviousCheckedAt,
 		NextID:            state.NextID,
 	}
 }
 
 func fromTrackerState(state TrackerState) movement.TrackerState {
-	previousVehicles := make([]movement.TrackedVehicleState, 0, len(state.PreviousVehicles))
-	if state.PreviousVehicles == nil {
-		previousVehicles = nil
-	}
-	for _, vehicle := range state.PreviousVehicles {
-		previousVehicles = append(previousVehicles, movement.TrackedVehicleState{
-			ID:               vehicle.ID,
-			Line:             vehicle.Line,
-			MovementAnchor:   fromPosition(vehicle.MovementAnchor),
-			LastSeenAt:       vehicle.LastSeenAt,
-			DirectionDegrees: vehicle.DirectionDegrees,
-		})
-	}
 	return movement.TrackerState{
-		PreviousVehicles:  previousVehicles,
+		PreviousVehicles: mapSlice(state.PreviousVehicles, func(vehicle TrackedVehicleState) movement.TrackedVehicleState {
+			return movement.TrackedVehicleState{
+				ID:               vehicle.ID,
+				Line:             vehicle.Line,
+				MovementAnchor:   fromPosition(vehicle.MovementAnchor),
+				LastSeenAt:       vehicle.LastSeenAt,
+				DirectionDegrees: vehicle.DirectionDegrees,
+			}
+		}),
 		PreviousCheckedAt: state.PreviousCheckedAt,
 		NextID:            state.NextID,
 	}
@@ -118,69 +106,49 @@ func fromVehicleMovementState(state VehicleMovementState) movement.VehicleMoveme
 }
 
 func toMovement(savedMovement movement.Movement) Movement {
-	vehicles := make([]MovingVehicle, 0, len(savedMovement.Vehicles))
-	if savedMovement.Vehicles == nil {
-		vehicles = nil
-	}
-	for _, vehicle := range savedMovement.Vehicles {
-		vehicles = append(vehicles, MovingVehicle{
-			ID:        vehicle.ID,
-			Line:      vehicle.Line,
-			Positions: toMovingPositions(vehicle.Positions),
-		})
-	}
 	return Movement{
 		StartsAt:     savedMovement.StartsAt,
 		TrustedUntil: savedMovement.TrustedUntil,
-		Vehicles:     vehicles,
+		Vehicles: mapSlice(savedMovement.Vehicles, func(vehicle movement.MovingVehicle) MovingVehicle {
+			return MovingVehicle{
+				ID:        vehicle.ID,
+				Line:      vehicle.Line,
+				Positions: toMovingPositions(vehicle.Positions),
+			}
+		}),
 	}
 }
 
 func fromMovement(recordMovement Movement) movement.Movement {
-	vehicles := make([]movement.MovingVehicle, 0, len(recordMovement.Vehicles))
-	if recordMovement.Vehicles == nil {
-		vehicles = nil
-	}
-	for _, vehicle := range recordMovement.Vehicles {
-		vehicles = append(vehicles, movement.MovingVehicle{
-			ID:        vehicle.ID,
-			Line:      vehicle.Line,
-			Positions: fromMovingPositions(vehicle.Positions),
-		})
-	}
 	return movement.Movement{
 		StartsAt:     recordMovement.StartsAt,
 		TrustedUntil: recordMovement.TrustedUntil,
-		Vehicles:     vehicles,
+		Vehicles: mapSlice(recordMovement.Vehicles, func(vehicle MovingVehicle) movement.MovingVehicle {
+			return movement.MovingVehicle{
+				ID:        vehicle.ID,
+				Line:      vehicle.Line,
+				Positions: fromMovingPositions(vehicle.Positions),
+			}
+		}),
 	}
 }
 
 func toMovingPositions(positions []movement.MovingPosition) []MovingPosition {
-	recordPositions := make([]MovingPosition, 0, len(positions))
-	if positions == nil {
-		recordPositions = nil
-	}
-	for _, position := range positions {
-		recordPositions = append(recordPositions, MovingPosition{
+	return mapSlice(positions, func(position movement.MovingPosition) MovingPosition {
+		return MovingPosition{
 			Position:         toPosition(position.Position),
 			DirectionDegrees: position.DirectionDegrees,
-		})
-	}
-	return recordPositions
+		}
+	})
 }
 
 func fromMovingPositions(positions []MovingPosition) []movement.MovingPosition {
-	modelPositions := make([]movement.MovingPosition, 0, len(positions))
-	if positions == nil {
-		modelPositions = nil
-	}
-	for _, position := range positions {
-		modelPositions = append(modelPositions, movement.MovingPosition{
+	return mapSlice(positions, func(position MovingPosition) movement.MovingPosition {
+		return movement.MovingPosition{
 			Position:         fromPosition(position.Position),
 			DirectionDegrees: position.DirectionDegrees,
-		})
-	}
-	return modelPositions
+		}
+	})
 }
 
 func toPosition(position geo.Position) Position {
@@ -199,33 +167,35 @@ func mapOptionalValue[From, To any](option mo.Option[From], mapValue func(From) 
 	return mo.Some(mapValue(value))
 }
 
+// mapSlice preserves nil slices while converting each value.
+func mapSlice[From, To any](values []From, mapValue func(From) To) []To {
+	if values == nil {
+		return nil
+	}
+	converted := make([]To, 0, len(values))
+	for _, value := range values {
+		converted = append(converted, mapValue(value))
+	}
+	return converted
+}
+
 func toCarParkReport(report carpark.Report) CarParkReport {
-	carParks := make([]CarPark, 0, len(report.CarParks))
-	if report.CarParks == nil {
-		carParks = nil
-	}
-	for _, carPark := range report.CarParks {
-		carParks = append(carParks, toCarPark(carPark))
-	}
 	return CarParkReport{
 		UpdatedAt: report.UpdatedAt,
 		IsStale:   report.IsStale,
-		CarParks:  carParks,
+		CarParks: mapSlice(report.CarParks, func(carPark carpark.CarPark) CarPark {
+			return toCarPark(carPark)
+		}),
 	}
 }
 
 func fromCarParkReport(report CarParkReport) carpark.Report {
-	carParks := make([]carpark.CarPark, 0, len(report.CarParks))
-	if report.CarParks == nil {
-		carParks = nil
-	}
-	for _, carPark := range report.CarParks {
-		carParks = append(carParks, fromCarPark(carPark))
-	}
 	return carpark.Report{
 		UpdatedAt: report.UpdatedAt,
 		IsStale:   report.IsStale,
-		CarParks:  carParks,
+		CarParks: mapSlice(report.CarParks, func(carPark CarPark) carpark.CarPark {
+			return fromCarPark(carPark)
+		}),
 	}
 }
 

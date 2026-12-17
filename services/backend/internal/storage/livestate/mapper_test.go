@@ -42,9 +42,17 @@ func TestRecordJSONMatchesFixtureAndRoundTripsModel(t *testing.T) {
 	if err := json.Unmarshal(encoded, &decodedRecord); err != nil {
 		t.Fatalf("decode saved state record: %v", err)
 	}
-	got := FromRecord(decodedRecord)
+	got := FromRecord(decodedRecord, want.Version)
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("model after record JSON round trip = %#v, want %#v", got, want)
+	}
+}
+
+func TestRecordMapperPreservesNilCollections(t *testing.T) {
+	want := modelLive.Saved{Version: 3}
+	got := FromRecord(ToRecord(want), want.Version)
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("model after nil collection round trip = %#v, want %#v", got, want)
 	}
 }
 

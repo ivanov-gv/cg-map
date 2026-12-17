@@ -15,7 +15,8 @@ Encore closes every stream after 5 minutes, so a viewer has to connect again. Th
 
 The format of the stream and of the reports is `packages/contracts/proto/cgmap/live/v1/live.proto`
 ([ADR 0056](../decisions/0056-live-data-is-a-connect-stream-kept-in-redis.md)). Redis holds one state and its version;
-its data is useless after 60 seconds, so a Redis that loses it costs only new bus ids once.
+its data is useless after 60 seconds, so losing it costs the current bus identities once. If the version key is missing,
+the next state gets a Redis-time version so already-connected viewers can see the refresh.
 
 ## Run it on your computer
 

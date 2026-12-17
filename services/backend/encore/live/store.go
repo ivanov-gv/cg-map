@@ -23,15 +23,19 @@ var database = redis.NewDatabase("live", redis.DatabaseConfig{Persistent: true})
 
 var saveLiveStateScript = redis.NewScript(`
 	local currentVersion = redis.call("GET", KEYS[1])
-	if not currentVersion then
-		currentVersion = "0"
+	local savedVersion
+	if currentVersion then
+		if currentVersion ~= ARGV[1] then
+			return 0
+		end
+		savedVersion = redis.call("INCR", KEYS[1])
+	else
+		local currentTime = redis.call("TIME")
+		savedVersion = tonumber(currentTime[1]) * 1000 + math.floor(tonumber(currentTime[2]) / 1000)
+		redis.call("SET", KEYS[1], string.format("%.0f", savedVersion))
 	end
-	if currentVersion ~= ARGV[1] then
-		return 0
-	end
-	redis.call("SET", KEYS[1], ARGV[2])
-	redis.call("SET", KEYS[2], ARGV[3])
-	return 1
+	redis.call("SET", KEYS[2], ARGV[2])
+	return savedVersion
 `)
 
 // store caches one state version while Redis coordinates all instances.
@@ -109,29 +113,27 @@ func (store *store) tryUpdate(
 	if err := operationContext.Err(); err != nil {
 		return modelLive.Saved{}, false, fmt.Errorf("operationContext.Err [timeout=%s]: %w", databaseOperationTimeout, err)
 	}
-	updatedVersion := readVersion + 1
-	updatedSaved := modelLive.Saved{Version: updatedVersion, State: updatedState}
-	encodedRecord, err := json.Marshal(liveStorage.ToRecord(updatedSaved))
+	encodedRecord, err := json.Marshal(liveStorage.ToRecord(modelLive.Saved{State: updatedState}))
 	if err != nil {
-		return modelLive.Saved{}, false, fmt.Errorf("json.Marshal [version=%d]: %w", updatedVersion, err)
+		return modelLive.Saved{}, false, fmt.Errorf("json.Marshal [state]: %w", err)
 	}
-	isSaved, err := database.Script(saveLiveStateScript).
+	savedVersion, err := database.Script(saveLiveStateScript).
 		Key(liveStateVersionKey).
 		Key(liveStateKey).
 		Arg(readVersion).
-		Arg(updatedVersion).
 		Arg(encodedRecord).
 		Invoke(operationContext).
-		Bool()
+		Int64()
 	if err != nil {
-		return modelLive.Saved{}, false, fmt.Errorf("database.Script [version=%d]: %w", updatedVersion, err)
+		return modelLive.Saved{}, false, fmt.Errorf("database.Script [expectedVersion=%d]: %w", readVersion, err)
 	}
-	if !isSaved {
+	if savedVersion == 0 {
 		return modelLive.Saved{}, false, nil
 	}
-	store.remember(updatedVersion, updatedState)
-	if _, err := database.Pubsub.Publish(operationContext, liveStateSavedChannel, updatedVersion); err != nil {
-		log.Printf("live state version %d: publish failed: %v", updatedVersion, err)
+	updatedSaved := modelLive.Saved{Version: savedVersion, State: updatedState}
+	store.remember(savedVersion, updatedState)
+	if _, err := database.Pubsub.Publish(operationContext, liveStateSavedChannel, savedVersion); err != nil {
+		log.Printf("live state version %d: publish failed: %v", savedVersion, err)
 	}
 	return updatedSaved, true, nil
 }
@@ -185,8 +187,7 @@ func (store *store) decodeSaved(version int64, stateJSON []byte) modelLive.Saved
 		store.logDecodeFailure(version, err)
 		return modelLive.Saved{Version: version}
 	}
-	record.Version = version
-	return liveStorage.FromRecord(record)
+	return liveStorage.FromRecord(record, version)
 }
 
 func forwardSavedVersions(

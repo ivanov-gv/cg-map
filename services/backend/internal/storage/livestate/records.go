@@ -8,8 +8,7 @@ import (
 
 // Record is the stored representation of shared live state.
 type Record struct {
-	Version int64 `json:"version"`
-	State   State `json:"state"`
+	State State `json:"state"`
 }
 
 // State holds live state persisted by the storage layer.

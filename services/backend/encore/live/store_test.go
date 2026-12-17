@@ -80,6 +80,12 @@ func TestLoadAndUpdateRecoverFromInvalidStateJSON(t *testing.T) {
 
 func TestTwoConcurrentUpdatesRetryAndApplyBoth(t *testing.T) {
 	resetStore(t)
+	initialSaved, err := (&store{}).Update(t.Context(), func(state modelLive.State) modelLive.State {
+		return state
+	})
+	if err != nil {
+		t.Fatalf("save initial state: %v", err)
+	}
 
 	updatedAt := time.Unix(1000, 0).UTC()
 	firstReadReady := make(chan struct{})
@@ -118,7 +124,7 @@ func TestTwoConcurrentUpdatesRetryAndApplyBoth(t *testing.T) {
 	if err != nil {
 		t.Fatalf("load merged state: %v", err)
 	}
-	assertMergedConcurrentCarParks(t, saved)
+	assertMergedConcurrentCarParks(t, saved, initialSaved.Version+2)
 }
 
 func appendCarParkEntry(state modelLive.State, updatedAt time.Time, carParkID carpark.ID, freeSpots int) modelLive.State {
@@ -128,10 +134,10 @@ func appendCarParkEntry(state modelLive.State, updatedAt time.Time, carParkID ca
 	return state
 }
 
-func assertMergedConcurrentCarParks(t *testing.T, saved modelLive.Saved) {
+func assertMergedConcurrentCarParks(t *testing.T, saved modelLive.Saved, wantVersion int64) {
 	t.Helper()
-	if saved.Version != 2 {
-		t.Fatalf("saved version = %d, want 2", saved.Version)
+	if saved.Version != wantVersion {
+		t.Fatalf("saved version = %d, want %d", saved.Version, wantVersion)
 	}
 	report, hasReport := saved.State.LastCarPark.Get()
 	if !hasReport || len(report.CarParks) != 2 {
@@ -174,6 +180,12 @@ func TestUpdateFailsAfterFiveConflictingTries(t *testing.T) {
 
 func TestParallelUpdatesKeepEveryChange(t *testing.T) {
 	resetStore(t)
+	initialSaved, err := (&store{}).Update(t.Context(), func(state modelLive.State) modelLive.State {
+		return state
+	})
+	if err != nil {
+		t.Fatalf("save initial state: %v", err)
+	}
 
 	const updateCount = maxUpdateAttempts
 	var updates sync.WaitGroup
@@ -206,8 +218,9 @@ func TestParallelUpdatesKeepEveryChange(t *testing.T) {
 	if err != nil {
 		t.Fatalf("load parallel updates: %v", err)
 	}
-	if saved.Version != updateCount {
-		t.Errorf("saved version = %d, want %d", saved.Version, updateCount)
+	wantVersion := initialSaved.Version + updateCount
+	if saved.Version != wantVersion {
+		t.Errorf("saved version = %d, want %d", saved.Version, wantVersion)
 	}
 	wantUpdatedAt := time.Time{}.Add(updateCount * time.Second)
 	lastReport, hasLastReport := saved.State.LastCarPark.Get()
@@ -251,9 +264,10 @@ func TestLoadSeesAnotherInstanceSaveByVersion(t *testing.T) {
 		t.Fatalf("prime reader cache: %v", err)
 	}
 	firstState := modelLive.State{LastCarPark: mo.Some(carpark.Report{UpdatedAt: time.Unix(12345, 0).UTC(), IsStale: true})}
-	if _, err := (&store{}).Update(t.Context(), func(modelLive.State) modelLive.State {
+	firstSaved, err := (&store{}).Update(t.Context(), func(modelLive.State) modelLive.State {
 		return firstState
-	}); err != nil {
+	})
+	if err != nil {
 		t.Fatalf("save first state from another instance: %v", err)
 	}
 
@@ -261,8 +275,8 @@ func TestLoadSeesAnotherInstanceSaveByVersion(t *testing.T) {
 	if err != nil {
 		t.Fatalf("load first state from another instance: %v", err)
 	}
-	if saved.Version != 1 || !reflect.DeepEqual(saved.State, firstState) {
-		t.Fatalf("loaded saved state = %+v, want version 1 and state %+v", saved, firstState)
+	if saved.Version != firstSaved.Version || !reflect.DeepEqual(saved.State, firstState) {
+		t.Fatalf("loaded saved state = %+v, want version %d and state %+v", saved, firstSaved.Version, firstState)
 	}
 
 	if err := database.String.Set(t.Context(), liveStateKey, `"unread when version matches cache"`); err != nil {
@@ -272,22 +286,84 @@ func TestLoadSeesAnotherInstanceSaveByVersion(t *testing.T) {
 	if err != nil {
 		t.Fatalf("load cached version without reading state: %v", err)
 	}
-	if cached.Version != 1 || !reflect.DeepEqual(cached.State, firstState) {
-		t.Fatalf("cached saved state = %+v, want cached version 1 and state %+v", cached, firstState)
+	if cached.Version != firstSaved.Version || !reflect.DeepEqual(cached.State, firstState) {
+		t.Fatalf("cached saved state = %+v, want cached version %d and state %+v", cached, firstSaved.Version, firstState)
 	}
 
 	secondState := modelLive.State{LastCarPark: mo.Some(carpark.Report{UpdatedAt: time.Unix(23456, 0).UTC(), IsStale: false})}
-	if _, err := (&store{}).Update(t.Context(), func(modelLive.State) modelLive.State {
+	secondSaved, err := (&store{}).Update(t.Context(), func(modelLive.State) modelLive.State {
 		return secondState
-	}); err != nil {
+	})
+	if err != nil {
 		t.Fatalf("save second state from another instance: %v", err)
+	}
+	if secondSaved.Version != firstSaved.Version+1 {
+		t.Fatalf("second saved version = %d, want %d", secondSaved.Version, firstSaved.Version+1)
 	}
 	reloaded, err := reader.Load(t.Context())
 	if err != nil {
 		t.Fatalf("load second state by version: %v", err)
 	}
-	if reloaded.Version != 2 || !reflect.DeepEqual(reloaded.State, secondState) {
-		t.Fatalf("reloaded saved state = %+v, want version 2 and state %+v", reloaded, secondState)
+	if reloaded.Version != secondSaved.Version || !reflect.DeepEqual(reloaded.State, secondState) {
+		t.Fatalf("reloaded saved state = %+v, want version %d and state %+v", reloaded, secondSaved.Version, secondState)
+	}
+}
+
+func TestLoadSeesStateAfterRedisKeysAreDeleted(t *testing.T) {
+	resetStore(t)
+	const initialVersion int64 = 1
+	// Seed a pre-timestamp version so the reset assertion does not depend on a millisecond boundary.
+	if err := database.String.Set(t.Context(), liveStateVersionKey, initialVersion); err != nil {
+		t.Fatalf("save initial live state version: %v", err)
+	}
+	if err := database.String.Set(t.Context(), liveStateKey, `{"state":{}}`); err != nil {
+		t.Fatalf("save initial live state: %v", err)
+	}
+	writer := &store{}
+	firstState := modelLive.State{LastCarPark: mo.Some(carpark.Report{UpdatedAt: time.Unix(12345, 0).UTC(), IsStale: true})}
+	firstSaved, err := writer.Update(t.Context(), func(modelLive.State) modelLive.State {
+		return firstState
+	})
+	if err != nil {
+		t.Fatalf("save first state: %v", err)
+	}
+	secondState := modelLive.State{LastCarPark: mo.Some(carpark.Report{UpdatedAt: time.Unix(23456, 0).UTC(), IsStale: false})}
+	secondSaved, err := writer.Update(t.Context(), func(modelLive.State) modelLive.State {
+		return secondState
+	})
+	if err != nil {
+		t.Fatalf("save second state: %v", err)
+	}
+
+	viewer := &store{}
+	previous, err := viewer.Load(t.Context())
+	if err != nil {
+		t.Fatalf("load second state as viewer: %v", err)
+	}
+	if previous.Version != secondSaved.Version || !reflect.DeepEqual(previous.State, secondState) {
+		t.Fatalf("viewer state before Redis loss = %+v, want version %d and state %+v", previous, secondSaved.Version, secondState)
+	}
+	if secondSaved.Version <= firstSaved.Version {
+		t.Fatalf("second version = %d, want greater than first version %d", secondSaved.Version, firstSaved.Version)
+	}
+
+	if _, err := database.Generic.Del(t.Context(), liveStateVersionKey, liveStateKey); err != nil {
+		t.Fatalf("delete Redis live state keys: %v", err)
+	}
+	thirdState := modelLive.State{LastCarPark: mo.Some(carpark.Report{UpdatedAt: time.Unix(34567, 0).UTC(), IsStale: true})}
+	thirdSaved, err := writer.Update(t.Context(), func(modelLive.State) modelLive.State {
+		return thirdState
+	})
+	if err != nil {
+		t.Fatalf("save state after Redis loss: %v", err)
+	}
+
+	loaded, err := viewer.Load(t.Context())
+	if err != nil {
+		t.Fatalf("load state after Redis loss: %v", err)
+	}
+	if loaded.Version <= previous.Version || loaded.Version != thirdSaved.Version || !reflect.DeepEqual(loaded.State, thirdState) {
+		t.Fatalf("viewer state after Redis loss = %+v, want version above %d and state %+v", loaded, previous.Version, thirdState)
 	}
 }
 
@@ -297,13 +373,14 @@ func TestSavedVersionsPublishesReconnectsAndCloses(t *testing.T) {
 	defer cancelSubscription()
 
 	versions := (&store{}).SavedVersions(subscriptionContext)
-	if _, err := (&store{}).Update(t.Context(), func(state modelLive.State) modelLive.State {
+	firstSaved, err := (&store{}).Update(t.Context(), func(state modelLive.State) modelLive.State {
 		return state
-	}); err != nil {
+	})
+	if err != nil {
 		t.Fatalf("first update: %v", err)
 	}
-	if got := readSavedVersion(t, versions); got != 1 {
-		t.Fatalf("first published version = %d, want 1", got)
+	if got := readSavedVersion(t, versions); got != firstSaved.Version {
+		t.Fatalf("first published version = %d, want %d", got, firstSaved.Version)
 	}
 
 	killRedisPubsubClients(t)

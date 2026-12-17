@@ -385,7 +385,7 @@ func TestIdentityTrackerStateRoundTrip(t *testing.T) {
 	if err := json.Unmarshal(raw, &savedRecord); err != nil {
 		t.Fatal(err)
 	}
-	restoredState := liveStorage.FromRecord(savedRecord).State.MovementState.TrackerState
+	restoredState := liveStorage.FromRecord(savedRecord, 0).State.MovementState.TrackerState
 	restored := NewIdentityTracker(restoredState)
 
 	got := restored.Update([]Vehicle{vehicleAt("6A", 19.262, 42.44)}, start.Add(26*time.Second))
@@ -412,7 +412,7 @@ func TestIdentityTrackerStateRoundTrip(t *testing.T) {
 	if err := json.Unmarshal(directionJSON, &restoredDirectionRecord); err != nil {
 		t.Fatal(err)
 	}
-	restoredDirectionState := liveStorage.FromRecord(restoredDirectionRecord).State.MovementState.TrackerState
+	restoredDirectionState := liveStorage.FromRecord(restoredDirectionRecord, 0).State.MovementState.TrackerState
 	northState, _ := lo.First(restoredDirectionState.PreviousVehicles)
 	directionDegrees, isKnown := northState.DirectionDegrees.Get()
 	if !isKnown || directionDegrees != 0 {
