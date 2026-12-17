@@ -1,9 +1,11 @@
 # Backend
 
 Ownership: backend/editorial team. The Go server is an independent module using ConnectRPC and Protocol Buffers.
-`cmd/server` ("Kompas") hosts the built web artifact and map layers; `cmd/watcher` sends live reports to the separate
-Encore module in `encore/`, which shares its latest state through PostgreSQL. The server's `config.json` tells the web
-app to use its HTTP APIs (server mode). The published app on GitHub Pages runs without this server in mock mode; see
+`cmd/server` ("Kompas") hosts the built web artifact, serves map layers from the release PMTiles archive, and serves
+live transport from ePodgorica through GeoJSON, ConnectRPC and WebSocket APIs. `cmd/watcher` sends live reports to the
+separate Encore module in `encore/`, which shares its latest state through PostgreSQL. `cmd/map-changes` and
+`cmd/generate-routes` are tools. The server's `config.json` tells the web app to use its HTTP APIs (server mode). The
+published app on GitHub Pages runs without this server in mock mode; see
 [web data modes](../../apps/web/README.md#data-modes).
 
 ## Run
@@ -70,7 +72,7 @@ page at its own URL; see the [live backend runbook](../../docs/runbooks/live-bac
 | `GET /api/v1/layers`                                 | TileJSON 3.0.0 (cached 5 min): absolute tile URL template for the current release, zooms, bounds, center, `vector_layers` for every published layer from the archive metadata                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | `GET /api/v1/layers/{release}/tiles/{z}/{x}/{y}.mvt` | Mapbox vector tile. `{release}` is the content-addressed archive name without `.pmtiles`, so tiles are cached as immutable and a new data release changes every URL; an old release returns 404 (clients holding a TileJSON cached before a deploy may see 404s for up to its 5 minutes). Layers endpoints accept GET and HEAD; other methods get 405. Gzip as stored when the client accepts it, otherwise decompressed. 204 for an empty tile in range, 404 outside the archive's zooms or grid, 400 for malformed paths (including leading zeros), ETag/304 support                                                                                                                                                                                                                                                                                                                                                                                      |
 | `GET /api/v1/transport/vehicles`                     | Live ePodgorica positions in the [vehicles contract](../../packages/contracts/vehicles.schema.json), with the same upstream limits, normalization, 13 s cache, 60 s stale window, headers and 503 body as [transit-relay](../transit-relay/README.md). The server observes movement in the background, returning 503 until initial observation completes, then checks each upstream about every 13–14 s even without viewers; GeoJSON, Connect and WebSocket viewers share those checks (at most one request per source per 13 s, including during an outage, when a failed refresh is retried only after 13 s; the relay retries on the next request). Refresh failures are logged, rate-limited to one line per minute. Vehicles seen moving between checks carry `bearing` and `heading: "movement"` ([direction rules](../../docs/ui-ux/features/transport.md#direction)). With `-live-transport=false` it always answers 503 "temporarily unavailable" |
-| `GET /api/v1/live`                                   | WebSocket stream of complete current states ([live contract](../../packages/contracts/live.schema.json)), sent on connect, after each shared upstream check, and when either part expires. Vehicle and car-park parts expire independently; an unavailable part is omitted. With `-live-transport=false`, connections receive an empty state and no upstream requests are made                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `GET /api/v1/live`                                   | WebSocket stream of complete current states ([live contract](../../packages/contracts/live.schema.json)), sent on connect, after each shared upstream check, and when either part expires. Vehicle and car-park parts expire independently; an unavailable part is omitted. With `-live-transport=false`, connections receive an empty state and no upstream requests are made. At most 1,000 viewers; the next one gets 503. The stream is one-way: a viewer who sends data is disconnected                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | `GET /live`                                          | Live test page; not part of the Web app. Loads the published preview map and displays the same-host live stream                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | `GET /config.json`                                   | `{"api":"server"}`, no-store: makes the web app use these APIs instead of the artifact's static `config.json` (mock mode)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | `GET /healthz`, `GET /readyz`                        | Liveness (available during observation); readiness (503 during initial transport observation and once shutdown starts)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
@@ -132,8 +134,11 @@ for a protobuf-defined server API; its Go 1.26 minimum is also the module's mini
 ### Regenerate routes
 
 Run `make -C services/backend generate-routes MAP_DATA_PACKAGE=../../platform/node_modules/@ivanov-gv/map-data` from the
-repository root. The generator refuses the repository development package. `routes.json` comes from map-data, whose
-`PROVENANCE.md` identifies OpenStreetMap (ODbL) and ePodgorica as its sources.
+repository root and commit the new `gen/routes/routes.go`. The generator refuses the repository development package. Map
+data stores the stops of a line, not the way between them, so the generator finds that way along the streets, in the
+driving direction; where no street connects two stops, the route stays a straight line. `generate-routes-check` takes
+the same package and fails when the committed routes are outdated. CI does not run it, so run it after a map-data pin
+bump. Map data's `PROVENANCE.md` identifies OpenStreetMap (ODbL) and ePodgorica as its sources.
 
 ## Layout
 
@@ -141,29 +146,39 @@ repository root. The generator refuses the repository development package. `rout
 - `cmd/watcher`: polls ePodgorica and submits live reports to the Encore service.
 - `encore/`: Encore service that accepts reports and serves viewers from shared PostgreSQL state
   ([ADR 0055](../../docs/decisions/0055-the-encore-part-is-its-own-module.md)).
-- `cmd/map-changes`: compares a newest PMTiles archive with older ones and writes tile change files.
-- `cmd/generate-routes`: derives committed route geometry from a published map-data package.
-- `internal/service/geo`: city-scale geographic positions and calculations shared by services.
-- `internal/service/routes`: embedded route geometry, vehicle placement, and forward route following.
+- `cmd/map-changes`: flags in `main.go`, orchestration in `app.go`, and versioned change-file JSON mapping.
+- `cmd/generate-routes`: writes the bus routes into `gen/routes` from a published map-data package.
 - `internal/server/web`: static files, web config, health checks and the API 404.
-- `internal/service/vehicles`: the live vehicle domain, with no HTTP or wire formats. `Feed` caches normalized
-  snapshots, `Observer` keeps it refreshed and gates it until movement is known, `direction.go` derives directions, and
-  `movement.go` builds second-by-second movement paths. Direction tracking mirrors
-  apps/web/src/transport/vehicle-direction.js. Its test reads a `testdata/` copy of the pinned fixture; `tests/` checks
-  that copy byte-for-byte against the pinned contracts package. Data comes from a `vehicles.Source`.
-- `internal/service/carparks`: the car park domain, with no HTTP or wire formats. It decides which reported free-spot
-  counts a person can trust.
-- `internal/service/live`: combines vehicle and car park reports into a single state and message for all viewers.
-- `internal/service/mapchanges`: compares tile contents between two archives by coordinate.
+- `internal/service/vehicles`: the live vehicle domain, with no HTTP or wire formats. `Feed` caches normalized snapshots
+  and `Observer` keeps it refreshed and gates it until movement is known. `IdentityTracker` gives each bus a stable id
+  and direction, mirroring apps/web/src/transport/vehicle-direction.js; `MovementTracker` adds its second-by-second
+  positions along the route. The direction test reads a `testdata/` copy of the pinned fixture; `tests/` checks that
+  copy byte-for-byte against the pinned contracts package. Data comes from a `vehicles.Source`.
+- `internal/model/movement`: saved tracker state and published bus movements, without logic.
+- `internal/service/routes`: places a bus on its route and follows the route between two reports.
+- `internal/service/streetpaths`: finds the way along the streets between the stops of a route; only the generator uses
+  it.
+- `internal/utils/geomath`: distances, directions and offsets between positions.
+- `internal/model/carpark`: provider-independent car park reports, counts and trust results shared by the client and
+  service.
+- `internal/service/carparks`: decides whether a report is recent and reliable enough to share; stale reports or reports
+  older than 60 seconds are not trusted.
+- `internal/model/live`: raw vehicle rows, reports, the saved live state and the snapshot viewers may trust, without
+  logic.
+- `internal/service/live`: `Service` applies reports to the state and decides what viewers may trust; a refused report
+  is logged with its reason. `Collector` asks for buses and car parks without one delaying the other. `Broadcaster`
+  sends each snapshot to every viewer.
+- `internal/model/mapchange`: pure tile-hash and tile-change data shared by the command and service.
+- `internal/service/mapchanges`: compares decompressed tile contents between two archives by coordinate.
 - `internal/client/epodgorica`: the live `vehicles.Source` and car park reader (fixed upstreams, no credentials, the
-  relay's body/status/array checks). `vehicles.Unavailable` replaces it when live transport is off. The Go server does
-  not persist positions; the Encore service persists its latest shared state in PostgreSQL. Tests use local fakes, never
-  the upstream.
+  relay's body/status/array checks). Provider response types stay here and are mapped into internal models.
+  `vehicles.Unavailable` replaces it when live transport is off. The Go server does not persist positions; the Encore
+  service persists its latest shared state in PostgreSQL. Tests use local fakes, never the upstream.
 - `internal/client/pmtiles`: read-only PMTiles v3 reader (header, metadata, tiles, leaf directories, gzip).
   `pmtilestest` builds synthetic archives for tests.
 - `internal/server/transport`: publishes snapshots as the ConnectRPC API and the GeoJSON compatibility endpoint,
   including their protobuf and GeoJSON mapping.
-- `internal/server/live`: streams complete live-state messages to WebSocket viewers.
+- `internal/server/live`: maps snapshots to the message of `live.schema.json` and streams it to WebSocket viewers.
 - `internal/server/layers`: the layers API on top of the reader.
 
 See [ADR 0055](../../docs/decisions/0055-the-encore-part-is-its-own-module.md) for the module boundary and the
@@ -173,23 +188,33 @@ A service never imports a server package.
 
 ## Map changes
 
-`cmd/map-changes` compares one newest PMTiles archive with one or more older archives and writes a JSON file per older
-release:
+`cmd/map-changes` compares the newest PMTiles archive with the release before it and writes one JSON file:
 
 ```sh
-go run ./cmd/map-changes -newest montenegro-0000000000000002.pmtiles -output ./changes montenegro-0000000000000001.pmtiles
+go run ./cmd/map-changes -previous montenegro-0000000000000001.pmtiles \
+  -newest montenegro-0000000000000002.pmtiles -output ./changes
 ```
 
-Each file is named `<older archive name>.json` and contains:
+The file is named `<previous archive name>.json` and contains:
 
 ```json
 {"version":1,"from":"montenegro-0000000000000001","to":"montenegro-0000000000000002","changed":["z/x/y"],"removed":["z/x/y"]}
 ```
 
 `changed` lists tiles whose decompressed content differs or that are new in the newest archive. `removed` lists tiles
-present only in the older archive. Both lists are always arrays in tile ID order. When more than half of the newest
+present only in the previous archive. Both lists are always arrays in tile ID order. When more than half of the newest
 archive's tiles changed, the command writes no file and removes a stale file for that release: a release without a file
-means everything may have changed. Publishing these files to GitHub Pages is not wired yet.
+means everything may have changed.
+
+The command fails when both archives are the same release, or when their tiles are compressed in different ways or in a
+way other than gzip.
+
+Each release adds one file and earlier files stay as they are, unless a release is published again: its file is then
+written anew. A map that is several releases behind follows the chain: it reads the file of its own release, then the
+file of the release named in `to`, until it reaches the newest one. If a file in the chain is missing, the whole map is
+loaded again.
+
+Publishing these files to GitHub Pages is not wired yet.
 
 Future listing, editing/moderation, authentication, and online search capabilities belong here as concrete requirements
 arrive. Public formats go in [contracts](../../packages/contracts/README.md). Do not add empty services.

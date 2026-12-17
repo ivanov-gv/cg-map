@@ -10,11 +10,12 @@ import (
 	"io"
 	"math"
 	"net/http"
-	"time"
 
-	"github.com/ivanov-gv/cg-map/services/backend/internal/service/carparks"
+	"github.com/ivanov-gv/cg-map/services/backend/internal/model/carpark"
+	modelLive "github.com/ivanov-gv/cg-map/services/backend/internal/model/live"
 	"github.com/ivanov-gv/cg-map/services/backend/internal/service/live"
 	"github.com/ivanov-gv/cg-map/services/backend/internal/service/vehicles"
+	"github.com/samber/lo"
 )
 
 var _ live.CarParkSource = (*Client)(nil)
@@ -22,52 +23,55 @@ var _ live.CarParkSource = (*Client)(nil)
 // Client reads live positions and car park counts from fixed public endpoints. It implements
 // vehicles.Source and live.CarParkSource and sends no credentials, cookies or caller-supplied headers.
 type Client struct {
-	httpClient  *http.Client
+	httpClient  http.Client
 	vehiclesURL string
 	carParksURL string
 }
 
-// NewClient returns the live source using a copy of httpClient (nil: a default client) that refuses
-// redirects. The feed applies the request timeout through ctx.
-func NewClient(httpClient *http.Client) *Client {
-	noRedirectClient := &http.Client{}
-	if httpClient != nil {
-		// a copy: the caller's client keeps its own redirect policy
-		*noRedirectClient = *httpClient
-	}
-	// the upstream is fixed: never follow it elsewhere
-	noRedirectClient.CheckRedirect = func(*http.Request, []*http.Request) error { return ErrUpstreamRedirect }
-	return &Client{
-		httpClient:  noRedirectClient,
-		vehiclesURL: upstreamURL,
+// NewClient creates a client with fixed endpoint defaults and refuses redirects.
+// It sets no timeout, so request contexts must carry a deadline.
+func NewClient(options ...Option) *Client {
+	client := &Client{
+		httpClient:  http.Client{},
+		vehiclesURL: vehiclesURL,
 		carParksURL: carParksURL,
 	}
+	for _, option := range options {
+		option(client)
+	}
+	// The upstream is fixed; set this after options so redirects cannot send requests elsewhere.
+	client.httpClient.CheckRedirect = func(*http.Request, []*http.Request) error { return ErrUpstreamRedirect }
+	return client
 }
 
 // Vehicles fetches and decodes the upstream rows without filtering; the feed filters them.
-func (c *Client) Vehicles(ctx context.Context) ([]vehicles.UpstreamVehicle, error) {
+func (c *Client) Vehicles(ctx context.Context) ([]modelLive.UpstreamVehicle, error) {
 	body, err := c.getJSONBody(ctx, c.vehiclesURL)
 	if err != nil {
-		return nil, fmt.Errorf("Client.Vehicles: %w", err)
+		return nil, fmt.Errorf("c.getJSONBody [url='%s']: %w", c.vehiclesURL, err)
 	}
 	rows, err := decodeVehicles(body)
 	if err != nil {
-		return nil, fmt.Errorf("Client.Vehicles: %w", err)
+		return nil, fmt.Errorf("decodeVehicles [bytes=%d]: %w", len(body), err)
 	}
 	return rows, nil
 }
 
-// CarParks fetches and decodes the public car park report.
-func (c *Client) CarParks(ctx context.Context) (carparks.Report, error) {
+// CarParks fetches and decodes the public car park report. The client sets no timeout, so ctx must
+// carry a deadline.
+func (c *Client) CarParks(ctx context.Context) (carpark.Report, error) {
 	body, err := c.getJSONBody(ctx, c.carParksURL)
 	if err != nil {
-		return carparks.Report{}, fmt.Errorf("Client.CarParks: %w", err)
+		return carpark.Report{}, fmt.Errorf("c.getJSONBody [url='%s']: %w", c.carParksURL, err)
 	}
-	report, err := decodeCarParks(body)
-	if err != nil {
-		return carparks.Report{}, fmt.Errorf("Client.CarParks: %w", err)
+	var response carParksResponse
+	if err := json.Unmarshal(body, &response); err != nil {
+		return carpark.Report{}, fmt.Errorf("json.Unmarshal [bytes=%d]: %w: %w", len(body), ErrCarParksInvalidAnswer, err)
 	}
-	return report, nil
+	if err := validateCarParksResponse(response); err != nil {
+		return carpark.Report{}, fmt.Errorf("validateCarParksResponse [bytes=%d]: %w", len(body), err)
+	}
+	return fromCarParksResponse(response), nil
 }
 
 // getJSONBody reads a JSON body from a fixed endpoint, rejecting redirects, bad statuses and
@@ -75,125 +79,63 @@ func (c *Client) CarParks(ctx context.Context) (carparks.Report, error) {
 func (c *Client) getJSONBody(ctx context.Context, url string) ([]byte, error) {
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
-		return nil, fmt.Errorf("http.NewRequestWithContext: %w", err)
+		return nil, fmt.Errorf("http.NewRequestWithContext [method='%s', url='%s']: %w", http.MethodGet, url, err)
 	}
 	request.Header.Set("Accept", "application/json")
 	response, err := c.httpClient.Do(request)
 	if err != nil {
-		return nil, fmt.Errorf("httpClient.Do: %w", err)
+		return nil, fmt.Errorf("httpClient.Do [url='%s']: %w", url, err)
 	}
 	defer func() { _ = response.Body.Close() }()
 	if response.StatusCode < http.StatusOK || response.StatusCode >= http.StatusMultipleChoices {
-		return nil, fmt.Errorf("upstream status %d: %w", response.StatusCode, ErrUpstreamStatus)
+		return nil, fmt.Errorf("httpClient.Do [url='%s', status=%d]: %w", url, response.StatusCode, ErrUpstreamStatus)
 	}
 
 	// read one byte past the limit to tell "exactly at the limit" from "too large"
 	body, err := io.ReadAll(io.LimitReader(response.Body, maxUpstreamBytes+1))
 	if err != nil {
-		return nil, fmt.Errorf("io.ReadAll: %w", err)
+		return nil, fmt.Errorf("io.ReadAll [url='%s', maxBytes=%d]: %w", url, maxUpstreamBytes, err)
 	}
 	if len(body) > maxUpstreamBytes {
-		return nil, fmt.Errorf("upstream body over %d bytes: %w", maxUpstreamBytes, ErrUpstreamTooLarge)
+		return nil, fmt.Errorf("io.ReadAll: body over the limit [url='%s', maxBytes=%d]: %w", url, maxUpstreamBytes, ErrUpstreamTooLarge)
 	}
 	return body, nil
 }
 
 // decodeVehicles maps upstream rows the way relay.mjs reads them: routeName must be a JSON string
 // and coordinates must be JSON numbers; anything else becomes "" or NaN for the feed to discard.
-func decodeVehicles(body []byte) ([]vehicles.UpstreamVehicle, error) {
+func decodeVehicles(body []byte) ([]modelLive.UpstreamVehicle, error) {
 	var rawRows []json.RawMessage
 	err := json.Unmarshal(body, &rawRows)
 	if err != nil {
 		var typeErr *json.UnmarshalTypeError
 		if errors.As(err, &typeErr) {
-			return nil, fmt.Errorf("decodeVehicles: %w", ErrUpstreamNotArray)
+			return nil, fmt.Errorf("json.Unmarshal [bytes=%d, type='%s']: %w", len(body), typeErr.Value, ErrUpstreamNotArray)
 		}
-		return nil, fmt.Errorf("json.Unmarshal: %w", err)
+		return nil, fmt.Errorf("json.Unmarshal [bytes=%d]: %w", len(body), err)
 	}
 	if rawRows == nil {
 		// JSON null is not an array
-		return nil, fmt.Errorf("decodeVehicles: %w", ErrUpstreamNotArray)
+		return nil, fmt.Errorf("vehicle feed [value=null]: %w", ErrUpstreamNotArray)
 	}
 	if len(rawRows) > vehicles.MaxVehicleRows {
-		return nil, fmt.Errorf("decodeVehicles [rows=%d]: %w", len(rawRows), vehicles.ErrTooManyVehicles)
+		return nil, fmt.Errorf("vehicle feed [rows=%d]: %w", len(rawRows), vehicles.ErrTooManyVehicles)
 	}
 
-	rows := make([]vehicles.UpstreamVehicle, 0, len(rawRows))
+	rows := make([]modelLive.UpstreamVehicle, 0, len(rawRows))
 	for _, rawRow := range rawRows {
 		var fields map[string]json.RawMessage
 		if bytes.HasPrefix(bytes.TrimSpace(rawRow), []byte("{")) {
 			// an object always decodes; other row types keep fields nil and are discarded later
 			_ = json.Unmarshal(rawRow, &fields)
 		}
-		rows = append(rows, vehicles.UpstreamVehicle{
+		rows = append(rows, modelLive.UpstreamVehicle{
 			Route:     stringOrEmpty(fields["routeName"]),
 			Longitude: numberOrNaN(fields["longitude"]),
 			Latitude:  numberOrNaN(fields["latitude"]),
 		})
 	}
 	return rows, nil
-}
-
-type carParksResponse struct {
-	Success bool          `json:"success"`
-	Data    *carParksData `json:"data"`
-}
-
-type carParksData struct {
-	UpdatedAt *time.Time   `json:"updatedAt"`
-	IsStale   *bool        `json:"isStale"`
-	Lots      []carParkLot `json:"lots"`
-}
-
-type carParkLot struct {
-	ID        int64 `json:"id"`
-	FreeSpots *int  `json:"freeSpots"`
-}
-
-func decodeCarParks(body []byte) (carparks.Report, error) {
-	var response carParksResponse
-	if err := json.Unmarshal(body, &response); err != nil {
-		return carparks.Report{}, fmt.Errorf("decodeCarParks: %w: %w", ErrCarParksInvalidAnswer, err)
-	}
-	if !response.Success {
-		return carparks.Report{}, fmt.Errorf("decodeCarParks: %w", ErrCarParksNotSuccessful)
-	}
-	if response.Data == nil {
-		return carparks.Report{}, fmt.Errorf("decodeCarParks: missing data: %w", ErrCarParksInvalidAnswer)
-	}
-	if response.Data.UpdatedAt == nil {
-		return carparks.Report{}, fmt.Errorf("decodeCarParks: missing updatedAt: %w", ErrCarParksInvalidAnswer)
-	}
-	if response.Data.IsStale == nil {
-		return carparks.Report{}, fmt.Errorf("decodeCarParks: missing isStale: %w", ErrCarParksInvalidAnswer)
-	}
-	if response.Data.Lots == nil {
-		return carparks.Report{}, fmt.Errorf("decodeCarParks: missing lots: %w", ErrCarParksInvalidAnswer)
-	}
-	if len(response.Data.Lots) > maxCarParkLots {
-		return carparks.Report{}, fmt.Errorf("decodeCarParks [lots=%d]: %w", len(response.Data.Lots), ErrCarParksTooManyLots)
-	}
-
-	seenIDs := make(map[int64]struct{}, len(response.Data.Lots))
-	lots := make([]carparks.CarPark, 0, len(response.Data.Lots))
-	for _, lot := range response.Data.Lots {
-		if lot.ID <= 0 {
-			return carparks.Report{}, fmt.Errorf("decodeCarParks: invalid car park id: %w", ErrCarParksInvalidAnswer)
-		}
-		if _, exists := seenIDs[lot.ID]; exists {
-			return carparks.Report{}, fmt.Errorf("decodeCarParks [id=%d]: duplicate id: %w", lot.ID, ErrCarParksInvalidAnswer)
-		}
-		if lot.FreeSpots != nil && *lot.FreeSpots < 0 {
-			return carparks.Report{}, fmt.Errorf("decodeCarParks [id=%d]: negative freeSpots: %w", lot.ID, ErrCarParksInvalidAnswer)
-		}
-		seenIDs[lot.ID] = struct{}{}
-		lots = append(lots, carparks.CarPark{ID: lot.ID, FreeSpots: lot.FreeSpots})
-	}
-	return carparks.Report{
-		UpdatedAt: *response.Data.UpdatedAt,
-		IsStale:   *response.Data.IsStale,
-		CarParks:  lots,
-	}, nil
 }
 
 // stringOrEmpty returns a JSON string's value, or "" for any other JSON value.
@@ -212,7 +154,7 @@ func numberOrNaN(raw json.RawMessage) float64 {
 		return math.NaN()
 	}
 	// json.Unmarshal into a float also accepts null, so check the first character
-	firstCharacter := trimmed[0]
+	firstCharacter, _ := lo.First(trimmed)
 	startsLikeNumber := firstCharacter == '-' || (firstCharacter >= '0' && firstCharacter <= '9')
 	if !startsLikeNumber {
 		return math.NaN()

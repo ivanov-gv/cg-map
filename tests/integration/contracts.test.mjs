@@ -49,7 +49,7 @@ test('the backend keeps a byte-identical copy of the pinned direction fixture', 
 test('the backend keeps a byte-identical copy of the HEAD live message fixture', () => {
   const headFixture = path.join(contractsDirectory, 'fixtures/live-message.json');
   const backendCopy = new URL(
-    '../../services/backend/internal/service/live/testdata/live-message.json',
+    '../../services/backend/internal/server/live/testdata/live-message.json',
     import.meta.url
   );
   assert.deepEqual(fs.readFileSync(backendCopy), fs.readFileSync(headFixture));

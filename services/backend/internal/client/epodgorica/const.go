@@ -1,7 +1,7 @@
 package epodgorica
 
-// upstreamURL is the fixed public ePodgorica vehicle endpoint, polled by the map at epodgorica.me/javniprevoz/mapa.
-const upstreamURL = "https://adminapi.prevoz.podgorica.me/api/dispatcher/vehicles/public"
+// vehiclesURL is the fixed public ePodgorica vehicle endpoint, polled by the map at epodgorica.me/javniprevoz/mapa.
+const vehiclesURL = "https://adminapi.prevoz.podgorica.me/api/dispatcher/vehicles/public"
 
 // carParksURL is the fixed public ePodgorica car park endpoint.
 const carParksURL = "https://api.epodgorica.me/api/public/parking/lots"

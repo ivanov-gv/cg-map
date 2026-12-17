@@ -1,5 +1,5 @@
-// Package service provides shared helpers for backend services.
-package service
+// Package failurelog reports recurring failures and recovery.
+package failurelog
 
 import (
 	"fmt"

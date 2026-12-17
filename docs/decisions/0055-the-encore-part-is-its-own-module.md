@@ -8,8 +8,8 @@ Accepted.
 
 The wiki page [Backend](https://github.com/ivanov-gv/cg-map/wiki/Backend) puts the live data on Encore's free plan.
 Encore's Go SDK needs Go 1.27 and a C library, and its database and secrets work only when Encore, or a configuration
-file in its format, provides them. The Go server in `cmd/server` needs none of this. Encore's free limits are not tested
-yet (#837), so the host may still change.
+file in its format, provides them. The Go server in `cmd/server` needs none of this. Encore's free limits are measured
+in #837, where one number is still missing, so the host may still change.
 
 ## Decision
 
