@@ -86,12 +86,11 @@ against it.
 `proto/cgmap/live/v1/live.proto` defines the ConnectRPC `LiveService`: `Watch` sends the complete live state on connect
 and after every change, replacing the previous state each time. Vehicle positions are offsets from `starts_at`, and
 vehicle and car-park data are trusted only until their respective `trusted_until`; an unset part cannot be trusted.
-`SubmitReport` accepts unchecked ePodgorica reports from the home server. Nothing released uses this contract yet;
-`vehicles.schema.json` remains the vehicle feed contract.
+`SubmitReport` accepts unchecked ePodgorica reports from the home server. `vehicles.schema.json` remains the vehicle
+feed contract.
 
 `map-changes.schema.json` defines the list of map tiles that changed between two published map versions, naming
-`changed` and `removed` tile ids. Each version id is the archive file name from release.json without `.pmtiles`. Nothing
-released uses it yet.
+`changed` and `removed` tile ids. Each version id is the archive file name from release.json without `.pmtiles`.
 
 `building-labels.schema.json` defines a house-number label anchored inside a reviewed building polygon. Actual OSM way
 IDs identify footprints; footprintIndex is a revision-bound array reference tied to the buildings SHA-256, never a
