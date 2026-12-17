@@ -1,16 +1,23 @@
 package live
 
+// Broadcaster fans out the current trusted live snapshot to all subscribers without blocking on slow
+// readers, and wakes on a timer whenever a trusted vehicle or car park part expires.
+
 import (
+	"fmt"
 	"sync"
 	"time"
+
+	modelLive "github.com/ivanov-gv/cg-map/services/backend/internal/model/live"
 )
 
-// Broadcaster publishes the latest live message to each subscriber without waiting for readers.
+// Broadcaster publishes the latest trusted live snapshot to each subscriber without waiting for readers.
 type Broadcaster struct {
+	service      *Service
 	mutex        sync.Mutex
-	state        State
+	state        modelLive.State
 	nextExpiryAt time.Time
-	subscribers  map[uint64]chan Message
+	subscribers  map[uint64]chan modelLive.Snapshot
 	nextID       uint64
 	wake         chan struct{}
 	done         chan struct{}
@@ -19,9 +26,10 @@ type Broadcaster struct {
 }
 
 // NewBroadcaster starts a timer loop that broadcasts report expiries without another publish.
-func NewBroadcaster() *Broadcaster {
+func NewBroadcaster(service *Service) *Broadcaster {
 	broadcaster := &Broadcaster{
-		subscribers: make(map[uint64]chan Message),
+		service:     service,
+		subscribers: make(map[uint64]chan modelLive.Snapshot),
 		wake:        make(chan struct{}, 1),
 		done:        make(chan struct{}),
 		stopped:     make(chan struct{}),
@@ -30,19 +38,42 @@ func NewBroadcaster() *Broadcaster {
 	return broadcaster
 }
 
-// Publish replaces the state and sends its current message to every subscriber.
-func (broadcaster *Broadcaster) Publish(state State) {
+// Publish replaces the state and sends its current trusted snapshot to every subscriber.
+func (broadcaster *Broadcaster) Publish(state modelLive.State) {
 	broadcaster.mutex.Lock()
 	defer broadcaster.mutex.Unlock()
 	if broadcaster.closed {
 		return
 	}
-	now := time.Now()
 	broadcaster.state = state
-	message := state.Message(now)
-	broadcaster.nextExpiryAt = state.nextExpiryAt(now)
+	broadcaster.publishLocked(time.Now())
+}
+
+// Apply updates the stored state with report at now and broadcasts when any part is accepted.
+func (broadcaster *Broadcaster) Apply(report modelLive.Report, now time.Time) error {
+	broadcaster.mutex.Lock()
+	defer broadcaster.mutex.Unlock()
+	if broadcaster.closed {
+		return nil
+	}
+	hasSinglePart := report.Vehicles.IsPresent() != report.CarParks.IsPresent()
+	nextState, err := broadcaster.service.ApplyReport(broadcaster.state, report, now)
+	broadcaster.state = nextState
+	if err != nil && hasSinglePart {
+		return fmt.Errorf("service.ApplyReport: %w", err)
+	}
+	broadcaster.publishLocked(time.Now())
+	if err != nil {
+		return fmt.Errorf("service.ApplyReport: %w", err)
+	}
+	return nil
+}
+
+func (broadcaster *Broadcaster) publishLocked(now time.Time) {
+	snapshot := broadcaster.service.Snapshot(broadcaster.state, now)
+	broadcaster.nextExpiryAt = broadcaster.service.nextExpiryAt(broadcaster.state, now)
 	for _, updates := range broadcaster.subscribers {
-		replaceLatestMessage(updates, message)
+		replaceLatestSnapshot(updates, snapshot)
 	}
 	select {
 	case broadcaster.wake <- struct{}{}:
@@ -50,12 +81,12 @@ func (broadcaster *Broadcaster) Publish(state State) {
 	}
 }
 
-// Subscribe returns a buffered stream of messages and an idempotent cancellation function.
-func (broadcaster *Broadcaster) Subscribe() (<-chan Message, func()) {
+// Subscribe returns a buffered stream of snapshots and an idempotent cancellation function.
+func (broadcaster *Broadcaster) Subscribe() (<-chan modelLive.Snapshot, func()) {
 	broadcaster.mutex.Lock()
 	defer broadcaster.mutex.Unlock()
 
-	updates := make(chan Message, 1)
+	updates := make(chan modelLive.Snapshot, 1)
 	if broadcaster.closed {
 		close(updates)
 		return updates, func() {}
@@ -63,7 +94,7 @@ func (broadcaster *Broadcaster) Subscribe() (<-chan Message, func()) {
 	broadcaster.nextID++
 	subscriberID := broadcaster.nextID
 	broadcaster.subscribers[subscriberID] = updates
-	replaceLatestMessage(updates, broadcaster.state.Message(time.Now()))
+	replaceLatestSnapshot(updates, broadcaster.service.Snapshot(broadcaster.state, time.Now()))
 	return updates, func() { broadcaster.cancelSubscription(subscriberID) }
 }
 
@@ -141,16 +172,16 @@ func (broadcaster *Broadcaster) publishExpiry() {
 		return
 	}
 	now := time.Now()
-	message := broadcaster.state.Message(now)
-	broadcaster.nextExpiryAt = broadcaster.state.nextExpiryAt(now)
+	snapshot := broadcaster.service.Snapshot(broadcaster.state, now)
+	broadcaster.nextExpiryAt = broadcaster.service.nextExpiryAt(broadcaster.state, now)
 	for _, updates := range broadcaster.subscribers {
-		replaceLatestMessage(updates, message)
+		replaceLatestSnapshot(updates, snapshot)
 	}
 }
 
-func replaceLatestMessage(updates chan Message, message Message) {
+func replaceLatestSnapshot(updates chan modelLive.Snapshot, snapshot modelLive.Snapshot) {
 	select {
-	case updates <- message:
+	case updates <- snapshot:
 		return
 	default:
 	}
@@ -159,7 +190,7 @@ func replaceLatestMessage(updates chan Message, message Message) {
 	default:
 	}
 	select {
-	case updates <- message:
+	case updates <- snapshot:
 	default:
 	}
 }

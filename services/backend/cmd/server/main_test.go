@@ -28,9 +28,9 @@ import (
 	"github.com/ivanov-gv/cg-map/services/backend/internal/client/pmtiles"
 	"github.com/ivanov-gv/cg-map/services/backend/internal/client/pmtiles/pmtilestest"
 	"github.com/ivanov-gv/cg-map/services/backend/internal/model/carpark"
+	serverLive "github.com/ivanov-gv/cg-map/services/backend/internal/server/live"
 	"github.com/ivanov-gv/cg-map/services/backend/internal/server/transport"
 	"github.com/ivanov-gv/cg-map/services/backend/internal/server/web"
-	serviceLive "github.com/ivanov-gv/cg-map/services/backend/internal/service/live"
 	"github.com/ivanov-gv/cg-map/services/backend/internal/service/vehicles"
 	"github.com/samber/mo"
 )
@@ -575,9 +575,9 @@ func TestLiveFeedPublishesVehiclesBeforeCarParksFinish(t *testing.T) { //nolint:
 		if !fetchedAt.Equal(busAnswer) {
 			t.Fatalf("GeoJSON fetchedAt = %s, bus answer = %s", fetchedAt, busAnswer)
 		}
-		message := <-updates
-		if message.Vehicles == nil || message.CarParks != nil {
-			t.Fatalf("message before car parks finish = %+v, want vehicles only", message)
+		snapshot := <-updates
+		if !snapshot.Vehicles.IsPresent() || snapshot.CarParks.IsPresent() {
+			t.Fatalf("snapshot before car parks finish = %+v, want vehicles only", snapshot)
 		}
 		releaseCarPark()
 		<-carParkFinished
@@ -630,9 +630,9 @@ func TestLiveFeedPublishesCarParksBeforeVehiclesFinish(t *testing.T) {
 		<-vehicleStarted
 		<-carParkReturned
 		select {
-		case message := <-updates:
-			if message.CarParks == nil || message.Vehicles != nil {
-				t.Fatalf("message before vehicles finish = %+v, want car parks only", message)
+		case snapshot := <-updates:
+			if !snapshot.CarParks.IsPresent() || snapshot.Vehicles.IsPresent() {
+				t.Fatalf("snapshot before vehicles finish = %+v, want car parks only", snapshot)
 			}
 		case <-carParkPublicationTimeout.C:
 			t.Fatal("car park result was not published while vehicles were pending")
@@ -774,7 +774,7 @@ func dialServerLiveStream(t *testing.T, serverURL string) *websocket.Conn {
 	return viewer
 }
 
-func readServerLiveMessage(t *testing.T, viewer *websocket.Conn) serviceLive.Message {
+func readServerLiveMessage(t *testing.T, viewer *websocket.Conn) serverLive.Message {
 	t.Helper()
 	readContext, cancelRead := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancelRead()
@@ -782,7 +782,7 @@ func readServerLiveMessage(t *testing.T, viewer *websocket.Conn) serviceLive.Mes
 	if err != nil {
 		t.Fatalf("read live message: %v", err)
 	}
-	var message serviceLive.Message
+	var message serverLive.Message
 	if err := json.Unmarshal(data, &message); err != nil {
 		t.Fatalf("decode live message: %v", err)
 	}

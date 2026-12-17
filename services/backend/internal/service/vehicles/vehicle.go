@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/ivanov-gv/cg-map/services/backend/internal/model/geo"
+	modelLive "github.com/ivanov-gv/cg-map/services/backend/internal/model/live"
 	"github.com/samber/mo"
 )
 
@@ -39,13 +40,9 @@ type Snapshot struct {
 // UpstreamVehicle is one raw upstream row before normalization.
 //
 // Sources map upstream fields directly and do not filter: a missing or non-string route becomes
-// "", and a missing or non-numeric coordinate becomes math.NaN(). normalize discards such rows,
+// "", and a missing or non-numeric coordinate becomes math.NaN(). Normalize discards such rows,
 // as relay.mjs does.
-type UpstreamVehicle struct {
-	Route     string
-	Longitude float64
-	Latitude  float64
-}
+type UpstreamVehicle = modelLive.UpstreamVehicle
 
 // Source supplies raw vehicle rows from the fixed upstream.
 //
