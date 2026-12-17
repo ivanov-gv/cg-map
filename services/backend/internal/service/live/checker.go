@@ -45,32 +45,31 @@ func (checker *Checker) Check(ctx context.Context) modelLive.Report {
 
 	var vehicleRows []modelLive.UpstreamVehicle
 	var vehicleErr error
+	var vehicleCheckedAt time.Time
 	var carParkReport carpark.Report
 	var carParkErr error
+	var carParkCheckedAt time.Time
 	var checks sync.WaitGroup
-	checks.Add(1)
-	go func() {
-		defer checks.Done()
+	checks.Go(func() {
 		vehicleRows, vehicleErr = checker.vehicleSource.Vehicles(checkContext)
-	}()
-	checks.Add(1)
-	go func() {
-		defer checks.Done()
+		vehicleCheckedAt = checker.now()
+	})
+	checks.Go(func() {
 		carParkContext, cancel := context.WithTimeout(checkContext, carParkCheckTimeout)
 		defer cancel()
 		carParkReport, carParkErr = checker.carParkSource.CarParks(carParkContext)
-	}()
+		carParkCheckedAt = checker.now()
+	})
 	checks.Wait()
 
 	var report modelLive.Report
-	vehicleCheckedAt := checker.now()
 	if logLine := checker.vehicleFailureReporter.RecordOutcome(vehicleErr, vehicleCheckedAt); logLine != "" {
 		checker.logf("%s", logLine)
 	}
 	if vehicleErr == nil {
 		report.Vehicles = mo.Some(modelLive.VehicleReport{CheckedAt: vehicleCheckedAt, Rows: vehicleRows})
 	}
-	if logLine := checker.carParkFailureReporter.RecordOutcome(carParkErr, checker.now()); logLine != "" {
+	if logLine := checker.carParkFailureReporter.RecordOutcome(carParkErr, carParkCheckedAt); logLine != "" {
 		checker.logf("%s", logLine)
 	}
 	if carParkErr == nil {

@@ -80,6 +80,31 @@ func TestCheckerCallsSourcesConcurrently(t *testing.T) {
 	})
 }
 
+func TestCheckerTimestampsVehiclesBeforeSlowCarParks(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var vehicleAnsweredAt time.Time
+		vehicleSource := checkerVehicleSourceFunc(func(context.Context) ([]modelLive.UpstreamVehicle, error) {
+			vehicleAnsweredAt = time.Now()
+			return []modelLive.UpstreamVehicle{{Route: "6A", Longitude: 19.26, Latitude: 42.44}}, nil
+		})
+		carParkSource := checkerCarParkSourceFunc(func(context.Context) (carpark.Report, error) {
+			time.Sleep(4 * time.Second)
+			return carpark.Report{UpdatedAt: time.Now()}, nil
+		})
+		checker := NewChecker(vehicleSource, carParkSource, time.Now)
+
+		report := checker.Check(context.Background())
+
+		vehicleReport, hasVehicles := report.Vehicles.Get()
+		if !hasVehicles || !report.CarParks.IsPresent() {
+			t.Fatalf("check report = %+v, want both vehicles and car parks", report)
+		}
+		if !vehicleReport.CheckedAt.Equal(vehicleAnsweredAt) {
+			t.Errorf("vehicle checked at %s, want vehicle answer time %s", vehicleReport.CheckedAt, vehicleAnsweredAt)
+		}
+	})
+}
+
 func TestCheckerKeepsSuccessfulPartWhenOtherTimesOut(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		startedAt := time.Now()
