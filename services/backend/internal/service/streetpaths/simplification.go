@@ -29,7 +29,7 @@ func removeDuplicatePositions(path []point) []point {
 	uniquePath := make([]point, 0, len(path))
 	for _, current := range path {
 		previous, hasPrevious := lo.Last(uniquePath)
-		if hasPrevious && distance(previous, current) <= duplicatePositionMetres {
+		if hasPrevious && distanceMetres(previous, current) <= duplicatePositionMetres {
 			continue
 		}
 		uniquePath = append(uniquePath, current)
@@ -45,8 +45,8 @@ func simplifyPathPoints(path []point) []point {
 	for len(sections) > 0 {
 		current, _ := lo.Last(sections)
 		sections = sections[:len(sections)-1]
-		farthestIndex, farthestDistance := farthestPoint(path, current)
-		if farthestDistance <= pathSimplificationMetres {
+		farthestIndex, farthestDistanceMetres := farthestPoint(path, current)
+		if farthestDistanceMetres <= pathSimplificationMetres {
 			continue
 		}
 		keepIndexes[farthestIndex] = struct{}{}
@@ -63,18 +63,18 @@ func simplifyPathPoints(path []point) []point {
 
 func farthestPoint(path []point, section pathSection) (int, float64) {
 	farthestIndex := -1
-	farthestDistance := 0.0
+	farthestDistanceMetres := 0.0
 	for index, position := range path {
 		if index <= section.start || index >= section.end {
 			continue
 		}
 		startPosition := path[section.start]
 		endPosition := path[section.end]
-		deviation := distanceFromSegment(position, startPosition, endPosition)
-		if deviation > farthestDistance {
-			farthestDistance = deviation
+		deviationMetres := distanceFromSegmentMetres(position, startPosition, endPosition)
+		if deviationMetres > farthestDistanceMetres {
+			farthestDistanceMetres = deviationMetres
 			farthestIndex = index
 		}
 	}
-	return farthestIndex, farthestDistance
+	return farthestIndex, farthestDistanceMetres
 }

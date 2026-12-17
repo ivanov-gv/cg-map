@@ -1,6 +1,10 @@
 package main
 
-import "encoding/json"
+import (
+	"encoding/json"
+
+	"github.com/samber/mo"
+)
 
 // sourceDocuments contains the decoded map-data input documents.
 type sourceDocuments struct {
@@ -64,10 +68,10 @@ type roadGeometry struct {
 
 // roadProperties contains the street tags used by route generation.
 type roadProperties struct {
-	Kind         string  `json:"kind"`
-	MotorVehicle string  `json:"motor_vehicle"`
-	OneWay       *string `json:"oneway"`
-	Junction     string  `json:"junction"`
+	Kind         string            `json:"kind"`
+	MotorVehicle string            `json:"motor_vehicle"`
+	OneWay       mo.Option[string] `json:"oneway"`
+	Junction     string            `json:"junction"`
 }
 
 // stopFeature contains a stop identifier and its coordinates.

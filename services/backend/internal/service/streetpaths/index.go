@@ -19,15 +19,15 @@ type gridCell struct {
 func (service *Service) addSegment(start, end geo.Position, nodeIDs map[geo.Position]int) {
 	startPoint := project(start)
 	endPoint := project(end)
-	length := distance(startPoint, endPoint)
-	if length == 0 {
+	lengthMetres := distanceMetres(startPoint, endPoint)
+	if lengthMetres == 0 {
 		return
 	}
 	from := service.node(start, startPoint, nodeIDs)
 	to := service.node(end, endPoint, nodeIDs)
 	segmentIndex := len(service.segments)
-	service.segments = append(service.segments, segment{from: from, to: to, length: length})
-	service.nodes[from].edges = append(service.nodes[from].edges, edge{to: to, length: length})
+	service.segments = append(service.segments, segment{from: from, to: to, lengthMetres: lengthMetres})
+	service.nodes[from].edges = append(service.nodes[from].edges, edge{to: to, lengthMetres: lengthMetres})
 	service.indexSegment(segmentIndex)
 }
 
@@ -45,7 +45,7 @@ func (service *Service) indexSegment(segmentIndex int) {
 	current := service.segments[segmentIndex]
 	start := service.nodes[current.from].position
 	end := service.nodes[current.to].position
-	sampleCount := int(math.Ceil(current.length / segmentSampleMetres))
+	sampleCount := int(math.Ceil(current.lengthMetres / segmentSampleMetres))
 	seenCells := make(map[gridCell]struct{})
 	for sampleIndex := range sampleCount + 1 {
 		fraction := float64(sampleIndex) / float64(sampleCount)

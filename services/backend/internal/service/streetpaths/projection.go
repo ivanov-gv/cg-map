@@ -27,22 +27,22 @@ func unproject(position point) geo.Position {
 	return geo.Position{Longitude: position.x / longitudeScale, Latitude: position.y / metresPerDegree}
 }
 
-func distance(start, end point) float64 {
+func distanceMetres(start, end point) float64 {
 	return math.Hypot(end.x-start.x, end.y-start.y)
 }
 
 func projectSegment(start, end, position point) (point, float64) {
 	east := end.x - start.x
 	north := end.y - start.y
-	lengthSquared := east*east + north*north
+	segmentLengthSquaredMetres := east*east + north*north
 	fraction := 0.0
-	if lengthSquared > 0 {
-		fraction = math.Max(0, math.Min(1, ((position.x-start.x)*east+(position.y-start.y)*north)/lengthSquared))
+	if segmentLengthSquaredMetres > 0 {
+		fraction = math.Max(0, math.Min(1, ((position.x-start.x)*east+(position.y-start.y)*north)/segmentLengthSquaredMetres))
 	}
 	return point{x: start.x + east*fraction, y: start.y + north*fraction}, fraction
 }
 
-func distanceFromSegment(position, start, end point) float64 {
+func distanceFromSegmentMetres(position, start, end point) float64 {
 	projected, _ := projectSegment(start, end, position)
-	return distance(position, projected)
+	return distanceMetres(position, projected)
 }

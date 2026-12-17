@@ -48,22 +48,24 @@ func mapStreets(source []validatedRoad) []street.Street {
 			latitude, _ := lo.Last(horizontalCoordinates)
 			return geo.Position{Longitude: longitude, Latitude: latitude}
 		})
-		oneWay := ""
-		isOneWaySpecified := current.properties.OneWay != nil
-		if isOneWaySpecified {
-			oneWay = *current.properties.OneWay
-		}
-		isAgainst := oneWay == "-1"
-		isAlong := oneWay == "yes" || oneWay == "true" || oneWay == "1"
-		isOneWayKind := current.properties.Junction == "roundabout" ||
-			current.properties.Kind == "motorway" ||
-			current.properties.Kind == "motorway_link"
-		if !isOneWaySpecified {
-			isAlong = isOneWayKind
-		}
-		result = append(result, street.Street{Path: path, IsForward: !isAgainst, IsBackward: !isAlong})
+		isForward, isBackward := drivingDirections(current.properties)
+		result = append(result, street.Street{Path: path, IsForward: isForward, IsBackward: isBackward})
 	}
 	return result
+}
+
+// drivingDirections reports whether buses may follow and oppose the mapped road geometry.
+func drivingDirections(properties roadProperties) (isForward, isBackward bool) {
+	oneWay, isOneWaySpecified := properties.OneWay.Get()
+	isAgainst := oneWay == "-1"
+	isAlong := oneWay == "yes" || oneWay == "true" || oneWay == "1"
+	isOneWayKind := properties.Junction == "roundabout" ||
+		properties.Kind == "motorway" ||
+		properties.Kind == "motorway_link"
+	if !isOneWaySpecified {
+		isAlong = isOneWayKind
+	}
+	return !isAgainst, !isAlong
 }
 
 // mapVariants maps validated route paths to rounded backend variants.

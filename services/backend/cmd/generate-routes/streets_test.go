@@ -4,13 +4,15 @@ import (
 	"errors"
 	"strings"
 	"testing"
+
+	"github.com/samber/mo"
 )
 
 func TestBuildStreetsFiltersKindsAndMapsOneWay(t *testing.T) {
-	oneWayTag := func(value string) *string {
-		return &value
+	oneWayTag := func(value string) mo.Option[string] {
+		return mo.Some(value)
 	}
-	makeFeature := func(kind, motorVehicle string, oneWay *string, junction, geometryType string) roadFeature {
+	makeFeature := func(kind, motorVehicle string, oneWay mo.Option[string], junction, geometryType string) roadFeature {
 		return roadFeature{
 			Geometry:   roadGeometry{Type: geometryType, Coordinates: []byte(`[[19,42],[19.001,42]]`)},
 			Properties: roadProperties{Kind: kind, MotorVehicle: motorVehicle, OneWay: oneWay, Junction: junction},
@@ -18,22 +20,22 @@ func TestBuildStreetsFiltersKindsAndMapsOneWay(t *testing.T) {
 	}
 	kinds := []string{"pedestrian", "footway", "path", "track", "cycleway", "steps"}
 	features := []roadFeature{
-		makeFeature("residential", "yes", nil, "roundabout", "LineString"),
+		makeFeature("residential", "yes", mo.None[string](), "roundabout", "LineString"),
 		makeFeature("residential", "yes", oneWayTag("no"), "roundabout", "LineString"),
 		makeFeature("residential", "yes", oneWayTag("-1"), "roundabout", "LineString"),
-		makeFeature("motorway", "yes", nil, "", "LineString"),
-		makeFeature("motorway_link", "yes", nil, "", "LineString"),
+		makeFeature("motorway", "yes", mo.None[string](), "", "LineString"),
+		makeFeature("motorway_link", "yes", mo.None[string](), "", "LineString"),
 		makeFeature("residential", "yes", oneWayTag(""), "roundabout", "LineString"),
 		makeFeature("residential", "yes", oneWayTag("yes"), "", "LineString"),
 		makeFeature("residential", "yes", oneWayTag("true"), "", "LineString"),
 		makeFeature("residential", "yes", oneWayTag("-1"), "", "LineString"),
 		makeFeature("residential", "yes", oneWayTag("1"), "", "LineString"),
 		makeFeature("residential", "yes", oneWayTag("no"), "", "LineString"),
-		makeFeature("residential", "no", nil, "", "LineString"),
-		makeFeature("residential", "yes", nil, "", "MultiLineString"),
+		makeFeature("residential", "no", mo.None[string](), "", "LineString"),
+		makeFeature("residential", "yes", mo.None[string](), "", "MultiLineString"),
 	}
 	for _, kind := range kinds {
-		features = append(features, makeFeature(kind, "yes", nil, "", "LineString"))
+		features = append(features, makeFeature(kind, "yes", mo.None[string](), "", "LineString"))
 	}
 	validatedRoads, err := validateRoads(sourceRoads{Features: features})
 	if err != nil {

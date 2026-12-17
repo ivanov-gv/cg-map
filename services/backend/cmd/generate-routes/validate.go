@@ -84,22 +84,47 @@ func validateVariant(source sourceVariant, indexes indexes, streetService *stree
 	if number == "" {
 		return validatedVariant{}, false, nil
 	}
+	stops, err := resolveStops(source, indexes.positions)
+	if err != nil {
+		return validatedVariant{}, false, fmt.Errorf("resolveStops [variantId='%s', stops=%d]: %w", source.EntityID, len(source.Stops), err)
+	}
+	path, err := buildStreetPath(stops, streetService)
+	if err != nil {
+		return validatedVariant{}, false, fmt.Errorf("buildStreetPath [stops=%d]: %w", len(stops), err)
+	}
+	if err := validatePath(path); err != nil {
+		return validatedVariant{}, false, fmt.Errorf("validatePath [points=%d]: %w", len(path), err)
+	}
+	return validatedVariant{line: number, entityID: source.EntityID, path: path}, true, nil
+}
+
+// resolveStops maps a variant's stop references to positions.
+func resolveStops(source sourceVariant, positions map[string]geo.Position) ([]geo.Position, error) {
 	stops := make([]geo.Position, 0, len(source.Stops))
 	for stopIndex, raw := range source.Stops {
-		position, err := validateRoutePoint(raw, indexes.positions)
+		position, err := validateRoutePoint(raw, positions)
 		if err != nil {
-			return validatedVariant{}, false, fmt.Errorf("validateRoutePoint [variantId='%s', stopIndex=%d]: %w", source.EntityID, stopIndex, err)
+			return nil, fmt.Errorf("validateRoutePoint [stopIndex=%d]: %w", stopIndex, err)
 		}
 		stops = append(stops, position)
 	}
+	return stops, nil
+}
+
+// buildStreetPath connects resolved stops through the street graph.
+func buildStreetPath(stops []geo.Position, streetService *streetpaths.Service) ([]geo.Position, error) {
 	if len(stops) < minimumRoutePathPoints {
-		return validatedVariant{}, false, fmt.Errorf("stops [count=%d]: %w", len(stops), ErrTooFewPathPoints)
+		return nil, fmt.Errorf("stops [count=%d]: %w", len(stops), ErrTooFewPathPoints)
 	}
-	path := streetService.Path(stops)
+	return streetService.Path(stops), nil
+}
+
+// validatePath checks that a generated path has at least two positions.
+func validatePath(path []geo.Position) error {
 	if len(path) < minimumRoutePathPoints {
-		return validatedVariant{}, false, fmt.Errorf("street path [points=%d]: %w", len(path), ErrTooFewPathPoints)
+		return fmt.Errorf("path [points=%d]: %w", len(path), ErrTooFewPathPoints)
 	}
-	return validatedVariant{line: number, entityID: source.EntityID, path: path}, true, nil
+	return nil
 }
 
 // validateRoutePoint resolves a stop ID or decodes a turn coordinate pair.

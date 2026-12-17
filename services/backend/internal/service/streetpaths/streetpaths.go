@@ -9,17 +9,19 @@ import (
 	"github.com/ivanov-gv/cg-map/services/backend/internal/model/geo"
 	"github.com/ivanov-gv/cg-map/services/backend/internal/model/street"
 	"github.com/samber/lo"
+	"github.com/samber/mo"
 )
 
 const (
-	candidateRadiusMetres  = 60   // Stops farther from roads use their original position.
-	maximumCandidateCount  = 8    // Limit per-stop route alternatives to keep path search bounded.
-	straightDistanceWeight = 3    // Prefer road distance but penalize projections far from stops.
-	maximumDetourMetres    = 2500 // Bound each street search beyond three times the direct distance.
+	candidateRadiusMetres         = 60 // Stops farther from roads use their original position.
+	maximumCandidateCount         = 8  // Limit per-stop route alternatives to keep path search bounded.
+	stopDistancePenaltyWeight     = 3  // Prefer road distance but penalize projections far from stops.
+	maximumStraightDistanceFactor = 3
+	maximumDetourMetres           = 2500 // Bound each street search beyond three times the direct distance.
 )
 
 type candidate struct {
-	segment        int
+	segment        mo.Option[int]
 	fraction       float64
 	position       point
 	distanceMetres float64
@@ -77,8 +79,8 @@ func (service *Service) Path(stops []geo.Position) []geo.Position {
 		if stopIndex == 0 {
 			continue
 		}
-		straightDistance := distance(previousStop, stopPoints[stopIndex])
-		states = service.nextPathStates(states, targets, straightDistance)
+		straightDistanceMetres := distanceMetres(previousStop, stopPoints[stopIndex])
+		states = service.nextPathStates(states, targets, straightDistanceMetres)
 		previousStop = stopPoints[stopIndex]
 	}
 
@@ -96,7 +98,7 @@ func (service *Service) candidateLayers(stops []geo.Position) ([][]candidate, []
 		stopPoints[index] = project(stop)
 		layers[index] = service.candidates(stopPoints[index])
 		if len(layers[index]) == 0 {
-			layers[index] = []candidate{{segment: -1, position: stopPoints[index]}}
+			layers[index] = []candidate{{segment: mo.None[int](), position: stopPoints[index]}}
 		}
 	}
 	return layers, stopPoints
@@ -106,29 +108,27 @@ func initialPathStates(firstLayer []candidate) []pathState {
 	return lo.Map(firstLayer, func(current candidate, _ int) pathState {
 		return pathState{
 			candidate: current,
-			cost:      straightDistanceWeight * current.distanceMetres,
+			cost:      stopDistancePenaltyWeight * current.distanceMetres,
 			path:      []point{current.position},
 		}
 	})
 }
 
-func (service *Service) nextPathStates(previousStates []pathState, targets []candidate, straightDistance float64) []pathState {
+func (service *Service) nextPathStates(previousStates []pathState, targets []candidate, straightDistanceMetres float64) []pathState {
 	nextStates := make([]pathState, len(targets))
 	for index := range nextStates {
 		nextStates[index].cost = math.Inf(1)
 	}
 	connected := false
+	maximumDistanceMetres := straightDistanceMetres*maximumStraightDistanceFactor + maximumDetourMetres
 	for _, previous := range previousStates {
-		if previous.candidate.segment < 0 {
-			continue
-		}
-		paths := service.pathsFrom(previous.candidate, targets, straightDistance*straightDistanceWeight+maximumDetourMetres)
+		paths := service.pathsFrom(previous.candidate, targets, maximumDistanceMetres)
 		for targetIndex := range targets {
 			path, found := paths[targetIndex]
 			if !found {
 				continue
 			}
-			cost := previous.cost + path.distanceMetres + straightDistanceWeight*targets[targetIndex].distanceMetres
+			cost := previous.cost + path.distanceMetres + stopDistancePenaltyWeight*targets[targetIndex].distanceMetres
 			if cost >= nextStates[targetIndex].cost {
 				continue
 			}
@@ -143,15 +143,15 @@ func (service *Service) nextPathStates(previousStates []pathState, targets []can
 	if connected {
 		return nextStates
 	}
-	return straightPathStates(previousStates, targets, straightDistance)
+	return straightPathStates(previousStates, targets, straightDistanceMetres)
 }
 
-func straightPathStates(previousStates []pathState, targets []candidate, straightDistance float64) []pathState {
+func straightPathStates(previousStates []pathState, targets []candidate, straightDistanceMetres float64) []pathState {
 	bestPrevious := bestState(previousStates)
 	return lo.Map(targets, func(target candidate, _ int) pathState {
 		return pathState{
 			candidate: target,
-			cost:      bestPrevious.cost + straightDistance + straightDistanceWeight*target.distanceMetres,
+			cost:      bestPrevious.cost + straightDistanceMetres + stopDistancePenaltyWeight*target.distanceMetres,
 			path:      slices.Concat(bestPrevious.path, []point{target.position}),
 		}
 	})
@@ -171,13 +171,13 @@ func (service *Service) candidates(stop point) []candidate {
 			start := service.nodes[current.from].position
 			end := service.nodes[current.to].position
 			projected, fraction := projectSegment(start, end, stop)
-			distanceMetres := distance(projected, stop)
-			if distanceMetres <= candidateRadiusMetres {
+			stopDistanceMetres := distanceMetres(projected, stop)
+			if stopDistanceMetres <= candidateRadiusMetres {
 				result = append(result, candidate{
-					segment:        segmentIndex,
+					segment:        mo.Some(segmentIndex),
 					fraction:       fraction,
 					position:       projected,
-					distanceMetres: distanceMetres,
+					distanceMetres: stopDistanceMetres,
 				})
 			}
 		}

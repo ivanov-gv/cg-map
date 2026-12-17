@@ -3,8 +3,8 @@ package streetpaths
 import "github.com/samber/lo"
 
 type queueItem struct {
-	node     int
-	distance float64
+	node           int
+	distanceMetres float64
 }
 
 type priorityQueue []queueItem
@@ -14,7 +14,7 @@ func (queue priorityQueue) Len() int {
 }
 
 func (queue priorityQueue) Less(left, right int) bool {
-	return queue[left].distance < queue[right].distance
+	return queue[left].distanceMetres < queue[right].distanceMetres
 }
 
 func (queue priorityQueue) Swap(left, right int) {
