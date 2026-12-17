@@ -2,4 +2,7 @@
 package geo
 
 // Position is a WGS84 position in degrees.
-type Position struct{ Longitude, Latitude float64 }
+type Position struct {
+	Longitude float64 `json:"longitude"`
+	Latitude  float64 `json:"latitude"`
+}

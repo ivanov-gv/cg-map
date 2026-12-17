@@ -2,8 +2,10 @@ package live
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 	"sync"
 	"testing"
@@ -78,6 +80,75 @@ func TestCheckerCallsSourcesConcurrently(t *testing.T) {
 			t.Fatalf("concurrent check report = %+v, want both parts", report)
 		}
 	})
+}
+
+func TestCheckerMakesNonFiniteCoordinatesJSONSafe(t *testing.T) {
+	testCases := []struct {
+		name             string
+		invalidLongitude float64
+		isInvalidValue   func(float64) bool
+	}{
+		{name: "NaN", invalidLongitude: math.NaN(), isInvalidValue: math.IsNaN},
+		{name: "infinite", invalidLongitude: math.Inf(1), isInvalidValue: func(value float64) bool { return math.IsInf(value, 0) }},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			assertCheckerSanitizesRows(t, testCase.invalidLongitude, testCase.isInvalidValue)
+		})
+	}
+}
+
+func assertCheckerSanitizesRows(t *testing.T, invalidLongitude float64, isInvalidValue func(float64) bool) {
+	t.Helper()
+	goodVehicle := modelLive.UpstreamVehicle{Route: "6A", Longitude: 19.26, Latitude: 42.44}
+	rows := []modelLive.UpstreamVehicle{
+		goodVehicle,
+		{Route: "bad", Longitude: invalidLongitude, Latitude: 42.44},
+	}
+	checker := NewChecker(
+		checkerVehicleSourceFunc(func(context.Context) ([]modelLive.UpstreamVehicle, error) {
+			return rows, nil
+		}),
+		checkerCarParkSourceFunc(func(context.Context) (carpark.Report, error) {
+			return carpark.Report{}, nil
+		}),
+		time.Now,
+	)
+	report := checker.Check(context.Background())
+	vehicleReport, hasVehicles := report.Vehicles.Get()
+	if !hasVehicles || len(vehicleReport.Rows) != 2 {
+		t.Fatalf("vehicle rows = %+v, want the good and invalid source rows", vehicleReport.Rows)
+	}
+	if _, err := json.Marshal(report); err != nil {
+		t.Fatalf("marshal report with invalid source coordinates: %v", err)
+	}
+	assertSanitizedVehicleRows(t, vehicleReport.Rows, goodVehicle)
+	assertSourceRowsUnchanged(t, rows, isInvalidValue)
+}
+
+func assertSanitizedVehicleRows(t *testing.T, rows []modelLive.UpstreamVehicle, goodVehicle modelLive.UpstreamVehicle) {
+	t.Helper()
+	foundGood, foundBad := false, false
+	for _, row := range rows {
+		switch row.Route {
+		case "6A":
+			foundGood = row == goodVehicle
+		case "bad":
+			foundBad = row.Longitude == 0 && row.Latitude == 0
+		}
+	}
+	if !foundGood || !foundBad {
+		t.Errorf("reported rows = %+v, want the unchanged good row and a zeroed invalid row", rows)
+	}
+}
+
+func assertSourceRowsUnchanged(t *testing.T, rows []modelLive.UpstreamVehicle, isInvalidValue func(float64) bool) {
+	t.Helper()
+	for _, row := range rows {
+		if row.Route == "bad" && (!isInvalidValue(row.Longitude) || row.Latitude != 42.44) {
+			t.Errorf("source row changed to %+v", row)
+		}
+	}
 }
 
 func TestCheckerTimestampsVehiclesBeforeSlowCarParks(t *testing.T) {

@@ -10,16 +10,16 @@ import (
 
 // Movement is read-only output whose position slices share memory with the saved state.
 type Movement struct {
-	StartsAt     time.Time
-	TrustedUntil time.Time
-	Vehicles     []MovingVehicle
+	StartsAt     time.Time       `json:"startsAt"`
+	TrustedUntil time.Time       `json:"trustedUntil"`
+	Vehicles     []MovingVehicle `json:"vehicles"`
 }
 
 // MovingVehicle is a vehicle with its second-by-second positions since the last report.
 type MovingVehicle struct {
-	ID        string
-	Line      string
-	Positions []MovingPosition
+	ID        string           `json:"id"`
+	Line      string           `json:"line"`
+	Positions []MovingPosition `json:"positions"`
 }
 
 // MovingPosition is one second's position and direction.

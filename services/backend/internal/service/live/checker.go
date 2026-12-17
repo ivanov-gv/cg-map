@@ -3,6 +3,8 @@ package live
 import (
 	"context"
 	"log"
+	"math"
+	"slices"
 	"sync"
 	"time"
 
@@ -67,7 +69,7 @@ func (checker *Checker) Check(ctx context.Context) modelLive.Report {
 		checker.logf("%s", logLine)
 	}
 	if vehicleErr == nil {
-		report.Vehicles = mo.Some(modelLive.VehicleReport{CheckedAt: vehicleCheckedAt, Rows: vehicleRows})
+		report.Vehicles = mo.Some(modelLive.VehicleReport{CheckedAt: vehicleCheckedAt, Rows: sanitizeVehicleCoordinates(vehicleRows)})
 	}
 	if logLine := checker.carParkFailureReporter.RecordOutcome(carParkErr, carParkCheckedAt); logLine != "" {
 		checker.logf("%s", logLine)
@@ -76,4 +78,17 @@ func (checker *Checker) Check(ctx context.Context) modelLive.Report {
 		report.CarParks = mo.Some(carParkReport)
 	}
 	return report
+}
+
+// sanitizeVehicleCoordinates preserves invalid rows for service validation without putting non-finite values in JSON.
+func sanitizeVehicleCoordinates(rows []modelLive.UpstreamVehicle) []modelLive.UpstreamVehicle {
+	safeRows := slices.Clone(rows)
+	for index, row := range safeRows {
+		if !math.IsNaN(row.Longitude) && !math.IsInf(row.Longitude, 0) && !math.IsNaN(row.Latitude) && !math.IsInf(row.Latitude, 0) {
+			continue
+		}
+		safeRows[index].Longitude = 0
+		safeRows[index].Latitude = 0
+	}
+	return safeRows
 }
