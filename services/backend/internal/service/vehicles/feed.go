@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	modelLive "github.com/ivanov-gv/cg-map/services/backend/internal/model/live"
 	"github.com/ivanov-gv/cg-map/services/backend/internal/service"
 )
 
@@ -175,7 +176,7 @@ func (f *Feed) fetchSnapshot() (*Snapshot, error) {
 	defer cancel()
 
 	type sourceResult struct {
-		rows []UpstreamVehicle
+		rows []modelLive.UpstreamVehicle
 		err  error
 	}
 	sourceResults := make(chan sourceResult, 1) // buffered: a late source never blocks

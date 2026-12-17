@@ -6,6 +6,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	modelLive "github.com/ivanov-gv/cg-map/services/backend/internal/model/live"
 )
 
 // movingSource reports one vehicle that moves 0.001° north on every call.
@@ -14,11 +16,11 @@ type movingSource struct {
 	calls int
 }
 
-func (s *movingSource) Vehicles(context.Context) ([]UpstreamVehicle, error) {
+func (s *movingSource) Vehicles(context.Context) ([]modelLive.UpstreamVehicle, error) {
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
 	s.calls++
-	return []UpstreamVehicle{{Route: "6A", Longitude: 19.26, Latitude: 42.44 + 0.001*float64(s.calls)}}, nil
+	return []modelLive.UpstreamVehicle{{Route: "6A", Longitude: 19.26, Latitude: 42.44 + 0.001*float64(s.calls)}}, nil
 }
 
 func (s *movingSource) Calls() int {

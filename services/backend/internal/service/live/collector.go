@@ -52,8 +52,9 @@ func NewCollector(
 	}
 }
 
-// Vehicles starts a background car park check with its own 5-second deadline and returns the vehicle rows immediately.
-func (collector *Collector) Vehicles(ctx context.Context) ([]vehicles.UpstreamVehicle, error) {
+// Vehicles starts a background car park check with its own 5-second deadline and returns the vehicle rows as soon as
+// the upstream answers, without waiting for car parks.
+func (collector *Collector) Vehicles(ctx context.Context) ([]modelLive.UpstreamVehicle, error) {
 	collector.startCarParkCheck(ctx)
 	rows, err := collector.vehicleSource.Vehicles(ctx)
 	if err != nil {

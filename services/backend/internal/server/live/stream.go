@@ -15,11 +15,11 @@ import (
 
 // StreamHandler serves live messages over WebSocket and waits for accepted handlers to stop.
 type StreamHandler struct {
-	broadcaster    *serviceLive.Broadcaster
-	mutex          sync.Mutex
-	viewers        int
-	maxViewers     int
-	allViewersDone chan struct{}
+	broadcaster *serviceLive.Broadcaster
+	mutex       sync.Mutex
+	viewers     int
+	maxViewers  int
+	handlers    sync.WaitGroup
 }
 
 // NewStreamHandler streams the broadcaster's current and updated snapshots as WebSocket text frames.
@@ -86,10 +86,8 @@ func (handler *StreamHandler) addViewer() bool {
 	if handler.viewers >= handler.maxViewers {
 		return false
 	}
-	if handler.viewers == 0 {
-		handler.allViewersDone = make(chan struct{})
-	}
 	handler.viewers++
+	handler.handlers.Add(1)
 	return true
 }
 
@@ -97,27 +95,22 @@ func (handler *StreamHandler) removeViewer() {
 	handler.mutex.Lock()
 	defer handler.mutex.Unlock()
 	handler.viewers--
-	if handler.viewers == 0 {
-		close(handler.allViewersDone)
-		handler.allViewersDone = nil
-	}
-}
-
-func (handler *StreamHandler) viewerDoneChannel() <-chan struct{} {
-	handler.mutex.Lock()
-	defer handler.mutex.Unlock()
-	if handler.viewers == 0 {
-		closedChannel := make(chan struct{})
-		close(closedChannel)
-		return closedChannel
-	}
-	return handler.allViewersDone
+	handler.handlers.Done()
 }
 
 // Wait returns when all accepted stream handlers stop, or ctx expires.
 func (handler *StreamHandler) Wait(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return fmt.Errorf("ctx.Err: %w", err)
+	}
+
+	finished := make(chan struct{})
+	go func() {
+		handler.handlers.Wait()
+		close(finished)
+	}()
 	select {
-	case <-handler.viewerDoneChannel():
+	case <-finished:
 		return nil
 	case <-ctx.Done():
 		return fmt.Errorf("ctx.Err: %w", ctx.Err())

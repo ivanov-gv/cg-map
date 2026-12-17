@@ -128,13 +128,13 @@ func refusedReportCases(now time.Time) []refusedReportCase {
 	brokenVehicle := modelLive.UpstreamVehicle{Route: "6A", Longitude: 0, Latitude: 0}
 	sampleLot := carpark.CarPark{ID: 5, FreeSpots: mo.Some(100)}
 	return []refusedReportCase{
-		{"future vehicle report", busReport(now.Add(61*time.Second), validVehicle), now, ErrReportFromFuture, "trustedVehicleCheckedAt [checkedAt="},
-		{"old vehicle report", busReport(now.Add(-61*time.Second), validVehicle), now, ErrReportTooOld, "vehicle report [checkedAt="},
-		{"repeated vehicle report", busReport(now, validVehicle), now, ErrReportOutOfOrder, "previousStartsAt="},
+		{"future vehicle report", busReport(now.Add(61*time.Second), validVehicle), now, ErrReportFromFuture, "vehicle report clock [checkedAt="},
+		{"old vehicle report", busReport(now.Add(-61*time.Second), validVehicle), now, ErrReportTooOld, "vehicle report age [checkedAt="},
+		{"repeated vehicle report", busReport(now, validVehicle), now, ErrReportOutOfOrder, "vehicle report order [checkedAt="},
 		{"broken vehicle rows", busReport(now.Add(time.Second), brokenVehicle), now.Add(time.Second), vehicles.ErrNoValidVehicles, "vehicles.Normalize [rows=1]"},
-		{"older car park report", carParkReport(now.Add(-10*time.Second), false, sampleLot), now, ErrReportOutOfOrder, "car park report [updatedAt="},
-		{"old car park report", carParkReport(now.Add(-61*time.Second), false, sampleLot), now, ErrReportTooOld, "car park report [updatedAt="},
-		{"future car park report", carParkReport(now.Add(61*time.Second), false, sampleLot), now, ErrReportFromFuture, "car park report [updatedAt="},
+		{"older car park report", carParkReport(now.Add(-10*time.Second), false, sampleLot), now, ErrReportOutOfOrder, "car park report order [updatedAt="},
+		{"old car park report", carParkReport(now.Add(-61*time.Second), false, sampleLot), now, ErrReportTooOld, "car park report age [updatedAt="},
+		{"future car park report", carParkReport(now.Add(61*time.Second), false, sampleLot), now, ErrReportFromFuture, "car park report clock [updatedAt="},
 	}
 }
 
@@ -313,7 +313,7 @@ func TestNextExpiry(t *testing.T) {
 		t.Fatalf("apply car parks: %v", err)
 	}
 
-	next, hasNext := service.NextExpiry(state, baseTime)
+	next, hasNext := service.NextExpiry(state, baseTime).Get()
 	if !hasNext {
 		t.Fatal("expected next expiry")
 	}
@@ -323,7 +323,7 @@ func TestNextExpiry(t *testing.T) {
 	}
 
 	now := baseTime.Add(61 * time.Second)
-	next, hasNext = service.NextExpiry(state, now)
+	next, hasNext = service.NextExpiry(state, now).Get()
 	if !hasNext {
 		t.Fatal("expected next expiry")
 	}
@@ -333,7 +333,7 @@ func TestNextExpiry(t *testing.T) {
 	}
 
 	now = now.Add(31 * time.Second)
-	next, hasNext = service.NextExpiry(state, now)
+	next, hasNext = service.NextExpiry(state, now).Get()
 	if hasNext {
 		t.Errorf("expected no next expiry, got %v", next)
 	}

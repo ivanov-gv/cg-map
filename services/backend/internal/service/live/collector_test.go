@@ -118,7 +118,7 @@ func TestCollectorLogsRefusedReports(t *testing.T) {
 		if !strings.Contains(joinedLogs, "vehicles.Normalize [rows=1]") {
 			t.Errorf("logs missing refused vehicle report reason: %q", joinedLogs)
 		}
-		if !strings.Contains(joinedLogs, "car park report [updatedAt=") {
+		if !strings.Contains(joinedLogs, "car park report clock [updatedAt=") {
 			t.Errorf("logs missing refused car park report reason: %q", joinedLogs)
 		}
 	})

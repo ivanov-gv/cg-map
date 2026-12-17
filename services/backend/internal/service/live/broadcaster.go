@@ -49,19 +49,15 @@ func (broadcaster *Broadcaster) Publish(state modelLive.State) {
 	broadcaster.publishLocked(time.Now())
 }
 
-// Apply updates the stored state with report at now and broadcasts when any part is accepted.
+// Apply updates the stored state and broadcasts its current snapshot, even when it refuses the report.
 func (broadcaster *Broadcaster) Apply(report modelLive.Report, now time.Time) error {
 	broadcaster.mutex.Lock()
 	defer broadcaster.mutex.Unlock()
 	if broadcaster.closed {
 		return nil
 	}
-	hasSinglePart := report.Vehicles.IsPresent() != report.CarParks.IsPresent()
 	nextState, err := broadcaster.service.ApplyReport(broadcaster.state, report, now)
 	broadcaster.state = nextState
-	if err != nil && hasSinglePart {
-		return fmt.Errorf("service.ApplyReport: %w", err)
-	}
 	broadcaster.publishLocked(time.Now())
 	if err != nil {
 		return fmt.Errorf("service.ApplyReport: %w", err)
@@ -71,7 +67,7 @@ func (broadcaster *Broadcaster) Apply(report modelLive.Report, now time.Time) er
 
 func (broadcaster *Broadcaster) publishLocked(now time.Time) {
 	snapshot := broadcaster.service.Snapshot(broadcaster.state, now)
-	broadcaster.nextExpiryAt = broadcaster.service.nextExpiryAt(broadcaster.state, now)
+	broadcaster.nextExpiryAt = broadcaster.expiryNotificationTime(now)
 	for _, updates := range broadcaster.subscribers {
 		replaceLatestSnapshot(updates, snapshot)
 	}
@@ -79,6 +75,16 @@ func (broadcaster *Broadcaster) publishLocked(now time.Time) {
 	case broadcaster.wake <- struct{}{}:
 	default:
 	}
+}
+
+// expiryNotificationTime returns when to broadcast the next expiration of the current state.
+func (broadcaster *Broadcaster) expiryNotificationTime(now time.Time) time.Time {
+	nextExpiry, hasExpiry := broadcaster.service.NextExpiry(broadcaster.state, now).Get()
+	if !hasExpiry {
+		return time.Time{}
+	}
+	// Notify just after the trust limit, when the expired part is omitted from the snapshot.
+	return nextExpiry.Add(expiryNotificationDelay)
 }
 
 // Subscribe returns a buffered stream of snapshots and an idempotent cancellation function.
@@ -173,7 +179,7 @@ func (broadcaster *Broadcaster) publishExpiry() {
 	}
 	now := time.Now()
 	snapshot := broadcaster.service.Snapshot(broadcaster.state, now)
-	broadcaster.nextExpiryAt = broadcaster.service.nextExpiryAt(broadcaster.state, now)
+	broadcaster.nextExpiryAt = broadcaster.expiryNotificationTime(now)
 	for _, updates := range broadcaster.subscribers {
 		replaceLatestSnapshot(updates, snapshot)
 	}

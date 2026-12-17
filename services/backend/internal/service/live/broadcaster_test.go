@@ -50,6 +50,38 @@ func TestBroadcasterSendsCurrentSnapshotToEverySubscriber(t *testing.T) {
 	})
 }
 
+func TestBroadcasterPublishesSnapshotAfterRefusedReport(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		service := NewService(routes.NewNetwork(nil), carparks.NewService())
+		broadcaster := NewBroadcaster(service)
+		defer broadcaster.Close()
+
+		now := time.Now()
+		state := broadcasterTestState(now, now, 308)
+		broadcaster.Publish(state)
+		updates, cancel := broadcaster.Subscribe()
+		defer cancel()
+		<-updates
+
+		refusedReport := modelLive.Report{
+			Vehicles: mo.Some(modelLive.VehicleReport{CheckedAt: now}),
+		}
+		if err := broadcaster.Apply(refusedReport, now); err == nil {
+			t.Fatal("Apply accepted an out-of-order report")
+		}
+
+		select {
+		case got := <-updates:
+			want := service.Snapshot(state, time.Now())
+			if !reflect.DeepEqual(got, want) {
+				t.Fatalf("snapshot after refused report = %+v, want current %+v", got, want)
+			}
+		default:
+			t.Fatal("refused report did not publish the current snapshot")
+		}
+	})
+}
+
 func TestBroadcasterSlowSubscriberGetsOnlyNewestSnapshot(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		service := NewService(routes.NewNetwork(nil), carparks.NewService())

@@ -28,6 +28,7 @@ import (
 	"github.com/ivanov-gv/cg-map/services/backend/internal/client/pmtiles"
 	"github.com/ivanov-gv/cg-map/services/backend/internal/client/pmtiles/pmtilestest"
 	"github.com/ivanov-gv/cg-map/services/backend/internal/model/carpark"
+	modelLive "github.com/ivanov-gv/cg-map/services/backend/internal/model/live"
 	serverLive "github.com/ivanov-gv/cg-map/services/backend/internal/server/live"
 	"github.com/ivanov-gv/cg-map/services/backend/internal/server/transport"
 	"github.com/ivanov-gv/cg-map/services/backend/internal/server/web"
@@ -137,7 +138,7 @@ type startupSource struct {
 	once    sync.Once
 }
 
-func (s *startupSource) Vehicles(context.Context) ([]vehicles.UpstreamVehicle, error) {
+func (s *startupSource) Vehicles(context.Context) ([]modelLive.UpstreamVehicle, error) {
 	s.once.Do(func() { close(s.entered) })
 	<-s.release
 	close(s.exited)
@@ -479,9 +480,9 @@ type rpcSource struct {
 	carParkErr   error
 }
 
-func (s *rpcSource) Vehicles(context.Context) ([]vehicles.UpstreamVehicle, error) {
+func (s *rpcSource) Vehicles(context.Context) ([]modelLive.UpstreamVehicle, error) {
 	s.calls.Add(1)
-	return []vehicles.UpstreamVehicle{{Route: "6A", Longitude: 19.26, Latitude: 42.44}}, s.vehicleErr
+	return []modelLive.UpstreamVehicle{{Route: "6A", Longitude: 19.26, Latitude: 42.44}}, s.vehicleErr
 }
 
 func (s *rpcSource) CarParks(context.Context) (carpark.Report, error) {
@@ -494,11 +495,11 @@ func (s *rpcSource) CarParks(context.Context) (carpark.Report, error) {
 }
 
 type liveFeedTestSource struct {
-	vehicles func(context.Context) ([]vehicles.UpstreamVehicle, error)
+	vehicles func(context.Context) ([]modelLive.UpstreamVehicle, error)
 	carParks func(context.Context) (carpark.Report, error)
 }
 
-func (source *liveFeedTestSource) Vehicles(ctx context.Context) ([]vehicles.UpstreamVehicle, error) {
+func (source *liveFeedTestSource) Vehicles(ctx context.Context) ([]modelLive.UpstreamVehicle, error) {
 	return source.vehicles(ctx)
 }
 
@@ -514,9 +515,9 @@ func TestLiveFeedPublishesVehiclesBeforeCarParksFinish(t *testing.T) { //nolint:
 	releaseCarPark := func() { releaseCarParksOnce.Do(func() { close(releaseCarParks) }) }
 	busAnsweredAt := make(chan time.Time, 1)
 	source := &liveFeedTestSource{
-		vehicles: func(context.Context) ([]vehicles.UpstreamVehicle, error) {
+		vehicles: func(context.Context) ([]modelLive.UpstreamVehicle, error) {
 			busAnsweredAt <- time.Now().UTC().Truncate(time.Millisecond)
-			return []vehicles.UpstreamVehicle{{Route: "6A", Longitude: 19.26, Latitude: 42.44}}, nil
+			return []modelLive.UpstreamVehicle{{Route: "6A", Longitude: 19.26, Latitude: 42.44}}, nil
 		},
 		carParks: func(ctx context.Context) (carpark.Report, error) {
 			close(carParkStarted)
@@ -589,10 +590,10 @@ func TestLiveFeedPublishesCarParksBeforeVehiclesFinish(t *testing.T) {
 	releaseVehicles := make(chan struct{})
 	carParkReturned := make(chan struct{})
 	source := &liveFeedTestSource{
-		vehicles: func(context.Context) ([]vehicles.UpstreamVehicle, error) {
+		vehicles: func(context.Context) ([]modelLive.UpstreamVehicle, error) {
 			close(vehicleStarted)
 			<-releaseVehicles
-			return []vehicles.UpstreamVehicle{{Route: "6A", Longitude: 19.26, Latitude: 42.44}}, nil
+			return []modelLive.UpstreamVehicle{{Route: "6A", Longitude: 19.26, Latitude: 42.44}}, nil
 		},
 		carParks: func(context.Context) (carpark.Report, error) {
 			defer close(carParkReturned)

@@ -54,7 +54,7 @@ func (s *Service) applyVehicleReport(
 ) (modelLive.State, error) {
 	checkedAt, err := trustedVehicleCheckedAt(report.CheckedAt, state.LastMovement.StartsAt, now)
 	if err != nil {
-		return state, fmt.Errorf("trustedVehicleCheckedAt [checkedAt=%s, now=%s]: %w", report.CheckedAt, now, err)
+		return state, fmt.Errorf("trustedVehicleCheckedAt: %w", err)
 	}
 
 	normalizedVehicles, err := vehicles.Normalize(report.Rows)
@@ -72,17 +72,17 @@ func (s *Service) applyVehicleReport(
 
 func trustedVehicleCheckedAt(checkedAt, previousStartsAt, now time.Time) (time.Time, error) {
 	if now.Sub(checkedAt) > maxReportAge {
-		return time.Time{}, fmt.Errorf("vehicle report [checkedAt=%s, now=%s]: %w", checkedAt, now, ErrReportTooOld)
+		return time.Time{}, fmt.Errorf("vehicle report age [checkedAt=%s, now=%s]: %w", checkedAt, now, ErrReportTooOld)
 	}
 	if checkedAt.Sub(now) > maxReportAge {
-		return time.Time{}, fmt.Errorf("vehicle report [checkedAt=%s, now=%s]: %w", checkedAt, now, ErrReportFromFuture)
+		return time.Time{}, fmt.Errorf("vehicle report clock [checkedAt=%s, now=%s]: %w", checkedAt, now, ErrReportFromFuture)
 	}
 	if checkedAt.After(now) {
 		checkedAt = now
 	}
 	if !checkedAt.After(previousStartsAt) {
 		return time.Time{}, fmt.Errorf(
-			"vehicle report [checkedAt=%s, previousStartsAt=%s]: %w",
+			"vehicle report order [checkedAt=%s, previousStartsAt=%s]: %w",
 			checkedAt, previousStartsAt, ErrReportOutOfOrder,
 		)
 	}
@@ -102,15 +102,15 @@ func (s *Service) applyCarParkReport(
 		return state, nil
 	}
 	if now.Sub(report.UpdatedAt) > maxReportAge {
-		return state, fmt.Errorf("car park report [updatedAt=%s, now=%s]: %w", report.UpdatedAt, now, ErrReportTooOld)
+		return state, fmt.Errorf("car park report age [updatedAt=%s, now=%s]: %w", report.UpdatedAt, now, ErrReportTooOld)
 	}
 	if report.UpdatedAt.Sub(now) > maxReportAge {
-		return state, fmt.Errorf("car park report [updatedAt=%s, now=%s]: %w", report.UpdatedAt, now, ErrReportFromFuture)
+		return state, fmt.Errorf("car park report clock [updatedAt=%s, now=%s]: %w", report.UpdatedAt, now, ErrReportFromFuture)
 	}
 	if storedReport, hasStoredReport := state.LastCarPark.Get(); hasStoredReport {
 		if report.UpdatedAt.Before(storedReport.UpdatedAt) {
 			return state, fmt.Errorf(
-				"car park report [updatedAt=%s, previousUpdatedAt=%s]: %w",
+				"car park report order [updatedAt=%s, previousUpdatedAt=%s]: %w",
 				report.UpdatedAt, storedReport.UpdatedAt, ErrReportOutOfOrder,
 			)
 		}
@@ -151,25 +151,19 @@ func (s *Service) trustedCarParks(
 }
 
 // NextExpiry returns the earliest time after now when a currently trusted part of state expires.
-func (s *Service) NextExpiry(state modelLive.State, now time.Time) (time.Time, bool) {
+func (s *Service) NextExpiry(state modelLive.State, now time.Time) mo.Option[time.Time] {
 	vehicleExpiry := state.LastMovement.TrustedUntil
 	hasVehicleExpiry := now.Before(vehicleExpiry)
 	trustedCarPark, hasCarParkExpiry := s.trustedCarParks(state.LastCarPark, now).Get()
 	carParkExpiry := trustedCarPark.TrustedUntil
 	if !hasVehicleExpiry {
-		return carParkExpiry, hasCarParkExpiry
+		if hasCarParkExpiry {
+			return mo.Some(carParkExpiry)
+		}
+		return mo.None[time.Time]()
 	}
 	if !hasCarParkExpiry || vehicleExpiry.Before(carParkExpiry) {
-		return vehicleExpiry, true
+		return mo.Some(vehicleExpiry)
 	}
-	return carParkExpiry, true
-}
-
-func (s *Service) nextExpiryAt(state modelLive.State, now time.Time) time.Time {
-	nextExpiry, hasExpiry := s.NextExpiry(state, now)
-	if !hasExpiry {
-		return time.Time{}
-	}
-	// Notify just after the trust limit, when the expired part is omitted from the snapshot.
-	return nextExpiry.Add(expiryNotificationDelay)
+	return mo.Some(carParkExpiry)
 }

@@ -10,6 +10,10 @@ import (
 )
 
 // UpstreamVehicle is one raw upstream vehicle row before normalization.
+//
+// Sources map upstream fields directly and do not filter: a missing or non-string route becomes
+// "", and a missing or non-numeric coordinate becomes math.NaN(). Normalize discards such rows,
+// as relay.mjs does.
 type UpstreamVehicle struct {
 	Route     string
 	Longitude float64
