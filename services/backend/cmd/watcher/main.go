@@ -3,8 +3,8 @@ package main
 
 import (
 	"context"
-	"errors"
 	"flag"
+	"fmt"
 	"log"
 	"net"
 	"net/url"
@@ -16,8 +16,9 @@ import (
 
 	"github.com/ivanov-gv/cg-map/services/backend/internal/client/epodgorica"
 	"github.com/ivanov-gv/cg-map/services/backend/internal/client/liveservice"
-	"github.com/ivanov-gv/cg-map/services/backend/internal/service"
+	modelLive "github.com/ivanov-gv/cg-map/services/backend/internal/model/live"
 	serviceLive "github.com/ivanov-gv/cg-map/services/backend/internal/service/live"
+	"github.com/ivanov-gv/cg-map/services/backend/internal/utils/failurelog"
 )
 
 const (
@@ -31,11 +32,11 @@ type config struct {
 }
 
 type reportChecker interface {
-	Check(context.Context) serviceLive.Report
+	Check(context.Context) modelLive.Report
 }
 
 type reportSender interface {
-	Send(context.Context, serviceLive.Report) error
+	Send(context.Context, modelLive.Report) error
 }
 
 func main() {
@@ -48,15 +49,23 @@ func main() {
 func run() error {
 	serviceURL := flag.String("service-url", "", "Live report service base URL")
 	flag.Parse()
-	configuration, err := parseConfig(*serviceURL, os.Getenv(liveReportSecret))
+	secret := os.Getenv(liveReportSecret)
+	configuration, err := parseConfig(*serviceURL, secret)
 	if err != nil {
-		return err
+		hasServiceURL := *serviceURL != ""
+		hasSecret := secret != ""
+		return fmt.Errorf(
+			"parseConfig [hasServiceURL=%t, hasSecret=%t]: %w",
+			hasServiceURL,
+			hasSecret,
+			err,
+		)
 	}
 
 	ctx, stopHandlingSignals := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stopHandlingSignals()
 
-	upstream := epodgorica.NewClient(nil)
+	upstream := epodgorica.NewClient()
 	checker := serviceLive.NewChecker(upstream, upstream, time.Now)
 	sender := liveservice.NewClient(configuration.serviceURL, configuration.secret)
 	ticker := time.NewTicker(checkInterval)
@@ -67,20 +76,21 @@ func run() error {
 
 func parseConfig(serviceURL, secret string) (config, error) {
 	if serviceURL == "" {
-		return config{}, errors.New("missing -service-url")
+		return config{}, errMissingServiceURL
 	}
 	if secret == "" {
-		return config{}, errors.New("missing LIVE_REPORT_SECRET")
+		return config{}, errMissingLiveReportSecret
 	}
 
 	parsedURL, err := url.Parse(serviceURL)
 	if err != nil {
-		return config{}, errors.New("invalid -service-url")
+		// url.Parse errors repeat the full URL, which could expose credentials.
+		return config{}, errInvalidServiceURL
 	}
 	hasNoQueryOrFragment := parsedURL.RawQuery == "" && !parsedURL.ForceQuery && !strings.Contains(serviceURL, "#")
 	isAbsoluteServiceURL := parsedURL.Scheme != "" && parsedURL.Hostname() != "" && parsedURL.Opaque == "" && parsedURL.User == nil && hasNoQueryOrFragment
 	if !isAbsoluteServiceURL {
-		return config{}, errors.New("invalid -service-url")
+		return config{}, errInvalidServiceURLShape
 	}
 	isHTTPS := strings.EqualFold(parsedURL.Scheme, "https")
 	if isHTTPS {
@@ -89,7 +99,7 @@ func parseConfig(serviceURL, secret string) (config, error) {
 	isHTTP := strings.EqualFold(parsedURL.Scheme, "http")
 	isLocalHTTP := isHTTP && isLocalhost(parsedURL.Hostname())
 	if !isLocalHTTP {
-		return config{}, errors.New("-service-url must use HTTPS except for localhost")
+		return config{}, errServiceURLMustUseHTTPS
 	}
 	return config{serviceURL: serviceURL, secret: secret}, nil
 }
@@ -103,7 +113,7 @@ func isLocalhost(hostname string) bool {
 }
 
 func watch(ctx context.Context, checker reportChecker, sender reportSender, ticks <-chan time.Time, now func() time.Time, logf func(string, ...any)) {
-	failureReporter := service.NewFailureReporter("watcher: report send failed", "watcher: report send recovered")
+	failureReporter := failurelog.NewFailureReporter("watcher: report send failed", "watcher: report send recovered")
 	for ctx.Err() == nil {
 		report := checker.Check(ctx)
 		if ctx.Err() != nil {

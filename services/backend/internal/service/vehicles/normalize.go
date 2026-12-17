@@ -5,16 +5,18 @@ import (
 	"math"
 	"strings"
 	"unicode"
+
+	modelLive "github.com/ivanov-gv/cg-map/services/backend/internal/model/live"
 )
 
 // Normalize converts raw upstream rows into vehicles, mirroring relay.mjs normalizeVehicles:
 // routes are JS-trimmed and cut to 32 UTF-16 code units, rows with an empty or NUL-containing route
 // or an invalid or out-of-region coordinate are skipped, and identical route+position rows are merged.
 // An empty input returns an empty slice. A non-empty input with no valid rows returns an error.
-func Normalize(rows []UpstreamVehicle) ([]Vehicle, error) {
+func Normalize(rows []modelLive.UpstreamVehicle) ([]Vehicle, error) {
 	// bound the feed to the contract size
 	if len(rows) > MaxVehicleRows {
-		return nil, fmt.Errorf("normalize [rows=%d]: %w", len(rows), ErrTooManyVehicles)
+		return nil, fmt.Errorf("rows [count=%d]: %w", len(rows), ErrTooManyVehicles)
 	}
 
 	type routePosition struct {
@@ -40,7 +42,7 @@ func Normalize(rows []UpstreamVehicle) ([]Vehicle, error) {
 
 	// a non-empty feed without one usable row is a provider failure, not "no vehicles"
 	if len(rows) > 0 && len(vehicles) == 0 {
-		return nil, fmt.Errorf("normalize [rows=%d]: %w", len(rows), ErrNoValidVehicles)
+		return nil, fmt.Errorf("vehicles [rows=%d]: %w", len(rows), ErrNoValidVehicles)
 	}
 	return vehicles, nil
 }

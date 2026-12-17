@@ -1,0 +1,69 @@
+{
+  "version": 7,
+  "state": {
+    "movementState": {
+      "trackerState": {
+        "previousVehicles": [
+          {
+            "id": "1",
+            "line": "6A",
+            "movementAnchor": {
+              "longitude": 19.26,
+              "latitude": 42.44
+            },
+            "lastSeenAt": "2026-12-16T00:00:00Z",
+            "directionDegrees": 90
+          }
+        ],
+        "previousCheckedAt": "2026-12-16T00:00:00Z",
+        "nextId": 2
+      },
+      "vehicleMovements": {
+        "1": {
+          "lastReportedPosition": {
+            "longitude": 19.26,
+            "latitude": 42.44
+          },
+          "positions": [
+            {
+              "position": {
+                "longitude": 19.26,
+                "latitude": 42.44
+              },
+              "directionDegrees": 90
+            }
+          ]
+        }
+      }
+    },
+    "lastMovement": {
+      "startsAt": "2026-12-16T00:00:00Z",
+      "trustedUntil": "2026-12-16T00:01:00Z",
+      "vehicles": [
+        {
+          "id": "1",
+          "line": "6A",
+          "positions": [
+            {
+              "position": {
+                "longitude": 19.26,
+                "latitude": 42.44
+              },
+              "directionDegrees": 90
+            }
+          ]
+        }
+      ]
+    },
+    "lastCarPark": {
+      "updatedAt": "2026-12-16T00:00:00Z",
+      "isStale": false,
+      "carParks": [
+        {
+          "id": 5,
+          "freeSpots": 308
+        }
+      ]
+    }
+  }
+}

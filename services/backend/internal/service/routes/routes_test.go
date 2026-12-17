@@ -3,20 +3,23 @@ package routes
 import (
 	"testing"
 
-	"github.com/ivanov-gv/cg-map/services/backend/internal/service/geo"
+	generatedRoutes "github.com/ivanov-gv/cg-map/services/backend/gen/routes"
+	"github.com/ivanov-gv/cg-map/services/backend/internal/model/geo"
+	"github.com/ivanov-gv/cg-map/services/backend/internal/model/route"
+	"github.com/ivanov-gv/cg-map/services/backend/internal/utils/geomath"
 )
 
 func TestFollow(t *testing.T) {
 	straightLine := []geo.Position{point(19, 42), point(19.001, 42), point(19.001, 42.001)}
-	opposite := &Network{variants: []variant{
+	opposite := NewNetwork([]route.Variant{
 		{Line: "1", EntityID: "forward", Path: straightLine},
 		{Line: "1", EntityID: "reverse", Path: []geo.Position{point(19.001, 42.001), point(19.001, 42), point(19, 42)}},
-	}}
-	forwardOnly := &Network{variants: []variant{{Line: "1", EntityID: "forward", Path: straightLine}}}
-	loop := &Network{variants: []variant{{
+	})
+	forwardOnly := NewNetwork([]route.Variant{{Line: "1", EntityID: "forward", Path: straightLine}})
+	loop := NewNetwork([]route.Variant{{
 		Line: "loop",
 		Path: []geo.Position{point(19, 42), point(19.001, 42), point(19.001, 42.001), point(19, 42.001), point(19, 42.00008), point(19.001, 42.00008)},
-	}}}
+	}})
 	tests := []struct {
 		name        string
 		network     *Network
@@ -69,7 +72,7 @@ func TestFollow(t *testing.T) {
 }
 
 func TestFollowUsesNearestProjectionAcrossNeighboringSegments(t *testing.T) {
-	network := &Network{variants: []variant{{Line: "1", Path: []geo.Position{point(19, 42), point(19.001, 42), point(19.001, 42.001)}}}}
+	network := NewNetwork([]route.Variant{{Line: "1", Path: []geo.Position{point(19, 42), point(19.001, 42), point(19.001, 42.001)}}})
 	origin, destination := point(19.001, 42), point(19.001, 42.000081)
 	path, found := network.Follow("1", origin, destination, 1000)
 	if !found {
@@ -78,8 +81,37 @@ func TestFollowUsesNearestProjectionAcrossNeighboringSegments(t *testing.T) {
 	assertPath(t, path, []geo.Position{origin, destination})
 }
 
+func TestFollowLeavesDeadEndForwards(t *testing.T) {
+	deadEnd := NewNetwork([]route.Variant{{
+		Line: "1",
+		Path: []geo.Position{point(19, 42), point(19.003, 42), point(19, 42)},
+	}})
+	for _, origin := range []geo.Position{point(19.002, 42), point(19.00275, 42)} {
+		destination := point(19.001, 42)
+		path, found := deadEnd.Follow("1", origin, destination, 1000)
+		if !found {
+			t.Fatalf("Follow(%v -> %v) not found", origin, destination)
+		}
+		assertPath(t, path, []geo.Position{origin, destination})
+	}
+}
+
+func TestFollowChoosesShortestMatch(t *testing.T) {
+	network := NewNetwork([]route.Variant{
+		{Line: "1", EntityID: "medium-detour", Path: []geo.Position{point(19, 42), point(19, 42.001), point(19.001, 42.001), point(19.001, 42)}},
+		{Line: "1", EntityID: "direct", Path: []geo.Position{point(19, 42), point(19.001, 42)}},
+		{Line: "1", EntityID: "long-detour", Path: []geo.Position{point(19, 42), point(19, 42.002), point(19.001, 42.002), point(19.001, 42)}},
+	})
+	origin, destination := point(19.0001, 42), point(19.0009, 42)
+	path, found := network.Follow("1", origin, destination, 1000)
+	if !found {
+		t.Fatal("Follow() not found")
+	}
+	assertPath(t, path, []geo.Position{origin, destination})
+}
+
 func TestPlace(t *testing.T) {
-	network := &Network{variants: []variant{{Line: "1", Path: []geo.Position{point(19, 42), point(19.001, 42)}}}}
+	network := NewNetwork([]route.Variant{{Line: "1", Path: []geo.Position{point(19, 42), point(19.001, 42)}}})
 	tests := []struct {
 		name         string
 		line         string
@@ -104,37 +136,22 @@ func TestPlace(t *testing.T) {
 	}
 }
 
-func TestDecodePath(t *testing.T) {
-	tests := []struct {
-		name string
-		raw  string
-	}{
-		{name: "one point", raw: `[[19,42]]`},
-		{name: "pair with one number", raw: `[[19],[19,42]]`},
-		{name: "pair with three numbers", raw: `[[19,42,1],[19,43]]`},
+func TestGeneratedData(t *testing.T) {
+	variants := generatedRoutes.Variants
+	if len(variants) == 0 {
+		t.Fatal("generated route data is empty")
 	}
-	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
-			if _, err := decodePath([]byte(test.raw)); err == nil {
-				t.Fatal("decodePath() succeeded")
-			}
-		})
-	}
-}
-
-func TestLoad(t *testing.T) {
-	network, err := Load()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(network.variants) == 0 {
-		t.Fatal("embedded route network is empty")
-	}
-	for index := 1; index < len(network.variants); index++ {
-		previous, current := network.variants[index-1], network.variants[index]
-		if previous.Line > current.Line || previous.Line == current.Line && previous.EntityID > current.EntityID {
-			t.Fatal("embedded route network is not sorted")
+	var previous route.Variant
+	hasPrevious := false
+	for _, current := range variants {
+		if len(current.Path) < 2 {
+			t.Fatalf("route %q has %d path points, want at least two", current.EntityID, len(current.Path))
 		}
+		if hasPrevious && (previous.Line > current.Line || previous.Line == current.Line && previous.EntityID > current.EntityID) {
+			t.Fatal("generated route data is not sorted")
+		}
+		previous = current
+		hasPrevious = true
 	}
 }
 
@@ -151,7 +168,7 @@ func assertPath(t *testing.T, actual, want []geo.Position) {
 func assertPosition(t *testing.T, actual, want geo.Position) {
 	t.Helper()
 	const toleranceMetres = 1
-	distanceMetres := geo.DistanceMetres(actual, want)
+	distanceMetres := geomath.DistanceMetres(actual, want)
 	if distanceMetres > toleranceMetres {
 		t.Fatalf("position = %v, want %v (%.2f m away)", actual, want, distanceMetres)
 	}

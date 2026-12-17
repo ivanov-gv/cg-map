@@ -10,7 +10,7 @@ GOLANGCI_LINT := GOTOOLCHAIN=go$$(sed -n 's/^go //p' encore/go.mod) go run githu
 # Dev generation reads the shared formats and proto from this commit; generate-check and releases read the installed
 # pin. Each recipe resolves its own root, so a failed resolution stops the target instead of leaving an empty path.
 
-.PHONY: verify check check-roots check-encore format-check vet lint test build build-release run generate generate-release generate-check generate-routes
+.PHONY: verify check check-roots check-encore format-check vet lint test build build-release run generate generate-release generate-check generate-routes generate-routes-check
 
 verify: check
 
@@ -58,11 +58,17 @@ generate-check:
 	generated=$$(mktemp -d); trap 'rm -rf "$$generated"' EXIT; \
 	buf lint "$$contracts_root/proto"; \
 	buf generate "$$contracts_root/proto" --template buf.gen.yaml --output "$$generated"; \
-	diff -ru gen "$$generated/gen"
+	diff -ru gen/cgmap "$$generated/gen/cgmap"
 
 generate-routes:
 	@test -n "$(MAP_DATA_PACKAGE)" || (echo "MAP_DATA_PACKAGE is required" >&2; exit 1)
-	go run ./cmd/generate-routes -package "$(MAP_DATA_PACKAGE)" -output internal/service/routes/routes.json
+	go run ./cmd/generate-routes -package "$(MAP_DATA_PACKAGE)" -output gen/routes/routes.go
+
+generate-routes-check:
+	@test -n "$(MAP_DATA_PACKAGE)" || (echo "MAP_DATA_PACKAGE is required" >&2; exit 1)
+	@set -eu; generated=$$(mktemp); trap 'rm -f "$$generated"' EXIT; \
+	go run ./cmd/generate-routes -package "$(MAP_DATA_PACKAGE)" -output "$$generated"; \
+	diff -u gen/routes/routes.go "$$generated"
 
 check-roots:
 	sh tools/contracts-root.test.sh

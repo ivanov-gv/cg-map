@@ -6,6 +6,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	modelLive "github.com/ivanov-gv/cg-map/services/backend/internal/model/live"
 )
 
 // movingSource reports one vehicle that moves 0.001° north on every call.
@@ -14,11 +16,11 @@ type movingSource struct {
 	calls int
 }
 
-func (s *movingSource) Vehicles(context.Context) ([]UpstreamVehicle, error) {
+func (s *movingSource) Vehicles(context.Context) ([]modelLive.UpstreamVehicle, error) {
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
 	s.calls++
-	return []UpstreamVehicle{{Route: "6A", Longitude: 19.26, Latitude: 42.44 + 0.001*float64(s.calls)}}, nil
+	return []modelLive.UpstreamVehicle{{Route: "6A", Longitude: 19.26, Latitude: 42.44 + 0.001*float64(s.calls)}}, nil
 }
 
 func (s *movingSource) Calls() int {
@@ -87,7 +89,11 @@ func TestPollKeepsDirectionsCurrentAndStops(t *testing.T) {
 
 	// the moving vehicle already carries a movement direction for the first viewer
 	latestSnapshot := vehicleFeed.latest()
-	if latestSnapshot == nil || latestSnapshot.Vehicles[0].DirectionDegrees == nil {
+	if latestSnapshot == nil {
+		t.Fatalf("cached snapshot without movement direction: %+v", latestSnapshot)
+	}
+	_, hasDirection := latestSnapshot.Vehicles[0].DirectionDegrees.Get()
+	if !hasDirection {
 		t.Fatalf("cached snapshot without movement direction: %+v", latestSnapshot)
 	}
 }
@@ -128,8 +134,8 @@ func TestObservationWaitsForTwoSnapshots(t *testing.T) {
 	if err != nil || len(snapshot.Vehicles) != 1 {
 		t.Fatalf("Current = %+v, %v", snapshot, err)
 	}
-	direction := snapshot.Vehicles[0].DirectionDegrees
-	if direction == nil || *direction != 0 {
+	direction, isKnown := snapshot.Vehicles[0].DirectionDegrees.Get()
+	if !isKnown || direction != 0 {
 		t.Fatalf("direction = %v, want north from movement", direction)
 	}
 	if calls := source.Calls(); calls != 2 {
