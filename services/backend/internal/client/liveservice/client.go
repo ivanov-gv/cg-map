@@ -53,6 +53,7 @@ func (client *Client) Send(ctx context.Context, report modelLive.Report) error {
 	return nil
 }
 
+// authorizationRoundTripper adds the report bearer token to each request.
 type authorizationRoundTripper struct {
 	next   http.RoundTripper
 	secret string

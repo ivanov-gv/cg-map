@@ -13,11 +13,13 @@ import (
 
 // Watch sends the current state and every subsequent broadcaster update.
 func (handler *Handler) Watch(ctx context.Context, _ *livev1.WatchRequest, stream livev1connect.LiveServiceWatchServerStream) error {
-	callInfo, _ := connect.CallInfoForServerContext(ctx)
-	callInfo.ResponseHeader().Set("Cache-Control", "no-store")
+	callInfo, hasCallInfo := connect.CallInfoForServerContext(ctx)
+	if hasCallInfo {
+		callInfo.ResponseHeader().Set("Cache-Control", "no-store")
+	}
 	if !handler.addViewer() {
 		handler.recorder.StreamRefused()
-		return connect.NewError(connect.CodeResourceExhausted, "too many live viewers")
+		return connect.NewError(connect.CodeResourceExhausted, errTooManyLiveViewers.Error())
 	}
 	handler.recorder.StreamOpened()
 	defer func() {

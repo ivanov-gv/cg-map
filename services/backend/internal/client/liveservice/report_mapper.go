@@ -6,6 +6,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
+// toSubmitReportRequest maps a live report to the RPC request.
 func toSubmitReportRequest(report modelLive.Report) *livev1.SubmitReportRequest {
 	request := &livev1.SubmitReportRequest{}
 	if vehicleReport, hasVehicleReport := report.Vehicles.Get(); hasVehicleReport {

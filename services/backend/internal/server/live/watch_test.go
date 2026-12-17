@@ -28,7 +28,7 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-func TestWatchHandlerBroadcastsCurrentStateAndUpdates(t *testing.T) {
+func TestWatchBroadcastsCurrentStateAndUpdates(t *testing.T) {
 	broadcaster := newTestBroadcaster()
 	defer broadcaster.Close()
 
@@ -75,7 +75,7 @@ func TestWatchHandlerBroadcastsCurrentStateAndUpdates(t *testing.T) {
 	}
 }
 
-func TestWatchHandlerSlowViewerDoesNotDelayOtherViewers(t *testing.T) {
+func TestWatchSlowViewerDoesNotDelayOtherViewers(t *testing.T) {
 	broadcaster := newTestBroadcaster()
 	defer broadcaster.Close()
 	server := newWatchTestServer(t, broadcaster)
@@ -113,7 +113,7 @@ func TestWatchHandlerSlowViewerDoesNotDelayOtherViewers(t *testing.T) {
 	}
 }
 
-func TestWatchHandlerBroadcastsExpiredState(t *testing.T) {
+func TestWatchBroadcastsExpiredState(t *testing.T) {
 	broadcaster := newTestBroadcaster()
 	defer broadcaster.Close()
 
@@ -135,7 +135,7 @@ func TestWatchHandlerBroadcastsExpiredState(t *testing.T) {
 	}
 }
 
-func TestWatchHandlerBroadcasterCloseEndsViewers(t *testing.T) {
+func TestWatchBroadcasterCloseEndsViewers(t *testing.T) {
 	broadcaster := newTestBroadcaster()
 	handler := NewHandler(broadcaster, mo.None[ReportPart](), NewNoopRecorder())
 	server := newWatchTestServerWithHandler(t, handler)
@@ -154,7 +154,7 @@ func TestWatchHandlerBroadcasterCloseEndsViewers(t *testing.T) {
 	}
 }
 
-func TestWatchHandlerRecordsStreamLifecycle(t *testing.T) {
+func TestWatchRecordsStreamLifecycle(t *testing.T) {
 	broadcaster := newTestBroadcaster()
 	defer broadcaster.Close()
 	broadcaster.Publish(streamTestState(time.Now(), 308))
@@ -186,7 +186,7 @@ func TestWatchHandlerRecordsStreamLifecycle(t *testing.T) {
 	}
 }
 
-func TestWatchHandlerRejectsViewersOverLimitAndWrapsWaitError(t *testing.T) {
+func TestWatchRejectsViewersOverLimitAndWrapsWaitError(t *testing.T) {
 	broadcaster := newTestBroadcaster()
 	defer broadcaster.Close()
 
@@ -230,7 +230,7 @@ func TestWatchHandlerRejectsViewersOverLimitAndWrapsWaitError(t *testing.T) {
 	readWatchState(t, allowedViewer)
 }
 
-func TestWatchHandlerWaitsForConnectedViewer(t *testing.T) {
+func TestWatchWaitsForConnectedViewer(t *testing.T) {
 	broadcaster := newTestBroadcaster()
 	defer broadcaster.Close()
 	handler := NewHandler(broadcaster, mo.None[ReportPart](), NewNoopRecorder())

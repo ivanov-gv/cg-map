@@ -65,6 +65,18 @@ func TestReportInterceptorLogsFailureCodeAndRecoveryOnce(t *testing.T) {
 	if got := strings.Count(logOutput.String(), "live report: report recovered"); got != 1 {
 		t.Fatalf("recovery log count = %d, want 1; logs: %q", got, logOutput.String())
 	}
+
+	unauthorizedClient := newReportTestClient(server.URL, "Bearer incorrect")
+	_, err := unauthorizedClient.SubmitReport(t.Context(), &livev1.SubmitReportRequest{})
+	if gotCode := connect.CodeOf(err); gotCode != connect.CodeUnauthenticated {
+		t.Fatalf("SubmitReport code = %s, want unauthenticated (error: %v)", gotCode, err)
+	}
+	if got := strings.Count(logOutput.String(), "live report: report failed"); got != 2 {
+		t.Fatalf("failure log count = %d, want 2; logs: %q", got, logOutput.String())
+	}
+	if !strings.Contains(logOutput.String(), "unauthenticated") {
+		t.Fatalf("failure logs = %q, want unauthenticated", logOutput.String())
+	}
 }
 
 func TestReportInterceptorRecordsEachOutcomeOnce(t *testing.T) {

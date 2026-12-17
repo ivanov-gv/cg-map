@@ -27,15 +27,15 @@ type ReportPart struct {
 
 // Handler serves live-state updates and optional home reports.
 type Handler struct {
-	broadcaster    *serviceLive.Broadcaster
-	report         mo.Option[ReportPart]
-	recorder       Recorder
-	mutex          sync.Mutex
-	viewerMutex    sync.Mutex
-	viewers        int
-	maxViewers     int
-	viewersDone    chan struct{}
-	reportFailures failurelog.FailureReporter
+	broadcaster         *serviceLive.Broadcaster
+	report              mo.Option[ReportPart]
+	recorder            Recorder
+	reportFailuresMutex sync.Mutex
+	viewerMutex         sync.Mutex
+	viewers             int
+	maxViewers          int
+	viewersDone         chan struct{}
+	reportFailures      failurelog.FailureReporter
 }
 
 // NewHandler creates a LiveService handler with the requested report support.
@@ -67,8 +67,9 @@ func (handler *Handler) ReportInterceptor() connect.ServerInterceptor {
 			report, hasReport := handler.report.Get()
 			if hasReport {
 				if !hasCallInfo || !authorizedReportSecret(report.Secret, callInfo.RequestHeader().Get("Authorization")) {
-					handler.recorder.ReportReceived(ReportOutcomeUnauthenticated)
-					return connect.NewError(connect.CodeUnauthenticated, reportAuthorizationError())
+					authorizationError := connect.NewError(connect.CodeUnauthenticated, reportAuthorizationError())
+					handler.recordReportOutcome(authorizationError)
+					return authorizationError
 				}
 			}
 			err := next(ctx, spec, stream)
@@ -91,6 +92,7 @@ func (handler *Handler) recordReportOutcome(err error) {
 	}
 }
 
+// reportOutcome classifies a Connect error as a report outcome.
 func reportOutcome(err error) ReportOutcome {
 	if err == nil {
 		return ReportOutcomeAccepted
@@ -110,8 +112,8 @@ func reportOutcome(err error) ReportOutcome {
 }
 
 func (handler *Handler) reportOutcomeLogLine(outcome error) string {
-	handler.mutex.Lock()
-	defer handler.mutex.Unlock()
+	handler.reportFailuresMutex.Lock()
+	defer handler.reportFailuresMutex.Unlock()
 	return handler.reportFailures.RecordOutcome(outcome, time.Now())
 }
 
@@ -122,13 +124,13 @@ func (handler *Handler) SubmitReport(
 ) (*livev1.SubmitReportResponse, error) {
 	report, hasReport := handler.report.Get()
 	if !hasReport {
-		return nil, connect.NewError(connect.CodeUnimplemented, "live report submission is not supported")
+		return nil, connect.NewError(connect.CodeUnimplemented, errReportSubmissionUnsupported.Error())
 	}
 	if err := report.Accept(ctx, toModelReport(request)); err != nil {
 		if errors.Is(err, serviceLive.ErrReportTimeMismatch) {
 			return nil, connect.NewError(connect.CodeFailedPrecondition, serviceLive.ErrReportTimeMismatch.Error())
 		}
-		return nil, connect.NewError(connect.CodeUnavailable, errLiveStateUnavailable)
+		return nil, connect.NewError(connect.CodeUnavailable, errLiveStateUnavailable.Error())
 	}
 	return &livev1.SubmitReportResponse{}, nil
 }

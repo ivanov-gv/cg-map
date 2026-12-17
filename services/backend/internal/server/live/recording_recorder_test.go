@@ -1,6 +1,9 @@
 package live
 
-import "sync"
+import (
+	"slices"
+	"sync"
+)
 
 type recordingRecorder struct {
 	mutex  sync.Mutex
@@ -50,6 +53,6 @@ func (recorder *recordingRecorder) snapshot() recordedEvents {
 	defer recorder.mutex.Unlock()
 
 	events := recorder.events
-	events.reportOutcomes = append([]ReportOutcome(nil), recorder.events.reportOutcomes...)
+	events.reportOutcomes = slices.Clone(recorder.events.reportOutcomes)
 	return events
 }

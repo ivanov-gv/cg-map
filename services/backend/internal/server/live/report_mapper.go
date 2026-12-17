@@ -11,6 +11,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
+// toModelReport maps an RPC request to the live report model.
 func toModelReport(request *livev1.SubmitReportRequest) modelLive.Report {
 	var report modelLive.Report
 	if request == nil {
@@ -54,6 +55,7 @@ func toModelReport(request *livev1.SubmitReportRequest) modelLive.Report {
 	return report
 }
 
+// timestampTime returns the represented time, or zero when the timestamp is absent.
 func timestampTime(timestamp *timestamppb.Timestamp) time.Time {
 	if timestamp == nil {
 		return time.Time{}

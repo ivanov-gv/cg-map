@@ -79,7 +79,8 @@ func TestNewHTTPMuxRedirectsRootToLive(t *testing.T) {
 	}
 }
 
-func TestMetricsRecorderWritesEvents(_ *testing.T) {
+// The Encore SDK exposes no test reader, so this proves the recorder calls do not panic.
+func TestMetricsRecorderDoesNotPanicWithSDK(_ *testing.T) {
 	recorder := newMetricsRecorder()
 	for _, outcome := range []serverLive.ReportOutcome{
 		serverLive.ReportOutcomeAccepted,

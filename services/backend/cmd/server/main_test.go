@@ -664,7 +664,7 @@ func TestTransportRPCSharesGeoJSONSnapshot(t *testing.T) {
 	}
 	defer func() { _ = _app.Close() }()
 	server := httptest.NewServer(_app.handler)
-	defer server.Close()
+	t.Cleanup(server.Close)
 	viewer := dialServerLiveStream(t, server.URL)
 	readServerLiveState(t, viewer)
 
@@ -737,7 +737,7 @@ func TestWatchPublishesCarParksWhenVehicleCheckFails(t *testing.T) {
 	}
 	defer func() { _ = _app.Close() }()
 	server := httptest.NewServer(_app.handler)
-	defer server.Close()
+	t.Cleanup(server.Close)
 	viewer := dialServerLiveStream(t, server.URL)
 	readServerLiveState(t, viewer)
 
@@ -778,7 +778,7 @@ func TestWatchDisabledStartsWithoutLiveParts(t *testing.T) {
 	}
 	defer func() { _ = _app.Close() }()
 	server := httptest.NewServer(_app.handler)
-	defer server.Close()
+	t.Cleanup(server.Close)
 	viewer := dialServerLiveStream(t, server.URL)
 
 	state := readServerLiveState(t, viewer)

@@ -41,7 +41,7 @@ func (body *readCountingBody) Read(contents []byte) (int, error) {
 
 func (body *readCountingBody) Close() error { return nil }
 
-func TestReportHandlerRefusesInvalidSecretsWithoutReadingBody(t *testing.T) {
+func TestSubmitReportRefusesInvalidSecretsWithoutReadingBody(t *testing.T) {
 	testCases := []struct {
 		name             string
 		configuredSecret string
@@ -99,7 +99,7 @@ func TestReportHandlerRefusesInvalidSecretsWithoutReadingBody(t *testing.T) {
 	}
 }
 
-func TestReportHandlerRejectsMalformedRequestsWithoutEchoingTheBody(t *testing.T) {
+func TestSubmitReportRejectsMalformedRequestsWithoutEchoingTheBody(t *testing.T) {
 	testCases := []struct {
 		name string
 		body string
@@ -155,7 +155,7 @@ func TestReportHandlerRejectsMalformedRequestsWithoutEchoingTheBody(t *testing.T
 	}
 }
 
-func TestReportHandlerSavesValidCarParksWhenVehiclesAreOutOfOrder(t *testing.T) {
+func TestSubmitReportSavesValidCarParksWhenVehiclesAreOutOfOrder(t *testing.T) {
 	now := time.Now()
 	liveService := serviceLive.NewService(routeService.NewNetwork(generatedRoutes.Variants), carparks.NewService())
 	initialState, err := liveService.ApplyReport(modelLive.State{}, modelLive.Report{
@@ -209,7 +209,7 @@ func TestReportHandlerSavesValidCarParksWhenVehiclesAreOutOfOrder(t *testing.T) 
 	}
 }
 
-func TestReportHandlerIgnoresUnknownFields(t *testing.T) {
+func TestSubmitReportIgnoresUnknownFields(t *testing.T) {
 	acceptCalls := 0
 	server := newReportTestServer(t, "correct", func(_ context.Context, report modelLive.Report) error {
 		acceptCalls++
@@ -233,7 +233,7 @@ func TestReportHandlerIgnoresUnknownFields(t *testing.T) {
 	}
 }
 
-func TestReportHandlerEnforcesOneMegabyteMessageLimit(t *testing.T) {
+func TestSubmitReportEnforcesOneMegabyteMessageLimit(t *testing.T) {
 	acceptCalls := 0
 	server := newReportTestServer(t, "correct", func(context.Context, modelLive.Report) error {
 		acceptCalls++
@@ -271,7 +271,7 @@ func TestReportHandlerEnforcesOneMegabyteMessageLimit(t *testing.T) {
 	}
 }
 
-func TestReportHandlerRequiresPost(t *testing.T) {
+func TestSubmitReportRequiresPost(t *testing.T) {
 	handler := newReportTestHandler(t, mo.Some(ReportPart{
 		Secret: "correct",
 		Accept: func(context.Context, modelLive.Report) error { return nil },
@@ -285,18 +285,18 @@ func TestReportHandlerRequiresPost(t *testing.T) {
 	}
 }
 
-func TestReportHandlerReturnsUnavailableWhenAcceptFails(t *testing.T) {
+func TestSubmitReportReturnsUnavailableWhenAcceptFails(t *testing.T) {
 	server := newReportTestServer(t, "correct", func(context.Context, modelLive.Report) error { return io.ErrUnexpectedEOF })
 	_, err := newReportTestClient(server.URL, "Bearer correct").SubmitReport(t.Context(), &livev1.SubmitReportRequest{})
 	if gotCode := connect.CodeOf(err); gotCode != connect.CodeUnavailable {
 		t.Fatalf("SubmitReport code = %s, want unavailable (error: %v)", gotCode, err)
 	}
-	if strings.Contains(err.Error(), io.ErrUnexpectedEOF.Error()) || !strings.Contains(err.Error(), errLiveStateUnavailable) {
+	if strings.Contains(err.Error(), io.ErrUnexpectedEOF.Error()) || !strings.Contains(err.Error(), errLiveStateUnavailable.Error()) {
 		t.Errorf("SubmitReport error = %v, want the generic live-state error", err)
 	}
 }
 
-func TestHandlerReturnsUnimplementedWithoutReportPart(t *testing.T) {
+func TestSubmitReportReturnsUnimplementedWithoutReportPart(t *testing.T) {
 	server := httptest.NewServer(newReportTestHandler(t, mo.None[ReportPart]()))
 	t.Cleanup(server.Close)
 
@@ -306,7 +306,7 @@ func TestHandlerReturnsUnimplementedWithoutReportPart(t *testing.T) {
 	}
 }
 
-func TestReportHandlerReturnsFailedPreconditionWhenReportTimeDiffers(t *testing.T) {
+func TestSubmitReportReturnsFailedPreconditionWhenReportTimeDiffers(t *testing.T) {
 	server := newReportTestServer(t, "correct", func(context.Context, modelLive.Report) error {
 		return serviceLive.ErrReportTimeMismatch
 	})
