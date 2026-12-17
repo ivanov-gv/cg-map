@@ -174,7 +174,7 @@ func newReportTestServer(
 	liveHandler := serverLive.NewHandler(broadcaster, mo.Some(serverLive.ReportPart{
 		Secret: reportTestSecret,
 		Accept: host.Accept,
-	}))
+	}), serverLive.NewNoopRecorder())
 	connectServer := connect.NewServer(liveHandler.ReportInterceptor())
 	livev1connect.RegisterLiveServiceHandler(connectServer, liveHandler)
 	connectRoutes := http.NewServeMux()

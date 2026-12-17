@@ -147,7 +147,7 @@ func TestWatchLogsFailureAndRecoveryWhenServiceReturns(t *testing.T) {
 			}
 			return nil
 		},
-	}))
+	}), serverLive.NewNoopRecorder())
 	connectServer := connect.NewServer(liveHandler.ReportInterceptor())
 	livev1connect.RegisterLiveServiceHandler(connectServer, liveHandler)
 	connectRoutes := http.NewServeMux()

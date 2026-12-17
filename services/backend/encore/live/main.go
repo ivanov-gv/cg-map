@@ -63,7 +63,7 @@ func newLiveHost(reportSecret string) (*serviceLive.Host, *serviceLive.Broadcast
 	liveHandler := serverLive.NewHandler(broadcaster, mo.Some(serverLive.ReportPart{
 		Secret: reportSecret,
 		Accept: host.Accept,
-	}))
+	}), newMetricsRecorder())
 	return host, broadcaster, liveHandler
 }
 

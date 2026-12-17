@@ -320,20 +320,33 @@ func TestReportHandlerReturnsFailedPreconditionWhenReportTimeDiffers(t *testing.
 }
 
 func newReportTestServer(t *testing.T, secret string, accept func(context.Context, modelLive.Report) error) *httptest.Server {
+	return newReportTestServerWithRecorder(t, secret, accept, NewNoopRecorder())
+}
+
+func newReportTestServerWithRecorder(
+	t *testing.T,
+	secret string,
+	accept func(context.Context, modelLive.Report) error,
+	recorder Recorder,
+) *httptest.Server {
 	t.Helper()
-	server := httptest.NewServer(newReportTestHandler(t, mo.Some(ReportPart{
+	server := httptest.NewServer(newReportTestHandlerWithRecorder(t, mo.Some(ReportPart{
 		Secret: secret,
 		Accept: accept,
-	})))
+	}), recorder))
 	t.Cleanup(server.Close)
 	return server
 }
 
 func newReportTestHandler(t *testing.T, report mo.Option[ReportPart]) http.Handler {
+	return newReportTestHandlerWithRecorder(t, report, NewNoopRecorder())
+}
+
+func newReportTestHandlerWithRecorder(t *testing.T, report mo.Option[ReportPart], recorder Recorder) http.Handler {
 	t.Helper()
 	broadcaster := newTestBroadcaster()
 	t.Cleanup(broadcaster.Close)
-	liveHandler := NewHandler(broadcaster, report)
+	liveHandler := NewHandler(broadcaster, report, recorder)
 	connectServer := connect.NewServer(liveHandler.ReportInterceptor())
 	livev1connect.RegisterLiveServiceHandler(connectServer, liveHandler)
 	routes := http.NewServeMux()

@@ -6,12 +6,14 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
 	"github.com/ivanov-gv/cg-map/services/backend/gen/cgmap/live/v1"
 	"github.com/ivanov-gv/cg-map/services/backend/gen/cgmap/live/v1/livev1connect"
 	modelLive "github.com/ivanov-gv/cg-map/services/backend/internal/model/live"
+	serviceLive "github.com/ivanov-gv/cg-map/services/backend/internal/service/live"
 )
 
 func TestReportInterceptorLogsFailureCodeAndRecoveryOnce(t *testing.T) {
@@ -62,4 +64,78 @@ func TestReportInterceptorLogsFailureCodeAndRecoveryOnce(t *testing.T) {
 	if got := strings.Count(logOutput.String(), "live report: report recovered"); got != 1 {
 		t.Fatalf("recovery log count = %d, want 1; logs: %q", got, logOutput.String())
 	}
+}
+
+func TestReportInterceptorRecordsEachOutcomeOnce(t *testing.T) {
+	testCases := []struct {
+		name          string
+		authorization string
+		body          string
+		acceptError   error
+		wantOutcome   ReportOutcome
+	}{
+		{name: "accepted", authorization: "Bearer correct", body: `{}`, wantOutcome: ReportOutcomeAccepted},
+		{name: "wrong secret", authorization: "Bearer incorrect", body: `{}`, wantOutcome: ReportOutcomeUnauthenticated},
+		{name: "malformed body", authorization: "Bearer correct", body: `{"broken":`, wantOutcome: ReportOutcomeInvalid},
+		{
+			name:          "too large",
+			authorization: "Bearer correct",
+			body:          strings.Repeat("x", MaxReportBodyBytes+1),
+			wantOutcome:   ReportOutcomeInvalid,
+		},
+		{
+			name:          "clock mismatch",
+			authorization: "Bearer correct",
+			body:          `{}`,
+			acceptError:   serviceLive.ErrReportTimeMismatch,
+			wantOutcome:   ReportOutcomeClockMismatch,
+		},
+		{
+			name:          "unavailable",
+			authorization: "Bearer correct",
+			body:          `{}`,
+			acceptError:   io.ErrUnexpectedEOF,
+			wantOutcome:   ReportOutcomeUnavailable,
+		},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			recorder := &recordingRecorder{}
+			server := newReportTestServerWithRecorder(t, "correct", func(context.Context, modelLive.Report) error {
+				return testCase.acceptError
+			}, recorder)
+			sendReportOutcomeRequest(t, server, testCase.name, testCase.authorization, testCase.body)
+
+			recordedEvents := recorder.snapshot()
+			if len(recordedEvents.reportOutcomes) != 1 {
+				t.Fatalf("report outcomes [case='%s'] = %v, want exactly one", testCase.name, recordedEvents.reportOutcomes)
+			}
+			if got := recordedEvents.reportOutcomes[0]; got != testCase.wantOutcome {
+				t.Errorf("report outcome [case='%s'] = %q, want %q", testCase.name, got, testCase.wantOutcome)
+			}
+		})
+	}
+}
+
+func sendReportOutcomeRequest(t *testing.T, server *httptest.Server, caseName, authorization, body string) {
+	t.Helper()
+	request, err := http.NewRequestWithContext(
+		t.Context(),
+		http.MethodPost,
+		server.URL+livev1connect.LiveServiceSubmitReportProcedure,
+		strings.NewReader(body),
+	)
+	if err != nil {
+		t.Fatalf("http.NewRequestWithContext [report outcome '%s']: %v", caseName, err)
+	}
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("Connect-Protocol-Version", "1")
+	request.Header.Set("Authorization", authorization)
+
+	response, err := server.Client().Do(request)
+	if err != nil {
+		t.Fatalf("http.Client.Do [report outcome '%s']: %v", caseName, err)
+	}
+	_ = response.Body.Close()
 }

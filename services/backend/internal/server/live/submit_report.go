@@ -29,6 +29,7 @@ type ReportPart struct {
 type Handler struct {
 	broadcaster    *serviceLive.Broadcaster
 	report         mo.Option[ReportPart]
+	recorder       Recorder
 	mutex          sync.Mutex
 	viewerMutex    sync.Mutex
 	viewers        int
@@ -38,10 +39,11 @@ type Handler struct {
 }
 
 // NewHandler creates a LiveService handler with the requested report support.
-func NewHandler(broadcaster *serviceLive.Broadcaster, report mo.Option[ReportPart]) *Handler {
+func NewHandler(broadcaster *serviceLive.Broadcaster, report mo.Option[ReportPart], recorder Recorder) *Handler {
 	return &Handler{
 		broadcaster: broadcaster,
 		report:      report,
+		recorder:    recorder,
 		maxViewers:  maxWatchViewers,
 		reportFailures: failurelog.NewFailureReporter(
 			"live report: report failed",
@@ -65,6 +67,7 @@ func (handler *Handler) ReportInterceptor() connect.ServerInterceptor {
 			report, hasReport := handler.report.Get()
 			if hasReport {
 				if !hasCallInfo || !authorizedReportSecret(report.Secret, callInfo.RequestHeader().Get("Authorization")) {
+					handler.recorder.ReportReceived(ReportOutcomeUnauthenticated)
 					return connect.NewError(connect.CodeUnauthenticated, reportAuthorizationError())
 				}
 			}
@@ -78,6 +81,7 @@ func (handler *Handler) ReportInterceptor() connect.ServerInterceptor {
 }
 
 func (handler *Handler) recordReportOutcome(err error) {
+	handler.recorder.ReportReceived(reportOutcome(err))
 	var outcome error
 	if err != nil {
 		outcome = errors.New(connect.CodeOf(err).String())
@@ -85,6 +89,26 @@ func (handler *Handler) recordReportOutcome(err error) {
 	if logLine := handler.reportOutcomeLogLine(outcome); logLine != "" {
 		log.Print(logLine)
 	}
+}
+
+func reportOutcome(err error) ReportOutcome {
+	if err == nil {
+		return ReportOutcomeAccepted
+	}
+
+	switch connect.CodeOf(err) {
+	case connect.CodeUnauthenticated:
+		return ReportOutcomeUnauthenticated
+	case connect.CodeInvalidArgument, connect.CodeResourceExhausted:
+		return ReportOutcomeInvalid
+	case connect.CodeFailedPrecondition:
+		if strings.Contains(err.Error(), serviceLive.ErrReportTimeMismatch.Error()) {
+			return ReportOutcomeClockMismatch
+		}
+	case connect.CodeUnavailable:
+		return ReportOutcomeUnavailable
+	}
+	return ReportOutcomeUnavailable
 }
 
 func (handler *Handler) reportOutcomeLogLine(outcome error) string {

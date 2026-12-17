@@ -16,9 +16,14 @@ func (handler *Handler) Watch(ctx context.Context, _ *livev1.WatchRequest, strea
 	callInfo, _ := connect.CallInfoForServerContext(ctx)
 	callInfo.ResponseHeader().Set("Cache-Control", "no-store")
 	if !handler.addViewer() {
+		handler.recorder.StreamRefused()
 		return connect.NewError(connect.CodeResourceExhausted, "too many live viewers")
 	}
-	defer handler.removeViewer()
+	handler.recorder.StreamOpened()
+	defer func() {
+		handler.recorder.StreamClosed()
+		handler.removeViewer()
+	}()
 
 	updates, cancelSubscription := handler.broadcaster.Subscribe()
 	defer cancelSubscription()
@@ -35,6 +40,7 @@ func (handler *Handler) Watch(ctx context.Context, _ *livev1.WatchRequest, strea
 			if err := stream.Send(&livev1.WatchResponse{State: state}); err != nil {
 				return fmt.Errorf("stream.Send [sentAt=%s]: %w", sentAt, err)
 			}
+			handler.recorder.StateSent()
 		}
 	}
 }

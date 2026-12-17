@@ -44,7 +44,7 @@ func TestMain(m *testing.M) {
 func TestShutdownLiveHostWrapsWatchWaitError(t *testing.T) {
 	liveService := serviceLive.NewService(routeService.NewNetwork(generatedRoutes.Variants), carparks.NewService())
 	broadcaster := serviceLive.NewBroadcaster(liveService)
-	liveHandler := serverLive.NewHandler(broadcaster, mo.None[serverLive.ReportPart]())
+	liveHandler := serverLive.NewHandler(broadcaster, mo.None[serverLive.ReportPart](), serverLive.NewNoopRecorder())
 	hostStopped := make(chan struct{})
 	close(hostStopped)
 	drainContext, cancelDrain := context.WithCancel(context.Background())
@@ -68,7 +68,7 @@ func TestNewHTTPMuxRedirectsRootToLive(t *testing.T) {
 	liveHandler := serverLive.NewHandler(broadcaster, mo.Some(serverLive.ReportPart{
 		Secret: "report-secret",
 		Accept: host.Accept,
-	}))
+	}), serverLive.NewNoopRecorder())
 	mux := newHTTPMux(liveHandler)
 	request := httptest.NewRequest(http.MethodGet, "/", nil)
 	response := httptest.NewRecorder()
@@ -77,4 +77,21 @@ func TestNewHTTPMuxRedirectsRootToLive(t *testing.T) {
 	if response.Code != http.StatusTemporaryRedirect || response.Header().Get("Location") != "/live" {
 		t.Fatalf("root response = %d, Location %q, want redirect to /live", response.Code, response.Header().Get("Location"))
 	}
+}
+
+func TestMetricsRecorderWritesEvents(_ *testing.T) {
+	recorder := newMetricsRecorder()
+	for _, outcome := range []serverLive.ReportOutcome{
+		serverLive.ReportOutcomeAccepted,
+		serverLive.ReportOutcomeUnauthenticated,
+		serverLive.ReportOutcomeInvalid,
+		serverLive.ReportOutcomeClockMismatch,
+		serverLive.ReportOutcomeUnavailable,
+	} {
+		recorder.ReportReceived(outcome)
+	}
+	recorder.StreamOpened()
+	recorder.StreamRefused()
+	recorder.StateSent()
+	recorder.StreamClosed()
 }

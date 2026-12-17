@@ -137,7 +137,7 @@ func TestWatchHandlerBroadcastsExpiredState(t *testing.T) {
 
 func TestWatchHandlerBroadcasterCloseEndsViewers(t *testing.T) {
 	broadcaster := newTestBroadcaster()
-	handler := NewHandler(broadcaster, mo.None[ReportPart]())
+	handler := NewHandler(broadcaster, mo.None[ReportPart](), NewNoopRecorder())
 	server := newWatchTestServerWithHandler(t, handler)
 	defer broadcaster.Close()
 	viewer, _ := openWatch(t, newWatchClient(server.URL, server.Client()))
@@ -154,11 +154,44 @@ func TestWatchHandlerBroadcasterCloseEndsViewers(t *testing.T) {
 	}
 }
 
+func TestWatchHandlerRecordsStreamLifecycle(t *testing.T) {
+	broadcaster := newTestBroadcaster()
+	defer broadcaster.Close()
+	broadcaster.Publish(streamTestState(time.Now(), 308))
+
+	recorder := &recordingRecorder{}
+	handler := NewHandler(broadcaster, mo.None[ReportPart](), recorder)
+	server := newWatchTestServerWithHandler(t, handler)
+	viewer, cancelViewer := openWatch(t, newWatchClient(server.URL, server.Client()))
+	readWatchState(t, viewer)
+
+	broadcaster.Publish(streamTestState(time.Now(), 301))
+	readWatchState(t, viewer)
+	cancelViewer()
+
+	waitContext, cancelWait := context.WithTimeout(t.Context(), time.Second)
+	defer cancelWait()
+	if err := handler.Wait(waitContext); err != nil {
+		t.Fatalf("handler.Wait [after stream closed]: %v", err)
+	}
+
+	events := recorder.snapshot()
+	if events.streamsOpened != 1 || events.statesSent != 2 || events.streamsClosed != 1 {
+		t.Fatalf(
+			"stream events = opened %d, sent %d, closed %d; want 1, 2, 1",
+			events.streamsOpened,
+			events.statesSent,
+			events.streamsClosed,
+		)
+	}
+}
+
 func TestWatchHandlerRejectsViewersOverLimitAndWrapsWaitError(t *testing.T) {
 	broadcaster := newTestBroadcaster()
 	defer broadcaster.Close()
 
-	handler := NewHandler(broadcaster, mo.None[ReportPart]())
+	recorder := &recordingRecorder{}
+	handler := NewHandler(broadcaster, mo.None[ReportPart](), recorder)
 	handler.maxViewers = 1
 	server := newWatchTestServerWithHandler(t, handler)
 	client := newWatchClient(server.URL, server.Client())
@@ -183,6 +216,9 @@ func TestWatchHandlerRejectsViewersOverLimitAndWrapsWaitError(t *testing.T) {
 	if connect.CodeOf(err) != connect.CodeResourceExhausted {
 		t.Fatalf("second viewer error = %v, want resource exhausted", err)
 	}
+	if got := recorder.snapshot().streamsRefused; got != 1 {
+		t.Errorf("refused streams [viewer limit] = %d, want 1", got)
+	}
 
 	cancelFirstViewer()
 	waitContext, cancelWait := context.WithTimeout(context.Background(), time.Second)
@@ -197,7 +233,7 @@ func TestWatchHandlerRejectsViewersOverLimitAndWrapsWaitError(t *testing.T) {
 func TestWatchHandlerWaitsForConnectedViewer(t *testing.T) {
 	broadcaster := newTestBroadcaster()
 	defer broadcaster.Close()
-	handler := NewHandler(broadcaster, mo.None[ReportPart]())
+	handler := NewHandler(broadcaster, mo.None[ReportPart](), NewNoopRecorder())
 	server := newWatchTestServerWithHandler(t, handler)
 	viewer, cancelViewer := openWatch(t, newWatchClient(server.URL, server.Client()))
 	readWatchState(t, viewer)
@@ -226,7 +262,7 @@ func newTestBroadcaster() *serviceLive.Broadcaster {
 
 func newWatchTestServer(t *testing.T, broadcaster *serviceLive.Broadcaster) *httptest.Server {
 	t.Helper()
-	handler := NewHandler(broadcaster, mo.None[ReportPart]())
+	handler := NewHandler(broadcaster, mo.None[ReportPart](), NewNoopRecorder())
 	return newWatchTestServerWithHandler(t, handler)
 }
 

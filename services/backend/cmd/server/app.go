@@ -81,7 +81,7 @@ func newApp(directory, archivePath, publicURL string, vehicleSource vehicles.Sou
 
 	_app := &app{archive: archive, archiveName: archiveName, observer: observer, broadcaster: broadcaster}
 
-	liveHandler := serverLive.NewHandler(broadcaster, mo.None[serverLive.ReportPart]())
+	liveHandler := serverLive.NewHandler(broadcaster, mo.None[serverLive.ReportPart](), serverLive.NewNoopRecorder())
 	connectServer := connect.NewServer(liveHandler.ReportInterceptor())
 	transportv1connect.RegisterTransportServiceHandler(connectServer, transport.NewServer(observer))
 
