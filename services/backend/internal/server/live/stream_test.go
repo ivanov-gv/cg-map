@@ -171,8 +171,8 @@ func TestWatchHandlerRejectsViewersOverLimitAndWrapsWaitError(t *testing.T) {
 	if !errors.Is(waitErr, context.Canceled) {
 		t.Fatalf("Wait() error = %v, want context.Canceled", waitErr)
 	}
-	if !strings.Contains(waitErr.Error(), "ctx.Err") {
-		t.Fatalf("Wait() error = %v, want ctx.Err context", waitErr)
+	if !strings.Contains(waitErr.Error(), "ctx.Err [phase='before wait']") {
+		t.Fatalf("Wait() error = %v, want pre-wait context", waitErr)
 	}
 
 	secondViewer, err := client.Watch(context.Background(), &livev1.WatchRequest{})
@@ -204,8 +204,12 @@ func TestWatchHandlerWaitsForConnectedViewer(t *testing.T) {
 
 	waitContext, cancelWait := context.WithTimeout(context.Background(), 20*time.Millisecond)
 	defer cancelWait()
-	if err := handler.Wait(waitContext); !errors.Is(err, context.DeadlineExceeded) {
-		t.Fatalf("Wait() with connected viewer = %v, want context deadline", err)
+	waitErr := handler.Wait(waitContext)
+	if !errors.Is(waitErr, context.DeadlineExceeded) {
+		t.Fatalf("Wait() with connected viewer = %v, want context deadline", waitErr)
+	}
+	if !strings.Contains(waitErr.Error(), "ctx.Err [phase='waiting for Watch handlers']") {
+		t.Fatalf("Wait() error = %v, want waiting context", waitErr)
 	}
 
 	cancelViewer()
@@ -229,7 +233,8 @@ func newWatchTestServer(t *testing.T, broadcaster *serviceLive.Broadcaster) *htt
 func newWatchTestServerWithHandler(t *testing.T, handler *WatchHandler) *httptest.Server {
 	t.Helper()
 	connectServer := connect.NewServer()
-	livev1connect.RegisterLiveServiceHandler(connectServer, handler)
+	liveHandler := NewReportHandler(handler, "", nil)
+	livev1connect.RegisterLiveServiceHandler(connectServer, liveHandler)
 	routes := http.NewServeMux()
 	connecthttp.Mount(routes, connectServer)
 	server := httptest.NewServer(routes)

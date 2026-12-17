@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync/atomic"
@@ -11,6 +12,10 @@ import (
 	"testing/synctest"
 	"time"
 
+	"connectrpc.com/connect/v2"
+	"connectrpc.com/connect/v2/connecthttp"
+	livev1 "github.com/ivanov-gv/cg-map/services/backend/gen/cgmap/live/v1"
+	"github.com/ivanov-gv/cg-map/services/backend/gen/cgmap/live/v1/livev1connect"
 	liveClient "github.com/ivanov-gv/cg-map/services/backend/internal/client/liveservice"
 	modelLive "github.com/ivanov-gv/cg-map/services/backend/internal/model/live"
 	serverLive "github.com/ivanov-gv/cg-map/services/backend/internal/server/live"
@@ -133,13 +138,17 @@ func TestWatchLogsFailureAndRecoveryWhenServiceReturns(t *testing.T) {
 	const secret = "report-secret"
 	var isAvailable atomic.Bool
 	attempts := make(chan struct{}, 2)
-	server := httptest.NewServer(serverLive.NewReportHandler(secret, func(context.Context, modelLive.Report) error {
+	connectServer := connect.NewServer()
+	livev1connect.RegisterLiveServiceHandler(connectServer, &watcherReportHandler{submit: func(context.Context) error {
 		attempts <- struct{}{}
 		if !isAvailable.Load() {
 			return errors.New("service offline")
 		}
 		return nil
-	}))
+	}})
+	connectRoutes := http.NewServeMux()
+	connecthttp.Mount(connectRoutes, connectServer)
+	server := httptest.NewServer(serverLive.NewReportAuthHandler(secret, connectRoutes))
 	defer server.Close()
 
 	logs := make(chan string, 2)
@@ -177,4 +186,19 @@ type senderFunc func(context.Context, modelLive.Report) error
 
 func (send senderFunc) Send(ctx context.Context, report modelLive.Report) error {
 	return send(ctx, report)
+}
+
+type watcherReportHandler struct {
+	livev1connect.UnimplementedLiveServiceHandler
+	submit func(context.Context) error
+}
+
+func (handler *watcherReportHandler) SubmitReport(
+	ctx context.Context,
+	_ *livev1.SubmitReportRequest,
+) (*livev1.SubmitReportResponse, error) {
+	if err := handler.submit(ctx); err != nil {
+		return nil, connect.NewError(connect.CodeUnavailable, err.Error())
+	}
+	return &livev1.SubmitReportResponse{}, nil
 }

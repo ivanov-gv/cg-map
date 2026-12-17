@@ -2,8 +2,9 @@
   "$schema": "https://encore.dev/schemas/gateway.schema.json",
   "name": "api",
   "expose": [
-    { "service": "live", "path": "/api/v1/live/reports" },
+    { "service": "live", "path": "/" },
     { "service": "live", "path": "/cgmap.live.v1.LiveService/Watch" },
+    { "service": "live", "path": "/cgmap.live.v1.LiveService/SubmitReport" },
     { "service": "live", "path": "/live" }
   ]
 }

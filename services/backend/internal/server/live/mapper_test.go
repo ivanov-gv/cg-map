@@ -211,8 +211,7 @@ func TestCarParkNameAndPositionFlowFromClientToLiveState(t *testing.T) {
 	broadcaster := serviceLive.NewBroadcaster(liveService)
 	defer broadcaster.Close()
 	host := serviceLive.NewHost(store, liveService, broadcaster, func() time.Time { return now })
-	reportServer := httptest.NewServer(NewReportHandler(secret, host.Accept))
-	defer reportServer.Close()
+	reportServer := newReportTestServer(t, secret, host.Accept)
 
 	homeReport := checker.Check(context.Background())
 	if err := liveservice.NewClient(reportServer.URL, secret).Send(context.Background(), homeReport); err != nil {

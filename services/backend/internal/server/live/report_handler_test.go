@@ -3,7 +3,6 @@ package live
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"io"
 	"log"
 	"net/http"
@@ -13,6 +12,10 @@ import (
 	"testing"
 	"time"
 
+	"connectrpc.com/connect/v2"
+	"connectrpc.com/connect/v2/connecthttp"
+	livev1 "github.com/ivanov-gv/cg-map/services/backend/gen/cgmap/live/v1"
+	"github.com/ivanov-gv/cg-map/services/backend/gen/cgmap/live/v1/livev1connect"
 	generatedRoutes "github.com/ivanov-gv/cg-map/services/backend/gen/routes"
 	"github.com/ivanov-gv/cg-map/services/backend/internal/model/carpark"
 	modelLive "github.com/ivanov-gv/cg-map/services/backend/internal/model/live"
@@ -21,6 +24,9 @@ import (
 	routeService "github.com/ivanov-gv/cg-map/services/backend/internal/service/routes"
 	"github.com/samber/lo"
 	"github.com/samber/mo"
+	"google.golang.org/protobuf/encoding/protowire"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 type readCountingBody struct {
@@ -49,11 +55,12 @@ func TestReportHandlerRefusesInvalidSecretsWithoutReadingBody(t *testing.T) {
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
 			acceptCalls := 0
-			handler := NewReportHandler(testCase.configuredSecret, func(context.Context, modelLive.Report) error {
+			handler := newReportTestHandler(t, testCase.configuredSecret, func(context.Context, modelLive.Report) error {
 				acceptCalls++
 				return nil
 			})
-			request := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(`{"vehicles":null}`))
+			request := httptest.NewRequest(http.MethodPost, livev1connect.LiveServiceSubmitReportProcedure, strings.NewReader("private report"))
+			request.Header.Set("Content-Type", "application/proto")
 			body := &readCountingBody{reader: request.Body}
 			request.Body = body
 			if testCase.authorization != "" {
@@ -63,75 +70,77 @@ func TestReportHandlerRefusesInvalidSecretsWithoutReadingBody(t *testing.T) {
 
 			handler.ServeHTTP(response, request)
 
-			if response.Code != http.StatusUnauthorized {
-				t.Errorf("status = %d, want %d", response.Code, http.StatusUnauthorized)
+			if response.Code != http.StatusUnauthorized || !strings.Contains(response.Body.String(), `"code":"unauthenticated"`) {
+				t.Errorf("response = %d %q, want Connect unauthenticated", response.Code, response.Body.String())
 			}
 			if body.reads != 0 {
 				t.Errorf("unauthorized request body read %d times, want none", body.reads)
+			}
+			if response.Header().Get("Cache-Control") != "no-store" || response.Header().Get("X-Content-Type-Options") != "nosniff" {
+				t.Errorf("security headers = %v, want no-store and nosniff", response.Header())
+			}
+			if acceptCalls != 0 {
+				t.Errorf("accept called %d times, want none", acceptCalls)
+			}
+			server := httptest.NewServer(handler)
+			t.Cleanup(server.Close)
+			ctx, callInfo := connect.NewClientContext(t.Context())
+			_, err := newReportTestClient(server.URL, testCase.authorization).SubmitReport(ctx, &livev1.SubmitReportRequest{})
+			if gotCode := connect.CodeOf(err); gotCode != connect.CodeUnauthenticated {
+				t.Errorf("SubmitReport code = %s, want unauthenticated (error: %v)", gotCode, err)
+			}
+			if callInfo.ResponseHeader().Get("Cache-Control") != "no-store" {
+				t.Errorf("Cache-Control = %q, want no-store", callInfo.ResponseHeader().Get("Cache-Control"))
+			}
+		})
+	}
+}
+
+func TestReportHandlerRejectsMalformedRequestsWithoutEchoingTheBody(t *testing.T) {
+	testCases := []struct {
+		name          string
+		body          string
+		decodeMessage string
+	}{
+		{name: "incomplete JSON", body: `{"token":"private-value"`, decodeMessage: "unexpected EOF"},
+		{name: "two JSON values", body: `{} {}`, decodeMessage: "unexpected token {"},
+		{name: "empty body", decodeMessage: "zero-length payload"},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			var acceptCalls int
+			handler := newReportTestHandler(t, "correct", func(context.Context, modelLive.Report) error {
+				acceptCalls++
+				return nil
+			})
+			request := httptest.NewRequest(http.MethodPost, livev1connect.LiveServiceSubmitReportProcedure, strings.NewReader(testCase.body))
+			request.Header.Set("Content-Type", "application/json")
+			request.Header.Set("Authorization", "Bearer correct")
+			response := httptest.NewRecorder()
+			var logOutput bytes.Buffer
+			originalLogOutput := log.Writer()
+			log.SetOutput(&logOutput)
+			t.Cleanup(func() { log.SetOutput(originalLogOutput) })
+
+			handler.ServeHTTP(response, request)
+
+			if response.Code != http.StatusBadRequest {
+				t.Errorf("status = %d, want %d", response.Code, http.StatusBadRequest)
+			}
+			if testCase.body != "" && strings.Contains(response.Body.String(), testCase.body) {
+				t.Errorf("Connect error contains the request body: %q", response.Body.String())
+			}
+			if !strings.Contains(logOutput.String(), testCase.decodeMessage) {
+				t.Errorf("logs = %q, want decode reason %q", logOutput.String(), testCase.decodeMessage)
+			}
+			if testCase.body != "" && strings.Contains(logOutput.String(), testCase.body) {
+				t.Errorf("logs contain the request body: %q", logOutput.String())
 			}
 			if acceptCalls != 0 {
 				t.Errorf("accept called %d times, want none", acceptCalls)
 			}
 		})
-	}
-}
-
-func TestReportHandlerRejectsInvalidBodies(t *testing.T) {
-	testCases := []struct {
-		name       string
-		body       string
-		wantStatus int
-	}{
-		{name: "too large", body: strings.Repeat(" ", maxReportBodyBytes+1), wantStatus: http.StatusRequestEntityTooLarge},
-		{name: "two JSON values", body: `{} {}`, wantStatus: http.StatusBadRequest},
-		{name: "empty body", body: "", wantStatus: http.StatusBadRequest},
-	}
-
-	for _, testCase := range testCases {
-		t.Run(testCase.name, func(t *testing.T) {
-			acceptCalls := 0
-			handler := NewReportHandler("correct", func(context.Context, modelLive.Report) error {
-				acceptCalls++
-				return nil
-			})
-			request := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(testCase.body))
-			request.Header.Set("Authorization", "Bearer correct")
-			response := httptest.NewRecorder()
-
-			handler.ServeHTTP(response, request)
-
-			if response.Code != testCase.wantStatus {
-				t.Errorf("status = %d, want %d", response.Code, testCase.wantStatus)
-			}
-			if acceptCalls != 0 {
-				t.Errorf("accept called %d times for invalid body, want none", acceptCalls)
-			}
-		})
-	}
-}
-
-func TestReportHandlerLogsDecodeErrorWithoutRequestBody(t *testing.T) {
-	var logOutput bytes.Buffer
-	originalLogOutput := log.Writer()
-	log.SetOutput(&logOutput)
-	t.Cleanup(func() { log.SetOutput(originalLogOutput) })
-
-	body := `{"token":"private-value"`
-	handler := NewReportHandler("correct", func(context.Context, modelLive.Report) error { return nil })
-	request := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(body))
-	request.Header.Set("Authorization", "Bearer correct")
-	response := httptest.NewRecorder()
-
-	handler.ServeHTTP(response, request)
-
-	if response.Code != http.StatusBadRequest {
-		t.Errorf("status = %d, want %d", response.Code, http.StatusBadRequest)
-	}
-	if !strings.Contains(logOutput.String(), "unexpected EOF") {
-		t.Errorf("logs = %q, want the decode reason", logOutput.String())
-	}
-	if strings.Contains(logOutput.String(), body) {
-		t.Errorf("logs contain the report body: %q", logOutput.String())
 	}
 }
 
@@ -149,39 +158,31 @@ func TestReportHandlerSavesValidCarParksWhenVehiclesAreOutOfOrder(t *testing.T) 
 		}),
 	}, now)
 	if err != nil {
-		t.Fatalf("apply initial report: %v", err)
+		t.Fatalf("liveService.ApplyReport [initial report]: %v", err)
 	}
 	store := &reportHandlerStore{saved: modelLive.Saved{Version: 1, State: initialState}}
 	broadcaster := serviceLive.NewBroadcaster(liveService)
 	defer broadcaster.Close()
 	host := serviceLive.NewHost(store, liveService, broadcaster, func() time.Time { return now })
-
+	server := newReportTestServer(t, "correct", host.Accept)
+	client := newReportTestClient(server.URL, "Bearer correct")
 	var logOutput bytes.Buffer
 	originalLogOutput := log.Writer()
 	log.SetOutput(&logOutput)
 	t.Cleanup(func() { log.SetOutput(originalLogOutput) })
 
-	report := modelLive.Report{
-		Vehicles: mo.Some(modelLive.VehicleReport{
-			CheckedAt: now,
-			Rows:      []modelLive.UpstreamVehicle{{Route: "6A", Longitude: 19.26, Latitude: 42.44}},
-		}),
-		CarParks: mo.Some(carpark.Report{
-			UpdatedAt: now.Add(time.Second),
-			CarParks:  []carpark.CarPark{{ID: 5, FreeSpots: mo.Some(307)}},
-		}),
-	}
-	body, err := json.Marshal(report)
+	_, err = client.SubmitReport(t.Context(), &livev1.SubmitReportRequest{
+		Vehicles: &livev1.VehicleReport{
+			CheckedAt: timestamppb.New(now),
+			Vehicles:  []*livev1.ReportedVehicle{{Route: "6A", Longitude: 19.26, Latitude: 42.44}},
+		},
+		CarParks: &livev1.CarParkReport{
+			UpdatedAt: timestamppb.New(now.Add(time.Second)),
+			CarParks:  []*livev1.ReportedCarPark{{Id: 5, FreeSpots: lo.ToPtr(int32(307))}},
+		},
+	})
 	if err != nil {
-		t.Fatalf("marshal report: %v", err)
-	}
-	request := httptest.NewRequest(http.MethodPost, "/", bytes.NewReader(body))
-	request.Header.Set("Authorization", "Bearer correct")
-	response := httptest.NewRecorder()
-	NewReportHandler("correct", host.Accept).ServeHTTP(response, request)
-
-	if response.Code != http.StatusNoContent {
-		t.Fatalf("status = %d, want %d", response.Code, http.StatusNoContent)
+		t.Fatalf("LiveService.SubmitReport [out-of-order vehicles]: %v", err)
 	}
 	if !reflect.DeepEqual(store.saved.State.LastMovement, initialState.LastMovement) {
 		t.Errorf("saved vehicles = %+v, want the prior movement %+v", store.saved.State.LastMovement, initialState.LastMovement)
@@ -199,41 +200,60 @@ func TestReportHandlerSavesValidCarParksWhenVehiclesAreOutOfOrder(t *testing.T) 
 
 func TestReportHandlerIgnoresUnknownFields(t *testing.T) {
 	acceptCalls := 0
-	handler := NewReportHandler("correct", func(context.Context, modelLive.Report) error {
+	server := newReportTestServer(t, "correct", func(_ context.Context, report modelLive.Report) error {
 		acceptCalls++
+		if report.Vehicles.IsPresent() || report.CarParks.IsPresent() {
+			t.Errorf("mapped unknown fields = %+v, want empty report", report)
+		}
 		return nil
 	})
-	request := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(`{"vehicles":null,"newField":true}`))
-	request.Header.Set("Authorization", "Bearer correct")
-	response := httptest.NewRecorder()
-
-	handler.ServeHTTP(response, request)
-
-	if response.Code != http.StatusNoContent {
-		t.Errorf("status = %d, want %d", response.Code, http.StatusNoContent)
-	}
-	if got := response.Header().Get("Content-Type"); got != "" {
-		t.Errorf("Content-Type = %q, want none", got)
+	request := &livev1.SubmitReportRequest{}
+	request.ProtoReflect().SetUnknown(protowire.AppendVarint(protowire.AppendTag(nil, 100, protowire.VarintType), 1))
+	ctx, callInfo := connect.NewClientContext(t.Context())
+	_, err := newReportTestClient(server.URL, "Bearer correct").SubmitReport(ctx, request)
+	if err != nil {
+		t.Fatalf("LiveService.SubmitReport [unknown field]: %v", err)
 	}
 	if acceptCalls != 1 {
 		t.Errorf("accept called %d times, want once", acceptCalls)
 	}
+	if callInfo.ResponseHeader().Get("Cache-Control") != "no-store" || callInfo.ResponseHeader().Get("X-Content-Type-Options") != "nosniff" {
+		t.Errorf("response headers = %v, want no-store and nosniff", callInfo.ResponseHeader())
+	}
 }
 
-func TestReportHandlerAllowsExactlyOneMegabyte(t *testing.T) {
+func TestReportHandlerEnforcesOneMegabyteMessageLimit(t *testing.T) {
 	acceptCalls := 0
-	handler := NewReportHandler("correct", func(context.Context, modelLive.Report) error {
+	server := newReportTestServer(t, "correct", func(context.Context, modelLive.Report) error {
 		acceptCalls++
 		return nil
 	})
-	request := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(`{}`+strings.Repeat(" ", maxReportBodyBytes-2)))
-	request.Header.Set("Authorization", "Bearer correct")
-	response := httptest.NewRecorder()
-
-	handler.ServeHTTP(response, request)
-
-	if response.Code != http.StatusNoContent {
-		t.Errorf("status = %d, want %d", response.Code, http.StatusNoContent)
+	client := newReportTestClient(server.URL, "Bearer correct")
+	for _, testCase := range []struct {
+		name        string
+		messageSize int
+		wantError   bool
+		wantCode    connect.Code
+	}{
+		{name: "at limit", messageSize: MaxReportBodyBytes},
+		{name: "over limit", messageSize: MaxReportBodyBytes + 1, wantError: true, wantCode: connect.CodeResourceExhausted},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			request := requestWithUnknownBytes(testCase.messageSize)
+			if got := proto.Size(request); got != testCase.messageSize {
+				t.Fatalf("proto.Size(request) = %d, want %d", got, testCase.messageSize)
+			}
+			_, err := client.SubmitReport(t.Context(), request)
+			if !testCase.wantError {
+				if err != nil {
+					t.Fatalf("SubmitReport() error = %v, want success", err)
+				}
+				return
+			}
+			if gotCode := connect.CodeOf(err); gotCode != testCase.wantCode {
+				t.Fatalf("SubmitReport code = %s, want %s (error: %v)", gotCode, testCase.wantCode, err)
+			}
+		})
 	}
 	if acceptCalls != 1 {
 		t.Errorf("accept called %d times, want once", acceptCalls)
@@ -241,53 +261,80 @@ func TestReportHandlerAllowsExactlyOneMegabyte(t *testing.T) {
 }
 
 func TestReportHandlerRequiresPost(t *testing.T) {
-	handler := NewReportHandler("correct", func(context.Context, modelLive.Report) error { return nil })
-	request := httptest.NewRequest(http.MethodGet, "/", nil)
+	handler := newReportTestHandler(t, "correct", func(context.Context, modelLive.Report) error { return nil })
+	request := httptest.NewRequest(http.MethodGet, livev1connect.LiveServiceSubmitReportProcedure, nil)
 	request.Header.Set("Authorization", "Bearer correct")
 	response := httptest.NewRecorder()
-
 	handler.ServeHTTP(response, request)
-
-	if response.Code != http.StatusMethodNotAllowed {
-		t.Errorf("status = %d, want %d", response.Code, http.StatusMethodNotAllowed)
-	}
-	if got := response.Header().Get("Allow"); got != http.MethodPost {
-		t.Errorf("Allow = %q, want %q", got, http.MethodPost)
+	if response.Code != http.StatusMethodNotAllowed || response.Header().Get("Allow") != http.MethodPost {
+		t.Errorf("response = %d, Allow %q, want method not allowed and POST", response.Code, response.Header().Get("Allow"))
 	}
 }
 
 func TestReportHandlerReturnsUnavailableWhenAcceptFails(t *testing.T) {
-	handler := NewReportHandler("correct", func(context.Context, modelLive.Report) error { return io.ErrUnexpectedEOF })
-	request := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(`{}`))
-	request.Header.Set("Authorization", "Bearer correct")
-	response := httptest.NewRecorder()
-
-	handler.ServeHTTP(response, request)
-
-	if response.Code != http.StatusServiceUnavailable {
-		t.Errorf("status = %d, want %d", response.Code, http.StatusServiceUnavailable)
+	server := newReportTestServer(t, "correct", func(context.Context, modelLive.Report) error { return io.ErrUnexpectedEOF })
+	_, err := newReportTestClient(server.URL, "Bearer correct").SubmitReport(t.Context(), &livev1.SubmitReportRequest{})
+	if gotCode := connect.CodeOf(err); gotCode != connect.CodeUnavailable {
+		t.Fatalf("SubmitReport code = %s, want unavailable (error: %v)", gotCode, err)
 	}
 }
 
-func TestReportHandlerReturnsUnprocessableWhenReportTimeDiffers(t *testing.T) {
-	handler := NewReportHandler("correct", func(context.Context, modelLive.Report) error {
+func TestReportHandlerReturnsFailedPreconditionWhenReportTimeDiffers(t *testing.T) {
+	server := newReportTestServer(t, "correct", func(context.Context, modelLive.Report) error {
 		return serviceLive.ErrReportTimeMismatch
 	})
-	request := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(`{}`))
-	request.Header.Set("Authorization", "Bearer correct")
-	response := httptest.NewRecorder()
+	_, err := newReportTestClient(server.URL, "Bearer correct").SubmitReport(t.Context(), &livev1.SubmitReportRequest{})
+	if gotCode := connect.CodeOf(err); gotCode != connect.CodeFailedPrecondition {
+		t.Fatalf("SubmitReport code = %s, want failed precondition (error: %v)", gotCode, err)
+	}
+	if !strings.Contains(err.Error(), serviceLive.ErrReportTimeMismatch.Error()) {
+		t.Errorf("error = %v, want report timestamp mismatch", err)
+	}
+}
 
-	handler.ServeHTTP(response, request)
+func newReportTestServer(t *testing.T, secret string, accept func(context.Context, modelLive.Report) error) *httptest.Server {
+	t.Helper()
+	server := httptest.NewServer(newReportTestHandler(t, secret, accept))
+	t.Cleanup(server.Close)
+	return server
+}
 
-	if response.Code != http.StatusUnprocessableEntity {
-		t.Errorf("status = %d, want %d", response.Code, http.StatusUnprocessableEntity)
+func newReportTestHandler(t *testing.T, secret string, accept func(context.Context, modelLive.Report) error) http.Handler {
+	t.Helper()
+	broadcaster := newTestBroadcaster()
+	t.Cleanup(broadcaster.Close)
+	connectServer := connect.NewServer()
+	livev1connect.RegisterLiveServiceHandler(connectServer, NewReportHandler(NewWatchHandler(broadcaster), secret, accept))
+	routes := http.NewServeMux()
+	connecthttp.Mount(routes, connectServer, connecthttp.WithReadMaxBytes(MaxReportBodyBytes))
+	return NewReportAuthHandler(secret, routes)
+}
+
+func newReportTestClient(serverURL, authorization string) livev1connect.LiveServiceClient {
+	httpClient := &http.Client{Transport: reportTestAuthorizationTransport{authorization: authorization}}
+	connectClient := connect.NewClient(connecthttp.NewTransport(httpClient, serverURL))
+	return livev1connect.NewLiveServiceClient(connectClient)
+}
+
+func requestWithUnknownBytes(messageSize int) *livev1.SubmitReportRequest {
+	unknownBytes := protowire.AppendTag(nil, 100, protowire.BytesType)
+	unknownBytes = protowire.AppendBytes(unknownBytes, make([]byte, messageSize-len(unknownBytes)-3))
+	request := &livev1.SubmitReportRequest{}
+	request.ProtoReflect().SetUnknown(unknownBytes)
+	return request
+}
+
+type reportTestAuthorizationTransport struct {
+	authorization string
+}
+
+func (transport reportTestAuthorizationTransport) RoundTrip(request *http.Request) (*http.Response, error) {
+	request = request.Clone(request.Context())
+	request.Header = request.Header.Clone()
+	if transport.authorization != "" {
+		request.Header.Set("Authorization", transport.authorization)
 	}
-	if got := response.Body.String(); got != serviceLive.ErrReportTimeMismatch.Error() {
-		t.Errorf("response body = %q, want %q", got, serviceLive.ErrReportTimeMismatch.Error())
-	}
-	if got := response.Header().Get("Content-Type"); got != "text/plain; charset=utf-8" {
-		t.Errorf("Content-Type = %q, want plain text", got)
-	}
+	return http.DefaultTransport.RoundTrip(request)
 }
 
 type reportHandlerStore struct {

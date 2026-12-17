@@ -4,9 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	generatedRoutes "github.com/ivanov-gv/cg-map/services/backend/gen/routes"
 	serverLive "github.com/ivanov-gv/cg-map/services/backend/internal/server/live"
@@ -53,5 +56,20 @@ func TestShutdownLiveHostWrapsWatchWaitError(t *testing.T) {
 	}
 	if !errors.Is(err, context.Canceled) {
 		t.Errorf("shutdown error = %v, want context cancellation cause", err)
+	}
+}
+
+func TestNewHTTPMuxRedirectsRootToLive(t *testing.T) {
+	liveService := serviceLive.NewService(routeService.NewNetwork(generatedRoutes.Variants), carparks.NewService())
+	broadcaster := serviceLive.NewBroadcaster(liveService)
+	t.Cleanup(broadcaster.Close)
+	host := serviceLive.NewHost(&store{}, liveService, broadcaster, time.Now)
+	mux := newHTTPMux("report-secret", host, serverLive.NewWatchHandler(broadcaster))
+	request := httptest.NewRequest(http.MethodGet, "/", nil)
+	response := httptest.NewRecorder()
+	mux.ServeHTTP(response, request)
+
+	if response.Code != http.StatusTemporaryRedirect || response.Header().Get("Location") != "/live" {
+		t.Fatalf("root response = %d, Location %q, want redirect to /live", response.Code, response.Header().Get("Location"))
 	}
 }

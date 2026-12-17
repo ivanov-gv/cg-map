@@ -15,7 +15,6 @@ import (
 
 // WatchHandler serves the current trusted state and its updates to live viewers.
 type WatchHandler struct {
-	livev1connect.UnimplementedLiveServiceHandler
 	broadcaster *serviceLive.Broadcaster
 	mutex       sync.Mutex
 	viewers     int
@@ -59,7 +58,7 @@ func (handler *WatchHandler) Watch(ctx context.Context, _ *livev1.WatchRequest, 
 // Wait waits for all active Watch RPC handlers to finish.
 func (handler *WatchHandler) Wait(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
-		return fmt.Errorf("ctx.Err [waiting for Watch handlers]: %w", err)
+		return fmt.Errorf("ctx.Err [phase='before wait']: %w", err)
 	}
 	viewersDone := handler.currentViewersDone()
 	if viewersDone == nil {
@@ -69,7 +68,7 @@ func (handler *WatchHandler) Wait(ctx context.Context) error {
 	case <-viewersDone:
 		return nil
 	case <-ctx.Done():
-		return fmt.Errorf("ctx.Err [waiting for Watch handlers]: %w", ctx.Err())
+		return fmt.Errorf("ctx.Err [phase='waiting for Watch handlers']: %w", ctx.Err())
 	}
 }
 
@@ -103,5 +102,3 @@ func (handler *WatchHandler) currentViewersDone() chan struct{} {
 	}
 	return handler.viewersDone
 }
-
-var _ livev1connect.LiveServiceHandler = (*WatchHandler)(nil)

@@ -11,7 +11,6 @@ import (
 	"os"
 	"os/exec"
 	"slices"
-	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -30,7 +29,6 @@ import (
 
 const (
 	testReportSecret = "test-live-report-secret"
-	reportPath       = "/api/v1/live/reports"
 )
 
 // liveServiceProcess owns one child process and its captured output.
@@ -59,8 +57,8 @@ func TestTwoEncoreProcessesShareReportsAndRestoreMovement(t *testing.T) {
 
 	sendMovementReports(t, firstProcess.url)
 
-	if got := postReportStatus(t, firstProcess.url, "wrong-secret"); got != http.StatusUnauthorized {
-		t.Fatalf("wrong secret status = %d, want %d", got, http.StatusUnauthorized)
+	if got := submitReportCode(t, firstProcess.url, "wrong-secret"); got != connect.CodeUnauthenticated {
+		t.Fatalf("wrong secret report code = %s, want unauthenticated", got)
 	}
 
 	firstMessage := readPopulatedLiveState(t, firstViewer)
@@ -155,8 +153,8 @@ func assertMovementSurvivesRestart(t *testing.T, before *livev1.LiveState, wantV
 func TestEmptyReportSecretKeepsServiceHealthyAndRejectsReports(t *testing.T) {
 	resetStore(t)
 	process := startLiveServiceProcess(t, "")
-	if got := postReportStatus(t, process.url, "any-secret"); got != http.StatusUnauthorized {
-		t.Fatalf("empty secret status = %d, want %d", got, http.StatusUnauthorized)
+	if got := submitReportCode(t, process.url, "any-secret"); got != connect.CodeUnauthenticated {
+		t.Fatalf("empty secret report code = %s, want unauthenticated", got)
 	}
 	stopLiveServiceProcess(t, process, nil)
 	if got := bytes.Count(process.output.Bytes(), []byte("LiveReportSecret is empty")); got != 1 {
@@ -285,22 +283,19 @@ func lastVehicleDirection(t *testing.T, vehicle *livev1.Vehicle) float64 {
 	return 0
 }
 
-// postReportStatus returns the report endpoint's status for an arbitrary bearer secret.
-func postReportStatus(t *testing.T, serviceURL, secret string) int {
+// submitReportCode returns the report endpoint's Connect code for an arbitrary secret.
+func submitReportCode(t *testing.T, serviceURL, secret string) connect.Code {
 	t.Helper()
 	requestContext, cancelRequest := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancelRequest()
-	request, err := http.NewRequestWithContext(requestContext, http.MethodPost, serviceURL+reportPath, strings.NewReader("{}"))
-	if err != nil {
-		t.Fatalf("create report request: %v", err)
-	}
-	request.Header.Set("Authorization", "Bearer "+secret)
-	response, err := (&http.Client{Timeout: 5 * time.Second}).Do(request)
-	if err != nil {
-		t.Fatalf("send report request: %v", err)
-	}
-	_ = response.Body.Close()
-	return response.StatusCode
+	requestContext, callInfo := connect.NewClientContext(requestContext)
+	callInfo.RequestHeader().Set("Authorization", "Bearer "+secret)
+	client := livev1connect.NewLiveServiceClient(connect.NewClient(connecthttp.NewTransport(
+		&http.Client{Timeout: 5 * time.Second},
+		serviceURL,
+	)))
+	_, err := client.SubmitReport(requestContext, &livev1.SubmitReportRequest{})
+	return connect.CodeOf(err)
 }
 
 // stopLiveServiceProcess checks stream closure, sends SIGTERM, and waits for a clean exit.

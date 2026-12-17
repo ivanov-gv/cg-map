@@ -85,7 +85,10 @@ func newApp(directory, archivePath, publicURL string, vehicleSource vehicles.Sou
 
 	routes := http.NewServeMux()
 	_app.watchWaiter = registerLiveRoutes(connectServer, routes, broadcaster)
-	connecthttp.Mount(routes, connectServer, connecthttp.WithReadMaxBytes(maxRPCRequestBytes))
+	connectRoutes := http.NewServeMux()
+	connecthttp.Mount(connectRoutes, connectServer, connecthttp.WithReadMaxBytes(maxRPCRequestBytes))
+	routes.Handle("/cgmap.live.v1.LiveService/", serverLive.NewReportAuthHandler("", connectRoutes))
+	routes.Handle("/cgmap.transport.v1.TransportService/", connectRoutes)
 	routes.Handle(layers.Path, layersHandler)
 	routes.Handle(layers.Path+"/", layersHandler)
 	routes.Handle(transport.VehiclesPath, transport.NewVehiclesHandler(observer))
@@ -102,7 +105,8 @@ func newApp(directory, archivePath, publicURL string, vehicleSource vehicles.Sou
 // registerLiveRoutes wires the live RPC and live test page to the server mux.
 func registerLiveRoutes(connectServer *connect.Server, routes *http.ServeMux, broadcaster *live.Broadcaster) *serverLive.WatchHandler {
 	watchHandler := serverLive.NewWatchHandler(broadcaster)
-	livev1connect.RegisterLiveServiceHandler(connectServer, watchHandler)
+	liveHandler := serverLive.NewReportHandler(watchHandler, "", nil)
+	livev1connect.RegisterLiveServiceHandler(connectServer, liveHandler)
 	routes.Handle("GET /live", serverLive.NewPageHandler())
 	return watchHandler
 }

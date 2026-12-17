@@ -65,10 +65,15 @@ func newLiveHost() (*serviceLive.Host, *serviceLive.Broadcaster, *serverLive.Wat
 
 func newHTTPMux(reportSecret string, host *serviceLive.Host, watchHandler *serverLive.WatchHandler) *http.ServeMux {
 	mux := http.NewServeMux()
-	mux.Handle("POST /api/v1/live/reports", serverLive.NewReportHandler(reportSecret, host.Accept))
+	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "/live", http.StatusTemporaryRedirect)
+	})
 	connectServer := connect.NewServer()
-	livev1connect.RegisterLiveServiceHandler(connectServer, watchHandler)
-	connecthttp.Mount(mux, connectServer)
+	liveHandler := serverLive.NewReportHandler(watchHandler, reportSecret, host.Accept)
+	livev1connect.RegisterLiveServiceHandler(connectServer, liveHandler)
+	connectRoutes := http.NewServeMux()
+	connecthttp.Mount(connectRoutes, connectServer, connecthttp.WithReadMaxBytes(serverLive.MaxReportBodyBytes))
+	mux.Handle("/cgmap.live.v1.LiveService/", serverLive.NewReportAuthHandler(reportSecret, connectRoutes))
 	mux.Handle("GET /live", serverLive.NewPageHandler())
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
