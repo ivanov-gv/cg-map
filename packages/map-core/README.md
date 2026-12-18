@@ -97,7 +97,8 @@ default, and finally the fallback. Legacy `id` and `visibilityLevel` are not sou
 transient `visibilityLevel` for grouping. `parseVisibilityConfig(rawConfig, policy)` validates and copies policy tables;
 policy defaults and fallback cannot use individually reviewed level 1.
 
-The `parking` role has its own blue place category and a white P glyph inside the shared round icon and border.
+The `parking` role has its own blue place category, derived from the role rather than the places contract's `category`
+field, and a white P glyph inside the shared round icon and border.
 
 `installPlaces(map, {entities, layers}, config)` accepts catalog entities with optional `iconPoint`
 (`[longitude, latitude]`) and projected label placement features in `layers.label_points` and `layers.label_lines`. It

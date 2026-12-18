@@ -66,15 +66,48 @@ test('installs a parking icon with its shared circle, border, category colour, a
     assert.ok(parkingIcon.operations.some(operation =>
       operation.name === 'stroke' && operation.strokeStyle === '#ffffff' && operation.lineWidth === 2
     ), 'parking icon does not use the shared white border');
-    assert.ok(parkingIcon.operations.some(operation =>
-      operation.name === 'fillRect' && operation.fillStyle === '#ffffff' && operation.drawArguments[3] === 10
-    ), 'parking P stem was not drawn with a white canvas rectangle');
-    assert.ok(parkingIcon.operations.some(operation =>
+    const borderStrokeIndex = parkingIcon.operations.findIndex(operation =>
+      operation.name === 'stroke' && operation.lineWidth === 2
+    );
+    const glyphOperations = parkingIcon.operations.slice(borderStrokeIndex + 1);
+    const stem = glyphOperations.find(operation => operation.name === 'fillRect');
+    assert.ok(stem && stem.fillStyle === '#ffffff' && stem.drawArguments[2] >= 2,
+      'parking P stem must be a white fill at least 2 px wide');
+
+    const evenOddFillIndex = glyphOperations.findIndex(operation =>
       operation.name === 'fill' && operation.fillStyle === '#ffffff' && operation.drawArguments[0] === 'evenodd'
-    ), 'parking P bowl was not drawn as a white canvas path');
-    assert.ok(parkingIcon.operations.some(operation =>
-      operation.name === 'stroke' && operation.strokeStyle === '#ffffff' && operation.lineWidth === 1.6
-    ), 'parking P path does not use the shared glyph stroke width');
+    );
+    assert.ok(evenOddFillIndex >= 0, 'parking P bowl must use a white even-odd fill');
+    assert.equal(glyphOperations.some(operation => operation.name === 'stroke'), false,
+      'parking P must not be stroked');
+
+    const counterPathStartIndex = glyphOperations.findIndex((operation, operationIndex) =>
+      operation.name === 'moveTo' && glyphOperations.slice(0, operationIndex)
+        .some(previousOperation => previousOperation.name === 'closePath')
+    );
+    const counterCoordinates = glyphOperations.slice(counterPathStartIndex, evenOddFillIndex)
+      .flatMap(operation => operation.drawArguments ?? []);
+    const counterXCoordinates = counterCoordinates.filter((_coordinate, coordinateIndex) => coordinateIndex % 2 === 0);
+    const counterYCoordinates = counterCoordinates.filter((_coordinate, coordinateIndex) => coordinateIndex % 2 === 1);
+    assert.ok(Math.max(...counterXCoordinates) - Math.min(...counterXCoordinates) >= 2.5,
+      'parking P counter must be at least 2.5 px wide');
+    assert.ok(Math.max(...counterYCoordinates) - Math.min(...counterYCoordinates) >= 2.2,
+      'parking P counter must be at least 2.2 px tall');
+
+    const glyphPathCoordinates = glyphOperations
+      .filter(operation => ['moveTo', 'lineTo', 'bezierCurveTo'].includes(operation.name))
+      .flatMap(operation => operation.drawArguments);
+    const glyphCoordinates = [
+      ...glyphPathCoordinates,
+      stem.drawArguments[0], stem.drawArguments[1],
+      stem.drawArguments[0] + stem.drawArguments[2], stem.drawArguments[1] + stem.drawArguments[3]
+    ];
+    const glyphXCoordinates = glyphCoordinates.filter((_coordinate, coordinateIndex) => coordinateIndex % 2 === 0);
+    const glyphYCoordinates = glyphCoordinates.filter((_coordinate, coordinateIndex) => coordinateIndex % 2 === 1);
+    assert.ok(Math.min(...glyphXCoordinates) >= -4 && Math.max(...glyphXCoordinates) <= 4.5,
+      'parking P must fit within the horizontal icon bounds');
+    assert.ok(Math.min(...glyphYCoordinates) >= -5.5 && Math.max(...glyphYCoordinates) <= 5.5,
+      'parking P must fit within the vertical icon bounds');
     assert.equal(parkingIcon.operations.some(operation => operation.name === 'fillText'), false);
   } finally {
     if (previousDocument === undefined) delete globalThis.document;
