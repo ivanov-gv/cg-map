@@ -50,6 +50,45 @@ func TestBroadcasterSendsCurrentSnapshotToEverySubscriber(t *testing.T) {
 	})
 }
 
+func TestBroadcasterKeepsVersionZeroEmpty(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		service := NewService(routes.NewNetwork(nil), carparks.NewService())
+		broadcaster := NewBroadcaster(service)
+		defer broadcaster.Close()
+
+		now := time.Now()
+		broadcaster.publishVersioned(0, broadcasterTestState(now, now, 308))
+		updates, cancel := broadcaster.Subscribe()
+		defer cancel()
+
+		message := <-updates
+		if message.Vehicles.IsPresent() || message.CarParks.IsPresent() {
+			t.Fatalf("version zero message = %+v, want the empty state", message)
+		}
+	})
+}
+
+func TestBroadcasterDoesNotReplaceNewerStateWithLateOlderPublish(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		service := NewService(routes.NewNetwork(nil), carparks.NewService())
+		broadcaster := NewBroadcaster(service)
+		defer broadcaster.Close()
+
+		now := time.Now()
+		newerState := broadcasterTestState(now, now, 302)
+		broadcaster.publishVersioned(2, newerState)
+		broadcaster.publishVersioned(1, broadcasterTestState(now, now, 301))
+
+		updates, cancel := broadcaster.Subscribe()
+		defer cancel()
+		got := <-updates
+		want := service.Snapshot(newerState, now)
+		if !reflect.DeepEqual(got, want) {
+			t.Fatalf("snapshot after late older publish = %+v, want version 2 state %+v", got, want)
+		}
+	})
+}
+
 func TestBroadcasterPublishesSnapshotAfterRefusedReport(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		service := NewService(routes.NewNetwork(nil), carparks.NewService())

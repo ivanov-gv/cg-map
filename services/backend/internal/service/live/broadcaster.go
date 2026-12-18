@@ -19,6 +19,7 @@ type Broadcaster struct {
 	nextExpiryAt time.Time
 	subscribers  map[uint64]chan modelLive.Snapshot
 	nextID       uint64
+	version      int64
 	wake         chan struct{}
 	done         chan struct{}
 	stopped      chan struct{}
@@ -43,6 +44,23 @@ func NewBroadcaster(service *Service) *Broadcaster {
 func (broadcaster *Broadcaster) Publish(state modelLive.State) {
 	broadcaster.mutex.Lock()
 	defer broadcaster.mutex.Unlock()
+	broadcaster.publish(state)
+}
+
+func (broadcaster *Broadcaster) publishVersioned(version int64, state modelLive.State) {
+	broadcaster.mutex.Lock()
+	defer broadcaster.mutex.Unlock()
+	if broadcaster.closed {
+		return
+	}
+	if version <= broadcaster.version {
+		return
+	}
+	broadcaster.version = version
+	broadcaster.publish(state)
+}
+
+func (broadcaster *Broadcaster) publish(state modelLive.State) {
 	if broadcaster.closed {
 		return
 	}

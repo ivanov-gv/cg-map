@@ -5,15 +5,16 @@ PORT ?= 8080
 # findings from whichever worktree linted identical files first, even one that no longer exists.
 export GOLANGCI_LINT_CACHE ?= $(abspath $(ROOT)/.build/golangci-lint-cache)
 # Pinned here, not in go.mod, so the linter's dependencies stay out of the server module.
-GOLANGCI_LINT := go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.12.2
+# Use Encore's Go version so CI can share the linter build across both modules.
+GOLANGCI_LINT := GOTOOLCHAIN=go$$(sed -n 's/^go //p' encore/go.mod) go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0
 # Dev generation reads the shared formats and proto from this commit; generate-check and releases read the installed
 # pin. Each recipe resolves its own root, so a failed resolution stops the target instead of leaving an empty path.
 
-.PHONY: verify check check-roots format-check vet lint test build build-release run generate generate-release generate-check generate-routes generate-routes-check
+.PHONY: verify check check-roots check-encore format-check vet lint test build build-release run generate generate-release generate-check generate-routes generate-routes-check
 
 verify: check
 
-check: format-check vet lint test build check-roots
+check: format-check vet lint test build check-roots check-encore
 
 format-check:
 	@unformatted=$$(gofmt -l .) && if [ -n "$$unformatted" ]; then echo "gofmt needed (run gofmt -w):" >&2; echo "$$unformatted" >&2; exit 1; fi
@@ -71,3 +72,6 @@ generate-routes-check:
 
 check-roots:
 	sh tools/contracts-root.test.sh
+
+check-encore:
+	$(MAKE) -C encore check
