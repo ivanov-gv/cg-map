@@ -4,7 +4,28 @@ import {vehicleFeatures} from './live-vehicles.js';
 const liveViewIntervalMilliseconds = 100;
 const empty = () => ({type: 'FeatureCollection', features: []});
 
+function registerBusDirectionImage(map) {
+  const busDirectionCanvas = document.createElement('canvas');
+  busDirectionCanvas.width = 22;
+  busDirectionCanvas.height = 18;
+  const busDirectionContext = busDirectionCanvas.getContext('2d');
+  busDirectionContext.scale(2, 2);
+  busDirectionContext.beginPath();
+  busDirectionContext.moveTo(5.5, 0.6);
+  busDirectionContext.lineTo(10.3, 8.4);
+  busDirectionContext.lineTo(0.7, 8.4);
+  busDirectionContext.closePath();
+  busDirectionContext.fillStyle = '#FFD166';
+  busDirectionContext.fill();
+  busDirectionContext.lineWidth = 1.2;
+  busDirectionContext.strokeStyle = '#17212B';
+  busDirectionContext.stroke();
+  const busDirectionImage = busDirectionContext.getImageData(0, 0, busDirectionCanvas.width, busDirectionCanvas.height);
+  map.addImage('bus-direction', busDirectionImage, {pixelRatio: 2});
+}
+
 export function installTransport(map) {
+  registerBusDirectionImage(map);
   map.addSource('transport-stops', {type: 'geojson', data: empty()});
   map.addLayer({
     id: 'transport-stops',
@@ -42,8 +63,8 @@ export function installTransport(map) {
     source: 'transport',
     layout: {visibility: 'none'},
     paint: {
-      'circle-radius': 11,
-      'circle-color': '#1769aa',
+      'circle-radius': 13,
+      'circle-color': '#1769AA',
       'circle-stroke-width': 2,
       'circle-stroke-color': '#ffffff'
     }
@@ -56,11 +77,11 @@ export function installTransport(map) {
       visibility: 'none',
       'text-field': ['get', 'line'],
       'text-font': ['Open Sans Semibold'],
-      'text-size': 10,
+      'text-size': ['case', ['>=', ['length', ['get', 'line']], 3], 8, 11],
       'text-allow-overlap': true,
       'text-ignore-placement': true
     },
-    paint: {'text-color': '#ffffff', 'text-halo-color': '#1769aa', 'text-halo-width': 3}
+    paint: {'text-color': '#ffffff'}
   });
   map.addLayer({
     id: 'transport-bus-directions',
@@ -69,16 +90,13 @@ export function installTransport(map) {
     filter: ['has', 'bearing'],
     layout: {
       visibility: 'none',
-      'text-field': '▲',
-      'text-font': ['Open Sans Semibold'],
-      'text-size': 9,
-      'text-offset': [0, -1.5],
-      'text-rotate': ['get', 'bearing'],
-      'text-rotation-alignment': 'map',
-      'text-allow-overlap': true,
-      'text-ignore-placement': true
-    },
-    paint: {'text-color': '#ffd166', 'text-halo-color': '#17212b', 'text-halo-width': 1}
+      'icon-image': 'bus-direction',
+      'icon-rotate': ['get', 'bearing'],
+      'icon-rotation-alignment': 'map',
+      'icon-offset': [0, -17],
+      'icon-allow-overlap': true,
+      'icon-ignore-placement': true
+    }
   });
 }
 

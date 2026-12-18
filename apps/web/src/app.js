@@ -544,6 +544,9 @@ function installApplicationLayers(placesReady) {
         directoryState.visibilityConfig
       );
       directoryState.entityHighlight = installEntityHighlight(mapState.map);
+      for (const layerId of ['transport-buses', 'transport-routes', 'transport-bus-directions']) {
+        mapState.map.moveLayer(layerId);
+      }
       directoryState.allPlaces = mapState.canonicalPlaces.directory.map(feature => ({
         ...feature,
         properties: {

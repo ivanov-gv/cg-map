@@ -78,6 +78,11 @@ stay. The outgoing search controls are hidden while a card covers its mapped doc
 The burger opens the full left dock. Its bottom area holds Satellite/Transport tiles and the offline action; results
 scroll above it.
 
+When Transport is enabled, live buses appear above stops and place symbols as 26 px blue discs with white outlines and
+white Open Sans Semibold route labels: 11 px for short lines and 8 px for lines of three or more characters. A north-
+pointing yellow triangle image sits just outside each disc and rotates with the reported bearing. Disabling Transport or
+losing the active page clears the live positions.
+
 **Desktop search bar** (issues #101, #246, #268): the search bar is 60 px tall (instead of 54 px) and has three states.
 Empty shows only the placeholder and a floating row of category chips, with **All** first; each chip has its own shadow
 and the row scrolls horizontally when it overflows. Focusing the field opens the joined Search panel in Open, with × and

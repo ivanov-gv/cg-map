@@ -94,6 +94,14 @@ test('transport toggles, renders route positions, pauses offline, and clears on 
       )
     )
     .toEqual([90]);
+  expect(
+    await page.evaluate(() =>
+      window.kompasDebug.map
+        .getStyle()
+        .layers.slice(-3)
+        .map(layer => layer.id)
+    )
+  ).toEqual(['transport-buses', 'transport-routes', 'transport-bus-directions']);
   expect(watchRequests).toBeGreaterThan(0);
   // Static hosts use the bundled archive and the live stream.
   expect(

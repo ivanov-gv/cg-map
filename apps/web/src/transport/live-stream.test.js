@@ -424,3 +424,47 @@ test('live stream retries a failed request and cancels retries when stopped', as
     console.error = originalConsoleError;
   }
 });
+
+test('live stream defaults preserve browser global receivers', async () => {
+  const {LiveStream} = await import('./live-stream.js');
+  const controlledResponse = createControlledResponse();
+  const globalCalls = [];
+  const unhandledErrors = [];
+  const originalFetch = globalThis.fetch;
+  const originalSetTimeout = globalThis.setTimeout;
+  const originalClearTimeout = globalThis.clearTimeout;
+  const captureUnhandledError = error => unhandledErrors.push(error);
+  globalThis.fetch = function () {
+    globalCalls.push('fetch');
+    assert.strictEqual(this, globalThis);
+    return Promise.resolve(controlledResponse.response);
+  };
+  globalThis.setTimeout = function () {
+    globalCalls.push('setTimeout');
+    assert.strictEqual(this, globalThis);
+    return 'timer';
+  };
+  globalThis.clearTimeout = function (timerId) {
+    globalCalls.push('clearTimeout');
+    assert.strictEqual(this, globalThis);
+    assert.equal(timerId, 'timer');
+  };
+  process.on('unhandledRejection', captureUnhandledError);
+
+  const liveStream = new LiveStream({});
+  try {
+    assert.doesNotThrow(() => liveStream.start());
+    await flushStreamWork();
+    liveStream.stop();
+    await flushStreamWork();
+
+    assert.equal(unhandledErrors.length, 0, unhandledErrors.map(error => error.message).join('\n'));
+    assert.deepEqual(globalCalls, ['setTimeout', 'fetch', 'clearTimeout']);
+  } finally {
+    liveStream.stop();
+    process.off('unhandledRejection', captureUnhandledError);
+    globalThis.fetch = originalFetch;
+    globalThis.setTimeout = originalSetTimeout;
+    globalThis.clearTimeout = originalClearTimeout;
+  }
+});

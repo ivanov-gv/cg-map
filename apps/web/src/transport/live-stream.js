@@ -232,9 +232,9 @@ function isWithinRange(value, minimum, maximum) {
 // Keep one active connection; invalid messages are logged and leave the last accepted state untouched.
 export class LiveStream {
   constructor({
-    fetchImpl = globalThis.fetch,
-    schedule = setTimeout,
-    cancel = clearTimeout,
+    fetchImpl = (...argumentsList) => globalThis.fetch(...argumentsList),
+    schedule = (...argumentsList) => globalThis.setTimeout(...argumentsList),
+    cancel = (...argumentsList) => globalThis.clearTimeout(...argumentsList),
     now = Date.now,
     onState = () => {}
   }) {
