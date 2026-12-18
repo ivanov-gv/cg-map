@@ -1,0 +1,133 @@
+syntax = "proto3";
+
+package cgmap.live.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/ivanov-gv/cg-map/services/backend/gen/cgmap/live/v1;livev1";
+
+// LiveService streams complete live states and accepts reports from the home server.
+service LiveService {
+  // Sends the complete state on connection and after every change; each response replaces the previous one.
+  rpc Watch(WatchRequest) returns (stream WatchResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+
+  // Only the home server calls this with Authorization: Bearer <secret>.
+  rpc SubmitReport(SubmitReportRequest) returns (SubmitReportResponse);
+}
+
+message WatchRequest {}
+
+message WatchResponse {
+  // The complete current state; it replaces the previous state.
+  LiveState state = 1;
+}
+
+message LiveState {
+  // Server clock at send time; consumers use it to correct their own clock.
+  google.protobuf.Timestamp sent_at = 1;
+  // Live vehicle positions. Unset means this part cannot be trusted.
+  VehicleState vehicles = 2;
+  // Live car-park availability. Unset means this part cannot be trusted.
+  CarParkState car_parks = 3;
+}
+
+message VehicleState {
+  // Time that position offsets are measured from.
+  google.protobuf.Timestamp starts_at = 1;
+  // Consumers remove vehicle data after this time, so a lost connection cannot
+  // leave stale vehicle data on the map.
+  google.protobuf.Timestamp trusted_until = 2;
+  // Trusted vehicles; empty means there are no vehicles now. At most 2,000 vehicles.
+  repeated Vehicle vehicles = 3;
+}
+
+message Vehicle {
+  // Nonempty backend-owned identity that follows a vehicle between reports; meaningful only within this stream.
+  string id = 1;
+  // Published line number, 1–32 characters.
+  string line = 2;
+  // At least 1 and at most 62 positions. positions[k] is the position k seconds after starts_at; after the last, the vehicle stands there.
+  repeated VehiclePosition positions = 3;
+}
+
+message VehiclePosition {
+  // WGS84 longitude in [17.8, 21].
+  double longitude = 1;
+  // WGS84 latitude in [41.3, 44.1].
+  double latitude = 2;
+  // Optional degrees clockwise from north, derived from movement, in [0, 360). 0 is north; absent means unknown.
+  optional double direction_degrees = 3;
+}
+
+message CarParkState {
+  // Consumers remove car-park data after this time, so a lost connection cannot
+  // leave stale car-park data on the map.
+  google.protobuf.Timestamp trusted_until = 1;
+  // At most 200 car parks with a known number. Unknown numbers are omitted; empty means no number is known.
+  repeated CarPark car_parks = 2;
+}
+
+message CarPark {
+  // Positive ePodgorica car-park ID.
+  int64 id = 1;
+  // Number of free spots; 0 means full.
+  int32 free_spots = 2;
+  // Optional display name, 1–100 characters; a consumer may ignore it.
+  optional string name = 3;
+  // Optional WGS84 [longitude, latitude]; a consumer may ignore it.
+  Position position = 4;
+}
+
+message Position {
+  // In LiveState, WGS84 longitude in [17.8, 21]; in a report, the ePodgorica value is unchecked.
+  double longitude = 1;
+  // In LiveState, WGS84 latitude in [41.3, 44.1]; in a report, the ePodgorica value is unchecked.
+  double latitude = 2;
+}
+
+message SubmitReportRequest {
+  // Vehicle report values from ePodgorica; unchecked.
+  VehicleReport vehicles = 1;
+  // Car-park report values from ePodgorica; unchecked.
+  CarParkReport car_parks = 2;
+}
+
+message VehicleReport {
+  // Check time from ePodgorica; unchecked.
+  google.protobuf.Timestamp checked_at = 1;
+  // Vehicles from ePodgorica; unchecked.
+  repeated ReportedVehicle vehicles = 2;
+}
+
+message ReportedVehicle {
+  // Route from ePodgorica; unchecked.
+  string route = 1;
+  // Longitude from ePodgorica; unchecked.
+  double longitude = 2;
+  // Latitude from ePodgorica; unchecked.
+  double latitude = 3;
+}
+
+message CarParkReport {
+  // Update time from ePodgorica; unchecked.
+  google.protobuf.Timestamp updated_at = 1;
+  // Stale flag from ePodgorica; unchecked.
+  bool stale = 2;
+  // Car parks from ePodgorica; unchecked.
+  repeated ReportedCarPark car_parks = 3;
+}
+
+message ReportedCarPark {
+  // ID from ePodgorica; unchecked.
+  int64 id = 1;
+  // Optional free-spots value from ePodgorica; unchecked.
+  optional int32 free_spots = 2;
+  // Optional name from ePodgorica; unchecked.
+  optional string name = 3;
+  // Position from ePodgorica; unchecked.
+  Position position = 4;
+}
+
+message SubmitReportResponse {}
