@@ -65,7 +65,7 @@ function vehicleStateWithVehicles(vehicles, trustedUntilMilliseconds = 5000) {
   };
 }
 
-test('transport layers configure bus symbols, car-park badges and route number pills', () => {
+test('transport layers configure bus symbols, car-park badges and route number labels', () => {
   const originalDocumentDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'document');
   const drawingCalls = [];
   const imageData = {width: 22, height: 18, data: new Uint8ClampedArray(22 * 18 * 4)};
@@ -193,6 +193,14 @@ test('transport layers configure bus symbols, car-park badges and route number p
     assert.equal(canvases[1].width, 40);
     assert.equal(canvases[1].height, 36);
 
+    const carParkMarkerLayer = layers.get('transport-car-park-markers');
+    assert.ok(carParkMarkerLayer, 'live car parks need a dedicated P-marker layer');
+    assert.equal(carParkMarkerLayer.source, 'transport-car-parks');
+    assert.equal(carParkMarkerLayer.layout['icon-image'], 'place-parking');
+    assert.equal(carParkMarkerLayer.layout['icon-allow-overlap'], true);
+    assert.equal(carParkMarkerLayer.layout['icon-ignore-placement'], true);
+    assert.equal('minzoom' in carParkMarkerLayer, false);
+
     const carParkLayer = layers.get('transport-car-parks');
     assert.equal(carParkLayer.type, 'symbol');
     assert.equal(carParkLayer.source, 'transport-car-parks');
@@ -204,6 +212,7 @@ test('transport layers configure bus symbols, car-park badges and route number p
     assert.equal(carParkLayer.layout['text-font'][0], 'Open Sans Semibold');
     assert.equal(carParkLayer.layout['text-size'], 11);
     const layerIds = [...layers.keys()];
+    assert.ok(layerIds.indexOf('transport-car-park-markers') < layerIds.indexOf('transport-car-parks'));
     assert.ok(layerIds.indexOf('transport-car-parks') < layerIds.indexOf('transport-buses'));
     assert.deepEqual(sources.get('transport-selected-line'), {type: 'geojson', data: emptyFeatureCollection});
     assert.deepEqual(sources.get('transport-selected-line-numbers'), {type: 'geojson', data: emptyFeatureCollection});
@@ -225,13 +234,14 @@ test('transport layers configure bus symbols, car-park badges and route number p
     assert.equal(selectedLineNumbersLayer.layout['text-field'][1], 'number');
     assert.deepEqual(selectedLineNumbersLayer.layout['symbol-sort-key'], ['get', 'lineNumberOrder']);
     assert.equal('text-offset' in selectedLineNumbersLayer.layout, false);
-    assert.equal('text-rotation-alignment' in selectedLineNumbersLayer.layout, false);
-    assert.equal('icon-rotation-alignment' in selectedLineNumbersLayer.layout, false);
-    assert.equal(selectedLineNumbersLayer.layout['icon-allow-overlap'], false);
+    assert.equal(selectedLineNumbersLayer.layout['text-rotation-alignment'], 'map');
+    assert.deepEqual(selectedLineNumbersLayer.layout['text-rotate'], ['get', 'textRotationDegrees']);
     assert.equal(selectedLineNumbersLayer.layout['text-allow-overlap'], false);
-    assert.deepEqual(selectedLineNumbersLayer.layout['icon-image'], ['concat', 'line-chip-', ['get', 'colourKey']]);
-    assert.equal(selectedLineNumbersLayer.layout['icon-text-fit'], 'both');
-    assert.equal(selectedLineNumbersLayer.paint['text-color'], '#ffffff');
+    assert.deepEqual(selectedLineNumbersLayer.layout['text-font'], ['Open Sans Semibold']);
+    assert.equal(selectedLineNumbersLayer.layout['text-size'], 14);
+    assert.deepEqual(selectedLineNumbersLayer.paint['text-color'], ['get', 'colour']);
+    assert.equal(selectedLineNumbersLayer.paint['text-halo-color'], '#ffffff');
+    assert.equal(selectedLineNumbersLayer.paint['text-halo-width'], 2.5);
     assert.deepEqual(layers.get('transport-selected-line').paint['line-offset'], [
       '*', ['get', 'strandOffset'], 5
     ]);
@@ -256,18 +266,14 @@ test('transport layers configure bus symbols, car-park badges and route number p
     };
     const selectedLines = [{number: '5', route: {colour: '#123456', features: [selectedRouteFeature]}}];
     const transport = new LiveTransport(map);
-    assert.equal(images.has('line-chip-123456'), false);
     transport.selectLines({lines: selectedLines});
 
-    const lineChipImage = images.get('line-chip-123456');
-    assert.ok(lineChipImage);
-    assert.deepEqual(lineChipImage.options, images.get('car-park-spots').options);
-    assert.equal(imageStyles.get('line-chip-123456').fillStyle, '#123456');
     const lineNumberFeatures = sourceUpdates.get('transport-selected-line-numbers').features;
     assert.equal(lineNumberFeatures.length, 1);
     assert.deepEqual(lineNumberFeatures[0].properties, {
       number: '5',
-      colourKey: '123456',
+      colour: '#123456',
+      textRotationDegrees: 0,
       lineNumberOrder: 0
     });
     assert.equal(lineNumberFeatures[0].geometry.type, 'Point');
@@ -314,6 +320,28 @@ test('transport layers configure bus symbols, car-park badges and route number p
       delete globalThis.document;
     }
   }
+});
+
+test('selecting a line merges nearby variants for its strand and number anchors', () => {
+  const environment = createEnvironment();
+  const sharedRoadPath = [[19, 42], [19, 42.01]];
+  const nearbyReversePath = [[19.00024, 42.01], [19.00024, 42]];
+  const route = {
+    colour: '#D64545',
+    features: [sharedRoadPath, nearbyReversePath].map(coordinates => ({
+      type: 'Feature',
+      properties: {lineEntityId: 'line/19', colour: '#D64545'},
+      geometry: {type: 'LineString', coordinates}
+    }))
+  };
+
+  environment.transport.selectVehicle({vehicleId: 'vehicle-1', liveLine: '19', route});
+
+  const drawnPaths = environment.selectedLineUpdates.at(-1).features;
+  assert.deepEqual(drawnPaths.map(({geometry}) => geometry.coordinates), [sharedRoadPath]);
+  const numberAnchors = environment.selectedLineNumberUpdates.at(-1).features;
+  assert.ok(numberAnchors.length > 0);
+  assert.ok(numberAnchors.every(({geometry}) => Math.abs(geometry.coordinates[0] - 19) < 1e-8));
 });
 
 function createEnvironment() {
@@ -625,6 +653,7 @@ test('disabling clears buses and hides transport layers', () => {
     ['transport-stops', {property: 'visibility', value: 'none'}],
     ['transport-stop-names', {property: 'visibility', value: 'none'}],
     ['transport-selected-stop', {property: 'visibility', value: 'none'}],
+    ['transport-car-park-markers', {property: 'visibility', value: 'none'}],
     ['transport-car-parks', {property: 'visibility', value: 'none'}],
     ['transport-selected-line-casing', {property: 'visibility', value: 'none'}],
     ['transport-selected-line', {property: 'visibility', value: 'none'}],
@@ -641,7 +670,7 @@ test('selecting a vehicle emphasizes its line and clearing selection restores tr
   const routeFeature = {
     type: 'Feature',
     properties: {lineEntityId: 'line/19', colour: '#D64545'},
-    geometry: {type: 'LineString', coordinates: [[19, 42], [19.01, 42.01]]}
+    geometry: {type: 'LineString', coordinates: [[19, 42], [19.01, 42]]}
   };
   const route = {colour: '#D64545', features: [routeFeature], stopIds: new Set(['stop/1'])};
 
@@ -661,7 +690,8 @@ test('selecting a vehicle emphasizes its line and clearing selection restores tr
   const selectedLineNumberFeature = environment.selectedLineNumberUpdates.at(-1).features[0];
   assert.deepEqual(selectedLineNumberFeature.properties, {
     number: '19',
-    colourKey: 'D64545',
+    colour: '#D64545',
+    textRotationDegrees: 0,
     lineNumberOrder: 0
   });
   assert.equal(selectedLineNumberFeature.geometry.type, 'Point');
@@ -767,8 +797,8 @@ test('selecting multiple lines gives routes numbered centered strands and clears
     firstAnchorByLineNumber.get('19').geometry.coordinates[1]);
   assert.ok(firstAnchorByLineNumber.get('19').geometry.coordinates[1] <
     firstAnchorByLineNumber.get('20').geometry.coordinates[1]);
-  assert.deepEqual([...firstAnchorByLineNumber.values()].map(({properties}) => properties.colourKey), [
-    '123456', 'abcdef', 'fedcba'
+  assert.deepEqual([...firstAnchorByLineNumber.values()].map(({properties}) => properties.colour), [
+    '#123456', '#abcdef', '#fedcba'
   ]);
   assert.deepEqual([...firstAnchorByLineNumber.values()].map(({properties}) => properties.lineNumberOrder), [0, 1, 2]);
   assert.deepEqual(environment.filters.get('transport-selected-bus'), ['==', ['get', 'id'], '']);

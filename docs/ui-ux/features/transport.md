@@ -14,7 +14,9 @@ deliberate exception to the
 [loading, stale and offline state rule](../../../docs/engineering/ui.md#interaction-and-accessibility): the owner
 decided that Transport shows only the buses. It works with street and satellite views.
 
-Live car-park counts appear as white text inside a fitted green or red pill at the marker's upper right.
+With Transport on, car parks with live counts keep both their P marker and counter visible at every zoom, regardless of
+other POI collisions. Parks without live counts use regular POI visibility. Counts appear as white text inside a fitted
+green or red pill at the marker's upper right.
 
 Tapping a bus selects it with a red ring and draws its known line in that line's colour, following each variant's street
 path when present and falling back to stop-to-stop geometry otherwise; the line's stops are emphasized. Bus and line
@@ -26,6 +28,11 @@ line, its directions and this bus's heading when known, without From/To actions.
 its buses remain emphasized and the card says “Route not known”. Closing the card or selecting anything else clears the
 emphasis. A stop directly under the tap wins over a car-park badge; otherwise a badge opens its canonical place card
 before the enlarged stop target is considered.
+
+Selected route variants share one strand where they follow the same road within 25 m; only detached pieces at least 30 m
+long add geometry. Different selected lines keep side-by-side strands. Repeated line-number labels appear about every
+250 m, use the line colour with a white halo, follow the road while remaining upright, and obey map symbol collision
+detection. These are map labels, separate from the stop-card line chips, which remain toggle buttons.
 
 Live positions require a connection and are never placed in offline manifests, Cache Storage, or OPFS. Going offline or
 hiding the page pauses live updates and clears bus positions; turning Transport off hides stops and buses and clears

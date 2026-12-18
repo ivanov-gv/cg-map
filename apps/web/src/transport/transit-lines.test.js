@@ -8,8 +8,10 @@ import {
   lineNumberAnchorsForLines,
   lineRoute,
   linesAtStop,
+  mergeVariantPaths,
   podgoricaLineByNumber,
-  stopCard
+  stopCard,
+  uprightTextRotationDegrees
 } from './transit-lines.js';
 import {readPinnedSource} from '../../tests/pinned-data.mjs';
 
@@ -34,6 +36,57 @@ test('line number anchors follow their requested spacing along a route', () => {
   const latitudesRounded = anchors.map(([, latitude]) => Number(latitude.toFixed(5)));
 
   assert.deepEqual(latitudesRounded, [0, 0.00225, 0.0045, 0.00674, 0.00899]);
+});
+
+test('opposite route variants on the same road merge into one drawn path', () => {
+  const forwardPath = [[19, 42], [19.01, 42]];
+  const reversePath = [...forwardPath].reverse();
+
+  assert.deepEqual(mergeVariantPaths([forwardPath, reversePath]), [forwardPath]);
+});
+
+test('parallel route variants 100 metres apart remain separate paths', () => {
+  const firstPath = [[19, 42], [19.01, 42]];
+  const secondPath = [[19, 42.0009], [19.01, 42.0009]];
+
+  assert.deepEqual(mergeVariantPaths([firstPath, secondPath]), [firstPath, secondPath]);
+});
+
+test('a route variant keeps its loop and drops the shared road pieces', () => {
+  const sharedPath = [[0, 0], [0.01, 0]];
+  const loopPath = [[0, 0], [0.004, 0], [0.004, 0.001], [0.006, 0.001], [0.006, 0], [0.01, 0]];
+  const mergedPaths = mergeVariantPaths([sharedPath, loopPath]);
+  const loop = mergedPaths[1];
+
+  assert.equal(mergedPaths.length, 2);
+  assert.ok(loop[0][1] > 0 && loop[0][1] < 0.0003);
+  assert.ok(loop.some(([, latitude]) => latitude === 0.001));
+  assert.ok(loop.at(-1)[1] > 0 && loop.at(-1)[1] < 0.0003);
+});
+
+test('a leftover route piece shorter than 30 metres is dropped', () => {
+  const sharedPath = [[0, 0], [0.01, 0]];
+  const shortDetour = [[0.004, 0], [0.004, 0.000323], [0.00401, 0.000323], [0.00401, 0]];
+
+  assert.deepEqual(mergeVariantPaths([sharedPath, shortDetour]), [sharedPath]);
+});
+
+test('route label rotation is normalized to keep text upright', () => {
+  const angles = [0, 45, 90, 135, 180, 225, 270, 315];
+
+  assert.deepEqual(angles.map(uprightTextRotationDegrees), [0, 45, 90, -45, 0, 45, -90, -45]);
+});
+
+test('line number anchor rotation follows the road in either direction', () => {
+  const forwardPath = [[0, 0], [0.001, 0.001]];
+  const reversePath = [...forwardPath].reverse();
+  const forwardAnchors = lineNumberAnchorsForLines([[forwardPath]], 250, 40);
+  const reverseAnchors = lineNumberAnchorsForLines([[reversePath]], 250, 40);
+
+  assert.equal(forwardAnchors.length, 1);
+  assert.equal(reverseAnchors.length, 1);
+  assert.ok(Math.abs(forwardAnchors[0].textRotationDegrees + 45) < 0.01);
+  assert.equal(reverseAnchors[0].textRotationDegrees, forwardAnchors[0].textRotationDegrees);
 });
 
 test('line number anchors start at the requested phase', () => {

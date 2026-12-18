@@ -4,6 +4,10 @@ const degreesPerCompassSector = 45;
 const fullCircleDegrees = degreesPerCompassSector * compassWords.length;
 const earthRadiusMetres = 6371008.8;
 const radiansPerDegree = Math.PI / 180;
+const sameRoadToleranceMetres = 25;
+const minimumPieceMetres = 30;
+const maximumMergeSampleDistanceMetres = sameRoadToleranceMetres / 2;
+const mergeBoundarySearchIterations = 10;
 
 function distanceBetweenCoordinatesMetres(firstCoordinate, secondCoordinate) {
   const latitudeDifferenceRadians = (secondCoordinate[1] - firstCoordinate[1]) * radiansPerDegree;
@@ -72,6 +76,141 @@ function coordinateAtFraction(firstCoordinate, secondCoordinate, segmentDistance
   return [longitude, latitude];
 }
 
+function pointToSegmentDistanceMetres(point, firstCoordinate, secondCoordinate) {
+  const longitudeScaleMetres = earthRadiusMetres * radiansPerDegree * Math.cos(point[1] * radiansPerDegree);
+  const latitudeScaleMetres = earthRadiusMetres * radiansPerDegree;
+  const firstXMetres = (firstCoordinate[0] - point[0]) * longitudeScaleMetres;
+  const firstYMetres = (firstCoordinate[1] - point[1]) * latitudeScaleMetres;
+  const segmentXMetres = (secondCoordinate[0] - firstCoordinate[0]) * longitudeScaleMetres;
+  const segmentYMetres = (secondCoordinate[1] - firstCoordinate[1]) * latitudeScaleMetres;
+  const segmentLengthSquaredMetres = segmentXMetres ** 2 + segmentYMetres ** 2;
+  if (segmentLengthSquaredMetres === 0) return Math.hypot(firstXMetres, firstYMetres);
+
+  const closestFraction = Math.max(0, Math.min(1,
+    -(firstXMetres * segmentXMetres + firstYMetres * segmentYMetres) / segmentLengthSquaredMetres
+  ));
+  const closestXMetres = firstXMetres + closestFraction * segmentXMetres;
+  const closestYMetres = firstYMetres + closestFraction * segmentYMetres;
+  return Math.hypot(closestXMetres, closestYMetres);
+}
+
+function distanceFromPathsMetres(point, paths) {
+  let nearestDistanceMetres = Infinity;
+  for (const path of paths) {
+    if (path.length === 1) {
+      nearestDistanceMetres = Math.min(nearestDistanceMetres, distanceBetweenCoordinatesMetres(point, path[0]));
+      continue;
+    }
+    for (let coordinateIndex = 0; coordinateIndex < path.length - 1; coordinateIndex++) {
+      const segmentDistanceMetres = pointToSegmentDistanceMetres(
+        point,
+        path[coordinateIndex],
+        path[coordinateIndex + 1]
+      );
+      nearestDistanceMetres = Math.min(nearestDistanceMetres, segmentDistanceMetres);
+      if (nearestDistanceMetres === 0) return 0;
+    }
+  }
+  return nearestDistanceMetres;
+}
+
+function coordinateAtMergeBoundary(firstCoordinate, secondCoordinate, firstIsOutsideRoad, drawnPaths) {
+  const segmentDistanceMetres = distanceBetweenCoordinatesMetres(firstCoordinate, secondCoordinate);
+  let lowerFraction = 0;
+  let upperFraction = 1;
+  for (let searchIteration = 0; searchIteration < mergeBoundarySearchIterations; searchIteration++) {
+    const middleFraction = (lowerFraction + upperFraction) / 2;
+    const middleCoordinate = coordinateAtFraction(
+      firstCoordinate,
+      secondCoordinate,
+      segmentDistanceMetres,
+      middleFraction
+    );
+    const middleIsOutsideRoad = distanceFromPathsMetres(middleCoordinate, drawnPaths) > sameRoadToleranceMetres;
+    if (middleIsOutsideRoad === firstIsOutsideRoad) {
+      lowerFraction = middleFraction;
+    } else {
+      upperFraction = middleFraction;
+    }
+  }
+  return coordinateAtFraction(
+    firstCoordinate,
+    secondCoordinate,
+    segmentDistanceMetres,
+    (lowerFraction + upperFraction) / 2
+  );
+}
+
+function appendDifferentCoordinate(path, coordinate) {
+  const previousCoordinate = path.at(-1);
+  if (previousCoordinate && previousCoordinate[0] === coordinate[0] && previousCoordinate[1] === coordinate[1]) return;
+  path.push(coordinate);
+}
+
+function addPieceIfLongEnough(pieces, coordinates) {
+  let pieceLengthMetres = 0;
+  for (let coordinateIndex = 0; coordinateIndex < coordinates.length - 1; coordinateIndex++) {
+    pieceLengthMetres += distanceBetweenCoordinatesMetres(coordinates[coordinateIndex], coordinates[coordinateIndex + 1]);
+  }
+  if (pieceLengthMetres >= minimumPieceMetres) pieces.push(coordinates);
+}
+
+function variantPiecesOutsideRoad(variantPath, drawnPaths) {
+  if (variantPath.length < 2) return [];
+
+  const pieces = [];
+  let pieceCoordinates = [];
+  let previousCoordinate = variantPath[0];
+  let previousIsOutsideRoad = distanceFromPathsMetres(previousCoordinate, drawnPaths) > sameRoadToleranceMetres;
+  if (previousIsOutsideRoad) pieceCoordinates.push(previousCoordinate);
+
+  for (let segmentIndex = 0; segmentIndex < variantPath.length - 1; segmentIndex++) {
+    const firstCoordinate = variantPath[segmentIndex];
+    const secondCoordinate = variantPath[segmentIndex + 1];
+    const segmentDistanceMetres = distanceBetweenCoordinatesMetres(firstCoordinate, secondCoordinate);
+    const sampleCount = Math.max(1, Math.ceil(segmentDistanceMetres / maximumMergeSampleDistanceMetres));
+    for (let sampleIndex = 1; sampleIndex <= sampleCount; sampleIndex++) {
+      const fraction = sampleIndex / sampleCount;
+      const sampleCoordinate = coordinateAtFraction(firstCoordinate, secondCoordinate, segmentDistanceMetres, fraction);
+      const sampleIsOutsideRoad = distanceFromPathsMetres(sampleCoordinate, drawnPaths) > sameRoadToleranceMetres;
+      const hasRoadTransition = previousIsOutsideRoad !== sampleIsOutsideRoad;
+      if (hasRoadTransition) {
+        const boundaryCoordinate = coordinateAtMergeBoundary(
+          previousCoordinate,
+          sampleCoordinate,
+          previousIsOutsideRoad,
+          drawnPaths
+        );
+        appendDifferentCoordinate(pieceCoordinates, boundaryCoordinate);
+      }
+      if (hasRoadTransition && !sampleIsOutsideRoad) {
+        addPieceIfLongEnough(pieces, pieceCoordinates);
+        pieceCoordinates = [];
+      }
+      if (sampleIsOutsideRoad && sampleIndex === sampleCount) {
+        appendDifferentCoordinate(pieceCoordinates, sampleCoordinate);
+      }
+      previousCoordinate = sampleCoordinate;
+      previousIsOutsideRoad = sampleIsOutsideRoad;
+    }
+  }
+
+  if (pieceCoordinates.length > 0) addPieceIfLongEnough(pieces, pieceCoordinates);
+  return pieces;
+}
+
+// Returns the first route path and only later pieces that take a different road.
+export function mergeVariantPaths(variantPaths) {
+  if (variantPaths.length === 0) return [];
+
+  const mergedPaths = [variantPaths[0]];
+  for (let variantIndex = 1; variantIndex < variantPaths.length; variantIndex++) {
+    const uniquePieces = variantPiecesOutsideRoad(variantPaths[variantIndex], mergedPaths);
+    mergedPaths.push(...uniquePieces);
+  }
+  return mergedPaths;
+}
+
 // Returns route coordinates spaced by distance, with short routes labelled at their midpoint.
 export function lineNumberAnchors(lineCoordinates, spacingMetres, phaseMetres) {
   if (lineCoordinates.length === 0) return [];
@@ -116,13 +255,44 @@ export function lineNumberAnchors(lineCoordinates, spacingMetres, phaseMetres) {
   return anchors;
 }
 
-function nextSeparatedLineNumberAnchor(lineCandidates, nextCandidateIndex, selectedAnchors, minimumChipSeparationMetres) {
+export function uprightTextRotationDegrees(textRotationDegrees) {
+  const normalizedRotationDegrees = ((textRotationDegrees % 360) + 360) % 360;
+  if (normalizedRotationDegrees > 90 && normalizedRotationDegrees < 270) {
+    return normalizedRotationDegrees - 180;
+  }
+  return normalizedRotationDegrees > 180 ? normalizedRotationDegrees - 360 : normalizedRotationDegrees;
+}
+
+function lineSegmentTextRotationDegrees(firstCoordinate, secondCoordinate) {
+  const meanLatitudeRadians = (firstCoordinate[1] + secondCoordinate[1]) / 2 * radiansPerDegree;
+  const eastwardDistanceMetres = (secondCoordinate[0] - firstCoordinate[0]) *
+    earthRadiusMetres * radiansPerDegree * Math.cos(meanLatitudeRadians);
+  const northwardDistanceMetres = (secondCoordinate[1] - firstCoordinate[1]) * earthRadiusMetres * radiansPerDegree;
+  const screenRotationDegrees = Math.atan2(-northwardDistanceMetres, eastwardDistanceMetres) / radiansPerDegree;
+  return uprightTextRotationDegrees(screenRotationDegrees);
+}
+
+function lineTextRotationAtCoordinate(lineCoordinates, anchorCoordinates) {
+  let nearestSegmentDistanceMetres = Infinity;
+  let textRotationDegrees = 0;
+  for (let coordinateIndex = 0; coordinateIndex < lineCoordinates.length - 1; coordinateIndex++) {
+    const firstCoordinate = lineCoordinates[coordinateIndex];
+    const secondCoordinate = lineCoordinates[coordinateIndex + 1];
+    const segmentDistanceMetres = pointToSegmentDistanceMetres(anchorCoordinates, firstCoordinate, secondCoordinate);
+    if (segmentDistanceMetres >= nearestSegmentDistanceMetres) continue;
+    nearestSegmentDistanceMetres = segmentDistanceMetres;
+    textRotationDegrees = lineSegmentTextRotationDegrees(firstCoordinate, secondCoordinate);
+  }
+  return textRotationDegrees;
+}
+
+function nextSeparatedLineNumberAnchor(lineCandidates, nextCandidateIndex, selectedAnchors, minimumLineNumberSeparationMetres) {
   for (let candidateIndex = nextCandidateIndex; candidateIndex < lineCandidates.length; candidateIndex++) {
-    const coordinates = lineCandidates[candidateIndex];
-    const isSeparated = selectedAnchors.every(anchor =>
-      distanceBetweenCoordinatesMetres(anchor.coordinates, coordinates) >= minimumChipSeparationMetres
+    const anchor = lineCandidates[candidateIndex];
+    const isSeparated = selectedAnchors.every(selectedAnchor =>
+      distanceBetweenCoordinatesMetres(selectedAnchor.coordinates, anchor.coordinates) >= minimumLineNumberSeparationMetres
     );
-    if (isSeparated) return {candidateIndex, coordinates};
+    if (isSeparated) return {candidateIndex, ...anchor};
   }
   return undefined;
 }
@@ -132,27 +302,30 @@ function interleavedRouteAnchors(routeCoordinates, spacingMetres, preferredAncho
     const phaseMetres = preferredAnchorCoordinate
       ? distanceAlongRouteToNearestCoordinate(lineCoordinates, preferredAnchorCoordinate) % spacingMetres
       : 0;
-    const anchors = lineNumberAnchors(lineCoordinates, spacingMetres, phaseMetres);
+    const anchors = lineNumberAnchors(lineCoordinates, spacingMetres, phaseMetres).map(coordinates => ({
+      coordinates,
+      textRotationDegrees: lineTextRotationAtCoordinate(lineCoordinates, coordinates)
+    }));
     if (!preferredAnchorCoordinate) return anchors;
 
-    const anchorsByDistance = anchors.map(coordinates => ({
-      coordinates,
-      distanceFromPreferredMetres: distanceBetweenCoordinatesMetres(coordinates, preferredAnchorCoordinate)
+    const anchorsByDistance = anchors.map(anchor => ({
+      ...anchor,
+      distanceFromPreferredMetres: distanceBetweenCoordinatesMetres(anchor.coordinates, preferredAnchorCoordinate)
     }));
     anchorsByDistance.sort((firstAnchor, secondAnchor) =>
       firstAnchor.distanceFromPreferredMetres - secondAnchor.distanceFromPreferredMetres
     );
-    return anchorsByDistance.map(({coordinates}) => coordinates);
+    return anchorsByDistance.map(({coordinates, textRotationDegrees}) => ({coordinates, textRotationDegrees}));
   });
   let maximumAnchorCount = 0;
   for (const anchors of anchorsByVariant) maximumAnchorCount = Math.max(maximumAnchorCount, anchors.length);
 
-  // Each line has only a few direction variants, so interleave their candidates without sorting the full routes.
+  // Interleave candidates from separate route pieces without sorting them as one route.
   const interleavedAnchors = [];
   for (let anchorIndex = 0; anchorIndex < maximumAnchorCount; anchorIndex++) {
     for (const anchors of anchorsByVariant) {
-      const coordinates = anchors[anchorIndex];
-      if (coordinates) interleavedAnchors.push(coordinates);
+      const anchor = anchors[anchorIndex];
+      if (anchor) interleavedAnchors.push(anchor);
     }
   }
   return interleavedAnchors;
@@ -161,7 +334,7 @@ function interleavedRouteAnchors(routeCoordinates, spacingMetres, preferredAncho
 export function lineNumberAnchorsForLines(
   lineCoordinatesByLine,
   spacingMetres,
-  minimumChipSeparationMetres,
+  minimumLineNumberSeparationMetres,
   preferredAnchorCoordinate
 ) {
   const lineCount = lineCoordinatesByLine.length;
@@ -182,7 +355,7 @@ export function lineNumberAnchorsForLines(
         lineCandidates,
         nextCandidateIndicesByLine[lineIndex],
         selectedAnchors,
-        minimumChipSeparationMetres
+        minimumLineNumberSeparationMetres
       );
       if (!nextAnchor) {
         nextCandidateIndicesByLine[lineIndex] = lineCandidates.length;
@@ -190,7 +363,11 @@ export function lineNumberAnchorsForLines(
       }
 
       nextCandidateIndicesByLine[lineIndex] = nextAnchor.candidateIndex + 1;
-      selectedAnchors.push({lineIndex, coordinates: nextAnchor.coordinates});
+      selectedAnchors.push({
+        lineIndex,
+        coordinates: nextAnchor.coordinates,
+        textRotationDegrees: nextAnchor.textRotationDegrees
+      });
       keptAnchorThisRound = true;
     }
     if (!keptAnchorThisRound) break;

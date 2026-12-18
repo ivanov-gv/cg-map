@@ -1,6 +1,6 @@
 import {LiveStream} from './live-stream.js';
 import {carParkBadgeFeatures, carParkNumbers, vehicleFeatures} from './live-vehicles.js';
-import {eastwardLineRuns, lineNumberAnchorsForLines} from './transit-lines.js';
+import {eastwardLineRuns, lineNumberAnchorsForLines, mergeVariantPaths} from './transit-lines.js';
 
 const liveViewIntervalMilliseconds = 100;
 const defaultBusColour = '#1769AA';
@@ -18,7 +18,7 @@ const stopStrokeWidthPixels = 2;
 const selectedRouteStrandStepPixels = 5;
 const selectedRouteCasingWidthPixels = selectedRouteStrandStepPixels + 2;
 const lineNumberSpacingMetres = 250;
-const minimumChipSeparationMetres = 40;
+const minimumLineNumberSeparationMetres = 40;
 const empty = () => ({type: 'FeatureCollection', features: []});
 
 export const transportLayerIds = [
@@ -27,6 +27,7 @@ export const transportLayerIds = [
   'transport-stops',
   'transport-stop-names',
   'transport-selected-stop',
+  'transport-car-park-markers',
   'transport-car-parks',
   'transport-selected-line-numbers',
   'transport-buses',
@@ -77,6 +78,17 @@ function registerStretchableBadgeImage(map, imageId, color) {
 
 function installCarParkLayer(map) {
   map.addSource('transport-car-parks', {type: 'geojson', data: empty()});
+  map.addLayer({
+    id: 'transport-car-park-markers',
+    type: 'symbol',
+    source: 'transport-car-parks',
+    layout: {
+      visibility: 'none',
+      'icon-image': 'place-parking',
+      'icon-allow-overlap': true,
+      'icon-ignore-placement': true
+    }
+  });
   map.addLayer({
     id: 'transport-car-parks',
     type: 'symbol',
@@ -180,15 +192,17 @@ function installSelectedLineNumberLayer(map) {
     layout: {
       'text-field': ['get', 'number'],
       'text-font': ['Open Sans Semibold'],
-      'text-size': 13,
+      'text-size': 14,
       'symbol-sort-key': ['get', 'lineNumberOrder'],
       'text-allow-overlap': false,
-      'icon-image': ['concat', 'line-chip-', ['get', 'colourKey']],
-      'icon-text-fit': 'both',
-      'icon-text-fit-padding': [3, 5, 3, 5],
-      'icon-allow-overlap': false
+      'text-rotation-alignment': 'map',
+      'text-rotate': ['get', 'textRotationDegrees']
     },
-    paint: {'text-color': '#ffffff'}
+    paint: {
+      'text-color': ['get', 'colour'],
+      'text-halo-color': '#ffffff',
+      'text-halo-width': 2.5
+    }
   }, 'transport-buses');
 }
 
@@ -320,30 +334,22 @@ export class LiveTransport {
   // Emphasize selected lines and stops while keeping every transport feature tappable.
   selectLines({lines, vehicleId, stopEntityId, anchorCoordinate}) {
     const selectedLineFeatures = [];
-    const selectedLineNumbers = [];
     const selectedLineColourStops = [];
-    const selectedLineColourKeys = [];
     const lineNumberRouteCoordinates = [];
     const selectedStopIds = new Set(stopEntityId ? [stopEntityId] : []);
     for (const [lineIndex, {number, route}] of lines.entries()) {
       const strandOffset = lineIndex - (lines.length - 1) / 2;
       const colour = route?.colour ?? defaultBusColour;
-      const colourKey = colour.replace('#', '');
-      const lineChipImageId = `line-chip-${colourKey}`;
-      if (!this.map.hasImage(lineChipImageId)) {
-        registerStretchableBadgeImage(this.map, lineChipImageId, colour);
-      }
       const routeFeatures = route?.features ?? [];
-      selectedLineNumbers.push(number);
-      selectedLineColourKeys.push(colourKey);
       selectedLineColourStops.push(number, colour);
-      lineNumberRouteCoordinates.push(routeFeatures.map(feature => feature.geometry.coordinates));
-      for (const feature of routeFeatures) {
-        for (const coordinates of eastwardLineRuns(feature.geometry.coordinates)) {
+      const mergedPaths = mergeVariantPaths(routeFeatures.map(feature => feature.geometry.coordinates));
+      lineNumberRouteCoordinates.push(mergedPaths);
+      for (const coordinates of mergedPaths) {
+        for (const eastwardCoordinates of eastwardLineRuns(coordinates)) {
           selectedLineFeatures.push({
-            ...feature,
-            properties: {...feature.properties, number, strandOffset},
-            geometry: {...feature.geometry, coordinates}
+            ...routeFeatures[0],
+            properties: {...routeFeatures[0].properties, number, strandOffset},
+            geometry: {...routeFeatures[0].geometry, coordinates: eastwardCoordinates}
           });
         }
       }
@@ -353,13 +359,14 @@ export class LiveTransport {
     const selectedLineNumberFeatures = lineNumberAnchorsForLines(
       lineNumberRouteCoordinates,
       lineNumberSpacingMetres,
-      minimumChipSeparationMetres,
+      minimumLineNumberSeparationMetres,
       anchorCoordinate
-    ).map(({lineIndex, coordinates}, lineNumberOrder) => ({
+    ).map(({lineIndex, coordinates, textRotationDegrees}, lineNumberOrder) => ({
       type: 'Feature',
       properties: {
-        number: selectedLineNumbers[lineIndex],
-        colourKey: selectedLineColourKeys[lineIndex],
+        number: lines[lineIndex].number,
+        colour: lines[lineIndex].route?.colour ?? defaultBusColour,
+        textRotationDegrees,
         lineNumberOrder
       },
       geometry: {type: 'Point', coordinates}
@@ -370,6 +377,7 @@ export class LiveTransport {
     this.map.setFilter('transport-selected-bus', ['==', ['get', 'id'], vehicleId ?? '']);
     this.map.setFilter('transport-selected-stop', ['==', ['get', 'entityId'], stopEntityId ?? '']);
 
+    const selectedLineNumbers = lines.map(({number}) => number);
     const isVehicleOnSelectedLine = ['in', ['get', 'line'], ['literal', selectedLineNumbers]];
     const vehicleOpacity = ['case', isVehicleOnSelectedLine, 1, dimmedTransportOpacity];
     const vehicleColour = selectedLineColourStops.length > 0
@@ -583,6 +591,7 @@ export class LiveTransport {
       'transport-stops',
       'transport-stop-names',
       'transport-selected-stop',
+      'transport-car-park-markers',
       'transport-car-parks',
       'transport-selected-line-casing',
       'transport-selected-line',
