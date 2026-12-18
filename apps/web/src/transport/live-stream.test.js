@@ -235,11 +235,15 @@ test('live state parser enforces repeated-field and scalar limits', async () => 
   );
   assert.throws(
     () => parseLiveState(liveMessage({carParks: carParkPart([{id: '0'}])}), deviceNow),
-    /positive int64/
+    /positive decimal ID/
   );
   assert.throws(
     () => parseLiveState(liveMessage({carParks: carParkPart([{id: '9223372036854775808'}])}), deviceNow),
-    /positive int64/
+    /positive decimal ID/
+  );
+  assert.throws(
+    () => parseLiveState(liveMessage({carParks: carParkPart([{id: '01'}])}), deviceNow),
+    /positive decimal ID/
   );
   assert.throws(
     () => parseLiveState(liveMessage({carParks: carParkPart([{id: '1', freeSpots: -1}])}), deviceNow),
@@ -361,8 +365,14 @@ test('live stream reconnects after 90 seconds without a message and stops cleanl
   let requestCount = 0;
   const liveStream = new LiveStream({
     fetchImpl: (_url, options) => {
+      const response = responses[requestCount++];
       requestOptions = options;
-      return Promise.resolve(responses[requestCount++].response);
+      options.signal.addEventListener(
+        'abort',
+        () => response.streamController.error(new DOMException('The stream was aborted', 'AbortError')),
+        {once: true}
+      );
+      return Promise.resolve(response.response);
     },
     schedule: scheduler.schedule,
     cancel: scheduler.cancel,

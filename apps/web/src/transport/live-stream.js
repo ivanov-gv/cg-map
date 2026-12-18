@@ -15,10 +15,7 @@ const minimumLatitude = 41.3;
 const maximumLatitude = 44.1;
 const maximumDirectionDegrees = 360;
 const maximumFreeSpots = 2147483647;
-const maximumCarParkId = 9223372036854775807n;
-const minimumTimestampMilliseconds = -62135596800000;
-const maximumTimestampMilliseconds = 253402300799999;
-const timestampPattern = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,9}))?(Z|[+-]\d{2}:\d{2})$/;
+const timestampPattern = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,9})?(Z|[+-]\d{2}:\d{2})$/;
 
 // Build the Connect JSON request body for an empty WatchRequest.
 export function watchRequestBody() {
@@ -32,65 +29,34 @@ export function watchRequestBody() {
 // Collect any number of byte chunks and return every complete Connect envelope in order.
 export class ConnectEnvelopeReader {
   constructor() {
-    this.header = new Uint8Array(connectEnvelopeHeaderBytes);
-    this.headerOffset = 0;
-    this.payloadBuffer = null;
-    this.payloadLength = 0;
-    this.payloadOffset = 0;
-    this.payloadIsEnd = false;
+    this.unreadBytes = new Uint8Array(0);
   }
 
   // Return every complete frame in this chunk and retain any partial frame for later.
   feed(byteChunk) {
     if (!(byteChunk instanceof Uint8Array)) throw new TypeError('Connect envelope chunks must be Uint8Array values');
 
+    const frameBytes = new Uint8Array(this.unreadBytes.length + byteChunk.length);
+    frameBytes.set(this.unreadBytes);
+    frameBytes.set(byteChunk, this.unreadBytes.length);
     const frames = [];
-    let chunkOffset = 0;
-    while (chunkOffset < byteChunk.length) {
-      if (this.payloadBuffer === null) {
-        const headerBytesToCopy = Math.min(connectEnvelopeHeaderBytes - this.headerOffset, byteChunk.length - chunkOffset);
-        this.header.set(byteChunk.subarray(chunkOffset, chunkOffset + headerBytesToCopy), this.headerOffset);
-        this.headerOffset += headerBytesToCopy;
-        chunkOffset += headerBytesToCopy;
-        if (this.headerOffset < connectEnvelopeHeaderBytes) continue;
-
-        const flags = this.header[0];
-        if (flags !== connectDataFlag && flags !== connectEndFlag) {
-          throw new Error(`Unsupported Connect envelope flags: ${flags}`);
-        }
-        this.payloadLength = new DataView(this.header.buffer).getUint32(1);
-        this.payloadBuffer = new Uint8Array(0);
-        this.payloadOffset = 0;
-        this.payloadIsEnd = flags === connectEndFlag;
-        this.headerOffset = 0;
-        if (this.payloadLength === 0) {
-          frames.push({isEnd: this.payloadIsEnd, payload: new Uint8Array(0)});
-          this.payloadBuffer = null;
-          continue;
-        }
+    let frameOffset = 0;
+    while (frameBytes.length - frameOffset >= connectEnvelopeHeaderBytes) {
+      const flags = frameBytes[frameOffset];
+      const payloadLength = new DataView(frameBytes.buffer, frameBytes.byteOffset + frameOffset + 1, 4).getUint32(0);
+      const frameEnd = frameOffset + connectEnvelopeHeaderBytes + payloadLength;
+      if (frameEnd > frameBytes.length) break;
+      if (flags !== connectDataFlag && flags !== connectEndFlag) {
+        throw new Error(`Unsupported Connect envelope flags: ${flags}`);
       }
 
-      const payloadBytesToCopy = Math.min(this.payloadLength - this.payloadOffset, byteChunk.length - chunkOffset);
-      const requiredBufferLength = this.payloadOffset + payloadBytesToCopy;
-      if (requiredBufferLength > this.payloadBuffer.length) {
-        const nextBufferLength = Math.min(
-          this.payloadLength,
-          Math.max(requiredBufferLength, this.payloadBuffer.length === 0 ? 256 : this.payloadBuffer.length * 2)
-        );
-        const nextPayloadBuffer = new Uint8Array(nextBufferLength);
-        nextPayloadBuffer.set(this.payloadBuffer);
-        this.payloadBuffer = nextPayloadBuffer;
-      }
-      this.payloadBuffer.set(byteChunk.subarray(chunkOffset, chunkOffset + payloadBytesToCopy), this.payloadOffset);
-      this.payloadOffset += payloadBytesToCopy;
-      chunkOffset += payloadBytesToCopy;
-      if (this.payloadOffset === this.payloadLength) {
-        frames.push({isEnd: this.payloadIsEnd, payload: this.payloadBuffer.subarray(0, this.payloadLength)});
-        this.payloadBuffer = null;
-        this.payloadLength = 0;
-        this.payloadOffset = 0;
-      }
+      frames.push({
+        isEnd: flags === connectEndFlag,
+        payload: frameBytes.subarray(frameOffset + connectEnvelopeHeaderBytes, frameEnd)
+      });
+      frameOffset = frameEnd;
     }
+    this.unreadBytes = frameBytes.slice(frameOffset);
     return frames;
   }
 }
@@ -200,11 +166,8 @@ function parseCarParkState(value) {
 function parseCarPark(value, fieldPath) {
   const carPark = requireObject(value, fieldPath);
   const id = carPark.id;
-  const isPositiveDecimalId = typeof id === 'string' && /^\d+$/.test(id) && id.length <= 19;
-  if (!isPositiveDecimalId) throw new Error(`${fieldPath}.id must be a positive int64 string`);
-  const integerId = BigInt(id);
-  if (integerId <= 0n || integerId > maximumCarParkId) {
-    throw new Error(`${fieldPath}.id must be a positive int64 string`);
+  if (typeof id !== 'string' || !/^[1-9][0-9]{0,17}$/.test(id)) {
+    throw new Error(`${fieldPath}.id must be a positive decimal ID`);
   }
 
   const freeSpots = carPark.freeSpots ?? 0;
@@ -242,41 +205,11 @@ function parseCoordinates(value, fieldPath) {
 
 // Convert a valid protobuf RFC 3339 timestamp to milliseconds since the epoch.
 function parseTimestamp(value, fieldPath) {
-  const timestampMatch = typeof value === 'string' ? timestampPattern.exec(value) : null;
-  if (!timestampMatch) throw new Error(`${fieldPath} must be a valid RFC 3339 timestamp`);
-
-  const [, yearText, monthText, dayText, hourText, minuteText, secondText, , zoneText] = timestampMatch;
-  const year = Number(yearText);
-  const month = Number(monthText);
-  const day = Number(dayText);
-  const hour = Number(hourText);
-  const minute = Number(minuteText);
-  const second = Number(secondText);
-  const zoneMatch = /^([+-])(\d{2}):(\d{2})$/.exec(zoneText);
-  const zoneHours = zoneMatch ? Number(zoneMatch[2]) : 0;
-  const zoneMinutes = zoneMatch ? Number(zoneMatch[3]) : 0;
-  const calendarDate = new Date(0);
-  calendarDate.setUTCFullYear(year, month - 1, day);
-  calendarDate.setUTCHours(hour, minute, second, 0);
-  const isValidDate =
-    year >= 1 &&
-    month >= 1 &&
-    month <= 12 &&
-    day >= 1 &&
-    calendarDate.getUTCFullYear() === year &&
-    calendarDate.getUTCMonth() === month - 1 &&
-    calendarDate.getUTCDate() === day &&
-    hour <= 23 &&
-    minute <= 59 &&
-    second <= 59 &&
-    zoneHours <= 23 &&
-    zoneMinutes <= 59;
-  const timestampMilliseconds = isValidDate ? Date.parse(value) : Number.NaN;
-  const isWithinTimestampRange =
-    Number.isFinite(timestampMilliseconds) &&
-    timestampMilliseconds >= minimumTimestampMilliseconds &&
-    timestampMilliseconds <= maximumTimestampMilliseconds;
-  if (!isWithinTimestampRange) throw new Error(`${fieldPath} must be a valid RFC 3339 timestamp`);
+  if (typeof value !== 'string' || !timestampPattern.test(value)) {
+    throw new Error(`${fieldPath} must be a valid RFC 3339 timestamp`);
+  }
+  const timestampMilliseconds = Date.parse(value);
+  if (!Number.isFinite(timestampMilliseconds)) throw new Error(`${fieldPath} must be a valid RFC 3339 timestamp`);
   return timestampMilliseconds;
 }
 
@@ -310,26 +243,22 @@ export class LiveStream {
     this.now = now;
     this.onState = onState;
     this.isRunning = false;
-    this.runToken = 0;
-    this.connectionId = 0;
+    this.generation = 0;
     this.controller = null;
     this.reader = null;
     this.silenceTimer = null;
-    this.silenceTimerConnectionId = null;
     this.reconnectTimer = null;
   }
 
   start() {
     if (this.isRunning) return;
     this.isRunning = true;
-    this.runToken += 1;
-    void this.connect(this.runToken);
+    void this.connect();
   }
 
   stop() {
-    if (!this.isRunning) return;
     this.isRunning = false;
-    this.runToken += 1;
+    this.generation += 1;
     this.clearSilenceTimer();
     this.clearReconnectTimer();
     this.controller?.abort();
@@ -339,13 +268,13 @@ export class LiveStream {
   }
 
   // Run one Watch connection and schedule another attempt on end or failure.
-  async connect(runToken) {
-    if (!this.isRunning || this.runToken !== runToken) return;
-    const connectionId = ++this.connectionId;
+  async connect() {
+    if (!this.isRunning) return;
+    const generation = ++this.generation;
     const controller = new AbortController();
     this.controller = controller;
     let streamReader = null;
-    this.restartSilenceTimer(runToken, connectionId, controller);
+    this.restartSilenceTimer(generation, controller);
 
     try {
       const response = await this.fetchImpl(liveStreamURL, {
@@ -354,7 +283,7 @@ export class LiveStream {
         body: watchRequestBody(),
         signal: controller.signal
       });
-      if (!this.isCurrentConnection(runToken, connectionId)) return;
+      if (!this.isCurrentGeneration(generation)) return;
       if (!response.ok) throw new Error(`Live Watch returned HTTP ${response.status}`);
       if (!response.body) throw new Error('Live Watch response has no body');
 
@@ -362,62 +291,52 @@ export class LiveStream {
       this.reader = streamReader;
       const envelopeReader = new ConnectEnvelopeReader();
       const textDecoder = new TextDecoder('utf-8', {fatal: true});
-      while (this.isCurrentConnection(runToken, connectionId)) {
-        const shouldStopReading = await this.processStreamChunk(
-          streamReader,
-          envelopeReader,
-          textDecoder,
-          runToken,
-          connectionId,
-          controller
-        );
+      while (this.isCurrentGeneration(generation)) {
+        const shouldStopReading = await this.processStreamChunk(streamReader, envelopeReader, textDecoder, generation, controller);
         if (shouldStopReading) break;
       }
     } catch (error) {
-      if (this.isCurrentConnection(runToken, connectionId) && !controller.signal.aborted) {
+      if (this.isCurrentGeneration(generation) && !controller.signal.aborted) {
         console.error('Live stream connection failed; reconnecting.', error);
       }
     } finally {
       if (streamReader) await streamReader.cancel().catch(() => {});
       if (this.reader === streamReader) this.reader = null;
       if (this.controller === controller) this.controller = null;
-      if (this.isCurrentConnection(runToken, connectionId)) {
-        this.clearSilenceTimer(connectionId);
-        this.scheduleReconnect(runToken, connectionId);
+      if (this.isCurrentGeneration(generation)) {
+        this.clearSilenceTimer();
+        this.scheduleReconnect(generation);
       }
     }
   }
 
   // Read one stream chunk, returning true when the current stream should stop.
-  async processStreamChunk(streamReader, envelopeReader, textDecoder, runToken, connectionId, controller) {
+  async processStreamChunk(streamReader, envelopeReader, textDecoder, generation, controller) {
     const {value, done} = await streamReader.read();
+    if (!this.isCurrentGeneration(generation)) return true;
     if (done) return true;
 
     const frames = envelopeReader.feed(value ?? new Uint8Array(0));
     for (const frame of frames) {
-      if (!this.isCurrentConnection(runToken, connectionId)) return true;
-      if (this.processConnectFrame(frame, textDecoder, runToken, connectionId, controller)) return true;
+      if (!this.isCurrentGeneration(generation)) return true;
+      if (this.processConnectFrame(frame, textDecoder, generation, controller)) return true;
     }
     return false;
   }
 
   // Restart the 90-second deadline after a complete message from this connection.
-  restartSilenceTimer(runToken, connectionId, controller) {
-    this.clearSilenceTimer(connectionId);
-    this.silenceTimerConnectionId = connectionId;
+  restartSilenceTimer(generation, controller) {
+    this.clearSilenceTimer();
     this.silenceTimer = this.schedule(() => {
+      if (!this.isCurrentGeneration(generation)) return;
       this.silenceTimer = null;
-      this.silenceTimerConnectionId = null;
-      if (!this.isCurrentConnection(runToken, connectionId)) return;
       controller.abort();
-      if (this.reader) void this.reader.cancel().catch(() => {});
-      this.scheduleReconnect(runToken, connectionId);
     }, silenceTimeoutMilliseconds);
   }
 
   // Dispatch a frame and return true when it ends the current stream.
-  processConnectFrame(frame, textDecoder, runToken, connectionId, controller) {
-    this.restartSilenceTimer(runToken, connectionId, controller);
+  processConnectFrame(frame, textDecoder, generation, controller) {
+    this.restartSilenceTimer(generation, controller);
     if (frame.isEnd) {
       this.reportEndError(frame.payload, textDecoder);
       return true;
@@ -434,20 +353,18 @@ export class LiveStream {
     return false;
   }
 
-  clearSilenceTimer(connectionId = null) {
+  clearSilenceTimer() {
     if (this.silenceTimer === null) return;
-    if (connectionId !== null && this.silenceTimerConnectionId !== connectionId) return;
     this.cancel(this.silenceTimer);
     this.silenceTimer = null;
-    this.silenceTimerConnectionId = null;
   }
 
-  scheduleReconnect(runToken, connectionId) {
-    if (!this.isCurrentConnection(runToken, connectionId) || this.reconnectTimer !== null) return;
-    this.connectionId += 1;
+  scheduleReconnect(generation) {
+    if (!this.isCurrentGeneration(generation) || this.reconnectTimer !== null) return;
     this.reconnectTimer = this.schedule(() => {
+      if (!this.isCurrentGeneration(generation)) return;
       this.reconnectTimer = null;
-      if (this.isRunning && this.runToken === runToken) void this.connect(runToken);
+      void this.connect();
     }, reconnectDelayMilliseconds);
   }
 
@@ -457,8 +374,8 @@ export class LiveStream {
     this.reconnectTimer = null;
   }
 
-  isCurrentConnection(runToken, connectionId) {
-    return this.isRunning && this.runToken === runToken && this.connectionId === connectionId;
+  isCurrentGeneration(generation) {
+    return this.isRunning && this.generation === generation;
   }
 
   // Report a server-provided end error without preventing the reconnect.
