@@ -90,6 +90,19 @@ test('Connect envelope reader rejects unknown flags', async () => {
   assert.throws(() => reader.feed(encodeFrame('{}', 0x01)), /flags/i);
 });
 
+test('Connect envelope reader rejects oversized payloads from the header alone', async () => {
+  const {ConnectEnvelopeReader} = await import('./live-stream.js');
+  const reader = new ConnectEnvelopeReader();
+  const oversizedPayloadLength = 1024 * 1024 + 1;
+  const frameHeader = new Uint8Array(5);
+  new DataView(frameHeader.buffer).setUint32(1, oversizedPayloadLength);
+
+  assert.throws(
+    () => reader.feed(frameHeader),
+    new RegExp(`${oversizedPayloadLength}.*1048576`)
+  );
+});
+
 test('live state parser converts timestamps and represents unset parts as null', async () => {
   const {parseLiveState} = await import('./live-stream.js');
   const sentAtMilliseconds = Date.parse('2026-12-18T10:54:59.633Z');

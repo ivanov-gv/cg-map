@@ -258,7 +258,7 @@ test('bus cards summarize a matching line, omit unknown bearings and mark missin
     title: 'Konik – Blok VI',
     summary: '1 bus of this line on the map',
     directions: [{headsign: 'Konik', stopCount: 8}],
-    thisBus: 'east',
+    vehicleHeading: 'east',
     source: 'Live positions: ePodgorica. Route: ePodgorica snapshot 2026-08-03, drawn stop to stop.',
     routeKnown: true
   });
@@ -272,7 +272,7 @@ test('bus cards summarize a matching line, omit unknown bearings and mark missin
   });
   assert.equal(unchangedNameCard.title, 'Konik – Blok VI');
   assert.equal(unchangedNameCard.summary, '2 buses of this line on the map');
-  assert.equal(Object.hasOwn(unchangedNameCard, 'thisBus'), false);
+  assert.equal(Object.hasOwn(unchangedNameCard, 'vehicleHeading'), false);
 
   const unmatchedCard = busCard({
     liveLine: '8|53',
@@ -298,7 +298,7 @@ test('line cards show the route without implying a selected bus', () => {
   assert.equal(card.eyebrow, 'Line 19');
   assert.equal(card.title, 'Konik – Blok VI');
   assert.equal(card.summary, '2 buses on the map');
-  assert.equal(Object.hasOwn(card, 'thisBus'), false);
+  assert.equal(Object.hasOwn(card, 'vehicleHeading'), false);
 });
 
 test('stop cards show colored line chips and a no-lines message', () => {

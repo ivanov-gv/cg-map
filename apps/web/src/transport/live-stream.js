@@ -5,6 +5,8 @@ const connectDataFlag = 0x00;
 const connectEndFlag = 0x02;
 const reconnectDelayMilliseconds = 1000;
 const silenceTimeoutMilliseconds = 90000;
+// The backend bounds each upstream body at 512 KB, so a real live state is far smaller.
+const maximumFramePayloadBytes = 1024 * 1024;
 const maximumVehicleCount = 2000;
 const maximumVehiclePositionCount = 62;
 const maximumCarParkCount = 200;
@@ -17,6 +19,23 @@ const maximumLatitude = 44.1;
 const maximumDirectionDegrees = 360;
 const maximumFreeSpots = 2147483647;
 const timestampPattern = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,9})?(Z|[+-]\d{2}:\d{2})$/;
+
+// Read a frame header across buffered and incoming bytes without buffering its payload first.
+function payloadLengthAt(unreadBytes, byteChunk, frameOffset) {
+  const frameHeaderEnd = frameOffset + connectEnvelopeHeaderBytes;
+  if (frameHeaderEnd <= unreadBytes.length) {
+    return new DataView(unreadBytes.buffer, unreadBytes.byteOffset + frameOffset + 1, 4).getUint32(0);
+  }
+  if (frameOffset >= unreadBytes.length) {
+    const frameHeaderOffset = frameOffset - unreadBytes.length + 1;
+    return new DataView(byteChunk.buffer, byteChunk.byteOffset + frameHeaderOffset, 4).getUint32(0);
+  }
+
+  const frameHeaderBytes = new Uint8Array(connectEnvelopeHeaderBytes);
+  frameHeaderBytes.set(unreadBytes.subarray(frameOffset));
+  frameHeaderBytes.set(byteChunk.subarray(0, frameHeaderEnd - unreadBytes.length), unreadBytes.length - frameOffset);
+  return new DataView(frameHeaderBytes.buffer).getUint32(1);
+}
 
 // Build the Connect JSON request body for an empty WatchRequest.
 export function watchRequestBody() {
@@ -37,11 +56,26 @@ export class ConnectEnvelopeReader {
   feed(byteChunk) {
     if (!(byteChunk instanceof Uint8Array)) throw new TypeError('Connect envelope chunks must be Uint8Array values');
 
-    const frameBytes = new Uint8Array(this.unreadBytes.length + byteChunk.length);
+    const combinedByteLength = this.unreadBytes.length + byteChunk.length;
+    let frameOffset = 0;
+    while (combinedByteLength - frameOffset >= connectEnvelopeHeaderBytes) {
+      const payloadLength = payloadLengthAt(this.unreadBytes, byteChunk, frameOffset);
+      if (payloadLength > maximumFramePayloadBytes) {
+        throw new Error(
+          `Connect envelope payload length ${payloadLength} exceeds limit ${maximumFramePayloadBytes} bytes`
+        );
+      }
+
+      const frameEnd = frameOffset + connectEnvelopeHeaderBytes + payloadLength;
+      if (frameEnd > combinedByteLength) break;
+      frameOffset = frameEnd;
+    }
+
+    const frameBytes = new Uint8Array(combinedByteLength);
     frameBytes.set(this.unreadBytes);
     frameBytes.set(byteChunk, this.unreadBytes.length);
     const frames = [];
-    let frameOffset = 0;
+    frameOffset = 0;
     while (frameBytes.length - frameOffset >= connectEnvelopeHeaderBytes) {
       const flags = frameBytes[frameOffset];
       const payloadLength = new DataView(frameBytes.buffer, frameBytes.byteOffset + frameOffset + 1, 4).getUint32(0);

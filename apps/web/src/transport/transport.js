@@ -209,6 +209,15 @@ function installBusLayers(map) {
   });
 }
 
+// Compare counts by key and value so a Map with a different insertion order still matches.
+function sameCarParkNumbers(previousNumbers, currentNumbers) {
+  if (previousNumbers === null || previousNumbers.size !== currentNumbers.size) return false;
+  for (const [carParkId, freeSpots] of currentNumbers) {
+    if (previousNumbers.get(carParkId) !== freeSpots) return false;
+  }
+  return true;
+}
+
 export function installTransport(map) {
   registerBusDirectionImage(map);
   registerCarParkBadgeImage(map, 'car-park-spots', '#2E7D32');
@@ -235,6 +244,7 @@ export class LiveTransport {
     this.carParkSource = map.getSource('transport-car-parks');
     this.selectedLineSource = map.getSource('transport-selected-line');
     this.carParks = [];
+    this.lastCarParkNumbers = null;
     this.carParkNumberWatchers = new Set();
     this.isEnabled = false;
     this.isPaused = false;
@@ -332,7 +342,7 @@ export class LiveTransport {
 
   // Keep the live stream available to open car-park cards without enabling map layers.
   watchCarParkNumbers(onNumbers) {
-    const watcher = {onNumbers};
+    const watcher = {onNumbers, lastCarParkNumbers: null};
     this.carParkNumberWatchers.add(watcher);
     this.syncStream();
     return () => {
@@ -345,7 +355,12 @@ export class LiveTransport {
   pause() {
     if (this.isPaused) return;
     this.isPaused = true;
-    for (const watcher of this.carParkNumberWatchers) watcher.onNumbers(new Map());
+    const emptyCarParkNumbers = new Map();
+    for (const watcher of this.carParkNumberWatchers) {
+      if (sameCarParkNumbers(watcher.lastCarParkNumbers, emptyCarParkNumbers)) continue;
+      watcher.lastCarParkNumbers = new Map(emptyCarParkNumbers);
+      watcher.onNumbers(emptyCarParkNumbers);
+    }
     this.syncStream();
   }
 
@@ -389,6 +404,7 @@ export class LiveTransport {
     this.stream?.stop();
     this.stream = null;
     this.latestState = null;
+    this.lastCarParkNumbers = null;
     this.source.setData(empty());
     this.carParkSource.setData(empty());
   }
@@ -399,15 +415,22 @@ export class LiveTransport {
     if (this.isPaused || !this.isPageActive() || (!this.isEnabled && !hasWatcher)) return;
     const now = this.now();
     const carParkNumbersAtNow = carParkNumbers(this.latestState, now);
-    for (const watcher of this.carParkNumberWatchers) watcher.onNumbers(carParkNumbersAtNow);
+    if (this.isEnabled && !sameCarParkNumbers(this.lastCarParkNumbers, carParkNumbersAtNow)) {
+      this.lastCarParkNumbers = new Map(carParkNumbersAtNow);
+      const carParkFeatures = carParkBadgeFeatures(this.carParks, carParkNumbersAtNow);
+      const carParkFeatureCollection = {type: 'FeatureCollection', features: carParkFeatures};
+      this.carParkSource.setData(carParkFeatureCollection);
+    }
+    for (const watcher of this.carParkNumberWatchers) {
+      if (sameCarParkNumbers(watcher.lastCarParkNumbers, carParkNumbersAtNow)) continue;
+      watcher.lastCarParkNumbers = new Map(carParkNumbersAtNow);
+      watcher.onNumbers(carParkNumbersAtNow);
+    }
     if (!this.isEnabled) return;
 
     const vehicleFeaturesAtNow = vehicleFeatures(this.latestState, now);
     const vehicleFeatureCollection = {type: 'FeatureCollection', features: vehicleFeaturesAtNow};
     this.source.setData(vehicleFeatureCollection);
-    const carParkFeatures = carParkBadgeFeatures(this.carParks, carParkNumbersAtNow);
-    const carParkFeatureCollection = {type: 'FeatureCollection', features: carParkFeatures};
-    this.carParkSource.setData(carParkFeatureCollection);
   }
 
   // Show or hide bus and stop interaction layers together.

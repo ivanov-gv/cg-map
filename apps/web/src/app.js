@@ -244,11 +244,11 @@ async function showTransitLine({lineNumber, coordinates, vehicle}) {
       }))
     : [{label: '', value: 'Route not known'}];
   const cardSections = [{id: 'directions', heading: 'Directions', rows: directionsRows}];
-  if (card.thisBus) {
+  if (card.vehicleHeading) {
     cardSections.push({
-      id: 'this-bus',
+      id: 'vehicle-heading',
       heading: 'This bus',
-      rows: [{label: '', value: `Heading ${card.thisBus}`}]
+      rows: [{label: '', value: `Heading ${card.vehicleHeading}`}]
     });
   }
 

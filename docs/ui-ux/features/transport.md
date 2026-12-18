@@ -9,8 +9,10 @@ the stop capability while being honest that live positions require a connection.
 
 The optional Transport toggle shows selectable stops and live buses without replacing the map. Each bus is a blue circle
 labeled with its line; a yellow triangle appears only when the stream provides a direction. Positions interpolate
-between stream samples and buses disappear when their data expires. No transport status text is shown. It works with
-street and satellite views.
+between stream samples and buses disappear when their data expires. No transport status text is shown. This is a
+deliberate exception to the
+[loading, stale and offline state rule](../../../docs/engineering/ui.md#interaction-and-accessibility): the owner
+decided that Transport shows only the buses. It works with street and satellite views.
 
 Live car-park counts appear as white text inside a fitted green or red pill at the marker's upper right.
 
@@ -28,11 +30,9 @@ positions and closes selected transport details. The basemap data mode is indepe
 
 ## Live stream
 
-Web reads `cgmap.live.v1.LiveService/Watch`, a backend ConnectRPC stream of complete current states. Each new message
-replaces the previous state rather than describing a delta. The app interpolates bus positions between samples and
-removes them at the vehicle data's trust deadline. The stream is shared with the backend's live-data service and does
-not create a separate source of bus data ([ADR 0054](../../decisions/0054-live-data-is-a-stream-of-complete-states.md)).
-The live source is [ePodgorica](https://epodgorica.me/javniprevoz/mapa).
+Each new live state replaces the previous one. Positions interpolate between reports, and buses disappear when their
+data expires. The live source is [ePodgorica](https://epodgorica.me/javniprevoz/mapa). The RPC method and state contract
+are documented in [system architecture](../../system-architecture/architecture.md#live-transport).
 
 ## Direction
 

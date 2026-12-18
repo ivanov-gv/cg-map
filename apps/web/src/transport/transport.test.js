@@ -295,9 +295,11 @@ test('pausing stops the stream and clears buses without hiding the stops', () =>
   assert.equal(environment.visibility.get('transport-stops').value, 'visible');
 });
 
-test('car-park badges update with live counts and clear on pause', () => {
+test('car-park badges and watchers update only when numbers change', () => {
   const environment = createEnvironment();
+  const watcherUpdates = [];
   environment.transport.setCarParks([{ref: '5', coordinates: [19.26, 42.44]}]);
+  const stopWatching = environment.transport.watchCarParkNumbers(numbers => watcherUpdates.push(numbers));
   environment.transport.setEnabled(true);
   environment.stateReceivers[0]({
     ...vehicleState(),
@@ -306,6 +308,7 @@ test('car-park badges update with live counts and clear on pause', () => {
       list: [{id: '5', freeSpots: 118}]
     }
   });
+  [...environment.scheduledTasks.values()][0].callback();
   [...environment.scheduledTasks.values()][0].callback();
 
   assert.deepEqual(environment.carParkUpdates.at(-1), {
@@ -318,9 +321,34 @@ test('car-park badges update with live counts and clear on pause', () => {
       }
     ]
   });
+  assert.equal(environment.carParkUpdates.length, 1);
+  assert.equal(watcherUpdates.length, 1);
+
+  const lateWatcherUpdates = [];
+  const stopLateWatching = environment.transport.watchCarParkNumbers(numbers => lateWatcherUpdates.push(numbers));
+  [...environment.scheduledTasks.values()][0].callback();
+  assert.equal(environment.carParkUpdates.length, 1);
+  assert.equal(watcherUpdates.length, 1);
+  assert.equal(lateWatcherUpdates.length, 1);
+  assert.deepEqual([...lateWatcherUpdates[0]], [['5', 118]]);
+
+  environment.stateReceivers[0]({
+    ...vehicleState(),
+    carParks: {
+      trustedUntilMilliseconds: 5000,
+      list: [{id: '5', freeSpots: 117}]
+    }
+  });
+  [...environment.scheduledTasks.values()][0].callback();
+  assert.equal(environment.carParkUpdates.length, 2);
+  assert.equal(watcherUpdates.length, 2);
+  assert.equal(lateWatcherUpdates.length, 2);
+  assert.deepEqual([...watcherUpdates.at(-1)], [['5', 117]]);
 
   environment.transport.pause();
   assert.deepEqual(environment.carParkUpdates.at(-1), emptyFeatureCollection);
+  stopLateWatching();
+  stopWatching();
 });
 
 test('car-park watchers run the stream with Transport off until the last watcher stops', () => {

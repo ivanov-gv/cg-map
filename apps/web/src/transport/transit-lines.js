@@ -112,8 +112,8 @@ export function busCard({liveLine, line, route, busCount, bearing, sourceDate}) 
     routeKnown: Boolean(line)
   };
 
-  const thisBus = compassWord(bearing);
-  if (thisBus !== undefined) card.thisBus = thisBus;
+  const vehicleHeading = compassWord(bearing);
+  if (vehicleHeading !== undefined) card.vehicleHeading = vehicleHeading;
   return card;
 }
 
