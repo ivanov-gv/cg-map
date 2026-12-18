@@ -24,7 +24,6 @@ const stopStrokeWidthPixels = 2;
 const selectedRouteStrandStepPixels = 5;
 const selectedRouteCasingWidthPixels = selectedRouteStrandStepPixels + 2;
 const lineNumberZoomBands = [12, 13, 14, 15, 16, 17, 18];
-const lineNumberLayerIds = lineNumberZoomBands.map(zoomBand => `transport-selected-line-numbers-${zoomBand}`);
 const empty = () => ({type: 'FeatureCollection', features: []});
 
 export const transportLayerIds = [
@@ -35,7 +34,7 @@ export const transportLayerIds = [
   'transport-selected-stop',
   'transport-car-park-markers',
   'transport-car-parks',
-  ...lineNumberLayerIds,
+  'transport-selected-line-numbers',
   'transport-buses',
   'transport-selected-bus',
   'transport-routes',
@@ -190,33 +189,40 @@ function installSelectedLineLayers(map) {
   }, 'transport-stops');
 }
 
-function installSelectedLineNumberLayers(map) {
-  const lastLineNumberZoomBand = lineNumberZoomBands.at(-1);
-  for (const zoomBand of lineNumberZoomBands) {
-    const layer = {
-      id: `transport-selected-line-numbers-${zoomBand}`,
-      type: 'symbol',
-      source: 'transport-selected-line-numbers',
-      minzoom: zoomBand,
-      filter: ['==', ['get', 'zoomBand'], zoomBand],
-      layout: {
-        'text-field': ['get', 'number'],
-        'text-font': ['Open Sans Semibold'],
-        'text-size': 14,
-        'symbol-sort-key': ['get', 'lineNumberOrder'],
-        'text-allow-overlap': false,
-        'text-rotation-alignment': 'map',
-        'text-rotate': ['get', 'textRotationDegrees']
-      },
-      paint: {
-        'text-color': ['get', 'colour'],
-        'text-halo-color': '#ffffff',
-        'text-halo-width': 2.5
-      }
-    };
-    if (zoomBand < lastLineNumberZoomBand) layer.maxzoom = zoomBand + 1;
-    map.addLayer(layer, 'transport-buses');
+function lineNumberTextFieldExpression() {
+  const firstZoomBand = lineNumberZoomBands[0];
+  const expression = [
+    'step',
+    ['zoom'],
+    ['case', ['==', ['get', 'zoomBand'], firstZoomBand], ['get', 'number'], '']
+  ];
+  for (const zoomBand of lineNumberZoomBands.slice(1)) {
+    const output = ['case', ['==', ['get', 'zoomBand'], zoomBand], ['get', 'number'], ''];
+    expression.push(zoomBand, output);
   }
+  return expression;
+}
+
+function installSelectedLineNumberLayer(map) {
+  map.addLayer({
+    id: 'transport-selected-line-numbers',
+    type: 'symbol',
+    source: 'transport-selected-line-numbers',
+    layout: {
+      'text-field': lineNumberTextFieldExpression(),
+      'text-font': ['Open Sans Semibold'],
+      'text-size': 14,
+      'symbol-sort-key': ['get', 'lineNumberOrder'],
+      'text-allow-overlap': false,
+      'text-rotation-alignment': 'map',
+      'text-rotate': ['get', 'textRotationDegrees']
+    },
+    paint: {
+      'text-color': ['get', 'colour'],
+      'text-halo-color': '#ffffff',
+      'text-halo-width': 2.5
+    }
+  }, 'transport-buses');
 }
 
 function installBusLayers(map) {
@@ -327,7 +333,7 @@ export function installTransport(map) {
   installStopLayers(map);
   installSelectedLineLayers(map);
   installBusLayers(map);
-  installSelectedLineNumberLayers(map);
+  installSelectedLineNumberLayer(map);
 }
 
 // Move every transport layer above places, preserving the feature interaction order.

@@ -9,24 +9,34 @@ import {
 
 const startTimeMilliseconds = 1000;
 const emptyFeatureCollection = {type: 'FeatureCollection', features: []};
-const lineNumberLayerIds = transportLayerIds.filter(layerId =>
-  layerId.startsWith('transport-selected-line-numbers-')
-);
 
-function evaluateStyleExpression(expression, properties) {
+function evaluateStyleExpression(expression, properties, zoom) {
   if (!Array.isArray(expression)) return expression;
   const [operator, ...operands] = expression;
   switch (operator) {
     case 'get':
       return properties[operands[0]];
+    case 'zoom':
+      return zoom;
+    case '==':
+      return evaluateStyleExpression(operands[0], properties, zoom) === operands[1];
     case 'length':
-      return evaluateStyleExpression(operands[0], properties).length;
+      return evaluateStyleExpression(operands[0], properties, zoom).length;
     case '>=':
-      return evaluateStyleExpression(operands[0], properties) >= operands[1];
+      return evaluateStyleExpression(operands[0], properties, zoom) >= operands[1];
     case 'case':
-      return evaluateStyleExpression(operands[0], properties)
-        ? evaluateStyleExpression(operands[1], properties)
-        : evaluateStyleExpression(operands[2], properties);
+      return evaluateStyleExpression(operands[0], properties, zoom)
+        ? evaluateStyleExpression(operands[1], properties, zoom)
+        : evaluateStyleExpression(operands[2], properties, zoom);
+    case 'step': {
+      const input = evaluateStyleExpression(operands[0], properties, zoom);
+      let output = operands[1];
+      for (let operandIndex = 2; operandIndex < operands.length; operandIndex += 2) {
+        if (input < operands[operandIndex]) break;
+        output = operands[operandIndex + 1];
+      }
+      return evaluateStyleExpression(output, properties, zoom);
+    }
     default:
       throw new Error(`Unsupported style expression operator: ${operator}`);
   }
@@ -219,45 +229,35 @@ test('transport layers configure bus symbols, car-park badges and route number l
     assert.ok(layerIds.indexOf('transport-car-parks') < layerIds.indexOf('transport-buses'));
     assert.deepEqual(sources.get('transport-selected-line'), {type: 'geojson', data: emptyFeatureCollection});
     assert.deepEqual(sources.get('transport-selected-line-numbers'), {type: 'geojson', data: emptyFeatureCollection});
-    assert.deepEqual(lineNumberLayerIds, [12, 13, 14, 15, 16, 17, 18].map(zoomBand =>
-      `transport-selected-line-numbers-${zoomBand}`
-    ));
     assert.deepEqual(
       layerInsertions.filter(([layerId]) =>
         layerId === 'transport-selected-line-casing' ||
         layerId === 'transport-selected-line' ||
-        lineNumberLayerIds.includes(layerId)
+        layerId === 'transport-selected-line-numbers'
       ),
       [
         ['transport-selected-line-casing', 'transport-stops'],
         ['transport-selected-line', 'transport-stops'],
-        ...lineNumberLayerIds.map(layerId => [layerId, 'transport-buses'])
+        ['transport-selected-line-numbers', 'transport-buses']
       ]
     );
-    for (const [zoomBandIndex, layerId] of lineNumberLayerIds.entries()) {
-      const zoomBand = zoomBandIndex + 12;
-      const selectedLineNumbersLayer = layers.get(layerId);
-      assert.equal(selectedLineNumbersLayer.source, 'transport-selected-line-numbers');
-      assert.equal(selectedLineNumbersLayer.minzoom, zoomBand);
-      assert.deepEqual(selectedLineNumbersLayer.filter, ['==', ['get', 'zoomBand'], zoomBand]);
-      if (zoomBand < 18) {
-        assert.equal(selectedLineNumbersLayer.maxzoom, zoomBand + 1);
-      } else {
-        assert.equal('maxzoom' in selectedLineNumbersLayer, false);
-      }
-      assert.equal('symbol-placement' in selectedLineNumbersLayer.layout, false);
-      assert.equal(selectedLineNumbersLayer.layout['text-field'][1], 'number');
-      assert.deepEqual(selectedLineNumbersLayer.layout['symbol-sort-key'], ['get', 'lineNumberOrder']);
-      assert.equal('text-offset' in selectedLineNumbersLayer.layout, false);
-      assert.equal(selectedLineNumbersLayer.layout['text-rotation-alignment'], 'map');
-      assert.deepEqual(selectedLineNumbersLayer.layout['text-rotate'], ['get', 'textRotationDegrees']);
-      assert.equal(selectedLineNumbersLayer.layout['text-allow-overlap'], false);
-      assert.deepEqual(selectedLineNumbersLayer.layout['text-font'], ['Open Sans Semibold']);
-      assert.equal(selectedLineNumbersLayer.layout['text-size'], 14);
-      assert.deepEqual(selectedLineNumbersLayer.paint['text-color'], ['get', 'colour']);
-      assert.equal(selectedLineNumbersLayer.paint['text-halo-color'], '#ffffff');
-      assert.equal(selectedLineNumbersLayer.paint['text-halo-width'], 2.5);
-    }
+    const selectedLineNumbersLayer = layers.get('transport-selected-line-numbers');
+    assert.equal(selectedLineNumbersLayer.source, 'transport-selected-line-numbers');
+    const textFieldExpression = selectedLineNumbersLayer.layout['text-field'];
+    assert.deepEqual(textFieldExpression.slice(0, 2), ['step', ['zoom']]);
+    assert.equal(evaluateStyleExpression(textFieldExpression, {number: '15', zoomBand: 15}, 15.5), '15');
+    assert.equal(evaluateStyleExpression(textFieldExpression, {number: '15', zoomBand: 15}, 16.2), '');
+    assert.equal('symbol-placement' in selectedLineNumbersLayer.layout, false);
+    assert.deepEqual(selectedLineNumbersLayer.layout['symbol-sort-key'], ['get', 'lineNumberOrder']);
+    assert.equal('text-offset' in selectedLineNumbersLayer.layout, false);
+    assert.equal(selectedLineNumbersLayer.layout['text-rotation-alignment'], 'map');
+    assert.deepEqual(selectedLineNumbersLayer.layout['text-rotate'], ['get', 'textRotationDegrees']);
+    assert.equal(selectedLineNumbersLayer.layout['text-allow-overlap'], false);
+    assert.deepEqual(selectedLineNumbersLayer.layout['text-font'], ['Open Sans Semibold']);
+    assert.equal(selectedLineNumbersLayer.layout['text-size'], 14);
+    assert.deepEqual(selectedLineNumbersLayer.paint['text-color'], ['get', 'colour']);
+    assert.equal(selectedLineNumbersLayer.paint['text-halo-color'], '#ffffff');
+    assert.equal(selectedLineNumbersLayer.paint['text-halo-width'], 2.5);
     assert.deepEqual(layers.get('transport-selected-line').paint['line-offset'], [
       '*', ['get', 'strandOffset'], 5
     ]);
@@ -269,8 +269,10 @@ test('transport layers configure bus symbols, car-park badges and route number l
       assert.equal(layers.get(layerId).layout['line-join'], 'round');
     }
     assert.ok(layerIds.indexOf('transport-selected-bus') > layerIds.indexOf('transport-buses'));
-    assert.ok(transportLayerIds.indexOf('transport-selected-line') < transportLayerIds.indexOf(lineNumberLayerIds[0]));
-    assert.ok(transportLayerIds.indexOf(lineNumberLayerIds.at(-1)) < transportLayerIds.indexOf('transport-buses'));
+    assert.ok(transportLayerIds.indexOf('transport-selected-line') <
+      transportLayerIds.indexOf('transport-selected-line-numbers'));
+    assert.ok(transportLayerIds.indexOf('transport-selected-line-numbers') <
+      transportLayerIds.indexOf('transport-buses'));
     assert.ok(layerIds.includes('transport-selected-stop'));
 
     const selectedRouteFeature = {
@@ -283,7 +285,6 @@ test('transport layers configure bus symbols, car-park badges and route number l
     transport.selectLines({lines: selectedLines});
 
     const lineNumberFeatures = sourceUpdates.get('transport-selected-line-numbers').features;
-    assert.equal(lineNumberFeatures.length, lineNumberLayerIds.length);
     assert.deepEqual(lineNumberFeatures.map(({properties}) => properties.zoomBand), [12, 13, 14, 15, 16, 17, 18]);
     assert.deepEqual(lineNumberFeatures[0].properties, {
       number: '5',
