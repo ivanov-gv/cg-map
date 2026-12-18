@@ -14,13 +14,22 @@ const pickedStopRadiusPixels = 7;
 const pickedStopStrokeWidthPixels = 3;
 const stopRadiusPixels = 5;
 const stopStrokeWidthPixels = 2;
-const selectedRouteWidthPixels = 5;
-const selectedRouteCasingWidthPixels = selectedRouteWidthPixels + 2;
+const selectedRouteStrandStepPixels = 5;
+const selectedRouteCasingWidthPixels = selectedRouteStrandStepPixels + 2;
+// Stagger labels so map collision can keep one visible for every shared route.
+const selectedLineNumberLabelOffsetEmsPerStrand = 1.25;
+const lineNumberImagePixelRatio = 2;
+// MapLibre's SDF shader uses the TinySDF cutoff and distance range.
+const lineNumberSdfDistanceSpreadPixels = 8;
+const lineNumberSdfCutoff = 0.25;
+const lineNumberPillWidthPixels = 64;
+const lineNumberPillHeightPixels = 48;
 const empty = () => ({type: 'FeatureCollection', features: []});
 
 export const transportLayerIds = [
   'transport-selected-line-casing',
   'transport-selected-line',
+  'transport-selected-line-numbers',
   'transport-stops',
   'transport-stop-names',
   'transport-selected-stop',
@@ -68,6 +77,51 @@ function registerCarParkBadgeImage(map, imageId, color) {
     pixelRatio: 2,
     stretchX: [[19, 21]],
     content: [2, 2, 38, 34]
+  });
+}
+
+function registerLineNumberImage(map) {
+  const lineNumberCanvas = document.createElement('canvas');
+  const imagePaddingPixels = lineNumberSdfDistanceSpreadPixels;
+  const pillLeftPixels = imagePaddingPixels;
+  const pillTopPixels = imagePaddingPixels;
+  const pillRightPixels = pillLeftPixels + lineNumberPillWidthPixels;
+  const pillBottomPixels = pillTopPixels + lineNumberPillHeightPixels;
+  const lineNumberCanvasWidthPixels = pillRightPixels + imagePaddingPixels;
+  const lineNumberCanvasHeightPixels = pillBottomPixels + imagePaddingPixels;
+  const pillCornerRadiusPixels = lineNumberPillHeightPixels / 2;
+  const pillCenterX = pillLeftPixels + lineNumberPillWidthPixels / 2;
+  const pillCenterY = pillTopPixels + lineNumberPillHeightPixels / 2;
+  const pillStraightHalfWidthPixels = lineNumberPillWidthPixels / 2 - pillCornerRadiusPixels;
+  const pillStraightHalfHeightPixels = lineNumberPillHeightPixels / 2 - pillCornerRadiusPixels;
+  lineNumberCanvas.width = lineNumberCanvasWidthPixels;
+  lineNumberCanvas.height = lineNumberCanvasHeightPixels;
+  const lineNumberContext = lineNumberCanvas.getContext('2d');
+  const lineNumberImage = lineNumberContext.createImageData(lineNumberCanvasWidthPixels, lineNumberCanvasHeightPixels);
+  const rgbaChannelCount = 4;
+  const alphaChannelIndex = 3;
+  for (let imagePixelY = 0; imagePixelY < lineNumberCanvasHeightPixels; imagePixelY++) {
+    for (let imagePixelX = 0; imagePixelX < lineNumberCanvasWidthPixels; imagePixelX++) {
+      const horizontalDistance = Math.abs(imagePixelX + 0.5 - pillCenterX) - pillStraightHalfWidthPixels;
+      const verticalDistance = Math.abs(imagePixelY + 0.5 - pillCenterY) - pillStraightHalfHeightPixels;
+      const outsideDistance = Math.hypot(Math.max(horizontalDistance, 0), Math.max(verticalDistance, 0));
+      const insideDistance = Math.min(Math.max(horizontalDistance, verticalDistance), 0);
+      const signedDistancePixels = outsideDistance + insideDistance - pillCornerRadiusPixels;
+      const alphaFraction = 1 - lineNumberSdfCutoff - signedDistancePixels / lineNumberSdfDistanceSpreadPixels;
+      const alphaValue = Math.round(Math.max(0, Math.min(1, alphaFraction)) * 255);
+      const pixelOffset = (imagePixelY * lineNumberCanvasWidthPixels + imagePixelX) * rgbaChannelCount;
+      lineNumberImage.data[pixelOffset] = 255;
+      lineNumberImage.data[pixelOffset + 1] = 255;
+      lineNumberImage.data[pixelOffset + 2] = 255;
+      lineNumberImage.data[pixelOffset + alphaChannelIndex] = alphaValue;
+    }
+  }
+  const stretchCenterPixels = 1;
+  map.addImage('transport-line-number', lineNumberImage, {
+    pixelRatio: lineNumberImagePixelRatio,
+    sdf: true,
+    stretchX: [[pillCenterX - stretchCenterPixels, pillCenterX + stretchCenterPixels]],
+    content: [pillLeftPixels, pillTopPixels, pillRightPixels, pillBottomPixels]
   });
 }
 
@@ -149,7 +203,8 @@ function installSelectedLineLayers(map) {
     source: 'transport-selected-line',
     paint: {
       'line-color': '#ffffff',
-      'line-width': selectedRouteCasingWidthPixels
+      'line-width': selectedRouteCasingWidthPixels,
+      'line-offset': ['*', ['get', 'strandOffset'], selectedRouteStrandStepPixels]
     }
   }, 'transport-stops');
   map.addLayer({
@@ -158,9 +213,34 @@ function installSelectedLineLayers(map) {
     source: 'transport-selected-line',
     paint: {
       'line-color': ['get', 'colour'],
-      'line-width': selectedRouteWidthPixels
+      'line-width': selectedRouteStrandStepPixels,
+      'line-offset': ['*', ['get', 'strandOffset'], selectedRouteStrandStepPixels]
     }
   }, 'transport-stops');
+}
+
+function installSelectedLineNumberLayer(map) {
+  map.addLayer({
+    id: 'transport-selected-line-numbers',
+    type: 'symbol',
+    source: 'transport-selected-line',
+    layout: {
+      'symbol-placement': 'line',
+      'symbol-spacing': 100,
+      'text-field': ['get', 'number'],
+      'text-font': ['Open Sans Semibold'],
+      'text-size': 13,
+      'text-offset': ['get', 'numberLabelOffset'],
+      'text-rotation-alignment': 'viewport',
+      'text-allow-overlap': false,
+      'icon-image': 'transport-line-number',
+      'icon-text-fit': 'both',
+      'icon-text-fit-padding': [3, 5, 3, 5],
+      'icon-rotation-alignment': 'viewport',
+      'icon-allow-overlap': false
+    },
+    paint: {'text-color': '#ffffff', 'icon-color': ['get', 'colour']}
+  }, 'transport-buses');
 }
 
 function installBusLayers(map) {
@@ -235,9 +315,11 @@ export function installTransport(map) {
   registerBusDirectionImage(map);
   registerCarParkBadgeImage(map, 'car-park-spots', '#2E7D32');
   registerCarParkBadgeImage(map, 'car-park-full', '#C62828');
+  registerLineNumberImage(map);
   installStopLayers(map);
   installSelectedLineLayers(map);
   installBusLayers(map);
+  installSelectedLineNumberLayer(map);
 }
 
 // Move every transport layer above places, preserving the feature interaction order.
@@ -292,10 +374,17 @@ export class LiveTransport {
     const selectedLineNumbers = [];
     const selectedLineColourStops = [];
     const selectedStopIds = new Set(stopEntityId ? [stopEntityId] : []);
-    for (const {number, route} of lines) {
+    for (const [lineIndex, {number, route}] of lines.entries()) {
+      const strandOffset = lineIndex - (lines.length - 1) / 2;
+      const numberLabelOffset = [0, strandOffset * selectedLineNumberLabelOffsetEmsPerStrand];
       selectedLineNumbers.push(number);
       selectedLineColourStops.push(number, route?.colour ?? defaultBusColour);
-      selectedLineFeatures.push(...(route?.features ?? []));
+      for (const feature of route?.features ?? []) {
+        selectedLineFeatures.push({
+          ...feature,
+          properties: {...feature.properties, number, strandOffset, numberLabelOffset}
+        });
+      }
       for (const routeStopId of route?.stopIds ?? []) selectedStopIds.add(routeStopId);
     }
 
@@ -518,6 +607,7 @@ export class LiveTransport {
       'transport-car-parks',
       'transport-selected-line-casing',
       'transport-selected-line',
+      'transport-selected-line-numbers',
       'transport-buses',
       'transport-selected-bus',
       'transport-routes',

@@ -83,10 +83,12 @@ When Transport is enabled, live buses appear above stops and place symbols as 26
 white Open Sans Semibold route labels: 11 px for short lines and 8 px for lines of three or more characters. A north-
 pointing yellow triangle image sits just outside each disc and rotates with the reported bearing. Disabling Transport or
 losing the active page clears the live positions. Selecting a bus opens the shared point card, highlights its known
-route and stops, and dims other Transport layers; closing the card or selecting another feature clears that emphasis.
-Open bus, line and stop cards count every live bus per line in the stream and update their counts as that state changes,
-including buses outside the map viewport. If a selected bus leaves the stream, its card reports that it is no longer
-reported and its selection ring disappears while the line stays drawn; both return if the bus is reported again.
+route and stops, and dims other Transport layers; closing the card or selecting another feature clears that emphasis. A
+selected route adds repeated, upright line-number symbols in its route colour. When several selected lines share
+streets, their route strands run side by side, and the symbols use MapLibre collision detection. Open bus, line and stop
+cards count every live bus per line in the stream and update their counts as that state changes, including buses outside
+the map viewport. If a selected bus leaves the stream, its card reports that it is no longer reported and its selection
+ring disappears while the line stays drawn; both return if the bus is reported again.
 
 **Desktop search bar** (issues #101, #246, #268): the search bar is 60 px tall (instead of 54 px) and has three states.
 Empty shows only the placeholder and a floating row of category chips, with **All** first; each chip has its own shadow
