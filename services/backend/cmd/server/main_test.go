@@ -9,24 +9,31 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"connectrpc.com/connect/v2"
 	"connectrpc.com/connect/v2/connecthttp"
+	"github.com/coder/websocket"
 	transportv1 "github.com/ivanov-gv/cg-map/services/backend/gen/cgmap/transport/v1"
 	"github.com/ivanov-gv/cg-map/services/backend/gen/cgmap/transport/v1/transportv1connect"
 
 	"github.com/ivanov-gv/cg-map/services/backend/internal/client/pmtiles"
 	"github.com/ivanov-gv/cg-map/services/backend/internal/client/pmtiles/pmtilestest"
+	"github.com/ivanov-gv/cg-map/services/backend/internal/model/carpark"
+	modelLive "github.com/ivanov-gv/cg-map/services/backend/internal/model/live"
+	serverLive "github.com/ivanov-gv/cg-map/services/backend/internal/server/live"
 	"github.com/ivanov-gv/cg-map/services/backend/internal/server/transport"
 	"github.com/ivanov-gv/cg-map/services/backend/internal/server/web"
 	"github.com/ivanov-gv/cg-map/services/backend/internal/service/vehicles"
+	"github.com/samber/mo"
 )
 
 // writeArtifact creates a web artifact directory with index.html and one synthetic MVT archive in data/
@@ -131,7 +138,7 @@ type startupSource struct {
 	once    sync.Once
 }
 
-func (s *startupSource) Vehicles(context.Context) ([]vehicles.UpstreamVehicle, error) {
+func (s *startupSource) Vehicles(context.Context) ([]modelLive.UpstreamVehicle, error) {
 	s.once.Do(func() { close(s.entered) })
 	<-s.release
 	close(s.exited)
@@ -281,7 +288,7 @@ func TestGracefulShutdown(t *testing.T) { //nolint:funlen // linear scenario; sp
 	ctx, cancel := context.WithCancel(context.Background())
 	serveResult := make(chan error, 1)
 	go func() {
-		serveResult <- serveUntilShutdown(ctx, &http.Server{Handler: routes}, listener, &isShuttingDown, 300*time.Millisecond, 5*time.Second)
+		serveResult <- serveUntilShutdown(ctx, &http.Server{Handler: routes}, listener, &isShuttingDown, 300*time.Millisecond, 5*time.Second, func() {})
 	}()
 
 	// hold a request in flight
@@ -325,6 +332,92 @@ func TestGracefulShutdown(t *testing.T) { //nolint:funlen // linear scenario; sp
 	}
 	if err := <-serveResult; err != nil {
 		t.Fatalf("serveUntilShutdown: %v", err)
+	}
+}
+
+func TestServeUntilShutdownWaitsForStreamHandlers(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	waitStarted := make(chan struct{})
+	releaseWait := make(chan struct{})
+	waiter := testStreamWaiter{wait: func(ctx context.Context) error {
+		close(waitStarted)
+		select {
+		case <-releaseWait:
+			return nil
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}}
+	serveResult := make(chan error, 1)
+	go func() {
+		serveResult <- serveUntilShutdown(ctx, &http.Server{Handler: http.NotFoundHandler()}, listener, new(atomic.Bool), 0, time.Second, func() {}, waiter)
+	}()
+	cancel()
+
+	select {
+	case <-waitStarted:
+	case <-time.After(5 * time.Second):
+		t.Fatal("shutdown did not wait for live stream handlers")
+	}
+	select {
+	case err := <-serveResult:
+		t.Fatalf("serveUntilShutdown returned before stream handlers finished: %v", err)
+	default:
+	}
+	close(releaseWait)
+	if err := <-serveResult; err != nil {
+		t.Fatalf("serveUntilShutdown: %v", err)
+	}
+}
+
+type testStreamWaiter struct {
+	wait func(context.Context) error
+}
+
+func (waiter testStreamWaiter) Wait(ctx context.Context) error {
+	return waiter.wait(ctx)
+}
+
+func TestShutdownClosesLiveViewerBeforeHTTPServer(t *testing.T) {
+	_app, err := newApp(writeArtifact(t), "", "", vehicles.Unavailable{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = _app.Close() }()
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	serveResult := make(chan error, 1)
+	go func() {
+		serveResult <- serveUntilShutdown(ctx, newHTTPServer(_app.handler), listener, &_app.isShuttingDown, 0, defaultShutdownTimeout, _app.broadcaster.Close, _app.streamWaiter)
+	}()
+
+	viewer := dialServerLiveStream(t, "http://"+listener.Addr().String())
+	defer func() { _ = viewer.CloseNow() }()
+	readServerLiveMessage(t, viewer)
+	cancel()
+
+	readContext, cancelRead := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancelRead()
+	_, _, err = viewer.Read(readContext)
+	if got := websocket.CloseStatus(err); got != websocket.StatusGoingAway {
+		t.Fatalf("viewer close status = %v (err %v), want %v", got, err, websocket.StatusGoingAway)
+	}
+	select {
+	case err := <-serveResult:
+		if err != nil {
+			t.Fatalf("serveUntilShutdown: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("HTTP server did not stop after the live viewer closed")
 	}
 }
 
@@ -379,12 +472,175 @@ func TestNewAppFailsWithoutArchive(t *testing.T) {
 	}
 }
 
-// rpcSource supplies one normalized position to both API formats.
-type rpcSource struct{ calls atomic.Int32 }
+// rpcSource supplies one position and one car park report per live check.
+type rpcSource struct {
+	calls        atomic.Int32
+	carParkCalls atomic.Int32
+	vehicleErr   error
+	carParkErr   error
+}
 
-func (s *rpcSource) Vehicles(context.Context) ([]vehicles.UpstreamVehicle, error) {
+func (s *rpcSource) Vehicles(context.Context) ([]modelLive.UpstreamVehicle, error) {
 	s.calls.Add(1)
-	return []vehicles.UpstreamVehicle{{Route: "6A", Longitude: 19.26, Latitude: 42.44}}, nil
+	return []modelLive.UpstreamVehicle{{Route: "6A", Longitude: 19.26, Latitude: 42.44}}, s.vehicleErr
+}
+
+func (s *rpcSource) CarParks(context.Context) (carpark.Report, error) {
+	s.carParkCalls.Add(1)
+	freeSpots := 271
+	return carpark.Report{
+		UpdatedAt: time.Now(),
+		CarParks:  []carpark.CarPark{{ID: 5, FreeSpots: mo.Some(freeSpots)}},
+	}, s.carParkErr
+}
+
+type liveFeedTestSource struct {
+	vehicles func(context.Context) ([]modelLive.UpstreamVehicle, error)
+	carParks func(context.Context) (carpark.Report, error)
+}
+
+func (source *liveFeedTestSource) Vehicles(ctx context.Context) ([]modelLive.UpstreamVehicle, error) {
+	return source.vehicles(ctx)
+}
+
+func (source *liveFeedTestSource) CarParks(ctx context.Context) (carpark.Report, error) {
+	return source.carParks(ctx)
+}
+
+func TestLiveFeedPublishesVehiclesBeforeCarParksFinish(t *testing.T) { //nolint:funlen // linear timing scenario; splitting obscures the event order
+	carParkStarted := make(chan struct{})
+	releaseCarParks := make(chan struct{})
+	carParkFinished := make(chan struct{})
+	var releaseCarParksOnce sync.Once
+	releaseCarPark := func() { releaseCarParksOnce.Do(func() { close(releaseCarParks) }) }
+	busAnsweredAt := make(chan time.Time, 1)
+	source := &liveFeedTestSource{
+		vehicles: func(context.Context) ([]modelLive.UpstreamVehicle, error) {
+			busAnsweredAt <- time.Now().UTC().Truncate(time.Millisecond)
+			return []modelLive.UpstreamVehicle{{Route: "6A", Longitude: 19.26, Latitude: 42.44}}, nil
+		},
+		carParks: func(ctx context.Context) (carpark.Report, error) {
+			close(carParkStarted)
+			defer close(carParkFinished)
+			select {
+			case <-releaseCarParks:
+				return carpark.Report{UpdatedAt: time.Now()}, nil
+			case <-ctx.Done():
+				return carpark.Report{}, ctx.Err()
+			}
+		},
+	}
+	artifactDirectory := writeArtifact(t)
+	responseTimeout := time.NewTimer(time.Second)
+	defer responseTimeout.Stop()
+	synctest.Test(t, func(t *testing.T) {
+		defer releaseCarPark()
+		_app, err := newApp(artifactDirectory, "", "", source)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = _app.Close() }()
+		updates, cancelSubscription := _app.broadcaster.Subscribe()
+		defer cancelSubscription()
+		<-updates
+
+		startedAt := time.Now()
+		responseResult := make(chan *httptest.ResponseRecorder, 1)
+		go func() {
+			response := httptest.NewRecorder()
+			_app.handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, transport.VehiclesPath, nil))
+			responseResult <- response
+		}()
+		<-carParkStarted
+		busAnswer := <-busAnsweredAt
+		var response *httptest.ResponseRecorder
+		select {
+		case response = <-responseResult:
+		case <-responseTimeout.C:
+			t.Fatal("vehicle request waited for the car park source")
+		}
+		if elapsed := time.Since(startedAt); elapsed != 0 {
+			t.Fatalf("vehicle request waited %s for the car park source", elapsed)
+		}
+		if response.Code != http.StatusOK {
+			t.Fatalf("GeoJSON status = %d, want %d: %s", response.Code, http.StatusOK, response.Body)
+		}
+		var geoJSON transport.FeatureCollection
+		if err := json.Unmarshal(response.Body.Bytes(), &geoJSON); err != nil {
+			t.Fatal(err)
+		}
+		fetchedAt, err := time.Parse(time.RFC3339Nano, *geoJSON.FetchedAt)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !fetchedAt.Equal(busAnswer) {
+			t.Fatalf("GeoJSON fetchedAt = %s, bus answer = %s", fetchedAt, busAnswer)
+		}
+		snapshot := <-updates
+		if !snapshot.Vehicles.IsPresent() || snapshot.CarParks.IsPresent() {
+			t.Fatalf("snapshot before car parks finish = %+v, want vehicles only", snapshot)
+		}
+		releaseCarPark()
+		<-carParkFinished
+	})
+}
+
+func TestLiveFeedPublishesCarParksBeforeVehiclesFinish(t *testing.T) {
+	vehicleStarted := make(chan struct{})
+	releaseVehicles := make(chan struct{})
+	carParkReturned := make(chan struct{})
+	source := &liveFeedTestSource{
+		vehicles: func(context.Context) ([]modelLive.UpstreamVehicle, error) {
+			close(vehicleStarted)
+			<-releaseVehicles
+			return []modelLive.UpstreamVehicle{{Route: "6A", Longitude: 19.26, Latitude: 42.44}}, nil
+		},
+		carParks: func(context.Context) (carpark.Report, error) {
+			defer close(carParkReturned)
+			freeSpots := 271
+			updatedAt := time.Now()
+			return carpark.Report{
+				UpdatedAt: updatedAt,
+				CarParks:  []carpark.CarPark{{ID: 5, FreeSpots: mo.Some(freeSpots)}},
+			}, nil
+		},
+	}
+	var releaseVehicleOnce sync.Once
+	releaseVehicle := func() { releaseVehicleOnce.Do(func() { close(releaseVehicles) }) }
+	t.Cleanup(releaseVehicle)
+	artifactDirectory := writeArtifact(t)
+	carParkPublicationTimeout := time.NewTimer(time.Second)
+	defer carParkPublicationTimeout.Stop()
+	synctest.Test(t, func(t *testing.T) {
+		defer releaseVehicle()
+		_app, err := newApp(artifactDirectory, "", "", source)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = _app.Close() }()
+		updates, cancelSubscription := _app.broadcaster.Subscribe()
+		defer cancelSubscription()
+		<-updates
+
+		responseResult := make(chan struct{}, 1)
+		go func() {
+			response := httptest.NewRecorder()
+			_app.handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, transport.VehiclesPath, nil))
+			responseResult <- struct{}{}
+		}()
+		<-vehicleStarted
+		<-carParkReturned
+		select {
+		case snapshot := <-updates:
+			if !snapshot.CarParks.IsPresent() || snapshot.Vehicles.IsPresent() {
+				t.Fatalf("snapshot before vehicles finish = %+v, want car parks only", snapshot)
+			}
+		case <-carParkPublicationTimeout.C:
+			t.Fatal("car park result was not published while vehicles were pending")
+		}
+		releaseVehicle()
+		<-responseResult
+	})
 }
 
 func TestTransportRPCSharesGeoJSONSnapshot(t *testing.T) {
@@ -396,6 +652,10 @@ func TestTransportRPCSharesGeoJSONSnapshot(t *testing.T) {
 	defer func() { _ = _app.Close() }()
 	server := httptest.NewServer(_app.handler)
 	defer server.Close()
+	viewer := dialServerLiveStream(t, server.URL)
+	defer func() { _ = viewer.CloseNow() }()
+	readServerLiveMessage(t, viewer)
+
 	client := transportv1connect.NewTransportServiceClient(connect.NewClient(connecthttp.NewTransport(server.Client(), server.URL)))
 	rpcResponse, err := client.ListVehicles(context.Background(), &transportv1.ListVehiclesRequest{})
 	if err != nil {
@@ -432,4 +692,100 @@ func TestTransportRPCSharesGeoJSONSnapshot(t *testing.T) {
 	if source.calls.Load() != 1 {
 		t.Fatalf("source called %d times, want shared cache", source.calls.Load())
 	}
+	if source.carParkCalls.Load() != 1 {
+		t.Fatalf("car park source called %d times, want one shared check", source.carParkCalls.Load())
+	}
+	for {
+		liveMessage := readServerLiveMessage(t, viewer)
+		if liveMessage.Vehicles != nil && liveMessage.CarParks != nil {
+			break
+		}
+	}
+}
+
+func TestLiveStreamPublishesCarParksWhenVehicleCheckFails(t *testing.T) {
+	source := &rpcSource{vehicleErr: errors.New("vehicle upstream unavailable")}
+	_app, err := newApp(writeArtifact(t), "", "", source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = _app.Close() }()
+	server := httptest.NewServer(_app.handler)
+	defer server.Close()
+	viewer := dialServerLiveStream(t, server.URL)
+	defer func() { _ = viewer.CloseNow() }()
+	readServerLiveMessage(t, viewer)
+
+	client := transportv1connect.NewTransportServiceClient(connect.NewClient(connecthttp.NewTransport(server.Client(), server.URL)))
+	_, rpcErr := client.ListVehicles(context.Background(), &transportv1.ListVehiclesRequest{})
+	if connect.CodeOf(rpcErr) != connect.CodeUnavailable {
+		t.Fatalf("RPC error = %v, want unavailable", rpcErr)
+	}
+	response, err := server.Client().Get(server.URL + transport.VehiclesPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = response.Body.Close()
+	if response.StatusCode != http.StatusServiceUnavailable {
+		t.Fatalf("GeoJSON status = %d, want %d", response.StatusCode, http.StatusServiceUnavailable)
+	}
+
+	liveMessage := readServerLiveMessage(t, viewer)
+	if liveMessage.Vehicles != nil || liveMessage.CarParks == nil {
+		t.Fatalf("live message = %+v, want only car parks", liveMessage)
+	}
+	if got := liveMessage.CarParks.FreeSpots[0].FreeSpots; got != 271 {
+		t.Fatalf("free spots = %d, want 271", got)
+	}
+	if source.calls.Load() != 1 || source.carParkCalls.Load() != 1 {
+		t.Fatalf("upstream calls = (%d vehicles, %d car parks), want one each", source.calls.Load(), source.carParkCalls.Load())
+	}
+}
+
+func TestLiveStreamDisabledStartsWithoutLiveParts(t *testing.T) {
+	_app, err := newApp(writeArtifact(t), "", "", vehicles.Unavailable{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = _app.Close() }()
+	server := httptest.NewServer(_app.handler)
+	defer server.Close()
+	viewer := dialServerLiveStream(t, server.URL)
+	defer func() { _ = viewer.CloseNow() }()
+
+	message := readServerLiveMessage(t, viewer)
+	if message.Vehicles != nil || message.CarParks != nil {
+		t.Fatalf("disabled live message = %+v, want no vehicles or car parks", message)
+	}
+}
+
+func dialServerLiveStream(t *testing.T, serverURL string) *websocket.Conn {
+	t.Helper()
+	parsedURL, err := url.Parse(serverURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	parsedURL.Scheme = "ws"
+	parsedURL.Path = "/api/v1/live"
+	//nolint:bodyclose // websocket.Dial owns its handshake response body.
+	viewer, _, err := websocket.Dial(context.Background(), parsedURL.String(), nil)
+	if err != nil {
+		t.Fatalf("dial live stream: %v", err)
+	}
+	return viewer
+}
+
+func readServerLiveMessage(t *testing.T, viewer *websocket.Conn) serverLive.Message {
+	t.Helper()
+	readContext, cancelRead := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancelRead()
+	_, data, err := viewer.Read(readContext)
+	if err != nil {
+		t.Fatalf("read live message: %v", err)
+	}
+	var message serverLive.Message
+	if err := json.Unmarshal(data, &message); err != nil {
+		t.Fatalf("decode live message: %v", err)
+	}
+	return message
 }

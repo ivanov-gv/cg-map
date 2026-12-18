@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	modelLive "github.com/ivanov-gv/cg-map/services/backend/internal/model/live"
 	"github.com/ivanov-gv/cg-map/services/backend/internal/service/vehicles"
 )
 
@@ -46,7 +47,7 @@ func TestClientVehicles(t *testing.T) {
 	if len(rows) != 6 {
 		t.Fatalf("rows = %d, want 6 (sources do not filter)", len(rows))
 	}
-	if rows[0] != (vehicles.UpstreamVehicle{Route: "6A", Longitude: 19.263, Latitude: 42.454}) {
+	if rows[0] != (modelLive.UpstreamVehicle{Route: "6A", Longitude: 19.263, Latitude: 42.454}) {
 		t.Fatalf("first row = %+v", rows[0])
 	}
 	if rows[1].Route != "" {

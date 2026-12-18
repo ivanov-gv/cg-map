@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/ivanov-gv/cg-map/services/backend/internal/model/geo"
+	modelLive "github.com/ivanov-gv/cg-map/services/backend/internal/model/live"
 	"github.com/samber/mo"
 )
 
@@ -36,29 +37,18 @@ type Snapshot struct {
 	Stale bool
 }
 
-// UpstreamVehicle is one raw upstream row before normalization.
-//
-// Sources map upstream fields directly and do not filter: a missing or non-string route becomes
-// "", and a missing or non-numeric coordinate becomes math.NaN(). normalize discards such rows,
-// as relay.mjs does.
-type UpstreamVehicle struct {
-	Route     string
-	Longitude float64
-	Latitude  float64
-}
-
 // Source supplies raw vehicle rows from the fixed upstream.
 //
 // Implementations must honor ctx cancellation, must not accept caller-supplied URLs, and must
 // bound the upstream body size (relay.mjs rejects bodies over 512000 characters).
 type Source interface {
-	Vehicles(ctx context.Context) ([]UpstreamVehicle, error)
+	Vehicles(ctx context.Context) ([]modelLive.UpstreamVehicle, error)
 }
 
 // Unavailable is a Source for running without the live upstream (the -live-transport=false flag).
 type Unavailable struct{}
 
 // Vehicles always fails with ErrSourceNotConfigured.
-func (Unavailable) Vehicles(context.Context) ([]UpstreamVehicle, error) {
+func (Unavailable) Vehicles(context.Context) ([]modelLive.UpstreamVehicle, error) {
 	return nil, ErrSourceNotConfigured
 }

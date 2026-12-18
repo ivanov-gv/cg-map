@@ -12,12 +12,16 @@ import (
 	"net/http"
 
 	"github.com/ivanov-gv/cg-map/services/backend/internal/model/carpark"
+	modelLive "github.com/ivanov-gv/cg-map/services/backend/internal/model/live"
+	"github.com/ivanov-gv/cg-map/services/backend/internal/service/live"
 	"github.com/ivanov-gv/cg-map/services/backend/internal/service/vehicles"
 	"github.com/samber/lo"
 )
 
+var _ live.CarParkSource = (*Client)(nil)
+
 // Client reads live positions and car park counts from fixed public endpoints. It implements
-// vehicles.Source and sends no credentials, cookies or caller-supplied headers.
+// vehicles.Source and live.CarParkSource and sends no credentials, cookies or caller-supplied headers.
 type Client struct {
 	httpClient  http.Client
 	vehiclesURL string
@@ -41,7 +45,7 @@ func NewClient(options ...Option) *Client {
 }
 
 // Vehicles fetches and decodes the upstream rows without filtering; the feed filters them.
-func (c *Client) Vehicles(ctx context.Context) ([]vehicles.UpstreamVehicle, error) {
+func (c *Client) Vehicles(ctx context.Context) ([]modelLive.UpstreamVehicle, error) {
 	body, err := c.getJSONBody(ctx, c.vehiclesURL)
 	if err != nil {
 		return nil, fmt.Errorf("c.getJSONBody [url='%s']: %w", c.vehiclesURL, err)
@@ -100,7 +104,7 @@ func (c *Client) getJSONBody(ctx context.Context, url string) ([]byte, error) {
 
 // decodeVehicles maps upstream rows the way relay.mjs reads them: routeName must be a JSON string
 // and coordinates must be JSON numbers; anything else becomes "" or NaN for the feed to discard.
-func decodeVehicles(body []byte) ([]vehicles.UpstreamVehicle, error) {
+func decodeVehicles(body []byte) ([]modelLive.UpstreamVehicle, error) {
 	var rawRows []json.RawMessage
 	err := json.Unmarshal(body, &rawRows)
 	if err != nil {
@@ -118,14 +122,14 @@ func decodeVehicles(body []byte) ([]vehicles.UpstreamVehicle, error) {
 		return nil, fmt.Errorf("vehicle feed [rows=%d]: %w", len(rawRows), vehicles.ErrTooManyVehicles)
 	}
 
-	rows := make([]vehicles.UpstreamVehicle, 0, len(rawRows))
+	rows := make([]modelLive.UpstreamVehicle, 0, len(rawRows))
 	for _, rawRow := range rawRows {
 		var fields map[string]json.RawMessage
 		if bytes.HasPrefix(bytes.TrimSpace(rawRow), []byte("{")) {
 			// an object always decodes; other row types keep fields nil and are discarded later
 			_ = json.Unmarshal(rawRow, &fields)
 		}
-		rows = append(rows, vehicles.UpstreamVehicle{
+		rows = append(rows, modelLive.UpstreamVehicle{
 			Route:     stringOrEmpty(fields["routeName"]),
 			Longitude: numberOrNaN(fields["longitude"]),
 			Latitude:  numberOrNaN(fields["latitude"]),

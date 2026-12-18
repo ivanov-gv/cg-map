@@ -46,6 +46,15 @@ test('the backend keeps a byte-identical copy of the pinned direction fixture', 
   assert.deepEqual(fs.readFileSync(backendCopy), fs.readFileSync(pinnedFixture));
 });
 
+test('the backend keeps a byte-identical copy of the HEAD live message fixture', () => {
+  const headFixture = path.join(contractsDirectory, 'fixtures/live-message.json');
+  const backendCopy = new URL(
+    '../../services/backend/internal/server/live/testdata/live-message.json',
+    import.meta.url
+  );
+  assert.deepEqual(fs.readFileSync(backendCopy), fs.readFileSync(headFixture));
+});
+
 test('web artifact includes the visibility configuration from Web’s pinned contracts package', () => {
   const raw = fs.readFileSync(path.join(pinnedContractsRoot, 'place-visibility.json'));
   const config = parseVisibilityConfig(JSON.parse(raw));

@@ -6,6 +6,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	modelLive "github.com/ivanov-gv/cg-map/services/backend/internal/model/live"
 )
 
 // movingSource reports one vehicle that moves 0.001° north on every call.
@@ -14,11 +16,11 @@ type movingSource struct {
 	calls int
 }
 
-func (s *movingSource) Vehicles(context.Context) ([]UpstreamVehicle, error) {
+func (s *movingSource) Vehicles(context.Context) ([]modelLive.UpstreamVehicle, error) {
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
 	s.calls++
-	return []UpstreamVehicle{{Route: "6A", Longitude: 19.26, Latitude: 42.44 + 0.001*float64(s.calls)}}, nil
+	return []modelLive.UpstreamVehicle{{Route: "6A", Longitude: 19.26, Latitude: 42.44 + 0.001*float64(s.calls)}}, nil
 }
 
 func (s *movingSource) Calls() int {
@@ -31,7 +33,7 @@ func (s *movingSource) Calls() int {
 // period, however often the observer polls.
 func TestOutageKeepsUpstreamRate(t *testing.T) {
 	source := &fakeSource{fail: true}
-	observer, _, clock := startTestObserver(t, source)
+	observer, _, clock := startTestObserver(t, source, nil)
 	waitFor(t, func() bool { return source.Calls() >= 1 })
 
 	// many polls at 1 ms with the clock frozen
@@ -182,9 +184,12 @@ func TestObservationStopsOnFailureOrCancellation(t *testing.T) {
 }
 
 // startTestObserver starts background observation on a fake clock and stops it when the test ends.
-func startTestObserver(t *testing.T, source Source) (*Observer, *Feed, *fakeClock) {
+func startTestObserver(t *testing.T, source Source, logf func(string, ...any)) (*Observer, *Feed, *fakeClock) {
 	t.Helper()
 	vehicleFeed, clock := newTestFeed(source)
+	if logf != nil {
+		vehicleFeed.logf = logf
+	}
 	observer := NewObserver(vehicleFeed, time.Millisecond)
 	ctx, cancel := context.WithCancel(context.Background())
 	observerStopped := observer.Start(ctx)
@@ -203,17 +208,24 @@ func TestStartRetriesFailedObservation(t *testing.T) {
 	for _, scenario := range []string{"first fetch fails", "second fetch fails"} {
 		t.Run(scenario, func(t *testing.T) {
 			source := &fakeSource{fail: scenario == "first fetch fails"}
-			observer, vehicleFeed, clock := startTestObserver(t, source)
+			failureLogged := make(chan struct{}, 1)
+			logFailure := func(string, ...any) {
+				select {
+				case failureLogged <- struct{}{}:
+				default:
+				}
+			}
+			observer, vehicleFeed, clock := startTestObserver(t, source, logFailure)
 			if scenario == "second fetch fails" {
 				waitForDirectionSnapshot(t, vehicleFeed, startTime)
 				source.SetFail(true)
 				clock.Set(cacheTTL)
 			}
-			waitFor(t, func() bool {
-				vehicleFeed.mutex.Lock()
-				defer vehicleFeed.mutex.Unlock()
-				return vehicleFeed.failures.isFailing
-			})
+			select {
+			case <-failureLogged:
+			case <-time.After(5 * time.Second):
+				t.Fatal("failed observation was not logged")
+			}
 			_, err := observer.Current(context.Background())
 			if observer.Ready() || !errors.Is(err, ErrUnavailable) {
 				t.Fatalf("failed observation published an unobserved snapshot: %v", err)

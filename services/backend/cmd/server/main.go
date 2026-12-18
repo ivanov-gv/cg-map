@@ -48,7 +48,7 @@ func parseFlags() serverFlags {
 	archivePath := flag.String("archive", "", "PMTiles archive for the layers API (default: the single *.pmtiles in <dir>/data)")
 	publicURL := flag.String("public-url", "", "Public base URL for tile URLs in TileJSON, e.g. https://maps.example.com (default: from the request's Host)")
 	shutdownDelay := flag.Duration("shutdown-delay", defaultShutdownDelay, "After SIGTERM, keep serving with /readyz=503 for this long before closing the listener")
-	liveTransport := flag.Bool("live-transport", true, "Fetch live vehicles from ePodgorica for the transport API (false: always 503)")
+	liveTransport := flag.Bool("live-transport", true, "Fetch live vehicles and car parks from ePodgorica for the transport APIs and stream (false: no live requests)")
 	shutdownTimeout := flag.Duration("shutdown-timeout", defaultShutdownTimeout, "Maximum time to drain in-flight requests after the listener closes")
 	flag.Parse()
 	return serverFlags{
@@ -109,7 +109,7 @@ func serve() int {
 	}
 
 	log.Printf("Kompas: http://%s/ (assets: %s, archive: %s)", listener.Addr(), flags.assetDirectory, _app.archiveName)
-	err = serveUntilShutdown(ctx, newHTTPServer(_app.handler), listener, &_app.isShuttingDown, flags.shutdownDelay, flags.shutdownTimeout)
+	err = serveUntilShutdown(ctx, newHTTPServer(_app.handler), listener, &_app.isShuttingDown, flags.shutdownDelay, flags.shutdownTimeout, _app.broadcaster.Close, _app.streamWaiter)
 	if err != nil {
 		log.Printf(logfmt+"serveUntilShutdown: %v", err)
 		return 1
@@ -133,9 +133,9 @@ func newHTTPServer(handler http.Handler) *http.Server {
 
 // serveUntilShutdown serves until ctx is cancelled, then shuts down gracefully:
 // mark not-ready, keep serving for shutdownDelay so probes and load balancers see 503,
-// close the listener and wait up to shutdownTimeout for in-flight requests.
+// close live streams, close the listener and wait up to shutdownTimeout for in-flight requests.
 // It returns only after serving has fully stopped, so callers may release shared resources afterwards.
-func serveUntilShutdown(ctx context.Context, server *http.Server, listener net.Listener, isShuttingDown *atomic.Bool, shutdownDelay, shutdownTimeout time.Duration) error {
+func serveUntilShutdown(ctx context.Context, server *http.Server, listener net.Listener, isShuttingDown *atomic.Bool, shutdownDelay, shutdownTimeout time.Duration, closeLiveStreams func(), streamWaiters ...interface{ Wait(context.Context) error }) error {
 	serveResult := make(chan error, 1)
 	go func() {
 		serveResult <- server.Serve(listener)
@@ -158,15 +158,29 @@ func serveUntilShutdown(ctx context.Context, server *http.Server, listener net.L
 	case <-delayTimer.C:
 	}
 
-	// close the listener and wait for in-flight requests
+	// Close hijacked live streams before Shutdown, which does not wait for them.
+	closeLiveStreams()
+
+	// Shutdown and live handlers share one deadline.
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 	defer cancel()
-	err := server.Shutdown(shutdownCtx)
-	if err != nil {
-		closeErr := server.Close()
-		return fmt.Errorf("server.Shutdown [timeout=%s]: %w", shutdownTimeout, errors.Join(err, closeErr))
+	shutdownErr := server.Shutdown(shutdownCtx)
+	if shutdownErr != nil {
+		shutdownErr = fmt.Errorf("server.Shutdown [timeout=%s]: %w", shutdownTimeout, shutdownErr)
+		if closeErr := server.Close(); closeErr != nil {
+			shutdownErr = errors.Join(shutdownErr, fmt.Errorf("server.Close: %w", closeErr))
+		}
 	}
-	err = <-serveResult
+	var waitErr error
+	for _, waiter := range streamWaiters {
+		if err := waiter.Wait(shutdownCtx); err != nil {
+			waitErr = errors.Join(waitErr, fmt.Errorf("waiter.Wait [timeout=%s]: %w", shutdownTimeout, err))
+		}
+	}
+	if err := errors.Join(shutdownErr, waitErr); err != nil {
+		return err
+	}
+	err := <-serveResult
 	if !errors.Is(err, http.ErrServerClosed) {
 		return fmt.Errorf("server.Serve: %w", err)
 	}

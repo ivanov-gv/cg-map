@@ -45,6 +45,12 @@ The web app's data mode decides who fetches the feed (see [web data modes](../..
 server mode it polls the Go server's `api/v1/transport/vehicles`, which fetches the upstream itself. In mock mode
 (GitHub Pages, `make -C apps/web dev-mock`) it polls the hosted relay, as before.
 
+Live stream (Web does not use it yet). The backend also exposes `/api/v1/live` as a WebSocket of complete current
+states; each connection gets the current state, and later messages replace it rather than describing deltas. Vehicle and
+car-park parts expire independently, and an unavailable part is omitted, so a failed bus request does not hide a
+successful car-park report. The GeoJSON and Connect APIs share the same 13-second check with the stream; it does not
+start another upstream poll ([ADR 0054](../../decisions/0054-live-data-is-a-stream-of-complete-states.md)).
+
 ## Integration
 
 The source UI is <https://epodgorica.me/javniprevoz/mapa>. Its shipped frontend requests
