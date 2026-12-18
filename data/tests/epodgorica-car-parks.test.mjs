@@ -41,6 +41,21 @@ test('real ePodgorica references identify unique parking places', () => {
   assert.deepEqual([...references].sort(), ['1', '2', '3', '4', '5', '6', '7', '8', '9']);
 });
 
+test('place icon points are coordinate pairs', () => {
+  for (const {properties} of placesDocument.features) {
+    if (!Object.hasOwn(properties, 'iconPoint')) {
+      continue;
+    }
+
+    const iconPoint = properties.iconPoint;
+    assert.ok(Array.isArray(iconPoint), `iconPoint for ${properties.entityId} must be an array`);
+    assert.equal(iconPoint.length, 2, `iconPoint for ${properties.entityId} must have two coordinates`);
+    for (const coordinate of iconPoint) {
+      assert.equal(typeof coordinate, 'number', `iconPoint for ${properties.entityId} must contain numbers`);
+    }
+  }
+});
+
 test('ePodgorica positions inside parking areas are stored as icon points', () => {
   for (const reference of ['2', '3', '4', '9']) {
     const feature = referredPlacesByReference.get(reference);
@@ -53,7 +68,7 @@ test('ePodgorica positions inside parking areas are stored as icon points', () =
 
     assert.deepEqual(
       feature.properties.iconPoint,
-      {type: 'Point', coordinates},
+      coordinates,
       `inside ePodgorica position ${reference} must be the stored icon point`
     );
   }

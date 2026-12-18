@@ -102,8 +102,8 @@ in the per-file sections.
 #### `places.geojson`
 
 - Own geometry/domain checks
-- A non-Point area POI may retain its reviewed source Point as `iconPoint`; if absent, its icon point is chosen once at
-  import inside the area and stored; it is never recomputed and is edited in Editor
+- A non-Point area POI may retain its reviewed source Point in an `iconPoint` `[longitude, latitude]` array; if absent,
+  its icon point is chosen once at import inside the area and stored; it is never recomputed and is edited in Editor
 - `ref:epodgorica` values are unique and appear only on `amenity=parking` places
 - Same-object building/summit/waterbody POI facts remain on that object
 
