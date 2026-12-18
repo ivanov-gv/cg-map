@@ -17,7 +17,7 @@ const stopRadiusPixels = 5;
 const stopStrokeWidthPixels = 2;
 const selectedRouteStrandStepPixels = 5;
 const selectedRouteCasingWidthPixels = selectedRouteStrandStepPixels + 2;
-const lineNumberSpacingMetres = 250;
+const lineNumberSpacingMetres = 120;
 const minimumLineNumberSeparationMetres = 40;
 const empty = () => ({type: 'FeatureCollection', features: []});
 

@@ -86,11 +86,11 @@ losing the active page clears the live positions. Selecting a bus opens the shar
 route and stops, and dims other Transport layers; closing the card or selecting another feature clears that emphasis.
 With Transport enabled, car parks with live counts keep their P marker and count visible at every zoom, regardless of
 other POI collisions; parks without live counts use regular POI visibility. Selected routes repeat line-number labels
-about every 250 m along their strands. Different selected lines retain side-by-side strands with rounded joins and ends.
+about every 120 m along their strands. Different selected lines retain side-by-side strands with rounded joins and ends.
 Variants of one line share a strand on the same road within 25 m, and only detached pieces at least 30 m long add
 geometry. Repeated 14 px Semibold labels use the route colour and a white halo, follow the road while remaining upright,
 and obey MapLibre symbol collision detection. On a shared street, each line's labels use its line-index phase at each
-250 m ring, measured in both directions from the nearest route point to the selected stop or bus. Symbol priority is
+120 m ring, measured in both directions from the nearest route point to the selected stop or bus. Symbol priority is
 `ringIndex * lineCount + lineIndex`; labels within 40 m are dropped only in favour of a lower-index line. Stop-card line
 chips remain separate toggle controls. Open bus, line and stop cards count every live bus per line in the stream and
 update their counts as that state changes, including buses outside the map viewport. If a selected bus leaves the
