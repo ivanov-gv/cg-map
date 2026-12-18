@@ -224,11 +224,9 @@ Further reading: [web guide](../../apps/web/README.md), [data pipeline](../runbo
 
 ## Live transport
 
-See [transport behavior](../ui-ux/features/transport.md). The optional client layer polls public ePodgorica positions
-through the Go server (server mode) or the read-only hosted relay (mock mode, GitHub Pages). A server-side hop exists
-because the upstream restricts browser origins. Bus markers point in the direction of travel when it is known from
-movement, show an outlined estimate from the route until then, or a plain disc when neither is available. The public
-hosted endpoint and deployment identity are recorded with the service. Live data is separate from offline map packages.
+See [transport behavior](../ui-ux/features/transport.md). Web reads bus positions from the backend's
+`cgmap.live.v1.LiveService/Watch` stream. A direction triangle appears only when the stream provides a direction. Live
+data is separate from offline map packages.
 
 ## Additional browser artifacts
 

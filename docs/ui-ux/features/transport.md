@@ -25,6 +25,43 @@ removes them at the vehicle data's trust deadline. The stream is shared with the
 not create a separate source of bus data ([ADR 0054](../../decisions/0054-live-data-is-a-stream-of-complete-states.md)).
 The live source is [ePodgorica](https://epodgorica.me/javniprevoz/mapa).
 
+## Direction
+
+ePodgorica reports route and position; the backend derives direction from movement. It checks the upstream about every
+13–14 s from startup (at most one upstream request per cache period, shared with viewer requests, including during an
+outage) and follows vehicles across its checks. It adds `bearing` and `heading: "movement"` once a vehicle has moved at
+least 20 m. Vehicles are matched to the previous check by route and nearest plausible position (at most 30 m/s plus 50
+m). A vehicle keeps its last direction while it stands still. History resets after 60 s without checks. The live stream
+carries this as `directionDegrees`. Web shows a direction triangle only when the stream provides this value; buses
+without direction show no triangle.
+
+## Hosts
+
+When Transport is enabled, Web reads live bus positions from the backend stream, independent of the basemap data mode.
+The Go server's `api/v1/transport/vehicles` endpoint and the hosted relay remain available to other clients; Web does
+not call either.
+
+## Integration
+
+The source UI is <https://epodgorica.me/javniprevoz/mapa>. Its shipped frontend requests
+<https://adminapi.prevoz.podgorica.me/api/dispatcher/vehicles/public> every 13 seconds. A direct GET from the GitHub
+origin receives no allowed-origin header; the ePodgorica origin receives its own allow-origin response. Pages cannot
+proxy that server-side.
+
+services/backend (`internal/client/epodgorica`, `internal/service/vehicles`) fetches the same fixed upstream with the
+relay's limits (8 s timeout, 512000-byte body, non-2xx and non-array rejection, 2000 rows) and serves the same contract,
+plus movement directions. It refuses redirects and logs refresh failures (the first, then at most one per minute with a
+count) and the recovery. `-live-transport=false` disables it (503, no polling). services/transit-relay implements a
+fixed-upstream read-only relay with bounded fetches, duplicate filtering, a brief shared cache, CORS, and explicit
+stale/expiry responses. Web reads the [live stream](#live-stream). Source details were inspected on 2026-10-18. No
+login, cookies, access tokens, or private vehicle endpoints are used upstream.
+
+## Current release status
+
+The hosted relay remains public for other clients. Hosting identity and source version are in
+[deployment.json](../../../services/transit-relay/deployment.json); its implementation and update procedure are in
+[the relay README](../../../services/transit-relay/README.md).
+
 ## Bus stops
 
 Transport also shows 719 official stops from a reviewed ePodgorica snapshot retrieved 18 October 2026. Hollow blue
