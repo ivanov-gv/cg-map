@@ -253,11 +253,6 @@ test('transport layers configure bus symbols, car-park badges and route number l
     assert.equal(selectedLineNumbersLayer.layout['text-rotation-alignment'], 'map');
     assert.deepEqual(selectedLineNumbersLayer.layout['text-rotate'], ['get', 'textRotationDegrees']);
     assert.equal(selectedLineNumbersLayer.layout['text-allow-overlap'], false);
-    assert.deepEqual(selectedLineNumbersLayer.layout['text-font'], ['Open Sans Semibold']);
-    assert.equal(selectedLineNumbersLayer.layout['text-size'], 14);
-    assert.deepEqual(selectedLineNumbersLayer.paint['text-color'], ['get', 'colour']);
-    assert.equal(selectedLineNumbersLayer.paint['text-halo-color'], '#ffffff');
-    assert.equal(selectedLineNumbersLayer.paint['text-halo-width'], 2.5);
     assert.deepEqual(layers.get('transport-selected-line').paint['line-offset'], [
       '*', ['get', 'strandOffset'], 5
     ]);

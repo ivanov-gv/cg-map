@@ -69,6 +69,11 @@ function measuredRoutePath(lineCoordinates) {
   return {coordinates: lineCoordinates, startCoordinate, segments, distanceMetres};
 }
 
+// Returns measured paths so each zoom band can reuse the same route segments.
+export function measureRoutePathsByLine(lineCoordinatesByLine) {
+  return lineCoordinatesByLine.map(routeCoordinates => routeCoordinates.map(measuredRoutePath));
+}
+
 // Returns the distance along a route at the point nearest a coordinate.
 function nearestDistanceAlongRouteMetres(routePath, coordinate) {
   const longitudeScaleMetres = earthRadiusMetres * radiansPerDegree * Math.cos(coordinate[1] * radiansPerDegree);
@@ -415,20 +420,19 @@ function lineNumberAnchorsForRoutePath(routePath, lineIndex, lineCount, spacingM
   return anchors;
 }
 
-// Returns ring-ordered anchors, dropping nearby candidates only in favour of a lower-index line.
+// Returns ring-ordered anchors from measured paths, dropping nearby candidates only in favour of lower-index lines.
 export function lineNumberAnchorsForLines(
-  lineCoordinatesByLine,
+  measuredRoutePathsByLine,
   spacingMetres,
   minimumLineNumberSeparationMetres,
   preferredAnchorCoordinate
 ) {
-  const lineCount = lineCoordinatesByLine.length;
+  const lineCount = measuredRoutePathsByLine.length;
   if (lineCount === 0) return [];
 
   const anchorCandidates = [];
-  for (const [lineIndex, routeCoordinates] of lineCoordinatesByLine.entries()) {
-    for (const lineCoordinates of routeCoordinates) {
-      const routePath = measuredRoutePath(lineCoordinates);
+  for (const [lineIndex, routePaths] of measuredRoutePathsByLine.entries()) {
+    for (const routePath of routePaths) {
       anchorCandidates.push(...lineNumberAnchorsForRoutePath(
         routePath,
         lineIndex,

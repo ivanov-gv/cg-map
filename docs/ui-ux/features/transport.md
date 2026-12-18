@@ -29,14 +29,10 @@ its buses remain emphasized and the card says “Route not known”. Closing the
 emphasis. A stop directly under the tap wins over a car-park badge; otherwise a badge opens its canonical place card
 before the enlarged stop target is considered.
 
-Selected route variants share one strand where they follow the same road within 25 m; only detached pieces at least 30 m
-long add geometry. Different selected lines keep side-by-side strands. Repeated line-number labels keep a 40 px gap
-between neighbouring lines at each zoom from 12 to the map's maximum zoom, use the line colour with a white halo, follow
-the road while remaining upright, and obey map symbol collision detection. On shared corridors, line `i` uses offset
-`i × 40 px` at each zoom band's ring, measured both ways from the route point nearest the selected bus or stop. Map
-symbol priority is `ringIndex × lineCount + lineIndex`; only anchors closer than the smaller of 40 m or 36 screen pixels
-at the band centre remain for the lower-index line. These are map labels, separate from the stop-card line chips, which
-remain toggle buttons.
+Selected route variants that follow the same road share a strand, while different roads remain separate; distinct
+selected lines use side-by-side strands. Repeated route numbers follow the line, stay upright in its colour, and share
+label positions evenly across selected lines. Their on-screen spacing remains roughly constant across zoom levels, and
+labels do not overlap. Stop-card line chips remain separate toggle buttons.
 
 Live positions require a connection and are never placed in offline manifests, Cache Storage, or OPFS. Going offline or
 hiding the page pauses live updates and clears bus positions; turning Transport off hides stops and buses and clears

@@ -224,6 +224,65 @@ async function loadTransitViewForSelection(selectionGeneration) {
   }
 }
 
+// Returns the directions and vehicle-heading sections for a bus card.
+function vehicleCardSections(card, isVehiclePresent) {
+  const directionsRows = card.routeKnown
+    ? card.directions.map(direction => ({
+        label: '',
+        value: `${direction.headsign} · ${direction.stopCount} stops`
+      }))
+    : [{label: '', value: 'Route not known'}];
+
+  return [
+    {id: 'directions', heading: 'Directions', rows: directionsRows},
+    {
+      id: 'vehicle-heading',
+      heading: 'This bus',
+      hidden: isVehiclePresent && !card.vehicleHeading,
+      rows: [{label: '', value: vehicleHeadingText(card, isVehiclePresent)}]
+    }
+  ];
+}
+
+// Refreshes the open bus card and route emphasis when the live stream changes.
+function watchVehicleCard({
+  liveTransport,
+  vehicleId,
+  lineNumber,
+  line,
+  route,
+  sourceDate,
+  bearing,
+  selectedLines,
+  coordinates,
+  card,
+  isVehiclePresent
+}) {
+  watchTransportCard(vehicleId, ({vehicleCountsByLine, hasVehicle}) => {
+    const updatedCard = busCard({
+      liveLine: lineNumber,
+      line,
+      route,
+      busCount: vehicleCountsByLine.get(lineNumber) ?? 0,
+      bearing,
+      sourceDate
+    });
+    elementById('place-subtitle').textContent = updatedCard.summary;
+
+    const headingSection = elementById('place-details').querySelector('.details-section--vehicle-heading');
+    headingSection.hidden = hasVehicle && !card.vehicleHeading;
+    headingSection.querySelector('.detail-value').textContent = vehicleHeadingText(card, hasVehicle);
+    if (hasVehicle === isVehiclePresent) return;
+
+    isVehiclePresent = hasVehicle;
+    liveTransport.selectLines({
+      lines: selectedLines,
+      vehicleId: hasVehicle ? vehicleId : undefined,
+      anchorCoordinate: coordinates
+    });
+  });
+}
+
 async function showVehicle(feature) {
   const lineNumber = feature.properties.line;
   const coordinates = feature.geometry.coordinates;
@@ -239,37 +298,22 @@ async function showVehicle(feature) {
   const liveTransport = mapState.liveTransport;
   const busCountsByLine = liveTransport.vehicleCountsByLine();
   const busCount = busCountsByLine.get(lineNumber) ?? 0;
-  let isVehiclePresent = liveTransport.hasVehicle(vehicleId);
+  const isVehiclePresent = liveTransport.hasVehicle(vehicleId);
+  const sourceDate = routes.retrievedAt.slice(0, 10);
   const card = busCard({
     liveLine: lineNumber,
     line,
     route,
     busCount,
     bearing: feature.properties.bearing,
-    sourceDate: routes.retrievedAt.slice(0, 10)
+    sourceDate
   });
-  const directionsRows = card.routeKnown
-    ? card.directions.map(direction => ({
-        label: '',
-        value: `${direction.headsign} · ${direction.stopCount} stops`
-      }))
-    : [{label: '', value: 'Route not known'}];
-  const cardSections = [
-    {id: 'directions', heading: 'Directions', rows: directionsRows},
-    {
-      id: 'vehicle-heading',
-      heading: 'This bus',
-      hidden: isVehiclePresent && !card.vehicleHeading,
-      rows: [{label: '', value: vehicleHeadingText(card, isVehiclePresent)}]
-    }
-  ];
-
   placeSelection.showPoint({
     id: vehicleId,
     name: card.title,
     kind: 'Bus',
     coordinates: [...coordinates],
-    card: {...card, subtitle: card.summary, sections: cardSections},
+    card: {...card, subtitle: card.summary, sections: vehicleCardSections(card, isVehiclePresent)},
     hasRouteActions: false
   });
   const selectedLines = [{number: lineNumber, route}];
@@ -278,28 +322,18 @@ async function showVehicle(feature) {
     vehicleId: isVehiclePresent ? vehicleId : undefined,
     anchorCoordinate: coordinates
   });
-  watchTransportCard(vehicleId, ({vehicleCountsByLine: currentCountsByLine, hasVehicle}) => {
-    const updatedCard = busCard({
-      liveLine: lineNumber,
-      line,
-      route,
-      busCount: currentCountsByLine.get(lineNumber) ?? 0,
-      bearing: feature.properties.bearing,
-      sourceDate: routes.retrievedAt.slice(0, 10)
-    });
-    elementById('place-subtitle').textContent = updatedCard.summary;
-
-    const headingSection = elementById('place-details').querySelector('.details-section--vehicle-heading');
-    headingSection.hidden = hasVehicle && !card.vehicleHeading;
-    headingSection.querySelector('.detail-value').textContent = vehicleHeadingText(card, hasVehicle);
-    if (hasVehicle === isVehiclePresent) return;
-
-    isVehiclePresent = hasVehicle;
-    liveTransport.selectLines({
-      lines: selectedLines,
-      vehicleId: hasVehicle ? vehicleId : undefined,
-      anchorCoordinate: coordinates
-    });
+  watchVehicleCard({
+    liveTransport,
+    vehicleId,
+    lineNumber,
+    line,
+    route,
+    sourceDate,
+    bearing: feature.properties.bearing,
+    selectedLines,
+    coordinates,
+    card,
+    isVehiclePresent
   });
 }
 

@@ -218,10 +218,23 @@ test('stop snapshot renders and selects independently of live bus availability',
   const lineChip = page.locator('.line-chip').filter({hasText: '1B'});
   const lineRows = page.locator('#place-details [data-line-number]:visible');
   const allLineCount = await lineRows.count();
+  const stopLineNumbers = await lineRows.evaluateAll(rows => rows.map(row => row.dataset.lineNumber));
+  const expectedStopLineNumbers = [...new Set(stopLineNumbers)].sort();
+  const renderedLineNumberState = () =>
+    page.evaluate(() => {
+      const features = window.kompasDebug.map
+        .queryRenderedFeatures({layers: ['transport-selected-line-numbers']})
+        .map(({properties}) => properties);
+      return {
+        lineNumbers: [...new Set(features.map(({number}) => number))].sort(),
+        zoomBands: [...new Set(features.map(({zoomBand}) => zoomBand))].sort((firstBand, secondBand) => firstBand - secondBand)
+      };
+    });
   expect(allLineCount).toBeGreaterThan(1);
+  await expect.poll(renderedLineNumberState).toEqual({lineNumbers: expectedStopLineNumbers, zoomBands: [17]});
   const countSelectedLines = () =>
     page.evaluate(() => {
-      const features = window.kompasDebug.map.getSource('transport-selected-line')._data.features;
+      const features = window.kompasDebug.map.queryRenderedFeatures({layers: ['transport-selected-line']});
       return new Set(features.map(feature => feature.properties.lineEntityId)).size;
     });
   const allSelectedLineCount = await countSelectedLines();
@@ -244,6 +257,11 @@ test('stop snapshot renders and selects independently of live bus availability',
   await expect(lineRows).toHaveCount(1);
   await expect.poll(() => page.evaluate(() => window.kompasDebug.selected)).toBe(stop.properties.entityId);
   await expect.poll(countSelectedLines).toBe(1);
+  const selectedLineNumbers = await lineRows.evaluateAll(rows => rows.map(row => row.dataset.lineNumber));
+  await page.evaluate(() => window.kompasDebug.map.setZoom(18));
+  await expect.poll(renderedLineNumberState).toEqual({lineNumbers: selectedLineNumbers, zoomBands: [18]});
+  await page.evaluate(() => window.kompasDebug.map.setZoom(17));
+  await expect.poll(renderedLineNumberState).toEqual({lineNumbers: selectedLineNumbers, zoomBands: [17]});
   await settled(page);
   expect(
     await page.evaluate(() => {

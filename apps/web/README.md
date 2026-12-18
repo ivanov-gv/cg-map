@@ -79,24 +79,13 @@ stay. The outgoing search controls are hidden while a card covers its mapped doc
 The burger opens the full left dock. Its bottom area holds Satellite/Transport tiles and the offline action; results
 scroll above it.
 
-When Transport is enabled, live buses appear above stops and place symbols as 26 px blue discs with white outlines and
-white Open Sans Semibold route labels: 11 px for short lines and 8 px for lines of three or more characters. A north-
-pointing yellow triangle image sits just outside each disc and rotates with the reported bearing. Disabling Transport or
-losing the active page clears the live positions. Selecting a bus opens the shared point card, highlights its known
-route and stops, and dims other Transport layers; closing the card or selecting another feature clears that emphasis.
-With Transport enabled, car parks with live counts keep their P marker and count visible at every zoom, regardless of
-other POI collisions; parks without live counts use regular POI visibility. Selected routes repeat line-number labels
-with a 40 px gap between neighbouring lines at each zoom from 12 to the map's maximum zoom. Different selected lines
-retain side-by-side strands with rounded joins and ends. Variants of one line share a strand on the same road within 25
-m, and only detached pieces at least 30 m long add geometry. Repeated 14 px Semibold labels use the route colour and a
-white halo, follow the road while remaining upright, and obey MapLibre symbol collision detection. On a shared street,
-each line's labels use its line-index phase at each zoom band's ring, measured in both directions from the nearest route
-point to the selected stop or bus. Symbol priority is `ringIndex * lineCount + lineIndex`; anchors closer than the
-smaller of 40 m or 36 screen pixels at the band centre are kept only for the lower-index line. Stop-card line chips
-remain separate toggle controls. Open bus, line and stop cards count every live bus per line in the stream and update
-their counts as that state changes, including buses outside the map viewport. If a selected bus leaves the stream, its
-card reports that it is no longer reported and its selection ring disappears while the line stays drawn; both return if
-the bus is reported again.
+Transport behavior is described in the [live transport feature guide](../../docs/ui-ux/features/transport.md).
+
+Implementation: route variants share a path within 25 m, and detached pieces shorter than 30 m are dropped. Route-number
+anchors are spaced by `lineCount × 40 px` at each zoom-band centre; `lineIndex` offsets each line's phase by 40 px, and
+`ringIndex` steps out in that spacing from the nearest point to the selected stop or bus in both directions. Symbol
+priority is `ringIndex * lineCount + lineIndex`; anchors closer than the smaller of 40 m or 36 screen pixels at the band
+centre are kept only for the lower-index line.
 
 **Desktop search bar** (issues #101, #246, #268): the search bar is 60 px tall (instead of 54 px) and has three states.
 Empty shows only the placeholder and a floating row of category chips, with **All** first; each chip has its own shadow

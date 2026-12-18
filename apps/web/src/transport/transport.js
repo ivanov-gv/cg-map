@@ -4,6 +4,7 @@ import {
   eastwardLineRuns,
   lineNumberAnchorsForLines,
   lineNumberSpacingMetresAtZoomBand,
+  measureRoutePathsByLine,
   minimumLineNumberSeparationMetresAtZoomBand,
   mergeVariantPaths
 } from './transit-lines.js';
@@ -294,8 +295,11 @@ function sameCountsById(previousCounts, currentCounts) {
 }
 
 function selectedLineNumberFeaturesForLines(lines, lineNumberRouteCoordinatesByLine, anchorCoordinate) {
-  const firstRouteCoordinate = lineNumberRouteCoordinatesByLine.find(routePaths => routePaths.length > 0)?.[0]?.[0];
+  const firstLineRoutePaths = lineNumberRouteCoordinatesByLine.find(routePaths => routePaths.length > 0);
+  const firstRoutePath = firstLineRoutePaths?.[0];
+  const firstRouteCoordinate = firstRoutePath?.[0];
   const lineNumberLatitude = anchorCoordinate?.[1] ?? firstRouteCoordinate?.[1] ?? 0;
+  const measuredRoutePathsByLine = measureRoutePathsByLine(lineNumberRouteCoordinatesByLine);
   const selectedLineNumberFeatures = [];
   for (const zoomBand of lineNumberZoomBands) {
     const spacingMetres = lineNumberSpacingMetresAtZoomBand(lineNumberLatitude, zoomBand, lines.length);
@@ -304,7 +308,7 @@ function selectedLineNumberFeaturesForLines(lines, lineNumberRouteCoordinatesByL
       zoomBand
     );
     const lineNumberAnchors = lineNumberAnchorsForLines(
-      lineNumberRouteCoordinatesByLine,
+      measuredRoutePathsByLine,
       spacingMetres,
       minimumLineNumberSeparationMetres,
       anchorCoordinate

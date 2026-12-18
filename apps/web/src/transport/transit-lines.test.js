@@ -7,6 +7,7 @@ import {
   lineNumberAnchors,
   lineNumberAnchorsForLines,
   lineNumberSpacingMetresAtZoomBand,
+  measureRoutePathsByLine,
   lineRoute,
   linesAtStop,
   minimumLineNumberSeparationMetresAtZoomBand,
@@ -100,8 +101,8 @@ test('route label rotation is normalized to keep text upright', () => {
 test('line number anchor rotation follows the road in either direction', () => {
   const forwardPath = [[0, 0], [0.001, 0.001]];
   const reversePath = [...forwardPath].reverse();
-  const forwardAnchors = lineNumberAnchorsForLines([[forwardPath]], 250, 40);
-  const reverseAnchors = lineNumberAnchorsForLines([[reversePath]], 250, 40);
+  const forwardAnchors = lineNumberAnchorsForLines(measureRoutePathsByLine([[forwardPath]]), 250, 40);
+  const reverseAnchors = lineNumberAnchorsForLines(measureRoutePathsByLine([[reversePath]]), 250, 40);
 
   assert.equal(forwardAnchors.length, 1);
   assert.equal(reverseAnchors.length, 1);
@@ -133,7 +134,8 @@ test('a route shorter than the spacing gets one anchor at its midpoint', () => {
 
 test('identical lines take turns keeping anchors separated by the minimum distance', () => {
   const routeCoordinates = [[0, 0], [0.01, 0]];
-  const anchors = lineNumberAnchorsForLines([[routeCoordinates], [routeCoordinates]], 250, 40);
+  const routePathsByLine = measureRoutePathsByLine([[routeCoordinates], [routeCoordinates]]);
+  const anchors = lineNumberAnchorsForLines(routePathsByLine, 250, 40);
   const firstFourAnchors = anchors.slice(0, 4);
 
   assert.deepEqual(firstFourAnchors.map(({lineIndex}) => lineIndex), [0, 1, 0, 1]);
@@ -150,8 +152,9 @@ test('identical routes share evenly phased anchors on both sides of the selected
   const routeCoordinates = [[0, 0], [0.006, 0]];
   const preferredAnchorCoordinate = [0.003, 0];
   const lineCoordinatesByLine = Array.from({length: lineCount}, () => [routeCoordinates]);
+  const measuredRoutePathsByLine = measureRoutePathsByLine(lineCoordinatesByLine);
   const anchors = lineNumberAnchorsForLines(
-    lineCoordinatesByLine,
+    measuredRoutePathsByLine,
     spacingMetres,
     minimumLineNumberSeparationMetresAtZoomBand(0, 16),
     preferredAnchorCoordinate
@@ -196,7 +199,7 @@ test('a partly shared route keeps anchors on its own unshared path', () => {
   const sharedRoute = [[0, 0], [0.01, 0]];
   const branchingRoute = [[0, 0], [0.005, 0], [0.005, 0.01]];
   const anchors = lineNumberAnchorsForLines(
-    [[sharedRoute], [branchingRoute]],
+    measureRoutePathsByLine([[sharedRoute], [branchingRoute]]),
     250,
     40,
     [0.005, 0]
@@ -214,7 +217,7 @@ test('a partly shared route keeps anchors on its own unshared path', () => {
 
 test('one line keeps its ordinary route anchors', () => {
   const routeCoordinates = [[0, 0], [0, 0.01]];
-  const anchors = lineNumberAnchorsForLines([[routeCoordinates]], 250, 40);
+  const anchors = lineNumberAnchorsForLines(measureRoutePathsByLine([[routeCoordinates]]), 250, 40);
 
   assert.deepEqual(
     anchors.map(({coordinates}) => coordinates),
@@ -225,7 +228,8 @@ test('one line keeps its ordinary route anchors', () => {
 test('route variants take turns contributing candidates before either repeats', () => {
   const firstVariant = [[0, 0], [0.01, 0]];
   const secondVariant = [[1, 1], [1.01, 1]];
-  const anchors = lineNumberAnchorsForLines([[firstVariant, secondVariant]], 250, 40);
+  const measuredRoutePathsByLine = measureRoutePathsByLine([[firstVariant, secondVariant]]);
+  const anchors = lineNumberAnchorsForLines(measuredRoutePathsByLine, 250, 40);
 
   assert.deepEqual(
     anchors.slice(0, 4).map(({coordinates}) => coordinates[0] < 0.5 ? 'first variant' : 'second variant'),
@@ -236,8 +240,9 @@ test('route variants take turns contributing candidates before either repeats', 
 test('selected feature coordinates phase each line from the shared anchor', () => {
   const routeCoordinates = [[0, 0], [0.01, 0]];
   const preferredAnchorCoordinate = [0.005, 0];
+  const measuredRoutePathsByLine = measureRoutePathsByLine([[routeCoordinates], [routeCoordinates]]);
   const anchors = lineNumberAnchorsForLines(
-    [[routeCoordinates], [routeCoordinates]],
+    measuredRoutePathsByLine,
     250,
     40,
     preferredAnchorCoordinate
