@@ -64,9 +64,9 @@ You need an Encore account and the [Encore CLI](https://encore.dev/docs/installa
    encore deploy new --env staging --branch main --wait
    ```
 
-   `encore test` in Encore Cloud's build runs the tests that need no Redis (`--skip-tests` is no longer needed). The
-   Redis tests need the Redis and the configuration that `make -C services/backend/encore test` gives them; they run on
-   GitHub for every pull request that changes the backend.
+   `encore test` in Encore Cloud's build runs the tests that need no Redis. The Redis tests need the Redis and the
+   configuration that `make -C services/backend/encore test` gives them; they run on GitHub for every pull request that
+   changes the backend.
 
 4. `encore env list` shows the address of the gateway `api`, such as `api-staging-cg-map-vzfi.encr.app`. Below it is
    `<address>`.
