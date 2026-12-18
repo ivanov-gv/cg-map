@@ -20,15 +20,25 @@ import (
 )
 
 const (
+	encoreTestEnvironment      = "ENCORE_TEST"
 	infraConfigPathEnvironment = "ENCORE_INFRA_CONFIG_PATH"
 	testServiceProcessEnv      = "CGMAP_ENCORE_TEST_SERVICE_PROCESS"
 	testServiceSecretEnv       = "CGMAP_ENCORE_TEST_SECRET"
 )
 
-// TestMain requires the harness config so SDK tests never start a user's Encore daemon.
-func TestMain(m *testing.M) {
-	if os.Getenv(infraConfigPathEnvironment) == "" {
+var isRealRedisSuite bool
+
+// TestMain requires Encore test or harness config so SDK tests never start a user's Encore daemon.
+func TestMain(testRunner *testing.M) {
+	hasInfraConfig := os.Getenv(infraConfigPathEnvironment) != ""
+	if isRealRedisSuite && !hasInfraConfig {
 		_, _ = fmt.Fprintln(os.Stderr, "ENCORE_INFRA_CONFIG_PATH is required; run tools/test-with-redis.sh")
+		os.Exit(1)
+	}
+	encoreTest := os.Getenv(encoreTestEnvironment)
+	hasEncoreTest := encoreTest != "" && encoreTest != "0"
+	if !hasInfraConfig && !hasEncoreTest {
+		_, _ = fmt.Fprintln(os.Stderr, "ENCORE_TEST or ENCORE_INFRA_CONFIG_PATH is required; run encore test or tools/test-with-redis.sh")
 		os.Exit(1)
 	}
 	if os.Getenv(testServiceProcessEnv) == "1" {
@@ -38,7 +48,7 @@ func TestMain(m *testing.M) {
 		}
 		os.Exit(0)
 	}
-	os.Exit(m.Run())
+	os.Exit(testRunner.Run())
 }
 
 func TestShutdownLiveHostWrapsWatchWaitError(t *testing.T) {

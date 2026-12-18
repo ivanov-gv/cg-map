@@ -46,5 +46,7 @@ A test on the `staging` environment (#854) showed:
 - A save gives up after 5 conflicting tries, where PostgreSQL's row lock waited. One home server sends a report every 13
   seconds, so conflicts are rare; a report that gives up is logged and the next one replaces it.
 - The tests need a real Redis server: a local binary through `REDIS_SERVER`, or Docker in CI. `encore test` gives an
-  in-memory Redis without `CLIENT KILL`, which lost one compare-and-set write in ten runs; it is not used.
+  in-memory Redis without `CLIENT KILL`, which lost one compare-and-set write in ten runs; it is not used. Outcome
+  (#859): `encore test` (and Encore Cloud's build) runs the tests that need no Redis, while the Redis tests carry the
+  `realredis` build tag and need `make -C services/backend/encore test`.
 - protojson leaves out zero values: a client reads a missing `freeSpots` as 0 and a missing list as empty.

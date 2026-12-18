@@ -31,10 +31,10 @@ LIVE_REPORT_SECRET=<the local secret> go run ./cmd/watcher -service-url=http://a
 
 `encore run stop` stops it. `encore metrics list` shows the metrics of the local run.
 
-The tests run without the Encore CLI: `make -C services/backend/encore test` starts a temporary `redis-server`. Set
-`REDIS_SERVER` to its path if it is not on `PATH`; without one the tests are skipped on your computer, and in CI they
-use Docker. Do not use `encore test`: its in-memory Redis lost a compare-and-set write in a test, so it cannot prove the
-store.
+`encore test` (and Encore Cloud's build) runs the tests that need no Redis. The Redis tests (`-tags realredis`) run
+without the Encore CLI: `make -C services/backend/encore test` starts a temporary `redis-server`. Set `REDIS_SERVER` to
+its path if it is not on `PATH`; without one the Redis tests are skipped on your computer, and in CI they use Docker.
+`encore test`'s in-memory Redis lost a compare-and-set write in a test, so it cannot prove the store.
 
 ## Put the service on Encore
 
@@ -58,14 +58,15 @@ You need an Encore account and the [Encore CLI](https://encore.dev/docs/installa
    encore secret set LiveReportSecret --service live --env staging
    ```
 
-3. Deploy a branch that is on GitHub:
+3. Deploy a branch that is on GitHub (a push to `main` deploys `staging` automatically):
 
    ```sh
-   encore deploy new --env staging --branch main --skip-tests --wait
+   encore deploy new --env staging --branch main --wait
    ```
 
-   `--skip-tests` is needed: the tests need the Redis and the configuration that `make -C services/backend/encore test`
-   gives them. They run on GitHub for every pull request that changes the backend.
+   `encore test` in Encore Cloud's build runs the tests that need no Redis. The Redis tests need the Redis and the
+   configuration that `make -C services/backend/encore test` gives them; they run on GitHub for every pull request that
+   changes the backend.
 
 4. `encore env list` shows the address of the gateway `api`, such as `api-staging-cg-map-vzfi.encr.app`. Below it is
    `<address>`.
@@ -157,8 +158,7 @@ About 6,650 accepted reports a day are normal: one every 13 seconds.
 
 ## Change the secret
 
-1. Set `LiveReportSecret` again as above, and then run
-   `encore deploy new --env staging --redeploy --force-redeploy --skip-tests`.
+1. Set `LiveReportSecret` again as above, and then run `encore deploy new --env staging --redeploy --force-redeploy`.
 2. Change it in `/etc/cg-map-watcher.env` and run `sudo systemctl restart cg-map-watcher`.
 
 Between the two steps the service refuses the reports. If that takes more than 60 seconds, the live data is gone until

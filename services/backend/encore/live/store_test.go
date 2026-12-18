@@ -1,3 +1,5 @@
+//go:build realredis
+
 package main
 
 import (
@@ -23,6 +25,10 @@ import (
 	routeService "github.com/ivanov-gv/cg-map/services/backend/internal/service/routes"
 	"github.com/samber/mo"
 )
+
+func init() {
+	isRealRedisSuite = true
+}
 
 func TestEmptyStoreLoadsVersionZero(t *testing.T) {
 	resetStore(t)
