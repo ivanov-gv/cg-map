@@ -22,8 +22,21 @@ const pickedStopRadiusPixels = 7;
 const pickedStopStrokeWidthPixels = 3;
 const stopRadiusPixels = 5;
 const stopStrokeWidthPixels = 2;
-const selectedRouteStrandStepPixels = 5;
-const selectedRouteCasingWidthPixels = selectedRouteStrandStepPixels + 2;
+const maximumStrandStepPixels = 5;
+const maximumBundleWidthPixels = 30;
+const selectedRouteCasingWidthRatio = 1.4;
+const selectedRouteLineWidthPixels = ['interpolate', ['linear'], ['zoom'], 12, 2, 14, 3, 16, 5];
+const selectedRouteCasingWidthPixels = [
+  'interpolate', ['linear'], ['zoom'],
+  12, 2 * selectedRouteCasingWidthRatio,
+  14, 3 * selectedRouteCasingWidthRatio,
+  16, 5 * selectedRouteCasingWidthRatio
+];
+const selectedRouteStrandOffsetPixels = [
+  'interpolate', ['linear'], ['zoom'],
+  14, 0,
+  16, ['*', ['get', 'strandOffset'], ['get', 'strandStepPixels']]
+];
 const lineNumberZoomBands = [12, 13, 14, 15, 16, 17, 18];
 const empty = () => ({type: 'FeatureCollection', features: []});
 
@@ -174,7 +187,7 @@ function installSelectedLineLayers(map) {
     paint: {
       'line-color': '#ffffff',
       'line-width': selectedRouteCasingWidthPixels,
-      'line-offset': ['*', ['get', 'strandOffset'], selectedRouteStrandStepPixels]
+      'line-offset': selectedRouteStrandOffsetPixels
     }
   }, 'transport-stops');
   map.addLayer({
@@ -184,8 +197,8 @@ function installSelectedLineLayers(map) {
     layout: {'line-cap': 'round', 'line-join': 'round'},
     paint: {
       'line-color': ['get', 'colour'],
-      'line-width': selectedRouteStrandStepPixels,
-      'line-offset': ['*', ['get', 'strandOffset'], selectedRouteStrandStepPixels]
+      'line-width': selectedRouteLineWidthPixels,
+      'line-offset': selectedRouteStrandOffsetPixels
     }
   }, 'transport-stops');
 }
@@ -392,9 +405,15 @@ export class LiveTransport {
     const selectedLineFeatures = [];
     const selectedLineColourStops = [];
     const lineNumberRouteCoordinates = [];
+    const lineCount = lines.length;
+    const strandStepLineCount = Math.max(lineCount, 1);
+    const strandStepPixels = Math.min(
+      maximumStrandStepPixels,
+      maximumBundleWidthPixels / strandStepLineCount
+    );
     const selectedStopIds = new Set(stopEntityId ? [stopEntityId] : []);
     for (const [lineIndex, {number, route}] of lines.entries()) {
-      const strandOffset = lineIndex - (lines.length - 1) / 2;
+      const strandOffset = lineIndex - (lineCount - 1) / 2;
       const colour = route?.colour ?? defaultBusColour;
       const routeFeatures = route?.features ?? [];
       selectedLineColourStops.push(number, colour);
@@ -404,7 +423,7 @@ export class LiveTransport {
         for (const eastwardCoordinates of eastwardLineRuns(coordinates)) {
           selectedLineFeatures.push({
             ...routeFeatures[0],
-            properties: {...routeFeatures[0].properties, number, strandOffset},
+            properties: {...routeFeatures[0].properties, number, strandOffset, strandStepPixels},
             geometry: {...routeFeatures[0].geometry, coordinates: eastwardCoordinates}
           });
         }

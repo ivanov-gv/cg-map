@@ -34,6 +34,12 @@ selected lines use side-by-side strands. Repeated route numbers follow the line,
 label positions evenly across selected lines. Their on-screen spacing remains roughly constant across zoom levels, and
 labels do not overlap. Stop-card line chips remain separate toggle buttons.
 
+Selected lines stay stacked through zoom 14, then spread linearly through zoom 16 within a 30 px bundle, using at most 5
+px per line step. Their strokes grow from 2 px at zoom 12 to 3 px at zoom 14 and 5 px at zoom 16; the white casing
+scales proportionally. North-south bearing wiggles within 20° keep one drawing direction; turns switch only beyond that
+margin, and short direction runs merge into an adjacent run without dropping route geometry. A lone short path remains
+intact.
+
 Live positions require a connection and are never placed in offline manifests, Cache Storage, or OPFS. Going offline or
 hiding the page pauses live updates and clears bus positions; turning Transport off hides stops and buses and clears
 positions and closes selected transport details. The basemap data mode is independent of the live transport connection

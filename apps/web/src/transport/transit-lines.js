@@ -13,6 +13,8 @@ const sameRoadToleranceMetres = 25;
 const minimumPieceMetres = 30;
 const maximumMergeSampleDistanceMetres = sameRoadToleranceMetres / 2;
 const mergeBoundarySearchIterations = 10;
+const directionHysteresisDegrees = 20;
+const minimumRunMetres = 60;
 
 export function metresPerPixelAtZoom(latitude, zoom) {
   return webMercatorCircumferenceMetres * Math.cos(latitude * radiansPerDegree) /
@@ -461,7 +463,7 @@ export function lineNumberAnchorsForLines(
   return selectedAnchors;
 }
 
-function segmentIsEastward(firstCoordinate, secondCoordinate) {
+function segmentBearingDegrees(firstCoordinate, secondCoordinate) {
   if (firstCoordinate[0] === secondCoordinate[0] && firstCoordinate[1] === secondCoordinate[1]) return undefined;
 
   const firstLatitudeRadians = firstCoordinate[1] * radiansPerDegree;
@@ -470,31 +472,107 @@ function segmentIsEastward(firstCoordinate, secondCoordinate) {
   const eastwardComponent = Math.sin(longitudeDifferenceRadians) * Math.cos(secondLatitudeRadians);
   const northwardComponent = Math.cos(firstLatitudeRadians) * Math.sin(secondLatitudeRadians) -
     Math.sin(firstLatitudeRadians) * Math.cos(secondLatitudeRadians) * Math.cos(longitudeDifferenceRadians);
-  const bearingDegrees = (Math.atan2(eastwardComponent, northwardComponent) / radiansPerDegree + 360) % 360;
-  return bearingDegrees <= 180;
+  return (Math.atan2(eastwardComponent, northwardComponent) / radiansPerDegree + 360) % 360;
 }
 
+function directionChangesAfterHysteresis(bearingDegrees, isEastward) {
+  if (isEastward) {
+    return bearingDegrees > 180 + directionHysteresisDegrees &&
+      bearingDegrees < 360 - directionHysteresisDegrees;
+  }
+  return bearingDegrees > directionHysteresisDegrees &&
+    bearingDegrees < 180 - directionHysteresisDegrees;
+}
+
+// Consolidates short directional runs into adjacent runs without dropping route coordinates.
+function mergeShortDirectionRuns(directionRuns) {
+  const mergedDirectionRuns = [];
+  let runIndex = 0;
+  while (runIndex < directionRuns.length) {
+    const directionRun = directionRuns[runIndex];
+    if (directionRun.distanceMetres >= minimumRunMetres) {
+      mergedDirectionRuns.push(directionRun);
+      runIndex++;
+      continue;
+    }
+
+    const firstShortRunIndex = runIndex;
+    const shortRunCoordinates = [];
+    let shortRunDistanceMetres = 0;
+    while (runIndex < directionRuns.length && directionRuns[runIndex].distanceMetres < minimumRunMetres) {
+      const shortRun = directionRuns[runIndex];
+      const firstCoordinateIndex = shortRunCoordinates.length === 0 ? 0 : 1;
+      for (let coordinateIndex = firstCoordinateIndex; coordinateIndex < shortRun.coordinates.length; coordinateIndex++) {
+        shortRunCoordinates.push(shortRun.coordinates[coordinateIndex]);
+      }
+      shortRunDistanceMetres += shortRun.distanceMetres;
+      runIndex++;
+    }
+
+    const previousRun = mergedDirectionRuns.at(-1);
+    const nextRun = directionRuns[runIndex];
+    if (!previousRun && !nextRun) {
+      mergedDirectionRuns.push({
+        coordinates: shortRunCoordinates,
+        isEastward: directionRuns[firstShortRunIndex].isEastward,
+        distanceMetres: shortRunDistanceMetres
+      });
+      continue;
+    }
+
+    if (!previousRun || (nextRun && previousRun.distanceMetres < nextRun.distanceMetres)) {
+      const mergedCoordinates = [];
+      for (let coordinateIndex = 0; coordinateIndex < shortRunCoordinates.length - 1; coordinateIndex++) {
+        mergedCoordinates.push(shortRunCoordinates[coordinateIndex]);
+      }
+      for (const coordinate of nextRun.coordinates) mergedCoordinates.push(coordinate);
+      nextRun.coordinates = mergedCoordinates;
+      nextRun.distanceMetres += shortRunDistanceMetres;
+      continue;
+    }
+
+    for (let coordinateIndex = 1; coordinateIndex < shortRunCoordinates.length; coordinateIndex++) {
+      previousRun.coordinates.push(shortRunCoordinates[coordinateIndex]);
+    }
+    previousRun.distanceMetres += shortRunDistanceMetres;
+  }
+  return mergedDirectionRuns;
+}
+
+// Returns eastward-oriented runs, merging directional changes shorter than 60 metres.
 export function eastwardLineRuns(lineCoordinates) {
   if (lineCoordinates.length === 0) return [];
   if (lineCoordinates.length === 1) return [[...lineCoordinates]];
 
-  const runs = [];
+  const directionRuns = [];
   let runCoordinates = [lineCoordinates[0]];
   let runIsEastward;
+  let runDistanceMetres = 0;
   for (let coordinateIndex = 0; coordinateIndex < lineCoordinates.length - 1; coordinateIndex++) {
     const firstCoordinate = lineCoordinates[coordinateIndex];
     const secondCoordinate = lineCoordinates[coordinateIndex + 1];
-    const isEastward = segmentIsEastward(firstCoordinate, secondCoordinate);
-    if (isEastward !== undefined && runIsEastward !== undefined && isEastward !== runIsEastward) {
-      runs.push(runIsEastward ? runCoordinates : runCoordinates.reverse());
+    const bearingDegrees = segmentBearingDegrees(firstCoordinate, secondCoordinate);
+    const hasDirectionChanged = bearingDegrees !== undefined && runIsEastward !== undefined &&
+      directionChangesAfterHysteresis(bearingDegrees, runIsEastward);
+    if (hasDirectionChanged) {
+      directionRuns.push({coordinates: runCoordinates, isEastward: runIsEastward, distanceMetres: runDistanceMetres});
       runCoordinates = [firstCoordinate];
+      runIsEastward = !runIsEastward;
+      runDistanceMetres = 0;
+    } else if (runIsEastward === undefined && bearingDegrees !== undefined) {
+      runIsEastward = bearingDegrees <= 180;
     }
-    if (isEastward !== undefined) runIsEastward = isEastward;
+    runDistanceMetres += distanceBetweenCoordinatesMetres(firstCoordinate, secondCoordinate);
     runCoordinates.push(secondCoordinate);
   }
 
-  runs.push(runIsEastward === false ? runCoordinates.reverse() : runCoordinates);
-  return runs;
+  directionRuns.push({
+    coordinates: runCoordinates,
+    isEastward: runIsEastward ?? true,
+    distanceMetres: runDistanceMetres
+  });
+  const mergedDirectionRuns = mergeShortDirectionRuns(directionRuns);
+  return mergedDirectionRuns.map(({coordinates, isEastward}) => isEastward ? coordinates : coordinates.reverse());
 }
 
 // Returns Podgorica lines keyed by their exact published number.

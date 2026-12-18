@@ -22,6 +22,11 @@ function evaluateStyleExpression(expression, properties, zoom) {
       return evaluateStyleExpression(operands[0], properties, zoom) === operands[1];
     case 'length':
       return evaluateStyleExpression(operands[0], properties, zoom).length;
+    case '*': {
+      const firstFactor = evaluateStyleExpression(operands[0], properties, zoom);
+      const secondFactor = evaluateStyleExpression(operands[1], properties, zoom);
+      return firstFactor * secondFactor;
+    }
     case '>=':
       return evaluateStyleExpression(operands[0], properties, zoom) >= operands[1];
     case 'case':
@@ -36,6 +41,24 @@ function evaluateStyleExpression(expression, properties, zoom) {
         output = operands[operandIndex + 1];
       }
       return evaluateStyleExpression(output, properties, zoom);
+    }
+    case 'interpolate': {
+      const input = evaluateStyleExpression(operands[1], properties, zoom);
+      let lowerStop = operands[2];
+      let lowerOutput = evaluateStyleExpression(operands[3], properties, zoom);
+      if (input <= lowerStop) return lowerOutput;
+
+      for (let operandIndex = 4; operandIndex < operands.length; operandIndex += 2) {
+        const upperStop = operands[operandIndex];
+        const upperOutput = evaluateStyleExpression(operands[operandIndex + 1], properties, zoom);
+        if (input <= upperStop) {
+          const interpolationFraction = (input - lowerStop) / (upperStop - lowerStop);
+          return lowerOutput + (upperOutput - lowerOutput) * interpolationFraction;
+        }
+        lowerStop = upperStop;
+        lowerOutput = upperOutput;
+      }
+      return lowerOutput;
     }
     default:
       throw new Error(`Unsupported style expression operator: ${operator}`);
@@ -253,12 +276,21 @@ test('transport layers configure bus symbols, car-park badges and route number l
     assert.equal(selectedLineNumbersLayer.layout['text-rotation-alignment'], 'map');
     assert.deepEqual(selectedLineNumbersLayer.layout['text-rotate'], ['get', 'textRotationDegrees']);
     assert.equal(selectedLineNumbersLayer.layout['text-allow-overlap'], false);
-    assert.deepEqual(layers.get('transport-selected-line').paint['line-offset'], [
-      '*', ['get', 'strandOffset'], 5
-    ]);
-    assert.deepEqual(layers.get('transport-selected-line-casing').paint['line-offset'], [
-      '*', ['get', 'strandOffset'], 5
-    ]);
+    const selectedLineLayer = layers.get('transport-selected-line');
+    const selectedLineCasingLayer = layers.get('transport-selected-line-casing');
+    const strandProperties = {strandOffset: 7, strandStepPixels: 2};
+    const strandOffsetExpression = selectedLineLayer.paint['line-offset'];
+    assert.deepEqual(selectedLineCasingLayer.paint['line-offset'], strandOffsetExpression);
+    assert.equal(evaluateStyleExpression(strandOffsetExpression, strandProperties, 12), 0);
+    assert.equal(evaluateStyleExpression(strandOffsetExpression, strandProperties, 14), 0);
+    assert.equal(evaluateStyleExpression(strandOffsetExpression, strandProperties, 15), 7);
+    assert.equal(evaluateStyleExpression(strandOffsetExpression, strandProperties, 16), 14);
+    assert.equal(evaluateStyleExpression(selectedLineLayer.paint['line-width'], {}, 12), 2);
+    assert.equal(evaluateStyleExpression(selectedLineLayer.paint['line-width'], {}, 14), 3);
+    assert.equal(evaluateStyleExpression(selectedLineLayer.paint['line-width'], {}, 16), 5);
+    assert.ok(Math.abs(evaluateStyleExpression(selectedLineCasingLayer.paint['line-width'], {}, 12) - 2.8) < 1e-10);
+    assert.ok(Math.abs(evaluateStyleExpression(selectedLineCasingLayer.paint['line-width'], {}, 14) - 4.2) < 1e-10);
+    assert.equal(evaluateStyleExpression(selectedLineCasingLayer.paint['line-width'], {}, 16), 7);
     for (const layerId of ['transport-selected-line-casing', 'transport-selected-line']) {
       assert.equal(layers.get(layerId).layout['line-cap'], 'round');
       assert.equal(layers.get(layerId).layout['line-join'], 'round');
@@ -685,7 +717,8 @@ test('selecting a vehicle emphasizes its line and clearing selection restores tr
       properties: {
         ...routeFeature.properties,
         number: '19',
-        strandOffset: 0
+        strandOffset: 0,
+        strandStepPixels: 5
       }
     }]
   });
@@ -767,7 +800,8 @@ test('selecting multiple lines gives routes numbered centered strands and clears
         properties: {
           ...firstLineFeature.properties,
           number: '2',
-          strandOffset: -1
+          strandOffset: -1,
+          strandStepPixels: 5
         }
       },
       {
@@ -775,7 +809,8 @@ test('selecting multiple lines gives routes numbered centered strands and clears
         properties: {
           ...secondLineFeature.properties,
           number: '19',
-          strandOffset: 0
+          strandOffset: 0,
+          strandStepPixels: 5
         }
       },
       {
@@ -783,7 +818,8 @@ test('selecting multiple lines gives routes numbered centered strands and clears
         properties: {
           ...thirdLineFeature.properties,
           number: '20',
-          strandOffset: 1
+          strandOffset: 1,
+          strandStepPixels: 5
         }
       }
     ]
@@ -830,6 +866,30 @@ test('selecting multiple lines gives routes numbered centered strands and clears
   assert.equal(environment.paintProperties.get('transport-stops:circle-radius'), 5);
   assert.equal(environment.paintProperties.get('transport-stops:circle-stroke-color'), '#195c9e');
   assert.equal(environment.paintProperties.get('transport-stops:circle-stroke-width'), 2);
+});
+
+test('selecting 15 lines keeps the centred strand bundle within 30 pixels', () => {
+  const environment = createEnvironment();
+  const routeFeature = {
+    type: 'Feature',
+    properties: {lineEntityId: 'line/shared', colour: '#123456'},
+    geometry: {type: 'LineString', coordinates: [[19, 42], [19.01, 42]]}
+  };
+  const lines = Array.from({length: 15}, (_, lineIndex) => ({
+    number: String(lineIndex + 1),
+    route: {colour: '#123456', features: [routeFeature]}
+  }));
+
+  environment.transport.selectLines({lines});
+
+  const selectedLineFeatures = environment.selectedLineUpdates.at(-1).features;
+  const strandOffsets = selectedLineFeatures.map(({properties}) => properties.strandOffset);
+  assert.deepEqual(strandOffsets, Array.from({length: 15}, (_, lineIndex) => lineIndex - 7));
+  assert.ok(selectedLineFeatures.every(({properties}) => properties.strandStepPixels === 2));
+  const bundleWidthPixels = (strandOffsets.at(-1) - strandOffsets[0]) *
+    selectedLineFeatures[0].properties.strandStepPixels;
+  assert.equal(bundleWidthPixels, 28);
+  assert.ok(bundleWidthPixels <= 30);
 });
 
 test('selecting a stop with no matching routes leaves only its ring emphasized', () => {

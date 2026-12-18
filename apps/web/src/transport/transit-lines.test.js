@@ -257,12 +257,67 @@ test('selected feature coordinates phase each line from the shared anchor', () =
 });
 
 test('a route that turns west is split into eastward runs', () => {
-  const runs = eastwardLineRuns([[19, 42], [19.01, 42], [19, 42]]);
+  const runs = eastwardLineRuns([[19, 42], [19.0061, 42], [19, 42]]);
 
   assert.deepEqual(runs, [
-    [[19, 42], [19.01, 42]],
-    [[19, 42], [19.01, 42]]
+    [[19, 42], [19.0061, 42]],
+    [[19, 42], [19.0061, 42]]
   ]);
+});
+
+test('north-going paths keep one run through small east-west wiggles', () => {
+  const lineCoordinates = [
+    [19, 42],
+    [19.000024, 42.0001],
+    [19, 42.0002],
+    [19.000024, 42.0003],
+    [19, 42.0004]
+  ];
+
+  assert.deepEqual(eastwardLineRuns(lineCoordinates), [lineCoordinates]);
+});
+
+test('direction runs shorter than 60 metres merge into their neighbour', () => {
+  const longitudeDegreesPerMetre = 1 / 111_195;
+  const lineCoordinates = [
+    [0, 0],
+    [100 * longitudeDegreesPerMetre, 0],
+    [80 * longitudeDegreesPerMetre, 0],
+    [180 * longitudeDegreesPerMetre, 0]
+  ];
+  const runs = eastwardLineRuns(lineCoordinates);
+
+  assert.equal(runs.length, 2);
+  assert.deepEqual(runs, [lineCoordinates.slice(0, 3), lineCoordinates.slice(2)]);
+});
+
+test('a short leading direction run joins its only neighbour', () => {
+  const longitudeDegreesPerMetre = 1 / 111_195;
+  const lineCoordinates = [
+    [20 * longitudeDegreesPerMetre, 0],
+    [0, 0],
+    [100 * longitudeDegreesPerMetre, 0]
+  ];
+
+  assert.deepEqual(eastwardLineRuns(lineCoordinates), [lineCoordinates]);
+});
+
+test('a short trailing direction run joins its only neighbour', () => {
+  const longitudeDegreesPerMetre = 1 / 111_195;
+  const lineCoordinates = [
+    [0, 0],
+    [100 * longitudeDegreesPerMetre, 0],
+    [80 * longitudeDegreesPerMetre, 0]
+  ];
+
+  assert.deepEqual(eastwardLineRuns(lineCoordinates), [lineCoordinates]);
+});
+
+test('a lone short path retains all its coordinates', () => {
+  const longitudeDegreesPerMetre = 1 / 111_195;
+  const lineCoordinates = [[0, 0], [10 * longitudeDegreesPerMetre, 0]];
+
+  assert.deepEqual(eastwardLineRuns(lineCoordinates), [lineCoordinates]);
 });
 
 test('opposite variants on one street are both oriented eastward', () => {
