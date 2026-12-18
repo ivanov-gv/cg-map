@@ -43,6 +43,7 @@ result lists free; avoid expensive application work during gestures.
 | [data-mode.js](src/transport/data-mode.js)                                      | Selects the basemap source and server layer URL                                        |
 | [live-stream.js](src/transport/live-stream.js)                                  | ConnectRPC client for the backend's live transport stream                              |
 | [live-vehicles.js](src/transport/live-vehicles.js)                              | Interpolates live bus positions and removes expired positions                          |
+| [transit-lines.js](src/transport/transit-lines.js)                              | Matches Podgorica lines; unmatched lines have no directions and `routeKnown: false`    |
 | [config.json](public/config.json)                                               | Static hosts' data mode (`mock`); the Go server answers `server` instead               |
 | [map-core/map-style.js](../../packages/map-core/src/map-style.js)               | Vector basemap sources, layers, colors and labels                                      |
 | [map-core/satellite.js](../../packages/map-core/src/satellite.js)               | The bounded raster sample and its visibility switch                                    |
