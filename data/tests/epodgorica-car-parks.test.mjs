@@ -41,6 +41,27 @@ test('real ePodgorica references identify unique parking places', () => {
   assert.deepEqual([...references].sort(), ['1', '2', '3', '4', '5', '6', '7', '8', '9']);
 });
 
+test('car park provenance records how imported places were chosen', () => {
+  assert.deepEqual(carParkProvenance.method, {
+    osmCarParks: {
+      selection: 'amenity=parking inside relation/2319360 (Podgorica)',
+      exclusions: ['access=private|no', 'parking=street_side|lane'],
+      droppedTags: ['capacity', 'fee', 'operator']
+    },
+    areaIconPoint: {
+      whenMissing: 'the area has no icon point',
+      algorithm: 'polylabel (pole of inaccessibility)',
+      decimalPlaces: 6,
+      choice: 'chosen once and stored'
+    },
+    ePodgorica: {
+      link: 'OSM car-park area containing the ePodgorica position',
+      storedPosition: "that area's icon point",
+      withoutContainingArea: 'local: Point place'
+    }
+  });
+});
+
 test('place icon points are coordinate pairs', () => {
   for (const {properties} of placesDocument.features) {
     if (!Object.hasOwn(properties, 'iconPoint')) {
@@ -74,7 +95,7 @@ test('ePodgorica positions inside parking areas are stored as icon points', () =
   }
 });
 
-test('parking places are visible from zoom level 4', () => {
+test("the parking kind's visibility policy is zoom 4", () => {
   assert.equal(placeVisibilityPolicy.kinds.parking, 4);
 });
 

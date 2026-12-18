@@ -3,6 +3,24 @@
   "source_ui": "https://epodgorica.me/javniprevoz/mapa",
   "retrieved_at": "2026-12-18T10:54:59.633283180Z",
   "count": 9,
+  "method": {
+    "osmCarParks": {
+      "selection": "amenity=parking inside relation/2319360 (Podgorica)",
+      "exclusions": ["access=private|no", "parking=street_side|lane"],
+      "droppedTags": ["capacity", "fee", "operator"]
+    },
+    "areaIconPoint": {
+      "whenMissing": "the area has no icon point",
+      "algorithm": "polylabel (pole of inaccessibility)",
+      "decimalPlaces": 6,
+      "choice": "chosen once and stored"
+    },
+    "ePodgorica": {
+      "link": "OSM car-park area containing the ePodgorica position",
+      "storedPosition": "that area's icon point",
+      "withoutContainingArea": "local: Point place"
+    }
+  },
   "carParks": [
     {
       "id": "1",
