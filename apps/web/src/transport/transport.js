@@ -361,13 +361,13 @@ export class LiveTransport {
       lineNumberSpacingMetres,
       minimumLineNumberSeparationMetres,
       anchorCoordinate
-    ).map(({lineIndex, coordinates, textRotationDegrees}, lineNumberOrder) => ({
+    ).map(({lineIndex, ringIndex, coordinates, textRotationDegrees}) => ({
       type: 'Feature',
       properties: {
         number: lines[lineIndex].number,
         colour: lines[lineIndex].route?.colour ?? defaultBusColour,
         textRotationDegrees,
-        lineNumberOrder
+        lineNumberOrder: ringIndex * lines.length + lineIndex
       },
       geometry: {type: 'Point', coordinates}
     }));

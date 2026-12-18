@@ -28,30 +28,80 @@ function routeCoordinatesAreReversed(lineCoordinates) {
     (firstRouteCoordinate[0] === lastRouteCoordinate[0] && firstRouteCoordinate[1] > lastRouteCoordinate[1]);
 }
 
-function distanceAlongRouteToNearestCoordinate(lineCoordinates, preferredAnchorCoordinate) {
-  if (lineCoordinates.length < 2) return 0;
+// Measures a route from a direction-independent endpoint.
+function measuredRoutePath(lineCoordinates) {
+  if (lineCoordinates.length === 0) {
+    return {coordinates: lineCoordinates, startCoordinate: undefined, segments: [], distanceMetres: 0};
+  }
 
   const isReversed = routeCoordinatesAreReversed(lineCoordinates);
-  let distanceAlongRouteMetres = 0;
-  let nearestDistanceAlongRouteMetres = 0;
+  const startCoordinate = lineCoordinates[isReversed ? lineCoordinates.length - 1 : 0];
+  const segments = [];
+  let distanceMetres = 0;
+  for (let segmentIndex = 0; segmentIndex < lineCoordinates.length - 1; segmentIndex++) {
+    const firstCoordinateIndex = isReversed ? lineCoordinates.length - 1 - segmentIndex : segmentIndex;
+    const secondCoordinateIndex = firstCoordinateIndex + (isReversed ? -1 : 1);
+    const firstCoordinate = lineCoordinates[firstCoordinateIndex];
+    const secondCoordinate = lineCoordinates[secondCoordinateIndex];
+    const segmentDistanceMetres = distanceBetweenCoordinatesMetres(firstCoordinate, secondCoordinate);
+    segments.push({firstCoordinate, secondCoordinate, startDistanceMetres: distanceMetres, segmentDistanceMetres});
+    distanceMetres += segmentDistanceMetres;
+  }
+  return {coordinates: lineCoordinates, startCoordinate, segments, distanceMetres};
+}
+
+// Returns the distance along a route at the point nearest a coordinate.
+function nearestDistanceAlongRouteMetres(routePath, coordinate) {
+  const longitudeScaleMetres = earthRadiusMetres * radiansPerDegree * Math.cos(coordinate[1] * radiansPerDegree);
+  const latitudeScaleMetres = earthRadiusMetres * radiansPerDegree;
+  let nearestRouteDistanceMetres = 0;
   let nearestCoordinateDistanceMetres = Infinity;
-  for (let routeCoordinateIndex = 0; routeCoordinateIndex < lineCoordinates.length; routeCoordinateIndex++) {
-    const coordinateIndex = isReversed ? lineCoordinates.length - 1 - routeCoordinateIndex : routeCoordinateIndex;
-    const routeCoordinate = lineCoordinates[coordinateIndex];
-    const coordinateDistanceMetres = distanceBetweenCoordinatesMetres(routeCoordinate, preferredAnchorCoordinate);
-    if (coordinateDistanceMetres < nearestCoordinateDistanceMetres) {
-      nearestCoordinateDistanceMetres = coordinateDistanceMetres;
-      nearestDistanceAlongRouteMetres = distanceAlongRouteMetres;
-    }
-    if (routeCoordinateIndex < lineCoordinates.length - 1) {
-      const nextCoordinateIndex = coordinateIndex + (isReversed ? -1 : 1);
-      distanceAlongRouteMetres += distanceBetweenCoordinatesMetres(
-        routeCoordinate,
-        lineCoordinates[nextCoordinateIndex]
-      );
+  for (const segment of routePath.segments) {
+    const firstXMetres = (segment.firstCoordinate[0] - coordinate[0]) * longitudeScaleMetres;
+    const firstYMetres = (segment.firstCoordinate[1] - coordinate[1]) * latitudeScaleMetres;
+    const segmentXMetres = (segment.secondCoordinate[0] - segment.firstCoordinate[0]) * longitudeScaleMetres;
+    const segmentYMetres = (segment.secondCoordinate[1] - segment.firstCoordinate[1]) * latitudeScaleMetres;
+    const segmentFraction = closestSegmentFraction(firstXMetres, firstYMetres, segmentXMetres, segmentYMetres);
+    const closestXMetres = firstXMetres + segmentFraction * segmentXMetres;
+    const closestYMetres = firstYMetres + segmentFraction * segmentYMetres;
+    const coordinateDistanceMetres = Math.hypot(closestXMetres, closestYMetres);
+    if (coordinateDistanceMetres >= nearestCoordinateDistanceMetres) continue;
+
+    nearestCoordinateDistanceMetres = coordinateDistanceMetres;
+    nearestRouteDistanceMetres = segment.startDistanceMetres + segment.segmentDistanceMetres * segmentFraction;
+  }
+  return nearestRouteDistanceMetres;
+}
+
+// Returns a coordinate at a measured distance from the route's canonical start.
+function coordinateAtRouteDistance(routePath, distanceMetres) {
+  if (routePath.segments.length === 0) {
+    return routePath.startCoordinate ? [...routePath.startCoordinate] : undefined;
+  }
+
+  let lowerSegmentIndex = 0;
+  let upperSegmentIndex = routePath.segments.length - 1;
+  while (lowerSegmentIndex < upperSegmentIndex) {
+    const middleSegmentIndex = Math.floor((lowerSegmentIndex + upperSegmentIndex) / 2);
+    const middleSegment = routePath.segments[middleSegmentIndex];
+    const middleSegmentEndMetres = middleSegment.startDistanceMetres + middleSegment.segmentDistanceMetres;
+    if (distanceMetres <= middleSegmentEndMetres) {
+      upperSegmentIndex = middleSegmentIndex;
+    } else {
+      lowerSegmentIndex = middleSegmentIndex + 1;
     }
   }
-  return nearestDistanceAlongRouteMetres;
+
+  const segment = routePath.segments[lowerSegmentIndex];
+  const segmentFraction = segment.segmentDistanceMetres === 0
+    ? 0
+    : (distanceMetres - segment.startDistanceMetres) / segment.segmentDistanceMetres;
+  return coordinateAtFraction(
+    segment.firstCoordinate,
+    segment.secondCoordinate,
+    segment.segmentDistanceMetres,
+    segmentFraction
+  );
 }
 
 function coordinateAtFraction(firstCoordinate, secondCoordinate, segmentDistanceMetres, fraction) {
@@ -76,6 +126,16 @@ function coordinateAtFraction(firstCoordinate, secondCoordinate, segmentDistance
   return [longitude, latitude];
 }
 
+// Returns the nearest point's fraction along a segment.
+function closestSegmentFraction(firstXMetres, firstYMetres, segmentXMetres, segmentYMetres) {
+  const segmentLengthSquaredMetres = segmentXMetres ** 2 + segmentYMetres ** 2;
+  if (segmentLengthSquaredMetres === 0) return 0;
+
+  return Math.max(0, Math.min(1,
+    -(firstXMetres * segmentXMetres + firstYMetres * segmentYMetres) / segmentLengthSquaredMetres
+  ));
+}
+
 function pointToSegmentDistanceMetres(point, firstCoordinate, secondCoordinate) {
   const longitudeScaleMetres = earthRadiusMetres * radiansPerDegree * Math.cos(point[1] * radiansPerDegree);
   const latitudeScaleMetres = earthRadiusMetres * radiansPerDegree;
@@ -83,12 +143,7 @@ function pointToSegmentDistanceMetres(point, firstCoordinate, secondCoordinate) 
   const firstYMetres = (firstCoordinate[1] - point[1]) * latitudeScaleMetres;
   const segmentXMetres = (secondCoordinate[0] - firstCoordinate[0]) * longitudeScaleMetres;
   const segmentYMetres = (secondCoordinate[1] - firstCoordinate[1]) * latitudeScaleMetres;
-  const segmentLengthSquaredMetres = segmentXMetres ** 2 + segmentYMetres ** 2;
-  if (segmentLengthSquaredMetres === 0) return Math.hypot(firstXMetres, firstYMetres);
-
-  const closestFraction = Math.max(0, Math.min(1,
-    -(firstXMetres * segmentXMetres + firstYMetres * segmentYMetres) / segmentLengthSquaredMetres
-  ));
+  const closestFraction = closestSegmentFraction(firstXMetres, firstYMetres, segmentXMetres, segmentYMetres);
   const closestXMetres = firstXMetres + closestFraction * segmentXMetres;
   const closestYMetres = firstYMetres + closestFraction * segmentYMetres;
   return Math.hypot(closestXMetres, closestYMetres);
@@ -286,51 +341,62 @@ function lineTextRotationAtCoordinate(lineCoordinates, anchorCoordinates) {
   return textRotationDegrees;
 }
 
-function nextSeparatedLineNumberAnchor(lineCandidates, nextCandidateIndex, selectedAnchors, minimumLineNumberSeparationMetres) {
-  for (let candidateIndex = nextCandidateIndex; candidateIndex < lineCandidates.length; candidateIndex++) {
-    const anchor = lineCandidates[candidateIndex];
-    const isSeparated = selectedAnchors.every(selectedAnchor =>
-      distanceBetweenCoordinatesMetres(selectedAnchor.coordinates, anchor.coordinates) >= minimumLineNumberSeparationMetres
-    );
-    if (isSeparated) return {candidateIndex, ...anchor};
-  }
-  return undefined;
+// Returns an upright label anchor at a distance along its route.
+function lineNumberAnchorAtRouteDistance(routePath, distanceMetres, lineIndex, ringIndex) {
+  const coordinates = coordinateAtRouteDistance(routePath, distanceMetres);
+  return {
+    lineIndex,
+    ringIndex,
+    coordinates,
+    textRotationDegrees: lineTextRotationAtCoordinate(routePath.coordinates, coordinates)
+  };
 }
 
-function interleavedRouteAnchors(routeCoordinates, spacingMetres, preferredAnchorCoordinate) {
-  const anchorsByVariant = routeCoordinates.map(lineCoordinates => {
-    const phaseMetres = preferredAnchorCoordinate
-      ? distanceAlongRouteToNearestCoordinate(lineCoordinates, preferredAnchorCoordinate) % spacingMetres
-      : 0;
-    const anchors = lineNumberAnchors(lineCoordinates, spacingMetres, phaseMetres).map(coordinates => ({
-      coordinates,
-      textRotationDegrees: lineTextRotationAtCoordinate(lineCoordinates, coordinates)
-    }));
-    if (!preferredAnchorCoordinate) return anchors;
+// Returns ring-phased anchors along one route path, on both sides of the preferred point when provided.
+function lineNumberAnchorsForRoutePath(routePath, lineIndex, lineCount, spacingMetres, preferredAnchorCoordinate) {
+  if (!routePath.startCoordinate) return [];
 
-    const anchorsByDistance = anchors.map(anchor => ({
-      ...anchor,
-      distanceFromPreferredMetres: distanceBetweenCoordinatesMetres(anchor.coordinates, preferredAnchorCoordinate)
-    }));
-    anchorsByDistance.sort((firstAnchor, secondAnchor) =>
-      firstAnchor.distanceFromPreferredMetres - secondAnchor.distanceFromPreferredMetres
-    );
-    return anchorsByDistance.map(({coordinates, textRotationDegrees}) => ({coordinates, textRotationDegrees}));
-  });
-  let maximumAnchorCount = 0;
-  for (const anchors of anchorsByVariant) maximumAnchorCount = Math.max(maximumAnchorCount, anchors.length);
+  const hasPreferredAnchor = preferredAnchorCoordinate !== undefined;
+  const anchorDistanceMetres = hasPreferredAnchor
+    ? nearestDistanceAlongRouteMetres(routePath, preferredAnchorCoordinate)
+    : 0;
+  if (!hasPreferredAnchor && routePath.distanceMetres < spacingMetres) {
+    return [lineNumberAnchorAtRouteDistance(routePath, routePath.distanceMetres / 2, lineIndex, 0)];
+  }
 
-  // Interleave candidates from separate route pieces without sorting them as one route.
-  const interleavedAnchors = [];
-  for (let anchorIndex = 0; anchorIndex < maximumAnchorCount; anchorIndex++) {
-    for (const anchors of anchorsByVariant) {
-      const anchor = anchors[anchorIndex];
-      if (anchor) interleavedAnchors.push(anchor);
+  const lineOffsetMetres = lineIndex * spacingMetres / lineCount;
+  const maximumDistanceFromAnchorMetres = hasPreferredAnchor
+    ? Math.max(anchorDistanceMetres, routePath.distanceMetres - anchorDistanceMetres)
+    : routePath.distanceMetres;
+  const anchors = [];
+  for (let ringIndex = 0; ; ringIndex++) {
+    const distanceFromAnchorMetres = ringIndex * spacingMetres + lineOffsetMetres;
+    if (distanceFromAnchorMetres > maximumDistanceFromAnchorMetres) break;
+
+    const forwardDistanceMetres = anchorDistanceMetres + distanceFromAnchorMetres;
+    if (forwardDistanceMetres <= routePath.distanceMetres) {
+      anchors.push(lineNumberAnchorAtRouteDistance(
+        routePath,
+        forwardDistanceMetres,
+        lineIndex,
+        ringIndex
+      ));
+    }
+
+    const backwardDistanceMetres = anchorDistanceMetres - distanceFromAnchorMetres;
+    if (hasPreferredAnchor && distanceFromAnchorMetres > 0 && backwardDistanceMetres >= 0) {
+      anchors.push(lineNumberAnchorAtRouteDistance(
+        routePath,
+        backwardDistanceMetres,
+        lineIndex,
+        ringIndex
+      ));
     }
   }
-  return interleavedAnchors;
+  return anchors;
 }
 
+// Returns ring-ordered anchors, dropping nearby candidates only in favour of a lower-index line.
 export function lineNumberAnchorsForLines(
   lineCoordinatesByLine,
   spacingMetres,
@@ -340,39 +406,35 @@ export function lineNumberAnchorsForLines(
   const lineCount = lineCoordinatesByLine.length;
   if (lineCount === 0) return [];
 
-  const candidateSpacingMetres = spacingMetres / lineCount;
-  const candidateCoordinatesByLine = lineCoordinatesByLine.map(routeCoordinates =>
-    interleavedRouteAnchors(routeCoordinates, candidateSpacingMetres, preferredAnchorCoordinate)
-  );
-  const nextCandidateIndicesByLine = lineCoordinatesByLine.map(() => 0);
-  const selectedAnchors = [];
-
-  while (true) {
-    let keptAnchorThisRound = false;
-    for (let lineIndex = 0; lineIndex < lineCount; lineIndex++) {
-      const lineCandidates = candidateCoordinatesByLine[lineIndex];
-      const nextAnchor = nextSeparatedLineNumberAnchor(
-        lineCandidates,
-        nextCandidateIndicesByLine[lineIndex],
-        selectedAnchors,
-        minimumLineNumberSeparationMetres
-      );
-      if (!nextAnchor) {
-        nextCandidateIndicesByLine[lineIndex] = lineCandidates.length;
-        continue;
-      }
-
-      nextCandidateIndicesByLine[lineIndex] = nextAnchor.candidateIndex + 1;
-      selectedAnchors.push({
+  const anchorCandidates = [];
+  for (const [lineIndex, routeCoordinates] of lineCoordinatesByLine.entries()) {
+    for (const lineCoordinates of routeCoordinates) {
+      const routePath = measuredRoutePath(lineCoordinates);
+      anchorCandidates.push(...lineNumberAnchorsForRoutePath(
+        routePath,
         lineIndex,
-        coordinates: nextAnchor.coordinates,
-        textRotationDegrees: nextAnchor.textRotationDegrees
-      });
-      keptAnchorThisRound = true;
+        lineCount,
+        spacingMetres,
+        preferredAnchorCoordinate
+      ));
     }
-    if (!keptAnchorThisRound) break;
   }
 
+  anchorCandidates.sort((firstAnchor, secondAnchor) => {
+    const firstPriority = firstAnchor.ringIndex * lineCount + firstAnchor.lineIndex;
+    const secondPriority = secondAnchor.ringIndex * lineCount + secondAnchor.lineIndex;
+    return firstPriority - secondPriority;
+  });
+
+  const selectedAnchors = [];
+  for (const anchor of anchorCandidates) {
+    const isTooCloseToEarlierLine = selectedAnchors.some(selectedAnchor =>
+      selectedAnchor.lineIndex < anchor.lineIndex &&
+      distanceBetweenCoordinatesMetres(selectedAnchor.coordinates, anchor.coordinates) <
+        minimumLineNumberSeparationMetres
+    );
+    if (!isTooCloseToEarlierLine) selectedAnchors.push(anchor);
+  }
   return selectedAnchors;
 }
 

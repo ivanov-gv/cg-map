@@ -124,6 +124,74 @@ test('identical lines take turns keeping anchors separated by the minimum distan
   }
 });
 
+test('identical routes share evenly phased anchors on both sides of the selected point', () => {
+  const lineCount = 5;
+  const spacingMetres = 250;
+  const routeCoordinates = [[0, 0], [0.0225, 0]];
+  const preferredAnchorCoordinate = [0.01125, 0];
+  const lineCoordinatesByLine = Array.from({length: lineCount}, () => [routeCoordinates]);
+  const anchors = lineNumberAnchorsForLines(
+    lineCoordinatesByLine,
+    spacingMetres,
+    40,
+    preferredAnchorCoordinate
+  );
+  const anchorsByRoutePosition = [...anchors].sort((firstAnchor, secondAnchor) =>
+    firstAnchor.coordinates[0] - secondAnchor.coordinates[0]
+  );
+  const anchorCountsByLine = Array(lineCount).fill(0);
+  const metresPerLongitudeDegree = 6371008.8 * Math.PI / 180;
+
+  for (const {lineIndex, ringIndex, coordinates} of anchors) {
+    anchorCountsByLine[lineIndex]++;
+    const distanceFromPreferredAnchorMetres = Math.abs(
+      (coordinates[0] - preferredAnchorCoordinate[0]) * metresPerLongitudeDegree
+    );
+    const expectedLineOffsetMetres = lineIndex * spacingMetres / lineCount;
+    const expectedRingIndex = Math.round(
+      (distanceFromPreferredAnchorMetres - expectedLineOffsetMetres) / spacingMetres
+    );
+
+    assert.ok(Number.isInteger(ringIndex));
+    assert.ok(ringIndex === expectedRingIndex);
+    assert.ok(expectedRingIndex >= 0);
+    assert.ok(Math.abs(
+      distanceFromPreferredAnchorMetres - expectedRingIndex * spacingMetres - expectedLineOffsetMetres
+    ) < 0.1, `line ${lineIndex} anchor must use its ring phase`);
+  }
+
+  assert.ok(Math.max(...anchorCountsByLine) - Math.min(...anchorCountsByLine) <= 1);
+  assert.ok(anchors.some(({coordinates}) => coordinates[0] < preferredAnchorCoordinate[0]));
+  assert.ok(anchors.some(({coordinates}) => coordinates[0] > preferredAnchorCoordinate[0]));
+  for (let anchorIndex = 1; anchorIndex < anchorsByRoutePosition.length; anchorIndex++) {
+    assert.notEqual(
+      anchorsByRoutePosition[anchorIndex - 1].lineIndex,
+      anchorsByRoutePosition[anchorIndex].lineIndex,
+      'consecutive anchors on the shared street must belong to different lines'
+    );
+  }
+});
+
+test('a partly shared route keeps anchors on its own unshared path', () => {
+  const sharedRoute = [[0, 0], [0.01, 0]];
+  const branchingRoute = [[0, 0], [0.005, 0], [0.005, 0.01]];
+  const anchors = lineNumberAnchorsForLines(
+    [[sharedRoute], [branchingRoute]],
+    250,
+    40,
+    [0.005, 0]
+  );
+  const branchingRouteAnchors = anchors.filter(({lineIndex}) => lineIndex === 1);
+
+  assert.ok(branchingRouteAnchors.some(({coordinates}) =>
+    Math.abs(coordinates[0] - 0.005) < 1e-8 && coordinates[1] > 0.0005
+  ), 'the branching line must keep a label on its unshared segment');
+  assert.ok(branchingRouteAnchors.every(({coordinates}) =>
+    (Math.abs(coordinates[1]) < 1e-8 && coordinates[0] <= 0.005 + 1e-8) ||
+    (Math.abs(coordinates[0] - 0.005) < 1e-8 && coordinates[1] >= -1e-8)
+  ), 'the branching line labels must remain on its own route');
+});
+
 test('one line keeps its ordinary route anchors', () => {
   const routeCoordinates = [[0, 0], [0, 0.01]];
   const anchors = lineNumberAnchorsForLines([[routeCoordinates]], 250, 40);
@@ -145,19 +213,22 @@ test('route variants take turns contributing candidates before either repeats', 
   );
 });
 
-test('selected feature coordinates place the first candidates near the shared anchor', () => {
+test('selected feature coordinates phase each line from the shared anchor', () => {
   const routeCoordinates = [[0, 0], [0.01, 0]];
+  const preferredAnchorCoordinate = [0.005, 0];
   const anchors = lineNumberAnchorsForLines(
     [[routeCoordinates], [routeCoordinates]],
     250,
     40,
-    [0.005, 0]
+    preferredAnchorCoordinate
   );
   const firstTwoAnchors = anchors.slice(0, 2);
 
   assert.deepEqual(firstTwoAnchors.map(({lineIndex}) => lineIndex), [0, 1]);
-  assert.ok(Math.abs((firstTwoAnchors[0].coordinates[0] - 0.005) * 111_195) < 70);
-  assert.ok((firstTwoAnchors[1].coordinates[0] - firstTwoAnchors[0].coordinates[0]) * 111_195 >= 40);
+  assert.ok(Math.abs(firstTwoAnchors[0].coordinates[0] - preferredAnchorCoordinate[0]) < 1e-8);
+  assert.ok(Math.abs(
+    Math.abs(firstTwoAnchors[1].coordinates[0] - preferredAnchorCoordinate[0]) * 111_195 - 125
+  ) < 1);
 });
 
 test('a route that turns west is split into eastward runs', () => {

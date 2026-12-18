@@ -32,7 +32,10 @@ before the enlarged stop target is considered.
 Selected route variants share one strand where they follow the same road within 25 m; only detached pieces at least 30 m
 long add geometry. Different selected lines keep side-by-side strands. Repeated line-number labels appear about every
 250 m, use the line colour with a white halo, follow the road while remaining upright, and obey map symbol collision
-detection. These are map labels, separate from the stop-card line chips, which remain toggle buttons.
+detection. On shared corridors, line `i` uses offset `i × 250 m / lineCount` at each ring, measured both ways from the
+route point nearest the selected bus or stop. Map symbol priority is `ringIndex × lineCount + lineIndex`; labels within
+40 m are dropped only in favour of a lower-index line. These are map labels, separate from the stop-card line chips,
+which remain toggle buttons.
 
 Live positions require a connection and are never placed in offline manifests, Cache Storage, or OPFS. Going offline or
 hiding the page pauses live updates and clears bus positions; turning Transport off hides stops and buses and clears
