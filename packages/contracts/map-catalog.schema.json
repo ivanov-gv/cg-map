@@ -927,7 +927,8 @@
           "maximum": 9007199254740991
         },
         "directionEntityId": {"$ref": "#/$defs/transitEntityId"},
-        "stops": {"$ref": "https://github.com/ivanov-gv/cg-map/contracts/transit-routes/v2#/$defs/variant/properties/stops"}
+        "stops": {"$ref": "https://github.com/ivanov-gv/cg-map/contracts/transit-routes/v2#/$defs/variant/properties/stops"},
+        "path": {"$ref": "https://github.com/ivanov-gv/cg-map/contracts/transit-routes/v2#/$defs/streetPath"}
       }
     },
     "timingProfile": {

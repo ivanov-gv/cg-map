@@ -346,6 +346,7 @@
         {
           "entityId": "relation/603",
           "directionEntityId": "relation/602",
+          "path": [[19.26, 42.44], [19.27, 42.45]],
           "stops": [
             "epodgorica:stop_1",
             {
@@ -710,6 +711,24 @@
       "name": "roads do not own POI leisure facts",
       "path": ["entities", 4, "facts", "leisure"],
       "value": "dog_park"
+    },
+    {
+      "name": "a transit street path requires at least two positions",
+      "path": ["transitRoutes", "variants", 0, "path"],
+      "value": [[19.26, 42.44]],
+      "expectedError": "minItems"
+    },
+    {
+      "name": "transit street path positions stay within WGS84 bounds",
+      "path": ["transitRoutes", "variants", 0, "path"],
+      "value": [[181, 42.44], [19.27, 42.45]],
+      "expectedError": "maximum"
+    },
+    {
+      "name": "a transit street path must be an array",
+      "path": ["transitRoutes", "variants", 0, "path"],
+      "value": "not a path",
+      "expectedError": "type"
     }
   ]
 }

@@ -97,6 +97,12 @@ test('version-2 routes keep one ordered stop list per variant and reference reco
   for (const {name, document, expectedError} of routesFixture.invalidDocuments) {
     assert.equal(failureIsRejectedBy(validateRoutes, document, expectedError), true, name);
   }
+  for (const {name, path, expectedError} of routesFixture.invalidPaths) {
+    const invalidDocument = structuredClone(routesFixture.validDocuments[0].document);
+    invalidDocument.variants[0].path = path;
+
+    assert.equal(failureIsRejectedBy(validateRoutes, invalidDocument, expectedError), true, name);
+  }
   // ruleViolations are structurally valid but violate cross-record reference/offset rules enforced by Data.
   // They are documented in the fixture for Data's producer tests; contracts only tests schema validation.
 });
