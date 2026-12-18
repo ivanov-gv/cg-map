@@ -146,8 +146,6 @@ body[data-view=dock] .sidebar { background: var(--paper); border-right: 1px soli
 .connection-badge { display: block; }
 progress { width: 100%; accent-color: var(--green); margin-top: 8px; }
 #transport-info { margin: 8px 0 14px; }
-#transport-status { font-size: 12px; font-weight: 600; }
-#transport-status[data-state=stale], #transport-status[data-state=unavailable] { color: #8c571b; }
 .transport-source { font-size: 11px; line-height: 1.5; color: #606f65; }
 summary { cursor: pointer; min-height: 40px; padding-top: 8px; }
 .control, .maplibregl-ctrl-group { background: white; border-radius: 12px; box-shadow: 0 4px 20px #243f3715 !important; }

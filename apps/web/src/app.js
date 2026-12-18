@@ -12,7 +12,6 @@ import {
 } from './search/search.js';
 import {createBridgeTitlesByEntityId, selectTappedFeature} from './selection/map-selection.js';
 import {OfflineControls, renderConnectionBadge} from './offline/offline-controls.js';
-import {transportStatusText} from './shared/status-messages.js';
 import {
   categories,
   matchesPlaceSearch,
@@ -32,7 +31,7 @@ import {
   selectableLayerIds,
 } from '@ivanov-gv/map-core';
 import {ArchiveSource} from './offline/offline.js';
-import {installTransport, TransportFeed} from './transport/transport.js';
+import {installTransport, LiveTransport} from './transport/transport.js';
 import {endpointFeatures, installRoutePoints} from './selection/route-points.js';
 import {RoutePlanner} from './routing/route-planner.js';
 import {registerAppUpdates} from './offline/app-updates.js';
@@ -103,7 +102,7 @@ const mapState = {
   interface: null,
   searchHighlights: null,
   routePlanner: null,
-  transportFeed: null,
+  liveTransport: null,
   errorTimer: null
 };
 
@@ -196,7 +195,7 @@ async function loadDataMode() {
     }
   } else if (response && response.status >= 500) {
     notify(
-      `Server settings unavailable (HTTP ${response.status}). Showing preview data; live buses use the public relay.`
+      `Server settings unavailable (HTTP ${response.status}). Showing preview data.`
     );
   } else if (response && response.status !== 404)
     throw new Error('Could not load config.json: HTTP ' + response.status);
@@ -413,7 +412,7 @@ async function start() {
     getSelectedPlace: () => placeSelection.currentResultId,
     getPlaceCount: () => directoryState.allPlaces.length,
     getSelectableLayers: canonicalSelectableLayers,
-    isTransportEnabled: () => !!mapState.transportFeed?.isEnabled,
+    isTransportEnabled: () => !!mapState.liveTransport?.isEnabled,
     getDataMode: () => startupState.dataMode,
     getPosition: () => locationControls.state
   });
@@ -533,14 +532,7 @@ function installApplicationLayers(placesReady) {
     });
   installRoutePoints(mapState.map);
   mapState.routePlanner = new RoutePlanner(mapState.map, {transitView});
-  mapState.transportFeed = new TransportFeed(mapState.map, {
-    url: startupState.dataSources.vehicles,
-    transitView,
-    onStatus: snapshot => {
-      elementById('transport-status').textContent = transportStatusText(snapshot);
-      elementById('transport-status').dataset.state = snapshot.state;
-    }
-  });
+  mapState.liveTransport = new LiveTransport(mapState.map);
   elementById('transport-toggle').disabled = false;
   installPositionLayers(mapState.map);
   locationControls.refresh();
@@ -729,7 +721,7 @@ function registerSelectionControls() {
   });
 }
 
-// Optional layers keep their own availability and connection states.
+// Optional layers keep their own visibility states.
 function registerLayerControls() {
   elementById('satellite-toggle').addEventListener('click', () => {
     if (!mapState.isMapReady) return;
@@ -750,27 +742,27 @@ function registerLayerControls() {
     }
   });
   elementById('transport-toggle').addEventListener('click', () => {
-    if (!mapState.transportFeed) return;
-    const isEnabled = !mapState.transportFeed.isEnabled;
+    if (!mapState.liveTransport) return;
+    const isEnabled = !mapState.liveTransport.isEnabled;
     if (!isEnabled && placeSelection.point?.kind === 'Bus stop') placeSelection.close(false);
     elementById('transport-toggle').setAttribute('aria-pressed', String(isEnabled));
     elementById('transport-info').hidden = !isEnabled;
-    mapState.transportFeed.setEnabled(isEnabled);
+    mapState.liveTransport.setEnabled(isEnabled);
     if (isEnabled) {
       placeSelection.close(false);
       mapState.hasExploredMap = true;
       mapState.map.easeTo({center: [19.26, 42.44], zoom: 12, duration: prefersReducedMotion ? 0 : 450});
-      if (!navigator.onLine) mapState.transportFeed.pause('offline');
+      if (!navigator.onLine) mapState.liveTransport.pause();
     }
   });
   document.addEventListener('visibilitychange', () => {
-    if (!mapState.transportFeed?.isEnabled) return;
-    if (document.hidden) mapState.transportFeed.pause('paused');
-    else if (navigator.onLine) mapState.transportFeed.refresh();
+    if (!mapState.liveTransport?.isEnabled) return;
+    if (document.hidden) mapState.liveTransport.pause();
+    else if (navigator.onLine) mapState.liveTransport.resume();
   });
-  addEventListener('offline', () => mapState.transportFeed?.pause('offline'));
+  addEventListener('offline', () => mapState.liveTransport?.pause());
   addEventListener('online', () => {
-    if (mapState.transportFeed?.isEnabled && !document.hidden) mapState.transportFeed.refresh();
+    if (mapState.liveTransport?.isEnabled && !document.hidden) mapState.liveTransport.resume();
   });
 }
 

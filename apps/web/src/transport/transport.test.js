@@ -1,157 +1,139 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {TransportFeed, validTransportFeed} from './transport.js';
-const fetchedAtText = '2026-10-18T18:00:00Z';
-const checkedAtMilliseconds = Date.parse(fetchedAtText);
-const snapshot = () => ({
-  type: 'FeatureCollection',
-  fetchedAt: fetchedAtText,
-  stale: false,
-  features: [
-    {type: 'Feature', geometry: {type: 'Point', coordinates: [19.26, 42.44]}, properties: {route: '6A'}}
-  ]
-});
-const routes = {
-  lines: [{entityId: 'line/6A', number: '6A'}],
-  directions: [{entityId: 'direction/6A', lineEntityId: 'line/6A'}],
-  variants: [{entityId: 'variant/6A', directionEntityId: 'direction/6A', stops: ['a', 'b']}],
-  timingProfiles: [{variantEntityId: 'variant/6A', offsets: [0, 60]}]
-};
-const stops = {features: [
-  {properties: {entityId: 'a'}, geometry: {coordinates: [19.26, 42.43]}},
-  {properties: {entityId: 'b'}, geometry: {coordinates: [19.26, 42.45]}}
-]};
-// Supplies the static transit view separately, so tests record only vehicle feed requests.
-function createEnvironment(feedImpl, clock = () => checkedAtMilliseconds, options = {}) {
-  const statuses = [];
+import {LiveTransport} from './transport.js';
+
+const startTimeMilliseconds = 1000;
+const emptyFeatureCollection = {type: 'FeatureCollection', features: []};
+
+function vehicleState(trustedUntilMilliseconds = 5000) {
+  return {
+    serverClockOffsetMilliseconds: 0,
+    vehicles: {
+      startsAtMilliseconds: startTimeMilliseconds,
+      trustedUntilMilliseconds,
+      list: [
+        {
+          id: 'bus-1',
+          line: '6A',
+          positions: [{longitude: 19.26, latitude: 42.44, directionDegrees: 90}]
+        }
+      ]
+    }
+  };
+}
+
+function createEnvironment() {
   const updates = [];
-  const timers = new Map();
-  const requests = [];
-  let timerId = 0;
+  const visibility = new Map();
+  const scheduledTasks = new Map();
+  const stateReceivers = [];
+  let currentTimeMilliseconds = startTimeMilliseconds;
+  let streamStartCount = 0;
+  let streamStopCount = 0;
+  let nextTimerId = 0;
   const map = {
-    getSource: () => ({setData: feedSnapshot => updates.push(feedSnapshot)}),
-    setLayoutProperty: () => {}
+    getSource: () => ({setData: data => updates.push(data)}),
+    setLayoutProperty: (layerId, property, value) => visibility.set(layerId, {property, value})
   };
-  const fetchImpl = (url, requestOptions) => {
-    requests.push(url);
-    return feedImpl(url, requestOptions);
-  };
-  const feed = new TransportFeed(map, {
-    ...options,
-    transitView: options.transitView ?? (async () => ({routes, stops})),
-    fetchImpl,
-    now: clock,
-    onStatus: state => statuses.push(state),
-    schedule: callback => {
-      timers.set(++timerId, callback);
+  const transport = new LiveTransport(map, {
+    streamFactory: ({onState}) => {
+      stateReceivers.push(onState);
+      return {
+        start: () => streamStartCount++,
+        stop: () => streamStopCount++
+      };
+    },
+    schedule: (callback, delayMilliseconds) => {
+      const timerId = ++nextTimerId;
+      scheduledTasks.set(timerId, {callback, delayMilliseconds});
       return timerId;
     },
-    cancel: key => timers.delete(key)
+    cancel: timerId => scheduledTasks.delete(timerId),
+    now: () => currentTimeMilliseconds
   });
-  return {feed, statuses, updates, timers, requests};
-}
-test('transport feed rejects expired timestamps and invalid GPS', () => {
-  assert.equal(validTransportFeed(snapshot(), checkedAtMilliseconds).features.length, 1);
-  assert.throws(() => validTransportFeed(snapshot(), checkedAtMilliseconds + 61000));
-  const bad = snapshot();
-  bad.features[0].geometry.coordinates[0] = 0;
-  assert.throws(() => validTransportFeed(bad, checkedAtMilliseconds));
-});
-test('late responses cannot restore disabled transport or restart polling', async () => {
-  let resolve;
-  const environment = createEnvironment(
-    () =>
-      new Promise(done => {
-        resolve = done;
-      })
-  );
-  const pending = environment.feed.setEnabled(true);
-  environment.feed.setEnabled(false);
-  resolve(Response.json(snapshot()));
-  await pending;
-  assert.equal(environment.statuses.at(-1).state, 'off');
-  assert.equal(environment.updates.at(-1).features.length, 0);
-  assert.equal(environment.timers.size, 0);
-});
-test('failed refresh shows stale positions briefly, then removes expired buses', async () => {
-  let shouldFail = false;
-  let nowMilliseconds = checkedAtMilliseconds;
-  const environment = createEnvironment(
-    async () => {
-      if (shouldFail) throw Error('network');
-      return Response.json(snapshot());
+  return {
+    transport,
+    updates,
+    visibility,
+    scheduledTasks,
+    stateReceivers,
+    setNow: nowMilliseconds => {
+      currentTimeMilliseconds = nowMilliseconds;
     },
-    () => nowMilliseconds
-  );
-  await environment.feed.setEnabled(true);
-  assert.equal(environment.statuses.at(-1).state, 'live');
-  shouldFail = true;
-  nowMilliseconds += 14000;
-  await environment.feed.refresh();
-  assert.equal(environment.statuses.at(-1).state, 'stale');
-  nowMilliseconds += 60000;
-  await environment.feed.refresh();
-  assert.equal(environment.statuses.at(-1).state, 'unavailable');
-  assert.equal(environment.updates.at(-1).features.length, 0);
-  environment.feed.pause();
-  assert.equal(environment.timers.size, 0);
-  assert.equal(environment.statuses.at(-1).state, 'offline');
-});
-test('feed reads the configured URL and gives every bus a direction', async () => {
-  let nowMilliseconds = checkedAtMilliseconds;
-  let step = 0;
-  const environment = createEnvironment(
-    async () => {
-      const feedSnapshot = snapshot();
-      feedSnapshot.fetchedAt = new Date(nowMilliseconds).toISOString();
-      feedSnapshot.features[0].geometry.coordinates = [19.26 + step * 0.002, 42.44];
-      return Response.json(feedSnapshot);
+    get streamStartCount() {
+      return streamStartCount;
     },
-    () => nowMilliseconds,
-    {url: 'https://maps.example.com/api/v1/transport/vehicles'}
-  );
-  await environment.feed.setEnabled(true);
-  assert.deepEqual(environment.requests, ['https://maps.example.com/api/v1/transport/vehicles']);
-  let vehicle = environment.updates.at(-1).features[0].properties;
-  assert.equal(vehicle.heading, 'route');
-  assert.ok(Math.abs(vehicle.bearing) < 1, 'estimated along route 6A (north)');
-  step = 1;
-  nowMilliseconds += 13000;
-  await environment.feed.refresh();
-  vehicle = environment.updates.at(-1).features[0].properties;
-  assert.equal(vehicle.heading, 'movement');
-  assert.ok(Math.abs(vehicle.bearing - 90) < 1, 'moved east');
-  environment.feed.setEnabled(false);
-  await environment.feed.setEnabled(true);
-  assert.equal(
-    environment.updates.at(-1).features[0].properties.heading,
-    'route',
-    'disabling forgets movement history'
-  );
-});
-test('feed accepts a movement bearing and rejects malformed directions', () => {
-  const withBearing = bearing => {
-    const feedSnapshot = snapshot();
-    Object.assign(feedSnapshot.features[0].properties, bearing);
-    return feedSnapshot;
+    get streamStopCount() {
+      return streamStopCount;
+    }
   };
-  assert.equal(
-    validTransportFeed(withBearing({bearing: 359.9, heading: 'movement'}), checkedAtMilliseconds).features
-      .length,
-    1
-  );
-  for (const bad of [
-    {bearing: 360, heading: 'movement'},
-    {bearing: -1, heading: 'movement'},
-    {bearing: 90},
-    {heading: 'movement'},
-    {bearing: 90, heading: 'route'},
-    {bearing: '90', heading: 'movement'}
-  ]) {
-    assert.throws(
-      () => validTransportFeed(withBearing(bad), checkedAtMilliseconds),
-      /Invalid bus direction/,
-      JSON.stringify(bad)
-    );
-  }
+}
+
+test('enabling starts the stream and a 100 ms tick publishes live vehicles', () => {
+  const environment = createEnvironment();
+
+  environment.transport.setEnabled(true);
+  assert.equal(environment.streamStartCount, 1);
+  assert.equal([...environment.scheduledTasks.values()][0].delayMilliseconds, 100);
+
+  environment.stateReceivers[0](vehicleState());
+  [...environment.scheduledTasks.values()][0].callback();
+  assert.deepEqual(environment.updates.at(-1).features[0].properties, {id: 'bus-1', line: '6A', bearing: 90});
+});
+
+test('a bus is removed when its trusted-until time passes', () => {
+  const environment = createEnvironment();
+  environment.transport.setEnabled(true);
+  environment.stateReceivers[0](vehicleState());
+  [...environment.scheduledTasks.values()][0].callback();
+
+  environment.setNow(5000);
+  [...environment.scheduledTasks.values()][0].callback();
+  assert.deepEqual(environment.updates.at(-1), emptyFeatureCollection);
+});
+
+test('pausing stops the stream and clears buses without hiding the stops', () => {
+  const environment = createEnvironment();
+  environment.transport.setEnabled(true);
+  environment.stateReceivers[0](vehicleState());
+  [...environment.scheduledTasks.values()][0].callback();
+
+  environment.transport.pause();
+  environment.transport.pause();
+  assert.equal(environment.streamStopCount, 1);
+  assert.equal(environment.scheduledTasks.size, 0);
+  assert.deepEqual(environment.updates.at(-1), emptyFeatureCollection);
+  assert.equal(environment.visibility.get('transport-stops').value, 'visible');
+});
+
+test('resuming starts the stream again without duplicating its timer', () => {
+  const environment = createEnvironment();
+  environment.transport.setEnabled(true);
+  environment.transport.pause();
+  environment.transport.resume();
+  environment.transport.resume();
+  assert.equal(environment.streamStartCount, 2);
+  assert.equal(environment.scheduledTasks.size, 1);
+  environment.stateReceivers[1](vehicleState());
+  [...environment.scheduledTasks.values()][0].callback();
+  assert.equal(environment.updates.at(-1).features.length, 1);
+});
+
+test('disabling clears buses and hides the bus and stop layers', () => {
+  const environment = createEnvironment();
+  environment.transport.setEnabled(true);
+  environment.stateReceivers[0](vehicleState());
+  [...environment.scheduledTasks.values()][0].callback();
+
+  environment.transport.setEnabled(false);
+  assert.equal(environment.streamStopCount, 1);
+  assert.equal(environment.scheduledTasks.size, 0);
+  assert.deepEqual(environment.updates.at(-1), emptyFeatureCollection);
+  assert.deepEqual([...environment.visibility.entries()], [
+    ['transport-stops', {property: 'visibility', value: 'none'}],
+    ['transport-stop-names', {property: 'visibility', value: 'none'}],
+    ['transport-buses', {property: 'visibility', value: 'none'}],
+    ['transport-routes', {property: 'visibility', value: 'none'}],
+    ['transport-bus-directions', {property: 'visibility', value: 'none'}]
+  ]);
 });

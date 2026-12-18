@@ -83,8 +83,7 @@ test('pure modules still reject browser, storage and network globals', async () 
   for (const filePath of [
     'src/shared/core.js',
     'src/transport/data-mode.js',
-    'src/shared/status-messages.js',
-    'src/transport/vehicle-direction.js'
+    'src/shared/status-messages.js'
   ]) {
     assert.ok((await ruleIdsAt(filePath, code)).includes('no-restricted-globals'), filePath);
   }

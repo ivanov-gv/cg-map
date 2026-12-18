@@ -1,3 +1,4 @@
+// shortcut: the staging backend is the only live one; move the URL into config.json when production exists.
 const liveStreamURL = 'https://api-staging-cg-map-vzfi.encr.app/cgmap.live.v1.LiveService/Watch';
 const connectEnvelopeHeaderBytes = 5;
 const connectDataFlag = 0x00;
