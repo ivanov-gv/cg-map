@@ -152,10 +152,23 @@ const transportCardKinds = new Set(['Bus stop', 'Bus', 'Line']);
 const canonicalSelectableLayers = () => selectableLayerIds(mapState.canonicalPlaces?.layerIds ?? []);
 let transitViewPromise = null;
 let transportSelectionGeneration = 0;
+let stopWatchingTransportCard = null;
 
 function clearTransportSelection() {
   transportSelectionGeneration++;
+  stopWatchingTransportCard?.();
+  stopWatchingTransportCard = null;
   mapState.liveTransport?.clearSelection();
+}
+
+function watchTransportCard(vehicleId, onChange) {
+  stopWatchingTransportCard = mapState.liveTransport.watchVehicleChanges({vehicleId, onChange});
+}
+
+function vehicleHeadingText(card, isVehiclePresent) {
+  if (!isVehiclePresent) return 'This bus is no longer reported';
+  if (!card.vehicleHeading) return '';
+  return `Heading ${card.vehicleHeading}`;
 }
 
 const placeSelection = new PlaceSelection({
@@ -191,17 +204,6 @@ function loadTransitView() {
   return transitViewPromise;
 }
 
-function visibleBusCountsByLine() {
-  const busCountsByLine = new Map();
-  const visibleBuses = mapState.map.queryRenderedFeatures(undefined, {layers: ['transport-buses']});
-  for (const bus of visibleBuses) {
-    const lineNumber = bus.properties.line;
-    const busCount = busCountsByLine.get(lineNumber) ?? 0;
-    busCountsByLine.set(lineNumber, busCount + 1);
-  }
-  return busCountsByLine;
-}
-
 function reportTransportSelectionError(error) {
   console.error(error);
   notify(error.message);
@@ -228,8 +230,11 @@ async function showTransitLine({lineNumber, coordinates, vehicle}) {
   const {routes, linesByNumber, stopsByEntityId} = transitViewData;
   const line = linesByNumber.get(lineNumber) ?? null;
   const route = line ? lineRoute(line, routes, stopsByEntityId) : null;
-  const busCountsByLine = visibleBusCountsByLine();
+  const liveTransport = mapState.liveTransport;
+  const busCountsByLine = liveTransport.vehicleCountsByLine();
   const busCount = busCountsByLine.get(lineNumber) ?? 0;
+  const vehicleId = vehicle?.properties.id;
+  let isVehiclePresent = vehicle ? liveTransport.hasVehicle(vehicleId) : false;
   const card = busCard({
     liveLine: vehicle ? lineNumber : undefined,
     line,
@@ -245,11 +250,12 @@ async function showTransitLine({lineNumber, coordinates, vehicle}) {
       }))
     : [{label: '', value: 'Route not known'}];
   const cardSections = [{id: 'directions', heading: 'Directions', rows: directionsRows}];
-  if (card.vehicleHeading) {
+  if (vehicle) {
     cardSections.push({
       id: 'vehicle-heading',
       heading: 'This bus',
-      rows: [{label: '', value: `Heading ${card.vehicleHeading}`}]
+      hidden: isVehiclePresent && !card.vehicleHeading,
+      rows: [{label: '', value: vehicleHeadingText(card, isVehiclePresent)}]
     });
   }
 
@@ -262,11 +268,28 @@ async function showTransitLine({lineNumber, coordinates, vehicle}) {
     card: {...card, subtitle: card.summary, sections: cardSections},
     hasRouteActions: false
   });
-  if (vehicle) {
-    mapState.liveTransport.selectVehicle({vehicleId: vehicle.properties.id, liveLine: lineNumber, route});
-    return;
-  }
-  mapState.liveTransport.selectLines({lines: [{number: lineNumber, route}]});
+  const selectedLines = [{number: lineNumber, route}];
+  liveTransport.selectLines({lines: selectedLines, vehicleId: isVehiclePresent ? vehicleId : undefined});
+  watchTransportCard(vehicleId, ({vehicleCountsByLine: currentCountsByLine, hasVehicle}) => {
+    const updatedCard = busCard({
+      liveLine: vehicle ? lineNumber : undefined,
+      line,
+      route,
+      busCount: currentCountsByLine.get(lineNumber) ?? 0,
+      bearing: vehicle?.properties.bearing,
+      sourceDate: routes.retrievedAt.slice(0, 10)
+    });
+    elementById('place-subtitle').textContent = updatedCard.summary;
+
+    if (!vehicle) return;
+    const headingSection = elementById('place-details').querySelector('.details-section--vehicle-heading');
+    headingSection.hidden = hasVehicle && !card.vehicleHeading;
+    headingSection.querySelector('.detail-value').textContent = vehicleHeadingText(card, hasVehicle);
+    if (hasVehicle === isVehiclePresent) return;
+
+    isVehiclePresent = hasVehicle;
+    liveTransport.selectLines({lines: selectedLines, vehicleId: hasVehicle ? vehicleId : undefined});
+  });
 }
 
 function showVehicle(feature) {
@@ -291,7 +314,7 @@ async function showStop(feature) {
   const stopEntityId = feature.properties.entityId;
   const stopCoordinates = [...feature.geometry.coordinates];
   const linesForStop = linesAtStop(routes, stopEntityId);
-  const busCountsByLine = visibleBusCountsByLine();
+  const busCountsByLine = mapState.liveTransport.vehicleCountsByLine();
   const linesForCard = linesForStop.map(line => {
     const route = lineRoute(line, routes, stopsByEntityId);
     return {line, route, busCount: busCountsByLine.get(line.number) ?? 0};
@@ -318,6 +341,25 @@ async function showStop(feature) {
   });
   const selectedLines = linesForCard.map(({line, route}) => ({number: line.number, route}));
   mapState.liveTransport.selectLines({lines: selectedLines, stopEntityId});
+  watchTransportCard(undefined, ({vehicleCountsByLine: currentCountsByLine}) => {
+    const updatedLinesForCard = linesForCard.map(({line, route}) => ({
+      line,
+      route,
+      busCount: currentCountsByLine.get(line.number) ?? 0
+    }));
+    const updatedCard = stopCard({
+      stop: feature,
+      lines: updatedLinesForCard,
+      sourceDate: routes.retrievedAt.slice(0, 10)
+    });
+    const sectionsByLineNumber = new Map(updatedCard.sections.map(section => [section.lineNumber, section]));
+    for (const sectionElement of elementById('place-details').querySelectorAll('[data-line-number]')) {
+      const section = sectionsByLineNumber.get(sectionElement.dataset.lineNumber);
+      const countValue = sectionElement.querySelector('.detail-value');
+      if (!section || !countValue) continue;
+      countValue.textContent = section.rows[0].value;
+    }
+  });
 }
 
 const locationControls = new LocationControls({

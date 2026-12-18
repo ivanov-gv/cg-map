@@ -223,10 +223,10 @@ function installBusLayers(map) {
 }
 
 // Compare counts by key and value so a Map with a different insertion order still matches.
-function sameCarParkNumbers(previousNumbers, currentNumbers) {
-  if (previousNumbers === null || previousNumbers.size !== currentNumbers.size) return false;
-  for (const [carParkId, freeSpots] of currentNumbers) {
-    if (previousNumbers.get(carParkId) !== freeSpots) return false;
+function sameCountsById(previousCounts, currentCounts) {
+  if (previousCounts === null || previousCounts.size !== currentCounts.size) return false;
+  for (const [id, count] of currentCounts) {
+    if (previousCounts.get(id) !== count) return false;
   }
   return true;
 }
@@ -264,6 +264,10 @@ export class LiveTransport {
     this.carParks = [];
     this.lastCarParkNumbers = null;
     this.carParkNumberWatchers = new Set();
+    this.currentVehicleCountsByLine = new Map();
+    this.currentVehicleIds = new Set();
+    this.lastVehicleCountsByLine = null;
+    this.vehicleWatchers = new Set();
     this.isEnabled = false;
     this.isPaused = false;
     this.generation = 0;
@@ -369,20 +373,45 @@ export class LiveTransport {
     };
   }
 
+  // Watch live counts and, optionally, the presence of one picked vehicle.
+  watchVehicleChanges({vehicleId, onChange}) {
+    const watcher = {
+      vehicleId,
+      onChange,
+      lastHasVehicle: vehicleId === undefined ? undefined : this.hasVehicle(vehicleId)
+    };
+    this.vehicleWatchers.add(watcher);
+    this.syncStream();
+    return () => {
+      this.vehicleWatchers.delete(watcher);
+      this.syncStream();
+    };
+  }
+
+  // Return live bus counts by line from the latest view tick.
+  vehicleCountsByLine() {
+    return new Map(this.currentVehicleCountsByLine);
+  }
+
+  // Return whether the latest view tick still contains a live vehicle.
+  hasVehicle(vehicleId) {
+    return this.currentVehicleIds.has(vehicleId);
+  }
+
   // Stop live updates while leaving enabled layer visibility unchanged.
   pause() {
     if (this.isPaused) return;
     this.isPaused = true;
     const emptyCarParkNumbers = new Map();
     for (const watcher of this.carParkNumberWatchers) {
-      if (sameCarParkNumbers(watcher.lastCarParkNumbers, emptyCarParkNumbers)) continue;
+      if (sameCountsById(watcher.lastCarParkNumbers, emptyCarParkNumbers)) continue;
       watcher.lastCarParkNumbers = new Map(emptyCarParkNumbers);
       watcher.onNumbers(emptyCarParkNumbers);
     }
     this.syncStream();
   }
 
-  // Resume live updates when Transport or an open car-park card needs them.
+  // Resume live updates when Transport or an open transport card needs them.
   resume() {
     this.isPaused = false;
     this.syncStream();
@@ -390,7 +419,7 @@ export class LiveTransport {
 
   // A stream is needed only while visible, online, and used by a layer or card.
   syncStream() {
-    const hasConsumer = this.isEnabled || this.carParkNumberWatchers.size > 0;
+    const hasConsumer = this.isEnabled || this.carParkNumberWatchers.size > 0 || this.vehicleWatchers.size > 0;
     if (!this.isPaused && this.isPageActive() && hasConsumer) {
       this.start();
       return;
@@ -423,6 +452,7 @@ export class LiveTransport {
     this.stream = null;
     this.latestState = null;
     this.lastCarParkNumbers = null;
+    this.#publishVehicleState([]);
     this.source.setData(empty());
     this.carParkSource.setData(empty());
   }
@@ -430,25 +460,52 @@ export class LiveTransport {
   // Render the state at device time so expiry occurs between stream messages.
   update() {
     const hasWatcher = this.carParkNumberWatchers.size > 0;
-    if (this.isPaused || !this.isPageActive() || (!this.isEnabled && !hasWatcher)) return;
+    const hasVehicleWatcher = this.vehicleWatchers.size > 0;
+    if (this.isPaused || !this.isPageActive() || (!this.isEnabled && !hasWatcher && !hasVehicleWatcher)) return;
     const now = this.now();
     const carParkNumbersAtNow = carParkNumbers(this.latestState, now);
-    if (this.isEnabled && !sameCarParkNumbers(this.lastCarParkNumbers, carParkNumbersAtNow)) {
+    if (this.isEnabled && !sameCountsById(this.lastCarParkNumbers, carParkNumbersAtNow)) {
       this.lastCarParkNumbers = new Map(carParkNumbersAtNow);
       const carParkFeatures = carParkBadgeFeatures(this.carParks, carParkNumbersAtNow);
       const carParkFeatureCollection = {type: 'FeatureCollection', features: carParkFeatures};
       this.carParkSource.setData(carParkFeatureCollection);
     }
     for (const watcher of this.carParkNumberWatchers) {
-      if (sameCarParkNumbers(watcher.lastCarParkNumbers, carParkNumbersAtNow)) continue;
+      if (sameCountsById(watcher.lastCarParkNumbers, carParkNumbersAtNow)) continue;
       watcher.lastCarParkNumbers = new Map(carParkNumbersAtNow);
       watcher.onNumbers(carParkNumbersAtNow);
     }
-    if (!this.isEnabled) return;
+    if (!this.isEnabled && !hasVehicleWatcher) return;
 
     const vehicleFeaturesAtNow = vehicleFeatures(this.latestState, now);
+    this.#publishVehicleState(vehicleFeaturesAtNow);
+    if (!this.isEnabled) return;
     const vehicleFeatureCollection = {type: 'FeatureCollection', features: vehicleFeaturesAtNow};
     this.source.setData(vehicleFeatureCollection);
+  }
+
+  // Cache tick vehicles and notify only when counts or a watched vehicle's presence changes.
+  #publishVehicleState(vehicleFeaturesAtNow) {
+    const vehicleCountsByLine = new Map();
+    const vehicleIds = new Set();
+    for (const vehicleFeature of vehicleFeaturesAtNow) {
+      const {id, line} = vehicleFeature.properties;
+      vehicleIds.add(id);
+      vehicleCountsByLine.set(line, (vehicleCountsByLine.get(line) ?? 0) + 1);
+    }
+
+    const countsChanged = !sameCountsById(this.lastVehicleCountsByLine, vehicleCountsByLine);
+    this.currentVehicleCountsByLine = vehicleCountsByLine;
+    this.currentVehicleIds = vehicleIds;
+    this.lastVehicleCountsByLine = new Map(vehicleCountsByLine);
+    for (const watcher of this.vehicleWatchers) {
+      const hasVehicle = watcher.vehicleId === undefined ? undefined : vehicleIds.has(watcher.vehicleId);
+      const presenceChanged = watcher.lastHasVehicle !== hasVehicle;
+      if (!countsChanged && !presenceChanged) continue;
+
+      watcher.lastHasVehicle = hasVehicle;
+      watcher.onChange({vehicleCountsByLine: new Map(vehicleCountsByLine), hasVehicle});
+    }
   }
 
   // Show or hide bus and stop interaction layers together.

@@ -260,6 +260,8 @@ export function renderCardContent(card) {
   const secondColumn = createElement('div', undefined, 'details-column details-column--second');
   for (const section of card.sections ?? []) {
     const element = createElement('section', undefined, `details-section details-section--${section.id}`);
+    if (section.lineNumber !== undefined) element.dataset.lineNumber = section.lineNumber;
+    element.hidden = section.hidden ?? false;
     element.append(createElement('h2', section.heading, 'section-title'));
     appendDetailRows(element, section.rows);
     appendDetailLinks(element, section.links ?? []);

@@ -340,6 +340,7 @@ test('stop cards show street-path attribution only when every displayed variant 
     {number: '2', colour: '#123456'},
     {number: '19', colour: '#abcdef'}
   ]);
+  assert.deepEqual(card.sections.map(section => section.lineNumber), ['2', '19']);
   assert.deepEqual(card.sections.map(section => [section.heading, section.rows[0].value]), [
     ['Center', '1 bus on the map'],
     ['Konik – Blok VI', '3 buses on the map']

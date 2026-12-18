@@ -46,6 +46,25 @@ function vehicleState(trustedUntilMilliseconds = 5000) {
   };
 }
 
+function vehicle(id, line) {
+  return {
+    id,
+    line,
+    positions: [{longitude: 19.26, latitude: 42.44, directionDegrees: 90}]
+  };
+}
+
+function vehicleStateWithVehicles(vehicles, trustedUntilMilliseconds = 5000) {
+  return {
+    serverClockOffsetMilliseconds: 0,
+    vehicles: {
+      startsAtMilliseconds: startTimeMilliseconds,
+      trustedUntilMilliseconds,
+      list: vehicles
+    }
+  };
+}
+
 test('transport layers configure bus symbols and car-park badges', () => {
   const originalDocumentDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'document');
   const drawingCalls = [];
@@ -290,6 +309,67 @@ test('a bus is removed when its trusted-until time passes', () => {
   environment.setNow(5000);
   [...environment.scheduledTasks.values()][0].callback();
   assert.deepEqual(environment.updates.at(-1), emptyFeatureCollection);
+});
+
+test('live vehicle counts include every bus in the stream, not just buses in a viewport', () => {
+  const environment = createEnvironment();
+  environment.transport.setEnabled(true);
+  environment.stateReceivers[0](vehicleStateWithVehicles([
+    vehicle('bus-1', '19'),
+    vehicle('bus-2', '19'),
+    vehicle('bus-3', '6A')
+  ]));
+  [...environment.scheduledTasks.values()][0].callback();
+
+  assert.deepEqual([...environment.transport.vehicleCountsByLine()], [['19', 2], ['6A', 1]]);
+  assert.equal(environment.transport.hasVehicle('bus-2'), true);
+  assert.equal(environment.transport.hasVehicle('bus-off-screen'), false);
+});
+
+test('vehicle watchers report count and picked-vehicle changes once, including absence and return', () => {
+  const environment = createEnvironment();
+  const updates = [];
+  const stopWatching = environment.transport.watchVehicleChanges({
+    vehicleId: 'bus-1',
+    onChange: ({vehicleCountsByLine, hasVehicle}) => updates.push({
+      counts: [...vehicleCountsByLine],
+      hasVehicle
+    })
+  });
+
+  environment.stateReceivers[0](vehicleStateWithVehicles([
+    vehicle('bus-1', '19'),
+    vehicle('bus-2', '19')
+  ]));
+  [...environment.scheduledTasks.values()][0].callback();
+  [...environment.scheduledTasks.values()][0].callback();
+  assert.equal(updates.length, 1, 'an unchanged view tick must not notify the watcher');
+
+  environment.stateReceivers[0](vehicleStateWithVehicles([
+    vehicle('bus-2', '19'),
+    vehicle('bus-3', '19')
+  ]));
+  [...environment.scheduledTasks.values()][0].callback();
+  assert.deepEqual(updates.at(-1), {counts: [['19', 2]], hasVehicle: false});
+  [...environment.scheduledTasks.values()][0].callback();
+  assert.equal(updates.length, 2, 'a repeated absent view tick must not notify the watcher');
+
+  environment.stateReceivers[0](vehicleStateWithVehicles([
+    vehicle('bus-1', '19'),
+    vehicle('bus-2', '19'),
+    vehicle('bus-3', '19')
+  ]));
+  [...environment.scheduledTasks.values()][0].callback();
+  assert.deepEqual(updates.at(-1), {counts: [['19', 3]], hasVehicle: true});
+  assert.equal(updates.length, 3);
+
+  environment.setNow(5000);
+  [...environment.scheduledTasks.values()][0].callback();
+  assert.deepEqual(updates.at(-1), {counts: [], hasVehicle: false});
+  assert.equal(updates.length, 4, 'vehicle expiry must report the changed state');
+  assert.deepEqual(environment.updates, [], 'a card-only watcher must not publish hidden map features');
+  stopWatching();
+  assert.equal(environment.streamStopCount, 1, 'unsubscribing the last card watcher must stop the stream');
 });
 
 test('pausing stops the stream and clears buses without hiding the stops', () => {

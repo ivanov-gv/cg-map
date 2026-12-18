@@ -157,6 +157,7 @@ export function stopCard({stop, lines, sourceDate}) {
     chips: lineCards.map(({number, colour}) => ({number, colour})),
     sections: lineCards.map(({number, heading, busCountText}) => ({
       id: `line-${number}`,
+      lineNumber: number,
       heading,
       rows: [{label: '', value: busCountText}]
     }))
