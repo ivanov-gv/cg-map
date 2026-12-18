@@ -65,10 +65,10 @@ function formatSourceDate(value) {
   }).format(parsedDate);
 }
 
-function sourceLine(source, sourceDate, hasHours) {
+function sourceLine(source, sourceDate, hasHours, sourceLabel = 'Source') {
   if (!source) return '';
   const snapshot = formatSourceDate(sourceDate);
-  const prefix = `Source: ${source}${snapshot ? `, snapshot ${snapshot}` : ''}.`;
+  const prefix = `${sourceLabel}: ${source}${snapshot ? `, snapshot ${snapshot}` : ''}.`;
   return hasHours ? `${prefix} Hours are as recorded, not checked.` : prefix;
 }
 
@@ -98,6 +98,13 @@ const firstDetailsStackSectionIds = new Set(['location-and-contacts']);
 
 function addIfPresent(rows, label, value, key) {
   if (value) rows.push(detailRow(label, value, key));
+}
+
+// Convert a trusted free-spot count into the card's display state.
+export function freeSpotsView(freeSpots) {
+  if (freeSpots === undefined) return {value: 'Free spots:', label: 'no live number now', state: 'unknown'};
+  if (freeSpots === 0) return {value: 'Full', label: '0 free spots', state: 'full'};
+  return {value: String(freeSpots), label: 'free spots', state: 'free'};
 }
 
 function sourceLinks(properties) {
@@ -132,6 +139,8 @@ function nearbyRows(nearbyPlaces) {
 // A POI card contains only fields recorded for that canonical entity.
 export function buildPlaceCard(feature, context = {}) {
   const properties = {...feature?.properties, ...context.facts};
+  const isCarPark = properties.category === 'parking';
+  const hasLiveCarPark = Boolean(properties['ref:epodgorica']);
   const categoryLabel = categories[properties.category] ?? humanizeKind(properties.category ?? properties.kind);
   const kindLabel = humanizeKind(properties.kind ?? properties.category);
   const address = streetAddress({...properties, 'addr:street': properties['addr:street'] ?? context.relatedStreetName});
@@ -146,8 +155,11 @@ export function buildPlaceCard(feature, context = {}) {
   return {
     eyebrow: categoryLabel,
     title: properties.name ?? '',
+    freeSpots: isCarPark ? freeSpotsView(undefined) : undefined,
     subtitle: [kindLabel, address].filter(Boolean).join(' · '),
-    source: sourceLine(properties.source ?? 'OpenStreetMap', context.sourceDate, Boolean(properties.opening_hours)),
+    source: hasLiveCarPark
+      ? `Free spots: ePodgorica, live. ${sourceLine(properties.source ?? 'OpenStreetMap', context.sourceDate, false, 'Car park')}`
+      : sourceLine(properties.source ?? 'OpenStreetMap', context.sourceDate, Boolean(properties.opening_hours)),
     sections: [location, hours, nearby, relatedEntities].filter(
       section => section.rows.length || section.links.length
     )
@@ -205,10 +217,28 @@ function appendDetailLinks(container, links) {
   }
 }
 
+// Update the fixed card-header counter without rebuilding the card.
+export function renderFreeSpots(view) {
+  const counter = elementById('place-free-spots');
+  const value = elementById('place-free-spots-value');
+  const label = elementById('place-free-spots-label');
+  counter.hidden = !view;
+  if (!view) {
+    counter.removeAttribute('data-state');
+    value.textContent = '';
+    label.textContent = '';
+    return;
+  }
+  counter.dataset.state = view.state;
+  value.textContent = view.value;
+  label.textContent = view.label;
+}
+
 // Sets the stable header/source/section elements; callers own focus and map selection.
 export function renderCardContent(card) {
   elementById('place-name').textContent = card.title ?? '';
   elementById('place-category').textContent = card.eyebrow ?? '';
+  renderFreeSpots(card.freeSpots);
   const subtitle = elementById('place-subtitle');
   subtitle.textContent = card.subtitle ?? '';
   const source = elementById('place-source');
@@ -232,6 +262,7 @@ export function clearCardContent() {
   for (const id of ['place-name', 'place-category', 'place-subtitle', 'place-source']) {
     elementById(id).textContent = '';
   }
+  renderFreeSpots(undefined);
   elementById('place-source').hidden = true;
   elementById('place-details').replaceChildren();
 }

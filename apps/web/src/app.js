@@ -155,6 +155,7 @@ const placeSelection = new PlaceSelection({
   directory: () => directoryState,
   entityHighlight: () => directoryState.entityHighlight,
   canonicalEntity: entityId => mapState.canonicalPlaces?.resolver.resolve(entityId),
+  watchCarParkNumbers: onNumbers => mapState.liveTransport.watchCarParkNumbers(onNumbers),
   isMapReady: () => mapState.isMapReady,
   onExploreMap: () => {
     mapState.hasExploredMap = true;
@@ -532,7 +533,10 @@ function installApplicationLayers(placesReady) {
     });
   installRoutePoints(mapState.map);
   mapState.routePlanner = new RoutePlanner(mapState.map, {transitView});
-  mapState.liveTransport = new LiveTransport(mapState.map);
+  mapState.liveTransport = new LiveTransport(mapState.map, {
+    isPageActive: () => !document.hidden && navigator.onLine
+  });
+  if (document.hidden || !navigator.onLine) mapState.liveTransport.pause();
   elementById('transport-toggle').disabled = false;
   installPositionLayers(mapState.map);
   locationControls.refresh();
@@ -771,13 +775,12 @@ function registerLayerControls() {
     }
   });
   document.addEventListener('visibilitychange', () => {
-    if (!mapState.liveTransport?.isEnabled) return;
-    if (document.hidden) mapState.liveTransport.pause();
-    else if (navigator.onLine) mapState.liveTransport.resume();
+    if (document.hidden) mapState.liveTransport?.pause();
+    else if (navigator.onLine) mapState.liveTransport?.resume();
   });
   addEventListener('offline', () => mapState.liveTransport?.pause());
   addEventListener('online', () => {
-    if (mapState.liveTransport?.isEnabled && !document.hidden) mapState.liveTransport.resume();
+    if (!document.hidden) mapState.liveTransport?.resume();
   });
 }
 

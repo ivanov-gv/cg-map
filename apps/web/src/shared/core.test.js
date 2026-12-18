@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readPinnedArtifact} from '../../tests/pinned-data.mjs';
 import {
+  categories,
   normalizeSearchText,
   matchesPlaceSearch,
   matchesStreetName,
@@ -28,6 +29,13 @@ test('null category matches every category', () => {
   const museum = feature('Museum', 'sights', [18.8, 42.4]);
   assert.equal(matchesPlaceSearch(cafe, 'cafe', null), true);
   assert.equal(matchesPlaceSearch(museum, 'museum', null), true);
+});
+test('parking is a searchable place category', () => {
+  const carPark = feature('Car park', 'parking', [19.25, 42.44]);
+
+  assert.equal(categories.parking, 'Parking');
+  assert.equal(matchesPlaceSearch(carPark, '', 'parking'), true);
+  assert.equal(matchesPlaceSearch(carPark, '', 'food'), false);
 });
 test('category filter and nearest ordering operate independently', () => {
   const cafe = feature('Cafe', 'food', [19.25, 42.44]);

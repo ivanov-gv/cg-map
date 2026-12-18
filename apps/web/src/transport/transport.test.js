@@ -181,6 +181,7 @@ function createEnvironment() {
   const scheduledTasks = new Map();
   const stateReceivers = [];
   let currentTimeMilliseconds = startTimeMilliseconds;
+  let isPageActive = true;
   let streamStartCount = 0;
   let streamStopCount = 0;
   let nextTimerId = 0;
@@ -205,7 +206,8 @@ function createEnvironment() {
       return timerId;
     },
     cancel: timerId => scheduledTasks.delete(timerId),
-    now: () => currentTimeMilliseconds
+    now: () => currentTimeMilliseconds,
+    isPageActive: () => isPageActive
   });
   return {
     transport,
@@ -216,6 +218,9 @@ function createEnvironment() {
     stateReceivers,
     setNow: nowMilliseconds => {
       currentTimeMilliseconds = nowMilliseconds;
+    },
+    setPageActive: isActive => {
+      isPageActive = isActive;
     },
     get streamStartCount() {
       return streamStartCount;
@@ -289,6 +294,60 @@ test('car-park badges update with live counts and clear on pause', () => {
 
   environment.transport.pause();
   assert.deepEqual(environment.carParkUpdates.at(-1), emptyFeatureCollection);
+});
+
+test('car-park watchers run the stream with Transport off until the last watcher stops', () => {
+  const environment = createEnvironment();
+  const firstUpdates = [];
+  const secondUpdates = [];
+  const stopFirstWatcher = environment.transport.watchCarParkNumbers(numbers => firstUpdates.push(numbers));
+  const stopSecondWatcher = environment.transport.watchCarParkNumbers(numbers => secondUpdates.push(numbers));
+
+  assert.equal(environment.streamStartCount, 1);
+  environment.stateReceivers[0]({
+    ...vehicleState(),
+    carParks: {
+      trustedUntilMilliseconds: 5000,
+      list: [{id: '5', freeSpots: 118}]
+    }
+  });
+  [...environment.scheduledTasks.values()][0].callback();
+
+  assert.deepEqual([...firstUpdates[0]], [['5', 118]]);
+  assert.deepEqual([...secondUpdates[0]], [['5', 118]]);
+  assert.deepEqual(environment.updates, []);
+  assert.deepEqual(environment.carParkUpdates, []);
+  assert.equal(environment.visibility.size, 0);
+
+  environment.setNow(5000);
+  [...environment.scheduledTasks.values()][0].callback();
+  assert.deepEqual([...firstUpdates.at(-1)], []);
+  assert.deepEqual([...secondUpdates.at(-1)], []);
+
+  stopFirstWatcher();
+  assert.equal(environment.streamStopCount, 0);
+  stopSecondWatcher();
+  assert.equal(environment.streamStopCount, 1);
+  assert.equal(environment.scheduledTasks.size, 0);
+});
+
+test('car-park watchers wait for an active page and resume when it becomes active', () => {
+  const environment = createEnvironment();
+  environment.setPageActive(false);
+  const stopWatching = environment.transport.watchCarParkNumbers(() => {});
+
+  assert.equal(environment.streamStartCount, 0);
+  environment.transport.resume();
+  assert.equal(environment.streamStartCount, 0);
+
+  environment.setPageActive(true);
+  environment.transport.resume();
+  assert.equal(environment.streamStartCount, 1);
+
+  environment.setPageActive(false);
+  environment.transport.pause();
+  assert.equal(environment.streamStopCount, 1);
+  stopWatching();
 });
 
 test('resuming starts the stream again without duplicating its timer', () => {

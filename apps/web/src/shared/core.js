@@ -3,7 +3,8 @@ export const categories = {
   sights: 'See & do',
   shops: 'Shops',
   stay: 'Stay',
-  essentials: 'Essentials'
+  essentials: 'Essentials',
+  parking: 'Parking'
 };
 const cyrillicTransliteration = {
   а: 'a',

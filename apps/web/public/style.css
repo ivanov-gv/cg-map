@@ -219,6 +219,11 @@ summary { cursor: pointer; min-height: 40px; padding-top: 8px; }
 .place-head { display: flow-root; }
 .card-handle { display: none; }
 .place-card h1 { font-size: 26px; line-height: 1.2; letter-spacing: -.7px; padding-right: 25px; margin: 10px 0 0; }
+.free-spots { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; margin: 4px 0 0; }
+.free-spots-value { color: #2E7D32; font-size: 28px; font-weight: 700; line-height: 1; }
+.free-spots-label { color: #788174; font-size: 13px; font-weight: 500; }
+.free-spots[data-state=full] .free-spots-value { color: #C62828; }
+.free-spots[data-state=unknown] .free-spots-value { color: #788174; font-size: 13px; font-weight: 500; }
 .eyebrow { font-size: 10px; letter-spacing: 2px; color: #788568; margin: 0; text-transform: uppercase; }
 .close { position: sticky; float: right; top: 0; margin: -12px -10px 0 0; width: 42px; height: 42px; line-height: 1; background: #f0f3e9; border-radius: 50%; font-size: 29px; z-index: 2; }
 .place-card p.detail { font-size: 13px; color: #788174; overflow-wrap: anywhere; margin: 12px 0; }

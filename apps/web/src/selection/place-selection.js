@@ -5,7 +5,9 @@ import {elementById} from '../shared/dom.js';
 import {
   buildObjectCard,
   buildPlaceCard,
+  freeSpotsView,
   maximumNearbyPlaces,
+  renderFreeSpots,
   renderCardContent
 } from './place-details.js';
 
@@ -21,6 +23,7 @@ function resetCardScroll() {
 // Directory and map getters always read current state, including data that arrives after construction.
 export class PlaceSelection {
   #context;
+  #stopCarParkNumberWatcher = null;
   #state = {
     selectedPlace: null,
     selectedPoint: null,
@@ -79,6 +82,18 @@ export class PlaceSelection {
         nearbyPlaces
       })
     );
+  }
+
+  #stopWatchingCarParkNumbers() {
+    this.#stopCarParkNumberWatcher?.();
+    this.#stopCarParkNumberWatcher = null;
+  }
+
+  #watchCarParkNumbers(carParkRef) {
+    if (typeof carParkRef !== 'string' || !carParkRef) return;
+    this.#stopCarParkNumberWatcher = this.#context.watchCarParkNumbers(numbers => {
+      renderFreeSpots(freeSpotsView(numbers.get(carParkRef)));
+    });
   }
 
   // Keep a chosen place visible with as little camera movement as possible: pan only when it leaves the focus zone.
@@ -153,6 +168,7 @@ export class PlaceSelection {
   // Clear the card and map selection together, then restore the originating control when requested.
   // A replacement Flip selection keeps the dock origin and return row that were captured on first open.
   close(shouldRestoreFocus = true, {preserveFlipCardOrigin = false} = {}) {
+    this.#stopWatchingCarParkNumbers();
     const hadPoint = !!this.#state.selectedPoint;
     this.#state.selectedPoint = null;
     this.#state.selectedPlace = null;
@@ -192,10 +208,12 @@ export class PlaceSelection {
     const feature = this.#directory.placesByEntityId.get(String(placeId));
     if (!feature) return;
     const entity = this.#context.canonicalEntity?.(feature.properties.entityId);
+    const carParkRef = entity?.facts?.['ref:epodgorica'];
     const streetEntityId = entity?.links?.['addr:streetEntityId'];
     const relatedStreet = streetEntityId ? this.#context.canonicalEntity?.(streetEntityId) : null;
     const card = elementById('place-card');
     const wasCardHidden = card.hidden;
+    this.#stopWatchingCarParkNumbers();
     this.#state.selectedPlace = feature;
     this.#state.selectedPoint = {
       id: feature.properties.entityId,
@@ -208,6 +226,7 @@ export class PlaceSelection {
     };
     this.#state.returnFocusElement = trigger ?? null;
     this.#renderPlaceCard(feature, entity ?? {facts: feature.properties, links: {}}, relatedStreet?.facts.name);
+    this.#watchCarParkNumbers(carParkRef);
     this.#state.requestedPlace = null;
     this.updatePlaceLayers();
     elementById('search').blur();

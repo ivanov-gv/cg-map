@@ -109,6 +109,56 @@ test('a POI card exposes only recorded canonical facts', () => {
   );
 });
 
+test('free spot counts distinguish available, full, and unknown car parks', async () => {
+  const {freeSpotsView} = await import('./place-details.js');
+
+  assert.deepEqual(freeSpotsView(118), {value: '118', label: 'free spots', state: 'free'});
+  assert.deepEqual(freeSpotsView(0), {value: 'Full', label: '0 free spots', state: 'full'});
+  assert.deepEqual(freeSpotsView(undefined), {
+    value: 'Free spots:',
+    label: 'no live number now',
+    state: 'unknown'
+  });
+});
+
+test('an ePodgorica car park card identifies both sources and starts without a live count', () => {
+  const card = buildPlaceCard(
+    {
+      geometry: {type: 'Point', coordinates: [19.26, 42.44]},
+      properties: {entityId: 'way/42', name: 'Central parking', category: 'parking', kind: 'parking'}
+    },
+    {
+      facts: {amenity: 'parking', 'ref:epodgorica': '5', source: 'OpenStreetMap'},
+      sourceDate: '2026-10-17T20:20:51Z'
+    }
+  );
+
+  assert.equal(card.eyebrow, 'Parking');
+  assert.deepEqual(card.freeSpots, {
+    value: 'Free spots:',
+    label: 'no live number now',
+    state: 'unknown'
+  });
+  assert.equal(card.source, 'Free spots: ePodgorica, live. Car park: OpenStreetMap, snapshot 17 Oct 2026.');
+});
+
+test('a parking place without an ePodgorica reference shows the unknown count', () => {
+  const card = buildPlaceCard(
+    {
+      geometry: {type: 'Point', coordinates: [19.26, 42.44]},
+      properties: {entityId: 'way/43', name: 'Other parking', category: 'parking', kind: 'parking'}
+    },
+    {facts: {amenity: 'parking', source: 'OpenStreetMap'}}
+  );
+
+  assert.deepEqual(card.freeSpots, {
+    value: 'Free spots:',
+    label: 'no live number now',
+    state: 'unknown'
+  });
+  assert.equal(card.source, 'Source: OpenStreetMap.');
+});
+
 test('a POI card omits sections with no recorded facts', () => {
   const place = pinnedPlace('node/10029273791');
   const card = buildPlaceCard(placeFeature(place));

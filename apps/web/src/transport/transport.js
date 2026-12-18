@@ -154,13 +154,15 @@ export class LiveTransport {
       streamFactory = options => new LiveStream(options),
       schedule = (...argumentsList) => setInterval(...argumentsList),
       cancel = timer => clearInterval(timer),
-      now = Date.now
+      now = Date.now,
+      isPageActive = () => true
     } = {}
   ) {
-    Object.assign(this, {map, streamFactory, schedule, cancel, now});
+    Object.assign(this, {map, streamFactory, schedule, cancel, now, isPageActive});
     this.source = map.getSource('transport');
     this.carParkSource = map.getSource('transport-car-parks');
     this.carParks = [];
+    this.carParkNumberWatchers = new Set();
     this.isEnabled = false;
     this.isPaused = false;
     this.generation = 0;
@@ -178,26 +180,42 @@ export class LiveTransport {
   setEnabled(isEnabled) {
     this.isEnabled = isEnabled;
     this.setLayerVisibility(isEnabled);
-    if (isEnabled) {
-      this.resume();
-      return;
-    }
-    this.isPaused = false;
-    this.stop();
+    this.syncStream();
+  }
+
+  // Keep the live stream available to open car-park cards without enabling map layers.
+  watchCarParkNumbers(onNumbers) {
+    const watcher = {onNumbers};
+    this.carParkNumberWatchers.add(watcher);
+    this.syncStream();
+    return () => {
+      this.carParkNumberWatchers.delete(watcher);
+      this.syncStream();
+    };
   }
 
   // Stop live updates while leaving enabled layer visibility unchanged.
   pause() {
-    if (!this.isEnabled || this.isPaused) return;
+    if (this.isPaused) return;
     this.isPaused = true;
-    this.stop();
+    for (const watcher of this.carParkNumberWatchers) watcher.onNumbers(new Map());
+    this.syncStream();
   }
 
-  // Resume live updates only when transport remains enabled.
+  // Resume live updates when Transport or an open car-park card needs them.
   resume() {
-    if (!this.isEnabled) return;
     this.isPaused = false;
-    this.start();
+    this.syncStream();
+  }
+
+  // A stream is needed only while visible, online, and used by a layer or card.
+  syncStream() {
+    const hasConsumer = this.isEnabled || this.carParkNumberWatchers.size > 0;
+    if (!this.isPaused && this.isPageActive() && hasConsumer) {
+      this.start();
+      return;
+    }
+    this.stop();
   }
 
   // Start one stream and one fixed-rate map update timer.
@@ -230,12 +248,16 @@ export class LiveTransport {
 
   // Render the state at device time so expiry occurs between stream messages.
   update() {
-    if (!this.isEnabled || this.isPaused) return;
+    const hasWatcher = this.carParkNumberWatchers.size > 0;
+    if (this.isPaused || !this.isPageActive() || (!this.isEnabled && !hasWatcher)) return;
     const now = this.now();
+    const carParkNumbersAtNow = carParkNumbers(this.latestState, now);
+    for (const watcher of this.carParkNumberWatchers) watcher.onNumbers(carParkNumbersAtNow);
+    if (!this.isEnabled) return;
+
     const vehicleFeaturesAtNow = vehicleFeatures(this.latestState, now);
     const vehicleFeatureCollection = {type: 'FeatureCollection', features: vehicleFeaturesAtNow};
     this.source.setData(vehicleFeatureCollection);
-    const carParkNumbersAtNow = carParkNumbers(this.latestState, now);
     const carParkFeatures = carParkBadgeFeatures(this.carParks, carParkNumbersAtNow);
     const carParkFeatureCollection = {type: 'FeatureCollection', features: carParkFeatures};
     this.carParkSource.setData(carParkFeatureCollection);
