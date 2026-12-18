@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readPinnedArtifact} from '../../tests/pinned-data.mjs';
+import {buildPlaceCard} from '../selection/place-details.js';
 import {
   categories,
   normalizeSearchText,
@@ -30,12 +31,15 @@ test('null category matches every category', () => {
   assert.equal(matchesPlaceSearch(cafe, 'cafe', null), true);
   assert.equal(matchesPlaceSearch(museum, 'museum', null), true);
 });
-test('parking is a searchable place category', () => {
+test('parking places are searchable without a category filter and keep their card label', () => {
   const carPark = feature('Car park', 'parking', [19.25, 42.44]);
+  carPark.properties.kind = 'parking';
+  const matchingPlaces = [carPark].filter(place => matchesPlaceSearch(place, 'parking', null));
+  const card = buildPlaceCard(carPark);
 
-  assert.equal(categories.parking, 'Parking');
-  assert.equal(matchesPlaceSearch(carPark, '', 'parking'), true);
-  assert.equal(matchesPlaceSearch(carPark, '', 'food'), false);
+  assert.deepEqual(matchingPlaces, [carPark], 'searching without a category finds the car park');
+  assert.equal(card.eyebrow, 'Parking', 'the car-park card keeps its category label');
+  assert.equal(Object.hasOwn(categories, 'parking'), false, 'parking does not add a filter chip');
 });
 test('category filter and nearest ordering operate independently', () => {
   const cafe = feature('Cafe', 'food', [19.25, 42.44]);
