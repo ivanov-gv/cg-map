@@ -16,12 +16,15 @@ decided that Transport shows only the buses. It works with street and satellite 
 
 Live car-park counts appear as white text inside a fitted green or red pill at the marker's upper right.
 
-Tapping a bus selects it with a red ring and draws its known line in that line's colour, with the line's stops
-emphasized. Other buses, stops and car-park badges dim to 33% but remain tappable; map-core place layers are unchanged.
-Route endpoints keep first priority, then a bus wins over a nearby stop inside a 40 × 40 px tap target. The card shows
-the line, its directions and this bus's heading when known, without From/To actions. If the live line has no matching
-route, its buses remain emphasized and the card says “Route not known”. Closing the card or selecting anything else
-clears the emphasis.
+Tapping a bus selects it with a red ring and draws its known line in that line's colour, following each variant's street
+path when present and falling back to stop-to-stop geometry otherwise; the line's stops are emphasized. Bus and line
+cards identify complete street-path routes as OpenStreetMap routing, while mixed or stop-to-stop routes retain the
+stop-to-stop source text. A stop card shows the street-path source only when every displayed route variant has a path.
+Other buses, stops and car-park badges dim to 33% but remain tappable; map-core place layers are unchanged. Route
+endpoints keep first priority, then a bus wins over a nearby stop inside a 40 × 40 px tap target. The card shows the
+line, its directions and this bus's heading when known, without From/To actions. If the live line has no matching route,
+its buses remain emphasized and the card says “Route not known”. Closing the card or selecting anything else clears the
+emphasis.
 
 Live positions require a connection and are never placed in offline manifests, Cache Storage, or OPFS. Going offline or
 hiding the page pauses live updates and clears bus positions; turning Transport off hides stops and buses and clears

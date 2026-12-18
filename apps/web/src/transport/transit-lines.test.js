@@ -117,7 +117,7 @@ test('pinned stop 500 is served by line 19', () => {
   assert.deepEqual(linesAtStop(routes, 'epodgorica:500').map(line => line.number), ['19']);
 });
 
-test('line routes join directions, stop variants and turns while skipping unknown stops', () => {
+test('line routes use street paths when present and stop geometry for pathless variants', () => {
   const line = {
     entityId: 'line/19',
     entityVersion: lineEntityVersion,
@@ -164,7 +164,8 @@ test('line routes join directions, stop variants and turns while skipping unknow
         entityVersion: variantEntityVersion,
         sourceMemberships: [podgoricaSourceMembership],
         directionEntityId: 'direction/outbound',
-        stops: ['stop/a', {turn: [19.27, 42.45]}, 'stop/missing', 'stop/b']
+        stops: ['stop/a', {turn: [19.27, 42.45]}, 'stop/missing', 'stop/b'],
+        path: [[19.25, 42.44], [19.251, 42.441], [19.26, 42.44]]
       },
       {
         entityId: 'variant/outbound-two',
@@ -206,7 +207,7 @@ test('line routes join directions, stop variants and turns while skipping unknow
     {
       type: 'Feature',
       properties: {lineEntityId: line.entityId, colour: '#1769aa'},
-      geometry: {type: 'LineString', coordinates: [[19.25, 42.44], [19.27, 42.45], [19.26, 42.44]]}
+      geometry: {type: 'LineString', coordinates: [[19.25, 42.44], [19.251, 42.441], [19.26, 42.44]]}
     },
     {
       type: 'Feature',
@@ -219,6 +220,7 @@ test('line routes join directions, stop variants and turns while skipping unknow
       geometry: {type: 'LineString', coordinates: [[19.27, 42.44], [19.25, 42.44]]}
     }
   ]);
+  assert.equal(route.hasStreetPathForEveryVariant, false);
   assert.deepEqual(route.stopIds, new Set(['stop/a', 'stop/b', 'stop/missing', 'stop/c']));
 });
 
@@ -234,7 +236,7 @@ test('compass words cover eight sectors and their north boundary', () => {
   assert.equal(compassWord(undefined), undefined);
 });
 
-test('bus cards summarize a matching line, omit unknown bearings and mark missing routes', () => {
+test('bus cards use street-path attribution only when every route variant has a path', () => {
   const route = {directions: [{headsign: 'Konik', stopCount: 8}]};
   const line = {
     entityId: 'line/19',
@@ -263,6 +265,18 @@ test('bus cards summarize a matching line, omit unknown bearings and mark missin
     routeKnown: true
   });
 
+  const streetPathCard = busCard({
+    liveLine: '19',
+    line,
+    route: {...route, hasStreetPathForEveryVariant: true},
+    busCount: 1,
+    sourceDate: '2026-08-03'
+  });
+  assert.equal(
+    streetPathCard.source,
+    'Live positions: ePodgorica. Route: ePodgorica snapshot 2026-08-03, path along the streets: OpenStreetMap routing.'
+  );
+
   const unchangedNameCard = busCard({
     liveLine: '19',
     line: {...line, name: 'Konik – Blok VI'},
@@ -286,11 +300,11 @@ test('bus cards summarize a matching line, omit unknown bearings and mark missin
   assert.equal(unmatchedCard.summary, '2 buses of this line on the map');
 });
 
-test('line cards show the route without implying a selected bus', () => {
+test('line cards show street-path attribution without a selected bus', () => {
   const line = {number: '19', name: 'L19 Konik – Blok VI'};
   const card = busCard({
     line,
-    route: {directions: [{headsign: 'Konik', stopCount: 8}]},
+    route: {directions: [{headsign: 'Konik', stopCount: 8}], hasStreetPathForEveryVariant: true},
     busCount: 2,
     sourceDate: '2026-08-03'
   });
@@ -299,14 +313,22 @@ test('line cards show the route without implying a selected bus', () => {
   assert.equal(card.title, 'Konik – Blok VI');
   assert.equal(card.summary, '2 buses on the map');
   assert.equal(Object.hasOwn(card, 'vehicleHeading'), false);
+  assert.equal(
+    card.source,
+    'Live positions: ePodgorica. Route: ePodgorica snapshot 2026-08-03, path along the streets: OpenStreetMap routing.'
+  );
 });
 
-test('stop cards show colored line chips and a no-lines message', () => {
+test('stop cards show street-path attribution only when every displayed variant has a path', () => {
   const stop = {properties: {name: 'Central stop'}};
   const card = stopCard({
     stop,
     lines: [
-      {line: {number: '2', name: 'L2 Center'}, route: {colour: '#123456'}, busCount: 1},
+      {
+        line: {number: '2', name: 'L2 Center'},
+        route: {colour: '#123456', hasStreetPathForEveryVariant: true},
+        busCount: 1
+      },
       {line: {number: '19', name: 'L19 Konik – Blok VI'}, route: {colour: '#abcdef'}, busCount: 3}
     ],
     sourceDate: '2026-10-18'
@@ -331,4 +353,24 @@ test('stop cards show colored line chips and a no-lines message', () => {
   assert.equal(emptyCard.subtitle, 'No lines in the route data stop here.');
   assert.deepEqual(emptyCard.chips, []);
   assert.deepEqual(emptyCard.sections, []);
+  assert.equal(
+    emptyCard.source,
+    'Stop: ePodgorica snapshot 2026-10-18. Live positions: ePodgorica. No timetable or arrival times.'
+  );
+
+  const streetPathCard = stopCard({
+    stop,
+    lines: [
+      {
+        line: {number: '2', name: 'L2 Center'},
+        route: {colour: '#123456', hasStreetPathForEveryVariant: true},
+        busCount: 1
+      }
+    ],
+    sourceDate: '2026-10-18'
+  });
+  assert.equal(
+    streetPathCard.source,
+    'Stop: ePodgorica snapshot 2026-10-18. Live positions: ePodgorica. Route: ePodgorica snapshot 2026-10-18, path along the streets: OpenStreetMap routing. No timetable or arrival times.'
+  );
 });

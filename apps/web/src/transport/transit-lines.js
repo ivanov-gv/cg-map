@@ -38,27 +38,30 @@ export function linesAtStop(routes, stopEntityId) {
   );
 }
 
-// Returns stop-to-stop line geometry and the directions for one canonical line.
+// Returns route geometry and the directions for one canonical line.
 export function lineRoute(line, routes, stopsByEntityId) {
   const colour = line.colour ?? defaultLineColour;
   const lineDirections = routes.directions.filter(direction => direction.lineEntityId === line.entityId);
   const stopIdsByDirection = new Map(lineDirections.map(direction => [direction.entityId, new Set()]));
   const stopIds = new Set();
   const features = [];
+  let hasStreetPathForEveryVariant = true;
 
   for (const variant of routes.variants) {
     const directionStopIds = stopIdsByDirection.get(variant.directionEntityId);
     if (!directionStopIds) continue;
 
-    const coordinates = [];
+    const hasStreetPath = variant.path !== undefined;
+    if (!hasStreetPath) hasStreetPathForEveryVariant = false;
+    const coordinates = hasStreetPath ? variant.path : [];
     for (const variantStop of variant.stops) {
-      if (typeof variantStop !== 'string') {
-        coordinates.push(variantStop.turn);
-        continue;
-      }
+      const isTurn = typeof variantStop !== 'string';
+      if (isTurn && !hasStreetPath) coordinates.push(variantStop.turn);
+      if (isTurn) continue;
 
       stopIds.add(variantStop);
       directionStopIds.add(variantStop);
+      if (hasStreetPath) continue;
       const stop = stopsByEntityId.get(variantStop);
       if (!stop) continue;
       coordinates.push(stop.geometry.coordinates);
@@ -77,7 +80,13 @@ export function lineRoute(line, routes, stopsByEntityId) {
     stopCount: stopIdsByDirection.get(direction.entityId).size
   }));
 
-  return {colour, directions, features, stopIds};
+  return {
+    colour,
+    directions,
+    features,
+    hasStreetPathForEveryVariant: features.length > 0 && hasStreetPathForEveryVariant,
+    stopIds
+  };
 }
 
 // Returns the eight-way compass direction, or undefined for an unknown bearing.
@@ -96,6 +105,13 @@ function lineName(line) {
   return name.startsWith(namePrefix) ? name.slice(namePrefix.length) : name;
 }
 
+function routeSource(hasStreetPathForEveryVariant, sourceDate) {
+  const routeDescription = hasStreetPathForEveryVariant
+    ? 'path along the streets: OpenStreetMap routing.'
+    : 'drawn stop to stop.';
+  return `Route: ePodgorica snapshot ${sourceDate}, ${routeDescription}`;
+}
+
 // Returns a line summary and direction data, with a bus heading only for a live vehicle selection.
 export function busCard({liveLine, line, route, busCount, bearing, sourceDate}) {
   const lineNumber = liveLine ?? line?.number;
@@ -108,7 +124,7 @@ export function busCard({liveLine, line, route, busCount, bearing, sourceDate}) 
     title: line ? lineName(line) : lineNumber,
     summary: lineSummary,
     directions: route?.directions ?? [],
-    source: `Live positions: ePodgorica. Route: ePodgorica snapshot ${sourceDate}, drawn stop to stop.`,
+    source: `Live positions: ePodgorica. ${routeSource(route?.hasStreetPathForEveryVariant, sourceDate)}`,
     routeKnown: Boolean(line)
   };
 
@@ -128,10 +144,16 @@ export function stopCard({stop, lines, sourceDate}) {
       busCountText: `${busCount} ${busNoun} on the map`
     };
   });
+  const hasStreetPathForEveryVariant = lines.length > 0 && lines.every(({route}) =>
+    route?.hasStreetPathForEveryVariant
+  );
+  const routeSourceText = hasStreetPathForEveryVariant
+    ? `${routeSource(hasStreetPathForEveryVariant, sourceDate)} `
+    : '';
   const card = {
     eyebrow: 'Bus stop',
     title: stop.properties.name ?? stop.properties.entityId,
-    source: `Stop: ePodgorica snapshot ${sourceDate}. Live positions: ePodgorica. No timetable or arrival times.`,
+    source: `Stop: ePodgorica snapshot ${sourceDate}. Live positions: ePodgorica. ${routeSourceText}No timetable or arrival times.`,
     chips: lineCards.map(({number, colour}) => ({number, colour})),
     sections: lineCards.map(({number, heading, busCountText}) => ({
       id: `line-${number}`,
