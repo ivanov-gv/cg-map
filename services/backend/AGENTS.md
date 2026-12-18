@@ -23,8 +23,10 @@ both after a map-data pin bump. `tools/lint/rules.go` holds the module's own lin
 toolchain and generator dependencies. Test RPCs through the generated client and Connect transport, including message
 presence for unknown versus northbound directions.
 
-`encore/` is a module of its own with a newer Go version; `make check` covers it too. Run its tests only with
+`encore/` is a module of its own with a newer Go version; `make check` covers it too. `encore test` (and Encore Cloud's
+build) runs the tests that need no Redis. The Redis tests (`-tags realredis`) need
 `make -C services/backend/encore test`: it starts a temporary `redis-server` (`REDIS_SERVER` names it when it is not on
-`PATH`; CI uses Docker) and gives the Encore SDK its configuration. Not `encore test`: its in-memory Redis lacks
-`CLIENT KILL` and lost a compare-and-set write in a test. A plain `go test` there has no configuration and is refused.
-Only code that needs the Encore SDK belongs in `encore/`; the live state and its rules stay in `internal/service/live`.
+`PATH`; CI uses Docker) and gives the Encore SDK its configuration, as `encore test`'s in-memory Redis lacks
+`CLIENT KILL` and lost a compare-and-set write in a test. A plain `go test` there is refused: it needs `encore test` or
+the Redis configuration. Only code that needs the Encore SDK belongs in `encore/`; the live state and its rules stay in
+`internal/service/live`.
