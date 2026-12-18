@@ -1,10 +1,10 @@
 # Backend
 
-Ownership: backend/editorial team. An independent Go module using ConnectRPC and Protocol Buffers with one binary,
-`cmd/server` ("Kompas"). It hosts the built web artifact and serves two APIs: map layers from the release PMTiles
-archive, and live transport vehicles from ePodgorica. Its `config.json` tells the web app to use these APIs (server
-mode). It is not an IAM service or editorial application. The published app on GitHub Pages runs without this server in
-mock mode; see [web data modes](../../apps/web/README.md#data-modes).
+Ownership: backend/editorial team. An independent Go module using ConnectRPC and Protocol Buffers, with the `cmd/server`
+binary ("Kompas") and the `cmd/map-changes` CLI. It hosts the built web artifact and serves two APIs: map layers from
+the release PMTiles archive, and live transport vehicles from ePodgorica. Its `config.json` tells the web app to use
+these APIs (server mode). It is not an IAM service or editorial application. The published app on GitHub Pages runs
+without this server in mock mode; see [web data modes](../../apps/web/README.md#data-modes).
 
 ## Run
 
@@ -117,6 +117,7 @@ for a protobuf-defined server API; its Go 1.26 minimum is also the module's mini
 ## Layout
 
 - `cmd/server`: flags and graceful shutdown (`main.go`), wiring and routes (`app.go`).
+- `cmd/map-changes`: flags in `main.go`, orchestration in `app.go`, and versioned change-file JSON mapping.
 - `internal/server/web`: static files, web config, health checks and the API 404.
 - `internal/service/vehicles`: the live vehicle domain, with no HTTP or wire formats. `Feed` caches normalized
   snapshots, `Observer` keeps it refreshed and gates it until movement is known, and `direction.go` derives directions,
@@ -126,6 +127,8 @@ for a protobuf-defined server API; its Go 1.26 minimum is also the module's mini
   service.
 - `internal/service/carparks`: decides whether a report is recent and reliable enough to share; stale reports or reports
   older than 60 seconds are not trusted.
+- `internal/model/mapchange`: pure tile-hash and tile-change data shared by the command and service.
+- `internal/service/mapchanges`: compares decompressed tile contents between two archives by coordinate.
 - `internal/client/epodgorica`: the live `vehicles.Source` and car park reader (fixed upstreams, no credentials, the
   relay's body/status/array checks). Provider response types stay here and are mapped into internal models.
   `vehicles.Unavailable` replaces it when live transport is off. Live positions are never written to disk; tests use
@@ -137,6 +140,36 @@ for a protobuf-defined server API; its Go 1.26 minimum is also the module's mini
 - `internal/server/layers`: the layers API on top of the reader.
 
 A service never imports a server package.
+
+## Map changes
+
+`cmd/map-changes` compares the newest PMTiles archive with the release before it and writes one JSON file:
+
+```sh
+go run ./cmd/map-changes -previous montenegro-0000000000000001.pmtiles \
+  -newest montenegro-0000000000000002.pmtiles -output ./changes
+```
+
+The file is named `<previous archive name>.json` and contains:
+
+```json
+{"version":1,"from":"montenegro-0000000000000001","to":"montenegro-0000000000000002","changed":["z/x/y"],"removed":["z/x/y"]}
+```
+
+`changed` lists tiles whose decompressed content differs or that are new in the newest archive. `removed` lists tiles
+present only in the previous archive. Both lists are always arrays in tile ID order. When more than half of the newest
+archive's tiles changed, the command writes no file and removes a stale file for that release: a release without a file
+means everything may have changed.
+
+The command fails when both archives are the same release, or when their tiles are compressed in different ways or in a
+way other than gzip.
+
+Each release adds one file and earlier files stay as they are, unless a release is published again: its file is then
+written anew. A map that is several releases behind follows the chain: it reads the file of its own release, then the
+file of the release named in `to`, until it reaches the newest one. If a file in the chain is missing, the whole map is
+loaded again.
+
+Publishing these files to GitHub Pages is not wired yet.
 
 Future listing, editing/moderation, authentication, and online search capabilities belong here as concrete requirements
 arrive. Public formats go in [contracts](../../packages/contracts/README.md). Do not add empty services.

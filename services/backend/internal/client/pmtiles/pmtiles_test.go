@@ -378,3 +378,145 @@ func buildArchive(t *testing.T, tiles []pmtilestest.Tile, options pmtilestest.Op
 	}
 	return archive
 }
+
+func TestTileCoordinatesRejectsInvalidID(t *testing.T) {
+	// First tile ID beyond zoom 31: total tiles on zooms 0..31 = (4^32 - 1) / 3.
+	firstInvalidID := uint64(1537228672809129301) + uint64(1)<<62
+	_, _, _, err := pmtiles.TileCoordinates(firstInvalidID)
+	if !errors.Is(err, pmtiles.ErrInvalidTileCoordinates) {
+		t.Fatalf("err = %v, want ErrInvalidTileCoordinates", err)
+	}
+}
+
+func TestTileIDRoundTrip(t *testing.T) {
+	type tileCoordinate struct {
+		x, y uint32
+	}
+
+	zooms := []uint8{0, 1, 2, 3, 4, 5, 6, 7, 8, 12, 14, 20, 26, 31}
+	for _, zoom := range zooms {
+		tilesPerSide := uint32(1) << zoom
+		coordinates := []tileCoordinate{{x: 0, y: 0}}
+		if zoom > 0 {
+			coordinates = append(coordinates,
+				tileCoordinate{x: tilesPerSide - 1, y: tilesPerSide - 1},
+				tileCoordinate{x: tilesPerSide / 2, y: tilesPerSide / 3},
+			)
+		}
+		for _, coordinate := range coordinates {
+			x, y := coordinate.x, coordinate.y
+			t.Run(fmt.Sprintf("%d/%d/%d", zoom, x, y), func(t *testing.T) {
+				tileID, err := pmtiles.TileID(zoom, x, y)
+				if err != nil {
+					t.Fatalf("TileID: %v", err)
+				}
+				gotZoom, gotX, gotY, err := pmtiles.TileCoordinates(tileID)
+				if err != nil {
+					t.Fatalf("TileCoordinates(%d): %v", tileID, err)
+				}
+				if gotZoom != zoom || gotX != x || gotY != y {
+					t.Fatalf("round trip = %d/%d/%d, want %d/%d/%d", gotZoom, gotX, gotY, zoom, x, y)
+				}
+			})
+		}
+	}
+}
+
+func TestTiles(t *testing.T) {
+	layouts := []struct {
+		name    string
+		options pmtilestest.Options
+	}{
+		{"root only", pmtilestest.Options{}},
+		{"leaf directories", pmtilestest.Options{LeafSize: 2}},
+		{"two leaf levels", pmtilestest.Options{LeafSize: 2, LeafDepth: 2}},
+	}
+	for _, layout := range layouts {
+		t.Run(layout.name, func(t *testing.T) {
+			options := layout.options
+			options.MaxZoom = 2
+			archive := buildArchive(t, sampleTiles(), options)
+
+			tiles := collectTiles(t, archive)
+			if len(tiles) != 10 {
+				t.Fatalf("len(tiles) = %d, want 10", len(tiles))
+			}
+			assertTilesInTileIDOrder(t, tiles)
+			assertOceanRunExpanded(t, tiles)
+		})
+	}
+}
+
+func collectTiles(t *testing.T, archive *pmtiles.Archive) []pmtiles.Tile {
+	t.Helper()
+	var tiles []pmtiles.Tile
+	for tile, err := range archive.Tiles() {
+		if err != nil {
+			t.Fatalf("Tiles: %v", err)
+		}
+		tiles = append(tiles, tile)
+	}
+	return tiles
+}
+
+func assertTilesInTileIDOrder(t *testing.T, tiles []pmtiles.Tile) {
+	t.Helper()
+	var previousID uint64
+	hasPreviousTile := false
+	for _, tile := range tiles {
+		currentID, err := pmtiles.TileID(tile.Z, tile.X, tile.Y)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if hasPreviousTile && previousID >= currentID {
+			t.Fatalf("tile IDs are not increasing: %d >= %d", previousID, currentID)
+		}
+		previousID = currentID
+		hasPreviousTile = true
+	}
+}
+
+func assertOceanRunExpanded(t *testing.T, tiles []pmtiles.Tile) {
+	t.Helper()
+	oceanCount := 0
+	for _, tile := range tiles {
+		if tile.Z == 1 && string(tile.Data) == "ocean" {
+			oceanCount++
+		}
+	}
+	if oceanCount != 4 {
+		t.Fatalf("ocean tiles = %d, want 4", oceanCount)
+	}
+}
+
+func TestTilesCorruptLeafDirectory(t *testing.T) {
+	archive := buildArchive(t, nil, pmtilestest.Options{
+		MaxZoom:            2,
+		RawRootDirectory:   []byte{1, 0, 0, 1, 1},
+		RawLeafDirectories: []byte{0},
+	})
+	for _, err := range archive.Tiles() {
+		if !errors.Is(err, pmtiles.ErrInvalidDirectory) {
+			t.Fatalf("err = %v, want ErrInvalidDirectory", err)
+		}
+		return
+	}
+	t.Fatal("expected an error")
+}
+
+func TestTilesMaxDirectoryDepth(t *testing.T) {
+	accepted := buildArchive(t, sampleTiles(), pmtilestest.Options{LeafSize: 2, LeafDepth: 3, MaxZoom: 2})
+	tiles := collectTiles(t, accepted)
+	if len(tiles) != 10 {
+		t.Fatalf("len(tiles) = %d, want 10", len(tiles))
+	}
+
+	rejected := buildArchive(t, sampleTiles(), pmtilestest.Options{LeafSize: 2, LeafDepth: 4, MaxZoom: 2})
+	for _, err := range rejected.Tiles() {
+		if !errors.Is(err, pmtiles.ErrMaxDirectoryDepth) {
+			t.Fatalf("err = %v, want ErrMaxDirectoryDepth", err)
+		}
+		return
+	}
+	t.Fatal("expected an error")
+}
