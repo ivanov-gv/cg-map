@@ -6,8 +6,8 @@ identity; the release records SHA-256 values for all 13 documents.
 The original upstream records remain with the sources:
 
 - `provenance.json` is the canonical record of reviewed source snapshots, licences, and retained acquisition facts;
-- `transport-stops.provenance.json`, `transit-routes.provenance.json`, and `transit-network.provenance.json` retain
-  ePodgorica feed provenance and licence status;
+- `car-parks.provenance.json`, `transport-stops.provenance.json`, `transit-routes.provenance.json`, and
+  `transit-network.provenance.json` retain ePodgorica feed provenance and licence status;
 - `source-corrections.json` and `green-resolutions.json` retain reviewed raw-source decisions for #816.
 
 These records preserve attribution and review history. They do not override, duplicate, or replace a canonical document.
