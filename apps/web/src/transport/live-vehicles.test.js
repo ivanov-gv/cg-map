@@ -61,9 +61,9 @@ test('car park numbers include zero and expire independently of vehicle data', a
 test('car park badge features label available spots, full parks, and omit missing counts', async () => {
   const {carParkBadgeFeatures} = await import('./live-vehicles.js');
   const carParks = [
-    {ref: '5', coordinates: [19.26, 42.44]},
-    {ref: '6', coordinates: [19.27, 42.45]},
-    {ref: '7', coordinates: [19.28, 42.46]}
+    {entityId: 'way/50001', ref: '5', coordinates: [19.26, 42.44]},
+    {entityId: 'way/50002', ref: '6', coordinates: [19.27, 42.45]},
+    {entityId: 'way/50003', ref: '7', coordinates: [19.28, 42.46]}
   ];
   const numbers = new Map([
     ['5', 118],
@@ -73,12 +73,12 @@ test('car park badge features label available spots, full parks, and omit missin
   assert.deepEqual(carParkBadgeFeatures(carParks, numbers), [
     {
       type: 'Feature',
-      properties: {label: '118', isFull: false},
+      properties: {entityId: 'way/50001', label: '118', isFull: false},
       geometry: {type: 'Point', coordinates: [19.26, 42.44]}
     },
     {
       type: 'Feature',
-      properties: {label: 'Full', isFull: true},
+      properties: {entityId: 'way/50002', label: 'Full', isFull: true},
       geometry: {type: 'Point', coordinates: [19.27, 42.45]}
     }
   ]);

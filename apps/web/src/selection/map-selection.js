@@ -127,8 +127,8 @@ function selectTappedVehicle(map, tapBox, tapPoint, showVehicle) {
   return true;
 }
 
-function selectTappedStop(map, tapBox, tapPoint, showStop) {
-  const stops = map.queryRenderedFeatures(tapBox, {
+function selectTappedStop(map, query, tapPoint, showStop) {
+  const stops = map.queryRenderedFeatures(query, {
     layers: ['transport-stops']
   });
   if (stops.length) {
@@ -137,6 +137,18 @@ function selectTappedStop(map, tapBox, tapPoint, showStop) {
     return true;
   }
   return false;
+}
+
+function selectTappedCarPark(map, tapPointCoordinates, tapPoint, context) {
+  const carParkBadges = map.queryRenderedFeatures(tapPointCoordinates, {
+    layers: ['transport-car-parks']
+  });
+  if (!carParkBadges.length) return false;
+  const carParkBadge = nearestFeatureAtPoint(map, carParkBadges, tapPoint);
+  const entityId = carParkBadge.properties?.entityId;
+  if (typeof entityId !== 'string' || !context.placesByEntityId.has(entityId)) return false;
+  context.showPlace(entityId);
+  return true;
 }
 
 function selectCanonicalEntity(listing, canonicalPlaces, event, context) {
@@ -170,7 +182,10 @@ export function selectTappedFeature(map, event, context) {
     [event.point.x - tapHitboxRadiusPixels, event.point.y - tapHitboxRadiusPixels],
     [event.point.x + tapHitboxRadiusPixels, event.point.y + tapHitboxRadiusPixels]
   ];
+  const tapPointCoordinates = [event.point.x, event.point.y];
   if (selectTappedVehicle(map, tapBox, event.point, context.showVehicle)) return;
+  if (selectTappedStop(map, tapPointCoordinates, event.point, context.showStop)) return;
+  if (selectTappedCarPark(map, tapPointCoordinates, event.point, context)) return;
   if (selectTappedStop(map, tapBox, event.point, context.showStop)) return;
   const canonicalPlaces = context.canonicalPlaces?.();
   const hits = canonicalPlaces

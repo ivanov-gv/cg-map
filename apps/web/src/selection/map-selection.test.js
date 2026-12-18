@@ -12,6 +12,7 @@ const entityById = new Map(entities.map(entity => [entity.entityId, entity]));
 const bridgeTitlesByEntityId = createBridgeTitlesByEntityId(entities);
 
 function selectWithEvents(hits, overrides = {}) {
+  const {renderedFeaturesForQuery, ...contextOverrides} = overrides;
   const selected = {places: [], points: [], vehicles: [], stops: []};
   const queries = [];
   const map = {
@@ -19,6 +20,7 @@ function selectWithEvents(hits, overrides = {}) {
     project: coordinates => ({x: coordinates[0], y: coordinates[1]}),
     queryRenderedFeatures(query, {layers}) {
       queries.push({query, layers});
+      if (renderedFeaturesForQuery) return renderedFeaturesForQuery(query, layers);
       return hits.filter(hit => layers.includes(hit.layer.id));
     }
   };
@@ -35,9 +37,13 @@ function selectWithEvents(hits, overrides = {}) {
     showVehicle: feature => selected.vehicles.push(feature),
     showStop: feature => selected.stops.push(feature),
     onEmptyTap: () => {},
-    ...overrides
+    ...contextOverrides
   });
   return {...selected, queries};
+}
+
+function isTapBoxQuery(query) {
+  return Array.isArray(query[0]);
 }
 
 test('canonical place hits use the listing card path', () => {
@@ -236,6 +242,79 @@ test('a missing canonical tile id does not prevent resolving the next hit identi
   assert.equal(selected.points[0].name, 'Ulica 6 17');
 });
 
+test('a car-park badge hit wins over the expanded target of a nearby stop', () => {
+  // Browser trace: this badge point misses the stop, but the 40 px query returns epodgorica:51.
+  const carParkEntityId = 'way/parking-5';
+  const carParkBadge = {
+    layer: {id: 'transport-car-parks'},
+    properties: {entityId: carParkEntityId, label: '22', isFull: false},
+    geometry: {type: 'Point', coordinates: [19.24733340740204, 42.4448640515437]}
+  };
+  const nearbyStop = {
+    layer: {id: 'transport-stops'},
+    properties: {entityId: 'epodgorica:51', name: 'Blok 5 I (A)'},
+    geometry: {type: 'Point', coordinates: [19.246233701705933, 42.44578638679661]}
+  };
+  const placesByEntityId = new Map([[carParkEntityId, {properties: {entityId: carParkEntityId}}]]);
+  const renderedFeaturesForQuery = (query, layers) => {
+    const layerId = layers[0];
+    if (layerId === 'transport-stops') return isTapBoxQuery(query) ? [nearbyStop] : [];
+    if (layerId === 'transport-car-parks') return isTapBoxQuery(query) ? [] : [carParkBadge];
+    return [];
+  };
+  const selected = selectWithEvents([carParkBadge, nearbyStop], {placesByEntityId, renderedFeaturesForQuery});
+
+  assert.deepEqual(selected.places, [carParkEntityId]);
+  assert.deepEqual(selected.stops, []);
+  assert.deepEqual(selected.points, []);
+});
+
+test('a car-park badge without a known place falls through to a nearby stop', () => {
+  const carParkBadge = {
+    layer: {id: 'transport-car-parks'},
+    properties: {entityId: 'way/missing-parking', label: '22', isFull: false},
+    geometry: {type: 'Point', coordinates: [19.24733340740204, 42.4448640515437]}
+  };
+  const nearbyStop = {
+    layer: {id: 'transport-stops'},
+    properties: {entityId: 'epodgorica:51', name: 'Blok 5 I (A)'},
+    geometry: {type: 'Point', coordinates: [19.246233701705933, 42.44578638679661]}
+  };
+  const selected = selectWithEvents([carParkBadge, nearbyStop], {
+    renderedFeaturesForQuery: (query, layers) => {
+      if (layers[0] === 'transport-stops') return isTapBoxQuery(query) ? [nearbyStop] : [];
+      if (layers[0] === 'transport-car-parks') return isTapBoxQuery(query) ? [] : [carParkBadge];
+      return [];
+    }
+  });
+
+  assert.deepEqual(selected.places, []);
+  assert.deepEqual(selected.stops, [nearbyStop]);
+});
+
+test('a direct stop hit keeps priority over a car-park badge', () => {
+  const carParkBadge = {
+    layer: {id: 'transport-car-parks'},
+    properties: {entityId: 'way/parking-5', label: '22', isFull: false},
+    geometry: {type: 'Point', coordinates: [19.24733340740204, 42.4448640515437]}
+  };
+  const stop = {
+    layer: {id: 'transport-stops'},
+    properties: {entityId: 'epodgorica:51', name: 'Blok 5 I (A)'},
+    geometry: {type: 'Point', coordinates: [19.246233701705933, 42.44578638679661]}
+  };
+  const selected = selectWithEvents([carParkBadge, stop], {
+    renderedFeaturesForQuery: (query, layers) => {
+      if (layers[0] === 'transport-stops' && !isTapBoxQuery(query)) return [stop];
+      if (layers[0] === 'transport-car-parks' && !isTapBoxQuery(query)) return [carParkBadge];
+      return [];
+    }
+  });
+
+  assert.deepEqual(selected.places, []);
+  assert.deepEqual(selected.stops, [stop]);
+});
+
 test('route endpoints and transport stops win over listing hits in map-tap order', () => {
   const feature = (layer, properties = {}) => ({
     layer: {id: layer},
@@ -268,7 +347,7 @@ test('route endpoints and transport stops win over listing hits in map-tap order
   assert.equal(addressSelected.points[0].name, 'Ulica 6 17');
 });
 
-test('a bus wins over a nearby stop and buses and stops use a 40 pixel tap box', () => {
+test('buses win and stops retain a 40 pixel fallback target', () => {
   const feature = (layer, properties = {}) => ({
     layer: {id: layer},
     properties,
@@ -283,9 +362,14 @@ test('a bus wins over a nearby stop and buses and stops use a 40 pixel tap box',
   assert.equal(busSelection.queries.length, 2);
   assert.deepEqual(busSelection.queries[1], {query: tapBox, layers: ['transport-buses']});
 
-  const stopSelection = selectWithEvents([stop]);
+  const stopSelection = selectWithEvents([stop], {
+    renderedFeaturesForQuery: (query, layers) =>
+      layers[0] === 'transport-stops' && isTapBoxQuery(query) ? [stop] : []
+  });
   assert.deepEqual(stopSelection.stops, [stop]);
-  assert.deepEqual(stopSelection.queries[2], {query: tapBox, layers: ['transport-stops']});
+  assert.deepEqual(stopSelection.queries[2], {query: [10, 10], layers: ['transport-stops']});
+  assert.deepEqual(stopSelection.queries[3], {query: [10, 10], layers: ['transport-car-parks']});
+  assert.deepEqual(stopSelection.queries[4], {query: tapBox, layers: ['transport-stops']});
 });
 
 test('the nearest bus or stop wins regardless of feature order', () => {

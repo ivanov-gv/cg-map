@@ -309,7 +309,7 @@ test('pausing stops the stream and clears buses without hiding the stops', () =>
 test('car-park badges and watchers update only when numbers change', () => {
   const environment = createEnvironment();
   const watcherUpdates = [];
-  environment.transport.setCarParks([{ref: '5', coordinates: [19.26, 42.44]}]);
+  environment.transport.setCarParks([{entityId: 'way/parking-5', ref: '5', coordinates: [19.26, 42.44]}]);
   const stopWatching = environment.transport.watchCarParkNumbers(numbers => watcherUpdates.push(numbers));
   environment.transport.setEnabled(true);
   environment.stateReceivers[0]({
@@ -327,7 +327,7 @@ test('car-park badges and watchers update only when numbers change', () => {
     features: [
       {
         type: 'Feature',
-        properties: {label: '118', isFull: false},
+        properties: {entityId: 'way/parking-5', label: '118', isFull: false},
         geometry: {type: 'Point', coordinates: [19.26, 42.44]}
       }
     ]

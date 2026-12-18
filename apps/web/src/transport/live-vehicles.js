@@ -70,6 +70,7 @@ export function carParkBadgeFeatures(carParks, numbers) {
     features.push({
       type: 'Feature',
       properties: {
+        entityId: carPark.entityId,
         label: hasFreeSpots ? String(freeSpots) : 'Full',
         isFull: !hasFreeSpots
       },

@@ -708,7 +708,7 @@ function installApplicationLayers(placesReady) {
       for (const entity of directoryState.canonicalCatalog.entities) {
         const carParkRef = entity.facts?.['ref:epodgorica'];
         if (!carParkRef || !entity.iconPoint) continue;
-        carParks.push({ref: carParkRef, coordinates: entity.iconPoint});
+        carParks.push({entityId: entity.entityId, ref: carParkRef, coordinates: entity.iconPoint});
       }
       mapState.liveTransport.setCarParks(carParks);
       directoryState.entityHighlight = installEntityHighlight(mapState.map);
