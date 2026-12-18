@@ -1,7 +1,7 @@
 // POI symbols follow the selected role value, not the owner's geometry kind.
 import {otherCategory} from './poi-icons.js';
 
-const categoriesByRole = new Map(
+const categoriesByKind = new Map(
   Object.entries({
     food: ['bar', 'cafe', 'fast_food', 'ice_cream', 'pub', 'restaurant'],
     sights: [
@@ -24,10 +24,10 @@ const categoriesByRole = new Map(
     stay: ['camp_site', 'guest_house', 'hostel', 'hotel'],
     parking: ['parking'],
     essentials: ['atm', 'bank', 'clinic', 'fuel', 'hospital', 'pharmacy', 'post_office']
-  }).flatMap(([category, roles]) => roles.map(role => [role, category]))
+  }).flatMap(([category, kinds]) => kinds.map(kind => [kind, category]))
 );
 
-// Returns the category whose symbol a POI gets, or 'other' for a role nobody has classified.
+// Returns the category whose symbol a POI gets, or 'other' for a kind nobody has classified.
 export function placeCategory(properties) {
-  return categoriesByRole.get(properties.role) ?? otherCategory;
+  return categoriesByKind.get(properties.role) ?? otherCategory;
 }

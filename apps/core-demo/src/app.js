@@ -31,7 +31,8 @@ let isOverlayVisible = true;
 let isOverlayEditable = false;
 const overlayShiftPixels = 20;
 
-// Samples exercise role and override policy and role-specific icons without relying on catalog entities.
+// Explicit sample placements sit outside the canonical map's view and exercise policy and override separately.
+// Each sample now includes iconPoint directly in the entity (catalog format).
 export const demoVisibilitySamples = [
   {
     id: 'kind-band',
@@ -52,16 +53,6 @@ export const demoVisibilitySamples = [
         owner: 'places.geojson', kind: 'place',
         facts: {tourism: 'museum', name: 'Override-band sample', visibilityOverride: 4}, links: {},
         iconPoint: [19.58, 42.11]
-      }
-  },
-  {
-    id: 'parking-symbol',
-    label: 'Parking symbol · amenity=parking',
-    entity: {
-      entityId: 'local:4c9f8e71-3a62-4d85-9b20-6f43a1c8d207',
-      entityVersion: 'sha256:86b088dea7f03528cf7cce8d0e3207955073d27da72ed35293b713d2b0c883fb',
-      owner: 'places.geojson', kind: 'place', facts: {amenity: 'parking', name: 'Parking sample'}, links: {},
-      iconPoint: [19.28, 42.43]
     }
   }
 ];
