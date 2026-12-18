@@ -182,6 +182,9 @@ func startLiveServiceProcess(t *testing.T, secret string) *liveServiceProcess {
 
 	process := &liveServiceProcess{url: "http://" + address}
 	process.command = exec.Command(os.Args[0])
+	if _, err := process.command.StdinPipe(); err != nil {
+		t.Fatalf("exec.Cmd.StdinPipe: %v", err)
+	}
 	process.command.Env = append(os.Environ(),
 		testServiceProcessEnv+"=1",
 		testServiceSecretEnv+"="+secret,
