@@ -42,6 +42,15 @@ func TestMain(testRunner *testing.M) {
 		os.Exit(1)
 	}
 	if os.Getenv(testServiceProcessEnv) == "1" {
+		go func() {
+			// The parent test process closes stdin when it dies.
+			stdinBuffer := make([]byte, 4096)
+			for {
+				if _, err := os.Stdin.Read(stdinBuffer); err != nil {
+					os.Exit(1)
+				}
+			}
+		}()
 		if err := run(os.Getenv(testServiceSecretEnv)); err != nil {
 			_, _ = fmt.Fprintf(os.Stderr, "test service: %v\n", err)
 			os.Exit(1)
