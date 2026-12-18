@@ -42,30 +42,40 @@
     const busCount = document.getElementById('bus-count');
     const carParkList = document.getElementById('car-parks');
     const emptyCollection = {type: 'FeatureCollection', features: []};
+    const connectEnvelopeHeaderBytes = 5;
+    const connectEnvelopeLengthOffset = 1;
+    const connectDataFlags = 0x00;
+    const connectEndFlags = 0x02;
+    const silenceTimeoutMilliseconds = 90_000;
+    const reconnectDelayMilliseconds = 1_000;
+    const watchRequestPayload = new TextEncoder().encode('{}');
+    const watchRequestBody = new Uint8Array(connectEnvelopeHeaderBytes + watchRequestPayload.length);
+    watchRequestBody.set(watchRequestPayload, connectEnvelopeHeaderBytes);
+    new DataView(watchRequestBody.buffer).setUint32(connectEnvelopeLengthOffset, watchRequestPayload.length);
     let liveSource = null;
     let liveMessage = null;
     let serverClockOffset = 0;
     let lastMessageAt = null;
     let reconnects = 0;
-    let hasConnected = false;
     let renderedCarParks;
     let renderedCarParksTrusted = false;
     let renderedCarParkSource = null;
     let carParkSource = null;
 
     function positionAt(vehicle, secondsSinceStart) {
+      const positions = vehicle.positions ?? [];
       const elapsedSeconds = Math.max(0, secondsSinceStart);
-      const previousIndex = Math.min(Math.floor(elapsedSeconds), vehicle.positions.length - 1);
-      const nextIndex = Math.min(previousIndex + 1, vehicle.positions.length - 1);
+      const previousIndex = Math.min(Math.floor(elapsedSeconds), positions.length - 1);
+      const nextIndex = Math.min(previousIndex + 1, positions.length - 1);
       const progress = previousIndex === nextIndex ? 0 : elapsedSeconds - previousIndex;
-      const previousPosition = vehicle.positions[previousIndex];
-      const nextPosition = vehicle.positions[nextIndex];
+      const previousPosition = positions[previousIndex];
+      const nextPosition = positions[nextIndex];
       return {
         coordinates: [
-          previousPosition[0] + (nextPosition[0] - previousPosition[0]) * progress,
-          previousPosition[1] + (nextPosition[1] - previousPosition[1]) * progress
+          previousPosition.longitude + (nextPosition.longitude - previousPosition.longitude) * progress,
+          previousPosition.latitude + (nextPosition.latitude - previousPosition.latitude) * progress
         ],
-        bearing: previousPosition[2]
+        bearing: previousPosition.directionDegrees
       };
     }
 
@@ -75,7 +85,8 @@
         const startsAt = Date.parse(vehicles.startsAt);
         if (Number.isFinite(startsAt)) {
           const secondsSinceStart = (serverNow - startsAt) / 1000;
-          for (const vehicle of vehicles.items) {
+          for (const vehicle of vehicles.vehicles ?? []) {
+            if (!vehicle.positions?.length) continue;
             const position = positionAt(vehicle, secondsSinceStart);
             features.push({
               type: 'Feature',
@@ -92,17 +103,16 @@
       const features = [];
       if (!areTrusted) return features;
 
-      for (const carPark of carParks.freeSpots) {
+      for (const carPark of carParks.carParks ?? []) {
         const position = carPark.position;
-        if (!Array.isArray(position) || position.length !== 2) continue;
-
-        const [longitude, latitude] = position;
+        const longitude = position?.longitude;
+        const latitude = position?.latitude;
         if (!Number.isFinite(longitude) || !Number.isFinite(latitude)) continue;
 
         features.push({
           type: 'Feature',
-          properties: {name: carPark.name ?? '', freeSpots: carPark.freeSpots},
-          geometry: {type: 'Point', coordinates: position}
+          properties: {name: carPark.name ?? '', freeSpots: carPark.freeSpots ?? 0},
+          geometry: {type: 'Point', coordinates: [longitude, latitude]}
         });
       }
       return features;
@@ -117,11 +127,11 @@
         return;
       }
 
-      for (const carPark of carParks.freeSpots) {
+      for (const carPark of carParks.carParks ?? []) {
         const item = document.createElement('li');
         item.textContent = carPark.name
-          ? `${carPark.name}: ${carPark.freeSpots}`
-          : `Car park ${carPark.id}: ${carPark.freeSpots}`;
+          ? `${carPark.name}: ${carPark.freeSpots ?? 0}`
+          : `Car park ${carPark.id}: ${carPark.freeSpots ?? 0}`;
         carParkList.append(item);
       }
     }
@@ -156,50 +166,107 @@
         : `${Math.floor((deviceNow - lastMessageAt) / 1000)} s ago`;
     }
 
-    function connectToStream() {
-      const streamURL = new URL('/api/v1/live', location.href);
-      streamURL.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
-      const socket = new WebSocket(streamURL);
-      let silenceTimer;
-      let reconnectScheduled = false;
-      connectionStatus.textContent = 'Connecting…';
-      function scheduleReconnect() {
-        window.clearTimeout(silenceTimer);
-        if (reconnectScheduled) return;
-        reconnectScheduled = true;
-        connectionStatus.textContent = 'Disconnected';
-        window.setTimeout(connectToStream, 1000);
+    function handleLiveMessage(payload) {
+      const message = JSON.parse(payload);
+      const state = message.state;
+      const sentAt = Date.parse(state?.sentAt);
+      if (!Number.isFinite(sentAt)) throw new Error('Invalid sentAt');
+      serverClockOffset = sentAt - Date.now();
+      liveMessage = state;
+      lastMessageAt = Date.now();
+      connectionStatus.textContent = 'Connected';
+    }
+
+    function handleConnectEnd(payload) {
+      if (!payload) return;
+      const endMessage = JSON.parse(payload);
+      if (endMessage.error) {
+        throw new Error(`${endMessage.error.code}: ${endMessage.error.message}`);
       }
+    }
+
+    async function readConnectStream(reader, onMessage, onEnd) {
+      let unreadBytes = new Uint8Array();
+      const textDecoder = new TextDecoder();
+      while (true) {
+        const {value, done} = await reader.read();
+        if (done) return;
+        const receivedBytes = value ?? new Uint8Array();
+        const frameBytes = new Uint8Array(unreadBytes.length + receivedBytes.length);
+        frameBytes.set(unreadBytes);
+        frameBytes.set(receivedBytes, unreadBytes.length);
+
+        let frameOffset = 0;
+        while (frameBytes.length - frameOffset >= connectEnvelopeHeaderBytes) {
+          const flags = frameBytes[frameOffset];
+          const payloadLength = new DataView(
+            frameBytes.buffer,
+            frameBytes.byteOffset + frameOffset + connectEnvelopeLengthOffset,
+            connectEnvelopeHeaderBytes - connectEnvelopeLengthOffset
+          ).getUint32(0);
+          const frameEnd = frameOffset + connectEnvelopeHeaderBytes + payloadLength;
+          if (frameEnd > frameBytes.length) break;
+
+          const payload = textDecoder.decode(frameBytes.subarray(frameOffset + connectEnvelopeHeaderBytes, frameEnd));
+          frameOffset = frameEnd;
+          if (flags === connectEndFlags) {
+            onEnd(payload);
+            return;
+          }
+          if (flags !== connectDataFlags) throw new Error(`Unsupported Connect envelope flags: ${flags}`);
+          onMessage(payload);
+        }
+        unreadBytes = frameBytes.slice(frameOffset);
+      }
+    }
+
+    async function connectToStream() {
+      connectionStatus.textContent = 'Connecting…';
+      const controller = new AbortController();
+      let silenceTimer;
+      let reader;
+      let streamStarted = false;
       function restartSilenceTimer() {
         window.clearTimeout(silenceTimer);
-        silenceTimer = window.setTimeout(() => {
-          socket.close();
-          scheduleReconnect();
-        }, 90000);
+        silenceTimer = window.setTimeout(() => controller.abort(), silenceTimeoutMilliseconds);
       }
-      restartSilenceTimer();
-      socket.addEventListener('open', () => {
-        restartSilenceTimer();
-        if (hasConnected) reconnects += 1;
-        hasConnected = true;
-        reconnectCount.textContent = String(reconnects);
+
+      try {
+        const response = await fetch('/cgmap.live.v1.LiveService/Watch', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/connect+json',
+            'Connect-Protocol-Version': '1'
+          },
+          body: watchRequestBody,
+          signal: controller.signal
+        });
+        if (!response.ok) throw new Error(`Watch returned ${response.status}`);
+        if (!response.body) throw new Error('Watch response has no body');
+        reader = response.body.getReader();
+        streamStarted = true;
         connectionStatus.textContent = 'Connected';
-      });
-      socket.addEventListener('message', event => {
         restartSilenceTimer();
-        try {
-          const message = JSON.parse(event.data);
-          const sentAt = Date.parse(message.sentAt);
-          if (!Number.isFinite(sentAt)) throw new Error('Invalid sentAt');
-          serverClockOffset = sentAt - Date.now();
-          liveMessage = message;
-          lastMessageAt = Date.now();
-          connectionStatus.textContent = 'Connected';
-        } catch {
-          connectionStatus.textContent = 'Connected · invalid message';
+        await readConnectStream(reader, payload => {
+          restartSilenceTimer();
+          try {
+            handleLiveMessage(payload);
+          } catch {
+            connectionStatus.textContent = 'Connected · invalid message';
+          }
+        }, handleConnectEnd);
+      } catch {
+        connectionStatus.textContent = 'Disconnected';
+      } finally {
+        window.clearTimeout(silenceTimer);
+        if (reader) await reader.cancel().catch(() => {});
+        if (streamStarted) {
+          reconnects += 1;
+          reconnectCount.textContent = String(reconnects);
         }
-      });
-      socket.addEventListener('close', scheduleReconnect);
+        connectionStatus.textContent = 'Disconnected';
+        window.setTimeout(connectToStream, reconnectDelayMilliseconds);
+      }
     }
 
     function addCarParkLayers(map) {

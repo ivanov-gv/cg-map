@@ -14,7 +14,7 @@ import (
 
 const (
 	maxReportClockDifference = 30 * time.Second
-	hostPollInterval         = time.Second
+	hostRefreshInterval      = 15 * time.Second
 )
 
 // Store loads and atomically updates the newest saved live state across instances.
@@ -22,6 +22,8 @@ type Store interface {
 	Load(context.Context) (modelLive.Saved, error)
 	// Update uses the newest state and increments Version once for every update.
 	Update(context.Context, func(modelLive.State) modelLive.State) (modelLive.Saved, error)
+	// SavedVersions emits saved state versions and closes when the context ends.
+	SavedVersions(context.Context) <-chan int64
 }
 
 // Host accepts home reports and shares live state between instances.
@@ -92,20 +94,31 @@ func (host *Host) Accept(ctx context.Context, report modelLive.Report) error {
 	return nil
 }
 
-// Run polls shared state once per second; viewers connected before the first load see neither buses nor car parks,
-// then the full state when loading completes.
+// Run refreshes shared state on saved version notifications and every 15 seconds as a reconnect fallback; viewers
+// connected before the first load see neither buses nor car parks, then the full state when loading completes.
 func (host *Host) Run(ctx context.Context) {
 	if ctx.Err() != nil {
 		return
 	}
-	ticker := time.NewTicker(hostPollInterval)
+	savedVersions := host.store.SavedVersions(ctx)
+	ticker := time.NewTicker(hostRefreshInterval)
 	defer ticker.Stop()
+	host.refresh(ctx)
 	for {
-		host.refresh(ctx)
 		select {
 		case <-ctx.Done():
 			return
+		case _, isOpen := <-savedVersions:
+			if !isOpen {
+				if ctx.Err() != nil {
+					return
+				}
+				savedVersions = nil
+				continue
+			}
+			host.refresh(ctx)
 		case <-ticker.C:
+			host.refresh(ctx)
 		}
 	}
 }

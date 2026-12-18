@@ -12,17 +12,19 @@ the Go test reads a local copy that `tests/` verifies byte-for-byte against that
 from a report for 60 s; the browser does not. Tests never call the live upstream.
 
 Transport RPCs use ConnectRPC v2 and the versioned protobuf from the shared contracts. Keep protocol mapping in
-internal/server/transport; both request APIs read the same `vehicles.Observer` until browser migration. The WebSocket
-stream is fed by `live.Collector` and mapped in internal/server/live. Generated bindings in gen/ are committed: use
-`make -C services/backend generate` and `generate-check` from the root (Buf 1.75.0); never edit them manually.
-`tools/contracts-root.sh` owns contract resolution: dev generation reads this commit, while checks, `generate-release`
-and `build-release` read the exact installed pin and refuse another root. Regular Go checks need no installed package.
-`gen/routes` is not a binding: `generate-routes` writes it from a published map-data package, and
-`generate-routes-check` finds outdated routes; run both after a map-data pin bump. `tools/lint/rules.go` holds the
-module's own lint rules. The module pins the Go toolchain and generator dependencies. Test RPCs through the generated
-client and Connect transport, including message presence for unknown versus northbound directions.
+internal/server/transport; both request APIs read the same `vehicles.Observer` until browser migration. The Connect live
+stream `LiveService/Watch` is fed by `live.Collector` and mapped in internal/server/live; storage records and their
+mappers live in internal/storage. Generated bindings in gen/ are committed: use `make -C services/backend generate` and
+`generate-check` from the root (Buf 1.75.0); never edit them manually. `tools/contracts-root.sh` owns contract
+resolution: dev generation reads this commit, while checks, `generate-release` and `build-release` read the exact
+installed pin and refuse another root. Regular Go checks need no installed package. `gen/routes` is not a binding:
+`generate-routes` writes it from a published map-data package, and `generate-routes-check` finds outdated routes; run
+both after a map-data pin bump. `tools/lint/rules.go` holds the module's own lint rules. The module pins the Go
+toolchain and generator dependencies. Test RPCs through the generated client and Connect transport, including message
+presence for unknown versus northbound directions.
 
 `encore/` is a module of its own with a newer Go version; `make check` covers it too. Run its tests only with
-`make -C services/backend/encore test`: it starts a temporary Postgres (`PG_BIN` names the folder with `initdb`) and
-gives the Encore SDK its configuration. A plain `go test` there has no configuration and is refused. Only code that
-needs the Encore SDK belongs in `encore/`; the live state and its rules stay in `internal/service/live`.
+`make -C services/backend/encore test`: it starts a temporary `redis-server` (`REDIS_SERVER` names it when it is not on
+`PATH`; CI uses Docker) and gives the Encore SDK its configuration. Not `encore test`: its in-memory Redis lacks
+`CLIENT KILL` and lost a compare-and-set write in a test. A plain `go test` there has no configuration and is refused.
+Only code that needs the Encore SDK belongs in `encore/`; the live state and its rules stay in `internal/service/live`.

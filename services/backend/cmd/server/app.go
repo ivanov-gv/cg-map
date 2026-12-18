@@ -11,6 +11,7 @@ import (
 
 	"connectrpc.com/connect/v2"
 	"connectrpc.com/connect/v2/connecthttp"
+	"github.com/ivanov-gv/cg-map/services/backend/gen/cgmap/live/v1/livev1connect"
 	"github.com/ivanov-gv/cg-map/services/backend/gen/cgmap/transport/v1/transportv1connect"
 	generatedRoutes "github.com/ivanov-gv/cg-map/services/backend/gen/routes"
 	"github.com/ivanov-gv/cg-map/services/backend/internal/client/pmtiles"
@@ -23,6 +24,7 @@ import (
 	routeService "github.com/ivanov-gv/cg-map/services/backend/internal/service/routes"
 	"github.com/ivanov-gv/cg-map/services/backend/internal/service/vehicles"
 	"github.com/samber/lo"
+	"github.com/samber/mo"
 )
 
 // maxRPCRequestBytes bounds RPC request bodies; the read-only API takes no real input.
@@ -40,7 +42,7 @@ type app struct {
 	archiveName    string
 	observer       *vehicles.Observer
 	broadcaster    *live.Broadcaster
-	streamWaiter   *serverLive.StreamHandler
+	watchWaiter    *serverLive.Handler
 	isShuttingDown atomic.Bool
 }
 
@@ -79,14 +81,20 @@ func newApp(directory, archivePath, publicURL string, vehicleSource vehicles.Sou
 
 	_app := &app{archive: archive, archiveName: archiveName, observer: observer, broadcaster: broadcaster}
 
-	connectServer := connect.NewServer()
+	liveHandler := serverLive.NewHandler(broadcaster, mo.None[serverLive.ReportPart](), serverLive.NewNoopRecorder())
+	connectServer := connect.NewServer(liveHandler.ReportInterceptor())
 	transportv1connect.RegisterTransportServiceHandler(connectServer, transport.NewServer(observer))
 
 	routes := http.NewServeMux()
-	connecthttp.Mount(routes, connectServer, connecthttp.WithReadMaxBytes(maxRPCRequestBytes))
+	_app.watchWaiter = liveHandler
+	livev1connect.RegisterLiveServiceHandler(connectServer, liveHandler)
+	routes.Handle("GET /live", serverLive.NewPageHandler())
+	connectRoutes := http.NewServeMux()
+	connecthttp.Mount(connectRoutes, connectServer, connecthttp.WithReadMaxBytes(maxRPCRequestBytes))
+	routes.Handle("/cgmap.live.v1.LiveService/", connectRoutes)
+	routes.Handle("/cgmap.transport.v1.TransportService/", connectRoutes)
 	routes.Handle(layers.Path, layersHandler)
 	routes.Handle(layers.Path+"/", layersHandler)
-	_app.streamWaiter = registerLiveRoutes(routes, broadcaster)
 	routes.Handle(transport.VehiclesPath, transport.NewVehiclesHandler(observer))
 	routes.HandleFunc("/api", web.ServeAPINotFound)
 	routes.HandleFunc("/api/", web.ServeAPINotFound)
@@ -98,15 +106,7 @@ func newApp(directory, archivePath, publicURL string, vehicleSource vehicles.Sou
 	return _app, nil
 }
 
-// registerLiveRoutes wires the live stream and live test page to the server mux.
-func registerLiveRoutes(routes *http.ServeMux, broadcaster *live.Broadcaster) *serverLive.StreamHandler {
-	streamHandler := serverLive.NewStreamHandler(broadcaster)
-	routes.Handle("/api/v1/live", streamHandler)
-	routes.Handle("GET /live", serverLive.NewPageHandler())
-	return streamHandler
-}
-
-// Close closes live streams and releases the archive.
+// Close closes live viewers and releases the archive.
 func (a *app) Close() error {
 	a.broadcaster.Close()
 	if err := a.archive.Close(); err != nil {

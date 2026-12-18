@@ -1,0 +1,53 @@
+{
+  "sentAt": "2026-12-15T21:18:24.120Z",
+  "vehicles": {
+    "startsAt": "2026-12-15T21:18:23.900Z",
+    "trustedUntil": "2026-12-15T21:19:23.900Z",
+    "vehicles": [
+      {
+        "id": "17",
+        "line": "6A",
+        "positions": [
+          {
+            "longitude": 19.26,
+            "latitude": 42.44
+          }
+        ]
+      },
+      {
+        "id": "18",
+        "line": "15|7",
+        "positions": [
+          {
+            "longitude": 19.26,
+            "latitude": 42.44,
+            "directionDegrees": 90
+          },
+          {
+            "longitude": 19.2601,
+            "latitude": 42.44,
+            "directionDegrees": 90
+          },
+          {
+            "longitude": 19.2601,
+            "latitude": 42.4401,
+            "directionDegrees": 0
+          }
+        ]
+      }
+    ]
+  },
+  "carParks": {
+    "trustedUntil": "2026-12-15T21:19:18.943Z",
+    "carParks": [
+      {
+        "id": "5",
+        "freeSpots": 308
+      },
+      {
+        "id": "6",
+        "freeSpots": 0
+      }
+    ]
+  }
+}

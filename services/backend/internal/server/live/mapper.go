@@ -6,98 +6,87 @@ import (
 	"slices"
 	"time"
 
+	livev1 "github.com/ivanov-gv/cg-map/services/backend/gen/cgmap/live/v1"
 	"github.com/ivanov-gv/cg-map/services/backend/internal/model/carpark"
 	modelLive "github.com/ivanov-gv/cg-map/services/backend/internal/model/live"
 	"github.com/ivanov-gv/cg-map/services/backend/internal/model/movement"
+	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
-// toMessage maps a trusted live snapshot to its wire JSON message without performing checks.
-func toMessage(snapshot modelLive.Snapshot, sentAt time.Time) Message {
-	var vehiclesBlock *VehiclesBlock
+// toLiveState maps a trusted snapshot to the generated protocol message.
+func toLiveState(snapshot modelLive.Snapshot, sentAt time.Time) *livev1.LiveState {
+	state := &livev1.LiveState{SentAt: timestamppb.New(sentAt)}
 	if trustedVehicles, hasVehicles := snapshot.Vehicles.Get(); hasVehicles {
-		mappedVehicles := toVehiclesBlock(trustedVehicles)
-		vehiclesBlock = &mappedVehicles
+		state.Vehicles = toVehicleState(trustedVehicles)
 	}
-
-	var carParksBlock *CarParksBlock
 	if trustedCarParks, hasCarParks := snapshot.CarParks.Get(); hasCarParks {
-		mappedCarParks := toCarParksBlock(trustedCarParks)
-		carParksBlock = &mappedCarParks
+		state.CarParks = toCarParkState(trustedCarParks)
 	}
-
-	return Message{
-		Version:  messageFormatVersion,
-		SentAt:   formatMillis(sentAt),
-		Vehicles: vehiclesBlock,
-		CarParks: carParksBlock,
-	}
+	return state
 }
 
-func toVehiclesBlock(trustedMovement movement.Movement) VehiclesBlock {
-	items := make([]VehicleItem, len(trustedMovement.Vehicles))
+// toVehicleState maps trusted movement timestamps and vehicles to protobuf state.
+func toVehicleState(trustedMovement movement.Movement) *livev1.VehicleState {
+	vehicles := make([]*livev1.Vehicle, len(trustedMovement.Vehicles))
 	for vehicleIndex, movingVehicle := range trustedMovement.Vehicles {
-		items[vehicleIndex] = toVehicleItem(movingVehicle)
+		vehicles[vehicleIndex] = toVehicle(movingVehicle)
 	}
-	return VehiclesBlock{
-		StartsAt:     formatMillis(trustedMovement.StartsAt),
-		TrustedUntil: formatMillis(trustedMovement.TrustedUntil),
-		Items:        items,
+	return &livev1.VehicleState{
+		StartsAt:     timestamppb.New(trustedMovement.StartsAt),
+		TrustedUntil: timestamppb.New(trustedMovement.TrustedUntil),
+		Vehicles:     vehicles,
 	}
 }
 
-func toVehicleItem(movingVehicle movement.MovingVehicle) VehicleItem {
-	positions := make([]VehiclePosition, len(movingVehicle.Positions))
+// toVehicle maps one vehicle while preserving whether each direction is known.
+func toVehicle(movingVehicle movement.MovingVehicle) *livev1.Vehicle {
+	positions := make([]*livev1.VehiclePosition, len(movingVehicle.Positions))
 	for positionIndex, movingPosition := range movingVehicle.Positions {
-		var direction any
-		if directionDegrees, isKnown := movingPosition.DirectionDegrees.Get(); isKnown {
-			direction = directionDegrees
+		var directionDegrees *float64
+		if direction, isKnown := movingPosition.DirectionDegrees.Get(); isKnown {
+			directionDegrees = &direction
 		}
-		positions[positionIndex] = VehiclePosition{
-			roundCoordinate(movingPosition.Position.Longitude),
-			roundCoordinate(movingPosition.Position.Latitude),
-			direction,
+		positions[positionIndex] = &livev1.VehiclePosition{
+			Longitude:        roundCoordinate(movingPosition.Position.Longitude),
+			Latitude:         roundCoordinate(movingPosition.Position.Latitude),
+			DirectionDegrees: directionDegrees,
 		}
 	}
-	return VehicleItem{
-		ID:        movingVehicle.ID,
+	return &livev1.Vehicle{
+		Id:        movingVehicle.ID,
 		Line:      movingVehicle.Line,
 		Positions: positions,
 	}
 }
 
-func toCarParksBlock(trustedCarParks carpark.TrustedFreeSpots) CarParksBlock {
-	freeSpotsList := make([]CarParkFreeSpots, 0, len(trustedCarParks.CarParks))
+// toCarParkState maps trusted free spots in stable ID order.
+func toCarParkState(trustedCarParks carpark.TrustedFreeSpots) *livev1.CarParkState {
+	carParks := make([]*livev1.CarPark, 0, len(trustedCarParks.CarParks))
 	for carParkID, trustedCarPark := range trustedCarParks.CarParks {
-		freeSpotsList = append(freeSpotsList, toCarParkFreeSpots(carParkID, trustedCarPark))
+		carParks = append(carParks, toCarPark(carParkID, trustedCarPark))
 	}
-	slices.SortFunc(freeSpotsList, func(first, second CarParkFreeSpots) int {
-		return cmp.Compare(first.ID, second.ID)
+	slices.SortFunc(carParks, func(first, second *livev1.CarPark) int {
+		return cmp.Compare(first.Id, second.Id)
 	})
-	return CarParksBlock{
-		TrustedUntil: formatMillis(trustedCarParks.TrustedUntil),
-		FreeSpots:    freeSpotsList,
+	return &livev1.CarParkState{
+		TrustedUntil: timestamppb.New(trustedCarParks.TrustedUntil),
+		CarParks:     carParks,
 	}
 }
 
-func toCarParkFreeSpots(carParkID carpark.ID, trustedCarPark carpark.TrustedCarPark) CarParkFreeSpots {
-	var position *CarParkPosition
+// toCarPark maps a count and includes optional metadata only when it is present.
+func toCarPark(carParkID carpark.ID, trustedCarPark carpark.TrustedCarPark) *livev1.CarPark {
+	carPark := &livev1.CarPark{Id: int64(carParkID), FreeSpots: int32(trustedCarPark.FreeSpots)}
+	if name, hasName := trustedCarPark.Name.Get(); hasName {
+		carPark.Name = &name
+	}
 	if trustedPosition, hasPosition := trustedCarPark.Position.Get(); hasPosition {
-		roundedPosition := CarParkPosition{
-			roundCoordinate(trustedPosition.Longitude),
-			roundCoordinate(trustedPosition.Latitude),
+		carPark.Position = &livev1.Position{
+			Longitude: roundCoordinate(trustedPosition.Longitude),
+			Latitude:  roundCoordinate(trustedPosition.Latitude),
 		}
-		position = &roundedPosition
 	}
-	return CarParkFreeSpots{
-		ID:        int64(carParkID),
-		FreeSpots: trustedCarPark.FreeSpots,
-		Name:      trustedCarPark.Name.OrEmpty(),
-		Position:  position,
-	}
-}
-
-func formatMillis(value time.Time) string {
-	return value.UTC().Format(timestampLayout)
+	return carPark
 }
 
 // roundCoordinate rounds a WGS84 coordinate to 6 decimal places.

@@ -3,6 +3,7 @@ package live
 import "errors"
 
 var (
-	errReportMustBeObject            = errors.New("report must be one JSON object")
-	errReportMustContainOneJSONValue = errors.New("report must contain exactly one JSON value")
+	errLiveStateUnavailable        = errors.New("live state unavailable")
+	errReportSubmissionUnsupported = errors.New("live report submission is not supported")
+	errTooManyLiveViewers          = errors.New("too many live viewers")
 )

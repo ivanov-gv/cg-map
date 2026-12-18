@@ -5,18 +5,20 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"log"
 	"math"
 	"net/http"
 	"net/http/httptest"
-	"reflect"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"connectrpc.com/connect/v2"
+	"connectrpc.com/connect/v2/connecthttp"
+	livev1 "github.com/ivanov-gv/cg-map/services/backend/gen/cgmap/live/v1"
+	"github.com/ivanov-gv/cg-map/services/backend/gen/cgmap/live/v1/livev1connect"
 	generatedRoutes "github.com/ivanov-gv/cg-map/services/backend/gen/routes"
 	"github.com/ivanov-gv/cg-map/services/backend/internal/model/carpark"
 	modelLive "github.com/ivanov-gv/cg-map/services/backend/internal/model/live"
@@ -26,6 +28,7 @@ import (
 	"github.com/ivanov-gv/cg-map/services/backend/internal/service/routes"
 	"github.com/samber/lo"
 	"github.com/samber/mo"
+	"google.golang.org/protobuf/proto"
 )
 
 const reportTestSecret = "report-secret"
@@ -49,24 +52,12 @@ func TestSendRoundTripsReportsWithNilParts(t *testing.T) {
 
 	for _, wantReport := range wantReports {
 		t.Run(fmt.Sprintf("vehicles=%t car-parks=%t", wantReport.Vehicles.IsPresent(), wantReport.CarParks.IsPresent()), func(t *testing.T) {
-			gotReports := make(chan modelLive.Report, 1)
-			reportHandler := serverLive.NewReportHandler(secret, func(_ context.Context, report modelLive.Report) error {
-				gotReports <- report
-				return nil
-			})
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if r.URL.Path != reportPath {
-					t.Errorf("request path = %q, want %q", r.URL.Path, reportPath)
-				}
-				body, err := io.ReadAll(r.Body)
-				if err != nil {
-					t.Errorf("read report body: %v", err)
-					return
-				}
-				assertMissingReportPartsAreNull(t, body, wantReport)
-				r.Body = io.NopCloser(bytes.NewReader(body))
-				reportHandler.ServeHTTP(w, r)
-			}))
+			submittedReports := make(chan *livev1.SubmitReportRequest, 1)
+			connectServer := connect.NewServer()
+			livev1connect.RegisterLiveServiceHandler(connectServer, &reportReceiver{submittedReports: submittedReports})
+			routes := http.NewServeMux()
+			connecthttp.Mount(routes, connectServer)
+			server := httptest.NewServer(routes)
 			defer server.Close()
 
 			client := NewClient(server.URL, secret)
@@ -74,8 +65,8 @@ func TestSendRoundTripsReportsWithNilParts(t *testing.T) {
 				t.Fatalf("Send() error = %v", err)
 			}
 
-			if gotReport := <-gotReports; !reflect.DeepEqual(gotReport, wantReport) {
-				t.Errorf("received report = %#v, want %#v", gotReport, wantReport)
+			if gotRequest := <-submittedReports; !proto.Equal(gotRequest, toSubmitReportRequest(wantReport)) {
+				t.Errorf("SubmitReport request = %v, want %v", gotRequest, toSubmitReportRequest(wantReport))
 			}
 		})
 	}
@@ -180,7 +171,15 @@ func newReportTestServer(
 	broadcaster := serviceLive.NewBroadcaster(liveService)
 	t.Cleanup(broadcaster.Close)
 	host := serviceLive.NewHost(store, liveService, broadcaster, func() time.Time { return now })
-	server := httptest.NewServer(serverLive.NewReportHandler(reportTestSecret, host.Accept))
+	liveHandler := serverLive.NewHandler(broadcaster, mo.Some(serverLive.ReportPart{
+		Secret: reportTestSecret,
+		Accept: host.Accept,
+	}), serverLive.NewNoopRecorder())
+	connectServer := connect.NewServer(liveHandler.ReportInterceptor())
+	livev1connect.RegisterLiveServiceHandler(connectServer, liveHandler)
+	connectRoutes := http.NewServeMux()
+	connecthttp.Mount(connectRoutes, connectServer, connecthttp.WithReadMaxBytes(serverLive.MaxReportBodyBytes))
+	server := httptest.NewServer(connectRoutes)
 	t.Cleanup(server.Close)
 	return server, store, liveService
 }
@@ -232,22 +231,13 @@ func (store *reportTestStore) Update(
 	return store.saved, nil
 }
 
-func assertMissingReportPartsAreNull(t *testing.T, body []byte, report modelLive.Report) {
-	t.Helper()
-	var encodedReport struct {
-		Vehicles json.RawMessage
-		CarParks json.RawMessage
-	}
-	if err := json.Unmarshal(body, &encodedReport); err != nil {
-		t.Errorf("decode report body: %v", err)
-		return
-	}
-	if !report.Vehicles.IsPresent() && string(encodedReport.Vehicles) != "null" {
-		t.Errorf("missing vehicles part = %s, want null", encodedReport.Vehicles)
-	}
-	if !report.CarParks.IsPresent() && string(encodedReport.CarParks) != "null" {
-		t.Errorf("missing car parks part = %s, want null", encodedReport.CarParks)
-	}
+func (store *reportTestStore) SavedVersions(ctx context.Context) <-chan int64 {
+	versions := make(chan int64)
+	go func() {
+		<-ctx.Done()
+		close(versions)
+	}()
+	return versions
 }
 
 func TestSendDoesNotFollowRedirect(t *testing.T) {
@@ -271,11 +261,12 @@ func TestSendDoesNotFollowRedirect(t *testing.T) {
 	}
 }
 
-func TestSendLimitsErrorAnswerToOneKilobyte(t *testing.T) {
-	errorAnswer := strings.Repeat("x", maxErrorAnswerBytes+1)
+func TestSendPreservesConnectError(t *testing.T) {
+	errorAnswer := strings.Repeat("x", 1<<10+1) + "untrusted tail"
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusServiceUnavailable)
-		_, _ = w.Write([]byte(errorAnswer))
+		_ = json.NewEncoder(w).Encode(map[string]string{"code": "unavailable", "message": errorAnswer})
 	}))
 	defer server.Close()
 
@@ -283,14 +274,14 @@ func TestSendLimitsErrorAnswerToOneKilobyte(t *testing.T) {
 	if err == nil {
 		t.Fatal("Send() succeeded for a service error")
 	}
-	gotAnswer := strings.TrimPrefix(err.Error(), fmt.Sprintf(
-		"response [status=%d, answerBytes=%d]: %s: ",
-		http.StatusServiceUnavailable,
-		maxErrorAnswerBytes,
-		errUnsuccessfulStatus,
-	))
-	if gotAnswer != strings.Repeat("x", maxErrorAnswerBytes) {
-		t.Errorf("error answer length = %d, want %d", len(gotAnswer), maxErrorAnswerBytes)
+	if gotCode := connect.CodeOf(err); gotCode != connect.CodeUnavailable {
+		t.Errorf("Send() error code = %s, want unavailable", gotCode)
+	}
+	if !strings.Contains(err.Error(), errorAnswer) {
+		t.Errorf("error does not preserve the Connect response: %q", err)
+	}
+	if !strings.Contains(err.Error(), fmt.Sprintf("liveService.SubmitReport [procedure='%s']:", reportPath)) {
+		t.Errorf("error = %q, want procedure context", err)
 	}
 }
 

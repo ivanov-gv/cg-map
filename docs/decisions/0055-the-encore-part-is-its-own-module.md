@@ -2,7 +2,8 @@
 
 ## Status
 
-Accepted.
+Accepted. Its PostgreSQL storage is replaced by Redis in
+[ADR 0056](0056-live-data-is-a-connect-stream-kept-in-redis.md).
 
 ## Context
 

@@ -250,7 +250,6 @@ func TestHostsShareReportsExpireAndRecover(t *testing.T) {
 
 		updatedFreeSpots := 307
 		requireAcceptedReport(t, hosts.firstHost, testHomeReport(time.Now(), 19.2601, updatedFreeSpots), "updated home report")
-		time.Sleep(time.Second)
 		synctest.Wait()
 		firstUpdatedMessage := latestMessage(hosts.firstUpdates)
 		secondUpdatedMessage := latestMessage(hosts.secondUpdates)
@@ -304,7 +303,6 @@ func requireHomeReportRecovery(t *testing.T, hosts *runningHostPair) {
 	t.Helper()
 	recoveredFreeSpots := 307
 	requireAcceptedReport(t, hosts.firstHost, testHomeReport(time.Now(), 19.2601, recoveredFreeSpots), "recovery home report")
-	time.Sleep(time.Second)
 	synctest.Wait()
 	firstRecoveredMessage := latestMessage(hosts.firstUpdates)
 	secondRecoveredMessage := latestMessage(hosts.secondUpdates)
@@ -314,6 +312,71 @@ func requireHomeReportRecovery(t *testing.T, hosts *runningHostPair) {
 	hasRecoveredCarParkData := hasFirstCarParks && hasSecondCarParks && firstCarParks.CarParks[5].FreeSpots == recoveredFreeSpots && secondCarParks.CarParks[5].FreeSpots == recoveredFreeSpots
 	if !hasRecoveredVehicleData || !hasRecoveredCarParkData {
 		t.Fatalf("messages after recovery report = (%+v, %+v), want vehicles and 307 free spots", firstRecoveredMessage, secondRecoveredMessage)
+	}
+}
+
+func TestHostReceivesAnotherInstanceSaveBeforeFallbackAndRecoversLostNotification(t *testing.T) {
+	liveService := newTestService(t)
+	synctest.Test(t, func(t *testing.T) {
+		store := &memoryStore{}
+		hosts := newRunningHostPair(t, store, liveService)
+		_ = latestMessage(hosts.firstUpdates)
+		_ = latestMessage(hosts.secondUpdates)
+
+		savedState := saveRemoteReportInStore(t, store, liveService, modelLive.State{}, time.Now(), 19.26, 305)
+		time.Sleep(100 * time.Millisecond)
+		synctest.Wait()
+		requireViewerFreeSpots(t, hosts.secondUpdates, 305, "before 15s fallback")
+		_ = latestMessage(hosts.firstUpdates)
+
+		store.setSuppressNotifications(true)
+		_ = saveRemoteReportInStore(t, store, liveService, savedState, time.Now().Add(time.Second), 19.2602, 304)
+		time.Sleep(14 * time.Second)
+		synctest.Wait()
+		select {
+		case prematureMessage := <-hosts.secondUpdates:
+			t.Fatalf("viewer received message before 15s fallback without channel notification: %+v", prematureMessage)
+		default:
+		}
+
+		time.Sleep(time.Second)
+		synctest.Wait()
+		requireViewerFreeSpots(t, hosts.secondUpdates, 304, "after 15s fallback")
+	})
+}
+
+func saveRemoteReportInStore(
+	t *testing.T,
+	store *memoryStore,
+	liveService *Service,
+	previous modelLive.State,
+	checkedAt time.Time,
+	longitude float64,
+	freeSpots int,
+) modelLive.State {
+	t.Helper()
+	nextState, err := liveService.ApplyReport(previous, testHomeReport(checkedAt, longitude, freeSpots), checkedAt)
+	if err != nil {
+		t.Fatalf("apply remote report: %v", err)
+	}
+	if _, err := store.Update(context.Background(), func(modelLive.State) modelLive.State {
+		return nextState
+	}); err != nil {
+		t.Fatalf("save remote report in store: %v", err)
+	}
+	return nextState
+}
+
+func requireViewerFreeSpots(t *testing.T, updates <-chan modelLive.Snapshot, wantFreeSpots int, stage string) {
+	t.Helper()
+	select {
+	case viewerMessage := <-updates:
+		carParks, hasCarParks := viewerMessage.CarParks.Get()
+		if !viewerMessage.Vehicles.IsPresent() || !hasCarParks || carParks.CarParks[5].FreeSpots != wantFreeSpots {
+			t.Fatalf("viewer message %s = %+v, want vehicles and %d free spots", stage, viewerMessage, wantFreeSpots)
+		}
+	default:
+		t.Fatalf("viewer did not receive save %s", stage)
 	}
 }
 
@@ -351,7 +414,7 @@ func TestHostKeepsLastStateWhileStoreFailsAndRecovers(t *testing.T) {
 		}
 
 		store.setErrors(errors.New("store offline"), nil)
-		time.Sleep(time.Second)
+		time.Sleep(hostRefreshInterval)
 		synctest.Wait()
 		if line := <-logs; !strings.Contains(line, "live state: load failed") {
 			t.Fatalf("failure log = %q", line)
@@ -371,7 +434,7 @@ func TestHostKeepsLastStateWhileStoreFailsAndRecovers(t *testing.T) {
 			<-logs
 		}
 		store.setErrors(nil, nil)
-		time.Sleep(time.Second)
+		time.Sleep(hostRefreshInterval)
 		synctest.Wait()
 		if line := <-logs; !strings.Contains(line, "live state: load recovered") {
 			t.Fatalf("recovery log = %q", line)
@@ -407,8 +470,9 @@ func TestHostSeparatesLoadAndUpdateFailureReporting(t *testing.T) {
 		synctest.Wait()
 		time.Sleep(59 * time.Second)
 		synctest.Wait()
-		if got := store.loadCalls.Load(); got < 60 {
-			t.Fatalf("good loads during failure = %d, want at least 60", got)
+		const wantLoadsInFiftyNineSeconds = 4
+		if got := store.loadCalls.Load(); got != wantLoadsInFiftyNineSeconds {
+			t.Fatalf("good loads during failure = %d, want %d", got, wantLoadsInFiftyNineSeconds)
 		}
 		failureLines, recoveryLines := 0, 0
 		for len(logs) > 0 {
@@ -427,12 +491,15 @@ func TestHostSeparatesLoadAndUpdateFailureReporting(t *testing.T) {
 }
 
 type memoryStore struct {
-	mutex       sync.Mutex
-	saved       modelLive.Saved
-	loadErr     error
-	updateErr   error
-	loadCalls   atomic.Int32
-	updateCalls atomic.Int32
+	mutex                 sync.Mutex
+	saved                 modelLive.Saved
+	loadErr               error
+	updateErr             error
+	suppressNotifications bool
+	subscribers           map[uint64]chan int64
+	nextSubscriberID      uint64
+	loadCalls             atomic.Int32
+	updateCalls           atomic.Int32
 }
 
 func (store *memoryStore) Load(ctx context.Context) (modelLive.Saved, error) {
@@ -456,7 +523,58 @@ func (store *memoryStore) Update(ctx context.Context, change func(modelLive.Stat
 		return store.saved, store.updateErr
 	}
 	store.saved = modelLive.Saved{Version: store.saved.Version + 1, State: change(store.saved.State)}
+	if !store.suppressNotifications {
+		for _, versions := range store.subscribers {
+			select {
+			case versions <- store.saved.Version:
+			default:
+			}
+		}
+	}
 	return store.saved, nil
+}
+
+func (store *memoryStore) SavedVersions(ctx context.Context) <-chan int64 {
+	versions := make(chan int64, 1)
+	if ctx.Err() != nil {
+		close(versions)
+		return versions
+	}
+	subscriberID := store.addSubscriber(versions)
+	go func() {
+		<-ctx.Done()
+		store.removeSubscriber(subscriberID)
+	}()
+	return versions
+}
+
+func (store *memoryStore) addSubscriber(versions chan int64) uint64 {
+	store.mutex.Lock()
+	defer store.mutex.Unlock()
+	if store.subscribers == nil {
+		store.subscribers = make(map[uint64]chan int64)
+	}
+	store.nextSubscriberID++
+	subscriberID := store.nextSubscriberID
+	store.subscribers[subscriberID] = versions
+	return subscriberID
+}
+
+func (store *memoryStore) removeSubscriber(subscriberID uint64) {
+	store.mutex.Lock()
+	defer store.mutex.Unlock()
+	versions, exists := store.subscribers[subscriberID]
+	if !exists {
+		return
+	}
+	delete(store.subscribers, subscriberID)
+	close(versions)
+}
+
+func (store *memoryStore) setSuppressNotifications(suppress bool) {
+	store.mutex.Lock()
+	defer store.mutex.Unlock()
+	store.suppressNotifications = suppress
 }
 
 func (store *memoryStore) setErrors(loadErr, updateErr error) {

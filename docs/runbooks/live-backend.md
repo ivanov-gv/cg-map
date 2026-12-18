@@ -2,8 +2,8 @@
 
 The live backend has two parts:
 
-- **The service on Encore** (`services/backend/encore`) keeps the live state in Postgres and streams it to the viewers.
-  It never asks ePodgorica: only the home server does.
+- **The service on Encore** (`services/backend/encore`) keeps the live state in Redis and sends it to the viewers as a
+  ConnectRPC stream. It never asks ePodgorica: only the home server does.
 - **The watcher at home** (`services/backend/cmd/watcher`) asks ePodgorica every 13 seconds and sends what it sees to
   the service. It only sends, so the home server needs no open port.
 
@@ -13,8 +13,28 @@ the home server yet: it was only run by hand. What Encore's free plan allows is 
 
 Encore closes every stream after 5 minutes, so a viewer has to connect again. This is normal.
 
-The database is in use now: change it with a new file in `services/backend/encore/live/migrations`, and never edit an
-old one, because Encore does not run it again.
+The format of the stream and of the reports is `packages/contracts/proto/cgmap/live/v1/live.proto`
+([ADR 0056](../decisions/0056-live-data-is-a-connect-stream-kept-in-redis.md)). Redis holds one state and its version;
+its data is useless after 60 seconds, so losing it costs the current bus identities once. If the version key is missing,
+the next state gets a Redis-time version so already-connected viewers can see the refresh.
+
+## Run it on your computer
+
+`encore run` in `services/backend/encore` starts the service with its own Redis; it needs no Docker. The page is at
+`http://api.localhost:4000/live`; the gateway finds the service by that host name. To send it live data, run the watcher
+from `services/backend` with any secret, after `encore secret set --service live LiveReportSecret` (it reads the secret
+without showing it and keeps it in `secrets.user.toml`, which Git ignores):
+
+```sh
+LIVE_REPORT_SECRET=<the local secret> go run ./cmd/watcher -service-url=http://api.localhost:4000
+```
+
+`encore run stop` stops it. `encore metrics list` shows the metrics of the local run.
+
+The tests run without the Encore CLI: `make -C services/backend/encore test` starts a temporary `redis-server`. Set
+`REDIS_SERVER` to its path if it is not on `PATH`; without one the tests are skipped on your computer, and in CI they
+use Docker. Do not use `encore test`: its in-memory Redis lost a compare-and-set write in a test, so it cannot prove the
+store.
 
 ## Put the service on Encore
 
@@ -44,12 +64,18 @@ You need an Encore account and the [Encore CLI](https://encore.dev/docs/installa
    encore deploy new --env staging --branch main --skip-tests --wait
    ```
 
-   `--skip-tests` is needed: the tests need the Postgres and the configuration that
-   `make -C services/backend/encore test` gives them. They run on GitHub for every pull request that changes the
-   backend.
+   `--skip-tests` is needed: the tests need the Redis and the configuration that `make -C services/backend/encore test`
+   gives them. They run on GitHub for every pull request that changes the backend.
 
 4. `encore env list` shows the address of the gateway `api`, such as `api-staging-cg-map-vzfi.encr.app`. Below it is
    `<address>`.
+
+## Production
+
+`production` is a second environment like `staging`, made once in Encore's dashboard (app `cg-map-vzfi`, Environments,
+Create environment, hosted on Encore Cloud). It gets its own secret and its own Redis. Then steps 2 to 4 above with
+`--env production`, and a watcher at home that sends to its address. Deploy `staging` first, look at it, then deploy the
+same branch to `production`.
 
 ## Run the watcher at home
 
@@ -103,10 +129,23 @@ live data.
 
 ## See that it works
 
-Open `https://<address>/live`. It is a simple page for tests: the buses move on the map, and the car parks are on the
-map and in a list with their free spots. A new message comes about every 13 seconds.
+Open `https://<address>/` or `https://<address>/live`. It is a simple page for tests: the buses move on the map, and the
+car parks are on the map and in a list with their free spots. A new message comes about every 13 seconds.
 
 `journalctl -u cg-map-watcher` shows when sending fails and when it works again. No lines means that it works.
+
+Encore's dashboard shows the metrics of each environment. The home server's reports and the apps' streams are counted
+apart:
+
+| Metric                 | What it counts                                                                                                     |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `live_reports`         | reports from the home server, by `outcome`: accepted, unauthenticated, invalid, clock_mismatch, unavailable, other |
+| `live_streams_opened`  | streams the apps opened                                                                                            |
+| `live_streams_refused` | streams refused because 1,000 were open                                                                            |
+| `live_streams_open`    | streams open now                                                                                                   |
+| `live_states_sent`     | states sent to the apps                                                                                            |
+
+About 6,650 accepted reports a day are normal: one every 13 seconds.
 
 ## When something stops
 

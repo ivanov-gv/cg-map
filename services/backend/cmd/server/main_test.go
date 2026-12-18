@@ -9,7 +9,6 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -21,7 +20,8 @@ import (
 
 	"connectrpc.com/connect/v2"
 	"connectrpc.com/connect/v2/connecthttp"
-	"github.com/coder/websocket"
+	livev1 "github.com/ivanov-gv/cg-map/services/backend/gen/cgmap/live/v1"
+	"github.com/ivanov-gv/cg-map/services/backend/gen/cgmap/live/v1/livev1connect"
 	transportv1 "github.com/ivanov-gv/cg-map/services/backend/gen/cgmap/transport/v1"
 	"github.com/ivanov-gv/cg-map/services/backend/gen/cgmap/transport/v1/transportv1connect"
 
@@ -29,10 +29,10 @@ import (
 	"github.com/ivanov-gv/cg-map/services/backend/internal/client/pmtiles/pmtilestest"
 	"github.com/ivanov-gv/cg-map/services/backend/internal/model/carpark"
 	modelLive "github.com/ivanov-gv/cg-map/services/backend/internal/model/live"
-	serverLive "github.com/ivanov-gv/cg-map/services/backend/internal/server/live"
 	"github.com/ivanov-gv/cg-map/services/backend/internal/server/transport"
 	"github.com/ivanov-gv/cg-map/services/backend/internal/server/web"
 	"github.com/ivanov-gv/cg-map/services/backend/internal/service/vehicles"
+	"github.com/samber/lo"
 	"github.com/samber/mo"
 )
 
@@ -340,7 +340,7 @@ func TestGracefulShutdown(t *testing.T) { //nolint:funlen // linear scenario; sp
 	}
 }
 
-func TestServeUntilShutdownWaitsForStreamHandlers(t *testing.T) {
+func TestServeUntilShutdownWaitsForWatchHandlers(t *testing.T) {
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -349,7 +349,7 @@ func TestServeUntilShutdownWaitsForStreamHandlers(t *testing.T) {
 	defer cancel()
 	waitStarted := make(chan struct{})
 	releaseWait := make(chan struct{})
-	waiter := testStreamWaiter{wait: func(ctx context.Context) error {
+	watchWaiter := testWatchWaiter{wait: func(ctx context.Context) error {
 		close(waitStarted)
 		select {
 		case <-releaseWait:
@@ -360,18 +360,18 @@ func TestServeUntilShutdownWaitsForStreamHandlers(t *testing.T) {
 	}}
 	serveResult := make(chan error, 1)
 	go func() {
-		serveResult <- serveUntilShutdown(ctx, &http.Server{Handler: http.NotFoundHandler()}, listener, new(atomic.Bool), 0, time.Second, func() {}, waiter)
+		serveResult <- serveUntilShutdown(ctx, &http.Server{Handler: http.NotFoundHandler()}, listener, new(atomic.Bool), 0, time.Second, func() {}, watchWaiter)
 	}()
 	cancel()
 
 	select {
 	case <-waitStarted:
 	case <-time.After(5 * time.Second):
-		t.Fatal("shutdown did not wait for live stream handlers")
+		t.Fatal("shutdown did not wait for Watch handlers")
 	}
 	select {
 	case err := <-serveResult:
-		t.Fatalf("serveUntilShutdown returned before stream handlers finished: %v", err)
+		t.Fatalf("serveUntilShutdown returned before Watch handlers finished: %v", err)
 	default:
 	}
 	close(releaseWait)
@@ -380,12 +380,12 @@ func TestServeUntilShutdownWaitsForStreamHandlers(t *testing.T) {
 	}
 }
 
-type testStreamWaiter struct {
+type testWatchWaiter struct {
 	wait func(context.Context) error
 }
 
-func (waiter testStreamWaiter) Wait(ctx context.Context) error {
-	return waiter.wait(ctx)
+func (watchWaiter testWatchWaiter) Wait(ctx context.Context) error {
+	return watchWaiter.wait(ctx)
 }
 
 func TestShutdownClosesLiveViewerBeforeHTTPServer(t *testing.T) {
@@ -402,19 +402,27 @@ func TestShutdownClosesLiveViewerBeforeHTTPServer(t *testing.T) {
 	defer cancel()
 	serveResult := make(chan error, 1)
 	go func() {
-		serveResult <- serveUntilShutdown(ctx, newHTTPServer(_app.handler), listener, &_app.isShuttingDown, 0, defaultShutdownTimeout, _app.broadcaster.Close, _app.streamWaiter)
+		serveResult <- serveUntilShutdown(ctx, newHTTPServer(_app.handler), listener, &_app.isShuttingDown, 0, defaultShutdownTimeout, _app.broadcaster.Close, _app.watchWaiter)
 	}()
 
 	viewer := dialServerLiveStream(t, "http://"+listener.Addr().String())
-	defer func() { _ = viewer.CloseNow() }()
-	readServerLiveMessage(t, viewer)
+	readServerLiveState(t, viewer)
 	cancel()
 
 	readContext, cancelRead := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancelRead()
-	_, _, err = viewer.Read(readContext)
-	if got := websocket.CloseStatus(err); got != websocket.StatusGoingAway {
-		t.Fatalf("viewer close status = %v (err %v), want %v", got, err, websocket.StatusGoingAway)
+	viewerClosed := make(chan error, 1)
+	go func() {
+		_, err := viewer.Receive()
+		viewerClosed <- err
+	}()
+	select {
+	case err := <-viewerClosed:
+		if !errors.Is(err, io.EOF) {
+			t.Fatalf("viewer stream error = %v, want EOF", err)
+		}
+	case <-readContext.Done():
+		t.Fatal("server did not close the live viewer during shutdown")
 	}
 	select {
 	case err := <-serveResult:
@@ -656,10 +664,9 @@ func TestTransportRPCSharesGeoJSONSnapshot(t *testing.T) {
 	}
 	defer func() { _ = _app.Close() }()
 	server := httptest.NewServer(_app.handler)
-	defer server.Close()
+	t.Cleanup(server.Close)
 	viewer := dialServerLiveStream(t, server.URL)
-	defer func() { _ = viewer.CloseNow() }()
-	readServerLiveMessage(t, viewer)
+	readServerLiveState(t, viewer)
 
 	client := transportv1connect.NewTransportServiceClient(connect.NewClient(connecthttp.NewTransport(server.Client(), server.URL)))
 	rpcResponse, err := client.ListVehicles(context.Background(), &transportv1.ListVehiclesRequest{})
@@ -675,25 +682,7 @@ func TestTransportRPCSharesGeoJSONSnapshot(t *testing.T) {
 	if err := json.NewDecoder(response.Body).Decode(&geoJSON); err != nil {
 		t.Fatal(err)
 	}
-	if len(rpcResponse.Vehicles) != 1 || len(geoJSON.Features) != 1 {
-		t.Fatalf("RPC=%v, GeoJSON=%v", rpcResponse, geoJSON)
-	}
-	rpcVehicle := rpcResponse.Vehicles[0]
-	geoJSONVehicle := geoJSON.Features[0]
-	fetchedAt, err := time.Parse(time.RFC3339Nano, *geoJSON.FetchedAt)
-	if err != nil {
-		t.Fatal(err)
-	}
-	isSameVehicle := rpcVehicle.Route == geoJSONVehicle.Properties.Route &&
-		rpcVehicle.Longitude == geoJSONVehicle.Geometry.Coordinates[0] &&
-		rpcVehicle.Latitude == geoJSONVehicle.Geometry.Coordinates[1] &&
-		rpcVehicle.Direction == nil
-	isSameSnapshot := rpcResponse.SourceUrl == geoJSON.Source &&
-		rpcResponse.Stale == geoJSON.Stale &&
-		rpcResponse.FetchedAt.AsTime().Equal(fetchedAt)
-	if !isSameVehicle || !isSameSnapshot {
-		t.Fatalf("different snapshots: RPC=%v, GeoJSON=%v", rpcResponse, geoJSON)
-	}
+	assertSameTransportSnapshot(t, rpcResponse, geoJSON)
 	if source.calls.Load() != 1 {
 		t.Fatalf("source called %d times, want shared cache", source.calls.Load())
 	}
@@ -701,14 +690,46 @@ func TestTransportRPCSharesGeoJSONSnapshot(t *testing.T) {
 		t.Fatalf("car park source called %d times, want one shared check", source.carParkCalls.Load())
 	}
 	for {
-		liveMessage := readServerLiveMessage(t, viewer)
-		if liveMessage.Vehicles != nil && liveMessage.CarParks != nil {
+		liveState := readServerLiveState(t, viewer)
+		if liveState.Vehicles != nil && liveState.CarParks != nil {
 			break
 		}
 	}
 }
 
-func TestLiveStreamPublishesCarParksWhenVehicleCheckFails(t *testing.T) {
+func assertSameTransportSnapshot(t *testing.T, rpcResponse *transportv1.ListVehiclesResponse, geoJSON transport.FeatureCollection) {
+	t.Helper()
+	if len(rpcResponse.Vehicles) != 1 || len(geoJSON.Features) != 1 {
+		t.Fatalf("RPC=%v, GeoJSON=%v", rpcResponse, geoJSON)
+	}
+	rpcVehicle, hasRPCVehicle := lo.First(rpcResponse.Vehicles)
+	geoJSONVehicle, hasGeoJSONVehicle := lo.First(geoJSON.Features)
+	if !hasRPCVehicle || !hasGeoJSONVehicle {
+		t.Fatalf("missing vehicle: RPC=%v, GeoJSON=%v", rpcResponse, geoJSON)
+	}
+	fetchedAt, err := time.Parse(time.RFC3339Nano, *geoJSON.FetchedAt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	geoJSONCoordinates := geoJSONVehicle.Geometry.Coordinates[:]
+	if len(geoJSONCoordinates) != 2 {
+		t.Fatalf("GeoJSON coordinates [count=%d]: want 2", len(geoJSONCoordinates))
+	}
+	geoJSONLongitude, _ := lo.First(geoJSONCoordinates)
+	geoJSONLatitude, _ := lo.Last(geoJSONCoordinates)
+	isSameVehicle := rpcVehicle.Route == geoJSONVehicle.Properties.Route &&
+		rpcVehicle.Longitude == geoJSONLongitude &&
+		rpcVehicle.Latitude == geoJSONLatitude &&
+		rpcVehicle.Direction == nil
+	isSameSnapshot := rpcResponse.SourceUrl == geoJSON.Source &&
+		rpcResponse.Stale == geoJSON.Stale &&
+		rpcResponse.FetchedAt.AsTime().Equal(fetchedAt)
+	if !isSameVehicle || !isSameSnapshot {
+		t.Fatalf("different snapshots: RPC=%v, GeoJSON=%v", rpcResponse, geoJSON)
+	}
+}
+
+func TestWatchPublishesCarParksWhenVehicleCheckFails(t *testing.T) {
 	source := &rpcSource{vehicleErr: errors.New("vehicle upstream unavailable")}
 	_app, err := newApp(writeArtifact(t), "", "", source)
 	if err != nil {
@@ -716,10 +737,9 @@ func TestLiveStreamPublishesCarParksWhenVehicleCheckFails(t *testing.T) {
 	}
 	defer func() { _ = _app.Close() }()
 	server := httptest.NewServer(_app.handler)
-	defer server.Close()
+	t.Cleanup(server.Close)
 	viewer := dialServerLiveStream(t, server.URL)
-	defer func() { _ = viewer.CloseNow() }()
-	readServerLiveMessage(t, viewer)
+	readServerLiveState(t, viewer)
 
 	client := transportv1connect.NewTransportServiceClient(connect.NewClient(connecthttp.NewTransport(server.Client(), server.URL)))
 	_, rpcErr := client.ListVehicles(context.Background(), &transportv1.ListVehiclesRequest{})
@@ -735,11 +755,15 @@ func TestLiveStreamPublishesCarParksWhenVehicleCheckFails(t *testing.T) {
 		t.Fatalf("GeoJSON status = %d, want %d", response.StatusCode, http.StatusServiceUnavailable)
 	}
 
-	liveMessage := readServerLiveMessage(t, viewer)
-	if liveMessage.Vehicles != nil || liveMessage.CarParks == nil {
-		t.Fatalf("live message = %+v, want only car parks", liveMessage)
+	liveState := readServerLiveState(t, viewer)
+	if liveState.Vehicles != nil || liveState.CarParks == nil {
+		t.Fatalf("live state = %v, want only car parks", liveState)
 	}
-	if got := liveMessage.CarParks.FreeSpots[0].FreeSpots; got != 271 {
+	firstCarPark, hasCarPark := lo.First(liveState.CarParks.CarParks)
+	if !hasCarPark {
+		t.Fatalf("live state has no car parks: %v", liveState)
+	}
+	if got := firstCarPark.FreeSpots; got != 271 {
 		t.Fatalf("free spots = %d, want 271", got)
 	}
 	if source.calls.Load() != 1 || source.carParkCalls.Load() != 1 {
@@ -747,50 +771,46 @@ func TestLiveStreamPublishesCarParksWhenVehicleCheckFails(t *testing.T) {
 	}
 }
 
-func TestLiveStreamDisabledStartsWithoutLiveParts(t *testing.T) {
+func TestWatchDisabledStartsWithoutLiveParts(t *testing.T) {
 	_app, err := newApp(writeArtifact(t), "", "", vehicles.Unavailable{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer func() { _ = _app.Close() }()
 	server := httptest.NewServer(_app.handler)
-	defer server.Close()
+	t.Cleanup(server.Close)
 	viewer := dialServerLiveStream(t, server.URL)
-	defer func() { _ = viewer.CloseNow() }()
 
-	message := readServerLiveMessage(t, viewer)
-	if message.Vehicles != nil || message.CarParks != nil {
-		t.Fatalf("disabled live message = %+v, want no vehicles or car parks", message)
+	state := readServerLiveState(t, viewer)
+	if state.Vehicles != nil || state.CarParks != nil {
+		t.Fatalf("disabled live state = %v, want no vehicles or car parks", state)
 	}
 }
 
-func dialServerLiveStream(t *testing.T, serverURL string) *websocket.Conn {
+func dialServerLiveStream(t *testing.T, serverURL string) livev1connect.LiveServiceWatchClientStream {
 	t.Helper()
-	parsedURL, err := url.Parse(serverURL)
+	client := livev1connect.NewLiveServiceClient(connect.NewClient(connecthttp.NewTransport(http.DefaultClient, serverURL)))
+	viewerContext, cancelViewer := context.WithTimeout(t.Context(), 30*time.Second)
+	viewer, err := client.Watch(viewerContext, &livev1.WatchRequest{})
 	if err != nil {
-		t.Fatal(err)
-	}
-	parsedURL.Scheme = "ws"
-	parsedURL.Path = "/api/v1/live"
-	//nolint:bodyclose // websocket.Dial owns its handshake response body.
-	viewer, _, err := websocket.Dial(context.Background(), parsedURL.String(), nil)
-	if err != nil {
+		cancelViewer()
 		t.Fatalf("dial live stream: %v", err)
 	}
+	t.Cleanup(func() {
+		cancelViewer()
+		_ = viewer.Close()
+	})
 	return viewer
 }
 
-func readServerLiveMessage(t *testing.T, viewer *websocket.Conn) serverLive.Message {
+func readServerLiveState(t *testing.T, viewer livev1connect.LiveServiceWatchClientStream) *livev1.LiveState {
 	t.Helper()
-	readContext, cancelRead := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancelRead()
-	_, data, err := viewer.Read(readContext)
+	response, err := viewer.Receive()
 	if err != nil {
-		t.Fatalf("read live message: %v", err)
+		t.Fatalf("read live state: %v", err)
 	}
-	var message serverLive.Message
-	if err := json.Unmarshal(data, &message); err != nil {
-		t.Fatalf("decode live message: %v", err)
+	if response.State == nil {
+		t.Fatal("live response has no state")
 	}
-	return message
+	return response.State
 }

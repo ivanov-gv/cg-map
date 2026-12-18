@@ -109,7 +109,7 @@ func serve() int {
 	}
 
 	log.Printf("Kompas: http://%s/ (assets: %s, archive: %s)", listener.Addr(), flags.assetDirectory, _app.archiveName)
-	err = serveUntilShutdown(ctx, newHTTPServer(_app.handler), listener, &_app.isShuttingDown, flags.shutdownDelay, flags.shutdownTimeout, _app.broadcaster.Close, _app.streamWaiter)
+	err = serveUntilShutdown(ctx, newHTTPServer(_app.handler), listener, &_app.isShuttingDown, flags.shutdownDelay, flags.shutdownTimeout, _app.broadcaster.Close, _app.watchWaiter)
 	if err != nil {
 		log.Printf(logfmt+"serveUntilShutdown: %v", err)
 		return 1
@@ -133,9 +133,9 @@ func newHTTPServer(handler http.Handler) *http.Server {
 
 // serveUntilShutdown serves until ctx is cancelled, then shuts down gracefully:
 // mark not-ready, keep serving for shutdownDelay so probes and load balancers see 503,
-// close live streams, close the listener and wait up to shutdownTimeout for in-flight requests.
+// close Watch streams, close the listener and wait up to shutdownTimeout for in-flight requests.
 // It returns only after serving has fully stopped, so callers may release shared resources afterwards.
-func serveUntilShutdown(ctx context.Context, server *http.Server, listener net.Listener, isShuttingDown *atomic.Bool, shutdownDelay, shutdownTimeout time.Duration, closeLiveStreams func(), streamWaiters ...interface{ Wait(context.Context) error }) error {
+func serveUntilShutdown(ctx context.Context, server *http.Server, listener net.Listener, isShuttingDown *atomic.Bool, shutdownDelay, shutdownTimeout time.Duration, closeWatchStreams func(), watchWaiters ...interface{ Wait(context.Context) error }) error {
 	serveResult := make(chan error, 1)
 	go func() {
 		serveResult <- server.Serve(listener)
@@ -158,8 +158,8 @@ func serveUntilShutdown(ctx context.Context, server *http.Server, listener net.L
 	case <-delayTimer.C:
 	}
 
-	// Close hijacked live streams before Shutdown, which does not wait for them.
-	closeLiveStreams()
+	// Close Watch streams before Shutdown, which does not wait for them.
+	closeWatchStreams()
 
 	// Shutdown and live handlers share one deadline.
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
@@ -172,9 +172,9 @@ func serveUntilShutdown(ctx context.Context, server *http.Server, listener net.L
 		}
 	}
 	var waitErr error
-	for _, waiter := range streamWaiters {
-		if err := waiter.Wait(shutdownCtx); err != nil {
-			waitErr = errors.Join(waitErr, fmt.Errorf("waiter.Wait [timeout=%s]: %w", shutdownTimeout, err))
+	for _, watchWaiter := range watchWaiters {
+		if err := watchWaiter.Wait(shutdownCtx); err != nil {
+			waitErr = errors.Join(waitErr, fmt.Errorf("watchWaiter.Wait [timeout=%s]: %w", shutdownTimeout, err))
 		}
 	}
 	if err := errors.Join(shutdownErr, waitErr); err != nil {

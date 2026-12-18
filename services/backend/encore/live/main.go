@@ -8,11 +8,15 @@ import (
 	"net/http"
 	"time"
 
+	"connectrpc.com/connect/v2"
+	"connectrpc.com/connect/v2/connecthttp"
+	"github.com/ivanov-gv/cg-map/services/backend/gen/cgmap/live/v1/livev1connect"
 	generatedRoutes "github.com/ivanov-gv/cg-map/services/backend/gen/routes"
 	serverLive "github.com/ivanov-gv/cg-map/services/backend/internal/server/live"
 	"github.com/ivanov-gv/cg-map/services/backend/internal/service/carparks"
 	serviceLive "github.com/ivanov-gv/cg-map/services/backend/internal/service/live"
 	routeService "github.com/ivanov-gv/cg-map/services/backend/internal/service/routes"
+	"github.com/samber/mo"
 	"sdk.encore.dev/v2"
 	"sdk.encore.dev/v2/secrets"
 	"sdk.encore.dev/v2/shutdown"
@@ -33,12 +37,12 @@ func run(reportSecret string) error {
 		log.Print("LiveReportSecret is empty; refusing all reports")
 	}
 
-	host, broadcaster, streamHandler := newLiveHost()
-	mux := newHTTPMux(reportSecret, host, streamHandler)
+	host, broadcaster, liveHandler := newLiveHost(reportSecret)
+	mux := newHTTPMux(liveHandler)
 	hostContext, stopHost := context.WithCancel(context.Background())
 	hostStopped := make(chan struct{})
 	shutdown.OnShutdown(func(drainContext context.Context) error {
-		return shutdownLiveHost(drainContext, stopHost, hostStopped, broadcaster, streamHandler)
+		return shutdownLiveHost(drainContext, stopHost, hostStopped, broadcaster, liveHandler)
 	})
 	startLiveHost(hostContext, host, hostStopped)
 
@@ -52,18 +56,27 @@ func run(reportSecret string) error {
 	return nil
 }
 
-func newLiveHost() (*serviceLive.Host, *serviceLive.Broadcaster, *serverLive.StreamHandler) {
+func newLiveHost(reportSecret string) (*serviceLive.Host, *serviceLive.Broadcaster, *serverLive.Handler) {
 	liveService := serviceLive.NewService(routeService.NewNetwork(generatedRoutes.Variants), carparks.NewService())
 	broadcaster := serviceLive.NewBroadcaster(liveService)
 	host := serviceLive.NewHost(&store{}, liveService, broadcaster, time.Now)
-	streamHandler := serverLive.NewStreamHandler(broadcaster)
-	return host, broadcaster, streamHandler
+	liveHandler := serverLive.NewHandler(broadcaster, mo.Some(serverLive.ReportPart{
+		Secret: reportSecret,
+		Accept: host.Accept,
+	}), newMetricsRecorder())
+	return host, broadcaster, liveHandler
 }
 
-func newHTTPMux(reportSecret string, host *serviceLive.Host, streamHandler *serverLive.StreamHandler) *http.ServeMux {
+func newHTTPMux(liveHandler *serverLive.Handler) *http.ServeMux {
 	mux := http.NewServeMux()
-	mux.Handle("POST /api/v1/live/reports", serverLive.NewReportHandler(reportSecret, host.Accept))
-	mux.Handle("GET /api/v1/live", streamHandler)
+	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "/live", http.StatusTemporaryRedirect)
+	})
+	connectServer := connect.NewServer(liveHandler.ReportInterceptor())
+	livev1connect.RegisterLiveServiceHandler(connectServer, liveHandler)
+	connectRoutes := http.NewServeMux()
+	connecthttp.Mount(connectRoutes, connectServer, connecthttp.WithReadMaxBytes(serverLive.MaxReportBodyBytes))
+	mux.Handle("/cgmap.live.v1.LiveService/", connectRoutes)
 	mux.Handle("GET /live", serverLive.NewPageHandler())
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
@@ -83,18 +96,18 @@ func shutdownLiveHost(
 	stopHost context.CancelFunc,
 	hostStopped <-chan struct{},
 	broadcaster *serviceLive.Broadcaster,
-	streamHandler *serverLive.StreamHandler,
+	liveHandler *serverLive.Handler,
 ) error {
 	broadcaster.Close()
-	streamError := streamHandler.Wait(drainContext)
-	if streamError != nil {
-		streamError = fmt.Errorf("streamHandler.Wait: %w", streamError)
+	watchError := liveHandler.Wait(drainContext)
+	if watchError != nil {
+		watchError = fmt.Errorf("liveHandler.Wait: %w", watchError)
 	}
 	stopHost()
 	select {
 	case <-hostStopped:
-		return streamError
+		return watchError
 	case <-drainContext.Done():
-		return errors.Join(streamError, fmt.Errorf("drainContext.Err [stage='waiting for live host']: %w", drainContext.Err()))
+		return errors.Join(watchError, fmt.Errorf("drainContext.Err [stage='waiting for live host']: %w", drainContext.Err()))
 	}
 }
