@@ -210,8 +210,12 @@ test('stop snapshot renders and selects independently of live bus availability',
   }, stop.geometry.coordinates);
   await page.mouse.click(point.x, point.y);
   await expect(page.locator('#place-card')).toContainText('Ul. 13. jula (B)');
-  await expect(page.locator('#place-card')).toContainText(stop.properties.entityId);
+  await expect
+    .poll(() => page.evaluate(() => window.kompasDebug.map.getFilter('transport-selected-stop')))
+    .toEqual(['==', ['get', 'entityId'], stop.properties.entityId]);
   await expect.poll(() => page.evaluate(() => window.kompasDebug.selected)).toBe(stop.properties.entityId);
+  await page.getByRole('button', {name: 'Open line 1B'}).click();
+  await expect(page.locator('#place-category')).toHaveText('Line 1B');
   await openMenu(page);
   await page.getByRole('button', {name: 'Transport', exact: true}).click();
   await expect(page.locator('#place-card')).toBeHidden();

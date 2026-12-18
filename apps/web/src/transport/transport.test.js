@@ -1,6 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {installTransport, LiveTransport} from './transport.js';
+import {
+  installTransport,
+  LiveTransport,
+  moveTransportLayersToTop,
+  transportLayerIds
+} from './transport.js';
 
 const startTimeMilliseconds = 1000;
 const emptyFeatureCollection = {type: 'FeatureCollection', features: []};
@@ -65,12 +70,14 @@ test('transport layers configure bus symbols and car-park badges', () => {
   const sources = new Map();
   const layers = new Map();
   const layerInsertions = [];
+  const movedLayerIds = [];
   const map = {
     addSource: (sourceId, source) => sources.set(sourceId, source),
     addLayer: (layer, beforeLayerId) => {
       layers.set(layer.id, layer);
       layerInsertions.push([layer.id, beforeLayerId]);
     },
+    moveLayer: layerId => movedLayerIds.push(layerId),
     addImage: (imageId, image, options) => {
       images.set(imageId, {image, options});
       imageStyles.set(imageId, {
@@ -98,6 +105,7 @@ test('transport layers configure bus symbols and car-park badges', () => {
 
   try {
     installTransport(map);
+    moveTransportLayersToTop(map);
 
     const directionImage = images.get('bus-direction');
     assert.strictEqual(directionImage.image, imageData);
@@ -180,6 +188,9 @@ test('transport layers configure bus symbols and car-park badges', () => {
     );
     assert.ok(layerIds.indexOf('transport-selected-bus') > layerIds.indexOf('transport-buses'));
     assert.ok(layerIds.includes('transport-selected-stop'));
+    assert.deepEqual(movedLayerIds, transportLayerIds);
+    assert.equal(transportLayerIds.length, layerIds.length);
+    assert.deepEqual([...transportLayerIds].sort(), [...layerIds].sort());
   } finally {
     if (originalDocumentDescriptor) {
       Object.defineProperty(globalThis, 'document', originalDocumentDescriptor);

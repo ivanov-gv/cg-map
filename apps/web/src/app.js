@@ -31,7 +31,7 @@ import {
   selectableLayerIds,
 } from '@ivanov-gv/map-core';
 import {ArchiveSource} from './offline/offline.js';
-import {installTransport, LiveTransport} from './transport/transport.js';
+import {installTransport, LiveTransport, moveTransportLayersToTop} from './transport/transport.js';
 import {busCard, lineRoute, linesAtStop, podgoricaLineByNumber, stopCard} from './transport/transit-lines.js';
 import {endpointFeatures, installRoutePoints} from './selection/route-points.js';
 import {RoutePlanner} from './routing/route-planner.js';
@@ -148,6 +148,7 @@ const startupState = {
 const routeEndpoints = {from: null, to: null};
 const prefersReducedMotion = isReducedMotionPreferred();
 const distanceRefreshDelayMilliseconds = 200;
+const transportCardKinds = new Set(['Bus stop', 'Bus', 'Line']);
 const canonicalSelectableLayers = () => selectableLayerIds(mapState.canonicalPlaces?.layerIds ?? []);
 let transitViewPromise = null;
 let transportSelectionGeneration = 0;
@@ -711,19 +712,7 @@ function installApplicationLayers(placesReady) {
       }
       mapState.liveTransport.setCarParks(carParks);
       directoryState.entityHighlight = installEntityHighlight(mapState.map);
-      for (const layerId of [
-        'transport-selected-line-casing',
-        'transport-selected-line',
-        'transport-stops',
-        'transport-stop-names',
-        'transport-car-parks',
-        'transport-buses',
-        'transport-selected-bus',
-        'transport-routes',
-        'transport-bus-directions'
-      ]) {
-        mapState.map.moveLayer(layerId);
-      }
+      moveTransportLayersToTop(mapState.map);
       directoryState.allPlaces = mapState.canonicalPlaces.directory.map(feature => ({
         ...feature,
         properties: {
@@ -918,7 +907,7 @@ function registerLayerControls() {
   elementById('transport-toggle').addEventListener('click', () => {
     if (!mapState.liveTransport) return;
     const isEnabled = !mapState.liveTransport.isEnabled;
-    if (!isEnabled && ['Bus stop', 'Bus'].includes(placeSelection.point?.kind)) placeSelection.close(false);
+    if (!isEnabled && transportCardKinds.has(placeSelection.point?.kind)) placeSelection.close(false);
     elementById('transport-toggle').setAttribute('aria-pressed', String(isEnabled));
     elementById('transport-info').hidden = !isEnabled;
     mapState.liveTransport.setEnabled(isEnabled);

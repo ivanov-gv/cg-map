@@ -3,7 +3,9 @@ const liveStreamURL = 'https://api-staging-cg-map-vzfi.encr.app/cgmap.live.v1.Li
 const connectEnvelopeHeaderBytes = 5;
 const connectDataFlag = 0x00;
 const connectEndFlag = 0x02;
-const reconnectDelayMilliseconds = 1000;
+const initialReconnectDelayMilliseconds = 1000;
+const reconnectDelayMultiplier = 2;
+const maximumReconnectDelayMilliseconds = 30000;
 const silenceTimeoutMilliseconds = 90000;
 // The backend bounds each upstream body at 512 KB, so a real live state is far smaller.
 const maximumFramePayloadBytes = 1024 * 1024;
@@ -283,6 +285,7 @@ export class LiveStream {
     this.reader = null;
     this.silenceTimer = null;
     this.reconnectTimer = null;
+    this.reconnectDelayMilliseconds = initialReconnectDelayMilliseconds;
   }
 
   start() {
@@ -384,6 +387,7 @@ export class LiveStream {
       console.error('Invalid live stream message; keeping the previous state.', error);
       return false;
     }
+    this.reconnectDelayMilliseconds = initialReconnectDelayMilliseconds;
     this.onState(state);
     return false;
   }
@@ -396,6 +400,12 @@ export class LiveStream {
 
   scheduleReconnect(generation) {
     if (!this.isCurrentGeneration(generation) || this.reconnectTimer !== null) return;
+    const reconnectDelayMilliseconds = this.reconnectDelayMilliseconds;
+    const nextReconnectDelayMilliseconds = Math.min(
+      reconnectDelayMilliseconds * reconnectDelayMultiplier,
+      maximumReconnectDelayMilliseconds
+    );
+    this.reconnectDelayMilliseconds = nextReconnectDelayMilliseconds;
     this.reconnectTimer = this.schedule(() => {
       if (!this.isCurrentGeneration(generation)) return;
       this.reconnectTimer = null;

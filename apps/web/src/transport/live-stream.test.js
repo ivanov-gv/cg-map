@@ -438,6 +438,48 @@ test('live stream retries a failed request and cancels retries when stopped', as
   }
 });
 
+test('live stream increases reconnect delays to a cap and resets after a state', async () => {
+  const {LiveStream} = await import('./live-stream.js');
+  const scheduler = createScheduler();
+  const expectedReconnectDelays = [1000, 2000, 4000, 8000, 16000, 30000, 30000];
+  const expectedRequestCount = expectedReconnectDelays.length + 1;
+  const states = [];
+  const originalConsoleError = console.error;
+  console.error = () => {};
+  let requestCount = 0;
+  const liveStream = new LiveStream({
+    fetchImpl: () => {
+      requestCount += 1;
+      if (requestCount < expectedRequestCount) return Promise.reject(new Error('offline'));
+      const controlledResponse = createControlledResponse();
+      controlledResponse.streamController.enqueue(encodeFrame(liveMessage()));
+      controlledResponse.streamController.close();
+      return Promise.resolve(controlledResponse.response);
+    },
+    schedule: scheduler.schedule,
+    cancel: scheduler.cancel,
+    now: () => Date.parse('2026-12-18T10:54:59.633Z'),
+    onState: state => states.push(state)
+  });
+
+  try {
+    liveStream.start();
+    await flushStreamWork();
+    for (const delayMilliseconds of expectedReconnectDelays) {
+      assert.deepEqual(scheduler.delays(), [delayMilliseconds]);
+      scheduler.run(delayMilliseconds);
+      await flushStreamWork();
+    }
+
+    assert.equal(requestCount, expectedRequestCount);
+    assert.equal(states.length, 1);
+    assert.deepEqual(scheduler.delays(), [1000]);
+  } finally {
+    liveStream.stop();
+    console.error = originalConsoleError;
+  }
+});
+
 test('live stream defaults preserve browser global receivers', async () => {
   const {LiveStream} = await import('./live-stream.js');
   const controlledResponse = createControlledResponse();

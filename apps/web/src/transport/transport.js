@@ -18,6 +18,19 @@ const selectedRouteWidthPixels = 5;
 const selectedRouteCasingWidthPixels = selectedRouteWidthPixels + 2;
 const empty = () => ({type: 'FeatureCollection', features: []});
 
+export const transportLayerIds = [
+  'transport-selected-line-casing',
+  'transport-selected-line',
+  'transport-stops',
+  'transport-stop-names',
+  'transport-selected-stop',
+  'transport-car-parks',
+  'transport-buses',
+  'transport-selected-bus',
+  'transport-routes',
+  'transport-bus-directions'
+];
+
 function registerBusDirectionImage(map) {
   const busDirectionCanvas = document.createElement('canvas');
   busDirectionCanvas.width = 22;
@@ -225,6 +238,11 @@ export function installTransport(map) {
   installStopLayers(map);
   installSelectedLineLayers(map);
   installBusLayers(map);
+}
+
+// Move every transport layer above places, preserving the feature interaction order.
+export function moveTransportLayersToTop(map) {
+  for (const layerId of transportLayerIds) map.moveLayer(layerId);
 }
 
 // Owns live bus updates while the optional transport layer is enabled and the page is active.
