@@ -543,8 +543,20 @@ function installApplicationLayers(placesReady) {
         directoryState.canonicalCatalog,
         directoryState.visibilityConfig
       );
+      const carParks = [];
+      for (const entity of directoryState.canonicalCatalog.entities) {
+        const carParkRef = entity.facts?.['ref:epodgorica'];
+        if (!carParkRef || !entity.iconPoint) continue;
+        carParks.push({ref: carParkRef, coordinates: entity.iconPoint});
+      }
+      mapState.liveTransport.setCarParks(carParks);
       directoryState.entityHighlight = installEntityHighlight(mapState.map);
-      for (const layerId of ['transport-buses', 'transport-routes', 'transport-bus-directions']) {
+      for (const layerId of [
+        'transport-car-parks',
+        'transport-buses',
+        'transport-routes',
+        'transport-bus-directions'
+      ]) {
         mapState.map.moveLayer(layerId);
       }
       directoryState.allPlaces = mapState.canonicalPlaces.directory.map(feature => ({

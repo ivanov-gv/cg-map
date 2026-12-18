@@ -41,7 +41,7 @@ function vehicleState(trustedUntilMilliseconds = 5000) {
   };
 }
 
-test('bus symbols use the approved disc, line labels and direction image', () => {
+test('transport layers configure bus symbols and car-park badges', () => {
   const originalDocumentDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'document');
   const drawingCalls = [];
   const imageData = {width: 22, height: 18, data: new Uint8ClampedArray(22 * 18 * 4)};
@@ -51,6 +51,7 @@ test('bus symbols use the approved disc, line labels and direction image', () =>
     moveTo: (x, y) => drawingCalls.push(['moveTo', x, y]),
     lineTo: (x, y) => drawingCalls.push(['lineTo', x, y]),
     closePath: () => drawingCalls.push(['closePath']),
+    roundRect: (x, y, width, height, radius) => drawingCalls.push(['roundRect', x, y, width, height, radius]),
     fill: () => drawingCalls.push(['fill']),
     stroke: () => drawingCalls.push(['stroke']),
     getImageData: (x, y, width, height) => {
@@ -58,24 +59,35 @@ test('bus symbols use the approved disc, line labels and direction image', () =>
       return imageData;
     }
   };
-  const canvas = {
-    width: 0,
-    height: 0,
-    getContext: contextType => {
-      assert.equal(contextType, '2d');
-      return drawingContext;
-    }
-  };
+  const canvases = [];
   const images = new Map();
+  const imageStyles = new Map();
+  const sources = new Map();
   const layers = new Map();
   const map = {
-    addSource: () => {},
+    addSource: (sourceId, source) => sources.set(sourceId, source),
     addLayer: layer => layers.set(layer.id, layer),
-    addImage: (imageId, image, options) => images.set(imageId, {image, options})
+    addImage: (imageId, image, options) => {
+      images.set(imageId, {image, options});
+      imageStyles.set(imageId, {
+        fillStyle: drawingContext.fillStyle,
+        strokeStyle: drawingContext.strokeStyle,
+        lineWidth: drawingContext.lineWidth
+      });
+    }
   };
   globalThis.document = {
     createElement: elementName => {
       assert.equal(elementName, 'canvas');
+      const canvas = {
+        width: 0,
+        height: 0,
+        getContext: contextType => {
+          assert.equal(contextType, '2d');
+          return drawingContext;
+        }
+      };
+      canvases.push(canvas);
       return canvas;
     }
   };
@@ -88,9 +100,9 @@ test('bus symbols use the approved disc, line labels and direction image', () =>
     assert.deepEqual(directionImage.options, {pixelRatio: 2});
     assert.equal(directionImage.image.width, 22);
     assert.equal(directionImage.image.height, 18);
-    assert.equal(canvas.width, 22);
-    assert.equal(canvas.height, 18);
-    assert.deepEqual(drawingCalls, [
+    assert.equal(canvases[0].width, 22);
+    assert.equal(canvases[0].height, 18);
+    assert.deepEqual(drawingCalls.slice(0, 9), [
       ['scale', 2, 2],
       ['beginPath'],
       ['moveTo', 5.5, 0.6],
@@ -101,9 +113,11 @@ test('bus symbols use the approved disc, line labels and direction image', () =>
       ['stroke'],
       ['getImageData', 0, 0, 22, 18]
     ]);
-    assert.equal(drawingContext.fillStyle, '#FFD166');
-    assert.equal(drawingContext.strokeStyle, '#17212B');
-    assert.equal(drawingContext.lineWidth, 1.2);
+    assert.deepEqual(imageStyles.get('bus-direction'), {
+      fillStyle: '#FFD166',
+      strokeStyle: '#17212B',
+      lineWidth: 1.2
+    });
 
     const busLayer = layers.get('transport-buses');
     assert.equal(busLayer.paint['circle-radius'], 13);
@@ -127,6 +141,30 @@ test('bus symbols use the approved disc, line labels and direction image', () =>
     assert.equal(directionLayer.layout['icon-allow-overlap'], true);
     assert.equal(directionLayer.layout['icon-ignore-placement'], true);
     assert.equal('text-field' in directionLayer.layout, false);
+
+    assert.deepEqual(sources.get('transport-car-parks'), {type: 'geojson', data: emptyFeatureCollection});
+    assert.deepEqual(images.get('car-park-spots').options, {
+      pixelRatio: 2,
+      stretchX: [[19, 21]],
+      content: [2, 2, 38, 34]
+    });
+    assert.deepEqual(images.get('car-park-full').options, images.get('car-park-spots').options);
+    assert.equal(canvases[1].width, 40);
+    assert.equal(canvases[1].height, 36);
+
+    const carParkLayer = layers.get('transport-car-parks');
+    assert.equal(carParkLayer.type, 'symbol');
+    assert.equal(carParkLayer.source, 'transport-car-parks');
+    assert.deepEqual(carParkLayer.layout['icon-image'], ['case', ['get', 'isFull'], 'car-park-full', 'car-park-spots']);
+    assert.equal(carParkLayer.layout['icon-text-fit'], 'both');
+    assert.deepEqual(carParkLayer.layout['icon-offset'], [11, -11]);
+    assert.deepEqual(carParkLayer.layout['text-offset'], [1, -1]);
+    assert.equal(carParkLayer.layout['icon-allow-overlap'], true);
+    assert.equal(carParkLayer.layout['text-allow-overlap'], true);
+    assert.equal(carParkLayer.layout['text-font'][0], 'Open Sans Semibold');
+    assert.equal(carParkLayer.layout['text-size'], 11);
+    const layerIds = [...layers.keys()];
+    assert.ok(layerIds.indexOf('transport-car-parks') < layerIds.indexOf('transport-buses'));
   } finally {
     if (originalDocumentDescriptor) {
       Object.defineProperty(globalThis, 'document', originalDocumentDescriptor);
@@ -138,6 +176,7 @@ test('bus symbols use the approved disc, line labels and direction image', () =>
 
 function createEnvironment() {
   const updates = [];
+  const carParkUpdates = [];
   const visibility = new Map();
   const scheduledTasks = new Map();
   const stateReceivers = [];
@@ -146,7 +185,10 @@ function createEnvironment() {
   let streamStopCount = 0;
   let nextTimerId = 0;
   const map = {
-    getSource: () => ({setData: data => updates.push(data)}),
+    getSource: sourceId => {
+      const sourceUpdates = sourceId === 'transport-car-parks' ? carParkUpdates : updates;
+      return {setData: data => sourceUpdates.push(data)};
+    },
     setLayoutProperty: (layerId, property, value) => visibility.set(layerId, {property, value})
   };
   const transport = new LiveTransport(map, {
@@ -168,6 +210,7 @@ function createEnvironment() {
   return {
     transport,
     updates,
+    carParkUpdates,
     visibility,
     scheduledTasks,
     stateReceivers,
@@ -220,6 +263,34 @@ test('pausing stops the stream and clears buses without hiding the stops', () =>
   assert.equal(environment.visibility.get('transport-stops').value, 'visible');
 });
 
+test('car-park badges update with live counts and clear on pause', () => {
+  const environment = createEnvironment();
+  environment.transport.setCarParks([{ref: '5', coordinates: [19.26, 42.44]}]);
+  environment.transport.setEnabled(true);
+  environment.stateReceivers[0]({
+    ...vehicleState(),
+    carParks: {
+      trustedUntilMilliseconds: 5000,
+      list: [{id: '5', freeSpots: 118}]
+    }
+  });
+  [...environment.scheduledTasks.values()][0].callback();
+
+  assert.deepEqual(environment.carParkUpdates.at(-1), {
+    type: 'FeatureCollection',
+    features: [
+      {
+        type: 'Feature',
+        properties: {label: '118', isFull: false},
+        geometry: {type: 'Point', coordinates: [19.26, 42.44]}
+      }
+    ]
+  });
+
+  environment.transport.pause();
+  assert.deepEqual(environment.carParkUpdates.at(-1), emptyFeatureCollection);
+});
+
 test('resuming starts the stream again without duplicating its timer', () => {
   const environment = createEnvironment();
   environment.transport.setEnabled(true);
@@ -246,6 +317,7 @@ test('disabling clears buses and hides the bus and stop layers', () => {
   assert.deepEqual([...environment.visibility.entries()], [
     ['transport-stops', {property: 'visibility', value: 'none'}],
     ['transport-stop-names', {property: 'visibility', value: 'none'}],
+    ['transport-car-parks', {property: 'visibility', value: 'none'}],
     ['transport-buses', {property: 'visibility', value: 'none'}],
     ['transport-routes', {property: 'visibility', value: 'none'}],
     ['transport-bus-directions', {property: 'visibility', value: 'none'}]

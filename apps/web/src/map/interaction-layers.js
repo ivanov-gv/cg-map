@@ -14,6 +14,7 @@ export const interactionLayerIds = new Set([
   'search-place-rings',
   'search-result-places',
   'search-street-outline',
+  'transport-car-parks',
   'transport-buses',
   'transport-routes',
   'transport-bus-directions',

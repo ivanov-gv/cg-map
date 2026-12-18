@@ -1,5 +1,5 @@
 import {LiveStream} from './live-stream.js';
-import {vehicleFeatures} from './live-vehicles.js';
+import {carParkBadgeFeatures, carParkNumbers, vehicleFeatures} from './live-vehicles.js';
 
 const liveViewIntervalMilliseconds = 100;
 const empty = () => ({type: 'FeatureCollection', features: []});
@@ -24,8 +24,53 @@ function registerBusDirectionImage(map) {
   map.addImage('bus-direction', busDirectionImage, {pixelRatio: 2});
 }
 
+function registerCarParkBadgeImage(map, imageId, color) {
+  const badgeCanvas = document.createElement('canvas');
+  badgeCanvas.width = 40;
+  badgeCanvas.height = 36;
+  const badgeContext = badgeCanvas.getContext('2d');
+  badgeContext.beginPath();
+  badgeContext.roundRect(1.5, 1.5, 37, 33, 16.5);
+  badgeContext.fillStyle = color;
+  badgeContext.fill();
+  badgeContext.lineWidth = 3;
+  badgeContext.strokeStyle = '#ffffff';
+  badgeContext.stroke();
+  const badgeImage = badgeContext.getImageData(0, 0, badgeCanvas.width, badgeCanvas.height);
+  map.addImage(imageId, badgeImage, {
+    pixelRatio: 2,
+    stretchX: [[19, 21]],
+    content: [2, 2, 38, 34]
+  });
+}
+
+function installCarParkLayer(map) {
+  map.addSource('transport-car-parks', {type: 'geojson', data: empty()});
+  map.addLayer({
+    id: 'transport-car-parks',
+    type: 'symbol',
+    source: 'transport-car-parks',
+    layout: {
+      visibility: 'none',
+      'icon-image': ['case', ['get', 'isFull'], 'car-park-full', 'car-park-spots'],
+      'icon-text-fit': 'both',
+      'icon-text-fit-padding': [1, 4, 1, 4],
+      'icon-offset': [11, -11],
+      'icon-allow-overlap': true,
+      'text-field': ['get', 'label'],
+      'text-font': ['Open Sans Semibold'],
+      'text-size': 11,
+      'text-offset': [1, -1],
+      'text-allow-overlap': true
+    },
+    paint: {'text-color': '#ffffff'}
+  });
+}
+
 export function installTransport(map) {
   registerBusDirectionImage(map);
+  registerCarParkBadgeImage(map, 'car-park-spots', '#2E7D32');
+  registerCarParkBadgeImage(map, 'car-park-full', '#C62828');
   map.addSource('transport-stops', {type: 'geojson', data: empty()});
   map.addLayer({
     id: 'transport-stops',
@@ -56,6 +101,7 @@ export function installTransport(map) {
     },
     paint: {'text-color': '#195c9e', 'text-halo-color': '#ffffff', 'text-halo-width': 2}
   });
+  installCarParkLayer(map);
   map.addSource('transport', {type: 'geojson', data: empty()});
   map.addLayer({
     id: 'transport-buses',
@@ -113,12 +159,19 @@ export class LiveTransport {
   ) {
     Object.assign(this, {map, streamFactory, schedule, cancel, now});
     this.source = map.getSource('transport');
+    this.carParkSource = map.getSource('transport-car-parks');
+    this.carParks = [];
     this.isEnabled = false;
     this.isPaused = false;
     this.generation = 0;
     this.latestState = null;
     this.stream = null;
     this.timer = null;
+  }
+
+  // Set the catalog car parks whose live counts should be displayed.
+  setCarParks(carParks) {
+    this.carParks = carParks;
   }
 
   // Enable/disable the transport layers and their live bus updates.
@@ -161,7 +214,7 @@ export class LiveTransport {
     this.timer = this.schedule(() => this.update(), liveViewIntervalMilliseconds);
   }
 
-  // Stop the stream and timer and discard every bus position.
+  // Stop the stream and timer and clear every live transport feature.
   stop() {
     this.generation++;
     if (this.timer !== null) {
@@ -172,14 +225,20 @@ export class LiveTransport {
     this.stream = null;
     this.latestState = null;
     this.source.setData(empty());
+    this.carParkSource.setData(empty());
   }
 
   // Render the state at device time so expiry occurs between stream messages.
   update() {
     if (!this.isEnabled || this.isPaused) return;
-    const features = vehicleFeatures(this.latestState, this.now());
-    const featureCollection = {type: 'FeatureCollection', features};
-    this.source.setData(featureCollection);
+    const now = this.now();
+    const vehicleFeaturesAtNow = vehicleFeatures(this.latestState, now);
+    const vehicleFeatureCollection = {type: 'FeatureCollection', features: vehicleFeaturesAtNow};
+    this.source.setData(vehicleFeatureCollection);
+    const carParkNumbersAtNow = carParkNumbers(this.latestState, now);
+    const carParkFeatures = carParkBadgeFeatures(this.carParks, carParkNumbersAtNow);
+    const carParkFeatureCollection = {type: 'FeatureCollection', features: carParkFeatures};
+    this.carParkSource.setData(carParkFeatureCollection);
   }
 
   // Show or hide bus and stop interaction layers together.
@@ -188,6 +247,7 @@ export class LiveTransport {
     for (const layerId of [
       'transport-stops',
       'transport-stop-names',
+      'transport-car-parks',
       'transport-buses',
       'transport-routes',
       'transport-bus-directions'

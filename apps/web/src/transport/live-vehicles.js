@@ -58,3 +58,23 @@ export function carParkNumbers(state, deviceNow) {
 
   return new Map(carParks.list.map(carPark => [carPark.id, carPark.freeSpots]));
 }
+
+// Convert live free-spot counts into badge points, omitting car parks without a count.
+export function carParkBadgeFeatures(carParks, numbers) {
+  const features = [];
+  for (const carPark of carParks) {
+    const freeSpots = numbers.get(carPark.ref);
+    if (freeSpots === undefined) continue;
+
+    const hasFreeSpots = freeSpots > 0;
+    features.push({
+      type: 'Feature',
+      properties: {
+        label: hasFreeSpots ? String(freeSpots) : 'Full',
+        isFull: !hasFreeSpots
+      },
+      geometry: {type: 'Point', coordinates: carPark.coordinates}
+    });
+  }
+  return features;
+}
