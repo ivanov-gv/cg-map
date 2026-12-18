@@ -11,7 +11,11 @@
   },
   "retrieved_at": "2026-12-18T14:37:43.030Z",
   "variant_count": 60,
-  "total_points": 58498,
+  "total_points": 17762,
   "license": "Open Database License 1.0 (ODbL)",
-  "attribution": "© OpenStreetMap contributors"
+  "attribution": "© OpenStreetMap contributors",
+  "simplification": {
+    "method": "Douglas-Peucker",
+    "tolerance_metres": 1
+  }
 }
