@@ -1,11 +1,12 @@
 {
-  "bytes": 36379,
+  "bytes": 146568,
   "city_routes": 29,
+  "colours": "Assigned by cg-map on 2026-12-18 (no source publishes line colours); edited by hand since.",
   "intercity_routes": 2,
   "osm_routes": 15,
   "routes": 44,
-  "routes_with_colour": 0,
-  "sha256": "f0a01648eb6f4c92e6bf4a045cf1d0e63c1a8deaab747cf2a997d32cf2aad2d7",
+  "routes_with_colour": 44,
+  "sha256": "80a0e6d9d2a30b8d2e816a476f62f7764ee68359ac0eb1599b927c7447980d32",
   "sources": [
     {
       "attribution": "ePodgorica (https://epodgorica.me/javniprevoz/mapa)",
