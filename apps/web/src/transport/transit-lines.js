@@ -8,7 +8,7 @@ export function podgoricaLineByNumber(routes) {
   const linesByNumber = new Map();
   for (const line of routes.lines) {
     const hasPodgoricaMembership = (line.sourceMemberships ?? [])
-      .some(sourceMembership => sourceMembership.startsWith('epodgorica:'));
+      .some(sourceMembership => sourceMembership.sourceEntityId.startsWith('epodgorica:'));
     if (!hasPodgoricaMembership) continue;
     linesByNumber.set(line.number, line);
   }

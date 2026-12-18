@@ -1,24 +1,50 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {busCard, compassWord, lineRoute, podgoricaLineByNumber} from './transit-lines.js';
+import {readPinnedSource} from '../../tests/pinned-data.mjs';
+
+const podgoricaSourceMembership = {
+  sourceEntityId: 'epodgorica:trip-MTlfQkFfc3ViX1QwMQ',
+  sourceEntityVersion: 'sha256:a72f32bb68481ef12f4e4112f25d1a626f54cc64edab4d87cb489232879b8ce1'
+};
+const otherPodgoricaSourceMembership = {
+  sourceEntityId: 'epodgorica:trip-MTlfQUJfc3ViX1QwMQ',
+  sourceEntityVersion: 'sha256:950649bdd3f1b1460e9200918dad07bc131bb69b28ff8aeb6ef0814d9e0fda10'
+};
+const osmSourceMembership = {sourceEntityId: 'relation/18451041', sourceEntityVersion: 2};
+const lineEntityVersion = 'sha256:1ad67c2d6cf5c2a25bb407e3ece1352b31103cbf75c2f272fc0eb4579d39d2b2';
+const directionEntityVersion = 'sha256:0ecbb31a05edcdf25b4ef2c87b43de4b47837c3222aa548b1b84e60dfc754279';
+const otherDirectionEntityVersion = 'sha256:1112f890e5063bac5c7f1ba2e3a81308f573b94018b549e9e7f1a8dd0be5b903';
+const variantEntityVersion = 'sha256:ad766d1f5df15f9b29d4345f3a0198820249764f0a4a15fb6113fb8e84ae8d1b';
+const otherVariantEntityVersion = 'sha256:16ff17dc701b4a6b1ea5809e54fa7ab64cab6943e438c523f1cf284e89c66ba8';
+const osmLineEntityVersion = 'sha256:f2f8305a888d99a4f1e6cf02a5a912427a88954b089c667897996067e48cf65b';
 
 test('Podgorica lines match exact live numbers and exclude other towns', () => {
   const podgoricaLine = {
     entityId: 'line/19',
+    entityVersion: lineEntityVersion,
+    name: 'L19 Konik – Blok VI',
+    network: 'bus',
     number: '19',
-    sourceMemberships: ['epodgorica:line/19']
+    sourceMemberships: [otherPodgoricaSourceMembership, podgoricaSourceMembership]
   };
   const otherTownLine = {
     entityId: 'line/other-19',
+    entityVersion: osmLineEntityVersion,
+    name: 'L19 Other town',
+    network: 'bus',
     number: '19',
-    sourceMemberships: ['other-town:line/19']
+    sourceMemberships: [osmSourceMembership]
   };
   const combinedLine = {
     entityId: 'line/8-53',
+    entityVersion: lineEntityVersion,
+    name: 'L8|53',
+    network: 'bus',
     number: '8|53',
-    sourceMemberships: ['epodgorica:line/8-53']
+    sourceMemberships: [otherPodgoricaSourceMembership]
   };
-  const linesByNumber = podgoricaLineByNumber({lines: [otherTownLine, podgoricaLine, combinedLine]});
+  const linesByNumber = podgoricaLineByNumber({lines: [podgoricaLine, otherTownLine, combinedLine]});
 
   assert.equal(linesByNumber.size, 2);
   assert.strictEqual(linesByNumber.get('19'), podgoricaLine);
@@ -26,24 +52,107 @@ test('Podgorica lines match exact live numbers and exclude other towns', () => {
   assert.equal(linesByNumber.has('8'), false);
 });
 
+test('pinned transit data resolves line 19 and does not let OSM line 1 shadow Podgorica', () => {
+  const routes = JSON.parse(readPinnedSource('transit-routes.json'));
+  const stopFeatures = JSON.parse(readPinnedSource('transport-stops.geojson'));
+  const line19 = routes.lines.find(line => line.number === '19');
+  assert.ok(line19, 'pinned transit routes must include line 19');
+  assert.ok(line19.name.startsWith('L19'), 'line 19 name must use its published prefix');
+
+  const lineOneRecords = routes.lines.filter(line => line.number === '1');
+  const podgoricaLineOne = lineOneRecords.find(line =>
+    line.sourceMemberships.some(membership => membership.sourceEntityId.startsWith('epodgorica:'))
+  );
+  const osmOnlyLineOne = lineOneRecords.find(line =>
+    line.sourceMemberships.length > 0 &&
+    line.sourceMemberships.every(membership => membership.sourceEntityId.startsWith('relation/'))
+  );
+  assert.ok(podgoricaLineOne, 'pinned transit routes must include Podgorica line 1');
+  assert.ok(osmOnlyLineOne, 'pinned transit routes must include an OSM-only line 1');
+
+  const linesByNumber = podgoricaLineByNumber(routes);
+  assert.strictEqual(linesByNumber.get('19'), line19);
+  assert.strictEqual(linesByNumber.get('1'), podgoricaLineOne);
+  assert.notStrictEqual(linesByNumber.get('1'), osmOnlyLineOne);
+
+  const stopsByEntityId = new Map(stopFeatures.features.map(stopFeature => [stopFeature.properties.entityId, stopFeature]));
+  const route = lineRoute(line19, routes, stopsByEntityId);
+  const hasDrawableRoute = route.features.some(feature =>
+    feature.geometry.type === 'LineString' && feature.geometry.coordinates.length >= 2
+  );
+  assert.ok(hasDrawableRoute, 'line 19 route must include a LineString with at least two coordinates');
+});
+
 test('line routes join directions, stop variants and turns while skipping unknown stops', () => {
-  const line = {entityId: 'line/19', number: '19'};
+  const line = {
+    entityId: 'line/19',
+    entityVersion: lineEntityVersion,
+    name: 'L19 Konik – Blok VI',
+    network: 'bus',
+    number: '19',
+    sourceMemberships: [otherPodgoricaSourceMembership, podgoricaSourceMembership]
+  };
   const routes = {
-    lines: [line, {entityId: 'line/other', number: '7'}],
+    lines: [line, {
+      entityId: 'line/other',
+      entityVersion: osmLineEntityVersion,
+      name: 'L7 Other town',
+      network: 'bus',
+      number: '7',
+      sourceMemberships: [osmSourceMembership]
+    }],
     directions: [
-      {entityId: 'direction/outbound', lineEntityId: line.entityId, headsign: 'Konik'},
-      {entityId: 'direction/inbound', lineEntityId: line.entityId, headsign: 'City'},
-      {entityId: 'direction/other', lineEntityId: 'line/other', headsign: 'Other town'}
+      {
+        entityId: 'direction/outbound',
+        entityVersion: directionEntityVersion,
+        sourceMemberships: [podgoricaSourceMembership],
+        lineEntityId: line.entityId,
+        headsign: 'Blok VI – Konik'
+      },
+      {
+        entityId: 'direction/inbound',
+        entityVersion: otherDirectionEntityVersion,
+        sourceMemberships: [otherPodgoricaSourceMembership],
+        lineEntityId: line.entityId,
+        headsign: 'Konik – Blok VI'
+      },
+      {
+        entityId: 'direction/other',
+        entityVersion: directionEntityVersion,
+        sourceMemberships: [osmSourceMembership],
+        lineEntityId: 'line/other',
+        headsign: 'Other town'
+      }
     ],
     variants: [
       {
         entityId: 'variant/outbound-one',
+        entityVersion: variantEntityVersion,
+        sourceMemberships: [podgoricaSourceMembership],
         directionEntityId: 'direction/outbound',
         stops: ['stop/a', {turn: [19.27, 42.45]}, 'stop/missing', 'stop/b']
       },
-      {entityId: 'variant/outbound-two', directionEntityId: 'direction/outbound', stops: ['stop/b', 'stop/c']},
-      {entityId: 'variant/inbound', directionEntityId: 'direction/inbound', stops: ['stop/c', 'stop/a']},
-      {entityId: 'variant/other', directionEntityId: 'direction/other', stops: ['stop/a', 'stop/c']}
+      {
+        entityId: 'variant/outbound-two',
+        entityVersion: variantEntityVersion,
+        sourceMemberships: [podgoricaSourceMembership],
+        directionEntityId: 'direction/outbound',
+        stops: ['stop/b', 'stop/c']
+      },
+      {
+        entityId: 'variant/inbound',
+        entityVersion: otherVariantEntityVersion,
+        sourceMemberships: [otherPodgoricaSourceMembership],
+        directionEntityId: 'direction/inbound',
+        stops: ['stop/c', 'stop/a']
+      },
+      {
+        entityId: 'variant/other',
+        entityVersion: variantEntityVersion,
+        sourceMemberships: [osmSourceMembership],
+        directionEntityId: 'direction/other',
+        stops: ['stop/a', 'stop/c']
+      }
     ]
   };
   const stopsByEntityId = new Map([
@@ -56,8 +165,8 @@ test('line routes join directions, stop variants and turns while skipping unknow
 
   assert.equal(route.colour, '#1769aa');
   assert.deepEqual(route.directions, [
-    {headsign: 'Konik', stopCount: 4},
-    {headsign: 'City', stopCount: 2}
+    {headsign: 'Blok VI – Konik', stopCount: 4},
+    {headsign: 'Konik – Blok VI', stopCount: 2}
   ]);
   assert.deepEqual(route.features, [
     {
@@ -93,9 +202,17 @@ test('compass words cover eight sectors and their north boundary', () => {
 
 test('bus cards summarize a matching line, omit unknown bearings and mark missing routes', () => {
   const route = {directions: [{headsign: 'Konik', stopCount: 8}]};
+  const line = {
+    entityId: 'line/19',
+    entityVersion: lineEntityVersion,
+    name: 'L19 Konik – Blok VI',
+    network: 'bus',
+    number: '19',
+    sourceMemberships: [otherPodgoricaSourceMembership, podgoricaSourceMembership]
+  };
   const card = busCard({
     liveLine: '19',
-    line: {number: '19', name: 'L19 Konik – Blok VI'},
+    line,
     route,
     busCount: 1,
     bearing: 90,
@@ -114,7 +231,7 @@ test('bus cards summarize a matching line, omit unknown bearings and mark missin
 
   const unchangedNameCard = busCard({
     liveLine: '19',
-    line: {number: '19', name: 'Konik – Blok VI'},
+    line: {...line, name: 'Konik – Blok VI'},
     route,
     busCount: 2,
     sourceDate: '2026-08-03'
