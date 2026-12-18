@@ -33,16 +33,16 @@ pixels, replace it with a polygon, toggle it, switch it to the Editable state, t
 startup remain visible. This app has no service worker, search, live transport, source editing or export. Its purpose is
 to keep shared features independently visible and reviewable, not to be another product interface.
 
-The POI visibility card uses two small in-app examples to show a kind rule and a `visibilityOverride`; the browser
-journey also selects a real catalog POI and checks its ring from zoom 0 through 22. The demo installs every catalog
-entity that has an `iconPoint`; placements are stored in the catalog, not derived from tile layers. Selecting a marker,
-building, street, water area, or bridge shows the canonical owner's name and ID, with a map highlight; an unnamed owner
-shows its ID alone. Selecting the concept overlay clears that entity highlight, so the map displays one selection at a
-time. A river area resolves to its river owner, so tapping the area or an uncovered line segment shows the same river.
-The browser journey uses real IDs from the pinned catalog and verifies that the bridge deck wins over its road, a
-building wins over Njegošev park, and the Morača highlights as one body of water. If the policy cannot load, the card
-reports `Zoom bands unavailable` beside the page error. Selected rivers draw their line casing directly below opaque
-water, so only uncovered line segments show.
+The POI visibility card's in-app examples demonstrate a kind rule, a `visibilityOverride`, and a `Show parking symbol`
+control. The browser journey also selects a real catalog POI and checks its ring from zoom 0 through 22. The demo
+installs every catalog entity that has an `iconPoint`; placements are stored in the catalog, not derived from tile
+layers. Selecting a marker, building, street, water area, or bridge shows the canonical owner's name and ID, with a map
+highlight; an unnamed owner shows its ID alone. Selecting the concept overlay clears that entity highlight, so the map
+displays one selection at a time. A river area resolves to its river owner, so tapping the area or an uncovered line
+segment shows the same river. The browser journey uses real IDs from the pinned catalog and verifies that the bridge
+deck wins over its road, a building wins over Njegošev park, and the Morača highlights as one body of water. If the
+policy cannot load, the card reports `Zoom bands unavailable` beside the page error. Selected rivers draw their line
+casing directly below opaque water, so only uncovered line segments show.
 
 Add a simple control here whenever core gains a capability. Assets retain their single source in packages/map-core and
 data; the build copies them into separate artifacts. See [map-core](../../packages/map-core/README.md).

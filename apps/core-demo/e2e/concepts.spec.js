@@ -138,6 +138,17 @@ test.describe('core concepts', () => {
     await page.locator('#street').click();
     await expect(page.locator('#camera')).toHaveText('Zoom 16.0');
     await expect.poll(() => page.locator('#pois').textContent()).toMatch(/[1-9]\d* visible markers/);
+    await page.locator('#parking-symbol').click();
+    await expect.poll(() => page.evaluate(() => {
+      const map = window.coreDemoDebug.map;
+      const placeLayerIds = map.getStyle().layers
+        .filter(layer => layer.id.startsWith('place-icons-'))
+        .map(layer => layer.id);
+      const center = map.project(map.getCenter());
+      const centerFeatures = map.queryRenderedFeatures(center, {layers: placeLayerIds});
+      return centerFeatures.some(feature => feature.properties?.icon === 'place-parking');
+    })).toBe(true);
+    await page.locator('#street').click();
     const originalCoordinate = await page.locator('#coordinate').textContent();
     await page.locator('#shift').click();
     await expect(page.locator('#coordinate')).not.toHaveText(originalCoordinate);
