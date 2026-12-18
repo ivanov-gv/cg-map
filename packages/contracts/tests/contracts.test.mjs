@@ -775,6 +775,31 @@ test('places-v2 schema adopts version-2 identity and lineage', () => {
   assert.equal(placeProperties['addr:streetEntityId'].$ref, entityIdSchemaReference);
 });
 
+test('places-v2 accepts only positive decimal ePodgorica car-park references', () => {
+  const schema = readJSON('places-v2.schema.json');
+  const place = sourceFeature('node/711', pointGeometry, {
+    kind: 'place',
+    amenity: 'cafe',
+    'ref:epodgorica': '5'
+  });
+
+  assert.equal(validate(schema, sourceCollection([place])), true, 'a positive decimal string is valid');
+
+  for (const invalidValue of ['', '0', '05', 'abc', 5]) {
+    const invalidPlace = sourceFeature('node/711', pointGeometry, {
+      kind: 'place',
+      amenity: 'cafe',
+      'ref:epodgorica': invalidValue
+    });
+
+    assert.equal(
+      validate(schema, sourceCollection([invalidPlace])),
+      false,
+      `invalid ePodgorica car-park reference: ${JSON.stringify(invalidValue)}`
+    );
+  }
+});
+
 test('version 6 rejects whitespace-only supplied place names', () => {
   const version6NameRule = version6LayerRules()['places.geojson'].properties.name;
   const version5NameRule = version5LayerRules()['places.geojson'].properties.name;

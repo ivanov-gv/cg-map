@@ -87,6 +87,36 @@ test('runtime catalog accepts normalized owner roles and transit projection', ()
   assert.equal(validateCatalog(cases.validCatalog), true, JSON.stringify(validateCatalog.errors));
 });
 
+test('runtime catalog accepts ePodgorica car-park references only on places as positive decimal strings', () => {
+  const catalogWithReference = structuredClone(cases.validCatalog);
+  const placeWithReference = catalogWithReference.entities.find(entity => entity.entityId === 'node/711');
+  assert.ok(placeWithReference);
+  placeWithReference.facts['ref:epodgorica'] = '5';
+
+  assert.equal(validateCatalog(catalogWithReference), true, 'a place may link a positive decimal car-park ID');
+
+  for (const invalidValue of ['', '0', '05', 'abc', 5]) {
+    const catalogWithInvalidReference = structuredClone(cases.validCatalog);
+    const placeWithInvalidReference = catalogWithInvalidReference.entities.find(
+      entity => entity.entityId === 'node/711'
+    );
+    assert.ok(placeWithInvalidReference);
+    placeWithInvalidReference.facts['ref:epodgorica'] = invalidValue;
+
+    assert.equal(
+      validateCatalog(catalogWithInvalidReference),
+      false,
+      `invalid ePodgorica car-park reference: ${JSON.stringify(invalidValue)}`
+    );
+  }
+
+  const catalogWithOtherOwnerReference = structuredClone(cases.validCatalog);
+  const buildingWithReference = catalogWithOtherOwnerReference.entities.find(entity => entity.kind === 'building');
+  assert.ok(buildingWithReference);
+  buildingWithReference.facts['ref:epodgorica'] = '5';
+  assert.equal(validateCatalog(catalogWithOtherOwnerReference), false, 'only places may own this fact');
+});
+
 test('runtime catalog accepts typed bridge owner links from road and railway records', () => {
   const catalog = structuredClone(cases.validCatalog);
   const road = catalog.entities.find(entity => entity.owner === 'roads.geojson' && entity.kind !== 'street');
