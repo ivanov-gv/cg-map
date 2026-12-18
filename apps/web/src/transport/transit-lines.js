@@ -2,6 +2,89 @@ const defaultLineColour = '#1769aa';
 const compassWords = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'];
 const degreesPerCompassSector = 45;
 const fullCircleDegrees = degreesPerCompassSector * compassWords.length;
+const earthRadiusMetres = 6371008.8;
+const radiansPerDegree = Math.PI / 180;
+
+function distanceBetweenCoordinatesMetres(firstCoordinate, secondCoordinate) {
+  const latitudeDifferenceRadians = (secondCoordinate[1] - firstCoordinate[1]) * radiansPerDegree;
+  const longitudeDifferenceRadians = (secondCoordinate[0] - firstCoordinate[0]) * radiansPerDegree;
+  const haversine = Math.sin(latitudeDifferenceRadians / 2) ** 2 +
+    Math.cos(firstCoordinate[1] * radiansPerDegree) *
+    Math.cos(secondCoordinate[1] * radiansPerDegree) *
+    Math.sin(longitudeDifferenceRadians / 2) ** 2;
+  const boundedHaversine = Math.min(1, haversine);
+  const centralAngleRadians = 2 * Math.atan2(Math.sqrt(boundedHaversine), Math.sqrt(1 - boundedHaversine));
+  return earthRadiusMetres * centralAngleRadians;
+}
+
+function coordinateAtFraction(firstCoordinate, secondCoordinate, segmentDistanceMetres, fraction) {
+  if (fraction === 0) return [...firstCoordinate];
+  if (fraction === 1) return [...secondCoordinate];
+  if (segmentDistanceMetres === 0) return [...firstCoordinate];
+
+  const angularDistanceRadians = segmentDistanceMetres / earthRadiusMetres;
+  const firstLatitudeRadians = firstCoordinate[1] * radiansPerDegree;
+  const firstLongitudeRadians = firstCoordinate[0] * radiansPerDegree;
+  const secondLatitudeRadians = secondCoordinate[1] * radiansPerDegree;
+  const secondLongitudeRadians = secondCoordinate[0] * radiansPerDegree;
+  const startWeight = Math.sin((1 - fraction) * angularDistanceRadians) / Math.sin(angularDistanceRadians);
+  const endWeight = Math.sin(fraction * angularDistanceRadians) / Math.sin(angularDistanceRadians);
+  const x = startWeight * Math.cos(firstLatitudeRadians) * Math.cos(firstLongitudeRadians) +
+    endWeight * Math.cos(secondLatitudeRadians) * Math.cos(secondLongitudeRadians);
+  const y = startWeight * Math.cos(firstLatitudeRadians) * Math.sin(firstLongitudeRadians) +
+    endWeight * Math.cos(secondLatitudeRadians) * Math.sin(secondLongitudeRadians);
+  const z = startWeight * Math.sin(firstLatitudeRadians) + endWeight * Math.sin(secondLatitudeRadians);
+  const longitude = Math.atan2(y, x) / radiansPerDegree;
+  const latitude = Math.atan2(z, Math.hypot(x, y)) / radiansPerDegree;
+  return [longitude, latitude];
+}
+
+// Returns route coordinates spaced by distance, with short routes labelled at their midpoint.
+export function lineNumberAnchors(lineCoordinates, spacingMetres, phaseMetres) {
+  if (lineCoordinates.length === 0) return [];
+  if (lineCoordinates.length === 1) return [[...lineCoordinates[0]]];
+
+  const firstRouteCoordinate = lineCoordinates[0];
+  const lastRouteCoordinate = lineCoordinates.at(-1);
+  const isReversed = firstRouteCoordinate[0] > lastRouteCoordinate[0] ||
+    (firstRouteCoordinate[0] === lastRouteCoordinate[0] && firstRouteCoordinate[1] > lastRouteCoordinate[1]);
+  const segmentDistancesMetres = [];
+  let lineDistanceMetres = 0;
+  for (let segmentIndex = 0; segmentIndex < lineCoordinates.length - 1; segmentIndex++) {
+    const firstCoordinateIndex = isReversed ? lineCoordinates.length - 1 - segmentIndex : segmentIndex;
+    const secondCoordinateIndex = firstCoordinateIndex + (isReversed ? -1 : 1);
+    const firstCoordinate = lineCoordinates[firstCoordinateIndex];
+    const secondCoordinate = lineCoordinates[secondCoordinateIndex];
+    const segmentDistanceMetres = distanceBetweenCoordinatesMetres(firstCoordinate, secondCoordinate);
+    segmentDistancesMetres.push(segmentDistanceMetres);
+    lineDistanceMetres += segmentDistanceMetres;
+  }
+
+  const isShortRoute = lineDistanceMetres < spacingMetres;
+  let nextAnchorDistanceMetres = isShortRoute ? lineDistanceMetres / 2 : phaseMetres;
+  const anchors = [];
+  let segmentStartDistanceMetres = 0;
+  for (let segmentIndex = 0; segmentIndex < segmentDistancesMetres.length; segmentIndex++) {
+    const firstCoordinateIndex = isReversed ? lineCoordinates.length - 1 - segmentIndex : segmentIndex;
+    const secondCoordinateIndex = firstCoordinateIndex + (isReversed ? -1 : 1);
+    const segmentDistanceMetres = segmentDistancesMetres[segmentIndex];
+    const segmentEndDistanceMetres = segmentStartDistanceMetres + segmentDistanceMetres;
+    while (nextAnchorDistanceMetres <= segmentEndDistanceMetres && nextAnchorDistanceMetres <= lineDistanceMetres) {
+      const segmentFraction = segmentDistanceMetres === 0
+        ? 0
+        : (nextAnchorDistanceMetres - segmentStartDistanceMetres) / segmentDistanceMetres;
+      anchors.push(coordinateAtFraction(
+        lineCoordinates[firstCoordinateIndex],
+        lineCoordinates[secondCoordinateIndex],
+        segmentDistanceMetres,
+        segmentFraction
+      ));
+      nextAnchorDistanceMetres = isShortRoute ? Infinity : nextAnchorDistanceMetres + spacingMetres;
+    }
+    segmentStartDistanceMetres = segmentEndDistanceMetres;
+  }
+  return anchors;
+}
 
 // Returns Podgorica lines keyed by their exact published number.
 export function podgoricaLineByNumber(routes) {

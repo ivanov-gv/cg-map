@@ -1,6 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {busCard, compassWord, lineRoute, linesAtStop, podgoricaLineByNumber, stopCard} from './transit-lines.js';
+import {
+  busCard,
+  compassWord,
+  lineNumberAnchors,
+  lineRoute,
+  linesAtStop,
+  podgoricaLineByNumber,
+  stopCard
+} from './transit-lines.js';
 import {readPinnedSource} from '../../tests/pinned-data.mjs';
 
 const podgoricaSourceMembership = {
@@ -18,6 +26,35 @@ const otherDirectionEntityVersion = 'sha256:1112f890e5063bac5c7f1ba2e3a81308f573
 const variantEntityVersion = 'sha256:ad766d1f5df15f9b29d4345f3a0198820249764f0a4a15fb6113fb8e84ae8d1b';
 const otherVariantEntityVersion = 'sha256:16ff17dc701b4a6b1ea5809e54fa7ab64cab6943e438c523f1cf284e89c66ba8';
 const osmLineEntityVersion = 'sha256:f2f8305a888d99a4f1e6cf02a5a912427a88954b089c667897996067e48cf65b';
+
+test('line number anchors follow their requested spacing along a route', () => {
+  const anchors = lineNumberAnchors([[0, 0], [0, 0.01]], 250, 0);
+  const latitudesRounded = anchors.map(([, latitude]) => Number(latitude.toFixed(5)));
+
+  assert.deepEqual(latitudesRounded, [0, 0.00225, 0.0045, 0.00674, 0.00899]);
+});
+
+test('line number anchors start at the requested phase', () => {
+  const anchors = lineNumberAnchors([[0, 0], [0, 0.01]], 250, 50);
+  const latitudesRounded = anchors.map(([, latitude]) => Number(latitude.toFixed(5)));
+
+  assert.deepEqual(latitudesRounded, [0.00045, 0.0027, 0.00495, 0.00719, 0.00944]);
+});
+
+test('line number anchor phases stay stable when a route direction reverses', () => {
+  const forwardAnchors = lineNumberAnchors([[0, 0], [0, 0.005], [0, 0.01]], 250, 50);
+  const reverseAnchors = lineNumberAnchors([[0, 0.01], [0, 0.005], [0, 0]], 250, 50);
+
+  assert.deepEqual(reverseAnchors, forwardAnchors);
+});
+
+test('a route shorter than the spacing gets one anchor at its midpoint', () => {
+  const anchors = lineNumberAnchors([[0, 0], [0, 0.001]], 250, 75);
+
+  assert.equal(anchors.length, 1);
+  assert.equal(anchors[0][0], 0);
+  assert.ok(Math.abs(anchors[0][1] - 0.0005) < 1e-12);
+});
 
 test('Podgorica lines match exact live numbers and exclude other towns', () => {
   const podgoricaLine = {

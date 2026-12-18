@@ -1,5 +1,6 @@
 import {LiveStream} from './live-stream.js';
 import {carParkBadgeFeatures, carParkNumbers, vehicleFeatures} from './live-vehicles.js';
+import {lineNumberAnchors} from './transit-lines.js';
 
 const liveViewIntervalMilliseconds = 100;
 const defaultBusColour = '#1769AA';
@@ -16,24 +17,17 @@ const stopRadiusPixels = 5;
 const stopStrokeWidthPixels = 2;
 const selectedRouteStrandStepPixels = 5;
 const selectedRouteCasingWidthPixels = selectedRouteStrandStepPixels + 2;
-// Stagger labels so map collision can keep one visible for every shared route.
-const selectedLineNumberLabelOffsetEmsPerStrand = 1.25;
-const lineNumberImagePixelRatio = 2;
-// MapLibre's SDF shader uses the TinySDF cutoff and distance range.
-const lineNumberSdfDistanceSpreadPixels = 8;
-const lineNumberSdfCutoff = 0.25;
-const lineNumberPillWidthPixels = 64;
-const lineNumberPillHeightPixels = 48;
+const lineNumberSpacingMetres = 250;
 const empty = () => ({type: 'FeatureCollection', features: []});
 
 export const transportLayerIds = [
   'transport-selected-line-casing',
   'transport-selected-line',
-  'transport-selected-line-numbers',
   'transport-stops',
   'transport-stop-names',
   'transport-selected-stop',
   'transport-car-parks',
+  'transport-selected-line-numbers',
   'transport-buses',
   'transport-selected-bus',
   'transport-routes',
@@ -60,7 +54,7 @@ function registerBusDirectionImage(map) {
   map.addImage('bus-direction', busDirectionImage, {pixelRatio: 2});
 }
 
-function registerCarParkBadgeImage(map, imageId, color) {
+function registerStretchableBadgeImage(map, imageId, color) {
   const badgeCanvas = document.createElement('canvas');
   badgeCanvas.width = 40;
   badgeCanvas.height = 36;
@@ -77,51 +71,6 @@ function registerCarParkBadgeImage(map, imageId, color) {
     pixelRatio: 2,
     stretchX: [[19, 21]],
     content: [2, 2, 38, 34]
-  });
-}
-
-function registerLineNumberImage(map) {
-  const lineNumberCanvas = document.createElement('canvas');
-  const imagePaddingPixels = lineNumberSdfDistanceSpreadPixels;
-  const pillLeftPixels = imagePaddingPixels;
-  const pillTopPixels = imagePaddingPixels;
-  const pillRightPixels = pillLeftPixels + lineNumberPillWidthPixels;
-  const pillBottomPixels = pillTopPixels + lineNumberPillHeightPixels;
-  const lineNumberCanvasWidthPixels = pillRightPixels + imagePaddingPixels;
-  const lineNumberCanvasHeightPixels = pillBottomPixels + imagePaddingPixels;
-  const pillCornerRadiusPixels = lineNumberPillHeightPixels / 2;
-  const pillCenterX = pillLeftPixels + lineNumberPillWidthPixels / 2;
-  const pillCenterY = pillTopPixels + lineNumberPillHeightPixels / 2;
-  const pillStraightHalfWidthPixels = lineNumberPillWidthPixels / 2 - pillCornerRadiusPixels;
-  const pillStraightHalfHeightPixels = lineNumberPillHeightPixels / 2 - pillCornerRadiusPixels;
-  lineNumberCanvas.width = lineNumberCanvasWidthPixels;
-  lineNumberCanvas.height = lineNumberCanvasHeightPixels;
-  const lineNumberContext = lineNumberCanvas.getContext('2d');
-  const lineNumberImage = lineNumberContext.createImageData(lineNumberCanvasWidthPixels, lineNumberCanvasHeightPixels);
-  const rgbaChannelCount = 4;
-  const alphaChannelIndex = 3;
-  for (let imagePixelY = 0; imagePixelY < lineNumberCanvasHeightPixels; imagePixelY++) {
-    for (let imagePixelX = 0; imagePixelX < lineNumberCanvasWidthPixels; imagePixelX++) {
-      const horizontalDistance = Math.abs(imagePixelX + 0.5 - pillCenterX) - pillStraightHalfWidthPixels;
-      const verticalDistance = Math.abs(imagePixelY + 0.5 - pillCenterY) - pillStraightHalfHeightPixels;
-      const outsideDistance = Math.hypot(Math.max(horizontalDistance, 0), Math.max(verticalDistance, 0));
-      const insideDistance = Math.min(Math.max(horizontalDistance, verticalDistance), 0);
-      const signedDistancePixels = outsideDistance + insideDistance - pillCornerRadiusPixels;
-      const alphaFraction = 1 - lineNumberSdfCutoff - signedDistancePixels / lineNumberSdfDistanceSpreadPixels;
-      const alphaValue = Math.round(Math.max(0, Math.min(1, alphaFraction)) * 255);
-      const pixelOffset = (imagePixelY * lineNumberCanvasWidthPixels + imagePixelX) * rgbaChannelCount;
-      lineNumberImage.data[pixelOffset] = 255;
-      lineNumberImage.data[pixelOffset + 1] = 255;
-      lineNumberImage.data[pixelOffset + 2] = 255;
-      lineNumberImage.data[pixelOffset + alphaChannelIndex] = alphaValue;
-    }
-  }
-  const stretchCenterPixels = 1;
-  map.addImage('transport-line-number', lineNumberImage, {
-    pixelRatio: lineNumberImagePixelRatio,
-    sdf: true,
-    stretchX: [[pillCenterX - stretchCenterPixels, pillCenterX + stretchCenterPixels]],
-    content: [pillLeftPixels, pillTopPixels, pillRightPixels, pillBottomPixels]
   });
 }
 
@@ -197,6 +146,7 @@ function installStopLayers(map) {
 
 function installSelectedLineLayers(map) {
   map.addSource('transport-selected-line', {type: 'geojson', data: empty()});
+  map.addSource('transport-selected-line-numbers', {type: 'geojson', data: empty()});
   map.addLayer({
     id: 'transport-selected-line-casing',
     type: 'line',
@@ -223,23 +173,19 @@ function installSelectedLineNumberLayer(map) {
   map.addLayer({
     id: 'transport-selected-line-numbers',
     type: 'symbol',
-    source: 'transport-selected-line',
+    source: 'transport-selected-line-numbers',
     layout: {
-      'symbol-placement': 'line',
-      'symbol-spacing': 100,
       'text-field': ['get', 'number'],
       'text-font': ['Open Sans Semibold'],
       'text-size': 13,
-      'text-offset': ['get', 'numberLabelOffset'],
-      'text-rotation-alignment': 'viewport',
+      'symbol-sort-key': ['get', 'lineNumberOrder'],
       'text-allow-overlap': false,
-      'icon-image': 'transport-line-number',
+      'icon-image': ['concat', 'line-chip-', ['get', 'colourKey']],
       'icon-text-fit': 'both',
       'icon-text-fit-padding': [3, 5, 3, 5],
-      'icon-rotation-alignment': 'viewport',
       'icon-allow-overlap': false
     },
-    paint: {'text-color': '#ffffff', 'icon-color': ['get', 'colour']}
+    paint: {'text-color': '#ffffff'}
   }, 'transport-buses');
 }
 
@@ -313,9 +259,8 @@ function sameCountsById(previousCounts, currentCounts) {
 
 export function installTransport(map) {
   registerBusDirectionImage(map);
-  registerCarParkBadgeImage(map, 'car-park-spots', '#2E7D32');
-  registerCarParkBadgeImage(map, 'car-park-full', '#C62828');
-  registerLineNumberImage(map);
+  registerStretchableBadgeImage(map, 'car-park-spots', '#2E7D32');
+  registerStretchableBadgeImage(map, 'car-park-full', '#C62828');
   installStopLayers(map);
   installSelectedLineLayers(map);
   installBusLayers(map);
@@ -343,6 +288,7 @@ export class LiveTransport {
     this.source = map.getSource('transport');
     this.carParkSource = map.getSource('transport-car-parks');
     this.selectedLineSource = map.getSource('transport-selected-line');
+    this.selectedLineNumberSource = map.getSource('transport-selected-line-numbers');
     this.carParks = [];
     this.lastCarParkNumbers = null;
     this.carParkNumberWatchers = new Set();
@@ -371,24 +317,47 @@ export class LiveTransport {
   // Emphasize selected lines and stops while keeping every transport feature tappable.
   selectLines({lines, vehicleId, stopEntityId}) {
     const selectedLineFeatures = [];
+    const selectedLineNumberFeatures = [];
     const selectedLineNumbers = [];
     const selectedLineColourStops = [];
     const selectedStopIds = new Set(stopEntityId ? [stopEntityId] : []);
     for (const [lineIndex, {number, route}] of lines.entries()) {
       const strandOffset = lineIndex - (lines.length - 1) / 2;
-      const numberLabelOffset = [0, strandOffset * selectedLineNumberLabelOffsetEmsPerStrand];
+      const colour = route?.colour ?? defaultBusColour;
+      const colourKey = colour.replace('#', '');
+      const lineChipImageId = `line-chip-${colourKey}`;
+      if (!this.map.hasImage(lineChipImageId)) {
+        registerStretchableBadgeImage(this.map, lineChipImageId, colour);
+      }
+      const phaseMetres = lineIndex * lineNumberSpacingMetres / lines.length;
+      let lineNumberAnchorIndex = 0;
       selectedLineNumbers.push(number);
-      selectedLineColourStops.push(number, route?.colour ?? defaultBusColour);
+      selectedLineColourStops.push(number, colour);
       for (const feature of route?.features ?? []) {
         selectedLineFeatures.push({
           ...feature,
-          properties: {...feature.properties, number, strandOffset, numberLabelOffset}
+          properties: {...feature.properties, number, strandOffset}
         });
+        const anchors = lineNumberAnchors(feature.geometry.coordinates, lineNumberSpacingMetres, phaseMetres);
+        for (const coordinates of anchors) {
+          // Give each route one candidate before later repeats can win collisions.
+          selectedLineNumberFeatures.push({
+            type: 'Feature',
+            properties: {
+              number,
+              colourKey,
+              lineNumberOrder: lineNumberAnchorIndex * lines.length + lineIndex
+            },
+            geometry: {type: 'Point', coordinates}
+          });
+          lineNumberAnchorIndex++;
+        }
       }
       for (const routeStopId of route?.stopIds ?? []) selectedStopIds.add(routeStopId);
     }
 
     this.selectedLineSource.setData({type: 'FeatureCollection', features: selectedLineFeatures});
+    this.selectedLineNumberSource.setData({type: 'FeatureCollection', features: selectedLineNumberFeatures});
     this.map.setFilter('transport-selected-bus', ['==', ['get', 'id'], vehicleId ?? '']);
     this.map.setFilter('transport-selected-stop', ['==', ['get', 'entityId'], stopEntityId ?? '']);
 
@@ -427,6 +396,7 @@ export class LiveTransport {
   // Remove the selected route and restore the normal strength and appearance of transport layers.
   clearSelection() {
     this.selectedLineSource.setData(empty());
+    this.selectedLineNumberSource.setData(empty());
     this.map.setFilter('transport-selected-bus', ['==', ['get', 'id'], '']);
     this.map.setFilter('transport-selected-stop', ['==', ['get', 'entityId'], '']);
     this.map.setPaintProperty('transport-buses', 'circle-color', defaultBusColour);
