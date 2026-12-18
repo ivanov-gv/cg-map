@@ -214,8 +214,60 @@ test('stop snapshot renders and selects independently of live bus availability',
     .poll(() => page.evaluate(() => window.kompasDebug.map.getFilter('transport-selected-stop')))
     .toEqual(['==', ['get', 'entityId'], stop.properties.entityId]);
   await expect.poll(() => page.evaluate(() => window.kompasDebug.selected)).toBe(stop.properties.entityId);
-  await page.getByRole('button', {name: 'Open line 1B'}).click();
-  await expect(page.locator('#place-category')).toHaveText('Line 1B');
+  await settled(page);
+  const lineChip = page.locator('.line-chip').filter({hasText: '1B'});
+  const lineRows = page.locator('#place-details [data-line-number]:visible');
+  const allLineCount = await lineRows.count();
+  expect(allLineCount).toBeGreaterThan(1);
+  const countSelectedLines = () =>
+    page.evaluate(() => {
+      const features = window.kompasDebug.map.getSource('transport-selected-line')._data.features;
+      return new Set(features.map(feature => feature.properties.lineEntityId)).size;
+    });
+  const allSelectedLineCount = await countSelectedLines();
+  expect(allSelectedLineCount).toBeGreaterThan(1);
+  const cameraBeforeLineSelection = await page.evaluate(() => {
+    const map = window.kompasDebug.map;
+    return {
+      center: map.getCenter().toArray(),
+      zoom: map.getZoom(),
+      bearing: map.getBearing(),
+      pitch: map.getPitch()
+    };
+  });
+  await expect(lineChip).toHaveAttribute('aria-pressed', 'false');
+  await lineChip.click();
+  await expect(lineChip).toHaveAttribute('aria-pressed', 'true');
+  await expect(lineChip).toHaveAttribute('aria-label', 'Show all lines');
+  await expect(lineChip).toBeFocused();
+  await expect(page.locator('#place-category')).toHaveText('Bus stop');
+  await expect(lineRows).toHaveCount(1);
+  await expect.poll(() => page.evaluate(() => window.kompasDebug.selected)).toBe(stop.properties.entityId);
+  await expect.poll(countSelectedLines).toBe(1);
+  await settled(page);
+  expect(
+    await page.evaluate(() => {
+      const map = window.kompasDebug.map;
+      return {
+        center: map.getCenter().toArray(),
+        zoom: map.getZoom(),
+        bearing: map.getBearing(),
+        pitch: map.getPitch()
+      };
+    })
+  ).toEqual(cameraBeforeLineSelection);
+  await lineChip.click();
+  await expect(lineChip).toHaveAttribute('aria-pressed', 'false');
+  await expect(lineRows).toHaveCount(allLineCount);
+  await expect.poll(countSelectedLines).toBe(allSelectedLineCount);
+  await lineChip.click();
+  await expect(lineChip).toHaveAttribute('aria-pressed', 'true');
+  await closeCard(page);
+  await expect(page.locator('#place-card')).toBeHidden();
+  await page.mouse.click(point.x, point.y);
+  await expect(page.locator('#place-category')).toHaveText('Bus stop');
+  await expect(lineChip).toHaveAttribute('aria-pressed', 'false');
+  await expect(lineRows).toHaveCount(allLineCount);
   await openMenu(page);
   await page.getByRole('button', {name: 'Transport', exact: true}).click();
   await expect(page.locator('#place-card')).toBeHidden();

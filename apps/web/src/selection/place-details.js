@@ -246,7 +246,9 @@ export function renderCardContent(card) {
   for (const lineChip of card.chips ?? []) {
     const button = createElement('button', lineChip.number, 'line-chip');
     button.type = 'button';
-    button.setAttribute('aria-label', `Open line ${lineChip.number}`);
+    button.dataset.lineNumber = lineChip.number;
+    button.setAttribute('aria-label', `Show only line ${lineChip.number}`);
+    button.setAttribute('aria-pressed', 'false');
     button.style.setProperty('--line-colour', lineChip.colour);
     button.addEventListener('click', lineChip.onSelect);
     chips.append(button);
@@ -269,6 +271,19 @@ export function renderCardContent(card) {
     column.append(element);
   }
   details.replaceChildren(firstColumn, secondColumn);
+}
+
+// Update the visible stop rows and toggle-button state without replacing focused chips.
+export function renderStopLineSelection(selectedLineNumber) {
+  for (const button of elementById('place-chips').querySelectorAll('.line-chip')) {
+    const lineNumber = button.dataset.lineNumber;
+    const isSelected = lineNumber === selectedLineNumber;
+    button.setAttribute('aria-label', isSelected ? 'Show all lines' : `Show only line ${lineNumber}`);
+    button.setAttribute('aria-pressed', String(isSelected));
+  }
+  for (const section of elementById('place-details').querySelectorAll('[data-line-number]')) {
+    section.hidden = selectedLineNumber !== null && section.dataset.lineNumber !== selectedLineNumber;
+  }
 }
 
 export function clearCardContent() {

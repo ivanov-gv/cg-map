@@ -1,6 +1,7 @@
 import {createElement, elementById, isReducedMotionPreferred} from './shared/dom.js';
-import {renderPlaceResults} from './selection/place-details.js';
+import {renderPlaceResults, renderStopLineSelection} from './selection/place-details.js';
 import {PlaceSelection} from './selection/place-selection.js';
+import {createStopLineSelection} from './selection/stop-line-selection.js';
 import {SearchHighlights, searchResultMarkerData} from './search/search-highlights.js';
 import {hasActiveSearchFilter} from './search/search-state.js';
 import {
@@ -148,8 +149,9 @@ const startupState = {
 const routeEndpoints = {from: null, to: null};
 const prefersReducedMotion = isReducedMotionPreferred();
 const distanceRefreshDelayMilliseconds = 200;
-const transportCardKinds = new Set(['Bus stop', 'Bus', 'Line']);
+const transportCardKinds = new Set(['Bus stop', 'Bus']);
 const canonicalSelectableLayers = () => selectableLayerIds(mapState.canonicalPlaces?.layerIds ?? []);
+const stopLineSelection = createStopLineSelection();
 let transitViewPromise = null;
 let transportSelectionGeneration = 0;
 let stopWatchingTransportCard = null;
@@ -158,6 +160,7 @@ function clearTransportSelection() {
   transportSelectionGeneration++;
   stopWatchingTransportCard?.();
   stopWatchingTransportCard = null;
+  stopLineSelection.reset();
   mapState.liveTransport?.clearSelection();
 }
 
@@ -221,7 +224,10 @@ async function loadTransitViewForSelection(selectionGeneration) {
   }
 }
 
-async function showTransitLine({lineNumber, coordinates, vehicle}) {
+async function showVehicle(feature) {
+  const lineNumber = feature.properties.line;
+  const coordinates = feature.geometry.coordinates;
+  const vehicleId = feature.properties.id;
   placeSelection.close(false);
   const selectionGeneration = ++transportSelectionGeneration;
   const transitViewData = await loadTransitViewForSelection(selectionGeneration);
@@ -233,14 +239,13 @@ async function showTransitLine({lineNumber, coordinates, vehicle}) {
   const liveTransport = mapState.liveTransport;
   const busCountsByLine = liveTransport.vehicleCountsByLine();
   const busCount = busCountsByLine.get(lineNumber) ?? 0;
-  const vehicleId = vehicle?.properties.id;
-  let isVehiclePresent = vehicle ? liveTransport.hasVehicle(vehicleId) : false;
+  let isVehiclePresent = liveTransport.hasVehicle(vehicleId);
   const card = busCard({
-    liveLine: vehicle ? lineNumber : undefined,
+    liveLine: lineNumber,
     line,
     route,
     busCount,
-    bearing: vehicle?.properties.bearing,
+    bearing: feature.properties.bearing,
     sourceDate: routes.retrievedAt.slice(0, 10)
   });
   const directionsRows = card.routeKnown
@@ -249,21 +254,20 @@ async function showTransitLine({lineNumber, coordinates, vehicle}) {
         value: `${direction.headsign} · ${direction.stopCount} stops`
       }))
     : [{label: '', value: 'Route not known'}];
-  const cardSections = [{id: 'directions', heading: 'Directions', rows: directionsRows}];
-  if (vehicle) {
-    cardSections.push({
+  const cardSections = [
+    {id: 'directions', heading: 'Directions', rows: directionsRows},
+    {
       id: 'vehicle-heading',
       heading: 'This bus',
       hidden: isVehiclePresent && !card.vehicleHeading,
       rows: [{label: '', value: vehicleHeadingText(card, isVehiclePresent)}]
-    });
-  }
+    }
+  ];
 
-  const pointId = vehicle?.properties.id ?? line?.entityId ?? lineNumber;
   placeSelection.showPoint({
-    id: pointId,
+    id: vehicleId,
     name: card.title,
-    kind: vehicle ? 'Bus' : 'Line',
+    kind: 'Bus',
     coordinates: [...coordinates],
     card: {...card, subtitle: card.summary, sections: cardSections},
     hasRouteActions: false
@@ -272,16 +276,15 @@ async function showTransitLine({lineNumber, coordinates, vehicle}) {
   liveTransport.selectLines({lines: selectedLines, vehicleId: isVehiclePresent ? vehicleId : undefined});
   watchTransportCard(vehicleId, ({vehicleCountsByLine: currentCountsByLine, hasVehicle}) => {
     const updatedCard = busCard({
-      liveLine: vehicle ? lineNumber : undefined,
+      liveLine: lineNumber,
       line,
       route,
       busCount: currentCountsByLine.get(lineNumber) ?? 0,
-      bearing: vehicle?.properties.bearing,
+      bearing: feature.properties.bearing,
       sourceDate: routes.retrievedAt.slice(0, 10)
     });
     elementById('place-subtitle').textContent = updatedCard.summary;
 
-    if (!vehicle) return;
     const headingSection = elementById('place-details').querySelector('.details-section--vehicle-heading');
     headingSection.hidden = hasVehicle && !card.vehicleHeading;
     headingSection.querySelector('.detail-value').textContent = vehicleHeadingText(card, hasVehicle);
@@ -290,18 +293,6 @@ async function showTransitLine({lineNumber, coordinates, vehicle}) {
     isVehiclePresent = hasVehicle;
     liveTransport.selectLines({lines: selectedLines, vehicleId: hasVehicle ? vehicleId : undefined});
   });
-}
-
-function showVehicle(feature) {
-  return showTransitLine({
-    lineNumber: feature.properties.line,
-    coordinates: feature.geometry.coordinates,
-    vehicle: feature
-  });
-}
-
-function showLine(lineNumber, coordinates) {
-  return showTransitLine({lineNumber, coordinates});
 }
 
 async function showStop(feature) {
@@ -326,7 +317,7 @@ async function showStop(feature) {
   });
   const lineChips = card.chips.map(lineChip => ({
     ...lineChip,
-    onSelect: () => showLine(lineChip.number, stopCoordinates).catch(reportTransportSelectionError)
+    onSelect: () => toggleStopLineSelection(lineChip.number, linesForCard, stopEntityId)
   }));
   const cardWithLineActions = {...card, chips: lineChips};
   placeSelection.showPoint({
@@ -360,6 +351,15 @@ async function showStop(feature) {
       countValue.textContent = section.rows[0].value;
     }
   });
+}
+
+function toggleStopLineSelection(lineNumber, linesForCard, stopEntityId) {
+  const selectedLineNumber = stopLineSelection.toggle(lineNumber);
+  const selectedLinesForMap = linesForCard
+    .filter(({line}) => selectedLineNumber === null || line.number === selectedLineNumber)
+    .map(({line, route}) => ({number: line.number, route}));
+  mapState.liveTransport.selectLines({lines: selectedLinesForMap, stopEntityId});
+  renderStopLineSelection(selectedLineNumber);
 }
 
 const locationControls = new LocationControls({

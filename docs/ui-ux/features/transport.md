@@ -80,11 +80,15 @@ The hosted relay remains public for other clients. Hosting identity and source v
 Transport also shows 719 official stops from a reviewed ePodgorica snapshot retrieved 18 October 2026. Hollow blue
 circles appear at zoom 13; names appear at zoom 16. Tapping one selects it with a 7 px radius and 3 px dark-green stroke
 inside the red selection ring. The card lists each Podgorica line whose dated route passes the stop, with a coloured
-line chip and the number of that line's buses currently on the map. Selecting a chip opens that line's route without
-selecting a bus; its route and stops are emphasized while unrelated transport features dim but stay tappable. A stop
-with no matching route says so explicitly. Stop cards identify the ePodgorica snapshot and live-position source; they do
-not imply timetables or arrival times, and keep the From/To actions. Stops remain visible offline and while live vehicle
-updates are unavailable; disabling Transport hides both layers and closes transport details.
+line chip and the number of that line's buses currently on the map. A chip toggles that line in place: the stop stays
+selected with its ring and card, its row remains visible, and the map emphasizes only that line's route, stops and buses
+while unrelated transport features dim but stay tappable. Other chips fade but remain clickable; selecting another
+switches lines, and selecting the active chip again restores all lines and rows. These native toggle buttons expose
+their pressed state and action to assistive technology; Enter or Space toggles without moving focus. Live bus counts
+keep updating while a line is selected, and closing the card resets the selection. A stop with no matching route says so
+explicitly. Stop cards identify the ePodgorica snapshot and live-position source; they do not imply timetables or
+arrival times, and keep the From/To actions. Stops remain visible offline and while live vehicle updates are
+unavailable; disabling Transport hides both layers and closes transport details.
 
 The snapshot is data/sources/transport-stops.geojson with its own provenance JSON, source URL, count, byte size, and
 SHA-256. It is copied into the web artifact and offline shell; vehicle positions remain excluded. To refresh
