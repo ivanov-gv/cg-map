@@ -27,6 +27,6 @@ presence for unknown versus northbound directions.
 build) runs the tests that need no Redis. The Redis tests (`-tags realredis`) need
 `make -C services/backend/encore test`: it starts a temporary `redis-server` (`REDIS_SERVER` names it when it is not on
 `PATH`; CI uses Docker) and gives the Encore SDK its configuration, as `encore test`'s in-memory Redis lacks
-`CLIENT KILL` and lost a compare-and-set write in a test. A plain `go test -tags realredis` there has no configuration
-and is refused. Only code that needs the Encore SDK belongs in `encore/`; the live state and its rules stay in
+`CLIENT KILL` and lost a compare-and-set write in a test. A plain `go test` there is refused: it needs `encore test` or
+the Redis configuration. Only code that needs the Encore SDK belongs in `encore/`; the live state and its rules stay in
 `internal/service/live`.

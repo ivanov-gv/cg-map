@@ -47,6 +47,6 @@ A test on the `staging` environment (#854) showed:
   seconds, so conflicts are rare; a report that gives up is logged and the next one replaces it.
 - The tests need a real Redis server: a local binary through `REDIS_SERVER`, or Docker in CI. `encore test` gives an
   in-memory Redis without `CLIENT KILL`, which lost one compare-and-set write in ten runs; it is not used. Outcome
-  (#859, 2026-12-18): `encore test` (and Encore Cloud's build) runs the tests that need no Redis, while the Redis tests
-  carry the `realredis` build tag and need `make -C services/backend/encore test`.
+  (#859): `encore test` (and Encore Cloud's build) runs the tests that need no Redis, while the Redis tests carry the
+  `realredis` build tag and need `make -C services/backend/encore test`.
 - protojson leaves out zero values: a client reads a missing `freeSpots` as 0 and a missing list as empty.

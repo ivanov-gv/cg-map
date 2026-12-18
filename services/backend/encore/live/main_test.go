@@ -3,8 +3,10 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -16,6 +18,38 @@ import (
 	routeService "github.com/ivanov-gv/cg-map/services/backend/internal/service/routes"
 	"github.com/samber/mo"
 )
+
+const (
+	encoreTestEnvironment      = "ENCORE_TEST"
+	infraConfigPathEnvironment = "ENCORE_INFRA_CONFIG_PATH"
+	testServiceProcessEnv      = "CGMAP_ENCORE_TEST_SERVICE_PROCESS"
+	testServiceSecretEnv       = "CGMAP_ENCORE_TEST_SECRET"
+)
+
+var isRealRedisSuite bool
+
+// TestMain requires Encore test or harness config so SDK tests never start a user's Encore daemon.
+func TestMain(testRunner *testing.M) {
+	hasInfraConfig := os.Getenv(infraConfigPathEnvironment) != ""
+	if isRealRedisSuite && !hasInfraConfig {
+		_, _ = fmt.Fprintln(os.Stderr, "ENCORE_INFRA_CONFIG_PATH is required; run tools/test-with-redis.sh")
+		os.Exit(1)
+	}
+	encoreTest := os.Getenv(encoreTestEnvironment)
+	hasEncoreTest := encoreTest != "" && encoreTest != "0"
+	if !hasInfraConfig && !hasEncoreTest {
+		_, _ = fmt.Fprintln(os.Stderr, "ENCORE_TEST or ENCORE_INFRA_CONFIG_PATH is required; run encore test or tools/test-with-redis.sh")
+		os.Exit(1)
+	}
+	if os.Getenv(testServiceProcessEnv) == "1" {
+		if err := run(os.Getenv(testServiceSecretEnv)); err != nil {
+			_, _ = fmt.Fprintf(os.Stderr, "test service: %v\n", err)
+			os.Exit(1)
+		}
+		os.Exit(0)
+	}
+	os.Exit(testRunner.Run())
+}
 
 func TestShutdownLiveHostWrapsWatchWaitError(t *testing.T) {
 	liveService := serviceLive.NewService(routeService.NewNetwork(generatedRoutes.Variants), carparks.NewService())

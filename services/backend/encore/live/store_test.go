@@ -26,6 +26,10 @@ import (
 	"github.com/samber/mo"
 )
 
+func init() {
+	isRealRedisSuite = true
+}
+
 func TestEmptyStoreLoadsVersionZero(t *testing.T) {
 	resetStore(t)
 	saved, err := (&store{}).Load(t.Context())
