@@ -6,14 +6,21 @@ const earthRadiusMetres = 6371008.8;
 const radiansPerDegree = Math.PI / 180;
 const webMercatorCircumferenceMetres = 40075016.686;
 const webMercatorTileSizePixels = 512;
+// Spaces route numbers across lines that share a drawn path.
 const lineNumberGapPixels = 40;
+// Keeps labels on separate lines from colliding on screen.
 const lineNumberMinimumSeparationPixels = 36;
+// Avoids hiding nearby labels when map scale makes the screen gap too wide in metres.
 const maximumLineNumberSeparationMetres = 40;
+// Merges opposite directions that follow the same road, including divided carriageways.
 const sameRoadToleranceMetres = 25;
+// Drops detached fragments too short to read as part of the route.
 const minimumPieceMetres = 30;
 const maximumMergeSampleDistanceMetres = sameRoadToleranceMetres / 2;
 const mergeBoundarySearchIterations = 10;
+// Prevents small bearing changes from flipping the drawing direction on a straight road.
 const directionHysteresisDegrees = 20;
+// Joins short turning fragments so a route does not zigzag on mostly straight streets.
 const minimumRunMetres = 60;
 
 export function metresPerPixelAtZoom(latitude, zoom) {
@@ -292,50 +299,6 @@ export function mergeVariantPaths(variantPaths) {
   return mergedPaths;
 }
 
-// Returns route coordinates spaced by distance, with short routes labelled at their midpoint.
-export function lineNumberAnchors(lineCoordinates, spacingMetres, phaseMetres) {
-  if (lineCoordinates.length === 0) return [];
-  if (lineCoordinates.length === 1) return [[...lineCoordinates[0]]];
-
-  const isReversed = routeCoordinatesAreReversed(lineCoordinates);
-  const segmentDistancesMetres = [];
-  let lineDistanceMetres = 0;
-  for (let segmentIndex = 0; segmentIndex < lineCoordinates.length - 1; segmentIndex++) {
-    const firstCoordinateIndex = isReversed ? lineCoordinates.length - 1 - segmentIndex : segmentIndex;
-    const secondCoordinateIndex = firstCoordinateIndex + (isReversed ? -1 : 1);
-    const firstCoordinate = lineCoordinates[firstCoordinateIndex];
-    const secondCoordinate = lineCoordinates[secondCoordinateIndex];
-    const segmentDistanceMetres = distanceBetweenCoordinatesMetres(firstCoordinate, secondCoordinate);
-    segmentDistancesMetres.push(segmentDistanceMetres);
-    lineDistanceMetres += segmentDistanceMetres;
-  }
-
-  const isShortRoute = lineDistanceMetres < spacingMetres;
-  let nextAnchorDistanceMetres = isShortRoute ? lineDistanceMetres / 2 : phaseMetres;
-  const anchors = [];
-  let segmentStartDistanceMetres = 0;
-  for (let segmentIndex = 0; segmentIndex < segmentDistancesMetres.length; segmentIndex++) {
-    const firstCoordinateIndex = isReversed ? lineCoordinates.length - 1 - segmentIndex : segmentIndex;
-    const secondCoordinateIndex = firstCoordinateIndex + (isReversed ? -1 : 1);
-    const segmentDistanceMetres = segmentDistancesMetres[segmentIndex];
-    const segmentEndDistanceMetres = segmentStartDistanceMetres + segmentDistanceMetres;
-    while (nextAnchorDistanceMetres <= segmentEndDistanceMetres && nextAnchorDistanceMetres <= lineDistanceMetres) {
-      const segmentFraction = segmentDistanceMetres === 0
-        ? 0
-        : (nextAnchorDistanceMetres - segmentStartDistanceMetres) / segmentDistanceMetres;
-      anchors.push(coordinateAtFraction(
-        lineCoordinates[firstCoordinateIndex],
-        lineCoordinates[secondCoordinateIndex],
-        segmentDistanceMetres,
-        segmentFraction
-      ));
-      nextAnchorDistanceMetres = isShortRoute ? Infinity : nextAnchorDistanceMetres + spacingMetres;
-    }
-    segmentStartDistanceMetres = segmentEndDistanceMetres;
-  }
-  return anchors;
-}
-
 export function uprightTextRotationDegrees(textRotationDegrees) {
   const normalizedRotationDegrees = ((textRotationDegrees % 360) + 360) % 360;
   if (normalizedRotationDegrees > 90 && normalizedRotationDegrees < 270) {
@@ -484,6 +447,21 @@ function directionChangesAfterHysteresis(bearingDegrees, isEastward) {
     bearingDegrees < 180 - directionHysteresisDegrees;
 }
 
+// Returns a new neighbouring run without changing either input run.
+function absorbShortRunIntoNeighbour(shortRun, neighbouringRun, shortRunComesFirst) {
+  const shortRunCoordinates = shortRunComesFirst
+    ? shortRun.coordinates.slice(0, -1)
+    : shortRun.coordinates.slice(1);
+  const coordinates = shortRunComesFirst
+    ? [...shortRunCoordinates, ...neighbouringRun.coordinates]
+    : [...neighbouringRun.coordinates, ...shortRunCoordinates];
+  return {
+    coordinates,
+    isEastward: neighbouringRun.isEastward,
+    distanceMetres: shortRun.distanceMetres + neighbouringRun.distanceMetres
+  };
+}
+
 // Consolidates short directional runs into adjacent runs without dropping route coordinates.
 function mergeShortDirectionRuns(directionRuns) {
   const mergedDirectionRuns = [];
@@ -496,7 +474,7 @@ function mergeShortDirectionRuns(directionRuns) {
       continue;
     }
 
-    const firstShortRunIndex = runIndex;
+    const firstShortRun = directionRuns[runIndex];
     const shortRunCoordinates = [];
     let shortRunDistanceMetres = 0;
     while (runIndex < directionRuns.length && directionRuns[runIndex].distanceMetres < minimumRunMetres) {
@@ -514,27 +492,30 @@ function mergeShortDirectionRuns(directionRuns) {
     if (!previousRun && !nextRun) {
       mergedDirectionRuns.push({
         coordinates: shortRunCoordinates,
-        isEastward: directionRuns[firstShortRunIndex].isEastward,
+        isEastward: firstShortRun.isEastward,
         distanceMetres: shortRunDistanceMetres
       });
       continue;
     }
 
-    if (!previousRun || (nextRun && previousRun.distanceMetres < nextRun.distanceMetres)) {
-      const mergedCoordinates = [];
-      for (let coordinateIndex = 0; coordinateIndex < shortRunCoordinates.length - 1; coordinateIndex++) {
-        mergedCoordinates.push(shortRunCoordinates[coordinateIndex]);
-      }
-      for (const coordinate of nextRun.coordinates) mergedCoordinates.push(coordinate);
-      nextRun.coordinates = mergedCoordinates;
-      nextRun.distanceMetres += shortRunDistanceMetres;
+    const shortRun = {
+      coordinates: shortRunCoordinates,
+      isEastward: directionRuns[runIndex - 1].isEastward,
+      distanceMetres: shortRunDistanceMetres
+    };
+    const absorbIntoNextRun = !previousRun ||
+      (nextRun && previousRun.distanceMetres < nextRun.distanceMetres);
+    if (absorbIntoNextRun) {
+      mergedDirectionRuns.push(absorbShortRunIntoNeighbour(shortRun, nextRun, true));
+      runIndex++;
       continue;
     }
 
-    for (let coordinateIndex = 1; coordinateIndex < shortRunCoordinates.length; coordinateIndex++) {
-      previousRun.coordinates.push(shortRunCoordinates[coordinateIndex]);
-    }
-    previousRun.distanceMetres += shortRunDistanceMetres;
+    mergedDirectionRuns[mergedDirectionRuns.length - 1] = absorbShortRunIntoNeighbour(
+      shortRun,
+      previousRun,
+      false
+    );
   }
   return mergedDirectionRuns;
 }
@@ -572,7 +553,7 @@ export function eastwardLineRuns(lineCoordinates) {
     distanceMetres: runDistanceMetres
   });
   const mergedDirectionRuns = mergeShortDirectionRuns(directionRuns);
-  return mergedDirectionRuns.map(({coordinates, isEastward}) => isEastward ? coordinates : coordinates.reverse());
+  return mergedDirectionRuns.map(({coordinates, isEastward}) => isEastward ? coordinates : [...coordinates].reverse());
 }
 
 // Returns Podgorica lines keyed by their exact published number.

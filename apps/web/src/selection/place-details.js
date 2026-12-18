@@ -154,7 +154,7 @@ export function buildPlaceCard(feature, context = {}) {
   const relatedEntities = detailsSection('related-entities', 'Related entities', linkedEntityRows(context.links));
   return {
     eyebrow: categoryLabel,
-    title: properties.name ?? '',
+    title: properties.name || categoryLabel,
     freeSpots: isCarPark ? freeSpotsView(undefined) : undefined,
     subtitle: [kindLabel, address].filter(Boolean).join(' · '),
     source: hasLiveCarPark

@@ -4,7 +4,6 @@ import {
   busCard,
   compassWord,
   eastwardLineRuns,
-  lineNumberAnchors,
   lineNumberAnchorsForLines,
   lineNumberSpacingMetresAtZoomBand,
   measureRoutePathsByLine,
@@ -50,13 +49,6 @@ test('route-number spacing halves between adjacent zoom bands', () => {
 test('route-number de-duplication keeps its 40 m cap and scales down at high zoom', () => {
   assert.equal(minimumLineNumberSeparationMetresAtZoomBand(0, 12), 40);
   assert.ok(minimumLineNumberSeparationMetresAtZoomBand(0, 16) < 40);
-});
-
-test('line number anchors follow their requested spacing along a route', () => {
-  const anchors = lineNumberAnchors([[0, 0], [0, 0.01]], 250, 0);
-  const latitudesRounded = anchors.map(([, latitude]) => Number(latitude.toFixed(5)));
-
-  assert.deepEqual(latitudesRounded, [0, 0.00225, 0.0045, 0.00674, 0.00899]);
 });
 
 test('opposite route variants on the same road merge into one drawn path', () => {
@@ -110,26 +102,25 @@ test('line number anchor rotation follows the road in either direction', () => {
   assert.equal(reverseAnchors[0].textRotationDegrees, forwardAnchors[0].textRotationDegrees);
 });
 
-test('line number anchors start at the requested phase', () => {
-  const anchors = lineNumberAnchors([[0, 0], [0, 0.01]], 250, 50);
-  const latitudesRounded = anchors.map(([, latitude]) => Number(latitude.toFixed(5)));
+test('line number anchors stay stable when a route direction reverses', () => {
+  const forwardPath = [[0, 0], [0, 0.005], [0, 0.01]];
+  const reversePath = [...forwardPath].reverse();
+  const forwardAnchors = lineNumberAnchorsForLines(measureRoutePathsByLine([[forwardPath]]), 250, 40);
+  const reverseAnchors = lineNumberAnchorsForLines(measureRoutePathsByLine([[reversePath]]), 250, 40);
 
-  assert.deepEqual(latitudesRounded, [0.00045, 0.0027, 0.00495, 0.00719, 0.00944]);
-});
-
-test('line number anchor phases stay stable when a route direction reverses', () => {
-  const forwardAnchors = lineNumberAnchors([[0, 0], [0, 0.005], [0, 0.01]], 250, 50);
-  const reverseAnchors = lineNumberAnchors([[0, 0.01], [0, 0.005], [0, 0]], 250, 50);
-
-  assert.deepEqual(reverseAnchors, forwardAnchors);
+  assert.deepEqual(
+    reverseAnchors.map(({coordinates}) => coordinates),
+    forwardAnchors.map(({coordinates}) => coordinates)
+  );
 });
 
 test('a route shorter than the spacing gets one anchor at its midpoint', () => {
-  const anchors = lineNumberAnchors([[0, 0], [0, 0.001]], 250, 75);
+  const routeCoordinates = [[0, 0], [0, 0.001]];
+  const anchors = lineNumberAnchorsForLines(measureRoutePathsByLine([[routeCoordinates]]), 250, 40);
 
   assert.equal(anchors.length, 1);
-  assert.equal(anchors[0][0], 0);
-  assert.ok(Math.abs(anchors[0][1] - 0.0005) < 1e-12);
+  assert.equal(anchors[0].coordinates[0], 0);
+  assert.ok(Math.abs(anchors[0].coordinates[1] - 0.0005) < 1e-12);
 });
 
 test('identical lines take turns keeping anchors separated by the minimum distance', () => {
@@ -213,16 +204,6 @@ test('a partly shared route keeps anchors on its own unshared path', () => {
     (Math.abs(coordinates[1]) < 1e-8 && coordinates[0] <= 0.005 + 1e-8) ||
     (Math.abs(coordinates[0] - 0.005) < 1e-8 && coordinates[1] >= -1e-8)
   ), 'the branching line labels must remain on its own route');
-});
-
-test('one line keeps its ordinary route anchors', () => {
-  const routeCoordinates = [[0, 0], [0, 0.01]];
-  const anchors = lineNumberAnchorsForLines(measureRoutePathsByLine([[routeCoordinates]]), 250, 40);
-
-  assert.deepEqual(
-    anchors.map(({coordinates}) => coordinates),
-    lineNumberAnchors(routeCoordinates, 250, 0)
-  );
 });
 
 test('route variants take turns contributing candidates before either repeats', () => {
@@ -608,7 +589,7 @@ test('bus cards use street-path attribution only when every route variant has a 
   assert.equal(unmatchedCard.summary, '2 buses of this line on the map');
 });
 
-test('line cards show street-path attribution without a selected bus', () => {
+test('bus cards show street-path attribution without a selected bus', () => {
   const line = {number: '19', name: 'L19 Konik – Blok VI'};
   const card = busCard({
     line,

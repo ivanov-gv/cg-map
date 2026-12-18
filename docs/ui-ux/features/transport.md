@@ -19,25 +19,30 @@ other POI collisions. Parks without live counts use regular POI visibility. Coun
 green or red pill at the marker's upper right.
 
 Tapping a bus selects it with a red ring and draws its known line in that line's colour, following each variant's street
-path when present and falling back to stop-to-stop geometry otherwise; the line's stops are emphasized. Bus and line
-cards identify complete street-path routes as OpenStreetMap routing, while mixed or stop-to-stop routes retain the
+path when present and falling back to stop-to-stop geometry otherwise; the line's stops are emphasized. Bus cards
+identify complete street-path routes as OpenStreetMap routing, while mixed or stop-to-stop routes retain the
 stop-to-stop source text. A stop card shows the street-path source only when every displayed route variant has a path.
 Other buses, stops and car-park badges dim to 33% but remain tappable; map-core place layers are unchanged. Route
 endpoints keep first priority, then a bus wins over a nearby stop inside a 40 × 40 px tap target. The card shows the
 line, its directions and this bus's heading when known, without From/To actions. If the live line has no matching route,
 its buses remain emphasized and the card says “Route not known”. Closing the card or selecting anything else clears the
 emphasis. A stop directly under the tap wins over a car-park badge; otherwise a badge opens its canonical place card
-before the enlarged stop target is considered.
+before the enlarged stop target is considered. If a place has no recorded name, its category label is the card title; an
+unnamed car park, for example, is titled “Parking”.
 
-Selected route variants that follow the same road share a strand, while different roads remain separate; distinct
-selected lines use side-by-side strands. Repeated route numbers follow the line, stay upright in its colour, and share
-label positions evenly across selected lines. Their on-screen spacing remains roughly constant across zoom levels, and
-labels do not overlap. Stop-card line chips remain separate toggle buttons.
+Counts on bus and stop cards include every bus reported for each line in the complete live stream, not only buses in the
+visible map area. If the selected bus is no longer reported, its card says “This bus is no longer reported” and its
+selection ring disappears while its line remains drawn. The message and ring return if the bus is reported again.
 
-Selected lines stay stacked through zoom 14, then spread linearly through zoom 16 within a 30 px bundle, using at most 5
-px per line step. Their strokes grow from 2 px at zoom 12 to 3 px at zoom 14 and 5 px at zoom 16; the white casing
-scales proportionally. North-south bearing wiggles within 20° keep one drawing direction; turns switch only beyond that
-margin, and short direction runs merge into an adjacent run without dropping route geometry. A lone short path remains
+Both directions of a line share a drawn path where they run along the same road within about 25 m; they separate where
+they take different streets. Selected route variants that follow the same road share a strand, while different roads
+remain separate; distinct selected lines use side-by-side strands. Repeated route numbers follow the line, stay upright
+in its colour, and share label positions evenly across selected lines. Strands spread apart only from zoom 15, and their
+bundle stays within about 30 px. Labels do not overlap. Stop-card line chips remain separate toggle buttons.
+
+Selected lines stay stacked through zoom 14 and then spread apart; their strokes grow with zoom and the white casing
+scales proportionally. North-south bearing wiggles keep one drawing direction; turns switch only after a sustained
+change, and short direction runs merge into an adjacent run without dropping route geometry. A lone short path remains
 intact.
 
 Live positions require a connection and are never placed in offline manifests, Cache Storage, or OPFS. Going offline or

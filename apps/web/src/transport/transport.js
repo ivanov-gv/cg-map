@@ -22,9 +22,13 @@ const pickedStopRadiusPixels = 7;
 const pickedStopStrokeWidthPixels = 3;
 const stopRadiusPixels = 5;
 const stopStrokeWidthPixels = 2;
+// Limits the gap between adjacent route strands at close zooms.
 const maximumStrandStepPixels = 5;
+// Caps total separation so busy stops remain a compact bundle.
 const maximumBundleWidthPixels = 30;
+// Outlines selected routes in white so they remain distinct from the basemap.
 const selectedRouteCasingWidthRatio = 1.4;
+// Keeps selected routes legible as the map zooms in.
 const selectedRouteLineWidthPixels = ['interpolate', ['linear'], ['zoom'], 12, 2, 14, 3, 16, 5];
 const selectedRouteCasingWidthPixels = [
   'interpolate', ['linear'], ['zoom'],
@@ -32,10 +36,11 @@ const selectedRouteCasingWidthPixels = [
   14, 3 * selectedRouteCasingWidthRatio,
   16, 5 * selectedRouteCasingWidthRatio
 ];
+// Keeps overlapping lines together until close zooms make their strands useful.
 const selectedRouteStrandOffsetPixels = [
   'interpolate', ['linear'], ['zoom'],
   14, 0,
-  16, ['*', ['get', 'strandOffset'], ['get', 'strandStepPixels']]
+  16, ['get', 'strandOffsetPixels']
 ];
 const lineNumberZoomBands = [12, 13, 14, 15, 16, 17, 18];
 const empty = () => ({type: 'FeatureCollection', features: []});
@@ -406,14 +411,13 @@ export class LiveTransport {
     const selectedLineColourStops = [];
     const lineNumberRouteCoordinates = [];
     const lineCount = lines.length;
-    const strandStepLineCount = Math.max(lineCount, 1);
     const strandStepPixels = Math.min(
       maximumStrandStepPixels,
-      maximumBundleWidthPixels / strandStepLineCount
+      maximumBundleWidthPixels / lineCount
     );
     const selectedStopIds = new Set(stopEntityId ? [stopEntityId] : []);
     for (const [lineIndex, {number, route}] of lines.entries()) {
-      const strandOffset = lineIndex - (lineCount - 1) / 2;
+      const strandOffsetPixels = (lineIndex - (lineCount - 1) / 2) * strandStepPixels;
       const colour = route?.colour ?? defaultBusColour;
       const routeFeatures = route?.features ?? [];
       selectedLineColourStops.push(number, colour);
@@ -423,7 +427,7 @@ export class LiveTransport {
         for (const eastwardCoordinates of eastwardLineRuns(coordinates)) {
           selectedLineFeatures.push({
             ...routeFeatures[0],
-            properties: {...routeFeatures[0].properties, number, strandOffset, strandStepPixels},
+            properties: {...routeFeatures[0].properties, number, strandOffsetPixels},
             geometry: {...routeFeatures[0].geometry, coordinates: eastwardCoordinates}
           });
         }

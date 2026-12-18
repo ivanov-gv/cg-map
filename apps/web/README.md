@@ -81,12 +81,6 @@ scroll above it.
 
 Transport behavior is described in the [live transport feature guide](../../docs/ui-ux/features/transport.md).
 
-Implementation: route variants share a path within 25 m, and detached pieces shorter than 30 m are dropped. Route-number
-anchors are spaced by `lineCount × 40 px` at each zoom-band centre; `lineIndex` offsets each line's phase by 40 px, and
-`ringIndex` steps out in that spacing from the nearest point to the selected stop or bus in both directions. Symbol
-priority is `ringIndex * lineCount + lineIndex`; anchors closer than the smaller of 40 m or 36 screen pixels at the band
-centre are kept only for the lower-index line.
-
 **Desktop search bar** (issues #101, #246, #268): the search bar is 60 px tall (instead of 54 px) and has three states.
 Empty shows only the placeholder and a floating row of category chips, with **All** first; each chip has its own shadow
 and the row scrolls horizontally when it overflows. Focusing the field opens the joined Search panel in Open, with × and
@@ -812,7 +806,7 @@ host.
 `cgmap.live.v1.LiveService/Watch` stream through [live-stream.js](src/transport/live-stream.js). Each bus appears as a
 blue circle labeled with its line; a yellow triangle appears when its direction is known.
 [live-vehicles.js](src/transport/live-vehicles.js) interpolates positions between samples and removes buses when their
-data expires. A bus tap opens its line card and emphasizes the matching route and stops; other Transport features remain
+data expires. A bus tap opens its bus card and emphasizes the matching route and stops; other Transport features remain
 clickable while dimmed. Turning Transport off, going offline, or hiding the page stops the stream and clears bus
 positions. No transport status text is shown. Stops and buses use PlaceSelection's point card. The build copies the
 reviewed stop snapshot into the offline shell; live vehicle positions are never cached there. See

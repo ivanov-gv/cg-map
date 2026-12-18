@@ -109,6 +109,15 @@ test('a POI card exposes only recorded canonical facts', () => {
   );
 });
 
+test('an unnamed place uses its category as its card title', () => {
+  const card = buildPlaceCard({
+    geometry: {type: 'Point', coordinates: [19.26, 42.44]},
+    properties: {entityId: 'way/416525415', category: 'parking', kind: 'parking'}
+  });
+
+  assert.equal(card.title, 'Parking');
+});
+
 test('free spot counts distinguish available, full, and unknown car parks', async () => {
   const {freeSpotsView} = await import('./place-details.js');
 

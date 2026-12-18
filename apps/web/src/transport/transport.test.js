@@ -278,7 +278,7 @@ test('transport layers configure bus symbols, car-park badges and route number l
     assert.equal(selectedLineNumbersLayer.layout['text-allow-overlap'], false);
     const selectedLineLayer = layers.get('transport-selected-line');
     const selectedLineCasingLayer = layers.get('transport-selected-line-casing');
-    const strandProperties = {strandOffset: 7, strandStepPixels: 2};
+    const strandProperties = {strandOffsetPixels: 14};
     const strandOffsetExpression = selectedLineLayer.paint['line-offset'];
     assert.deepEqual(selectedLineCasingLayer.paint['line-offset'], strandOffsetExpression);
     assert.equal(evaluateStyleExpression(strandOffsetExpression, strandProperties, 12), 0);
@@ -717,8 +717,7 @@ test('selecting a vehicle emphasizes its line and clearing selection restores tr
       properties: {
         ...routeFeature.properties,
         number: '19',
-        strandOffset: 0,
-        strandStepPixels: 5
+        strandOffsetPixels: 0
       }
     }]
   });
@@ -800,8 +799,7 @@ test('selecting multiple lines gives routes numbered centered strands and clears
         properties: {
           ...firstLineFeature.properties,
           number: '2',
-          strandOffset: -1,
-          strandStepPixels: 5
+          strandOffsetPixels: -5
         }
       },
       {
@@ -809,8 +807,7 @@ test('selecting multiple lines gives routes numbered centered strands and clears
         properties: {
           ...secondLineFeature.properties,
           number: '19',
-          strandOffset: 0,
-          strandStepPixels: 5
+          strandOffsetPixels: 0
         }
       },
       {
@@ -818,8 +815,7 @@ test('selecting multiple lines gives routes numbered centered strands and clears
         properties: {
           ...thirdLineFeature.properties,
           number: '20',
-          strandOffset: 1,
-          strandStepPixels: 5
+          strandOffsetPixels: 5
         }
       }
     ]
@@ -883,11 +879,9 @@ test('selecting 15 lines keeps the centred strand bundle within 30 pixels', () =
   environment.transport.selectLines({lines});
 
   const selectedLineFeatures = environment.selectedLineUpdates.at(-1).features;
-  const strandOffsets = selectedLineFeatures.map(({properties}) => properties.strandOffset);
-  assert.deepEqual(strandOffsets, Array.from({length: 15}, (_, lineIndex) => lineIndex - 7));
-  assert.ok(selectedLineFeatures.every(({properties}) => properties.strandStepPixels === 2));
-  const bundleWidthPixels = (strandOffsets.at(-1) - strandOffsets[0]) *
-    selectedLineFeatures[0].properties.strandStepPixels;
+  const strandOffsetsPixels = selectedLineFeatures.map(({properties}) => properties.strandOffsetPixels);
+  assert.deepEqual(strandOffsetsPixels, Array.from({length: 15}, (_, lineIndex) => (lineIndex - 7) * 2));
+  const bundleWidthPixels = strandOffsetsPixels.at(-1) - strandOffsetsPixels[0];
   assert.equal(bundleWidthPixels, 28);
   assert.ok(bundleWidthPixels <= 30);
 });
