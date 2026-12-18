@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import {
   busCard,
   compassWord,
+  eastwardLineRuns,
   lineNumberAnchors,
+  lineNumberAnchorsForLines,
   lineRoute,
   linesAtStop,
   podgoricaLineByNumber,
@@ -54,6 +56,71 @@ test('a route shorter than the spacing gets one anchor at its midpoint', () => {
   assert.equal(anchors.length, 1);
   assert.equal(anchors[0][0], 0);
   assert.ok(Math.abs(anchors[0][1] - 0.0005) < 1e-12);
+});
+
+test('identical lines take turns keeping anchors separated by the minimum distance', () => {
+  const routeCoordinates = [[0, 0], [0.01, 0]];
+  const anchors = lineNumberAnchorsForLines([[routeCoordinates], [routeCoordinates]], 250, 40);
+  const firstFourAnchors = anchors.slice(0, 4);
+
+  assert.deepEqual(firstFourAnchors.map(({lineIndex}) => lineIndex), [0, 1, 0, 1]);
+  for (let anchorIndex = 0; anchorIndex < firstFourAnchors.length - 1; anchorIndex++) {
+    const currentLongitude = firstFourAnchors[anchorIndex].coordinates[0];
+    const nextLongitude = firstFourAnchors[anchorIndex + 1].coordinates[0];
+    assert.ok((nextLongitude - currentLongitude) * 111_195 >= 40);
+  }
+});
+
+test('one line keeps its ordinary route anchors', () => {
+  const routeCoordinates = [[0, 0], [0, 0.01]];
+  const anchors = lineNumberAnchorsForLines([[routeCoordinates]], 250, 40);
+
+  assert.deepEqual(
+    anchors.map(({coordinates}) => coordinates),
+    lineNumberAnchors(routeCoordinates, 250, 0)
+  );
+});
+
+test('route variants take turns contributing candidates before either repeats', () => {
+  const firstVariant = [[0, 0], [0.01, 0]];
+  const secondVariant = [[1, 1], [1.01, 1]];
+  const anchors = lineNumberAnchorsForLines([[firstVariant, secondVariant]], 250, 40);
+
+  assert.deepEqual(
+    anchors.slice(0, 4).map(({coordinates}) => coordinates[0] < 0.5 ? 'first variant' : 'second variant'),
+    ['first variant', 'second variant', 'first variant', 'second variant']
+  );
+});
+
+test('selected feature coordinates place the first candidates near the shared anchor', () => {
+  const routeCoordinates = [[0, 0], [0.01, 0]];
+  const anchors = lineNumberAnchorsForLines(
+    [[routeCoordinates], [routeCoordinates]],
+    250,
+    40,
+    [0.005, 0]
+  );
+  const firstTwoAnchors = anchors.slice(0, 2);
+
+  assert.deepEqual(firstTwoAnchors.map(({lineIndex}) => lineIndex), [0, 1]);
+  assert.ok(Math.abs((firstTwoAnchors[0].coordinates[0] - 0.005) * 111_195) < 70);
+  assert.ok((firstTwoAnchors[1].coordinates[0] - firstTwoAnchors[0].coordinates[0]) * 111_195 >= 40);
+});
+
+test('a route that turns west is split into eastward runs', () => {
+  const runs = eastwardLineRuns([[19, 42], [19.01, 42], [19, 42]]);
+
+  assert.deepEqual(runs, [
+    [[19, 42], [19.01, 42]],
+    [[19, 42], [19.01, 42]]
+  ]);
+});
+
+test('opposite variants on one street are both oriented eastward', () => {
+  const forwardRun = eastwardLineRuns([[19, 42], [19.01, 42]]);
+  const reverseRun = eastwardLineRuns([[19.01, 42], [19, 42]]);
+
+  assert.deepEqual(reverseRun, forwardRun);
 });
 
 test('Podgorica lines match exact live numbers and exclude other towns', () => {

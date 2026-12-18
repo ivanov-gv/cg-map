@@ -238,6 +238,10 @@ test('transport layers configure bus symbols, car-park badges and route number p
     assert.deepEqual(layers.get('transport-selected-line-casing').paint['line-offset'], [
       '*', ['get', 'strandOffset'], 5
     ]);
+    for (const layerId of ['transport-selected-line-casing', 'transport-selected-line']) {
+      assert.equal(layers.get(layerId).layout['line-cap'], 'round');
+      assert.equal(layers.get(layerId).layout['line-join'], 'round');
+    }
     assert.ok(layerIds.indexOf('transport-selected-bus') > layerIds.indexOf('transport-buses'));
     assert.ok(transportLayerIds.indexOf('transport-selected-line') <
       transportLayerIds.indexOf('transport-selected-line-numbers'));
@@ -272,6 +276,33 @@ test('transport layers configure bus symbols, car-park badges and route number p
     const canvasCountAfterLineChipRegistration = canvases.length;
     transport.selectLines({lines: selectedLines});
     assert.equal(canvases.length, canvasCountAfterLineChipRegistration);
+
+    const reversingRouteFeature = {
+      ...selectedRouteFeature,
+      geometry: {type: 'LineString', coordinates: [[19, 42], [19.01, 42], [19, 42]]}
+    };
+    transport.selectLines({
+      lines: [{number: '5', route: {colour: '#123456', features: [reversingRouteFeature]}}]
+    });
+    assert.deepEqual(
+      sourceUpdates.get('transport-selected-line').features.map(feature => feature.geometry.coordinates),
+      [
+        [[19, 42], [19.01, 42]],
+        [[19, 42], [19.01, 42]]
+      ]
+    );
+
+    const anchorAlignedRouteFeature = {
+      ...selectedRouteFeature,
+      geometry: {type: 'LineString', coordinates: [[19, 42], [19.005, 42], [19.01, 42]]}
+    };
+    transport.selectLines({
+      lines: [{number: '5', route: {colour: '#123456', features: [anchorAlignedRouteFeature]}}],
+      anchorCoordinate: [19.005, 42]
+    });
+    const anchorAlignedLineNumber = sourceUpdates.get('transport-selected-line-numbers').features[0];
+    assert.ok(Math.abs(anchorAlignedLineNumber.geometry.coordinates[0] - 19.005) < 1e-8);
+    assert.ok(Math.abs(anchorAlignedLineNumber.geometry.coordinates[1] - 42) < 1e-8);
 
     assert.deepEqual(movedLayerIds, transportLayerIds);
     assert.equal(transportLayerIds.length, layerIds.length);

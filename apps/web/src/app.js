@@ -273,7 +273,11 @@ async function showVehicle(feature) {
     hasRouteActions: false
   });
   const selectedLines = [{number: lineNumber, route}];
-  liveTransport.selectLines({lines: selectedLines, vehicleId: isVehiclePresent ? vehicleId : undefined});
+  liveTransport.selectLines({
+    lines: selectedLines,
+    vehicleId: isVehiclePresent ? vehicleId : undefined,
+    anchorCoordinate: coordinates
+  });
   watchTransportCard(vehicleId, ({vehicleCountsByLine: currentCountsByLine, hasVehicle}) => {
     const updatedCard = busCard({
       liveLine: lineNumber,
@@ -291,7 +295,11 @@ async function showVehicle(feature) {
     if (hasVehicle === isVehiclePresent) return;
 
     isVehiclePresent = hasVehicle;
-    liveTransport.selectLines({lines: selectedLines, vehicleId: hasVehicle ? vehicleId : undefined});
+    liveTransport.selectLines({
+      lines: selectedLines,
+      vehicleId: hasVehicle ? vehicleId : undefined,
+      anchorCoordinate: coordinates
+    });
   });
 }
 
@@ -317,7 +325,7 @@ async function showStop(feature) {
   });
   const lineChips = card.chips.map(lineChip => ({
     ...lineChip,
-    onSelect: () => toggleStopLineSelection(lineChip.number, linesForCard, stopEntityId)
+    onSelect: () => toggleStopLineSelection(lineChip.number, linesForCard, stopEntityId, stopCoordinates)
   }));
   const cardWithLineActions = {...card, chips: lineChips};
   placeSelection.showPoint({
@@ -331,7 +339,7 @@ async function showStop(feature) {
     card: cardWithLineActions
   });
   const selectedLines = linesForCard.map(({line, route}) => ({number: line.number, route}));
-  mapState.liveTransport.selectLines({lines: selectedLines, stopEntityId});
+  mapState.liveTransport.selectLines({lines: selectedLines, stopEntityId, anchorCoordinate: stopCoordinates});
   watchTransportCard(undefined, ({vehicleCountsByLine: currentCountsByLine}) => {
     const updatedLinesForCard = linesForCard.map(({line, route}) => ({
       line,
@@ -353,12 +361,12 @@ async function showStop(feature) {
   });
 }
 
-function toggleStopLineSelection(lineNumber, linesForCard, stopEntityId) {
+function toggleStopLineSelection(lineNumber, linesForCard, stopEntityId, anchorCoordinate) {
   const selectedLineNumber = stopLineSelection.toggle(lineNumber);
   const selectedLinesForMap = linesForCard
     .filter(({line}) => selectedLineNumber === null || line.number === selectedLineNumber)
     .map(({line, route}) => ({number: line.number, route}));
-  mapState.liveTransport.selectLines({lines: selectedLinesForMap, stopEntityId});
+  mapState.liveTransport.selectLines({lines: selectedLinesForMap, stopEntityId, anchorCoordinate});
   renderStopLineSelection(selectedLineNumber);
 }
 

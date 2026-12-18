@@ -85,11 +85,12 @@ pointing yellow triangle image sits just outside each disc and rotates with the 
 losing the active page clears the live positions. Selecting a bus opens the shared point card, highlights its known
 route and stops, and dims other Transport layers; closing the card or selecting another feature clears that emphasis. A
 selected route adds upright, route-colour line-number pills every 250 m. When several selected lines share streets,
-their route strands run side by side and their pill anchors interleave; MapLibre collision detection keeps pills from
-covering one another or buses. Open bus, line and stop cards count every live bus per line in the stream and update
-their counts as that state changes, including buses outside the map viewport. If a selected bus leaves the stream, its
-card reports that it is no longer reported and its selection ring disappears while the line stays drawn; both return if
-the bus is reported again.
+their route strands run side by side with rounded joins and ends; pill anchors take turns across route variants and stay
+at least 40 m apart, with the candidate spacing phased from the selected stop or bus. MapLibre collision detection keeps
+pills from covering buses or other map labels. Open bus, line and stop cards count every live bus per line in the stream
+and update their counts as that state changes, including buses outside the map viewport. If a selected bus leaves the
+stream, its card reports that it is no longer reported and its selection ring disappears while the line stays drawn;
+both return if the bus is reported again.
 
 **Desktop search bar** (issues #101, #246, #268): the search bar is 60 px tall (instead of 54 px) and has three states.
 Empty shows only the placeholder and a floating row of category chips, with **All** first; each chip has its own shadow

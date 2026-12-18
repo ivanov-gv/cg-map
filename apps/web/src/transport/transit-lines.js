@@ -17,6 +17,39 @@ function distanceBetweenCoordinatesMetres(firstCoordinate, secondCoordinate) {
   return earthRadiusMetres * centralAngleRadians;
 }
 
+function routeCoordinatesAreReversed(lineCoordinates) {
+  const firstRouteCoordinate = lineCoordinates[0];
+  const lastRouteCoordinate = lineCoordinates.at(-1);
+  return firstRouteCoordinate[0] > lastRouteCoordinate[0] ||
+    (firstRouteCoordinate[0] === lastRouteCoordinate[0] && firstRouteCoordinate[1] > lastRouteCoordinate[1]);
+}
+
+function distanceAlongRouteToNearestCoordinate(lineCoordinates, preferredAnchorCoordinate) {
+  if (lineCoordinates.length < 2) return 0;
+
+  const isReversed = routeCoordinatesAreReversed(lineCoordinates);
+  let distanceAlongRouteMetres = 0;
+  let nearestDistanceAlongRouteMetres = 0;
+  let nearestCoordinateDistanceMetres = Infinity;
+  for (let routeCoordinateIndex = 0; routeCoordinateIndex < lineCoordinates.length; routeCoordinateIndex++) {
+    const coordinateIndex = isReversed ? lineCoordinates.length - 1 - routeCoordinateIndex : routeCoordinateIndex;
+    const routeCoordinate = lineCoordinates[coordinateIndex];
+    const coordinateDistanceMetres = distanceBetweenCoordinatesMetres(routeCoordinate, preferredAnchorCoordinate);
+    if (coordinateDistanceMetres < nearestCoordinateDistanceMetres) {
+      nearestCoordinateDistanceMetres = coordinateDistanceMetres;
+      nearestDistanceAlongRouteMetres = distanceAlongRouteMetres;
+    }
+    if (routeCoordinateIndex < lineCoordinates.length - 1) {
+      const nextCoordinateIndex = coordinateIndex + (isReversed ? -1 : 1);
+      distanceAlongRouteMetres += distanceBetweenCoordinatesMetres(
+        routeCoordinate,
+        lineCoordinates[nextCoordinateIndex]
+      );
+    }
+  }
+  return nearestDistanceAlongRouteMetres;
+}
+
 function coordinateAtFraction(firstCoordinate, secondCoordinate, segmentDistanceMetres, fraction) {
   if (fraction === 0) return [...firstCoordinate];
   if (fraction === 1) return [...secondCoordinate];
@@ -44,10 +77,7 @@ export function lineNumberAnchors(lineCoordinates, spacingMetres, phaseMetres) {
   if (lineCoordinates.length === 0) return [];
   if (lineCoordinates.length === 1) return [[...lineCoordinates[0]]];
 
-  const firstRouteCoordinate = lineCoordinates[0];
-  const lastRouteCoordinate = lineCoordinates.at(-1);
-  const isReversed = firstRouteCoordinate[0] > lastRouteCoordinate[0] ||
-    (firstRouteCoordinate[0] === lastRouteCoordinate[0] && firstRouteCoordinate[1] > lastRouteCoordinate[1]);
+  const isReversed = routeCoordinatesAreReversed(lineCoordinates);
   const segmentDistancesMetres = [];
   let lineDistanceMetres = 0;
   for (let segmentIndex = 0; segmentIndex < lineCoordinates.length - 1; segmentIndex++) {
@@ -84,6 +114,125 @@ export function lineNumberAnchors(lineCoordinates, spacingMetres, phaseMetres) {
     segmentStartDistanceMetres = segmentEndDistanceMetres;
   }
   return anchors;
+}
+
+function nextSeparatedLineNumberAnchor(lineCandidates, nextCandidateIndex, selectedAnchors, minimumChipSeparationMetres) {
+  for (let candidateIndex = nextCandidateIndex; candidateIndex < lineCandidates.length; candidateIndex++) {
+    const coordinates = lineCandidates[candidateIndex];
+    const isSeparated = selectedAnchors.every(anchor =>
+      distanceBetweenCoordinatesMetres(anchor.coordinates, coordinates) >= minimumChipSeparationMetres
+    );
+    if (isSeparated) return {candidateIndex, coordinates};
+  }
+  return undefined;
+}
+
+function interleavedRouteAnchors(routeCoordinates, spacingMetres, preferredAnchorCoordinate) {
+  const anchorsByVariant = routeCoordinates.map(lineCoordinates => {
+    const phaseMetres = preferredAnchorCoordinate
+      ? distanceAlongRouteToNearestCoordinate(lineCoordinates, preferredAnchorCoordinate) % spacingMetres
+      : 0;
+    const anchors = lineNumberAnchors(lineCoordinates, spacingMetres, phaseMetres);
+    if (!preferredAnchorCoordinate) return anchors;
+
+    const anchorsByDistance = anchors.map(coordinates => ({
+      coordinates,
+      distanceFromPreferredMetres: distanceBetweenCoordinatesMetres(coordinates, preferredAnchorCoordinate)
+    }));
+    anchorsByDistance.sort((firstAnchor, secondAnchor) =>
+      firstAnchor.distanceFromPreferredMetres - secondAnchor.distanceFromPreferredMetres
+    );
+    return anchorsByDistance.map(({coordinates}) => coordinates);
+  });
+  let maximumAnchorCount = 0;
+  for (const anchors of anchorsByVariant) maximumAnchorCount = Math.max(maximumAnchorCount, anchors.length);
+
+  // Each line has only a few direction variants, so interleave their candidates without sorting the full routes.
+  const interleavedAnchors = [];
+  for (let anchorIndex = 0; anchorIndex < maximumAnchorCount; anchorIndex++) {
+    for (const anchors of anchorsByVariant) {
+      const coordinates = anchors[anchorIndex];
+      if (coordinates) interleavedAnchors.push(coordinates);
+    }
+  }
+  return interleavedAnchors;
+}
+
+export function lineNumberAnchorsForLines(
+  lineCoordinatesByLine,
+  spacingMetres,
+  minimumChipSeparationMetres,
+  preferredAnchorCoordinate
+) {
+  const lineCount = lineCoordinatesByLine.length;
+  if (lineCount === 0) return [];
+
+  const candidateSpacingMetres = spacingMetres / lineCount;
+  const candidateCoordinatesByLine = lineCoordinatesByLine.map(routeCoordinates =>
+    interleavedRouteAnchors(routeCoordinates, candidateSpacingMetres, preferredAnchorCoordinate)
+  );
+  const nextCandidateIndicesByLine = lineCoordinatesByLine.map(() => 0);
+  const selectedAnchors = [];
+
+  while (true) {
+    let keptAnchorThisRound = false;
+    for (let lineIndex = 0; lineIndex < lineCount; lineIndex++) {
+      const lineCandidates = candidateCoordinatesByLine[lineIndex];
+      const nextAnchor = nextSeparatedLineNumberAnchor(
+        lineCandidates,
+        nextCandidateIndicesByLine[lineIndex],
+        selectedAnchors,
+        minimumChipSeparationMetres
+      );
+      if (!nextAnchor) {
+        nextCandidateIndicesByLine[lineIndex] = lineCandidates.length;
+        continue;
+      }
+
+      nextCandidateIndicesByLine[lineIndex] = nextAnchor.candidateIndex + 1;
+      selectedAnchors.push({lineIndex, coordinates: nextAnchor.coordinates});
+      keptAnchorThisRound = true;
+    }
+    if (!keptAnchorThisRound) break;
+  }
+
+  return selectedAnchors;
+}
+
+function segmentIsEastward(firstCoordinate, secondCoordinate) {
+  if (firstCoordinate[0] === secondCoordinate[0] && firstCoordinate[1] === secondCoordinate[1]) return undefined;
+
+  const firstLatitudeRadians = firstCoordinate[1] * radiansPerDegree;
+  const secondLatitudeRadians = secondCoordinate[1] * radiansPerDegree;
+  const longitudeDifferenceRadians = (secondCoordinate[0] - firstCoordinate[0]) * radiansPerDegree;
+  const eastwardComponent = Math.sin(longitudeDifferenceRadians) * Math.cos(secondLatitudeRadians);
+  const northwardComponent = Math.cos(firstLatitudeRadians) * Math.sin(secondLatitudeRadians) -
+    Math.sin(firstLatitudeRadians) * Math.cos(secondLatitudeRadians) * Math.cos(longitudeDifferenceRadians);
+  const bearingDegrees = (Math.atan2(eastwardComponent, northwardComponent) / radiansPerDegree + 360) % 360;
+  return bearingDegrees <= 180;
+}
+
+export function eastwardLineRuns(lineCoordinates) {
+  if (lineCoordinates.length === 0) return [];
+  if (lineCoordinates.length === 1) return [[...lineCoordinates]];
+
+  const runs = [];
+  let runCoordinates = [lineCoordinates[0]];
+  let runIsEastward;
+  for (let coordinateIndex = 0; coordinateIndex < lineCoordinates.length - 1; coordinateIndex++) {
+    const firstCoordinate = lineCoordinates[coordinateIndex];
+    const secondCoordinate = lineCoordinates[coordinateIndex + 1];
+    const isEastward = segmentIsEastward(firstCoordinate, secondCoordinate);
+    if (isEastward !== undefined && runIsEastward !== undefined && isEastward !== runIsEastward) {
+      runs.push(runIsEastward ? runCoordinates : runCoordinates.reverse());
+      runCoordinates = [firstCoordinate];
+    }
+    if (isEastward !== undefined) runIsEastward = isEastward;
+    runCoordinates.push(secondCoordinate);
+  }
+
+  runs.push(runIsEastward === false ? runCoordinates.reverse() : runCoordinates);
+  return runs;
 }
 
 // Returns Podgorica lines keyed by their exact published number.

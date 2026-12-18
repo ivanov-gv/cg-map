@@ -1,6 +1,6 @@
 import {LiveStream} from './live-stream.js';
 import {carParkBadgeFeatures, carParkNumbers, vehicleFeatures} from './live-vehicles.js';
-import {lineNumberAnchors} from './transit-lines.js';
+import {eastwardLineRuns, lineNumberAnchorsForLines} from './transit-lines.js';
 
 const liveViewIntervalMilliseconds = 100;
 const defaultBusColour = '#1769AA';
@@ -18,6 +18,7 @@ const stopStrokeWidthPixels = 2;
 const selectedRouteStrandStepPixels = 5;
 const selectedRouteCasingWidthPixels = selectedRouteStrandStepPixels + 2;
 const lineNumberSpacingMetres = 250;
+const minimumChipSeparationMetres = 40;
 const empty = () => ({type: 'FeatureCollection', features: []});
 
 export const transportLayerIds = [
@@ -151,6 +152,7 @@ function installSelectedLineLayers(map) {
     id: 'transport-selected-line-casing',
     type: 'line',
     source: 'transport-selected-line',
+    layout: {'line-cap': 'round', 'line-join': 'round'},
     paint: {
       'line-color': '#ffffff',
       'line-width': selectedRouteCasingWidthPixels,
@@ -161,6 +163,7 @@ function installSelectedLineLayers(map) {
     id: 'transport-selected-line',
     type: 'line',
     source: 'transport-selected-line',
+    layout: {'line-cap': 'round', 'line-join': 'round'},
     paint: {
       'line-color': ['get', 'colour'],
       'line-width': selectedRouteStrandStepPixels,
@@ -310,16 +313,17 @@ export class LiveTransport {
   }
 
   // Select a live vehicle through the same multi-line paint path used by stop selections.
-  selectVehicle({vehicleId, liveLine, route}) {
-    this.selectLines({lines: [{number: liveLine, route}], vehicleId});
+  selectVehicle({vehicleId, liveLine, route, anchorCoordinate}) {
+    this.selectLines({lines: [{number: liveLine, route}], vehicleId, anchorCoordinate});
   }
 
   // Emphasize selected lines and stops while keeping every transport feature tappable.
-  selectLines({lines, vehicleId, stopEntityId}) {
+  selectLines({lines, vehicleId, stopEntityId, anchorCoordinate}) {
     const selectedLineFeatures = [];
-    const selectedLineNumberFeatures = [];
     const selectedLineNumbers = [];
     const selectedLineColourStops = [];
+    const selectedLineColourKeys = [];
+    const lineNumberRouteCoordinates = [];
     const selectedStopIds = new Set(stopEntityId ? [stopEntityId] : []);
     for (const [lineIndex, {number, route}] of lines.entries()) {
       const strandOffset = lineIndex - (lines.length - 1) / 2;
@@ -329,32 +333,37 @@ export class LiveTransport {
       if (!this.map.hasImage(lineChipImageId)) {
         registerStretchableBadgeImage(this.map, lineChipImageId, colour);
       }
-      const phaseMetres = lineIndex * lineNumberSpacingMetres / lines.length;
-      let lineNumberAnchorIndex = 0;
+      const routeFeatures = route?.features ?? [];
       selectedLineNumbers.push(number);
+      selectedLineColourKeys.push(colourKey);
       selectedLineColourStops.push(number, colour);
-      for (const feature of route?.features ?? []) {
-        selectedLineFeatures.push({
-          ...feature,
-          properties: {...feature.properties, number, strandOffset}
-        });
-        const anchors = lineNumberAnchors(feature.geometry.coordinates, lineNumberSpacingMetres, phaseMetres);
-        for (const coordinates of anchors) {
-          // Give each route one candidate before later repeats can win collisions.
-          selectedLineNumberFeatures.push({
-            type: 'Feature',
-            properties: {
-              number,
-              colourKey,
-              lineNumberOrder: lineNumberAnchorIndex * lines.length + lineIndex
-            },
-            geometry: {type: 'Point', coordinates}
+      lineNumberRouteCoordinates.push(routeFeatures.map(feature => feature.geometry.coordinates));
+      for (const feature of routeFeatures) {
+        for (const coordinates of eastwardLineRuns(feature.geometry.coordinates)) {
+          selectedLineFeatures.push({
+            ...feature,
+            properties: {...feature.properties, number, strandOffset},
+            geometry: {...feature.geometry, coordinates}
           });
-          lineNumberAnchorIndex++;
         }
       }
       for (const routeStopId of route?.stopIds ?? []) selectedStopIds.add(routeStopId);
     }
+
+    const selectedLineNumberFeatures = lineNumberAnchorsForLines(
+      lineNumberRouteCoordinates,
+      lineNumberSpacingMetres,
+      minimumChipSeparationMetres,
+      anchorCoordinate
+    ).map(({lineIndex, coordinates}, lineNumberOrder) => ({
+      type: 'Feature',
+      properties: {
+        number: selectedLineNumbers[lineIndex],
+        colourKey: selectedLineColourKeys[lineIndex],
+        lineNumberOrder
+      },
+      geometry: {type: 'Point', coordinates}
+    }));
 
     this.selectedLineSource.setData({type: 'FeatureCollection', features: selectedLineFeatures});
     this.selectedLineNumberSource.setData({type: 'FeatureCollection', features: selectedLineNumberFeatures});
