@@ -17,7 +17,7 @@ type Feed struct {
 	logf           func(format string, args ...any)
 	refreshTimeout time.Duration
 
-	// mutex guards the fields below it, up to directions
+	// mutex guards the fields below it, up to identityTracker
 	mutex           sync.Mutex
 	latestSnapshot  *Snapshot
 	inFlightRefresh *refreshCall
@@ -30,8 +30,8 @@ type Feed struct {
 	lastFailureAt time.Time
 	failures      failureReporter
 
-	// directions is used only inside fetchSnapshot, which runs for one refresh at a time
-	directions directionTracker
+	// identityTracker is used only inside fetchSnapshot, which runs for one refresh at a time
+	identityTracker IdentityTracker
 }
 
 // refreshCall is one in-flight upstream refresh shared by every concurrent request.
@@ -57,7 +57,11 @@ func NewFeed(source Source, now func() time.Time) *Feed {
 func (f *Feed) Current(ctx context.Context) (Snapshot, error) {
 	freshSnapshot, refresh, refreshBlockedBy := f.freshSnapshotOrRefresh()
 	if refreshBlockedBy != nil {
-		return f.staleOrUnavailable(refreshBlockedBy)
+		staleSnapshot, err := f.staleOrUnavailable(refreshBlockedBy)
+		if err != nil {
+			return Snapshot{}, fmt.Errorf("staleOrUnavailable [refresh='blocked']: %w", err)
+		}
+		return staleSnapshot, nil
 	}
 	if freshSnapshot != nil {
 		return *freshSnapshot, nil
@@ -67,12 +71,16 @@ func (f *Feed) Current(ctx context.Context) (Snapshot, error) {
 	select {
 	case <-refresh.done:
 	case <-ctx.Done():
-		return Snapshot{}, fmt.Errorf("Feed.Current: %w: %w", ErrUnavailable, ctx.Err())
+		return Snapshot{}, fmt.Errorf("Context.Err [stage='waiting for shared refresh']: %w: %w", ErrUnavailable, ctx.Err())
 	}
 	if refresh.err == nil {
 		return *refresh.result, nil
 	}
-	return f.staleOrUnavailable(refresh.err)
+	staleSnapshot, err := f.staleOrUnavailable(refresh.err)
+	if err != nil {
+		return Snapshot{}, fmt.Errorf("staleOrUnavailable [refresh='failed']: %w", err)
+	}
+	return staleSnapshot, nil
 }
 
 // freshSnapshotOrRefresh returns exactly one of: the cached snapshot while it is fresh, the refresh
@@ -104,7 +112,7 @@ func (f *Feed) freshSnapshotOrRefresh() (*Snapshot, *refreshCall, error) {
 func (f *Feed) staleOrUnavailable(cause error) (Snapshot, error) {
 	previousSnapshot := f.unexpiredSnapshot()
 	if previousSnapshot == nil {
-		return Snapshot{}, fmt.Errorf("Feed.Current: %w: %w", ErrUnavailable, cause)
+		return Snapshot{}, fmt.Errorf("snapshot [available=false]: %w: %w", ErrUnavailable, cause)
 	}
 	staleSnapshot := *previousSnapshot
 	staleSnapshot.Stale = true
@@ -181,16 +189,20 @@ func (f *Feed) fetchSnapshot() (*Snapshot, error) {
 		return nil, fmt.Errorf("Source.Vehicles [timeout=%s]: %w", f.refreshTimeout, ctx.Err())
 	}
 	if fetched.err != nil {
-		return nil, fmt.Errorf("Source.Vehicles: %w", fetched.err)
+		return nil, fmt.Errorf("Source.Vehicles [timeout=%s, response='error']: %w", f.refreshTimeout, fetched.err)
 	}
 
 	vehicles, err := normalize(fetched.rows)
 	if err != nil {
-		return nil, fmt.Errorf("normalize: %w", err)
+		return nil, fmt.Errorf("normalize [rows=%d]: %w", len(fetched.rows), err)
 	}
 	// check time after the fetch, at JS Date (millisecond) precision
 	fetchedAt := f.now().UTC().Truncate(time.Millisecond)
 	// only the single in-flight refresh reaches here, so the tracker needs no lock
-	vehicles = f.directions.update(vehicles, fetchedAt)
-	return &Snapshot{Vehicles: vehicles, FetchedAt: fetchedAt}, nil
+	trackedVehicles := f.identityTracker.Update(vehicles, fetchedAt)
+	publishedVehicles := make([]Vehicle, len(trackedVehicles))
+	for vehicleIndex, trackedVehicle := range trackedVehicles {
+		publishedVehicles[vehicleIndex] = trackedVehicle.Vehicle
+	}
+	return &Snapshot{Vehicles: publishedVehicles, FetchedAt: fetchedAt}, nil
 }

@@ -7,8 +7,8 @@ const (
 	MaxZoom = 31
 
 	magic         = "PMTiles"
-	versionOffset = len(magic)
 	specVersion   = 3
+	clusteredFlag = 1
 	// storedUnitsPerDegree converts header positions, stored in units of 1e-7 degrees
 	storedUnitsPerDegree = 1e7
 

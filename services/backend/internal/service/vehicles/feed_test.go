@@ -278,7 +278,7 @@ func TestFeedDoesNotStackAbandonedSourceCalls(t *testing.T) {
 			_, _ = vehicleFeed.Current(context.Background())
 
 			// later requests must not start another source call
-			for attempt := 0; attempt < 3; attempt++ {
+			for attempt := range 3 {
 				snapshot, err := vehicleFeed.Current(context.Background())
 				if !errors.Is(err, test.wantErr) {
 					t.Fatalf("attempt %d: error = %v, want %v", attempt, err, test.wantErr)
@@ -307,7 +307,7 @@ func TestFeedBacksOffAfterFailure(t *testing.T) {
 	if !errors.Is(err, ErrUnavailable) || !errors.Is(err, errOffline) {
 		t.Fatalf("first failure: %v", err)
 	}
-	for attempt := 0; attempt < 3; attempt++ {
+	for attempt := range 3 {
 		_, err = current()
 		if !errors.Is(err, ErrUnavailable) || !errors.Is(err, ErrRefreshBackingOff) {
 			t.Fatalf("attempt %d: error = %v, want ErrRefreshBackingOff", attempt, err)
@@ -354,6 +354,37 @@ func TestFeedNormalizationFailureIsUnavailable(t *testing.T) {
 	_, err := vehicleFeed.Current(context.Background())
 	if !errors.Is(err, ErrUnavailable) || !errors.Is(err, ErrNoValidVehicles) {
 		t.Fatalf("Current error = %v", err)
+	}
+}
+
+func TestFeedPublishesVehiclesWhenClockDoesNotAdvance(t *testing.T) {
+	tests := []struct {
+		name   string
+		offset time.Duration
+	}{
+		{name: "same time", offset: 0},
+		{name: "earlier time", offset: -time.Second},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			vehicleFeed, clock := newTestFeed(&fakeSource{})
+			firstSnapshot, err := vehicleFeed.fetchSnapshot()
+			if err != nil {
+				t.Fatalf("first snapshot: %v", err)
+			}
+			if len(firstSnapshot.Vehicles) != 1 {
+				t.Fatalf("first snapshot vehicles = %v, want one", firstSnapshot.Vehicles)
+			}
+
+			clock.Set(test.offset)
+			snapshot, err := vehicleFeed.fetchSnapshot()
+			if err != nil {
+				t.Fatalf("second snapshot: %v", err)
+			}
+			if len(snapshot.Vehicles) != 1 {
+				t.Fatalf("second snapshot vehicles = %v, want one", snapshot.Vehicles)
+			}
+		})
 	}
 }
 

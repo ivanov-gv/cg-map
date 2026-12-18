@@ -1,10 +1,11 @@
 # Backend
 
 Ownership: backend/editorial team. An independent Go module using ConnectRPC and Protocol Buffers, with the `cmd/server`
-binary ("Kompas") and the `cmd/map-changes` CLI. It hosts the built web artifact and serves two APIs: map layers from
-the release PMTiles archive, and live transport vehicles from ePodgorica. Its `config.json` tells the web app to use
-these APIs (server mode). It is not an IAM service or editorial application. The published app on GitHub Pages runs
-without this server in mock mode; see [web data modes](../../apps/web/README.md#data-modes).
+binary ("Kompas") and the `cmd/map-changes` and `cmd/generate-routes` tools. The server hosts the built web artifact and
+serves two APIs: map layers from the release PMTiles archive, and live transport vehicles from ePodgorica. Its
+`config.json` tells the web app to use these APIs (server mode). It is not an IAM service or editorial application. The
+published app on GitHub Pages runs without this server in mock mode; see
+[web data modes](../../apps/web/README.md#data-modes).
 
 ## Run
 
@@ -114,15 +115,31 @@ bump when that comparison is wanted. Do not edit generated files. Regular Go bui
 need neither Buf nor raw geography; they still need no npm. The explicit ConnectRPC dependency follows the requirement
 for a protobuf-defined server API; its Go 1.26 minimum is also the module's minimum.
 
+### Regenerate routes
+
+Run `make -C services/backend generate-routes MAP_DATA_PACKAGE=../../platform/node_modules/@ivanov-gv/map-data` from the
+repository root and commit the new `gen/routes/routes.go`. The generator refuses the repository development package. Map
+data stores the stops of a line, not the way between them, so the generator finds that way along the streets, in the
+driving direction; where no street connects two stops, the route stays a straight line. `generate-routes-check` takes
+the same package and fails when the committed routes are outdated. CI does not run it, so run it after a map-data pin
+bump. Map data's `PROVENANCE.md` identifies OpenStreetMap (ODbL) and ePodgorica as its sources.
+
 ## Layout
 
 - `cmd/server`: flags and graceful shutdown (`main.go`), wiring and routes (`app.go`).
 - `cmd/map-changes`: flags in `main.go`, orchestration in `app.go`, and versioned change-file JSON mapping.
+- `cmd/generate-routes`: writes the bus routes into `gen/routes` from a published map-data package.
 - `internal/server/web`: static files, web config, health checks and the API 404.
-- `internal/service/vehicles`: the live vehicle domain, with no HTTP or wire formats. `Feed` caches normalized
-  snapshots, `Observer` keeps it refreshed and gates it until movement is known, and `direction.go` derives directions,
-  mirroring apps/web/src/transport/vehicle-direction.js. Its test reads a `testdata/` copy of the pinned fixture;
-  `tests/` checks that copy byte-for-byte against the pinned contracts package. Data comes from a `vehicles.Source`.
+- `internal/service/vehicles`: the live vehicle domain, with no HTTP or wire formats. `Feed` caches normalized snapshots
+  and `Observer` keeps it refreshed and gates it until movement is known. `IdentityTracker` gives each bus a stable id
+  and direction, mirroring apps/web/src/transport/vehicle-direction.js; `MovementTracker` adds its second-by-second
+  positions along the route. The direction test reads a `testdata/` copy of the pinned fixture; `tests/` checks that
+  copy byte-for-byte against the pinned contracts package. Data comes from a `vehicles.Source`.
+- `internal/model/movement`: saved tracker state and published bus movements, without logic.
+- `internal/service/routes`: places a bus on its route and follows the route between two reports.
+- `internal/service/streetpaths`: finds the way along the streets between the stops of a route; only the generator uses
+  it.
+- `internal/utils/geomath`: distances, directions and offsets between positions.
 - `internal/model/carpark`: provider-independent car park reports, counts and trust results shared by the client and
   service.
 - `internal/service/carparks`: decides whether a report is recent and reliable enough to share; stale reports or reports

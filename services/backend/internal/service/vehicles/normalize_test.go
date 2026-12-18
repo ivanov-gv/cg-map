@@ -6,6 +6,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/ivanov-gv/cg-map/services/backend/internal/model/geo"
 )
 
 var sampleRow = UpstreamVehicle{Route: "6A", Longitude: 19.26, Latitude: 42.44}
@@ -130,7 +132,7 @@ func TestNormalizeCoordinatesOrder(t *testing.T) {
 	if err != nil {
 		t.Fatalf("normalize: %v", err)
 	}
-	if want := (coordinates{longitude: 19.26, latitude: 42.44}); vehicles[0].position() != want {
+	if want := (geo.Position{Longitude: 19.26, Latitude: 42.44}); vehicles[0].position() != want {
 		t.Errorf("position = %v, want %v", vehicles[0].position(), want)
 	}
 }
