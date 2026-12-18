@@ -251,7 +251,7 @@ export function renderCardContent(card) {
     const element = createElement('section', undefined, `details-section details-section--${section.id}`);
     element.append(createElement('h2', section.heading, 'section-title'));
     appendDetailRows(element, section.rows);
-    appendDetailLinks(element, section.links);
+    appendDetailLinks(element, section.links ?? []);
     const column = firstDetailsStackSectionIds.has(section.id) ? firstColumn : secondColumn;
     column.append(element);
   }

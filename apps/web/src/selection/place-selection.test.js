@@ -70,7 +70,11 @@ test('a ready vehicle card renders without point route actions and clears its se
         title: 'Konik – Blok VI',
         subtitle: '2 buses of this line on the map',
         source: 'Live positions: ePodgorica.',
-        sections: []
+        sections: [{
+          id: 'directions',
+          heading: 'Directions',
+          rows: [{label: '', value: 'Konik · 12 stops'}]
+        }]
       },
       hasRouteActions: false
     });
@@ -79,6 +83,8 @@ test('a ready vehicle card renders without point route actions and clears its se
     assert.equal(elements.get('place-name').textContent, 'Konik – Blok VI');
     assert.equal(elements.get('place-subtitle').textContent, '2 buses of this line on the map');
     assert.equal(elements.get('point-actions').hidden, true);
+    assert.equal(elements.get('place-details').children[1].children[0].children[0].textContent, 'Directions');
+    assert.equal(elements.get('place-details').children[1].children[0].children[1].children[1].textContent, 'Konik · 12 stops');
 
     selection.close(false);
 

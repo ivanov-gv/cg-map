@@ -16,6 +16,7 @@ function selectWithEvents(hits, overrides = {}) {
   const queries = [];
   const map = {
     getLayer: () => true,
+    project: coordinates => ({x: coordinates[0], y: coordinates[1]}),
     queryRenderedFeatures(query, {layers}) {
       queries.push({query, layers});
       return hits.filter(hit => layers.includes(hit.layer.id));
@@ -279,4 +280,28 @@ test('a bus wins over a nearby stop and buses and stops use a 40 pixel tap box',
   const stopSelection = selectWithEvents([stop]);
   assert.equal(stopSelection.points[0].kind, 'Bus stop');
   assert.deepEqual(stopSelection.queries[2], {query: tapBox, layers: ['transport-stops']});
+});
+
+test('the nearest bus or stop wins regardless of feature order', () => {
+  const feature = (layer, id, coordinates) => ({
+    layer: {id: layer},
+    properties: layer === 'transport-buses' ? {id} : {entityId: id, name: id},
+    geometry: {type: 'Point', coordinates}
+  });
+
+  for (const layer of ['transport-buses', 'transport-stops']) {
+    const nearFeature = feature(layer, 'near', [11, 10]);
+    const farFeature = feature(layer, 'far', [20, 10]);
+    for (const hits of [[farFeature, nearFeature], [nearFeature, farFeature]]) {
+      const selected = selectWithEvents(hits);
+      const selectedFeature = layer === 'transport-buses'
+        ? selected.vehicles[0]
+        : selected.points[0];
+      const selectedId = layer === 'transport-buses'
+        ? selectedFeature?.properties.id
+        : selectedFeature?.entityId;
+
+      assert.equal(selectedId, 'near', `nearest ${layer} should win for ${hits[0].properties.id} first`);
+    }
+  }
 });

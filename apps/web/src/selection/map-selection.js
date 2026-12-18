@@ -103,21 +103,36 @@ function selectTappedRoutePoint(map, event, showPoint) {
   return false;
 }
 
-function selectTappedVehicle(map, tapBox, showVehicle) {
+function nearestFeatureAtPoint(map, features, point) {
+  let nearestFeature = features[0];
+  let nearestDistanceSquared = Infinity;
+  for (const feature of features) {
+    const projectedPosition = map.project(feature.geometry.coordinates);
+    const deltaX = projectedPosition.x - point.x;
+    const deltaY = projectedPosition.y - point.y;
+    const distanceSquared = deltaX * deltaX + deltaY * deltaY;
+    if (distanceSquared >= nearestDistanceSquared) continue;
+    nearestFeature = feature;
+    nearestDistanceSquared = distanceSquared;
+  }
+  return nearestFeature;
+}
+
+function selectTappedVehicle(map, tapBox, tapPoint, showVehicle) {
   const vehicles = map.queryRenderedFeatures(tapBox, {
     layers: ['transport-buses']
   });
   if (!vehicles.length) return false;
-  showVehicle(vehicles[0]);
+  showVehicle(nearestFeatureAtPoint(map, vehicles, tapPoint));
   return true;
 }
 
-function selectTappedStop(map, tapBox, showPoint) {
+function selectTappedStop(map, tapBox, tapPoint, showPoint) {
   const stops = map.queryRenderedFeatures(tapBox, {
     layers: ['transport-stops']
   });
   if (stops.length) {
-    const stop = stops[0];
+    const stop = nearestFeatureAtPoint(map, stops, tapPoint);
     showPoint({
       id: stop.properties.entityId,
       name: stop.properties.name ?? stop.properties.entityId,
@@ -163,8 +178,8 @@ export function selectTappedFeature(map, event, context) {
     [event.point.x - tapHitboxRadiusPixels, event.point.y - tapHitboxRadiusPixels],
     [event.point.x + tapHitboxRadiusPixels, event.point.y + tapHitboxRadiusPixels]
   ];
-  if (selectTappedVehicle(map, tapBox, context.showVehicle)) return;
-  if (selectTappedStop(map, tapBox, context.showPoint)) return;
+  if (selectTappedVehicle(map, tapBox, event.point, context.showVehicle)) return;
+  if (selectTappedStop(map, tapBox, event.point, context.showPoint)) return;
   const canonicalPlaces = context.canonicalPlaces?.();
   const hits = canonicalPlaces
     ? hitTest(
