@@ -83,6 +83,15 @@ Consumers validate both fields together and must not present a missing bearing a
 fixtures/vehicle-direction-cases.json defines the movement rules; the Go producer and the browser tracker both test
 against it.
 
+`live.schema.json` defines the live state message: one complete current state that replaces the previous one. It carries
+optional vehicle positions measured from `startsAt` and optional car-park free spots; each block carries `trustedUntil`
+so a consumer removes data after that time. Nothing released uses it yet; `vehicles.schema.json` and the proto stay
+until Web reads the stream.
+
+`map-changes.schema.json` defines the list of map tiles that changed between two published map versions, naming
+`changed` and `removed` tile ids. Each version id is the archive file name from release.json without `.pmtiles`. Nothing
+released uses it yet.
+
 `building-labels.schema.json` defines a house-number label anchored inside a reviewed building polygon. Actual OSM way
 IDs identify footprints; footprintIndex is a revision-bound array reference tied to the buildings SHA-256, never a
 stable identity. The current tile producer generates building feature IDs from the same footprint indices; archive

@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Map tile changes v1",
+  "description": "Lists map tiles that changed between two published map versions. A consumer uses it to refresh only the affected tiles.",
+  "type": "object",
+  "required": ["version", "from", "to", "changed", "removed"],
+  "additionalProperties": false,
+  "properties": {
+    "version": {"const": 1},
+    "from": {
+      "type": "string",
+      "pattern": "^montenegro-[0-9a-f]{16}$",
+      "description": "Source map version: the archive file name from release.json without `.pmtiles`."
+    },
+    "to": {
+      "type": "string",
+      "pattern": "^montenegro-[0-9a-f]{16}$",
+      "description": "Target map version: the archive file name from release.json without `.pmtiles`."
+    },
+    "changed": {
+      "type": "array",
+      "uniqueItems": true,
+      "description": "Tiles that differ or are new in the target version.",
+      "items": {
+        "type": "string",
+        "pattern": "^(0|[1-9][0-9]*)/(0|[1-9][0-9]*)/(0|[1-9][0-9]*)$",
+        "description": "Tile id as z/x/y without leading zeros."
+      }
+    },
+    "removed": {
+      "type": "array",
+      "uniqueItems": true,
+      "description": "Tiles present in the source version but not in the target version.",
+      "items": {
+        "type": "string",
+        "pattern": "^(0|[1-9][0-9]*)/(0|[1-9][0-9]*)/(0|[1-9][0-9]*)$",
+        "description": "Tile id as z/x/y without leading zeros."
+      }
+    }
+  }
+}
