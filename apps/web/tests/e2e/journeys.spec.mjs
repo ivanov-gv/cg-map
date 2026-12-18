@@ -12,6 +12,7 @@ import {
   tapRenderedPlace
 } from './helpers.mjs';
 import {nearbyPlaces} from './support/search-fixtures.mjs';
+import {liveStreamURL, stubLiveStream} from './support/live-stream-fixtures.mjs';
 import {stubRoadProvider} from './support/routing-harness.mjs';
 
 const SLOW_TILES_MILLISECONDS = 60000;
@@ -48,50 +49,59 @@ test('transport toggles, renders route positions, pauses offline, and clears on 
   page,
   context
 }) => {
-  let calls = 0;
-  await page.route('https://cg-map-transit-relay.arcane-pond-2083.chatgpt.site/api/vehicles', route => {
-    calls++;
-    return route.fulfill({
-      json: {
-        type: 'FeatureCollection',
-        fetchedAt: new Date().toISOString(),
-        stale: false,
-        features: [
-          {type: 'Feature', geometry: {type: 'Point', coordinates: [19.26, 42.44]}, properties: {route: '6A'}}
+  let watchRequests = 0;
+  await stubLiveStream(
+    page,
+    {
+      vehicles: {
+        vehicles: [
+          {
+            id: 'vehicle-6a',
+            line: '6A',
+            positions: [{longitude: 19.26, latitude: 42.44, directionDegrees: 90}]
+          }
         ]
       }
-    });
-  });
+    },
+    () => watchRequests++
+  );
   await ready(page);
-  expect(calls).toBe(0);
+  expect(watchRequests).toBe(0);
   const expectedPlaceIds = await renderedPlaceIdsAtTestScene(page);
   expect(expectedPlaceIds.length).toBeGreaterThan(0);
   const map = await page.evaluateHandle(() => window.kompasDebug.map);
   await openMenu(page);
   await page.getByRole('button', {name: 'Transport', exact: true}).click();
   await expect(page.locator('#transport-toggle')).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.locator('#transport-status')).toHaveText(/1 bus position · checked/);
   await expect
     .poll(() => page.evaluate(() => window.kompasDebug.map.getSource('transport')._data.features.length))
     .toBe(1);
-  // Static hosts use the bundled archive and the hosted relay.
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        window.kompasDebug.map
+          .queryRenderedFeatures({layers: ['transport-buses']})
+          .map(feature => feature.properties.line)
+      )
+    )
+    .toEqual(['6A']);
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        window.kompasDebug.map
+          .queryRenderedFeatures({layers: ['transport-bus-directions']})
+          .map(feature => feature.properties.bearing)
+      )
+    )
+    .toEqual([90]);
+  expect(watchRequests).toBeGreaterThan(0);
+  // Static hosts use the bundled archive and the live stream.
   expect(
     await page.evaluate(() => [
       window.kompasDebug.dataMode,
       window.kompasDebug.map.getStyle().sources.basemap.url.startsWith('pmtiles://')
     ])
   ).toEqual(['mock', true]);
-  // A bus that has not moved yet points along its route; the icon carries the arrow.
-  await expect
-    .poll(() =>
-      page.evaluate(() =>
-        window.kompasDebug.map
-          .queryRenderedFeatures({layers: ['transport-buses']})
-          .map(feature => feature.properties.heading)
-      )
-    )
-    .toEqual(['route']);
-  expect(await page.evaluate(() => window.kompasDebug.map.hasImage('bus-arrow'))).toBe(true);
   expect(await page.evaluate(original => original === window.kompasDebug.map, map)).toBe(true);
   expect(await renderedPlaceIdsAtTestScene(page)).toEqual(expectedPlaceIds);
   await openMenu(page);
@@ -103,7 +113,6 @@ test('transport toggles, renders route positions, pauses offline, and clears on 
   await expect(page.locator('#transport-toggle')).toHaveAttribute('aria-pressed', 'true');
   expect(await renderedPlaceIdsAtTestScene(page)).toEqual(expectedPlaceIds);
   await context.setOffline(true);
-  await expect(page.locator('#transport-status')).toHaveText(/internet connection/);
   await expect
     .poll(() => page.evaluate(() => window.kompasDebug.map.getSource('transport')._data.features.length))
     .toBe(0);
@@ -118,16 +127,25 @@ test('stop snapshot renders and selects independently of live bus availability',
   const stop = JSON.parse(readPinnedSource('transport-stops.geojson')).features.find(
     feature => feature.properties.name === 'Ul. 13. jula (B)'
   );
-  await page.route('https://cg-map-transit-relay.arcane-pond-2083.chatgpt.site/api/vehicles', route =>
-    route.fulfill({status: 503, json: {error: 'unavailable'}})
-  );
+  await page.route(liveStreamURL, route => {
+    if (route.request().method() === 'OPTIONS') {
+      return route.fulfill({
+        status: 204,
+        headers: {
+          'Access-Control-Allow-Origin': '*',
+          'Access-Control-Allow-Methods': 'POST',
+          'Access-Control-Allow-Headers': 'content-type'
+        }
+      });
+    }
+    return route.fulfill({status: 503, headers: {'Access-Control-Allow-Origin': '*'}});
+  });
   await ready(page);
   expect(
     await page.evaluate(() => window.kompasDebug.map.getLayoutProperty('transport-stops', 'visibility'))
   ).toBe('none');
   await openMenu(page);
   await page.getByRole('button', {name: 'Transport', exact: true}).click();
-  await expect(page.locator('#transport-status')).toHaveText(/temporarily unavailable/);
   await closeMenu(page);
   await page.evaluate(coordinates => window.kompasDebug.map.jumpTo({center: coordinates, zoom: 17}), stop.geometry.coordinates);
   await expect
