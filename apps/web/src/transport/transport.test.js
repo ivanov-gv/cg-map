@@ -9,6 +9,9 @@ import {
 
 const startTimeMilliseconds = 1000;
 const emptyFeatureCollection = {type: 'FeatureCollection', features: []};
+const lineNumberLayerIds = transportLayerIds.filter(layerId =>
+  layerId.startsWith('transport-selected-line-numbers-')
+);
 
 function evaluateStyleExpression(expression, properties) {
   if (!Array.isArray(expression)) return expression;
@@ -216,32 +219,45 @@ test('transport layers configure bus symbols, car-park badges and route number l
     assert.ok(layerIds.indexOf('transport-car-parks') < layerIds.indexOf('transport-buses'));
     assert.deepEqual(sources.get('transport-selected-line'), {type: 'geojson', data: emptyFeatureCollection});
     assert.deepEqual(sources.get('transport-selected-line-numbers'), {type: 'geojson', data: emptyFeatureCollection});
+    assert.deepEqual(lineNumberLayerIds, [12, 13, 14, 15, 16, 17, 18].map(zoomBand =>
+      `transport-selected-line-numbers-${zoomBand}`
+    ));
     assert.deepEqual(
       layerInsertions.filter(([layerId]) =>
         layerId === 'transport-selected-line-casing' ||
         layerId === 'transport-selected-line' ||
-        layerId === 'transport-selected-line-numbers'
+        lineNumberLayerIds.includes(layerId)
       ),
       [
         ['transport-selected-line-casing', 'transport-stops'],
         ['transport-selected-line', 'transport-stops'],
-        ['transport-selected-line-numbers', 'transport-buses']
+        ...lineNumberLayerIds.map(layerId => [layerId, 'transport-buses'])
       ]
     );
-    const selectedLineNumbersLayer = layers.get('transport-selected-line-numbers');
-    assert.equal(selectedLineNumbersLayer.source, 'transport-selected-line-numbers');
-    assert.equal('symbol-placement' in selectedLineNumbersLayer.layout, false);
-    assert.equal(selectedLineNumbersLayer.layout['text-field'][1], 'number');
-    assert.deepEqual(selectedLineNumbersLayer.layout['symbol-sort-key'], ['get', 'lineNumberOrder']);
-    assert.equal('text-offset' in selectedLineNumbersLayer.layout, false);
-    assert.equal(selectedLineNumbersLayer.layout['text-rotation-alignment'], 'map');
-    assert.deepEqual(selectedLineNumbersLayer.layout['text-rotate'], ['get', 'textRotationDegrees']);
-    assert.equal(selectedLineNumbersLayer.layout['text-allow-overlap'], false);
-    assert.deepEqual(selectedLineNumbersLayer.layout['text-font'], ['Open Sans Semibold']);
-    assert.equal(selectedLineNumbersLayer.layout['text-size'], 14);
-    assert.deepEqual(selectedLineNumbersLayer.paint['text-color'], ['get', 'colour']);
-    assert.equal(selectedLineNumbersLayer.paint['text-halo-color'], '#ffffff');
-    assert.equal(selectedLineNumbersLayer.paint['text-halo-width'], 2.5);
+    for (const [zoomBandIndex, layerId] of lineNumberLayerIds.entries()) {
+      const zoomBand = zoomBandIndex + 12;
+      const selectedLineNumbersLayer = layers.get(layerId);
+      assert.equal(selectedLineNumbersLayer.source, 'transport-selected-line-numbers');
+      assert.equal(selectedLineNumbersLayer.minzoom, zoomBand);
+      assert.deepEqual(selectedLineNumbersLayer.filter, ['==', ['get', 'zoomBand'], zoomBand]);
+      if (zoomBand < 18) {
+        assert.equal(selectedLineNumbersLayer.maxzoom, zoomBand + 1);
+      } else {
+        assert.equal('maxzoom' in selectedLineNumbersLayer, false);
+      }
+      assert.equal('symbol-placement' in selectedLineNumbersLayer.layout, false);
+      assert.equal(selectedLineNumbersLayer.layout['text-field'][1], 'number');
+      assert.deepEqual(selectedLineNumbersLayer.layout['symbol-sort-key'], ['get', 'lineNumberOrder']);
+      assert.equal('text-offset' in selectedLineNumbersLayer.layout, false);
+      assert.equal(selectedLineNumbersLayer.layout['text-rotation-alignment'], 'map');
+      assert.deepEqual(selectedLineNumbersLayer.layout['text-rotate'], ['get', 'textRotationDegrees']);
+      assert.equal(selectedLineNumbersLayer.layout['text-allow-overlap'], false);
+      assert.deepEqual(selectedLineNumbersLayer.layout['text-font'], ['Open Sans Semibold']);
+      assert.equal(selectedLineNumbersLayer.layout['text-size'], 14);
+      assert.deepEqual(selectedLineNumbersLayer.paint['text-color'], ['get', 'colour']);
+      assert.equal(selectedLineNumbersLayer.paint['text-halo-color'], '#ffffff');
+      assert.equal(selectedLineNumbersLayer.paint['text-halo-width'], 2.5);
+    }
     assert.deepEqual(layers.get('transport-selected-line').paint['line-offset'], [
       '*', ['get', 'strandOffset'], 5
     ]);
@@ -253,31 +269,31 @@ test('transport layers configure bus symbols, car-park badges and route number l
       assert.equal(layers.get(layerId).layout['line-join'], 'round');
     }
     assert.ok(layerIds.indexOf('transport-selected-bus') > layerIds.indexOf('transport-buses'));
-    assert.ok(transportLayerIds.indexOf('transport-selected-line') <
-      transportLayerIds.indexOf('transport-selected-line-numbers'));
-    assert.ok(transportLayerIds.indexOf('transport-selected-line-numbers') <
-      transportLayerIds.indexOf('transport-buses'));
+    assert.ok(transportLayerIds.indexOf('transport-selected-line') < transportLayerIds.indexOf(lineNumberLayerIds[0]));
+    assert.ok(transportLayerIds.indexOf(lineNumberLayerIds.at(-1)) < transportLayerIds.indexOf('transport-buses'));
     assert.ok(layerIds.includes('transport-selected-stop'));
 
     const selectedRouteFeature = {
       type: 'Feature',
       properties: {lineEntityId: 'line/5', colour: '#123456'},
-      geometry: {type: 'LineString', coordinates: [[19, 42], [19.0005, 42]]}
+      geometry: {type: 'LineString', coordinates: [[19, 42], [19.00005, 42]]}
     };
     const selectedLines = [{number: '5', route: {colour: '#123456', features: [selectedRouteFeature]}}];
     const transport = new LiveTransport(map);
     transport.selectLines({lines: selectedLines});
 
     const lineNumberFeatures = sourceUpdates.get('transport-selected-line-numbers').features;
-    assert.equal(lineNumberFeatures.length, 1);
+    assert.equal(lineNumberFeatures.length, lineNumberLayerIds.length);
+    assert.deepEqual(lineNumberFeatures.map(({properties}) => properties.zoomBand), [12, 13, 14, 15, 16, 17, 18]);
     assert.deepEqual(lineNumberFeatures[0].properties, {
       number: '5',
       colour: '#123456',
       textRotationDegrees: 0,
-      lineNumberOrder: 0
+      lineNumberOrder: 0,
+      zoomBand: 12
     });
     assert.equal(lineNumberFeatures[0].geometry.type, 'Point');
-    assert.ok(Math.abs(lineNumberFeatures[0].geometry.coordinates[0] - 19.00025) < 1e-8);
+    assert.ok(Math.abs(lineNumberFeatures[0].geometry.coordinates[0] - 19.000025) < 1e-8);
     assert.ok(Math.abs(lineNumberFeatures[0].geometry.coordinates[1] - 42) < 1e-8);
     const canvasCountAfterLineChipRegistration = canvases.length;
     transport.selectLines({lines: selectedLines});
@@ -649,20 +665,10 @@ test('disabling clears buses and hides transport layers', () => {
   assert.equal(environment.streamStopCount, 1);
   assert.equal(environment.scheduledTasks.size, 0);
   assert.deepEqual(environment.updates.at(-1), emptyFeatureCollection);
-  assert.deepEqual([...environment.visibility.entries()], [
-    ['transport-stops', {property: 'visibility', value: 'none'}],
-    ['transport-stop-names', {property: 'visibility', value: 'none'}],
-    ['transport-selected-stop', {property: 'visibility', value: 'none'}],
-    ['transport-car-park-markers', {property: 'visibility', value: 'none'}],
-    ['transport-car-parks', {property: 'visibility', value: 'none'}],
-    ['transport-selected-line-casing', {property: 'visibility', value: 'none'}],
-    ['transport-selected-line', {property: 'visibility', value: 'none'}],
-    ['transport-selected-line-numbers', {property: 'visibility', value: 'none'}],
-    ['transport-buses', {property: 'visibility', value: 'none'}],
-    ['transport-selected-bus', {property: 'visibility', value: 'none'}],
-    ['transport-routes', {property: 'visibility', value: 'none'}],
-    ['transport-bus-directions', {property: 'visibility', value: 'none'}]
-  ]);
+  assert.deepEqual([...environment.visibility.entries()], transportLayerIds.map(layerId => [
+    layerId,
+    {property: 'visibility', value: 'none'}
+  ]));
 });
 
 test('selecting a vehicle emphasizes its line and clearing selection restores transport paint', () => {
@@ -692,7 +698,8 @@ test('selecting a vehicle emphasizes its line and clearing selection restores tr
     number: '19',
     colour: '#D64545',
     textRotationDegrees: 0,
-    lineNumberOrder: 0
+    lineNumberOrder: 0,
+    zoomBand: 12
   });
   assert.equal(selectedLineNumberFeature.geometry.type, 'Point');
   assert.deepEqual(selectedLineNumberFeature.geometry.coordinates, [19, 42]);

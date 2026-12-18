@@ -4,10 +4,29 @@ const degreesPerCompassSector = 45;
 const fullCircleDegrees = degreesPerCompassSector * compassWords.length;
 const earthRadiusMetres = 6371008.8;
 const radiansPerDegree = Math.PI / 180;
+const webMercatorCircumferenceMetres = 40075016.686;
+const webMercatorTileSizePixels = 512;
+const lineNumberGapPixels = 40;
+const lineNumberMinimumSeparationPixels = 36;
+const maximumLineNumberSeparationMetres = 40;
 const sameRoadToleranceMetres = 25;
 const minimumPieceMetres = 30;
 const maximumMergeSampleDistanceMetres = sameRoadToleranceMetres / 2;
 const mergeBoundarySearchIterations = 10;
+
+export function metresPerPixelAtZoom(latitude, zoom) {
+  return webMercatorCircumferenceMetres * Math.cos(latitude * radiansPerDegree) /
+    (webMercatorTileSizePixels * 2 ** zoom);
+}
+
+export function lineNumberSpacingMetresAtZoomBand(latitude, zoomBand, lineCount) {
+  return lineNumberGapPixels * lineCount * metresPerPixelAtZoom(latitude, zoomBand + 0.5);
+}
+
+export function minimumLineNumberSeparationMetresAtZoomBand(latitude, zoomBand) {
+  const screenSeparationMetres = lineNumberMinimumSeparationPixels * metresPerPixelAtZoom(latitude, zoomBand + 0.5);
+  return Math.min(maximumLineNumberSeparationMetres, screenSeparationMetres);
+}
 
 function distanceBetweenCoordinatesMetres(firstCoordinate, secondCoordinate) {
   const latitudeDifferenceRadians = (secondCoordinate[1] - firstCoordinate[1]) * radiansPerDegree;

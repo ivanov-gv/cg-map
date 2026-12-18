@@ -1,6 +1,12 @@
 import {LiveStream} from './live-stream.js';
 import {carParkBadgeFeatures, carParkNumbers, vehicleFeatures} from './live-vehicles.js';
-import {eastwardLineRuns, lineNumberAnchorsForLines, mergeVariantPaths} from './transit-lines.js';
+import {
+  eastwardLineRuns,
+  lineNumberAnchorsForLines,
+  lineNumberSpacingMetresAtZoomBand,
+  minimumLineNumberSeparationMetresAtZoomBand,
+  mergeVariantPaths
+} from './transit-lines.js';
 
 const liveViewIntervalMilliseconds = 100;
 const defaultBusColour = '#1769AA';
@@ -17,8 +23,8 @@ const stopRadiusPixels = 5;
 const stopStrokeWidthPixels = 2;
 const selectedRouteStrandStepPixels = 5;
 const selectedRouteCasingWidthPixels = selectedRouteStrandStepPixels + 2;
-const lineNumberSpacingMetres = 120;
-const minimumLineNumberSeparationMetres = 40;
+const lineNumberZoomBands = [12, 13, 14, 15, 16, 17, 18];
+const lineNumberLayerIds = lineNumberZoomBands.map(zoomBand => `transport-selected-line-numbers-${zoomBand}`);
 const empty = () => ({type: 'FeatureCollection', features: []});
 
 export const transportLayerIds = [
@@ -29,7 +35,7 @@ export const transportLayerIds = [
   'transport-selected-stop',
   'transport-car-park-markers',
   'transport-car-parks',
-  'transport-selected-line-numbers',
+  ...lineNumberLayerIds,
   'transport-buses',
   'transport-selected-bus',
   'transport-routes',
@@ -184,26 +190,33 @@ function installSelectedLineLayers(map) {
   }, 'transport-stops');
 }
 
-function installSelectedLineNumberLayer(map) {
-  map.addLayer({
-    id: 'transport-selected-line-numbers',
-    type: 'symbol',
-    source: 'transport-selected-line-numbers',
-    layout: {
-      'text-field': ['get', 'number'],
-      'text-font': ['Open Sans Semibold'],
-      'text-size': 14,
-      'symbol-sort-key': ['get', 'lineNumberOrder'],
-      'text-allow-overlap': false,
-      'text-rotation-alignment': 'map',
-      'text-rotate': ['get', 'textRotationDegrees']
-    },
-    paint: {
-      'text-color': ['get', 'colour'],
-      'text-halo-color': '#ffffff',
-      'text-halo-width': 2.5
-    }
-  }, 'transport-buses');
+function installSelectedLineNumberLayers(map) {
+  const lastLineNumberZoomBand = lineNumberZoomBands.at(-1);
+  for (const zoomBand of lineNumberZoomBands) {
+    const layer = {
+      id: `transport-selected-line-numbers-${zoomBand}`,
+      type: 'symbol',
+      source: 'transport-selected-line-numbers',
+      minzoom: zoomBand,
+      filter: ['==', ['get', 'zoomBand'], zoomBand],
+      layout: {
+        'text-field': ['get', 'number'],
+        'text-font': ['Open Sans Semibold'],
+        'text-size': 14,
+        'symbol-sort-key': ['get', 'lineNumberOrder'],
+        'text-allow-overlap': false,
+        'text-rotation-alignment': 'map',
+        'text-rotate': ['get', 'textRotationDegrees']
+      },
+      paint: {
+        'text-color': ['get', 'colour'],
+        'text-halo-color': '#ffffff',
+        'text-halo-width': 2.5
+      }
+    };
+    if (zoomBand < lastLineNumberZoomBand) layer.maxzoom = zoomBand + 1;
+    map.addLayer(layer, 'transport-buses');
+  }
 }
 
 function installBusLayers(map) {
@@ -274,6 +287,39 @@ function sameCountsById(previousCounts, currentCounts) {
   return true;
 }
 
+function selectedLineNumberFeaturesForLines(lines, lineNumberRouteCoordinatesByLine, anchorCoordinate) {
+  const firstRouteCoordinate = lineNumberRouteCoordinatesByLine.find(routePaths => routePaths.length > 0)?.[0]?.[0];
+  const lineNumberLatitude = anchorCoordinate?.[1] ?? firstRouteCoordinate?.[1] ?? 0;
+  const selectedLineNumberFeatures = [];
+  for (const zoomBand of lineNumberZoomBands) {
+    const spacingMetres = lineNumberSpacingMetresAtZoomBand(lineNumberLatitude, zoomBand, lines.length);
+    const minimumLineNumberSeparationMetres = minimumLineNumberSeparationMetresAtZoomBand(
+      lineNumberLatitude,
+      zoomBand
+    );
+    const lineNumberAnchors = lineNumberAnchorsForLines(
+      lineNumberRouteCoordinatesByLine,
+      spacingMetres,
+      minimumLineNumberSeparationMetres,
+      anchorCoordinate
+    );
+    for (const {lineIndex, ringIndex, coordinates, textRotationDegrees} of lineNumberAnchors) {
+      selectedLineNumberFeatures.push({
+        type: 'Feature',
+        properties: {
+          number: lines[lineIndex].number,
+          colour: lines[lineIndex].route?.colour ?? defaultBusColour,
+          textRotationDegrees,
+          lineNumberOrder: ringIndex * lines.length + lineIndex,
+          zoomBand
+        },
+        geometry: {type: 'Point', coordinates}
+      });
+    }
+  }
+  return selectedLineNumberFeatures;
+}
+
 export function installTransport(map) {
   registerBusDirectionImage(map);
   registerStretchableBadgeImage(map, 'car-park-spots', '#2E7D32');
@@ -281,7 +327,7 @@ export function installTransport(map) {
   installStopLayers(map);
   installSelectedLineLayers(map);
   installBusLayers(map);
-  installSelectedLineNumberLayer(map);
+  installSelectedLineNumberLayers(map);
 }
 
 // Move every transport layer above places, preserving the feature interaction order.
@@ -356,21 +402,11 @@ export class LiveTransport {
       for (const routeStopId of route?.stopIds ?? []) selectedStopIds.add(routeStopId);
     }
 
-    const selectedLineNumberFeatures = lineNumberAnchorsForLines(
+    const selectedLineNumberFeatures = selectedLineNumberFeaturesForLines(
+      lines,
       lineNumberRouteCoordinates,
-      lineNumberSpacingMetres,
-      minimumLineNumberSeparationMetres,
       anchorCoordinate
-    ).map(({lineIndex, ringIndex, coordinates, textRotationDegrees}) => ({
-      type: 'Feature',
-      properties: {
-        number: lines[lineIndex].number,
-        colour: lines[lineIndex].route?.colour ?? defaultBusColour,
-        textRotationDegrees,
-        lineNumberOrder: ringIndex * lines.length + lineIndex
-      },
-      geometry: {type: 'Point', coordinates}
-    }));
+    );
 
     this.selectedLineSource.setData({type: 'FeatureCollection', features: selectedLineFeatures});
     this.selectedLineNumberSource.setData({type: 'FeatureCollection', features: selectedLineNumberFeatures});
@@ -587,20 +623,7 @@ export class LiveTransport {
   // Show or hide bus and stop interaction layers together.
   setLayerVisibility(isVisible) {
     const visibility = isVisible ? 'visible' : 'none';
-    for (const layerId of [
-      'transport-stops',
-      'transport-stop-names',
-      'transport-selected-stop',
-      'transport-car-park-markers',
-      'transport-car-parks',
-      'transport-selected-line-casing',
-      'transport-selected-line',
-      'transport-selected-line-numbers',
-      'transport-buses',
-      'transport-selected-bus',
-      'transport-routes',
-      'transport-bus-directions'
-    ]) {
+    for (const layerId of transportLayerIds) {
       this.map.setLayoutProperty(layerId, 'visibility', visibility);
     }
   }

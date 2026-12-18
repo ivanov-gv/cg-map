@@ -6,8 +6,11 @@ import {
   eastwardLineRuns,
   lineNumberAnchors,
   lineNumberAnchorsForLines,
+  lineNumberSpacingMetresAtZoomBand,
   lineRoute,
   linesAtStop,
+  minimumLineNumberSeparationMetresAtZoomBand,
+  metresPerPixelAtZoom,
   mergeVariantPaths,
   podgoricaLineByNumber,
   stopCard,
@@ -30,6 +33,23 @@ const otherDirectionEntityVersion = 'sha256:1112f890e5063bac5c7f1ba2e3a81308f573
 const variantEntityVersion = 'sha256:ad766d1f5df15f9b29d4345f3a0198820249764f0a4a15fb6113fb8e84ae8d1b';
 const otherVariantEntityVersion = 'sha256:16ff17dc701b4a6b1ea5809e54fa7ab64cab6943e438c523f1cf284e89c66ba8';
 const osmLineEntityVersion = 'sha256:f2f8305a888d99a4f1e6cf02a5a912427a88954b089c667897996067e48cf65b';
+
+test('Web Mercator metres per pixel reflects zoom and latitude', () => {
+  assert.ok(Math.abs(metresPerPixelAtZoom(0, 10) - 76.43702828598022) < 1e-10);
+  assert.ok(Math.abs(metresPerPixelAtZoom(42.44, 10) - 56.409335132683346) < 1e-10);
+});
+
+test('route-number spacing halves between adjacent zoom bands', () => {
+  const band16SpacingMetres = lineNumberSpacingMetresAtZoomBand(42.44, 16, 5);
+  const band17SpacingMetres = lineNumberSpacingMetresAtZoomBand(42.44, 17, 5);
+
+  assert.equal(band17SpacingMetres, band16SpacingMetres / 2);
+});
+
+test('route-number de-duplication keeps its 40 m cap and scales down at high zoom', () => {
+  assert.equal(minimumLineNumberSeparationMetresAtZoomBand(0, 12), 40);
+  assert.ok(minimumLineNumberSeparationMetresAtZoomBand(0, 16) < 40);
+});
 
 test('line number anchors follow their requested spacing along a route', () => {
   const anchors = lineNumberAnchors([[0, 0], [0, 0.01]], 250, 0);
@@ -126,14 +146,14 @@ test('identical lines take turns keeping anchors separated by the minimum distan
 
 test('identical routes share evenly phased anchors on both sides of the selected point', () => {
   const lineCount = 5;
-  const spacingMetres = 250;
-  const routeCoordinates = [[0, 0], [0.0225, 0]];
-  const preferredAnchorCoordinate = [0.01125, 0];
+  const spacingMetres = lineNumberSpacingMetresAtZoomBand(0, 16, lineCount);
+  const routeCoordinates = [[0, 0], [0.006, 0]];
+  const preferredAnchorCoordinate = [0.003, 0];
   const lineCoordinatesByLine = Array.from({length: lineCount}, () => [routeCoordinates]);
   const anchors = lineNumberAnchorsForLines(
     lineCoordinatesByLine,
     spacingMetres,
-    40,
+    minimumLineNumberSeparationMetresAtZoomBand(0, 16),
     preferredAnchorCoordinate
   );
   const anchorsByRoutePosition = [...anchors].sort((firstAnchor, secondAnchor) =>
