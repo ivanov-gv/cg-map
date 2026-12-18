@@ -66,7 +66,6 @@ function installCarParkLayer(map) {
       'icon-image': ['case', ['get', 'isFull'], 'car-park-full', 'car-park-spots'],
       'icon-text-fit': 'both',
       'icon-text-fit-padding': [1, 4, 1, 4],
-      'icon-offset': [11, -11],
       'icon-allow-overlap': true,
       'text-field': ['get', 'label'],
       'text-font': ['Open Sans Semibold'],

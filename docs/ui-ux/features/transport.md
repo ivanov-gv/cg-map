@@ -12,6 +12,8 @@ labeled with its line; a yellow triangle appears only when the stream provides a
 between stream samples and buses disappear when their data expires. No transport status text is shown. It works with
 street and satellite views.
 
+Live car-park counts appear as white text inside a fitted green or red pill at the marker's upper right.
+
 Tapping a bus selects it with a red ring and draws its known line in that line's colour, with the line's stops
 emphasized. Other buses, stops and car-park badges dim to 33% but remain tappable; map-core place layers are unchanged.
 Route endpoints keep first priority, then a bus wins over a nearby stop inside a 40 × 40 px tap target. The card shows

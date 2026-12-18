@@ -161,7 +161,6 @@ test('transport layers configure bus symbols and car-park badges', () => {
     assert.equal(carParkLayer.source, 'transport-car-parks');
     assert.deepEqual(carParkLayer.layout['icon-image'], ['case', ['get', 'isFull'], 'car-park-full', 'car-park-spots']);
     assert.equal(carParkLayer.layout['icon-text-fit'], 'both');
-    assert.deepEqual(carParkLayer.layout['icon-offset'], [11, -11]);
     assert.deepEqual(carParkLayer.layout['text-offset'], [1, -1]);
     assert.equal(carParkLayer.layout['icon-allow-overlap'], true);
     assert.equal(carParkLayer.layout['text-allow-overlap'], true);
