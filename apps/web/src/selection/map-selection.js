@@ -3,6 +3,8 @@ import {hitTest, listingsAtHits as coreListingsAtHits, selectableLayerIds} from 
 
 const addressKinds = new Set(['address', 'entrance']);
 const searchListingLayerIds = ['search-place', 'search-result-places'];
+const tapHitboxSizePixels = 40;
+const tapHitboxRadiusPixels = tapHitboxSizePixels / 2;
 const namedAreaKinds = new Set([
   'park', 'cemetery', 'playground', 'sports', 'woods', 'meadow', 'grass', 'scrub',
   'lake', 'pond', 'reservoir', 'river', 'canal', 'basin', 'water', 'sea', 'stream', 'ditch', 'land'
@@ -101,8 +103,17 @@ function selectTappedRoutePoint(map, event, showPoint) {
   return false;
 }
 
-function selectTappedStop(map, event, showPoint) {
-  const stops = map.queryRenderedFeatures(event.point, {
+function selectTappedVehicle(map, tapBox, showVehicle) {
+  const vehicles = map.queryRenderedFeatures(tapBox, {
+    layers: ['transport-buses']
+  });
+  if (!vehicles.length) return false;
+  showVehicle(vehicles[0]);
+  return true;
+}
+
+function selectTappedStop(map, tapBox, showPoint) {
+  const stops = map.queryRenderedFeatures(tapBox, {
     layers: ['transport-stops']
   });
   if (stops.length) {
@@ -144,11 +155,16 @@ function selectCanonicalEntity(listing, canonicalPlaces, event, context) {
   });
 }
 
-// Route points, stops and canonical addresses take priority; map-core supplies other entity hits.
+// Route points and transport targets take priority; map-core supplies other map feature hits.
 export function selectTappedFeature(map, event, context) {
   if (!context.isMapReady) return;
   if (selectTappedRoutePoint(map, event, context.showPoint)) return;
-  if (selectTappedStop(map, event, context.showPoint)) return;
+  const tapBox = [
+    [event.point.x - tapHitboxRadiusPixels, event.point.y - tapHitboxRadiusPixels],
+    [event.point.x + tapHitboxRadiusPixels, event.point.y + tapHitboxRadiusPixels]
+  ];
+  if (selectTappedVehicle(map, tapBox, context.showVehicle)) return;
+  if (selectTappedStop(map, tapBox, context.showPoint)) return;
   const canonicalPlaces = context.canonicalPlaces?.();
   const hits = canonicalPlaces
     ? hitTest(

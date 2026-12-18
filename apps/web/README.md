@@ -82,7 +82,8 @@ scroll above it.
 When Transport is enabled, live buses appear above stops and place symbols as 26 px blue discs with white outlines and
 white Open Sans Semibold route labels: 11 px for short lines and 8 px for lines of three or more characters. A north-
 pointing yellow triangle image sits just outside each disc and rotates with the reported bearing. Disabling Transport or
-losing the active page clears the live positions.
+losing the active page clears the live positions. Selecting a bus opens the shared point card, highlights its known
+route and stops, and dims other Transport layers; closing the card or selecting another feature clears that emphasis.
 
 **Desktop search bar** (issues #101, #246, #268): the search bar is 60 px tall (instead of 54 px) and has three states.
 Empty shows only the placeholder and a floating row of category chips, with **All** first; each chip has its own shadow
@@ -810,19 +811,20 @@ host.
 `cgmap.live.v1.LiveService/Watch` stream through [live-stream.js](src/transport/live-stream.js). Each bus appears as a
 blue circle labeled with its line; a yellow triangle appears when its direction is known.
 [live-vehicles.js](src/transport/live-vehicles.js) interpolates positions between samples and removes buses when their
-data expires. Turning Transport off, going offline, or hiding the page stops the stream and clears bus positions. No
-transport status text is shown. Stop selection in app.js uses text nodes in a MapLibre popup. The build copies the
+data expires. A bus tap opens its line card and emphasizes the matching route and stops; other Transport features remain
+clickable while dimmed. Turning Transport off, going offline, or hiding the page stops the stream and clears bus
+positions. No transport status text is shown. Stops and buses use PlaceSelection's point card. The build copies the
 reviewed stop snapshot into the offline shell; live vehicle positions are never cached there. See
 [transport behavior](../../docs/ui-ux/features/transport.md).
 
 ## Point selection
 
-[map-selection.js](src/selection/map-selection.js) handles route endpoints and stops first, then uses map-core's
-canonical hit tester and `listingsAtHits()` to resolve basemap and Web search-marker identities. Web applies its address
-priority and selectable-entity policy to those listings. [place-selection.js](src/selection/place-selection.js) stores
-the resolved entity identity and renders its facts/links; map-core owns the selection highlight. Route endpoints remain
-in-memory interaction state. See [point selection](../../docs/ui-ux/features/point-selection.md) for hit priority and
-offline behavior.
+[map-selection.js](src/selection/map-selection.js) handles route endpoints, bus taps, and stops first, then uses
+map-core's canonical hit tester and `listingsAtHits()` to resolve basemap and Web search-marker identities. Web applies
+its address priority and selectable-entity policy to those listings.
+[place-selection.js](src/selection/place-selection.js) stores the resolved entity identity and renders its facts/links;
+map-core owns the selection highlight. Route endpoints remain in-memory interaction state. See
+[point selection](../../docs/ui-ux/features/point-selection.md) for hit priority and offline behavior.
 
 ## Routes
 

@@ -12,10 +12,17 @@ labeled with its line; a yellow triangle appears only when the stream provides a
 between stream samples and buses disappear when their data expires. No transport status text is shown. It works with
 street and satellite views.
 
+Tapping a bus selects it with a red ring and draws its known line in that line's colour, with the line's stops
+emphasized. Other buses, stops and car-park badges dim to 33% but remain tappable; map-core place layers are unchanged.
+Route endpoints keep first priority, then a bus wins over a nearby stop inside a 40 × 40 px tap target. The card shows
+the line, its directions and this bus's heading when known, without From/To actions. If the live line has no matching
+route, its buses remain emphasized and the card says “Route not known”. Closing the card or selecting anything else
+clears the emphasis.
+
 Live positions require a connection and are never placed in offline manifests, Cache Storage, or OPFS. Going offline or
 hiding the page pauses live updates and clears bus positions; turning Transport off hides stops and buses and clears
-positions. The basemap data mode is independent of the live transport connection (see
-[Web data modes](../../../apps/web/README.md#data-modes)).
+positions and closes selected transport details. The basemap data mode is independent of the live transport connection
+(see [Web data modes](../../../apps/web/README.md#data-modes)).
 
 ## Live stream
 
@@ -67,7 +74,7 @@ The hosted relay remains public for other clients. Hosting identity and source v
 Transport also shows 719 official stops from a reviewed ePodgorica snapshot retrieved 18 October 2026. Hollow blue
 circles appear at zoom 13; names appear at zoom 16. Tap a stop for its name, source ID, snapshot date, and From/To
 actions. Stops remain visible offline and while live vehicle updates are unavailable; disabling Transport hides both
-layers and closes stop details.
+layers and closes transport details.
 
 The snapshot is data/sources/transport-stops.geojson with its own provenance JSON, source URL, count, byte size, and
 SHA-256. It is copied into the web artifact and offline shell; vehicle positions remain excluded. To refresh

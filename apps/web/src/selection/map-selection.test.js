@@ -12,10 +12,12 @@ const entityById = new Map(entities.map(entity => [entity.entityId, entity]));
 const bridgeTitlesByEntityId = createBridgeTitlesByEntityId(entities);
 
 function selectWithEvents(hits, overrides = {}) {
-  const selected = {places: [], points: []};
+  const selected = {places: [], points: [], vehicles: []};
+  const queries = [];
   const map = {
     getLayer: () => true,
-    queryRenderedFeatures(_query, {layers}) {
+    queryRenderedFeatures(query, {layers}) {
+      queries.push({query, layers});
       return hits.filter(hit => layers.includes(hit.layer.id));
     }
   };
@@ -29,10 +31,11 @@ function selectWithEvents(hits, overrides = {}) {
       resolver: {resolve: entityId => entityById.get(entityId)}
     }),
     showPoint: point => selected.points.push(point),
+    showVehicle: feature => selected.vehicles.push(feature),
     onEmptyTap: () => {},
     ...overrides
   });
-  return selected;
+  return {...selected, queries};
 }
 
 test('canonical place hits use the listing card path', () => {
@@ -256,4 +259,24 @@ test('route endpoints and transport stops win over listing hits in map-tap order
   assert.deepEqual(addressSelected.places, []);
   assert.equal(addressSelected.points[0].entityId, 'node/10564088183');
   assert.equal(addressSelected.points[0].name, 'Ulica 6 17');
+});
+
+test('a bus wins over a nearby stop and buses and stops use a 40 pixel tap box', () => {
+  const feature = (layer, properties = {}) => ({
+    layer: {id: layer},
+    properties,
+    geometry: {type: 'Point', coordinates: [19, 42]}
+  });
+  const bus = feature('transport-buses', {id: 'vehicle-1', line: '19'});
+  const stop = feature('transport-stops', {entityId: 'stop/1', name: 'Central'});
+  const tapBox = [[-10, -10], [30, 30]];
+  const busSelection = selectWithEvents([bus, stop]);
+
+  assert.deepEqual(busSelection.vehicles, [bus]);
+  assert.equal(busSelection.queries.length, 2);
+  assert.deepEqual(busSelection.queries[1], {query: tapBox, layers: ['transport-buses']});
+
+  const stopSelection = selectWithEvents([stop]);
+  assert.equal(stopSelection.points[0].kind, 'Bus stop');
+  assert.deepEqual(stopSelection.queries[2], {query: tapBox, layers: ['transport-stops']});
 });

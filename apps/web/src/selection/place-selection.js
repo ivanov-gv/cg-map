@@ -169,6 +169,7 @@ export class PlaceSelection {
   // A replacement Flip selection keeps the dock origin and return row that were captured on first open.
   close(shouldRestoreFocus = true, {preserveFlipCardOrigin = false} = {}) {
     this.#stopWatchingCarParkNumbers();
+    this.#context.clearVehicleSelection?.();
     const hadPoint = !!this.#state.selectedPoint;
     this.#state.selectedPoint = null;
     this.#state.selectedPlace = null;
@@ -207,12 +208,14 @@ export class PlaceSelection {
     this.clearDeviceChangeCameraHold();
     const feature = this.#directory.placesByEntityId.get(String(placeId));
     if (!feature) return;
+    this.#context.clearVehicleSelection?.();
     const entity = this.#context.canonicalEntity?.(feature.properties.entityId);
     const carParkRef = entity?.facts?.['ref:epodgorica'];
     const streetEntityId = entity?.links?.['addr:streetEntityId'];
     const relatedStreet = streetEntityId ? this.#context.canonicalEntity?.(streetEntityId) : null;
     const card = elementById('place-card');
     const wasCardHidden = card.hidden;
+    elementById('point-actions').hidden = false;
     this.#stopWatchingCarParkNumbers();
     this.#state.selectedPlace = feature;
     this.#state.selectedPoint = {
@@ -276,7 +279,8 @@ export class PlaceSelection {
     this.close(false, {preserveFlipCardOrigin: !wasCardHidden});
     this.#state.selectedPoint = point;
     this.#state.returnFocusElement = trigger;
-    renderCardContent(buildObjectCard(point, {sourceDate: this.#directory.sourceDate}));
+    renderCardContent(point.card ?? buildObjectCard(point, {sourceDate: this.#directory.sourceDate}));
+    elementById('point-actions').hidden = point.hasRouteActions === false;
     if (point.entityId) this.#context.entityHighlight?.()?.show(point.entityId);
     card.hidden = false;
     this.#state.requestedPlace = null;

@@ -18,6 +18,7 @@ import {
   placesForMapLayer,
   featureCollection
 } from './shared/core.js';
+import {indexStopsByEntityId} from './shared/transit-data.js';
 import {
   registerArchiveProtocol,
   setSatelliteVisible,
@@ -32,6 +33,7 @@ import {
 } from '@ivanov-gv/map-core';
 import {ArchiveSource} from './offline/offline.js';
 import {installTransport, LiveTransport} from './transport/transport.js';
+import {busCard, lineRoute, podgoricaLineByNumber} from './transport/transit-lines.js';
 import {endpointFeatures, installRoutePoints} from './selection/route-points.js';
 import {RoutePlanner} from './routing/route-planner.js';
 import {registerAppUpdates} from './offline/app-updates.js';
@@ -148,6 +150,13 @@ const routeEndpoints = {from: null, to: null};
 const prefersReducedMotion = isReducedMotionPreferred();
 const distanceRefreshDelayMilliseconds = 200;
 const canonicalSelectableLayers = () => selectableLayerIds(mapState.canonicalPlaces?.layerIds ?? []);
+let transitViewPromise = null;
+let vehicleSelectionGeneration = 0;
+
+function clearVehicleSelection() {
+  vehicleSelectionGeneration++;
+  mapState.liveTransport?.clearSelection();
+}
 
 const placeSelection = new PlaceSelection({
   map: () => mapState.map,
@@ -156,6 +165,7 @@ const placeSelection = new PlaceSelection({
   entityHighlight: () => directoryState.entityHighlight,
   canonicalEntity: entityId => mapState.canonicalPlaces?.resolver.resolve(entityId),
   watchCarParkNumbers: onNumbers => mapState.liveTransport.watchCarParkNumbers(onNumbers),
+  clearVehicleSelection,
   isMapReady: () => mapState.isMapReady,
   onExploreMap: () => {
     mapState.hasExploredMap = true;
@@ -164,6 +174,75 @@ const placeSelection = new PlaceSelection({
   onResultsChanged: renderSearchResults,
   prefersReducedMotion
 });
+
+function loadTransitView() {
+  if (!transitViewPromise) {
+    transitViewPromise = transitView()
+      .then(({routes, stops}) => ({
+        routes,
+        linesByNumber: podgoricaLineByNumber(routes),
+        stopsByEntityId: indexStopsByEntityId(stops)
+      }))
+      .catch(error => {
+        transitViewPromise = null;
+        throw error;
+      });
+  }
+  return transitViewPromise;
+}
+
+async function showVehicle(feature) {
+  placeSelection.close(false);
+  const selectionGeneration = ++vehicleSelectionGeneration;
+  let transitViewData;
+  try {
+    transitViewData = await loadTransitView();
+  } catch (error) {
+    if (selectionGeneration !== vehicleSelectionGeneration) return;
+    throw error;
+  }
+  if (selectionGeneration !== vehicleSelectionGeneration) return;
+
+  const {routes, linesByNumber, stopsByEntityId} = transitViewData;
+
+  const {id: vehicleId, line: liveLine, bearing} = feature.properties;
+  const line = linesByNumber.get(liveLine) ?? null;
+  const route = line ? lineRoute(line, routes, stopsByEntityId) : null;
+  const visibleVehicles = mapState.map.queryRenderedFeatures(undefined, {layers: ['transport-buses']});
+  const busCount = visibleVehicles.filter(vehicle => vehicle.properties.line === liveLine).length;
+  const card = busCard({
+    liveLine,
+    line,
+    route,
+    busCount,
+    bearing,
+    sourceDate: routes.retrievedAt.slice(0, 10)
+  });
+  const directionsRows = card.routeKnown
+    ? card.directions.map(direction => ({
+        label: '',
+        value: `${direction.headsign} · ${direction.stopCount} stops`
+      }))
+    : [{label: '', value: 'Route not known'}];
+  const cardSections = [{id: 'directions', heading: 'Directions', rows: directionsRows}];
+  if (card.thisBus) {
+    cardSections.push({
+      id: 'this-bus',
+      heading: 'This bus',
+      rows: [{label: '', value: `Heading ${card.thisBus}`}]
+    });
+  }
+
+  placeSelection.showPoint({
+    id: vehicleId,
+    name: card.title,
+    kind: 'Bus',
+    coordinates: [...feature.geometry.coordinates],
+    card: {...card, subtitle: card.summary, sections: cardSections},
+    hasRouteActions: false
+  });
+  mapState.liveTransport.selectVehicle({vehicleId, liveLine, route});
+}
 
 const locationControls = new LocationControls({
   map: () => mapState.map,
@@ -449,6 +528,12 @@ async function start() {
         canonicalPlaces: () => mapState.canonicalPlaces,
         showPlace: placeSelection.showPlace,
         showPoint: placeSelection.showPoint,
+        showVehicle: feature => {
+          showVehicle(feature).catch(error => {
+            console.error(error);
+            notify(error.message);
+          });
+        },
         onEmptyTap: () => mapState.interface?.handleEmptyMapTap() ?? false
       }),
     notify,
@@ -556,8 +641,13 @@ function installApplicationLayers(placesReady) {
       mapState.liveTransport.setCarParks(carParks);
       directoryState.entityHighlight = installEntityHighlight(mapState.map);
       for (const layerId of [
+        'transport-selected-line-casing',
+        'transport-selected-line',
+        'transport-stops',
+        'transport-stop-names',
         'transport-car-parks',
         'transport-buses',
+        'transport-selected-bus',
         'transport-routes',
         'transport-bus-directions'
       ]) {
@@ -763,7 +853,7 @@ function registerLayerControls() {
   elementById('transport-toggle').addEventListener('click', () => {
     if (!mapState.liveTransport) return;
     const isEnabled = !mapState.liveTransport.isEnabled;
-    if (!isEnabled && placeSelection.point?.kind === 'Bus stop') placeSelection.close(false);
+    if (!isEnabled && ['Bus stop', 'Bus'].includes(placeSelection.point?.kind)) placeSelection.close(false);
     elementById('transport-toggle').setAttribute('aria-pressed', String(isEnabled));
     elementById('transport-info').hidden = !isEnabled;
     mapState.liveTransport.setEnabled(isEnabled);

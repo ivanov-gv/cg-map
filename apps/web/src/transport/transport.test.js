@@ -64,9 +64,13 @@ test('transport layers configure bus symbols and car-park badges', () => {
   const imageStyles = new Map();
   const sources = new Map();
   const layers = new Map();
+  const layerInsertions = [];
   const map = {
     addSource: (sourceId, source) => sources.set(sourceId, source),
-    addLayer: layer => layers.set(layer.id, layer),
+    addLayer: (layer, beforeLayerId) => {
+      layers.set(layer.id, layer);
+      layerInsertions.push([layer.id, beforeLayerId]);
+    },
     addImage: (imageId, image, options) => {
       images.set(imageId, {image, options});
       imageStyles.set(imageId, {
@@ -165,6 +169,17 @@ test('transport layers configure bus symbols and car-park badges', () => {
     assert.equal(carParkLayer.layout['text-size'], 11);
     const layerIds = [...layers.keys()];
     assert.ok(layerIds.indexOf('transport-car-parks') < layerIds.indexOf('transport-buses'));
+    assert.deepEqual(sources.get('transport-selected-line'), {type: 'geojson', data: emptyFeatureCollection});
+    assert.deepEqual(
+      layerInsertions.filter(([layerId]) =>
+        layerId === 'transport-selected-line-casing' || layerId === 'transport-selected-line'
+      ),
+      [
+        ['transport-selected-line-casing', 'transport-stops'],
+        ['transport-selected-line', 'transport-stops']
+      ]
+    );
+    assert.ok(layerIds.indexOf('transport-selected-bus') > layerIds.indexOf('transport-buses'));
   } finally {
     if (originalDocumentDescriptor) {
       Object.defineProperty(globalThis, 'document', originalDocumentDescriptor);
@@ -177,7 +192,10 @@ test('transport layers configure bus symbols and car-park badges', () => {
 function createEnvironment() {
   const updates = [];
   const carParkUpdates = [];
+  const selectedLineUpdates = [];
   const visibility = new Map();
+  const paintProperties = new Map();
+  const filters = new Map();
   const scheduledTasks = new Map();
   const stateReceivers = [];
   let currentTimeMilliseconds = startTimeMilliseconds;
@@ -187,10 +205,16 @@ function createEnvironment() {
   let nextTimerId = 0;
   const map = {
     getSource: sourceId => {
-      const sourceUpdates = sourceId === 'transport-car-parks' ? carParkUpdates : updates;
+      const sourceUpdates = sourceId === 'transport-car-parks'
+        ? carParkUpdates
+        : sourceId === 'transport-selected-line'
+          ? selectedLineUpdates
+          : updates;
       return {setData: data => sourceUpdates.push(data)};
     },
-    setLayoutProperty: (layerId, property, value) => visibility.set(layerId, {property, value})
+    setLayoutProperty: (layerId, property, value) => visibility.set(layerId, {property, value}),
+    setPaintProperty: (layerId, property, value) => paintProperties.set(`${layerId}:${property}`, value),
+    setFilter: (layerId, filter) => filters.set(layerId, filter)
   };
   const transport = new LiveTransport(map, {
     streamFactory: ({onState}) => {
@@ -213,7 +237,10 @@ function createEnvironment() {
     transport,
     updates,
     carParkUpdates,
+    selectedLineUpdates,
     visibility,
+    paintProperties,
+    filters,
     scheduledTasks,
     stateReceivers,
     setNow: nowMilliseconds => {
@@ -363,7 +390,7 @@ test('resuming starts the stream again without duplicating its timer', () => {
   assert.equal(environment.updates.at(-1).features.length, 1);
 });
 
-test('disabling clears buses and hides the bus and stop layers', () => {
+test('disabling clears buses and hides transport layers', () => {
   const environment = createEnvironment();
   environment.transport.setEnabled(true);
   environment.stateReceivers[0](vehicleState());
@@ -377,8 +404,50 @@ test('disabling clears buses and hides the bus and stop layers', () => {
     ['transport-stops', {property: 'visibility', value: 'none'}],
     ['transport-stop-names', {property: 'visibility', value: 'none'}],
     ['transport-car-parks', {property: 'visibility', value: 'none'}],
+    ['transport-selected-line-casing', {property: 'visibility', value: 'none'}],
+    ['transport-selected-line', {property: 'visibility', value: 'none'}],
     ['transport-buses', {property: 'visibility', value: 'none'}],
+    ['transport-selected-bus', {property: 'visibility', value: 'none'}],
     ['transport-routes', {property: 'visibility', value: 'none'}],
     ['transport-bus-directions', {property: 'visibility', value: 'none'}]
   ]);
+});
+
+test('selecting a vehicle emphasizes its line and clearing selection restores transport paint', () => {
+  const environment = createEnvironment();
+  const routeFeature = {
+    type: 'Feature',
+    properties: {lineEntityId: 'line/19', colour: '#D64545'},
+    geometry: {type: 'LineString', coordinates: [[19, 42], [19.01, 42.01]]}
+  };
+  const route = {colour: '#D64545', features: [routeFeature], stopIds: new Set(['stop/1'])};
+
+  environment.transport.selectVehicle({vehicleId: 'vehicle-1', liveLine: '19', route});
+
+  assert.deepEqual(environment.selectedLineUpdates.at(-1), {
+    type: 'FeatureCollection',
+    features: [routeFeature]
+  });
+  assert.deepEqual(environment.filters.get('transport-selected-bus'), ['==', ['get', 'id'], 'vehicle-1']);
+  assert.deepEqual(environment.paintProperties.get('transport-buses:circle-color'), [
+    'case', ['==', ['get', 'line'], '19'], '#D64545', '#1769AA'
+  ]);
+  assert.deepEqual(environment.paintProperties.get('transport-buses:circle-opacity'), [
+    'case', ['==', ['get', 'line'], '19'], 1, 0.33
+  ]);
+  assert.deepEqual(environment.paintProperties.get('transport-stops:circle-opacity'), [
+    'case', ['in', ['get', 'entityId'], ['literal', ['stop/1']]], 1, 0.33
+  ]);
+  assert.equal(environment.paintProperties.get('transport-car-parks:icon-opacity'), 0.33);
+
+  environment.transport.clearSelection();
+
+  assert.deepEqual(environment.selectedLineUpdates.at(-1), emptyFeatureCollection);
+  assert.deepEqual(environment.filters.get('transport-selected-bus'), ['==', ['get', 'id'], '']);
+  assert.equal(environment.paintProperties.get('transport-buses:circle-color'), '#1769AA');
+  assert.equal(environment.paintProperties.get('transport-buses:circle-opacity'), 1);
+  assert.equal(environment.paintProperties.get('transport-stops:circle-radius'), 5);
+  assert.equal(environment.paintProperties.get('transport-stops:circle-stroke-width'), 2);
+  assert.equal(environment.paintProperties.get('transport-stops:circle-opacity'), 1);
+  assert.equal(environment.paintProperties.get('transport-car-parks:icon-opacity'), 1);
 });

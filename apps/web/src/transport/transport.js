@@ -2,6 +2,17 @@ import {LiveStream} from './live-stream.js';
 import {carParkBadgeFeatures, carParkNumbers, vehicleFeatures} from './live-vehicles.js';
 
 const liveViewIntervalMilliseconds = 100;
+const defaultBusColour = '#1769AA';
+const dimmedTransportOpacity = 0.33;
+const selectedBusRingColour = '#D64545';
+const selectedBusRingRadiusPixels = 18;
+const selectedBusRingStrokeWidthPixels = 2;
+const selectedStopRadiusPixels = 6;
+const selectedStopStrokeWidthPixels = 2.5;
+const stopRadiusPixels = 5;
+const stopStrokeWidthPixels = 2;
+const selectedRouteWidthPixels = 5;
+const selectedRouteCasingWidthPixels = selectedRouteWidthPixels + 2;
 const empty = () => ({type: 'FeatureCollection', features: []});
 
 function registerBusDirectionImage(map) {
@@ -67,10 +78,7 @@ function installCarParkLayer(map) {
   });
 }
 
-export function installTransport(map) {
-  registerBusDirectionImage(map);
-  registerCarParkBadgeImage(map, 'car-park-spots', '#2E7D32');
-  registerCarParkBadgeImage(map, 'car-park-full', '#C62828');
+function installStopLayers(map) {
   map.addSource('transport-stops', {type: 'geojson', data: empty()});
   map.addLayer({
     id: 'transport-stops',
@@ -80,9 +88,9 @@ export function installTransport(map) {
     layout: {visibility: 'none'},
     paint: {
       'circle-color': '#ffffff',
-      'circle-radius': 5,
+      'circle-radius': stopRadiusPixels,
       'circle-stroke-color': '#195c9e',
-      'circle-stroke-width': 2
+      'circle-stroke-width': stopStrokeWidthPixels
     }
   });
   map.addLayer({
@@ -101,6 +109,31 @@ export function installTransport(map) {
     },
     paint: {'text-color': '#195c9e', 'text-halo-color': '#ffffff', 'text-halo-width': 2}
   });
+}
+
+function installSelectedLineLayers(map) {
+  map.addSource('transport-selected-line', {type: 'geojson', data: empty()});
+  map.addLayer({
+    id: 'transport-selected-line-casing',
+    type: 'line',
+    source: 'transport-selected-line',
+    paint: {
+      'line-color': '#ffffff',
+      'line-width': selectedRouteCasingWidthPixels
+    }
+  }, 'transport-stops');
+  map.addLayer({
+    id: 'transport-selected-line',
+    type: 'line',
+    source: 'transport-selected-line',
+    paint: {
+      'line-color': ['get', 'colour'],
+      'line-width': selectedRouteWidthPixels
+    }
+  }, 'transport-stops');
+}
+
+function installBusLayers(map) {
   installCarParkLayer(map);
   map.addSource('transport', {type: 'geojson', data: empty()});
   map.addLayer({
@@ -110,9 +143,22 @@ export function installTransport(map) {
     layout: {visibility: 'none'},
     paint: {
       'circle-radius': 13,
-      'circle-color': '#1769AA',
+      'circle-color': defaultBusColour,
       'circle-stroke-width': 2,
       'circle-stroke-color': '#ffffff'
+    }
+  });
+  map.addLayer({
+    id: 'transport-selected-bus',
+    type: 'circle',
+    source: 'transport',
+    filter: ['==', ['get', 'id'], ''],
+    paint: {
+      'circle-radius': selectedBusRingRadiusPixels,
+      'circle-color': selectedBusRingColour,
+      'circle-opacity': 0.18,
+      'circle-stroke-color': selectedBusRingColour,
+      'circle-stroke-width': selectedBusRingStrokeWidthPixels
     }
   });
   map.addLayer({
@@ -146,6 +192,15 @@ export function installTransport(map) {
   });
 }
 
+export function installTransport(map) {
+  registerBusDirectionImage(map);
+  registerCarParkBadgeImage(map, 'car-park-spots', '#2E7D32');
+  registerCarParkBadgeImage(map, 'car-park-full', '#C62828');
+  installStopLayers(map);
+  installSelectedLineLayers(map);
+  installBusLayers(map);
+}
+
 // Owns live bus updates while the optional transport layer is enabled and the page is active.
 export class LiveTransport {
   constructor(
@@ -161,6 +216,7 @@ export class LiveTransport {
     Object.assign(this, {map, streamFactory, schedule, cancel, now, isPageActive});
     this.source = map.getSource('transport');
     this.carParkSource = map.getSource('transport-car-parks');
+    this.selectedLineSource = map.getSource('transport-selected-line');
     this.carParks = [];
     this.carParkNumberWatchers = new Set();
     this.isEnabled = false;
@@ -174,6 +230,56 @@ export class LiveTransport {
   // Set the catalog car parks whose live counts should be displayed.
   setCarParks(carParks) {
     this.carParks = carParks;
+  }
+
+  // Emphasize one vehicle's line, route and stops while keeping other transport tappable.
+  selectVehicle({vehicleId, liveLine, route}) {
+    const selectedLineFeatures = route?.features ?? [];
+    this.selectedLineSource.setData({type: 'FeatureCollection', features: selectedLineFeatures});
+    this.map.setFilter('transport-selected-bus', ['==', ['get', 'id'], vehicleId]);
+
+    const isVehicleOnSelectedLine = ['==', ['get', 'line'], liveLine];
+    const vehicleOpacity = ['case', isVehicleOnSelectedLine, 1, dimmedTransportOpacity];
+    const selectedLineColour = route?.colour ?? defaultBusColour;
+    const vehicleColour = ['case', isVehicleOnSelectedLine, selectedLineColour, defaultBusColour];
+    const selectedStopIds = [...(route?.stopIds ?? [])];
+    const isStopOnSelectedRoute = [
+      'in', ['get', 'entityId'], ['literal', selectedStopIds]
+    ];
+    const stopOpacity = ['case', isStopOnSelectedRoute, 1, dimmedTransportOpacity];
+    const stopRadius = ['case', isStopOnSelectedRoute, selectedStopRadiusPixels, stopRadiusPixels];
+    const stopStrokeWidth = ['case', isStopOnSelectedRoute, selectedStopStrokeWidthPixels, stopStrokeWidthPixels];
+
+    this.map.setPaintProperty('transport-buses', 'circle-color', vehicleColour);
+    this.map.setPaintProperty('transport-buses', 'circle-opacity', vehicleOpacity);
+    this.map.setPaintProperty('transport-buses', 'circle-stroke-opacity', vehicleOpacity);
+    this.map.setPaintProperty('transport-routes', 'text-opacity', vehicleOpacity);
+    this.map.setPaintProperty('transport-bus-directions', 'icon-opacity', vehicleOpacity);
+    this.map.setPaintProperty('transport-car-parks', 'icon-opacity', dimmedTransportOpacity);
+    this.map.setPaintProperty('transport-car-parks', 'text-opacity', dimmedTransportOpacity);
+    this.map.setPaintProperty('transport-stops', 'circle-opacity', stopOpacity);
+    this.map.setPaintProperty('transport-stops', 'circle-stroke-opacity', stopOpacity);
+    this.map.setPaintProperty('transport-stops', 'circle-radius', stopRadius);
+    this.map.setPaintProperty('transport-stops', 'circle-stroke-width', stopStrokeWidth);
+    this.map.setPaintProperty('transport-stop-names', 'text-opacity', stopOpacity);
+  }
+
+  // Remove the selected route and restore the normal strength and appearance of transport layers.
+  clearSelection() {
+    this.selectedLineSource.setData(empty());
+    this.map.setFilter('transport-selected-bus', ['==', ['get', 'id'], '']);
+    this.map.setPaintProperty('transport-buses', 'circle-color', defaultBusColour);
+    this.map.setPaintProperty('transport-buses', 'circle-opacity', 1);
+    this.map.setPaintProperty('transport-buses', 'circle-stroke-opacity', 1);
+    this.map.setPaintProperty('transport-routes', 'text-opacity', 1);
+    this.map.setPaintProperty('transport-bus-directions', 'icon-opacity', 1);
+    this.map.setPaintProperty('transport-car-parks', 'icon-opacity', 1);
+    this.map.setPaintProperty('transport-car-parks', 'text-opacity', 1);
+    this.map.setPaintProperty('transport-stops', 'circle-opacity', 1);
+    this.map.setPaintProperty('transport-stops', 'circle-stroke-opacity', 1);
+    this.map.setPaintProperty('transport-stops', 'circle-radius', stopRadiusPixels);
+    this.map.setPaintProperty('transport-stops', 'circle-stroke-width', stopStrokeWidthPixels);
+    this.map.setPaintProperty('transport-stop-names', 'text-opacity', 1);
   }
 
   // Enable/disable the transport layers and their live bus updates.
@@ -270,7 +376,10 @@ export class LiveTransport {
       'transport-stops',
       'transport-stop-names',
       'transport-car-parks',
+      'transport-selected-line-casing',
+      'transport-selected-line',
       'transport-buses',
+      'transport-selected-bus',
       'transport-routes',
       'transport-bus-directions'
     ]) {

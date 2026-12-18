@@ -18,6 +18,9 @@ export const interactionLayerIds = new Set([
   'transport-buses',
   'transport-routes',
   'transport-bus-directions',
+  'transport-selected-bus',
+  'transport-selected-line',
+  'transport-selected-line-casing',
   'transport-stop-names',
   'transport-stops'
 ]);
