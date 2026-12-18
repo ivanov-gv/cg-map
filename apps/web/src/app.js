@@ -22,7 +22,6 @@ import {indexStopsByEntityId} from './shared/transit-data.js';
 import {
   registerArchiveProtocol,
   setSatelliteVisible,
-  satelliteBounds,
   parseVisibilityConfig,
   markerKeys,
   buildPlaceMarkers,
@@ -914,12 +913,6 @@ function registerLayerControls() {
     if (mapState.isSatelliteVisible) {
       placeSelection.close(false);
       mapState.hasExploredMap = true;
-      const [west, south, east, north] = satelliteBounds;
-      mapState.map.easeTo({
-        center: [(west + east) / 2, (south + north) / 2],
-        zoom: 17.5,
-        duration: prefersReducedMotion ? 0 : 600
-      });
     }
   });
   elementById('transport-toggle').addEventListener('click', () => {
@@ -932,7 +925,6 @@ function registerLayerControls() {
     if (isEnabled) {
       placeSelection.close(false);
       mapState.hasExploredMap = true;
-      mapState.map.easeTo({center: [19.26, 42.44], zoom: 12, duration: prefersReducedMotion ? 0 : 450});
       if (!navigator.onLine) mapState.liveTransport.pause();
     }
   });

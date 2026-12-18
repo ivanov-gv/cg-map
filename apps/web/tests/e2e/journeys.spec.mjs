@@ -9,6 +9,7 @@ import {
   routeTestPlaces,
   stubRouting,
   mapIdle,
+  settled,
   tapRenderedPlace
 } from './helpers.mjs';
 import {nearbyPlaces} from './support/search-fixtures.mjs';
@@ -16,7 +17,7 @@ import {liveStreamURL, stubLiveStream} from './support/live-stream-fixtures.mjs'
 import {stubRoadProvider} from './support/routing-harness.mjs';
 
 const SLOW_TILES_MILLISECONDS = 60000;
-const placeIconTestScene = {center: [19.2627, 42.4411], zoom: 16};
+const placeIconTestScene = {center: [19.2627, 42.4411], zoom: 16, bearing: 0, pitch: 0};
 
 async function renderedPlaceIdsAtTestScene(page) {
   await page.evaluate(scene => {
@@ -45,7 +46,7 @@ async function renderedPlaceIdsAtTestScene(page) {
 
 test.beforeEach(({page}) => stubRouting(page));
 
-test('transport toggles, renders route positions, pauses offline, and clears on disable', async ({
+test('transport and satellite toggles do not move the camera; transport pauses offline', async ({
   page,
   context
 }) => {
@@ -69,10 +70,30 @@ test('transport toggles, renders route positions, pauses offline, and clears on 
   expect(watchRequests).toBe(0);
   const expectedPlaceIds = await renderedPlaceIdsAtTestScene(page);
   expect(expectedPlaceIds.length).toBeGreaterThan(0);
+  const expectedCamera = {center: [19.2, 42.9], zoom: 9, bearing: 31, pitch: 24};
+  await page.evaluate(camera => window.kompasDebug.map.jumpTo(camera), expectedCamera);
+  await settled(page);
+  const readCameraState = () =>
+    page.evaluate(() => {
+      const map = window.kompasDebug.map;
+      return {
+        center: map.getCenter().toArray(),
+        zoom: map.getZoom(),
+        bearing: map.getBearing(),
+        pitch: map.getPitch()
+      };
+    });
+  expect(await readCameraState()).toEqual(expectedCamera);
+
   const map = await page.evaluateHandle(() => window.kompasDebug.map);
   await openMenu(page);
   await page.getByRole('button', {name: 'Transport', exact: true}).click();
-  await expect(page.locator('#transport-toggle')).toHaveAttribute('aria-pressed', 'true');
+  const transportToggle = page.locator('#transport-toggle');
+  const satelliteToggle = page.locator('#satellite-toggle');
+  await expect(transportToggle).toHaveAttribute('aria-pressed', 'true');
+  await settled(page);
+  expect(await readCameraState()).toEqual(expectedCamera);
+  expect(await renderedPlaceIdsAtTestScene(page)).toEqual(expectedPlaceIds);
   await expect
     .poll(() => page.evaluate(() => window.kompasDebug.map.getSource('transport')._data.features.length))
     .toBe(1);
@@ -98,10 +119,10 @@ test('transport toggles, renders route positions, pauses offline, and clears on 
     await page.evaluate(() =>
       window.kompasDebug.map
         .getStyle()
-        .layers.slice(-3)
+        .layers.slice(-4)
         .map(layer => layer.id)
     )
-  ).toEqual(['transport-buses', 'transport-routes', 'transport-bus-directions']);
+  ).toEqual(['transport-buses', 'transport-selected-bus', 'transport-routes', 'transport-bus-directions']);
   expect(watchRequests).toBeGreaterThan(0);
   // Static hosts use the bundled archive and the live stream.
   expect(
@@ -113,21 +134,41 @@ test('transport toggles, renders route positions, pauses offline, and clears on 
   expect(await page.evaluate(original => original === window.kompasDebug.map, map)).toBe(true);
   expect(await renderedPlaceIdsAtTestScene(page)).toEqual(expectedPlaceIds);
   await openMenu(page);
-  await page.getByRole('button', {name: 'Satellite', exact: true}).click();
-  await expect(page.locator('#satellite-toggle')).toHaveAttribute('aria-pressed', 'true');
+  await page.evaluate(camera => window.kompasDebug.map.jumpTo(camera), expectedCamera);
+  await settled(page);
+  const cameraBeforeSatelliteEnable = await readCameraState();
+  expect(cameraBeforeSatelliteEnable).toEqual(expectedCamera);
+  await satelliteToggle.click();
+  await expect(satelliteToggle).toHaveAttribute('aria-pressed', 'true');
+  await settled(page);
+  expect(await readCameraState()).toEqual(cameraBeforeSatelliteEnable);
   await expect
     .poll(() => page.evaluate(() => window.kompasDebug.map.getLayoutProperty('satellite-preview', 'visibility')))
     .toBe('visible');
-  await expect(page.locator('#transport-toggle')).toHaveAttribute('aria-pressed', 'true');
+  await expect(transportToggle).toHaveAttribute('aria-pressed', 'true');
+  const cameraBeforeSatelliteDisable = await readCameraState();
+  await satelliteToggle.click();
+  await expect(satelliteToggle).toHaveAttribute('aria-pressed', 'false');
+  await settled(page);
+  expect(await readCameraState()).toEqual(cameraBeforeSatelliteDisable);
+  await expect
+    .poll(() => page.evaluate(() => window.kompasDebug.map.getLayoutProperty('satellite-preview', 'visibility')))
+    .toBe('none');
   expect(await renderedPlaceIdsAtTestScene(page)).toEqual(expectedPlaceIds);
   await context.setOffline(true);
   await expect
     .poll(() => page.evaluate(() => window.kompasDebug.map.getSource('transport')._data.features.length))
     .toBe(0);
   await openMenu(page);
-  await page.getByRole('button', {name: 'Transport', exact: true}).click();
+  await page.evaluate(camera => window.kompasDebug.map.jumpTo(camera), expectedCamera);
+  await settled(page);
+  const cameraBeforeTransportDisable = await readCameraState();
+  expect(cameraBeforeTransportDisable).toEqual(expectedCamera);
+  await transportToggle.click();
   await expect(page.locator('#transport-info')).toBeHidden();
-  await expect(page.locator('#transport-toggle')).toHaveAttribute('aria-pressed', 'false');
+  await expect(transportToggle).toHaveAttribute('aria-pressed', 'false');
+  await settled(page);
+  expect(await readCameraState()).toEqual(cameraBeforeTransportDisable);
   expect(await renderedPlaceIdsAtTestScene(page)).toEqual(expectedPlaceIds);
 });
 

@@ -451,10 +451,9 @@ Clicking Satellite:
 - Changes layer visibility rather than replacing the map/style.
 - Updates the button text and aria-pressed state.
 - Shows the coverage/source note.
-- Centers on the sample at zoom 17.5 when enabling it.
+- Does not move the camera.
 
-Activating Satellite again hides the imagery; its short label stays Satellite and aria-pressed reports the state. It
-does not reset the camera.
+Activating Satellite again hides the imagery; its short label stays Satellite and aria-pressed reports the state.
 
 The sample covers roughly 900 × 900 meters, not all Podgorica. Further zoom magnifies the existing photos. MapLibre can
 draw raster imagery and vector geometry together; the photographs do not make vector buildings blurry.
