@@ -66,12 +66,9 @@ func toVehicleItem(movingVehicle movement.MovingVehicle) VehicleItem {
 }
 
 func toCarParksBlock(trustedCarParks carpark.TrustedFreeSpots) CarParksBlock {
-	freeSpotsList := make([]CarParkFreeSpots, 0, len(trustedCarParks.FreeSpots))
-	for carParkID, freeSpots := range trustedCarParks.FreeSpots {
-		freeSpotsList = append(freeSpotsList, CarParkFreeSpots{
-			ID:        int64(carParkID),
-			FreeSpots: freeSpots,
-		})
+	freeSpotsList := make([]CarParkFreeSpots, 0, len(trustedCarParks.CarParks))
+	for carParkID, trustedCarPark := range trustedCarParks.CarParks {
+		freeSpotsList = append(freeSpotsList, toCarParkFreeSpots(carParkID, trustedCarPark))
 	}
 	slices.SortFunc(freeSpotsList, func(first, second CarParkFreeSpots) int {
 		return cmp.Compare(first.ID, second.ID)
@@ -79,6 +76,23 @@ func toCarParksBlock(trustedCarParks carpark.TrustedFreeSpots) CarParksBlock {
 	return CarParksBlock{
 		TrustedUntil: formatMillis(trustedCarParks.TrustedUntil),
 		FreeSpots:    freeSpotsList,
+	}
+}
+
+func toCarParkFreeSpots(carParkID carpark.ID, trustedCarPark carpark.TrustedCarPark) CarParkFreeSpots {
+	var position *CarParkPosition
+	if trustedPosition, hasPosition := trustedCarPark.Position.Get(); hasPosition {
+		roundedPosition := CarParkPosition{
+			roundCoordinate(trustedPosition.Longitude),
+			roundCoordinate(trustedPosition.Latitude),
+		}
+		position = &roundedPosition
+	}
+	return CarParkFreeSpots{
+		ID:        int64(carParkID),
+		FreeSpots: trustedCarPark.FreeSpots,
+		Name:      trustedCarPark.Name.OrEmpty(),
+		Position:  position,
 	}
 }
 

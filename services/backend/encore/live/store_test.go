@@ -205,6 +205,58 @@ func TestMovementStateRoundTripsAfterTwoBusReports(t *testing.T) {
 	}
 }
 
+func TestStoreSavesBusAndCountWithNULCarParkName(t *testing.T) {
+	resetStore(t)
+	updatedAt := time.Date(2026, 12, 16, 0, 0, 0, 0, time.UTC)
+	liveService := serviceLive.NewService(routeService.NewNetwork(generatedRoutes.Variants), carparks.NewService())
+	state, err := liveService.ApplyReport(modelLive.State{}, modelLive.Report{
+		Vehicles: mo.Some(modelLive.VehicleReport{
+			CheckedAt: updatedAt,
+			Rows:      []modelLive.UpstreamVehicle{{Route: "6A", Longitude: 19.26, Latitude: 42.44}},
+		}),
+		CarParks: mo.Some(carpark.Report{
+			UpdatedAt: updatedAt,
+			CarParks:  []carpark.CarPark{{ID: 5, FreeSpots: mo.Some(308), Name: mo.Some("G4\x00")}},
+		}),
+	}, updatedAt)
+	if err != nil {
+		t.Fatalf("apply live report: %v", err)
+	}
+	if _, err := (&store{}).Update(t.Context(), func(modelLive.State) modelLive.State {
+		return state
+	}); err != nil {
+		t.Fatalf("save live state: %v", err)
+	}
+
+	saved, err := (&store{}).Load(t.Context())
+	if err != nil {
+		t.Fatalf("load live state: %v", err)
+	}
+	hasBus := false
+	for _, vehicle := range saved.State.LastMovement.Vehicles {
+		if vehicle.Line == "6A" {
+			hasBus = true
+		}
+	}
+	if !hasBus {
+		t.Fatalf("saved vehicles = %+v, want bus 6A", saved.State.LastMovement.Vehicles)
+	}
+
+	carParkReport, hasCarParkReport := saved.State.LastCarPark.Get()
+	if !hasCarParkReport {
+		t.Fatal("saved state has no car park report")
+	}
+	hasCountWithoutName := false
+	for _, carPark := range carParkReport.CarParks {
+		if carPark.ID == 5 && carPark.FreeSpots.OrElse(0) == 308 && !carPark.Name.IsPresent() {
+			hasCountWithoutName = true
+		}
+	}
+	if !hasCountWithoutName {
+		t.Fatalf("saved car parks = %+v, want count 308 without name", carParkReport.CarParks)
+	}
+}
+
 func resetStore(t *testing.T) {
 	t.Helper()
 	_, err := database.Exec(t.Context(), `

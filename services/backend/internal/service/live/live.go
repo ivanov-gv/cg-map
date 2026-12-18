@@ -122,6 +122,7 @@ func (s *Service) applyCarParkReport(
 		}
 	}
 
+	report = s.carParks.Normalize(report)
 	if report.UpdatedAt.After(now) {
 		report.UpdatedAt = now
 	}

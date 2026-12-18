@@ -255,7 +255,7 @@ func TestHostsShareReportsExpireAndRecover(t *testing.T) {
 		firstUpdatedMessage := latestMessage(hosts.firstUpdates)
 		secondUpdatedMessage := latestMessage(hosts.secondUpdates)
 		updatedCarParks, hasCarParks := secondUpdatedMessage.CarParks.Get()
-		hasUpdatedFreeSpots := hasCarParks && updatedCarParks.FreeSpots[5] == updatedFreeSpots
+		hasUpdatedFreeSpots := hasCarParks && updatedCarParks.CarParks[5].FreeSpots == updatedFreeSpots
 		if !sameLiveParts(firstUpdatedMessage, secondUpdatedMessage) || !hasUpdatedFreeSpots {
 			t.Fatalf("messages after remote home report = (%+v, %+v), want equal messages with %d free spots", firstUpdatedMessage, secondUpdatedMessage, updatedFreeSpots)
 		}
@@ -311,7 +311,7 @@ func requireHomeReportRecovery(t *testing.T, hosts *runningHostPair) {
 	firstCarParks, hasFirstCarParks := firstRecoveredMessage.CarParks.Get()
 	secondCarParks, hasSecondCarParks := secondRecoveredMessage.CarParks.Get()
 	hasRecoveredVehicleData := firstRecoveredMessage.Vehicles.IsPresent() && secondRecoveredMessage.Vehicles.IsPresent()
-	hasRecoveredCarParkData := hasFirstCarParks && hasSecondCarParks && firstCarParks.FreeSpots[5] == recoveredFreeSpots && secondCarParks.FreeSpots[5] == recoveredFreeSpots
+	hasRecoveredCarParkData := hasFirstCarParks && hasSecondCarParks && firstCarParks.CarParks[5].FreeSpots == recoveredFreeSpots && secondCarParks.CarParks[5].FreeSpots == recoveredFreeSpots
 	if !hasRecoveredVehicleData || !hasRecoveredCarParkData {
 		t.Fatalf("messages after recovery report = (%+v, %+v), want vehicles and 307 free spots", firstRecoveredMessage, secondRecoveredMessage)
 	}

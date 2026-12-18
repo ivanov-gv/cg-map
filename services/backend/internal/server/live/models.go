@@ -31,8 +31,13 @@ type CarParksBlock struct {
 	FreeSpots    []CarParkFreeSpots `json:"freeSpots"`
 }
 
-// CarParkFreeSpots is one car park with its free-spot count in Message.
+// CarParkPosition is one WGS84 position entry [longitude, latitude].
+type CarParkPosition [2]float64
+
+// CarParkFreeSpots is one car park with its free-spot count and optional display metadata in Message.
 type CarParkFreeSpots struct {
-	ID        int64 `json:"id"`
-	FreeSpots int   `json:"freeSpots"`
+	ID        int64            `json:"id"`
+	FreeSpots int              `json:"freeSpots"`
+	Name      string           `json:"name,omitempty"`
+	Position  *CarParkPosition `json:"position,omitempty"`
 }

@@ -218,7 +218,7 @@ func TestStaleCarParkReportKeepsStoredTimestampAndAllowsNewReport(t *testing.T) 
 		t.Fatalf("restored car parks: %v", err)
 	}
 	trustedCarParks, isTrusted := service.Snapshot(state, newerArrival).CarParks.Get()
-	if !isTrusted || len(trustedCarParks.FreeSpots) != 1 || trustedCarParks.FreeSpots[5] != 301 {
+	if !isTrusted || len(trustedCarParks.CarParks) != 1 || trustedCarParks.CarParks[5].FreeSpots != 301 {
 		t.Fatalf("newer good report did not restore car parks: %+v", trustedCarParks)
 	}
 }
@@ -267,7 +267,7 @@ func TestEmptyAndUnknownAndStale(t *testing.T) {
 		t.Fatalf("unknown car park report: %v", err)
 	}
 	trustedCarParks, hasCarParks := service.Snapshot(state, now).CarParks.Get()
-	if !hasCarParks || len(trustedCarParks.FreeSpots) != 0 {
+	if !hasCarParks || len(trustedCarParks.CarParks) != 0 {
 		t.Errorf("unknown number should give empty map, got %+v", trustedCarParks)
 	}
 
@@ -292,6 +292,31 @@ func TestEmptyAndUnknownAndStale(t *testing.T) {
 	storedReport, hasStored := state.LastCarPark.Get()
 	if !hasStored || !storedReport.IsStale || !storedReport.UpdatedAt.Equal(now) {
 		t.Errorf("stale report should only mark the stored report stale, got %+v", state.LastCarPark)
+	}
+}
+
+func TestApplyCarParkReportNormalizesBeforeStoring(t *testing.T) {
+	service := newTestService(t)
+	updatedAt := time.Date(2026, 12, 15, 21, 18, 23, 900000000, time.UTC)
+	report := carParkReport(updatedAt, false, carpark.CarPark{
+		ID: 5, FreeSpots: mo.Some(308), Name: mo.Some("G4\x00"),
+	})
+	state, err := service.ApplyReport(modelLive.State{}, report, updatedAt)
+	if err != nil {
+		t.Fatalf("apply car park report: %v", err)
+	}
+
+	storedReport, hasStoredReport := state.LastCarPark.Get()
+	if !hasStoredReport {
+		t.Fatal("state has no car park report")
+	}
+	if len(storedReport.CarParks) != 1 {
+		t.Fatalf("stored car parks = %+v, want one", storedReport.CarParks)
+	}
+	for _, storedCarPark := range storedReport.CarParks {
+		if storedCarPark.FreeSpots.OrElse(0) != 308 || storedCarPark.Name.IsPresent() {
+			t.Fatalf("stored car park = %+v, want count 308 without name", storedCarPark)
+		}
 	}
 }
 

@@ -44,7 +44,7 @@ func TestBroadcasterSendsCurrentSnapshotToEverySubscriber(t *testing.T) {
 			t.Fatalf("subscriber snapshots differ: %+v and %+v", firstSnapshot, secondSnapshot)
 		}
 		trustedCarParks, isTrusted := firstSnapshot.CarParks.Get()
-		if !isTrusted || trustedCarParks.FreeSpots[5] != 301 {
+		if !isTrusted || trustedCarParks.CarParks[5].FreeSpots != 301 {
 			t.Fatalf("broadcast car park count = %+v, want 301", trustedCarParks)
 		}
 	})

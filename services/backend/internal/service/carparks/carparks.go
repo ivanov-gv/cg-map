@@ -1,10 +1,14 @@
-// Package carparks decides which reported car park counts a person can trust.
+// Package carparks decides which reported car park counts and metadata a person can trust.
 package carparks
 
 import (
+	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/ivanov-gv/cg-map/services/backend/internal/model/carpark"
+	"github.com/ivanov-gv/cg-map/services/backend/internal/model/geo"
+	"github.com/ivanov-gv/cg-map/services/backend/internal/utils/region"
 	"github.com/samber/mo"
 )
 
@@ -16,6 +20,22 @@ func NewService() *Service {
 	return &Service{}
 }
 
+// Normalize clears unusable names and positions, preserving counts and the caller's slice.
+func (s *Service) Normalize(report carpark.Report) carpark.Report {
+	if report.CarParks == nil {
+		return report
+	}
+
+	normalizedCarParks := make([]carpark.CarPark, 0, len(report.CarParks))
+	for _, reportedCarPark := range report.CarParks {
+		reportedCarPark.Name = normalizedName(reportedCarPark.Name)
+		reportedCarPark.Position = normalizedPosition(reportedCarPark.Position)
+		normalizedCarParks = append(normalizedCarParks, reportedCarPark)
+	}
+	report.CarParks = normalizedCarParks
+	return report
+}
+
 // TrustedFreeSpots returns None when the report cannot be trusted.
 // Unknown counts are left out, so an empty map is a valid trusted answer.
 func (s *Service) TrustedFreeSpots(report carpark.Report, now time.Time) mo.Option[carpark.TrustedFreeSpots] {
@@ -24,17 +44,37 @@ func (s *Service) TrustedFreeSpots(report carpark.Report, now time.Time) mo.Opti
 		return mo.None[carpark.TrustedFreeSpots]()
 	}
 
-	freeSpots := make(map[carpark.ID]int, len(report.CarParks))
+	trustedCarParks := make(map[carpark.ID]carpark.TrustedCarPark, len(report.CarParks))
 	for _, reportedCarPark := range report.CarParks {
 		freeSpotsCount, isKnown := reportedCarPark.FreeSpots.Get()
 		if !isKnown {
 			continue
 		}
-		freeSpots[reportedCarPark.ID] = freeSpotsCount
+		trustedCarParks[reportedCarPark.ID] = carpark.TrustedCarPark{
+			FreeSpots: freeSpotsCount,
+			Name:      reportedCarPark.Name,
+			Position:  reportedCarPark.Position,
+		}
 	}
 
 	return mo.Some(carpark.TrustedFreeSpots{
-		FreeSpots:    freeSpots,
+		CarParks:     trustedCarParks,
 		TrustedUntil: trustedUntil,
 	})
+}
+
+func normalizedName(reportedName mo.Option[string]) mo.Option[string] {
+	name, hasName := reportedName.Get()
+	if !hasName || name == "" || strings.ContainsRune(name, '\x00') || utf8.RuneCountInString(name) > maxNameCharacters {
+		return mo.None[string]()
+	}
+	return mo.Some(name)
+}
+
+func normalizedPosition(reportedPosition mo.Option[geo.Position]) mo.Option[geo.Position] {
+	position, hasPosition := reportedPosition.Get()
+	if !hasPosition || !region.Contains(position) {
+		return mo.None[geo.Position]()
+	}
+	return mo.Some(position)
 }

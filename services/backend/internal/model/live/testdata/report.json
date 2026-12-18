@@ -15,7 +15,18 @@
     "carParks": [
       {
         "id": 5,
-        "freeSpots": 308
+        "freeSpots": 308,
+        "name": "G4 - Bazar",
+        "position": {
+          "longitude": 19.244735,
+          "latitude": 42.448127
+        }
+      },
+      {
+        "id": 6,
+        "freeSpots": 0,
+        "name": null,
+        "position": null
       }
     ]
   }
