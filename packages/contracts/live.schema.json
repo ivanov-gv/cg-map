@@ -113,6 +113,32 @@
                 "type": "integer",
                 "minimum": 0,
                 "description": "Number of free spots. 0 means full."
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100,
+                "description": "Optional display name; a consumer may ignore it."
+              },
+              "position": {
+                "type": "array",
+                "minItems": 2,
+                "maxItems": 2,
+                "description": "Optional WGS84 [longitude, latitude]; a consumer may ignore it.",
+                "prefixItems": [
+                  {
+                    "type": "number",
+                    "minimum": 17.8,
+                    "maximum": 21,
+                    "description": "Longitude (WGS84)."
+                  },
+                  {
+                    "type": "number",
+                    "minimum": 41.3,
+                    "maximum": 44.1,
+                    "description": "Latitude (WGS84)."
+                  }
+                ]
               }
             }
           }

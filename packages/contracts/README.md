@@ -84,9 +84,9 @@ fixtures/vehicle-direction-cases.json defines the movement rules; the Go produce
 against it.
 
 `live.schema.json` defines the live state message: one complete current state that replaces the previous one. It carries
-optional vehicle positions measured from `startsAt` and optional car-park free spots; each block carries `trustedUntil`
-so a consumer removes data after that time. Nothing released uses it yet; `vehicles.schema.json` and the proto stay
-until Web reads the stream.
+optional vehicle positions measured from `startsAt` and optional car-park free spots, each with an optional name and
+position that a consumer may ignore; each block carries `trustedUntil` so a consumer removes data after that time.
+Nothing released uses it yet; `vehicles.schema.json` and the proto stay until Web reads the stream.
 
 `map-changes.schema.json` defines the list of map tiles that changed between two published map versions, naming
 `changed` and `removed` tile ids. Each version id is the archive file name from release.json without `.pmtiles`. Nothing
