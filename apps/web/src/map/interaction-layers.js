@@ -21,6 +21,7 @@ export const interactionLayerIds = new Set([
   'transport-selected-bus',
   'transport-selected-line',
   'transport-selected-line-casing',
+  'transport-selected-stop',
   'transport-stop-names',
   'transport-stops'
 ]);

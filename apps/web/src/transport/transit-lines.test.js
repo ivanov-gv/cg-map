@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {busCard, compassWord, lineRoute, podgoricaLineByNumber} from './transit-lines.js';
+import {busCard, compassWord, lineRoute, linesAtStop, podgoricaLineByNumber, stopCard} from './transit-lines.js';
 import {readPinnedSource} from '../../tests/pinned-data.mjs';
 
 const podgoricaSourceMembership = {
@@ -81,6 +81,40 @@ test('pinned transit data resolves line 19 and does not let OSM line 1 shadow Po
     feature.geometry.type === 'LineString' && feature.geometry.coordinates.length >= 2
   );
   assert.ok(hasDrawableRoute, 'line 19 route must include a LineString with at least two coordinates');
+});
+
+test('lines at a stop follow variant membership and sort Podgorica numbers naturally', () => {
+  const lines = [
+    {entityId: 'line/19', number: '19', sourceMemberships: [podgoricaSourceMembership]},
+    {entityId: 'line/2', number: '2', sourceMemberships: [otherPodgoricaSourceMembership]},
+    {entityId: 'line/8-53', number: '8|53', sourceMemberships: [podgoricaSourceMembership]},
+    {entityId: 'line/osm', number: '1', sourceMemberships: [osmSourceMembership]}
+  ];
+  const routes = {
+    lines,
+    directions: [
+      {entityId: 'direction/19', lineEntityId: 'line/19'},
+      {entityId: 'direction/2', lineEntityId: 'line/2'},
+      {entityId: 'direction/8-53', lineEntityId: 'line/8-53'},
+      {entityId: 'direction/osm', lineEntityId: 'line/osm'}
+    ],
+    variants: [
+      {directionEntityId: 'direction/19', stops: ['stop/shared', 'stop/other']},
+      {directionEntityId: 'direction/19', stops: ['stop/shared']},
+      {directionEntityId: 'direction/2', stops: ['stop/shared']},
+      {directionEntityId: 'direction/8-53', stops: ['stop/shared']},
+      {directionEntityId: 'direction/osm', stops: ['stop/shared']}
+    ]
+  };
+
+  assert.deepEqual(linesAtStop(routes, 'stop/shared').map(line => line.number), ['2', '8|53', '19']);
+  assert.deepEqual(linesAtStop(routes, 'stop/not-served'), []);
+});
+
+test('pinned stop 500 is served by line 19', () => {
+  const routes = JSON.parse(readPinnedSource('transit-routes.json'));
+
+  assert.deepEqual(linesAtStop(routes, 'epodgorica:500').map(line => line.number), ['19']);
 });
 
 test('line routes join directions, stop variants and turns while skipping unknown stops', () => {
@@ -250,4 +284,51 @@ test('bus cards summarize a matching line, omit unknown bearings and mark missin
   assert.equal(unmatchedCard.routeKnown, false);
   assert.deepEqual(unmatchedCard.directions, []);
   assert.equal(unmatchedCard.summary, '2 buses of this line on the map');
+});
+
+test('line cards show the route without implying a selected bus', () => {
+  const line = {number: '19', name: 'L19 Konik – Blok VI'};
+  const card = busCard({
+    line,
+    route: {directions: [{headsign: 'Konik', stopCount: 8}]},
+    busCount: 2,
+    sourceDate: '2026-08-03'
+  });
+
+  assert.equal(card.eyebrow, 'Line 19');
+  assert.equal(card.title, 'Konik – Blok VI');
+  assert.equal(card.summary, '2 buses on the map');
+  assert.equal(Object.hasOwn(card, 'thisBus'), false);
+});
+
+test('stop cards show colored line chips and a no-lines message', () => {
+  const stop = {properties: {name: 'Central stop'}};
+  const card = stopCard({
+    stop,
+    lines: [
+      {line: {number: '2', name: 'L2 Center'}, route: {colour: '#123456'}, busCount: 1},
+      {line: {number: '19', name: 'L19 Konik – Blok VI'}, route: {colour: '#abcdef'}, busCount: 3}
+    ],
+    sourceDate: '2026-10-18'
+  });
+
+  assert.equal(card.eyebrow, 'Bus stop');
+  assert.equal(card.title, 'Central stop');
+  assert.deepEqual(card.chips, [
+    {number: '2', colour: '#123456'},
+    {number: '19', colour: '#abcdef'}
+  ]);
+  assert.deepEqual(card.sections.map(section => [section.heading, section.rows[0].value]), [
+    ['Center', '1 bus on the map'],
+    ['Konik – Blok VI', '3 buses on the map']
+  ]);
+  assert.equal(
+    card.source,
+    'Stop: ePodgorica snapshot 2026-10-18. Live positions: ePodgorica. No timetable or arrival times.'
+  );
+
+  const emptyCard = stopCard({stop, lines: [], sourceDate: '2026-10-18'});
+  assert.equal(emptyCard.subtitle, 'No lines in the route data stop here.');
+  assert.deepEqual(emptyCard.chips, []);
+  assert.deepEqual(emptyCard.sections, []);
 });

@@ -169,7 +169,7 @@ export class PlaceSelection {
   // A replacement Flip selection keeps the dock origin and return row that were captured on first open.
   close(shouldRestoreFocus = true, {preserveFlipCardOrigin = false} = {}) {
     this.#stopWatchingCarParkNumbers();
-    this.#context.clearVehicleSelection?.();
+    this.#context.clearTransportSelection?.();
     const hadPoint = !!this.#state.selectedPoint;
     this.#state.selectedPoint = null;
     this.#state.selectedPlace = null;
@@ -208,7 +208,7 @@ export class PlaceSelection {
     this.clearDeviceChangeCameraHold();
     const feature = this.#directory.placesByEntityId.get(String(placeId));
     if (!feature) return;
-    this.#context.clearVehicleSelection?.();
+    this.#context.clearTransportSelection?.();
     const entity = this.#context.canonicalEntity?.(feature.properties.entityId);
     const carParkRef = entity?.facts?.['ref:epodgorica'];
     const streetEntityId = entity?.links?.['addr:streetEntityId'];

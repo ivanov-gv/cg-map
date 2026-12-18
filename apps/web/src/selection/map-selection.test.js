@@ -12,7 +12,7 @@ const entityById = new Map(entities.map(entity => [entity.entityId, entity]));
 const bridgeTitlesByEntityId = createBridgeTitlesByEntityId(entities);
 
 function selectWithEvents(hits, overrides = {}) {
-  const selected = {places: [], points: [], vehicles: []};
+  const selected = {places: [], points: [], vehicles: [], stops: []};
   const queries = [];
   const map = {
     getLayer: () => true,
@@ -33,6 +33,7 @@ function selectWithEvents(hits, overrides = {}) {
     }),
     showPoint: point => selected.points.push(point),
     showVehicle: feature => selected.vehicles.push(feature),
+    showStop: feature => selected.stops.push(feature),
     onEmptyTap: () => {},
     ...overrides
   });
@@ -49,6 +50,18 @@ test('canonical place hits use the listing card path', () => {
   ]);
 
   assert.deepEqual(selected.places, ['node/12222399801']);
+  assert.deepEqual(selected.points, []);
+});
+
+test('a bus stop tap opens the stop-specific transport card path', () => {
+  const stop = {
+    layer: {id: 'transport-stops'},
+    properties: {entityId: 'epodgorica:500', name: 'Central stop'},
+    geometry: {type: 'Point', coordinates: [19.26, 42.44]}
+  };
+  const selected = selectWithEvents([stop]);
+
+  assert.deepEqual(selected.stops, [stop]);
   assert.deepEqual(selected.points, []);
 });
 
@@ -245,15 +258,8 @@ test('route endpoints and transport stops win over listing hits in map-tap order
   const stop = feature('transport-stops', {entityId: 'epodgorica:1', name: 'Haltepunkt'});
   const stopSelected = selectWithEvents([listing, stop], {placesByEntityId});
   assert.deepEqual(stopSelected.places, []);
-  assert.deepEqual(stopSelected.points[0], {
-    id: 'epodgorica:1',
-    name: 'Haltepunkt',
-    kind: 'Bus stop',
-    coordinates: [19, 42],
-    entityId: 'epodgorica:1',
-    facts: {entityId: 'epodgorica:1', name: 'Haltepunkt'},
-    source: 'ePodgorica'
-  });
+  assert.deepEqual(stopSelected.stops, [stop]);
+  assert.deepEqual(stopSelected.points, []);
 
   const address = feature('canonical-places', {entityId: 'node/10564088183'});
   const addressSelected = selectWithEvents([listing, address], {placesByEntityId});
@@ -278,7 +284,7 @@ test('a bus wins over a nearby stop and buses and stops use a 40 pixel tap box',
   assert.deepEqual(busSelection.queries[1], {query: tapBox, layers: ['transport-buses']});
 
   const stopSelection = selectWithEvents([stop]);
-  assert.equal(stopSelection.points[0].kind, 'Bus stop');
+  assert.deepEqual(stopSelection.stops, [stop]);
   assert.deepEqual(stopSelection.queries[2], {query: tapBox, layers: ['transport-stops']});
 });
 
@@ -296,10 +302,10 @@ test('the nearest bus or stop wins regardless of feature order', () => {
       const selected = selectWithEvents(hits);
       const selectedFeature = layer === 'transport-buses'
         ? selected.vehicles[0]
-        : selected.points[0];
+        : selected.stops[0];
       const selectedId = layer === 'transport-buses'
         ? selectedFeature?.properties.id
-        : selectedFeature?.entityId;
+        : selectedFeature?.properties.entityId;
 
       assert.equal(selectedId, 'near', `nearest ${layer} should win for ${hits[0].properties.id} first`);
     }

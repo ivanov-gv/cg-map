@@ -33,7 +33,7 @@ import {
 } from '@ivanov-gv/map-core';
 import {ArchiveSource} from './offline/offline.js';
 import {installTransport, LiveTransport} from './transport/transport.js';
-import {busCard, lineRoute, podgoricaLineByNumber} from './transport/transit-lines.js';
+import {busCard, lineRoute, linesAtStop, podgoricaLineByNumber, stopCard} from './transport/transit-lines.js';
 import {endpointFeatures, installRoutePoints} from './selection/route-points.js';
 import {RoutePlanner} from './routing/route-planner.js';
 import {registerAppUpdates} from './offline/app-updates.js';
@@ -151,10 +151,10 @@ const prefersReducedMotion = isReducedMotionPreferred();
 const distanceRefreshDelayMilliseconds = 200;
 const canonicalSelectableLayers = () => selectableLayerIds(mapState.canonicalPlaces?.layerIds ?? []);
 let transitViewPromise = null;
-let vehicleSelectionGeneration = 0;
+let transportSelectionGeneration = 0;
 
-function clearVehicleSelection() {
-  vehicleSelectionGeneration++;
+function clearTransportSelection() {
+  transportSelectionGeneration++;
   mapState.liveTransport?.clearSelection();
 }
 
@@ -165,7 +165,7 @@ const placeSelection = new PlaceSelection({
   entityHighlight: () => directoryState.entityHighlight,
   canonicalEntity: entityId => mapState.canonicalPlaces?.resolver.resolve(entityId),
   watchCarParkNumbers: onNumbers => mapState.liveTransport.watchCarParkNumbers(onNumbers),
-  clearVehicleSelection,
+  clearTransportSelection,
   isMapReady: () => mapState.isMapReady,
   onExploreMap: () => {
     mapState.hasExploredMap = true;
@@ -191,31 +191,51 @@ function loadTransitView() {
   return transitViewPromise;
 }
 
-async function showVehicle(feature) {
-  placeSelection.close(false);
-  const selectionGeneration = ++vehicleSelectionGeneration;
-  let transitViewData;
+function visibleBusCountsByLine() {
+  const busCountsByLine = new Map();
+  const visibleBuses = mapState.map.queryRenderedFeatures(undefined, {layers: ['transport-buses']});
+  for (const bus of visibleBuses) {
+    const lineNumber = bus.properties.line;
+    const busCount = busCountsByLine.get(lineNumber) ?? 0;
+    busCountsByLine.set(lineNumber, busCount + 1);
+  }
+  return busCountsByLine;
+}
+
+function reportTransportSelectionError(error) {
+  console.error(error);
+  notify(error.message);
+}
+
+// Returns transit data only for the current selection and suppresses failures from obsolete requests.
+async function loadTransitViewForSelection(selectionGeneration) {
   try {
-    transitViewData = await loadTransitView();
+    const transitViewData = await loadTransitView();
+    if (selectionGeneration !== transportSelectionGeneration) return null;
+    return transitViewData;
   } catch (error) {
-    if (selectionGeneration !== vehicleSelectionGeneration) return;
+    if (selectionGeneration !== transportSelectionGeneration) return null;
     throw error;
   }
-  if (selectionGeneration !== vehicleSelectionGeneration) return;
+}
+
+async function showTransitLine({lineNumber, coordinates, vehicle}) {
+  placeSelection.close(false);
+  const selectionGeneration = ++transportSelectionGeneration;
+  const transitViewData = await loadTransitViewForSelection(selectionGeneration);
+  if (!transitViewData) return;
 
   const {routes, linesByNumber, stopsByEntityId} = transitViewData;
-
-  const {id: vehicleId, line: liveLine, bearing} = feature.properties;
-  const line = linesByNumber.get(liveLine) ?? null;
+  const line = linesByNumber.get(lineNumber) ?? null;
   const route = line ? lineRoute(line, routes, stopsByEntityId) : null;
-  const visibleVehicles = mapState.map.queryRenderedFeatures(undefined, {layers: ['transport-buses']});
-  const busCount = visibleVehicles.filter(vehicle => vehicle.properties.line === liveLine).length;
+  const busCountsByLine = visibleBusCountsByLine();
+  const busCount = busCountsByLine.get(lineNumber) ?? 0;
   const card = busCard({
-    liveLine,
+    liveLine: vehicle ? lineNumber : undefined,
     line,
     route,
     busCount,
-    bearing,
+    bearing: vehicle?.properties.bearing,
     sourceDate: routes.retrievedAt.slice(0, 10)
   });
   const directionsRows = card.routeKnown
@@ -233,15 +253,71 @@ async function showVehicle(feature) {
     });
   }
 
+  const pointId = vehicle?.properties.id ?? line?.entityId ?? lineNumber;
   placeSelection.showPoint({
-    id: vehicleId,
+    id: pointId,
     name: card.title,
-    kind: 'Bus',
-    coordinates: [...feature.geometry.coordinates],
+    kind: vehicle ? 'Bus' : 'Line',
+    coordinates: [...coordinates],
     card: {...card, subtitle: card.summary, sections: cardSections},
     hasRouteActions: false
   });
-  mapState.liveTransport.selectVehicle({vehicleId, liveLine, route});
+  if (vehicle) {
+    mapState.liveTransport.selectVehicle({vehicleId: vehicle.properties.id, liveLine: lineNumber, route});
+    return;
+  }
+  mapState.liveTransport.selectLines({lines: [{number: lineNumber, route}]});
+}
+
+function showVehicle(feature) {
+  return showTransitLine({
+    lineNumber: feature.properties.line,
+    coordinates: feature.geometry.coordinates,
+    vehicle: feature
+  });
+}
+
+function showLine(lineNumber, coordinates) {
+  return showTransitLine({lineNumber, coordinates});
+}
+
+async function showStop(feature) {
+  placeSelection.close(false);
+  const selectionGeneration = ++transportSelectionGeneration;
+  const transitViewData = await loadTransitViewForSelection(selectionGeneration);
+  if (!transitViewData) return;
+
+  const {routes, stopsByEntityId} = transitViewData;
+  const stopEntityId = feature.properties.entityId;
+  const stopCoordinates = [...feature.geometry.coordinates];
+  const linesForStop = linesAtStop(routes, stopEntityId);
+  const busCountsByLine = visibleBusCountsByLine();
+  const linesForCard = linesForStop.map(line => {
+    const route = lineRoute(line, routes, stopsByEntityId);
+    return {line, route, busCount: busCountsByLine.get(line.number) ?? 0};
+  });
+  const card = stopCard({
+    stop: feature,
+    lines: linesForCard,
+    sourceDate: routes.retrievedAt.slice(0, 10)
+  });
+  const lineChips = card.chips.map(lineChip => ({
+    ...lineChip,
+    onSelect: () => showLine(lineChip.number, stopCoordinates).catch(reportTransportSelectionError)
+  }));
+  const cardWithLineActions = {...card, chips: lineChips};
+  placeSelection.showPoint({
+    id: stopEntityId,
+    name: card.title,
+    kind: 'Bus stop',
+    coordinates: stopCoordinates,
+    entityId: stopEntityId,
+    facts: feature.properties,
+    source: 'ePodgorica',
+    card: cardWithLineActions
+  });
+  const selectedLines = linesForCard.map(({line, route}) => ({number: line.number, route}));
+  mapState.liveTransport.selectLines({lines: selectedLines, stopEntityId});
 }
 
 const locationControls = new LocationControls({
@@ -528,12 +604,8 @@ async function start() {
         canonicalPlaces: () => mapState.canonicalPlaces,
         showPlace: placeSelection.showPlace,
         showPoint: placeSelection.showPoint,
-        showVehicle: feature => {
-          showVehicle(feature).catch(error => {
-            console.error(error);
-            notify(error.message);
-          });
-        },
+        showVehicle: feature => showVehicle(feature).catch(reportTransportSelectionError),
+        showStop: feature => showStop(feature).catch(reportTransportSelectionError),
         onEmptyTap: () => mapState.interface?.handleEmptyMapTap() ?? false
       }),
     notify,

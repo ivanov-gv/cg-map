@@ -179,6 +179,7 @@ test('transport layers configure bus symbols and car-park badges', () => {
       ]
     );
     assert.ok(layerIds.indexOf('transport-selected-bus') > layerIds.indexOf('transport-buses'));
+    assert.ok(layerIds.includes('transport-selected-stop'));
   } finally {
     if (originalDocumentDescriptor) {
       Object.defineProperty(globalThis, 'document', originalDocumentDescriptor);
@@ -402,6 +403,7 @@ test('disabling clears buses and hides transport layers', () => {
   assert.deepEqual([...environment.visibility.entries()], [
     ['transport-stops', {property: 'visibility', value: 'none'}],
     ['transport-stop-names', {property: 'visibility', value: 'none'}],
+    ['transport-selected-stop', {property: 'visibility', value: 'none'}],
     ['transport-car-parks', {property: 'visibility', value: 'none'}],
     ['transport-selected-line-casing', {property: 'visibility', value: 'none'}],
     ['transport-selected-line', {property: 'visibility', value: 'none'}],
@@ -429,10 +431,10 @@ test('selecting a vehicle emphasizes its line and clearing selection restores tr
   });
   assert.deepEqual(environment.filters.get('transport-selected-bus'), ['==', ['get', 'id'], 'vehicle-1']);
   assert.deepEqual(environment.paintProperties.get('transport-buses:circle-color'), [
-    'case', ['==', ['get', 'line'], '19'], '#D64545', '#1769AA'
+    'match', ['get', 'line'], '19', '#D64545', '#1769AA'
   ]);
   assert.deepEqual(environment.paintProperties.get('transport-buses:circle-opacity'), [
-    'case', ['==', ['get', 'line'], '19'], 1, 0.33
+    'case', ['in', ['get', 'line'], ['literal', ['19']]], 1, 0.33
   ]);
   assert.deepEqual(environment.paintProperties.get('transport-stops:circle-opacity'), [
     'case', ['in', ['get', 'entityId'], ['literal', ['stop/1']]], 1, 0.33
@@ -449,4 +451,81 @@ test('selecting a vehicle emphasizes its line and clearing selection restores tr
   assert.equal(environment.paintProperties.get('transport-stops:circle-stroke-width'), 2);
   assert.equal(environment.paintProperties.get('transport-stops:circle-opacity'), 1);
   assert.equal(environment.paintProperties.get('transport-car-parks:icon-opacity'), 1);
+});
+
+test('selecting multiple lines colors their buses and clears the stop selection', () => {
+  const environment = createEnvironment();
+  const firstLineFeature = {
+    type: 'Feature',
+    properties: {lineEntityId: 'line/2', colour: '#123456'},
+    geometry: {type: 'LineString', coordinates: [[19, 42], [19.01, 42.01]]}
+  };
+  const secondLineFeature = {
+    type: 'Feature',
+    properties: {lineEntityId: 'line/19', colour: '#abcdef'},
+    geometry: {type: 'LineString', coordinates: [[19.01, 42.01], [19.02, 42.02]]}
+  };
+  const lines = [
+    {
+      number: '2',
+      route: {colour: '#123456', features: [firstLineFeature], stopIds: new Set(['stop/2', 'stop/shared'])}
+    },
+    {
+      number: '19',
+      route: {colour: '#abcdef', features: [secondLineFeature], stopIds: new Set(['stop/19', 'stop/shared'])}
+    }
+  ];
+
+  environment.transport.selectLines({lines, stopEntityId: 'stop/picked'});
+
+  assert.deepEqual(environment.selectedLineUpdates.at(-1), {
+    type: 'FeatureCollection',
+    features: [firstLineFeature, secondLineFeature]
+  });
+  assert.deepEqual(environment.filters.get('transport-selected-bus'), ['==', ['get', 'id'], '']);
+  assert.deepEqual(environment.filters.get('transport-selected-stop'), ['==', ['get', 'entityId'], 'stop/picked']);
+  assert.deepEqual(environment.paintProperties.get('transport-buses:circle-color'), [
+    'match', ['get', 'line'], '2', '#123456', '19', '#abcdef', '#1769AA'
+  ]);
+  assert.deepEqual(environment.paintProperties.get('transport-buses:circle-opacity'), [
+    'case', ['in', ['get', 'line'], ['literal', ['2', '19']]], 1, 0.33
+  ]);
+  assert.deepEqual(environment.paintProperties.get('transport-stops:circle-opacity'), [
+    'case', ['in', ['get', 'entityId'], ['literal', ['stop/picked', 'stop/2', 'stop/shared', 'stop/19']]], 1, 0.33
+  ]);
+  assert.deepEqual(environment.paintProperties.get('transport-stops:circle-radius'), [
+    'case', ['==', ['get', 'entityId'], 'stop/picked'], 7,
+    ['case', ['in', ['get', 'entityId'], ['literal', ['stop/picked', 'stop/2', 'stop/shared', 'stop/19']]], 6, 5]
+  ]);
+
+  environment.transport.clearSelection();
+
+  assert.deepEqual(environment.selectedLineUpdates.at(-1), emptyFeatureCollection);
+  assert.deepEqual(environment.filters.get('transport-selected-bus'), ['==', ['get', 'id'], '']);
+  assert.deepEqual(environment.filters.get('transport-selected-stop'), ['==', ['get', 'entityId'], '']);
+  assert.equal(environment.paintProperties.get('transport-buses:circle-color'), '#1769AA');
+  assert.equal(environment.paintProperties.get('transport-stops:circle-radius'), 5);
+  assert.equal(environment.paintProperties.get('transport-stops:circle-stroke-color'), '#195c9e');
+  assert.equal(environment.paintProperties.get('transport-stops:circle-stroke-width'), 2);
+});
+
+test('selecting a stop with no matching routes leaves only its ring emphasized', () => {
+  const environment = createEnvironment();
+  environment.transport.selectLines({lines: [], stopEntityId: 'stop/no-lines'});
+
+  assert.deepEqual(environment.selectedLineUpdates.at(-1), emptyFeatureCollection);
+  assert.deepEqual(environment.filters.get('transport-selected-stop'), [
+    '==', ['get', 'entityId'], 'stop/no-lines'
+  ]);
+  assert.equal(environment.paintProperties.get('transport-buses:circle-color'), '#1769AA');
+  assert.deepEqual(environment.paintProperties.get('transport-buses:circle-opacity'), [
+    'case', ['in', ['get', 'line'], ['literal', []]], 1, 0.33
+  ]);
+  assert.deepEqual(environment.paintProperties.get('transport-stops:circle-radius'), [
+    'case', ['==', ['get', 'entityId'], 'stop/no-lines'], 7,
+    ['case', ['in', ['get', 'entityId'], ['literal', ['stop/no-lines']]], 6, 5]
+  ]);
+  assert.deepEqual(environment.paintProperties.get('transport-stops:circle-stroke-color'), [
+    'case', ['==', ['get', 'entityId'], 'stop/no-lines'], '#243F37', '#195c9e'
+  ]);
 });

@@ -9,6 +9,9 @@ const selectedBusRingRadiusPixels = 18;
 const selectedBusRingStrokeWidthPixels = 2;
 const selectedStopRadiusPixels = 6;
 const selectedStopStrokeWidthPixels = 2.5;
+const pickedStopColour = '#243F37';
+const pickedStopRadiusPixels = 7;
+const pickedStopStrokeWidthPixels = 3;
 const stopRadiusPixels = 5;
 const stopStrokeWidthPixels = 2;
 const selectedRouteWidthPixels = 5;
@@ -107,6 +110,21 @@ function installStopLayers(map) {
       'text-max-width': 14
     },
     paint: {'text-color': '#195c9e', 'text-halo-color': '#ffffff', 'text-halo-width': 2}
+  });
+  map.addLayer({
+    id: 'transport-selected-stop',
+    type: 'circle',
+    source: 'transport-stops',
+    minzoom: 13,
+    layout: {visibility: 'none'},
+    filter: ['==', ['get', 'entityId'], ''],
+    paint: {
+      'circle-radius': selectedBusRingRadiusPixels,
+      'circle-color': selectedBusRingColour,
+      'circle-opacity': 0.18,
+      'circle-stroke-color': selectedBusRingColour,
+      'circle-stroke-width': selectedBusRingStrokeWidthPixels
+    }
   });
 }
 
@@ -231,23 +249,44 @@ export class LiveTransport {
     this.carParks = carParks;
   }
 
-  // Emphasize one vehicle's line, route and stops while keeping other transport tappable.
+  // Select a live vehicle through the same multi-line paint path used by stop selections.
   selectVehicle({vehicleId, liveLine, route}) {
-    const selectedLineFeatures = route?.features ?? [];
-    this.selectedLineSource.setData({type: 'FeatureCollection', features: selectedLineFeatures});
-    this.map.setFilter('transport-selected-bus', ['==', ['get', 'id'], vehicleId]);
+    this.selectLines({lines: [{number: liveLine, route}], vehicleId});
+  }
 
-    const isVehicleOnSelectedLine = ['==', ['get', 'line'], liveLine];
+  // Emphasize selected lines and stops while keeping every transport feature tappable.
+  selectLines({lines, vehicleId, stopEntityId}) {
+    const selectedLineFeatures = [];
+    const selectedLineNumbers = [];
+    const selectedLineColourStops = [];
+    const selectedStopIds = new Set(stopEntityId ? [stopEntityId] : []);
+    for (const {number, route} of lines) {
+      selectedLineNumbers.push(number);
+      selectedLineColourStops.push(number, route?.colour ?? defaultBusColour);
+      selectedLineFeatures.push(...(route?.features ?? []));
+      for (const routeStopId of route?.stopIds ?? []) selectedStopIds.add(routeStopId);
+    }
+
+    this.selectedLineSource.setData({type: 'FeatureCollection', features: selectedLineFeatures});
+    this.map.setFilter('transport-selected-bus', ['==', ['get', 'id'], vehicleId ?? '']);
+    this.map.setFilter('transport-selected-stop', ['==', ['get', 'entityId'], stopEntityId ?? '']);
+
+    const isVehicleOnSelectedLine = ['in', ['get', 'line'], ['literal', selectedLineNumbers]];
     const vehicleOpacity = ['case', isVehicleOnSelectedLine, 1, dimmedTransportOpacity];
-    const selectedLineColour = route?.colour ?? defaultBusColour;
-    const vehicleColour = ['case', isVehicleOnSelectedLine, selectedLineColour, defaultBusColour];
-    const selectedStopIds = [...(route?.stopIds ?? [])];
+    const vehicleColour = selectedLineColourStops.length > 0
+      ? ['match', ['get', 'line'], ...selectedLineColourStops, defaultBusColour]
+      : defaultBusColour;
+    const selectedStopEntityIds = [...selectedStopIds];
     const isStopOnSelectedRoute = [
-      'in', ['get', 'entityId'], ['literal', selectedStopIds]
+      'in', ['get', 'entityId'], ['literal', selectedStopEntityIds]
     ];
     const stopOpacity = ['case', isStopOnSelectedRoute, 1, dimmedTransportOpacity];
-    const stopRadius = ['case', isStopOnSelectedRoute, selectedStopRadiusPixels, stopRadiusPixels];
-    const stopStrokeWidth = ['case', isStopOnSelectedRoute, selectedStopStrokeWidthPixels, stopStrokeWidthPixels];
+    const isPickedStop = ['==', ['get', 'entityId'], stopEntityId ?? ''];
+    const routeStopRadius = ['case', isStopOnSelectedRoute, selectedStopRadiusPixels, stopRadiusPixels];
+    const stopRadius = ['case', isPickedStop, pickedStopRadiusPixels, routeStopRadius];
+    const routeStopStrokeWidth = ['case', isStopOnSelectedRoute, selectedStopStrokeWidthPixels, stopStrokeWidthPixels];
+    const stopStrokeWidth = ['case', isPickedStop, pickedStopStrokeWidthPixels, routeStopStrokeWidth];
+    const stopStrokeColour = ['case', isPickedStop, pickedStopColour, '#195c9e'];
 
     this.map.setPaintProperty('transport-buses', 'circle-color', vehicleColour);
     this.map.setPaintProperty('transport-buses', 'circle-opacity', vehicleOpacity);
@@ -259,6 +298,7 @@ export class LiveTransport {
     this.map.setPaintProperty('transport-stops', 'circle-opacity', stopOpacity);
     this.map.setPaintProperty('transport-stops', 'circle-stroke-opacity', stopOpacity);
     this.map.setPaintProperty('transport-stops', 'circle-radius', stopRadius);
+    this.map.setPaintProperty('transport-stops', 'circle-stroke-color', stopStrokeColour);
     this.map.setPaintProperty('transport-stops', 'circle-stroke-width', stopStrokeWidth);
     this.map.setPaintProperty('transport-stop-names', 'text-opacity', stopOpacity);
   }
@@ -267,6 +307,7 @@ export class LiveTransport {
   clearSelection() {
     this.selectedLineSource.setData(empty());
     this.map.setFilter('transport-selected-bus', ['==', ['get', 'id'], '']);
+    this.map.setFilter('transport-selected-stop', ['==', ['get', 'entityId'], '']);
     this.map.setPaintProperty('transport-buses', 'circle-color', defaultBusColour);
     this.map.setPaintProperty('transport-buses', 'circle-opacity', 1);
     this.map.setPaintProperty('transport-buses', 'circle-stroke-opacity', 1);
@@ -277,6 +318,7 @@ export class LiveTransport {
     this.map.setPaintProperty('transport-stops', 'circle-opacity', 1);
     this.map.setPaintProperty('transport-stops', 'circle-stroke-opacity', 1);
     this.map.setPaintProperty('transport-stops', 'circle-radius', stopRadiusPixels);
+    this.map.setPaintProperty('transport-stops', 'circle-stroke-color', '#195c9e');
     this.map.setPaintProperty('transport-stops', 'circle-stroke-width', stopStrokeWidthPixels);
     this.map.setPaintProperty('transport-stop-names', 'text-opacity', 1);
   }
@@ -374,6 +416,7 @@ export class LiveTransport {
     for (const layerId of [
       'transport-stops',
       'transport-stop-names',
+      'transport-selected-stop',
       'transport-car-parks',
       'transport-selected-line-casing',
       'transport-selected-line',

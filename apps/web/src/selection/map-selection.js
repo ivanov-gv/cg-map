@@ -127,21 +127,13 @@ function selectTappedVehicle(map, tapBox, tapPoint, showVehicle) {
   return true;
 }
 
-function selectTappedStop(map, tapBox, tapPoint, showPoint) {
+function selectTappedStop(map, tapBox, tapPoint, showStop) {
   const stops = map.queryRenderedFeatures(tapBox, {
     layers: ['transport-stops']
   });
   if (stops.length) {
     const stop = nearestFeatureAtPoint(map, stops, tapPoint);
-    showPoint({
-      id: stop.properties.entityId,
-      name: stop.properties.name ?? stop.properties.entityId,
-      kind: 'Bus stop',
-      coordinates: [...stop.geometry.coordinates],
-      entityId: stop.properties.entityId,
-      facts: stop.properties,
-      source: 'ePodgorica'
-    });
+    showStop(stop);
     return true;
   }
   return false;
@@ -179,7 +171,7 @@ export function selectTappedFeature(map, event, context) {
     [event.point.x + tapHitboxRadiusPixels, event.point.y + tapHitboxRadiusPixels]
   ];
   if (selectTappedVehicle(map, tapBox, event.point, context.showVehicle)) return;
-  if (selectTappedStop(map, tapBox, event.point, context.showPoint)) return;
+  if (selectTappedStop(map, tapBox, event.point, context.showStop)) return;
   const canonicalPlaces = context.canonicalPlaces?.();
   const hits = canonicalPlaces
     ? hitTest(

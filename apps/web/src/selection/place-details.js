@@ -241,6 +241,17 @@ export function renderCardContent(card) {
   renderFreeSpots(card.freeSpots);
   const subtitle = elementById('place-subtitle');
   subtitle.textContent = card.subtitle ?? '';
+  const chips = elementById('place-chips');
+  chips.replaceChildren();
+  for (const lineChip of card.chips ?? []) {
+    const button = createElement('button', lineChip.number, 'line-chip');
+    button.type = 'button';
+    button.setAttribute('aria-label', `Open line ${lineChip.number}`);
+    button.style.setProperty('--line-colour', lineChip.colour);
+    button.addEventListener('click', lineChip.onSelect);
+    chips.append(button);
+  }
+  chips.hidden = !card.chips?.length;
   const source = elementById('place-source');
   source.textContent = card.source ?? '';
   source.hidden = !source.textContent;
@@ -263,6 +274,9 @@ export function clearCardContent() {
     elementById(id).textContent = '';
   }
   renderFreeSpots(undefined);
+  const chips = elementById('place-chips');
+  chips.replaceChildren();
+  chips.hidden = true;
   elementById('place-source').hidden = true;
   elementById('place-details').replaceChildren();
 }

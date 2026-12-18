@@ -74,9 +74,13 @@ The hosted relay remains public for other clients. Hosting identity and source v
 ## Bus stops
 
 Transport also shows 719 official stops from a reviewed ePodgorica snapshot retrieved 18 October 2026. Hollow blue
-circles appear at zoom 13; names appear at zoom 16. Tap a stop for its name, source ID, snapshot date, and From/To
-actions. Stops remain visible offline and while live vehicle updates are unavailable; disabling Transport hides both
-layers and closes transport details.
+circles appear at zoom 13; names appear at zoom 16. Tapping one selects it with a 7 px radius and 3 px dark-green stroke
+inside the red selection ring. The card lists each Podgorica line whose dated route passes the stop, with a coloured
+line chip and the number of that line's buses currently on the map. Selecting a chip opens that line's route without
+selecting a bus; its route and stops are emphasized while unrelated transport features dim but stay tappable. A stop
+with no matching route says so explicitly. Stop cards identify the ePodgorica snapshot and live-position source; they do
+not imply timetables or arrival times, and keep the From/To actions. Stops remain visible offline and while live vehicle
+updates are unavailable; disabling Transport hides both layers and closes transport details.
 
 The snapshot is data/sources/transport-stops.geojson with its own provenance JSON, source URL, count, byte size, and
 SHA-256. It is copied into the web artifact and offline shell; vehicle positions remain excluded. To refresh

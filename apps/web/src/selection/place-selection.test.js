@@ -27,7 +27,7 @@ test('a ready vehicle card renders without point route actions and clears its se
   const originalDocumentDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'document');
   const elements = new Map([
     'place-card', 'card-layout', 'place-name', 'place-category', 'place-free-spots',
-    'place-free-spots-value', 'place-free-spots-label', 'place-subtitle', 'place-source',
+    'place-free-spots-value', 'place-free-spots-label', 'place-subtitle', 'place-chips', 'place-source',
     'place-details', 'point-actions', 'results', 'search'
   ].map(elementId => [elementId, createElement()]));
   elements.get('point-actions').hidden = false;
@@ -48,7 +48,7 @@ test('a ready vehicle card renders without point route actions and clears its se
     resetCardState() {}
   };
   const selection = new PlaceSelection({
-    clearVehicleSelection: () => clearSelectionCount++,
+    clearTransportSelection: () => clearSelectionCount++,
     directory: () => ({sourceDate: '2026-10-18'}),
     entityHighlight: () => null,
     interface: () => interfaceController,

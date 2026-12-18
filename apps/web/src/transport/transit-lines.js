@@ -15,6 +15,29 @@ export function podgoricaLineByNumber(routes) {
   return linesByNumber;
 }
 
+// Returns Podgorica lines whose route variants include the selected stop, sorted by route number.
+export function linesAtStop(routes, stopEntityId) {
+  const podgoricaLinesByNumber = podgoricaLineByNumber(routes);
+  const podgoricaLines = [...podgoricaLinesByNumber.values()];
+  const linesByEntityId = new Map(podgoricaLines.map(line => [line.entityId, line]));
+  const linesByDirectionEntityId = new Map();
+  for (const direction of routes.directions) {
+    const line = linesByEntityId.get(direction.lineEntityId);
+    if (line) linesByDirectionEntityId.set(direction.entityId, line);
+  }
+
+  const linesAtSelectedStop = new Map();
+  for (const variant of routes.variants) {
+    if (!variant.stops.includes(stopEntityId)) continue;
+    const line = linesByDirectionEntityId.get(variant.directionEntityId);
+    if (line) linesAtSelectedStop.set(line.number, line);
+  }
+
+  return [...linesAtSelectedStop.values()].sort((firstLine, secondLine) =>
+    firstLine.number.localeCompare(secondLine.number, 'en', {numeric: true})
+  );
+}
+
 // Returns stop-to-stop line geometry and the directions for one canonical line.
 export function lineRoute(line, routes, stopsByEntityId) {
   const colour = line.colour ?? defaultLineColour;
@@ -67,15 +90,23 @@ export function compassWord(bearingDegrees) {
 }
 
 // Returns card text and direction data for one live line selection.
+function lineName(line) {
+  const name = line?.name ?? line?.number ?? '';
+  const namePrefix = `L${line.number} `;
+  return name.startsWith(namePrefix) ? name.slice(namePrefix.length) : name;
+}
+
+// Returns a line summary and direction data, with a bus heading only for a live vehicle selection.
 export function busCard({liveLine, line, route, busCount, bearing, sourceDate}) {
-  const lineName = line?.name ?? liveLine;
-  const namePrefix = `L${liveLine} `;
-  const title = lineName.startsWith(namePrefix) ? lineName.slice(namePrefix.length) : lineName;
+  const lineNumber = liveLine ?? line?.number;
   const busNoun = busCount === 1 ? 'bus' : 'buses';
+  const lineSummary = liveLine === undefined
+    ? `${busCount} ${busNoun} on the map`
+    : `${busCount} ${busNoun} of this line on the map`;
   const card = {
-    eyebrow: `Bus · line ${liveLine}`,
-    title,
-    summary: `${busCount} ${busNoun} of this line on the map`,
+    eyebrow: liveLine === undefined ? `Line ${lineNumber}` : `Bus · line ${lineNumber}`,
+    title: line ? lineName(line) : lineNumber,
+    summary: lineSummary,
     directions: route?.directions ?? [],
     source: `Live positions: ePodgorica. Route: ePodgorica snapshot ${sourceDate}, drawn stop to stop.`,
     routeKnown: Boolean(line)
@@ -83,5 +114,31 @@ export function busCard({liveLine, line, route, busCount, bearing, sourceDate}) 
 
   const thisBus = compassWord(bearing);
   if (thisBus !== undefined) card.thisBus = thisBus;
+  return card;
+}
+
+// Returns the stop card rows and line-chip data without implying arrival times.
+export function stopCard({stop, lines, sourceDate}) {
+  const lineCards = lines.map(({line, route, busCount}) => {
+    const busNoun = busCount === 1 ? 'bus' : 'buses';
+    return {
+      number: line.number,
+      colour: route.colour,
+      heading: lineName(line),
+      busCountText: `${busCount} ${busNoun} on the map`
+    };
+  });
+  const card = {
+    eyebrow: 'Bus stop',
+    title: stop.properties.name ?? stop.properties.entityId,
+    source: `Stop: ePodgorica snapshot ${sourceDate}. Live positions: ePodgorica. No timetable or arrival times.`,
+    chips: lineCards.map(({number, colour}) => ({number, colour})),
+    sections: lineCards.map(({number, heading, busCountText}) => ({
+      id: `line-${number}`,
+      heading,
+      rows: [{label: '', value: busCountText}]
+    }))
+  };
+  if (lineCards.length === 0) card.subtitle = 'No lines in the route data stop here.';
   return card;
 }
