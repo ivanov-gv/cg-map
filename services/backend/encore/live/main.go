@@ -64,6 +64,7 @@ func newHTTPMux(reportSecret string, host *serviceLive.Host, streamHandler *serv
 	mux := http.NewServeMux()
 	mux.Handle("POST /api/v1/live/reports", serverLive.NewReportHandler(reportSecret, host.Accept))
 	mux.Handle("GET /api/v1/live", streamHandler)
+	mux.Handle("GET /live", serverLive.NewPageHandler())
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	})

@@ -1,0 +1,217 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Live test page</title>
+  <link rel="stylesheet" href="https://ivanov-gv.github.io/cg-map/core-demo/vendor/maplibre-gl.css">
+  <script defer src="https://ivanov-gv.github.io/cg-map/core-demo/vendor/maplibre-gl.js"></script>
+  <script defer src="https://ivanov-gv.github.io/cg-map/core-demo/vendor/pmtiles.js"></script>
+  <style>
+    html, body, #map { width: 100%; height: 100%; margin: 0; }
+    #map { position: fixed; inset: 0; }
+    #panel {
+      box-sizing: border-box; position: fixed; z-index: 1; top: 1rem; left: 1rem;
+      width: min(12rem, calc(50vw - 1rem)); max-height: 45vh; overflow: auto;
+      padding: .5rem; border-radius: .5rem;
+      background: #fff; color: #17212b; font: 12px/1.4 sans-serif; box-shadow: 0 2px 12px #0004;
+    }
+    h1 { margin: 0 0 .5rem; font-size: 1.1rem; }
+    p { margin: .25rem 0; }
+    ul { margin: .25rem 0 0; padding: 0; list-style: none; }
+  </style>
+</head>
+<body>
+  <div id="map" aria-label="Live vehicle map"></div>
+  <section id="panel" aria-label="Live test page">
+    <h1>Live test page</h1>
+    <p id="map-status" role="status">Loading published map preview…</p>
+    <p>Connection: <span id="connection">Connecting…</span></p>
+    <p>Last message: <span id="last-message">Never</span></p>
+    <p>Reconnects: <span id="reconnects">0</span></p>
+    <p>Buses: <span id="bus-count">no data</span></p>
+    <p>Car parks:</p>
+    <ul id="car-parks"><li>no data</li></ul>
+  </section>
+  <script type="module">
+    const previewURL = 'https://ivanov-gv.github.io/cg-map/core-demo/';
+    const mapStatus = document.getElementById('map-status');
+    const connectionStatus = document.getElementById('connection');
+    const lastMessageAge = document.getElementById('last-message');
+    const reconnectCount = document.getElementById('reconnects');
+    const busCount = document.getElementById('bus-count');
+    const carParkList = document.getElementById('car-parks');
+    const emptyCollection = {type: 'FeatureCollection', features: []};
+    let liveSource = null;
+    let liveMessage = null;
+    let serverClockOffset = 0;
+    let lastMessageAt = null;
+    let reconnects = 0;
+    let hasConnected = false;
+    let renderedCarParks;
+    let renderedCarParksTrusted = false;
+
+    function positionAt(vehicle, secondsSinceStart) {
+      const elapsedSeconds = Math.max(0, secondsSinceStart);
+      const previousIndex = Math.min(Math.floor(elapsedSeconds), vehicle.positions.length - 1);
+      const nextIndex = Math.min(previousIndex + 1, vehicle.positions.length - 1);
+      const progress = previousIndex === nextIndex ? 0 : elapsedSeconds - previousIndex;
+      const previousPosition = vehicle.positions[previousIndex];
+      const nextPosition = vehicle.positions[nextIndex];
+      return {
+        coordinates: [
+          previousPosition[0] + (nextPosition[0] - previousPosition[0]) * progress,
+          previousPosition[1] + (nextPosition[1] - previousPosition[1]) * progress
+        ],
+        bearing: previousPosition[2]
+      };
+    }
+
+    function updateView() {
+      const deviceNow = Date.now();
+      const serverNow = deviceNow + serverClockOffset;
+      const vehicles = liveMessage?.vehicles;
+      const vehiclesAreTrusted = vehicles && serverNow < Date.parse(vehicles.trustedUntil);
+      const features = [];
+      if (vehiclesAreTrusted) {
+        const startsAt = Date.parse(vehicles.startsAt);
+        if (Number.isFinite(startsAt)) {
+          const secondsSinceStart = (serverNow - startsAt) / 1000;
+          for (const vehicle of vehicles.items) {
+            const position = positionAt(vehicle, secondsSinceStart);
+            features.push({
+              type: 'Feature',
+              properties: {line: vehicle.line, bearing: position.bearing},
+              geometry: {type: 'Point', coordinates: position.coordinates}
+            });
+          }
+        }
+      }
+      liveSource?.setData({type: 'FeatureCollection', features});
+      busCount.textContent = vehiclesAreTrusted ? String(features.length) : 'no data';
+      const carParks = liveMessage?.carParks;
+      const carParksAreTrusted = carParks && serverNow < Date.parse(carParks.trustedUntil);
+      if (carParks !== renderedCarParks || carParksAreTrusted !== renderedCarParksTrusted) {
+        carParkList.replaceChildren();
+        if (carParksAreTrusted) {
+          for (const carPark of carParks.freeSpots) {
+            const item = document.createElement('li');
+            item.textContent = `Car park ${carPark.id}: ${carPark.freeSpots}`;
+            carParkList.append(item);
+          }
+        } else {
+          const item = document.createElement('li');
+          item.textContent = 'no data';
+          carParkList.append(item);
+        }
+        renderedCarParks = carParks;
+        renderedCarParksTrusted = carParksAreTrusted;
+      }
+      lastMessageAge.textContent = lastMessageAt === null
+        ? 'Never'
+        : `${Math.floor((deviceNow - lastMessageAt) / 1000)} s ago`;
+    }
+
+    function connectToStream() {
+      const streamURL = new URL('/api/v1/live', location.href);
+      streamURL.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
+      const socket = new WebSocket(streamURL);
+      let silenceTimer;
+      let reconnectScheduled = false;
+      connectionStatus.textContent = 'Connecting…';
+      function scheduleReconnect() {
+        window.clearTimeout(silenceTimer);
+        if (reconnectScheduled) return;
+        reconnectScheduled = true;
+        connectionStatus.textContent = 'Disconnected';
+        window.setTimeout(connectToStream, 1000);
+      }
+      function restartSilenceTimer() {
+        window.clearTimeout(silenceTimer);
+        silenceTimer = window.setTimeout(() => {
+          socket.close();
+          scheduleReconnect();
+        }, 90000);
+      }
+      restartSilenceTimer();
+      socket.addEventListener('open', () => {
+        restartSilenceTimer();
+        if (hasConnected) reconnects += 1;
+        hasConnected = true;
+        reconnectCount.textContent = String(reconnects);
+        connectionStatus.textContent = 'Connected';
+      });
+      socket.addEventListener('message', event => {
+        restartSilenceTimer();
+        try {
+          const message = JSON.parse(event.data);
+          const sentAt = Date.parse(message.sentAt);
+          if (!Number.isFinite(sentAt)) throw new Error('Invalid sentAt');
+          serverClockOffset = sentAt - Date.now();
+          liveMessage = message;
+          lastMessageAt = Date.now();
+          connectionStatus.textContent = 'Connected';
+        } catch {
+          connectionStatus.textContent = 'Connected · invalid message';
+        }
+      });
+      socket.addEventListener('close', scheduleReconnect);
+    }
+
+    async function loadMap() {
+      try {
+        const {archiveFilenamePattern, createMap, registerArchiveProtocol, whenMapReady} = await import(previewURL + 'map-core/index.js');
+        const response = await fetch(previewURL + 'data/map.json');
+        if (!response.ok) throw new Error(`Map metadata returned ${response.status}`);
+        const {archive} = await response.json();
+        if (typeof archive !== 'string' || !archiveFilenamePattern.test(archive)) {
+          throw new Error('Map metadata has an invalid archive name');
+        }
+        registerArchiveProtocol(maplibregl, pmtiles);
+        const map = createMap({
+          engine: maplibregl,
+          container: 'map',
+          basemapURL: `pmtiles://${previewURL}data/${archive}`,
+          assetBaseURL: previewURL,
+          options: {zoom: 13}
+        });
+        map.on('error', event => {
+          mapStatus.textContent = `Map error: ${event.error?.message ?? 'Map asset failed'}`;
+        });
+        await whenMapReady(map);
+        mapStatus.textContent = 'Map ready';
+        map.addSource('live-buses', {type: 'geojson', data: emptyCollection});
+        map.addLayer({
+          id: 'live-bus-circles', type: 'circle', source: 'live-buses',
+          paint: {'circle-radius': 11, 'circle-color': '#1769aa', 'circle-stroke-width': 2, 'circle-stroke-color': '#fff'}
+        });
+        map.addLayer({
+          id: 'live-bus-lines', type: 'symbol', source: 'live-buses',
+          layout: {
+            'text-field': ['get', 'line'], 'text-font': ['Open Sans Semibold'], 'text-size': 10,
+            'text-allow-overlap': true, 'text-ignore-placement': true
+          },
+          paint: {'text-color': '#fff', 'text-halo-color': '#1769aa', 'text-halo-width': 3}
+        });
+        map.addLayer({
+          id: 'live-bus-directions', type: 'symbol', source: 'live-buses',
+          filter: ['!=', ['get', 'bearing'], null],
+          layout: {
+            'text-field': '▲', 'text-font': ['Open Sans Semibold'], 'text-size': 9,
+            'text-offset': [0, -1.5], 'text-rotate': ['get', 'bearing'],
+            'text-rotation-alignment': 'map', 'text-allow-overlap': true, 'text-ignore-placement': true
+          },
+          paint: {'text-color': '#ffd166', 'text-halo-color': '#17212b', 'text-halo-width': 1}
+        });
+        liveSource = map.getSource('live-buses');
+      } catch (error) {
+        mapStatus.textContent = `Map error: ${error.message}`;
+      }
+    }
+
+    loadMap();
+    connectToStream();
+    window.setInterval(updateView, 100);
+  </script>
+</body>
+</html>

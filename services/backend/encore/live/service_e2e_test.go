@@ -42,6 +42,14 @@ func TestTwoEncoreProcessesShareReportsAndRestoreMovement(t *testing.T) {
 	resetStore(t)
 
 	firstProcess := startLiveServiceProcess(t, testReportSecret)
+	pageResponse, err := http.Get(firstProcess.url + "/live")
+	if err != nil {
+		t.Fatalf("get live test page: %v", err)
+	}
+	defer func() { _ = pageResponse.Body.Close() }()
+	if pageResponse.StatusCode != http.StatusOK {
+		t.Fatalf("live test page status = %d, want %d", pageResponse.StatusCode, http.StatusOK)
+	}
 	secondProcess := startLiveServiceProcess(t, testReportSecret)
 	firstViewer := connectLiveViewer(t, firstProcess)
 	secondViewer := connectLiveViewer(t, secondProcess)
