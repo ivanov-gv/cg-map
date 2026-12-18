@@ -88,14 +88,20 @@ test('runtime catalog accepts normalized owner roles and transit projection', ()
 });
 
 test('runtime catalog accepts ePodgorica car-park references only on places as positive decimal strings', () => {
-  const catalogWithReference = structuredClone(cases.validCatalog);
-  const placeWithReference = catalogWithReference.entities.find(entity => entity.entityId === 'node/711');
-  assert.ok(placeWithReference);
-  placeWithReference.facts['ref:epodgorica'] = '5';
+  for (const validValue of ['5', '123456789012345678']) {
+    const catalogWithReference = structuredClone(cases.validCatalog);
+    const placeWithReference = catalogWithReference.entities.find(entity => entity.entityId === 'node/711');
+    assert.ok(placeWithReference);
+    placeWithReference.facts['ref:epodgorica'] = validValue;
 
-  assert.equal(validateCatalog(catalogWithReference), true, 'a place may link a positive decimal car-park ID');
+    assert.equal(
+      validateCatalog(catalogWithReference),
+      true,
+      `a place may link positive decimal car-park ID ${validValue}`
+    );
+  }
 
-  for (const invalidValue of ['', '0', '05', 'abc', 5]) {
+  for (const invalidValue of ['', '0', '05', 'abc', 5, '1234567890123456789']) {
     const catalogWithInvalidReference = structuredClone(cases.validCatalog);
     const placeWithInvalidReference = catalogWithInvalidReference.entities.find(
       entity => entity.entityId === 'node/711'

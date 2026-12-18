@@ -777,15 +777,21 @@ test('places-v2 schema adopts version-2 identity and lineage', () => {
 
 test('places-v2 accepts only positive decimal ePodgorica car-park references', () => {
   const schema = readJSON('places-v2.schema.json');
-  const place = sourceFeature('node/711', pointGeometry, {
-    kind: 'place',
-    amenity: 'cafe',
-    'ref:epodgorica': '5'
-  });
+  for (const validValue of ['5', '123456789012345678']) {
+    const place = sourceFeature('node/711', pointGeometry, {
+      kind: 'place',
+      amenity: 'cafe',
+      'ref:epodgorica': validValue
+    });
 
-  assert.equal(validate(schema, sourceCollection([place])), true, 'a positive decimal string is valid');
+    assert.equal(
+      validate(schema, sourceCollection([place])),
+      true,
+      `a positive decimal string is valid: ${validValue}`
+    );
+  }
 
-  for (const invalidValue of ['', '0', '05', 'abc', 5]) {
+  for (const invalidValue of ['', '0', '05', 'abc', 5, '1234567890123456789']) {
     const invalidPlace = sourceFeature('node/711', pointGeometry, {
       kind: 'place',
       amenity: 'cafe',
