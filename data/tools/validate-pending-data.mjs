@@ -17,6 +17,20 @@ const stopFilename = 'transport-stops.geojson';
 const placesFilename = 'places.geojson';
 const routesFilename = 'transit-routes.json';
 const canonicalBundleSchemaFilename = 'canonical-bundle.schema.json';
+const producerCanonicalFilenames = [
+  'administrative.geojson',
+  'bridges.geojson',
+  'buildings.geojson',
+  'canyon-rims.geojson',
+  'green-areas.geojson',
+  'places.geojson',
+  'railways.geojson',
+  'relief.geojson',
+  'roads.geojson',
+  'settlements.geojson',
+  'surface.geojson',
+  'transit-routes.json'
+];
 const mapCatalogSchemaFilename = 'map-catalog.schema.json';
 const mapCatalogSchemaId = 'https://github.com/ivanov-gv/cg-map/contracts/map-catalog/v1';
 const canonicalGeometryScript = fileURLToPath(new URL('./canonical_geometry.py', import.meta.url));
@@ -160,6 +174,11 @@ function validateCanonicalBundleRegistry(schema, schemaInventory) {
   if (!canonicalFilenames.includes(placesFilename) || !canonicalFilenames.includes(routesFilename)) {
     throw new Error(`${canonicalBundleSchemaFilename} must include ${placesFilename} and ${routesFilename}`);
   }
+  // shortcut: allow the legacy stops file; remove when Data pins the bus-stop release (#887).
+  const expectedCanonicalFilenames = canonicalFilenames.includes(stopFilename)
+    ? [...producerCanonicalFilenames, stopFilename]
+    : producerCanonicalFilenames;
+  assertFilenameSet(`${canonicalBundleSchemaFilename} files`, canonicalFilenames, expectedCanonicalFilenames);
   assertFilenameSet(`${canonicalBundleSchemaFilename} required`, schema.required, canonicalFilenames);
 
   const canonicalSchemas = new Map();

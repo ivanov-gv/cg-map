@@ -56,6 +56,36 @@ function writeDocument(directory, filename, document) {
   fs.writeFileSync(path.join(directory, filename), `${JSON.stringify(document, null, 2)}\n`);
 }
 
+function updateCanonicalFileRegistries(directory, canonicalFilenames) {
+  const canonicalFilenameSet = new Set(canonicalFilenames);
+  const canonicalBundleSchema = readDocument(directory, 'canonical-bundle.schema.json');
+  for (const filename of Object.keys(canonicalBundleSchema.properties)) {
+    if (!canonicalFilenameSet.has(filename)) delete canonicalBundleSchema.properties[filename];
+  }
+  for (const filename of canonicalFilenames) {
+    if (!Object.hasOwn(canonicalBundleSchema.properties, filename)) {
+      canonicalBundleSchema.properties[filename] = canonicalBundleSchema.properties['places.geojson'];
+    }
+  }
+  canonicalBundleSchema.required = canonicalFilenames;
+  writeDocument(directory, 'canonical-bundle.schema.json', canonicalBundleSchema);
+
+  const editorBundleSchema = readDocument(directory, 'editor-bundle.schema.json');
+  const versionSix = editorBundleSchema.oneOf.find(branch => branch.properties.version.const === 6);
+  versionSix.properties.layers.items.properties.filename.enum = canonicalFilenames;
+  writeDocument(directory, 'editor-bundle.schema.json', editorBundleSchema);
+
+  const editorLayers = readDocument(directory, 'editor-layers.json');
+  const layerRules = editorLayers.bundleRules['6'].layers;
+  for (const filename of Object.keys(layerRules)) {
+    if (!canonicalFilenameSet.has(filename)) delete layerRules[filename];
+  }
+  for (const filename of canonicalFilenames) {
+    if (!Object.hasOwn(layerRules, filename)) layerRules[filename] = layerRules['places.geojson'];
+  }
+  writeDocument(directory, 'editor-layers.json', editorLayers);
+}
+
 function canonicalDocuments(directory) {
   const filenames = pendingModel(contractsDirectory).canonicalFilenames;
   return new Map(filenames.map(filename => [filename, readDocument(directory, filename)]));
@@ -161,6 +191,30 @@ test('canonical source schemas resolve shared role facts from the Contracts inve
 
   placeDocument.features[0].properties.amenity = ['cafe'];
   assert.equal(validatePlaces(placeDocument), false);
+});
+
+test('producer rejects unknown files in the selected Contracts canonical registry', t => {
+  const mismatchedContracts = contractsDirectoryCopy(t);
+  const canonicalBundleSchema = readDocument(mismatchedContracts, 'canonical-bundle.schema.json');
+  const canonicalFilenames = [...Object.keys(canonicalBundleSchema.properties), 'unknown.geojson'];
+  updateCanonicalFileRegistries(mismatchedContracts, canonicalFilenames);
+
+  assert.throws(
+    () => pendingModel(mismatchedContracts),
+    /canonical v6 filename mismatch.*unexpected unknown\.geojson/
+  );
+});
+
+test('producer rejects missing files in the selected Contracts canonical registry', t => {
+  const mismatchedContracts = contractsDirectoryCopy(t);
+  const canonicalBundleSchema = readDocument(mismatchedContracts, 'canonical-bundle.schema.json');
+  const canonicalFilenames = Object.keys(canonicalBundleSchema.properties).filter(filename => filename !== 'bridges.geojson');
+  updateCanonicalFileRegistries(mismatchedContracts, canonicalFilenames);
+
+  assert.throws(
+    () => pendingModel(mismatchedContracts),
+    /canonical v6 filename mismatch.*missing bridges\.geojson/
+  );
 });
 
 test('bundle schema, manifest and v6 rules must register the same canonical files', t => {

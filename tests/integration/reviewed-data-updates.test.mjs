@@ -451,7 +451,7 @@ test('bus-stop places and typed transit inserts stay valid while producer reject
   );
 });
 
-test('producer resolves transit stop IDs from bus-stop places and rejects unknown IDs', testContext => {
+test('producer resolves transit stop IDs from bus-stop places', testContext => {
   const sources = buildPendingSources();
   const busStopPlace = sources['places.geojson'].features[0];
   assert.equal(busStopPlace.properties.kind, 'place');
@@ -461,12 +461,33 @@ test('producer resolves transit stop IDs from bus-stop places and rejects unknow
   const pendingRoot = createPendingBundle(testContext, sources);
   const sourcesDirectory = pendingSourcesDirectory(pendingRoot);
   assert.doesNotThrow(() => validatePendingBundle(sourcesDirectory, {contractsDirectory}));
+});
 
+test('producer rejects unknown transit stop IDs', testContext => {
+  const sources = buildPendingSources();
+  const pendingRoot = createPendingBundle(testContext, sources);
+  const sourcesDirectory = pendingSourcesDirectory(pendingRoot);
   const transitDocument = readPendingSource(pendingRoot, 'transit-routes.json');
   transitDocument.variants[0].stops[1] = 'epodgorica:unknown';
   fs.writeFileSync(stagedSourcePath(pendingRoot, 'transit-routes.json'), JSON.stringify(transitDocument, null, 2) + '\n');
   assert.throws(
     () => validatePendingBundle(sourcesDirectory, {contractsDirectory}),
     /stop epodgorica:unknown does not exist/
+  );
+});
+
+test('producer rejects transit stop IDs that refer to ordinary places', testContext => {
+  const sources = buildPendingSources();
+  const ordinaryPlace = buildBusStopPlace({entityId: 'epodgorica:18'});
+  delete ordinaryPlace.properties.highway;
+  ordinaryPlace.properties.amenity = 'cafe';
+  sources['places.geojson'].features.push(ordinaryPlace);
+  sources['transit-routes.json'] = buildTransitDocument([ordinaryPlace.properties.entityId]);
+
+  const pendingRoot = createPendingBundle(testContext, sources);
+  const sourcesDirectory = pendingSourcesDirectory(pendingRoot);
+  assert.throws(
+    () => validatePendingBundle(sourcesDirectory, {contractsDirectory}),
+    /stop epodgorica:18 does not exist/
   );
 });

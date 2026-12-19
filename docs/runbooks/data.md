@@ -6,9 +6,10 @@
 validated against Data's pinned `@ivanov-gv/map-contracts` dependency. Provenance and licence records remain beside
 them, but they do not provide alternate geometry or facts.
 
-Pending-bundle validation uses the filename set registered in the selected contract. Contracts with
-`transport-stops.geojson` resolve route stop IDs there; contracts without it resolve them from `places.geojson` features
-whose `highway` is `bus_stop`.
+Pending-bundle validation requires the producer's 12 canonical v6 files. As a temporary compatibility shortcut, it also
+accepts the legacy `transport-stops.geojson` until Data pins the bus-stop Contracts release (#887); while that file is
+present, route stop IDs resolve there. Without it, IDs resolve from `places.geojson` features whose `highway` is
+`bus_stop`.
 
 Build the reviewed release after a deliberate canonical source change:
 
