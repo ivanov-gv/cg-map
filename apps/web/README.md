@@ -796,12 +796,12 @@ basemap comes from its TileJSON (`api/v1/layers`). Its config has no `backendDom
 shows no live buses. Static hosts (GitHub Pages, `make -C apps/web dev-mock`, e2e) serve the artifact's `{"api":"mock"}`
 and read the current release archive directly. The host config's `backendDomain` is a bare hostname; Web constructs
 `https://<backendDomain>/cgmap.live.v1.LiveService/Watch` for Transport live buses. A missing or invalid domain disables
-live buses. The dev Pages CD step writes `backendDomain` from the `BACKEND_DOMAIN` GitHub variable. Add `?api=server` or
-`?api=mock` to choose the basemap source. A verified offline download is always read locally, in either mode. A missing
-`config.json` or an offline start means mock. A 5xx answer also means mock, with a visible notice. Other HTTP errors and
-invalid content stop startup with a visible error. In server mode, finishing or removing an offline download during the
-session switches the basemap between the API and the local archive. config.json is not in the offline shell because it
-describes the host.
+live buses. The dev Pages CD step writes `backendDomain` from the `BACKEND_DOMAIN` GitHub variable into
+`web/config.json` in the assembled Pages site. Add `?api=server` or `?api=mock` to choose the basemap source. A verified
+offline download is always read locally, in either mode. A missing `config.json` or an offline start means mock. A 5xx
+answer also means mock, with a visible notice. Other HTTP errors and invalid content stop startup with a visible error.
+In server mode, finishing or removing an offline download during the session switches the basemap between the API and
+the local archive. config.json is not in the offline shell because it describes the host.
 
 ## Optional transport
 

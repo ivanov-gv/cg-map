@@ -136,10 +136,15 @@ jobs:
             echo "::error::BACKEND_DOMAIN is required to configure the dev site"
             exit 1
           fi
+          export WEB_CONFIG=pages-dist/web/config.json
+          if [[ ! -f "$WEB_CONFIG" ]]; then
+            echo "::error::Web config file not found: $WEB_CONFIG"
+            exit 1
+          fi
           node --input-type=module <<'NODE'
           import {readFile, writeFile} from 'node:fs/promises';
 
-          const configPath = 'pages-dist/config.json';
+          const configPath = process.env.WEB_CONFIG;
           const config = JSON.parse(await readFile(configPath, 'utf8'));
           config.backendDomain = process.env.BACKEND_DOMAIN;
           await writeFile(configPath, `${JSON.stringify(config)}\n`);

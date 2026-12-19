@@ -343,10 +343,31 @@ test('cd-dev-pages reads the staging backend domain and writes it before uploadi
     assert.ok(configurationStepIndex >= 0, `${jobName} must configure the backend domain`);
     assert.ok(configurationStepIndex < uploadStepIndex, `${jobName} must configure the domain before upload`);
     assert.match(job.steps[configurationStepIndex].run, /config\.backendDomain = process\.env\.BACKEND_DOMAIN/);
-    assert.match(job.steps[configurationStepIndex].run, /const configPath = 'pages-dist\/config\.json'/);
-    assert.match(job.steps[configurationStepIndex].run, /await writeFile\(configPath,/);
-    assert.match(job.steps[configurationStepIndex].run, /config\.json: backendDomain set from BACKEND_DOMAIN/);
-    assert.match(job.steps[configurationStepIndex].run, /tee -a "\$GITHUB_STEP_SUMMARY"/);
+    const configurationRun = job.steps[configurationStepIndex].run;
+    const configAssignmentIndex = configurationRun.indexOf('export WEB_CONFIG=pages-dist/web/config.json');
+    assert.ok(configAssignmentIndex >= 0, `${jobName} must target Web's config in the extracted site`);
+    const missingConfigGuard = configurationRun.match(
+      /if \[\[ ! -f "\$WEB_CONFIG" \]\]; then([\s\S]*?)\nfi\b/
+    );
+    assert.ok(missingConfigGuard, `${jobName} must check that Web's config exists`);
+    assert.ok(
+      configAssignmentIndex < configurationRun.indexOf(missingConfigGuard[0]),
+      `${jobName} must set the config path before checking it`
+    );
+    assert.match(
+      missingConfigGuard[1],
+      /echo "::error::Web config file not found: \$WEB_CONFIG"/,
+      `${jobName} must report a missing Web config`
+    );
+    assert.match(missingConfigGuard[1], /exit 1/, `${jobName} must fail when Web's config is missing`);
+    assert.ok(
+      configurationRun.indexOf(missingConfigGuard[0]) < configurationRun.indexOf('node --input-type=module'),
+      `${jobName} must check for the config before running Node`
+    );
+    assert.match(configurationRun, /const configPath = process\.env\.WEB_CONFIG;/);
+    assert.match(configurationRun, /await writeFile\(configPath,/);
+    assert.match(configurationRun, /config\.json: backendDomain set from BACKEND_DOMAIN/);
+    assert.match(configurationRun, /tee -a "\$GITHUB_STEP_SUMMARY"/);
   }
 });
 
