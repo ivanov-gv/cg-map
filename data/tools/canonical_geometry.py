@@ -40,7 +40,6 @@ GEOMETRY_FILES = {
     'bridges.geojson',
     'railways.geojson',
     'places.geojson',
-    'transport-stops.geojson',
 }
 
 

@@ -22,5 +22,5 @@ export function checkCanonicalSources({
 
 if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url) {
   const {stops} = checkCanonicalSources();
-  console.log(`Validated all 13 canonical documents and normalized transit with ${stops} canonical stops.`);
+  console.log(`Validated all 12 canonical documents and normalized transit with ${stops} bus stops.`);
 }

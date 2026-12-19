@@ -39,15 +39,6 @@ function contractsDirectoryCopy(t) {
   return directory;
 }
 
-function contractsWithoutCanonicalStops(t) {
-  const directory = contractsDirectoryCopy(t);
-  const canonicalFilenames = pendingModel(directory).canonicalFilenames.filter(
-    filename => filename !== 'transport-stops.geojson'
-  );
-  updateCanonicalFileRegistries(directory, canonicalFilenames);
-  return directory;
-}
-
 function readDocument(directory, filename) {
   return JSON.parse(fs.readFileSync(path.join(directory, filename), 'utf8'));
 }
@@ -226,39 +217,68 @@ test('producer rejects missing files in the selected Contracts canonical registr
   );
 });
 
-test('producer accepts legacy stops and resolves transit stop IDs from them', t => {
+test('producer resolves transit stop IDs from bus-stop places', t => {
   const directory = pendingDirectory(t);
-  const contractsWithoutStops = contractsWithoutCanonicalStops(t);
   const documents = canonicalDocuments(directory);
 
   assert.deepEqual(
-    validateCanonicalDocuments(documents, {contractsDirectory: contractsWithoutStops}),
+    validateCanonicalDocuments(documents, {contractsDirectory}),
     {stops: 2}
   );
 });
 
-test('producer rejects unknown extra documents alongside legacy stops', t => {
+test('producer resolves transit stop IDs only from bus-stop places', t => {
   const directory = pendingDirectory(t);
-  const contractsWithoutStops = contractsWithoutCanonicalStops(t);
+  const documents = canonicalDocuments(directory);
+  const places = documents.get('places.geojson');
+  const nonBusStopPlace = places.features.find(({properties}) => properties.highway !== 'bus_stop');
+  const routes = documents.get('transit-routes.json');
+  const variant = routes.variants.find(({stops}) => stops.some(stop => typeof stop === 'string'));
+  const stopIndex = variant.stops.findIndex(stop => typeof stop === 'string');
+  variant.stops[stopIndex] = nonBusStopPlace.properties.entityId;
+
+  assert.throws(
+    () => validateCanonicalDocuments(documents, {contractsDirectory}),
+    error => error instanceof Error && error.message.includes(nonBusStopPlace.properties.entityId)
+  );
+
+  const legacyDocuments = canonicalDocuments(directory);
+  const legacyStopId = 'epodgorica:legacy';
+  const legacyRoutes = legacyDocuments.get('transit-routes.json');
+  for (const routeVariant of legacyRoutes.variants) {
+    routeVariant.stops = routeVariant.stops.map(stop =>
+      typeof stop === 'string' ? legacyStopId : stop
+    );
+  }
+  const legacyEntityVersion = `sha256:${'c'.repeat(64)}`;
+  legacyDocuments.set('transport-stops.geojson', {
+    type: 'FeatureCollection',
+    entitySchemaVersion: 2,
+    features: [{
+      type: 'Feature',
+      geometry: {type: 'Point', coordinates: [19.25, 42.43]},
+      properties: {
+        entityId: legacyStopId,
+        entityVersion: legacyEntityVersion,
+        sourceMemberships: [{sourceEntityId: legacyStopId, sourceEntityVersion: legacyEntityVersion}],
+        name: 'Legacy Stop'
+      }
+    }]
+  });
+  assert.throws(
+    () => validateCanonicalDocuments(legacyDocuments, {contractsDirectory}),
+    /unexpected document transport-stops\.geojson/
+  );
+});
+
+test('producer rejects unknown extra documents', t => {
+  const directory = pendingDirectory(t);
   const documents = canonicalDocuments(directory);
 
   documents.set('unknown.geojson', {});
   assert.throws(
-    () => validateCanonicalDocuments(documents, {contractsDirectory: contractsWithoutStops}),
+    () => validateCanonicalDocuments(documents, {contractsDirectory}),
     /unexpected document unknown\.geojson/
-  );
-});
-
-test('producer rejects malformed legacy stops against the transport-stops schema', t => {
-  const directory = pendingDirectory(t);
-  const contractsWithoutStops = contractsWithoutCanonicalStops(t);
-  const documents = canonicalDocuments(directory);
-  const stops = documents.get('transport-stops.geojson');
-  delete stops.features[0].properties.entityId;
-
-  assert.throws(
-    () => validateCanonicalDocuments(documents, {contractsDirectory: contractsWithoutStops}),
-    /transport-stops\.geojson:.*required property 'entityId'/
   );
 });
 
@@ -777,33 +797,34 @@ test('only valid UTC leap seconds pass changeset timestamp validation', t => {
   }
 });
 
-test('published schemas reject invalid stop bounds, unknown stop properties and invalid transit structure', t => {
+test('published schemas reject invalid place bounds, unknown place properties and invalid transit structure', t => {
   const directory = pendingDirectory(t);
-  const stops = readDocument(directory, 'transport-stops.geojson');
+  const places = readDocument(directory, 'places.geojson');
+  const busStopPlace = places.features.find(({properties}) => properties.highway === 'bus_stop');
   const routes = readDocument(directory, 'transit-routes.json');
 
-  stops.features[0].geometry.coordinates[1] = 1000;
-  writeDocument(directory, 'transport-stops.geojson', stops);
+  busStopPlace.geometry.coordinates[1] = 1000;
+  writeDocument(directory, 'places.geojson', places);
   assert.throws(() => validatePendingBundle(directory, {contractsDirectory}), /44\.1/);
 
-  stops.features[0].geometry.coordinates[1] = 42.43;
-  stops.features[0].properties.servingLines = ['6'];
-  writeDocument(directory, 'transport-stops.geojson', stops);
-  assert.throws(() => validatePendingBundle(directory, {contractsDirectory}), /additional properties/);
+  busStopPlace.geometry.coordinates[1] = 42.43;
+  busStopPlace.properties.servingLines = ['6'];
+  writeDocument(directory, 'places.geojson', places);
+  assert.throws(() => validatePendingBundle(directory, {contractsDirectory}), /unevaluated properties/);
 
-  delete stops.features[0].properties.servingLines;
-  delete stops.features[0].properties.entityId;
-  writeDocument(directory, 'transport-stops.geojson', stops);
+  delete busStopPlace.properties.servingLines;
+  delete busStopPlace.properties.entityId;
+  writeDocument(directory, 'places.geojson', places);
   assert.throws(() => validatePendingBundle(directory, {contractsDirectory}), /required/);
 
-  stops.features[0].properties.entityId = 'epodgorica:17';
-  const duplicateStop = structuredClone(stops.features[0]);
-  duplicateStop.properties.name = 'Second name for same stop';
-  stops.features.push(duplicateStop);
-  writeDocument(directory, 'transport-stops.geojson', stops);
-  assert.throws(() => validatePendingBundle(directory, {contractsDirectory}), /duplicate canonical stop entityId/);
-  stops.features.pop();
-  writeDocument(directory, 'transport-stops.geojson', stops);
+  busStopPlace.properties.entityId = 'epodgorica:17';
+  const duplicateStopPlace = structuredClone(busStopPlace);
+  duplicateStopPlace.properties.name = 'Second name for same stop';
+  places.features.push(duplicateStopPlace);
+  writeDocument(directory, 'places.geojson', places);
+  assert.throws(() => validatePendingBundle(directory, {contractsDirectory}), /duplicate entityId or entityPart/);
+  places.features.pop();
+  writeDocument(directory, 'places.geojson', places);
   routes.lines[0].network = 'flying_boat';
   writeDocument(directory, 'transit-routes.json', routes);
   assert.throws(() => validatePendingBundle(directory, {contractsDirectory}), /allowed values/);
@@ -870,14 +891,14 @@ test('shared lineage and transit fixtures exercise the Data producer validators'
   }
 
   const transitCases = readDocument(contractsDirectory, 'fixtures/transit-route-cases.json');
-  const stopIds = new Set(transitCases.knownStopEntityIds);
+  const busStopIds = new Set(transitCases.knownStopEntityIds);
   for (const {name, document} of transitCases.validDocuments) {
-    assert.doesNotThrow(() => validateTransitDocument(document, {contractsDirectory, stopIds}), name);
+    assert.doesNotThrow(() => validateTransitDocument(document, {contractsDirectory, busStopIds}), name);
   }
   for (const {name, document, expectedError} of transitCases.invalidDocuments) {
     assertContractSchemaFailure(
       name,
-      () => validateTransitDocument(document, {contractsDirectory, stopIds}),
+      () => validateTransitDocument(document, {contractsDirectory, busStopIds}),
       expectedError
     );
   }
@@ -885,7 +906,7 @@ test('shared lineage and transit fixtures exercise the Data producer validators'
     ['duplicateEntityId', /duplicate entityId/],
     ['unresolvedLineReference', /line reference .*does not resolve to that kind/],
     ['unresolvedDirectionReference', /direction reference .*does not resolve to that kind/],
-    ['unresolvedStopReference', /stop epodgorica:999 does not exist/],
+    ['unresolvedStopReference', /epodgorica:999 does not resolve to a bus-stop place/],
     ['offsetCountMismatch', /offsets must align with the variant stop occurrences/],
     ['offsetStartNotZero', /offsets must start at zero/],
     ['offsetDecreases', /offsets must never decrease/]
@@ -899,7 +920,7 @@ test('shared lineage and transit fixtures exercise the Data producer validators'
       while (variant.stops.length < timing.offsets.length) variant.stops.push(variant.stops.at(-1));
     }
     assert.throws(
-      () => validateTransitDocument(document, {contractsDirectory, stopIds}),
+      () => validateTransitDocument(document, {contractsDirectory, busStopIds}),
       ruleErrors.get(rule),
       name
     );
@@ -941,7 +962,10 @@ test('transit semantic checks enforce unique IDs, references and timing alignmen
   routes.directions[0].lineEntityId = routes.lines[0].entityId;
   routes.variants[0].stops[1] = 'epodgorica:999';
   writeDocument(directory, 'transit-routes.json', routes);
-  assert.throws(() => validatePendingBundle(directory, {contractsDirectory}), /stop epodgorica:999 does not exist/);
+  assert.throws(
+    () => validatePendingBundle(directory, {contractsDirectory}),
+    /epodgorica:999 does not resolve to a bus-stop place/
+  );
 
   routes.variants[0].stops[1] = 'epodgorica:18';
   routes.timingProfiles[0].offsets = [0, 240];
@@ -965,9 +989,9 @@ test('route loops and genuine turn points remain valid ordered occurrences', t =
 test('timing offsets count served stop IDs and preserve timing constraints', () => {
   const transitCases = readDocument(contractsDirectory, 'fixtures/transit-route-cases.json');
   const document = structuredClone(transitCases.validDocuments[0].document);
-  const stopIds = new Set(transitCases.knownStopEntityIds);
+  const busStopIds = new Set(transitCases.knownStopEntityIds);
   const timing = document.timingProfiles[0];
-  const validate = () => validateTransitDocument(document, {contractsDirectory, stopIds});
+  const validate = () => validateTransitDocument(document, {contractsDirectory, busStopIds});
 
   assert.doesNotThrow(validate);
 
@@ -1043,16 +1067,19 @@ test('an upstream fact wins no conflicts: the reviewed fact replays with a schem
   const originalLedger = ledgerBytes(directory);
 
   const upstreamDocument = readDocument(directory, 'places.geojson');
-  upstreamDocument.features[0].properties.name = 'Upstream cafe';
-  upstreamDocument.features[0].properties.entityVersion = `sha256:${'c'.repeat(64)}`;
-  upstreamDocument.features[0].properties.sourceMemberships = [
+  const upstreamPlace = upstreamDocument.features.find(
+    ({properties}) => properties.entityId === before.properties.entityId
+  );
+  upstreamPlace.properties.name = 'Upstream cafe';
+  upstreamPlace.properties.entityVersion = `sha256:${'c'.repeat(64)}`;
+  upstreamPlace.properties.sourceMemberships = [
     {sourceEntityId: 'node/100', sourceEntityVersion: 9}
   ];
   writeDocument(directory, 'places.geojson', upstreamDocument);
   const replay = replayPendingCorrections(directory, {contractsDirectory});
 
   assert.equal(placeById(directory).properties.name, 'Reviewed cafe');
-  assert.deepEqual(placeById(directory).properties.sourceMemberships, upstreamDocument.features[0].properties.sourceMemberships);
+  assert.deepEqual(placeById(directory).properties.sourceMemberships, upstreamPlace.properties.sourceMemberships);
   assert.equal(replay.report.warnings[0].code, 'editorWinsOverUpstreamChange');
   assert.deepEqual(replay.report.warnings[0].facts, ['name']);
   assert.equal(replay.report.warnings[0].blocking, false);
@@ -1575,7 +1602,10 @@ test('invalid final data is refused before changes are accepted and staging fail
   const after = {...variant, stops: ['epodgorica:17', 'epodgorica:999']};
   const invalid = makeChangeset(directory, [modifyOperation('transit-routes.json', variant, after)], 'missing-stop');
   const sourceBefore = readBytes(directory, 'transit-routes.json');
-  assert.throws(() => applyPendingChangeset(invalid, directory, {contractsDirectory}), /stop epodgorica:999 does not exist/);
+  assert.throws(
+    () => applyPendingChangeset(invalid, directory, {contractsDirectory}),
+    /epodgorica:999 does not resolve to a bus-stop place/
+  );
   assert.deepEqual(readBytes(directory, 'transit-routes.json'), sourceBefore);
   assert.equal(ledgerBytes(directory), null);
 

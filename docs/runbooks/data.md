@@ -2,14 +2,12 @@
 
 ## Canonical sources and release
 
-`data/sources/` holds the reviewed canonical map documents: 12 GeoJSON owner files and `transit-routes.json`. They are
-validated against Data's pinned `@ivanov-gv/map-contracts` dependency. Provenance and licence records remain beside
-them, but they do not provide alternate geometry or facts.
+`data/sources/` holds the reviewed canonical map documents: 11 GeoJSON owner files and `transit-routes.json` (12 files
+in total). They are validated against Data's pinned `@ivanov-gv/map-contracts` dependency. Provenance and licence
+records remain beside them, but they do not provide alternate geometry or facts.
 
-Pending-bundle validation requires the producer's 12 canonical v6 files. As a temporary compatibility shortcut, it also
-accepts the legacy `transport-stops.geojson` until Data pins the bus-stop Contracts release (#887); while that file is
-present, route stop IDs resolve there. Without it, IDs resolve from `places.geojson` features whose `highway` is
-`bus_stop`.
+Pending-bundle validation requires the producer's 12 canonical v6 files. Route stop IDs resolve only from
+`places.geojson` features whose `highway` is `bus_stop`.
 
 Build the reviewed release after a deliberate canonical source change:
 

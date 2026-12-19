@@ -966,7 +966,6 @@ class CanonicalGeometryTests(unittest.TestCase):
                 feature('rail-1', 'rail', 'LineString', [[0, 0], [1, 1]])
             ],
             'places.geojson': [feature('place-1', 'place', 'Point', [1, 1])],
-            'transport-stops.geojson': [feature('stop-1', 'stop', 'Point', [1, 1])],
         }
 
         for filename, features in file_features.items():

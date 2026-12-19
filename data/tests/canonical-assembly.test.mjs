@@ -257,7 +257,7 @@ test('canonical v6 bundle pins exact bytes and counts normalized transit records
   const canonicalFilenames = versionSix.properties.layers.items.properties.filename.enum;
   assert.equal(manifest.version, 6);
   assert.deepEqual(manifest.layers.map(layer => layer.filename), canonicalFilenames);
-  assert.equal(manifest.layers.length, 13);
+  assert.equal(manifest.layers.length, 12);
   for (const layer of manifest.layers) {
     const sourceBytes = fs.readFileSync(path.join(sourceDirectory, layer.filename));
     const bundledBytes = fs.readFileSync(path.join(outputDirectory, layer.filename));

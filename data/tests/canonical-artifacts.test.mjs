@@ -48,10 +48,23 @@ test('canonical TileJSON fields share the projection property definitions', () =
   for (const layerName of ['roads', 'railways']) {
     assert.ok(CANONICAL_TILE_PROPERTY_FIELDS[layerName].includes('bridgeEntityId'));
   }
+  assert.ok(CANONICAL_TILE_PROPERTY_FIELDS.places.includes('highway'));
 });
 
 test('canonical tile compilation keeps owner layers and only stored placements', () => {
   const documents = canonicalDocuments();
+  documents.get('places.geojson').features.push({
+    type: 'Feature',
+    geometry: {type: 'Point', coordinates: [19.85, 42.85]},
+    properties: {
+      entityId: 'node/12002',
+      entityVersion: 1,
+      sourceMemberships: [{sourceEntityId: 'node/12002', sourceEntityVersion: 1}],
+      name: 'Traffic Signal',
+      kind: 'place',
+      highway: 'traffic_signals'
+    }
+  });
   const namedLake = documents.get('surface.geojson').features.find(
     ({properties}) => properties.entityId === 'way/3002'
   );
@@ -123,10 +136,22 @@ test('canonical tile compilation keeps owner layers and only stored placements',
   const areaCafe = layers.get('places').features.find(
     ({properties}) => properties.entityId === 'way/11002'
   );
+  const busStop = layers.get('places').features.find(
+    ({properties}) => properties.entityId === 'epodgorica:stop-1'
+  );
+  const trafficSignal = layers.get('places').features.find(
+    ({properties}) => properties.entityId === 'node/12002'
+  );
   assert.equal(areaCafe.geometry.type, 'Polygon', 'an independent area POI keeps its source geometry');
+  assert.equal(busStop.properties.highway, 'bus_stop', 'the bus-stop role reaches the place tile');
+  assert.equal(trafficSignal.properties.highway, 'traffic_signals', 'other highway tags remain facts');
   assert.equal(layers.get('label_points').features.some(
     ({properties}) => properties.entityId === 'way/11002'
   ), false, 'a source polygon does not gain a representative label point');
+  const appEntitiesById = new Map(compileCanonicalAppData(documents).entities.map(entity => [entity.entityId, entity]));
+  assert.deepEqual(appEntitiesById.get('epodgorica:stop-1').iconPoint, [19.8, 42.8]);
+  assert.equal(Object.hasOwn(appEntitiesById.get('node/12002'), 'iconPoint'), false,
+    'an unsupported highway value does not create a POI role');
 
   const roadFeatures = layers.get('roads').features;
   const namedRoad = roadFeatures.find(({properties}) => properties.entityId === 'way/6001');
@@ -371,8 +396,9 @@ test('canonical app data keeps one owner fact record per ID and normalized trans
     place: 'hamlet'
   });
   assert.equal(stop.facts.name, 'Main Stop');
+  assert.equal(stop.facts.highway, 'bus_stop');
   assert.equal(Object.hasOwn(stop, 'lines'), false, 'stops do not gain reverse route lists');
-  assert.equal(Object.hasOwn(stop, 'kind'), false, 'the compiler does not invent a stop kind');
+  assert.equal(stop.kind, 'place', 'migrated stops retain their canonical owner kind');
   assert.equal(
     appData.entities.some(({entityId}) => entityId === 'way/11002'),
     true,

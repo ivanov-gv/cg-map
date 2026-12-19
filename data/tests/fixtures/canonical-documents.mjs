@@ -230,13 +230,14 @@ export function canonicalDocuments() {
       feature('way/11002', 'place', polygon(19.72, 42.71, 19.74, 42.73), {
         name: 'Area Cafe',
         amenity: 'cafe'
-      })
-    ])],
-    ['transport-stops.geojson', collection([
-      feature('epodgorica:stop-1', undefined, {type: 'Point', coordinates: [19.8, 42.8]}, {
-        name: 'Main Stop'
       }),
-      feature('node/12001', undefined, {type: 'Point', coordinates: [19.9, 42.9]})
+      feature('epodgorica:stop-1', 'place', {type: 'Point', coordinates: [19.8, 42.8]}, {
+        name: 'Main Stop',
+        highway: 'bus_stop'
+      }),
+      feature('node/12001', 'place', {type: 'Point', coordinates: [19.9, 42.9]}, {
+        highway: 'bus_stop'
+      })
     ])],
     ['transit-routes.json', {
       version: 2,

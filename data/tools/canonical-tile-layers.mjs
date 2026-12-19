@@ -11,8 +11,7 @@ export const CANONICAL_GEOJSON_FILES = Object.freeze([
   'canyon-rims.geojson',
   'bridges.geojson',
   'railways.geojson',
-  'places.geojson',
-  'transport-stops.geojson'
+  'places.geojson'
 ]);
 
 export const CANONICAL_SOURCE_FILES = Object.freeze([
@@ -25,7 +24,7 @@ export const CANONICAL_TILE_LAYER_IDS = Object.freeze(
 );
 
 export const CANONICAL_POI_ROLE_FIELDS = Object.freeze([
-  'amenity', 'shop', 'tourism', 'historic', 'craft', 'office', 'healthcare', 'man_made', 'leisure'
+  'amenity', 'shop', 'tourism', 'historic', 'craft', 'office', 'healthcare', 'man_made', 'leisure', 'highway'
 ]);
 
 export const CANONICAL_TILE_PROPERTY_FIELDS = Object.freeze({
@@ -60,7 +59,6 @@ export const CANONICAL_TILE_PROPERTY_FIELDS = Object.freeze({
     'addr:housenumber', 'addr:city', 'addr:postcode', 'addr:flats', 'addr:floor',
     ...CANONICAL_POI_ROLE_FIELDS, 'visibilityOverride', 'entityPart'
   ],
-  transport_stops: ['entityId', 'kind', 'name', 'name:en', 'entityPart'],
   label_points: [
     'entityId', 'kind', 'name', 'name:en', 'name:sr-Latn', 'labelBearing', 'visibilityOverride', 'addr:housenumber'
   ],

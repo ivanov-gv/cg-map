@@ -2,7 +2,7 @@
 
 Read [README.md](README.md), [PROVENANCE.md](PROVENANCE.md), and [the data runbook](../docs/runbooks/data.md).
 
-The 13 canonical documents in `sources/` are the only editable map facts. Preserve WGS84 longitude/latitude, ring
+The 12 canonical documents in `sources/` are the only editable map facts. Preserve WGS84 longitude/latitude, ring
 closure, attribution, source memberships, and reviewed identities. Contract validation is structural, not a GIS topology
 or business-freshness guarantee.
 
