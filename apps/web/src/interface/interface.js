@@ -128,8 +128,8 @@ export class MapInterface {
     return searchBarState({hasQuery: this.hasQuery(), resultsVisible: this.areResultsVisible()});
   }
 
-  notifyViewport({isDeviceClassChange = false} = {}) {
-    this.onViewport?.({isDeviceClassChange});
+  notifyViewport({isDeviceClassChange = false, isCardResize = false} = {}) {
+    this.onViewport?.({isDeviceClassChange, isCardResize});
   }
 
   wireInterfaceEvents() {

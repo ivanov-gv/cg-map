@@ -17,6 +17,7 @@ import {liveStreamURL, stubLiveStream} from './support/live-stream-fixtures.mjs'
 import {stubRoadProvider} from './support/routing-harness.mjs';
 
 const SLOW_TILES_MILLISECONDS = 60000;
+const STOP_OUTSIDE_FOCUS_ZONE_MARGIN_PIXELS = 80;
 const placeIconTestScene = {center: [19.2627, 42.4411], zoom: 16, bearing: 0, pitch: 0};
 
 async function renderedPlaceIdsAtTestScene(page) {
@@ -172,7 +173,7 @@ test('transport and satellite toggles do not move the camera; transport pauses o
   expect(await renderedPlaceIdsAtTestScene(page)).toEqual(expectedPlaceIds);
 });
 
-test('stop snapshot renders and selects independently of live bus availability', async ({page}) => {
+test('stop snapshot renders and selects independently of live bus availability @phone', async ({page}) => {
   const stop = JSON.parse(readPinnedSource('transport-stops.geojson')).features.find(
     feature => feature.properties.name === 'Ul. 13. jula (B)'
   );
@@ -239,15 +240,32 @@ test('stop snapshot renders and selects independently of live bus availability',
     });
   const allSelectedLineCount = await countSelectedLines();
   expect(allSelectedLineCount).toBeGreaterThan(1);
-  const cameraBeforeLineSelection = await page.evaluate(() => {
+  await page.evaluate(({coordinates, marginPixels}) => {
     const map = window.kompasDebug.map;
-    return {
-      center: map.getCenter().toArray(),
-      zoom: map.getZoom(),
-      bearing: map.getBearing(),
-      pitch: map.getPitch()
-    };
+    const target = map.project(coordinates);
+    const {width, height} = map.getCanvas().getBoundingClientRect();
+    const desiredPoint = {x: width - marginPixels, y: height / 2};
+    const newCenter = map.unproject([
+      width / 2 + target.x - desiredPoint.x,
+      height / 2 + target.y - desiredPoint.y
+    ]);
+    map.jumpTo({center: newCenter.toArray()});
+  }, {
+    coordinates: stop.geometry.coordinates,
+    marginPixels: STOP_OUTSIDE_FOCUS_ZONE_MARGIN_PIXELS
   });
+  await mapIdle(page);
+  const readCameraState = () =>
+    page.evaluate(() => {
+      const map = window.kompasDebug.map;
+      return {
+        center: map.getCenter().toArray(),
+        zoom: map.getZoom(),
+        bearing: map.getBearing(),
+        pitch: map.getPitch()
+      };
+    });
+  const cameraBeforeLineSelection = await readCameraState();
   await expect(lineChip).toHaveAttribute('aria-pressed', 'false');
   await lineChip.click();
   await expect(lineChip).toHaveAttribute('aria-pressed', 'true');
@@ -258,31 +276,37 @@ test('stop snapshot renders and selects independently of live bus availability',
   await expect.poll(() => page.evaluate(() => window.kompasDebug.selected)).toBe(stop.properties.entityId);
   await expect.poll(countSelectedLines).toBe(1);
   const selectedLineNumbers = await lineRows.evaluateAll(rows => rows.map(row => row.dataset.lineNumber));
+  await settled(page);
+  expect(await readCameraState()).toEqual(cameraBeforeLineSelection);
   await page.evaluate(() => window.kompasDebug.map.setZoom(18));
   await expect.poll(renderedLineNumberState).toEqual({lineNumbers: selectedLineNumbers, zoomBands: [18]});
   await page.evaluate(() => window.kompasDebug.map.setZoom(17));
   await expect.poll(renderedLineNumberState).toEqual({lineNumbers: selectedLineNumbers, zoomBands: [17]});
   await settled(page);
-  expect(
-    await page.evaluate(() => {
-      const map = window.kompasDebug.map;
-      return {
-        center: map.getCenter().toArray(),
-        zoom: map.getZoom(),
-        bearing: map.getBearing(),
-        pitch: map.getPitch()
-      };
-    })
-  ).toEqual(cameraBeforeLineSelection);
+  expect(await readCameraState()).toEqual(cameraBeforeLineSelection);
+  const cameraBeforeLineDeselection = await readCameraState();
   await lineChip.click();
   await expect(lineChip).toHaveAttribute('aria-pressed', 'false');
   await expect(lineRows).toHaveCount(allLineCount);
   await expect.poll(countSelectedLines).toBe(allSelectedLineCount);
+  await settled(page);
+  expect(await readCameraState()).toEqual(cameraBeforeLineDeselection);
   await lineChip.click();
   await expect(lineChip).toHaveAttribute('aria-pressed', 'true');
   await closeCard(page);
   await expect(page.locator('#place-card')).toBeHidden();
-  await page.mouse.click(point.x, point.y);
+  await page.evaluate(
+    coordinates => window.kompasDebug.map.jumpTo({center: coordinates, zoom: 17}),
+    stop.geometry.coordinates
+  );
+  await mapIdle(page);
+  const pointAfterCameraReset = await page.evaluate(coordinates => {
+    const map = window.kompasDebug.map;
+    const screenPoint = map.project(coordinates);
+    const box = map.getCanvas().getBoundingClientRect();
+    return {x: box.left + screenPoint.x, y: box.top + screenPoint.y};
+  }, stop.geometry.coordinates);
+  await page.mouse.click(pointAfterCameraReset.x, pointAfterCameraReset.y);
   await expect(page.locator('#place-category')).toHaveText('Bus stop');
   await expect(lineChip).toHaveAttribute('aria-pressed', 'false');
   await expect(lineRows).toHaveCount(allLineCount);

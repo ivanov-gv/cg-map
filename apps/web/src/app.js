@@ -401,6 +401,7 @@ function toggleStopLineSelection(lineNumber, linesForCard, stopEntityId, anchorC
     .filter(({line}) => selectedLineNumber === null || line.number === selectedLineNumber)
     .map(({line, route}) => ({number: line.number, route}));
   mapState.liveTransport.selectLines({lines: selectedLinesForMap, stopEntityId, anchorCoordinate});
+  placeSelection.holdCameraForCardResize();
   renderStopLineSelection(selectedLineNumber);
 }
 

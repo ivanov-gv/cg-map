@@ -32,6 +32,7 @@ export class PlaceSelection {
     pendingReveal: null,
     revealOnlyWhenNeeded: false,
     holdCameraAfterDeviceChange: false,
+    holdCameraAfterCardResize: false,
     requestedMarkerKey: null,
   };
 
@@ -170,6 +171,7 @@ export class PlaceSelection {
   close(shouldRestoreFocus = true, {preserveFlipCardOrigin = false} = {}) {
     this.#stopWatchingCarParkNumbers();
     this.#context.clearTransportSelection?.();
+    this.#state.holdCameraAfterCardResize = false;
     const hadPoint = !!this.#state.selectedPoint;
     this.#state.selectedPoint = null;
     this.#state.selectedPlace = null;
@@ -206,6 +208,7 @@ export class PlaceSelection {
   // framing until the keyboard is closed, preserving the originating control for focus restoration.
   showPlace(placeId, trigger) {
     this.clearDeviceChangeCameraHold();
+    this.#state.holdCameraAfterCardResize = false;
     const feature = this.#directory.placesByEntityId.get(String(placeId));
     if (!feature) return;
     this.#context.clearTransportSelection?.();
@@ -311,8 +314,12 @@ export class PlaceSelection {
     this.#state.holdCameraAfterDeviceChange = false;
   }
 
+  holdCameraForCardResize() {
+    this.#state.holdCameraAfterCardResize = true;
+  }
+
   // Reframe only after keyboard and camera changes settle. A device-class change only reshapes panels.
-  viewportChanged({isDeviceClassChange = false} = {}) {
+  viewportChanged({isDeviceClassChange = false, isCardResize = false} = {}) {
     if (isDeviceClassChange) {
       // Resize callbacks can keep arriving after the fold; only a new selection resumes reframing.
       this.#state.holdCameraAfterDeviceChange = true;
@@ -320,6 +327,7 @@ export class PlaceSelection {
       return;
     }
     if (this.#state.holdCameraAfterDeviceChange) return;
+    if (isCardResize && this.#state.holdCameraAfterCardResize) return;
     const hasSelection = Boolean(this.#state.selectedPoint || this.#state.pendingReveal);
     if (!this.#context.isMapReady() || !hasSelection || this.#interface.keyboardOpen()) return;
     if (this.#state.revealOnlyWhenNeeded && !this.#state.pendingReveal) return;
