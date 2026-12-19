@@ -151,7 +151,7 @@
           {
             "enum": [
               "name", "name:en", "name:sr-Latn", "addr:housenumber", "addr:city", "addr:postcode", "addr:flats",
-              "addr:floor"
+              "addr:floor", "ref:epodgorica"
             ]
           },
           {"$ref": "#/$defs/ownerIdentifierFactName"},
@@ -236,6 +236,7 @@
         "entrance": {"type": "string"},
         "labelBearing": {"type": "number", "minimum": 0, "exclusiveMaximum": 360},
         "ref": {"type": "string", "maxLength": 128},
+        "ref:epodgorica": {"type": "string", "pattern": "^[1-9][0-9]{0,17}$"},
         "door": {"type": "string"},
         "opens_onto": {"type": "string"},
         "addr:city": {"type": "string", "maxLength": 120},

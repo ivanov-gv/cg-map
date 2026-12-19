@@ -102,6 +102,11 @@
             "cuisine": {"type": "string"},
             "wikidata": {"type": "string", "maxLength": 64},
             "wikipedia": {"type": "string", "maxLength": 128},
+            "ref:epodgorica": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,17}$",
+              "description": "ePodgorica car-park ID of this car park; links the live free-spots number to the place."
+            },
             "buildingEntityId": {
               "$ref": "https://github.com/ivanov-gv/cg-map/contracts/entity-lineage/v2#/$defs/entityId"
             },
