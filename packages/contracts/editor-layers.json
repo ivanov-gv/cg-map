@@ -4212,21 +4212,6 @@
                 "protected-area"
               ]
             },
-            "highway": {
-              "maxLength": 64,
-              "allowedForKinds": [
-                "park",
-                "garden",
-                "woods",
-                "meadow",
-                "grass",
-                "scrub",
-                "sports",
-                "cemetery",
-                "playground",
-                "protected-area"
-              ]
-            },
             "iconPoint": {
               "type": "position",
               "allowedForKinds": [
@@ -6197,7 +6182,9 @@
               ]
             },
             "highway": {
-              "maxLength": 64,
+              "enum": [
+                "bus_stop"
+              ],
               "allowedForKinds": [
                 "place"
               ]

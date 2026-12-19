@@ -146,9 +146,9 @@ test('the level table has consecutive levels with increasing zooms and an admitt
   assert.ok(levels.some(entry => entry.level === legacyFallbackLevel));
 });
 
-test('editor bundle accepts only readable versions and adds to the one before', () => {
+test('editor bundle retains every version and adds to the one before', () => {
   const schema = readJSON('editor-bundle.schema.json');
-  const activeVersions = [3, 4, 5, 6];
+  const activeVersions = [1, 2, 3, 4, 5, 6];
   assert.deepEqual(schema.properties.version.enum, activeVersions);
   const branches = new Map(schema.oneOf.map(branch => [branch.properties.version.const, branch]));
   assert.deepEqual([...branches.keys()].sort(), activeVersions);
@@ -165,6 +165,7 @@ test('editor bundle accepts only readable versions and adds to the one before', 
     'water.geojson'
   ];
   const additions = new Map([
+    [1, originalFiles],
     [
       2,
       [
@@ -213,7 +214,7 @@ test('editor bundle accepts only readable versions and adds to the one before', 
     ]],
     [6, ['transit-network.json', 'transport-stops.geojson']]
   ]);
-  let previousFiles = [...originalFiles, ...additions.get(2)].sort();
+  let previousFiles = [];
   for (const version of activeVersions) {
     const branch = branches.get(version);
     const files = branch.properties.layers.items.properties.filename.enum;
@@ -231,6 +232,14 @@ test('editor bundle accepts only readable versions and adds to the one before', 
       for (const [, minContains, maxContains] of requiredOnce) assert.deepEqual([minContains, maxContains], [1, 1]);
     }
     previousFiles = files;
+  }
+  for (const version of [1, 2]) {
+    const files = branches.get(version).properties.layers.items.properties.filename.enum;
+    assert.equal(
+      validate(schema, {version, layers: files.map(manifestEntry)}),
+      true,
+      `version-${version} manifests remain readable`
+    );
   }
   // A bundled file without rules could be shown and never edited, and rules without a file could never be reached.
   // The top-level rules keep the released files; versions 5 and 6 select their own set when their bundle is loaded.
@@ -755,7 +764,7 @@ test('places-v2 schema adopts version-2 identity and lineage', () => {
   assert.equal(feature.properties.properties.required.includes('name'), false);
   assert.deepEqual(placeProperties.name, {type: 'string', minLength: 1, maxLength: 120, pattern: '\\S'});
   assert.deepEqual(placeProperties.iconPoint, {$ref: '#/$defs/position'});
-  assert.ok(feature.properties.properties.allOf.some(ref => ref.$ref && ref.$ref.includes('poi-roles/v1#/$defs/rolePresence')));
+  assert.ok(feature.properties.properties.allOf.some(ref => ref.$ref?.endsWith('/$defs/placeRolePresence')));
   assert.deepEqual(version6LayerRules()['places.geojson'].requiredAny, [
     'amenity', 'shop', 'tourism', 'historic', 'craft', 'office', 'healthcare', 'man_made', 'leisure', 'highway'
   ]);
@@ -767,7 +776,10 @@ test('places-v2 schema adopts version-2 identity and lineage', () => {
   };
   const version6PlaceRules = version6LayerRules()['places.geojson'];
   const version5PlaceRules = version5LayerRules()['places.geojson'];
-  assert.deepEqual(version6PlaceRules.properties.highway, {maxLength: 64, allowedForKinds: ['place']});
+  assert.deepEqual(version6PlaceRules.properties.highway, {
+    enum: ['bus_stop'],
+    allowedForKinds: ['place']
+  });
   assert.deepEqual(version6PlaceRules.properties.iconPoint, {
     type: 'position',
     allowedForKinds: ['place']
@@ -1369,6 +1381,7 @@ test('version 6 keeps real green-area POI facts on the area without inventing a 
   const poiBusinessFields = ['phone', 'website', 'email', 'opening_hours', 'wheelchair', 'level', 'cuisine', 'wikidata', 'wikipedia'];
   const roleNames = Object.keys(readJSON('poi-roles.schema.json').$defs.roleFacts.properties);
   assert.equal(Object.hasOwn(greenProperties, 'poiKind'), false);
+  assert.equal(Object.hasOwn(rules.properties, 'highway'), false);
   for (const roleName of roleNames) {
     assert.deepEqual(greenProperties[roleName], undefined, `${roleName} is provided by the shared role schema`);
   }
@@ -1710,7 +1723,7 @@ test('version 6 gives physical surface, administrative and green-area facts sepa
     assert.equal(Object.hasOwn(greenAreas.properties, name), false, name);
   }
   for (const roleName of [
-    'amenity', 'shop', 'tourism', 'historic', 'craft', 'office', 'healthcare', 'man_made', 'leisure', 'highway'
+    'amenity', 'shop', 'tourism', 'historic', 'craft', 'office', 'healthcare', 'man_made', 'leisure'
   ]) {
     assert.ok(greenAreas.properties[roleName].allowedForKinds.includes('grass'), roleName);
     assert.equal(Object.hasOwn(greenAreas.properties, 'poiKind'), false);
@@ -1902,7 +1915,7 @@ test('version 6 preserves direct owner roles and address point geometry', () => 
   }
 
   assert.deepEqual(roleNames, [
-    'amenity', 'shop', 'tourism', 'historic', 'craft', 'office', 'healthcare', 'man_made', 'leisure', 'highway'
+    'amenity', 'shop', 'tourism', 'historic', 'craft', 'office', 'healthcare', 'man_made', 'leisure'
   ]);
 
   for (const {name, schema: schemaFilename, entityId, geometry, lineage, properties} of cases.invalid) {
@@ -1936,7 +1949,6 @@ test('version 6 preserves direct owner roles and address point geometry', () => 
 
   const version6Rules = version6LayerRules();
   const surfaceRoleOwnerKinds = ['lake', 'pond', 'basin', 'reservoir', 'water'];
-  const roleNamesOnEveryOwner = roleNames.filter(roleName => roleName !== 'highway');
   const roleOwnerKinds = {
     'surface.geojson': surfaceRoleOwnerKinds,
     'green-areas.geojson': version6Rules['green-areas.geojson'].properties.iconPoint.allowedForKinds,
@@ -1945,7 +1957,7 @@ test('version 6 preserves direct owner roles and address point geometry', () => 
     'places.geojson': ['place']
   };
   for (const [filename, allowedKinds] of Object.entries(roleOwnerKinds)) {
-    for (const roleName of roleNamesOnEveryOwner) {
+    for (const roleName of roleNames) {
       const roleRule = version6Rules[filename].properties[roleName];
       assert.deepEqual(roleRule.allowedForKinds, allowedKinds, `${filename}.${roleName}`);
       assert.equal(roleRule.maxLength, 64, `${filename}.${roleName}`);
@@ -1953,12 +1965,11 @@ test('version 6 preserves direct owner roles and address point geometry', () => 
     }
     assert.equal(Object.hasOwn(version6Rules[filename].properties, 'poiKind'), false, filename);
   }
-  for (const filename of ['green-areas.geojson', 'places.geojson']) {
-    const highwayRule = version6Rules[filename].properties.highway;
-    assert.deepEqual(highwayRule.allowedForKinds, roleOwnerKinds[filename], `${filename}.highway`);
-    assert.equal(highwayRule.maxLength, 64, `${filename}.highway`);
-    assert.equal(highwayRule.type, undefined, `${filename}.highway uses the existing text property shape`);
-  }
+  assert.equal(Object.hasOwn(version6Rules['green-areas.geojson'].properties, 'highway'), false);
+  assert.deepEqual(version6Rules['places.geojson'].properties.highway, {
+    enum: ['bus_stop'],
+    allowedForKinds: ['place']
+  });
   const waterbodyKinds = [
     'lake', 'river', 'reservoir', 'pond', 'basin', 'water', 'stream', 'canal', 'ditch', 'drain'
   ];
@@ -1971,7 +1982,7 @@ test('version 6 preserves direct owner roles and address point geometry', () => 
     assert.deepEqual(version6Rules['surface.geojson'].properties[propertyName].allowedForKinds, ['lake'], propertyName);
   }
   assert.deepEqual(version6Rules['surface.geojson'].properties.iconPoint.allowedForKinds, ['lake']);
-  assert.deepEqual(version6Rules['places.geojson'].requiredAny, roleNames);
+  assert.deepEqual(version6Rules['places.geojson'].requiredAny, [...roleNames, 'highway']);
   assert.deepEqual(version6Rules['places.geojson'].properties.kind.enum, ['place']);
   for (const propertyName of ['category', 'priority', 'visibilityLevel', 'visibilityOverride']) {
     assert.equal(Object.hasOwn(version6Rules['places.geojson'].properties, propertyName), false, propertyName);

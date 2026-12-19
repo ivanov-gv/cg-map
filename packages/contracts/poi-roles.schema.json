@@ -25,8 +25,7 @@
         "office": {"$ref": "#/$defs/roleValue"},
         "healthcare": {"$ref": "#/$defs/roleValue"},
         "man_made": {"$ref": "#/$defs/roleValue"},
-        "leisure": {"$ref": "#/$defs/roleValue"},
-        "highway": {"$ref": "#/$defs/roleValue"}
+        "leisure": {"$ref": "#/$defs/roleValue"}
       }
     },
     "rolePresence": {
@@ -40,8 +39,7 @@
         {"required": ["office"]},
         {"required": ["healthcare"]},
         {"required": ["man_made"]},
-        {"required": ["leisure"]},
-        {"required": ["highway"]}
+        {"required": ["leisure"]}
       ]
     }
   }

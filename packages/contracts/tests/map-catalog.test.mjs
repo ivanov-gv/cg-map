@@ -92,6 +92,26 @@ test('runtime catalog accepts normalized owner roles and transit projection', ()
   assert.equal(validateCatalog(cases.validCatalog), true, JSON.stringify(validateCatalog.errors));
 });
 
+test('runtime catalog restricts highway=bus_stop facts to places', () => {
+  const busStopCatalog = structuredClone(cases.validCatalog);
+  const busStop = busStopCatalog.entities.find(entity => entity.entityId === 'epodgorica:1');
+
+  assert.ok(busStop);
+  assert.equal(validateCatalog(busStopCatalog), true, 'places may own highway=bus_stop');
+
+  const greenAreaCatalog = structuredClone(cases.validCatalog);
+  const greenArea = greenAreaCatalog.entities.find(entity => entity.owner === 'green-areas.geojson');
+  assert.ok(greenArea);
+  greenArea.facts.highway = 'bus_stop';
+  assert.equal(validateCatalog(greenAreaCatalog), false, 'green areas cannot own highway');
+
+  const otherHighwayCatalog = structuredClone(cases.validCatalog);
+  const placeWithOtherHighway = otherHighwayCatalog.entities.find(entity => entity.entityId === 'epodgorica:1');
+  assert.ok(placeWithOtherHighway);
+  placeWithOtherHighway.facts.highway = 'residential';
+  assert.equal(validateCatalog(otherHighwayCatalog), false, 'places accept only highway=bus_stop');
+});
+
 test('runtime catalog accepts ePodgorica car-park references only on places as positive decimal strings', () => {
   for (const validValue of ['5', '123456789012345678']) {
     const catalogWithReference = structuredClone(cases.validCatalog);
@@ -156,7 +176,7 @@ test('runtime catalog validates optional owner icon points and WGS84 coordinates
 
   assert.deepEqual(unclassifiedBuilding.iconPoint, [19.25, 42.43]);
   const poiRoleFields = [
-    'amenity', 'shop', 'tourism', 'historic', 'craft', 'office', 'healthcare', 'man_made', 'leisure', 'highway'
+    'amenity', 'shop', 'tourism', 'historic', 'craft', 'office', 'healthcare', 'man_made', 'leisure'
   ];
   assert.equal(poiRoleFields.some(field => Object.hasOwn(unclassifiedBuilding.facts, field)), false);
 

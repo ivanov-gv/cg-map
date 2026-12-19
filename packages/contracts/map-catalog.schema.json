@@ -20,7 +20,7 @@
     },
     "poiFactName": {
       "enum": [
-        "amenity", "shop", "tourism", "historic", "craft", "office", "healthcare", "man_made", "leisure", "highway",
+        "amenity", "shop", "tourism", "historic", "craft", "office", "healthcare", "man_made", "leisure",
         "visibilityOverride", "phone", "website", "email", "opening_hours", "wheelchair", "level",
         "cuisine"
       ]
@@ -40,7 +40,13 @@
         {"required": ["office"]},
         {"required": ["healthcare"]},
         {"required": ["man_made"]},
-        {"required": ["leisure"]},
+        {"required": ["leisure"]}
+      ]
+    },
+    "placeRolePresence": {
+      "type": "object",
+      "anyOf": [
+        {"$ref": "#/$defs/poiRolePresence"},
         {"required": ["highway"]}
       ]
     },
@@ -152,7 +158,7 @@
           {
             "enum": [
               "name", "name:en", "name:sr-Latn", "addr:housenumber", "addr:city", "addr:postcode", "addr:flats",
-              "addr:floor", "ref:epodgorica"
+              "addr:floor", "ref:epodgorica", "highway"
             ]
           },
           {"$ref": "#/$defs/ownerIdentifierFactName"},
@@ -209,7 +215,7 @@
         "healthcare": {"$ref": "https://github.com/ivanov-gv/cg-map/contracts/poi-roles/v1#/$defs/roleValue"},
         "man_made": {"$ref": "https://github.com/ivanov-gv/cg-map/contracts/poi-roles/v1#/$defs/roleValue"},
         "leisure": {"$ref": "https://github.com/ivanov-gv/cg-map/contracts/poi-roles/v1#/$defs/roleValue"},
-        "highway": {"$ref": "https://github.com/ivanov-gv/cg-map/contracts/poi-roles/v1#/$defs/roleValue"},
+        "highway": {"enum": ["bus_stop"]},
         "visibilityOverride": {"type": "integer", "minimum": 1, "maximum": 5},
         "phone": {"type": "string", "maxLength": 64},
         "website": {"type": "string", "maxLength": 512},
@@ -698,7 +704,7 @@
             "anyOf": [
               {
                 "properties": {
-                  "facts": {"$ref": "#/$defs/poiRolePresence"}
+                  "facts": {"$ref": "#/$defs/placeRolePresence"}
                 }
               },
               {
@@ -707,7 +713,7 @@
                   "parts": {
                     "additionalProperties": {
                       "properties": {
-                        "facts": {"$ref": "#/$defs/poiRolePresence"}
+                        "facts": {"$ref": "#/$defs/placeRolePresence"}
                       }
                     }
                   }
