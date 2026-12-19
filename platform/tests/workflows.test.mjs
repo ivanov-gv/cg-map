@@ -345,6 +345,35 @@ test('cd-dev-pages reads the staging backend domain and writes it before uploadi
   }
 });
 
+test('cd-dev-pages find jobs require successful backend validation', () => {
+  const {jobs} = load('cd-dev-pages.yml');
+
+  for (const jobName of ['find', 'find-test-run']) {
+    assert.match(
+      String(jobs[jobName].if),
+      /needs\.backend\.result == 'success'/,
+      `${jobName} must not run when backend validation fails`
+    );
+  }
+});
+
+test('cd-dev-pages configuration rejects an empty backend domain before writing', () => {
+  const {jobs} = load('cd-dev-pages.yml');
+
+  for (const jobName of ['find', 'find-test-run']) {
+    const configurationStep = jobs[jobName].steps.find(step => step.name === 'Configure backend domain');
+    const emptyDomainGuard = configurationStep.run.match(/if \[\[ -z "\$BACKEND_DOMAIN" \]\]; then([\s\S]*?)\nfi\b/);
+    assert.ok(emptyDomainGuard, `${jobName} must check for an empty backend domain`);
+    assert.match(emptyDomainGuard[1], /echo "::error::.*BACKEND_DOMAIN/, `${jobName} must report an empty domain`);
+    assert.match(emptyDomainGuard[1], /exit 1/, `${jobName} must fail on an empty domain`);
+    assert.ok(
+      configurationStep.run.indexOf(emptyDomainGuard[0]) <
+        configurationStep.run.indexOf('config.backendDomain = process.env.BACKEND_DOMAIN'),
+      `${jobName} must reject an empty domain before writing it`
+    );
+  }
+});
+
 test('jobs below the optional approval survive it being skipped', () => {
   const {jobs} = load('ci-pr-checks.yml');
   const statusFunction = /\b(always|cancelled|failure|success)\(\)/;
@@ -807,6 +836,8 @@ test('cd-dev-pages find if: only push+main+success runs, everything else skips',
     {event: 'workflow_dispatch', ciEvent: '', headBranch: '', conclusion: '', testRun: 'false', cancelled: false, wantRun: true, label: 'CD workflow_dispatch'},
     // CD workflow_dispatch test_run → skips (test_run gate)
     {event: 'workflow_dispatch', ciEvent: '', headBranch: '', conclusion: '', testRun: 'true', cancelled: false, wantRun: false, label: 'CD workflow_dispatch test_run'},
+    // Missing staging domain → skips rather than publishing an unconfigured site
+    {event: 'workflow_dispatch', ciEvent: '', headBranch: '', conclusion: '', testRun: 'false', backendResult: 'failure', cancelled: false, wantRun: false, label: 'backend validation failure'},
   ];
 
   for (const tc of cases) {
@@ -816,6 +847,7 @@ test('cd-dev-pages find if: only push+main+success runs, everything else skips',
       'github.event.workflow_run.head_branch': tc.headBranch,
       "github.event.workflow_run.conclusion": tc.conclusion,
       "needs.switch.outputs.test_run": tc.testRun,
+      'needs.backend.result': tc.backendResult ?? 'success',
     });
     assert.equal(
       got === true,

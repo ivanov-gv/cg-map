@@ -120,8 +120,8 @@ The `dev` and `test-run` environments define these variables:
 
 The `test-run` values list an existing package and delete nothing. `cd-dev-pages` reads the non-secret `BACKEND_DOMAIN`
 hostname from the `staging` environment in both production and test-run modes. Set it in the ignored
-`.github/act/var.env` for local runs; the workflow validates the hostname and writes it into the extracted site's
-config.json.
+`.github/act/var.env` for local runs; the workflow validates the hostname, gates both find jobs on successful
+validation, and rejects an empty value again before writing it into the extracted site's config.json.
 
 `package-release` needs only `IMAGE_REPOSITORY`, with the same value as `dev`, for `cd-browser-image`.
 

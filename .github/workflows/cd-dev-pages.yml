@@ -73,7 +73,7 @@ jobs:
   find:
     name: Pull dev site image
     needs: [switch, backend]
-    if: ${{ !cancelled() && needs.switch.outputs.test_run != 'true' && (github.event_name == 'workflow_dispatch' || (github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.conclusion == 'success')) }}
+    if: ${{ !cancelled() && needs.backend.result == 'success' && needs.switch.outputs.test_run != 'true' && (github.event_name == 'workflow_dispatch' || (github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.conclusion == 'success')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 7
     environment:
@@ -129,6 +129,10 @@ jobs:
           echo "Extracted $file_count files from $image" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Configure backend domain
         run: |
+          if [[ -z "$BACKEND_DOMAIN" ]]; then
+            echo "::error::BACKEND_DOMAIN is required to configure the dev site"
+            exit 1
+          fi
           node --input-type=module <<'NODE'
           import {readFile, writeFile} from 'node:fs/promises';
 
@@ -145,7 +149,7 @@ jobs:
   find-test-run:
     name: (test-run) Pull dev site image
     needs: [switch, backend]
-    if: ${{ !cancelled() && needs.switch.outputs.test_run == 'true' && (github.event_name == 'workflow_dispatch' || (github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.conclusion == 'success')) }}
+    if: ${{ !cancelled() && needs.backend.result == 'success' && needs.switch.outputs.test_run == 'true' && (github.event_name == 'workflow_dispatch' || (github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.conclusion == 'success')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 7
     environment:
