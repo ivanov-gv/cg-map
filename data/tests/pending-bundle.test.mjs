@@ -39,6 +39,15 @@ function contractsDirectoryCopy(t) {
   return directory;
 }
 
+function contractsWithoutCanonicalStops(t) {
+  const directory = contractsDirectoryCopy(t);
+  const canonicalFilenames = pendingModel(directory).canonicalFilenames.filter(
+    filename => filename !== 'transport-stops.geojson'
+  );
+  updateCanonicalFileRegistries(directory, canonicalFilenames);
+  return directory;
+}
+
 function readDocument(directory, filename) {
   return JSON.parse(fs.readFileSync(path.join(directory, filename), 'utf8'));
 }
@@ -217,24 +226,39 @@ test('producer rejects missing files in the selected Contracts canonical registr
   );
 });
 
-test('producer accepts legacy stops with current Contracts and rejects other extra documents', t => {
+test('producer accepts legacy stops and resolves transit stop IDs from them', t => {
   const directory = pendingDirectory(t);
-  const contractsWithoutStops = contractsDirectoryCopy(t);
-  const canonicalFilenames = pendingModel(contractsWithoutStops).canonicalFilenames.filter(
-    filename => filename !== 'transport-stops.geojson'
-  );
-  updateCanonicalFileRegistries(contractsWithoutStops, canonicalFilenames);
+  const contractsWithoutStops = contractsWithoutCanonicalStops(t);
   const documents = canonicalDocuments(directory);
 
   assert.deepEqual(
     validateCanonicalDocuments(documents, {contractsDirectory: contractsWithoutStops}),
     {stops: 2}
   );
+});
+
+test('producer rejects unknown extra documents alongside legacy stops', t => {
+  const directory = pendingDirectory(t);
+  const contractsWithoutStops = contractsWithoutCanonicalStops(t);
+  const documents = canonicalDocuments(directory);
 
   documents.set('unknown.geojson', {});
   assert.throws(
     () => validateCanonicalDocuments(documents, {contractsDirectory: contractsWithoutStops}),
     /unexpected document unknown\.geojson/
+  );
+});
+
+test('producer rejects malformed legacy stops against the transport-stops schema', t => {
+  const directory = pendingDirectory(t);
+  const contractsWithoutStops = contractsWithoutCanonicalStops(t);
+  const documents = canonicalDocuments(directory);
+  const stops = documents.get('transport-stops.geojson');
+  delete stops.features[0].properties.entityId;
+
+  assert.throws(
+    () => validateCanonicalDocuments(documents, {contractsDirectory: contractsWithoutStops}),
+    /transport-stops\.geojson:.*required property 'entityId'/
   );
 });
 

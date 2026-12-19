@@ -550,8 +550,11 @@ function validateCrossFileReferences(documents, rules) {
     [...documents].map(([filename, document]) => [filename, recordsByEntityId(document)])
   );
   for (const [filename, document] of documents) {
+    if (!filename.endsWith('.geojson') || filename === stopFilename) continue;
     const layerRules = rules.layers[filename];
-    if (!filename.endsWith('.geojson') || layerRules === undefined) continue;
+    if (layerRules === undefined) {
+      throw new Error(`${filename}: no editor layer rules are registered`);
+    }
     for (const [index, feature] of document.features.entries()) {
       for (const [propertyName, propertyRule] of Object.entries(layerRules.properties)) {
         if (propertyRule.reference === undefined || feature.properties[propertyName] === undefined) continue;
