@@ -2,7 +2,7 @@ import {test, expect} from '@playwright/test';
 import {readPinnedBusStopView, readPinnedSource} from '../pinned-data.mjs';
 import {closeCard, expectToHold, openMenu, ready, routeTestPlaces, stubRouting, tapMapCenter} from './helpers.mjs';
 import {nearbyPlaces} from './support/search-fixtures.mjs';
-import {liveStreamURL, stubLiveStream} from './support/live-stream-fixtures.mjs';
+import {backendDomain, liveStreamURL, stubLiveStream} from './support/live-stream-fixtures.mjs';
 
 test.beforeEach(({page}) => stubRouting(page));
 
@@ -152,8 +152,8 @@ test.describe('server mode', () => {
         requests.push('external vehicles feed');
         return route.abort();
       });
-      // The host config selects server mode and names the live stream.
-      await page.route('**/config.json', route => route.fulfill({json: {api: 'server', liveStreamURL}}));
+      // The host config selects server mode and names the backend domain.
+      await page.route('**/config.json', route => route.fulfill({json: {api: 'server', backendDomain}}));
       await page.goto('./');
       await page.waitForFunction(
         () => window.kompasDebug?.map?.isStyleLoaded() && window.kompasDebug.map.getLayer('search-place')

@@ -19,13 +19,19 @@ export function resolveDataMode(search, config) {
   return config.api;
 }
 
+const LIVE_STREAM_PATH = '/cgmap.live.v1.LiveService/Watch';
+
 export function resolveLiveStreamURL(config) {
-  const configuredURL = config?.liveStreamURL;
-  if (typeof configuredURL !== 'string') return null;
+  const backendDomain = config?.backendDomain;
+  if (typeof backendDomain !== 'string') return null;
 
   try {
-    const liveStreamURL = new URL(configuredURL);
-    return liveStreamURL.protocol === 'https:' ? liveStreamURL.href : null;
+    const backendURL = new URL('https://' + backendDomain);
+    const isBareHostname = backendURL.host === backendDomain && backendURL.port === '';
+    if (!isBareHostname) return null;
+
+    const liveStreamURL = new URL(LIVE_STREAM_PATH, backendURL);
+    return liveStreamURL.href;
   } catch {
     return null;
   }

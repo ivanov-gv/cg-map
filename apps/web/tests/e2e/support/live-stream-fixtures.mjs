@@ -1,6 +1,8 @@
 import {Buffer} from 'node:buffer';
+import {resolveLiveStreamURL} from '../../../src/transport/data-mode.js';
 
-export const liveStreamURL = 'https://api-staging-cg-map-vzfi.encr.app/cgmap.live.v1.LiveService/Watch';
+export const backendDomain = 'api-staging-cg-map-vzfi.encr.app';
+export const liveStreamURL = resolveLiveStreamURL({backendDomain});
 
 const connectEnvelopeHeaderBytes = 5;
 const connectDataFlag = 0x00;
