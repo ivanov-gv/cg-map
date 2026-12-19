@@ -74,7 +74,7 @@ test('ePodgorica positions inside parking areas are stored as icon points', () =
   }
 });
 
-test('parking places are visible from zoom level 4', () => {
+test("the parking kind's visibility policy is zoom 4", () => {
   assert.equal(placeVisibilityPolicy.kinds.parking, 4);
 });
 

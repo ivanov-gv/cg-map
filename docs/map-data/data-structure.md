@@ -125,6 +125,9 @@ in the per-file sections.
 - Stored line colours are lowercase `#rrggbb` values with at least 4.5:1 contrast against white.
 - Lines whose variants share a stop have different colours; no source publishes line colours, so cg-map assigns them
   once and maintains them as reviewed source data.
+- Podgorica variants may store a street `path` as longitude/latitude positions. No source publishes these line shapes,
+  so each path is routed once at import over the OSM car network, simplified with Douglas–Peucker at a 1 m tolerance,
+  and stored to six decimal places; paths are edited in Editor and builds never recompute them.
 
 ## Common checks (all files)
 

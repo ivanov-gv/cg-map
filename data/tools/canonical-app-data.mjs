@@ -79,7 +79,7 @@ const LINK_FIELDS = Object.freeze([
 const TRANSIT_RUNTIME_FIELDS = Object.freeze({
   lines: ['entityId', 'entityPart', 'number', 'name', 'network', 'colour'],
   directions: ['entityId', 'entityPart', 'lineEntityId', 'headsign'],
-  variants: ['entityId', 'entityPart', 'directionEntityId', 'stops'],
+  variants: ['entityId', 'entityPart', 'directionEntityId', 'stops', 'path'],
   timingProfiles: ['entityId', 'entityPart', 'variantEntityId', 'offsets']
 });
 
