@@ -37,15 +37,9 @@ test('a trailing-dot backend domain remains in the live stream URL', () => {
   );
 });
 
-test('a missing host config disables the live stream', () => {
+test('missing host config or backend domain disables the live stream', () => {
   assert.equal(resolveLiveStreamURL(null), null);
-});
-
-test('a missing backend domain disables the live stream', () => {
   assert.equal(resolveLiveStreamURL({}), null);
-});
-
-test('a null backend domain disables the live stream', () => {
   assert.equal(resolveLiveStreamURL({backendDomain: null}), null);
 });
 
@@ -81,7 +75,7 @@ test('server mode uses a relative API URL; mock mode reads the archive directly'
   assert.equal(basemapURL(dataEndpoints('mock', 'https://x/'), archive, false), 'pmtiles://' + archive);
 });
 
-test('the static artifact config selects mock data', () => {
+test('the static artifact config selects mock data and carries the staging backend domain', () => {
   assert.deepEqual(JSON.parse(fileSystem.readFileSync(new URL('../../public/config.json', import.meta.url))), {
     api: 'mock',
     backendDomain: 'api-staging-cg-map-vzfi.encr.app'
