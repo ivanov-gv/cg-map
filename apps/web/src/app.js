@@ -34,6 +34,7 @@ import {
 } from '@ivanov-gv/map-core';
 import {ArchiveSource} from './offline/offline.js';
 import {installTransport, LiveTransport, moveTransportLayersToTop} from './transport/transport.js';
+import {createTransportSelection} from './transport/transport-selection.js';
 import {busCard, lineRoute, linesAtStop, podgoricaLineByNumber, stopCard, stopSource} from './transport/transit-lines.js';
 import {endpointFeatures, installRoutePoints} from './selection/route-points.js';
 import {RoutePlanner} from './routing/route-planner.js';
@@ -110,6 +111,11 @@ const mapState = {
   errorTimer: null
 };
 
+// Transport's enabled state lives on its controller; every consumer reads this one fact.
+function isTransportEnabled() {
+  return Boolean(mapState.liveTransport?.isEnabled);
+}
+
 // Loaded directory data and the active search, independent of the current selection.
 const directoryState = {
   allPlaces: [],
@@ -119,7 +125,6 @@ const directoryState = {
   placesByEntityId: new Map(),
   activeCategory: null,
   displayedMarkerKey: null,
-  transportEnabled: false,
   visibleRoadSegments: [],
   visibleStreetEntityIds: new Set(),
   searchCandidates: [],
@@ -157,11 +162,11 @@ const canonicalSelectableLayers = () => selectableLayerIds(mapState.canonicalPla
 const stopLineSelection = createStopLineSelection();
 let transitViewPromise = null;
 let busStopsViewPromise = null;
-let transportSelectionGeneration = 0;
+const transportSelection = createTransportSelection({loadStopView: loadBusStops, showStop});
 let stopWatchingTransportCard = null;
 
 function clearTransportSelection() {
-  transportSelectionGeneration++;
+  transportSelection.nextGeneration();
   stopWatchingTransportCard?.();
   stopWatchingTransportCard = null;
   stopLineSelection.reset();
@@ -189,6 +194,7 @@ const placeSelection = new PlaceSelection({
   watchCarParkNumbers: onNumbers => mapState.liveTransport.watchCarParkNumbers(onNumbers),
   clearTransportSelection,
   isMapReady: () => mapState.isMapReady,
+  isTransportEnabled,
   onExploreMap: () => {
     mapState.hasExploredMap = true;
   },
@@ -232,10 +238,10 @@ function reportTransportSelectionError(error) {
 async function loadTransitViewForSelection(selectionGeneration) {
   try {
     const transitViewData = await loadTransitView();
-    if (selectionGeneration !== transportSelectionGeneration) return null;
+    if (!transportSelection.isCurrentGeneration(selectionGeneration)) return null;
     return transitViewData;
   } catch (error) {
-    if (selectionGeneration !== transportSelectionGeneration) return null;
+    if (!transportSelection.isCurrentGeneration(selectionGeneration)) return null;
     throw error;
   }
 }
@@ -304,7 +310,7 @@ async function showVehicle(feature) {
   const coordinates = feature.geometry.coordinates;
   const vehicleId = feature.properties.id;
   placeSelection.close(false);
-  const selectionGeneration = ++transportSelectionGeneration;
+  const selectionGeneration = transportSelection.nextGeneration();
   const transitViewData = await loadTransitViewForSelection(selectionGeneration);
   if (!transitViewData) return;
 
@@ -355,7 +361,7 @@ async function showVehicle(feature) {
 
 async function showStop(feature, {trigger = null, reveal = false} = {}) {
   placeSelection.close(false);
-  const selectionGeneration = ++transportSelectionGeneration;
+  const selectionGeneration = transportSelection.nextGeneration();
   const transitViewData = await loadTransitViewForSelection(selectionGeneration);
   if (!transitViewData) return;
 
@@ -415,11 +421,8 @@ async function showStop(feature, {trigger = null, reveal = false} = {}) {
   });
 }
 
-async function showBusStop(entityId, options) {
-  const stops = await loadBusStops();
-  const feature = stops.features.find(stop => stop.properties.entityId === String(entityId));
-  if (!feature) return;
-  await showStop(feature, options);
+function showBusStop(entityId, options) {
+  return transportSelection.showBusStop(entityId, options);
 }
 
 function toggleStopLineSelection(lineNumber, linesForCard, stopEntityId, anchorCoordinate) {
@@ -617,16 +620,17 @@ function scheduleDistanceRefresh() {
 function applyPlaceSearch() {
   const query = searchQuery();
   const hasCategory = directoryState.activeCategory !== null;
+  const isTransportOn = isTransportEnabled();
   const categoryPlaces = placesForMapLayer(directoryState.allPlaces, directoryState.activeCategory);
   directoryState.filteredPlaces = categoryPlaces.filter(feature =>
     matchesPlaceSearch(feature, query, directoryState.activeCategory)
   );
   // Transport draws its own stop markers, so place symbols omit bus stops while it is enabled.
-  const symbolPlaces = directoryState.transportEnabled
+  const symbolPlaces = isTransportOn
     ? placesExcludingCategory(categoryPlaces, 'bus_stop')
     : categoryPlaces;
   if (mapState.isMapReady && !directoryState.loadingError) {
-    const markerKey = `${directoryState.activeCategory}@${directoryState.transportEnabled}`;
+    const markerKey = `${directoryState.activeCategory}@${isTransportOn}`;
     if (directoryState.displayedMarkerKey !== markerKey) {
       const markers = buildPlaceMarkers(symbolPlaces, directoryState.markerKeysByEntityId);
       mapState.map.getSource('places').setData(featureCollection(markers));
@@ -636,7 +640,7 @@ function applyPlaceSearch() {
     // A category keeps all its places in the all-zoom overlay; the query narrows only rows and rings.
     const overlayPlaces = hasCategory ? symbolPlaces : directoryState.filteredPlaces;
     // Bus stops stay searchable, but Transport owns their only map marker while it is on.
-    const resultMarkerPlaces = directoryState.transportEnabled
+    const resultMarkerPlaces = isTransportOn
       ? placesExcludingCategory(overlayPlaces, 'bus_stop')
       : overlayPlaces;
     mapState.searchHighlights.setResultMarkers(
@@ -689,7 +693,7 @@ async function start() {
     getSelectedPlace: () => placeSelection.currentResultId,
     getPlaceCount: () => directoryState.allPlaces.length,
     getSelectableLayers: canonicalSelectableLayers,
-    isTransportEnabled: () => !!mapState.liveTransport?.isEnabled,
+    isTransportEnabled,
     getDataMode: () => startupState.dataMode,
     getPosition: () => locationControls.state,
     getFocusZone: () => {
@@ -1035,7 +1039,6 @@ function registerLayerControls() {
     if (!isEnabled && transportCardKinds.has(placeSelection.point?.kind)) placeSelection.close(false);
     elementById('transport-toggle').setAttribute('aria-pressed', String(isEnabled));
     elementById('transport-info').hidden = !isEnabled;
-    directoryState.transportEnabled = isEnabled;
     mapState.liveTransport.setEnabled(isEnabled);
     if (isEnabled) {
       placeSelection.close(false);

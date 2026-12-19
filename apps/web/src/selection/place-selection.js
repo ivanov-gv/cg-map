@@ -14,8 +14,8 @@ import {
 const selectionCameraDurationMilliseconds = 450;
 
 // Transport owns stop markers, so selection highlights never add a second bus-stop symbol while it is on.
-function symbolPlacesFor(directory) {
-  return directory.transportEnabled
+export function symbolPlacesFor(directory, isTransportEnabled) {
+  return isTransportEnabled
     ? placesExcludingCategory(directory.filteredPlaces, 'bus_stop')
     : directory.filteredPlaces;
 }
@@ -58,6 +58,9 @@ export class PlaceSelection {
   }
   get #directory() {
     return this.#context.directory();
+  }
+  get #isTransportEnabled() {
+    return this.#context.isTransportEnabled();
   }
   get selectedPlace() {
     return this.#state.selectedPlace;
@@ -144,13 +147,9 @@ export class PlaceSelection {
   // appear below its own threshold. Search highlights are green, so this icon never looks like a chosen result.
   updatePlaceLayers() {
     if (!this.#context.isMapReady() || this.#directory.loadingError) return;
-    const selectedPlace = this.#directory.transportEnabled &&
-      this.#state.selectedPlace?.properties.category === 'bus_stop'
-      ? null
-      : this.#state.selectedPlace;
     const {features, maxzoom} = requestedPlaceMarker(
-      selectedPlace ?? this.#state.requestedPlace,
-      symbolPlacesFor(this.#directory),
+      this.#state.selectedPlace ?? this.#state.requestedPlace,
+      symbolPlacesFor(this.#directory, this.#isTransportEnabled),
       this.#directory.markerKeysByEntityId,
       this.#directory.visibilityConfig
     );
@@ -170,9 +169,9 @@ export class PlaceSelection {
       !this.#interface.areResultsVisible()
     )
       return;
+    const symbolPlaces = symbolPlacesFor(this.#directory, this.#isTransportEnabled);
     this.#state.requestedPlace =
-      selectNearestPlaces(symbolPlacesFor(this.#directory), this.#map.getCenter().toArray(), 1)[0]?.feature ??
-      null;
+      selectNearestPlaces(symbolPlaces, this.#map.getCenter().toArray(), 1)[0]?.feature ?? null;
     this.updatePlaceLayers();
     this.#context.onResultsChanged();
   }

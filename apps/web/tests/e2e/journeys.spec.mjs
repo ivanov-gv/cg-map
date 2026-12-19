@@ -70,6 +70,20 @@ async function tapBusStopPlaceSymbol(page, coordinates, id) {
   await page.mouse.click(point.x, point.y);
 }
 
+async function hasRenderedStopSearchMarker(page, entityId) {
+  return page.evaluate(id =>
+    window.kompasDebug.map
+      .queryRenderedFeatures({layers: ['search-place', 'search-result-places']})
+      .some(feature => {
+        if (feature.properties?.entityId === id) return true;
+        try {
+          return JSON.parse(feature.properties?.activeIds ?? '[]').includes(id);
+        } catch {
+          return false;
+        }
+      }), entityId);
+}
+
 async function panStopOutsideFocusZone(page, coordinates) {
   await page.evaluate(({stopCoordinates, offsetRatio}) => {
     const {area, isInFocusZone} = window.kompasDebug.focusZone;
@@ -280,7 +294,10 @@ test('a bus stop opens the stop card wherever it is found and shows once with Tr
         pitch: map.getPitch()
       };
     });
+  await search.fill('');
+  await search.fill(stop.properties.name);
   await settled(page);
+  await expect.poll(() => hasRenderedStopSearchMarker(page, stop.properties.entityId)).toBe(true);
   const cameraBeforeTransport = await readCameraState();
   await openMenu(page);
   await page.getByRole('button', {name: 'Transport', exact: true}).click();
@@ -298,14 +315,7 @@ test('a bus stop opens the stop card wherever it is found and shows once with Tr
     .toBe(true);
   const renderedPlaceIds = await renderedPlaceIdsAtTestScene(page);
   expect(renderedPlaceIds).not.toContain(stop.properties.entityId);
-  await expect
-    .poll(() =>
-      page.evaluate(id =>
-        window.kompasDebug.map
-          .queryRenderedFeatures({layers: ['search-place', 'search-result-places']})
-          .some(feature => feature.properties.entityId === id), stop.properties.entityId)
-    )
-    .toBe(false);
+  await expect.poll(() => hasRenderedStopSearchMarker(page, stop.properties.entityId)).toBe(false);
 });
 
 test('stop snapshot renders and selects independently of live bus availability @phone', async ({page}) => {

@@ -585,6 +585,7 @@ async function setupSelection(options) {
     entityHighlight: () => state.directory.entityHighlight,
     canonicalEntity: entityId => state.directory.canonicalPlaces.resolver.resolve(entityId),
     isMapReady: () => true,
+    isTransportEnabled: () => false,
     onExploreMap: () => {},
     onSelectionChanged: () => {
       element('route-endpoints').hidden = (!state.routeEndpoints.from && !state.routeEndpoints.to) ||

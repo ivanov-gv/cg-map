@@ -811,13 +811,13 @@ data expires. A bus tap opens its bus card and emphasizes the matching route and
 clickable while dimmed. Turning Transport off, going offline, or hiding the page stops the stream and clears bus
 positions. No transport status text is shown. Stops and buses use PlaceSelection's point card.
 
-Bus stops are directory places (`highway: bus_stop`, category `bus_stop`) with a place symbol from zoom 16 while
-Transport is off. [place-selection.js](src/selection/place-selection.js) delegates them to the transport stop card, so a
-search result, a place symbol and a direct selection agree; Transport owns the only stop marker while it is on.
+Bus stops are directory places (`highway: bus_stop`, category `bus_stop`) with their own place symbol while Transport is
+off. [place-selection.js](src/selection/place-selection.js) delegates them to the transport stop card, so a search
+result, a place symbol and a direct selection agree; Transport owns the only stop marker while it is on.
 [build-map-data.mjs](tools/data-client/build-map-data.mjs) derives `data/bus-stops.geojson` from the reviewed
 `data/sources/places.geojson` records named by `data/sources/transport-stops.provenance.json`, and the build includes
 that view in the offline shell. A stop named `epodgorica:<n>` comes from the ePodgorica snapshot; another ID comes from
-OpenStreetMap. Live vehicle positions are never cached there. See
+OpenStreetMap. Live vehicle positions are never cached in the offline shell. See
 [transport behavior](../../docs/ui-ux/features/transport.md).
 
 ## Point selection
