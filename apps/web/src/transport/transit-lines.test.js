@@ -16,7 +16,7 @@ import {
   stopCard,
   uprightTextRotationDegrees
 } from './transit-lines.js';
-import {readPinnedSource} from '../../tests/pinned-data.mjs';
+import {readPinnedBusStopView, readPinnedSource} from '../../tests/pinned-data.mjs';
 
 const podgoricaSourceMembership = {
   sourceEntityId: 'epodgorica:trip-MTlfQkFfc3ViX1QwMQ',
@@ -343,7 +343,7 @@ test('Podgorica lines match exact live numbers and exclude other towns', () => {
 
 test('pinned transit data resolves line 19 and does not let OSM line 1 shadow Podgorica', () => {
   const routes = JSON.parse(readPinnedSource('transit-routes.json'));
-  const stopFeatures = JSON.parse(readPinnedSource('transport-stops.geojson'));
+  const stopFeatures = readPinnedBusStopView();
   const line19 = routes.lines.find(line => line.number === '19');
   assert.ok(line19, 'pinned transit routes must include line 19');
   assert.ok(line19.name.startsWith('L19'), 'line 19 name must use its published prefix');
@@ -662,5 +662,28 @@ test('stop cards show street-path attribution only when every displayed variant 
   assert.equal(
     streetPathCard.source,
     'Stop: ePodgorica snapshot 2026-10-18. Live positions: ePodgorica. Route: ePodgorica snapshot 2026-10-18, path along the streets: OpenStreetMap routing. No timetable or arrival times.'
+  );
+});
+
+test('a stop card names the source carried by its stop ID', () => {
+  const sourceDate = '2026-10-18';
+  const snapshotCard = stopCard({
+    stop: {properties: {entityId: 'epodgorica:129', name: 'Pozorište (B)'}},
+    lines: [],
+    sourceDate
+  });
+  const openStreetMapCard = stopCard({
+    stop: {properties: {entityId: 'node/1234', name: 'Map stop'}},
+    lines: [],
+    sourceDate
+  });
+
+  assert.equal(
+    snapshotCard.source,
+    'Stop: ePodgorica snapshot 2026-10-18. Live positions: ePodgorica. No timetable or arrival times.'
+  );
+  assert.equal(
+    openStreetMapCard.source,
+    'Stop: OpenStreetMap. Live positions: ePodgorica. No timetable or arrival times.'
   );
 });

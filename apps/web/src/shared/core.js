@@ -80,6 +80,10 @@ export function placesForMapLayer(places, category) {
   return places.filter(feature => matchesPlaceCategory(feature, category));
 }
 
+// Transport draws its own bus stop markers, so the place symbols omit bus stops while it is enabled.
+export function placesExcludingCategory(places, category) {
+  return places.filter(feature => feature.properties?.category !== category);
+}
 
 // Every query word must start a word in the street name.
 export function matchesStreetName(name, query) {

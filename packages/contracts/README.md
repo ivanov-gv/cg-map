@@ -74,10 +74,10 @@ and `stopId`. Released city-route stop checks stay in data; version 5 adds no cr
 
 Version 6 replaces that transit shape with normalized records. `transit-routes-v2.schema.json` defines separate line,
 direction, variant and timing records; stop IDs are place entity IDs in `places.geojson`.
-`transport-stops-v2.schema.json` stays for Web's stop view until
-[issue #890](https://github.com/ivanov-gv/cg-map/issues/890); it is not part of the canonical v6 bundle.
-`transit-network.json` is also absent. The
-[pending version 6](#pending-version-6-source-lineage-fact-patches-and-normalized-transit) section states the rules.
+`transport-stops-v2.schema.json` remains in the published 0.7.0 package but is no longer Web's stop-view schema; Web
+derives its own view from bus-stop places. The schema is not part of the canonical v6 bundle. `transit-network.json` is
+also absent. The [pending version 6](#pending-version-6-source-lineage-fact-patches-and-normalized-transit) section
+states the rules.
 
 `vehicles.schema.json` defines the live vehicle feed: route and position per vehicle, the check time, stale flag and
 source. The upstream has no vehicle IDs, GPS times or heading. `bearing` (degrees from north) with `heading: "movement"`

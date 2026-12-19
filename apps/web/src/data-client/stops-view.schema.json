@@ -2,6 +2,46 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/ivanov-gv/cg-map/web/data-client/stops-view/v1",
   "title": "Web stops view v1",
-  "description": "Proposal for the next Contracts/Data release. The Web data-client stops view follows the canonical transport stops v2 contract.",
-  "$ref": "https://github.com/ivanov-gv/cg-map/contracts/transport-stops/v2"
+  "description": "Web derives this view from pinned bus-stop place features for Transport.",
+  "type": "object",
+  "required": ["type", "features"],
+  "additionalProperties": false,
+  "properties": {
+    "type": {"const": "FeatureCollection"},
+    "features": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["type", "geometry", "properties"],
+        "additionalProperties": false,
+        "properties": {
+          "type": {"const": "Feature"},
+          "geometry": {
+            "type": "object",
+            "required": ["type", "coordinates"],
+            "additionalProperties": false,
+            "properties": {
+              "type": {"const": "Point"},
+              "coordinates": {
+                "type": "array",
+                "minItems": 2,
+                "maxItems": 2,
+                "items": {"type": "number"}
+              }
+            }
+          },
+          "properties": {
+            "type": "object",
+            "required": ["entityId"],
+            "additionalProperties": false,
+            "properties": {
+              "entityId": {"type": "string", "minLength": 1},
+              "name": {"type": "string", "minLength": 1},
+              "name:en": {"type": "string", "minLength": 1}
+            }
+          }
+        }
+      }
+    }
+  }
 }
