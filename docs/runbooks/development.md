@@ -45,6 +45,32 @@ E2E_WORKERS=6 E2E_ANGLE=gl-egl make -C apps/web e2e
 `E2E_ANGLE` also takes `vulkan`. Keep the default if the GPU is unavailable. A pass this way does not replace the run CI
 does.
 
+## Machine limits and CI parity
+
+- Check free RAM (`free -h`) and disk (`df -h /`) before parallel browser runs: each adds a browser and a build. Keep
+  `E2E_WORKERS` at its default, and run one focused browser command at a time. A finished worktree is 0.4–1.3 GB; remove
+  it with `git worktree remove` (the branch stays).
+- `/tmp` can be RAM-backed and is lost on reboot. Reproducible work uses committed inputs, and finished scratch is
+  deleted.
+- Install npm dependencies at the worktree root only (npm workspaces): `npm ci --ignore-scripts` with `NODE_AUTH_TOKEN`
+  set for GitHub Packages. An install inside an app can prune root dependencies, and pre-push builds Web through
+  `tests/`, so an app-only install fails there.
+- Data tools need the cache virtualenv (`PATH=$HOME/.cache/cg-map/venv/bin:$PATH`). Create it with
+  `python3 -m venv --without-pip` and `python3 -m pip --python <venv>/bin/python install -r data/tools/requirements.txt`
+  when `ensurepip` is missing. Because it sits first on `PATH`, a JavaScript build that quietly needs Python passes
+  locally and fails on CI: build each touched app once with the virtualenv removed from `PATH` before a PR.
+- If a local check cannot run (out of memory, no Docker), run it on GitHub instead of leaving it open.
+
+## Git safety
+
+- Run git in a worktree with an absolute path and an existence guard, for example
+  `W=<absolute path>; test -d "$W" || exit 1; git -C "$W" ...`. A failed relative `cd` followed by `; git ...` can run a
+  rebase in the read-only main checkout.
+- The default OAuth git credentials cannot push `.github/workflows/*`: use a token with the `workflow` scope. Never
+  `--no-verify`.
+- Take timestamps and commit identity from GitHub (UTC), and query deployments and run counts by commit SHA, not by
+  local time.
+
 ## Cloud and agent sessions
 
 Two setup steps can fail in a sandboxed session. Both have a local fallback; neither replaces CI.

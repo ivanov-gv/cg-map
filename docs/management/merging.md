@@ -79,3 +79,5 @@ before pushing, and re-author unpushed commits when wrong; never rewrite pushed 
   question.
 - Write timestamps in UTC. Read replies with `gh api repos/<repo>/issues/<n>/comments --jq '.[-3:][] | …'`; for
   deployment counts, query by commit SHA.
+- Freeze a lower Feature that shares files with an upper one before the upper one is reviewed. Every Task ends with
+  `make check`. Never trust a worktree a developer symlinked into scratch space: review the real worktree.

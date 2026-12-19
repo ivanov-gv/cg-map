@@ -177,6 +177,19 @@ This rule applies to: building businesses, waterbody POIs, and any other feature
 its host geometry. Summit POIs are same-object (they live on the summit in `relief.geojson`); they are not independent
 POIs with a `buildingEntityId` link.
 
+### Reshape, never fill or hide
+
+- Reshape existing data and keep the current look. Do not invent, download or silently drop facts to fill a gap; report
+  the gap and leave it for the owner to edit.
+- A new optional, editable property gets its rules, checks and tiles but no values on existing objects, not even ones
+  converted from the old style. If appearance depends on an unset value, use a style default, never a rule by object
+  name, and ask how it should render.
+- Never hide a wrong value with a view-only field, override, rule by name, tolerance, or a check that copies agree. Fix
+  the source, or leave the problem visible and report it. Compute a value from its source (an area from the border), not
+  from a second stored number.
+- Before v1, report size and performance numbers as information only. Act on correctness and structure: wrong or
+  duplicated facts, missing reviewed inputs, silent failures.
+
 ### Geometry vs ID vs graph/domain checks
 
 - **Geometry checks**: Validate shape validity, non-overlap, containment, shared boundaries, orientation, crossings —

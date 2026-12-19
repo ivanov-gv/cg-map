@@ -25,6 +25,18 @@ a workflow change, the gate itself calls changed `ci-*` workflows in test-run mo
 Frontend iteration commands and measured check durations live with the
 [web application](../../apps/web/README.md#focused-browser-checks).
 
+## Previews and approval
+
+- Approval binds to an artifact, not a branch: build the preview at the PR head (preferably the PR's own CI test-run
+  image), record the SHA-256 of its archive, catalog and site files in the PR, and after merge compare dev and prod to
+  those hashes. Core-demo's [README](../../apps/core-demo/README.md) has the commands.
+- Browser tests must exercise the real product. A green deploy of a fixture does not prove canonical data is shown; the
+  PR names the check that proves it, such as selecting and highlighting a real feature by its entity ID.
+- Core and Core-demo checks cover only the device-agnostic map surface. Interface and phone layout belong to Web and
+  Editor.
+- For a stack of map-style Features, check each Feature's "Done when" place on its own branch and on the top of the
+  stack: later layers can hide earlier ones.
+
 ## Test ownership
 
 | Location                                                       | Scope                                                                                                                                                 |

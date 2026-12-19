@@ -49,6 +49,15 @@ Rules:
 - The root Makefile holds repository-wide tasks only: setup, hooks, checking every project, CI planning, workflow test
   runs. It may call a project's check targets; it never calls a project's build or run targets directly.
 - A project never runs another project's checks or tests. Applications never import each other.
+- One PR changes one app, or platform alone, so each CI run stays fast. Split cross-app work into stacked PRs; a stacked
+  PR whose base adds another app's changes needs a new CI run after that base merges. Run each app's full tests in
+  shards: no selective test runs, and no raised or wave-counted time budget
+  ([ADR 0041](../decisions/0041-app-owned-browser-shards.md)).
+- Web and Editor each keep all Data-related code in an app-owned data-client layer (build-time views and runtime
+  methods) built on what map-data releases. A view the apps need that Data does not publish lives there, shaped as the
+  next Contracts or Data proposal, and moves to Data later; it never reads another project's folder.
+- Shared transport code says `vehicle`; `bus` belongs in a bus-source layer or an example. Build no train support until
+  a real feed exists.
 - A new dependency between projects needs a row above, and a rule in platform/tools/ci-plan.mjs that runs the consumers
   when the producer changes. Runtime-only contracts are the exception. The shared ESLint rules
   ([ADR 0043](../decisions/0043-project-owned-eslint-configurations.md)) are a development dependency recorded above;
