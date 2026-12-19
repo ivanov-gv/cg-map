@@ -16,7 +16,12 @@ is explicitly permitted, and ask the owner as little as possible, in writing, on
 - The lead may merge Task and Bug PRs into their Feature branch.
 - Do not merge a Feature or a Feature stack, and never touch an Epic: the owner reviews and merges Features and closes
   Epics.
-- A Feature handoff is a green `CI gate`, a ready PR and a status comment on the Feature issue.
+- A Feature handoff is a green `CI gate`, a ready PR and a status comment on the Feature issue. A Feature PR opens as a
+  draft (`gh pr create --draft`); mark it ready (`gh pr ready`) only when its Tasks and Bugs are merged, review findings
+  are fixed and the whole Feature works, with a staging link and a short "what changed / where to look" note.
+- The owner reviews visible outcomes on staging, not every Task PR: ask only for a ready Feature PR with new visible
+  work, say what to inspect, and check earlier approvals first. If it is already reviewed and done, close it with
+  evidence instead of asking again.
 - An explicit owner instruction to merge grants permission for that stack only.
 - PRs opened by other people are never merged or changed.
 
@@ -39,8 +44,9 @@ and inference are not approval. Merge a stack only when every PR in it is approv
   `gh api -H "X-GitHub-Api-Version: 2026-03-10" repos/ivanov-gv/cg-map/pulls/<n> --jq .stack`.
 - Merge a stack once: `gh stack merge <stack> --yes --squash`. It merges the top PR asynchronously and squash-merges
   every open PR below it. `gh pr merge`, the legacy `PUT .../merge` and `update-branch` return 403 for stacked PRs.
-- `gh stack link` moves the bottom PR's base to `main` unless you pass `--base <branch>`: name the base for a stack that
-  sits on another project's branch.
+- Link the stacked Features of one Epic with `gh stack link <bottom PR> ... <top PR>` so they merge together. It moves
+  the bottom PR's base to `main` unless you pass `--base <branch>`: name the base for a stack that sits on another
+  project's branch. Merge a stack only once every PR in it is ready for review and its CI gate passes.
 - A PR outside the stack that is retargeted to `main` needs `git merge main` and a push to start CI.
 
 ## Branches and CI load
@@ -64,10 +70,9 @@ before pushing, and re-author unpushed commits when wrong; never rewrite pushed 
 
 - **Local Docker:** anything may run, at any time, in local Docker (act runs, test suites). Shared LAN hosts are for
   previews and the home watcher, never heavy work.
-- **`ci-approval` gate:** keep it as a gate with no required reviewers, so it never waits. Do not add reviewers or
-  remove the gate; only the owner may add one.
-- **Package releases belong to the lead:** the owner said, "you're the only one who works with cg-map in general,
-  releases are yours to hold". See [releasing packages](../runbooks/release.md#who-decides-a-package-release).
+- **`ci-approval` gate:** do not add reviewers or remove the gate; only the owner may add one
+  ([how it works](../runbooks/release.md#pull-requests)).
+- **Package releases belong to the lead:** [releasing packages](../runbooks/release.md#who-decides-a-package-release).
 
 ## Asking the owner
 
@@ -80,4 +85,4 @@ before pushing, and re-author unpushed commits when wrong; never rewrite pushed 
 - Write timestamps in UTC. Read replies with `gh api repos/<repo>/issues/<n>/comments --jq '.[-3:][] | …'`; for
   deployment counts, query by commit SHA.
 - Freeze a lower Feature that shares files with an upper one before the upper one is reviewed. Every Task ends with
-  `make check`. Never trust a worktree a developer symlinked into scratch space: review the real worktree.
+  `make check`.

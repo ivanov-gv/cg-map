@@ -133,11 +133,38 @@ live data.
 
 The watcher can run as a container instead of a systemd service. Only one watcher may run at a time.
 
-- Image: a small base with CA certificates plus the static binary (`CGO_ENABLED=0 GOOS=linux GOARCH=amd64`), built from
-  `services/backend` at `origin/main`, running as a non-root user. Tag it with the short commit SHA.
-- Run it with `--restart unless-stopped`, a rotated log (`--log-opt max-size=10m --log-opt max-file=3`), the secret in
-  `--env-file`, and `-service-url=<address>`. Some Docker hosts have no memory cgroup: then `--memory` makes the start
-  fail.
+1. Build a static binary from a clean export of the backend at `origin/main`, into a context that holds only the
+   Dockerfile and the binary:
+
+   ```sh
+   export SHA=$(git rev-parse --short origin/main)
+   export CONTEXT=$(mktemp -d)
+   git archive origin/main services/backend | tar -x -C "$CONTEXT"
+   (cd "$CONTEXT/services/backend" && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o ../../cg-map-watcher ./cmd/watcher)
+   ```
+
+2. Write `$CONTEXT/Dockerfile`:
+
+   ```dockerfile
+   FROM alpine:3
+   RUN apk add --no-cache ca-certificates
+   COPY cg-map-watcher /cg-map-watcher
+   USER 65534
+   ENTRYPOINT ["/cg-map-watcher"]
+   ```
+
+3. Build with a context of those two files only, and run it. The env file holds the line
+   `LIVE_REPORT_SECRET=<the secret>`:
+
+   ```sh
+   tar -C "$CONTEXT" -c Dockerfile cg-map-watcher | docker build -t cg-map-watcher:$SHA -
+   docker run -d --name cg-map-watcher --restart unless-stopped \
+     --log-opt max-size=10m --log-opt max-file=3 --env-file <secret env file> \
+     cg-map-watcher:$SHA -service-url=<backend URL>
+   ```
+
+   Some Docker hosts have no memory cgroup: then `--memory` makes the start fail.
+
 - Update by building the new image, `docker rm -f` of the old container, and running it again. A healthy watcher logs
   nothing; sample the Watch stream instead (`vehicles.startsAt` advances about every 13 seconds).
 - The secret is passed as an environment variable and must never be printed. Over an unauthenticated Docker API anyone
@@ -146,10 +173,11 @@ The watcher can run as a container instead of a systemd service. Only one watche
 
 ## Test the backend
 
-- Run the Encore tests only with `make -C services/backend/encore test`; plain `go test` starts the developer's own
-  Encore daemon. Without the CLI and account the SDK works when `ENCORE_INFRA_CONFIG_PATH` names an infra config file;
-  `ENCORE_LISTEN_ADDR` sets the address. A deployed service starts only if its secret is set (`Secret.Value()` panics);
-  locally it returns an empty string.
+- `make -C services/backend/encore test` runs the complete local suite, including the Redis tests; plain `go test`
+  starts the developer's own Encore daemon, and `encore test` runs only the tests that need no Redis. Without the CLI
+  and account the SDK works when `ENCORE_INFRA_CONFIG_PATH` names an infra config file; `ENCORE_LISTEN_ADDR` sets the
+  address. A deployed service starts only if its secret is set (`Secret.Value()` panics); locally it returns an empty
+  string.
 - A Redis or Postgres server needs no install: unpack the distribution's server package into a scratch folder and point
   `REDIS_SERVER` or `PG_BIN` at its binary.
 - ePodgorica returns no buses at night, so real bus checks need daytime or a recording. Never store live positions in

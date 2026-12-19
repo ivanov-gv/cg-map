@@ -91,8 +91,8 @@ gh api repos/ivanov-gv/cg-map/actions/runs/<run ID>/pending_deployments \
 
 The lead decides when to release `@ivanov-gv/map-core`, `map-contracts` and the other packages, follows the runbooks
 below and records the release in the PR or issue. The owner said, "you're the only one who works with cg-map in general,
-releases are yours to hold": no permission request is needed. If an auto-mode classifier blocks a tag or release
-command, quote this to the owner and ask for a one-time allowance.
+releases are yours to hold": no permission request is needed. If a tool blocks a release step, the lead asks the owner
+on the issue.
 
 - Release when a stack step needs it, after the runbook checks. Merge producer and consumer steps bottom-up and release
   between them; a pin-bump-only commit that was agreed needs no new approval.

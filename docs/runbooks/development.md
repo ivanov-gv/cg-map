@@ -48,8 +48,9 @@ does.
 ## Machine limits and CI parity
 
 - Check free RAM (`free -h`) and disk (`df -h /`) before parallel browser runs: each adds a browser and a build. Keep
-  `E2E_WORKERS` at its default, and run one focused browser command at a time. A finished worktree is 0.4–1.3 GB; remove
-  it with `git worktree remove` (the branch stays).
+  `E2E_WORKERS` at its default when the machine is busy, memory is short or several runs share it (raise it only as in
+  Faster browser tests), and run one focused browser command at a time. A finished worktree is 0.4–1.3 GB; remove it
+  with `git worktree remove` (the branch stays).
 - `/tmp` can be RAM-backed and is lost on reboot. Reproducible work uses committed inputs, and finished scratch is
   deleted.
 - Install npm dependencies at the worktree root only (npm workspaces): `npm ci --ignore-scripts` with `NODE_AUTH_TOKEN`
@@ -66,8 +67,7 @@ does.
 - Run git in a worktree with an absolute path and an existence guard, for example
   `W=<absolute path>; test -d "$W" || exit 1; git -C "$W" ...`. A failed relative `cd` followed by `; git ...` can run a
   rebase in the read-only main checkout.
-- The default OAuth git credentials cannot push `.github/workflows/*`: use a token with the `workflow` scope. Never
-  `--no-verify`.
+- Pushes that touch `.github/workflows/*` need a token with the `workflow` scope. Never use `--no-verify`.
 - Take timestamps and commit identity from GitHub (UTC), and query deployments and run counts by commit SHA, not by
   local time.
 
