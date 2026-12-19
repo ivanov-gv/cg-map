@@ -3,7 +3,8 @@
 The live backend has two parts:
 
 - **The service on Encore** (`services/backend/encore`) keeps the live state in Redis and sends it to the viewers as a
-  ConnectRPC stream. It never asks ePodgorica: only the home server does.
+  ConnectRPC stream. It never asks ePodgorica: only the home server does. Never add an ePodgorica client or a fallback
+  to a public service; when home is silent, live data expires after 60 seconds.
 - **The watcher at home** (`services/backend/cmd/watcher`) asks ePodgorica every 13 seconds and sends what it sees to
   the service. It only sends, so the home server needs no open port.
 
@@ -127,6 +128,66 @@ live data.
    sudo systemctl daemon-reload
    sudo systemctl enable --now cg-map-watcher
    ```
+
+### As a container
+
+The watcher can run as a container instead of a systemd service. Only one watcher may run at a time.
+
+1. Build a static binary from a clean export of the backend at `origin/main`, into a context that holds only the
+   Dockerfile and the binary:
+
+   ```sh
+   export SHA=$(git rev-parse --short origin/main)
+   export CONTEXT=$(mktemp -d)
+   git archive origin/main services/backend | tar -x -C "$CONTEXT"
+   (cd "$CONTEXT/services/backend" && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o ../../cg-map-watcher ./cmd/watcher)
+   ```
+
+2. Write `$CONTEXT/Dockerfile`:
+
+   ```dockerfile
+   FROM alpine:3
+   RUN apk add --no-cache ca-certificates
+   COPY cg-map-watcher /cg-map-watcher
+   USER 65534
+   ENTRYPOINT ["/cg-map-watcher"]
+   ```
+
+3. Build with a context of those two files only, and run it. The env file holds the line
+   `LIVE_REPORT_SECRET=<the secret>`:
+
+   ```sh
+   tar -C "$CONTEXT" -c Dockerfile cg-map-watcher | docker build -t cg-map-watcher:$SHA -
+   docker run -d --name cg-map-watcher --restart unless-stopped \
+     --log-opt max-size=10m --log-opt max-file=3 --env-file <secret env file> \
+     cg-map-watcher:$SHA -service-url=<backend URL>
+   ```
+
+   Some Docker hosts have no memory cgroup: then `--memory` makes the start fail.
+
+- Update by building the new image, `docker rm -f` of the old container, and running it again. A healthy watcher logs
+  nothing; sample the Watch stream instead (`vehicles.startsAt` advances about every 13 seconds).
+- The secret is passed as an environment variable and must never be printed. Over an unauthenticated Docker API anyone
+  who can reach it can read the secret with `docker inspect`, so use a host whose API is private.
+- Check the host clock as for systemd: the service refuses reports more than 30 seconds off.
+
+## Test the backend
+
+- `make -C services/backend/encore test` runs the complete local suite, including the Redis tests; plain `go test`
+  starts the developer's own Encore daemon, and `encore test` runs only the tests that need no Redis. Without the CLI
+  and account the SDK works when `ENCORE_INFRA_CONFIG_PATH` names an infra config file; `ENCORE_LISTEN_ADDR` sets the
+  address. A deployed service starts only if its secret is set (`Secret.Value()` panics); locally it returns an empty
+  string.
+- A Redis or Postgres server needs no install: unpack the distribution's server package into a scratch folder and point
+  `REDIS_SERVER` or `PG_BIN` at its binary.
+- ePodgorica returns no buses at night, so real bus checks need daytime or a recording. Never store live positions in
+  the repository.
+- Judge bus movement by replaying a recording through the real server (`go build -overlay`) and comparing each bus with
+  the place where the previous message drew it, not with an unrelated point.
+- Encore's fair-use rules forbid load tests: never open many streams. `encore` commands can print the login token in
+  traces; do not paste them.
+- Check the page with Playwright using `channel: 'chrome'`; rotate the map with Shift+ArrowRight, as a right-button drag
+  does not work.
 
 ## See that it works
 

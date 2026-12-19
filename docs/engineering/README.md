@@ -97,9 +97,10 @@ mechanical rules in services/backend, through golangci-lint; everything else res
 - Open the task's issue, then create a worktree and write `docs/plans/<task>.md` there from the
   [template](../plans/TEMPLATE.md) before launching a multi-session task. Split work by component so sessions touch
   disjoint directories.
-- Integrate one branch at a time: rebase and resolve conflicts in the worktree, then merge by PR when its tests pass on
-  GitHub. The pre-push hook runs the checks selected by the pushed diff (no browser suites); other local runs are
-  optional: [the rule](../../.github/TESTING.md).
+- Integrate one branch at a time: resolve conflicts in the worktree (rebase only an unpublished branch; otherwise
+  `git merge main`, [never rebase a published branch](../management/merging.md#branches-and-ci-load)), then merge by PR
+  when its tests pass on GitHub. The pre-push hook runs the checks selected by the pushed diff (no browser suites);
+  other local runs are optional: [the rule](../../.github/TESTING.md).
 
 ## Changing the rules
 
