@@ -37,8 +37,8 @@ The dated ePodgorica stop snapshot is attributed to Glavni grad Podgorica / ePod
 data/sources/transport-stops.provenance.json. No explicit reuse license was found; this dataset is not relicensed by the
 application's MIT license or the basemap's ODbL.
 
-The adopted `transit-routes.json` combines OpenStreetMap route relations and ePodgorica route patterns; stop locations
-in `transport-stops.geojson` are attributed to ePodgorica / Glavni grad Podgorica. Their provenance sidecars retain
+The adopted `transit-routes.json` combines OpenStreetMap route relations and ePodgorica route patterns; bus-stop places
+in `data/sources/places.geojson` are attributed to ePodgorica / Glavni grad Podgorica. Their provenance sidecars retain
 source and sampling details. No explicit reuse license was found for ePodgorica; its data is not relicensed as MIT or
 ODbL. Road/foot routing uses FOSSGIS/OSRM with OpenStreetMap attribution retained in the route panel.
 

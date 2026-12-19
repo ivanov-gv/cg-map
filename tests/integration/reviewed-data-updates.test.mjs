@@ -472,7 +472,7 @@ test('producer rejects unknown transit stop IDs', testContext => {
   fs.writeFileSync(stagedSourcePath(pendingRoot, 'transit-routes.json'), JSON.stringify(transitDocument, null, 2) + '\n');
   assert.throws(
     () => validatePendingBundle(sourcesDirectory, {contractsDirectory}),
-    /stop epodgorica:unknown does not exist/
+    /stop \d+: epodgorica:unknown does not resolve to a bus-stop place/
   );
 });
 
@@ -488,6 +488,6 @@ test('producer rejects transit stop IDs that refer to ordinary places', testCont
   const sourcesDirectory = pendingSourcesDirectory(pendingRoot);
   assert.throws(
     () => validatePendingBundle(sourcesDirectory, {contractsDirectory}),
-    /stop epodgorica:18 does not exist/
+    /stop \d+: epodgorica:18 does not resolve to a bus-stop place/
   );
 });

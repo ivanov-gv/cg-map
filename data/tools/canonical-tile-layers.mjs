@@ -26,22 +26,23 @@ export const CANONICAL_TILE_LAYER_IDS = Object.freeze(
 export const CANONICAL_POI_ROLE_FIELDS = Object.freeze([
   'amenity', 'shop', 'tourism', 'historic', 'craft', 'office', 'healthcare', 'man_made', 'leisure', 'highway'
 ]);
+const CANONICAL_POI_ROLE_FIELDS_WITHOUT_HIGHWAY = CANONICAL_POI_ROLE_FIELDS.filter(field => field !== 'highway');
 
 export const CANONICAL_TILE_PROPERTY_FIELDS = Object.freeze({
   administrative: ['entityId', 'kind', 'name', 'name:en', 'ISO3166-2', 'population', 'entityPart'],
   surface: [
     'entityId', 'kind', 'name', 'name:en', 'name:sr-Latn', 'intermittent', 'tunnel', 'riverEntityId',
-    ...CANONICAL_POI_ROLE_FIELDS, 'visibilityOverride', 'entityPart'
+    ...CANONICAL_POI_ROLE_FIELDS_WITHOUT_HIGHWAY, 'visibilityOverride', 'entityPart'
   ],
   green_areas: [
     'entityId', 'kind', 'name', 'name:en', 'name:sr-Latn', 'destination',
-    ...CANONICAL_POI_ROLE_FIELDS, 'visibilityOverride', 'entityPart'
+    ...CANONICAL_POI_ROLE_FIELDS_WITHOUT_HIGHWAY, 'visibilityOverride', 'entityPart'
   ],
   settlements: ['entityId', 'kind', 'name', 'name:en', 'place', 'population', 'entityPart'],
   buildings: [
     'entityId', 'kind', 'name', 'name:en', 'name:sr-Latn', 'building', 'building:levels', 'building:material',
     'labelBearing', 'addr:housenumber', 'addr:city', 'addr:postcode', 'addr:flats', 'addr:floor',
-    ...CANONICAL_POI_ROLE_FIELDS, 'visibilityOverride', 'entrance', 'ref', 'entityPart'
+    ...CANONICAL_POI_ROLE_FIELDS_WITHOUT_HIGHWAY, 'visibilityOverride', 'entrance', 'ref', 'entityPart'
   ],
   roads: [
     'entityId', 'kind', 'pathClass', 'bridge', 'bridgeEntityId', 'tunnel', 'layer', 'oneway', 'lit', 'level', 'crossing',
@@ -49,7 +50,7 @@ export const CANONICAL_TILE_PROPERTY_FIELDS = Object.freeze({
   ],
   relief: [
     'entityId', 'kind', 'name', 'name:en', 'name:sr-Latn', 'elevation', 'ele',
-    ...CANONICAL_POI_ROLE_FIELDS, 'visibilityOverride', 'entityPart'
+    ...CANONICAL_POI_ROLE_FIELDS_WITHOUT_HIGHWAY, 'visibilityOverride', 'entityPart'
   ],
   canyon_rims: ['entityId', 'kind', 'name', 'name:en', 'bank', 'height', 'width', 'entityPart'],
   bridges: ['entityId', 'kind', 'name', 'name:en', 'entityPart'],

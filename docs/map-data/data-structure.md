@@ -7,26 +7,25 @@ the canonical structure (2026-12-06) and aligns with the
 [reviewed data model plan](../plans/reviewed-data-model.md). The canonical documents are the reviewed sources and the
 default archive input.
 
-## Canonical map files (12 GeoJSON + 1 JSON)
+## Canonical map files (12 total: 11 GeoJSON + 1 JSON)
 
 The table below summarises each canonical file, what it owns, and its local checks. Detailed check descriptions follow
 in the per-file sections.
 
-| File                      | Owns                                                                        | Local checks (summary)                                                                                |
-| ------------------------- | --------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| `administrative.geojson`  | Countries and municipalities                                                | Country non-overlap; municipality in-country containment; municipality non-overlap; gaps allowed      |
-| `surface.geojson`         | Physical land and water                                                     | Land/water coverage and non-overlap within declared extent; internal waterbody/area relations         |
-| `green-areas.geojson`     | Green areas, protected areas, shades                                        | Shade containment/shared boundaries with owner; shade ownership/cardinality                           |
-| `settlements.geojson`     | Settlement points and optional areas                                        | Point-in-own-area when both exist; ownership/cardinality                                              |
-| `buildings.geojson`       | Buildings, labels/icon placements, entrances, whole-building business facts | Label containment; entrances on boundary; local ownership and address combinations                    |
-| `roads.geojson`           | Roads, streets, junctions/crossings/signals, restrictions                   | Junction agreement; graph topology (connectivity, levels, traversals); bridge owner IDs               |
-| `relief.geojson`          | Contours and summits with their own POI facts                               | Contour crossings/orientation; summit/contour relations; elevation relations when values exist        |
-| `canyon-rims.geojson`     | Independent rims with optional height/width/attributes                      | Own geometry and value constraints only                                                               |
-| `bridges.geojson`         | Independently mapped or explicitly authored decks                           | Own geometry; referenced by road/railway bridge IDs                                                   |
-| `railways.geojson`        | Tracks, platforms and stations                                              | Own geometry; bridge owner IDs                                                                        |
-| `places.geojson`          | Independent POIs with optional reviewed icon points                         | Own geometry/domain checks; same-object facts remain on host object                                   |
-| `transport-stops.geojson` | Canonical feed/OSM/local stops                                              | Own positions/identities; optional nonblank names; valid lineage                                      |
-| `transit-routes.json`     | Lines, directions, variants, stop occurrences, turnpoints, timing profiles  | Internal IDs; domain/sequence (ownership, offset count = occurrence count, zero start, nondecreasing) |
+| File                     | Owns                                                                        | Local checks (summary)                                                                                |
+| ------------------------ | --------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `administrative.geojson` | Countries and municipalities                                                | Country non-overlap; municipality in-country containment; municipality non-overlap; gaps allowed      |
+| `surface.geojson`        | Physical land and water                                                     | Land/water coverage and non-overlap within declared extent; internal waterbody/area relations         |
+| `green-areas.geojson`    | Green areas, protected areas, shades                                        | Shade containment/shared boundaries with owner; shade ownership/cardinality                           |
+| `settlements.geojson`    | Settlement points and optional areas                                        | Point-in-own-area when both exist; ownership/cardinality                                              |
+| `buildings.geojson`      | Buildings, labels/icon placements, entrances, whole-building business facts | Label containment; entrances on boundary; local ownership and address combinations                    |
+| `roads.geojson`          | Roads, streets, junctions/crossings/signals, restrictions                   | Junction agreement; graph topology (connectivity, levels, traversals); bridge owner IDs               |
+| `relief.geojson`         | Contours and summits with their own POI facts                               | Contour crossings/orientation; summit/contour relations; elevation relations when values exist        |
+| `canyon-rims.geojson`    | Independent rims with optional height/width/attributes                      | Own geometry and value constraints only                                                               |
+| `bridges.geojson`        | Independently mapped or explicitly authored decks                           | Own geometry; referenced by road/railway bridge IDs                                                   |
+| `railways.geojson`       | Tracks, platforms and stations                                              | Own geometry; bridge owner IDs                                                                        |
+| `places.geojson`         | Independent POIs, including bus-stop places (`highway=bus_stop`)            | Own geometry/domain checks; same-object facts remain on host object                                   |
+| `transit-routes.json`    | Lines, directions, variants, stop occurrences, turnpoints, timing profiles  | Internal IDs; domain/sequence (ownership, offset count = occurrence count, zero start, nondecreasing) |
 
 ### Per-file check details
 
@@ -107,13 +106,6 @@ in the per-file sections.
 - `ref:epodgorica` values are unique and appear only on `amenity=parking` places
 - Same-object building/summit/waterbody POI facts remain on that object
 
-#### `transport-stops.geojson`
-
-- Own positions/identities
-- Optional nonblank names
-- Valid lineage
-- No reverse lines, raw-ID alias, or side cache
-
 #### `transit-routes.json`
 
 - Internal IDs
@@ -148,7 +140,7 @@ Across canonical map files, the only cross-file checks are:
   `buildingEntityId` must resolve to a `buildings.geojson` feature; a street's `settlementEntityId` must resolve to a
   `settlements.geojson` feature of kind `settlement`; an optional rim `riverEntityId` must resolve to a waterbody in
   `surface.geojson`; a road or railway `bridgeEntityId` must resolve to a `bridges.geojson` feature of kind `bridge`; a
-  route stop occurrence `stopEntityId` must resolve to a `transport-stops.geojson` feature).
+  route `stopIds` entry must resolve to a `places.geojson` feature with `highway=bus_stop`).
 
 No validation-time cross-file geometry, containment, proximity, name/attribute equality, reverse-membership, or
 inferred-classification checks exist. Bridge links, like other cross-file relationships, are checked by ID and target

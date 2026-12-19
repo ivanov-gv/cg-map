@@ -6,9 +6,10 @@ identity; the release records SHA-256 values for all 12 documents.
 The original upstream records remain with the sources:
 
 - `provenance.json` is the canonical record of reviewed source snapshots, licences, and retained acquisition facts;
-- `car-parks.provenance.json`, `transport-stops.provenance.json`, `transit-routes.provenance.json`,
-  `transit-network.provenance.json`, and `transit-paths.provenance.json` retain source and licence provenance; the
-  transport-stops sidecar documents the ePodgorica bus-stop places now owned by `places.geojson`;
+- `car-parks.provenance.json`, `transit-routes.provenance.json`, `transit-network.provenance.json`, and
+  `transit-paths.provenance.json` retain source and licence provenance;
+- `transport-stops.provenance.json` is the acquisition record for the ePodgorica stops represented as bus-stop places in
+  `places.geojson`; it records the upstream snapshot, its own count (719), and its hash;
 - `source-corrections.json` and `green-resolutions.json` retain reviewed raw-source decisions for #816.
 
 These records preserve attribution and review history. They do not override, duplicate, or replace a canonical document.

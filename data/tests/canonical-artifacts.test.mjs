@@ -49,6 +49,9 @@ test('canonical TileJSON fields share the projection property definitions', () =
     assert.ok(CANONICAL_TILE_PROPERTY_FIELDS[layerName].includes('bridgeEntityId'));
   }
   assert.ok(CANONICAL_TILE_PROPERTY_FIELDS.places.includes('highway'));
+  for (const layerName of ['surface', 'green_areas', 'buildings', 'relief']) {
+    assert.ok(!CANONICAL_TILE_PROPERTY_FIELDS[layerName].includes('highway'), `${layerName} excludes highway`);
+  }
 });
 
 test('canonical tile compilation keeps owner layers and only stored placements', () => {
