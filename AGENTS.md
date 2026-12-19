@@ -22,7 +22,6 @@ Read the matching guideline before planning, editing, or reviewing code in that 
 | [apps/web](apps/web/AGENTS.md), [apps/editor](apps/editor/AGENTS.md), [apps/core-demo](apps/core-demo/AGENTS.md), [packages/map-core](packages/map-core/AGENTS.md) | Separate browser apps and their shared map runtime            | [javascript](docs/engineering/javascript.md), [ui](docs/engineering/ui.md), [python](docs/engineering/python.md) |
 | [data](data/AGENTS.md)                                                                                                                                             | Sources, imagery, releases, pipeline tools                    | [javascript](docs/engineering/javascript.md), [python](docs/engineering/python.md)                               |
 | [services/backend](services/backend/AGENTS.md)                                                                                                                     | Independent Go server: static host, layers and transport APIs | [go](docs/engineering/go.md)                                                                                     |
-| [services/transit-relay](services/transit-relay/AGENTS.md)                                                                                                         | Read-only live bus relay (Node)                               | [javascript](docs/engineering/javascript.md)                                                                     |
 | [packages/contracts](packages/contracts/AGENTS.md)                                                                                                                 | Shared producer/consumer formats                              | Producer and consumer review together                                                                            |
 | [platform](platform/AGENTS.md), [.github](.github/TESTING.md)                                                                                                      | Dev/release tooling, agent harness, CI                        | [javascript](docs/engineering/javascript.md), [python](docs/engineering/python.md)                               |
 | [tests](tests/AGENTS.md)                                                                                                                                           | Cross-component contract and artifact integration             | [javascript](docs/engineering/javascript.md)                                                                     |
@@ -90,9 +89,8 @@ issues, pull requests, Feature branches, stacks or merges, read [docs/management
 
 ## Invariants
 
-- Libraries, fonts, imagery, and basemap data are local runtime assets. Optional live transport uses a network relay
-  only while enabled; route requests use external car/foot services. Never store live positions or external route
-  responses offline. Dated bus patterns may be bundled.
+- Libraries, fonts, imagery, and basemap data are local runtime assets. Route requests use external car/foot services.
+  Never store live positions or external route responses offline. Dated bus patterns may be bundled.
 - Range/archive responses stay outside the service-worker shell cache.
 - Existing verified offline downloads survive unsuccessful replacements.
 - Data producers depend on shared contracts, not web implementation.

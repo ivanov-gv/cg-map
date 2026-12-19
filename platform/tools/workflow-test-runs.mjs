@@ -20,7 +20,6 @@ export const CALLABLE_CI_WORKFLOWS = [
   'ci-platform.yml',
   'ci-publish.yml',
   'ci-tests.yml',
-  'ci-transit-relay.yml',
   'ci-workflows.yml'
 ];
 

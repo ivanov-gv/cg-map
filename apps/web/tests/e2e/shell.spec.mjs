@@ -149,7 +149,7 @@ test.describe('server mode', () => {
         return route.abort();
       });
       await page.route('**/api/vehicles', route => {
-        requests.push('relay');
+        requests.push('external vehicles feed');
         return route.abort();
       });
       // The host's config.json alone selects server mode, as the Go server does.
@@ -168,7 +168,7 @@ test.describe('server mode', () => {
       expect(requests).toContain('layers');
       expect(requests).toContain('watch');
       expect(requests).not.toContain('vehicles');
-      expect(requests).not.toContain('relay');
+      expect(requests).not.toContain('external vehicles feed');
       // The stream's direction bearing is drawn as a solid arrow, rotated as reported.
       await page.evaluate(() => window.kompasDebug.map.jumpTo({center: [19.26, 42.44], zoom: 15}));
       await expect

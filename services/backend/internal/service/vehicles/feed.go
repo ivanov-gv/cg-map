@@ -11,9 +11,8 @@ import (
 	"github.com/ivanov-gv/cg-map/services/backend/internal/utils/failurelog"
 )
 
-// Feed caches the last normalized snapshot: a 13s fresh window, one shared in-flight refresh, and
-// stale snapshots served until 60s after their check time, as in relay.mjs. Unlike the relay, a
-// failed refresh is not retried for 13s.
+// Feed caches the last normalized snapshot, shares in-flight refreshes and serves stale data until
+// 60 s after its check time. A failed refresh delays another attempt by 13 s.
 type Feed struct {
 	source         Source
 	now            func() time.Time

@@ -101,10 +101,10 @@ jobs, `select` (which only passes the planner's image matrix on), `run` in ci-ni
 deploy in cd-dev-pages (because Pages can only publish to this repository: a test run stops after the find job),
 `cd-test-runs` in ci-workflows (a test run must not dispatch another test run), the `test-ci-*` jobs in ci-pr-checks
 (each is already a test-run call), and the folder jobs in ci-pr-checks (`docs`, `workflows`, `platform`, `contracts`,
-`browser-image`, `data`, `backend`, `transit-relay`, `tests`, `map-core`, `apps-web`, `apps-editor`, `apps-core-demo`)
-which call each folder's workflow with `test_run` passed through. The `find` job in cd-dev-pages gates on CI conclusion
-in its `if:` — no separate gate job. The twins use the `test-run` environment, whose variables send everything to a test
-destination. Local runs always use it, and manual runs default to it.
+`browser-image`, `data`, `backend`, `tests`, `map-core`, `apps-web`, `apps-editor`, `apps-core-demo`) which call each
+folder's workflow with `test_run` passed through. The `find` job in cd-dev-pages gates on CI conclusion in its `if:` —
+no separate gate job. The twins use the `test-run` environment, whose variables send everything to a test destination.
+Local runs always use it, and manual runs default to it.
 
 The `dev` and `test-run` environments define these variables:
 

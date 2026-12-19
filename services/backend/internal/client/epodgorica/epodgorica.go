@@ -102,8 +102,8 @@ func (c *Client) getJSONBody(ctx context.Context, url string) ([]byte, error) {
 	return body, nil
 }
 
-// decodeVehicles maps upstream rows the way relay.mjs reads them: routeName must be a JSON string
-// and coordinates must be JSON numbers; anything else becomes "" or NaN for the feed to discard.
+// decodeVehicles maps upstream rows: routeName must be a JSON string and coordinates must be JSON
+// numbers; other values become "" or NaN for the feed to discard.
 func decodeVehicles(body []byte) ([]modelLive.UpstreamVehicle, error) {
 	var rawRows []json.RawMessage
 	err := json.Unmarshal(body, &rawRows)

@@ -5,11 +5,11 @@ module must remain independently buildable without raw geography, and its regula
 generation reads this commit; `generate-check`, `generate-release` and `build-release` resolve the pinned contracts
 package installed by `make setup` and refuse another root. The server serves an explicitly selected artifact directory
 and the PMTiles archive inside it (or one passed with -archive); it does not embed web source. The vehicles endpoint
-keeps services/transit-relay's normalization, cache and headers, except that a failed refresh is not retried for 13 s
-(the relay retries on the next request), plus the optional movement `bearing`/`heading` the relay does not produce. Keep
-identity_tracker.go in step with apps/web/src/transport/vehicle-direction.js; the browser reads the pinned fixture and
-the Go test reads a local copy that `tests/` verifies byte-for-byte against that pin. Go also remembers a bus missing
-from a report for 60 s; the browser does not. Tests never call the live upstream.
+normalizes upstream data, shares its cache across clients and returns CORS/cache headers. A failed refresh is not
+retried for 13 s; vehicles can include movement-derived `bearing`/`heading`. Keep identity_tracker.go in step with
+apps/web/src/transport/vehicle-direction.js; the browser reads the pinned fixture and the Go test reads a local copy
+that `tests/` verifies byte-for-byte against that pin. Go also remembers a bus missing from a report for 60 s; the
+browser does not. Tests never call the live upstream.
 
 Transport RPCs use ConnectRPC v2 and the versioned protobuf from the shared contracts. Keep protocol mapping in
 internal/server/transport; both request APIs read the same `vehicles.Observer` until browser migration. The Connect live

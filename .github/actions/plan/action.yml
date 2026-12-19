@@ -45,9 +45,6 @@ outputs:
   backend:
     description: Run the backend pipeline.
     value: ${{ steps.plan.outputs.backend }}
-  transit-relay:
-    description: Run the transit-relay pipeline.
-    value: ${{ steps.plan.outputs.transit-relay }}
   tests:
     description: Run the tests pipeline.
     value: ${{ steps.plan.outputs.tests }}

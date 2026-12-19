@@ -10,7 +10,7 @@ import {pinnedContractsRoot as webPinnedContractsRoot} from '../../apps/web/test
 import {pinnedContractsRoot as editorPinnedContractsRoot} from '../../apps/editor/tests/pinned-contracts.mjs';
 import {pinnedContractsRoot as coreDemoPinnedContractsRoot} from '../../apps/core-demo/tests/pinned-contracts.mjs';
 
-const components = ['packages/map-core', 'apps/core-demo', 'apps/editor', 'apps/web', 'data', 'packages/contracts', 'services/backend', 'services/transit-relay', 'platform', 'tests'];
+const components = ['packages/map-core', 'apps/core-demo', 'apps/editor', 'apps/web', 'data', 'packages/contracts', 'services/backend', 'platform', 'tests'];
 
 test('component verification delegates to owner Makefiles', () => {
   for (const component of components) {

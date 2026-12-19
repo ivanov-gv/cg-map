@@ -12,7 +12,6 @@ export function projectFolder(file) {
   const segments = file.split('/');
   const isTwoLevelGroup = (segments[0] === 'apps' || segments[0] === 'packages') && segments.length > 2;
   if (isTwoLevelGroup) return segments.slice(0, 2).join('/');
-  if (segments[0] === 'services' && segments[1] === 'transit-relay') return 'services/transit-relay';
   if (['data', 'platform', 'tests'].includes(segments[0])) return segments[0];
   return rootFolder;
 }
