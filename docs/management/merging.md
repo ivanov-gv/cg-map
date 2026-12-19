@@ -1,0 +1,81 @@
+# Merging and working with the owner
+
+The owner reviews visible Feature outcomes and is rarely online. Agents prepare work to be merge-ready, merge only what
+is explicitly permitted, and ask the owner as little as possible, in writing, on GitHub.
+
+- [Who merges what](#who-merges-what)
+- [Approval of app-authored PRs](#approval-of-app-authored-prs)
+- [Stacks](#stacks)
+- [Branches and CI load](#branches-and-ci-load)
+- [Commit authorship](#commit-authorship)
+- [Standing owner decisions](#standing-owner-decisions)
+- [Asking the owner](#asking-the-owner)
+
+## Who merges what
+
+- The lead may merge Task and Bug PRs into their Feature branch.
+- Do not merge a Feature or a Feature stack, and never touch an Epic: the owner reviews and merges Features and closes
+  Epics.
+- A Feature handoff is a green `CI gate`, a ready PR and a status comment on the Feature issue.
+- An explicit owner instruction to merge grants permission for that stack only.
+- PRs opened by other people are never merged or changed.
+
+## Approval of app-authored PRs
+
+For a PR opened with the app token, the owner's GitHub "Approved" review authorizes merging that PR. Before merging,
+verify that:
+
+1. the author is the app;
+2. `ivanov-gv` has an APPROVED review and no later review requests changes;
+3. `CI gate` is green.
+
+Merge with squash and `--match-head-commit`. If the content changed after the approval, ask again. Comments, reactions
+and inference are not approval. Merge a stack only when every PR in it is approved.
+
+## Stacks
+
+- Create or extend a stack only with `gh stack init`, `gh stack add` and `gh stack submit`. Hand-opened PRs are not
+  stack members (`stack: null`); check with
+  `gh api -H "X-GitHub-Api-Version: 2026-03-10" repos/ivanov-gv/cg-map/pulls/<n> --jq .stack`.
+- Merge a stack once: `gh stack merge <stack> --yes --squash`. It merges the top PR asynchronously and squash-merges
+  every open PR below it. `gh pr merge`, the legacy `PUT .../merge` and `update-branch` return 403 for stacked PRs.
+- `gh stack link` moves the bottom PR's base to `main` unless you pass `--base <branch>`: name the base for a stack that
+  sits on another project's branch.
+- A PR outside the stack that is retargeted to `main` needs `git merge main` and a push to start CI.
+
+## Branches and CI load
+
+- Never rebase a published branch. Push stack branches as plain fast-forwards and carry fixes upward with `git merge`.
+- Open and push PRs one at a time, wait for the GitHub run queue to clear, and run no browser tests in parallel.
+  Parallel full-CI retargets cause runner contention and hours of delay.
+- The 420 s run budget includes runner queueing. If a gate fails only on "Run budget", rerun the whole run, one PR at a
+  time, never only the gate job.
+
+## Commit authorship
+
+Agent and developer commits are authored and committed by
+`ai-contributor-helper[bot] <267270064+ai-contributor-helper[bot]@users.noreply.github.com>`. Set it per command with
+the `GIT_AUTHOR_*` and `GIT_COMMITTER_*` environment variables; do not change the repository's Git config. The owner
+co-author trailer is `Co-authored-by: Gennadij Ivanov <86804723+ivanov-gv@users.noreply.github.com>` (the GitHub
+no-reply address, never a private email). Put the trailers in every developer brief, check `git log --format='%an %ae'`
+before pushing, and re-author unpushed commits when wrong; never rewrite pushed history.
+
+## Standing owner decisions
+
+- **Local Docker:** anything may run, at any time, in local Docker (act runs, test suites). Shared LAN hosts are for
+  previews and the home watcher, never heavy work.
+- **`ci-approval` gate:** keep it as a gate with no required reviewers, so it never waits. Do not add reviewers or
+  remove the gate; only the owner may add one.
+- **Package releases belong to the lead:** the owner said, "you're the only one who works with cg-map in general,
+  releases are yours to hold". See [releasing packages](../runbooks/release.md#who-decides-a-package-release).
+
+## Asking the owner
+
+- Answer the owner's questions first and decide routine details yourself. Ask only for choices that change what the map
+  shows or that invent a value.
+- Ask on the issue or PR, tagging @ivanov-gv, never in a terminal that nobody watches; keep working on something else
+  meanwhile. Record answers given in chat on the issue.
+- Give counts, named examples, two options and a recommendation. Keep it to a few lines, one topic and at most one
+  question.
+- Write timestamps in UTC. Read replies with `gh api repos/<repo>/issues/<n>/comments --jq '.[-3:][] | …'`; for
+  deployment counts, query by commit SHA.

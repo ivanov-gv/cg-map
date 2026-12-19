@@ -87,6 +87,19 @@ gh api repos/ivanov-gv/cg-map/actions/runs/<run ID>/pending_deployments \
 
 `CI gate` is required, so auto-merge waits for it.
 
+## Who decides a package release
+
+The lead decides when to release `@ivanov-gv/map-core`, `map-contracts` and the other packages, follows the runbooks
+below and records the release in the PR or issue. The owner said, "you're the only one who works with cg-map in general,
+releases are yours to hold": no permission request is needed. If an auto-mode classifier blocks a tag or release
+command, quote this to the owner and ask for a one-time allowance.
+
+- Release when a stack step needs it, after the runbook checks. Merge producer and consumer steps bottom-up and release
+  between them; a pin-bump-only commit that was agreed needs no new approval.
+- Consumers pin published versions and upgrade in their own PRs. Batch related changes into one version (for example
+  bridges and railways in one contracts version), and never mix a release with a consumer pin bump.
+- Push a tag through the repository's normal pre-push checks, never an ad-hoc `--no-verify` push.
+
 ## Releasing map-core
 
 A version is a tag and a release, in that order. Release only a commit on main whose CI run selected map-core: CD takes
