@@ -49,6 +49,7 @@ import {
 } from './data-client/map-data.js';
 import {installPositionLayers} from './location/position.js';
 import {LocationControls} from './location/location-controls.js';
+import {isInFocusZone} from './interface/geometry.js';
 import {MapInterface} from './interface/interface.js';
 import {deviceClass, FLIP_MEDIA_QUERY, MOBILE_MEDIA_QUERY} from './shared/device-class.js';
 import {renderMapAttribution} from './map/attribution.js';
@@ -655,7 +656,11 @@ async function start() {
     getSelectableLayers: canonicalSelectableLayers,
     isTransportEnabled: () => !!mapState.liveTransport?.isEnabled,
     getDataMode: () => startupState.dataMode,
-    getPosition: () => locationControls.state
+    getPosition: () => locationControls.state,
+    getFocusZone: () => {
+      const area = mapState.interface.mapArea();
+      return {area, isInFocusZone: point => isInFocusZone(point, area)};
+    }
   });
   installOsmCredit(mapState.map, document);
   installPositionBadge(mapState.map, elementById);

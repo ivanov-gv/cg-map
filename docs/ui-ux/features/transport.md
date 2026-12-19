@@ -103,12 +103,12 @@ selected with its ring and card, its row remains visible, and the map emphasizes
 while unrelated transport features dim but stay tappable. Other chips fade but remain clickable; selecting another
 switches lines, and selecting the active chip again restores all lines and rows. These native toggle buttons expose
 their pressed state and action to assistive technology; Enter or Space toggles without moving focus. Live bus counts
-keep updating while a line is selected, and closing the card resets the selection. A chip-driven card resize leaves the
-camera still; keyboard and window/orientation resizes keep their existing framing behavior, while device-class changes
-keep their existing camera hold. A stop with no matching route says so explicitly. Stop cards identify the ePodgorica
-snapshot and live-position source; they do not imply timetables or arrival times, and keep the From/To actions. Stops
-remain visible offline and while live vehicle updates are unavailable; disabling Transport hides both layers and closes
-transport details.
+keep updating while a line is selected, and closing the card resets the selection. Once a line chip is toggled, card
+resizes leave the camera still until the card closes or another place is selected; keyboard and window or orientation
+resizes still reframe, and device-class changes keep their camera hold. A stop with no matching route says so
+explicitly. Stop cards identify the ePodgorica snapshot and live-position source; they do not imply timetables or
+arrival times, and keep the From/To actions. Stops remain visible offline and while live vehicle updates are
+unavailable; disabling Transport hides both layers and closes transport details.
 
 The snapshot is data/sources/transport-stops.geojson with its own provenance JSON, source URL, count, byte size, and
 SHA-256. It is copied into the web artifact and offline shell; vehicle positions remain excluded. To refresh
