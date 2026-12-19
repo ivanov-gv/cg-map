@@ -502,6 +502,7 @@ test('a selected stop publishes only its live line buses while Transport is off'
     'transport-selected-line-numbers',
     'transport-buses',
     'transport-selected-bus',
+    'transport-routes',
     'transport-bus-directions'
   ].sort());
 
@@ -546,6 +547,7 @@ test('a selected bus publishes only its live line buses while Transport is off',
     'transport-selected-line-numbers',
     'transport-buses',
     'transport-selected-bus',
+    'transport-routes',
     'transport-bus-directions'
   ].sort());
   stopWatching();

@@ -523,6 +523,10 @@ test('a selected stop shows only its live buses while Transport is off @phone', 
           .sort()
       };
     });
+  const readRenderedRouteLines = () =>
+    page.evaluate(() => window.kompasDebug.map.queryRenderedFeatures({layers: ['transport-routes']})
+      .map(({properties}) => properties.line)
+      .sort());
   const readVisibleTransportLayers = () =>
     page.evaluate(() => window.kompasDebug.map.getStyle().layers
       .filter(({id}) => id.startsWith('transport-'))
@@ -532,6 +536,7 @@ test('a selected stop shows only its live buses while Transport is off @phone', 
   const selectedStopPreviewLayerIds = [
     'transport-bus-directions',
     'transport-buses',
+    'transport-routes',
     'transport-selected-bus',
     'transport-selected-line',
     'transport-selected-line-casing',
@@ -545,6 +550,7 @@ test('a selected stop shows only its live buses while Transport is off @phone', 
     buses: ['1B', '6'],
     directions: ['1B', '6']
   });
+  await expect.poll(readRenderedRouteLines).toEqual(['1B', '6']);
   await expect.poll(readVisibleTransportLayers).toEqual(selectedStopPreviewLayerIds);
 
   const lineChip = page.locator('.line-chip').filter({hasText: '1B'});
@@ -553,6 +559,7 @@ test('a selected stop shows only its live buses while Transport is off @phone', 
   await expect.poll(readVehicleLines).toEqual(['1B']);
   await expect.poll(readSelectedLineNumbers).toEqual(['1B']);
   await expect.poll(readRenderedBusAndDirectionLines).toEqual({buses: ['1B'], directions: ['1B']});
+  await expect.poll(readRenderedRouteLines).toEqual(['1B']);
   await settled(page);
   expect(await readCameraState()).toEqual(cameraAfterSelection);
 
