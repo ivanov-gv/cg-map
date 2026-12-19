@@ -64,9 +64,9 @@ const road = (name, coordinates) => ({
   properties: {kind: 'residential', name},
   geometry: {type: 'LineString', coordinates}
 });
-const place = (id, name) => ({
+const place = (entityId, name) => ({
   type: 'Feature',
-  properties: {id, name, category: 'food', kind: 'cafe', visibilityLevel: 3},
+  properties: {entityId, name, category: 'food', kind: 'cafe', visibilityOverride: 3},
   geometry: {type: 'Point', coordinates: [19.26, 42.44]}
 });
 const minorRoads = {
@@ -151,7 +151,7 @@ const assertWorkingSource = (map, filename, feature, edit) => {
   if (filename === 'places.geojson') {
     assert.ok(
       map.sources[sourceId].data.features.some(marker =>
-        JSON.parse(marker.properties.activeIds).includes(feature.properties.id)
+        marker.properties.activeIds.includes(feature.properties.entityId)
       ),
       `${edit} is in the place markers`
     );
@@ -178,6 +178,11 @@ test('bridge decks and railways are previewed from the style layers map-core pub
     'rail-casing',
     'rail-ties',
     'disused-rail',
+    'platform-areas-on-bridge',
+    'platform-lines-on-bridge',
+    'rail-casing-on-bridge',
+    'rail-ties-on-bridge',
+    'disused-rail-on-bridge',
     'railway-halts',
     'railway-stations'
   ]);
@@ -223,7 +228,7 @@ test('places and building labels are previewed through their own sources, and re
       ['building-labels.geojson', [label]]
     ])
   );
-  const previewedPlaceIds = JSON.parse(map.sources.places.data.features[0].properties.activeIds);
+  const previewedPlaceIds = map.sources.places.data.features[0].properties.activeIds;
   assert.deepEqual(previewedPlaceIds, ['node/1']);
   assert.equal(map.sources.places.data.features[0].properties.label, 'Renamed cafe');
   assert.deepEqual(map.sources['building-addresses'].data.features, [label]);
@@ -238,7 +243,7 @@ test('a place the public map would refuse leaves the map untouched and the previ
   const preview = new WorkingMap({map, basemapLayers, visibilityConfig, publishedPlaces: []});
   const layersBefore = map.layers.map(({id}) => id);
   const unpublishable = place('node/2', 'Unpublishable');
-  unpublishable.properties.visibilityLevel = 0;
+  unpublishable.properties.visibilityOverride = 0;
   const edits = new Map([
     ['roads.geojson', [road('Edited', [[19.26, 42.44], [19.27, 42.44]])]],
     ['places.geojson', [unpublishable]]
@@ -251,15 +256,15 @@ test('a place the public map would refuse leaves the map untouched and the previ
 
 // Bug: a corrupt level in a saved draft must be named in the error, not replaced by a default, and must leave the
 // published map as it was. The whole-app case that restored such a draft used to be the only check of this path.
-test('a saved place with visibility level 99 is refused by name without changing the map', () => {
+test('a saved place with visibility override 99 is refused by name without changing the map', () => {
   const map = fakeMap();
   const preview = new WorkingMap({map, basemapLayers, visibilityConfig, publishedPlaces: []});
   const layersBefore = map.layers.map(({id}) => id);
   const corrupt = place('node/2', 'Corrupt level');
-  corrupt.properties.visibilityLevel = 99;
+  corrupt.properties.visibilityOverride = 99;
   assert.throws(
     () => preview.show(new Map([['places.geojson', [corrupt]]])),
-    /node\/2: invalid visibilityLevel 99/
+    /node\/2: invalid visibilityOverride 99/
   );
   assert.deepEqual(map.layers.map(({id}) => id), layersBefore);
 });
@@ -392,7 +397,7 @@ test('a new shared-place visibility band is rendered in public order and removed
   const map = fakeMap();
   const first = place('node/1', 'Neighbourhood cafe');
   const second = place('node/2', 'Street cafe');
-  second.properties.visibilityLevel = 4;
+  second.properties.visibilityOverride = 4;
   const preview = new WorkingMap({map, basemapLayers, visibilityConfig, publishedPlaces: []});
   preview.show(new Map([['places.geojson', [first, second]]]));
   const names = map.getLayer('place-names-3-4');

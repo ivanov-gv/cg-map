@@ -16,8 +16,10 @@ const coreRoot = resolveCoreRoot({release: releaseBuild});
 const {copyMapCore, copyRuntimeAssets} = await importCoreModule('tools/assemble.mjs', coreRoot);
 const dataToolsURL = pathToFileURL(path.join(dataRoot, 'tools/app-data.mjs')).href;
 const editorBundleURL = pathToFileURL(path.join(dataRoot, 'tools/editor-bundle.mjs')).href;
+const canonicalLayersURL = pathToFileURL(path.join(dataRoot, 'tools/canonical-tile-layers.mjs')).href;
 const {copyMapData, readVerifiedRelease} = await import(dataToolsURL);
-const {writeEditorBundle} = await import(editorBundleURL);
+const {writeCanonicalBundle} = await import(editorBundleURL);
+const {CANONICAL_SOURCE_FILES} = await import(canonicalLayersURL);
 const applicationDirectory = fileURLToPath(new URL('..', import.meta.url));
 
 // map-core's relocateCoreImports only rewrites depth-0 files; the editor keeps src/ folders in the artifact, so each
@@ -57,15 +59,24 @@ function assembleEditor(applicationDirectory, outputDirectory) {
 }
 
 assembleEditor(applicationDirectory, outputDirectory);
-copyMapData(outputDirectory, {
-  dataRoot,
-  contractPath: path.join(contractsRoot, 'place-visibility.json')
-});
-await writeEditorBundle(
-  path.join(dataRoot, 'sources'),
-  path.join(outputDirectory, 'sources'),
-  path.join(contractsRoot, 'editor-bundle.schema.json')
-);
+const canonicalSourceDirectory = path.join(outputDirectory, '.canonical-sources');
+fileSystem.mkdirSync(canonicalSourceDirectory);
+for (const filename of CANONICAL_SOURCE_FILES) {
+  fileSystem.copyFileSync(
+    path.join(dataRoot, 'sources', filename),
+    path.join(canonicalSourceDirectory, filename)
+  );
+}
+try {
+  copyMapData(outputDirectory, {dataRoot, canonicalSourceDirectory, contractsDirectory: contractsRoot});
+  fileSystem.copyFileSync(
+    path.join(contractsRoot, 'place-visibility.json'),
+    path.join(outputDirectory, 'data/place-visibility.json')
+  );
+  writeCanonicalBundle(canonicalSourceDirectory, path.join(outputDirectory, 'sources'), contractsRoot);
+} finally {
+  fileSystem.rmSync(canonicalSourceDirectory, {recursive: true, force: true});
+}
 // The editing rules are a shared contract: the importer reads the same file.
 fileSystem.copyFileSync(
   path.join(contractsRoot, 'editor-layers.json'),

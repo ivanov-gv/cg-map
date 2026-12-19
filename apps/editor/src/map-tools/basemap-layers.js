@@ -9,8 +9,8 @@ const sourceLayersByFile = {
   'contours.geojson': ['contours'],
   // The country and its neighbours reach the tiles through the land layer, not a separate one.
   'context-countries.geojson': ['land'],
-  'land.geojson': ['land', 'green_area_labels'],
-  'protected-areas.geojson': ['protected_areas', 'green_area_labels'],
+  'land.geojson': ['land', 'label_lines'],
+  'protected-areas.geojson': ['protected_areas', 'label_lines'],
   'railways.geojson': ['railways'],
   'roads.geojson': ['roads'],
   'slopes.geojson': ['slopes'],

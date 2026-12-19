@@ -14,11 +14,11 @@ Run `make -C apps/editor dev` and open the printed local URL. The standalone art
 included in `dist/web`. Pages serves it at [/editor/](https://ivanov-gv.github.io/cg-map/editor/), which is the simplest
 place to install it from. It has no access control, and its data is already public.
 
-The build assembles every reviewed source file of bundle version 3 through data-owned tooling. The editor also accepts
-versions 1 and 2 from older reviewed bundles, and version 4: version 3 plus `bridges.geojson` and `railways.geojson`,
-without the derived `slopes.geojson`. The producer still emits version 3, so a version 4 bundle is read only when one is
-published. It verifies the manifest version, filenames, byte sizes, SHA-256 and feature counts before enabling source
-modes. Hashes bind revision-local indices; they are not invented upstream IDs. Selecting a feature reads full source
+The build assembles the pinned data release's canonical version 6 bundle through data-owned tooling. The Editor's source
+reader still accepts versions 1–4; adopting the v6 source model is a separate migration. Version 4 adds
+`bridges.geojson` and `railways.geojson` to version 3 without the derived `slopes.geojson`. For supported versions, the
+Editor verifies the manifest version, filenames, byte sizes, SHA-256 and feature counts before enabling source modes.
+Hashes bind revision-local indices; they are not invented upstream IDs. Selecting a feature reads full source
 geometry/properties, never simplified tiles. Unknown properties, provenance and any source feature ID are displayed
 unchanged. Source files are never written. Hashing needs a secure context, so anything but `localhost` must use HTTPS.
 
