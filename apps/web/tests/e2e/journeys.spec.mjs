@@ -21,17 +21,10 @@ const SLOW_TILES_MILLISECONDS = 60000;
 const OUTSIDE_FOCUS_ZONE_OFFSET_RATIO = 0.4;
 const placeIconTestScene = {center: [19.2627, 42.4411], zoom: 16, bearing: 0, pitch: 0};
 
-async function renderedPlaceIdsAtTestScene(page) {
-  await page.evaluate(scene => {
-    const map = window.kompasDebug.map;
-    map.jumpTo(scene);
-    map.triggerRepaint();
-  }, placeIconTestScene);
-  await expect.poll(() => page.evaluate(() => window.kompasDebug.map.areTilesLoaded())).toBe(true);
-  await mapIdle(page);
-
-  return page.evaluate(layers => {
-    const map = window.kompasDebug.map;
+async function placeIdsRenderedAtCurrentCamera(page) {
+  return page.evaluate(() => {
+    const {map, selectableLayers} = window.kompasDebug;
+    const layers = [...selectableLayers, 'search-place', 'search-result-places'];
     const placeIds = map
       .queryRenderedFeatures({layers})
       .flatMap(feature => {
@@ -43,7 +36,27 @@ async function renderedPlaceIdsAtTestScene(page) {
       });
 
     return [...new Set(placeIds)].sort();
-  }, await page.evaluate(() => [...window.kompasDebug.selectableLayers, 'search-place', 'search-result-places']));
+  });
+}
+
+async function loadPlaceIconTestScene(page) {
+  await page.evaluate(scene => {
+    const map = window.kompasDebug.map;
+    map.jumpTo(scene);
+    map.triggerRepaint();
+  }, placeIconTestScene);
+  await expect.poll(() => page.evaluate(() => window.kompasDebug.map.areTilesLoaded())).toBe(true);
+}
+
+async function renderedPlaceIdsAtTestScene(page) {
+  await loadPlaceIconTestScene(page);
+  await mapIdle(page);
+  return placeIdsRenderedAtCurrentCamera(page);
+}
+
+async function expectRenderedPlaceIdsAtTestScene(page, expectedPlaceIds) {
+  await loadPlaceIconTestScene(page);
+  await expect.poll(() => placeIdsRenderedAtCurrentCamera(page)).toEqual(expectedPlaceIds);
 }
 
 async function tapBusStopPlaceSymbol(page, coordinates, id) {
@@ -178,7 +191,7 @@ test('transport and satellite toggles do not move the camera; transport pauses o
   await expect(transportToggle).toHaveAttribute('aria-pressed', 'true');
   await settled(page);
   expect(await readCameraState()).toEqual(expectedCamera);
-  expect(await renderedPlaceIdsAtTestScene(page)).toEqual(expectedPlaceIds);
+  await expectRenderedPlaceIdsAtTestScene(page, expectedPlaceIds);
   await expect
     .poll(() => page.evaluate(() => window.kompasDebug.map.getSource('transport')._data.features.length))
     .toBe(1);
@@ -217,7 +230,7 @@ test('transport and satellite toggles do not move the camera; transport pauses o
     ])
   ).toEqual(['mock', true]);
   expect(await page.evaluate(original => original === window.kompasDebug.map, map)).toBe(true);
-  expect(await renderedPlaceIdsAtTestScene(page)).toEqual(expectedPlaceIds);
+  await expect.poll(() => placeIdsRenderedAtCurrentCamera(page)).toEqual(expectedPlaceIds);
   await openMenu(page);
   await page.evaluate(camera => window.kompasDebug.map.jumpTo(camera), expectedCamera);
   await settled(page);
@@ -239,7 +252,7 @@ test('transport and satellite toggles do not move the camera; transport pauses o
   await expect
     .poll(() => page.evaluate(() => window.kompasDebug.map.getLayoutProperty('satellite-preview', 'visibility')))
     .toBe('none');
-  expect(await renderedPlaceIdsAtTestScene(page)).toEqual(expectedPlaceIds);
+  await expectRenderedPlaceIdsAtTestScene(page, expectedPlaceIds);
   await context.setOffline(true);
   await expect
     .poll(() => page.evaluate(() => window.kompasDebug.map.getSource('transport')._data.features.length))
@@ -254,7 +267,7 @@ test('transport and satellite toggles do not move the camera; transport pauses o
   await expect(transportToggle).toHaveAttribute('aria-pressed', 'false');
   await settled(page);
   expect(await readCameraState()).toEqual(cameraBeforeTransportDisable);
-  expect(await renderedPlaceIdsAtTestScene(page)).toEqual(allPlaceIds);
+  await expectRenderedPlaceIdsAtTestScene(page, allPlaceIds);
 });
 
 test('a bus stop opens the stop card wherever it is found and shows once with Transport on', async ({page}) => {
