@@ -474,6 +474,62 @@ test('enabling starts the stream and a 100 ms tick publishes live vehicles', () 
   assert.deepEqual(environment.updates.at(-1).features[0].properties, {id: 'bus-1', line: '6A', bearing: 90});
 });
 
+test('a selected stop publishes only its live line buses while Transport is off', () => {
+  const environment = createEnvironment();
+  const stopWatching = environment.transport.watchVehicleChanges({onChange: () => {}});
+  const selectedLines = [
+    {number: '6A', route: {colour: '#123456'}},
+    {number: '19', route: {colour: '#abcdef'}}
+  ];
+  environment.transport.selectLines({lines: selectedLines, stopEntityId: 'stop/1'});
+  environment.stateReceivers[0](vehicleStateWithVehicles([
+    vehicle('bus-6a', '6A'),
+    vehicle('bus-19', '19'),
+    vehicle('bus-99', '99')
+  ]));
+  [...environment.scheduledTasks.values()][0].callback();
+
+  assert.deepEqual(environment.updates.at(-1).features.map(({properties}) => properties.line), ['6A', '19']);
+  const visibleLayerIds = [...environment.visibility]
+    .filter(([, {value}]) => value === 'visible')
+    .map(([layerId]) => layerId);
+  assert.deepEqual(visibleLayerIds, [
+    'transport-selected-line-casing',
+    'transport-selected-line',
+    'transport-selected-stop',
+    'transport-selected-line-numbers',
+    'transport-buses',
+    'transport-selected-bus',
+    'transport-bus-directions'
+  ]);
+
+  environment.transport.selectLines({lines: [selectedLines[0]], stopEntityId: 'stop/1'});
+  [...environment.scheduledTasks.values()][0].callback();
+  assert.deepEqual(environment.updates.at(-1).features.map(({properties}) => properties.line), ['6A']);
+
+  environment.transport.clearSelection();
+  assert.deepEqual(environment.updates.at(-1), emptyFeatureCollection);
+  assert.ok([...environment.visibility.values()].every(({value}) => value === 'none'));
+  stopWatching();
+});
+
+test('selected-stop buses disappear when their live data expires while Transport is off', () => {
+  const environment = createEnvironment();
+  environment.transport.selectLines({
+    lines: [{number: '6A', route: {colour: '#123456'}}],
+    stopEntityId: 'stop/1'
+  });
+  const stopWatching = environment.transport.watchVehicleChanges({onChange: () => {}});
+  environment.stateReceivers[0](vehicleState());
+  [...environment.scheduledTasks.values()][0].callback();
+
+  environment.setNow(5000);
+  [...environment.scheduledTasks.values()][0].callback();
+
+  assert.deepEqual(environment.updates.at(-1), emptyFeatureCollection);
+  stopWatching();
+});
+
 test('a bus is removed when its trusted-until time passes', () => {
   const environment = createEnvironment();
   environment.transport.setEnabled(true);

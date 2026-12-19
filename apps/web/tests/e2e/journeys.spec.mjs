@@ -460,6 +460,161 @@ test('stop snapshot renders and selects independently of live bus availability @
   ).toBe('none');
 });
 
+test('a selected stop shows only its live buses while Transport is off @phone', async ({page}) => {
+  const stop = readPinnedBusStopView().features.find(feature => feature.properties.name === 'Ul. 13. jula (B)');
+  const [longitude, latitude] = stop.geometry.coordinates;
+  const stopLineNumbers = ['1B', '6', '9', '10', '19', '23'].sort();
+  await stubLiveStream(page, {
+    vehicles: {
+      vehicles: [
+        {
+          id: 'bus-1b',
+          line: '1B',
+          positions: [{longitude: longitude + 0.0008, latitude: latitude + 0.0008, directionDegrees: 90}]
+        },
+        {
+          id: 'bus-6',
+          line: '6',
+          positions: [{longitude: longitude - 0.0008, latitude: latitude - 0.0008, directionDegrees: 180}]
+        },
+        {
+          id: 'bus-99',
+          line: '99',
+          positions: [{longitude, latitude, directionDegrees: 270}]
+        }
+      ]
+    }
+  });
+  await ready(page);
+
+  const search = page.locator('#search');
+  await search.fill(stop.properties.name);
+  await page.locator(`.result[data-id="${stop.properties.entityId}"]`).click();
+  await expect(page.locator('#place-name')).toHaveText(stop.properties.name);
+  await settled(page);
+  const readCameraState = () =>
+    page.evaluate(() => {
+      const map = window.kompasDebug.map;
+      return {
+        center: map.getCenter().toArray(),
+        zoom: map.getZoom(),
+        bearing: map.getBearing(),
+        pitch: map.getPitch()
+      };
+    });
+  const cameraAfterSelection = await readCameraState();
+  const readVehicleLines = () =>
+    page.evaluate(() => window.kompasDebug.map.getSource('transport')._data.features
+      .map(({properties}) => properties.line)
+      .sort());
+  const readSelectedLineNumbers = () =>
+    page.evaluate(() => [...new Set(window.kompasDebug.map.getSource('transport-selected-line')._data.features
+      .map(({properties}) => properties.number))]
+      .sort());
+  const readRenderedBusAndDirectionLines = () =>
+    page.evaluate(() => {
+      const map = window.kompasDebug.map;
+      return {
+        buses: map.queryRenderedFeatures({layers: ['transport-buses']})
+          .map(({properties}) => properties.line)
+          .sort(),
+        directions: map.queryRenderedFeatures({layers: ['transport-bus-directions']})
+          .map(({properties}) => properties.line)
+          .sort()
+      };
+    });
+  const readVisibleTransportLayers = () =>
+    page.evaluate(() => window.kompasDebug.map.getStyle().layers
+      .filter(({id}) => id.startsWith('transport-'))
+      .filter(({id}) => window.kompasDebug.map.getLayoutProperty(id, 'visibility') === 'visible')
+      .map(({id}) => id)
+      .sort());
+  const selectedStopPreviewLayerIds = [
+    'transport-bus-directions',
+    'transport-buses',
+    'transport-selected-bus',
+    'transport-selected-line',
+    'transport-selected-line-casing',
+    'transport-selected-line-numbers',
+    'transport-selected-stop'
+  ];
+
+  await expect.poll(readVehicleLines).toEqual(['1B', '6']);
+  await expect.poll(readSelectedLineNumbers).toEqual(stopLineNumbers);
+  await expect.poll(readRenderedBusAndDirectionLines).toEqual({
+    buses: ['1B', '6'],
+    directions: ['1B', '6']
+  });
+  await expect.poll(readVisibleTransportLayers).toEqual(selectedStopPreviewLayerIds);
+
+  const lineChip = page.locator('.line-chip').filter({hasText: '1B'});
+  await lineChip.click();
+  await expect(lineChip).toHaveAttribute('aria-pressed', 'true');
+  await expect.poll(readVehicleLines).toEqual(['1B']);
+  await expect.poll(readSelectedLineNumbers).toEqual(['1B']);
+  await expect.poll(readRenderedBusAndDirectionLines).toEqual({buses: ['1B'], directions: ['1B']});
+  await settled(page);
+  expect(await readCameraState()).toEqual(cameraAfterSelection);
+
+  await openMenu(page);
+  await settled(page);
+  const cameraBeforeTransportToggle = await readCameraState();
+  const transportToggle = page.locator('#transport-toggle');
+  await transportToggle.click();
+  await expect(transportToggle).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#place-category')).toHaveText('Bus stop');
+  await expect.poll(readVehicleLines).toEqual(['1B', '6', '99']);
+  await expect.poll(() => page.evaluate(() =>
+    window.kompasDebug.map.getLayoutProperty('transport-stops', 'visibility')
+  )).toBe('visible');
+  await settled(page);
+  expect(await readCameraState()).toEqual(cameraBeforeTransportToggle);
+
+  await transportToggle.click();
+  await expect(transportToggle).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.locator('#place-category')).toHaveText('Bus stop');
+  await expect.poll(readVehicleLines).toEqual(['1B']);
+  await expect.poll(readVisibleTransportLayers).toEqual(selectedStopPreviewLayerIds);
+  await settled(page);
+  expect(await readCameraState()).toEqual(cameraBeforeTransportToggle);
+  await closeMenu(page);
+
+  await settled(page);
+  const cameraBeforeClose = await readCameraState();
+  await closeCard(page);
+  await expect.poll(readVehicleLines).toEqual([]);
+  await expect.poll(readSelectedLineNumbers).toEqual([]);
+  await settled(page);
+  expect(await readCameraState()).toEqual(cameraBeforeClose);
+
+  await openMenu(page);
+  await transportToggle.click();
+  await expect(transportToggle).toHaveAttribute('aria-pressed', 'true');
+  await transportToggle.click();
+  await expect(transportToggle).toHaveAttribute('aria-pressed', 'false');
+  await expect.poll(readVisibleTransportLayers).toEqual([]);
+  await closeMenu(page);
+
+  await search.fill('');
+  await search.fill(stop.properties.name);
+  await page.locator(`.result[data-id="${stop.properties.entityId}"]`).click();
+  await expect.poll(readVehicleLines).toEqual(['1B', '6']);
+  await expect.poll(readSelectedLineNumbers).toEqual(stopLineNumbers);
+  await expect.poll(readVisibleTransportLayers).toEqual(selectedStopPreviewLayerIds);
+  const busPoint = await page.evaluate(vehicleId => {
+    const map = window.kompasDebug.map;
+    const vehicleFeature = map.getSource('transport')._data.features
+      .find(({properties}) => properties.id === vehicleId);
+    const screenPoint = map.project(vehicleFeature.geometry.coordinates);
+    const canvasBounds = map.getCanvas().getBoundingClientRect();
+    return {x: canvasBounds.left + screenPoint.x, y: canvasBounds.top + screenPoint.y};
+  }, 'bus-1b');
+  await page.mouse.click(busPoint.x, busPoint.y);
+  await expect(page.locator('#place-category')).toHaveText('Bus · line 1B');
+  await expect(page.locator('#place-card')).toContainText('1B');
+  await expect.poll(readVehicleLines).toEqual([]);
+});
+
 test('a pinned building number opens its address details and route actions', async ({page}) => {
   const building = pinnedEntityById().get('way/154644839');
   const buildings = JSON.parse(readPinnedSource('buildings.geojson'));

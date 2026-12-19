@@ -44,6 +44,15 @@ const selectedRouteStrandOffsetPixels = [
 ];
 const lineNumberZoomBands = [12, 13, 14, 15, 16, 17, 18];
 const empty = () => ({type: 'FeatureCollection', features: []});
+const selectedStopPreviewLayerIds = new Set([
+  'transport-selected-line-casing',
+  'transport-selected-line',
+  'transport-selected-line-numbers',
+  'transport-selected-stop',
+  'transport-buses',
+  'transport-selected-bus',
+  'transport-bus-directions'
+]);
 
 export const transportLayerIds = [
   'transport-selected-line-casing',
@@ -387,6 +396,7 @@ export class LiveTransport {
     this.currentVehicleIds = new Set();
     this.lastVehicleCountsByLine = null;
     this.vehicleWatchers = new Set();
+    this.selectedStopLineNumbers = null;
     this.isEnabled = false;
     this.isPaused = false;
     this.generation = 0;
@@ -447,6 +457,7 @@ export class LiveTransport {
     this.map.setFilter('transport-selected-stop', ['==', ['get', 'entityId'], stopEntityId ?? '']);
 
     const selectedLineNumbers = lines.map(({number}) => number);
+    this.selectedStopLineNumbers = stopEntityId ? new Set(selectedLineNumbers) : null;
     const isVehicleOnSelectedLine = ['in', ['get', 'line'], ['literal', selectedLineNumbers]];
     const vehicleOpacity = ['case', isVehicleOnSelectedLine, 1, dimmedTransportOpacity];
     const vehicleColour = selectedLineColourStops.length > 0
@@ -477,6 +488,7 @@ export class LiveTransport {
     this.map.setPaintProperty('transport-stops', 'circle-stroke-color', stopStrokeColour);
     this.map.setPaintProperty('transport-stops', 'circle-stroke-width', stopStrokeWidth);
     this.map.setPaintProperty('transport-stop-names', 'text-opacity', stopOpacity);
+    if (stopEntityId) this.setLayerVisibility(this.isEnabled);
   }
 
   // Remove the selected route and restore the normal strength and appearance of transport layers.
@@ -498,6 +510,9 @@ export class LiveTransport {
     this.map.setPaintProperty('transport-stops', 'circle-stroke-color', '#195c9e');
     this.map.setPaintProperty('transport-stops', 'circle-stroke-width', stopStrokeWidthPixels);
     this.map.setPaintProperty('transport-stop-names', 'text-opacity', 1);
+    this.selectedStopLineNumbers = null;
+    if (!this.isEnabled) this.source.setData(empty());
+    this.setLayerVisibility(this.isEnabled);
   }
 
   // Enable/disable the transport layers and their live bus updates.
@@ -624,8 +639,11 @@ export class LiveTransport {
 
     const vehicleFeaturesAtNow = vehicleFeatures(this.latestState, now);
     this.#publishVehicleState(vehicleFeaturesAtNow);
-    if (!this.isEnabled) return;
-    const vehicleFeatureCollection = {type: 'FeatureCollection', features: vehicleFeaturesAtNow};
+    if (!this.isEnabled && !this.selectedStopLineNumbers) return;
+    const visibleVehicleFeatures = this.isEnabled
+      ? vehicleFeaturesAtNow
+      : vehicleFeaturesAtNow.filter(({properties}) => this.selectedStopLineNumbers.has(properties.line));
+    const vehicleFeatureCollection = {type: 'FeatureCollection', features: visibleVehicleFeatures};
     this.source.setData(vehicleFeatureCollection);
   }
 
@@ -653,10 +671,13 @@ export class LiveTransport {
     }
   }
 
-  // Show or hide bus and stop interaction layers together.
+  // Show the normal Transport layers or a selected stop's off-mode preview.
   setLayerVisibility(isVisible) {
-    const visibility = isVisible ? 'visible' : 'none';
+    const shouldShowSelectedStopPreview = !isVisible && !this.isEnabled && this.selectedStopLineNumbers !== null;
     for (const layerId of transportLayerIds) {
+      const shouldBeVisible = isVisible ||
+        (shouldShowSelectedStopPreview && selectedStopPreviewLayerIds.has(layerId));
+      const visibility = shouldBeVisible ? 'visible' : 'none';
       this.map.setLayoutProperty(layerId, 'visibility', visibility);
     }
   }

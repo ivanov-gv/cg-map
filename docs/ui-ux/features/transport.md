@@ -46,8 +46,8 @@ change, and short direction runs merge into an adjacent run without dropping rou
 intact.
 
 Live positions require a connection and are never placed in offline manifests, Cache Storage, or OPFS. Going offline or
-hiding the page pauses live updates and clears bus positions; turning Transport off hides stops and buses and clears
-positions and closes selected transport details. The basemap data mode is independent of the live transport connection
+hiding the page pauses live updates and clears bus positions; Transport off hides the normal view except for the
+selected-stop preview described under Bus stops. The basemap data mode is independent of the live transport connection
 (see [Web data modes](../../../apps/web/README.md#data-modes)).
 
 ## Live stream
@@ -107,11 +107,17 @@ emphasizes only that line's route, stops and buses while unrelated transport fea
 fade but remain clickable; selecting another switches lines, and selecting the active chip again restores all lines and
 rows. These native toggle buttons expose their pressed state and action to assistive technology; Enter or Space toggles
 without moving focus. Live bus counts keep updating while a line is selected, and closing the card resets the selection.
-Once a line chip is toggled, card resizes leave the camera still until the card closes or another place is selected;
-keyboard and window or orientation resizes still reframe, and device-class changes keep their camera hold. A stop with
-no matching route says so explicitly. A stop card names its source: one from the ePodgorica snapshot names ePodgorica,
-and one from OpenStreetMap names OpenStreetMap, alongside the live-position source; cards do not imply timetables or
-arrival times, and keep the From/To actions. Disabling Transport hides both layers and closes transport details.
+With Transport off, selecting a stop keeps its selected routes and line numbers visible and shows only live buses on its
+selected lines, in their line colours and with their direction arrows; stops, car parks and buses from other lines stay
+hidden. Line chips narrow the routes and buses shown. The preview updates with live reports and removes expired buses;
+closing the card or selecting something else removes it. Turning Transport on restores the normal view without moving
+the camera; turning it off again while this stop remains selected restores the preview. With Transport on, stop
+selection behavior is unchanged. Once a line chip is toggled, card resizes leave the camera still until the card closes
+or another place is selected; keyboard and window or orientation resizes still reframe, and device-class changes keep
+their camera hold. A stop with no matching route says so explicitly. A stop card names its source: one from the
+ePodgorica snapshot names ePodgorica, and one from OpenStreetMap names OpenStreetMap, alongside the live-position
+source; cards do not imply timetables or arrival times, and keep the From/To actions. Disabling Transport hides the
+normal layers and closes transport details, except for the selected-stop preview described above.
 
 The source path and offline derivation belong in
 [Web's optional transport notes](../../../apps/web/README.md#optional-transport). Live vehicle positions remain

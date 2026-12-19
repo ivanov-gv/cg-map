@@ -164,9 +164,11 @@ let transitViewPromise = null;
 let busStopsViewPromise = null;
 const transportSelection = createTransportSelection({loadStopView: loadBusStops, showStop});
 let stopWatchingTransportCard = null;
+let stopSelectionStartedWithTransportOff = false;
 
 function clearTransportSelection() {
   transportSelection.nextGeneration();
+  stopSelectionStartedWithTransportOff = false;
   stopWatchingTransportCard?.();
   stopWatchingTransportCard = null;
   stopLineSelection.reset();
@@ -400,6 +402,7 @@ async function showStop(feature, {trigger = null, reveal = false} = {}) {
   );
   const selectedLines = linesForCard.map(({line, route}) => ({number: line.number, route}));
   mapState.liveTransport.selectLines({lines: selectedLines, stopEntityId, anchorCoordinate: stopCoordinates});
+  stopSelectionStartedWithTransportOff = !mapState.liveTransport.isEnabled;
   watchTransportCard(undefined, ({vehicleCountsByLine: currentCountsByLine}) => {
     const updatedLinesForCard = linesForCard.map(({line, route}) => ({
       line,
@@ -1036,12 +1039,14 @@ function registerLayerControls() {
   elementById('transport-toggle').addEventListener('click', () => {
     if (!mapState.liveTransport) return;
     const isEnabled = !mapState.liveTransport.isEnabled;
-    if (!isEnabled && transportCardKinds.has(placeSelection.point?.kind)) placeSelection.close(false);
+    const shouldPreserveOffModeStop = stopSelectionStartedWithTransportOff && placeSelection.point?.kind === 'Bus stop';
+    if (!isEnabled && transportCardKinds.has(placeSelection.point?.kind) && !shouldPreserveOffModeStop)
+      placeSelection.close(false);
     elementById('transport-toggle').setAttribute('aria-pressed', String(isEnabled));
     elementById('transport-info').hidden = !isEnabled;
     mapState.liveTransport.setEnabled(isEnabled);
     if (isEnabled) {
-      placeSelection.close(false);
+      if (!shouldPreserveOffModeStop) placeSelection.close(false);
       mapState.hasExploredMap = true;
       if (!navigator.onLine) mapState.liveTransport.pause();
     }
