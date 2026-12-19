@@ -150,7 +150,8 @@ test('transport layers configure bus symbols, car-park badges and route number l
       });
     },
     setFilter: () => {},
-    setPaintProperty: () => {}
+    setPaintProperty: () => {},
+    setLayoutProperty: () => {}
   };
   globalThis.document = {
     createElement: elementName => {
@@ -492,7 +493,8 @@ test('a selected stop publishes only its live line buses while Transport is off'
   assert.deepEqual(environment.updates.at(-1).features.map(({properties}) => properties.line), ['6A', '19']);
   const visibleLayerIds = [...environment.visibility]
     .filter(([, {value}]) => value === 'visible')
-    .map(([layerId]) => layerId);
+    .map(([layerId]) => layerId)
+    .sort();
   assert.deepEqual(visibleLayerIds, [
     'transport-selected-line-casing',
     'transport-selected-line',
@@ -501,7 +503,7 @@ test('a selected stop publishes only its live line buses while Transport is off'
     'transport-buses',
     'transport-selected-bus',
     'transport-bus-directions'
-  ]);
+  ].sort());
 
   environment.transport.selectLines({lines: [selectedLines[0]], stopEntityId: 'stop/1'});
   [...environment.scheduledTasks.values()][0].callback();
@@ -510,6 +512,42 @@ test('a selected stop publishes only its live line buses while Transport is off'
   environment.transport.clearSelection();
   assert.deepEqual(environment.updates.at(-1), emptyFeatureCollection);
   assert.ok([...environment.visibility.values()].every(({value}) => value === 'none'));
+  stopWatching();
+});
+
+test('a selected bus publishes only its live line buses while Transport is off', () => {
+  const environment = createEnvironment();
+  const stopWatching = environment.transport.watchVehicleChanges({vehicleId: 'bus-6a', onChange: () => {}});
+  environment.transport.selectLines({
+    lines: [{number: '6A', route: {colour: '#123456'}}],
+    vehicleId: 'bus-6a'
+  });
+  environment.stateReceivers[0](vehicleStateWithVehicles([
+    vehicle('bus-6a', '6A'),
+    vehicle('bus-6a-2', '6A'),
+    vehicle('bus-99', '99')
+  ]));
+  [...environment.scheduledTasks.values()][0].callback();
+
+  assert.deepEqual(
+    environment.updates.at(-1)?.features.map(({properties}) => properties.line),
+    ['6A', '6A'],
+    'a selected bus should keep every live bus from its line visible'
+  );
+  assert.deepEqual(environment.filters.get('transport-selected-bus'), ['==', ['get', 'id'], 'bus-6a']);
+  const visibleLayerIds = [...environment.visibility]
+    .filter(([, {value}]) => value === 'visible')
+    .map(([layerId]) => layerId)
+    .sort();
+  assert.deepEqual(visibleLayerIds, [
+    'transport-selected-line-casing',
+    'transport-selected-line',
+    'transport-selected-stop',
+    'transport-selected-line-numbers',
+    'transport-buses',
+    'transport-selected-bus',
+    'transport-bus-directions'
+  ].sort());
   stopWatching();
 });
 

@@ -164,11 +164,9 @@ let transitViewPromise = null;
 let busStopsViewPromise = null;
 const transportSelection = createTransportSelection({loadStopView: loadBusStops, showStop});
 let stopWatchingTransportCard = null;
-let stopSelectionStartedWithTransportOff = false;
 
 function clearTransportSelection() {
   transportSelection.nextGeneration();
-  stopSelectionStartedWithTransportOff = false;
   stopWatchingTransportCard?.();
   stopWatchingTransportCard = null;
   stopLineSelection.reset();
@@ -402,7 +400,6 @@ async function showStop(feature, {trigger = null, reveal = false} = {}) {
   );
   const selectedLines = linesForCard.map(({line, route}) => ({number: line.number, route}));
   mapState.liveTransport.selectLines({lines: selectedLines, stopEntityId, anchorCoordinate: stopCoordinates});
-  stopSelectionStartedWithTransportOff = !mapState.liveTransport.isEnabled;
   watchTransportCard(undefined, ({vehicleCountsByLine: currentCountsByLine}) => {
     const updatedLinesForCard = linesForCard.map(({line, route}) => ({
       line,
@@ -1039,7 +1036,8 @@ function registerLayerControls() {
   elementById('transport-toggle').addEventListener('click', () => {
     if (!mapState.liveTransport) return;
     const isEnabled = !mapState.liveTransport.isEnabled;
-    const shouldPreserveOffModeStop = stopSelectionStartedWithTransportOff && placeSelection.point?.kind === 'Bus stop';
+    const shouldPreserveOffModeStop =
+      mapState.liveTransport.hasOffModeLineSelection && placeSelection.point?.kind === 'Bus stop';
     if (!isEnabled && transportCardKinds.has(placeSelection.point?.kind) && !shouldPreserveOffModeStop)
       placeSelection.close(false);
     elementById('transport-toggle').setAttribute('aria-pressed', String(isEnabled));

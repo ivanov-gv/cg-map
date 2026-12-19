@@ -612,7 +612,9 @@ test('a selected stop shows only its live buses while Transport is off @phone', 
   await page.mouse.click(busPoint.x, busPoint.y);
   await expect(page.locator('#place-category')).toHaveText('Bus · line 1B');
   await expect(page.locator('#place-card')).toContainText('1B');
-  await expect.poll(readVehicleLines).toEqual([]);
+  await expect.poll(readSelectedLineNumbers).toEqual(['1B']);
+  await expect.poll(readVehicleLines).toEqual(['1B']);
+  await expect.poll(readRenderedBusAndDirectionLines).toEqual({buses: ['1B'], directions: ['1B']});
 });
 
 test('a pinned building number opens its address details and route actions', async ({page}) => {

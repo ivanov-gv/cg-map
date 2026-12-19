@@ -44,7 +44,7 @@ const selectedRouteStrandOffsetPixels = [
 ];
 const lineNumberZoomBands = [12, 13, 14, 15, 16, 17, 18];
 const empty = () => ({type: 'FeatureCollection', features: []});
-const selectedStopPreviewLayerIds = new Set([
+const selectedLinePreviewLayerIds = new Set([
   'transport-selected-line-casing',
   'transport-selected-line',
   'transport-selected-line-numbers',
@@ -396,7 +396,7 @@ export class LiveTransport {
     this.currentVehicleIds = new Set();
     this.lastVehicleCountsByLine = null;
     this.vehicleWatchers = new Set();
-    this.selectedStopLineNumbers = null;
+    this.offModeLineNumbers = null;
     this.isEnabled = false;
     this.isPaused = false;
     this.generation = 0;
@@ -457,7 +457,10 @@ export class LiveTransport {
     this.map.setFilter('transport-selected-stop', ['==', ['get', 'entityId'], stopEntityId ?? '']);
 
     const selectedLineNumbers = lines.map(({number}) => number);
-    this.selectedStopLineNumbers = stopEntityId ? new Set(selectedLineNumbers) : null;
+    // Keep an off-mode preview selection through an enabled toggle and its line-chip updates.
+    if (!this.isEnabled || this.offModeLineNumbers !== null) {
+      this.offModeLineNumbers = new Set(selectedLineNumbers);
+    }
     const isVehicleOnSelectedLine = ['in', ['get', 'line'], ['literal', selectedLineNumbers]];
     const vehicleOpacity = ['case', isVehicleOnSelectedLine, 1, dimmedTransportOpacity];
     const vehicleColour = selectedLineColourStops.length > 0
@@ -488,7 +491,7 @@ export class LiveTransport {
     this.map.setPaintProperty('transport-stops', 'circle-stroke-color', stopStrokeColour);
     this.map.setPaintProperty('transport-stops', 'circle-stroke-width', stopStrokeWidth);
     this.map.setPaintProperty('transport-stop-names', 'text-opacity', stopOpacity);
-    if (stopEntityId) this.setLayerVisibility(this.isEnabled);
+    this.setLayerVisibility(this.isEnabled);
   }
 
   // Remove the selected route and restore the normal strength and appearance of transport layers.
@@ -510,7 +513,7 @@ export class LiveTransport {
     this.map.setPaintProperty('transport-stops', 'circle-stroke-color', '#195c9e');
     this.map.setPaintProperty('transport-stops', 'circle-stroke-width', stopStrokeWidthPixels);
     this.map.setPaintProperty('transport-stop-names', 'text-opacity', 1);
-    this.selectedStopLineNumbers = null;
+    this.offModeLineNumbers = null;
     if (!this.isEnabled) this.source.setData(empty());
     this.setLayerVisibility(this.isEnabled);
   }
@@ -556,6 +559,11 @@ export class LiveTransport {
   // Return whether the latest view tick still contains a live vehicle.
   hasVehicle(vehicleId) {
     return this.currentVehicleIds.has(vehicleId);
+  }
+
+  // Return whether the current selection has an off-mode line preview.
+  get hasOffModeLineSelection() {
+    return this.offModeLineNumbers !== null;
   }
 
   // Stop live updates while leaving enabled layer visibility unchanged.
@@ -639,10 +647,10 @@ export class LiveTransport {
 
     const vehicleFeaturesAtNow = vehicleFeatures(this.latestState, now);
     this.#publishVehicleState(vehicleFeaturesAtNow);
-    if (!this.isEnabled && !this.selectedStopLineNumbers) return;
+    if (!this.isEnabled && !this.hasOffModeLineSelection) return;
     const visibleVehicleFeatures = this.isEnabled
       ? vehicleFeaturesAtNow
-      : vehicleFeaturesAtNow.filter(({properties}) => this.selectedStopLineNumbers.has(properties.line));
+      : vehicleFeaturesAtNow.filter(({properties}) => this.offModeLineNumbers.has(properties.line));
     const vehicleFeatureCollection = {type: 'FeatureCollection', features: visibleVehicleFeatures};
     this.source.setData(vehicleFeatureCollection);
   }
@@ -671,12 +679,12 @@ export class LiveTransport {
     }
   }
 
-  // Show the normal Transport layers or a selected stop's off-mode preview.
+  // Show the normal Transport layers or the selected line's off-mode preview.
   setLayerVisibility(isVisible) {
-    const shouldShowSelectedStopPreview = !isVisible && !this.isEnabled && this.selectedStopLineNumbers !== null;
+    const shouldShowSelectedLinePreview = !isVisible && !this.isEnabled && this.hasOffModeLineSelection;
     for (const layerId of transportLayerIds) {
       const shouldBeVisible = isVisible ||
-        (shouldShowSelectedStopPreview && selectedStopPreviewLayerIds.has(layerId));
+        (shouldShowSelectedLinePreview && selectedLinePreviewLayerIds.has(layerId));
       const visibility = shouldBeVisible ? 'visible' : 'none';
       this.map.setLayoutProperty(layerId, 'visibility', visibility);
     }
