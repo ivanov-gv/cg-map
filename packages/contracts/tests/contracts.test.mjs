@@ -146,12 +146,11 @@ test('the level table has consecutive levels with increasing zooms and an admitt
   assert.ok(levels.some(entry => entry.level === legacyFallbackLevel));
 });
 
-test('editor bundle retains every version and adds to the one before', () => {
+test('editor bundle versions freeze each version and add to the one before', () => {
   const schema = readJSON('editor-bundle.schema.json');
-  const activeVersions = [1, 2, 3, 4, 5, 6];
-  assert.deepEqual(schema.properties.version.enum, activeVersions);
+  assert.deepEqual(schema.properties.version.enum, [1, 2, 3, 4, 5, 6]);
   const branches = new Map(schema.oneOf.map(branch => [branch.properties.version.const, branch]));
-  assert.deepEqual([...branches.keys()].sort(), activeVersions);
+  assert.deepEqual([...branches.keys()].sort(), [1, 2, 3, 4, 5, 6]);
   // The producer still emits version 3, so the declared versions must not move the branch it finds with at(-1).
   assert.equal(schema.oneOf.at(-1).properties.version.const, 3);
   const originalFiles = [
@@ -215,7 +214,7 @@ test('editor bundle retains every version and adds to the one before', () => {
     [6, ['transit-network.json', 'transport-stops.geojson']]
   ]);
   let previousFiles = [];
-  for (const version of activeVersions) {
+  for (const version of [1, 2, 3, 4, 5, 6]) {
     const branch = branches.get(version);
     const files = branch.properties.layers.items.properties.filename.enum;
     const removedFiles = removals.get(version) ?? [];
@@ -269,6 +268,17 @@ test('editor bundle retains every version and adds to the one before', () => {
   assert.deepEqual(Object.keys(editorLayers.bundleRules).sort(), ['5', '6']);
   assert.deepEqual(Object.keys(editorLayers.bundleRules['5'].layers).sort(), version5Files);
   assert.deepEqual(Object.keys(editorLayers.bundleRules['6'].layers).sort(), version6Files);
+});
+
+test('editor bundle v6 rejects a separate stops file', () => {
+  const schema = readJSON('editor-bundle.schema.json');
+  const layers = [...canonicalSchemasByFile.keys(), 'transport-stops.geojson'].map(manifestEntry);
+
+  assert.equal(
+    validate(schema, {version: 6, layers}),
+    false,
+    'version 6 must reject transport-stops.geojson'
+  );
 });
 
 test('editing rules are versioned by the bundle version the Editor loads', () => {
@@ -1384,8 +1394,6 @@ test('version 6 keeps real green-area POI facts on the area without inventing a 
   assert.equal(Object.hasOwn(rules.properties, 'highway'), false);
   for (const roleName of roleNames) {
     assert.deepEqual(greenProperties[roleName], undefined, `${roleName} is provided by the shared role schema`);
-  }
-  for (const roleName of roleNames) {
     assert.deepEqual(rules.properties[roleName].allowedForKinds, rules.properties.iconPoint.allowedForKinds, roleName);
   }
   for (const field of poiBusinessFields) {
@@ -1722,9 +1730,7 @@ test('version 6 gives physical surface, administrative and green-area facts sepa
   for (const name of ['category', 'visibilityLevel', 'addr:streetEntityId', 'addr:housenumber']) {
     assert.equal(Object.hasOwn(greenAreas.properties, name), false, name);
   }
-  for (const roleName of [
-    'amenity', 'shop', 'tourism', 'historic', 'craft', 'office', 'healthcare', 'man_made', 'leisure'
-  ]) {
+  for (const roleName of ['amenity', 'shop', 'tourism', 'historic', 'craft', 'office', 'healthcare', 'man_made', 'leisure']) {
     assert.ok(greenAreas.properties[roleName].allowedForKinds.includes('grass'), roleName);
     assert.equal(Object.hasOwn(greenAreas.properties, 'poiKind'), false);
   }
@@ -1828,7 +1834,7 @@ test('version 6 source schemas accept lineage-bearing records and reject aliases
     ])],
     ['places-v2.schema.json', sourceCollection([
       sourceFeature('node/32', pointGeometry, {kind: 'place', name: 'Cafe', amenity: 'cafe'})
-    ])],
+    ])]
   ]);
   const geoJSONSchemaFiles = [...canonicalSchemasByFile.values()]
     .filter(filename => filename !== 'transit-routes-v2.schema.json')
@@ -1900,6 +1906,7 @@ test('version 6 preserves direct owner roles and address point geometry', () => 
     MultiPolygon: multiPolygonGeometry
   };
   const roleNames = Object.keys(readJSON('poi-roles.schema.json').$defs.roleFacts.properties);
+  assert.deepEqual(roleNames, ['amenity', 'shop', 'tourism', 'historic', 'craft', 'office', 'healthcare', 'man_made', 'leisure']);
 
   for (const {name, schema: schemaFilename, entityId, geometry, lineage, properties} of cases.valid) {
     const schema = readJSON(schemaFilename);
@@ -1913,10 +1920,6 @@ test('version 6 preserves direct owner roles and address point geometry', () => 
     assert.ok(validate(schema, collection), `${name}: ${JSON.stringify(validate.errors)}`);
     assert.equal(Object.hasOwn(properties, 'iconPoint'), false, `${name} must not require a fabricated position`);
   }
-
-  assert.deepEqual(roleNames, [
-    'amenity', 'shop', 'tourism', 'historic', 'craft', 'office', 'healthcare', 'man_made', 'leisure'
-  ]);
 
   for (const {name, schema: schemaFilename, entityId, geometry, lineage, properties} of cases.invalid) {
     const schema = readJSON(schemaFilename);

@@ -92,6 +92,21 @@ test('runtime catalog accepts normalized owner roles and transit projection', ()
   assert.equal(validateCatalog(cases.validCatalog), true, JSON.stringify(validateCatalog.errors));
 });
 
+test('runtime catalog rejects transport-stops as an owner', () => {
+  const catalog = {
+    version: 1,
+    entities: [{
+      entityId: 'epodgorica:stop_1',
+      owner: 'transport-stops.geojson',
+      facts: {name: 'Central'},
+      links: {}
+    }],
+    transitRoutes: cases.validCatalog.transitRoutes
+  };
+
+  assert.equal(validateCatalog(catalog), false, 'stops are represented as places, not a separate owner');
+});
+
 test('runtime catalog restricts highway=bus_stop facts to places', () => {
   const busStopCatalog = structuredClone(cases.validCatalog);
   const busStop = busStopCatalog.entities.find(entity => entity.entityId === 'epodgorica:1');
@@ -175,9 +190,7 @@ test('runtime catalog validates optional owner icon points and WGS84 coordinates
   const place = catalog.entities.find(entity => entity.entityId === 'node/711');
 
   assert.deepEqual(unclassifiedBuilding.iconPoint, [19.25, 42.43]);
-  const poiRoleFields = [
-    'amenity', 'shop', 'tourism', 'historic', 'craft', 'office', 'healthcare', 'man_made', 'leisure'
-  ];
+  const poiRoleFields = ['amenity', 'shop', 'tourism', 'historic', 'craft', 'office', 'healthcare', 'man_made', 'leisure'];
   assert.equal(poiRoleFields.some(field => Object.hasOwn(unclassifiedBuilding.facts, field)), false);
 
   building.iconPoint = [19.25, 42.43];

@@ -46,8 +46,8 @@ IDs must be unique within the collection. Names are nonblank, coordinates are WG
 Montenegro. Each stop may carry optional `lines` (sorted route numbers serving the stop), `side` (`left` or `right` of
 the nearest road), and `name:en` (only where a source publishes it). data/tools/check-data.mjs enforces these rules and
 provenance integrity; browser acceptance verifies selection and offline rendering. Version 5 drops `lines`, `side` and
-the legacy feature id. The pending canonical version 6 represents bus stops as place entities with ePodgorica source
-memberships rather than a separate stop file.
+the legacy feature id; see the
+[pending version 6 section](#pending-version-6-source-lineage-fact-patches-and-normalized-transit).
 
 At released versions, `transit-routes.schema.json` defines the published bus route network: version, retrieval time,
 source, and an array of routes. Each route has an optional number and optional name, a network type (`bus` for city
@@ -73,9 +73,9 @@ transit-network edit operations; routes keep their released editing rules. Versi
 and `stopId`. Released city-route stop checks stay in data; version 5 adds no cross-file transit check.
 
 Version 6 replaces that transit shape with normalized records. `transit-routes-v2.schema.json` defines separate line,
-direction, variant and timing records; stop IDs are place entity IDs in `places.geojson`. The standalone
-`transport-stops-v2.schema.json` remains for Web's current stop-view contracts but is not part of the canonical v6
-bundle. Those Web schemas migrate separately under [issue #890](https://github.com/ivanov-gv/cg-map/issues/890).
+direction, variant and timing records; stop IDs are place entity IDs in `places.geojson`.
+`transport-stops-v2.schema.json` stays for Web's stop view until
+[issue #890](https://github.com/ivanov-gv/cg-map/issues/890); it is not part of the canonical v6 bundle.
 `transit-network.json` is also absent. The
 [pending version 6](#pending-version-6-source-lineage-fact-patches-and-normalized-transit) section states the rules.
 
@@ -164,18 +164,17 @@ At released versions, `settlement-areas.geojson` holds the area of a settlement 
 `settlementEntityId` names the settlement, which has at most one area. Version 5 merges the two files.
 
 `editor-bundle.schema.json` defines the editor's source bundle: one filename, byte size, feature count and SHA-256 per
-source file. Versions 1 and 2 described the original eight and thirteen OSM files, but no consumer reads those manifests
-now. Version 3 includes every file of an object on the map, including `transit-routes.json` and
-`turn-restrictions.json`, whose records count as features without geometry. Version 4 adds `bridges.geojson` and
-`railways.geojson` but leaves out derived `slopes.geojson`, so it declares 23 source files. Version 5 declares the
-agreed data model in twelve files: `surface.geojson`, `roads.geojson`, `buildings.geojson`, `places.geojson`,
-`settlements.geojson`, `relief.geojson`, `canyon-rims.geojson`, `transport-stops.geojson`, `transit-network.json`,
-`transit-routes.json`, `bridges.geojson` and `railways.geojson`. Every version lists each filename exactly once: a
-duplicate or missing entry is invalid. Versions 1–5 were released and are frozen. The producer and Editor still write
-and read version 3, versions 1–4 remain accepted by the bundle schema, and the Editor reads version 5. No consumer
-currently reads versions 1 and 2. Version 6 is a pending declaration, not an emitted bundle: it contains the exact
-12-file canonical model, including independent administrative and green-area files, and no `transit-network.json`. The
-Editor first pins that release and reads version 6, then data seeds the new files once from today's data and emits it.
+source file. Version 1 holds the original eight files, version 2 thirteen, version 3 every file of an object on the map,
+including `transit-routes.json` and `turn-restrictions.json`, whose records count as features without geometry, and
+version 4 adds `bridges.geojson` and `railways.geojson` but leaves out derived `slopes.geojson`, so it declares 23
+source files. Version 5 declares the agreed data model in twelve files: `surface.geojson`, `roads.geojson`,
+`buildings.geojson`, `places.geojson`, `settlements.geojson`, `relief.geojson`, `canyon-rims.geojson`,
+`transport-stops.geojson`, `transit-network.json`, `transit-routes.json`, `bridges.geojson` and `railways.geojson`.
+Every version lists each filename exactly once: a duplicate or missing entry is invalid. Versions 1–5 are released and
+frozen; version 5 shipped in `0.3.1`, and the producer and the Editor still write and read version 3 here while their
+own adoption changes land. Version 6 is a pending declaration, not an emitted bundle: it contains the exact 12-file
+canonical model, including independent administrative and green-area files, and no `transit-network.json`. The Editor
+first pins that release and reads version 6, then data seeds the new files once from today's data and emits it.
 Data-owned assembly preserves bytes, and the Editor verifies every listed file. It is built into dist/editor only. See
 [decision 0024](../../docs/decisions/0024-editor-bundle-versions.md),
 [decision 0037](../../docs/decisions/0037-every-layer-editable.md),
@@ -265,7 +264,7 @@ upstream objects into one identity is forbidden. An OSM refresh merges into thes
 them with fresh upstream objects.
 
 `editor-layers.json` is versioned by the bundle version that loads it. The top-level rule set is the frozen set for
-readable bundle versions 3–4. While the producer still emits version 3, it keeps released-only properties such as
+released bundle versions 1–4. While the producer still emits version 3, it keeps released-only properties such as
 places' `category`, `visibilityLevel` and `addr:street`, settlement `rank`, `municipality` and `minzoom`, roads'
 `startLevel`, `endLevel` and `pathClass: main`, stops' `lines` and `side`, and summits' `minzoom`. `bundleRules["5"]` is
 the complete rule set for released version 5 and lists exactly the version-5 model's fields above. `bundleRules["6"]` is
@@ -480,10 +479,8 @@ new local object has an empty list. `entityVersion` remains the current object v
 content hash after local edit); original upstream versions live only in `sourceMemberships` and survive local edits.
 [source-entities-v2.schema.json](source-entities-v2.schema.json) applies it to every feature in a version-2 collection
 (marked by `entitySchemaVersion: 2`). `places-v2.schema.json` and `transit-routes-v2.schema.json` use it for canonical
-places, including bus stops, and normalized transit records. `transport-stops-v2.schema.json` remains for Web's existing
-stop-view contract; Web migrates separately under [issue #890](https://github.com/ivanov-gv/cg-map/issues/890). The
-shared [fixture](fixtures/entity-lineage-cases.json) covers accepted and rejected lineage shapes and example
-collections.
+places, including bus stops, and normalized transit records. The shared [fixture](fixtures/entity-lineage-cases.json)
+covers accepted and rejected lineage shapes and example collections.
 
 ## Unreleased changelog (0.4.0)
 
@@ -569,9 +566,9 @@ model without reinterpreting released versions:
   ID that links its live free-spots number to the place. Raw street names never enter canonical facts. Unresolved names
   stay in normalization/provenance reports and block full adoption; resolved streets use `addr:streetEntityId`. Data's
   #678 producer must preserve absent primary names, localized names and present postal facts. Acceptance #640 must
-  consume those records without inventing a name. There is no cached category or visibility override. A bus stop is a
-  `places.geojson` feature with `kind: "place"`, `highway: "bus_stop"`, an `epodgorica:<n>` entity ID and its source
-  membership; normalized `transit-routes.json` v2 references that place ID. It has flat arrays `lines`, `directions`,
+  consume those records without inventing a name. There is no cached category or visibility override; `places.geojson`
+  owns bus stops as `kind: "place"` features with `highway: "bus_stop"`, an `epodgorica:<n>` entity ID and its source
+  membership; normalized `transit-routes.json` v2 references that place ID and has flat arrays `lines`, `directions`,
   `variants`, `timingProfiles`, with one ordered stop list per variant and offsets/provenance on timing profiles.
   Directions own their line link, headsign and source identity, not endpoint municipality/classification caches. Each
   offset corresponds to a served stop occurrence (string ID); repeated loop-stop IDs count each time, while genuine
@@ -616,6 +613,5 @@ an optional `entityPart` when their source record is split, so no record identit
 - **References and patches**: optional entity links use the shared `entity-lineage/v2` ID definition, including OSM,
   Natural Earth, ePodgorica, derived, local and `cg-map-id` namespaces. `addr:streetEntityId` resolves to a `street` in
   `roads.geojson`; `buildingEntityId` resolves to a building; settlement-area, shade and water links retain their
-  declared local targets. Version-3 changesets admit exactly the 12 canonical version-6 files and reject
-  `transport-stops.geojson`; a stop edit targets its place in `places.geojson`. Version 2 changesets and all released
+  declared local targets. A stop edit targets its place in `places.geojson`. Version 2 changesets and all released
   bundle/rule versions remain unchanged.
