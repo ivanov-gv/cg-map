@@ -51,6 +51,7 @@ const selectedLinePreviewLayerIds = new Set([
   'transport-selected-stop',
   'transport-buses',
   'transport-selected-bus',
+  'transport-routes',
   'transport-bus-directions'
 ]);
 

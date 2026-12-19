@@ -101,7 +101,7 @@ updating.
 
 ### Off-mode selected-line preview
 
-With Transport off, a selected stop previews its known routes, line numbers and only live buses on the selected lines.
+With Transport off, a selected stop previews its known routes and shows line numbers on live buses from those lines.
 Tapping a live bus opens its card and previews that line, keeping the bus ring visible. Buses use their line colours and
 available direction arrows; the selected stop or bus keeps its ring, while stops, car parks and buses from other lines
 stay hidden. Stop line chips narrow the preview. It updates with live reports and removes expired buses; closing the
