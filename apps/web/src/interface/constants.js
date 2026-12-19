@@ -2,6 +2,7 @@
 
 export const PHONE_CARD_INSET_PIXELS = 12;
 export const PHONE_CARD_BOTTOM_GAP_PIXELS = 20;
+export const PHONE_CARD_FULL_HEIGHT_RATIO = 1 / 3;
 // Flip Peek keeps the 12 px gutter from its CSS; only the phone card leaves 20 px.
 export const FLIP_CARD_BOTTOM_GAP_PIXELS = 12;
 // Only the last moments of a gesture decide whether it was a flick.

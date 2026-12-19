@@ -1,6 +1,11 @@
 import {cardStateAfterSwipe, cardStateAfterSwipeWithoutFullscreen, flipCardStateAfterTap, phoneCardSteps as phoneCardStepsGeometry} from './cards.js';
 import {doesCardReachLocateColumn} from './geometry.js';
-import {FLIP_CARD_BOTTOM_GAP_PIXELS, PHONE_CARD_BOTTOM_GAP_PIXELS, PHONE_CARD_INSET_PIXELS} from './constants.js';
+import {
+  FLIP_CARD_BOTTOM_GAP_PIXELS,
+  PHONE_CARD_BOTTOM_GAP_PIXELS,
+  PHONE_CARD_FULL_HEIGHT_RATIO,
+  PHONE_CARD_INSET_PIXELS
+} from './constants.js';
 
 // Call after the card's content is in place and it is no longer hidden.
 export function placeCardOpened(self, {returnFocusElement = null, isCardReplacingSelection = false} = {}) {
@@ -217,15 +222,16 @@ export function cardPeekHeight(self) {
 
 export function cardFullHeight(self) {
   const borders = self.card.offsetHeight - self.card.clientHeight;
-  const maximumHeightPixels = (window.visualViewport?.height ?? innerHeight) * 0.6;
+  const maximumHeightPixels = (window.visualViewport?.height ?? innerHeight) * PHONE_CARD_FULL_HEIGHT_RATIO;
   return Math.min(self.card.scrollHeight + borders, maximumHeightPixels);
 }
 
 export function syncCardTouch(self) {
   const state = self.card.dataset.state;
-  const isFullscreenScrollable =
-    state === 'fullscreen' && self.card.scrollHeight > self.card.clientHeight + 1;
-  if (isFullscreenScrollable) self.card.style.touchAction = 'pan-y';
+  const isScrollable = self.card.scrollHeight > self.card.clientHeight + 1;
+  const isPhoneFullScrollable = self.isMobilePhone && state === 'full' && isScrollable;
+  const isFullscreenScrollable = state === 'fullscreen' && isScrollable;
+  if (isPhoneFullScrollable || isFullscreenScrollable) self.card.style.touchAction = 'pan-y';
   else self.card.style.removeProperty('touch-action');
   self.syncMobileCardOffset();
 }

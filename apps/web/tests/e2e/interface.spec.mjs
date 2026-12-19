@@ -552,7 +552,7 @@ test(
 );
 
 test(
-  'phone Full does not scroll but Fullscreen does and pulls down from the top',
+  'phone Full keeps short cards content-sized, caps long cards, and Fullscreen scrolls',
   {tag: ['@phone', '@phone-only']},
   async ({page}) => {
     const tall = structuredClone(nearbyPlaces);
@@ -562,26 +562,49 @@ test(
     await ready(page);
     const touch = await page.context().newCDPSession(page);
     const card = page.locator('#place-card');
+    const phoneViewport = page.viewportSize();
+    const readVisibleHeight = () =>
+      page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--visible-height'));
     const cardSettled = async (state) => {
       await expect(card).toHaveAttribute('data-state', state);
       await expect.poll(() => card.evaluate((element) => element.getAnimations().length)).toBe(0);
     };
+
+    await page.setViewportSize({width: phoneViewport.width, height: 1200});
+    await expect.poll(readVisibleHeight).toBe('1200px');
+    await page.locator('#search').click();
+    await page.locator('.result', {hasText: 'Nearby place 1'}).click();
+    await cardSettled('peek');
+    await swipeCard(page, touch, -160);
+    await cardSettled('full');
+    const shortVisibleViewportHeight = await page.evaluate(() => window.visualViewport?.height ?? innerHeight);
+    const shortFull = await card.boundingBox();
+    expect(shortFull.height).toBeLessThan(shortVisibleViewportHeight / 3);
+
+    await swipeCard(page, touch, 180);
+    await cardSettled('peek');
+    await swipeCard(page, touch, 60);
+    await expect(card).toBeHidden();
+    await page.setViewportSize(phoneViewport);
+    await expect.poll(readVisibleHeight).toBe(`${phoneViewport.height}px`);
 
     await page.locator('#search').click();
     await page.locator('.result', {hasText: 'Nearby place 0'}).click();
     await cardSettled('peek');
     await swipeCard(page, touch, -160);
     await cardSettled('full');
+    const longVisibleViewportHeight = await page.evaluate(() => window.visualViewport?.height ?? innerHeight);
+    const longFull = await card.boundingBox();
+    expect(longFull.height).toBeLessThanOrEqual(longVisibleViewportHeight / 3 + 1);
     expect(await card.evaluate((element) => element.scrollHeight > element.clientHeight)).toBe(true);
-    // A tall Full card has no scroll range; a drag on its body steps it instead.
-    expect(await card.evaluate((element) => {
-      element.scrollTop = 80;
-      return element.scrollTop;
-    })).toBe(0);
-    await swipeCard(page, touch, 180, {fromHeader: false});
-    await cardSettled('peek');
-    expect(await card.evaluate((element) => element.scrollTop)).toBe(0);
-
+    await swipeCard(page, touch, -160, {fromHeader: false});
+    const fullScrollTop = await card.evaluate((element) => element.scrollTop);
+    expect(fullScrollTop).toBeGreaterThan(0);
+    await card.evaluate((element) => {
+      element.scrollTop = 0;
+    });
+    await page.locator('#card-handle').click();
+    await cardSettled('fullscreen');
     await page.locator('#card-handle').click();
     await cardSettled('full');
     const restingFull = await card.boundingBox();

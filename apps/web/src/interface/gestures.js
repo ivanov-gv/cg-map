@@ -81,7 +81,12 @@ export function wireTouchCardGestures(self) {
     const touch = event.touches[0];
     // The Flip handle is both a Peek button and a pull target; other controls keep their tap behavior.
     const isControl = touch.target.closest('a, .point-actions, button:not(#card-handle)');
-    if (!isControl) cardDrag = self.newCardDrag(touch, event.timeStamp);
+    const isPhoneFullScrollable =
+      self.isMobilePhone &&
+      self.card.dataset.state === 'full' &&
+      self.card.scrollHeight > self.card.clientHeight + 1 &&
+      !touch.target.closest('#place-head, #card-handle');
+    if (!isControl && !isPhoneFullScrollable) cardDrag = self.newCardDrag(touch, event.timeStamp);
   }, {passive: true});
   self.card.addEventListener('touchmove', (event) => {
     const touch = self.matchingTouch(event.touches, cardDrag?.identifier);
