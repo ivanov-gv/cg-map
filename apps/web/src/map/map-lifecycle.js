@@ -28,7 +28,8 @@ export function installPublicMapDebug({
   getSelectableLayers,
   isTransportEnabled,
   getDataMode,
-  getPosition
+  getPosition,
+  getFocusZone
 }) {
   debugTarget.kompasDebug = {
     get map() {
@@ -60,6 +61,9 @@ export function installPublicMapDebug({
     },
     get position() {
       return getPosition();
+    },
+    get focusZone() {
+      return getFocusZone();
     },
     get explored() {
       return mapState.hasExploredMap;

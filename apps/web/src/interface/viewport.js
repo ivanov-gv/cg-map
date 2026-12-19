@@ -81,9 +81,10 @@ export function applyCardForDeviceClass(self, {to, from, sourceView}) {
 }
 
 export function startCardObserver(self) {
-  self.observer = new ResizeObserver(() => {
+  self.observer = new ResizeObserver(resizeObservations => {
+    const isCardResize = resizeObservations.some(({target}) => target === self.card);
     self.syncCardTouch();
-    self.notifyViewport({isDeviceClassChange: self.isApplyingDeviceClassChange});
+    self.notifyViewport({isDeviceClassChange: self.isApplyingDeviceClassChange, isCardResize});
     self._endDeviceClassChangeSoon();
   });
   self.observer.observe(self.bubble);

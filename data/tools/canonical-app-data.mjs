@@ -62,7 +62,7 @@ const FACT_FIELDS_BY_FILE = Object.freeze({
   'bridges.geojson': ['name', 'name:en'],
   'railways.geojson': ['name', 'ref', 'gauge'],
   'places.geojson': [
-    'name', 'name:en', 'name:sr-Latn', 'addr:housenumber', 'addr:city', 'addr:postcode',
+    'name', 'name:en', 'name:sr-Latn', 'ref:epodgorica', 'addr:housenumber', 'addr:city', 'addr:postcode',
     'addr:flats', 'addr:floor',
     ...CANONICAL_POI_ROLE_FIELDS, ...DISPLAY_HINT_FIELDS, ...CONTACT_FIELDS
   ],
@@ -79,7 +79,7 @@ const LINK_FIELDS = Object.freeze([
 const TRANSIT_RUNTIME_FIELDS = Object.freeze({
   lines: ['entityId', 'entityPart', 'number', 'name', 'network', 'colour'],
   directions: ['entityId', 'entityPart', 'lineEntityId', 'headsign'],
-  variants: ['entityId', 'entityPart', 'directionEntityId', 'stops'],
+  variants: ['entityId', 'entityPart', 'directionEntityId', 'stops', 'path'],
   timingProfiles: ['entityId', 'entityPart', 'variantEntityId', 'offsets']
 });
 

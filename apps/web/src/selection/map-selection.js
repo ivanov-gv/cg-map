@@ -3,6 +3,8 @@ import {hitTest, listingsAtHits as coreListingsAtHits, selectableLayerIds} from 
 
 const addressKinds = new Set(['address', 'entrance']);
 const searchListingLayerIds = ['search-place', 'search-result-places'];
+const tapHitboxSizePixels = 40;
+const tapHitboxRadiusPixels = tapHitboxSizePixels / 2;
 const namedAreaKinds = new Set([
   'park', 'cemetery', 'playground', 'sports', 'woods', 'meadow', 'grass', 'scrub',
   'lake', 'pond', 'reservoir', 'river', 'canal', 'basin', 'water', 'sea', 'stream', 'ditch', 'land'
@@ -101,24 +103,52 @@ function selectTappedRoutePoint(map, event, showPoint) {
   return false;
 }
 
-function selectTappedStop(map, event, showPoint) {
-  const stops = map.queryRenderedFeatures(event.point, {
+function nearestFeatureAtPoint(map, features, point) {
+  let nearestFeature = features[0];
+  let nearestDistanceSquared = Infinity;
+  for (const feature of features) {
+    const projectedPosition = map.project(feature.geometry.coordinates);
+    const deltaX = projectedPosition.x - point.x;
+    const deltaY = projectedPosition.y - point.y;
+    const distanceSquared = deltaX * deltaX + deltaY * deltaY;
+    if (distanceSquared >= nearestDistanceSquared) continue;
+    nearestFeature = feature;
+    nearestDistanceSquared = distanceSquared;
+  }
+  return nearestFeature;
+}
+
+function selectTappedVehicle(map, tapBox, tapPoint, showVehicle) {
+  const vehicles = map.queryRenderedFeatures(tapBox, {
+    layers: ['transport-buses']
+  });
+  if (!vehicles.length) return false;
+  showVehicle(nearestFeatureAtPoint(map, vehicles, tapPoint));
+  return true;
+}
+
+function selectTappedStop(map, query, tapPoint, showStop) {
+  const stops = map.queryRenderedFeatures(query, {
     layers: ['transport-stops']
   });
   if (stops.length) {
-    const stop = stops[0];
-    showPoint({
-      id: stop.properties.entityId,
-      name: stop.properties.name ?? stop.properties.entityId,
-      kind: 'Bus stop',
-      coordinates: [...stop.geometry.coordinates],
-      entityId: stop.properties.entityId,
-      facts: stop.properties,
-      source: 'ePodgorica'
-    });
+    const stop = nearestFeatureAtPoint(map, stops, tapPoint);
+    showStop(stop);
     return true;
   }
   return false;
+}
+
+function selectTappedCarPark(map, tapPointCoordinates, tapPoint, context) {
+  const carParkBadges = map.queryRenderedFeatures(tapPointCoordinates, {
+    layers: ['transport-car-parks']
+  });
+  if (!carParkBadges.length) return false;
+  const carParkBadge = nearestFeatureAtPoint(map, carParkBadges, tapPoint);
+  const entityId = carParkBadge.properties?.entityId;
+  if (typeof entityId !== 'string' || !context.placesByEntityId.has(entityId)) return false;
+  context.showPlace(entityId);
+  return true;
 }
 
 function selectCanonicalEntity(listing, canonicalPlaces, event, context) {
@@ -144,11 +174,19 @@ function selectCanonicalEntity(listing, canonicalPlaces, event, context) {
   });
 }
 
-// Route points, stops and canonical addresses take priority; map-core supplies other entity hits.
+// Route points and transport targets take priority; map-core supplies other map feature hits.
 export function selectTappedFeature(map, event, context) {
   if (!context.isMapReady) return;
   if (selectTappedRoutePoint(map, event, context.showPoint)) return;
-  if (selectTappedStop(map, event, context.showPoint)) return;
+  const tapBox = [
+    [event.point.x - tapHitboxRadiusPixels, event.point.y - tapHitboxRadiusPixels],
+    [event.point.x + tapHitboxRadiusPixels, event.point.y + tapHitboxRadiusPixels]
+  ];
+  const tapPointCoordinates = [event.point.x, event.point.y];
+  if (selectTappedVehicle(map, tapBox, event.point, context.showVehicle)) return;
+  if (selectTappedStop(map, tapPointCoordinates, event.point, context.showStop)) return;
+  if (selectTappedCarPark(map, tapPointCoordinates, event.point, context)) return;
+  if (selectTappedStop(map, tapBox, event.point, context.showStop)) return;
   const canonicalPlaces = context.canonicalPlaces?.();
   const hits = canonicalPlaces
     ? hitTest(

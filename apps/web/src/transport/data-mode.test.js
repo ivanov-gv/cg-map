@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fileSystem from 'node:fs';
-import {RELAY_URL, basemapURL, dataEndpoints, resolveDataMode} from './data-mode.js';
+import {basemapURL, dataEndpoints, resolveDataMode} from './data-mode.js';
 
 test('the host config chooses the data mode and ?api= overrides it', () => {
   assert.equal(resolveDataMode('', {api: 'server'}), 'server');
@@ -14,15 +14,11 @@ test('the host config chooses the data mode and ?api= overrides it', () => {
   assert.throws(() => resolveDataMode('', {}), /Invalid config.json/);
 });
 
-test('server mode uses relative API URLs; mock mode reads the archive and the hosted relay', () => {
+test('server mode uses a relative API URL; mock mode reads the archive directly', () => {
   const server = dataEndpoints('server', 'https://maps.example.com/cg-map/');
-  assert.deepEqual(server, {
-    layers: 'https://maps.example.com/cg-map/api/v1/layers',
-    vehicles: 'https://maps.example.com/cg-map/api/v1/transport/vehicles'
-  });
+  assert.deepEqual(server, {layers: 'https://maps.example.com/cg-map/api/v1/layers'});
   assert.deepEqual(dataEndpoints('mock', 'https://ivanov-gv.github.io/cg-map/'), {
-    layers: null,
-    vehicles: RELAY_URL
+    layers: null
   });
   const archive = 'https://maps.example.com/data/montenegro-0123456789abcdef.pmtiles';
   assert.equal(basemapURL(server, archive, false), server.layers);

@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
-import {dataToolURL} from '../data-root.mjs';
+import {dataRoot, dataToolURL} from '../data-root.mjs';
 import {contractsDirectory, publishedContractsRoot, readContractJSON} from '../contracts-root.mjs';
 import {categories} from '../../apps/web/src/shared/core.js';
 import {pinnedContractsRoot} from '../../apps/web/tests/pinned-contracts.mjs';
@@ -34,6 +34,35 @@ test('data producer validates canonical owner positions against the selected con
   assert.throws(
     () => validateCanonicalMapCatalog(roadWithIconPoint, {contractsDirectory}),
     /map-catalog\.json/
+  );
+});
+
+test('canonical HEAD contracts validate places and transit routes and app data retains new fields', async () => {
+  const {readCanonicalBundle} = await import(dataToolURL('editor-bundle.mjs'));
+  const {compileCanonicalAppData} = await import(dataToolURL('canonical-app-data.mjs'));
+  const sourceDirectory = path.join(dataRoot, 'sources');
+  const {documents} = readCanonicalBundle(sourceDirectory, contractsDirectory, {allowAdditionalFiles: true});
+  const place = documents.get('places.geojson').features.find(({properties}) =>
+    Object.hasOwn(properties, 'ref:epodgorica')
+  );
+  const transitVariant = documents.get('transit-routes.json').variants.find(variant => Array.isArray(variant.path));
+
+  assert.ok(place, 'canonical places must include a ref:epodgorica place');
+  assert.ok(transitVariant, 'canonical transit routes must include a variant with a path');
+
+  const appData = compileCanonicalAppData(documents);
+  const appPlace = appData.entities.find(({entityId}) => entityId === place.properties.entityId);
+  const appTransitVariant = appData.transitRoutes.variants.find(({entityId}) => entityId === transitVariant.entityId);
+
+  assert.equal(
+    appPlace?.facts['ref:epodgorica'],
+    place.properties['ref:epodgorica'],
+    `app data must retain ref:epodgorica for ${place.properties.entityId}`
+  );
+  assert.deepEqual(
+    appTransitVariant?.path,
+    transitVariant.path,
+    `app data must retain the path for transit variant ${transitVariant.entityId}`
   );
 });
 
