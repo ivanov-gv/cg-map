@@ -40,15 +40,13 @@ const modulesWithoutLocalImports = new Set([
   'shared/dom.js',
   'interface/history-steps.js',
   'map/map-taps.js',
-  'routing/routing.js',
-  'transport/vehicle-direction.js'
+  'routing/routing.js'
 ]);
 
 const notImportedByAppOnMain = new Set([
   'interface/history-steps.js',
   'routing/routing.js',
-  'routing/transit-routing.js',
-  'transport/vehicle-direction.js'
+  'routing/transit-routing.js'
 ]);
 
 // Reviewed edges from main, translated to their feature-folder paths. New modules may be added, but these modules keep
@@ -71,7 +69,7 @@ const moduleImportRulesOnMain = new Map([
   ['routing/route-planner.js', ['../shared/dom.js', './routing.js', './transit-routing.js', '../shared/core.js', '../shared/transit-data.js', '../data-client/map-data.js']],
   ['shared/status-messages.js', ['./core.js']],
   ['routing/transit-routing.js', ['../shared/core.js']],
-  ['transport/transport.js', ['./vehicle-direction.js', './data-mode.js', '../shared/transit-data.js', '../data-client/map-data.js']]
+  ['transport/transport.js', ['./live-stream.js', './live-vehicles.js']]
 ]);
 
 // Fixtures stand in for the reviewed tree, so they use this list instead of a second hand-written copy.

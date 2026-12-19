@@ -1,0 +1,100 @@
+{
+  "source": "https://api.epodgorica.me/api/public/parking/lots",
+  "source_ui": "https://epodgorica.me/javniprevoz/mapa",
+  "retrieved_at": "2026-12-18T10:54:59.633283180Z",
+  "count": 9,
+  "method": {
+    "osmCarParks": {
+      "selection": "amenity=parking inside relation/2319360 (Podgorica)",
+      "exclusions": ["access=private|no", "parking=street_side|lane"],
+      "droppedTags": ["capacity", "fee", "operator"]
+    },
+    "areaIconPoint": {
+      "whenMissing": "the area has no icon point",
+      "algorithm": "polylabel (pole of inaccessibility)",
+      "decimalPlaces": 6,
+      "choice": "chosen once and stored"
+    },
+    "ePodgorica": {
+      "link": "OSM car-park area containing the ePodgorica position",
+      "storedPosition": "that area's icon point",
+      "withoutContainingArea": "local: Point place"
+    }
+  },
+  "carParks": [
+    {
+      "id": "1",
+      "name": "P1A - Kasarna Morača",
+      "position": {
+        "longitude": 19.26205,
+        "latitude": 42.447121
+      }
+    },
+    {
+      "id": "2",
+      "name": "P2 - Beko",
+      "position": {
+        "longitude": 19.264285,
+        "latitude": 42.440876
+      }
+    },
+    {
+      "id": "3",
+      "name": "P1 - Kasarna Morača",
+      "position": {
+        "longitude": 19.261073,
+        "latitude": 42.444944
+      }
+    },
+    {
+      "id": "4",
+      "name": "P18 - Bazar 2",
+      "position": {
+        "longitude": 19.242976,
+        "latitude": 42.449114
+      }
+    },
+    {
+      "id": "5",
+      "name": "G4 - Bazar",
+      "position": {
+        "longitude": 19.244735,
+        "latitude": 42.448127
+      }
+    },
+    {
+      "id": "6",
+      "name": "P17 - Hram 2",
+      "position": {
+        "longitude": 19.24753,
+        "latitude": 42.445042
+      }
+    },
+    {
+      "id": "7",
+      "name": "P10 - Gintaš",
+      "position": {
+        "longitude": 19.263224,
+        "latitude": 42.433055
+      }
+    },
+    {
+      "id": "8",
+      "name": "P3 - VMC",
+      "position": {
+        "longitude": 19.262437,
+        "latitude": 42.445966
+      }
+    },
+    {
+      "id": "9",
+      "name": "P8 - KBC",
+      "position": {
+        "longitude": 19.248106,
+        "latitude": 42.436439
+      }
+    }
+  ],
+  "license": "No explicit reuse license found; attribution retained. Not covered by the code MIT license.",
+  "attribution": "ePodgorica (https://epodgorica.me/javniprevoz/mapa)"
+}

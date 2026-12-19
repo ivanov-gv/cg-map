@@ -1,9 +1,8 @@
-// Where map layers and live vehicles come from.
-// server: the Kompas Go server's APIs (services/backend), which serves config.json {"api":"server"}.
-// mock: the current static data, for hosts without the server (GitHub Pages, make -C apps/web dev-mock): the release
-//       archive read directly and the hosted transit relay. The artifact ships config.json {"api":"mock"}.
+// Where the basemap comes from.
+// server: the Kompas Go server's layer API (services/backend), which serves config.json {"api":"server"}.
+// mock: the current static archive, for hosts without the server (GitHub Pages, make -C apps/web dev-mock).
+//       The artifact ships config.json {"api":"mock"}.
 // A ?api=server or ?api=mock query parameter overrides the host's choice.
-export const RELAY_URL = 'https://cg-map-transit-relay.arcane-pond-2083.chatgpt.site/api/vehicles';
 export const DATA_MODES = ['server', 'mock'];
 
 export function resolveDataMode(search, config) {
@@ -23,11 +22,8 @@ export function resolveDataMode(search, config) {
 // base is the app's own URL; server API paths are relative so the app also works under a path prefix.
 export function dataEndpoints(mode, base) {
   if (mode === 'server')
-    return {
-      layers: new URL('api/v1/layers', base).href,
-      vehicles: new URL('api/v1/transport/vehicles', base).href
-    };
-  return {layers: null, vehicles: RELAY_URL};
+    return {layers: new URL('api/v1/layers', base).href};
+  return {layers: null};
 }
 
 // MapLibre source URL for the basemap. A verified offline download always wins, so offline use

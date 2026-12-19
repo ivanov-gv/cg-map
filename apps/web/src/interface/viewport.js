@@ -1,7 +1,7 @@
 import {searchBounds} from '../search/search-state.js';
 import {viewForDeviceClass, cardStateForDeviceClass} from './device-mapping.js';
 import {uncoveredMapArea, uncoveredMapOffset} from './geometry.js';
-import {MINIMUM_KEYBOARD_HEIGHT_PIXELS} from './constants.js';
+import {MINIMUM_KEYBOARD_HEIGHT_PIXELS, PHONE_CARD_FULL_HEIGHT_RATIO} from './constants.js';
 
 export function handleDeviceClassChange(self) {
   const to = self.currentDeviceClass();
@@ -81,9 +81,10 @@ export function applyCardForDeviceClass(self, {to, from, sourceView}) {
 }
 
 export function startCardObserver(self) {
-  self.observer = new ResizeObserver(() => {
+  self.observer = new ResizeObserver(resizeObservations => {
+    const isCardResize = resizeObservations.some(({target}) => target === self.card);
     self.syncCardTouch();
-    self.notifyViewport({isDeviceClassChange: self.isApplyingDeviceClassChange});
+    self.notifyViewport({isDeviceClassChange: self.isApplyingDeviceClassChange, isCardResize});
     self._endDeviceClassChangeSoon();
   });
   self.observer.observe(self.bubble);
@@ -115,6 +116,7 @@ export function syncViewport(self, notify = true) {
   const style = document.documentElement.style;
   style.setProperty('--visible-height', `${height}px`);
   style.setProperty('--visible-top', `${top}px`);
+  style.setProperty('--phone-card-full-height-ratio', `${PHONE_CARD_FULL_HEIGHT_RATIO}`);
   // CSS 100dvh and visualViewport can disagree on screens with camera cut-outs, which left an empty band under the
   // dock, so the keyboard inset comes from one source: the layout viewport less the visible part.
   style.setProperty('--keyboard-inset', `${Math.max(0, innerHeight - height - top)}px`);

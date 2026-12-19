@@ -146,8 +146,6 @@ body[data-view=dock] .sidebar { background: var(--paper); border-right: 1px soli
 .connection-badge { display: block; }
 progress { width: 100%; accent-color: var(--green); margin-top: 8px; }
 #transport-info { margin: 8px 0 14px; }
-#transport-status { font-size: 12px; font-weight: 600; }
-#transport-status[data-state=stale], #transport-status[data-state=unavailable] { color: #8c571b; }
 .transport-source { font-size: 11px; line-height: 1.5; color: #606f65; }
 summary { cursor: pointer; min-height: 40px; padding-top: 8px; }
 .control, .maplibregl-ctrl-group { background: white; border-radius: 12px; box-shadow: 0 4px 20px #243f3715 !important; }
@@ -221,6 +219,11 @@ summary { cursor: pointer; min-height: 40px; padding-top: 8px; }
 .place-head { display: flow-root; }
 .card-handle { display: none; }
 .place-card h1 { font-size: 26px; line-height: 1.2; letter-spacing: -.7px; padding-right: 25px; margin: 10px 0 0; }
+.free-spots { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; margin: 4px 0 0; }
+.free-spots-value { color: #2E7D32; font-size: 28px; font-weight: 700; line-height: 1; }
+.free-spots-label { color: #788174; font-size: 13px; font-weight: 500; }
+.free-spots[data-state=full] .free-spots-value { color: #C62828; }
+.free-spots[data-state=unknown] .free-spots-value { color: #788174; font-size: 13px; font-weight: 500; }
 .eyebrow { font-size: 10px; letter-spacing: 2px; color: #788568; margin: 0; text-transform: uppercase; }
 .close { position: sticky; float: right; top: 0; margin: -12px -10px 0 0; width: 42px; height: 42px; line-height: 1; background: #f0f3e9; border-radius: 50%; font-size: 29px; z-index: 2; }
 .place-card p.detail { font-size: 13px; color: #788174; overflow-wrap: anywhere; margin: 12px 0; }
@@ -232,6 +235,12 @@ summary { cursor: pointer; min-height: 40px; padding-top: 8px; }
 .detail-value { min-width: 0; }
 .place-card a { font-size: 13px; display: inline-block; margin: 8px 12px 0 0; }
 .place-card .source-note { font-size: 11px; color: var(--muted); margin: 0 0 18px; }
+.line-chips { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0 0; }
+.line-chip { position: relative; isolation: isolate; display: inline-flex; align-items: center; justify-content: center; min-width: 40px; min-height: 40px; padding: 0 12px; border: 0; background: transparent; color: #ffffff; font-size: 13px; font-weight: 700; }
+.line-chip::before { position: absolute; z-index: -1; inset: 6px 0; border-radius: 14px; background: var(--line-colour); content: ''; }
+.line-chip[aria-pressed=true]::before { box-shadow: inset 0 0 0 2px white, 0 0 0 2px var(--line-colour); }
+.line-chips:has(.line-chip[aria-pressed=true]) .line-chip:not([aria-pressed=true]) { opacity: .45; }
+.line-chip:focus-visible { outline: 2px solid #243f37; outline-offset: 2px; }
 .point-actions { display: flex; gap: 10px; margin-bottom: 18px; }
 .point-actions button { flex: 1; min-height: 44px; border-radius: 10px; background: var(--green); color: white; font-weight: 600; }
 .point-actions button:last-child { background: #a34c35; }
@@ -496,7 +505,7 @@ summary { cursor: pointer; min-height: 40px; padding-top: 8px; }
   .results-strip { top: var(--search-top, 56px); left: var(--bar-inset); right: var(--bar-inset); width: auto; }
   /* The phone card is closed by swiping; its close button stays for screen readers only. */
   #card-layout { display: contents; }
-  .place-card { top: auto; bottom: calc(var(--keyboard-inset) + 20px); left: 12px; right: 72px; width: auto; max-height: calc(var(--visible-height) * .6); padding: 20px; touch-action: none; cursor: grab; transition: top 240ms ease, right 240ms ease, left 240ms ease, height 240ms ease, max-height 240ms ease, border-radius 240ms ease; }
+  .place-card { top: auto; bottom: calc(var(--keyboard-inset) + 20px); left: 12px; right: 72px; width: auto; max-height: calc(var(--visible-height) * var(--phone-card-full-height-ratio)); padding: 20px; touch-action: none; cursor: grab; transition: top 240ms ease, right 240ms ease, left 240ms ease, height 240ms ease, max-height 240ms ease, border-radius 240ms ease; }
   /* Mobile phones (not Flip): screen-wide card with 12 px gutters. Settling animates the rectangle; dragging is immediate. */
   body[data-device=mobile] .place-card { right: 12px; }
   /* clip, not hidden: Full must not be programmatically scrollable while a pull is in progress. */

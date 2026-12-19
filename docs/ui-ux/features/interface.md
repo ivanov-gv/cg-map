@@ -252,6 +252,8 @@ The full dock has three areas: the shared header, a flexible scrolling area for 
 for optional layers and the offline action. Everything is accessible together without nested menus. The burger opens
 this full dock on desktop and phone; desktop search also uses it, and so does phone search started with the dock open.
 
+Neither the Satellite nor Transport toggle moves the camera.
+
 The bottom area's lower edge stays anchored to the dock bottom. Zero, one, or many matches, a loading state, and an
 error must not move those options up or down. Results scroll independently when they exceed the available space. An
 active download may need more room for progress/cancellation, but its lower edge remains anchored.
@@ -396,7 +398,8 @@ the finger travelled only a short way.
 
 Full keeps the card above the lower map and shrinks the results to a strip under the search bar; the strip names the
 active category and query (for example `Cafés · “kafa”`, `All · “kafa”`, or just the category with no query) and a tap
-on it brings the list back with the card in Peek. Full is not a scroll container: long detail content is reached in
+on it brings the list back with the card in Peek. Full is capped at one third of the visible viewport height, but stays
+content-sized when the details are shorter. Full is not a scroll container: long detail content is reached in
 Fullscreen, where the body scrolls natively, and once its content is scrolled back to the top, a further downward pull
 returns the card to Full. Keyboard focus that would land in clipped Full content opens Fullscreen so the focused control
 stays visible. Fullscreen covers the whole screen, edge to edge with safe-area padding and no rounded outer corners at

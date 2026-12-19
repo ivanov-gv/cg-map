@@ -5,7 +5,9 @@ import {elementById} from '../shared/dom.js';
 import {
   buildObjectCard,
   buildPlaceCard,
+  freeSpotsView,
   maximumNearbyPlaces,
+  renderFreeSpots,
   renderCardContent
 } from './place-details.js';
 
@@ -21,6 +23,7 @@ function resetCardScroll() {
 // Directory and map getters always read current state, including data that arrives after construction.
 export class PlaceSelection {
   #context;
+  #stopCarParkNumberWatcher = null;
   #state = {
     selectedPlace: null,
     selectedPoint: null,
@@ -29,6 +32,7 @@ export class PlaceSelection {
     pendingReveal: null,
     revealOnlyWhenNeeded: false,
     holdCameraAfterDeviceChange: false,
+    holdCameraAfterCardResize: false,
     requestedMarkerKey: null,
   };
 
@@ -79,6 +83,18 @@ export class PlaceSelection {
         nearbyPlaces
       })
     );
+  }
+
+  #stopWatchingCarParkNumbers() {
+    this.#stopCarParkNumberWatcher?.();
+    this.#stopCarParkNumberWatcher = null;
+  }
+
+  #watchCarParkNumbers(carParkRef) {
+    if (typeof carParkRef !== 'string' || !carParkRef) return;
+    this.#stopCarParkNumberWatcher = this.#context.watchCarParkNumbers(numbers => {
+      renderFreeSpots(freeSpotsView(numbers.get(carParkRef)));
+    });
   }
 
   // Keep a chosen place visible with as little camera movement as possible: pan only when it leaves the focus zone.
@@ -153,6 +169,9 @@ export class PlaceSelection {
   // Clear the card and map selection together, then restore the originating control when requested.
   // A replacement Flip selection keeps the dock origin and return row that were captured on first open.
   close(shouldRestoreFocus = true, {preserveFlipCardOrigin = false} = {}) {
+    this.#stopWatchingCarParkNumbers();
+    this.#context.clearTransportSelection?.();
+    this.#state.holdCameraAfterCardResize = false;
     const hadPoint = !!this.#state.selectedPoint;
     this.#state.selectedPoint = null;
     this.#state.selectedPlace = null;
@@ -189,13 +208,18 @@ export class PlaceSelection {
   // framing until the keyboard is closed, preserving the originating control for focus restoration.
   showPlace(placeId, trigger) {
     this.clearDeviceChangeCameraHold();
+    this.#state.holdCameraAfterCardResize = false;
     const feature = this.#directory.placesByEntityId.get(String(placeId));
     if (!feature) return;
+    this.#context.clearTransportSelection?.();
     const entity = this.#context.canonicalEntity?.(feature.properties.entityId);
+    const carParkRef = entity?.facts?.['ref:epodgorica'];
     const streetEntityId = entity?.links?.['addr:streetEntityId'];
     const relatedStreet = streetEntityId ? this.#context.canonicalEntity?.(streetEntityId) : null;
     const card = elementById('place-card');
     const wasCardHidden = card.hidden;
+    elementById('point-actions').hidden = false;
+    this.#stopWatchingCarParkNumbers();
     this.#state.selectedPlace = feature;
     this.#state.selectedPoint = {
       id: feature.properties.entityId,
@@ -208,6 +232,7 @@ export class PlaceSelection {
     };
     this.#state.returnFocusElement = trigger ?? null;
     this.#renderPlaceCard(feature, entity ?? {facts: feature.properties, links: {}}, relatedStreet?.facts.name);
+    this.#watchCarParkNumbers(carParkRef);
     this.#state.requestedPlace = null;
     this.updatePlaceLayers();
     elementById('search').blur();
@@ -257,7 +282,8 @@ export class PlaceSelection {
     this.close(false, {preserveFlipCardOrigin: !wasCardHidden});
     this.#state.selectedPoint = point;
     this.#state.returnFocusElement = trigger;
-    renderCardContent(buildObjectCard(point, {sourceDate: this.#directory.sourceDate}));
+    renderCardContent(point.card ?? buildObjectCard(point, {sourceDate: this.#directory.sourceDate}));
+    elementById('point-actions').hidden = point.hasRouteActions === false;
     if (point.entityId) this.#context.entityHighlight?.()?.show(point.entityId);
     card.hidden = false;
     this.#state.requestedPlace = null;
@@ -288,8 +314,12 @@ export class PlaceSelection {
     this.#state.holdCameraAfterDeviceChange = false;
   }
 
+  holdCameraForCardResize() {
+    this.#state.holdCameraAfterCardResize = true;
+  }
+
   // Reframe only after keyboard and camera changes settle. A device-class change only reshapes panels.
-  viewportChanged({isDeviceClassChange = false} = {}) {
+  viewportChanged({isDeviceClassChange = false, isCardResize = false} = {}) {
     if (isDeviceClassChange) {
       // Resize callbacks can keep arriving after the fold; only a new selection resumes reframing.
       this.#state.holdCameraAfterDeviceChange = true;
@@ -297,6 +327,7 @@ export class PlaceSelection {
       return;
     }
     if (this.#state.holdCameraAfterDeviceChange) return;
+    if (isCardResize && this.#state.holdCameraAfterCardResize) return;
     const hasSelection = Boolean(this.#state.selectedPoint || this.#state.pendingReveal);
     if (!this.#context.isMapReady() || !hasSelection || this.#interface.keyboardOpen()) return;
     if (this.#state.revealOnlyWhenNeeded && !this.#state.pendingReveal) return;

@@ -40,8 +40,10 @@ result lists free; avoid expensive application work during gestures.
 | [map-lifecycle.js](src/map/map-lifecycle.js)                                    | Map construction, map-owned controls, load lifecycle and startup warning               |
 | [map-events.js](src/map/map-events.js)                                          | Public map movement, tap, attribution and failure events                               |
 | [interaction-layers.js](src/map/interaction-layers.js)                          | The allow-list of Web-owned interaction overlays                                       |
-| [data-mode.js](src/transport/data-mode.js)                                      | Server or mock data: which basemap and vehicle URLs to use                             |
-| [vehicle-direction.js](src/transport/vehicle-direction.js)                      | Direction of travel for vehicle markers (movement, or route estimate)                  |
+| [data-mode.js](src/transport/data-mode.js)                                      | Selects the basemap source and server layer URL                                        |
+| [live-stream.js](src/transport/live-stream.js)                                  | ConnectRPC client for the backend's live transport stream                              |
+| [live-vehicles.js](src/transport/live-vehicles.js)                              | Interpolates live bus positions and removes expired positions                          |
+| [transit-lines.js](src/transport/transit-lines.js)                              | Matches Podgorica via v2 IDs; unmatched lines have no route (`routeKnown: false`)      |
 | [config.json](public/config.json)                                               | Static hosts' data mode (`mock`); the Go server answers `server` instead               |
 | [map-core/map-style.js](../../packages/map-core/src/map-style.js)               | Vector basemap sources, layers, colors and labels                                      |
 | [map-core/satellite.js](../../packages/map-core/src/satellite.js)               | The bounded raster sample and its visibility switch                                    |
@@ -76,6 +78,8 @@ stay. The outgoing search controls are hidden while a card covers its mapped doc
 
 The burger opens the full left dock. Its bottom area holds Satellite/Transport tiles and the offline action; results
 scroll above it.
+
+Transport behavior is described in the [live transport feature guide](../../docs/ui-ux/features/transport.md).
 
 **Desktop search bar** (issues #101, #246, #268): the search bar is 60 px tall (instead of 54 px) and has three states.
 Empty shows only the placeholder and a floating row of category chips, with **All** first; each chip has its own shadow
@@ -293,8 +297,8 @@ controls are bound. Selection and location keep their transient state private; a
 owning the selection. [map-selection.js](src/selection/map-selection.js) preserves Web interaction priorities, then
 resolves selectable canonical hits through map-core. [interaction-layers.js](src/map/interaction-layers.js) guards the
 small set of app-owned overlays; shared cartography remains in map-core.
-[status-messages.js](src/shared/status-messages.js) keeps transport/location wording pure. Map gestures are MapLibre's
-own, unchanged ([ADR 0015](../../docs/decisions/0015-maplibre-gestures-unchanged.md)).
+[status-messages.js](src/shared/status-messages.js) keeps location wording pure. Map gestures are MapLibre's own,
+unchanged ([ADR 0015](../../docs/decisions/0015-maplibre-gestures-unchanged.md)).
 
 Nearest places from `selectNearestPlaces()` carry `feature` and `distanceKilometres`. Search normalization is
 `normalizeSearchText()`, its predicate is `matchesPlaceSearch()`, and GeoJSON construction is `featureCollection()`.
@@ -443,10 +447,9 @@ Clicking Satellite:
 - Changes layer visibility rather than replacing the map/style.
 - Updates the button text and aria-pressed state.
 - Shows the coverage/source note.
-- Centers on the sample at zoom 17.5 when enabling it.
+- Does not move the camera.
 
-Activating Satellite again hides the imagery; its short label stays Satellite and aria-pressed reports the state. It
-does not reset the camera.
+Activating Satellite again hides the imagery; its short label stays Satellite and aria-pressed reports the state.
 
 The sample covers roughly 900 × 900 meters, not all Podgorica. Further zoom magnifies the existing photos. MapLibre can
 draw raster imagery and vector geometry together; the photographs do not make vector buildings blurry.
@@ -788,32 +791,35 @@ successful visual test of the satellite layer.
 ## Data modes
 
 At startup app.js reads `config.json` from its host. The Go server (services/backend) answers `{"api":"server"}`: the
-basemap comes from its TileJSON (`api/v1/layers`) and buses from `api/v1/transport/vehicles`. Static hosts (GitHub
-Pages, `make -C apps/web dev-mock`, e2e) serve the artifact's `{"api":"mock"}`: the current static data, i.e. the
-release archive read directly and the hosted transit relay. Add `?api=server` or `?api=mock` to the URL to switch by
-hand. A verified offline download is always read locally, in either mode. A missing `config.json` or an offline start
-means mock. A 5xx answer also means mock, with a visible notice. Other HTTP errors and invalid content stop startup with
-a visible error. In server mode, finishing or removing an offline download during the session switches the basemap
-between the API and the local archive. config.json is not in the offline shell because it describes the host.
+basemap comes from its TileJSON (`api/v1/layers`). Static hosts (GitHub Pages, `make -C apps/web dev-mock`, e2e) serve
+the artifact's `{"api":"mock"}` and read the current release archive directly. Add `?api=server` or `?api=mock` to the
+URL to choose the basemap source. Transport live buses use the backend stream independently of this basemap mode and
+require a connection. A verified offline download is always read locally, in either mode. A missing `config.json` or an
+offline start means mock. A 5xx answer also means mock, with a visible notice. Other HTTP errors and invalid content
+stop startup with a visible error. In server mode, finishing or removing an offline download during the session switches
+the basemap between the API and the local archive. config.json is not in the offline shell because it describes the
+host.
 
 ## Optional transport
 
-[transport.js](src/transport/transport.js) installs static stop circles/names and live vehicle markers/route labels.
-Each marker is a teardrop pointing in the bus's direction of travel
-([vehicle-direction.js](src/transport/vehicle-direction.js)): solid once movement is known, outlined while estimated
-from the route, a plain disc when neither is available. Transport visibility controls both, while only vehicle positions
-are cleared during offline/hidden/error states. Stop selection in app.js uses text nodes in a MapLibre popup. The build
-copies the reviewed stop snapshot into the offline shell; live vehicle responses are never cached there. See
+[transport.js](src/transport/transport.js) installs the stop and live-bus layers. When enabled, it reads the backend's
+`cgmap.live.v1.LiveService/Watch` stream through [live-stream.js](src/transport/live-stream.js). Each bus appears as a
+blue circle labeled with its line; a yellow triangle appears when its direction is known.
+[live-vehicles.js](src/transport/live-vehicles.js) interpolates positions between samples and removes buses when their
+data expires. A bus tap opens its bus card and emphasizes the matching route and stops; other Transport features remain
+clickable while dimmed. Turning Transport off, going offline, or hiding the page stops the stream and clears bus
+positions. No transport status text is shown. Stops and buses use PlaceSelection's point card. The build copies the
+reviewed stop snapshot into the offline shell; live vehicle positions are never cached there. See
 [transport behavior](../../docs/ui-ux/features/transport.md).
 
 ## Point selection
 
-[map-selection.js](src/selection/map-selection.js) handles route endpoints and stops first, then uses map-core's
-canonical hit tester and `listingsAtHits()` to resolve basemap and Web search-marker identities. Web applies its address
-priority and selectable-entity policy to those listings. [place-selection.js](src/selection/place-selection.js) stores
-the resolved entity identity and renders its facts/links; map-core owns the selection highlight. Route endpoints remain
-in-memory interaction state. See [point selection](../../docs/ui-ux/features/point-selection.md) for hit priority and
-offline behavior.
+[map-selection.js](src/selection/map-selection.js) handles route endpoints, bus taps, and stops first, then uses
+map-core's canonical hit tester and `listingsAtHits()` to resolve basemap and Web search-marker identities. Web applies
+its address priority and selectable-entity policy to those listings.
+[place-selection.js](src/selection/place-selection.js) stores the resolved entity identity and renders its facts/links;
+map-core owns the selection highlight. Route endpoints remain in-memory interaction state. See
+[point selection](../../docs/ui-ux/features/point-selection.md) for hit priority and offline behavior.
 
 ## Routes
 
