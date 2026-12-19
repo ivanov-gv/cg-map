@@ -162,10 +162,9 @@ The Go server is optional. When the app is served by it, `config.json` selects s
 its API. Static hosts such as GitHub Pages serve the artifact's own `config.json`, which selects mock mode: the current
 static data (the release archive read directly). `?api=server|mock` overrides either. See
 [backend](../../services/backend/README.md). There is no editorial API, database, self-hosted routing engine, editorial
-system, or server-side search today. Web reads live transport from the backend stream at
-`https://<backendDomain>/cgmap.live.v1.LiveService/Watch`; its host config carries the backend's bare hostname, and the
-dev Pages deployment writes it from the `BACKEND_DOMAIN` GitHub variable into `config.json`. Route planning uses
-external car/foot routing and local dated bus patterns; see [routing behavior](../ui-ux/features/routing.md).
+system, or server-side search today. Go-server-hosted Web has no live buses; its host configuration is described in
+[Data modes](../../apps/web/README.md#data-modes). Route planning uses external car/foot routing and local dated bus
+patterns; see [routing behavior](../ui-ux/features/routing.md).
 
 ## Ownership boundaries
 
