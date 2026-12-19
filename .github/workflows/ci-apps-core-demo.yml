@@ -19,9 +19,9 @@ jobs:
   verify:
     name: Verify core demo
     if: ${{ inputs.test_run != true && inputs.test_run != 'true' }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     container:
-      image: ghcr.io/ivanov-gv/cg-map/browser-ci:1.56.1-r1
+      image: ghcr.io/ivanov-gv/cg-map/browser-ci:1.66.1-r1
       # Private, and this repository has access: without credentials a job's container is pulled anonymously.
       credentials:
         username: ${{ github.actor }}
@@ -53,9 +53,9 @@ jobs:
   verify-test-run:
     name: (test-run) Verify core demo
     if: ${{ inputs.test_run == true || inputs.test_run == 'true' }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     container:
-      image: ghcr.io/ivanov-gv/cg-map/browser-ci:1.56.1-r1
+      image: ghcr.io/ivanov-gv/cg-map/browser-ci:1.66.1-r1
       # Private, and this repository has access: without credentials a job's container is pulled anonymously.
       credentials:
         username: ${{ github.actor }}
