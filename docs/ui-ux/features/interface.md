@@ -398,7 +398,8 @@ the finger travelled only a short way.
 
 Full keeps the card above the lower map and shrinks the results to a strip under the search bar; the strip names the
 active category and query (for example `Cafés · “kafa”`, `All · “kafa”`, or just the category with no query) and a tap
-on it brings the list back with the card in Peek. Full is not a scroll container: long detail content is reached in
+on it brings the list back with the card in Peek. Full is capped at one third of the visible viewport height, but stays
+content-sized when the details are shorter. Full is not a scroll container: long detail content is reached in
 Fullscreen, where the body scrolls natively, and once its content is scrolled back to the top, a further downward pull
 returns the card to Full. Keyboard focus that would land in clipped Full content opens Fullscreen so the focused control
 stays visible. Fullscreen covers the whole screen, edge to edge with safe-area padding and no rounded outer corners at
