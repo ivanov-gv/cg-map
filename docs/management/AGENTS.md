@@ -23,8 +23,9 @@ Follow [GitHub Issues in the workflow](management.md#github-issues) for every is
 - An Epic and its PRs cover one project. Split mixed work into one Feature per project under that project's Epic, with
   `blocked by` links for order. A doc belongs to the project it describes (`services/backend/README.md` is Backend), so
   a PR that edits a Web doc and a backend README is two PRs.
-- Epics: Editor #404, Data #322, Platform/CI #156, Core #388, Web #88, Wiki #86. The owner closes Epics; agents never
-  create or edit an Epic (only by hand).
+- Epics change with each milestone: the owner opens them and closes them when the milestone is done. Never copy an Epic
+  number from a document; take the open Epic with the project's label in the current milestone. Agents never create or
+  edit an Epic (only by hand).
 - Set the milestone to the current open one (`gh api "repos/ivanov-gv/cg-map/milestones?state=open"`); never copy a
   milestone number from a document. Create with
   `gh api repos/ivanov-gv/cg-map/issues -f title=… -f type=… -f 'labels[]=…' -F milestone=<n>`.
@@ -51,6 +52,6 @@ Follow [GitHub Issues in the workflow](management.md#github-issues) for every is
 
 The wiki is for human-written text only: never push AI-written wiki changes, at most propose text for the owner to edit
 and commit. Read the wiki first, then for each owner decision that changes or extends it and is not already stated
-there, open a separate Feature `Wiki: <decision>` under Wiki Epic #86 with labels `project/docs` and `docs/wiki`. Adding
-it links a sub-issue and does not edit the Epic: agents never create or edit Epics. Give the decision, the implementing
-issue, the wiki page and section, and the exact text to add or replace.
+there, open a separate Feature `Wiki: <decision>` under the current Wiki Epic with labels `project/docs` and
+`docs/wiki`. Adding it links a sub-issue and does not edit the Epic: agents never create or edit Epics. Give the
+decision, the implementing issue, the wiki page and section, and the exact text to add or replace.
