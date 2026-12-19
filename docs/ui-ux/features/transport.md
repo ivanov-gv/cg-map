@@ -80,8 +80,7 @@ proxy that server-side.
 
 services/backend fetches the fixed upstream and serves the
 [vehicles contract](../../../packages/contracts/vehicles.schema.json) with movement directions; its
-[README](../../../services/backend/README.md) owns the request limits, caching and failure handling. No login, cookies,
-access tokens, or private vehicle endpoints are used upstream.
+[README](../../../services/backend/README.md) owns the upstream access, limits, caching and failure handling.
 
 ## Bus stops
 
