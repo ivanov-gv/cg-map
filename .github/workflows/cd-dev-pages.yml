@@ -53,6 +53,8 @@ jobs:
   # This reads one shared staging value for production and test runs, so it has no test-run twin.
   backend:
     name: Read staging backend domain
+    needs: switch
+    if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || (github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.conclusion == 'success')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     environment: {name: staging, deployment: false}
@@ -65,10 +67,11 @@ jobs:
       - name: Validate backend domain
         id: validate
         run: |
-          if [[ -z "$BACKEND_DOMAIN" ]] || [[ ! "$BACKEND_DOMAIN" =~ ^[A-Za-z0-9.-]+$ ]]; then
-            echo "::error::BACKEND_DOMAIN must be a non-empty hostname containing only letters, digits, dots and hyphens"
+          if [[ -z "$BACKEND_DOMAIN" ]] || [[ ! "$BACKEND_DOMAIN" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$ ]]; then
+            echo "::error::BACKEND_DOMAIN must be a non-empty hostname with lowercase DNS labels"
             exit 1
           fi
+          echo "Backend domain: $BACKEND_DOMAIN" | tee -a "$GITHUB_STEP_SUMMARY"
           echo "domain=$BACKEND_DOMAIN" >> "$GITHUB_OUTPUT"
   find:
     name: Pull dev site image

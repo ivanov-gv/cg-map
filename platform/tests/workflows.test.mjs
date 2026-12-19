@@ -323,11 +323,16 @@ test('cd-dev-pages reads the staging backend domain and writes it before uploadi
   assert.match(validationStep.run, /-z "\$BACKEND_DOMAIN"/, 'must reject an empty domain');
   assert.match(
     validationStep.run,
-    /"\$BACKEND_DOMAIN" =~ \^\[A-Za-z0-9.-\]\+\$/,
-    'must accept only hostname characters'
+    /BACKEND_DOMAIN must be a non-empty hostname with lowercase DNS labels/,
+    'must describe the accepted hostname format'
   );
   assert.match(validationStep.run, /::error::/, 'must report invalid domains');
   assert.match(validationStep.run, /domain=\$BACKEND_DOMAIN/, 'must expose the validated domain');
+  assert.match(
+    validationStep.run,
+    /echo "Backend domain: \$BACKEND_DOMAIN" \| tee -a "\$GITHUB_STEP_SUMMARY"/,
+    'must print the validated domain to stdout and the step summary'
+  );
 
   for (const jobName of ['find', 'find-test-run']) {
     const job = jobs[jobName];
@@ -343,6 +348,41 @@ test('cd-dev-pages reads the staging backend domain and writes it before uploadi
     assert.match(job.steps[configurationStepIndex].run, /config\.json: backendDomain set from BACKEND_DOMAIN/);
     assert.match(job.steps[configurationStepIndex].run, /tee -a "\$GITHUB_STEP_SUMMARY"/);
   }
+});
+
+test('cd-dev-pages backend domain validation accepts lowercase DNS labels only', () => {
+  const {jobs} = load('cd-dev-pages.yml');
+  const validationStep = jobs.backend.steps.find(step => step.id === 'validate');
+  const domainPattern = validationStep.run.match(/"\$BACKEND_DOMAIN" =~ (.+) \]\]/)?.[1];
+  assert.ok(domainPattern, 'backend validation must use a hostname regex');
+  const domainRegex = new RegExp(domainPattern);
+
+  for (const domain of ['a', 'api.example.com', 'api-staging-cg-map-vzfi.encr.app']) {
+    assert.match(domain, domainRegex, `${domain} should be accepted as a lowercase hostname`);
+  }
+  for (const domain of ['API.example.com', 'a..b', '-a.b', 'a.b-', 'https://a.b', '']) {
+    assert.doesNotMatch(domain, domainRegex, `${domain} should be rejected as an invalid hostname`);
+  }
+});
+
+test('cd-dev-pages backend job runs only for dev-site deployment triggers', () => {
+  const {jobs} = load('cd-dev-pages.yml');
+  const backendJob = jobs.backend;
+  const backendCondition = String(backendJob.if);
+  const deploymentTriggerPattern =
+    /\(github\.event_name == 'workflow_dispatch' \|\| \(github\.event\.workflow_run\.event == 'push' && github\.event\.workflow_run\.head_branch == 'main' && github\.event\.workflow_run\.conclusion == 'success'\)\)/;
+  const findTriggerCondition = String(jobs.find.if).match(deploymentTriggerPattern)?.[0];
+  const findTestRunTriggerCondition = String(jobs['find-test-run'].if).match(deploymentTriggerPattern)?.[0];
+
+  assert.equal(backendJob.needs, 'switch', 'backend must wait for the test-run switch');
+  assert.ok(findTriggerCondition, 'find job must carry the dev-site deployment trigger condition');
+  assert.equal(findTestRunTriggerCondition, findTriggerCondition, 'both find jobs must share the deployment trigger');
+  assert.match(backendCondition, /!cancelled\(\)/, 'backend must not run after cancellation');
+  assert.ok(
+    backendCondition.includes(findTriggerCondition),
+    'backend must share the find job trigger condition'
+  );
+  assert.doesNotMatch(backendCondition, /needs\.switch\.outputs\.test_run/, 'backend serves both find jobs');
 });
 
 test('cd-dev-pages find jobs require successful backend validation', () => {
