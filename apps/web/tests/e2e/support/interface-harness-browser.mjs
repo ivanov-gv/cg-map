@@ -508,6 +508,15 @@ function selectMapEvent(event) {
     canonicalPlaces: () => state.directory.canonicalPlaces,
     showPlace: state.placeSelection.showPlace,
     showPoint: state.placeSelection.showPoint,
+    showStop: feature => state.placeSelection.showPoint({
+      id: feature.properties.entityId,
+      name: feature.properties.name ?? feature.properties.entityId,
+      kind: 'Bus stop',
+      coordinates: [...feature.geometry.coordinates],
+      entityId: feature.properties.entityId,
+      facts: feature.properties,
+      source: 'ePodgorica'
+    }),
     onEmptyTap: () => false
   });
 }

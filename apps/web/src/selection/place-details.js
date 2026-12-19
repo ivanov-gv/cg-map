@@ -65,10 +65,10 @@ function formatSourceDate(value) {
   }).format(parsedDate);
 }
 
-function sourceLine(source, sourceDate, hasHours) {
+function sourceLine(source, sourceDate, hasHours, sourceLabel = 'Source') {
   if (!source) return '';
   const snapshot = formatSourceDate(sourceDate);
-  const prefix = `Source: ${source}${snapshot ? `, snapshot ${snapshot}` : ''}.`;
+  const prefix = `${sourceLabel}: ${source}${snapshot ? `, snapshot ${snapshot}` : ''}.`;
   return hasHours ? `${prefix} Hours are as recorded, not checked.` : prefix;
 }
 
@@ -98,6 +98,13 @@ const firstDetailsStackSectionIds = new Set(['location-and-contacts']);
 
 function addIfPresent(rows, label, value, key) {
   if (value) rows.push(detailRow(label, value, key));
+}
+
+// Convert a trusted free-spot count into the card's display state.
+export function freeSpotsView(freeSpots) {
+  if (freeSpots === undefined) return {value: 'Free spots:', label: 'no live number now', state: 'unknown'};
+  if (freeSpots === 0) return {value: 'Full', label: '0 free spots', state: 'full'};
+  return {value: String(freeSpots), label: 'free spots', state: 'free'};
 }
 
 function sourceLinks(properties) {
@@ -132,6 +139,8 @@ function nearbyRows(nearbyPlaces) {
 // A POI card contains only fields recorded for that canonical entity.
 export function buildPlaceCard(feature, context = {}) {
   const properties = {...feature?.properties, ...context.facts};
+  const isCarPark = properties.category === 'parking';
+  const hasLiveCarPark = Boolean(properties['ref:epodgorica']);
   const categoryLabel = categories[properties.category] ?? humanizeKind(properties.category ?? properties.kind);
   const kindLabel = humanizeKind(properties.kind ?? properties.category);
   const address = streetAddress({...properties, 'addr:street': properties['addr:street'] ?? context.relatedStreetName});
@@ -145,9 +154,12 @@ export function buildPlaceCard(feature, context = {}) {
   const relatedEntities = detailsSection('related-entities', 'Related entities', linkedEntityRows(context.links));
   return {
     eyebrow: categoryLabel,
-    title: properties.name ?? '',
+    title: properties.name || categoryLabel,
+    freeSpots: isCarPark ? freeSpotsView(undefined) : undefined,
     subtitle: [kindLabel, address].filter(Boolean).join(' · '),
-    source: sourceLine(properties.source ?? 'OpenStreetMap', context.sourceDate, Boolean(properties.opening_hours)),
+    source: hasLiveCarPark
+      ? `Free spots: ePodgorica, live. ${sourceLine(properties.source ?? 'OpenStreetMap', context.sourceDate, false, 'Car park')}`
+      : sourceLine(properties.source ?? 'OpenStreetMap', context.sourceDate, Boolean(properties.opening_hours)),
     sections: [location, hours, nearby, relatedEntities].filter(
       section => section.rows.length || section.links.length
     )
@@ -205,12 +217,43 @@ function appendDetailLinks(container, links) {
   }
 }
 
+// Update the fixed card-header counter without rebuilding the card.
+export function renderFreeSpots(view) {
+  const counter = elementById('place-free-spots');
+  const value = elementById('place-free-spots-value');
+  const label = elementById('place-free-spots-label');
+  counter.hidden = !view;
+  if (!view) {
+    counter.removeAttribute('data-state');
+    value.textContent = '';
+    label.textContent = '';
+    return;
+  }
+  counter.dataset.state = view.state;
+  value.textContent = view.value;
+  label.textContent = view.label;
+}
+
 // Sets the stable header/source/section elements; callers own focus and map selection.
 export function renderCardContent(card) {
   elementById('place-name').textContent = card.title ?? '';
   elementById('place-category').textContent = card.eyebrow ?? '';
+  renderFreeSpots(card.freeSpots);
   const subtitle = elementById('place-subtitle');
   subtitle.textContent = card.subtitle ?? '';
+  const chips = elementById('place-chips');
+  chips.replaceChildren();
+  for (const lineChip of card.chips ?? []) {
+    const button = createElement('button', lineChip.number, 'line-chip');
+    button.type = 'button';
+    button.dataset.lineNumber = lineChip.number;
+    button.setAttribute('aria-label', `Show only line ${lineChip.number}`);
+    button.setAttribute('aria-pressed', 'false');
+    button.style.setProperty('--line-colour', lineChip.colour);
+    button.addEventListener('click', lineChip.onSelect);
+    chips.append(button);
+  }
+  chips.hidden = !card.chips?.length;
   const source = elementById('place-source');
   source.textContent = card.source ?? '';
   source.hidden = !source.textContent;
@@ -219,19 +262,38 @@ export function renderCardContent(card) {
   const secondColumn = createElement('div', undefined, 'details-column details-column--second');
   for (const section of card.sections ?? []) {
     const element = createElement('section', undefined, `details-section details-section--${section.id}`);
+    if (section.lineNumber !== undefined) element.dataset.lineNumber = section.lineNumber;
+    element.hidden = section.hidden ?? false;
     element.append(createElement('h2', section.heading, 'section-title'));
     appendDetailRows(element, section.rows);
-    appendDetailLinks(element, section.links);
+    appendDetailLinks(element, section.links ?? []);
     const column = firstDetailsStackSectionIds.has(section.id) ? firstColumn : secondColumn;
     column.append(element);
   }
   details.replaceChildren(firstColumn, secondColumn);
 }
 
+// Update the visible stop rows and toggle-button state without replacing focused chips.
+export function renderStopLineSelection(selectedLineNumber) {
+  for (const button of elementById('place-chips').querySelectorAll('.line-chip')) {
+    const lineNumber = button.dataset.lineNumber;
+    const isSelected = lineNumber === selectedLineNumber;
+    button.setAttribute('aria-label', isSelected ? 'Show all lines' : `Show only line ${lineNumber}`);
+    button.setAttribute('aria-pressed', String(isSelected));
+  }
+  for (const section of elementById('place-details').querySelectorAll('[data-line-number]')) {
+    section.hidden = selectedLineNumber !== null && section.dataset.lineNumber !== selectedLineNumber;
+  }
+}
+
 export function clearCardContent() {
   for (const id of ['place-name', 'place-category', 'place-subtitle', 'place-source']) {
     elementById(id).textContent = '';
   }
+  renderFreeSpots(undefined);
+  const chips = elementById('place-chips');
+  chips.replaceChildren();
+  chips.hidden = true;
   elementById('place-source').hidden = true;
   elementById('place-details').replaceChildren();
 }

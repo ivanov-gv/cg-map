@@ -1,54 +1,139 @@
-import {DirectionTracker} from './vehicle-direction.js';
-import {RELAY_URL} from './data-mode.js';
-import {transitView as loadTransitView} from '../data-client/map-data.js';
-export const TRANSPORT_INTERVAL_MILLISECONDS = 13000;
-const maximumFeedAgeMilliseconds = 60000;
-const maximumFeedFeatures = 2000;
-const futureCheckToleranceMilliseconds = 30000;
-const maximumRouteNameLength = 32;
-const requestTimeoutMilliseconds = 10000;
-const coverageBounds = {west: 17.8, east: 21, south: 41.3, north: 44.1};
+import {LiveStream} from './live-stream.js';
+import {carParkBadgeFeatures, carParkNumbers, vehicleFeatures} from './live-vehicles.js';
+import {
+  eastwardLineRuns,
+  lineNumberAnchorsForLines,
+  lineNumberSpacingMetresAtZoomBand,
+  measureRoutePathsByLine,
+  minimumLineNumberSeparationMetresAtZoomBand,
+  mergeVariantPaths
+} from './transit-lines.js';
+
+const liveViewIntervalMilliseconds = 100;
+const defaultBusColour = '#1769AA';
+const dimmedTransportOpacity = 0.33;
+const selectedBusRingColour = '#D64545';
+const selectedBusRingRadiusPixels = 18;
+const selectedBusRingStrokeWidthPixels = 2;
+const selectedStopRadiusPixels = 6;
+const selectedStopStrokeWidthPixels = 2.5;
+const pickedStopColour = '#243F37';
+const pickedStopRadiusPixels = 7;
+const pickedStopStrokeWidthPixels = 3;
+const stopRadiusPixels = 5;
+const stopStrokeWidthPixels = 2;
+// Limits the gap between adjacent route strands at close zooms.
+const maximumStrandStepPixels = 5;
+// Caps total separation so busy stops remain a compact bundle.
+const maximumBundleWidthPixels = 30;
+// Outlines selected routes in white so they remain distinct from the basemap.
+const selectedRouteCasingWidthRatio = 1.4;
+// Keeps selected routes legible as the map zooms in.
+const selectedRouteLineWidthPixels = ['interpolate', ['linear'], ['zoom'], 12, 2, 14, 3, 16, 5];
+const selectedRouteCasingWidthPixels = [
+  'interpolate', ['linear'], ['zoom'],
+  12, 2 * selectedRouteCasingWidthRatio,
+  14, 3 * selectedRouteCasingWidthRatio,
+  16, 5 * selectedRouteCasingWidthRatio
+];
+// Keeps overlapping lines together until close zooms make their strands useful.
+const selectedRouteStrandOffsetPixels = [
+  'interpolate', ['linear'], ['zoom'],
+  14, 0,
+  16, ['get', 'strandOffsetPixels']
+];
+const lineNumberZoomBands = [12, 13, 14, 15, 16, 17, 18];
 const empty = () => ({type: 'FeatureCollection', features: []});
 
-// Validate relay coordinates, freshness and optional movement metadata before they reach the map.
-export function validTransportFeed(feedSnapshot, nowMilliseconds = Date.now()) {
-  const hasValidCollection =
-    feedSnapshot?.type === 'FeatureCollection' &&
-    Array.isArray(feedSnapshot.features) &&
-    feedSnapshot.features.length <= maximumFeedFeatures;
-  if (!hasValidCollection) throw new Error('Invalid transport response');
-  const checkedAtMilliseconds = Date.parse(feedSnapshot.fetchedAt);
-  const hasFreshCheck =
-    Number.isFinite(checkedAtMilliseconds) &&
-    checkedAtMilliseconds <= nowMilliseconds + futureCheckToleranceMilliseconds &&
-    nowMilliseconds - checkedAtMilliseconds <= maximumFeedAgeMilliseconds;
-  if (!hasFreshCheck) throw new Error('Transport feed has expired');
-  for (const feature of feedSnapshot.features) validateVehicle(feature);
-  return feedSnapshot;
+export const transportLayerIds = [
+  'transport-selected-line-casing',
+  'transport-selected-line',
+  'transport-stops',
+  'transport-stop-names',
+  'transport-selected-stop',
+  'transport-car-park-markers',
+  'transport-car-parks',
+  'transport-selected-line-numbers',
+  'transport-buses',
+  'transport-selected-bus',
+  'transport-routes',
+  'transport-bus-directions'
+];
+
+function registerBusDirectionImage(map) {
+  const busDirectionCanvas = document.createElement('canvas');
+  busDirectionCanvas.width = 22;
+  busDirectionCanvas.height = 18;
+  const busDirectionContext = busDirectionCanvas.getContext('2d');
+  busDirectionContext.scale(2, 2);
+  busDirectionContext.beginPath();
+  busDirectionContext.moveTo(5.5, 0.6);
+  busDirectionContext.lineTo(10.3, 8.4);
+  busDirectionContext.lineTo(0.7, 8.4);
+  busDirectionContext.closePath();
+  busDirectionContext.fillStyle = '#FFD166';
+  busDirectionContext.fill();
+  busDirectionContext.lineWidth = 1.2;
+  busDirectionContext.strokeStyle = '#17212B';
+  busDirectionContext.stroke();
+  const busDirectionImage = busDirectionContext.getImageData(0, 0, busDirectionCanvas.width, busDirectionCanvas.height);
+  map.addImage('bus-direction', busDirectionImage, {pixelRatio: 2});
 }
 
-// Unknown bearings stay unknown: a present bearing must carry the movement heading tag too.
-function validateVehicle(feature) {
-  const point = feature?.geometry?.coordinates;
-  const isPointFeature = feature?.type === 'Feature' && feature.geometry?.type === 'Point';
-  const hasCoordinate = Array.isArray(point) && point.length === 2 && point.every(Number.isFinite);
-  const isInsideCoverage =
-    hasCoordinate &&
-    point[0] >= coverageBounds.west &&
-    point[0] <= coverageBounds.east &&
-    point[1] >= coverageBounds.south &&
-    point[1] <= coverageBounds.north;
-  const route = feature?.properties?.route;
-  const hasRouteName = typeof route === 'string' && route.length <= maximumRouteNameLength;
-  if (!isPointFeature || !isInsideCoverage || !hasRouteName) throw new Error('Invalid bus position');
-  const {bearing, heading} = feature.properties;
-  const hasDirection = bearing !== undefined || heading !== undefined;
-  const isMovementDirection =
-    Number.isFinite(bearing) && bearing >= 0 && bearing < 360 && heading === 'movement';
-  if (hasDirection && !isMovementDirection) throw new Error('Invalid bus direction');
+function registerStretchableBadgeImage(map, imageId, color) {
+  const badgeCanvas = document.createElement('canvas');
+  badgeCanvas.width = 40;
+  badgeCanvas.height = 36;
+  const badgeContext = badgeCanvas.getContext('2d');
+  badgeContext.beginPath();
+  badgeContext.roundRect(1.5, 1.5, 37, 33, 16.5);
+  badgeContext.fillStyle = color;
+  badgeContext.fill();
+  badgeContext.lineWidth = 3;
+  badgeContext.strokeStyle = '#ffffff';
+  badgeContext.stroke();
+  const badgeImage = badgeContext.getImageData(0, 0, badgeCanvas.width, badgeCanvas.height);
+  map.addImage(imageId, badgeImage, {
+    pixelRatio: 2,
+    stretchX: [[19, 21]],
+    content: [2, 2, 38, 34]
+  });
 }
 
-export function installTransport(map) {
+function installCarParkLayer(map) {
+  map.addSource('transport-car-parks', {type: 'geojson', data: empty()});
+  map.addLayer({
+    id: 'transport-car-park-markers',
+    type: 'symbol',
+    source: 'transport-car-parks',
+    layout: {
+      visibility: 'none',
+      'icon-image': 'place-parking',
+      'icon-allow-overlap': true,
+      'icon-ignore-placement': true
+    }
+  });
+  map.addLayer({
+    id: 'transport-car-parks',
+    type: 'symbol',
+    source: 'transport-car-parks',
+    layout: {
+      visibility: 'none',
+      'icon-image': ['case', ['get', 'isFull'], 'car-park-full', 'car-park-spots'],
+      'icon-text-fit': 'both',
+      'icon-text-fit-padding': [1, 4, 1, 4],
+      'icon-allow-overlap': true,
+      'text-field': ['get', 'label'],
+      'text-font': ['Open Sans Semibold'],
+      'text-size': 11,
+      'text-offset': [1, -1],
+      'text-allow-overlap': true
+    },
+    paint: {'text-color': '#ffffff'}
+  });
+}
+
+function installStopLayers(map) {
   map.addSource('transport-stops', {type: 'geojson', data: empty()});
   map.addLayer({
     id: 'transport-stops',
@@ -58,9 +143,9 @@ export function installTransport(map) {
     layout: {visibility: 'none'},
     paint: {
       'circle-color': '#ffffff',
-      'circle-radius': 5,
+      'circle-radius': stopRadiusPixels,
       'circle-stroke-color': '#195c9e',
-      'circle-stroke-width': 2
+      'circle-stroke-width': stopStrokeWidthPixels
     }
   });
   map.addLayer({
@@ -79,31 +164,112 @@ export function installTransport(map) {
     },
     paint: {'text-color': '#195c9e', 'text-halo-color': '#ffffff', 'text-halo-width': 2}
   });
+  map.addLayer({
+    id: 'transport-selected-stop',
+    type: 'circle',
+    source: 'transport-stops',
+    minzoom: 13,
+    layout: {visibility: 'none'},
+    filter: ['==', ['get', 'entityId'], ''],
+    paint: {
+      'circle-radius': selectedBusRingRadiusPixels,
+      'circle-color': selectedBusRingColour,
+      'circle-opacity': 0.18,
+      'circle-stroke-color': selectedBusRingColour,
+      'circle-stroke-width': selectedBusRingStrokeWidthPixels
+    }
+  });
+}
+
+function installSelectedLineLayers(map) {
+  map.addSource('transport-selected-line', {type: 'geojson', data: empty()});
+  map.addSource('transport-selected-line-numbers', {type: 'geojson', data: empty()});
+  map.addLayer({
+    id: 'transport-selected-line-casing',
+    type: 'line',
+    source: 'transport-selected-line',
+    layout: {'line-cap': 'round', 'line-join': 'round'},
+    paint: {
+      'line-color': '#ffffff',
+      'line-width': selectedRouteCasingWidthPixels,
+      'line-offset': selectedRouteStrandOffsetPixels
+    }
+  }, 'transport-stops');
+  map.addLayer({
+    id: 'transport-selected-line',
+    type: 'line',
+    source: 'transport-selected-line',
+    layout: {'line-cap': 'round', 'line-join': 'round'},
+    paint: {
+      'line-color': ['get', 'colour'],
+      'line-width': selectedRouteLineWidthPixels,
+      'line-offset': selectedRouteStrandOffsetPixels
+    }
+  }, 'transport-stops');
+}
+
+function lineNumberTextFieldExpression() {
+  const firstZoomBand = lineNumberZoomBands[0];
+  const expression = [
+    'step',
+    ['zoom'],
+    ['case', ['==', ['get', 'zoomBand'], firstZoomBand], ['get', 'number'], '']
+  ];
+  for (const zoomBand of lineNumberZoomBands.slice(1)) {
+    const output = ['case', ['==', ['get', 'zoomBand'], zoomBand], ['get', 'number'], ''];
+    expression.push(zoomBand, output);
+  }
+  return expression;
+}
+
+function installSelectedLineNumberLayer(map) {
+  map.addLayer({
+    id: 'transport-selected-line-numbers',
+    type: 'symbol',
+    source: 'transport-selected-line-numbers',
+    layout: {
+      'text-field': lineNumberTextFieldExpression(),
+      'text-font': ['Open Sans Semibold'],
+      'text-size': 14,
+      'symbol-sort-key': ['get', 'lineNumberOrder'],
+      'text-allow-overlap': false,
+      'text-rotation-alignment': 'map',
+      'text-rotate': ['get', 'textRotationDegrees']
+    },
+    paint: {
+      'text-color': ['get', 'colour'],
+      'text-halo-color': '#ffffff',
+      'text-halo-width': 2.5
+    }
+  }, 'transport-buses');
+}
+
+function installBusLayers(map) {
+  installCarParkLayer(map);
   map.addSource('transport', {type: 'geojson', data: empty()});
-  map.addImage('bus-arrow', busIcon({arrow: true}), {pixelRatio: 2});
-  map.addImage('bus-estimate', busIcon({arrow: true, estimate: true}), {pixelRatio: 2});
-  map.addImage('bus-plain', busIcon({arrow: false}), {pixelRatio: 2});
-  // The point shows the direction of travel and turns with the map: solid from movement, outlined when
-  // estimated from the route (a street's two directions cannot be told apart before the bus moves).
   map.addLayer({
     id: 'transport-buses',
-    type: 'symbol',
+    type: 'circle',
     source: 'transport',
-    layout: {
-      visibility: 'none',
-      'icon-image': [
-        'match',
-        ['get', 'heading'],
-        'movement',
-        'bus-arrow',
-        'route',
-        'bus-estimate',
-        'bus-plain'
-      ],
-      'icon-rotate': ['get', 'bearing'],
-      'icon-rotation-alignment': 'map',
-      'icon-allow-overlap': true,
-      'icon-ignore-placement': true
+    layout: {visibility: 'none'},
+    paint: {
+      'circle-radius': 13,
+      'circle-color': defaultBusColour,
+      'circle-stroke-width': 2,
+      'circle-stroke-color': '#ffffff'
+    }
+  });
+  map.addLayer({
+    id: 'transport-selected-bus',
+    type: 'circle',
+    source: 'transport',
+    filter: ['==', ['get', 'id'], ''],
+    paint: {
+      'circle-radius': selectedBusRingRadiusPixels,
+      'circle-color': selectedBusRingColour,
+      'circle-opacity': 0.18,
+      'circle-stroke-color': selectedBusRingColour,
+      'circle-stroke-width': selectedBusRingStrokeWidthPixels
     }
   });
   map.addLayer({
@@ -112,163 +278,386 @@ export function installTransport(map) {
     source: 'transport',
     layout: {
       visibility: 'none',
-      'text-field': ['get', 'route'],
+      'text-field': ['get', 'line'],
       'text-font': ['Open Sans Semibold'],
-      'text-size': 11,
+      'text-size': ['case', ['>=', ['length', ['get', 'line']], 3], 8, 11],
       'text-allow-overlap': true,
       'text-ignore-placement': true
     },
-    paint: {'text-color': ['match', ['get', 'heading'], 'route', '#195c9e', '#ffffff']}
+    paint: {'text-color': '#ffffff'}
+  });
+  map.addLayer({
+    id: 'transport-bus-directions',
+    type: 'symbol',
+    source: 'transport',
+    filter: ['has', 'bearing'],
+    layout: {
+      visibility: 'none',
+      'icon-image': 'bus-direction',
+      'icon-rotate': ['get', 'bearing'],
+      'icon-rotation-alignment': 'map',
+      'icon-offset': [0, -17],
+      'icon-allow-overlap': true,
+      'icon-ignore-placement': true
+    }
   });
 }
 
-// Disc for the route number, centred in the image so the label stays inside it. With arrow, the disc
-// becomes a teardrop whose point (north before rotation) shows the direction of travel. An estimate
-// is drawn as a white teardrop with a blue outline instead of solid blue.
-function busIcon({arrow, estimate = false}) {
-  const radiusPixels = 26;
-  const tipPixels = 2 * radiusPixels;
-  const strokePixels = 4;
-  const centerPixels = tipPixels + strokePixels;
-  const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = 2 * centerPixels;
-  const context = canvas.getContext('2d');
-  const shape = () => {
-    context.beginPath();
-    if (!arrow) {
-      context.arc(centerPixels, centerPixels, radiusPixels, 0, Math.PI * 2);
-      return;
-    }
-    // Tangents from the point to the disc meet it 60 degrees either side of north when tipPixels = 2 * radiusPixels.
-    const spreadRadians = Math.acos(radiusPixels / tipPixels);
-    const northAngleRadians = -Math.PI / 2;
-    context.moveTo(centerPixels, centerPixels - tipPixels);
-    context.arc(
-      centerPixels,
-      centerPixels,
-      radiusPixels,
-      northAngleRadians + spreadRadians,
-      northAngleRadians - spreadRadians + Math.PI * 2
-    );
-    context.closePath();
-  };
-  context.lineJoin = 'round';
-  shape();
-  context.lineWidth = 2 * strokePixels;
-  context.strokeStyle = estimate ? '#195c9e' : '#ffffff';
-  context.stroke();
-  shape();
-  context.fillStyle = estimate ? '#ffffff' : '#195c9e';
-  context.fill();
-  return context.getImageData(0, 0, canvas.width, canvas.height);
+// Compare counts by key and value so a Map with a different insertion order still matches.
+function sameCountsById(previousCounts, currentCounts) {
+  if (previousCounts === null || previousCounts.size !== currentCounts.size) return false;
+  for (const [id, count] of currentCounts) {
+    if (previousCounts.get(id) !== count) return false;
+  }
+  return true;
 }
 
-export class TransportFeed {
+function selectedLineNumberFeaturesForLines(lines, lineNumberRouteCoordinatesByLine, anchorCoordinate) {
+  const firstLineRoutePaths = lineNumberRouteCoordinatesByLine.find(routePaths => routePaths.length > 0);
+  const firstRoutePath = firstLineRoutePaths?.[0];
+  const firstRouteCoordinate = firstRoutePath?.[0];
+  const lineNumberLatitude = anchorCoordinate?.[1] ?? firstRouteCoordinate?.[1] ?? 0;
+  const measuredRoutePathsByLine = measureRoutePathsByLine(lineNumberRouteCoordinatesByLine);
+  const selectedLineNumberFeatures = [];
+  for (const zoomBand of lineNumberZoomBands) {
+    const spacingMetres = lineNumberSpacingMetresAtZoomBand(lineNumberLatitude, zoomBand, lines.length);
+    const minimumLineNumberSeparationMetres = minimumLineNumberSeparationMetresAtZoomBand(
+      lineNumberLatitude,
+      zoomBand
+    );
+    const lineNumberAnchors = lineNumberAnchorsForLines(
+      measuredRoutePathsByLine,
+      spacingMetres,
+      minimumLineNumberSeparationMetres,
+      anchorCoordinate
+    );
+    for (const {lineIndex, ringIndex, coordinates, textRotationDegrees} of lineNumberAnchors) {
+      selectedLineNumberFeatures.push({
+        type: 'Feature',
+        properties: {
+          number: lines[lineIndex].number,
+          colour: lines[lineIndex].route?.colour ?? defaultBusColour,
+          textRotationDegrees,
+          lineNumberOrder: ringIndex * lines.length + lineIndex,
+          zoomBand
+        },
+        geometry: {type: 'Point', coordinates}
+      });
+    }
+  }
+  return selectedLineNumberFeatures;
+}
+
+export function installTransport(map) {
+  registerBusDirectionImage(map);
+  registerStretchableBadgeImage(map, 'car-park-spots', '#2E7D32');
+  registerStretchableBadgeImage(map, 'car-park-full', '#C62828');
+  installStopLayers(map);
+  installSelectedLineLayers(map);
+  installBusLayers(map);
+  installSelectedLineNumberLayer(map);
+}
+
+// Move every transport layer above places, preserving the feature interaction order.
+export function moveTransportLayersToTop(map) {
+  for (const layerId of transportLayerIds) map.moveLayer(layerId);
+}
+
+// Owns live bus updates while the optional transport layer is enabled and the page is active.
+export class LiveTransport {
   constructor(
     map,
     {
-      url = RELAY_URL,
-      directions = new DirectionTracker(),
-      fetchImpl = (...argumentsList) => fetch(...argumentsList),
-      onStatus = () => {},
+      streamFactory = options => new LiveStream(options),
+      schedule = (...argumentsList) => setInterval(...argumentsList),
+      cancel = timer => clearInterval(timer),
       now = Date.now,
-      schedule = (...argumentsList) => setTimeout(...argumentsList),
-      cancel = (timer) => clearTimeout(timer),
-      transitView
+      isPageActive = () => true
     } = {}
   ) {
-    Object.assign(this, {map, url, directions, fetchImpl, onStatus, now, schedule, cancel});
-    this.transitView = transitView ?? (options => loadTransitView({...options, request: fetchImpl}));
+    Object.assign(this, {map, streamFactory, schedule, cancel, now, isPageActive});
+    this.source = map.getSource('transport');
+    this.carParkSource = map.getSource('transport-car-parks');
+    this.selectedLineSource = map.getSource('transport-selected-line');
+    this.selectedLineNumberSource = map.getSource('transport-selected-line-numbers');
+    this.carParks = [];
+    this.lastCarParkNumbers = null;
+    this.carParkNumberWatchers = new Set();
+    this.currentVehicleCountsByLine = new Map();
+    this.currentVehicleIds = new Set();
+    this.lastVehicleCountsByLine = null;
+    this.vehicleWatchers = new Set();
     this.isEnabled = false;
+    this.isPaused = false;
     this.generation = 0;
-    this.snapshot = null;
-    this.routesReady = null;
+    this.latestState = null;
+    this.stream = null;
+    this.timer = null;
   }
-  // Route shapes for estimating the direction of buses that have not moved yet. Without them,
-  // direction comes from movement only; the failure is reported, the feed keeps working.
-  loadRoutes() {
-    this.routesReady ??= this.transitView({signal: this.controller?.signal})
-      .then(({routes, stops}) => {
-        this.directions.setRoutes(routes, stops);
-      })
-      .catch((error) => {
-        console.error('Bus route shapes unavailable; directions use movement only', error);
-        this.routesReady = null;
-      });
-    return this.routesReady;
+
+  // Set the catalog car parks whose live counts should be displayed.
+  setCarParks(carParks) {
+    this.carParks = carParks;
   }
-  clearTimer() {
-    if (this.timer !== undefined) this.cancel(this.timer);
-    this.timer = undefined;
+
+  // Select a live vehicle through the same multi-line paint path used by stop selections.
+  selectVehicle({vehicleId, liveLine, route, anchorCoordinate}) {
+    this.selectLines({lines: [{number: liveLine, route}], vehicleId, anchorCoordinate});
   }
-  visible(isVisible) {
-    for (const layerId of ['transport-stops', 'transport-stop-names', 'transport-buses', 'transport-routes'])
-      this.map.setLayoutProperty(layerId, 'visibility', isVisible ? 'visible' : 'none');
+
+  // Emphasize selected lines and stops while keeping every transport feature tappable.
+  selectLines({lines, vehicleId, stopEntityId, anchorCoordinate}) {
+    const selectedLineFeatures = [];
+    const selectedLineColourStops = [];
+    const lineNumberRouteCoordinates = [];
+    const lineCount = lines.length;
+    const strandStepPixels = Math.min(
+      maximumStrandStepPixels,
+      maximumBundleWidthPixels / lineCount
+    );
+    const selectedStopIds = new Set(stopEntityId ? [stopEntityId] : []);
+    for (const [lineIndex, {number, route}] of lines.entries()) {
+      const strandOffsetPixels = (lineIndex - (lineCount - 1) / 2) * strandStepPixels;
+      const colour = route?.colour ?? defaultBusColour;
+      const routeFeatures = route?.features ?? [];
+      selectedLineColourStops.push(number, colour);
+      const mergedPaths = mergeVariantPaths(routeFeatures.map(feature => feature.geometry.coordinates));
+      lineNumberRouteCoordinates.push(mergedPaths);
+      for (const coordinates of mergedPaths) {
+        for (const eastwardCoordinates of eastwardLineRuns(coordinates)) {
+          selectedLineFeatures.push({
+            ...routeFeatures[0],
+            properties: {...routeFeatures[0].properties, number, strandOffsetPixels},
+            geometry: {...routeFeatures[0].geometry, coordinates: eastwardCoordinates}
+          });
+        }
+      }
+      for (const routeStopId of route?.stopIds ?? []) selectedStopIds.add(routeStopId);
+    }
+
+    const selectedLineNumberFeatures = selectedLineNumberFeaturesForLines(
+      lines,
+      lineNumberRouteCoordinates,
+      anchorCoordinate
+    );
+
+    this.selectedLineSource.setData({type: 'FeatureCollection', features: selectedLineFeatures});
+    this.selectedLineNumberSource.setData({type: 'FeatureCollection', features: selectedLineNumberFeatures});
+    this.map.setFilter('transport-selected-bus', ['==', ['get', 'id'], vehicleId ?? '']);
+    this.map.setFilter('transport-selected-stop', ['==', ['get', 'entityId'], stopEntityId ?? '']);
+
+    const selectedLineNumbers = lines.map(({number}) => number);
+    const isVehicleOnSelectedLine = ['in', ['get', 'line'], ['literal', selectedLineNumbers]];
+    const vehicleOpacity = ['case', isVehicleOnSelectedLine, 1, dimmedTransportOpacity];
+    const vehicleColour = selectedLineColourStops.length > 0
+      ? ['match', ['get', 'line'], ...selectedLineColourStops, defaultBusColour]
+      : defaultBusColour;
+    const selectedStopEntityIds = [...selectedStopIds];
+    const isStopOnSelectedRoute = [
+      'in', ['get', 'entityId'], ['literal', selectedStopEntityIds]
+    ];
+    const stopOpacity = ['case', isStopOnSelectedRoute, 1, dimmedTransportOpacity];
+    const isPickedStop = ['==', ['get', 'entityId'], stopEntityId ?? ''];
+    const routeStopRadius = ['case', isStopOnSelectedRoute, selectedStopRadiusPixels, stopRadiusPixels];
+    const stopRadius = ['case', isPickedStop, pickedStopRadiusPixels, routeStopRadius];
+    const routeStopStrokeWidth = ['case', isStopOnSelectedRoute, selectedStopStrokeWidthPixels, stopStrokeWidthPixels];
+    const stopStrokeWidth = ['case', isPickedStop, pickedStopStrokeWidthPixels, routeStopStrokeWidth];
+    const stopStrokeColour = ['case', isPickedStop, pickedStopColour, '#195c9e'];
+
+    this.map.setPaintProperty('transport-buses', 'circle-color', vehicleColour);
+    this.map.setPaintProperty('transport-buses', 'circle-opacity', vehicleOpacity);
+    this.map.setPaintProperty('transport-buses', 'circle-stroke-opacity', vehicleOpacity);
+    this.map.setPaintProperty('transport-routes', 'text-opacity', vehicleOpacity);
+    this.map.setPaintProperty('transport-bus-directions', 'icon-opacity', vehicleOpacity);
+    this.map.setPaintProperty('transport-car-parks', 'icon-opacity', dimmedTransportOpacity);
+    this.map.setPaintProperty('transport-car-parks', 'text-opacity', dimmedTransportOpacity);
+    this.map.setPaintProperty('transport-stops', 'circle-opacity', stopOpacity);
+    this.map.setPaintProperty('transport-stops', 'circle-stroke-opacity', stopOpacity);
+    this.map.setPaintProperty('transport-stops', 'circle-radius', stopRadius);
+    this.map.setPaintProperty('transport-stops', 'circle-stroke-color', stopStrokeColour);
+    this.map.setPaintProperty('transport-stops', 'circle-stroke-width', stopStrokeWidth);
+    this.map.setPaintProperty('transport-stop-names', 'text-opacity', stopOpacity);
   }
+
+  // Remove the selected route and restore the normal strength and appearance of transport layers.
+  clearSelection() {
+    this.selectedLineSource.setData(empty());
+    this.selectedLineNumberSource.setData(empty());
+    this.map.setFilter('transport-selected-bus', ['==', ['get', 'id'], '']);
+    this.map.setFilter('transport-selected-stop', ['==', ['get', 'entityId'], '']);
+    this.map.setPaintProperty('transport-buses', 'circle-color', defaultBusColour);
+    this.map.setPaintProperty('transport-buses', 'circle-opacity', 1);
+    this.map.setPaintProperty('transport-buses', 'circle-stroke-opacity', 1);
+    this.map.setPaintProperty('transport-routes', 'text-opacity', 1);
+    this.map.setPaintProperty('transport-bus-directions', 'icon-opacity', 1);
+    this.map.setPaintProperty('transport-car-parks', 'icon-opacity', 1);
+    this.map.setPaintProperty('transport-car-parks', 'text-opacity', 1);
+    this.map.setPaintProperty('transport-stops', 'circle-opacity', 1);
+    this.map.setPaintProperty('transport-stops', 'circle-stroke-opacity', 1);
+    this.map.setPaintProperty('transport-stops', 'circle-radius', stopRadiusPixels);
+    this.map.setPaintProperty('transport-stops', 'circle-stroke-color', '#195c9e');
+    this.map.setPaintProperty('transport-stops', 'circle-stroke-width', stopStrokeWidthPixels);
+    this.map.setPaintProperty('transport-stop-names', 'text-opacity', 1);
+  }
+
+  // Enable/disable the transport layers and their live bus updates.
   setEnabled(isEnabled) {
     this.isEnabled = isEnabled;
-    this.generation++;
-    this.clearTimer();
-    this.controller?.abort();
-    this.snapshot = null;
-    this.directions.reset();
-    this.map.getSource('transport').setData(empty());
-    this.visible(isEnabled);
-    this.onStatus({state: isEnabled ? 'loading' : 'off', count: 0});
-    if (isEnabled) return this.refresh();
+    this.setLayerVisibility(isEnabled);
+    this.syncStream();
   }
-  pause(reason = 'offline') {
-    this.generation++;
-    this.clearTimer();
-    this.controller?.abort();
-    this.snapshot = null;
-    this.directions.reset();
-    this.map.getSource('transport').setData(empty());
-    if (this.isEnabled) this.onStatus({state: reason, count: 0});
+
+  // Keep the live stream available to open car-park cards without enabling map layers.
+  watchCarParkNumbers(onNumbers) {
+    const watcher = {onNumbers, lastCarParkNumbers: null};
+    this.carParkNumberWatchers.add(watcher);
+    this.syncStream();
+    return () => {
+      this.carParkNumberWatchers.delete(watcher);
+      this.syncStream();
+    };
   }
-  async refresh() {
-    if (!this.isEnabled) return;
-    this.clearTimer();
-    this.controller?.abort();
+
+  // Watch live counts and, optionally, the presence of one picked vehicle.
+  watchVehicleChanges({vehicleId, onChange}) {
+    const watcher = {
+      vehicleId,
+      onChange,
+      lastHasVehicle: vehicleId === undefined ? undefined : this.hasVehicle(vehicleId)
+    };
+    this.vehicleWatchers.add(watcher);
+    this.syncStream();
+    return () => {
+      this.vehicleWatchers.delete(watcher);
+      this.syncStream();
+    };
+  }
+
+  // Return live bus counts by line from the latest view tick.
+  vehicleCountsByLine() {
+    return new Map(this.currentVehicleCountsByLine);
+  }
+
+  // Return whether the latest view tick still contains a live vehicle.
+  hasVehicle(vehicleId) {
+    return this.currentVehicleIds.has(vehicleId);
+  }
+
+  // Stop live updates while leaving enabled layer visibility unchanged.
+  pause() {
+    if (this.isPaused) return;
+    this.isPaused = true;
+    const emptyCarParkNumbers = new Map();
+    for (const watcher of this.carParkNumberWatchers) {
+      if (sameCountsById(watcher.lastCarParkNumbers, emptyCarParkNumbers)) continue;
+      watcher.lastCarParkNumbers = new Map(emptyCarParkNumbers);
+      watcher.onNumbers(emptyCarParkNumbers);
+    }
+    this.syncStream();
+  }
+
+  // Resume live updates when Transport or an open transport card needs them.
+  resume() {
+    this.isPaused = false;
+    this.syncStream();
+  }
+
+  // A stream is needed only while visible, online, and used by a layer or card.
+  syncStream() {
+    const hasConsumer = this.isEnabled || this.carParkNumberWatchers.size > 0 || this.vehicleWatchers.size > 0;
+    if (!this.isPaused && this.isPageActive() && hasConsumer) {
+      this.start();
+      return;
+    }
+    this.stop();
+  }
+
+  // Start one stream and one fixed-rate map update timer.
+  start() {
+    if (this.stream) return;
+    this.latestState = null;
     const generation = ++this.generation;
-    const controller = new AbortController();
-    this.controller = controller;
-    const timeout = this.schedule(() => controller.abort(), requestTimeoutMilliseconds);
-    try {
-      const [response] = await Promise.all([
-        this.fetchImpl(this.url, {signal: this.controller.signal, credentials: 'omit', cache: 'no-store'}),
-        this.loadRoutes()
-      ]);
-      if (!response.ok) throw new Error('Bus feed unavailable');
-      const data = validTransportFeed(await response.json(), this.now());
-      if (!this.isEnabled || generation !== this.generation) return;
-      this.snapshot = data;
-      this.map.getSource('transport').setData({
-        type: 'FeatureCollection',
-        features: this.directions.update(data.features, Date.parse(data.fetchedAt))
-      });
-      this.onStatus({
-        state: data.stale ? 'stale' : 'live',
-        count: data.features.length,
-        fetchedAt: data.fetchedAt
-      });
-    } catch {
-      if (!this.isEnabled || generation !== this.generation) return;
-      const stillUsable =
-        this.snapshot && this.now() - Date.parse(this.snapshot.fetchedAt) <= maximumFeedAgeMilliseconds;
-      if (!stillUsable) {
-        this.snapshot = null;
-        this.map.getSource('transport').setData(empty());
+    this.stream = this.streamFactory({
+      onState: state => {
+        if (generation === this.generation) this.latestState = state;
       }
-      this.onStatus({
-        state: stillUsable ? 'stale' : 'unavailable',
-        count: this.snapshot?.features.length ?? 0,
-        fetchedAt: this.snapshot?.fetchedAt
-      });
-    } finally {
-      this.cancel(timeout);
-      if (this.isEnabled && generation === this.generation)
-        this.timer = this.schedule(() => this.refresh(), TRANSPORT_INTERVAL_MILLISECONDS);
+    });
+    this.stream.start();
+    this.timer = this.schedule(() => this.update(), liveViewIntervalMilliseconds);
+  }
+
+  // Stop the stream and timer and clear every live transport feature.
+  stop() {
+    this.generation++;
+    if (this.timer !== null) {
+      this.cancel(this.timer);
+      this.timer = null;
+    }
+    this.stream?.stop();
+    this.stream = null;
+    this.latestState = null;
+    this.lastCarParkNumbers = null;
+    this.#publishVehicleState([]);
+    this.source.setData(empty());
+    this.carParkSource.setData(empty());
+  }
+
+  // Render the state at device time so expiry occurs between stream messages.
+  update() {
+    const hasWatcher = this.carParkNumberWatchers.size > 0;
+    const hasVehicleWatcher = this.vehicleWatchers.size > 0;
+    if (this.isPaused || !this.isPageActive() || (!this.isEnabled && !hasWatcher && !hasVehicleWatcher)) return;
+    const now = this.now();
+    const carParkNumbersAtNow = carParkNumbers(this.latestState, now);
+    if (this.isEnabled && !sameCountsById(this.lastCarParkNumbers, carParkNumbersAtNow)) {
+      this.lastCarParkNumbers = new Map(carParkNumbersAtNow);
+      const carParkFeatures = carParkBadgeFeatures(this.carParks, carParkNumbersAtNow);
+      const carParkFeatureCollection = {type: 'FeatureCollection', features: carParkFeatures};
+      this.carParkSource.setData(carParkFeatureCollection);
+    }
+    for (const watcher of this.carParkNumberWatchers) {
+      if (sameCountsById(watcher.lastCarParkNumbers, carParkNumbersAtNow)) continue;
+      watcher.lastCarParkNumbers = new Map(carParkNumbersAtNow);
+      watcher.onNumbers(carParkNumbersAtNow);
+    }
+    if (!this.isEnabled && !hasVehicleWatcher) return;
+
+    const vehicleFeaturesAtNow = vehicleFeatures(this.latestState, now);
+    this.#publishVehicleState(vehicleFeaturesAtNow);
+    if (!this.isEnabled) return;
+    const vehicleFeatureCollection = {type: 'FeatureCollection', features: vehicleFeaturesAtNow};
+    this.source.setData(vehicleFeatureCollection);
+  }
+
+  // Cache tick vehicles and notify only when counts or a watched vehicle's presence changes.
+  #publishVehicleState(vehicleFeaturesAtNow) {
+    const vehicleCountsByLine = new Map();
+    const vehicleIds = new Set();
+    for (const vehicleFeature of vehicleFeaturesAtNow) {
+      const {id, line} = vehicleFeature.properties;
+      vehicleIds.add(id);
+      vehicleCountsByLine.set(line, (vehicleCountsByLine.get(line) ?? 0) + 1);
+    }
+
+    const countsChanged = !sameCountsById(this.lastVehicleCountsByLine, vehicleCountsByLine);
+    this.currentVehicleCountsByLine = vehicleCountsByLine;
+    this.currentVehicleIds = vehicleIds;
+    this.lastVehicleCountsByLine = new Map(vehicleCountsByLine);
+    for (const watcher of this.vehicleWatchers) {
+      const hasVehicle = watcher.vehicleId === undefined ? undefined : vehicleIds.has(watcher.vehicleId);
+      const presenceChanged = watcher.lastHasVehicle !== hasVehicle;
+      if (!countsChanged && !presenceChanged) continue;
+
+      watcher.lastHasVehicle = hasVehicle;
+      watcher.onChange({vehicleCountsByLine: new Map(vehicleCountsByLine), hasVehicle});
+    }
+  }
+
+  // Show or hide bus and stop interaction layers together.
+  setLayerVisibility(isVisible) {
+    const visibility = isVisible ? 'visible' : 'none';
+    for (const layerId of transportLayerIds) {
+      this.map.setLayoutProperty(layerId, 'visibility', visibility);
     }
   }
 }

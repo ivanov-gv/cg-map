@@ -1,4 +1,4 @@
-// What the transport and location status lines say. Pure: no DOM, storage or network.
+// What the location status lines say. Pure: no DOM, storage or network.
 import {
   POSITION_APPROXIMATE_METRES,
   USABLE_POSITION_STATES,
@@ -7,24 +7,6 @@ import {
 } from './core.js';
 
 export {USABLE_POSITION_STATES, hasUsablePosition};
-
-const checkedTimeFormat = {hour: '2-digit', minute: '2-digit', second: '2-digit'};
-
-// The live transport line for one feed state; fetchedAt is the feed's own ISO time, when it has one.
-export function transportStatusText({state, count, fetchedAt}) {
-  const checked = fetchedAt ? new Date(fetchedAt).toLocaleTimeString([], checkedTimeFormat) : '';
-  const busPositions = `${count} bus position${count === 1 ? '' : 's'}`;
-  const messages = {
-    off: 'Transport off',
-    loading: 'Loading live buses…',
-    live: count ? `${busPositions} · checked ${checked}` : `No buses reported · checked ${checked}`,
-    stale: `Updates delayed · last checked ${checked}`,
-    unavailable: 'Live buses temporarily unavailable · retrying',
-    offline: 'Live buses need an internet connection',
-    paused: 'Bus updates paused while map is hidden'
-  };
-  return messages[state] ?? messages.unavailable;
-}
 
 // States the person must act on after asking for their location; each becomes a visible error.
 export const FAILED_POSITION_STATES = [

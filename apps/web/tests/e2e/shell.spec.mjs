@@ -2,6 +2,7 @@ import {test, expect} from '@playwright/test';
 import {readPinnedSource} from '../pinned-data.mjs';
 import {closeCard, openMenu, ready, routeTestPlaces, stubRouting, tapMapCenter} from './helpers.mjs';
 import {nearbyPlaces} from './support/search-fixtures.mjs';
+import {stubLiveStream} from './support/live-stream-fixtures.mjs';
 
 test.beforeEach(({page}) => stubRouting(page));
 
@@ -62,6 +63,9 @@ test(
     await expect.poll(() => page.evaluate(() => window.kompasDebug.map.areTilesLoaded())).toBe(true);
     await openMenu(page);
     await page.getByRole('button', {name: 'Transport', exact: true}).click();
+    await expect
+      .poll(() => page.evaluate(() => window.kompasDebug.map.getSource('transport')._data.features.length))
+      .toBe(0);
     await page.evaluate(() => window.kompasDebug.map.jumpTo({center: [19.254951, 42.446057], zoom: 17}));
     await expect
       .poll(() =>
@@ -70,7 +74,6 @@ test(
         )
       )
       .toBeGreaterThan(0);
-    await expect(page.locator('#transport-status')).toHaveText(/internet connection/);
     await tapMapCenter(page, [19.254951, 42.446057]);
     await expect(page.locator('#place-category')).toHaveText('Bus stop');
     await page.getByRole('button', {name: 'From', exact: true}).click();
@@ -104,10 +107,25 @@ test.describe('server mode', () => {
   // it never caches them, so blocking it here changes nothing the test checks.
   test.use({serviceWorkers: 'block'});
   test(
-    'config.json selects server mode: layers and vehicles come from the Kompas API',
+    'config.json selects server mode: layers come from the Kompas API and vehicles from the live stream',
     {tag: '@phone'},
     async ({page, baseURL}) => {
       const requests = [];
+      await stubLiveStream(
+        page,
+        {
+          vehicles: {
+            vehicles: [
+              {
+                id: 'vehicle-6a',
+                line: '6A',
+                positions: [{longitude: 19.26, latitude: 42.44, directionDegrees: 90}]
+              }
+            ]
+          }
+        },
+        () => requests.push('watch')
+      );
       await page.route('**/api/v1/layers', route => {
         requests.push('layers');
         return route.fulfill({
@@ -128,23 +146,9 @@ test.describe('server mode', () => {
       });
       await page.route('**/api/v1/transport/vehicles', route => {
         requests.push('vehicles');
-        return route.fulfill({
-          json: {
-            type: 'FeatureCollection',
-            fetchedAt: new Date().toISOString(),
-            stale: false,
-            source: 'https://epodgorica.me/javniprevoz/mapa',
-            features: [
-              {
-                type: 'Feature',
-                geometry: {type: 'Point', coordinates: [19.26, 42.44]},
-                properties: {route: '6A', bearing: 90, heading: 'movement'}
-              }
-            ]
-          }
-        });
+        return route.abort();
       });
-      await page.route('https://cg-map-transit-relay.arcane-pond-2083.chatgpt.site/api/vehicles', route => {
+      await page.route('**/api/vehicles', route => {
         requests.push('relay');
         return route.abort();
       });
@@ -158,21 +162,24 @@ test.describe('server mode', () => {
       await expect.poll(() => requests.includes('tile')).toBe(true);
       await openMenu(page);
       await page.getByRole('button', {name: 'Transport', exact: true}).click();
-      await expect(page.locator('#transport-status')).toHaveText(/1 bus position · checked/);
+      await expect
+        .poll(() => page.evaluate(() => window.kompasDebug.map.getSource('transport')._data.features.length))
+        .toBe(1);
       expect(requests).toContain('layers');
-      expect(requests).toContain('vehicles');
+      expect(requests).toContain('watch');
+      expect(requests).not.toContain('vehicles');
       expect(requests).not.toContain('relay');
-      // The server's movement bearing is drawn as a solid arrow, rotated as reported.
+      // The stream's direction bearing is drawn as a solid arrow, rotated as reported.
       await page.evaluate(() => window.kompasDebug.map.jumpTo({center: [19.26, 42.44], zoom: 15}));
       await expect
         .poll(() =>
           page.evaluate(() =>
             window.kompasDebug.map
               .queryRenderedFeatures({layers: ['transport-buses']})
-              .map(feature => [feature.properties.heading, feature.properties.bearing])
+              .map(feature => feature.properties.bearing)
           )
         )
-        .toEqual([['movement', 90]]);
+        .toEqual([90]);
     }
   );
 });

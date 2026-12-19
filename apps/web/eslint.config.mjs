@@ -19,7 +19,8 @@ const pureModules = [
   'src/shared/core.js',
   'src/transport/data-mode.js',
   'src/shared/status-messages.js',
-  'src/transport/vehicle-direction.js'
+  'src/transport/live-vehicles.js',
+  'src/transport/transit-lines.js'
 ];
 // ADR 0043: a long linear test scenario does not need the production function budget.
 const testFiles = [...sourceTestFiles, 'tests/**/*.test.js'];

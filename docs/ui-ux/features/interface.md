@@ -252,6 +252,8 @@ The full dock has three areas: the shared header, a flexible scrolling area for 
 for optional layers and the offline action. Everything is accessible together without nested menus. The burger opens
 this full dock on desktop and phone; desktop search also uses it, and so does phone search started with the dock open.
 
+Neither the Satellite nor Transport toggle moves the camera.
+
 The bottom area's lower edge stays anchored to the dock bottom. Zero, one, or many matches, a loading state, and an
 error must not move those options up or down. Results scroll independently when they exceed the available space. An
 active download may need more room for progress/cancellation, but its lower edge remains anchored.

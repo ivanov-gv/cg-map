@@ -7,49 +7,70 @@ the stop capability while being honest that live positions require a connection.
 
 ## Product behavior
 
-The optional Transport toggle adds blue route-number markers without replacing the map. Each marker points in the bus's
-direction of travel (see Direction below). It works with street/satellite views. Updates run every 13 seconds only while
-enabled and visible. Switching it off cancels requests and clears positions.
+The optional Transport toggle shows selectable stops and live buses without replacing the map. Each bus is a blue circle
+labeled with its line; a yellow triangle appears only when the stream provides a direction. Positions interpolate
+between stream samples and buses disappear when their data expires. No transport status text is shown. This is a
+deliberate exception to the
+[loading, stale and offline state rule](../../../docs/engineering/ui.md#interaction-and-accessibility): the owner
+decided that Transport shows only the buses. It works with street and satellite views.
 
-The panel names ePodgorica as the source and displays when the feed was checked. The provider does not expose GPS
-timestamps, heading or stable vehicle IDs. Do not label a marker with invented speed, bus identity, or GPS age.
-Direction is derived, never reported by the provider, and the marker shows how it was derived. Duplicate
-route/coordinate entries are merged.
+With Transport on, car parks with live counts keep both their P marker and counter visible at every zoom, regardless of
+other POI collisions. Parks without live counts use regular POI visibility. Counts appear as white text inside a fitted
+green or red pill at the marker's upper right.
 
-Offline mode clears positions and explains that live buses require a connection. Failed refreshes mark existing data as
-delayed; positions older than 60 seconds are removed. Live data is never placed in offline manifests, Cache Storage, or
-OPFS. Offline map/download functionality remains separate.
+Tapping a bus selects it with a red ring and draws its known line in that line's colour, following each variant's street
+path when present and falling back to stop-to-stop geometry otherwise; the line's stops are emphasized. Bus cards
+identify complete street-path routes as OpenStreetMap routing, while mixed or stop-to-stop routes retain the
+stop-to-stop source text. A stop card shows the street-path source only when every displayed route variant has a path.
+Other buses, stops and car-park badges dim to 33% but remain tappable; map-core place layers are unchanged. Route
+endpoints keep first priority, then a bus wins over a nearby stop inside a 40 × 40 px tap target. The card shows the
+line, its directions and this bus's heading when known, without From/To actions. If the live line has no matching route,
+its buses remain emphasized and the card says “Route not known”. Closing the card or selecting anything else clears the
+emphasis. A stop directly under the tap wins over a car-park badge; otherwise a badge opens its canonical place card
+before the enlarged stop target is considered. If a place has no recorded name, its category label is the card title; an
+unnamed car park, for example, is titled “Parking”.
+
+Counts on bus and stop cards include every bus reported for each line in the complete live stream, not only buses in the
+visible map area. If the selected bus is no longer reported, its card says “This bus is no longer reported” and its
+selection ring disappears while its line remains drawn. The message and ring return if the bus is reported again.
+
+Both directions of a line share a drawn path where they run along the same road within about 25 m; they separate where
+they take different streets. Selected route variants that follow the same road share a strand, while different roads
+remain separate; distinct selected lines use side-by-side strands. Repeated route numbers follow the line, stay upright
+in its colour, and share label positions evenly across selected lines. Strands spread apart only from zoom 15, and their
+bundle stays within about 30 px. Labels do not overlap. Stop-card line chips remain separate toggle buttons.
+
+Selected lines stay stacked through zoom 14 and then spread apart; their strokes grow with zoom and the white casing
+scales proportionally. North-south bearing wiggles keep one drawing direction; turns switch only after a sustained
+change, and short direction runs merge into an adjacent run without dropping route geometry. A lone short path remains
+intact.
+
+Live positions require a connection and are never placed in offline manifests, Cache Storage, or OPFS. Going offline or
+hiding the page pauses live updates and clears bus positions; turning Transport off hides stops and buses and clears
+positions and closes selected transport details. The basemap data mode is independent of the live transport connection
+(see [Web data modes](../../../apps/web/README.md#data-modes)).
+
+## Live stream
+
+Each new live state replaces the previous one. Positions interpolate between reports, and buses disappear when their
+data expires. The live source is [ePodgorica](https://epodgorica.me/javniprevoz/mapa). The RPC method and state contract
+are documented in [system architecture](../../system-architecture/architecture.md#live-transport).
 
 ## Direction
 
-ePodgorica reports only route and position, so direction is derived in this order:
-
-1. **Server movement.** The Go server checks the upstream about every 13–14 s from startup (at most one upstream request
-   per cache period, shared with viewer requests, including during an outage) and follows vehicles across its checks and
-   adds `bearing` and `heading: "movement"` once a vehicle has moved at least 20 m. Vehicles are matched to the previous
-   check by route and nearest plausible position (at most 30 m/s plus 50 m). A vehicle keeps its last direction while it
-   stands still. History resets after 60 s without checks.
-2. **Page movement.** apps/web/src/transport/vehicle-direction.js applies the same rules to the checks this page has
-   seen. This is how mock mode (the relay, which has no bearing) gets directions.
-3. **Route estimate.** A bus not yet seen moving points along the nearest stop-to-stop segment of its route in the
-   bundled network snapshot (within 2 km). The patterns cover both directions of the same streets, so this is often
-   reversed: about 4 in 10 on a live sample of 92 moving buses (2026-11-01). It is drawn as an outlined teardrop with a
-   blue label, and the panel explains it.
-
-A bus with no movement and no route within 2 km shows a plain disc without a point. Markers rotate with the map. Solid
-blue teardrops are movement-based.
+ePodgorica reports route and position; the backend derives direction from movement. It checks the upstream about every
+13–14 s from startup (at most one upstream request per cache period, shared with viewer requests, including during an
+outage) and follows vehicles across its checks. It adds `bearing` and `heading: "movement"` once a vehicle has moved at
+least 20 m. Vehicles are matched to the previous check by route and nearest plausible position (at most 30 m/s plus 50
+m). A vehicle keeps its last direction while it stands still. History resets after 60 s without checks. The live stream
+carries this as `directionDegrees`. Web shows a direction triangle only when the stream provides this value; buses
+without direction show no triangle.
 
 ## Hosts
 
-The web app's data mode decides who fetches the feed (see [web data modes](../../../apps/web/README.md#data-modes)). In
-server mode it polls the Go server's `api/v1/transport/vehicles`, which fetches the upstream itself. In mock mode
-(GitHub Pages, `make -C apps/web dev-mock`) it polls the hosted relay, as before.
-
-Live stream (Web does not use it yet). The backend also exposes `cgmap.live.v1.LiveService/Watch`, a ConnectRPC stream
-of complete current states; each connection gets the current state, and later messages replace it rather than describing
-deltas. Vehicle and car-park parts expire independently, and an unavailable part is omitted, so a failed bus request
-does not hide a successful car-park report. The GeoJSON and Connect APIs share the same 13-second check with the stream;
-it does not start another upstream poll ([ADR 0054](../../decisions/0054-live-data-is-a-stream-of-complete-states.md)).
+When Transport is enabled, Web reads live bus positions from the backend stream, independent of the basemap data mode.
+The Go server's `api/v1/transport/vehicles` endpoint and the hosted relay remain available to other clients; Web does
+not call either.
 
 ## Integration
 
@@ -63,28 +84,31 @@ relay's limits (8 s timeout, 512000-byte body, non-2xx and non-array rejection, 
 plus movement directions. It refuses redirects and logs refresh failures (the first, then at most one per minute with a
 count) and the recovery. `-live-transport=false` disables it (503, no polling). services/transit-relay implements a
 fixed-upstream read-only relay with bounded fetches, duplicate filtering, a brief shared cache, CORS, and explicit
-stale/expiry responses. apps/web/src/transport/transport.js validates and renders the published GeoJSON contract. Source
-details were inspected on 2026-10-18. No login, cookies, access tokens, or private vehicle endpoints are used upstream.
+stale/expiry responses. Web reads the [live stream](#live-stream). Source details were inspected on 2026-10-18. No
+login, cookies, access tokens, or private vehicle endpoints are used upstream.
 
 ## Current release status
 
-The hosted relay is public following explicit owner authorization. An anonymous live smoke test returned HTTP 200 and
-actual upstream bus positions with public read CORS. A Chromium fetch from <https://ivanov-gv.github.io> also returned
-HTTP 200 with 16 positions and stale=false. Desktop/mobile browser tests use deterministic intercepted feed responses;
-that is separate from live relay verification.
-
-The GitHub Pages client calls the public hosted endpoint. On every push to main, ci-publish builds the dev site image
-`dev-pages:<sha>` from source, and cd-dev-pages deploys it to GitHub Pages.
-
-Hosting identity and source version are in [deployment.json](../../../services/transit-relay/deployment.json). The
-service implementation and update procedure are in [its README](../../../services/transit-relay/README.md).
+The hosted relay remains public for other clients. Hosting identity and source version are in
+[deployment.json](../../../services/transit-relay/deployment.json); its implementation and update procedure are in
+[the relay README](../../../services/transit-relay/README.md).
 
 ## Bus stops
 
 Transport also shows 719 official stops from a reviewed ePodgorica snapshot retrieved 18 October 2026. Hollow blue
-circles appear at zoom 13; names appear at zoom 16. Tap a stop for its name, source ID, snapshot date, and From/To
-actions. Stops remain visible offline and while live vehicle updates are unavailable; disabling Transport hides both
-layers and closes stop details.
+circles appear at zoom 13; names appear at zoom 16. Tapping one selects it with a 7 px radius and 3 px dark-green stroke
+inside the red selection ring. The card lists each Podgorica line whose dated route passes the stop, with a coloured
+line chip and the number of that line's buses currently on the map. A chip toggles that line in place: the stop stays
+selected with its ring and card, its row remains visible, and the map emphasizes only that line's route, stops and buses
+while unrelated transport features dim but stay tappable. Other chips fade but remain clickable; selecting another
+switches lines, and selecting the active chip again restores all lines and rows. These native toggle buttons expose
+their pressed state and action to assistive technology; Enter or Space toggles without moving focus. Live bus counts
+keep updating while a line is selected, and closing the card resets the selection. Once a line chip is toggled, card
+resizes leave the camera still until the card closes or another place is selected; keyboard and window or orientation
+resizes still reframe, and device-class changes keep their camera hold. A stop with no matching route says so
+explicitly. Stop cards identify the ePodgorica snapshot and live-position source; they do not imply timetables or
+arrival times, and keep the From/To actions. Stops remain visible offline and while live vehicle updates are
+unavailable; disabling Transport hides both layers and closes transport details.
 
 The snapshot is data/sources/transport-stops.geojson with its own provenance JSON, source URL, count, byte size, and
 SHA-256. It is copied into the web artifact and offline shell; vehicle positions remain excluded. To refresh
@@ -94,5 +118,5 @@ pushed folders, with no browser suites and `make check` as the fail-safe, while 
 [the rule](../../../.github/TESTING.md). This refresh does not require rebuilding the basemap archive. Stop details do
 not imply live arrival predictions.
 
-The Transport panel keeps live status visible and puts its source/snapshot explanation under Source and details, leaving
-room to select route endpoints on smaller screens.
+The Transport panel puts its live-source and stop-snapshot explanation under Source and details, leaving room to select
+route endpoints on smaller screens.

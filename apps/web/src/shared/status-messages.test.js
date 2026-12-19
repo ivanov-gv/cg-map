@@ -4,23 +4,10 @@ import {
   positionActionLabel,
   positionIndicator,
   positionMessage,
-  positionStatusText,
-  transportStatusText
+  positionStatusText
 } from './status-messages.js';
 
 const fix = {coordinates: [19.26, 42.44], accuracy: 12.4, timestamp: 1};
-
-test('transport status counts buses and falls back to unavailable for unknown states', () => {
-  const fetchedAt = '2026-10-18T18:00:00Z';
-  assert.match(transportStatusText({state: 'live', count: 1, fetchedAt}), /^1 bus position · checked /);
-  assert.match(transportStatusText({state: 'live', count: 3, fetchedAt}), /^3 bus positions · checked /);
-  assert.match(transportStatusText({state: 'live', count: 0, fetchedAt}), /^No buses reported · checked /);
-  assert.equal(transportStatusText({state: 'off', count: 0}), 'Transport off');
-  assert.equal(
-    transportStatusText({state: 'surprise', count: 0}),
-    'Live buses temporarily unavailable · retrying'
-  );
-});
 
 test('position status names the fallback view only until the person explores or a fix is shown', () => {
   const searching = {state: 'acquiring', fix: null, age: null};

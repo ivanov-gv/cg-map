@@ -9,13 +9,16 @@ import {
   routeTestPlaces,
   stubRouting,
   mapIdle,
+  settled,
   tapRenderedPlace
 } from './helpers.mjs';
 import {nearbyPlaces} from './support/search-fixtures.mjs';
+import {liveStreamURL, stubLiveStream} from './support/live-stream-fixtures.mjs';
 import {stubRoadProvider} from './support/routing-harness.mjs';
 
 const SLOW_TILES_MILLISECONDS = 60000;
-const placeIconTestScene = {center: [19.2627, 42.4411], zoom: 16};
+const OUTSIDE_FOCUS_ZONE_OFFSET_RATIO = 0.4;
+const placeIconTestScene = {center: [19.2627, 42.4411], zoom: 16, bearing: 0, pitch: 0};
 
 async function renderedPlaceIdsAtTestScene(page) {
   await page.evaluate(scene => {
@@ -42,92 +45,197 @@ async function renderedPlaceIdsAtTestScene(page) {
   }, await page.evaluate(() => [...window.kompasDebug.selectableLayers, 'search-place', 'search-result-places']));
 }
 
+async function panStopOutsideFocusZone(page, coordinates) {
+  await page.evaluate(({stopCoordinates, offsetRatio}) => {
+    const {area, isInFocusZone} = window.kompasDebug.focusZone;
+    const map = window.kompasDebug.map;
+    const centerX = (area.left + area.right) / 2;
+    const centerY = (area.top + area.bottom) / 2;
+    const horizontalOffset = (area.right - area.left) * offsetRatio;
+    const verticalOffset = (area.bottom - area.top) * offsetRatio;
+    const candidatePoints = [
+      {x: centerX, y: centerY + verticalOffset},
+      {x: centerX, y: centerY - verticalOffset},
+      {x: centerX + horizontalOffset, y: centerY},
+      {x: centerX - horizontalOffset, y: centerY}
+    ];
+    const desiredPoint = candidatePoints.find(({x, y}) => {
+      const isCoveredByObstacle = area.obstacles.some(
+        ({left, right, top, bottom}) => x >= left && x <= right && y >= top && y <= bottom
+      );
+      return !isCoveredByObstacle && !isInFocusZone({x, y});
+    });
+    if (!desiredPoint) throw new Error('No free map point is outside the focus zone.');
+    const stopPoint = map.project(stopCoordinates);
+    const {width, height} = map.getCanvas().getBoundingClientRect();
+    const newCenter = map.unproject([
+      width / 2 + stopPoint.x - desiredPoint.x,
+      height / 2 + stopPoint.y - desiredPoint.y
+    ]);
+    map.jumpTo({center: newCenter.toArray()});
+  }, {stopCoordinates: coordinates, offsetRatio: OUTSIDE_FOCUS_ZONE_OFFSET_RATIO});
+  await mapIdle(page);
+  await expect
+    .poll(() =>
+      page.evaluate(stopCoordinates => {
+        const {isInFocusZone} = window.kompasDebug.focusZone;
+        return isInFocusZone(window.kompasDebug.map.project(stopCoordinates));
+      }, coordinates)
+    )
+    .toBe(false);
+}
+
 test.beforeEach(({page}) => stubRouting(page));
 
-test('transport toggles, renders route positions, pauses offline, and clears on disable', async ({
+test('transport and satellite toggles do not move the camera; transport pauses offline', async ({
   page,
   context
 }) => {
-  let calls = 0;
-  await page.route('https://cg-map-transit-relay.arcane-pond-2083.chatgpt.site/api/vehicles', route => {
-    calls++;
-    return route.fulfill({
-      json: {
-        type: 'FeatureCollection',
-        fetchedAt: new Date().toISOString(),
-        stale: false,
-        features: [
-          {type: 'Feature', geometry: {type: 'Point', coordinates: [19.26, 42.44]}, properties: {route: '6A'}}
+  let watchRequests = 0;
+  await stubLiveStream(
+    page,
+    {
+      vehicles: {
+        vehicles: [
+          {
+            id: 'vehicle-6a',
+            line: '6A',
+            positions: [{longitude: 19.26, latitude: 42.44, directionDegrees: 90}]
+          }
         ]
       }
-    });
-  });
+    },
+    () => watchRequests++
+  );
   await ready(page);
-  expect(calls).toBe(0);
+  expect(watchRequests).toBe(0);
   const expectedPlaceIds = await renderedPlaceIdsAtTestScene(page);
   expect(expectedPlaceIds.length).toBeGreaterThan(0);
+  const expectedCamera = {center: [19.2, 42.9], zoom: 9, bearing: 31, pitch: 24};
+  await page.evaluate(camera => window.kompasDebug.map.jumpTo(camera), expectedCamera);
+  await settled(page);
+  const readCameraState = () =>
+    page.evaluate(() => {
+      const map = window.kompasDebug.map;
+      return {
+        center: map.getCenter().toArray(),
+        zoom: map.getZoom(),
+        bearing: map.getBearing(),
+        pitch: map.getPitch()
+      };
+    });
+  expect(await readCameraState()).toEqual(expectedCamera);
+
   const map = await page.evaluateHandle(() => window.kompasDebug.map);
   await openMenu(page);
   await page.getByRole('button', {name: 'Transport', exact: true}).click();
-  await expect(page.locator('#transport-toggle')).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.locator('#transport-status')).toHaveText(/1 bus position · checked/);
+  const transportToggle = page.locator('#transport-toggle');
+  const satelliteToggle = page.locator('#satellite-toggle');
+  await expect(transportToggle).toHaveAttribute('aria-pressed', 'true');
+  await settled(page);
+  expect(await readCameraState()).toEqual(expectedCamera);
+  expect(await renderedPlaceIdsAtTestScene(page)).toEqual(expectedPlaceIds);
   await expect
     .poll(() => page.evaluate(() => window.kompasDebug.map.getSource('transport')._data.features.length))
     .toBe(1);
-  // Static hosts use the bundled archive and the hosted relay.
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        window.kompasDebug.map
+          .queryRenderedFeatures({layers: ['transport-buses']})
+          .map(feature => feature.properties.line)
+      )
+    )
+    .toEqual(['6A']);
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        window.kompasDebug.map
+          .queryRenderedFeatures({layers: ['transport-bus-directions']})
+          .map(feature => feature.properties.bearing)
+      )
+    )
+    .toEqual([90]);
+  expect(
+    await page.evaluate(() =>
+      window.kompasDebug.map
+        .getStyle()
+        .layers.slice(-4)
+        .map(layer => layer.id)
+    )
+  ).toEqual(['transport-buses', 'transport-selected-bus', 'transport-routes', 'transport-bus-directions']);
+  expect(watchRequests).toBeGreaterThan(0);
+  // Static hosts use the bundled archive and the live stream.
   expect(
     await page.evaluate(() => [
       window.kompasDebug.dataMode,
       window.kompasDebug.map.getStyle().sources.basemap.url.startsWith('pmtiles://')
     ])
   ).toEqual(['mock', true]);
-  // A bus that has not moved yet points along its route; the icon carries the arrow.
-  await expect
-    .poll(() =>
-      page.evaluate(() =>
-        window.kompasDebug.map
-          .queryRenderedFeatures({layers: ['transport-buses']})
-          .map(feature => feature.properties.heading)
-      )
-    )
-    .toEqual(['route']);
-  expect(await page.evaluate(() => window.kompasDebug.map.hasImage('bus-arrow'))).toBe(true);
   expect(await page.evaluate(original => original === window.kompasDebug.map, map)).toBe(true);
   expect(await renderedPlaceIdsAtTestScene(page)).toEqual(expectedPlaceIds);
   await openMenu(page);
-  await page.getByRole('button', {name: 'Satellite', exact: true}).click();
-  await expect(page.locator('#satellite-toggle')).toHaveAttribute('aria-pressed', 'true');
+  await page.evaluate(camera => window.kompasDebug.map.jumpTo(camera), expectedCamera);
+  await settled(page);
+  const cameraBeforeSatelliteEnable = await readCameraState();
+  expect(cameraBeforeSatelliteEnable).toEqual(expectedCamera);
+  await satelliteToggle.click();
+  await expect(satelliteToggle).toHaveAttribute('aria-pressed', 'true');
+  await settled(page);
+  expect(await readCameraState()).toEqual(cameraBeforeSatelliteEnable);
   await expect
     .poll(() => page.evaluate(() => window.kompasDebug.map.getLayoutProperty('satellite-preview', 'visibility')))
     .toBe('visible');
-  await expect(page.locator('#transport-toggle')).toHaveAttribute('aria-pressed', 'true');
+  await expect(transportToggle).toHaveAttribute('aria-pressed', 'true');
+  const cameraBeforeSatelliteDisable = await readCameraState();
+  await satelliteToggle.click();
+  await expect(satelliteToggle).toHaveAttribute('aria-pressed', 'false');
+  await settled(page);
+  expect(await readCameraState()).toEqual(cameraBeforeSatelliteDisable);
+  await expect
+    .poll(() => page.evaluate(() => window.kompasDebug.map.getLayoutProperty('satellite-preview', 'visibility')))
+    .toBe('none');
   expect(await renderedPlaceIdsAtTestScene(page)).toEqual(expectedPlaceIds);
   await context.setOffline(true);
-  await expect(page.locator('#transport-status')).toHaveText(/internet connection/);
   await expect
     .poll(() => page.evaluate(() => window.kompasDebug.map.getSource('transport')._data.features.length))
     .toBe(0);
   await openMenu(page);
-  await page.getByRole('button', {name: 'Transport', exact: true}).click();
+  await page.evaluate(camera => window.kompasDebug.map.jumpTo(camera), expectedCamera);
+  await settled(page);
+  const cameraBeforeTransportDisable = await readCameraState();
+  expect(cameraBeforeTransportDisable).toEqual(expectedCamera);
+  await transportToggle.click();
   await expect(page.locator('#transport-info')).toBeHidden();
-  await expect(page.locator('#transport-toggle')).toHaveAttribute('aria-pressed', 'false');
+  await expect(transportToggle).toHaveAttribute('aria-pressed', 'false');
+  await settled(page);
+  expect(await readCameraState()).toEqual(cameraBeforeTransportDisable);
   expect(await renderedPlaceIdsAtTestScene(page)).toEqual(expectedPlaceIds);
 });
 
-test('stop snapshot renders and selects independently of live bus availability', async ({page}) => {
+test('stop snapshot renders and selects independently of live bus availability @phone', async ({page}) => {
   const stop = JSON.parse(readPinnedSource('transport-stops.geojson')).features.find(
     feature => feature.properties.name === 'Ul. 13. jula (B)'
   );
-  await page.route('https://cg-map-transit-relay.arcane-pond-2083.chatgpt.site/api/vehicles', route =>
-    route.fulfill({status: 503, json: {error: 'unavailable'}})
-  );
+  await page.route(liveStreamURL, route => {
+    if (route.request().method() === 'OPTIONS') {
+      return route.fulfill({
+        status: 204,
+        headers: {
+          'Access-Control-Allow-Origin': '*',
+          'Access-Control-Allow-Methods': 'POST',
+          'Access-Control-Allow-Headers': 'content-type'
+        }
+      });
+    }
+    return route.fulfill({status: 503, headers: {'Access-Control-Allow-Origin': '*'}});
+  });
   await ready(page);
   expect(
     await page.evaluate(() => window.kompasDebug.map.getLayoutProperty('transport-stops', 'visibility'))
   ).toBe('none');
   await openMenu(page);
   await page.getByRole('button', {name: 'Transport', exact: true}).click();
-  await expect(page.locator('#transport-status')).toHaveText(/temporarily unavailable/);
   await closeMenu(page);
   await page.evaluate(coordinates => window.kompasDebug.map.jumpTo({center: coordinates, zoom: 17}), stop.geometry.coordinates);
   await expect
@@ -143,8 +251,103 @@ test('stop snapshot renders and selects independently of live bus availability',
   }, stop.geometry.coordinates);
   await page.mouse.click(point.x, point.y);
   await expect(page.locator('#place-card')).toContainText('Ul. 13. jula (B)');
-  await expect(page.locator('#place-card')).toContainText(stop.properties.entityId);
+  await expect
+    .poll(() => page.evaluate(() => window.kompasDebug.map.getFilter('transport-selected-stop')))
+    .toEqual(['==', ['get', 'entityId'], stop.properties.entityId]);
   await expect.poll(() => page.evaluate(() => window.kompasDebug.selected)).toBe(stop.properties.entityId);
+  await settled(page);
+  const lineChip = page.locator('.line-chip').filter({hasText: '1B'});
+  const lineRows = page.locator('#place-details [data-line-number]:visible');
+  const allLineCount = await lineRows.count();
+  const stopLineNumbers = await lineRows.evaluateAll(rows => rows.map(row => row.dataset.lineNumber));
+  const expectedStopLineNumbers = [...new Set(stopLineNumbers)].sort();
+  const renderedLineNumberState = () =>
+    page.evaluate(() => {
+      const features = window.kompasDebug.map
+        .queryRenderedFeatures({layers: ['transport-selected-line-numbers']})
+        .map(({properties}) => properties);
+      return {
+        lineNumbers: [...new Set(features.map(({number}) => number))].sort(),
+        zoomBands: [...new Set(features.map(({zoomBand}) => zoomBand))].sort((firstBand, secondBand) => firstBand - secondBand)
+      };
+    });
+  expect(allLineCount).toBeGreaterThan(1);
+  await expect.poll(renderedLineNumberState).toEqual({lineNumbers: expectedStopLineNumbers, zoomBands: [17]});
+  const countSelectedLines = () =>
+    page.evaluate(() => {
+      const features = window.kompasDebug.map.queryRenderedFeatures({layers: ['transport-selected-line']});
+      return new Set(features.map(feature => feature.properties.lineEntityId)).size;
+    });
+  const allSelectedLineCount = await countSelectedLines();
+  expect(allSelectedLineCount).toBeGreaterThan(1);
+  await panStopOutsideFocusZone(page, stop.geometry.coordinates);
+  const readCameraState = () =>
+    page.evaluate(() => {
+      const map = window.kompasDebug.map;
+      return {
+        center: map.getCenter().toArray(),
+        zoom: map.getZoom(),
+        bearing: map.getBearing(),
+        pitch: map.getPitch()
+      };
+    });
+  const cameraBeforeLineSelection = await readCameraState();
+  await expect(lineChip).toHaveAttribute('aria-pressed', 'false');
+  await lineChip.click();
+  await expect(lineChip).toHaveAttribute('aria-pressed', 'true');
+  await expect(lineChip).toHaveAttribute('aria-label', 'Show all lines');
+  await expect(lineChip).toBeFocused();
+  await expect(page.locator('#place-category')).toHaveText('Bus stop');
+  await expect(lineRows).toHaveCount(1);
+  await expect.poll(() => page.evaluate(() => window.kompasDebug.selected)).toBe(stop.properties.entityId);
+  await expect.poll(countSelectedLines).toBe(1);
+  const selectedLineNumbers = await lineRows.evaluateAll(rows => rows.map(row => row.dataset.lineNumber));
+  // Desktop fixes its card height, so exercise the card ResizeObserver after the toggle.
+  await page.evaluate(() => {
+    if (window.kompasDebug.deviceClass !== 'desktop') return;
+    const card = document.getElementById('place-card');
+    card.style.height = `${card.getBoundingClientRect().height - 1}px`;
+  });
+  await settled(page);
+  expect(await readCameraState()).toEqual(cameraBeforeLineSelection);
+  await page.evaluate(() => window.kompasDebug.map.setZoom(18));
+  await expect.poll(renderedLineNumberState).toEqual({lineNumbers: selectedLineNumbers, zoomBands: [18]});
+  await page.evaluate(() => window.kompasDebug.map.setZoom(17));
+  await expect.poll(renderedLineNumberState).toEqual({lineNumbers: selectedLineNumbers, zoomBands: [17]});
+  await settled(page);
+  expect(await readCameraState()).toEqual(cameraBeforeLineSelection);
+  await lineChip.click();
+  await expect(lineChip).toHaveAttribute('aria-pressed', 'false');
+  await expect(lineRows).toHaveCount(allLineCount);
+  await expect.poll(countSelectedLines).toBe(allSelectedLineCount);
+  await settled(page);
+  expect(await readCameraState()).toEqual(cameraBeforeLineSelection);
+  await lineChip.click();
+  await expect(lineChip).toHaveAttribute('aria-pressed', 'true');
+  await closeCard(page);
+  await expect(page.locator('#place-card')).toBeHidden();
+  await panStopOutsideFocusZone(page, stop.geometry.coordinates);
+  const cameraBeforeFreshSelection = await readCameraState();
+  const stopScreenPointAfterPan = await page.evaluate(coordinates => {
+    const map = window.kompasDebug.map;
+    const screenPoint = map.project(coordinates);
+    const box = map.getCanvas().getBoundingClientRect();
+    return {x: box.left + screenPoint.x, y: box.top + screenPoint.y};
+  }, stop.geometry.coordinates);
+  await page.mouse.click(stopScreenPointAfterPan.x, stopScreenPointAfterPan.y);
+  await expect(page.locator('#place-category')).toHaveText('Bus stop');
+  await expect(lineChip).toHaveAttribute('aria-pressed', 'false');
+  await expect(lineRows).toHaveCount(allLineCount);
+  await settled(page);
+  expect(await readCameraState()).not.toEqual(cameraBeforeFreshSelection);
+  await expect
+    .poll(() =>
+      page.evaluate(coordinates => {
+        const {isInFocusZone} = window.kompasDebug.focusZone;
+        return isInFocusZone(window.kompasDebug.map.project(coordinates));
+      }, stop.geometry.coordinates)
+    )
+    .toBe(true);
   await openMenu(page);
   await page.getByRole('button', {name: 'Transport', exact: true}).click();
   await expect(page.locator('#place-card')).toBeHidden();
