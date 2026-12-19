@@ -6,6 +6,10 @@
 validated against Data's pinned `@ivanov-gv/map-contracts` dependency. Provenance and licence records remain beside
 them, but they do not provide alternate geometry or facts.
 
+Pending-bundle validation uses the filename set registered in the selected contract. Contracts with
+`transport-stops.geojson` resolve route stop IDs there; contracts without it resolve them from `places.geojson` features
+whose `highway` is `bus_stop`.
+
 Build the reviewed release after a deliberate canonical source change:
 
 ```sh

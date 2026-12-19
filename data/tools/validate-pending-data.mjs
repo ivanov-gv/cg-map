@@ -14,26 +14,12 @@ import {sameValue} from './fact-merge.mjs';
 import {normalizeStreetName} from './street-normalization.mjs';
 
 const stopFilename = 'transport-stops.geojson';
+const placesFilename = 'places.geojson';
 const routesFilename = 'transit-routes.json';
 const canonicalBundleSchemaFilename = 'canonical-bundle.schema.json';
 const mapCatalogSchemaFilename = 'map-catalog.schema.json';
 const mapCatalogSchemaId = 'https://github.com/ivanov-gv/cg-map/contracts/map-catalog/v1';
 const canonicalGeometryScript = fileURLToPath(new URL('./canonical_geometry.py', import.meta.url));
-const canonicalFilenames = [
-  'administrative.geojson',
-  'bridges.geojson',
-  'buildings.geojson',
-  'canyon-rims.geojson',
-  'green-areas.geojson',
-  'places.geojson',
-  'railways.geojson',
-  'relief.geojson',
-  'roads.geojson',
-  'settlements.geojson',
-  'surface.geojson',
-  routesFilename,
-  stopFilename
-];
 const monthsPerYear = 12;
 const hoursPerDay = 24;
 const minutesPerHour = 60;
@@ -170,11 +156,10 @@ function validateCanonicalBundleRegistry(schema, schemaInventory) {
   if (registeredSchema?.filename !== canonicalBundleSchemaFilename) {
     throw new Error(`${canonicalBundleSchemaFilename} is missing from the contract schema inventory`);
   }
-  assertFilenameSet(
-    `${canonicalBundleSchemaFilename} properties`,
-    Object.keys(schema.properties ?? {}),
-    canonicalFilenames
-  );
+  const canonicalFilenames = Object.keys(schema.properties ?? {});
+  if (!canonicalFilenames.includes(placesFilename) || !canonicalFilenames.includes(routesFilename)) {
+    throw new Error(`${canonicalBundleSchemaFilename} must include ${placesFilename} and ${routesFilename}`);
+  }
   assertFilenameSet(`${canonicalBundleSchemaFilename} required`, schema.required, canonicalFilenames);
 
   const canonicalSchemas = new Map();
@@ -190,7 +175,7 @@ function validateCanonicalBundleRegistry(schema, schemaInventory) {
     }
     canonicalSchemas.set(filename, {schemaId: schemaReference, schema: sourceSchema.schema});
   }
-  return canonicalSchemas;
+  return {canonicalSchemas, canonicalFilenames};
 }
 
 function filenamesFromEditorBundleSchema(schema) {
@@ -206,7 +191,7 @@ function filenamesFromEditorBundleSchema(schema) {
 export function pendingModel(contractsDirectory) {
   const canonicalBundleSchema = readCanonicalBundleSchema(contractsDirectory);
   const schemaInventory = readContractSchemaInventory(contractsDirectory);
-  const canonicalSchemas = validateCanonicalBundleRegistry(canonicalBundleSchema, schemaInventory);
+  const {canonicalSchemas, canonicalFilenames} = validateCanonicalBundleRegistry(canonicalBundleSchema, schemaInventory);
   const inventorySchemas = [...schemaInventory.values()].map(({schema}) => schema);
   const ajv = buildAjv(contractsDirectory, inventorySchemas);
   const editorLayers = readContract(contractsDirectory, 'editor-layers.json');
@@ -233,7 +218,7 @@ export function pendingModel(contractsDirectory) {
     ajv,
     rules,
     transitSchema,
-    stopSchema: canonicalSchemas.get(stopFilename).schema,
+    stopSchema: canonicalSchemas.get(stopFilename)?.schema,
     canonicalBundleSchema,
     canonicalSchemas,
     canonicalFilenames,
@@ -413,7 +398,7 @@ export function validateTransitDocument(document, {contractsDirectory, stopIds, 
     recordCollections: transitRecordCollections(model.transitSchema)
   });
   if (hasStopReferences && stopIds === undefined) {
-    throw new Error(`transit-routes: ${stopFilename} is required for stop references`);
+    throw new Error('transit-routes: stop IDs are required for stop references');
   }
   return document;
 }
@@ -673,6 +658,7 @@ function validateCanonicalDocumentsWithModel(documents, model) {
   for (const [filename, document] of documents) {
     if (!filename.endsWith('.geojson')) continue;
     if (filename === stopFilename) {
+      // shortcut: reads the stops file of contracts ≤ 0.6.0; remove when Data pins the bus-stop release (#887).
       stopIds = validateCanonicalStops(document, {
         label: filename,
         ajv: model.ajv,
@@ -685,6 +671,13 @@ function validateCanonicalDocumentsWithModel(documents, model) {
       continue;
     }
     validateCanonicalDocument(filename, document, model);
+  }
+
+  if (stopIds === undefined) {
+    stopIds = new Set();
+    for (const feature of documents.get(placesFilename).features) {
+      if (feature.properties.highway === 'bus_stop') stopIds.add(feature.properties.entityId);
+    }
   }
 
   validateCanonicalEntityOwners(documents);
@@ -754,5 +747,5 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const directory = argv.find((argument, index) => !argument.startsWith('--') && argv[index - 1] !== '--contracts-directory');
   if (!directory) throw new Error('Usage: check-pending-data.mjs <pending-directory> --contracts-directory <directory>');
   const {stops} = validatePendingBundle(directory, {contractsDirectory});
-  console.log(`Validated all 13 canonical documents and normalized transit with ${stops} canonical stops.`);
+  console.log(`Validated the selected canonical bundle and normalized transit with ${stops} bus stops.`);
 }
