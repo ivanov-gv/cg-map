@@ -7,7 +7,7 @@ const (
 	sourceURL = "https://epodgorica.me/javniprevoz/mapa"
 )
 
-// wire values, identical to services/transit-relay/relay.mjs
+// wire values used by the public GeoJSON vehicle feed
 const (
 	featureCollectionType = "FeatureCollection"
 	featureType           = "Feature"
@@ -20,7 +20,7 @@ const (
 	methodNotAllowedMessage = "Method not allowed"
 )
 
-// response headers, identical to services/transit-relay/relay.mjs
+// response headers used by the public GeoJSON vehicle feed
 const (
 	allowedMethods      = "GET, OPTIONS"
 	jsonContentType     = "application/json; charset=utf-8"

@@ -209,7 +209,7 @@ func TestHandlerCache(t *testing.T) { //nolint:funlen // mostly a table of cases
 			steps: []cacheStep{freshStep(0, firstFetchedAt, 1), unavailable(60*time.Second+time.Millisecond, 2)},
 		},
 		{
-			// port of relay.test.mjs outage test, except that a retry waits a cache period after a failure
+			// Recovery follows the 13 s retry backoff after an upstream failure.
 			name: "outage is stale, then expires, then recovers",
 			steps: []cacheStep{
 				freshStep(0, firstFetchedAt, 1),
@@ -250,7 +250,7 @@ func TestHandlerBodies(t *testing.T) {
 		wantBody   string
 	}{
 		{
-			name:       "success body matches relay serialization",
+			name:       "successful response has the expected GeoJSON body",
 			source:     &fakeSource{},
 			wantStatus: 200,
 			wantBody:   `{"type":"FeatureCollection","features":[{"type":"Feature","geometry":{"type":"Point","coordinates":[19.26,42.44]},"properties":{"route":"6A"}}],"fetchedAt":"2026-11-01T12:00:00.000Z","source":"https://epodgorica.me/javniprevoz/mapa","stale":false}`,

@@ -15,7 +15,6 @@ export const FOLDERS = [
   'browser-image',
   'data',
   'backend',
-  'transit-relay',
   'tests',
   'map-core',
   'apps-web',
@@ -49,7 +48,6 @@ const ROOT_MAKEFILE_FOLDERS = [
   'platform',
   'contracts',
   'data',
-  'transit-relay',
   'tests',
   'map-core',
   'apps-web',
@@ -108,8 +106,6 @@ export function classify(file, lintConfigFiles = discoveredLintConfigs()) {
 
   if (/^services\/backend\/(.*\.go|go\.mod|go\.sum)$/.test(file)) return {folders: ['backend']};
   if (file.startsWith('services/backend/')) return {folders: ['backend', 'platform']};
-  if (file.startsWith('services/transit-relay/'))
-    return {folders: ['transit-relay', ...(file.endsWith('Makefile') ? ['platform'] : [])]};
   if (file.startsWith('tests/'))
     return {folders: ['tests', ...(file.endsWith('Makefile') ? ['platform'] : [])]};
 

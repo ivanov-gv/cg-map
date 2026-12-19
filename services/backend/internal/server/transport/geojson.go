@@ -1,7 +1,7 @@
 package transport
 
 // FeatureCollection is the GeoJSON feed body from the pinned v1 vehicles contract.
-// Field order matches relay.mjs output.
+// Field order follows the public vehicle-feed response.
 type FeatureCollection struct {
 	Type     string    `json:"type"`
 	Features []Feature `json:"features"`

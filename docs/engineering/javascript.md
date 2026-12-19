@@ -1,8 +1,7 @@
 # JavaScript conventions
 
 Applies to every `*.js`/`*.mjs` file: browser runtime (apps/web/src), build tools, data pipeline scripts, platform
-tooling, tests, and the transit relay. Enforced items name their check; fix the check's complaint instead of suppressing
-it.
+tooling, and tests. Enforced items name their check; fix the check's complaint instead of suppressing it.
 
 ## Modules and runtime
 
@@ -43,8 +42,8 @@ tooling. Each app's lint-config test checks its own patterns and rules. See
 - Prefix intentionally unused parameters with `_`. Enforced: ESLint `no-unused-vars`.
 - Fail visibly. Network, storage, and archive failures must reach a user-visible state or a thrown error with context;
   never swallow errors silently.
-- Validate external input (relay responses, routing APIs, OSM-derived data) at the boundary before use. Coordinates are
-  WGS84 `[longitude, latitude]`.
+- Validate external input (live stream messages, routing APIs, OSM-derived data) at the boundary before use. Coordinates
+  are WGS84 `[longitude, latitude]`.
 
 ## Dependencies
 

@@ -77,7 +77,6 @@ const cases = [
   ['go.mod', ['services/backend/go.mod'], ['backend']],
   ['Go and docs together', ['services/backend/go.sum', 'docs/README.md'], ['docs', 'backend']],
   ['backend Makefile', ['services/backend/Makefile'], ['platform', 'backend']],
-  ['transit relay', ['services/transit-relay/relay.mjs'], ['transit-relay']],
   ['integration tests', ['tests/integration/archive.test.mjs'], ['tests']],
   ['data tools', ['data/tools/pack.py'], ['data']],
   ['data sources', ['data/sources/places.geojson'], ['data', 'tests']],
@@ -203,7 +202,6 @@ test('only the root Makefile narrows the plan; other root files still select eve
     'map-core',
     'platform',
     'tests',
-    'transit-relay',
     'workflows'
   ];
   const makefileResult = classify('Makefile');
@@ -268,7 +266,6 @@ test('a project lint config selects its own verify', () => {
     ['packages/map-core/eslint.config.mjs', ['map-core']],
     ['packages/contracts/eslint.config.mjs', ['contracts']],
     ['data/eslint.config.mjs', ['data']],
-    ['services/transit-relay/eslint.config.mjs', ['transit-relay']],
     ['platform/eslint.config.mjs', ['platform']],
     ['tests/eslint.config.mjs', ['tests']]
   ];
@@ -290,15 +287,15 @@ test('an app config joins its own pipeline only when that app migrates', () => {
 });
 
 test('shared-rule consumers follow scratch configs, including a migrated and an unmigrated app', context => {
-  const root = configFixture(context, ['data', 'apps/web', 'services/transit-relay']);
+  const root = configFixture(context, ['data', 'apps/web', 'packages/contracts']);
   const lintConfigFiles = discoveredLintConfigs(root);
   assert.deepEqual(
     new Set(lintConfigFiles),
-    new Set(['data/eslint.config.mjs', 'apps/web/eslint.config.mjs', 'services/transit-relay/eslint.config.mjs'])
+    new Set(['data/eslint.config.mjs', 'apps/web/eslint.config.mjs', 'packages/contracts/eslint.config.mjs'])
   );
 
   const plan = planChanges(['platform/eslint-rules.mjs'], {lintConfigFiles});
-  assert.deepEqual(new Set(plan.folders), new Set(['data', 'transit-relay', 'apps-web']));
+  assert.deepEqual(new Set(plan.folders), new Set(['data', 'contracts', 'apps-web']));
   assert.ok(!plan.folders.includes('apps-editor'), 'a fixture without an app config is not a shared-rule consumer');
   assert.equal(plan.areas, undefined);
   assert.equal(plan.everything, false);
@@ -425,7 +422,6 @@ test('every verified component has a folder rule', () => {
     data: 'data/tools/pack.py',
     'packages/contracts': 'packages/contracts/fixtures/x.json',
     'services/backend': 'services/backend/internal/x.go',
-    'services/transit-relay': 'services/transit-relay/relay.mjs',
     platform: 'platform/tools/verify.mjs',
     tests: 'tests/integration/x.test.mjs',
     docs: 'docs/README.md'
@@ -483,7 +479,6 @@ test('make check runs every project, and every project has a pipeline that verif
     'apps/core-demo': ['lint', 'build', 'test'],
     data: ['lint', 'check', 'test', 'python-test', 'python-check'],
     'packages/contracts': ['lint', 'test'],
-    'services/transit-relay': ['lint', 'test'],
     platform: ['lint', 'markdown-check', 'repo', 'agents-check', 'build-web', 'test', 'python-test', 'python-check'],
     tests: ['lint', 'build-web', 'integration-test']
   };
@@ -517,18 +512,18 @@ test('a real diff counts both sides of a rename, and deleted files', t => {
   git('init', '-q', '-b', 'main');
   git('add', '.');
   git('commit', '-qm', 'base');
-  fs.mkdirSync(path.join(repo, 'services/transit-relay'), {recursive: true});
-  fs.renameSync(path.join(repo, 'data/tools/moved.mjs'), path.join(repo, 'services/transit-relay/moved.mjs'));
+  fs.mkdirSync(path.join(repo, 'services/backend'), {recursive: true});
+  fs.renameSync(path.join(repo, 'data/tools/moved.mjs'), path.join(repo, 'services/backend/moved.go'));
   git('add', '.');
   git('commit', '-qm', 'rename');
   const renamed = execFileSync('node', [planner, '--base', 'HEAD~1'], {cwd: repo, encoding: 'utf8', env: plannerEnv});
-  assert.match(renamed, /Folders: data, transit-relay/);
-  fs.rmSync(path.join(repo, 'services/transit-relay/moved.mjs'));
+  assert.match(renamed, /Folders: data, backend/);
+  fs.rmSync(path.join(repo, 'services/backend/moved.go'));
   fs.rmSync(path.join(repo, 'tests/deleted.mjs'));
   git('add', '.');
   git('commit', '-qm', 'delete');
   const deleted = execFileSync('node', [planner, '--base', 'HEAD~1'], {cwd: repo, encoding: 'utf8', env: plannerEnv});
-  assert.match(deleted, /Folders: transit-relay, tests/);
+  assert.match(deleted, /Folders: backend, tests/);
 
   fs.mkdirSync(path.join(repo, 'apps/web/src/interface'), {recursive: true});
   fs.writeFileSync(path.join(repo, 'apps/web/src/interface/interface.js'), 'export const ui = true;\n');

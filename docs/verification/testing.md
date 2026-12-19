@@ -35,7 +35,6 @@ Frontend iteration commands and measured check durations live with the
 | apps/web/tests                                                 | Pure helpers, offline transactions and module inventory, worker lifecycle, vendor contracts                                                           |
 | data/tests                                                     | Place/geometry contracts and approved small fixture                                                                                                   |
 | platform/tests                                                 | Actual Python HTTP/range behavior, LAN certificates and TLS, deployment compatibility                                                                 |
-| services/transit-relay/tests                                   | Relay normalization, cache sharing, stale outage behavior, and read-only methods                                                                      |
 | services/backend/cmd/server                                    | Go host directory/range behavior                                                                                                                      |
 | tests/integration                                              | Real archive/MVT decoding, imagery hashes, shared categories, transport, editor changesets through the real importer, editor source bundle round trip |
 | apps/web/tests/e2e                                             | Built web artifact, desktop/mobile, origin/project-prefix URLs, real offline download/reload                                                          |
@@ -80,30 +79,29 @@ and pushes the image. [cd-dev-pages](../../.github/workflows/cd-dev-pages.yml) p
 Pages. [ci-nightly](../../.github/workflows/ci-nightly.yml) runs every night by calling ci-pr-checks with
 `run_all: true`.
 
-| Changed                                                     | Runs                                                                                                                                                                        |
-| ----------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Markdown, except under `apps/*/public`                      | `docs` only: no code checks                                                                                                                                                 |
-| Backend Go code                                             | `backend` only                                                                                                                                                              |
-| `services/transit-relay`                                    | `transit-relay`                                                                                                                                                             |
-| `platform/pages`                                            | `platform`, `apps-web`, every browser area                                                                                                                                  |
-| `platform/tools/serve.py`, `dev-port.mjs`                   | `platform` and every map application, whose workflows run their own browser suites                                                                                          |
-| `platform/browser-image`                                    | `browser-image`, `platform`                                                                                                                                                 |
-| `platform/tools/lan_certificate.py`                         | `platform`, `apps-editor`                                                                                                                                                   |
-| `platform/tools/phone-tags.mjs`                             | `platform`, `apps-web`, `apps-editor`                                                                                                                                       |
-| `tests`, `data/tools`, `data/tests`, the rest of `platform` | That folder, except as listed below                                                                                                                                         |
-| `apps/web`                                                  | `apps-web`, `tests`, `platform`, and the whole web browser suite                                                                                                            |
-| `apps/editor`                                               | `apps-editor`, `tests`, and the whole editor browser suite                                                                                                                  |
-| `apps/core-demo`                                            | `apps-core-demo`                                                                                                                                                            |
-| `packages/map-core`                                         | `map-core`, every map application, `tests`, `platform`, every browser area                                                                                                  |
-| `data/tools/editor-bundle.mjs`                              | `data`, `apps-editor`, `tests`                                                                                                                                              |
-| `data/tools` changeset importer, data check, level policy   | `data`, `tests`                                                                                                                                                             |
-| `data/tests/fixtures`                                       | `data`, `apps-web`, `tests`, `platform`, every browser area                                                                                                                 |
-| `data/sources`, `artifacts`, `imagery`                      | `data`, every map application, `tests`, `platform`, every browser area                                                                                                      |
-| `packages/contracts`                                        | `contracts`, `data`, `tests`, `platform`                                                                                                                                    |
-| `.github`, the planner                                      | `workflows`, `platform`, plus test runs: see [.github/TESTING.md](../../.github/TESTING.md)                                                                                 |
-| Root `Makefile`                                             | Only the folders whose CI calls it: `docs`, `workflows`, `platform`, `contracts`, `data`, `transit-relay`, `tests`, `map-core`, `apps-web`, `apps-editor`, `apps-core-demo` |
-| `package-lock.json`                                         | The projects whose workspace entries changed, plus `platform` for its pin checks; hoisted, unmapped or unreadable entries run everything                                    |
-| Other root files such as `package.json`, or unknown paths   | Everything                                                                                                                                                                  |
+| Changed                                                     | Runs                                                                                                                                                       |
+| ----------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Markdown, except under `apps/*/public`                      | `docs` only: no code checks                                                                                                                                |
+| Backend Go code                                             | `backend` only                                                                                                                                             |
+| `platform/pages`                                            | `platform`, `apps-web`, every browser area                                                                                                                 |
+| `platform/tools/serve.py`, `dev-port.mjs`                   | `platform` and every map application, whose workflows run their own browser suites                                                                         |
+| `platform/browser-image`                                    | `browser-image`, `platform`                                                                                                                                |
+| `platform/tools/lan_certificate.py`                         | `platform`, `apps-editor`                                                                                                                                  |
+| `platform/tools/phone-tags.mjs`                             | `platform`, `apps-web`, `apps-editor`                                                                                                                      |
+| `tests`, `data/tools`, `data/tests`, the rest of `platform` | That folder, except as listed below                                                                                                                        |
+| `apps/web`                                                  | `apps-web`, `tests`, `platform`, and the whole web browser suite                                                                                           |
+| `apps/editor`                                               | `apps-editor`, `tests`, and the whole editor browser suite                                                                                                 |
+| `apps/core-demo`                                            | `apps-core-demo`                                                                                                                                           |
+| `packages/map-core`                                         | `map-core`, every map application, `tests`, `platform`, every browser area                                                                                 |
+| `data/tools/editor-bundle.mjs`                              | `data`, `apps-editor`, `tests`                                                                                                                             |
+| `data/tools` changeset importer, data check, level policy   | `data`, `tests`                                                                                                                                            |
+| `data/tests/fixtures`                                       | `data`, `apps-web`, `tests`, `platform`, every browser area                                                                                                |
+| `data/sources`, `artifacts`, `imagery`                      | `data`, every map application, `tests`, `platform`, every browser area                                                                                     |
+| `packages/contracts`                                        | `contracts`, `data`, `tests`, `platform`                                                                                                                   |
+| `.github`, the planner                                      | `workflows`, `platform`, plus test runs: see [.github/TESTING.md](../../.github/TESTING.md)                                                                |
+| Root `Makefile`                                             | Only the folders whose CI calls it: `docs`, `workflows`, `platform`, `contracts`, `data`, `tests`, `map-core`, `apps-web`, `apps-editor`, `apps-core-demo` |
+| `package-lock.json`                                         | The projects whose workspace entries changed, plus `platform` for its pin checks; hoisted, unmapped or unreadable entries run everything                   |
+| Other root files such as `package.json`, or unknown paths   | Everything                                                                                                                                                 |
 
 The root Makefile rule follows its CI callers: `make verify PKG=<path>` in the folder workflows and `make check-docs` in
 ci-docs, plus the `workflows` folder for its lint-workflows and act targets. Browser jobs, the backend and the browser
@@ -161,10 +159,9 @@ documentation/boundary checks, offline manifests, and both workspace-local test 
 was not rerun: source geometry and archive bytes were moved unchanged. Backend Go checks and the actual Pages deployment
 are verified by their GitHub workflows.
 
-Transport feature verification: relay/cache/stale lifecycle unit tests, client late-response/expiry tests,
-desktop/mobile toggling and failure/offline acceptance. The public hosted relay returned actual upstream positions with
-anonymous access and public read CORS. Browser acceptance uses deterministic responses; live integration is smoke-tested
-separately.
+Transport feature verification: live-feed cache/stale lifecycle unit tests, client late-response/expiry tests,
+desktop/mobile toggling and failure/offline acceptance. Browser acceptance uses deterministic responses; live
+integration is smoke-tested separately.
 
 Route planning: provider tests block service workers so the offline shell cannot substitute the real network for
 deterministic fixtures. Car/foot profiles, validation, cached/cancelled requests, direct and one-transfer bus search,

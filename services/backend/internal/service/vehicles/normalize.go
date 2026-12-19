@@ -10,9 +10,9 @@ import (
 	"github.com/ivanov-gv/cg-map/services/backend/internal/utils/region"
 )
 
-// Normalize converts raw upstream rows into vehicles, mirroring relay.mjs normalizeVehicles:
-// routes are JS-trimmed and cut to 32 UTF-16 code units, rows with an empty or NUL-containing route
-// or an invalid or out-of-region coordinate are skipped, and identical route+position rows are merged.
+// Normalize converts raw upstream rows into vehicles: routes are trimmed with JavaScript whitespace
+// semantics and cut to 32 UTF-16 code units; invalid routes or coordinates are skipped, and
+// duplicate route-position rows are merged.
 // An empty input returns an empty slice. A non-empty input with no valid rows returns an error.
 func Normalize(rows []modelLive.UpstreamVehicle) ([]Vehicle, error) {
 	// bound the feed to the contract size

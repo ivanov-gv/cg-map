@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Public live vehicle feed v1",
-  "description": "fetchedAt is the relay check time, not a GPS timestamp. No stable vehicle identity is available. The upstream reports no heading; bearing is optional and derived from movement.",
+  "description": "fetchedAt is the server's check time of the upstream feed, not a GPS timestamp. No stable vehicle identity is available. The upstream reports no heading; bearing is optional and derived from movement.",
   "type": "object",
   "required": ["type", "features", "fetchedAt", "stale", "source"],
   "properties": {

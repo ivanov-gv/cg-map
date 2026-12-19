@@ -28,8 +28,7 @@ func TestNormalize(t *testing.T) { //nolint:funlen // mostly a table of cases
 		wantErr    error
 	}{
 		{
-			// port of relay.test.mjs: duplicates, invalid GPS, null route, string longitude
-			name: "relay parity: duplicates removed, invalid GPS and missing routes excluded",
+			name: "duplicates removed, invalid coordinates and missing routes excluded",
 			rows: []modelLive.UpstreamVehicle{
 				sampleRow, sampleRow,
 				{Route: "6A", Longitude: 19.26, Latitude: 400},

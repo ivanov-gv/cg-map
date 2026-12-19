@@ -135,9 +135,9 @@ test('transport layers configure bus symbols, car-park badges and route number l
   const map = {
     addSource: (sourceId, source) => sources.set(sourceId, source),
     getSource: sourceId => ({setData: data => sourceUpdates.set(sourceId, data)}),
-    addLayer: (layer, beforeLayerId) => {
+    addLayer: (layer, layerBeforeId) => {
       layers.set(layer.id, layer);
-      layerInsertions.push([layer.id, beforeLayerId]);
+      layerInsertions.push([layer.id, layerBeforeId]);
     },
     moveLayer: layerId => movedLayerIds.push(layerId),
     hasImage: imageId => images.has(imageId),

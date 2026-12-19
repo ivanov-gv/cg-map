@@ -6,19 +6,18 @@ satellite sample, and explicit offline download.
 
 ## Components
 
-| Path                                                       | Responsibility                                                          |
-| ---------------------------------------------------------- | ----------------------------------------------------------------------- |
-| [apps/web](apps/web/README.md)                             | Browser experience, rendering, offline UI                               |
-| [packages/map-core](packages/map-core/README.md)           | Shared map runtime and rendering                                        |
-| [apps/core-demo](apps/core-demo/README.md)                 | Minimal shared-feature concept app                                      |
-| [apps/editor](apps/editor/README.md)                       | Internal real-data source editor with reviewed export                   |
-| [services/backend](services/backend/README.md)             | Independent Go module; optional static host and layer/transport APIs    |
-| [services/transit-relay](services/transit-relay/README.md) | Public read-only live bus relay                                         |
-| [data](data/README.md)                                     | Source datasets, imagery, validation, tile pipeline, reviewed artifacts |
-| [packages/contracts](packages/contracts/README.md)         | Published data formats shared by producers/consumers                    |
-| [platform](platform/README.md)                             | Development hosting, release infrastructure, repository checks          |
-| [tests](tests/README.md)                                   | Cross-component contract and artifact integration                       |
-| [docs](docs/README.md)                                     | Topic-organized architecture, feature, data, and operating guidance     |
+| Path                                               | Responsibility                                                          |
+| -------------------------------------------------- | ----------------------------------------------------------------------- |
+| [apps/web](apps/web/README.md)                     | Browser experience, rendering, offline UI                               |
+| [packages/map-core](packages/map-core/README.md)   | Shared map runtime and rendering                                        |
+| [apps/core-demo](apps/core-demo/README.md)         | Minimal shared-feature concept app                                      |
+| [apps/editor](apps/editor/README.md)               | Internal real-data source editor with reviewed export                   |
+| [services/backend](services/backend/README.md)     | Independent Go module; optional static host and layer/transport APIs    |
+| [data](data/README.md)                             | Source datasets, imagery, validation, tile pipeline, reviewed artifacts |
+| [packages/contracts](packages/contracts/README.md) | Published data formats shared by producers/consumers                    |
+| [platform](platform/README.md)                     | Development hosting, release infrastructure, repository checks          |
+| [tests](tests/README.md)                           | Cross-component contract and artifact integration                       |
+| [docs](docs/README.md)                             | Topic-organized architecture, feature, data, and operating guidance     |
 
 See [team boundaries](docs/system-architecture/ownership.md) and
 [current architecture](docs/system-architecture/architecture.md). Future backend/editorial capabilities are proposals,

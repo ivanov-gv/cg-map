@@ -9,37 +9,36 @@ Each project stands on its own: its own Makefile, build, run, lint and tests, it
 pipeline. A change to one project runs only that project's pipeline, plus those of projects that consume a contract it
 changed.
 
-| Project                | Own Makefile targets                               | CI pipeline       |
-| ---------------------- | -------------------------------------------------- | ----------------- |
-| apps/web               | verify, build, build-release, dev, dev-mock, e2e   | ci-apps-web       |
-| apps/editor            | verify, build, build-release, dev, e2e             | ci-apps-editor    |
-| apps/core-demo         | verify, build, dev, e2e                            | ci-apps-core-demo |
-| packages/map-core      | verify                                             | ci-map-core       |
-| packages/contracts     | verify                                             | ci-contracts      |
-| data                   | verify, check, build-data, build-canonical-archive | ci-data           |
-| services/backend       | verify, check, build, generate                     | ci-backend        |
-| services/transit-relay | verify                                             | ci-transit-relay  |
-| platform               | verify, agent-rules, worktree                      | ci-platform       |
-| tests                  | verify                                             | ci-tests          |
+| Project            | Own Makefile targets                               | CI pipeline       |
+| ------------------ | -------------------------------------------------- | ----------------- |
+| apps/web           | verify, build, build-release, dev, dev-mock, e2e   | ci-apps-web       |
+| apps/editor        | verify, build, build-release, dev, e2e             | ci-apps-editor    |
+| apps/core-demo     | verify, build, dev, e2e                            | ci-apps-core-demo |
+| packages/map-core  | verify                                             | ci-map-core       |
+| packages/contracts | verify                                             | ci-contracts      |
+| data               | verify, check, build-data, build-canonical-archive | ci-data           |
+| services/backend   | verify, check, build, generate                     | ci-backend        |
+| platform           | verify, agent-rules, worktree                      | ci-platform       |
+| tests              | verify                                             | ci-tests          |
 
 Projects depend on each other only through these concrete contracts:
 
-| Contract                                       | Producer           | Consumers                                                                                                                   |
-| ---------------------------------------------- | ------------------ | --------------------------------------------------------------------------------------------------------------------------- |
-| Published `@ivanov-gv/map-core` package        | packages/map-core  | every app build; platform via web's pin                                                                                     |
-| Web pinned `@ivanov-gv/map-core`               | packages/map-core  | every Web build; tests/ integration build-web via Web's pin                                                                 |
-| Published `@ivanov-gv/map-data` package        | data               | every app build; platform hosting tests; services/backend's bus routes                                                      |
-| Published `@ivanov-gv/map-contracts` package   | packages/contracts | every app build, map-core tests, backend generate/release and platform hosting tests                                        |
-| Reviewed sources, release archive and imagery  | data               | published map-data package, data checks and cross-component tests                                                           |
-| Shared formats and schemas at HEAD             | packages/contracts | data validation, tests/ integration and backend dev generation                                                              |
-| Relief sources; temporary report               | data               | data checks, tests; packages/map-core through the archive's relief layers                                                   |
-| Editor source bundle                           | data               | apps/editor tests via the pin, integration tests at HEAD by default, an exact release during promotion                      |
-| Place test fixture                             | data               | apps/web browser tests via the pin                                                                                          |
-| Built web artifact, dist/web                   | apps/web           | platform hosting tests, tests                                                                                               |
-| Built web artifact, dist/web                   | apps/web           | the dev Pages site                                                                                                          |
-| Go host `run` target                           | services/backend   | apps/web `dev`                                                                                                              |
-| Static host and per-worktree ports             | platform           | apps/web, apps/editor, apps/core-demo                                                                                       |
-| Shared ESLint rules, platform/eslint-rules.mjs | platform           | packages/map-core, data, packages/contracts, services/transit-relay, platform, tests, apps/web, apps/editor, apps/core-demo |
+| Contract                                       | Producer           | Consumers                                                                                              |
+| ---------------------------------------------- | ------------------ | ------------------------------------------------------------------------------------------------------ |
+| Published `@ivanov-gv/map-core` package        | packages/map-core  | every app build; platform via web's pin                                                                |
+| Web pinned `@ivanov-gv/map-core`               | packages/map-core  | every Web build; tests/ integration build-web via Web's pin                                            |
+| Published `@ivanov-gv/map-data` package        | data               | every app build; platform hosting tests; services/backend's bus routes                                 |
+| Published `@ivanov-gv/map-contracts` package   | packages/contracts | every app build, map-core tests, backend generate/release and platform hosting tests                   |
+| Reviewed sources, release archive and imagery  | data               | published map-data package, data checks and cross-component tests                                      |
+| Shared formats and schemas at HEAD             | packages/contracts | data validation, tests/ integration and backend dev generation                                         |
+| Relief sources; temporary report               | data               | data checks, tests; packages/map-core through the archive's relief layers                              |
+| Editor source bundle                           | data               | apps/editor tests via the pin, integration tests at HEAD by default, an exact release during promotion |
+| Place test fixture                             | data               | apps/web browser tests via the pin                                                                     |
+| Built web artifact, dist/web                   | apps/web           | platform hosting tests, tests                                                                          |
+| Built web artifact, dist/web                   | apps/web           | the dev Pages site                                                                                     |
+| Go host `run` target                           | services/backend   | apps/web `dev`                                                                                         |
+| Static host and per-worktree ports             | platform           | apps/web, apps/editor, apps/core-demo                                                                  |
+| Shared ESLint rules, platform/eslint-rules.mjs | platform           | packages/map-core, data, packages/contracts, platform, tests, apps/web, apps/editor, apps/core-demo    |
 
 services/backend also hosts dist/web and reads the release at runtime. That is a runtime contract only: its tests use a
 synthetic artifact, so it has no pipeline dependency on either. The tests project exists to check these contracts, so it

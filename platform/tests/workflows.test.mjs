@@ -917,7 +917,6 @@ const staticTestCallInputs = {
   'test-ci-platform': {test_run: true},
   'test-ci-publish': {test_run: true, commit: '${{ github.event.pull_request.head.sha || github.sha }}'},
   'test-ci-tests': {test_run: true},
-  'test-ci-transit-relay': {test_run: true},
   'test-ci-workflows': {test_run: true}
 };
 
