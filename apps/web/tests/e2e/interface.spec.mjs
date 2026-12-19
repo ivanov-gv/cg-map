@@ -54,7 +54,8 @@ const SWIPE_STEP_SECONDS = 0.012;
 // half-travel threshold; a slow runner cannot turn the release into a non-stepping drag.
 async function swipeCard(page, touch, deltaY, {fromHeader = true, startSelector = null} = {}) {
   const box = await page.locator('#place-card').boundingBox();
-  const startBox = startSelector ? await page.locator(startSelector).boundingBox() : null;
+  const startLocator = startSelector ? page.locator(startSelector) : null;
+  const startBox = startLocator ? await startLocator.boundingBox() : null;
   const screenX = box.x + box.width / 2;
   let screenY = box.y + SWIPE_HEADER_OFFSET_PIXELS;
   if (startBox) screenY = startBox.y + startBox.height / 2;
@@ -567,7 +568,10 @@ test(
     const card = page.locator('#place-card');
     const phoneViewport = page.viewportSize();
     const readVisibleHeight = () =>
-      page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--visible-height'));
+      page.evaluate(() => {
+        const documentStyles = getComputedStyle(document.documentElement);
+        return documentStyles.getPropertyValue('--visible-height');
+      });
     const cardSettled = async (state) => {
       await expect(card).toHaveAttribute('data-state', state);
       await expect.poll(() => card.evaluate((element) => element.getAnimations().length)).toBe(0);
@@ -601,8 +605,15 @@ test(
     const longVisibleViewportHeight = await page.evaluate(() => window.visualViewport?.height ?? innerHeight);
     const longFull = await card.boundingBox();
     expect(longFull.height).toBeLessThanOrEqual(longVisibleViewportHeight / 3 + 1);
-    await page.locator('#card-handle').click();
-    await cardSettled('fullscreen');
+    expect(await card.evaluate((element) => element.scrollHeight > element.clientHeight)).toBe(true);
+    expect(await card.evaluate((element) => {
+      element.scrollTop = 80;
+      return element.scrollTop;
+    })).toBe(0);
+    await swipeCard(page, touch, 180, {startSelector: '#place-source'});
+    await cardSettled('peek');
+    expect(await card.evaluate((element) => element.scrollTop)).toBe(0);
+
     await page.locator('#card-handle').click();
     await cardSettled('full');
     const restingFull = await card.boundingBox();

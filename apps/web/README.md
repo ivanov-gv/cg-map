@@ -200,13 +200,12 @@ open results. Pulling up, or tapping the header or handle, steps up: Full shows 
 naming the active category and query, and Fullscreen covers the screen and hides search and the map. During a phone drag
 the card's top edge and height follow the finger: Full grows towards the screen edge, and Fullscreen's top sinks to
 uncover the map. Release settles to the nearest step from distance, direction and velocity; a quick flick moves one
-step. Full is capped at one third of the visible viewport height but stays content-sized when details are shorter. Full
-does not scroll, so long details are read in Fullscreen, whose body scrolls and whose downward pull at the top
-(`scrollTop 0`) returns to Full. Swiping down steps back; from Peek it closes the card. A place picked on the map opens
-in Full, and swiping down from Full closes it. Reduced motion removes the transition but keeps the same end states. The
-phone card is screen-wide with 12 px gutters. The active category chip and the Locate button sit above it in Peek and
-Full and hide in Fullscreen, the chip with the header; the screen-reader close button and the named card handle remain.
-Choosing a result in the phone dock switches to this compact view with the query and category kept. See
+step. Full does not scroll, so long details are read in Fullscreen, whose body scrolls and whose downward pull at the
+top (`scrollTop 0`) returns to Full. Swiping down steps back; from Peek it closes the card. A place picked on the map
+opens in Full, and swiping down from Full closes it. Reduced motion removes the transition but keeps the same end
+states. The phone card is screen-wide with 12 px gutters. The active category chip and the Locate button sit above it in
+Peek and Full and hide in Fullscreen, the chip with the header; the screen-reader close button and the named card handle
+remain. Choosing a result in the phone dock switches to this compact view with the query and category kept. See
 [the interface requirements](../../docs/ui-ux/features/interface.md#ui-03-results-scroll-options-stay-at-the-bottom).
 
 **Flip place card** (issues #252, #289): on Flip, every place opens a two-step card. Peek shows only the header with 12
