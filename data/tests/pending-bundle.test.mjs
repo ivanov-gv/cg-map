@@ -217,6 +217,27 @@ test('producer rejects missing files in the selected Contracts canonical registr
   );
 });
 
+test('producer accepts legacy stops with current Contracts and rejects other extra documents', t => {
+  const directory = pendingDirectory(t);
+  const contractsWithoutStops = contractsDirectoryCopy(t);
+  const canonicalFilenames = pendingModel(contractsWithoutStops).canonicalFilenames.filter(
+    filename => filename !== 'transport-stops.geojson'
+  );
+  updateCanonicalFileRegistries(contractsWithoutStops, canonicalFilenames);
+  const documents = canonicalDocuments(directory);
+
+  assert.deepEqual(
+    validateCanonicalDocuments(documents, {contractsDirectory: contractsWithoutStops}),
+    {stops: 2}
+  );
+
+  documents.set('unknown.geojson', {});
+  assert.throws(
+    () => validateCanonicalDocuments(documents, {contractsDirectory: contractsWithoutStops}),
+    /unexpected document unknown\.geojson/
+  );
+});
+
 test('bundle schema, manifest and v6 rules must register the same canonical files', t => {
   const directory = pendingDirectory(t);
   const mismatchedContracts = contractsDirectoryCopy(t);

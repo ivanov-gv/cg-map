@@ -14,6 +14,7 @@ import {sameValue} from './fact-merge.mjs';
 import {normalizeStreetName} from './street-normalization.mjs';
 
 const stopFilename = 'transport-stops.geojson';
+const stopSchemaId = 'https://github.com/ivanov-gv/cg-map/contracts/transport-stops/v2';
 const placesFilename = 'places.geojson';
 const routesFilename = 'transit-routes.json';
 const canonicalBundleSchemaFilename = 'canonical-bundle.schema.json';
@@ -237,7 +238,7 @@ export function pendingModel(contractsDirectory) {
     ajv,
     rules,
     transitSchema,
-    stopSchema: canonicalSchemas.get(stopFilename)?.schema,
+    stopSchema: canonicalSchemas.get(stopFilename)?.schema ?? schemaInventory.get(stopSchemaId)?.schema,
     canonicalBundleSchema,
     canonicalSchemas,
     canonicalFilenames,
@@ -550,7 +551,7 @@ function validateCrossFileReferences(documents, rules) {
   );
   for (const [filename, document] of documents) {
     const layerRules = rules.layers[filename];
-    if (!filename.endsWith('.geojson')) continue;
+    if (!filename.endsWith('.geojson') || layerRules === undefined) continue;
     for (const [index, feature] of document.features.entries()) {
       for (const [propertyName, propertyRule] of Object.entries(layerRules.properties)) {
         if (propertyRule.reference === undefined || feature.properties[propertyName] === undefined) continue;
@@ -591,7 +592,10 @@ function requireCanonicalDocumentSet(documents, canonicalFilenames) {
   if (missing.length > 0) {
     throw new Error(`canonical bundle is missing canonical document ${missing[0]}`);
   }
-  const unexpected = [...documents.keys()].filter(filename => !canonicalFilenames.includes(filename));
+  // shortcut: allow the legacy stops file; remove when Data pins the bus-stop release (#887).
+  const unexpected = [...documents.keys()].filter(
+    filename => !canonicalFilenames.includes(filename) && filename !== stopFilename
+  );
   if (unexpected.length > 0) {
     throw new Error(`canonical bundle has unexpected document ${unexpected[0]}`);
   }
@@ -666,10 +670,13 @@ function validateCanonicalGeometryBatch(documents) {
 
 function validateCanonicalDocumentsWithModel(documents, model) {
   requireCanonicalDocumentSet(documents, model.canonicalFilenames);
+  const canonicalDocuments = new Map(
+    model.canonicalFilenames.map(filename => [filename, documents.get(filename)])
+  );
   requireSchema(
     model.ajv,
     model.canonicalBundleSchema.$id,
-    Object.fromEntries(documents),
+    Object.fromEntries(canonicalDocuments),
     'canonical bundle v6'
   );
 
@@ -683,9 +690,12 @@ function validateCanonicalDocumentsWithModel(documents, model) {
         ajv: model.ajv,
         stopSchema: model.stopSchema
       });
-      for (const [index, feature] of document.features.entries()) {
-        validateSourceFeatureProperties(filename, feature, model.rules.layers[filename], index);
-        validateSourceGeometry(filename, feature, model.rules.layers[filename], index);
+      const layerRules = model.rules.layers[filename];
+      if (layerRules !== undefined) {
+        for (const [index, feature] of document.features.entries()) {
+          validateSourceFeatureProperties(filename, feature, layerRules, index);
+          validateSourceGeometry(filename, feature, layerRules, index);
+        }
       }
       continue;
     }
