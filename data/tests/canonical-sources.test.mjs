@@ -85,7 +85,7 @@ test('every canonical route stop ID resolves to a bus-stop place', () => {
   }
 });
 
-test('the 888 canonical stops are places with the bus-stop role', () => {
+test('canonical stops are places with the bus-stop role', () => {
   const places = JSON.parse(fs.readFileSync(path.join(sourceDirectory, 'places.geojson'), 'utf8'));
   const busStopPlaces = places.features.filter(({properties}) => properties.highway === 'bus_stop');
 

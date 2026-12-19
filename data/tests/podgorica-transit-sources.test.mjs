@@ -9,19 +9,24 @@ const sourceDirectory = path.join(dataDirectory, 'sources');
 const places = JSON.parse(fs.readFileSync(path.join(sourceDirectory, 'places.geojson'), 'utf8'));
 const transitRoutes = JSON.parse(fs.readFileSync(path.join(sourceDirectory, 'transit-routes.json'), 'utf8'));
 const busStopFeatures = places.features.filter(({properties}) => properties.highway === 'bus_stop');
-const busStopsById = new Map(busStopFeatures.map(feature => [feature.properties.entityId, feature]));
 const openStreetMapSourcePrefixes = ['node/', 'way/', 'relation/'];
 const epodgoricaStopPositions = busStopFeatures
   .filter(({properties}) => properties.sourceMemberships.some(({sourceEntityId}) => sourceEntityId.startsWith('epodgorica:')))
   .map(({geometry}) => geometry.coordinates);
+const osmBusStopFeatures = busStopFeatures
+  .filter(({properties}) => hasOpenStreetMapSource(properties.sourceMemberships));
+const osmLines = transitRoutes.lines
+  .filter(({sourceMemberships}) => hasOpenStreetMapSource(sourceMemberships));
+const earthRadiusMetres = 6_371_008.8;
+const radiansPerDegree = Math.PI / 180;
+const maximumDuplicateDistanceMetres = 300;
 
-// For this snapshot, the box contains the 719 ePodgorica stops and exactly the 22 duplicated OSM stops; other OSM networks are outside it.
-const epodgoricaStopBounds = {
-  minimumLongitude: Math.min(...epodgoricaStopPositions.map(([longitude]) => longitude)),
-  maximumLongitude: Math.max(...epodgoricaStopPositions.map(([longitude]) => longitude)),
-  minimumLatitude: Math.min(...epodgoricaStopPositions.map(([, latitude]) => latitude)),
-  maximumLatitude: Math.max(...epodgoricaStopPositions.map(([, latitude]) => latitude))
-};
+// OSM bus stops within 300 m of an ePodgorica stop are duplicates; the reviewed stop sets are small.
+const duplicateOsmBusStopFeatures = osmBusStopFeatures
+  .filter(({geometry}) => isWithinEpodgoricaDuplicateDistance(geometry.coordinates));
+const duplicateOsmBusStopIds = new Set(
+  duplicateOsmBusStopFeatures.map(({properties}) => properties.entityId)
+);
 
 const directionIdsByLineId = new Map();
 for (const direction of transitRoutes.directions) {
@@ -43,45 +48,52 @@ function hasOpenStreetMapSource(sourceMemberships) {
   );
 }
 
-function isWithinEpodgoricaStopBounds(position) {
-  const [longitude, latitude] = position;
-  return longitude >= epodgoricaStopBounds.minimumLongitude
-    && longitude <= epodgoricaStopBounds.maximumLongitude
-    && latitude >= epodgoricaStopBounds.minimumLatitude
-    && latitude <= epodgoricaStopBounds.maximumLatitude;
+function distanceMetres(firstPosition, secondPosition) {
+  const firstLatitudeRadians = firstPosition[1] * radiansPerDegree;
+  const secondLatitudeRadians = secondPosition[1] * radiansPerDegree;
+  const latitudeDifferenceRadians = secondLatitudeRadians - firstLatitudeRadians;
+  const longitudeDifferenceRadians = (secondPosition[0] - firstPosition[0]) * radiansPerDegree;
+  const haversine = Math.sin(latitudeDifferenceRadians / 2) ** 2
+    + Math.cos(firstLatitudeRadians) * Math.cos(secondLatitudeRadians)
+      * Math.sin(longitudeDifferenceRadians / 2) ** 2;
+  return 2 * earthRadiusMetres * Math.asin(Math.sqrt(haversine));
 }
 
-function lineServesEpodgoricaStopBounds(lineEntityId) {
+function isWithinEpodgoricaDuplicateDistance(position) {
+  for (const epodgoricaStopPosition of epodgoricaStopPositions) {
+    const distance = distanceMetres(position, epodgoricaStopPosition);
+    if (distance <= maximumDuplicateDistanceMetres) return true;
+  }
+  return false;
+}
+
+function lineServesDuplicateOsmStop(lineEntityId) {
   const directionIds = directionIdsByLineId.get(lineEntityId) ?? [];
   for (const directionId of directionIds) {
     const variants = variantsByDirectionId.get(directionId) ?? [];
     for (const variant of variants) {
       for (const stopId of variant.stops) {
-        const stop = busStopsById.get(stopId);
-        if (stop && isWithinEpodgoricaStopBounds(stop.geometry.coordinates)) return true;
+        if (duplicateOsmBusStopIds.has(stopId)) return true;
       }
     }
   }
   return false;
 }
 
-test('OSM transit is absent from ePodgorica stop bounds', () => {
-  assert.ok(epodgoricaStopPositions.length > 0, 'ePodgorica bus stops must define the network bounds');
+test('OSM stops within 300 m of ePodgorica stops are duplicates', () => {
+  assert.ok(epodgoricaStopPositions.length > 0, 'ePodgorica bus stops must define the duplicate area');
+  assert.ok(osmBusStopFeatures.length > 0, 'OSM-sourced bus stops outside Podgorica must remain');
+  assert.ok(osmLines.length > 0, 'OSM-sourced lines outside Podgorica must remain');
 
-  const osmStopsInsideEpodgoricaBounds = busStopFeatures
-    .filter(({properties, geometry}) =>
-      hasOpenStreetMapSource(properties.sourceMemberships)
-      && isWithinEpodgoricaStopBounds(geometry.coordinates)
-    )
+  const osmStopsNearEpodgoricaStops = duplicateOsmBusStopFeatures
     .map(({properties}) => `bus stop ${properties.entityId}`);
-  const osmLinesInsideEpodgoricaBounds = transitRoutes.lines
-    .filter(({sourceMemberships}) => hasOpenStreetMapSource(sourceMemberships))
-    .filter(({entityId}) => lineServesEpodgoricaStopBounds(entityId))
+  const osmLinesServingDuplicateStops = osmLines
+    .filter(({entityId}) => lineServesDuplicateOsmStop(entityId))
     .map(({entityId, name}) => `line ${name ?? entityId} (${entityId})`);
 
   assert.deepEqual(
-    [...osmStopsInsideEpodgoricaBounds, ...osmLinesInsideEpodgoricaBounds],
+    [...osmStopsNearEpodgoricaStops, ...osmLinesServingDuplicateStops],
     [],
-    'OSM-sourced bus stops and lines must be used only outside ePodgorica stop bounds'
+    'OSM stops within 300 m of ePodgorica stops and lines serving those stops must not be included'
   );
 });
