@@ -90,8 +90,7 @@ login, cookies, access tokens, or private vehicle endpoints are used upstream.
 ## Current release status
 
 The hosted relay remains public for other clients. Hosting identity and source version are in
-[deployment.json](../../../services/transit-relay/deployment.json); its implementation and update procedure are in
-[the relay README](../../../services/transit-relay/README.md).
+services/transit-relay/deployment.json; its implementation and update procedure are in the relay README.
 
 ## Bus stops
 

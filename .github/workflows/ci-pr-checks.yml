@@ -85,7 +85,6 @@ jobs:
       browser-image: ${{ steps.plan.outputs.browser-image }}
       data: ${{ steps.plan.outputs.data }}
       backend: ${{ steps.plan.outputs.backend }}
-      transit-relay: ${{ steps.plan.outputs.transit-relay }}
       tests: ${{ steps.plan.outputs.tests }}
       map-core: ${{ steps.plan.outputs.map-core }}
       apps-web: ${{ steps.plan.outputs.apps-web }}
@@ -193,13 +192,6 @@ jobs:
     uses: ./.github/workflows/ci-backend.yml
     with:
       test_run: ${{ needs.switch.outputs.test_run == 'true' || contains(needs.plan.outputs.ci_in_place_test_runs || needs.plan-test-run.outputs.ci_in_place_test_runs, '"ci-backend.yml"') }}
-  transit-relay:
-    name: transit-relay
-    needs: [switch, plan, plan-test-run]
-    if: ${{ !cancelled() && (needs.plan.outputs.transit-relay == 'true' || needs.plan-test-run.outputs.transit-relay == 'true') }}
-    uses: ./.github/workflows/ci-transit-relay.yml
-    with:
-      test_run: ${{ needs.switch.outputs.test_run == 'true' || contains(needs.plan.outputs.ci_in_place_test_runs || needs.plan-test-run.outputs.ci_in_place_test_runs, '"ci-transit-relay.yml"') }}
   tests:
     name: tests
     needs: [switch, plan, plan-test-run]
@@ -333,13 +325,6 @@ jobs:
     uses: ./.github/workflows/ci-tests.yml
     with:
       test_run: true
-  test-ci-transit-relay:
-    name: (test run) transit-relay
-    needs: [switch, plan, plan-test-run]
-    if: ${{ !cancelled() && needs.switch.outputs.test_run != 'true' && (contains(needs.plan.outputs.ci_test_runs, 'ci-transit-relay.yml') || contains(needs.plan-test-run.outputs.ci_test_runs, 'ci-transit-relay.yml')) }}
-    uses: ./.github/workflows/ci-transit-relay.yml
-    with:
-      test_run: true
   test-ci-workflows:
     name: (test run) workflows
     needs: [switch, plan, plan-test-run]
@@ -358,7 +343,7 @@ jobs:
   gate:
     name: CI gate
     if: always()
-    needs: [approval, switch, plan, plan-test-run, docs, workflows, platform, browser-image, contracts, data, backend, transit-relay, tests, map-core, apps-web, apps-editor, apps-core-demo, test-ci-apps-core-demo, test-ci-apps-editor, test-ci-apps-web, test-ci-backend, test-ci-browser-image, test-ci-contracts, test-ci-data, test-ci-docs, test-ci-map-core, test-ci-platform, test-ci-publish, test-ci-tests, test-ci-transit-relay, test-ci-workflows]
+    needs: [approval, switch, plan, plan-test-run, docs, workflows, platform, browser-image, contracts, data, backend, tests, map-core, apps-web, apps-editor, apps-core-demo, test-ci-apps-core-demo, test-ci-apps-editor, test-ci-apps-web, test-ci-backend, test-ci-browser-image, test-ci-contracts, test-ci-data, test-ci-docs, test-ci-map-core, test-ci-platform, test-ci-publish, test-ci-tests, test-ci-workflows]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

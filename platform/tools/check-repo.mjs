@@ -32,7 +32,7 @@ for (const dir of ['docs', ...walkDirectories('docs')]) {
   }
 }
 const docs = ['README.md', 'AGENTS.md',
-  ...['apps/web', 'services/backend', 'services/transit-relay', 'data', 'platform', 'packages/contracts', 'packages/map-core', 'apps/core-demo', 'apps/editor', 'tests'].flatMap(dir => ['README.md', 'AGENTS.md'].map(name => `${dir}/${name}`)),
+  ...['apps/web', 'services/backend', 'data', 'platform', 'packages/contracts', 'packages/map-core', 'apps/core-demo', 'apps/editor', 'tests'].flatMap(dir => ['README.md', 'AGENTS.md'].map(name => `${dir}/${name}`)),
   ...docsTree.filter(file => file.endsWith('.md'))];
 for (const file of docs) {
   const text = fs.readFileSync(file, 'utf8');
@@ -121,7 +121,7 @@ const contractPathProbes = [
 for (const [form, probe] of contractPathProbes) {
   assert.match(probe, repositoryContractsPattern, `${form} must be rejected by ${pinnedContractsRule}`);
 }
-const contractConsumers = ['apps/web', 'apps/editor', 'apps/core-demo', 'packages/map-core', 'platform', 'services/backend', 'services/transit-relay', 'tests'];
+const contractConsumers = ['apps/web', 'apps/editor', 'apps/core-demo', 'packages/map-core', 'platform', 'services/backend', 'tests'];
 for (const component of contractConsumers) {
   const files = walk(component).filter(
     file => (/\.(?:mjs|js|json|go|py)$/.test(file) || file.endsWith('/Makefile')) && !file.includes('/node_modules/')
@@ -139,7 +139,7 @@ assert.ok(!fs.existsSync('eslint.config.mjs'), 'The root ESLint config was retir
 for (const old of ['web', 'source-data', 'cmd', 'tools', 'deployment', 'go.mod', 'index.html', 'sw.js', '.pages-manifest.json']) {
   assert.ok(!fs.existsSync(old), `Obsolete layout: ${old}`);
 }
-for (const component of ['apps/web', 'services/backend', 'services/transit-relay', 'data', 'platform', 'packages/contracts', 'packages/map-core', 'apps/core-demo', 'apps/editor', 'tests']) {
+for (const component of ['apps/web', 'services/backend', 'data', 'platform', 'packages/contracts', 'packages/map-core', 'apps/core-demo', 'apps/editor', 'tests']) {
   assert.ok(fs.existsSync(`${component}/AGENTS.md`), `Missing component instructions: ${component}`);
 }
 
