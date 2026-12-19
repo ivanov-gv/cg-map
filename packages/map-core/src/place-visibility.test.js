@@ -482,6 +482,7 @@ test('POI symbols come from role values, with table cases for every category', (
     {entityId: 'node/bakery', name: 'Bakery', kind: 'bakery', category: 'shops', icon: 'place-shops'},
     {entityId: 'node/hotel', name: 'Hotel', kind: 'hotel', category: 'stay', icon: 'place-stay'},
     {entityId: 'node/parking', name: 'Parking', kind: 'parking', category: 'parking', icon: 'place-parking'},
+    {entityId: 'node/bus-stop', name: 'Bus stop', kind: 'bus_stop', category: 'bus_stop', icon: 'place-bus_stop'},
     {entityId: 'node/atm', name: 'ATM', kind: 'atm', category: 'essentials', icon: 'place-essentials'},
     {entityId: 'node/unclassified', name: 'Unknown', kind: 'unmapped_kind', category: 'other', icon: 'place-other'}
   ];

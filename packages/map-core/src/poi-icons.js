@@ -60,6 +60,24 @@ const glyphs = {
     context.closePath();
     context.fill('evenodd');
   },
+  bus_stop(context, categoryColor) {
+    // Bus front
+    context.fillStyle = glyphColor;
+    context.beginPath();
+    context.roundRect(-4.6, -5.2, 9.2, 8.6, 1.6);
+    context.fill();
+    context.fillStyle = categoryColor;
+    context.fillRect(-3.3, -3.8, 6.6, 3.2);
+    context.beginPath();
+    context.arc(-2.5, 1.5, 0.75, 0, 2 * Math.PI);
+    context.fill();
+    context.beginPath();
+    context.arc(2.5, 1.5, 0.75, 0, 2 * Math.PI);
+    context.fill();
+    context.fillStyle = glyphColor;
+    context.fillRect(-4, 3.2, 1.7, 1.9);
+    context.fillRect(2.3, 3.2, 1.7, 1.9);
+  },
   essentials(context) {
     // plus
     context.fillRect(-1.5, -5, 3, 10);
@@ -86,16 +104,17 @@ export function installPlaceIcons(map, colors) {
     if (!context) throw new Error('Canvas 2D is unavailable; place symbols cannot be drawn.');
     context.scale(iconPixelRatio, iconPixelRatio);
     context.translate(iconSizePixels / 2, iconSizePixels / 2);
+    const categoryColor = colors[category] ?? fallbackIconColor;
     context.beginPath();
     context.arc(0, 0, iconSizePixels / 2 - iconBorderInsetPixels, 0, 2 * Math.PI);
-    context.fillStyle = category === sharedCategory ? sharedIconColor : (colors[category] ?? fallbackIconColor);
+    context.fillStyle = category === sharedCategory ? sharedIconColor : categoryColor;
     context.fill();
     context.lineWidth = iconBorderWidthPixels;
     context.strokeStyle = glyphColor;
     context.stroke();
     context.fillStyle = glyphColor;
     context.lineWidth = glyphStrokeWidthPixels;
-    glyphs[category]?.(context);
+    glyphs[category]?.(context, categoryColor);
     if (category === otherCategory) {
       context.beginPath();
       context.arc(0, 0, 2.5, 0, 2 * Math.PI);
