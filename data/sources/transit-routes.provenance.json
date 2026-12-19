@@ -2,8 +2,8 @@
   "bytes": 36379,
   "city_routes": 29,
   "intercity_routes": 2,
-  "osm_routes": 15,
-  "routes": 44,
+  "osm_routes": 14,
+  "routes": 43,
   "routes_with_colour": 0,
   "sha256": "f0a01648eb6f4c92e6bf4a045cf1d0e63c1a8deaab747cf2a997d32cf2aad2d7",
   "sources": [

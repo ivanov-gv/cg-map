@@ -54,7 +54,7 @@ test('canonical transit line colours are legible and distinct at shared stops', 
     }
   }
 
-  // Pairwise checks stay small: there are only 44 lines and at most 16 lines currently meet at one stop.
+  // Pairwise checks stay small: there are only 43 lines and at most 16 lines currently meet at one stop.
   for (const [stopId, lineIds] of lineIdsByStop) {
     const lineIdsAtStop = [...lineIds];
     for (let firstIndex = 0; firstIndex < lineIdsAtStop.length; firstIndex += 1) {
@@ -85,11 +85,11 @@ test('every canonical route stop ID resolves to a bus-stop place', () => {
   }
 });
 
-test('the 910 canonical stops are places with the bus-stop role', () => {
+test('the 888 canonical stops are places with the bus-stop role', () => {
   const places = JSON.parse(fs.readFileSync(path.join(sourceDirectory, 'places.geojson'), 'utf8'));
   const busStopPlaces = places.features.filter(({properties}) => properties.highway === 'bus_stop');
 
-  assert.equal(busStopPlaces.length, 910, 'all source stops must be migrated into places');
+  assert.equal(busStopPlaces.length, 888, 'all source stops must be migrated into places');
   assert.ok(busStopPlaces.every(({properties}) => properties.kind === 'place'),
     'every bus stop must have place kind');
 });
