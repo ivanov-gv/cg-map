@@ -99,9 +99,7 @@ test('leisure is a shared role and permits an independent leisure-only place', (
   ]);
   assert.deepEqual(rolePresenceNames, sharedRoleNames);
   assert.ok(placeRolePresence, 'places use the shared role-presence definition');
-  // The Editor role-rule migration is deferred to step 2.
-  const editorRoleNames = sharedRoleNames.filter(roleName => roleName !== 'highway');
-  assert.deepEqual(version6Layers['places.geojson'].requiredAny, editorRoleNames);
+  assert.deepEqual(version6Layers['places.geojson'].requiredAny, sharedRoleNames);
   assert.ok(validateCollection('places-v2.schema.json', [place]), JSON.stringify(validateCollection.errors));
   assert.equal(Object.hasOwn(place.properties, 'iconPoint'), false);
   assert.equal(place.properties.phone, '+382 20 000 000', 'contact facts remain independent');
