@@ -108,6 +108,8 @@ in the per-file sections.
 
 #### `transit-routes.json`
 
+- In Podgorica, public-transport lines and bus stops come only from ePodgorica; OSM lines and stops are used only where
+  ePodgorica has no network
 - Internal IDs
 - Domain/sequence: valid ownership
 - Domain/sequence: offset count equals occurrence count
