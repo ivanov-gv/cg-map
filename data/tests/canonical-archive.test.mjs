@@ -93,7 +93,7 @@ test('fixture archives are deterministic across two builds', t => {
   assert.equal(first.release.fixture, true);
   assert.equal(first.release.archive.sha256, second.release.archive.sha256);
   assert.deepEqual(first, second);
-  assert.equal(Object.keys(first.release.source.canonicalDocumentHashes).length, 13);
+  assert.equal(Object.keys(first.release.source.canonicalDocumentHashes).length, 12);
 });
 
 test('reviewed-release consumers refuse fixture archives', t => {

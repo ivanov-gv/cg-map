@@ -9,7 +9,7 @@ const sourceDirectory = path.join(dataDirectory, 'sources');
 const canonicalFilenames = [
   'administrative.geojson', 'bridges.geojson', 'buildings.geojson', 'canyon-rims.geojson',
   'green-areas.geojson', 'places.geojson', 'railways.geojson', 'relief.geojson', 'roads.geojson',
-  'settlements.geojson', 'surface.geojson', 'transit-routes.json', 'transport-stops.geojson'
+  'settlements.geojson', 'surface.geojson', 'transit-routes.json'
 ];
 
 test('reviewed sources contain every canonical map document', () => {
@@ -66,4 +66,39 @@ test('canonical transit line colours are legible and distinct at shared stops', 
       }
     }
   }
+});
+
+test('every canonical route stop ID resolves to a bus-stop place', () => {
+  const places = JSON.parse(fs.readFileSync(path.join(sourceDirectory, 'places.geojson'), 'utf8'));
+  const transitRoutes = JSON.parse(fs.readFileSync(path.join(sourceDirectory, 'transit-routes.json'), 'utf8'));
+  const busStopIds = new Set();
+  for (const feature of places.features) {
+    if (feature.properties.highway === 'bus_stop') busStopIds.add(feature.properties.entityId);
+  }
+
+  for (const variant of transitRoutes.variants) {
+    for (const [stopIndex, stopId] of variant.stops.entries()) {
+      if (typeof stopId !== 'string') continue;
+      assert.ok(busStopIds.has(stopId),
+        `variant ${variant.entityId} stop ${stopIndex} (${stopId}) must resolve to a bus-stop place`);
+    }
+  }
+});
+
+test('the 910 canonical stops are places with the bus-stop role', () => {
+  const places = JSON.parse(fs.readFileSync(path.join(sourceDirectory, 'places.geojson'), 'utf8'));
+  const busStopPlaces = places.features.filter(({properties}) => properties.highway === 'bus_stop');
+
+  assert.equal(busStopPlaces.length, 910, 'all source stops must be migrated into places');
+  assert.ok(busStopPlaces.every(({properties}) => properties.kind === 'place'),
+    'every bus stop must have place kind');
+});
+
+test('bus-stop places use the reviewed visibility level', () => {
+  const visibilityPolicy = JSON.parse(fs.readFileSync(
+    path.join(sourceDirectory, 'place-visibility-policy.json'),
+    'utf8'
+  ));
+
+  assert.equal(visibilityPolicy.kinds.bus_stop, 4);
 });

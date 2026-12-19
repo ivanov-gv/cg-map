@@ -1,6 +1,6 @@
 {
   "format": "cg-map canonical provenance v1",
-  "coverage": "Whole-city Podgorica detail; Montenegro major roads, attractions, settlements, municipality borders, country outline, bridges, railways and water.",
+  "coverage": "Whole-city Podgorica detail; Montenegro major roads, bus stops, attractions, settlements, municipality borders, country outline, bridges, railways and water.",
   "sources": {
     "openStreetMap": {
       "membershipPrefixes": ["node/", "way/", "relation/"],

@@ -6,7 +6,10 @@ import {
 } from './canonical-tile-layers.mjs';
 
 function hasPoiRole(properties) {
-  return CANONICAL_POI_ROLE_FIELDS.some(field => Object.hasOwn(properties, field));
+  return CANONICAL_POI_ROLE_FIELDS.some(field => field === 'highway'
+    ? properties.highway === 'bus_stop'
+    : Object.hasOwn(properties, field)
+  );
 }
 
 // Stored positions are authoritative; only role-bearing place Points provide a geometry fallback.
@@ -31,23 +34,24 @@ const CONTACT_FIELDS = Object.freeze([
 ]);
 
 const DISPLAY_HINT_FIELDS = Object.freeze(['visibilityOverride']);
+const CANONICAL_POI_FACT_FIELDS = CANONICAL_POI_ROLE_FIELDS.filter(field => field !== 'highway');
 
 const FACT_FIELDS_BY_FILE = Object.freeze({
   'administrative.geojson': ['name', 'name:en', 'ISO3166-2', 'population'],
   'surface.geojson': [
     'name', 'name:en', 'name:sr-Latn', 'intermittent', 'tunnel',
-    'addr:housenumber', ...CANONICAL_POI_ROLE_FIELDS, ...DISPLAY_HINT_FIELDS, ...CONTACT_FIELDS
+    'addr:housenumber', ...CANONICAL_POI_FACT_FIELDS, ...DISPLAY_HINT_FIELDS, ...CONTACT_FIELDS
   ],
   'green-areas.geojson': [
     'name', 'name:en', 'name:sr-Latn', 'destination',
-    ...CANONICAL_POI_ROLE_FIELDS, ...DISPLAY_HINT_FIELDS, ...CONTACT_FIELDS
+    ...CANONICAL_POI_FACT_FIELDS, ...DISPLAY_HINT_FIELDS, ...CONTACT_FIELDS
   ],
   'settlements.geojson': ['name', 'name:en', 'place', 'population', 'wikidata', 'capital', 'admin_level'],
   'buildings.geojson': [
     'name', 'name:en', 'name:sr-Latn', 'building', 'building:levels', 'building:material', 'start_date',
     'roof:levels', 'entrance', 'labelBearing', 'ref', 'door', 'opens_onto',
     'addr:housenumber', 'addr:city', 'addr:postcode', 'addr:flats', 'addr:floor',
-    ...CANONICAL_POI_ROLE_FIELDS, ...DISPLAY_HINT_FIELDS, ...CONTACT_FIELDS
+    ...CANONICAL_POI_FACT_FIELDS, ...DISPLAY_HINT_FIELDS, ...CONTACT_FIELDS
   ],
   'roads.geojson': [
     'bridge', 'tunnel', 'layer', 'oneway', 'access', 'motor_vehicle', 'foot', 'bicycle', 'maxspeed',
@@ -56,7 +60,7 @@ const FACT_FIELDS_BY_FILE = Object.freeze({
   ],
   'relief.geojson': [
     'name', 'name:en', 'name:sr-Latn', 'ele', 'elevation', 'addr:housenumber',
-    ...CANONICAL_POI_ROLE_FIELDS, ...DISPLAY_HINT_FIELDS, ...CONTACT_FIELDS
+    ...CANONICAL_POI_FACT_FIELDS, ...DISPLAY_HINT_FIELDS, ...CONTACT_FIELDS
   ],
   'canyon-rims.geojson': ['name', 'name:en', 'bank', 'height', 'width'],
   'bridges.geojson': ['name', 'name:en'],
@@ -66,7 +70,6 @@ const FACT_FIELDS_BY_FILE = Object.freeze({
     'addr:flats', 'addr:floor',
     ...CANONICAL_POI_ROLE_FIELDS, ...DISPLAY_HINT_FIELDS, ...CONTACT_FIELDS
   ],
-  'transport-stops.geojson': ['name', 'name:en']
 });
 
 const STREET_FACT_FIELDS = Object.freeze(['name', 'name:en']);

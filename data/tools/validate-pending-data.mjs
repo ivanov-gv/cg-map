@@ -9,29 +9,14 @@ import crypto from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 import Ajv2020 from 'ajv/dist/2020.js';
 import {canonicalSourceGeometryProblem} from './changeset-geometry.mjs';
+import {CANONICAL_SOURCE_FILES} from './canonical-tile-layers.mjs';
 import {contractsDirectoryFrom, readContract} from './contracts.mjs';
 import {sameValue} from './fact-merge.mjs';
 import {normalizeStreetName} from './street-normalization.mjs';
 
-const stopFilename = 'transport-stops.geojson';
-const stopSchemaId = 'https://github.com/ivanov-gv/cg-map/contracts/transport-stops/v2';
 const placesFilename = 'places.geojson';
 const routesFilename = 'transit-routes.json';
 const canonicalBundleSchemaFilename = 'canonical-bundle.schema.json';
-const producerCanonicalFilenames = [
-  'administrative.geojson',
-  'bridges.geojson',
-  'buildings.geojson',
-  'canyon-rims.geojson',
-  'green-areas.geojson',
-  'places.geojson',
-  'railways.geojson',
-  'relief.geojson',
-  'roads.geojson',
-  'settlements.geojson',
-  'surface.geojson',
-  'transit-routes.json'
-];
 const mapCatalogSchemaFilename = 'map-catalog.schema.json';
 const mapCatalogSchemaId = 'https://github.com/ivanov-gv/cg-map/contracts/map-catalog/v1';
 const canonicalGeometryScript = fileURLToPath(new URL('./canonical_geometry.py', import.meta.url));
@@ -175,11 +160,7 @@ function validateCanonicalBundleRegistry(schema, schemaInventory) {
   if (!canonicalFilenames.includes(placesFilename) || !canonicalFilenames.includes(routesFilename)) {
     throw new Error(`${canonicalBundleSchemaFilename} must include ${placesFilename} and ${routesFilename}`);
   }
-  // shortcut: allow the legacy stops file; remove when Data pins the bus-stop release (#887).
-  const expectedCanonicalFilenames = canonicalFilenames.includes(stopFilename)
-    ? [...producerCanonicalFilenames, stopFilename]
-    : producerCanonicalFilenames;
-  assertFilenameSet(`${canonicalBundleSchemaFilename} files`, canonicalFilenames, expectedCanonicalFilenames);
+  assertFilenameSet(`${canonicalBundleSchemaFilename} files`, canonicalFilenames, CANONICAL_SOURCE_FILES);
   assertFilenameSet(`${canonicalBundleSchemaFilename} required`, schema.required, canonicalFilenames);
 
   const canonicalSchemas = new Map();
@@ -238,7 +219,6 @@ export function pendingModel(contractsDirectory) {
     ajv,
     rules,
     transitSchema,
-    stopSchema: canonicalSchemas.get(stopFilename)?.schema ?? schemaInventory.get(stopSchemaId)?.schema,
     canonicalBundleSchema,
     canonicalSchemas,
     canonicalFilenames,
@@ -322,21 +302,6 @@ export function validateLineageCollection(collection, {contractsDirectory, label
   return collection.features.length;
 }
 
-export function validateCanonicalStops(collection, {contractsDirectory, label = stopFilename, ajv, stopSchema} = {}) {
-  const defaultModel = ajv && stopSchema ? undefined : pendingModel(contractsDirectory);
-  const schema = stopSchema ?? defaultModel.stopSchema;
-  const validator = ajv ?? defaultModel.ajv;
-  requireSchema(validator, schema.$id, collection, label);
-  const stopIds = new Set();
-  for (const [index, feature] of collection.features.entries()) {
-    const stopId = feature.properties.entityId;
-    checkMemberships(feature.properties, `${label}[${index}]`);
-    if (stopIds.has(stopId)) throw new Error(`${label}[${index}]: duplicate canonical stop entityId ${stopId}`);
-    stopIds.add(stopId);
-  }
-  return stopIds;
-}
-
 function transitRecordCollections(transitSchema) {
   const collections = new Map();
   for (const [collectionName, collectionRule] of Object.entries(transitSchema.properties)) {
@@ -355,7 +320,7 @@ function requireRecordReferences(recordsById, entityId, expectedKind, label) {
   return matches.map(({record}) => record);
 }
 
-function validateTransitSemantics(document, {stopIds, recordCollections}) {
+function validateTransitSemantics(document, {busStopIds, recordCollections}) {
   const recordsById = new Map();
   const records = [];
   for (const [kind, collectionName] of recordCollections) {
@@ -381,8 +346,10 @@ function validateTransitSemantics(document, {stopIds, recordCollections}) {
     for (const [index, stop] of variant.stops.entries()) {
       if (typeof stop !== 'string') continue;
       hasStopReferences = true;
-      if (stopIds === undefined || !stopIds.has(stop)) {
-        throw new Error(`transit-routes: variant ${variant.entityId} stop ${index}: stop ${stop} does not exist`);
+      if (busStopIds === undefined || !busStopIds.has(stop)) {
+        throw new Error(
+          `transit-routes: variant ${variant.entityId} stop ${index}: ${stop} does not resolve to a bus-stop place`
+        );
       }
     }
   }
@@ -410,15 +377,15 @@ function validateTransitSemantics(document, {stopIds, recordCollections}) {
 }
 
 // Validate a normalized route document using its published schema and its contract-declared record collections.
-export function validateTransitDocument(document, {contractsDirectory, stopIds, ajv, transitSchema} = {}) {
+export function validateTransitDocument(document, {contractsDirectory, busStopIds, ajv, transitSchema} = {}) {
   const model = ajv && transitSchema ? {ajv, transitSchema} : pendingModel(contractsDirectory);
   requireSchema(model.ajv, model.transitSchema.$id, document, 'transit-routes');
   const hasStopReferences = validateTransitSemantics(document, {
-    stopIds,
+    busStopIds,
     recordCollections: transitRecordCollections(model.transitSchema)
   });
-  if (hasStopReferences && stopIds === undefined) {
-    throw new Error('transit-routes: stop IDs are required for stop references');
+  if (hasStopReferences && busStopIds === undefined) {
+    throw new Error('transit-routes: bus-stop place IDs are required for stop references');
   }
   return document;
 }
@@ -550,7 +517,7 @@ function validateCrossFileReferences(documents, rules) {
     [...documents].map(([filename, document]) => [filename, recordsByEntityId(document)])
   );
   for (const [filename, document] of documents) {
-    if (!filename.endsWith('.geojson') || filename === stopFilename) continue;
+    if (!filename.endsWith('.geojson')) continue;
     const layerRules = rules.layers[filename];
     if (layerRules === undefined) {
       throw new Error(`${filename}: no editor layer rules are registered`);
@@ -595,10 +562,7 @@ function requireCanonicalDocumentSet(documents, canonicalFilenames) {
   if (missing.length > 0) {
     throw new Error(`canonical bundle is missing canonical document ${missing[0]}`);
   }
-  // shortcut: allow the legacy stops file; remove when Data pins the bus-stop release (#887).
-  const unexpected = [...documents.keys()].filter(
-    filename => !canonicalFilenames.includes(filename) && filename !== stopFilename
-  );
+  const unexpected = [...documents.keys()].filter(filename => !canonicalFilenames.includes(filename));
   if (unexpected.length > 0) {
     throw new Error(`canonical bundle has unexpected document ${unexpected[0]}`);
   }
@@ -683,42 +647,24 @@ function validateCanonicalDocumentsWithModel(documents, model) {
     'canonical bundle v6'
   );
 
-  let stopIds;
   for (const [filename, document] of documents) {
     if (!filename.endsWith('.geojson')) continue;
-    if (filename === stopFilename) {
-      // shortcut: reads the stops file of contracts ≤ 0.6.0; remove when Data pins the bus-stop release (#887).
-      stopIds = validateCanonicalStops(document, {
-        label: filename,
-        ajv: model.ajv,
-        stopSchema: model.stopSchema
-      });
-      const layerRules = model.rules.layers[filename];
-      if (layerRules !== undefined) {
-        for (const [index, feature] of document.features.entries()) {
-          validateSourceFeatureProperties(filename, feature, layerRules, index);
-          validateSourceGeometry(filename, feature, layerRules, index);
-        }
-      }
-      continue;
-    }
     validateCanonicalDocument(filename, document, model);
   }
 
-  if (stopIds === undefined) {
-    stopIds = new Set();
-    for (const feature of documents.get(placesFilename).features) {
-      if (feature.properties.highway === 'bus_stop') stopIds.add(feature.properties.entityId);
-    }
+  const places = documents.get(placesFilename);
+  const busStopIds = new Set();
+  for (const feature of places.features) {
+    if (feature.properties.highway === 'bus_stop') busStopIds.add(feature.properties.entityId);
   }
 
   validateCanonicalEntityOwners(documents);
   validateStreetIdentity(documents.get('roads.geojson'));
   validateCanonicalGeometryBatch(documents);
   const routes = documents.get(routesFilename);
-  validateTransitDocument(routes, {stopIds, ajv: model.ajv, transitSchema: model.transitSchema});
+  validateTransitDocument(routes, {busStopIds, ajv: model.ajv, transitSchema: model.transitSchema});
   validateCrossFileReferences(documents, model.rules);
-  return {stops: stopIds.size};
+  return {stops: busStopIds.size};
 }
 
 export function validateCanonicalDocuments(documents, {contractsDirectory} = {}) {

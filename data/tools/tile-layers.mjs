@@ -73,7 +73,6 @@ export const CANONICAL_TILE_LAYERS = [
   {name: 'bridges', minZoom: 12, fields: CANONICAL_TILE_PROPERTY_FIELDS.bridges},
   {name: 'railways', minZoom: 12, fields: CANONICAL_TILE_PROPERTY_FIELDS.railways},
   {name: 'places', minZoom: 12, fields: CANONICAL_TILE_PROPERTY_FIELDS.places},
-  {name: 'transport_stops', minZoom: 12, fields: CANONICAL_TILE_PROPERTY_FIELDS.transport_stops},
   {
     name: 'label_points',
     minZoom: STILL_WATER_LABEL_ZOOM,

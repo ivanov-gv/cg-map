@@ -5,7 +5,7 @@
     "overview": "full",
     "geometries": "geojson",
     "continue_straight": true,
-    "waypoints": "ordered stop positions from transport-stops.geojson",
+    "waypoints": "ordered bus-stop place positions from places.geojson",
     "minimum_request_interval_seconds": 1.5,
     "user_agent": "cg-map-data-import"
   },

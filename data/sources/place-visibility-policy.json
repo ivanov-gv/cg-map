@@ -9,6 +9,7 @@
     "hospital": 2,
     "pharmacy": 3,
     "parking": 4,
+    "bus_stop": 4,
     "guest_house": 3,
     "hostel": 3,
     "hotel": 3,

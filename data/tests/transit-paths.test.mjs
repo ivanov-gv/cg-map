@@ -9,7 +9,7 @@ import {canonicalDocuments} from './fixtures/canonical-documents.mjs';
 const dataDirectory = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const sourceDirectory = path.join(dataDirectory, 'sources');
 const transitRoutes = JSON.parse(fs.readFileSync(path.join(sourceDirectory, 'transit-routes.json'), 'utf8'));
-const transportStops = JSON.parse(fs.readFileSync(path.join(sourceDirectory, 'transport-stops.geojson'), 'utf8'));
+const places = JSON.parse(fs.readFileSync(path.join(sourceDirectory, 'places.geojson'), 'utf8'));
 const canonicalProvenance = JSON.parse(fs.readFileSync(path.join(sourceDirectory, 'provenance.json'), 'utf8'));
 const transitPathProvenance = JSON.parse(fs.readFileSync(
   path.join(sourceDirectory, 'transit-paths.provenance.json'),
@@ -29,10 +29,11 @@ const osmVariants = transitRoutes.variants.filter(variant =>
     ['node/', 'way/', 'relation/'].some(prefix => sourceEntityId.startsWith(prefix))
   )
 );
-const stopCoordinatesById = new Map(transportStops.features.map(({geometry, properties}) => [
-  properties.entityId,
-  geometry.coordinates
-]));
+const busStopCoordinatesById = new Map();
+for (const feature of places.features) {
+  if (feature.properties.highway !== 'bus_stop') continue;
+  busStopCoordinatesById.set(feature.properties.entityId, feature.geometry.coordinates);
+}
 
 const earthRadiusMetres = 6_371_008.8;
 const radiansPerDegree = Math.PI / 180;
@@ -43,7 +44,7 @@ const expectedRoutingParameters = {
   overview: 'full',
   geometries: 'geojson',
   continue_straight: true,
-  waypoints: 'ordered stop positions from transport-stops.geojson',
+  waypoints: 'ordered bus-stop place positions from places.geojson',
   user_agent: 'cg-map-data-import',
   minimum_request_interval_seconds: 1.5
 };
@@ -98,7 +99,7 @@ test('Podgorica variants follow their stops and OSM variants have no stored path
     const routePath = variant.path;
     assert.ok(Array.isArray(routePath), `variant ${variant.entityId} must store its routed path`);
     assert.ok(routePath.length >= 2, `variant ${variant.entityId} path must contain at least two points`);
-    const variantStops = variant.stops.map(stopId => stopCoordinatesById.get(stopId));
+    const variantStops = variant.stops.map(stopId => busStopCoordinatesById.get(stopId));
     assert.ok(variantStops.every(Boolean), `variant ${variant.entityId} must resolve every stop`);
 
     assert.ok(distanceMetres(routePath[0], variantStops[0]) <= maximumEndpointDistanceMetres,

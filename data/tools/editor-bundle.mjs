@@ -66,7 +66,7 @@ function assertCanonicalBundleDirectory(sourceDirectory, allowAdditionalFiles) {
   const expected = hasManifest ? expectedFiles : expectedSources;
   if (!hasOnlyFiles || JSON.stringify(filenames) !== JSON.stringify(expected)) {
     throw new Error(
-      `Canonical bundle: directory must contain exactly the 13 v6 source files${hasManifest ? ' and manifest.json' : ''}`
+      `Canonical bundle: directory must contain exactly the 12 v6 source files${hasManifest ? ' and manifest.json' : ''}`
     );
   }
 }

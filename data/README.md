@@ -1,8 +1,8 @@
 # Map data
 
-Data owns the reviewed canonical map release. `sources/` contains the 12 GeoJSON owner documents and
-`transit-routes.json` described in [the canonical data structure](../docs/map-data/data-structure.md). Those documents
-are the only editable map facts.
+Data owns the reviewed canonical map release. `sources/` contains the 11 GeoJSON owner documents and
+`transit-routes.json` described in [the canonical data structure](../docs/map-data/data-structure.md), 12 documents in
+total. Those documents are the only editable map facts.
 
 | Directory    | Purpose                                                                                   |
 | ------------ | ----------------------------------------------------------------------------------------- |
