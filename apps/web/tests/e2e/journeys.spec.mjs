@@ -59,6 +59,12 @@ async function expectRenderedPlaceIdsAtTestScene(page, expectedPlaceIds) {
   await expect.poll(() => placeIdsRenderedAtCurrentCamera(page)).toEqual(expectedPlaceIds);
 }
 
+async function expectSettledPlaceIdsAtTestScene(page, expectedPlaceIds) {
+  await expectRenderedPlaceIdsAtTestScene(page, expectedPlaceIds);
+  await mapIdle(page);
+  expect(await placeIdsRenderedAtCurrentCamera(page)).toEqual(expectedPlaceIds);
+}
+
 async function tapBusStopPlaceSymbol(page, coordinates, id) {
   await closeMenu(page);
   await page.evaluate(scene => window.kompasDebug.map.jumpTo(scene), placeIconTestScene);
@@ -191,7 +197,7 @@ test('transport and satellite toggles do not move the camera; transport pauses o
   await expect(transportToggle).toHaveAttribute('aria-pressed', 'true');
   await settled(page);
   expect(await readCameraState()).toEqual(expectedCamera);
-  await expectRenderedPlaceIdsAtTestScene(page, expectedPlaceIds);
+  await expectSettledPlaceIdsAtTestScene(page, expectedPlaceIds);
   await expect
     .poll(() => page.evaluate(() => window.kompasDebug.map.getSource('transport')._data.features.length))
     .toBe(1);
@@ -230,7 +236,8 @@ test('transport and satellite toggles do not move the camera; transport pauses o
     ])
   ).toEqual(['mock', true]);
   expect(await page.evaluate(original => original === window.kompasDebug.map, map)).toBe(true);
-  await expect.poll(() => placeIdsRenderedAtCurrentCamera(page)).toEqual(expectedPlaceIds);
+  // The camera is still at the test scene from the previous render check.
+  expect(await placeIdsRenderedAtCurrentCamera(page)).toEqual(expectedPlaceIds);
   await openMenu(page);
   await page.evaluate(camera => window.kompasDebug.map.jumpTo(camera), expectedCamera);
   await settled(page);
@@ -252,7 +259,7 @@ test('transport and satellite toggles do not move the camera; transport pauses o
   await expect
     .poll(() => page.evaluate(() => window.kompasDebug.map.getLayoutProperty('satellite-preview', 'visibility')))
     .toBe('none');
-  await expectRenderedPlaceIdsAtTestScene(page, expectedPlaceIds);
+  await expectSettledPlaceIdsAtTestScene(page, expectedPlaceIds);
   await context.setOffline(true);
   await expect
     .poll(() => page.evaluate(() => window.kompasDebug.map.getSource('transport')._data.features.length))
