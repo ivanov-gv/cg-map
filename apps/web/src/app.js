@@ -472,7 +472,7 @@ async function loadHostConfig() {
   } else if (response && response.status !== 404)
     throw new Error('Could not load config.json: HTTP ' + response.status);
   const liveStreamURL = resolveLiveStreamURL(config);
-  if (!liveStreamURL) console.warn('Live transport disabled: config.json has no HTTPS liveStreamURL');
+  if (!liveStreamURL) console.warn('Live transport disabled: config.json has no valid backendDomain');
   return {
     dataMode: resolveDataMode(location.search, config),
     liveStreamURL
