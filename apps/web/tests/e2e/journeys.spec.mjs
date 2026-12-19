@@ -3,6 +3,7 @@ import {readPinnedBusStopView, readPinnedSource} from '../pinned-data.mjs';
 import {
   closeCard,
   closeMenu,
+  expectToHold,
   openMenu,
   pinnedEntityById,
   ready,
@@ -43,6 +44,30 @@ async function renderedPlaceIdsAtTestScene(page) {
 
     return [...new Set(placeIds)].sort();
   }, await page.evaluate(() => [...window.kompasDebug.selectableLayers, 'search-place', 'search-result-places']));
+}
+
+async function tapBusStopPlaceSymbol(page, coordinates, id) {
+  await closeMenu(page);
+  await page.evaluate(scene => window.kompasDebug.map.jumpTo(scene), placeIconTestScene);
+  await expect.poll(() => page.evaluate(() => window.kompasDebug.map.areTilesLoaded())).toBe(true);
+  await mapIdle(page);
+  const point = await page.evaluate(({stopCoordinates, stopId}) => {
+    const map = window.kompasDebug.map;
+    const hasPlaceSymbol = map.queryRenderedFeatures({layers: window.kompasDebug.selectableLayers}).some(feature => {
+      if (feature.properties?.entityId === stopId) return true;
+      try {
+        return JSON.parse(feature.properties?.activeIds ?? '[]').includes(stopId);
+      } catch {
+        return false;
+      }
+    });
+    if (!hasPlaceSymbol) return null;
+    const screenPoint = map.project(stopCoordinates);
+    const bounds = map.getCanvas().getBoundingClientRect();
+    return {x: bounds.left + screenPoint.x, y: bounds.top + screenPoint.y};
+  }, {stopCoordinates: coordinates, stopId: id});
+  expect(point).not.toBeNull();
+  await page.mouse.click(point.x, point.y);
 }
 
 async function panStopOutsideFocusZone(page, coordinates) {
@@ -109,8 +134,13 @@ test('transport and satellite toggles do not move the camera; transport pauses o
   );
   await ready(page);
   expect(watchRequests).toBe(0);
-  const expectedPlaceIds = await renderedPlaceIdsAtTestScene(page);
+  const busStopIds = [...pinnedEntityById().values()]
+    .filter(entity => entity.facts?.highway === 'bus_stop')
+    .map(entity => entity.entityId);
+  const allPlaceIds = await renderedPlaceIdsAtTestScene(page);
+  const expectedPlaceIds = allPlaceIds.filter(id => !busStopIds.includes(id));
   expect(expectedPlaceIds.length).toBeGreaterThan(0);
+  expect(expectedPlaceIds.length).toBeLessThan(allPlaceIds.length);
   const expectedCamera = {center: [19.2, 42.9], zoom: 9, bearing: 31, pitch: 24};
   await page.evaluate(camera => window.kompasDebug.map.jumpTo(camera), expectedCamera);
   await settled(page);
@@ -210,7 +240,72 @@ test('transport and satellite toggles do not move the camera; transport pauses o
   await expect(transportToggle).toHaveAttribute('aria-pressed', 'false');
   await settled(page);
   expect(await readCameraState()).toEqual(cameraBeforeTransportDisable);
-  expect(await renderedPlaceIdsAtTestScene(page)).toEqual(expectedPlaceIds);
+  expect(await renderedPlaceIdsAtTestScene(page)).toEqual(allPlaceIds);
+});
+
+test('a bus stop opens the stop card wherever it is found and shows once with Transport on', async ({page}) => {
+  const stop = readPinnedBusStopView().features.find(feature => feature.properties.entityId === 'epodgorica:129');
+  await ready(page);
+
+  const search = page.locator('#search');
+  await search.fill(stop.properties.name);
+  const stopResult = page.locator(`.result[data-id="${stop.properties.entityId}"]`);
+  await expect(stopResult).toBeVisible();
+  await stopResult.click();
+  await expect
+    .poll(() => page.evaluate(() => window.kompasDebug.selected))
+    .toBe(stop.properties.entityId);
+  await expect(page.locator('#place-category')).toHaveText('Bus stop');
+  await expect(page.locator('#place-name')).toHaveText(stop.properties.name);
+  await expect(page.locator('#place-source')).toContainText('Stop: ePodgorica snapshot');
+  await expect(page.locator('#place-source')).toContainText('Live positions: ePodgorica.');
+  await closeCard(page);
+
+  await tapBusStopPlaceSymbol(page, stop.geometry.coordinates, stop.properties.entityId);
+  await expect
+    .poll(() => page.evaluate(() => window.kompasDebug.selected))
+    .toBe(stop.properties.entityId);
+  await expect(page.locator('#place-category')).toHaveText('Bus stop');
+  await expect(page.locator('#place-name')).toHaveText(stop.properties.name);
+  expect(await page.evaluate(() => window.kompasDebug.map.getZoom())).toBe(16);
+  await closeCard(page);
+
+  const readCameraState = () =>
+    page.evaluate(() => {
+      const map = window.kompasDebug.map;
+      return {
+        center: map.getCenter().toArray(),
+        zoom: map.getZoom(),
+        bearing: map.getBearing(),
+        pitch: map.getPitch()
+      };
+    });
+  await settled(page);
+  const cameraBeforeTransport = await readCameraState();
+  await openMenu(page);
+  await page.getByRole('button', {name: 'Transport', exact: true}).click();
+  await expect(page.locator('#transport-toggle')).toHaveAttribute('aria-pressed', 'true');
+  await settled(page);
+  await expectToHold(async () => expect(await readCameraState()).toEqual(cameraBeforeTransport));
+  await closeMenu(page);
+  await expect
+    .poll(() =>
+      page.evaluate(id =>
+        window.kompasDebug.map
+          .queryRenderedFeatures({layers: ['transport-stops']})
+          .some(feature => feature.properties.entityId === id), stop.properties.entityId)
+    )
+    .toBe(true);
+  const renderedPlaceIds = await renderedPlaceIdsAtTestScene(page);
+  expect(renderedPlaceIds).not.toContain(stop.properties.entityId);
+  await expect
+    .poll(() =>
+      page.evaluate(id =>
+        window.kompasDebug.map
+          .queryRenderedFeatures({layers: ['search-place', 'search-result-places']})
+          .some(feature => feature.properties.entityId === id), stop.properties.entityId)
+    )
+    .toBe(false);
 });
 
 test('stop snapshot renders and selects independently of live bus availability @phone', async ({page}) => {

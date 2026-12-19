@@ -96,24 +96,36 @@ The hosted relay remains public for other clients. Hosting identity and source v
 ## Bus stops
 
 Transport also shows bus-stop places from Data's reviewed release. Hollow blue circles appear at zoom 13; names appear
-at zoom 16. Tapping one selects it with a 7 px radius and 3 px dark-green stroke inside the red selection ring. The card
-lists each Podgorica line whose dated route passes the stop, with a coloured line chip and the number of that line's
-buses currently on the map. A chip toggles that line in place: the stop stays selected with its ring and card, its row
-remains visible, and the map emphasizes only that line's route, stops and buses while unrelated transport features dim
-but stay tappable. Other chips fade but remain clickable; selecting another switches lines, and selecting the active
-chip again restores all lines and rows. These native toggle buttons expose their pressed state and action to assistive
-technology; Enter or Space toggles without moving focus. Live bus counts keep updating while a line is selected, and
-closing the card resets the selection. Once a line chip is toggled, card resizes leave the camera still until the card
-closes or another place is selected; keyboard and window or orientation resizes still reframe, and device-class changes
-keep their camera hold. A stop with no matching route says so explicitly. Stop cards identify the Data bus-stop place
-source and live-position source; they do not imply timetables or arrival times, and keep the From/To actions. Stops
-remain visible offline and while live vehicle updates are unavailable; disabling Transport hides both layers and closes
-transport details.
+at zoom 16. Outside Transport those same places appear as ordinary place symbols from zoom 16. A bus stop opens the same
+transport stop card wherever it is found: tap its Transport marker, tap its place symbol, or choose its search result.
+The search result stays available with Transport on, but Transport owns the stop's only map marker then, so a second
+place or result symbol never appears. Toggling Transport never moves the camera. Tapping one selects it with a 7 px
+radius and 3 px dark-green stroke inside the red selection ring. The card lists each Podgorica line whose dated route
+passes the stop, with a coloured line chip and the number of that line's buses currently on the map. A chip toggles that
+line in place: the stop stays selected with its ring and card, its row remains visible, and the map emphasizes only that
+line's route, stops and buses while unrelated transport features dim but stay tappable. Other chips fade but remain
+clickable; selecting another switches lines, and selecting the active chip again restores all lines and rows. These
+native toggle buttons expose their pressed state and action to assistive technology; Enter or Space toggles without
+moving focus. Live bus counts keep updating while a line is selected, and closing the card resets the selection. Once a
+line chip is toggled, card resizes leave the camera still until the card closes or another place is selected; keyboard
+and window or orientation resizes still reframe, and device-class changes keep their camera hold. A stop with no
+matching route says so explicitly. Stop cards name ePodgorica for an `epodgorica:<n>` stop and OpenStreetMap for another
+stop ID, alongside the live-position source; they do not imply timetables or arrival times, and keep the From/To
+actions. Stops remain visible offline and while live vehicle updates are unavailable; disabling Transport hides both
+layers and closes transport details.
 
-Data stores the bus-stop places in `data/sources/places.geojson`; their acquisition record is
-`data/sources/transport-stops.provenance.json`. Web derives `data/bus-stops.geojson` from those places for Transport and
-includes it in the offline shell. Live vehicle positions remain excluded, and stop details do not imply live arrival
-predictions.
+The source path and offline derivation belong in
+[Web's optional transport notes](../../../apps/web/README.md#optional-transport). Live vehicle positions remain
+excluded, and stop details do not imply live arrival predictions.
 
 The Transport panel puts its live-source and stop-source explanation under Source and details, leaving room to select
 route endpoints on smaller screens.
+
+## Acceptance
+
+| ID     | Check                                                                                           | Pass condition                                                                                                                                                                                |
+| ------ | ----------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| TR-A01 | Find a bus stop by search, by its place symbol with Transport off, and by its Transport marker. | Each entry opens the same transport stop card, with its lines and From/To actions; choosing a search result keeps the list open as other results do.                                          |
+| TR-A02 | Enable Transport at a bus stop while its place symbol is visible, then disable it again.        | Transport on shows the hollow blue stop marker from zoom 13 and no second place or result symbol for that stop; Transport off restores only the place symbol from zoom 16.                    |
+| TR-A03 | Toggle Transport and satellite with a chosen stop and an unchanged camera.                      | The camera center, zoom, bearing and pitch stay unchanged across both toggles; no toggle reveals or reframes a card.                                                                          |
+| TR-A04 | Inspect stop cards for `epodgorica:<n>` and `node/<n>` stops, live and offline.                 | The first names ePodgorica snapshot, the second names OpenStreetMap; both keep the unchanged live-position text, list no arrival predictions, and remain available without a live connection. |

@@ -1,6 +1,6 @@
 import {isInFocusZone} from '../interface/geometry.js';
 import {requestedPlaceMarker} from '@ivanov-gv/map-core';
-import {featureCollection, selectNearestPlaces} from '../shared/core.js';
+import {featureCollection, placesExcludingCategory, selectNearestPlaces} from '../shared/core.js';
 import {elementById} from '../shared/dom.js';
 import {
   buildObjectCard,
@@ -12,6 +12,13 @@ import {
 } from './place-details.js';
 
 const selectionCameraDurationMilliseconds = 450;
+
+// Transport owns stop markers, so selection highlights never add a second bus-stop symbol while it is on.
+function symbolPlacesFor(directory) {
+  return directory.transportEnabled
+    ? placesExcludingCategory(directory.filteredPlaces, 'bus_stop')
+    : directory.filteredPlaces;
+}
 
 // Desktop scrolls the card frame's inner layout; other layouts scroll the card itself.
 function resetCardScroll() {
@@ -137,9 +144,13 @@ export class PlaceSelection {
   // appear below its own threshold. Search highlights are green, so this icon never looks like a chosen result.
   updatePlaceLayers() {
     if (!this.#context.isMapReady() || this.#directory.loadingError) return;
+    const selectedPlace = this.#directory.transportEnabled &&
+      this.#state.selectedPlace?.properties.category === 'bus_stop'
+      ? null
+      : this.#state.selectedPlace;
     const {features, maxzoom} = requestedPlaceMarker(
-      this.#state.selectedPlace ?? this.#state.requestedPlace,
-      this.#directory.filteredPlaces,
+      selectedPlace ?? this.#state.requestedPlace,
+      symbolPlacesFor(this.#directory),
       this.#directory.markerKeysByEntityId,
       this.#directory.visibilityConfig
     );
@@ -160,7 +171,7 @@ export class PlaceSelection {
     )
       return;
     this.#state.requestedPlace =
-      selectNearestPlaces(this.#directory.filteredPlaces, this.#map.getCenter().toArray(), 1)[0]?.feature ??
+      selectNearestPlaces(symbolPlacesFor(this.#directory), this.#map.getCenter().toArray(), 1)[0]?.feature ??
       null;
     this.updatePlaceLayers();
     this.#context.onResultsChanged();
@@ -211,6 +222,10 @@ export class PlaceSelection {
     this.#state.holdCameraAfterCardResize = false;
     const feature = this.#directory.placesByEntityId.get(String(placeId));
     if (!feature) return;
+    if (feature.properties.category === 'bus_stop') {
+      this.#context.showBusStop?.(feature.properties.entityId, {trigger, reveal: true});
+      return;
+    }
     this.#context.clearTransportSelection?.();
     const entity = this.#context.canonicalEntity?.(feature.properties.entityId);
     const carParkRef = entity?.facts?.['ref:epodgorica'];

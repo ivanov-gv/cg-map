@@ -686,6 +686,14 @@ export function busCard({liveLine, line, route, busCount, bearing, sourceDate}) 
   return card;
 }
 
+// A stop names its own source; ePodgorica stops come from the snapshot, other IDs from OpenStreetMap.
+export function stopSource(entityId, sourceDate) {
+  const stopId = String(entityId ?? '');
+  return stopId && !stopId.startsWith('epodgorica:')
+    ? 'OpenStreetMap'
+    : `ePodgorica snapshot ${sourceDate}`;
+}
+
 // Returns the stop card rows and line-chip data without implying arrival times.
 export function stopCard({stop, lines, sourceDate}) {
   const lineCards = lines.map(({line, route, busCount}) => {
@@ -706,7 +714,7 @@ export function stopCard({stop, lines, sourceDate}) {
   const card = {
     eyebrow: 'Bus stop',
     title: stop.properties.name ?? stop.properties.entityId,
-    source: `Stop: ePodgorica snapshot ${sourceDate}. Live positions: ePodgorica. ${routeSourceText}No timetable or arrival times.`,
+    source: `Stop: ${stopSource(stop.properties.entityId, sourceDate)}. Live positions: ePodgorica. ${routeSourceText}No timetable or arrival times.`,
     chips: lineCards.map(({number, colour}) => ({number, colour})),
     sections: lineCards.map(({number, heading, busCountText}) => ({
       id: `line-${number}`,

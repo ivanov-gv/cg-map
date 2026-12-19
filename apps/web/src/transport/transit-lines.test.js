@@ -664,3 +664,26 @@ test('stop cards show street-path attribution only when every displayed variant 
     'Stop: ePodgorica snapshot 2026-10-18. Live positions: ePodgorica. Route: ePodgorica snapshot 2026-10-18, path along the streets: OpenStreetMap routing. No timetable or arrival times.'
   );
 });
+
+test('a stop card names the source carried by its stop ID', () => {
+  const sourceDate = '2026-10-18';
+  const snapshotCard = stopCard({
+    stop: {properties: {entityId: 'epodgorica:129', name: 'Pozorište (B)'}},
+    lines: [],
+    sourceDate
+  });
+  const openStreetMapCard = stopCard({
+    stop: {properties: {entityId: 'node/1234', name: 'Map stop'}},
+    lines: [],
+    sourceDate
+  });
+
+  assert.equal(
+    snapshotCard.source,
+    'Stop: ePodgorica snapshot 2026-10-18. Live positions: ePodgorica. No timetable or arrival times.'
+  );
+  assert.equal(
+    openStreetMapCard.source,
+    'Stop: OpenStreetMap. Live positions: ePodgorica. No timetable or arrival times.'
+  );
+});

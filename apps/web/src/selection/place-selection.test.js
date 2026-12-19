@@ -23,6 +23,66 @@ function createElement() {
   };
 }
 
+test('a bus stop place opens the stop card from a map tap or a search result', () => {
+  const stop = {
+    type: 'Feature',
+    geometry: {type: 'Point', coordinates: [19.259703, 42.441434]},
+    properties: {entityId: 'epodgorica:129', name: 'Pozorište (B)', category: 'bus_stop'}
+  };
+  const originalDocumentDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'document');
+  const element = () => ({
+    children: [],
+    dataset: {},
+    hidden: true,
+    scrollTop: 0,
+    append() {},
+    blur() {},
+    focus() {},
+    querySelectorAll: () => [],
+    removeAttribute() {},
+    replaceChildren() {},
+    setAttribute() {}
+  });
+  globalThis.document = {createElement: element, getElementById: element};
+  const trigger = {focus() {}};
+  const delegated = [];
+  const selection = new PlaceSelection({
+    directory: () => ({
+      allPlaces: [stop],
+      placesByEntityId: new Map([[stop.properties.entityId, stop]]),
+      filteredPlaces: [stop],
+      sourceDate: '2026-10-18',
+      transportEnabled: false
+    }),
+    interface: () => ({
+      focusCardControl() {},
+      keyboardOpen: () => false,
+      mapArea: () => ({left: 0, right: 100, top: 0, bottom: 100, obstacles: []}),
+      placeCardOpened() {},
+      resetCardState() {}
+    }),
+    isMapReady: () => false,
+    map: () => ({getZoom: () => 16, project: () => ({x: 50, y: 50})}),
+    onExploreMap() {},
+    onResultsChanged() {},
+    onSelectionChanged() {},
+    showBusStop: (entityId, options) => delegated.push({entityId, options})
+  });
+
+  try {
+    selection.showPlace('epodgorica:129', trigger);
+    selection.showSearchResult({kind: 'place', feature: stop}, trigger);
+  } finally {
+    if (originalDocumentDescriptor) Object.defineProperty(globalThis, 'document', originalDocumentDescriptor);
+    else delete globalThis.document;
+  }
+
+  assert.deepEqual(delegated, [
+    {entityId: 'epodgorica:129', options: {trigger, reveal: true}},
+    {entityId: 'epodgorica:129', options: {trigger, reveal: true}}
+  ]);
+});
+
 test('a ready vehicle card renders without point route actions and clears its selection on close', () => {
   const originalDocumentDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'document');
   const elements = new Map([
