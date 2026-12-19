@@ -120,6 +120,9 @@ in the per-file sections.
 - Domain/sequence: zero start
 - Domain/sequence: nondecreasing offsets
 - Stop occurrences may repeat
+- Stored line colours are lowercase `#rrggbb` values with at least 4.5:1 contrast against white.
+- Lines whose variants share a stop have different colours; no source publishes line colours, so cg-map assigns them
+  once and maintains them as reviewed source data.
 
 ## Common checks (all files)
 
