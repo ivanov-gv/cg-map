@@ -6,8 +6,8 @@ FROM node:${NODE_VERSION}-slim AS node
 FROM docker:29-cli@sha256:2357639ad1ea7d0194134bf3292622fd4e562483966ed674e5d7c945b5f3b28d AS docker
 
 # The same system as the jobs on GitHub that do not run in this image.
-FROM ubuntu:24.04@sha256:fe81560990fae86dc4743202b2cb4d3df98d0bcf949173cecef15ce1127ef852
-ARG PLAYWRIGHT_VERSION=1.56.1
+FROM ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd
+ARG PLAYWRIGHT_VERSION=1.66.1
 LABEL org.opencontainers.image.source="https://github.com/ivanov-gv/cg-map" \
       org.opencontainers.image.description="Browser and workflow tools for cg-map CI and local act runs" \
       playwright.version="${PLAYWRIGHT_VERSION}"
