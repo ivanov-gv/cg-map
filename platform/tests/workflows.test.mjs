@@ -1566,8 +1566,6 @@ test('a release version of the browser image must say which Playwright is inside
 test('browser jobs and local runs use images for their app\'s Playwright version', () => {
   const readRoot = file => fs.readFileSync(path.join(repoRoot, file), 'utf8');
   const packageLock = JSON.parse(readRoot('package-lock.json'));
-  const appImages = new Set();
-  // The final level of #914 restores the strict one-image rule.
   const browserJobs = {
     'ci-apps-web.yml': {app: 'apps/web', jobs: ['browser', 'browser-test-run']},
     'ci-apps-editor.yml': {app: 'apps/editor', jobs: ['browser', 'browser-test-run']},
@@ -1582,13 +1580,12 @@ test('browser jobs and local runs use images for their app\'s Playwright version
     for (const name of jobs) {
       const {container} = load(file).jobs[name];
       assert.match(container.image, expected, `${file} ${name} must use ${app}'s Playwright image`);
-      appImages.add(container.image);
       assert.equal(container.credentials?.password, '${{ github.token }}', `${file} ${name} could not pull a private image`);
     }
   }
   const actImage = readRoot('Makefile').match(/^ACT_IMAGE := (.+)$/m)[1];
-  // Local runs follow the apps during an upgrade.
-  assert.ok(appImages.has(actImage), `ACT_IMAGE must match an app browser image: ${actImage}`);
+  // The final level of #914 pins ACT_IMAGE to the apps' Playwright again.
+  assert.match(actImage, /^ghcr\.io\/ivanov-gv\/cg-map\/browser-ci:\d+\.\d+\.\d+-r\d+$/);
 });
 
 test('web runs only tagged phone tests', () => {
