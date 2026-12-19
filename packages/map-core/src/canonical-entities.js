@@ -1,6 +1,10 @@
 import {placeVisibilityLevel} from './place-visibility.js';
 
-const roleFields = ['amenity', 'shop', 'tourism', 'historic', 'craft', 'office', 'healthcare', 'man_made', 'leisure'];
+const roleFields = [
+  'amenity', 'shop', 'tourism', 'historic', 'craft',
+  'office', 'healthcare', 'man_made', 'leisure',
+  'highway'
+];
 
 const placementLayers = {
   label_points: {property: 'labelPoint', geometryType: 'Point'},

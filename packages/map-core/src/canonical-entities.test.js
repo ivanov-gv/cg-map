@@ -59,6 +59,17 @@ test('selects the first genuine role in documented order, including unknown valu
   assert.equal(core.createCanonicalEntityResolver({entities: [hotel]}, config).resolve('default').visibilityLevel, 2);
 });
 
+test('derives highway roles for bus stops and leaves other highway values unknown', () => {
+  const entities = [
+    entity('bus-stop', 'places.geojson', 'place', {highway: 'bus_stop'}),
+    entity('primary-road', 'roads.geojson', 'road', {highway: 'primary'})
+  ];
+  const resolver = core.createCanonicalEntityResolver({entities}, config);
+
+  assert.deepEqual(resolver.resolve('bus-stop').roles, [{field: 'highway', value: 'bus_stop'}]);
+  assert.deepEqual(resolver.resolve('primary-road').roles, [{field: 'highway', value: 'primary'}]);
+});
+
 test('merges only the selected multipart facts and links', () => {
   const entities = [{
     ...entity('area', 'surface.geojson', 'lake', {name: 'Lake'}, {riverEntityId: 'river'}, [1, 2]),
