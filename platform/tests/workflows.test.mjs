@@ -95,7 +95,7 @@ const NO_TWIN = {
   'cd-map-data.yml': ['switch'],
   'cd-map-contracts.yml': ['switch'],
   'cd-browser-image.yml': ['switch'],
-  'cd-dev-pages.yml': ['switch', 'deploy'],
+  'cd-dev-pages.yml': ['switch', 'backend', 'deploy'],
   'ci-publish.yml': ['switch', 'select']
 };
 
@@ -309,20 +309,38 @@ test('cd-dev-pages find job pulls image by commit SHA', () => {
   assert.match(stepsText, /docker cp/, 'must copy files from container');
 });
 
-test('cd-dev-pages writes the configured live stream URL before uploading Pages', () => {
+test('cd-dev-pages reads the staging backend domain and writes it before uploading Pages', () => {
   const {jobs} = load('cd-dev-pages.yml');
+  const backendJob = jobs.backend;
+  const validationStep = backendJob.steps.find(step => step.id === 'validate');
+  assert.equal(backendJob.environment.name, 'staging');
+  assert.equal(backendJob.environment.deployment, false);
+  assert.deepEqual(backendJob.permissions, {});
+  assert.equal(backendJob['timeout-minutes'], 5);
+  assert.equal(backendJob.env.BACKEND_DOMAIN, '${{ vars.BACKEND_DOMAIN }}');
+  assert.equal(backendJob.outputs.domain, '${{ steps.validate.outputs.domain }}');
+  assert.ok(validationStep, 'backend job must validate the staging domain');
+  assert.match(validationStep.run, /-z "\$BACKEND_DOMAIN"/, 'must reject an empty domain');
+  assert.match(
+    validationStep.run,
+    /"\$BACKEND_DOMAIN" =~ \^\[A-Za-z0-9.-\]\+\$/,
+    'must accept only hostname characters'
+  );
+  assert.match(validationStep.run, /::error::/, 'must report invalid domains');
+  assert.match(validationStep.run, /domain=\$BACKEND_DOMAIN/, 'must expose the validated domain');
+
   for (const jobName of ['find', 'find-test-run']) {
     const job = jobs[jobName];
-    const configurationStepIndex = job.steps.findIndex(step => step.name === 'Configure live stream URL');
+    const configurationStepIndex = job.steps.findIndex(step => step.name === 'Configure backend domain');
     const uploadStepIndex = job.steps.findIndex(step => step.uses === 'actions/upload-pages-artifact@v4');
-    assert.equal(job.env.WEB_LIVE_STREAM_URL, '${{ vars.WEB_LIVE_STREAM_URL }}');
-    assert.ok(configurationStepIndex >= 0, `${jobName} must configure the live stream URL`);
-    assert.ok(configurationStepIndex < uploadStepIndex, `${jobName} must configure the URL before upload`);
-    assert.match(job.steps[configurationStepIndex].run, /::error::.*WEB_LIVE_STREAM_URL/);
-    assert.match(job.steps[configurationStepIndex].run, /config\.liveStreamURL = process\.env\.WEB_LIVE_STREAM_URL/);
+    assert.deepEqual(job.needs, ['switch', 'backend'], `${jobName} must wait for the staging domain`);
+    assert.equal(job.env.BACKEND_DOMAIN, '${{ needs.backend.outputs.domain }}');
+    assert.ok(configurationStepIndex >= 0, `${jobName} must configure the backend domain`);
+    assert.ok(configurationStepIndex < uploadStepIndex, `${jobName} must configure the domain before upload`);
+    assert.match(job.steps[configurationStepIndex].run, /config\.backendDomain = process\.env\.BACKEND_DOMAIN/);
     assert.match(job.steps[configurationStepIndex].run, /const configPath = 'pages-dist\/config\.json'/);
     assert.match(job.steps[configurationStepIndex].run, /await writeFile\(configPath,/);
-    assert.match(job.steps[configurationStepIndex].run, /config\.json: liveStreamURL set from WEB_LIVE_STREAM_URL/);
+    assert.match(job.steps[configurationStepIndex].run, /config\.json: backendDomain set from BACKEND_DOMAIN/);
     assert.match(job.steps[configurationStepIndex].run, /tee -a "\$GITHUB_STEP_SUMMARY"/);
   }
 });

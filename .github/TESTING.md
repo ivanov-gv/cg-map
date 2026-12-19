@@ -103,24 +103,25 @@ deploy in cd-dev-pages (because Pages can only publish to this repository: a tes
 (each is already a test-run call), and the folder jobs in ci-pr-checks (`docs`, `workflows`, `platform`, `contracts`,
 `browser-image`, `data`, `backend`, `tests`, `map-core`, `apps-web`, `apps-editor`, `apps-core-demo`) which call each
 folder's workflow with `test_run` passed through. The `find` job in cd-dev-pages gates on CI conclusion in its `if:` —
-no separate gate job. The twins use the `test-run` environment, whose variables send everything to a test destination.
-Local runs always use it, and manual runs default to it.
+no separate gate job. The `find` and `find-test-run` jobs use `dev` and `test-run` respectively and both depend on one
+shared backend job in `staging`, which reads the same backend domain for both modes without recording a deployment.
+Local runs always use test-run mode, and manual runs default to it.
 
 The `dev` and `test-run` environments define these variables:
 
-| Variable                      | `dev`                      | `test-run`                 |
-| ----------------------------- | -------------------------- | -------------------------- |
-| `IMAGE_REPOSITORY`            | `ghcr.io/ivanov-gv/cg-map` | `ttl.sh/ivanov-gv-cg-map`  |
-| `WEB_ARTIFACT_NAME`           | `web-artifact`             | `web-artifact-test-run`    |
-| `WEB_ARTIFACT_RETENTION_DAYS` | `30`                       | `1`                        |
-| `WEB_LIVE_STREAM_URL`         | HTTPS live stream endpoint | HTTPS live stream endpoint |
-| `PACKAGE_PUBLISH_FLAGS`       | unset                      | `--dry-run`                |
-| `DEV_PAGES_PACKAGE`           | `cg-map/dev-pages`         | `cg-map/web`               |
-| `DEV_PAGES_VERSIONS_TO_KEEP`  | `10`                       | `100000`                   |
+| Variable                      | `dev`                      | `test-run`                |
+| ----------------------------- | -------------------------- | ------------------------- |
+| `IMAGE_REPOSITORY`            | `ghcr.io/ivanov-gv/cg-map` | `ttl.sh/ivanov-gv-cg-map` |
+| `WEB_ARTIFACT_NAME`           | `web-artifact`             | `web-artifact-test-run`   |
+| `WEB_ARTIFACT_RETENTION_DAYS` | `30`                       | `1`                       |
+| `PACKAGE_PUBLISH_FLAGS`       | unset                      | `--dry-run`               |
+| `DEV_PAGES_PACKAGE`           | `cg-map/dev-pages`         | `cg-map/web`              |
+| `DEV_PAGES_VERSIONS_TO_KEEP`  | `10`                       | `100000`                  |
 
-The `test-run` values list an existing package and delete nothing. `WEB_LIVE_STREAM_URL` must be set as a repository
-variable or in both the `dev` and `test-run` environments, and in the ignored `.github/act/var.env` for local runs;
-cd-dev-pages writes it into the extracted site's config.json.
+The `test-run` values list an existing package and delete nothing. `cd-dev-pages` reads the non-secret `BACKEND_DOMAIN`
+hostname from the `staging` environment in both production and test-run modes. Set it in the ignored
+`.github/act/var.env` for local runs; the workflow validates the hostname and writes it into the extracted site's
+config.json.
 
 `package-release` needs only `IMAGE_REPOSITORY`, with the same value as `dev`, for `cd-browser-image`.
 
@@ -137,18 +138,19 @@ run `gh workflow run ci-publish.yml --ref main -f test_run=false -f run_all=true
 
 Production jobs reference the `dev` environment only when they read its variables or secrets (via `${{ vars.* }}` or
 `${{ secrets.* }}` anywhere in an expression). Jobs that read nothing carry no environment at all. Test-run twins
-reference `test-run`; the deployment rule below gives the mapping form both must use. The exception is the approval gate
-(`ci-approval`, which passes automatically until the owner adds required reviewers). The Pages deploy in `cd-dev-pages`
-references `github-pages` and has no test-run twin, but it is a CD workflow, not CI.
+reference `test-run`; the deployment rule below gives the mapping form both must use. The exceptions are the approval
+gate (`ci-approval`, which passes automatically until the owner adds required reviewers) and the shared `cd-dev-pages`
+backend job, which reads `BACKEND_DOMAIN` from `staging` in both modes. The Pages deploy in `cd-dev-pages` references
+`github-pages` and has no test-run twin, but it is a CD workflow, not CI.
 
 At most one job per run records a deployment; every other environment-bearing job uses the mapping form
 `environment: {name: <env>, deployment: false}` and still reads that environment's secrets and variables. The choices
 are: a CD release is recorded by the last job that changes its target; CI records none, including jobs that publish dev
 artifacts; `ci-approval` records none, because it is a gate; every test-run twin records none, because a test run is not
-a release. In `cd-dev-pages`, `find` reads `dev` without a deployment and `deploy` is the one deploying job, on
-`github-pages`. Platform tests enforce the rule; see
-[ADR 0034](../docs/decisions/0034-one-deployment-per-workflow-run.md). Protection rules still apply to every job that
-names an environment, and a deployment shows only its chosen job's status.
+a release. In `cd-dev-pages`, `find` and `find-test-run` read `dev` and `test-run` without deployments; the shared
+`backend` job reads `staging` without a deployment, and `deploy` is the one deploying job, on `github-pages`. Platform
+tests enforce the rule; see [ADR 0034](../docs/decisions/0034-one-deployment-per-workflow-run.md). Protection rules
+still apply to every job that names an environment, and a deployment shows only its chosen job's status.
 
 ## Locally with act
 
