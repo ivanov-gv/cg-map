@@ -78,12 +78,10 @@ The source UI is <https://epodgorica.me/javniprevoz/mapa>. Its shipped frontend 
 origin receives no allowed-origin header; the ePodgorica origin receives its own allow-origin response. Pages cannot
 proxy that server-side.
 
-services/backend (`internal/client/epodgorica`, `internal/service/vehicles`) fetches the fixed upstream with an 8 s
-timeout, bounds the body to 512000 bytes, rejects non-2xx and non-array responses, and accepts at most 2000 rows. It
-serves the [vehicles contract](../../../packages/contracts/vehicles.schema.json) with movement directions. Redirects are
-refused. Refresh failures are logged on the first failure and then at most once per minute, with a count; recovery is
-also logged. `-live-transport=false` disables polling and returns 503. No login, cookies, access tokens, or private
-vehicle endpoints are used upstream.
+services/backend fetches the fixed upstream and serves the
+[vehicles contract](../../../packages/contracts/vehicles.schema.json) with movement directions; its
+[README](../../../services/backend/README.md) owns the request limits, caching and failure handling. No login, cookies,
+access tokens, or private vehicle endpoints are used upstream.
 
 ## Bus stops
 

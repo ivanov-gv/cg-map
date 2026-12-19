@@ -173,9 +173,10 @@ bump. Map data's `PROVENANCE.md` identifies OpenStreetMap (ODbL) and ePodgorica 
 - `internal/model/mapchange`: pure tile-hash and tile-change data shared by the command and service.
 - `internal/service/mapchanges`: compares decompressed tile contents between two archives by coordinate.
 - `internal/client/epodgorica`: the live `vehicles.Source` and car park reader (fixed upstreams, no credentials, rejects
-  non-2xx and non-array responses, caps the body at 512000 bytes). Provider response types stay here and are mapped into
-  internal models. `vehicles.Unavailable` replaces it when live transport is off. The Go server does not persist
-  positions; the Encore service keeps its latest shared state in Redis. Tests use local fakes, never the upstream.
+  non-2xx and non-array responses, refuses redirects, caps the body at 512000 bytes). Provider response types stay here
+  and are mapped into internal models. `vehicles.Unavailable` replaces it when live transport is off. The Go server does
+  not persist positions; the Encore service keeps its latest shared state in Redis. Tests use local fakes, never the
+  upstream.
 - `internal/client/pmtiles`: read-only PMTiles v3 reader (header, metadata, tiles, leaf directories, gzip).
   `pmtilestest` builds synthetic archives for tests.
 - `internal/server/transport`: publishes snapshots as the ConnectRPC API and the GeoJSON compatibility endpoint,
