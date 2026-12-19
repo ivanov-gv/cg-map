@@ -151,7 +151,7 @@ test('public artifact includes the shared runtime and excludes editor source bun
     assert.ok(publishedData.includes(filename), filename);
   }
   const publishedGeoJSON = publishedData.filter(filename => filename.endsWith('.geojson')).sort();
-  assert.deepEqual(publishedGeoJSON, ['transport-stops.geojson']);
+  assert.deepEqual(publishedGeoJSON, ['bus-stops.geojson']);
 });
 
 test('numbered address entity IDs resolve to locations in the published locate view', () => {

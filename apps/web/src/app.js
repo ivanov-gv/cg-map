@@ -16,6 +16,7 @@ import {OfflineControls, renderConnectionBadge} from './offline/offline-controls
 import {
   categories,
   matchesPlaceSearch,
+  placesExcludingCategory,
   placesForMapLayer,
   featureCollection
 } from './shared/core.js';
@@ -33,7 +34,8 @@ import {
 } from '@ivanov-gv/map-core';
 import {ArchiveSource} from './offline/offline.js';
 import {installTransport, LiveTransport, moveTransportLayersToTop} from './transport/transport.js';
-import {busCard, lineRoute, linesAtStop, podgoricaLineByNumber, stopCard} from './transport/transit-lines.js';
+import {createTransportSelection} from './transport/transport-selection.js';
+import {busCard, lineRoute, linesAtStop, podgoricaLineByNumber, stopCard, stopSource} from './transport/transit-lines.js';
 import {endpointFeatures, installRoutePoints} from './selection/route-points.js';
 import {RoutePlanner} from './routing/route-planner.js';
 import {registerAppUpdates} from './offline/app-updates.js';
@@ -109,6 +111,11 @@ const mapState = {
   errorTimer: null
 };
 
+// Transport's enabled state lives on its controller; every consumer reads this one fact.
+function isTransportEnabled() {
+  return Boolean(mapState.liveTransport?.isEnabled);
+}
+
 // Loaded directory data and the active search, independent of the current selection.
 const directoryState = {
   allPlaces: [],
@@ -117,7 +124,7 @@ const directoryState = {
   filteredPlaces: [],
   placesByEntityId: new Map(),
   activeCategory: null,
-  displayedCategory: null,
+  displayedMarkerKey: null,
   visibleRoadSegments: [],
   visibleStreetEntityIds: new Set(),
   searchCandidates: [],
@@ -154,11 +161,12 @@ const transportCardKinds = new Set(['Bus stop', 'Bus']);
 const canonicalSelectableLayers = () => selectableLayerIds(mapState.canonicalPlaces?.layerIds ?? []);
 const stopLineSelection = createStopLineSelection();
 let transitViewPromise = null;
-let transportSelectionGeneration = 0;
+let busStopsViewPromise = null;
+const transportSelection = createTransportSelection({loadStopView: loadBusStops, showStop});
 let stopWatchingTransportCard = null;
 
 function clearTransportSelection() {
-  transportSelectionGeneration++;
+  transportSelection.nextGeneration();
   stopWatchingTransportCard?.();
   stopWatchingTransportCard = null;
   stopLineSelection.reset();
@@ -181,9 +189,12 @@ const placeSelection = new PlaceSelection({
   directory: () => directoryState,
   entityHighlight: () => directoryState.entityHighlight,
   canonicalEntity: entityId => mapState.canonicalPlaces?.resolver.resolve(entityId),
+  showBusStop: (entityId, options) =>
+    showBusStop(entityId, options).catch(reportTransportSelectionError),
   watchCarParkNumbers: onNumbers => mapState.liveTransport.watchCarParkNumbers(onNumbers),
   clearTransportSelection,
   isMapReady: () => mapState.isMapReady,
+  isTransportEnabled,
   onExploreMap: () => {
     mapState.hasExploredMap = true;
   },
@@ -208,6 +219,16 @@ function loadTransitView() {
   return transitViewPromise;
 }
 
+function loadBusStops() {
+  if (!busStopsViewPromise) {
+    busStopsViewPromise = stopsView().catch(error => {
+      busStopsViewPromise = null;
+      throw error;
+    });
+  }
+  return busStopsViewPromise;
+}
+
 function reportTransportSelectionError(error) {
   console.error(error);
   notify(error.message);
@@ -217,10 +238,10 @@ function reportTransportSelectionError(error) {
 async function loadTransitViewForSelection(selectionGeneration) {
   try {
     const transitViewData = await loadTransitView();
-    if (selectionGeneration !== transportSelectionGeneration) return null;
+    if (!transportSelection.isCurrentGeneration(selectionGeneration)) return null;
     return transitViewData;
   } catch (error) {
-    if (selectionGeneration !== transportSelectionGeneration) return null;
+    if (!transportSelection.isCurrentGeneration(selectionGeneration)) return null;
     throw error;
   }
 }
@@ -289,7 +310,7 @@ async function showVehicle(feature) {
   const coordinates = feature.geometry.coordinates;
   const vehicleId = feature.properties.id;
   placeSelection.close(false);
-  const selectionGeneration = ++transportSelectionGeneration;
+  const selectionGeneration = transportSelection.nextGeneration();
   const transitViewData = await loadTransitViewForSelection(selectionGeneration);
   if (!transitViewData) return;
 
@@ -338,13 +359,14 @@ async function showVehicle(feature) {
   });
 }
 
-async function showStop(feature) {
+async function showStop(feature, {trigger = null, reveal = false} = {}) {
   placeSelection.close(false);
-  const selectionGeneration = ++transportSelectionGeneration;
+  const selectionGeneration = transportSelection.nextGeneration();
   const transitViewData = await loadTransitViewForSelection(selectionGeneration);
   if (!transitViewData) return;
 
   const {routes, stopsByEntityId} = transitViewData;
+  const sourceDate = routes.retrievedAt.slice(0, 10);
   const stopEntityId = feature.properties.entityId;
   const stopCoordinates = [...feature.geometry.coordinates];
   const linesForStop = linesAtStop(routes, stopEntityId);
@@ -356,23 +378,26 @@ async function showStop(feature) {
   const card = stopCard({
     stop: feature,
     lines: linesForCard,
-    sourceDate: routes.retrievedAt.slice(0, 10)
+    sourceDate
   });
   const lineChips = card.chips.map(lineChip => ({
     ...lineChip,
     onSelect: () => toggleStopLineSelection(lineChip.number, linesForCard, stopEntityId, stopCoordinates)
   }));
   const cardWithLineActions = {...card, chips: lineChips};
-  placeSelection.showPoint({
-    id: stopEntityId,
-    name: card.title,
-    kind: 'Bus stop',
-    coordinates: stopCoordinates,
-    entityId: stopEntityId,
-    facts: feature.properties,
-    source: 'ePodgorica',
-    card: cardWithLineActions
-  });
+  placeSelection.showPoint(
+    {
+      id: stopEntityId,
+      name: card.title,
+      kind: 'Bus stop',
+      coordinates: stopCoordinates,
+      entityId: stopEntityId,
+      facts: feature.properties,
+      source: stopSource(stopEntityId, sourceDate),
+      card: cardWithLineActions
+    },
+    {trigger, reveal}
+  );
   const selectedLines = linesForCard.map(({line, route}) => ({number: line.number, route}));
   mapState.liveTransport.selectLines({lines: selectedLines, stopEntityId, anchorCoordinate: stopCoordinates});
   watchTransportCard(undefined, ({vehicleCountsByLine: currentCountsByLine}) => {
@@ -384,7 +409,7 @@ async function showStop(feature) {
     const updatedCard = stopCard({
       stop: feature,
       lines: updatedLinesForCard,
-      sourceDate: routes.retrievedAt.slice(0, 10)
+      sourceDate
     });
     const sectionsByLineNumber = new Map(updatedCard.sections.map(section => [section.lineNumber, section]));
     for (const sectionElement of elementById('place-details').querySelectorAll('[data-line-number]')) {
@@ -394,6 +419,10 @@ async function showStop(feature) {
       countValue.textContent = section.rows[0].value;
     }
   });
+}
+
+function showBusStop(entityId, options) {
+  return transportSelection.showBusStop(entityId, options);
 }
 
 function toggleStopLineSelection(lineNumber, linesForCard, stopEntityId, anchorCoordinate) {
@@ -591,22 +620,32 @@ function scheduleDistanceRefresh() {
 function applyPlaceSearch() {
   const query = searchQuery();
   const hasCategory = directoryState.activeCategory !== null;
+  const isTransportOn = isTransportEnabled();
   const categoryPlaces = placesForMapLayer(directoryState.allPlaces, directoryState.activeCategory);
   directoryState.filteredPlaces = categoryPlaces.filter(feature =>
     matchesPlaceSearch(feature, query, directoryState.activeCategory)
   );
+  // Transport draws its own stop markers, so place symbols omit bus stops while it is enabled.
+  const symbolPlaces = isTransportOn
+    ? placesExcludingCategory(categoryPlaces, 'bus_stop')
+    : categoryPlaces;
   if (mapState.isMapReady && !directoryState.loadingError) {
-    if (directoryState.displayedCategory !== directoryState.activeCategory) {
-      const markers = buildPlaceMarkers(categoryPlaces, directoryState.markerKeysByEntityId);
+    const markerKey = `${directoryState.activeCategory}@${isTransportOn}`;
+    if (directoryState.displayedMarkerKey !== markerKey) {
+      const markers = buildPlaceMarkers(symbolPlaces, directoryState.markerKeysByEntityId);
       mapState.map.getSource('places').setData(featureCollection(markers));
-      directoryState.displayedCategory = directoryState.activeCategory;
+      directoryState.displayedMarkerKey = markerKey;
     }
     const hasExplicitFilter = Boolean(query) || hasCategory;
     // A category keeps all its places in the all-zoom overlay; the query narrows only rows and rings.
-    const overlayPlaces = hasCategory ? categoryPlaces : directoryState.filteredPlaces;
+    const overlayPlaces = hasCategory ? symbolPlaces : directoryState.filteredPlaces;
+    // Bus stops stay searchable, but Transport owns their only map marker while it is on.
+    const resultMarkerPlaces = isTransportOn
+      ? placesExcludingCategory(overlayPlaces, 'bus_stop')
+      : overlayPlaces;
     mapState.searchHighlights.setResultMarkers(
       hasExplicitFilter
-        ? searchResultMarkerData(overlayPlaces, directoryState.markerKeysByEntityId)
+        ? searchResultMarkerData(resultMarkerPlaces, directoryState.markerKeysByEntityId)
         : featureCollection([])
     );
   }
@@ -654,7 +693,7 @@ async function start() {
     getSelectedPlace: () => placeSelection.currentResultId,
     getPlaceCount: () => directoryState.allPlaces.length,
     getSelectableLayers: canonicalSelectableLayers,
-    isTransportEnabled: () => !!mapState.liveTransport?.isEnabled,
+    isTransportEnabled,
     getDataMode: () => startupState.dataMode,
     getPosition: () => locationControls.state,
     getFocusZone: () => {
@@ -772,7 +811,7 @@ function installApplicationLayers(placesReady) {
   elementById('satellite-toggle').disabled = false;
   mapState.searchHighlights = new SearchHighlights(mapState.map);
   installTransport(mapState.map);
-  stopsView()
+  loadBusStops()
     .then(stops => mapState.map.getSource('transport-stops').setData(stops))
     .catch(error => {
       console.error(error);
@@ -997,15 +1036,19 @@ function registerLayerControls() {
   elementById('transport-toggle').addEventListener('click', () => {
     if (!mapState.liveTransport) return;
     const isEnabled = !mapState.liveTransport.isEnabled;
-    if (!isEnabled && transportCardKinds.has(placeSelection.point?.kind)) placeSelection.close(false);
+    const shouldPreserveOffModeStop =
+      mapState.liveTransport.hasOffModeLineSelection && placeSelection.point?.kind === 'Bus stop';
+    if (!isEnabled && transportCardKinds.has(placeSelection.point?.kind) && !shouldPreserveOffModeStop)
+      placeSelection.close(false);
     elementById('transport-toggle').setAttribute('aria-pressed', String(isEnabled));
     elementById('transport-info').hidden = !isEnabled;
     mapState.liveTransport.setEnabled(isEnabled);
     if (isEnabled) {
-      placeSelection.close(false);
+      if (!shouldPreserveOffModeStop) placeSelection.close(false);
       mapState.hasExploredMap = true;
       if (!navigator.onLine) mapState.liveTransport.pause();
     }
+    applyPlaceSearch();
   });
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) mapState.liveTransport?.pause();

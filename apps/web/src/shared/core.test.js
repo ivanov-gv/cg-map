@@ -9,6 +9,7 @@ import {
   matchesStreetName,
   collectStreetCandidates,
   distanceKilometres,
+  placesExcludingCategory,
   placesForMapLayer,
   rankSearchResults,
   selectNearestPlaces,
@@ -41,6 +42,12 @@ test('parking places are searchable without a category filter and keep their car
   assert.equal(card.eyebrow, 'Parking', 'the car-park card keeps its category label');
   assert.equal(Object.hasOwn(categories, 'parking'), false, 'parking does not add a filter chip');
 });
+test('bus stop places can be hidden from the place symbols without hiding other places', () => {
+  const stop = feature('Pozorište (B)', 'bus_stop', [19.25, 42.44]);
+  const cafe = feature('Cafe', 'food', [19.26, 42.44]);
+  assert.deepEqual(placesExcludingCategory([stop, cafe], 'bus_stop'), [cafe]);
+});
+
 test('category filter and nearest ordering operate independently', () => {
   const cafe = feature('Cafe', 'food', [19.25, 42.44]);
   const museum = feature('Museum', 'sights', [18.8, 42.4]);

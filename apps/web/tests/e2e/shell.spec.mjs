@@ -1,5 +1,5 @@
 import {test, expect} from '@playwright/test';
-import {readPinnedSource} from '../pinned-data.mjs';
+import {readPinnedBusStopView, readPinnedSource} from '../pinned-data.mjs';
 import {closeCard, openMenu, ready, routeTestPlaces, stubRouting, tapMapCenter} from './helpers.mjs';
 import {nearbyPlaces} from './support/search-fixtures.mjs';
 import {stubLiveStream} from './support/live-stream-fixtures.mjs';
@@ -79,7 +79,7 @@ test(
     await page.getByRole('button', {name: 'From', exact: true}).click();
     await expect(page.locator('#route-from')).toContainText('Ul. 13. jula (B)');
     const routes = JSON.parse(readPinnedSource('transit-routes.json'));
-    const stops = JSON.parse(readPinnedSource('transport-stops.geojson'));
+    const stops = readPinnedBusStopView();
     const stopsByEntityId = new Map(stops.features.map(feature => [feature.properties.entityId, feature]));
     const variant = routes.variants.find(candidate => {
       const profile = routes.timingProfiles.find(record => record.variantEntityId === candidate.entityId);
