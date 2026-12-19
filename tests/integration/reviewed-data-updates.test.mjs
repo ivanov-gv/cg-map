@@ -22,19 +22,22 @@ import {
 
 const ajv = new Ajv2020({strict: false, formats: {'date-time': /^\d{4}-\d{2}-\d{2}T/}});
 ajv.addSchema(readContractJSON('entity-lineage.schema.json'));
-const validateStopCollection = ajv.compile(readContractJSON('transport-stops-v2.schema.json'));
+ajv.addSchema(readContractJSON('poi-roles.schema.json'));
+const validatePlacesCollection = ajv.compile(readContractJSON('places-v2.schema.json'));
 const validateTransitDocument = ajv.compile(readContractJSON('transit-routes-v2.schema.json'));
 const validateMergeReport = ajv.compile(readContractJSON('editor-merge-report.schema.json'));
 const patchMergeCases = readContractJSON('fixtures/patch-merge-cases.json');
 
-function buildStopFeature(overrides = {}) {
+function buildBusStopPlace(overrides = {}) {
   const entityId = overrides.entityId ?? 'epodgorica:17';
   const sourceMemberships = overrides.sourceMemberships ?? [{sourceEntityId: entityId, sourceEntityVersion: `sha256:${sha256(entityId)}`}];
   const properties = {
     entityId,
     entityVersion: overrides.entityVersion ?? `sha256:${sha256(`${entityId}:version`)}`,
     entityPart: overrides.entityPart ?? 0,
-    sourceMemberships
+    sourceMemberships,
+    kind: 'place',
+    highway: 'bus_stop'
   };
   if (overrides.name !== undefined) {
     properties.name = overrides.name;
@@ -70,11 +73,11 @@ function assertWarningSemantics(warning, fixtureName) {
 }
 
 test('local edits merge independent facts, preserve lineage, and keep a conflicting local edit atomic', async testContext => {
-  const stopA = buildStopFeature({entityId: 'epodgorica:17', name: 'Stop A', 'name:en': 'Stop A'});
-  const stopB = buildStopFeature({entityId: 'epodgorica:18', name: 'Stop B', 'name:en': 'Stop B'});
+  const stopA = buildBusStopPlace({entityId: 'epodgorica:17', name: 'Stop A', 'name:en': 'Stop A'});
+  const stopB = buildBusStopPlace({entityId: 'epodgorica:18', name: 'Stop B', 'name:en': 'Stop B'});
   const transitDocument = buildTransitDocument([stopA.properties.entityId, stopB.properties.entityId]);
-  const stopCollection = {type: 'FeatureCollection', entitySchemaVersion: 2, features: [stopA, stopB]};
-  const pendingRoot = createPendingBundle(testContext, buildPendingSources({stopCollection, transitDocument}));
+  const placesCollection = {type: 'FeatureCollection', entitySchemaVersion: 2, features: [stopA, stopB]};
+  const pendingRoot = createPendingBundle(testContext, buildPendingSources({placesCollection, transitDocument}));
   const sourcesDirectory = pendingSourcesDirectory(pendingRoot);
 
   const independentEdits = createChangeset({
@@ -82,7 +85,7 @@ test('local edits merge independent facts, preserve lineage, and keep a conflict
     id: 'independent-edits',
     operations: [
       {
-        filename: 'transport-stops.geojson',
+        filename: 'places.geojson',
         operation: 'modify',
         reference: {entityId: stopA.properties.entityId, entityPart: stopA.properties.entityPart},
         beforeFingerprint: fingerprint(stopA),
@@ -118,7 +121,7 @@ test('local edits merge independent facts, preserve lineage, and keep a conflict
     ['headsign']
   );
 
-  const stopsAfterIndependentEdits = readPendingSource(pendingRoot, 'transport-stops.geojson');
+  const stopsAfterIndependentEdits = readPendingSource(pendingRoot, 'places.geojson');
   const renamedStop = stopsAfterIndependentEdits.features.find(feature => feature.properties.entityId === stopA.properties.entityId);
   assert.equal(renamedStop.properties.name, 'Renamed Stop A');
   assert.deepEqual(renamedStop.properties.sourceMemberships, stopA.properties.sourceMemberships);
@@ -136,7 +139,7 @@ test('local edits merge independent facts, preserve lineage, and keep a conflict
     pendingRoot,
     id: 'conflicting-local-edit',
     operations: [{
-      filename: 'transport-stops.geojson',
+      filename: 'places.geojson',
       operation: 'modify',
       reference: {entityId: stopA.properties.entityId, entityPart: stopA.properties.entityPart},
       beforeFingerprint: fingerprint(stopA),
@@ -155,7 +158,7 @@ test('local edits merge independent facts, preserve lineage, and keep a conflict
       assertReportMatchesSchema(error.report);
       assert.equal(error.report.conflicts.length, 1);
       const conflict = error.report.conflicts[0];
-      assert.equal(conflict.filename, 'transport-stops.geojson');
+      assert.equal(conflict.filename, 'places.geojson');
       assert.equal(conflict.entityId, stopA.properties.entityId);
       assert.equal(conflict.fact, 'name');
       assert.deepEqual(conflict.changesets, ['conflicting-local-edit', 'pending-sources']);
@@ -166,17 +169,17 @@ test('local edits merge independent facts, preserve lineage, and keep a conflict
 
   const bytesAfterConflict = snapshotSourceBytes(pendingRoot);
   assert.deepEqual(bytesAfterConflict, bytesBeforeConflict);
-  const stopAfterConflict = readPendingSource(pendingRoot, 'transport-stops.geojson')
+  const stopAfterConflict = readPendingSource(pendingRoot, 'places.geojson')
     .features.find(feature => feature.properties.entityId === stopA.properties.entityId);
   assert.equal(stopAfterConflict.properties.name, 'Renamed Stop A');
 });
 
 test('replay keeps reviewed facts over upstream changes and deletions and preserves stable line identity across reorder', async testContext => {
-  const stopA = buildStopFeature({entityId: 'epodgorica:17', name: 'Stop A', 'name:en': 'Stop A'});
-  const stopB = buildStopFeature({entityId: 'epodgorica:18', name: 'Stop B', 'name:en': 'Stop B'});
+  const stopA = buildBusStopPlace({entityId: 'epodgorica:17', name: 'Stop A', 'name:en': 'Stop A'});
+  const stopB = buildBusStopPlace({entityId: 'epodgorica:18', name: 'Stop B', 'name:en': 'Stop B'});
   const transitDocument = buildTransitDocument([stopA.properties.entityId, stopB.properties.entityId]);
-  const stopCollection = {type: 'FeatureCollection', entitySchemaVersion: 2, features: [stopA, stopB]};
-  const pendingRoot = createPendingBundle(testContext, buildPendingSources({stopCollection, transitDocument}));
+  const placesCollection = {type: 'FeatureCollection', entitySchemaVersion: 2, features: [stopA, stopB]};
+  const pendingRoot = createPendingBundle(testContext, buildPendingSources({placesCollection, transitDocument}));
   const sourcesDirectory = pendingSourcesDirectory(pendingRoot);
 
   const recordedEdits = createChangeset({
@@ -184,7 +187,7 @@ test('replay keeps reviewed facts over upstream changes and deletions and preser
     id: 'recorded-edits',
     operations: [
       {
-        filename: 'transport-stops.geojson',
+        filename: 'places.geojson',
         operation: 'modify',
         reference: {entityId: stopA.properties.entityId, entityPart: stopA.properties.entityPart},
         beforeFingerprint: fingerprint(stopA),
@@ -212,7 +215,7 @@ test('replay keeps reviewed facts over upstream changes and deletions and preser
 
   // Refresh upstream: stop A is removed, line name changes, variants keep only stop B.
   fs.writeFileSync(
-    stagedSourcePath(pendingRoot, 'transport-stops.geojson'),
+    stagedSourcePath(pendingRoot, 'places.geojson'),
     JSON.stringify({
       type: 'FeatureCollection',
       entitySchemaVersion: 2,
@@ -240,7 +243,7 @@ test('replay keeps reviewed facts over upstream changes and deletions and preser
   assertWarningSemantics(deletionWarning, 'a local edit wins over an upstream deletion');
   assert.equal(deletionWarning.entityId, stopA.properties.entityId);
 
-  const replayedStops = readPendingSource(pendingRoot, 'transport-stops.geojson');
+  const replayedStops = readPendingSource(pendingRoot, 'places.geojson');
   const restoredStop = replayedStops.features.find(feature => feature.properties.entityId === stopA.properties.entityId);
   assert.ok(restoredStop, 'reviewed stop should be restored after upstream deletion');
   assert.equal(restoredStop.properties.name, 'Corrected Stop A');
@@ -314,11 +317,11 @@ test('replay keeps reviewed facts over upstream changes and deletions and preser
   assert.equal(validateTransitDocument(transitAfterReorder), true, JSON.stringify(validateTransitDocument.errors));
 });
 
-test('canonical stops and typed transit inserts stay valid while producer rejects schema-bounded invalid data', async testContext => {
-  const unnamedStop = buildStopFeature({entityId: 'epodgorica:17'});
+test('bus-stop places and typed transit inserts stay valid while producer rejects schema-bounded invalid data', async testContext => {
+  const unnamedStop = buildBusStopPlace({entityId: 'epodgorica:17'});
   const transitDocument = buildTransitDocument([unnamedStop.properties.entityId]);
-  const stopCollection = {type: 'FeatureCollection', entitySchemaVersion: 2, features: [unnamedStop]};
-  const pendingRoot = createPendingBundle(testContext, buildPendingSources({stopCollection, transitDocument}));
+  const placesCollection = {type: 'FeatureCollection', entitySchemaVersion: 2, features: [unnamedStop]};
+  const pendingRoot = createPendingBundle(testContext, buildPendingSources({placesCollection, transitDocument}));
   const sourcesDirectory = pendingSourcesDirectory(pendingRoot);
 
   const localStopId = 'local:550e8400-e29b-41d4-a716-446655440000';
@@ -329,7 +332,9 @@ test('canonical stops and typed transit inserts stay valid while producer reject
     properties: {
       name: 'New Stop',
       'name:en': 'New Stop',
-      entityId: localStopId
+      entityId: localStopId,
+      kind: 'place',
+      highway: 'bus_stop'
     }
   };
   const addedDirection = {
@@ -345,7 +350,7 @@ test('canonical stops and typed transit inserts stay valid while producer reject
     id: 'add-stop-and-direction',
     operations: [
       {
-        filename: 'transport-stops.geojson',
+        filename: 'places.geojson',
         operation: 'add',
         reference: {localId: localStopId},
         beforeFingerprint: null,
@@ -367,7 +372,7 @@ test('canonical stops and typed transit inserts stay valid while producer reject
   assertReportMatchesSchema(addResult.report);
   assert.equal(addResult.report.conflicts.length, 0);
 
-  const stopsAfterAdd = readPendingSource(pendingRoot, 'transport-stops.geojson');
+  const stopsAfterAdd = readPendingSource(pendingRoot, 'places.geojson');
   const createdStop = stopsAfterAdd.features.find(feature => feature.properties.entityId === localStopId);
   assert.ok(createdStop);
   assert.equal(createdStop.properties.name, 'New Stop');
@@ -385,9 +390,9 @@ test('canonical stops and typed transit inserts stay valid while producer reject
   validatePendingBundle(sourcesDirectory, {contractsDirectory});
 
   // Bounded producer/contract rejection: valid control passes, invalid documents are rejected by schema and by Data.
-  const validStops = readPendingSource(pendingRoot, 'transport-stops.geojson');
+  const validPlaces = readPendingSource(pendingRoot, 'places.geojson');
   const validTransit = readPendingSource(pendingRoot, 'transit-routes.json');
-  assert.equal(validateStopCollection(validStops), true, JSON.stringify(validateStopCollection.errors));
+  assert.equal(validatePlacesCollection(validPlaces), true, JSON.stringify(validatePlacesCollection.errors));
   assert.equal(validateTransitDocument(validTransit), true, JSON.stringify(validateTransitDocument.errors));
 
   const createdDirection = validTransit.directions.find(direction => direction.entityId === localDirectionId);
@@ -413,20 +418,20 @@ test('canonical stops and typed transit inserts stay valid while producer reject
   }
   assert.deepEqual(snapshotSourceBytes(pendingRoot), bytesBeforeRetiredEdits);
 
-  const latitudeOutOfBounds = structuredClone(validStops);
+  const latitudeOutOfBounds = structuredClone(validPlaces);
   latitudeOutOfBounds.features[0].geometry.coordinates = [19.26, 1000];
-  assert.equal(validateStopCollection(latitudeOutOfBounds), false);
+  assert.equal(validatePlacesCollection(latitudeOutOfBounds), false);
   assert.ok(
-    validateStopCollection.errors.some(error => error.keyword === 'maximum'),
-    JSON.stringify(validateStopCollection.errors)
+    validatePlacesCollection.errors.some(error => error.keyword === 'maximum'),
+    JSON.stringify(validatePlacesCollection.errors)
   );
   const latitudeBundle = createPendingBundle(
     testContext,
-    buildPendingSources({stopCollection: latitudeOutOfBounds, transitDocument: validTransit})
+    buildPendingSources({placesCollection: latitudeOutOfBounds, transitDocument: validTransit})
   );
   assert.throws(
     () => validatePendingBundle(pendingSourcesDirectory(latitudeBundle), {contractsDirectory}),
-    /canonical bundle v6: \/transport-stops\.geojson\/features\/0\/geometry\/coordinates\/1 must be <= 44\.1/i
+    /canonical bundle v6: \/places\.geojson\/features\/0\/geometry\/coordinates\/1 must be <= 44\.1/i
   );
 
   const invalidNetwork = structuredClone(validTransit);
@@ -438,10 +443,51 @@ test('canonical stops and typed transit inserts stay valid while producer reject
   );
   const networkBundle = createPendingBundle(
     testContext,
-    buildPendingSources({stopCollection: validStops, transitDocument: invalidNetwork})
+    buildPendingSources({placesCollection: validPlaces, transitDocument: invalidNetwork})
   );
   assert.throws(
     () => validatePendingBundle(pendingSourcesDirectory(networkBundle), {contractsDirectory}),
     /canonical bundle v6: \/transit-routes\.json\/lines\/0\/network must be equal to one of the allowed values/i
+  );
+});
+
+test('producer resolves transit stop IDs from bus-stop places', testContext => {
+  const sources = buildPendingSources();
+  const busStopPlace = sources['places.geojson'].features[0];
+  assert.equal(busStopPlace.properties.kind, 'place');
+  assert.equal(busStopPlace.properties.highway, 'bus_stop');
+  assert.equal(busStopPlace.properties.sourceMemberships[0].sourceEntityId, busStopPlace.properties.entityId);
+
+  const pendingRoot = createPendingBundle(testContext, sources);
+  const sourcesDirectory = pendingSourcesDirectory(pendingRoot);
+  assert.doesNotThrow(() => validatePendingBundle(sourcesDirectory, {contractsDirectory}));
+});
+
+test('producer rejects unknown transit stop IDs', testContext => {
+  const sources = buildPendingSources();
+  const pendingRoot = createPendingBundle(testContext, sources);
+  const sourcesDirectory = pendingSourcesDirectory(pendingRoot);
+  const transitDocument = readPendingSource(pendingRoot, 'transit-routes.json');
+  transitDocument.variants[0].stops[1] = 'epodgorica:unknown';
+  fs.writeFileSync(stagedSourcePath(pendingRoot, 'transit-routes.json'), JSON.stringify(transitDocument, null, 2) + '\n');
+  assert.throws(
+    () => validatePendingBundle(sourcesDirectory, {contractsDirectory}),
+    /stop epodgorica:unknown does not exist/
+  );
+});
+
+test('producer rejects transit stop IDs that refer to ordinary places', testContext => {
+  const sources = buildPendingSources();
+  const ordinaryPlace = buildBusStopPlace({entityId: 'epodgorica:18'});
+  delete ordinaryPlace.properties.highway;
+  ordinaryPlace.properties.amenity = 'cafe';
+  sources['places.geojson'].features.push(ordinaryPlace);
+  sources['transit-routes.json'] = buildTransitDocument([ordinaryPlace.properties.entityId]);
+
+  const pendingRoot = createPendingBundle(testContext, sources);
+  const sourcesDirectory = pendingSourcesDirectory(pendingRoot);
+  assert.throws(
+    () => validatePendingBundle(sourcesDirectory, {contractsDirectory}),
+    /stop epodgorica:18 does not exist/
   );
 });

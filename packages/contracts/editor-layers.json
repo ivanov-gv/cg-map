@@ -6181,6 +6181,14 @@
                 "place"
               ]
             },
+            "highway": {
+              "enum": [
+                "bus_stop"
+              ],
+              "allowedForKinds": [
+                "place"
+              ]
+            },
             "addr:housenumber": {
               "maxLength": 128,
               "ignoredCharactersPattern": "[\\s./_-]",
@@ -6264,26 +6272,9 @@
             "office",
             "healthcare",
             "man_made",
-            "leisure"
+            "leisure",
+            "highway"
           ]
-        },
-        "transport-stops.geojson": {
-          "operations": [
-            "add",
-            "modify",
-            "delete"
-          ],
-          "geometries": [
-            "Point"
-          ],
-          "properties": {
-            "name": {
-              "maxLength": 120
-            },
-            "name:en": {
-              "maxLength": 120
-            }
-          }
         },
         "transit-routes.json": {
           "operations": [

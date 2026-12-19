@@ -1,6 +1,25 @@
 {
   "valid": [
     {
+      "name": "ePodgorica bus stop is a place with source membership",
+      "schema": "places-v2.schema.json",
+      "entityId": "epodgorica:17",
+      "geometry": "Point",
+      "lineage": {
+        "entityVersion": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "sourceMemberships": [
+          {
+            "sourceEntityId": "epodgorica:17",
+            "sourceEntityVersion": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          }
+        ]
+      },
+      "properties": {
+        "kind": "place",
+        "highway": "bus_stop"
+      }
+    },
+    {
       "name": "green playground keeps amenity and shop facts independently",
       "schema": "green-areas.schema.json",
       "entityId": "way/1001",
@@ -288,6 +307,15 @@
     }
   ],
   "invalid": [
+    {
+      "name": "a place without a role stays invalid",
+      "schema": "places-v2.schema.json",
+      "entityId": "node/1113",
+      "geometry": "Point",
+      "properties": {
+        "kind": "place"
+      }
+    },
     {
       "name": "poiKind is not a canonical source fact",
       "schema": "places-v2.schema.json",

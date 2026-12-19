@@ -37,6 +37,13 @@
       "items": {"$ref": "#/$defs/linearRing"},
       "minItems": 1
     },
+    "placeRolePresence": {
+      "type": "object",
+      "anyOf": [
+        {"$ref": "https://github.com/ivanov-gv/cg-map/contracts/poi-roles/v1#/$defs/rolePresence"},
+        {"required": ["highway"]}
+      ]
+    },
     "feature": {
       "type": "object",
       "required": ["type", "geometry", "properties"],
@@ -84,6 +91,7 @@
           "properties": {
             "kind": {"const": "place"},
             "iconPoint": {"$ref": "#/$defs/position"},
+            "highway": {"enum": ["bus_stop"]},
             "entityPart": {"type": "integer", "minimum": 0},
             "name": {"type": "string", "minLength": 1, "maxLength": 120, "pattern": "\\S"},
             "name:en": {"type": "string", "maxLength": 120},
@@ -117,7 +125,7 @@
           "allOf": [
             {"$ref": "https://github.com/ivanov-gv/cg-map/contracts/entity-lineage/v2"},
             {"$ref": "https://github.com/ivanov-gv/cg-map/contracts/poi-roles/v1#/$defs/roleFacts"},
-            {"$ref": "https://github.com/ivanov-gv/cg-map/contracts/poi-roles/v1#/$defs/rolePresence"}
+            {"$ref": "#/$defs/placeRolePresence"}
           ],
           "unevaluatedProperties": false
         }

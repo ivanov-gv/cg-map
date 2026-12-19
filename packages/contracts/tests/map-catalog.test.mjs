@@ -32,6 +32,7 @@ test('runtime catalog accepts normalized owner roles and transit projection', ()
   const river = cases.validCatalog.entities.find(entity => entity.entityId === 'way/716');
   const address = cases.validCatalog.entities.find(entity => entity.kind === 'address');
   const place = cases.validCatalog.entities.find(entity => entity.entityId === 'node/711');
+  const busStop = cases.validCatalog.entities.find(entity => entity.entityId === 'epodgorica:1');
   const localizedPlace = cases.validCatalog.entities.find(entity => entity.entityId === 'node/11445836869');
   const pond = cases.validCatalog.entities.find(entity => entity.entityId === 'way/1170590404');
 
@@ -50,6 +51,10 @@ test('runtime catalog accepts normalized owner roles and transit projection', ()
   assert.equal(lake.facts.wikidata, 'Q1234');
   assert.ok(river);
   assert.equal(river.facts.wikipedia, 'en:Example_River');
+  assert.ok(busStop);
+  assert.equal(busStop.owner, 'places.geojson');
+  assert.equal(busStop.kind, 'place');
+  assert.equal(busStop.facts.highway, 'bus_stop');
   assert.ok(place);
   assert.equal(Object.hasOwn(place.facts, 'name'), false);
   assert.deepEqual(place.facts, {
@@ -85,6 +90,41 @@ test('runtime catalog accepts normalized owner roles and transit projection', ()
   assert.ok(clarifier);
   assert.equal(clarifier.facts.man_made, 'clarifier');
   assert.equal(validateCatalog(cases.validCatalog), true, JSON.stringify(validateCatalog.errors));
+});
+
+test('runtime catalog rejects transport-stops as an owner', () => {
+  const catalog = {
+    version: 1,
+    entities: [{
+      entityId: 'epodgorica:stop_1',
+      owner: 'transport-stops.geojson',
+      facts: {name: 'Central'},
+      links: {}
+    }],
+    transitRoutes: cases.validCatalog.transitRoutes
+  };
+
+  assert.equal(validateCatalog(catalog), false, 'stops are represented as places, not a separate owner');
+});
+
+test('runtime catalog restricts highway=bus_stop facts to places', () => {
+  const busStopCatalog = structuredClone(cases.validCatalog);
+  const busStop = busStopCatalog.entities.find(entity => entity.entityId === 'epodgorica:1');
+
+  assert.ok(busStop);
+  assert.equal(validateCatalog(busStopCatalog), true, 'places may own highway=bus_stop');
+
+  const greenAreaCatalog = structuredClone(cases.validCatalog);
+  const greenArea = greenAreaCatalog.entities.find(entity => entity.owner === 'green-areas.geojson');
+  assert.ok(greenArea);
+  greenArea.facts.highway = 'bus_stop';
+  assert.equal(validateCatalog(greenAreaCatalog), false, 'green areas cannot own highway');
+
+  const otherHighwayCatalog = structuredClone(cases.validCatalog);
+  const placeWithOtherHighway = otherHighwayCatalog.entities.find(entity => entity.entityId === 'epodgorica:1');
+  assert.ok(placeWithOtherHighway);
+  placeWithOtherHighway.facts.highway = 'residential';
+  assert.equal(validateCatalog(otherHighwayCatalog), false, 'places accept only highway=bus_stop');
 });
 
 test('runtime catalog accepts ePodgorica car-park references only on places as positive decimal strings', () => {
