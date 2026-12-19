@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fileSystem from 'node:fs';
-import {basemapURL, dataEndpoints, resolveDataMode} from './data-mode.js';
+import {basemapURL, dataEndpoints, resolveDataMode, resolveLiveStreamURL} from './data-mode.js';
+
+const configuredLiveStreamURL = 'https://live.example.com/cgmap.live.v1.LiveService/Watch';
 
 test('the host config chooses the data mode and ?api= overrides it', () => {
   assert.equal(resolveDataMode('', {api: 'server'}), 'server');
@@ -12,6 +14,14 @@ test('the host config chooses the data mode and ?api= overrides it', () => {
   assert.throws(() => resolveDataMode('?api=live', {api: 'server'}), /Unknown data mode/);
   assert.throws(() => resolveDataMode('', {api: 'live'}), /Invalid config.json/);
   assert.throws(() => resolveDataMode('', {}), /Invalid config.json/);
+});
+
+test('the host config supplies only an HTTPS live stream URL', () => {
+  assert.equal(resolveLiveStreamURL({liveStreamURL: configuredLiveStreamURL}), configuredLiveStreamURL);
+  assert.equal(resolveLiveStreamURL({}), null);
+  assert.equal(resolveLiveStreamURL(null), null);
+  assert.equal(resolveLiveStreamURL({liveStreamURL: 'http://live.example.com/Watch'}), null);
+  assert.equal(resolveLiveStreamURL({liveStreamURL: 'not a URL'}), null);
 });
 
 test('server mode uses a relative API URL; mock mode reads the archive directly', () => {
@@ -32,6 +42,7 @@ test('server mode uses a relative API URL; mock mode reads the archive directly'
 
 test('the static artifact config selects mock data', () => {
   assert.deepEqual(JSON.parse(fileSystem.readFileSync(new URL('../../public/config.json', import.meta.url))), {
-    api: 'mock'
+    api: 'mock',
+    liveStreamURL: 'https://api-staging-cg-map-vzfi.encr.app/cgmap.live.v1.LiveService/Watch'
   });
 });

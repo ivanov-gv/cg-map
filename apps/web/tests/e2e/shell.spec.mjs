@@ -1,8 +1,8 @@
 import {test, expect} from '@playwright/test';
 import {readPinnedBusStopView, readPinnedSource} from '../pinned-data.mjs';
-import {closeCard, openMenu, ready, routeTestPlaces, stubRouting, tapMapCenter} from './helpers.mjs';
+import {closeCard, expectToHold, openMenu, ready, routeTestPlaces, stubRouting, tapMapCenter} from './helpers.mjs';
 import {nearbyPlaces} from './support/search-fixtures.mjs';
-import {stubLiveStream} from './support/live-stream-fixtures.mjs';
+import {liveStreamURL, stubLiveStream} from './support/live-stream-fixtures.mjs';
 
 test.beforeEach(({page}) => stubRouting(page));
 
@@ -152,8 +152,8 @@ test.describe('server mode', () => {
         requests.push('external vehicles feed');
         return route.abort();
       });
-      // The host's config.json alone selects server mode, as the Go server does.
-      await page.route('**/config.json', route => route.fulfill({json: {api: 'server'}}));
+      // The host config selects server mode and names the live stream.
+      await page.route('**/config.json', route => route.fulfill({json: {api: 'server', liveStreamURL}}));
       await page.goto('./');
       await page.waitForFunction(
         () => window.kompasDebug?.map?.isStyleLoaded() && window.kompasDebug.map.getLayer('search-place')
@@ -180,6 +180,31 @@ test.describe('server mode', () => {
           )
         )
         .toEqual([90]);
+    }
+  );
+
+  test(
+    'mock mode without a live stream shows no buses or transport status',
+    {tag: '@phone'},
+    async ({page}) => {
+      const requests = [];
+      await page.route('**/config.json', route => route.fulfill({json: {api: 'mock'}}));
+      await page.route(liveStreamURL, route => {
+        requests.push('watch');
+        return route.abort();
+      });
+      await ready(page);
+      await openMenu(page);
+      const transportToggle = page.getByRole('button', {name: 'Transport', exact: true});
+      await transportToggle.click();
+      await expect(transportToggle).toHaveAttribute('aria-pressed', 'true');
+      await expect
+        .poll(() => page.evaluate(() => window.kompasDebug.map.getSource('transport')._data.features.length))
+        .toBe(0);
+      await expectToHold(async () => {
+        expect(requests).not.toContain('watch');
+        await expect(page.locator('#transport-status')).toHaveCount(0);
+      }, 600);
     }
   );
 });

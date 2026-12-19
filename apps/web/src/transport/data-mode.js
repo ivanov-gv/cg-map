@@ -19,6 +19,18 @@ export function resolveDataMode(search, config) {
   return config.api;
 }
 
+export function resolveLiveStreamURL(config) {
+  const configuredURL = config?.liveStreamURL;
+  if (typeof configuredURL !== 'string') return null;
+
+  try {
+    const liveStreamURL = new URL(configuredURL);
+    return liveStreamURL.protocol === 'https:' ? liveStreamURL.href : null;
+  } catch {
+    return null;
+  }
+}
+
 // base is the app's own URL; server API paths are relative so the app also works under a path prefix.
 export function dataEndpoints(mode, base) {
   if (mode === 'server')
