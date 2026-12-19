@@ -32,6 +32,7 @@ test('runtime catalog accepts normalized owner roles and transit projection', ()
   const river = cases.validCatalog.entities.find(entity => entity.entityId === 'way/716');
   const address = cases.validCatalog.entities.find(entity => entity.kind === 'address');
   const place = cases.validCatalog.entities.find(entity => entity.entityId === 'node/711');
+  const busStop = cases.validCatalog.entities.find(entity => entity.entityId === 'epodgorica:1');
   const localizedPlace = cases.validCatalog.entities.find(entity => entity.entityId === 'node/11445836869');
   const pond = cases.validCatalog.entities.find(entity => entity.entityId === 'way/1170590404');
 
@@ -50,6 +51,10 @@ test('runtime catalog accepts normalized owner roles and transit projection', ()
   assert.equal(lake.facts.wikidata, 'Q1234');
   assert.ok(river);
   assert.equal(river.facts.wikipedia, 'en:Example_River');
+  assert.ok(busStop);
+  assert.equal(busStop.owner, 'places.geojson');
+  assert.equal(busStop.kind, 'place');
+  assert.equal(busStop.facts.highway, 'bus_stop');
   assert.ok(place);
   assert.equal(Object.hasOwn(place.facts, 'name'), false);
   assert.deepEqual(place.facts, {
@@ -150,7 +155,9 @@ test('runtime catalog validates optional owner icon points and WGS84 coordinates
   const place = catalog.entities.find(entity => entity.entityId === 'node/711');
 
   assert.deepEqual(unclassifiedBuilding.iconPoint, [19.25, 42.43]);
-  const poiRoleFields = ['amenity', 'shop', 'tourism', 'historic', 'craft', 'office', 'healthcare', 'man_made', 'leisure'];
+  const poiRoleFields = [
+    'amenity', 'shop', 'tourism', 'historic', 'craft', 'office', 'healthcare', 'man_made', 'leisure', 'highway'
+  ];
   assert.equal(poiRoleFields.some(field => Object.hasOwn(unclassifiedBuilding.facts, field)), false);
 
   building.iconPoint = [19.25, 42.43];

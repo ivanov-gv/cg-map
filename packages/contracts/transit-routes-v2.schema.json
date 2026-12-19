@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/ivanov-gv/cg-map/contracts/transit-routes/v2",
   "title": "Transit lines, directions, variants and timing v2",
-  "description": "One normalized transit document. Lines own route facts, directions own line links, headsigns and OSM source identities, variants own the ordered stop list exactly once, and timing profiles reference variants with one offset per served stop occurrence. Repeated stop IDs count each time; genuine turn or shaping points are not stops and receive no offset. Stop names and positions live only in the canonical stops file.",
+  "description": "One normalized transit document. Lines own route facts, directions own line links, headsigns and OSM source identities, variants own the ordered stop list exactly once, and timing profiles reference variants with one offset per served stop occurrence. Repeated stop IDs count each time; genuine turn or shaping points are not stops and receive no offset. Stop names and positions live on bus-stop places.",
   "type": "object",
   "required": [
     "version",
@@ -97,7 +97,7 @@
     },
     "stopReference": {
       "$ref": "https://github.com/ivanov-gv/cg-map/contracts/entity-lineage/v2#/$defs/entityId",
-      "description": "Entity ID of a canonical stop in transport-stops.geojson. Repeated values are allowed for a loop."
+      "description": "Entity ID of a bus-stop place in places.geojson. Repeated values are allowed for a loop."
     },
     "turn": {
       "type": "object",
@@ -255,7 +255,7 @@
           "description": "Entity ID of the direction this variant belongs to."
         },
         "stops": {
-          "description": "The one ordered stop list of this variant. Stop IDs repeat for a loop; turn objects are points the route passes, not stops.",
+          "description": "The one ordered list of bus-stop place entity IDs and turn points for this variant. Stop IDs repeat for a loop; turn objects are points the route passes, not stops.",
           "type": "array",
           "minItems": 2,
           "maxItems": 300,

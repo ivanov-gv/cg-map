@@ -20,7 +20,7 @@
     },
     "poiFactName": {
       "enum": [
-        "amenity", "shop", "tourism", "historic", "craft", "office", "healthcare", "man_made", "leisure",
+        "amenity", "shop", "tourism", "historic", "craft", "office", "healthcare", "man_made", "leisure", "highway",
         "visibilityOverride", "phone", "website", "email", "opening_hours", "wheelchair", "level",
         "cuisine"
       ]
@@ -40,7 +40,8 @@
         {"required": ["office"]},
         {"required": ["healthcare"]},
         {"required": ["man_made"]},
-        {"required": ["leisure"]}
+        {"required": ["leisure"]},
+        {"required": ["highway"]}
       ]
     },
     "factsWithoutPoiRoles": {
@@ -157,8 +158,7 @@
           {"$ref": "#/$defs/ownerIdentifierFactName"},
           {"$ref": "#/$defs/poiFactName"}
         ]
-      },
-      "transportStops": {"enum": ["name", "name:en"]}
+      }
     },
     "roadJunctionEntrance": {"type": "string", "minLength": 1, "maxLength": 64},
     "iconPoint": {
@@ -209,6 +209,7 @@
         "healthcare": {"$ref": "https://github.com/ivanov-gv/cg-map/contracts/poi-roles/v1#/$defs/roleValue"},
         "man_made": {"$ref": "https://github.com/ivanov-gv/cg-map/contracts/poi-roles/v1#/$defs/roleValue"},
         "leisure": {"$ref": "https://github.com/ivanov-gv/cg-map/contracts/poi-roles/v1#/$defs/roleValue"},
+        "highway": {"$ref": "https://github.com/ivanov-gv/cg-map/contracts/poi-roles/v1#/$defs/roleValue"},
         "visibilityOverride": {"type": "integer", "minimum": 1, "maximum": 5},
         "phone": {"type": "string", "maxLength": 64},
         "website": {"type": "string", "maxLength": 512},
@@ -325,7 +326,7 @@
           "enum": [
             "administrative.geojson", "surface.geojson", "green-areas.geojson", "settlements.geojson",
             "buildings.geojson", "roads.geojson", "relief.geojson", "canyon-rims.geojson", "bridges.geojson",
-            "railways.geojson", "places.geojson", "transport-stops.geojson"
+            "railways.geojson", "places.geojson"
           ]
         },
         "kind": {"type": "string", "minLength": 1},
@@ -735,20 +736,6 @@
                       }
                     }
                   }
-                }
-              }
-            }
-          }
-        },
-        {
-          "if": {"properties": {"owner": {"const": "transport-stops.geojson"}}, "required": ["owner"]},
-          "then": {
-            "not": {"required": ["kind"]},
-            "properties": {
-              "facts": {"propertyNames": {"$ref": "#/$defs/factNames/transportStops"}},
-              "parts": {
-                "additionalProperties": {
-                  "properties": {"facts": {"propertyNames": {"$ref": "#/$defs/factNames/transportStops"}}}
                 }
               }
             }

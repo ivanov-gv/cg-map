@@ -46,7 +46,8 @@ IDs must be unique within the collection. Names are nonblank, coordinates are WG
 Montenegro. Each stop may carry optional `lines` (sorted route numbers serving the stop), `side` (`left` or `right` of
 the nearest road), and `name:en` (only where a source publishes it). data/tools/check-data.mjs enforces these rules and
 provenance integrity; browser acceptance verifies selection and offline rendering. Version 5 drops `lines`, `side` and
-the legacy feature id; version 6 adds the canonical stop format below.
+the legacy feature id. The pending canonical version 6 represents bus stops as place entities with ePodgorica source
+memberships rather than a separate stop file.
 
 At released versions, `transit-routes.schema.json` defines the published bus route network: version, retrieval time,
 source, and an array of routes. Each route has an optional number and optional name, a network type (`bus` for city
@@ -71,9 +72,10 @@ transit-network edit operations; routes keep their released editing rules. Versi
 `transport-stops.geojson` drops `lines`, `side` and the legacy `Feature.id` copy, while each stop keeps its `entityId`
 and `stopId`. Released city-route stop checks stay in data; version 5 adds no cross-file transit check.
 
-Version 6 replaces that transit shape with normalized records. `transport-stops-v2.schema.json` defines one canonical
-stop record per stop, and `transit-routes-v2.schema.json` defines separate line, direction, variant and timing records.
-`transit-network.json` is not part of the version-6 bundle. The
+Version 6 replaces that transit shape with normalized records. `transit-routes-v2.schema.json` defines separate line,
+direction, variant and timing records; stop IDs are place entity IDs in `places.geojson`. The standalone
+`transport-stops-v2.schema.json` remains for existing consumer stop-view contracts but is not part of the canonical v6
+bundle. `transit-network.json` is also absent. The
 [pending version 6](#pending-version-6-source-lineage-fact-patches-and-normalized-transit) section states the rules.
 
 `vehicles.schema.json` defines the live vehicle feed: route and position per vehicle, the check time, stale flag and
@@ -475,9 +477,10 @@ object lists its own source; a joined object lists several; every part of a spli
 new local object has an empty list. `entityVersion` remains the current object version (OSM version while unchanged,
 content hash after local edit); original upstream versions live only in `sourceMemberships` and survive local edits.
 [source-entities-v2.schema.json](source-entities-v2.schema.json) applies it to every feature in a version-2 collection
-(marked by `entitySchemaVersion: 2`). `transport-stops-v2.schema.json` and `transit-routes-v2.schema.json` use it for
-canonical stops and normalized transit records. The shared [fixture](fixtures/entity-lineage-cases.json) covers accepted
-and rejected lineage shapes and example collections.
+(marked by `entitySchemaVersion: 2`). `places-v2.schema.json` and `transit-routes-v2.schema.json` use it for canonical
+places, including bus stops, and normalized transit records. `transport-stops-v2.schema.json` remains for existing
+consumer stop-view contracts. The shared [fixture](fixtures/entity-lineage-cases.json) covers accepted and rejected
+lineage shapes and example collections.
 
 ## Unreleased changelog (0.4.0)
 
@@ -500,11 +503,12 @@ model without reinterpreting released versions:
   Identity/version/provenance fields are never facts. Independent objects and independent facts merge; competing local
   values for one fact conflict. An editor value always wins over an upstream change or deletion, emitting a non-blocking
   warning. `editor-merge-report.schema.json` publishes the structured result (`applied`, `conflicts`, `warnings`).
-- **Canonical file set**: bundle version 6 contains exactly 13 files: `administrative.geojson`, `bridges.geojson`,
-  `buildings.geojson`, `canyon-rims.geojson`, `green-areas.geojson`, `places.geojson`, `railways.geojson`,
-  `relief.geojson`, `roads.geojson`, `settlements.geojson`, `surface.geojson`, `transit-routes.json` and
-  `transport-stops.geojson`. The version-6 manifest and editing-rule map use this exact set, with a registered source
-  schema for each entry; `buildings-v2`, `places-v2` and `relief-v2` add schemas without replacing their originals.
+- **Canonical file set**: the version-6 canonical bundle schema contains exactly 12 files: `administrative.geojson`,
+  `bridges.geojson`, `buildings.geojson`, `canyon-rims.geojson`, `green-areas.geojson`, `places.geojson`,
+  `railways.geojson`, `relief.geojson`, `roads.geojson`, `settlements.geojson`, `surface.geojson` and
+  `transit-routes.json`. The canonical registry has a source schema for each entry; `buildings-v2`, `places-v2` and
+  `relief-v2` add schemas without replacing their originals. The Editor's version-6 manifest and editing-rule map still
+  name `transport-stops.geojson`; their migration is deferred to step 2.
 - **Single ownership**: `administrative.geojson` stores country and municipality polygons; country extent is not a land
   mask. `surface.geojson` stores physical `land`, `sea` and water features, with its own required `coverageExtent`
   rectangle `[west, south, east, north]`; no administrative or green-area geometry is borrowed to fill that extent.
@@ -560,9 +564,10 @@ model without reinterpreting released versions:
   street names never enter canonical facts. Unresolved names stay in normalization/provenance reports and block full
   adoption; resolved streets use `addr:streetEntityId`. Data's #678 producer must preserve absent primary names,
   localized names and present postal facts. Acceptance #640 must consume those records without inventing a name. There
-  is no cached category or visibility override; `transport-stops.geojson` owns canonical stops; normalized
-  `transit-routes.json` v2 has flat arrays `lines`, `directions`, `variants`, `timingProfiles`, with one ordered stop
-  list per variant and offsets/provenance on timing profiles. Directions own their line link, headsign and source
+  is no cached category or visibility override. A bus stop is a `places.geojson` feature with `kind: "place"`,
+  `highway: "bus_stop"`, an `epodgorica:<n>` entity ID and its source membership; normalized `transit-routes.json` v2
+  references that place ID. It has flat arrays `lines`, `directions`, `variants`, `timingProfiles`, with one ordered
+  stop list per variant and offsets/provenance on timing profiles. Directions own their line link, headsign and source
   identity, not endpoint municipality/classification caches. Each offset corresponds to a served stop occurrence (string
   ID); repeated loop-stop IDs count each time, while genuine shaping points `{turn:[lon,lat]}` are not stops and receive
   no stored offset or interpolation. A variant may also store an optional WGS84 street path from its first stop to its
@@ -570,14 +575,14 @@ model without reinterpreting released versions:
   source `crossing=informal` value stays verbatim on its junction and distinct from `junctionKind: "crossing"`; it is
   not aliased to `unmarked` or copied to road spans.
 - **POI role facts**: [poi-roles.schema.json](poi-roles.schema.json) defines the optional, independent OSM tag values
-  `amenity`, `shop`, `tourism`, `historic`, `craft`, `office`, `healthcare`, `man_made` and `leisure` as nonblank
-  strings of at most 64 characters. The field name maps directly to its source tag key; example values are
+  `amenity`, `shop`, `tourism`, `historic`, `craft`, `office`, `healthcare`, `man_made`, `leisure` and `highway` as
+  nonblank strings of at most 64 characters. The field name maps directly to its source tag key; example values are
   `amenity=cafe`, `shop=convenience`, `tourism=attraction`, `historic=monument`, `craft=tailor`, `office=government`,
-  `healthcare=clinic`, `man_made=tower` and `leisure=stadium`. Values are raw source strings, not a closed cross-key
-  category list. Each value stays on its actual owner and is preserved independently, so one feature may keep multiple
-  role facts without choosing a primary category. These fields are not normalized into `poiKind` or another cached
-  category. An `iconPoint` is a separately validated optional position and is never required just because a role or
-  business fact exists. A stored position may be present even when its owner has no POI role.
+  `healthcare=clinic`, `man_made=tower`, `leisure=stadium` and `highway=bus_stop`. Values are raw source strings, not a
+  closed cross-key category list. Each value stays on its actual owner and is preserved independently, so one feature
+  may keep multiple role facts without choosing a primary category. These fields are not normalized into `poiKind` or
+  another cached category. An `iconPoint` is a separately validated optional position and is never required just because
+  a role or business fact exists. A stored position may be present even when its owner has no POI role.
 
 ## Canonical runtime owner catalog v1
 
@@ -605,5 +610,6 @@ an optional `entityPart` when their source record is split, so no record identit
 - **References and patches**: optional entity links use the shared `entity-lineage/v2` ID definition, including OSM,
   Natural Earth, ePodgorica, derived, local and `cg-map-id` namespaces. `addr:streetEntityId` resolves to a `street` in
   `roads.geojson`; `buildingEntityId` resolves to a building; settlement-area, shade and water links retain their
-  declared local targets. Version 3 changesets allow filenames only from the same 13-file set in bases, operations and
-  field-item targets. Version 2 changesets and all released bundle/rule versions remain unchanged.
+  declared local targets. The untouched version-3 changeset schema still allows the prior 13-file set, including
+  `transport-stops.geojson`, until its step-2 migration. Version 2 changesets and all released bundle/rule versions
+  remain unchanged.

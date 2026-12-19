@@ -53,12 +53,12 @@ const canonicalSchemasByFile = new Map([
   ['bridges.geojson', 'bridges.schema.json'],
   ['railways.geojson', 'railways.schema.json'],
   ['places.geojson', 'places-v2.schema.json'],
-  ['transport-stops.geojson', 'transport-stops-v2.schema.json'],
   ['transit-routes.json', 'transit-routes-v2.schema.json']
 ]);
 for (const schemaFilename of new Set(canonicalSchemasByFile.values())) {
   ajv.addSchema(readJSON(schemaFilename));
 }
+ajv.addSchema(readJSON('transport-stops-v2.schema.json'));
 const poiProperties = [
   'name:sr-Latn',
   'addr:streetEntityId',
@@ -96,6 +96,19 @@ const sourceCollection = (features, collectionProperties = {}) => ({
   ...collectionProperties,
   features
 });
+const canonicalBundleWithoutStops = () => Object.fromEntries(
+  [...canonicalSchemasByFile.keys()].map(filename => {
+    if (filename === 'transit-routes.json') {
+      const routes = readJSON('fixtures/transit-route-cases.json').validDocuments[0].document;
+      return [filename, routes];
+    }
+
+    const collectionProperties = filename === 'surface.geojson'
+      ? {coverageExtent: [17.8, 41.3, 21, 44.1]}
+      : {};
+    return [filename, sourceCollection([], collectionProperties)];
+  })
+);
 const pointGeometry = {type: 'Point', coordinates: [19.25, 42.44]};
 const lineGeometry = {type: 'LineString', coordinates: [[19.2, 42.4], [19.3, 42.5]]};
 const polygonGeometry = {
@@ -745,6 +758,7 @@ test('places-v2 schema adopts version-2 identity and lineage', () => {
   assert.deepEqual(placeProperties.name, {type: 'string', minLength: 1, maxLength: 120, pattern: '\\S'});
   assert.deepEqual(placeProperties.iconPoint, {$ref: '#/$defs/position'});
   assert.ok(feature.properties.properties.allOf.some(ref => ref.$ref && ref.$ref.includes('poi-roles/v1#/$defs/rolePresence')));
+  // The Editor role-rule migration is deferred to step 2.
   assert.deepEqual(version6LayerRules()['places.geojson'].requiredAny, [
     'amenity', 'shop', 'tourism', 'historic', 'craft', 'office', 'healthcare', 'man_made', 'leisure'
   ]);
@@ -1313,6 +1327,23 @@ test('version 6 source registry maps exactly the bundle files to their source sc
   assert.equal(typeof ajv.compile(registry), 'function');
 });
 
+test('version 6 canonical bundle validates without a separate stops file', () => {
+  const registry = readJSON('canonical-bundle.schema.json');
+  const bundle = canonicalBundleWithoutStops();
+
+  assert.equal(validate(registry, bundle), true, JSON.stringify(validate.errors));
+});
+
+test('version 6 canonical bundle rejects a separate transport stops file', () => {
+  const registry = readJSON('canonical-bundle.schema.json');
+  const bundleWithStops = {
+    ...canonicalBundleWithoutStops(),
+    'transport-stops.geojson': sourceCollection([])
+  };
+
+  assert.equal(validate(registry, bundleWithStops), false, 'stops are represented as places, not a separate file');
+});
+
 test('version 6 keeps real green-area POI facts on the area without inventing a point', () => {
   const greenSchema = readJSON('green-areas.schema.json');
   const localizedAreaName = sourceFeature('way/961707115', polygonGeometry, {
@@ -1340,10 +1371,14 @@ test('version 6 keeps real green-area POI facts on the area without inventing a 
   const greenProperties = greenSchema.$defs.feature.properties.properties.properties;
   const poiBusinessFields = ['phone', 'website', 'email', 'opening_hours', 'wheelchair', 'level', 'cuisine', 'wikidata', 'wikipedia'];
   const roleNames = Object.keys(readJSON('poi-roles.schema.json').$defs.roleFacts.properties);
+  // The Editor's v6 role migration is deferred to step 2.
+  const editorRoleNames = roleNames.filter(roleName => roleName !== 'highway');
   assert.equal(Object.hasOwn(greenProperties, 'poiKind'), false);
   for (const roleName of roleNames) {
-    assert.deepEqual(rules.properties[roleName].allowedForKinds, rules.properties.iconPoint.allowedForKinds, roleName);
     assert.deepEqual(greenProperties[roleName], undefined, `${roleName} is provided by the shared role schema`);
+  }
+  for (const roleName of editorRoleNames) {
+    assert.deepEqual(rules.properties[roleName].allowedForKinds, rules.properties.iconPoint.allowedForKinds, roleName);
   }
   for (const field of poiBusinessFields) {
     assert.ok(Object.hasOwn(greenProperties, field), `schema field ${field}`);
@@ -1784,9 +1819,6 @@ test('version 6 source schemas accept lineage-bearing records and reject aliases
     ['places-v2.schema.json', sourceCollection([
       sourceFeature('node/32', pointGeometry, {kind: 'place', name: 'Cafe', amenity: 'cafe'})
     ])],
-    ['transport-stops-v2.schema.json', sourceCollection([
-      sourceFeature('epodgorica:stop_17', pointGeometry)
-    ])]
   ]);
   const geoJSONSchemaFiles = [...canonicalSchemasByFile.values()]
     .filter(filename => filename !== 'transit-routes-v2.schema.json')
@@ -1859,7 +1891,6 @@ test('version 6 preserves direct owner roles and address point geometry', () => 
   };
   const roleNames = Object.keys(readJSON('poi-roles.schema.json').$defs.roleFacts.properties);
 
-  assert.deepEqual(roleNames, ['amenity', 'shop', 'tourism', 'historic', 'craft', 'office', 'healthcare', 'man_made', 'leisure']);
   for (const {name, schema: schemaFilename, entityId, geometry, lineage, properties} of cases.valid) {
     const schema = readJSON(schemaFilename);
     const feature = sourceFeature(entityId, geometries[geometry], properties);
@@ -1872,6 +1903,10 @@ test('version 6 preserves direct owner roles and address point geometry', () => 
     assert.ok(validate(schema, collection), `${name}: ${JSON.stringify(validate.errors)}`);
     assert.equal(Object.hasOwn(properties, 'iconPoint'), false, `${name} must not require a fabricated position`);
   }
+
+  assert.deepEqual(roleNames, [
+    'amenity', 'shop', 'tourism', 'historic', 'craft', 'office', 'healthcare', 'man_made', 'leisure', 'highway'
+  ]);
 
   for (const {name, schema: schemaFilename, entityId, geometry, lineage, properties} of cases.invalid) {
     const schema = readJSON(schemaFilename);
@@ -1903,6 +1938,8 @@ test('version 6 preserves direct owner roles and address point geometry', () => 
   }
 
   const version6Rules = version6LayerRules();
+  // The Editor's v6 rules are deferred; keep checking their existing role set.
+  const editorRoleNames = roleNames.filter(roleName => roleName !== 'highway');
   const surfaceRoleOwnerKinds = ['lake', 'pond', 'basin', 'reservoir', 'water'];
   const roleOwnerKinds = {
     'surface.geojson': surfaceRoleOwnerKinds,
@@ -1912,7 +1949,7 @@ test('version 6 preserves direct owner roles and address point geometry', () => 
     'places.geojson': ['place']
   };
   for (const [filename, allowedKinds] of Object.entries(roleOwnerKinds)) {
-    for (const roleName of roleNames) {
+    for (const roleName of editorRoleNames) {
       const roleRule = version6Rules[filename].properties[roleName];
       assert.deepEqual(roleRule.allowedForKinds, allowedKinds, `${filename}.${roleName}`);
       assert.equal(roleRule.maxLength, 64, `${filename}.${roleName}`);
@@ -1932,7 +1969,7 @@ test('version 6 preserves direct owner roles and address point geometry', () => 
     assert.deepEqual(version6Rules['surface.geojson'].properties[propertyName].allowedForKinds, ['lake'], propertyName);
   }
   assert.deepEqual(version6Rules['surface.geojson'].properties.iconPoint.allowedForKinds, ['lake']);
-  assert.deepEqual(version6Rules['places.geojson'].requiredAny, roleNames);
+  assert.deepEqual(version6Rules['places.geojson'].requiredAny, editorRoleNames);
   assert.deepEqual(version6Rules['places.geojson'].properties.kind.enum, ['place']);
   for (const propertyName of ['category', 'priority', 'visibilityLevel', 'visibilityOverride']) {
     assert.equal(Object.hasOwn(version6Rules['places.geojson'].properties, propertyName), false, propertyName);
