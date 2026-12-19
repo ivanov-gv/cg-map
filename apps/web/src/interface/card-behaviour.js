@@ -228,10 +228,9 @@ export function cardFullHeight(self) {
 
 export function syncCardTouch(self) {
   const state = self.card.dataset.state;
-  const isScrollable = self.card.scrollHeight > self.card.clientHeight + 1;
-  const isPhoneFullScrollable = self.isMobilePhone && state === 'full' && isScrollable;
-  const isFullscreenScrollable = state === 'fullscreen' && isScrollable;
-  if (isPhoneFullScrollable || isFullscreenScrollable) self.card.style.touchAction = 'pan-y';
+  const isFullscreenScrollable =
+    state === 'fullscreen' && self.card.scrollHeight > self.card.clientHeight + 1;
+  if (isFullscreenScrollable) self.card.style.touchAction = 'pan-y';
   else self.card.style.removeProperty('touch-action');
   self.syncMobileCardOffset();
 }

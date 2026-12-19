@@ -52,10 +52,13 @@ const SWIPE_STEP_SECONDS = 0.012;
 // A step swipe is sized from the measured card and the viewport edge, not from a fixed pixel count.
 // Every settled card step lies between that edge and the finger, so the distance alone crosses the
 // half-travel threshold; a slow runner cannot turn the release into a non-stepping drag.
-async function swipeCard(page, touch, deltaY, {fromHeader = true} = {}) {
+async function swipeCard(page, touch, deltaY, {fromHeader = true, startSelector = null} = {}) {
   const box = await page.locator('#place-card').boundingBox();
+  const startBox = startSelector ? await page.locator(startSelector).boundingBox() : null;
   const screenX = box.x + box.width / 2;
-  const screenY = fromHeader ? box.y + SWIPE_HEADER_OFFSET_PIXELS : box.y + box.height / 2;
+  let screenY = box.y + SWIPE_HEADER_OFFSET_PIXELS;
+  if (startBox) screenY = startBox.y + startBox.height / 2;
+  else if (!fromHeader) screenY = box.y + box.height / 2;
   const edgeYPixels =
     deltaY < 0 ? SWIPE_EDGE_INSET_PIXELS : page.viewportSize().height - SWIPE_EDGE_INSET_PIXELS;
   const distancePixels = edgeYPixels - screenY;
@@ -420,7 +423,7 @@ test(
     // A short full card also swipes from its body, not only the header.
     await page.locator('#card-handle').click();
     await cardSettled('full');
-    await swipeCard(page, touch, 120, {fromHeader: false});
+    await swipeCard(page, touch, 120, {startSelector: '#place-source'});
     await cardSettled('peek');
     await expect(page.locator('#search-bubble')).toBeVisible();
 
@@ -552,7 +555,7 @@ test(
 );
 
 test(
-  'phone Full keeps short cards content-sized, caps long cards, and Fullscreen scrolls',
+  'phone Full stays content-sized when short and capped when long; Fullscreen scrolls',
   {tag: ['@phone', '@phone-only']},
   async ({page}) => {
     const tall = structuredClone(nearbyPlaces);
@@ -580,6 +583,8 @@ test(
     const shortVisibleViewportHeight = await page.evaluate(() => window.visualViewport?.height ?? innerHeight);
     const shortFull = await card.boundingBox();
     expect(shortFull.height).toBeLessThan(shortVisibleViewportHeight / 3);
+    const shortContentHeight = await card.evaluate(element => element.scrollHeight + element.offsetHeight - element.clientHeight);
+    expect(Math.abs(shortFull.height - shortContentHeight)).toBeLessThanOrEqual(1);
 
     await swipeCard(page, touch, 180);
     await cardSettled('peek');
@@ -596,13 +601,6 @@ test(
     const longVisibleViewportHeight = await page.evaluate(() => window.visualViewport?.height ?? innerHeight);
     const longFull = await card.boundingBox();
     expect(longFull.height).toBeLessThanOrEqual(longVisibleViewportHeight / 3 + 1);
-    expect(await card.evaluate((element) => element.scrollHeight > element.clientHeight)).toBe(true);
-    await swipeCard(page, touch, -160, {fromHeader: false});
-    const fullScrollTop = await card.evaluate((element) => element.scrollTop);
-    expect(fullScrollTop).toBeGreaterThan(0);
-    await card.evaluate((element) => {
-      element.scrollTop = 0;
-    });
     await page.locator('#card-handle').click();
     await cardSettled('fullscreen');
     await page.locator('#card-handle').click();
