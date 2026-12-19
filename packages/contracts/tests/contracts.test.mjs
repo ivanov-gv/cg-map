@@ -53,12 +53,12 @@ const canonicalSchemasByFile = new Map([
   ['bridges.geojson', 'bridges.schema.json'],
   ['railways.geojson', 'railways.schema.json'],
   ['places.geojson', 'places-v2.schema.json'],
-  ['transport-stops.geojson', 'transport-stops-v2.schema.json'],
   ['transit-routes.json', 'transit-routes-v2.schema.json']
 ]);
 for (const schemaFilename of new Set(canonicalSchemasByFile.values())) {
   ajv.addSchema(readJSON(schemaFilename));
 }
+ajv.addSchema(readJSON('transport-stops-v2.schema.json'));
 const poiProperties = [
   'name:sr-Latn',
   'addr:streetEntityId',
@@ -96,6 +96,19 @@ const sourceCollection = (features, collectionProperties = {}) => ({
   ...collectionProperties,
   features
 });
+const canonicalBundleWithoutStops = () => Object.fromEntries(
+  [...canonicalSchemasByFile.keys()].map(filename => {
+    if (filename === 'transit-routes.json') {
+      const routes = readJSON('fixtures/transit-route-cases.json').validDocuments[0].document;
+      return [filename, routes];
+    }
+
+    const collectionProperties = filename === 'surface.geojson'
+      ? {coverageExtent: [17.8, 41.3, 21, 44.1]}
+      : {};
+    return [filename, sourceCollection([], collectionProperties)];
+  })
+);
 const pointGeometry = {type: 'Point', coordinates: [19.25, 42.44]};
 const lineGeometry = {type: 'LineString', coordinates: [[19.2, 42.4], [19.3, 42.5]]};
 const polygonGeometry = {
@@ -198,7 +211,7 @@ test('editor bundle versions freeze each version and add to the one before', () 
       'turn-restrictions.json',
       'water.geojson'
     ]],
-    [6, ['transit-network.json']]
+    [6, ['transit-network.json', 'transport-stops.geojson']]
   ]);
   let previousFiles = [];
   for (const version of [1, 2, 3, 4, 5, 6]) {
@@ -218,6 +231,14 @@ test('editor bundle versions freeze each version and add to the one before', () 
       for (const [, minContains, maxContains] of requiredOnce) assert.deepEqual([minContains, maxContains], [1, 1]);
     }
     previousFiles = files;
+  }
+  for (const version of [1, 2]) {
+    const files = branches.get(version).properties.layers.items.properties.filename.enum;
+    assert.equal(
+      validate(schema, {version, layers: files.map(manifestEntry)}),
+      true,
+      `version-${version} manifests remain readable`
+    );
   }
   // A bundled file without rules could be shown and never edited, and rules without a file could never be reached.
   // The top-level rules keep the released files; versions 5 and 6 select their own set when their bundle is loaded.
@@ -247,6 +268,17 @@ test('editor bundle versions freeze each version and add to the one before', () 
   assert.deepEqual(Object.keys(editorLayers.bundleRules).sort(), ['5', '6']);
   assert.deepEqual(Object.keys(editorLayers.bundleRules['5'].layers).sort(), version5Files);
   assert.deepEqual(Object.keys(editorLayers.bundleRules['6'].layers).sort(), version6Files);
+});
+
+test('editor bundle v6 rejects a separate stops file', () => {
+  const schema = readJSON('editor-bundle.schema.json');
+  const layers = [...canonicalSchemasByFile.keys(), 'transport-stops.geojson'].map(manifestEntry);
+
+  assert.equal(
+    validate(schema, {version: 6, layers}),
+    false,
+    'version 6 must reject transport-stops.geojson'
+  );
 });
 
 test('editing rules are versioned by the bundle version the Editor loads', () => {
@@ -688,9 +720,7 @@ test('version 6 normalizes transit into line, direction, variant and timing reco
   assert.deepEqual(Object.keys(routes.records.variant.properties).sort(), ['directionEntityId', 'stops']);
   assert.deepEqual(routes.records.variant.properties.stops, {required: true, type: 'routeStops'});
   assert.deepEqual(routes.records.timingProfile, {operations: [], properties: {}});
-  const stops = version6['transport-stops.geojson'];
-  assert.deepEqual(Object.keys(stops.properties).sort(), ['name', 'name:en']);
-  assert.deepEqual(stops.geometries, ['Point']);
+  assert.equal(Object.hasOwn(version6, 'transport-stops.geojson'), false);
 });
 
 test('canyon rims state one optional whole-metre width beside their height', () => {
@@ -744,9 +774,9 @@ test('places-v2 schema adopts version-2 identity and lineage', () => {
   assert.equal(feature.properties.properties.required.includes('name'), false);
   assert.deepEqual(placeProperties.name, {type: 'string', minLength: 1, maxLength: 120, pattern: '\\S'});
   assert.deepEqual(placeProperties.iconPoint, {$ref: '#/$defs/position'});
-  assert.ok(feature.properties.properties.allOf.some(ref => ref.$ref && ref.$ref.includes('poi-roles/v1#/$defs/rolePresence')));
+  assert.ok(feature.properties.properties.allOf.some(ref => ref.$ref?.endsWith('/$defs/placeRolePresence')));
   assert.deepEqual(version6LayerRules()['places.geojson'].requiredAny, [
-    'amenity', 'shop', 'tourism', 'historic', 'craft', 'office', 'healthcare', 'man_made', 'leisure'
+    'amenity', 'shop', 'tourism', 'historic', 'craft', 'office', 'healthcare', 'man_made', 'leisure', 'highway'
   ]);
   const postalFieldLengths = {
     'addr:city': 120,
@@ -756,6 +786,10 @@ test('places-v2 schema adopts version-2 identity and lineage', () => {
   };
   const version6PlaceRules = version6LayerRules()['places.geojson'];
   const version5PlaceRules = version5LayerRules()['places.geojson'];
+  assert.deepEqual(version6PlaceRules.properties.highway, {
+    enum: ['bus_stop'],
+    allowedForKinds: ['place']
+  });
   assert.deepEqual(version6PlaceRules.properties.iconPoint, {
     type: 'position',
     allowedForKinds: ['place']
@@ -976,7 +1010,7 @@ test('new canonical schemas are valid and exported', () => {
   }
 });
 
-test('editor-bundle version 6 lists exactly 13 canonical files', () => {
+test('editor-bundle version 6 lists exactly 12 canonical files', () => {
   const schema = readJSON('editor-bundle.schema.json');
   const v6Branch = schema.oneOf.find(b => b.properties.version.const === 6);
   assert.ok(v6Branch, 'version 6 branch must exist');
@@ -993,8 +1027,7 @@ test('editor-bundle version 6 lists exactly 13 canonical files', () => {
     'roads.geojson',
     'settlements.geojson',
     'surface.geojson',
-    'transit-routes.json',
-    'transport-stops.geojson'
+    'transit-routes.json'
   ]);
 });
 
@@ -1313,6 +1346,23 @@ test('version 6 source registry maps exactly the bundle files to their source sc
   assert.equal(typeof ajv.compile(registry), 'function');
 });
 
+test('version 6 canonical bundle validates without a separate stops file', () => {
+  const registry = readJSON('canonical-bundle.schema.json');
+  const bundle = canonicalBundleWithoutStops();
+
+  assert.equal(validate(registry, bundle), true, JSON.stringify(validate.errors));
+});
+
+test('version 6 canonical bundle rejects a separate transport stops file', () => {
+  const registry = readJSON('canonical-bundle.schema.json');
+  const bundleWithStops = {
+    ...canonicalBundleWithoutStops(),
+    'transport-stops.geojson': sourceCollection([])
+  };
+
+  assert.equal(validate(registry, bundleWithStops), false, 'stops are represented as places, not a separate file');
+});
+
 test('version 6 keeps real green-area POI facts on the area without inventing a point', () => {
   const greenSchema = readJSON('green-areas.schema.json');
   const localizedAreaName = sourceFeature('way/961707115', polygonGeometry, {
@@ -1341,9 +1391,10 @@ test('version 6 keeps real green-area POI facts on the area without inventing a 
   const poiBusinessFields = ['phone', 'website', 'email', 'opening_hours', 'wheelchair', 'level', 'cuisine', 'wikidata', 'wikipedia'];
   const roleNames = Object.keys(readJSON('poi-roles.schema.json').$defs.roleFacts.properties);
   assert.equal(Object.hasOwn(greenProperties, 'poiKind'), false);
+  assert.equal(Object.hasOwn(rules.properties, 'highway'), false);
   for (const roleName of roleNames) {
-    assert.deepEqual(rules.properties[roleName].allowedForKinds, rules.properties.iconPoint.allowedForKinds, roleName);
     assert.deepEqual(greenProperties[roleName], undefined, `${roleName} is provided by the shared role schema`);
+    assert.deepEqual(rules.properties[roleName].allowedForKinds, rules.properties.iconPoint.allowedForKinds, roleName);
   }
   for (const field of poiBusinessFields) {
     assert.ok(Object.hasOwn(greenProperties, field), `schema field ${field}`);
@@ -1624,7 +1675,7 @@ test('version 6 has one marine kind and no standalone coastline object', () => {
   }
 });
 
-test('version 6 aligns its manifest, editing rules and source schemas on the canonical 13 files', () => {
+test('version 6 aligns its manifest, editing rules and source schemas on the canonical 12 files', () => {
   const bundleSchema = readJSON('editor-bundle.schema.json');
   const version6 = bundleSchema.oneOf.find(branch => branch.properties.version.const === 6);
   const manifestFiles = version6.properties.layers.items.properties.filename.enum;
@@ -1783,9 +1834,6 @@ test('version 6 source schemas accept lineage-bearing records and reject aliases
     ])],
     ['places-v2.schema.json', sourceCollection([
       sourceFeature('node/32', pointGeometry, {kind: 'place', name: 'Cafe', amenity: 'cafe'})
-    ])],
-    ['transport-stops-v2.schema.json', sourceCollection([
-      sourceFeature('epodgorica:stop_17', pointGeometry)
     ])]
   ]);
   const geoJSONSchemaFiles = [...canonicalSchemasByFile.values()]
@@ -1858,8 +1906,8 @@ test('version 6 preserves direct owner roles and address point geometry', () => 
     MultiPolygon: multiPolygonGeometry
   };
   const roleNames = Object.keys(readJSON('poi-roles.schema.json').$defs.roleFacts.properties);
-
   assert.deepEqual(roleNames, ['amenity', 'shop', 'tourism', 'historic', 'craft', 'office', 'healthcare', 'man_made', 'leisure']);
+
   for (const {name, schema: schemaFilename, entityId, geometry, lineage, properties} of cases.valid) {
     const schema = readJSON(schemaFilename);
     const feature = sourceFeature(entityId, geometries[geometry], properties);
@@ -1920,6 +1968,11 @@ test('version 6 preserves direct owner roles and address point geometry', () => 
     }
     assert.equal(Object.hasOwn(version6Rules[filename].properties, 'poiKind'), false, filename);
   }
+  assert.equal(Object.hasOwn(version6Rules['green-areas.geojson'].properties, 'highway'), false);
+  assert.deepEqual(version6Rules['places.geojson'].properties.highway, {
+    enum: ['bus_stop'],
+    allowedForKinds: ['place']
+  });
   const waterbodyKinds = [
     'lake', 'river', 'reservoir', 'pond', 'basin', 'water', 'stream', 'canal', 'ditch', 'drain'
   ];
@@ -1932,7 +1985,7 @@ test('version 6 preserves direct owner roles and address point geometry', () => 
     assert.deepEqual(version6Rules['surface.geojson'].properties[propertyName].allowedForKinds, ['lake'], propertyName);
   }
   assert.deepEqual(version6Rules['surface.geojson'].properties.iconPoint.allowedForKinds, ['lake']);
-  assert.deepEqual(version6Rules['places.geojson'].requiredAny, roleNames);
+  assert.deepEqual(version6Rules['places.geojson'].requiredAny, [...roleNames, 'highway']);
   assert.deepEqual(version6Rules['places.geojson'].properties.kind.enum, ['place']);
   for (const propertyName of ['category', 'priority', 'visibilityLevel', 'visibilityOverride']) {
     assert.equal(Object.hasOwn(version6Rules['places.geojson'].properties, propertyName), false, propertyName);

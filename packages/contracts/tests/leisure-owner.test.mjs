@@ -86,7 +86,7 @@ test('leisure is a shared role and permits an independent leisure-only place', (
   const sharedRoleNames = Object.keys(roleSchema.$defs.roleFacts.properties);
   const rolePresenceNames = roleSchema.$defs.rolePresence.anyOf.map(({required}) => required[0]);
   const placeRolePresence = readJSON('places-v2.schema.json').$defs.feature.properties.properties.allOf
-    .find(({$ref}) => $ref?.endsWith('/$defs/rolePresence'));
+    .find(({$ref}) => $ref?.endsWith('/$defs/placeRolePresence'));
   const place = sourceFeature('node/1201', pointGeometry, {
     kind: 'place',
     name: 'Water park',
@@ -98,8 +98,8 @@ test('leisure is a shared role and permits an independent leisure-only place', (
     'amenity', 'shop', 'tourism', 'historic', 'craft', 'office', 'healthcare', 'man_made', 'leisure'
   ]);
   assert.deepEqual(rolePresenceNames, sharedRoleNames);
-  assert.ok(placeRolePresence, 'places use the shared role-presence definition');
-  assert.deepEqual(version6Layers['places.geojson'].requiredAny, sharedRoleNames);
+  assert.ok(placeRolePresence, 'places use their place role-presence definition');
+  assert.deepEqual(version6Layers['places.geojson'].requiredAny, [...sharedRoleNames, 'highway']);
   assert.ok(validateCollection('places-v2.schema.json', [place]), JSON.stringify(validateCollection.errors));
   assert.equal(Object.hasOwn(place.properties, 'iconPoint'), false);
   assert.equal(place.properties.phone, '+382 20 000 000', 'contact facts remain independent');
@@ -117,6 +117,34 @@ test('leisure is a shared role and permits an independent leisure-only place', (
     placeWithCachedField.properties[field] = 'water_park';
     assert.equal(validateCollection('places-v2.schema.json', [placeWithCachedField]), false, field);
   }
+});
+
+test('highway=bus_stop is a place-only role', () => {
+  const busStop = sourceFeature('node/1204', pointGeometry, {
+    kind: 'place',
+    highway: 'bus_stop'
+  });
+  const greenAreaWithBusStop = sourceFeature('way/1205', polygonGeometry, {
+    kind: 'grass',
+    amenity: 'cafe',
+    highway: 'bus_stop'
+  });
+  const placeWithOtherHighway = sourceFeature('node/1206', pointGeometry, {
+    kind: 'place',
+    highway: 'residential'
+  });
+
+  assert.ok(validateCollection('places-v2.schema.json', [busStop]), JSON.stringify(validateCollection.errors));
+  assert.equal(
+    validateCollection('green-areas.schema.json', [greenAreaWithBusStop]),
+    false,
+    'green areas cannot own the bus-stop role'
+  );
+  assert.equal(
+    validateCollection('places-v2.schema.json', [placeWithOtherHighway]),
+    false,
+    'places accept only highway=bus_stop'
+  );
 });
 
 test('leisure source text is nonblank and no longer than the shared role limit', () => {

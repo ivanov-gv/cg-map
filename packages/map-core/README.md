@@ -98,7 +98,9 @@ transient `visibilityLevel` for grouping. `parseVisibilityConfig(rawConfig, poli
 policy defaults and fallback cannot use individually reviewed level 1.
 
 The `parking` role has its own blue place category, derived from the role rather than the places contract's `category`
-field, and a white P glyph inside the shared round icon and border.
+field, and a white P glyph inside the shared round icon and border. The `bus_stop` role has its own blue place category,
+derived from `highway=bus_stop` rather than the places contract's `category` field, and a white bus-front glyph inside
+the shared round icon and border.
 
 `installPlaces(map, {entities, layers}, config)` accepts catalog entities with optional `iconPoint`
 (`[longitude, latitude]`) and projected label placement features in `layers.label_points` and `layers.label_lines`. It
@@ -120,14 +122,14 @@ matching is performed. For multipart owners pass the part number to merge its di
 values; omitting it returns only common facts.
 
 Roles are nonempty string values of the owner's own fields, in this precedence: `amenity`, `shop`, `tourism`,
-`historic`, `craft`, `office`, `healthcare`, `man_made`, `leisure`. All roles are returned; the first, even if unknown,
-alone selects the existing role-value/category visibility policy. `visibilityOverride` takes priority; legacy `id`,
-`category` and `visibilityLevel` are not consulted. Missing and duplicate catalog IDs, duplicate label placements,
-dangling placements, invalid geometry and invalid visibility overrides throw. Different owners can share coordinates.
-The catalog entity's `iconPoint` is the sole source for icon positions; nothing is read from Point geometries or tile
-layers for positions. Polygon and line owners need a stored `iconPoint` in the catalog: no centroid or other position is
-computed. Inputs and returned values are independent copies. Full canonical schema validation awaits a released
-contracts package with the canonical schemas.
+`historic`, `craft`, `office`, `healthcare`, `man_made`, `leisure`, and `highway` (`bus_stop` only). All roles are
+returned; the first, even if unknown, alone selects the existing role-value/category visibility policy.
+`visibilityOverride` takes priority; legacy `id`, `category` and `visibilityLevel` are not consulted. Missing and
+duplicate catalog IDs, duplicate label placements, dangling placements, invalid geometry and invalid visibility
+overrides throw. Different owners can share coordinates. The catalog entity's `iconPoint` is the sole source for icon
+positions; nothing is read from Point geometries or tile layers for positions. Polygon and line owners need a stored
+`iconPoint` in the catalog: no centroid or other position is computed. Inputs and returned values are independent
+copies. Full canonical schema validation awaits a released contracts package with the canonical schemas.
 
 ### Canonical owner selection
 
