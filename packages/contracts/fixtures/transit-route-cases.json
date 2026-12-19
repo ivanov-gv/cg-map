@@ -39,6 +39,7 @@
             "entityVersion": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
             "sourceMemberships": [],
             "directionEntityId": "relation/100",
+            "path": [[19.26, 42.44], [19.27, 42.45]],
             "stops": [
               "epodgorica:17",
               {"turn": [19.26, 42.44]},
@@ -97,6 +98,23 @@
         ],
         "timingProfiles": []
       }
+    }
+  ],
+  "invalidPaths": [
+    {
+      "name": "a street path requires at least two positions",
+      "path": [[19.26, 42.44]],
+      "expectedError": "minItems"
+    },
+    {
+      "name": "a street path position stays within WGS84 bounds",
+      "path": [[181, 42.44], [19.27, 42.45]],
+      "expectedError": "maximum"
+    },
+    {
+      "name": "a street path must be an array",
+      "path": "not a path",
+      "expectedError": "type"
     }
   ],
   "invalidDocuments": [

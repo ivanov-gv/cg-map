@@ -86,6 +86,15 @@
       "maxItems": 2,
       "description": "WGS84 [longitude, latitude]."
     },
+    "streetPath": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/position"
+      },
+      "minItems": 2,
+      "maxItems": 20000,
+      "description": "The street path from the variant's first stop to its last, chosen once at import, edited in Editor, never recomputed. A city route at full road detail stays under the 20,000-position limit."
+    },
     "stopReference": {
       "$ref": "https://github.com/ivanov-gv/cg-map/contracts/entity-lineage/v2#/$defs/entityId",
       "description": "Entity ID of a canonical stop in transport-stops.geojson. Repeated values are allowed for a loop."
@@ -260,6 +269,9 @@
               }
             ]
           }
+        },
+        "path": {
+          "$ref": "#/$defs/streetPath"
         }
       }
     },

@@ -246,6 +246,12 @@ test('runtime catalog rejects unprojected fields and malformed projected shapes'
     target[invalidCase.path.at(-1)] = invalidCase.value;
 
     assert.equal(validateCatalog(catalog), false, invalidCase.name);
+    if (invalidCase.expectedError) {
+      assert.ok(
+        validateCatalog.errors.some(error => error.keyword === invalidCase.expectedError),
+        `${invalidCase.name} fails its ${invalidCase.expectedError} rule`
+      );
+    }
   }
 
   for (const invalidCase of cases.invalidAddressCases) {
