@@ -257,7 +257,7 @@ test('level metadata is an offline shell asset and offline reload keeps the same
       'data/place-visibility-policy.json',
       'data/map-catalog.json',
       'data/transit-routes.json',
-      'data/transport-stops.geojson',
+      'data/bus-stops.geojson',
       'map-core/place-visibility.js',
     ])
   );

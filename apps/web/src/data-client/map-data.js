@@ -7,7 +7,7 @@ const mapMetadataFilename = `${dataDirectory}map.json`;
 const visibilityConfigFilename = `${dataDirectory}place-visibility.json`;
 const visibilityPolicyFilename = `${dataDirectory}place-visibility-policy.json`;
 const transitRoutesFilename = `${dataDirectory}transit-routes.json`;
-const transportStopsFilename = `${dataDirectory}transport-stops.geojson`;
+const busStopsViewFilename = `${dataDirectory}bus-stops.geojson`;
 const transitFailureMessage = 'Bus route data could not load. Download the map before using bus suggestions offline.';
 const focusPaddingPixels = 48;
 const maximumFocusZoom = 17;
@@ -76,7 +76,7 @@ export async function mapAssets(options = {}) {
 
 export function stopsView(options) {
   if (!stopsPromise) {
-    stopsPromise = loadJSON(transportStopsFilename, 'Bus stops', options).catch(error => {
+    stopsPromise = loadJSON(busStopsViewFilename, 'Bus stops', options).catch(error => {
       stopsPromise = null;
       throw error;
     });
