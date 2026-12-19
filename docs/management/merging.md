@@ -13,22 +13,22 @@ is explicitly permitted, and ask the owner as little as possible, in writing, on
 
 ## Who merges what
 
-- The lead may merge Task and Bug PRs into their Feature branch.
-- Do not merge a Feature or a Feature stack, and never touch an Epic: the owner reviews and merges Features and closes
-  Epics.
+- Anything that goes to the default branch: the owner approves, then the agent merges a PR or a whole stack at once with
+  `gh stack merge`.
+- Bug and Task PRs into a Feature or Hotfix branch: the agent merges them itself once local tests and CI pass.
+- Never close an Epic.
 - A Feature handoff is a green `CI gate`, a ready PR and a status comment on the Feature issue. A Feature PR opens as a
   draft (`gh pr create --draft`); mark it ready (`gh pr ready`) only when its Tasks and Bugs are merged, review findings
   are fixed and the whole Feature works, with a staging link and a short "what changed / where to look" note.
 - The owner reviews visible outcomes on staging, not every Task PR: ask only for a ready Feature PR with new visible
   work, say what to inspect, and check earlier approvals first. If it is already reviewed and done, close it with
   evidence instead of asking again.
-- An explicit owner instruction to merge grants permission for that stack only.
 - PRs opened by other people are never merged or changed.
 
 ## Approval of app-authored PRs
 
-For a PR opened with the app token, the owner's GitHub "Approved" review authorizes merging that PR. Before merging,
-verify that:
+The owner approves before the agent merges anything into `main`. For a PR opened with the app token, the owner's GitHub
+"Approved" review is that approval. Before the agent merges, verify that:
 
 1. the author is the app;
 2. `ivanov-gv` has an APPROVED review and no later review requests changes;
