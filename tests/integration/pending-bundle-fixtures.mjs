@@ -82,7 +82,7 @@ export function emptyCanonicalCollection() {
   return {type: 'FeatureCollection', entitySchemaVersion: 2, features: []};
 }
 
-// 11 base canonical filenames (the core geography set without transit/surface).
+// 10 base canonical filenames (the core geography set without transit/surface).
 export const baseCanonicalFilenames = [
   'administrative.geojson',
   'bridges.geojson',
@@ -96,16 +96,15 @@ export const baseCanonicalFilenames = [
   'settlements.geojson'
 ];
 
-// Full v6 canonical set = base + surface + transit-routes + transport-stops (13 files).
+// Full v6 canonical set = base + surface + transit-routes (12 files).
 export const canonicalFilenamesV6 = [
   ...baseCanonicalFilenames,
   'surface.geojson',
-  'transit-routes.json',
-  'transport-stops.geojson'
+  'transit-routes.json'
 ];
 
 /** Builds a valid full canonical bundle; callers replace only the documents their scenario exercises. */
-export function buildPendingSources({stopCollection, transitDocument} = {}) {
+export function buildPendingSources({placesCollection, transitDocument} = {}) {
   const sources = Object.fromEntries(
     canonicalFilenamesV6.map(filename => [filename, emptyCanonicalCollection()])
   );
@@ -132,35 +131,37 @@ export function buildPendingSources({stopCollection, transitDocument} = {}) {
       }
     }]
   };
-  const defaultStopId = 'epodgorica:test-stop';
-  sources['transport-stops.geojson'] = stopCollection ?? {
+  const defaultBusStopPlaceId = 'epodgorica:17';
+  sources['places.geojson'] = placesCollection ?? {
     type: 'FeatureCollection',
     entitySchemaVersion: 2,
     features: [{
       type: 'Feature',
       geometry: {type: 'Point', coordinates: [19.26, 42.44]},
       properties: {
-        entityId: defaultStopId,
+        entityId: defaultBusStopPlaceId,
         entityVersion: `sha256:${sha256('test-stop')}`,
-        sourceMemberships: [{sourceEntityId: defaultStopId, sourceEntityVersion: `sha256:${sha256('test-stop')}`}],
+        sourceMemberships: [{sourceEntityId: defaultBusStopPlaceId, sourceEntityVersion: `sha256:${sha256('test-stop')}`}],
+        kind: 'place',
+        highway: 'bus_stop',
         name: 'Test Stop',
         'name:en': 'Test Stop'
       }
     }]
   };
-  sources['transit-routes.json'] = transitDocument ?? buildTransitDocument([defaultStopId]);
+  sources['transit-routes.json'] = transitDocument ?? buildTransitDocument([defaultBusStopPlaceId]);
   return sources;
 }
 
 /** Builds a valid transit document for one or two stop identities, with scenario-specific overrides. */
-export function buildTransitDocument(stopEntityIds, overrides = {}) {
+export function buildTransitDocument(busStopPlaceIds, overrides = {}) {
   const lineId = overrides.lineEntityId ?? 'local:11111111-1111-4111-8111-111111111111';
   const directionId = overrides.directionEntityId ?? 'relation/100';
   const variantId = overrides.variantEntityId ?? 'local:22222222-2222-4222-8222-222222222222';
   const timingId = overrides.timingEntityId ?? 'local:33333333-3333-4333-8333-333333333333';
-  const stops = stopEntityIds.length === 1
-    ? [stopEntityIds[0], stopEntityIds[0]]
-    : [stopEntityIds[0], stopEntityIds[1], stopEntityIds[0]];
+  const stops = busStopPlaceIds.length === 1
+    ? [busStopPlaceIds[0], busStopPlaceIds[0]]
+    : [busStopPlaceIds[0], busStopPlaceIds[1], busStopPlaceIds[0]];
   return {
     version: 2,
     retrievedAt: '2026-12-03T00:00:00Z',

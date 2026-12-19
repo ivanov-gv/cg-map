@@ -69,10 +69,12 @@
         }
       },
       {
-        "entityId": "epodgorica:stop_1",
-        "owner": "transport-stops.geojson",
+        "entityId": "epodgorica:1",
+        "owner": "places.geojson",
+        "kind": "place",
         "facts": {
-          "name": "Central"
+          "name": "Central",
+          "highway": "bus_stop"
         },
         "links": {}
       },
@@ -348,11 +350,11 @@
           "directionEntityId": "relation/602",
           "path": [[19.26, 42.44], [19.27, 42.45]],
           "stops": [
-            "epodgorica:stop_1",
+            "epodgorica:1",
             {
               "turn": [19.26, 42.44]
             },
-            "epodgorica:stop_1"
+            "epodgorica:1"
           ]
         }
       ],

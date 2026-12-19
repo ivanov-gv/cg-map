@@ -39,6 +39,15 @@ function contractsDirectoryCopy(t) {
   return directory;
 }
 
+function contractsWithoutCanonicalStops(t) {
+  const directory = contractsDirectoryCopy(t);
+  const canonicalFilenames = pendingModel(directory).canonicalFilenames.filter(
+    filename => filename !== 'transport-stops.geojson'
+  );
+  updateCanonicalFileRegistries(directory, canonicalFilenames);
+  return directory;
+}
+
 function readDocument(directory, filename) {
   return JSON.parse(fs.readFileSync(path.join(directory, filename), 'utf8'));
 }
@@ -54,6 +63,36 @@ function directoryBytes(directory) {
 
 function writeDocument(directory, filename, document) {
   fs.writeFileSync(path.join(directory, filename), `${JSON.stringify(document, null, 2)}\n`);
+}
+
+function updateCanonicalFileRegistries(directory, canonicalFilenames) {
+  const canonicalFilenameSet = new Set(canonicalFilenames);
+  const canonicalBundleSchema = readDocument(directory, 'canonical-bundle.schema.json');
+  for (const filename of Object.keys(canonicalBundleSchema.properties)) {
+    if (!canonicalFilenameSet.has(filename)) delete canonicalBundleSchema.properties[filename];
+  }
+  for (const filename of canonicalFilenames) {
+    if (!Object.hasOwn(canonicalBundleSchema.properties, filename)) {
+      canonicalBundleSchema.properties[filename] = canonicalBundleSchema.properties['places.geojson'];
+    }
+  }
+  canonicalBundleSchema.required = canonicalFilenames;
+  writeDocument(directory, 'canonical-bundle.schema.json', canonicalBundleSchema);
+
+  const editorBundleSchema = readDocument(directory, 'editor-bundle.schema.json');
+  const versionSix = editorBundleSchema.oneOf.find(branch => branch.properties.version.const === 6);
+  versionSix.properties.layers.items.properties.filename.enum = canonicalFilenames;
+  writeDocument(directory, 'editor-bundle.schema.json', editorBundleSchema);
+
+  const editorLayers = readDocument(directory, 'editor-layers.json');
+  const layerRules = editorLayers.bundleRules['6'].layers;
+  for (const filename of Object.keys(layerRules)) {
+    if (!canonicalFilenameSet.has(filename)) delete layerRules[filename];
+  }
+  for (const filename of canonicalFilenames) {
+    if (!Object.hasOwn(layerRules, filename)) layerRules[filename] = layerRules['places.geojson'];
+  }
+  writeDocument(directory, 'editor-layers.json', editorLayers);
 }
 
 function canonicalDocuments(directory) {
@@ -161,6 +200,66 @@ test('canonical source schemas resolve shared role facts from the Contracts inve
 
   placeDocument.features[0].properties.amenity = ['cafe'];
   assert.equal(validatePlaces(placeDocument), false);
+});
+
+test('producer rejects unknown files in the selected Contracts canonical registry', t => {
+  const mismatchedContracts = contractsDirectoryCopy(t);
+  const canonicalBundleSchema = readDocument(mismatchedContracts, 'canonical-bundle.schema.json');
+  const canonicalFilenames = [...Object.keys(canonicalBundleSchema.properties), 'unknown.geojson'];
+  updateCanonicalFileRegistries(mismatchedContracts, canonicalFilenames);
+
+  assert.throws(
+    () => pendingModel(mismatchedContracts),
+    /canonical v6 filename mismatch.*unexpected unknown\.geojson/
+  );
+});
+
+test('producer rejects missing files in the selected Contracts canonical registry', t => {
+  const mismatchedContracts = contractsDirectoryCopy(t);
+  const canonicalBundleSchema = readDocument(mismatchedContracts, 'canonical-bundle.schema.json');
+  const canonicalFilenames = Object.keys(canonicalBundleSchema.properties).filter(filename => filename !== 'bridges.geojson');
+  updateCanonicalFileRegistries(mismatchedContracts, canonicalFilenames);
+
+  assert.throws(
+    () => pendingModel(mismatchedContracts),
+    /canonical v6 filename mismatch.*missing bridges\.geojson/
+  );
+});
+
+test('producer accepts legacy stops and resolves transit stop IDs from them', t => {
+  const directory = pendingDirectory(t);
+  const contractsWithoutStops = contractsWithoutCanonicalStops(t);
+  const documents = canonicalDocuments(directory);
+
+  assert.deepEqual(
+    validateCanonicalDocuments(documents, {contractsDirectory: contractsWithoutStops}),
+    {stops: 2}
+  );
+});
+
+test('producer rejects unknown extra documents alongside legacy stops', t => {
+  const directory = pendingDirectory(t);
+  const contractsWithoutStops = contractsWithoutCanonicalStops(t);
+  const documents = canonicalDocuments(directory);
+
+  documents.set('unknown.geojson', {});
+  assert.throws(
+    () => validateCanonicalDocuments(documents, {contractsDirectory: contractsWithoutStops}),
+    /unexpected document unknown\.geojson/
+  );
+});
+
+test('producer rejects malformed legacy stops against the transport-stops schema', t => {
+  const directory = pendingDirectory(t);
+  const contractsWithoutStops = contractsWithoutCanonicalStops(t);
+  const documents = canonicalDocuments(directory);
+  const stops = documents.get('transport-stops.geojson');
+  delete stops.features[0].properties.entityId;
+
+  assert.throws(
+    () => validateCanonicalDocuments(documents, {contractsDirectory: contractsWithoutStops}),
+    /transport-stops\.geojson:.*required property 'entityId'/
+  );
 });
 
 test('bundle schema, manifest and v6 rules must register the same canonical files', t => {

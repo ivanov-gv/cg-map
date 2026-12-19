@@ -16,8 +16,7 @@
     "roads.geojson",
     "settlements.geojson",
     "surface.geojson",
-    "transit-routes.json",
-    "transport-stops.geojson"
+    "transit-routes.json"
   ],
   "additionalProperties": false,
   "properties": {
@@ -32,7 +31,6 @@
     "roads.geojson": {"$ref": "https://github.com/ivanov-gv/cg-map/contracts/roads/v1"},
     "settlements.geojson": {"$ref": "https://github.com/ivanov-gv/cg-map/contracts/settlements/v1"},
     "surface.geojson": {"$ref": "https://github.com/ivanov-gv/cg-map/contracts/surface/v1"},
-    "transit-routes.json": {"$ref": "https://github.com/ivanov-gv/cg-map/contracts/transit-routes/v2"},
-    "transport-stops.geojson": {"$ref": "https://github.com/ivanov-gv/cg-map/contracts/transport-stops/v2"}
+    "transit-routes.json": {"$ref": "https://github.com/ivanov-gv/cg-map/contracts/transit-routes/v2"}
   }
 }

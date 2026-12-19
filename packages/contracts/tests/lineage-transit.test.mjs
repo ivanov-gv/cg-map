@@ -199,7 +199,7 @@ test('version-3 changeset filenames match the canonical version-6 bundle only', 
     entry => entry.changeset.version === 3
   ).changeset;
 
-  assert.equal(allowedFilenames.length, 13);
+  assert.equal(allowedFilenames.length, 12);
   assert.deepEqual([...allowedFilenames].sort(), [...bundleFiles].sort());
   assert.ok(validateChangesetV3(validChangeset), JSON.stringify(validateChangesetV3.errors));
 
@@ -226,6 +226,16 @@ test('version-3 changeset filenames match the canonical version-6 bundle only', 
   assert.ok(validateChangesetV3(fieldItemsOnlyChangeset), JSON.stringify(validateChangesetV3.errors));
   fieldItemsOnlyChangeset.fieldItems[0].target.filename = 'transit-network.json';
   assert.equal(validateChangesetV3(fieldItemsOnlyChangeset), false);
+});
+
+test('version-3 changesets reject the retired transport-stops filename', () => {
+  const validChangeset = readJSON('fixtures/patch-merge-cases.json').validChangesets.find(
+    entry => entry.changeset.version === 3
+  ).changeset;
+  const stopChangeset = structuredClone(validChangeset);
+  stopChangeset.operations[0].filename = 'transport-stops.geojson';
+
+  assert.equal(validateChangesetV3(stopChangeset), false);
 });
 
 test('version-6 rules keep physical water, administration and green ownership separate', () => {
