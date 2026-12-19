@@ -64,6 +64,7 @@ jobs:
       packages: read
     env:
       IMAGE_REPOSITORY: ${{ vars.IMAGE_REPOSITORY }}
+      WEB_LIVE_STREAM_URL: ${{ vars.WEB_LIVE_STREAM_URL }}
       COMMIT: ${{ github.event.workflow_run.head_sha || inputs.commit || github.sha }}
     outputs: &find-outputs
       commit: ${{ steps.resolve.outputs.commit }}
@@ -106,6 +107,21 @@ jobs:
           docker rm "$container" > /dev/null
           file_count=$(find pages-dist -type f | wc -l)
           echo "Extracted $file_count files from $image" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Configure live stream URL
+        run: |
+          if [[ -z "$WEB_LIVE_STREAM_URL" ]]; then
+            echo "::error::WEB_LIVE_STREAM_URL is required to deploy the live stream endpoint"
+            exit 1
+          fi
+          node --input-type=module <<'NODE'
+          import {readFile, writeFile} from 'node:fs/promises';
+
+          const configPath = 'pages-dist/config.json';
+          const config = JSON.parse(await readFile(configPath, 'utf8'));
+          config.liveStreamURL = process.env.WEB_LIVE_STREAM_URL;
+          await writeFile(configPath, `${JSON.stringify(config)}\n`);
+          NODE
+          echo 'config.json: liveStreamURL set from WEB_LIVE_STREAM_URL' | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v4
         with:
@@ -122,6 +138,7 @@ jobs:
     permissions: *find-permissions
     env:
       IMAGE_REPOSITORY: ${{ vars.IMAGE_REPOSITORY }}
+      WEB_LIVE_STREAM_URL: ${{ vars.WEB_LIVE_STREAM_URL }}
       COMMIT: ${{ github.event.workflow_run.head_sha || inputs.commit || github.sha }}
     outputs: *find-outputs
     steps: *find-steps

@@ -309,6 +309,24 @@ test('cd-dev-pages find job pulls image by commit SHA', () => {
   assert.match(stepsText, /docker cp/, 'must copy files from container');
 });
 
+test('cd-dev-pages writes the configured live stream URL before uploading Pages', () => {
+  const {jobs} = load('cd-dev-pages.yml');
+  for (const jobName of ['find', 'find-test-run']) {
+    const job = jobs[jobName];
+    const configurationStepIndex = job.steps.findIndex(step => step.name === 'Configure live stream URL');
+    const uploadStepIndex = job.steps.findIndex(step => step.uses === 'actions/upload-pages-artifact@v4');
+    assert.equal(job.env.WEB_LIVE_STREAM_URL, '${{ vars.WEB_LIVE_STREAM_URL }}');
+    assert.ok(configurationStepIndex >= 0, `${jobName} must configure the live stream URL`);
+    assert.ok(configurationStepIndex < uploadStepIndex, `${jobName} must configure the URL before upload`);
+    assert.match(job.steps[configurationStepIndex].run, /::error::.*WEB_LIVE_STREAM_URL/);
+    assert.match(job.steps[configurationStepIndex].run, /config\.liveStreamURL = process\.env\.WEB_LIVE_STREAM_URL/);
+    assert.match(job.steps[configurationStepIndex].run, /const configPath = 'pages-dist\/config\.json'/);
+    assert.match(job.steps[configurationStepIndex].run, /await writeFile\(configPath,/);
+    assert.match(job.steps[configurationStepIndex].run, /config\.json: liveStreamURL set from WEB_LIVE_STREAM_URL/);
+    assert.match(job.steps[configurationStepIndex].run, /tee -a "\$GITHUB_STEP_SUMMARY"/);
+  }
+});
+
 test('jobs below the optional approval survive it being skipped', () => {
   const {jobs} = load('ci-pr-checks.yml');
   const statusFunction = /\b(always|cancelled|failure|success)\(\)/;

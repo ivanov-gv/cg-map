@@ -108,16 +108,19 @@ Local runs always use it, and manual runs default to it.
 
 The `dev` and `test-run` environments define these variables:
 
-| Variable                      | `dev`                      | `test-run`                |
-| ----------------------------- | -------------------------- | ------------------------- |
-| `IMAGE_REPOSITORY`            | `ghcr.io/ivanov-gv/cg-map` | `ttl.sh/ivanov-gv-cg-map` |
-| `WEB_ARTIFACT_NAME`           | `web-artifact`             | `web-artifact-test-run`   |
-| `WEB_ARTIFACT_RETENTION_DAYS` | `30`                       | `1`                       |
-| `PACKAGE_PUBLISH_FLAGS`       | unset                      | `--dry-run`               |
-| `DEV_PAGES_PACKAGE`           | `cg-map/dev-pages`         | `cg-map/web`              |
-| `DEV_PAGES_VERSIONS_TO_KEEP`  | `10`                       | `100000`                  |
+| Variable                      | `dev`                      | `test-run`                 |
+| ----------------------------- | -------------------------- | -------------------------- |
+| `IMAGE_REPOSITORY`            | `ghcr.io/ivanov-gv/cg-map` | `ttl.sh/ivanov-gv-cg-map`  |
+| `WEB_ARTIFACT_NAME`           | `web-artifact`             | `web-artifact-test-run`    |
+| `WEB_ARTIFACT_RETENTION_DAYS` | `30`                       | `1`                        |
+| `WEB_LIVE_STREAM_URL`         | HTTPS live stream endpoint | HTTPS live stream endpoint |
+| `PACKAGE_PUBLISH_FLAGS`       | unset                      | `--dry-run`                |
+| `DEV_PAGES_PACKAGE`           | `cg-map/dev-pages`         | `cg-map/web`               |
+| `DEV_PAGES_VERSIONS_TO_KEEP`  | `10`                       | `100000`                   |
 
-The `test-run` values list an existing package and delete nothing.
+The `test-run` values list an existing package and delete nothing. `WEB_LIVE_STREAM_URL` must be set as a repository
+variable or in both the `dev` and `test-run` environments, and in the ignored `.github/act/var.env` for local runs;
+cd-dev-pages writes it into the extracted site's config.json.
 
 `package-release` needs only `IMAGE_REPOSITORY`, with the same value as `dev`, for `cd-browser-image`.
 
