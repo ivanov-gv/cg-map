@@ -23,6 +23,20 @@ test('the host config builds the live stream URL from its backend domain', () =>
   );
 });
 
+test('an uppercase backend domain resolves to a lowercase URL', () => {
+  assert.equal(
+    resolveLiveStreamURL({backendDomain: 'API.example.com'}),
+    'https://api.example.com/cgmap.live.v1.LiveService/Watch'
+  );
+});
+
+test('a trailing-dot backend domain remains in the live stream URL', () => {
+  assert.equal(
+    resolveLiveStreamURL({backendDomain: 'live.example.com.'}),
+    'https://live.example.com./cgmap.live.v1.LiveService/Watch'
+  );
+});
+
 test('a missing host config disables the live stream', () => {
   assert.equal(resolveLiveStreamURL(null), null);
 });
