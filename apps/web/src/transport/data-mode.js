@@ -21,6 +21,8 @@ export function resolveDataMode(search, config) {
 
 const LIVE_STREAM_PATH = '/cgmap.live.v1.LiveService/Watch';
 
+// Returns the HTTPS Watch URL for a bare hostname (case ignored), or null when the host config is absent or its
+// domain is not a bare hostname.
 export function resolveLiveStreamURL(config) {
   const backendDomain = config?.backendDomain;
   if (typeof backendDomain !== 'string') return null;

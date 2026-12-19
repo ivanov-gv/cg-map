@@ -794,24 +794,26 @@ successful visual test of the satellite layer.
 At startup app.js reads `config.json` from its host. The Go server (services/backend) answers `{"api":"server"}`: the
 basemap comes from its TileJSON (`api/v1/layers`). Its config has no `backendDomain`, so Web hosted by the Go server
 shows no live buses. Static hosts (GitHub Pages, `make -C apps/web dev-mock`, e2e) serve the artifact's `{"api":"mock"}`
-and read the current release archive directly. The host config's `backendDomain` is a bare hostname; Web constructs
+and read the current release archive directly; the committed `public/config.json` also carries the staging
+`backendDomain` for local runs, previews and e2e, which the dev Pages CD step overwrites from the `BACKEND_DOMAIN`
+GitHub variable in `web/config.json`. The host config's `backendDomain` is a bare hostname; Web constructs
 `https://<backendDomain>/cgmap.live.v1.LiveService/Watch` for Transport live buses. A missing or invalid domain disables
-live buses. The dev Pages CD step writes `backendDomain` from the `BACKEND_DOMAIN` GitHub variable into
-`web/config.json` in the assembled Pages site. Add `?api=server` or `?api=mock` to choose the basemap source. A verified
-offline download is always read locally, in either mode. A missing `config.json` or an offline start means mock. A 5xx
-answer also means mock, with a visible notice. Other HTTP errors and invalid content stop startup with a visible error.
-In server mode, finishing or removing an offline download during the session switches the basemap between the API and
-the local archive. config.json is not in the offline shell because it describes the host.
+live buses. Add `?api=server` or `?api=mock` to choose the basemap source. A verified offline download is always read
+locally, in either mode. A missing `config.json` or an offline start means mock. A 5xx answer also means mock, with a
+visible notice. Other HTTP errors and invalid content stop startup with a visible error. In server mode, finishing or
+removing an offline download during the session switches the basemap between the API and the local archive. config.json
+is not in the offline shell because it describes the host.
 
 ## Optional transport
 
-[transport.js](src/transport/transport.js) installs the stop and live-bus layers. When enabled, it reads the backend's
-`cgmap.live.v1.LiveService/Watch` stream through [live-stream.js](src/transport/live-stream.js). Each bus appears as a
-blue circle labeled with its line; a yellow triangle appears when its direction is known.
-[live-vehicles.js](src/transport/live-vehicles.js) interpolates positions between samples and removes buses when their
-data expires. A bus tap opens its bus card and emphasizes the matching route and stops; other Transport features remain
-clickable while dimmed. Turning Transport off, going offline, or hiding the page stops the stream and clears bus
-positions. No transport status text is shown. Stops and buses use PlaceSelection's point card.
+[transport.js](src/transport/transport.js) installs the stop and live-bus layers. When enabled and the host config has a
+valid `backendDomain`, it reads the backend's `cgmap.live.v1.LiveService/Watch` stream through
+[live-stream.js](src/transport/live-stream.js). Each bus appears as a blue circle labeled with its line; a yellow
+triangle appears when its direction is known. [live-vehicles.js](src/transport/live-vehicles.js) interpolates positions
+between samples and removes buses when their data expires. A bus tap opens its bus card and emphasizes the matching
+route and stops; other Transport features remain clickable while dimmed. Turning Transport off, going offline, or hiding
+the page stops the stream and clears bus positions. No transport status text is shown. Stops and buses use
+PlaceSelection's point card.
 
 Bus stops are directory places (`highway: bus_stop`, category `bus_stop`) with their own place symbol while Transport is
 off. [place-selection.js](src/selection/place-selection.js) delegates them to the transport stop card, so a search
