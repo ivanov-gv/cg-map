@@ -88,8 +88,12 @@ export function createCanonicalEntityResolver({entities, layers = {}}, config) {
       if (!entity) throw new Error(`Missing canonical entity ${entityId}`);
       const selected = selectedEntity(entity, entityPart);
       const roles = roleFields
-        .filter(field => typeof selected.facts[field] === 'string' && selected.facts[field].trim())
-        .map(field => ({field, value: selected.facts[field]}));
+        .map(field => ({field, value: selected.facts[field]}))
+        .filter(({field, value}) => {
+          const isNonemptyString = typeof value === 'string' && value.trim().length > 0;
+          const isSupportedRoleValue = field !== 'highway' || value === 'bus_stop';
+          return isNonemptyString && isSupportedRoleValue;
+        });
       const properties = {entityId, role: roles[0]?.value, visibilityOverride: selected.facts.visibilityOverride};
       const visibilityLevel = placeVisibilityLevel({properties}, config);
       return {

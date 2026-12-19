@@ -99,7 +99,9 @@ test('installs markers for all entities with iconPoint and a role, skips entitie
     {entityId: 'no-position', owner: 'places.geojson', kind: 'place',
       facts: {amenity: 'cafe'}, links: {}},
     {entityId: 'no-role', owner: 'places.geojson', kind: 'place', iconPoint: [7, 8],
-      facts: {name: 'Just a name'}, links: {}}
+      facts: {name: 'Just a name'}, links: {}},
+    {entityId: 'road-with-icon-point', owner: 'roads.geojson', kind: 'road', iconPoint: [9, 10],
+      facts: {highway: 'traffic_signals'}, links: {}}
   ];
   const input = {entities, layers: {label_points: []}};
   const before = structuredClone(input);
@@ -116,8 +118,10 @@ test('installs markers for all entities with iconPoint and a role, skips entitie
     assert.deepEqual(resolver.resolve('summit-poi').iconPoint, [5, 6]);
     assert.equal(resolver.resolve('no-position').iconPoint, null);
     assert.deepEqual(resolver.resolve('no-role').iconPoint, [7, 8]);
+    assert.deepEqual(resolver.resolve('road-with-icon-point').roles, []);
     // no-role has no role so not in directory
     assert.equal(directory.find(f => f.properties.entityId === 'no-role'), undefined);
+    assert.equal(directory.find(f => f.properties.entityId === 'road-with-icon-point'), undefined);
   });
   assert.deepEqual(input, before);
 });

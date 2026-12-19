@@ -7,5 +7,5 @@ test('classifies place categories by role', () => {
   assert.equal(placeCategory({role: 'parking_space'}), 'other');
   assert.equal(placeCategory({role: 'museum', amenity: 'parking'}), 'sights');
   assert.equal(placeCategory({role: 'bus_stop'}), 'bus_stop');
-  assert.equal(placeCategory({role: 'primary'}), 'other');
+  assert.equal(placeCategory({role: 'traffic_signals'}), 'other');
 });

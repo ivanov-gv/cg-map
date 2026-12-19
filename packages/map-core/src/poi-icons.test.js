@@ -36,6 +36,7 @@ test('installs the bus stop icon', () => {
 
   try {
     installPlaceIcons({addImage(iconId) { installedImageIds.add(iconId); }}, placeColors);
+    assert.ok(installedImageIds.has('place-parking'), 'parking icon was not installed');
     assert.ok(installedImageIds.has('place-bus_stop'), 'bus stop icon was not installed');
   } finally {
     if (previousDocument === undefined) delete globalThis.document;

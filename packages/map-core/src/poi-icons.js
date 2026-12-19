@@ -70,6 +70,8 @@ const glyphs = {
     context.fillRect(-3.3, -3.8, 6.6, 3.2);
     context.beginPath();
     context.arc(-2.5, 1.5, 0.75, 0, 2 * Math.PI);
+    context.fill();
+    context.beginPath();
     context.arc(2.5, 1.5, 0.75, 0, 2 * Math.PI);
     context.fill();
     context.fillStyle = glyphColor;
@@ -102,16 +104,17 @@ export function installPlaceIcons(map, colors) {
     if (!context) throw new Error('Canvas 2D is unavailable; place symbols cannot be drawn.');
     context.scale(iconPixelRatio, iconPixelRatio);
     context.translate(iconSizePixels / 2, iconSizePixels / 2);
+    const categoryColor = colors[category] ?? fallbackIconColor;
     context.beginPath();
     context.arc(0, 0, iconSizePixels / 2 - iconBorderInsetPixels, 0, 2 * Math.PI);
-    context.fillStyle = category === sharedCategory ? sharedIconColor : (colors[category] ?? fallbackIconColor);
+    context.fillStyle = category === sharedCategory ? sharedIconColor : categoryColor;
     context.fill();
     context.lineWidth = iconBorderWidthPixels;
     context.strokeStyle = glyphColor;
     context.stroke();
     context.fillStyle = glyphColor;
     context.lineWidth = glyphStrokeWidthPixels;
-    glyphs[category]?.(context, colors[category] ?? fallbackIconColor);
+    glyphs[category]?.(context, categoryColor);
     if (category === otherCategory) {
       context.beginPath();
       context.arc(0, 0, 2.5, 0, 2 * Math.PI);
