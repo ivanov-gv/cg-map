@@ -195,9 +195,9 @@ not app pipelines.
 revision:
 
 ```sh
-git tag browser-image/v1.56.1-r2 <commit on main>
-git push origin browser-image/v1.56.1-r2
-gh release create browser-image/v1.56.1-r2 --verify-tag --title "browser-image 1.56.1-r2" --notes "<what changed>"
+git tag browser-image/v1.66.1-r1 <commit on main>
+git push origin browser-image/v1.66.1-r1
+gh release create browser-image/v1.66.1-r1 --verify-tag --title "browser-image 1.66.1-r1" --notes "<what changed>"
 ```
 
 The release starts [cd-browser-image](../../.github/workflows/cd-browser-image.yml), which refuses a version that does
