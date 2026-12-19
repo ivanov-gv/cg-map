@@ -6,11 +6,10 @@ import (
 	"net/http"
 )
 
-// NewVehiclesHandler serves the read-only GeoJSON feed at VehiclesPath with relay.mjs headers and
-// status codes. Other paths answer 404.
+// NewVehiclesHandler serves the read-only GeoJSON feed at VehiclesPath. Other paths answer 404.
 func NewVehiclesHandler(feed VehicleFeed) http.Handler {
 	routes := http.NewServeMux()
-	// no method in the pattern: HEAD and others must reach the 405 branch, as in relay.mjs
+	// The route pattern omits a method so HEAD and other methods reach the 405 branch.
 	routes.Handle(VehiclesPath, &vehiclesHandler{feed: feed})
 	return routes
 }
@@ -20,8 +19,8 @@ type vehiclesHandler struct {
 	feed VehicleFeed
 }
 
-// ServeHTTP answers like relay.mjs: CORS on every response, GET and OPTIONS only, 503 without a
-// usable snapshot, and no downstream caching of stale or unavailable bodies.
+// ServeHTTP adds CORS to every response, accepts only GET and OPTIONS, returns 503 without a usable
+// snapshot, and disables downstream caching for stale or unavailable bodies.
 func (h *vehiclesHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	header := w.Header()
 	header.Set("Access-Control-Allow-Origin", "*")

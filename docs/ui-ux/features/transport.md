@@ -69,8 +69,7 @@ without direction show no triangle.
 ## Hosts
 
 When Transport is enabled, Web reads live bus positions from the backend stream, independent of the basemap data mode.
-The Go server's `api/v1/transport/vehicles` endpoint and the hosted relay remain available to other clients; Web does
-not call either.
+The backend also exposes `api/v1/transport/vehicles` as a read-only GeoJSON feed for clients that need that format.
 
 ## Integration
 
@@ -79,18 +78,12 @@ The source UI is <https://epodgorica.me/javniprevoz/mapa>. Its shipped frontend 
 origin receives no allowed-origin header; the ePodgorica origin receives its own allow-origin response. Pages cannot
 proxy that server-side.
 
-services/backend (`internal/client/epodgorica`, `internal/service/vehicles`) fetches the same fixed upstream with the
-relay's limits (8 s timeout, 512000-byte body, non-2xx and non-array rejection, 2000 rows) and serves the same contract,
-plus movement directions. It refuses redirects and logs refresh failures (the first, then at most one per minute with a
-count) and the recovery. `-live-transport=false` disables it (503, no polling). services/transit-relay implements a
-fixed-upstream read-only relay with bounded fetches, duplicate filtering, a brief shared cache, CORS, and explicit
-stale/expiry responses. Web reads the [live stream](#live-stream). Source details were inspected on 2026-10-18. No
-login, cookies, access tokens, or private vehicle endpoints are used upstream.
-
-## Current release status
-
-The hosted relay remains public for other clients. Hosting identity and source version are in
-services/transit-relay/deployment.json; its implementation and update procedure are in the relay README.
+services/backend (`internal/client/epodgorica`, `internal/service/vehicles`) fetches the fixed upstream with an 8 s
+timeout, bounds the body to 512000 bytes, rejects non-2xx and non-array responses, and accepts at most 2000 rows. It
+serves the [vehicles contract](../../../packages/contracts/vehicles.schema.json) with movement directions. Redirects are
+refused. Refresh failures are logged on the first failure and then at most once per minute, with a count; recovery is
+also logged. `-live-transport=false` disables polling and returns 503. No login, cookies, access tokens, or private
+vehicle endpoints are used upstream.
 
 ## Bus stops
 

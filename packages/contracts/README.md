@@ -81,10 +81,9 @@ direction, variant and timing records; stop IDs are place entity IDs in `places.
 
 `vehicles.schema.json` defines the live vehicle feed: route and position per vehicle, the check time, stale flag and
 source. The upstream has no vehicle IDs, GPS times or heading. `bearing` (degrees from north) with `heading: "movement"`
-is optional: the Go server adds it once a vehicle has moved between its checks; services/transit-relay does not.
-Consumers validate both fields together and must not present a missing bearing as known.
-fixtures/vehicle-direction-cases.json defines the movement rules tested by the Go producer. The browser preserves and
-displays the optional bearing; it does not derive vehicle direction.
+is optional: the Go server adds it once a vehicle has moved between its checks. Consumers validate both fields together
+and must not present a missing bearing as known. fixtures/vehicle-direction-cases.json defines the movement rules tested
+by the Go producer. The browser preserves and displays the optional bearing; it does not derive vehicle direction.
 
 `proto/cgmap/live/v1/live.proto` defines the ConnectRPC `LiveService`: `Watch` sends the complete live state on connect
 and after every change, replacing the previous state each time. Vehicle positions are offsets from `starts_at`, and

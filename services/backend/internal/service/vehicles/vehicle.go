@@ -40,7 +40,7 @@ type Snapshot struct {
 // Source supplies raw vehicle rows from the fixed upstream.
 //
 // Implementations must honor ctx cancellation, must not accept caller-supplied URLs, and must
-// bound the upstream body size (relay.mjs rejects bodies over 512000 characters).
+// bound the upstream body size to 512000 bytes.
 type Source interface {
 	Vehicles(ctx context.Context) ([]modelLive.UpstreamVehicle, error)
 }
