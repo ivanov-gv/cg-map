@@ -1,5 +1,5 @@
 import {test, expect} from '@playwright/test';
-import {readPinnedSource} from '../pinned-data.mjs';
+import {readPinnedBusStopView, readPinnedSource} from '../pinned-data.mjs';
 import {
   closeCard,
   closeMenu,
@@ -214,9 +214,7 @@ test('transport and satellite toggles do not move the camera; transport pauses o
 });
 
 test('stop snapshot renders and selects independently of live bus availability @phone', async ({page}) => {
-  const stop = JSON.parse(readPinnedSource('transport-stops.geojson')).features.find(
-    feature => feature.properties.name === 'Ul. 13. jula (B)'
-  );
+  const stop = readPinnedBusStopView().features.find(feature => feature.properties.name === 'Ul. 13. jula (B)');
   await page.route(liveStreamURL, route => {
     if (route.request().method() === 'OPTIONS') {
       return route.fulfill({

@@ -30,7 +30,7 @@ test('named data views load the pinned documents and resolve the archive beneath
     ['place-visibility.json', {version: 1}],
     ['place-visibility-policy.json', {version: 1}],
     ['transit-routes.json', {version: 2}],
-    ['transport-stops.geojson', {type: 'FeatureCollection', features: []}]
+    ['bus-stops.geojson', {type: 'FeatureCollection', features: []}]
   ]);
   const requestedFiles = [];
   const request = async url => {
@@ -67,7 +67,7 @@ test('named data views load the pinned documents and resolve the archive beneath
     'place-visibility.json',
     'place-visibility-policy.json',
     'map.json',
-    'transport-stops.geojson',
+    'bus-stops.geojson',
     'transit-routes.json'
   ]);
 });

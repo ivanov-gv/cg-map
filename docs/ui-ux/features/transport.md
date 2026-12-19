@@ -95,28 +95,25 @@ The hosted relay remains public for other clients. Hosting identity and source v
 
 ## Bus stops
 
-Transport also shows 719 official stops from a reviewed ePodgorica snapshot retrieved 18 October 2026. Hollow blue
-circles appear at zoom 13; names appear at zoom 16. Tapping one selects it with a 7 px radius and 3 px dark-green stroke
-inside the red selection ring. The card lists each Podgorica line whose dated route passes the stop, with a coloured
-line chip and the number of that line's buses currently on the map. A chip toggles that line in place: the stop stays
-selected with its ring and card, its row remains visible, and the map emphasizes only that line's route, stops and buses
-while unrelated transport features dim but stay tappable. Other chips fade but remain clickable; selecting another
-switches lines, and selecting the active chip again restores all lines and rows. These native toggle buttons expose
-their pressed state and action to assistive technology; Enter or Space toggles without moving focus. Live bus counts
-keep updating while a line is selected, and closing the card resets the selection. Once a line chip is toggled, card
-resizes leave the camera still until the card closes or another place is selected; keyboard and window or orientation
-resizes still reframe, and device-class changes keep their camera hold. A stop with no matching route says so
-explicitly. Stop cards identify the ePodgorica snapshot and live-position source; they do not imply timetables or
-arrival times, and keep the From/To actions. Stops remain visible offline and while live vehicle updates are
-unavailable; disabling Transport hides both layers and closes transport details.
+Transport also shows bus-stop places from Data's reviewed release. Hollow blue circles appear at zoom 13; names appear
+at zoom 16. Tapping one selects it with a 7 px radius and 3 px dark-green stroke inside the red selection ring. The card
+lists each Podgorica line whose dated route passes the stop, with a coloured line chip and the number of that line's
+buses currently on the map. A chip toggles that line in place: the stop stays selected with its ring and card, its row
+remains visible, and the map emphasizes only that line's route, stops and buses while unrelated transport features dim
+but stay tappable. Other chips fade but remain clickable; selecting another switches lines, and selecting the active
+chip again restores all lines and rows. These native toggle buttons expose their pressed state and action to assistive
+technology; Enter or Space toggles without moving focus. Live bus counts keep updating while a line is selected, and
+closing the card resets the selection. Once a line chip is toggled, card resizes leave the camera still until the card
+closes or another place is selected; keyboard and window or orientation resizes still reframe, and device-class changes
+keep their camera hold. A stop with no matching route says so explicitly. Stop cards identify the Data bus-stop place
+source and live-position source; they do not imply timetables or arrival times, and keep the From/To actions. Stops
+remain visible offline and while live vehicle updates are unavailable; disabling Transport hides both layers and closes
+transport details.
 
-The snapshot is data/sources/transport-stops.geojson with its own provenance JSON, source URL, count, byte size, and
-SHA-256. It is copied into the web artifact and offline shell; vehicle positions remain excluded. To refresh
-deliberately, fetch /api/gtfs/stops/all, preserve stopId/name/longitude/latitude, validate unique IDs and coordinates,
-and update provenance/date UI. GitHub's checks and browser acceptance gate the merge; the pre-push hook checks the
-pushed folders, with no browser suites and `make check` as the fail-safe, while browser runs are optional for iterating:
-[the rule](../../../.github/TESTING.md). This refresh does not require rebuilding the basemap archive. Stop details do
-not imply live arrival predictions.
+Data stores the bus-stop places in `data/sources/places.geojson`; their acquisition record is
+`data/sources/transport-stops.provenance.json`. Web derives `data/bus-stops.geojson` from those places for Transport and
+includes it in the offline shell. Live vehicle positions remain excluded, and stop details do not imply live arrival
+predictions.
 
-The Transport panel puts its live-source and stop-snapshot explanation under Source and details, leaving room to select
+The Transport panel puts its live-source and stop-source explanation under Source and details, leaving room to select
 route endpoints on smaller screens.

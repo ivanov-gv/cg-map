@@ -13,9 +13,27 @@ const archiveFilenamePattern = /^montenegro-[a-f0-9]{16}\.pmtiles$/;
 const visibilityConfigFilename = 'place-visibility.json';
 const mapMetadataFilename = 'map.json';
 const transitRoutesFilename = 'transit-routes.json';
-const transportStopsFilename = 'transport-stops.geojson';
+const placesFilename = 'places.geojson';
+const busStopsViewFilename = 'bus-stops.geojson';
 const provenanceFilename = 'provenance.json';
 const locateViewFilename = 'locate-view.json';
+
+// Returns a sorted GeoJSON view of bus-stop places, or throws when none exist.
+function buildBusStopsView(places) {
+  const busStopPlaces = places.features.filter(({properties}) => properties.highway === 'bus_stop');
+  if (busStopPlaces.length === 0) throw new Error(`No bus-stop places found in ${placesFilename}`);
+
+  const features = busStopPlaces
+    .sort((first, second) => first.properties.entityId.localeCompare(second.properties.entityId))
+    .map(({geometry, properties}) => {
+      const stopProperties = {entityId: properties.entityId};
+      if (properties.name !== undefined) stopProperties.name = properties.name;
+      if (properties['name:en'] !== undefined) stopProperties['name:en'] = properties['name:en'];
+      return {type: 'Feature', geometry, properties: stopProperties};
+    });
+  return {type: 'FeatureCollection', features};
+}
+
 // Data validates before publishing; consumers copy this reviewed release instead of rerunning its producer validation.
 export function copyWebMapData({outputDirectory, dataRoot, contractsRoot}) {
   const sourceDirectory = path.join(dataRoot, sourceDirectoryName);
@@ -37,6 +55,8 @@ export function copyWebMapData({outputDirectory, dataRoot, contractsRoot}) {
   if (digest !== archiveMetadata.sha256 || archiveBytes.length !== archiveMetadata.bytes) {
     throw new Error('Canonical map archive integrity check failed');
   }
+  const places = JSON.parse(fileSystem.readFileSync(path.join(sourceDirectory, placesFilename), 'utf8'));
+  const busStopsView = buildBusStopsView(places);
 
   fileSystem.mkdirSync(dataDirectory, {recursive: true});
   fileSystem.writeFileSync(path.join(dataDirectory, archiveMetadata.file), archiveBytes);
@@ -70,9 +90,11 @@ export function copyWebMapData({outputDirectory, dataRoot, contractsRoot}) {
   );
   const locateView = buildLocateView(locateSources);
   fileSystem.writeFileSync(path.join(dataDirectory, locateViewFilename), JSON.stringify(locateView));
-  for (const filename of [transitRoutesFilename, transportStopsFilename]) {
-    fileSystem.copyFileSync(path.join(sourceDirectory, filename), path.join(dataDirectory, filename));
-  }
+  fileSystem.copyFileSync(
+    path.join(sourceDirectory, transitRoutesFilename),
+    path.join(dataDirectory, transitRoutesFilename)
+  );
+  fileSystem.writeFileSync(path.join(dataDirectory, busStopsViewFilename), JSON.stringify(busStopsView));
 }
 
 // Reads only the release provenance used by the Web offline manifest.

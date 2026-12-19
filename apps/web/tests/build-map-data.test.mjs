@@ -48,12 +48,29 @@ test('copies reviewed data and builds Web views without producer validation', as
     readDataFile('place-visibility-policy.json'),
     fs.readFileSync(path.join(pinnedDataRoot, 'sources/place-visibility-policy.json'))
   );
-  for (const filename of ['transit-routes.json', 'transport-stops.geojson']) {
-    assert.deepEqual(
-      readDataFile(filename),
-      fs.readFileSync(path.join(pinnedDataRoot, 'sources', filename))
-    );
-  }
+  assert.deepEqual(
+    readDataFile('transit-routes.json'),
+    fs.readFileSync(path.join(pinnedDataRoot, 'sources/transit-routes.json'))
+  );
+
+  const places = JSON.parse(fs.readFileSync(path.join(pinnedDataRoot, 'sources/places.geojson'), 'utf8'));
+  const busStopPlaces = places.features.filter(({properties}) => properties.highway === 'bus_stop');
+  const expectedStops = busStopPlaces
+    .sort((first, second) => first.properties.entityId.localeCompare(second.properties.entityId))
+    .map(({geometry, properties}) => {
+      const stopProperties = {entityId: properties.entityId};
+      if (properties.name !== undefined) stopProperties.name = properties.name;
+      if (properties['name:en'] !== undefined) stopProperties['name:en'] = properties['name:en'];
+      return {type: 'Feature', geometry, properties: stopProperties};
+    });
+  const busStopsView = JSON.parse(readDataFile('bus-stops.geojson'));
+  assert.deepEqual(busStopsView, {type: 'FeatureCollection', features: expectedStops});
+  const ordinaryPlace = places.features.find(({properties}) => properties.highway !== 'bus_stop');
+  assert.ok(ordinaryPlace, 'pinned places must include a non-bus-stop place');
+  assert.ok(
+    !busStopsView.features.some(({properties}) => properties.entityId === ordinaryPlace.properties.entityId),
+    'ordinary places must not appear in the Transport stops view'
+  );
 
   const locateSources = new Map(
     locateSourceFilenames.map(filename => [
@@ -75,6 +92,39 @@ test('copies reviewed data and builds Web views without producer validation', as
     );
   }
   assert.ok(!fs.existsSync(path.join(outputDirectory, '.canonical-source')));
+});
+
+test('rejects a places source with no bus-stop features', async testContext => {
+  const dataRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'cg-map-web-no-bus-stops-'));
+  testContext.after(() => fs.rmSync(dataRoot, {recursive: true, force: true}));
+
+  const artifactsDirectory = path.join(dataRoot, 'artifacts');
+  const sourceDirectory = path.join(dataRoot, 'sources');
+  fs.mkdirSync(artifactsDirectory);
+  fs.mkdirSync(sourceDirectory);
+  const filename = 'montenegro-0123456789abcdef.pmtiles';
+  const archiveBytes = Buffer.from('reviewed archive fixture');
+  fs.writeFileSync(path.join(artifactsDirectory, filename), archiveBytes);
+  fs.writeFileSync(
+    path.join(artifactsDirectory, 'release.json'),
+    JSON.stringify({
+      archive: {
+        file: filename,
+        sha256: createHash('sha256').update(archiveBytes).digest('hex'),
+        bytes: archiveBytes.length
+      }
+    })
+  );
+  fs.writeFileSync(path.join(sourceDirectory, 'places.geojson'), JSON.stringify({type: 'FeatureCollection', features: []}));
+
+  assert.throws(
+    () => copyWebMapData({
+      outputDirectory: path.join(dataRoot, 'output'),
+      dataRoot,
+      contractsRoot: pinnedContractsRoot
+    }),
+    /No bus-stop places found in places\.geojson/
+  );
 });
 
 test('rejects a reviewed archive that fails its integrity metadata', async testContext => {

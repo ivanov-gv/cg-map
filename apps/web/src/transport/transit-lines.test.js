@@ -16,7 +16,7 @@ import {
   stopCard,
   uprightTextRotationDegrees
 } from './transit-lines.js';
-import {readPinnedSource} from '../../tests/pinned-data.mjs';
+import {readPinnedBusStopView, readPinnedSource} from '../../tests/pinned-data.mjs';
 
 const podgoricaSourceMembership = {
   sourceEntityId: 'epodgorica:trip-MTlfQkFfc3ViX1QwMQ',
@@ -343,7 +343,7 @@ test('Podgorica lines match exact live numbers and exclude other towns', () => {
 
 test('pinned transit data resolves line 19 and does not let OSM line 1 shadow Podgorica', () => {
   const routes = JSON.parse(readPinnedSource('transit-routes.json'));
-  const stopFeatures = JSON.parse(readPinnedSource('transport-stops.geojson'));
+  const stopFeatures = readPinnedBusStopView();
   const line19 = routes.lines.find(line => line.number === '19');
   assert.ok(line19, 'pinned transit routes must include line 19');
   assert.ok(line19.name.startsWith('L19'), 'line 19 name must use its published prefix');
