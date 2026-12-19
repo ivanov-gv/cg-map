@@ -4,5 +4,6 @@ export const placeColors = {
   sights: '#688451',
   shops: '#75899b',
   stay: '#947c9b',
+  parking: '#2f5fa8',
   essentials: '#4b9389'
 };

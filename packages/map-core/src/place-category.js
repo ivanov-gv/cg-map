@@ -22,6 +22,7 @@ const categoriesByKind = new Map(
       'ticket', 'tobacco', 'toys', 'trade', 'travel_agency', 'truck_repair', 'tyres', 'wholesale', 'wine', 'yes'
     ],
     stay: ['camp_site', 'guest_house', 'hostel', 'hotel'],
+    parking: ['parking'],
     essentials: ['atm', 'bank', 'clinic', 'fuel', 'hospital', 'pharmacy', 'post_office']
   }).flatMap(([category, kinds]) => kinds.map(kind => [kind, category]))
 );

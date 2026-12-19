@@ -42,6 +42,24 @@ const glyphs = {
     context.fillRect(-5, 3, 1.4, 2);
     context.fillRect(3.6, 3, 1.4, 2);
   },
+  parking(context) {
+    // P
+    context.fillRect(-3.5, -5.3, 2.2, 10.6);
+    context.beginPath();
+    context.moveTo(-2.2, -5.3);
+    context.lineTo(0.8, -5.3);
+    context.bezierCurveTo(3.2, -5.3, 4.4, -4.1, 4.4, -2.2);
+    context.bezierCurveTo(4.4, -0.2, 3.2, 0.8, 0.8, 0.8);
+    context.lineTo(-2.2, 0.8);
+    context.closePath();
+    context.moveTo(-0.2, -3.15);
+    context.lineTo(0.8, -3.15);
+    context.bezierCurveTo(1.75, -3.15, 2.4, -2.85, 2.4, -2.2);
+    context.bezierCurveTo(2.4, -1.55, 1.75, -0.85, 0.8, -0.85);
+    context.lineTo(-0.2, -0.85);
+    context.closePath();
+    context.fill('evenodd');
+  },
   essentials(context) {
     // plus
     context.fillRect(-1.5, -5, 3, 10);
