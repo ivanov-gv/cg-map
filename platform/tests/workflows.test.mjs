@@ -386,35 +386,36 @@ test('cd-dev-pages backend domain validation accepts lowercase DNS labels only',
   }
 });
 
-test('cd-dev-pages backend job runs only for dev-site deployment triggers', () => {
+test('cd-dev-pages backend job gates on switch and deployment triggers', () => {
   const {jobs} = load('cd-dev-pages.yml');
   const backendJob = jobs.backend;
   const backendCondition = String(backendJob.if);
   const deploymentTriggerPattern =
     /\(github\.event_name == 'workflow_dispatch' \|\| \(github\.event\.workflow_run\.event == 'push' && github\.event\.workflow_run\.head_branch == 'main' && github\.event\.workflow_run\.conclusion == 'success'\)\)/;
-  const findTriggerCondition = String(jobs.find.if).match(deploymentTriggerPattern)?.[0];
-  const findTestRunTriggerCondition = String(jobs['find-test-run'].if).match(deploymentTriggerPattern)?.[0];
 
   assert.equal(backendJob.needs, 'switch', 'backend must wait for the test-run switch');
-  assert.ok(findTriggerCondition, 'find job must carry the dev-site deployment trigger condition');
-  assert.equal(findTestRunTriggerCondition, findTriggerCondition, 'both find jobs must share the deployment trigger');
   assert.match(backendCondition, /!cancelled\(\)/, 'backend must not run after cancellation');
-  assert.ok(
-    backendCondition.includes(findTriggerCondition),
-    'backend must share the find job trigger condition'
-  );
+  assert.match(backendCondition, /needs\.switch\.result == 'success'/, 'backend must require a successful switch');
+  assert.match(backendCondition, deploymentTriggerPattern, 'backend must own the deployment trigger condition');
   assert.doesNotMatch(backendCondition, /needs\.switch\.outputs\.test_run/, 'backend serves both find jobs');
+  for (const jobName of ['find', 'find-test-run']) {
+    assert.doesNotMatch(
+      String(jobs[jobName].if),
+      deploymentTriggerPattern,
+      `${jobName} must rely on the backend trigger gate`
+    );
+  }
 });
 
-test('cd-dev-pages find jobs require successful backend validation', () => {
+test('cd-dev-pages find jobs require a successful switch and backend validation', () => {
   const {jobs} = load('cd-dev-pages.yml');
 
   for (const jobName of ['find', 'find-test-run']) {
-    assert.match(
-      String(jobs[jobName].if),
-      /needs\.backend\.result == 'success'/,
-      `${jobName} must not run when backend validation fails`
-    );
+    const condition = String(jobs[jobName].if);
+    assert.match(condition, /needs\.backend\.result == 'success'/, `${jobName} must require backend validation`);
+    assert.match(condition, /needs\.switch\.result == 'success'/, `${jobName} must require a successful switch`);
+    const testRunCondition = jobName === 'find' ? /test_run != 'true'/ : /test_run == 'true'/;
+    assert.match(condition, testRunCondition, `${jobName} must select its test-run mode`);
   }
 });
 
@@ -863,11 +864,9 @@ test('cd-dev-pages find errors when image is not found', () => {
   assert.match(stepsText, /::error::.*not found/, 'must emit ::error:: when image is not found');
 });
 
-// Evaluate the find job's if: expression against event/conclusion/branch combinations.
-// On workflow_run, find only runs when ALL three hold: event==push, head_branch==main, conclusion==success.
-// On workflow_dispatch, find always runs (manual deploy bypasses CI check).
-// A failed, cancelled, or non-main CI run must skip CD cleanly — no red run.
-function evaluateFindIf(expression, context) {
+// Evaluate the backend job's if: expression against event/conclusion/branch combinations.
+// On workflow_run, backend only runs when event==push, head_branch==main, and conclusion==success.
+function evaluateBackendIf(expression, context, isCancelled = false) {
   let expr = expression
     .replace(/\$\{\{\s*/g, '')
     .replace(/\s*\}\}/g, '')
@@ -876,44 +875,113 @@ function evaluateFindIf(expression, context) {
     expr = expr.replace(new RegExp(key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'g'), JSON.stringify(value));
   }
   expr = expr.replace(/!cancelled\(\)/g, '(!context_cancelled)');
-  return Function('context_cancelled', 'return ' + expr + ';')();
+  return Function('context_cancelled', 'return ' + expr + ';')(isCancelled);
 }
 
-test('cd-dev-pages find if: only push+main+success runs, everything else skips', () => {
-  const findIf = load('cd-dev-pages.yml').jobs.find.if;
+test('cd-dev-pages backend if: only deployment triggers with a successful switch run', () => {
+  const backendIf = load('cd-dev-pages.yml').jobs.backend.if;
 
   const cases = [
     // Core case: push on main with success → runs
-    {event: 'workflow_run', ciEvent: 'push', headBranch: 'main', conclusion: 'success', testRun: 'false', cancelled: false, wantRun: true, label: 'push+main+success'},
+    {
+      eventName: 'workflow_run',
+      workflowRunEvent: 'push',
+      workflowRunBranch: 'main',
+      workflowRunConclusion: 'success',
+      switchResult: 'success',
+      isCancelled: false,
+      expectedRun: true,
+      label: 'push+main+success',
+    },
     // workflow_dispatch-triggered CI run (event workflow_dispatch) → skips
-    {event: 'workflow_run', ciEvent: 'workflow_dispatch', headBranch: 'main', conclusion: 'success', testRun: 'false', cancelled: false, wantRun: false, label: 'workflow_dispatch CI run'},
+    {
+      eventName: 'workflow_run',
+      workflowRunEvent: 'workflow_dispatch',
+      workflowRunBranch: 'main',
+      workflowRunConclusion: 'success',
+      switchResult: 'success',
+      isCancelled: false,
+      expectedRun: false,
+      label: 'workflow_dispatch CI run',
+    },
     // Failure → skips
-    {event: 'workflow_run', ciEvent: 'push', headBranch: 'main', conclusion: 'failure', testRun: 'false', cancelled: false, wantRun: false, label: 'push+main+failure'},
+    {
+      eventName: 'workflow_run',
+      workflowRunEvent: 'push',
+      workflowRunBranch: 'main',
+      workflowRunConclusion: 'failure',
+      switchResult: 'success',
+      isCancelled: false,
+      expectedRun: false,
+      label: 'push+main+failure',
+    },
     // Cancelled → skips
-    {event: 'workflow_run', ciEvent: 'push', headBranch: 'main', conclusion: 'cancelled', testRun: 'false', cancelled: false, wantRun: false, label: 'push+main+cancelled'},
+    {
+      eventName: 'workflow_run',
+      workflowRunEvent: 'push',
+      workflowRunBranch: 'main',
+      workflowRunConclusion: 'cancelled',
+      switchResult: 'success',
+      isCancelled: false,
+      expectedRun: false,
+      label: 'push+main+cancelled',
+    },
     // Another branch → skips
-    {event: 'workflow_run', ciEvent: 'push', headBranch: 'feature-branch', conclusion: 'success', testRun: 'false', cancelled: false, wantRun: false, label: 'push+feature+success'},
-    // CD workflow_dispatch (rollback/test run) → runs
-    {event: 'workflow_dispatch', ciEvent: '', headBranch: '', conclusion: '', testRun: 'false', cancelled: false, wantRun: true, label: 'CD workflow_dispatch'},
-    // CD workflow_dispatch test_run → skips (test_run gate)
-    {event: 'workflow_dispatch', ciEvent: '', headBranch: '', conclusion: '', testRun: 'true', cancelled: false, wantRun: false, label: 'CD workflow_dispatch test_run'},
-    // Missing staging domain → skips rather than publishing an unconfigured site
-    {event: 'workflow_dispatch', ciEvent: '', headBranch: '', conclusion: '', testRun: 'false', backendResult: 'failure', cancelled: false, wantRun: false, label: 'backend validation failure'},
+    {
+      eventName: 'workflow_run',
+      workflowRunEvent: 'push',
+      workflowRunBranch: 'feature-branch',
+      workflowRunConclusion: 'success',
+      switchResult: 'success',
+      isCancelled: false,
+      expectedRun: false,
+      label: 'push+feature+success',
+    },
+    // CD workflow_dispatch runs for both production and test runs.
+    {
+      eventName: 'workflow_dispatch',
+      workflowRunEvent: '',
+      workflowRunBranch: '',
+      workflowRunConclusion: '',
+      switchResult: 'success',
+      isCancelled: false,
+      expectedRun: true,
+      label: 'CD workflow_dispatch',
+    },
+    {
+      eventName: 'workflow_dispatch',
+      workflowRunEvent: '',
+      workflowRunBranch: '',
+      workflowRunConclusion: '',
+      switchResult: 'failure',
+      isCancelled: false,
+      expectedRun: false,
+      label: 'switch failure',
+    },
+    {
+      eventName: 'workflow_dispatch',
+      workflowRunEvent: '',
+      workflowRunBranch: '',
+      workflowRunConclusion: '',
+      switchResult: 'success',
+      isCancelled: true,
+      expectedRun: false,
+      label: 'cancelled backend job',
+    },
   ];
 
-  for (const tc of cases) {
-    const got = evaluateFindIf(findIf, {
-      'github.event_name': tc.event,
-      'github.event.workflow_run.event': tc.ciEvent,
-      'github.event.workflow_run.head_branch': tc.headBranch,
-      "github.event.workflow_run.conclusion": tc.conclusion,
-      "needs.switch.outputs.test_run": tc.testRun,
-      'needs.backend.result': tc.backendResult ?? 'success',
-    });
+  for (const testCase of cases) {
+    const got = evaluateBackendIf(backendIf, {
+      'github.event_name': testCase.eventName,
+      'github.event.workflow_run.event': testCase.workflowRunEvent,
+      'github.event.workflow_run.head_branch': testCase.workflowRunBranch,
+      'github.event.workflow_run.conclusion': testCase.workflowRunConclusion,
+      'needs.switch.result': testCase.switchResult,
+    }, testCase.isCancelled);
     assert.equal(
       got === true,
-      tc.wantRun,
-      `${tc.label}: want run=${tc.wantRun}, got ${got} (if: ${findIf})`
+      testCase.expectedRun,
+      `${testCase.label}: want run=${testCase.expectedRun}, got ${got} (if: ${backendIf})`
     );
   }
 });

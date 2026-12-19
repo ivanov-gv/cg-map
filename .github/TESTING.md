@@ -102,9 +102,9 @@ deploy in cd-dev-pages (because Pages can only publish to this repository: a tes
 `cd-test-runs` in ci-workflows (a test run must not dispatch another test run), the `test-ci-*` jobs in ci-pr-checks
 (each is already a test-run call), and the folder jobs in ci-pr-checks (`docs`, `workflows`, `platform`, `contracts`,
 `browser-image`, `data`, `backend`, `tests`, `map-core`, `apps-web`, `apps-editor`, `apps-core-demo`) which call each
-folder's workflow with `test_run` passed through. The `find` job in cd-dev-pages gates on CI conclusion in its `if:` —
-no separate gate job. The `find` and `find-test-run` jobs use `dev` and `test-run` respectively and both depend on one
-shared backend job in `staging`, which reads the same backend domain for both modes without recording a deployment.
+folder's workflow with `test_run` passed through. The `backend` job in cd-dev-pages owns the deployment-trigger gate;
+both `find` jobs require a successful switch and backend job, then select their `dev` or `test-run` mode. Those jobs
+share the backend job in `staging`, which reads the same backend domain for both modes without recording a deployment.
 Local runs always use test-run mode, and manual runs default to it.
 
 The `dev` and `test-run` environments define these variables:
@@ -119,12 +119,13 @@ The `dev` and `test-run` environments define these variables:
 | `DEV_PAGES_VERSIONS_TO_KEEP`  | `10`                       | `100000`                  |
 
 The `test-run` values list an existing package and delete nothing. `cd-dev-pages` reads the non-secret `BACKEND_DOMAIN`
-hostname from the `staging` environment in both production and test-run modes. The `backend` job runs only for a manual
-dispatch or a successful push to `main` that qualifies to deploy the dev site; unrelated `workflow_run` completions skip
-it. It accepts only hostnames with lowercase DNS labels: each label starts and ends with a lowercase letter or digit and
-may contain lowercase letters, digits or hyphens inside. It prints the non-secret value to stdout and the step summary,
-then passes it to both find jobs, which reject an empty value again before writing it into the extracted site's
-`pages-dist/web/config.json`. Set the value in the ignored `.github/act/var.env` for local runs.
+hostname from the `staging` environment in both production and test-run modes. The `backend` job runs only after the
+switch succeeds and for a manual dispatch or a successful push to `main` that qualifies to deploy the dev site;
+unrelated `workflow_run` completions skip it. It accepts only hostnames with lowercase DNS labels: each label starts and
+ends with a lowercase letter or digit and may contain lowercase letters, digits or hyphens inside. It prints the
+non-secret value to stdout and the step summary, then passes it to both find jobs, which reject an empty value again
+before writing it into the extracted site's `pages-dist/web/config.json`. Set the value in the tracked
+`.github/act/var.env` for local runs.
 
 `package-release` needs only `IMAGE_REPOSITORY`, with the same value as `dev`, for `cd-browser-image`.
 

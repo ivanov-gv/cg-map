@@ -54,7 +54,7 @@ jobs:
   backend:
     name: Read staging backend domain
     needs: switch
-    if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || (github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.conclusion == 'success')) }}
+    if: ${{ !cancelled() && needs.switch.result == 'success' && (github.event_name == 'workflow_dispatch' || (github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.conclusion == 'success')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     environment: {name: staging, deployment: false}
@@ -66,6 +66,7 @@ jobs:
     steps:
       - name: Validate backend domain
         id: validate
+        shell: bash
         run: |
           if [[ -z "$BACKEND_DOMAIN" ]] || [[ ! "$BACKEND_DOMAIN" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$ ]]; then
             echo "::error::BACKEND_DOMAIN must be a non-empty hostname with lowercase DNS labels"
@@ -76,7 +77,7 @@ jobs:
   find:
     name: Pull dev site image
     needs: [switch, backend]
-    if: ${{ !cancelled() && needs.backend.result == 'success' && needs.switch.outputs.test_run != 'true' && (github.event_name == 'workflow_dispatch' || (github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.conclusion == 'success')) }}
+    if: ${{ !cancelled() && needs.switch.result == 'success' && needs.backend.result == 'success' && needs.switch.outputs.test_run != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 7
     environment:
@@ -131,6 +132,7 @@ jobs:
           file_count=$(find pages-dist -type f | wc -l)
           echo "Extracted $file_count files from $image" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Configure backend domain
+        shell: bash
         run: |
           if [[ -z "$BACKEND_DOMAIN" ]]; then
             echo "::error::BACKEND_DOMAIN is required to configure the dev site"
@@ -145,9 +147,11 @@ jobs:
           import {readFile, writeFile} from 'node:fs/promises';
 
           const configPath = process.env.WEB_CONFIG;
-          const config = JSON.parse(await readFile(configPath, 'utf8'));
+          const configText = await readFile(configPath, 'utf8');
+          const config = JSON.parse(configText);
           config.backendDomain = process.env.BACKEND_DOMAIN;
-          await writeFile(configPath, `${JSON.stringify(config)}\n`);
+          const serializedConfig = `${JSON.stringify(config)}\n`;
+          await writeFile(configPath, serializedConfig);
           NODE
           echo 'config.json: backendDomain set from BACKEND_DOMAIN' | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Upload Pages artifact
@@ -157,7 +161,7 @@ jobs:
   find-test-run:
     name: (test-run) Pull dev site image
     needs: [switch, backend]
-    if: ${{ !cancelled() && needs.backend.result == 'success' && needs.switch.outputs.test_run == 'true' && (github.event_name == 'workflow_dispatch' || (github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.conclusion == 'success')) }}
+    if: ${{ !cancelled() && needs.switch.result == 'success' && needs.backend.result == 'success' && needs.switch.outputs.test_run == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 7
     environment:
