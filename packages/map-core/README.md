@@ -188,7 +188,10 @@ to tile boundaries, so pass source features when a large polygon must highlight 
 and cross-file validation belong to the editor and data tooling, not this rendering helper. `installPlaces` uses the
 same policy and palette as the public app; public search/selection orchestration stays in the public app.
 
-assets/ holds the vendored MapLibre and PMTiles bundles and fonts. tools/assemble.mjs is the build-time half of the
+assets/ holds MapLibre GL JS 6.23.0 as `maplibre-gl.mjs` with its worker, stylesheet and license, plus map-core's
+`maplibre-gl-global.mjs` bridge, PMTiles and fonts. MapLibre 6 has no UMD script build and requires WebGL2; consumers
+that need `globalThis.maplibregl` load the bridge as an earlier `<script type="module">`. Apps pinned to an earlier
+map-core release keep their current loader until their own upgrade. tools/assemble.mjs is the build-time half of the
 contract: each application's own build tool uses it to copy the runtime, assets and verified map data into its artifact.
 It leaves `*.test.js` out of artifacts, and `npm pack` leaves them out of the published package while keeping the
 `src/*`, `tools/*` and `assets/*` paths its consumers import.

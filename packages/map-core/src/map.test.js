@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createMap, whenMapReady, hitTest, offsetCoordinate} from './index.js';
+import {summitIconId} from './hill-layers.js';
+import {railwayIconId} from './railway-layers.js';
 
 // A small eventful engine keeps lifecycle tests isolated from GPU, network and the DOM.
 class TestMap {
@@ -9,8 +11,11 @@ class TestMap {
     this.events = new Map();
     this.sources = new Map();
     this.layers = new Map();
+    this.images = new Map();
+    this.imageAddCounts = new Map();
     this.resizeCount = 0;
     this.controls = [];
+    this.missingStyleImageResolver = null;
   }
   addControl(control, position) {
     this.controls.push({control, position});
@@ -51,6 +56,17 @@ class TestMap {
   }
   addLayer(layer) {
     this.layers.set(layer.id, layer);
+  }
+  setMissingStyleImageResolver(resolver) {
+    this.missingStyleImageResolver = resolver;
+  }
+  hasImage(imageId) {
+    return this.images.has(imageId);
+  }
+  addImage(imageId, image, options) {
+    const addCount = (this.imageAddCounts.get(imageId) ?? 0) + 1;
+    this.imageAddCounts.set(imageId, addCount);
+    this.images.set(imageId, {image, options});
   }
   getLayer(name) {
     return this.layers.get(name);
@@ -103,6 +119,15 @@ test('map lifecycle installs shared controls and tears down observers/listeners'
   }
   const engine = {Map: StartupMap, NavigationControl: class {}, ScaleControl: class {}};
   const map = createMap({engine, container: 'test', basemapURL: 'archive', assetBaseURL: 'https://local.test/'});
+  const resolveMissingStyleImage = map.missingStyleImageResolver;
+  assert.equal(typeof resolveMissingStyleImage, 'function');
+  resolveMissingStyleImage(summitIconId);
+  resolveMissingStyleImage(railwayIconId);
+  resolveMissingStyleImage('unknown-icon');
+  resolveMissingStyleImage(summitIconId);
+  assert.deepEqual([...map.images.keys()].sort(), [railwayIconId, summitIconId].sort());
+  assert.equal(map.imageAddCounts.get(summitIconId), 1);
+  assert.equal(map.imageAddCounts.get(railwayIconId), 1);
   const ready = whenMapReady(map);
   map.emit('load');
   await ready;
@@ -119,6 +144,7 @@ test('map lifecycle installs shared controls and tears down observers/listeners'
   resizeCallback();
   map.emit('remove');
   assert.equal(scheduledFrames.size, 0);
+  assert.equal(map.missingStyleImageResolver, null);
   await assert.rejects(whenMapReady(map), /has been removed/);
   assert.equal(didDisconnect, true);
   assert.equal(map.events.get('move').size, 0);

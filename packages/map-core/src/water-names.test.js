@@ -8,6 +8,13 @@ import {drawingGroupKey} from './drawing-order.js';
 const line = 2;
 const point = 1;
 const polygon = 3;
+const filterStyle = mapStyle('pmtiles://archive', 'https://local.test/');
+
+function featureFilterForLayer(layer) {
+  const layerIndex = filterStyle.layers.findIndex(candidate => candidate.id === layer.id);
+  const rootKey = `layers[${layerIndex}].filter`;
+  return featureFilter(layer.filter, rootKey).filter;
+}
 
 test('water name layers exist in the labels drawing group', () => {
   const style = mapStyle('pmtiles://archive', 'https://local.test/');
@@ -38,7 +45,7 @@ test('water name layers exist in the labels drawing group', () => {
 test('river-names filter selects named river LineString and rejects unnamed, wrong geometry, and other kinds', () => {
   const style = mapStyle('pmtiles://archive', 'https://local.test/');
   const layer = style.layers.find(l => l.id === 'river-names');
-  const matches = featureFilter(layer.filter).filter;
+  const matches = featureFilterForLayer(layer);
 
   // Named river line matches
   assert.equal(matches({zoom: 12}, {type: line, properties: {kind: 'river', name: 'Danube'}}), true, 'named river line');
@@ -66,7 +73,7 @@ test('river-names filter selects named river LineString and rejects unnamed, wro
 test('stream-canal-names filter selects named stream/canal LineString and rejects unnamed, wrong geometry, and other kinds', () => {
   const style = mapStyle('pmtiles://archive', 'https://local.test/');
   const layer = style.layers.find(l => l.id === 'stream-canal-names');
-  const matches = featureFilter(layer.filter).filter;
+  const matches = featureFilterForLayer(layer);
 
   // Named stream line matches (at min zoom 12)
   assert.equal(matches({zoom: 12}, {type: line, properties: {kind: 'stream', name: 'Small Stream'}}), true, 'named stream line');
@@ -97,7 +104,7 @@ test('stream-canal-names filter selects named stream/canal LineString and reject
 test('water-large-names filter selects named large still-water point from label_points and rejects unnamed, pond, polygon, line, and other kinds', () => {
   const style = mapStyle('pmtiles://archive', 'https://local.test/');
   const layer = style.layers.find(l => l.id === 'water-large-names');
-  const matches = featureFilter(layer.filter).filter;
+  const matches = featureFilterForLayer(layer);
 
   // Named large still-water kinds match (at min zoom 10)
   assert.equal(matches({zoom: 10}, {type: point, properties: {kind: 'lake', name: 'Lake Geneva'}}), true, 'named lake point');
@@ -132,7 +139,7 @@ test('water-large-names filter selects named large still-water point from label_
 test('pond-names layer has minzoom 14 and filter selects named pond point, rejects unnamed, wrong geometry, and other kinds', () => {
   const style = mapStyle('pmtiles://archive', 'https://local.test/');
   const layer = style.layers.find(l => l.id === 'pond-names');
-  const matches = featureFilter(layer.filter).filter;
+  const matches = featureFilterForLayer(layer);
 
   // Layer minzoom is 14 - MapLibre handles zoom gating
   assert.equal(layer.minzoom, 14, 'pond-names minzoom is 14');

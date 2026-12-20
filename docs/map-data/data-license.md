@@ -10,7 +10,7 @@ Application code: MIT, see LICENSE. Library and data licenses are separate.
   OpenStreetMap contributors, ODbL 1.0; `kind` distinguishes active, disused and abandoned objects.
 - Surrounding-country outlines: Natural Earth public domain, through <https://github.com/johan/world.geo.json> . These
   and the inherited Montenegro coastline define the demonstration sea fill.
-- MapLibre GL JS 5.12.0: BSD 3-clause and bundled dependency notices, packages/map-core/assets/vendor/LICENSE.txt.
+- MapLibre GL JS 6.23.0: BSD 3-clause and bundled dependency notices, packages/map-core/assets/vendor/LICENSE.txt.
   <https://github.com/maplibre/maplibre-gl-js>
 - PMTiles JavaScript 4.5.0: BSD 3-clause, packages/map-core/assets/vendor/PMTILES-LICENSE.
   <https://github.com/protomaps/PMTiles>

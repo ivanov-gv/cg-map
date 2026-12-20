@@ -3,6 +3,14 @@ import assert from 'node:assert/strict';
 import {featureFilter} from '@maplibre/maplibre-gl-style-spec';
 import {mapStyle, basemapColors, drawingGroups, drawingGroupKey, roadLayerIds, selectableLayerIds} from './index.js';
 
+const filterStyle = mapStyle('pmtiles://archive', 'https://local.test/');
+
+function featureFilterForLayer(layer) {
+  const layerIndex = filterStyle.layers.findIndex(candidate => candidate.id === layer.id);
+  const rootKey = `layers[${layerIndex}].filter`;
+  return featureFilter(layer.filter, rootKey);
+}
+
 test('canonical owner layers separate water, relief and building placements', () => {
   const style = mapStyle('pmtiles://archive', 'https://local.test/');
   const layers = Object.fromEntries(style.layers.map(layer => [layer.id, layer]));
@@ -18,7 +26,7 @@ test('canonical owner layers separate water, relief and building placements', ()
   })) {
     assert.equal(layers[id]['source-layer'], sourceLayer, id);
   }
-  const water = featureFilter(layers.water.filter).filter;
+  const water = featureFilterForLayer(layers.water).filter;
   assert.equal(water({zoom: 16}, {type: 3, properties: {kind: 'sea'}}), true);
   assert.equal(water({zoom: 16}, {type: 3, properties: {kind: 'land'}}), false);
 });
@@ -41,7 +49,7 @@ test('building-entrances layer selects kind=entrance points at zoom 18 in labels
   assert.equal(entranceLayer.paint['circle-stroke-width'], 1.5);
   assert.equal(entranceLayer.metadata[drawingGroupKey], 'labels');
 
-  const matches = featureFilter(entranceLayer.filter).filter;
+  const matches = featureFilterForLayer(entranceLayer).filter;
   // Entrance point matches
   assert.equal(matches({zoom: 18}, {type: 1, properties: {kind: 'entrance'}}), true);
   // Building polygon does not match
@@ -132,7 +140,10 @@ test('building-entrance-numbers layer shows entrance labels at zoom 18 in labels
 
 const walkingLayerIds = ['paths', 'footways', 'park-routes', 'cycleways', 'steps'];
 const walkingStyle = mapStyle('pmtiles://archive', 'https://local.test/');
-const filters = walkingLayerIds.map(id => ({id, filter: featureFilter(walkingStyle.layers.find(layer => layer.id === id).filter)}));
+const filters = walkingLayerIds.map(id => {
+  const layer = walkingStyle.layers.find(candidate => candidate.id === id);
+  return {id, filter: featureFilterForLayer(layer)};
+});
 
 function walkingLayersFor(properties) {
   const feature = {type: 2, properties};
@@ -217,7 +228,7 @@ test('stored shades use the shaded tone over green areas and below roads', () =>
   assert.deepEqual(shade.paint, {'fill-color': basemapColors.shadedSlope, 'fill-antialias': false});
   assert.equal(shade.minzoom, 12);
   assert.equal(shade.metadata[drawingGroupKey], 'shades');
-  const matches = featureFilter(shade.filter).filter;
+  const matches = featureFilterForLayer(shade).filter;
   assert.equal(matches({zoom: 16}, {type: 3, properties: {kind: 'shade'}}), true);
   assert.equal(matches({zoom: 16}, {type: 3, properties: {kind: 'park'}}), false);
 
@@ -256,7 +267,7 @@ test('coastline lines are not styled as waterways', () => {
 test('the stored sea polygon passes the water fill filter', () => {
   const style = mapStyle('pmtiles://archive', 'https://local.test/');
   const water = style.layers.find(layer => layer.id === 'water');
-  const matches = featureFilter(water.filter).filter;
+  const matches = featureFilterForLayer(water).filter;
   assert.equal(matches({zoom: 16}, {type: 3, properties: {kind: 'sea'}}), true);
   assert.equal(matches({zoom: 16}, {type: 3, properties: {kind: 'lake'}}), true);
   assert.equal(matches({zoom: 16}, {type: 3, properties: {kind: 'land'}}), false);
@@ -324,7 +335,10 @@ test('a road is placed by its own bridge tag or layer, never by a crossing deck'
   const deck = positionOf('bridge-decks');
   const edge = positionOf('bridge-deck-edges');
   const matchingLayers = properties => roadLayers
-    .filter(layer => featureFilter(layer.filter).filter({zoom: 16}, {type: 2, properties}))
+    .filter(layer => {
+      const filter = featureFilterForLayer(layer).filter;
+      return filter({zoom: 16}, {type: 2, properties});
+    })
     .map(layer => layer.id);
   const groundRoad = matchingLayers({kind: 'primary'});
   assert.ok(groundRoad.length > 0, 'a ground road needs a road layer');
@@ -371,7 +385,7 @@ test('bridge drawing uses outlines instead of bridge-tagged road strokes', () =>
   assert.deepEqual(bridgeGroup, ['bridge-decks', 'bridge-deck-edges']);
   assert.deepEqual(deckLayers.map(layer => layer.id), ['bridge-decks', 'bridge-deck-edges']);
   for (const layer of deckLayers) {
-    const matches = featureFilter(layer.filter).filter;
+    const matches = featureFilterForLayer(layer).filter;
     assert.equal(matches({zoom: 16}, {type: 3, properties: {kind: 'bridge'}}), true, layer.id);
     assert.equal(matches({zoom: 16}, {type: 2, properties: {kind: 'primary', bridge: 'yes'}}), false, layer.id);
   }
@@ -389,7 +403,7 @@ function railwayLayers() {
 }
 
 function railwayLayersFor(layers, feature) {
-  return railwayLayerIds.filter(id => featureFilter(layers[id].filter).filter({zoom: 16}, feature));
+  return railwayLayerIds.filter(id => featureFilterForLayer(layers[id]).filter({zoom: 16}, feature));
 }
 
 // The data publishes one `railways` source with a `kind`; each drawing layer must select its own geometry and kind.
@@ -423,7 +437,8 @@ function allRailwayLayers() {
 }
 
 function allRailwayLayersFor(layers, feature) {
-  return [...railwayLayerIds, ...raisedRailwayLayerIds].filter(id => featureFilter(layers[id].filter).filter({zoom: 16}, feature));
+  return [...railwayLayerIds, ...raisedRailwayLayerIds]
+    .filter(id => featureFilterForLayer(layers[id]).filter({zoom: 16}, feature));
 }
 
 // Ground railways match without bridge tags; raised railways match with bridge=yes or positive layer (not tunnel, not negative layer).
