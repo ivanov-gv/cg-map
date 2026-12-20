@@ -203,7 +203,9 @@ test.describe('server mode', () => {
       await transportToggle.click();
       await expect(transportToggle).toHaveAttribute('aria-pressed', 'true');
       await expect
-        .poll(() => page.evaluate(() => window.kompasDebug.map.getSource('transport')._data.features.length))
+        .poll(() =>
+          page.evaluate(() => window.kompasDebug.map.getSource('transport').serialize().data.features.length)
+        )
         .toBe(0);
       await expectToHold(async () => {
         expect(requests).not.toContain('watch');
