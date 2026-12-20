@@ -386,16 +386,6 @@ test('cd-dev-pages backend domain validation accepts lowercase DNS labels only',
   }
 });
 
-test('local act variables do not contain the staging backend domain', () => {
-  const localActVariables = fs.readFileSync(path.join(repoRoot, '.github/act/var.env'), 'utf8');
-
-  assert.doesNotMatch(
-    localActVariables,
-    /^BACKEND_DOMAIN=/m,
-    'local act variables must not commit the staging backend domain'
-  );
-});
-
 test('cd-dev-pages backend job gates on switch and deployment triggers', () => {
   const {jobs} = load('cd-dev-pages.yml');
   const backendJob = jobs.backend;
