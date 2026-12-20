@@ -79,6 +79,12 @@ function createMockMap() {
   };
 }
 
+function featureFilterForLayer(map, layerId) {
+  const layerIndex = map.layers.findIndex(layer => layer.id === layerId);
+  const rootKey = `layers[${layerIndex}].filter`;
+  return featureFilter(map.getFilter(layerId), rootKey);
+}
+
 function withCanvas(callback) {
   const previous = globalThis.document;
   const context = new Proxy({}, {get: () => () => ({})});
@@ -169,11 +175,11 @@ test('installEntityHighlight matches a selected entity in a real place marker', 
     const marker = map.getSource('places').data.features[0];
     const highlight = installEntityHighlight(map);
     highlight.show('node/hotel');
-    const filter = featureFilter(map.getFilter('entity-highlight-selected-marker'));
+    const filter = featureFilterForLayer(map, 'entity-highlight-selected-marker');
     // The expression evaluator consumes tile-like feature type 1 and the real marker properties.
     assert.equal(filter.filter({}, {type: 1, properties: marker.properties}), true);
     highlight.show('node/unrelated');
-    const unrelatedFilter = featureFilter(map.getFilter('entity-highlight-selected-marker'));
+    const unrelatedFilter = featureFilterForLayer(map, 'entity-highlight-selected-marker');
     assert.equal(unrelatedFilter.filter({}, {type: 1, properties: marker.properties}), false);
   });
 });
@@ -214,7 +220,7 @@ test('installEntityHighlight draws one selected marker ring beyond its icon visi
   assert.equal(ringLayer.maxzoom, undefined, 'selected marker ring has no icon upper bound');
 
   const markerFeatures = map.getSource('places').data.features;
-  const ringFilter = featureFilter(ringLayer.filter).filter;
+  const ringFilter = featureFilterForLayer(map, ringLayer.id).filter;
   for (const zoom of [12, 14, 16, 24]) {
     const matchedBands = markerFeatures
       .filter(feature => ringFilter({zoom}, {type: 1, properties: feature.properties}))
@@ -227,7 +233,7 @@ test('installEntityHighlight street filter matches linked parts and standalone r
   const map = createMockMap();
   const highlight = installEntityHighlight(map);
   highlight.show('way/main-street');
-  const filter = featureFilter(map.getFilter('entity-highlight-roads'));
+  const filter = featureFilterForLayer(map, 'entity-highlight-roads');
   assert.equal(filter.filter({}, {type: 2, properties: {streetEntityId: 'way/main-street'}}), true);
   assert.equal(filter.filter({}, {type: 2, properties: {entityId: 'way/main-street'}}), true);
   assert.equal(filter.filter({}, {type: 2, properties: {streetEntityId: 'way/other-street'}}), false);
@@ -238,7 +244,7 @@ test('installEntityHighlight highlights only a selected bridge deck', () => {
   const highlight = installEntityHighlight(map);
   highlight.show('relation/3085030');
 
-  const roadFilter = featureFilter(map.getFilter('entity-highlight-roads'));
+  const roadFilter = featureFilterForLayer(map, 'entity-highlight-roads');
   assert.equal(
     roadFilter.filter({}, {type: 2, properties: {bridgeEntityId: 'relation/3085030'}}),
     false,
@@ -263,7 +269,7 @@ test('installEntityHighlight fills and outlines a selected canonical bridge deck
   highlight.show('relation/3085030');
 
   for (const layerId of ['entity-highlight-bridges-fill', 'entity-highlight-bridges-outline']) {
-    const filter = featureFilter(map.getFilter(layerId));
+    const filter = featureFilterForLayer(map, layerId);
     assert.equal(
       filter.filter({}, {type: 3, properties: {kind: 'bridge', entityId: 'relation/3085030'}}),
       true,
@@ -373,7 +379,7 @@ test('installEntityHighlight river line highlight filter matches selected river 
   const highlight = installEntityHighlight(map);
   highlight.show('river/danube');
 
-  const filter = featureFilter(map.getFilter('entity-highlight-river-line'));
+  const filter = featureFilterForLayer(map, 'entity-highlight-river-line');
   // Should match a river LineString with the selected entityId
   assert.equal(filter.filter({}, {type: 2, properties: {kind: 'river', entityId: 'river/danube'}}), true, 'matches selected river line');
   assert.equal(filter.filter({}, {type: 2, properties: {kind: 'river', riverEntityId: 'river/danube'}}), true, 'matches river line with riverEntityId');

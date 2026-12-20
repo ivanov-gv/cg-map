@@ -116,13 +116,9 @@ export function summitIcon() {
   return {image: {width: size, height: size, data}, options: {pixelRatio: summitIconPixelRatio}};
 }
 
-// Adds the triangle when the style first asks for it; MapLibre then redraws the summits.
-export function installSummitIcon(map) {
-  const addWhenMissing = event => {
-    if (event.id !== summitIconId || map.hasImage(summitIconId)) return;
-    const {image, options} = summitIcon();
-    map.addImage(summitIconId, image, options);
-  };
-  map.on('styleimagemissing', addWhenMissing);
-  return () => map.off('styleimagemissing', addWhenMissing);
+// Adds the triangle when MapLibre asks its missing-image resolver for it.
+export function addSummitIconIfMissing(map, imageId) {
+  if (imageId !== summitIconId || map.hasImage(summitIconId)) return;
+  const {image, options} = summitIcon();
+  map.addImage(summitIconId, image, options);
 }
