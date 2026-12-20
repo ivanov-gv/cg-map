@@ -1,4 +1,4 @@
-import {mapStyle} from './map-style.js';
+import {mapStyle, scaleBarWidthPixels} from './map-style.js';
 import {installSatellite} from './satellite.js';
 import {addSummitIconIfMissing} from './hill-layers.js';
 import {addRailwayIconIfMissing} from './railway-layers.js';
@@ -50,7 +50,7 @@ export function createMap({engine, container, basemapURL, assetBaseURL, options 
   };
   map.setMissingStyleImageResolver(resolveMissingStyleImage);
   map.addControl(new engine.NavigationControl({showCompass: false}), 'bottom-right');
-  map.addControl(new engine.ScaleControl({maxWidth: 100}), 'bottom-left');
+  map.addControl(new engine.ScaleControl({maxWidth: scaleBarWidthPixels}), 'bottom-left');
   // Resize on the next frame, once per frame, so layout settles first and no callback outlives the map.
   let resizeFrame;
   const observer = new ResizeObserver(() => {

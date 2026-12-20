@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createMap, whenMapReady, hitTest, offsetCoordinate} from './index.js';
+import {scaleBarWidthPixels} from './map-style.js';
 import {summitIconId} from './hill-layers.js';
 import {railwayIconId} from './railway-layers.js';
 
@@ -113,7 +114,15 @@ test('map lifecycle installs shared controls and tears down observers/listeners'
       didDisconnect = true;
     }
   };
-  const engine = {Map: TestMap, NavigationControl: class {}, ScaleControl: class {}};
+  const engine = {
+    Map: TestMap,
+    NavigationControl: class {},
+    ScaleControl: class {
+      constructor(options) {
+        this.options = options;
+      }
+    }
+  };
   const map = createMap({engine, container: 'test', basemapURL: 'archive', assetBaseURL: 'https://local.test/'});
   const resolveMissingStyleImage = map.missingStyleImageResolver;
   assert.equal(typeof resolveMissingStyleImage, 'function');
@@ -129,6 +138,7 @@ test('map lifecycle installs shared controls and tears down observers/listeners'
   await ready;
   assert.equal(await whenMapReady(map), map);
   assert.equal(map.controls.length, 2);
+  assert.equal(map.controls[1].control.options.maxWidth, scaleBarWidthPixels);
   assert.ok(map.getLayer('satellite-preview'));
   resizeCallback();
   resizeCallback();
