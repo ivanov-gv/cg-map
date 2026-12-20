@@ -60,7 +60,7 @@ import {
   installOsmCredit,
   installPositionBadge,
   installPublicMapDebug,
-  registerMapStyleLoaded,
+  registerMapLoaded,
   warnAboutSlowStartup
 } from './map/map-lifecycle.js';
 import {registerPublicMapEvents} from './map/map-events.js';
@@ -703,7 +703,7 @@ async function start() {
   });
   installOsmCredit(mapState.map, document);
   installPositionBadge(mapState.map, elementById);
-  registerMapStyleLoaded(
+  registerMapLoaded(
     mapState.map,
     () => installApplicationLayers(placesReady),
     renderCurrentAttribution

@@ -38,7 +38,7 @@ result lists free; avoid expensive application work during gestures.
 | [search-state.js](src/search/search-state.js)                                   | Search bar states, clear buttons, standalone chips, bounds and active-filter rules     |
 | [search-highlights.js](src/search/search-highlights.js)                         | Green result marks filtered by canonical street and entity identities                  |
 | [app.js](src/app.js)                                                            | Startup, directory data and application controller wiring                              |
-| [map-lifecycle.js](src/map/map-lifecycle.js)                                    | Map construction, map-owned controls, style lifecycle and startup warning              |
+| [map-lifecycle.js](src/map/map-lifecycle.js)                                    | Map construction, map-owned controls, load lifecycle and startup warning               |
 | [map-events.js](src/map/map-events.js)                                          | Public map movement, tap, attribution and failure events                               |
 | [interaction-layers.js](src/map/interaction-layers.js)                          | The allow-list of Web-owned interaction overlays                                       |
 | [data-mode.js](src/transport/data-mode.js)                                      | Selects the basemap source and server layer URL                                        |
@@ -60,11 +60,9 @@ result lists free; avoid expensive application work during gestures.
 
 Application modules load directly as browser ES modules; vendor bundles are committed separately. MapLibre 6's ESM
 global entry point exposes `maplibregl` before the application modules, and its worker resolves relative to the module.
-MapLibre 6 requires WebGL 2. The shell cache matches query-bearing worker URLs to its declared asset path; range and
-archive requests remain outside that cache. Web keeps scale-sensitive house-number labels on a separate vector source so
-their visibility changes do not reload cached basemap tiles; verified archive changes update both sources. App layers
-install when the local style loads, so a failed server basemap response does not block local overlays or offline
-controls.
+MapLibre 6 requires WebGL 2. Web disables its default high-zoom tile splitting because it drops rendered features when
+the connection is lost before an offline download and changes hit-test results. The shell cache matches query-bearing
+worker URLs to its declared asset path; range and archive requests remain outside that cache.
 
 ## Laconic controls
 
