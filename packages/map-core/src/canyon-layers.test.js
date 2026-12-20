@@ -40,7 +40,10 @@ function rimWithProperties(properties) {
 }
 
 function evaluatePaint(paint, paintProperty, properties, atZoom) {
-  const parsed = createPropertyExpression(paint, latest['paint_line'][paintProperty]);
+  const layerIndex = style.layers.findIndex(layer => layer.paint?.[paintProperty] === paint);
+  const rootKey = `layers[${layerIndex}].paint.${paintProperty}`;
+  const propertySpec = latest['paint_line'][paintProperty];
+  const parsed = createPropertyExpression(paint, rootKey, propertySpec);
   assert.equal(parsed.result, 'success', JSON.stringify(parsed.value));
   return parsed.value.evaluate({zoom: atZoom}, rimWithProperties(properties), undefined, rimTile);
 }
@@ -99,7 +102,9 @@ test('painted widths use ground distance unless the scaled no-width edge is wide
 test('an edge with no width grows like the ground and keeps a 2 px floor', () => {
   assert.ok(wallLayers.length > 0);
   for (const layer of wallLayers) {
-    const matches = featureFilter(layer.filter).filter;
+    const layerIndex = style.layers.indexOf(layer);
+    const rootKey = `layers[${layerIndex}].filter`;
+    const matches = featureFilter(layer.filter, rootKey).filter;
     assert.equal(matches({zoom: 16}, {type: 2, properties: {kind: 'canyon-rim'}}), true, layer.id);
     assert.equal(matches({zoom: 16}, {type: 2, properties: {kind: 'other'}}), false, layer.id);
   }

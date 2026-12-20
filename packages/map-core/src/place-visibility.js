@@ -305,13 +305,17 @@ export function placeLayers(bands, config) {
   return {names, icons};
 }
 
-// GeoJSON keeps activeIds as an array for MapLibre's `in` expression. queryRenderedFeatures serializes array properties
-// as JSON strings, while direct source features still carry the original array.
+// GeoJSON keeps activeIds as an array for MapLibre's `in` expression.
+// Hit properties can be decoded values or JSON strings.
+function parseJsonProperty(property) {
+  return typeof property === 'string' ? JSON.parse(property) : property;
+}
+
 function activeIdsAtHit(properties) {
   if (properties.activeIds === undefined) {
     return properties.entityId ? [properties.entityId] : [];
   }
-  return Array.isArray(properties.activeIds) ? properties.activeIds : JSON.parse(properties.activeIds);
+  return parseJsonProperty(properties.activeIds);
 }
 
 // Listings under a map tap: every marker's admitted members, once each, in rendered hit order.
@@ -321,7 +325,7 @@ export function listingsAtHits(hits, resolver) {
   const listings = new Map();
   for (const hit of hits) {
     const activeIds = activeIdsAtHit(hit.properties);
-    const activeParts = JSON.parse(hit.properties.activeParts ?? '{}');
+    const activeParts = parseJsonProperty(hit.properties.activeParts ?? '{}');
 
     // A bridge deck owns each linked part, ahead of the part's street or its own identity.
     const bridgeEntityId = hit.properties.activeIds === undefined ? hit.properties.bridgeEntityId : undefined;
