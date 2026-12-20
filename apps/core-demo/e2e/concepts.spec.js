@@ -46,6 +46,12 @@ const selectedFeatures = [
 const selectedEntityIds = new Set(selectedFeatures.map(({entityId}) => entityId));
 const conceptOverlayCoordinates = [19.259, 42.442];
 
+function readActiveIds(properties) {
+  const activeIds = properties.activeIds;
+  if (typeof activeIds === 'string') return JSON.parse(activeIds);
+  return activeIds ?? [];
+}
+
 async function selectFeature(page, {coordinates, entityId, alsoHitEntityId, zoom = 16}, hitLayerIds) {
   await page.evaluate(
     ({coordinate, zoom}) => new Promise(resolve => {
@@ -55,17 +61,19 @@ async function selectFeature(page, {coordinates, entityId, alsoHitEntityId, zoom
     }),
     {coordinate: coordinates, zoom}
   );
-  await expect.poll(() => page.evaluate(({coordinates, entityId, alsoHitEntityId, hitLayerIds}) => {
-    const map = window.coreDemoDebug.map;
-    const projectedPoint = map.project(coordinates);
-    const renderedFeatures = map.queryRenderedFeatures(projectedPoint, {layers: hitLayerIds});
-    const hitEntityIds = renderedFeatures.flatMap(feature => {
-      const properties = feature.properties ?? {};
-      const activeIds = properties.activeIds ? JSON.parse(properties.activeIds) : [];
+  await expect.poll(async () => {
+    const renderedProperties = await page.evaluate(({coordinates, hitLayerIds}) => {
+      const map = window.coreDemoDebug.map;
+      const projectedPoint = map.project(coordinates);
+      const renderedFeatures = map.queryRenderedFeatures(projectedPoint, {layers: hitLayerIds});
+      return renderedFeatures.map(feature => feature.properties ?? {});
+    }, {coordinates, hitLayerIds});
+    const hitEntityIds = renderedProperties.flatMap(properties => {
+      const activeIds = readActiveIds(properties);
       return [properties.entityId, properties.riverEntityId, properties.streetEntityId, ...activeIds].filter(Boolean);
     });
     return hitEntityIds.includes(entityId) && (!alsoHitEntityId || hitEntityIds.includes(alsoHitEntityId));
-  }, {coordinates, entityId, alsoHitEntityId, hitLayerIds})).toBe(true);
+  }).toBe(true);
   await page.evaluate(coordinate => {
     const map = window.coreDemoDebug.map;
     map.fire('click', {point: map.project(coordinate)});
@@ -86,16 +94,18 @@ async function selectConceptOverlay(page) {
   );
 }
 
-function isEntityHighlighted(entityId) {
-  const map = window.coreDemoDebug.map;
-  const highlightLayerIds = map
-    .getStyle()
-    .layers.filter(layer => layer.id.startsWith('entity-highlight-'))
-    .map(layer => layer.id);
-  const highlightedFeatures = map.queryRenderedFeatures({layers: highlightLayerIds});
-  return highlightedFeatures.some(feature => {
-    const properties = feature.properties ?? {};
-    const activeIds = properties.activeIds ? JSON.parse(properties.activeIds) : [];
+async function isEntityHighlighted(page, entityId) {
+  const highlightedProperties = await page.evaluate(() => {
+    const map = window.coreDemoDebug.map;
+    const highlightLayerIds = map
+      .getStyle()
+      .layers.filter(layer => layer.id.startsWith('entity-highlight-'))
+      .map(layer => layer.id);
+    const highlightedFeatures = map.queryRenderedFeatures({layers: highlightLayerIds});
+    return highlightedFeatures.map(feature => feature.properties ?? {});
+  });
+  return highlightedProperties.some(properties => {
+    const activeIds = readActiveIds(properties);
     return properties.entityId === entityId ||
       properties.riverEntityId === entityId ||
       properties.streetEntityId === entityId ||
@@ -211,12 +221,12 @@ test.describe('core concepts', () => {
     for (const feature of selectedFeatures) {
       await selectFeature(page, feature, hitLayerIds);
       await expect(page.locator('#selection')).toHaveText(feature.text);
-      await expect.poll(() => page.evaluate(isEntityHighlighted, feature.entityId)).toBe(true);
+      await expect.poll(() => isEntityHighlighted(page, feature.entityId)).toBe(true);
       if (feature.notHighlightedEntityId) {
-        await expect.poll(() => page.evaluate(isEntityHighlighted, feature.notHighlightedEntityId)).toBe(false);
+        await expect.poll(() => isEntityHighlighted(page, feature.notHighlightedEntityId)).toBe(false);
       }
       if (feature.scenario === 'street') {
-        await expect.poll(() => page.evaluate(isEntityHighlighted, feature.alsoHitEntityId)).toBe(true);
+        await expect.poll(() => isEntityHighlighted(page, feature.alsoHitEntityId)).toBe(true);
       }
       if (feature.scenario === 'river-area') {
         const riverHighlight = await page.evaluate(({coordinates, entityId}) => {
@@ -239,7 +249,7 @@ test.describe('core concepts', () => {
         expect(riverHighlight.isCasingBeforeWater).toBe(true);
         await selectConceptOverlay(page);
         await expect(page.locator('#selection')).toHaveText('Concept overlay selected');
-        await expect.poll(() => page.evaluate(isEntityHighlighted, feature.entityId)).toBe(false);
+        await expect.poll(() => isEntityHighlighted(page, feature.entityId)).toBe(false);
       }
       if (feature.scenario === 'river-line') {
         await expect.poll(() => page.evaluate(entityId => {
@@ -249,7 +259,7 @@ test.describe('core concepts', () => {
         }, feature.entityId)).toBe(true);
         await selectConceptOverlay(page);
         await expect(page.locator('#selection')).toHaveText('Concept overlay selected');
-        await expect.poll(() => page.evaluate(isEntityHighlighted, feature.entityId)).toBe(false);
+        await expect.poll(() => isEntityHighlighted(page, feature.entityId)).toBe(false);
       }
       if (feature.entityId === 'node/12222399801') {
         for (let zoom = 0; zoom <= 22; zoom += 1) {
@@ -266,7 +276,7 @@ test.describe('core concepts', () => {
     await page.locator('#clear-selection').click();
     await expect(page.locator('#selection')).toHaveText('Nothing selected');
     for (const entityId of selectedEntityIds) {
-      await expect.poll(() => page.evaluate(isEntityHighlighted, entityId)).toBe(false);
+      await expect.poll(() => isEntityHighlighted(page, entityId)).toBe(false);
     }
   });
 

@@ -2,7 +2,8 @@
 
 An intentionally small app importing only the public map-core entry. One map and a grid of controls expose camera and
 teardown, satellite, published POI levels, relative projection, replaceable GeoJSON, hit testing and selection. It uses
-real local map assets; no editor or public-app code is imported.
+real local map assets; no editor or public-app code is imported. MapLibre GL JS runs from its local ESM bridge and
+worker assets, copied with the rest of map-core's `vendor/` files.
 
 Run `make -C apps/core-demo dev` then open the printed local URL. The standalone artifact is `dist/core-demo`; it works
 at root or under a URL prefix. `make verify PKG=apps/core-demo` builds and checks it, and `make -C apps/core-demo e2e`
