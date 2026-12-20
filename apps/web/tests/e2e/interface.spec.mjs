@@ -1335,11 +1335,11 @@ test.describe('Search Bar states and All category', () => {
     await openSearchFullApp(page);
     await page.evaluate(() => {
       const map = window.kompasDebug.map;
-      const fitBounds = map.fitBounds.bind(map);
+      const cameraForBounds = map.cameraForBounds.bind(map);
       window.streetFocusTarget = null;
-      map.fitBounds = (bounds, options) => {
+      map.cameraForBounds = (bounds, options) => {
         window.streetFocusTarget = {bounds, padding: options.padding, maxZoom: options.maxZoom};
-        return fitBounds(bounds, options);
+        return cameraForBounds(bounds, options);
       };
     });
 
