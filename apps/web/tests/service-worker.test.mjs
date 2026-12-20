@@ -75,8 +75,8 @@ test('versioned MapLibre worker request matches its path-only shell entry', asyn
   const cachedWorker = {marker: 'cached worker'};
   const environment = createEnvironment(cachedWorker, async (request, options) => {
     const requestURL = new URL(request.url);
-    const isMapLibreWorker = requestURL.pathname === '/vendor/maplibre-gl-worker.mjs';
-    return isMapLibreWorker && options?.ignoreSearch ? cachedWorker : undefined;
+    if (options?.ignoreSearch) requestURL.search = '';
+    return requestURL.href === 'https://map.test/vendor/maplibre-gl-worker.mjs' ? cachedWorker : undefined;
   });
   let promise;
   environment.events.fetch({
@@ -86,6 +86,22 @@ test('versioned MapLibre worker request matches its path-only shell entry', asyn
 
   assert.equal(await promise, cachedWorker);
   assert.equal(environment.network, 0);
+});
+test('versioned non-worker shell asset does not match an unversioned cache entry', async () => {
+  const cachedScript = {marker: 'cached script'};
+  const environment = createEnvironment(cachedScript, async (request, options) => {
+    const requestURL = new URL(request.url);
+    if (options?.ignoreSearch) requestURL.search = '';
+    return requestURL.href === 'https://map.test/app.js' ? cachedScript : undefined;
+  });
+  let promise;
+  environment.events.fetch({
+    request: new Request('https://map.test/app.js?v=1'),
+    respondWith: promiseValue => (promise = promiseValue)
+  });
+
+  await assert.rejects(promise, /Network unavailable/);
+  assert.equal(environment.network, 1);
 });
 test('a complete update activates and starts scoped navigation without waiting for it', async () => {
   let skipWaitingCalls = 0;

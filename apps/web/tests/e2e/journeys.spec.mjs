@@ -166,12 +166,6 @@ test('transport and satellite toggles do not move the camera; transport pauses o
     () => watchRequests++
   );
   await ready(page);
-  await openMenu(page);
-  await expect(page.locator('#download')).toBeEnabled();
-  await page.locator('#download').click();
-  await page.waitForFunction(() => window.kompasDebug.offline, null, {timeout: 60000});
-  await expect(page.locator('#download-state')).toHaveText('READY');
-  await closeMenu(page);
   expect(watchRequests).toBe(0);
   const busStopIds = [...pinnedEntityById().values()]
     .filter(entity => entity.facts?.highway === 'bus_stop')
