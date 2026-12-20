@@ -77,7 +77,7 @@ act-pinned:
 		*) printf '%s\n' "Needs act built from nektos/act#6243 ($(ACT_PINNED_COMMIT)); see .github/TESTING.md. Got: $$version" >&2; exit 1 ;; \
 	esac
 # Pinned, as in the workflows: every machine runs local jobs on the same image CI uses.
-ACT_IMAGE := ghcr.io/ivanov-gv/cg-map/browser-ci:1.56.1-r1
+ACT_IMAGE := ghcr.io/ivanov-gv/cg-map/browser-ci:1.66.1-r1
 # Browser jobs render on the GPU where there is one. Too many at once time out tests: four did, with or without a GPU.
 # A job's own container takes its options from the workflow, not from act's flag, so both are needed.
 ACT_GPU_OPTIONS := $(if $(wildcard /dev/dri/renderD128),--device /dev/dri)
@@ -125,9 +125,9 @@ test-cd-map-contracts: act-image
 act-image: act-pinned
 	$(if $(findstring -n,$(ACT)),,docker image inspect $(ACT_IMAGE) > /dev/null 2>&1 || docker pull $(ACT_IMAGE) || (echo 'Log in first: gh auth token | docker login ghcr.io --username <you> --password-stdin' && exit 1))
 
-# Needs an image from make test-ci-publish, whose commit it promotes: make test-cd-browser-image VERSION=1.56.1-r2 COMMIT=<full SHA>
+# Needs an image from make test-ci-publish, whose commit it promotes: make test-cd-browser-image VERSION=1.66.1-r2 COMMIT=<full SHA>
 test-cd-browser-image: act-image
-	$(if $(or $(VERSION),$(findstring -n,$(ACT))),,$(error Set VERSION and COMMIT: make test-cd-browser-image VERSION=1.56.1-r2 COMMIT=<full SHA>))
+	$(if $(or $(VERSION),$(findstring -n,$(ACT))),,$(error Set VERSION and COMMIT: make test-cd-browser-image VERSION=1.66.1-r2 COMMIT=<full SHA>))
 	$(ACT) workflow_dispatch -W .github/workflows/cd-browser-image.yml $(ACT_RUN) --input version=$(VERSION) --input commit=$(COMMIT)
 
 # Needs a recent main SHA with a successful ci-publish run: make test-cd-dev-pages COMMIT=<full SHA>
