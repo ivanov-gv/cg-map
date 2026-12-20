@@ -1,7 +1,7 @@
 import {Buffer} from 'node:buffer';
 import {resolveLiveStreamURL} from '../../../src/transport/data-mode.js';
 
-export const backendDomain = 'api-staging-cg-map-vzfi.encr.app';
+export const backendDomain = 'live-backend.test';
 export const liveStreamURL = resolveLiveStreamURL({backendDomain});
 
 const connectEnvelopeHeaderBytes = 5;
@@ -30,6 +30,7 @@ export async function stubLiveStream(page, liveState, onWatchRequest = () => {})
   new DataView(connectEnvelope.buffer).setUint32(contentLengthOffset, payload.length);
   connectEnvelope.set(payload, connectEnvelopeHeaderBytes);
 
+  await page.route('**/config.json', route => route.fulfill({json: {api: 'mock', backendDomain}}));
   await page.route(liveStreamURL, route => {
     if (route.request().method() === 'OPTIONS') {
       return route.fulfill({

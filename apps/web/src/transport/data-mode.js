@@ -1,7 +1,7 @@
 // Where the basemap comes from.
 // server: the Kompas Go server's layer API (services/backend), which serves config.json {"api":"server"}.
 // mock: the current static archive, for hosts without the server (GitHub Pages, make -C apps/web dev-mock).
-//       The artifact ships config.json {"api":"mock"}; optional "backendDomain" enables live buses.
+//       The artifact ships config.json {"api":"mock"}; a host-provided "backendDomain" enables live buses.
 // A ?api=server or ?api=mock query parameter overrides the host's choice.
 export const DATA_MODES = ['server', 'mock'];
 
