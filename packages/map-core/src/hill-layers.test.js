@@ -1,33 +1,31 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {expression} from '@maplibre/maplibre-gl-style-spec';
-import {installSummitIcon, summitIconId, summitText} from './hill-layers.js';
+import {addSummitIconIfMissing, summitIconId, summitText} from './hill-layers.js';
 
-// Without the icon MapLibre draws no summit triangle; other missing images belong to their own installers.
-test('the summit icon is added once, only when the style asks for it', () => {
+// Without the icon MapLibre draws no summit triangle; other missing images belong to their own resolvers.
+test('the summit icon is added once, only when requested', () => {
   const images = new Map();
-  const listeners = new Set();
+  let addImageCount = 0;
   const map = {
-    on: (_name, listener) => listeners.add(listener),
-    off: (_name, listener) => listeners.delete(listener),
     hasImage: id => images.has(id),
-    addImage: (id, image, options) => images.set(id, {image, options})
+    addImage: (id, image, options) => {
+      addImageCount += 1;
+      images.set(id, {image, options});
+    }
   };
-  const stop = installSummitIcon(map);
-  const askFor = id => listeners.forEach(listener => listener({id}));
-  askFor('some-other-icon');
+  addSummitIconIfMissing(map, 'some-other-icon');
   assert.equal(images.size, 0);
-  askFor(summitIconId);
-  askFor(summitIconId);
+  addSummitIconIfMissing(map, summitIconId);
+  addSummitIconIfMissing(map, summitIconId);
+  assert.equal(addImageCount, 1);
   const {image, options} = images.get(summitIconId);
   assert.equal(image.data.length, image.width * image.height * 4);
   assert.equal(options.pixelRatio, 2);
-  stop();
-  assert.equal(listeners.size, 0);
 });
 
 function summitLabel(properties) {
-  const parsed = expression.createExpression(summitText);
+  const parsed = expression.createExpression(summitText, 'layers[0].layout.text-field');
   assert.equal(parsed.result, 'success', JSON.stringify(parsed.value));
   return parsed.value.evaluate({zoom: 16}, {type: 'Point', properties});
 }

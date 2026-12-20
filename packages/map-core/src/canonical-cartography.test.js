@@ -95,7 +95,8 @@ test('every basemap layer selects canonical owner geometry in drawing order', ()
     assert.equal(layer.minzoom, entry.minzoom, entry.id);
     const expectedType = entry.colorProperty.startsWith('text-') ? 'symbol' : entry.colorProperty.split('-')[0];
     assert.equal(layer.type, expectedType, entry.id);
-    const matches = featureFilter(layer.filter).filter;
+    const rootKey = `layers[${index + 1}].filter`;
+    const matches = featureFilter(layer.filter, rootKey).filter;
     assert.equal(matches({zoom: 16}, {type: entry.type, properties: entry.properties}), true, entry.id);
     assert.equal(matches({zoom: 16}, {type: entry.type, properties: {...entry.properties, kind: 'unrelated'}}), false, entry.id);
     const wrongType = entry.type === polygon ? point : polygon;
@@ -111,7 +112,9 @@ test('stored building label points retain their display rules', () => {
   const numbers = style.layers.find(layer => layer.id === 'building-numbers');
   assert.deepEqual(numbers.layout['text-field'], ['get', 'addr:housenumber']);
   assert.equal(numbers.layout.visibility, 'none');
-  const numberMatches = featureFilter(numbers.filter).filter;
+  const numberLayerIndex = style.layers.indexOf(numbers);
+  const numberRootKey = `layers[${numberLayerIndex}].filter`;
+  const numberMatches = featureFilter(numbers.filter, numberRootKey).filter;
   for (const kind of ['building', 'entrance', 'address']) {
     assert.equal(numberMatches({zoom: 16}, {type: point, properties: {kind}}), true, kind);
   }
