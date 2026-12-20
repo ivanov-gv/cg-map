@@ -158,12 +158,13 @@ a slot in an existing project's Makefile, tests or pipeline.
 - `services/backend/encore`: the live service on Encore, a module of its own
   ([ADR 0055](../decisions/0055-the-encore-part-is-its-own-module.md)).
 
-The Go server is optional. When the app is served by it, `config.json` selects server mode and the app reads layers and
-vehicles from its APIs. Static hosts such as GitHub Pages serve the artifact's own `config.json`, which selects mock
-mode: the current static data (the release archive read directly). `?api=server|mock` overrides either. See
+The Go server is optional. When the app is served by it, `config.json` selects server mode and the app reads layers from
+its API. Static hosts such as GitHub Pages serve the artifact's own `config.json`, which selects mock mode: the current
+static data (the release archive read directly). `?api=server|mock` overrides either. See
 [backend](../../services/backend/README.md). There is no editorial API, database, self-hosted routing engine, editorial
-system, or server-side search today. Web reads live transport from the backend stream. Route planning uses external
-car/foot routing and local dated bus patterns; see [routing behavior](../ui-ux/features/routing.md).
+system, or server-side search today. Go-server-hosted Web has no live buses; its host configuration is described in
+[Data modes](../../apps/web/README.md#data-modes). Route planning uses external car/foot routing and local dated bus
+patterns; see [routing behavior](../ui-ux/features/routing.md).
 
 ## Ownership boundaries
 

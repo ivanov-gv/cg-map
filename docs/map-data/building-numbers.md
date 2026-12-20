@@ -11,6 +11,9 @@ Unrecorded numbers remain absent: the canonical documents do not infer a nearby 
 create numeric ranges. `labelPoint` and `iconPoint` are stored placements; geometry validation checks their ownership
 rather than recalculating them during the archive build.
 
+Map-core owns the display threshold for these stored numbers; see its
+[cartography rules](../../packages/map-core/README.md#cartography).
+
 `make -C data build-data` validates the 13 canonical documents and rebuilds the archive and catalog; it does not import
 a PBF or generate building labels. The planned #816 importer will refresh from the pinned PBF using the canonical
 documents as its starting state. It must preserve reviewed corrections only on exact source ID, version, and raw-value

@@ -389,7 +389,7 @@ test('selecting a line merges nearby variants for its strand and number anchors'
   assert.ok(numberAnchors.every(({geometry}) => Math.abs(geometry.coordinates[0] - 19) < 1e-8));
 });
 
-function createEnvironment() {
+function createEnvironment(liveStreamURL = 'https://live.example.com/Watch') {
   const updates = [];
   const carParkUpdates = [];
   const selectedLineUpdates = [];
@@ -421,6 +421,7 @@ function createEnvironment() {
     setFilter: (layerId, filter) => filters.set(layerId, filter)
   };
   const transport = new LiveTransport(map, {
+    liveStreamURL,
     streamFactory: ({onState}) => {
       stateReceivers.push(onState);
       return {
@@ -462,6 +463,15 @@ function createEnvironment() {
     }
   };
 }
+
+test('transport does not start a stream or timer without a configured URL', () => {
+  const environment = createEnvironment(null);
+
+  environment.transport.setEnabled(true);
+
+  assert.equal(environment.streamStartCount, 0);
+  assert.equal(environment.scheduledTasks.size, 0);
+});
 
 test('enabling starts the stream and a 100 ms tick publishes live vehicles', () => {
   const environment = createEnvironment();

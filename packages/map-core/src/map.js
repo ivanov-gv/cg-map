@@ -1,4 +1,4 @@
-import {mapStyle, installBuildingNumberScale} from './map-style.js';
+import {mapStyle, scaleBarWidthPixels} from './map-style.js';
 import {installSatellite} from './satellite.js';
 import {addSummitIconIfMissing} from './hill-layers.js';
 import {addRailwayIconIfMissing} from './railway-layers.js';
@@ -23,7 +23,7 @@ export function registerArchiveProtocol(engine, archiveEngine, archiveSource) {
   return protocol;
 }
 
-// Creates one shared map and removes its resize observer and scale listeners on teardown.
+// Creates one shared map and removes its resize observer on teardown.
 // The caller must supply local asset URLs and handle map errors visibly in its own UI.
 export function createMap({engine, container, basemapURL, assetBaseURL, options = {}}) {
   if (!engine?.Map) throw new Error('The local MapLibre engine is unavailable.');
@@ -50,7 +50,7 @@ export function createMap({engine, container, basemapURL, assetBaseURL, options 
   };
   map.setMissingStyleImageResolver(resolveMissingStyleImage);
   map.addControl(new engine.NavigationControl({showCompass: false}), 'bottom-right');
-  map.addControl(new engine.ScaleControl({maxWidth: 100}), 'bottom-left');
+  map.addControl(new engine.ScaleControl({maxWidth: scaleBarWidthPixels}), 'bottom-left');
   // Resize on the next frame, once per frame, so layout settles first and no callback outlives the map.
   let resizeFrame;
   const observer = new ResizeObserver(() => {
@@ -58,9 +58,7 @@ export function createMap({engine, container, basemapURL, assetBaseURL, options 
     resizeFrame = requestAnimationFrame(() => map.resize());
   });
   observer.observe(map.getContainer());
-  let stopNumberScale;
   map.once('load', () => {
-    stopNumberScale = installBuildingNumberScale(map);
     installSatellite(map, assetBaseURL);
     mapStates.set(map, 'ready');
   });
@@ -68,7 +66,6 @@ export function createMap({engine, container, basemapURL, assetBaseURL, options 
     mapStates.set(map, 'removed');
     observer.disconnect();
     cancelAnimationFrame(resizeFrame);
-    stopNumberScale?.();
     map.setMissingStyleImageResolver(null);
   });
   return map;

@@ -95,7 +95,7 @@ const NO_TWIN = {
   'cd-map-data.yml': ['switch'],
   'cd-map-contracts.yml': ['switch'],
   'cd-browser-image.yml': ['switch'],
-  'cd-dev-pages.yml': ['switch', 'deploy'],
+  'cd-dev-pages.yml': ['switch', 'backend', 'deploy'],
   'ci-publish.yml': ['switch', 'select']
 };
 
@@ -307,6 +307,133 @@ test('cd-dev-pages find job pulls image by commit SHA', () => {
   assert.match(stepsText, /COMMIT_SHA/, 'must use commit SHA as tag');
   assert.match(stepsText, /docker create/, 'must create container to extract');
   assert.match(stepsText, /docker cp/, 'must copy files from container');
+});
+
+test('cd-dev-pages reads the staging backend domain and writes it before uploading Pages', () => {
+  const {jobs} = load('cd-dev-pages.yml');
+  const backendJob = jobs.backend;
+  const validationStep = backendJob.steps.find(step => step.id === 'validate');
+  assert.equal(backendJob.environment.name, 'staging');
+  assert.equal(backendJob.environment.deployment, false);
+  assert.deepEqual(backendJob.permissions, {});
+  assert.equal(backendJob['timeout-minutes'], 5);
+  assert.equal(backendJob.env.BACKEND_DOMAIN, '${{ vars.BACKEND_DOMAIN }}');
+  assert.equal(backendJob.outputs.domain, '${{ steps.validate.outputs.domain }}');
+  assert.ok(validationStep, 'backend job must validate the staging domain');
+  assert.match(validationStep.run, /-z "\$BACKEND_DOMAIN"/, 'must reject an empty domain');
+  assert.match(
+    validationStep.run,
+    /BACKEND_DOMAIN must be a non-empty hostname with lowercase DNS labels/,
+    'must describe the accepted hostname format'
+  );
+  assert.match(validationStep.run, /::error::/, 'must report invalid domains');
+  assert.match(validationStep.run, /domain=\$BACKEND_DOMAIN/, 'must expose the validated domain');
+  assert.match(
+    validationStep.run,
+    /echo "Backend domain: \$BACKEND_DOMAIN" \| tee -a "\$GITHUB_STEP_SUMMARY"/,
+    'must print the validated domain to stdout and the step summary'
+  );
+
+  for (const jobName of ['find', 'find-test-run']) {
+    const job = jobs[jobName];
+    const configurationStepIndex = job.steps.findIndex(step => step.name === 'Configure backend domain');
+    const uploadStepIndex = job.steps.findIndex(step => step.uses === 'actions/upload-pages-artifact@v4');
+    assert.deepEqual(job.needs, ['switch', 'backend'], `${jobName} must wait for the staging domain`);
+    assert.equal(job.env.BACKEND_DOMAIN, '${{ needs.backend.outputs.domain }}');
+    assert.ok(configurationStepIndex >= 0, `${jobName} must configure the backend domain`);
+    assert.ok(configurationStepIndex < uploadStepIndex, `${jobName} must configure the domain before upload`);
+    assert.match(job.steps[configurationStepIndex].run, /config\.backendDomain = process\.env\.BACKEND_DOMAIN/);
+    const configurationRun = job.steps[configurationStepIndex].run;
+    const configAssignmentIndex = configurationRun.indexOf('export WEB_CONFIG=pages-dist/web/config.json');
+    assert.ok(configAssignmentIndex >= 0, `${jobName} must target Web's config in the extracted site`);
+    const missingConfigGuard = configurationRun.match(
+      /if \[\[ ! -f "\$WEB_CONFIG" \]\]; then([\s\S]*?)\nfi\b/
+    );
+    assert.ok(missingConfigGuard, `${jobName} must check that Web's config exists`);
+    assert.ok(
+      configAssignmentIndex < configurationRun.indexOf(missingConfigGuard[0]),
+      `${jobName} must set the config path before checking it`
+    );
+    assert.match(
+      missingConfigGuard[1],
+      /echo "::error::Web config file not found: \$WEB_CONFIG"/,
+      `${jobName} must report a missing Web config`
+    );
+    assert.match(missingConfigGuard[1], /exit 1/, `${jobName} must fail when Web's config is missing`);
+    assert.ok(
+      configurationRun.indexOf(missingConfigGuard[0]) < configurationRun.indexOf('node --input-type=module'),
+      `${jobName} must check for the config before running Node`
+    );
+    assert.match(configurationRun, /const configPath = process\.env\.WEB_CONFIG;/);
+    assert.match(configurationRun, /await writeFile\(configPath,/);
+    assert.match(configurationRun, /config\.json: backendDomain set from BACKEND_DOMAIN/);
+    assert.match(configurationRun, /tee -a "\$GITHUB_STEP_SUMMARY"/);
+  }
+});
+
+test('cd-dev-pages backend domain validation accepts lowercase DNS labels only', () => {
+  const {jobs} = load('cd-dev-pages.yml');
+  const validationStep = jobs.backend.steps.find(step => step.id === 'validate');
+  const domainPattern = validationStep.run.match(/"\$BACKEND_DOMAIN" =~ (.+) \]\]/)?.[1];
+  assert.ok(domainPattern, 'backend validation must use a hostname regex');
+  const domainRegex = new RegExp(domainPattern);
+
+  for (const domain of ['a', 'api.example.com', 'api-staging-map-service.example.test']) {
+    assert.match(domain, domainRegex, `${domain} should be accepted as a lowercase hostname`);
+  }
+  for (const domain of ['API.example.com', 'a..b', '-a.b', 'a.b-', 'https://a.b', '']) {
+    assert.doesNotMatch(domain, domainRegex, `${domain} should be rejected as an invalid hostname`);
+  }
+});
+
+test('cd-dev-pages backend job gates on switch and deployment triggers', () => {
+  const {jobs} = load('cd-dev-pages.yml');
+  const backendJob = jobs.backend;
+  const backendCondition = String(backendJob.if);
+  const deploymentTriggerPattern =
+    /\(github\.event_name == 'workflow_dispatch' \|\| \(github\.event\.workflow_run\.event == 'push' && github\.event\.workflow_run\.head_branch == 'main' && github\.event\.workflow_run\.conclusion == 'success'\)\)/;
+
+  assert.equal(backendJob.needs, 'switch', 'backend must wait for the test-run switch');
+  assert.match(backendCondition, /!cancelled\(\)/, 'backend must not run after cancellation');
+  assert.match(backendCondition, /needs\.switch\.result == 'success'/, 'backend must require a successful switch');
+  assert.match(backendCondition, deploymentTriggerPattern, 'backend must own the deployment trigger condition');
+  assert.doesNotMatch(backendCondition, /needs\.switch\.outputs\.test_run/, 'backend serves both find jobs');
+  for (const jobName of ['find', 'find-test-run']) {
+    assert.doesNotMatch(
+      String(jobs[jobName].if),
+      deploymentTriggerPattern,
+      `${jobName} must rely on the backend trigger gate`
+    );
+  }
+});
+
+test('cd-dev-pages find jobs require a successful switch and backend validation', () => {
+  const {jobs} = load('cd-dev-pages.yml');
+
+  for (const jobName of ['find', 'find-test-run']) {
+    const condition = String(jobs[jobName].if);
+    assert.match(condition, /needs\.backend\.result == 'success'/, `${jobName} must require backend validation`);
+    assert.match(condition, /needs\.switch\.result == 'success'/, `${jobName} must require a successful switch`);
+    const testRunCondition = jobName === 'find' ? /test_run != 'true'/ : /test_run == 'true'/;
+    assert.match(condition, testRunCondition, `${jobName} must select its test-run mode`);
+  }
+});
+
+test('cd-dev-pages configuration rejects an empty backend domain before writing', () => {
+  const {jobs} = load('cd-dev-pages.yml');
+
+  for (const jobName of ['find', 'find-test-run']) {
+    const configurationStep = jobs[jobName].steps.find(step => step.name === 'Configure backend domain');
+    const emptyDomainGuard = configurationStep.run.match(/if \[\[ -z "\$BACKEND_DOMAIN" \]\]; then([\s\S]*?)\nfi\b/);
+    assert.ok(emptyDomainGuard, `${jobName} must check for an empty backend domain`);
+    assert.match(emptyDomainGuard[1], /echo "::error::.*BACKEND_DOMAIN/, `${jobName} must report an empty domain`);
+    assert.match(emptyDomainGuard[1], /exit 1/, `${jobName} must fail on an empty domain`);
+    assert.ok(
+      configurationStep.run.indexOf(emptyDomainGuard[0]) <
+        configurationStep.run.indexOf('config.backendDomain = process.env.BACKEND_DOMAIN'),
+      `${jobName} must reject an empty domain before writing it`
+    );
+  }
 });
 
 test('jobs below the optional approval survive it being skipped', () => {
@@ -737,11 +864,9 @@ test('cd-dev-pages find errors when image is not found', () => {
   assert.match(stepsText, /::error::.*not found/, 'must emit ::error:: when image is not found');
 });
 
-// Evaluate the find job's if: expression against event/conclusion/branch combinations.
-// On workflow_run, find only runs when ALL three hold: event==push, head_branch==main, conclusion==success.
-// On workflow_dispatch, find always runs (manual deploy bypasses CI check).
-// A failed, cancelled, or non-main CI run must skip CD cleanly — no red run.
-function evaluateFindIf(expression, context) {
+// Evaluate the backend job's if: expression against event/conclusion/branch combinations.
+// On workflow_run, backend only runs when event==push, head_branch==main, and conclusion==success.
+function evaluateBackendIf(expression, context, isCancelled = false) {
   let expr = expression
     .replace(/\$\{\{\s*/g, '')
     .replace(/\s*\}\}/g, '')
@@ -750,41 +875,113 @@ function evaluateFindIf(expression, context) {
     expr = expr.replace(new RegExp(key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'g'), JSON.stringify(value));
   }
   expr = expr.replace(/!cancelled\(\)/g, '(!context_cancelled)');
-  return Function('context_cancelled', 'return ' + expr + ';')();
+  return Function('context_cancelled', 'return ' + expr + ';')(isCancelled);
 }
 
-test('cd-dev-pages find if: only push+main+success runs, everything else skips', () => {
-  const findIf = load('cd-dev-pages.yml').jobs.find.if;
+test('cd-dev-pages backend if: only deployment triggers with a successful switch run', () => {
+  const backendIf = load('cd-dev-pages.yml').jobs.backend.if;
 
   const cases = [
     // Core case: push on main with success → runs
-    {event: 'workflow_run', ciEvent: 'push', headBranch: 'main', conclusion: 'success', testRun: 'false', cancelled: false, wantRun: true, label: 'push+main+success'},
+    {
+      eventName: 'workflow_run',
+      workflowRunEvent: 'push',
+      workflowRunBranch: 'main',
+      workflowRunConclusion: 'success',
+      switchResult: 'success',
+      isCancelled: false,
+      expectedRun: true,
+      label: 'push+main+success',
+    },
     // workflow_dispatch-triggered CI run (event workflow_dispatch) → skips
-    {event: 'workflow_run', ciEvent: 'workflow_dispatch', headBranch: 'main', conclusion: 'success', testRun: 'false', cancelled: false, wantRun: false, label: 'workflow_dispatch CI run'},
+    {
+      eventName: 'workflow_run',
+      workflowRunEvent: 'workflow_dispatch',
+      workflowRunBranch: 'main',
+      workflowRunConclusion: 'success',
+      switchResult: 'success',
+      isCancelled: false,
+      expectedRun: false,
+      label: 'workflow_dispatch CI run',
+    },
     // Failure → skips
-    {event: 'workflow_run', ciEvent: 'push', headBranch: 'main', conclusion: 'failure', testRun: 'false', cancelled: false, wantRun: false, label: 'push+main+failure'},
+    {
+      eventName: 'workflow_run',
+      workflowRunEvent: 'push',
+      workflowRunBranch: 'main',
+      workflowRunConclusion: 'failure',
+      switchResult: 'success',
+      isCancelled: false,
+      expectedRun: false,
+      label: 'push+main+failure',
+    },
     // Cancelled → skips
-    {event: 'workflow_run', ciEvent: 'push', headBranch: 'main', conclusion: 'cancelled', testRun: 'false', cancelled: false, wantRun: false, label: 'push+main+cancelled'},
+    {
+      eventName: 'workflow_run',
+      workflowRunEvent: 'push',
+      workflowRunBranch: 'main',
+      workflowRunConclusion: 'cancelled',
+      switchResult: 'success',
+      isCancelled: false,
+      expectedRun: false,
+      label: 'push+main+cancelled',
+    },
     // Another branch → skips
-    {event: 'workflow_run', ciEvent: 'push', headBranch: 'feature-branch', conclusion: 'success', testRun: 'false', cancelled: false, wantRun: false, label: 'push+feature+success'},
-    // CD workflow_dispatch (rollback/test run) → runs
-    {event: 'workflow_dispatch', ciEvent: '', headBranch: '', conclusion: '', testRun: 'false', cancelled: false, wantRun: true, label: 'CD workflow_dispatch'},
-    // CD workflow_dispatch test_run → skips (test_run gate)
-    {event: 'workflow_dispatch', ciEvent: '', headBranch: '', conclusion: '', testRun: 'true', cancelled: false, wantRun: false, label: 'CD workflow_dispatch test_run'},
+    {
+      eventName: 'workflow_run',
+      workflowRunEvent: 'push',
+      workflowRunBranch: 'feature-branch',
+      workflowRunConclusion: 'success',
+      switchResult: 'success',
+      isCancelled: false,
+      expectedRun: false,
+      label: 'push+feature+success',
+    },
+    // CD workflow_dispatch runs for both production and test runs.
+    {
+      eventName: 'workflow_dispatch',
+      workflowRunEvent: '',
+      workflowRunBranch: '',
+      workflowRunConclusion: '',
+      switchResult: 'success',
+      isCancelled: false,
+      expectedRun: true,
+      label: 'CD workflow_dispatch',
+    },
+    {
+      eventName: 'workflow_dispatch',
+      workflowRunEvent: '',
+      workflowRunBranch: '',
+      workflowRunConclusion: '',
+      switchResult: 'failure',
+      isCancelled: false,
+      expectedRun: false,
+      label: 'switch failure',
+    },
+    {
+      eventName: 'workflow_dispatch',
+      workflowRunEvent: '',
+      workflowRunBranch: '',
+      workflowRunConclusion: '',
+      switchResult: 'success',
+      isCancelled: true,
+      expectedRun: false,
+      label: 'cancelled backend job',
+    },
   ];
 
-  for (const tc of cases) {
-    const got = evaluateFindIf(findIf, {
-      'github.event_name': tc.event,
-      'github.event.workflow_run.event': tc.ciEvent,
-      'github.event.workflow_run.head_branch': tc.headBranch,
-      "github.event.workflow_run.conclusion": tc.conclusion,
-      "needs.switch.outputs.test_run": tc.testRun,
-    });
+  for (const testCase of cases) {
+    const got = evaluateBackendIf(backendIf, {
+      'github.event_name': testCase.eventName,
+      'github.event.workflow_run.event': testCase.workflowRunEvent,
+      'github.event.workflow_run.head_branch': testCase.workflowRunBranch,
+      'github.event.workflow_run.conclusion': testCase.workflowRunConclusion,
+      'needs.switch.result': testCase.switchResult,
+    }, testCase.isCancelled);
     assert.equal(
       got === true,
-      tc.wantRun,
-      `${tc.label}: want run=${tc.wantRun}, got ${got} (if: ${findIf})`
+      testCase.expectedRun,
+      `${testCase.label}: want run=${testCase.expectedRun}, got ${got} (if: ${backendIf})`
     );
   }
 });

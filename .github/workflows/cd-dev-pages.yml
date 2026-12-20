@@ -50,10 +50,34 @@ jobs:
         uses: ./.github/actions/test_run
         with:
           test_run: ${{ inputs.test_run }}
+  # This reads one shared staging value for production and test runs, so it has no test-run twin.
+  backend:
+    name: Read staging backend domain
+    needs: switch
+    if: ${{ !cancelled() && needs.switch.result == 'success' && (github.event_name == 'workflow_dispatch' || (github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.conclusion == 'success')) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: {name: staging, deployment: false}
+    permissions: {}
+    env:
+      BACKEND_DOMAIN: ${{ vars.BACKEND_DOMAIN }}
+    outputs:
+      domain: ${{ steps.validate.outputs.domain }}
+    steps:
+      - name: Validate backend domain
+        id: validate
+        shell: bash
+        run: |
+          if [[ -z "$BACKEND_DOMAIN" ]] || [[ ! "$BACKEND_DOMAIN" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$ ]]; then
+            echo "::error::BACKEND_DOMAIN must be a non-empty hostname with lowercase DNS labels"
+            exit 1
+          fi
+          echo "Backend domain: $BACKEND_DOMAIN" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "domain=$BACKEND_DOMAIN" >> "$GITHUB_OUTPUT"
   find:
     name: Pull dev site image
-    needs: switch
-    if: ${{ !cancelled() && needs.switch.outputs.test_run != 'true' && (github.event_name == 'workflow_dispatch' || (github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.conclusion == 'success')) }}
+    needs: [switch, backend]
+    if: ${{ !cancelled() && needs.switch.result == 'success' && needs.backend.result == 'success' && needs.switch.outputs.test_run != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 7
     environment:
@@ -64,6 +88,7 @@ jobs:
       packages: read
     env:
       IMAGE_REPOSITORY: ${{ vars.IMAGE_REPOSITORY }}
+      BACKEND_DOMAIN: ${{ needs.backend.outputs.domain }}
       COMMIT: ${{ github.event.workflow_run.head_sha || inputs.commit || github.sha }}
     outputs: &find-outputs
       commit: ${{ steps.resolve.outputs.commit }}
@@ -106,14 +131,37 @@ jobs:
           docker rm "$container" > /dev/null
           file_count=$(find pages-dist -type f | wc -l)
           echo "Extracted $file_count files from $image" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Configure backend domain
+        shell: bash
+        run: |
+          if [[ -z "$BACKEND_DOMAIN" ]]; then
+            echo "::error::BACKEND_DOMAIN is required to configure the dev site"
+            exit 1
+          fi
+          export WEB_CONFIG=pages-dist/web/config.json
+          if [[ ! -f "$WEB_CONFIG" ]]; then
+            echo "::error::Web config file not found: $WEB_CONFIG"
+            exit 1
+          fi
+          node --input-type=module <<'NODE'
+          import {readFile, writeFile} from 'node:fs/promises';
+
+          const configPath = process.env.WEB_CONFIG;
+          const configText = await readFile(configPath, 'utf8');
+          const config = JSON.parse(configText);
+          config.backendDomain = process.env.BACKEND_DOMAIN;
+          const serializedConfig = `${JSON.stringify(config)}\n`;
+          await writeFile(configPath, serializedConfig);
+          NODE
+          echo 'config.json: backendDomain set from BACKEND_DOMAIN' | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v4
         with:
           path: pages-dist
   find-test-run:
     name: (test-run) Pull dev site image
-    needs: switch
-    if: ${{ !cancelled() && needs.switch.outputs.test_run == 'true' && (github.event_name == 'workflow_dispatch' || (github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.conclusion == 'success')) }}
+    needs: [switch, backend]
+    if: ${{ !cancelled() && needs.switch.result == 'success' && needs.backend.result == 'success' && needs.switch.outputs.test_run == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 7
     environment:
@@ -122,6 +170,7 @@ jobs:
     permissions: *find-permissions
     env:
       IMAGE_REPOSITORY: ${{ vars.IMAGE_REPOSITORY }}
+      BACKEND_DOMAIN: ${{ needs.backend.outputs.domain }}
       COMMIT: ${{ github.event.workflow_run.head_sha || inputs.commit || github.sha }}
     outputs: *find-outputs
     steps: *find-steps

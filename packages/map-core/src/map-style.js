@@ -8,6 +8,19 @@ import {waterNameLayers} from './water-name-layers.js';
 import {isOnBridge, isUnderDeck, withLevel} from './level-expressions.js';
 
 const source = 'basemap';
+const webMercatorEarthCircumferenceMetres = 40075016.686;
+const montenegroReferenceLatitudeDegrees = 42.7;
+const degreesToRadians = Math.PI / 180;
+const webMercatorWorldTileSizePixels = 512;
+export const scaleBarWidthPixels = 100;
+const scaleBarDistanceMetres = 200;
+const buildingNumberScaleMetresPerPixel = scaleBarDistanceMetres / scaleBarWidthPixels;
+const montenegroReferenceLatitudeRadians = montenegroReferenceLatitudeDegrees * degreesToRadians;
+const metresPerPixelAtZoomZero =
+  (webMercatorEarthCircumferenceMetres * Math.cos(montenegroReferenceLatitudeRadians)) /
+  webMercatorWorldTileSizePixels;
+// Replaces a move handler whose visibility changes reloaded the whole basemap source.
+const buildingNumberMinZoom = Math.log2(metresPerPixelAtZoomZero / buildingNumberScaleMetresPerPixel);
 const roadKind = ['get', 'kind'];
 const polygon = ['==', ['geometry-type'], 'Polygon'];
 const line = ['==', ['geometry-type'], 'LineString'];
@@ -507,9 +520,8 @@ function labelLayers() {
       source,
       'source-layer': 'label_points',
       filter: ['all', ['==', ['geometry-type'], 'Point'], kindIn(['building', 'entrance', 'address'])],
-      minzoom: 13,
+      minzoom: buildingNumberMinZoom,
       layout: {
-        visibility: 'none',
         'text-field': ['get', 'addr:housenumber'],
         'text-font': ['Open Sans Semibold'],
         'text-size': ['interpolate', ['linear'], ['zoom'], 15, 11, 21, 14],
@@ -567,30 +579,5 @@ export function mapStyle(basemapURL, assetBaseURL) {
       ...hillLabelLayers(),
       ...entranceLayers()
     ]
-  };
-}
-
-// Match the 100px metric ScaleControl: it rounds distances below 200m to
-// 100m or less. Unprojecting also follows latitude, viewport and pitch changes.
-export function installBuildingNumberScale(map) {
-  const scaleWidthPixels = 100;
-  const numberScaleLimitMetres = 200;
-  let isVisible;
-  const update = () => {
-    const {clientWidth, clientHeight} = map.getContainer();
-    const left = map.unproject([clientWidth / 2 - scaleWidthPixels / 2, clientHeight / 2]);
-    const right = map.unproject([clientWidth / 2 + scaleWidthPixels / 2, clientHeight / 2]);
-    const shouldBeVisible = left.distanceTo(right) < numberScaleLimitMetres;
-    if (shouldBeVisible !== isVisible) {
-      map.setLayoutProperty('building-numbers', 'visibility', shouldBeVisible ? 'visible' : 'none');
-      isVisible = shouldBeVisible;
-    }
-  };
-  map.on('move', update);
-  map.on('resize', update);
-  update();
-  return () => {
-    map.off('move', update);
-    map.off('resize', update);
   };
 }
