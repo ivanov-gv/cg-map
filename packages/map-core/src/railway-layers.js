@@ -193,13 +193,9 @@ export function railwayIcon() {
   return {image: {width: size, height: size, data}, options: {pixelRatio: iconPixelRatio}};
 }
 
-// Adds the badge when the style first asks for it; MapLibre then draws the station symbols.
-export function installRailwayIcon(map) {
-  const addWhenMissing = event => {
-    if (event.id !== railwayIconId || map.hasImage(railwayIconId)) return;
-    const {image, options} = railwayIcon();
-    map.addImage(railwayIconId, image, options);
-  };
-  map.on('styleimagemissing', addWhenMissing);
-  return () => map.off('styleimagemissing', addWhenMissing);
+// Adds the badge when MapLibre asks its missing-image resolver for it.
+export function addRailwayIconIfMissing(map, imageId) {
+  if (imageId !== railwayIconId || map.hasImage(railwayIconId)) return;
+  const {image, options} = railwayIcon();
+  map.addImage(railwayIconId, image, options);
 }
