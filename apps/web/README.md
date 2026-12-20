@@ -45,7 +45,7 @@ result lists free; avoid expensive application work during gestures.
 | [live-stream.js](src/transport/live-stream.js)                                  | ConnectRPC client for the backend's live transport stream                              |
 | [live-vehicles.js](src/transport/live-vehicles.js)                              | Interpolates live bus positions and removes expired positions                          |
 | [transit-lines.js](src/transport/transit-lines.js)                              | Matches Podgorica via v2 IDs; unmatched lines have no route (`routeKnown: false`)      |
-| [config.json](public/config.json)                                               | Static hosts' data mode (`mock`) and backend domain; the Go server answers `server`    |
+| [config.json](public/config.json)                                               | Static hosts' mock data mode; the Go server answers `server`                           |
 | [map-core/map-style.js](../../packages/map-core/src/map-style.js)               | Vector basemap sources, layers, colors and labels                                      |
 | [map-core/satellite.js](../../packages/map-core/src/satellite.js)               | The bounded raster sample and its visibility switch                                    |
 | [map-core/poi-icons.js](../../packages/map-core/src/poi-icons.js)               | Runtime-drawn place category icons for the map and its key                             |
@@ -793,16 +793,16 @@ successful visual test of the satellite layer.
 
 At startup app.js reads `config.json` from its host. The Go server (services/backend) answers `{"api":"server"}`: the
 basemap comes from its TileJSON (`api/v1/layers`). Its config has no `backendDomain`, so Web hosted by the Go server
-shows no live buses. Static hosts (GitHub Pages, `make -C apps/web dev-mock`, e2e) serve the artifact's `{"api":"mock"}`
-and read the current release archive directly; the committed `public/config.json` also carries the staging
-`backendDomain` for local runs, previews and e2e, which the dev Pages CD step overwrites from the `BACKEND_DOMAIN`
-GitHub variable in `web/config.json`. The host config's `backendDomain` is a bare hostname; Web constructs
-`https://<backendDomain>/cgmap.live.v1.LiveService/Watch` for Transport live buses. A missing or invalid domain disables
-live buses. Add `?api=server` or `?api=mock` to choose the basemap source. A verified offline download is always read
-locally, in either mode. A missing `config.json` or an offline start means mock. A 5xx answer also means mock, with a
-visible notice. Other HTTP errors and invalid content stop startup with a visible error. In server mode, finishing or
-removing an offline download during the session switches the basemap between the API and the local archive. config.json
-is not in the offline shell because it describes the host.
+shows no live buses. Static hosts such as GitHub Pages and `make -C apps/web dev-mock` read the current release archive
+directly. The committed `public/config.json` has no `backendDomain`, so local runs and previews show no live buses. E2E
+live-stream stubs provide their own host config with a reserved test domain. The dev Pages CD step supplies a
+`backendDomain` from the `BACKEND_DOMAIN` GitHub variable in `web/config.json`. The host config's `backendDomain` is a
+bare hostname; Web constructs `https://<backendDomain>/cgmap.live.v1.LiveService/Watch` for Transport live buses. A
+missing or invalid domain disables live buses. Add `?api=server` or `?api=mock` to choose the basemap source. A verified
+offline download is always read locally, in either mode. A missing `config.json` or an offline start means mock. A 5xx
+answer also means mock, with a visible notice. Other HTTP errors and invalid content stop startup with a visible error.
+In server mode, finishing or removing an offline download during the session switches the basemap between the API and
+the local archive. config.json is not in the offline shell because it describes the host.
 
 ## Optional transport
 

@@ -75,9 +75,8 @@ test('server mode uses a relative API URL; mock mode reads the archive directly'
   assert.equal(basemapURL(dataEndpoints('mock', 'https://x/'), archive, false), 'pmtiles://' + archive);
 });
 
-test('the static artifact config selects mock data and carries the staging backend domain', () => {
+test('the static artifact config selects mock data', () => {
   assert.deepEqual(JSON.parse(fileSystem.readFileSync(new URL('../../public/config.json', import.meta.url))), {
-    api: 'mock',
-    backendDomain: 'api-staging-cg-map-vzfi.encr.app'
+    api: 'mock'
   });
 });
