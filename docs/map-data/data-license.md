@@ -12,7 +12,7 @@ Application code: MIT, see LICENSE. Library and data licenses are separate.
   and the inherited Montenegro coastline define the demonstration sea fill.
 - MapLibre GL JS 5.12.0: BSD 3-clause and bundled dependency notices, packages/map-core/assets/vendor/LICENSE.txt.
   <https://github.com/maplibre/maplibre-gl-js>
-- PMTiles JavaScript 4.3.0: BSD 3-clause, packages/map-core/assets/vendor/PMTILES-LICENSE.
+- PMTiles JavaScript 4.5.0: BSD 3-clause, packages/map-core/assets/vendor/PMTILES-LICENSE.
   <https://github.com/protomaps/PMTiles>
 - Open Sans Semibold glyph blocks: copied from
   <https://github.com/maplibre/demotiles/tree/gh-pages/font/Open%20Sans%20Semibold> . MapLibre demo distribution notice:
