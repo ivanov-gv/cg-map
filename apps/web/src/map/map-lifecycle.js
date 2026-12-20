@@ -11,8 +11,6 @@ export function createPublicMap({engine, basemapURL, assetBaseURL}) {
     options: {
       center: DEFAULT_CENTER,
       zoom: DISCOVER_ZOOM,
-      // Turn off MapLibre 6 tile splitting: it drops rendered features after connection loss before offline download and changes hit-test results.
-      zoomLevelsToOverscale: undefined,
       attributionControl: false
     }
   });
@@ -119,9 +117,18 @@ export function installPositionBadge(map, elementById) {
 
 // Runs app layer setup before refreshing footer attribution when the map finishes loading.
 export function registerMapLoaded(map, installLayers, renderAttribution) {
+  let layersInstalled = false;
   map.on('load', () => {
+    if (layersInstalled) return;
+    layersInstalled = true;
     installLayers();
     renderAttribution();
+  });
+
+  // MapLibre 6 can report loaded after a source error without repainting to emit load.
+  map.on('error', () => {
+    if (layersInstalled || !map.loaded()) return;
+    map.triggerRepaint();
   });
 }
 

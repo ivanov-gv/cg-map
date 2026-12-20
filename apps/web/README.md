@@ -60,9 +60,10 @@ result lists free; avoid expensive application work during gestures.
 
 Application modules load directly as browser ES modules; vendor bundles are committed separately. MapLibre 6's ESM
 global entry point exposes `maplibregl` before the application modules, and its worker resolves relative to the module.
-MapLibre 6 requires WebGL 2. Web disables its default high-zoom tile splitting because it drops rendered features when
-the connection is lost before an offline download and changes hit-test results. The shell cache matches query-bearing
-worker URLs to its declared asset path; range and archive requests remain outside that cache.
+MapLibre 6 requires WebGL 2. A source-metadata error can mark the map loaded without scheduling the render that emits
+`load`, so Web requests a repaint while waiting for that event; local app layers can then initialize even if the
+optional server basemap is unavailable. The shell cache matches query-bearing worker URLs to its declared asset path;
+range and archive requests remain outside that cache.
 
 ## Laconic controls
 
