@@ -69,7 +69,7 @@ You need an Encore account and the [Encore CLI](https://encore.dev/docs/installa
    configuration that `make -C services/backend/encore test` gives them; they run on GitHub for every pull request that
    changes the backend.
 
-4. `encore env list` shows the address of the gateway `api`, such as `api-staging-cg-map-vzfi.encr.app`. Below it is
+4. `encore env list` shows the address of the gateway `api`, such as `api-staging-<app-id>.encr.app`. Below it is
    `<address>`.
 
 ## Production
