@@ -87,8 +87,8 @@ Canonical projection does not supply these former v5 visuals or facts, so core d
 - Derived green-area name lines: names need a stored `labelLine`.
 - Separate coastline strokes and a `display_number` override on building labels; the sea polygon and stored house number
   are used instead.
-- Earlier appearances where canonical tiles start later: stored label points and lines start at zoom 13; relief contours
-  start at zoom 14. Railways project `name` but not `name:en`.
+- Stored label points and lines start at zoom 13, but building-number labels display from zoom 14.81 at 42.7°N; relief
+  contours start at zoom 14. Railways project `name` but not `name:en`.
 
 POI symbols and visibility follow the owner's first genuine role, never its geometry `kind` or a stored `category`.
 `placeVisibilityLevel(feature, config)` takes `feature.properties.entityId`, `role` (the selected role value), and
@@ -174,11 +174,11 @@ remains the topmost hit; an exposed deck resolves to its bridge owner.
 
 ## Lifecycle
 
-`createMap` installs navigation, scale, frame-scheduled resizing, house-number scale handling and the local satellite
-sources. Call `whenMapReady` before installing overlays or POIs; handle its rejection and the map's `error` events
-visibly. Dispose with `map.remove()`; the core disconnects its resize observer and number-scale listeners.
-`registerArchiveProtocol` takes the vendored PMTiles module and, optionally, an archive source for the public app's
-offline adapter. The caller owns archive/offline policy.
+`createMap` installs navigation, scale, frame-scheduled resizing and the local satellite sources. House-number labels
+follow the fixed display zoom in the [cartography rules](#cartography). Call `whenMapReady` before installing overlays
+or POIs; handle its rejection and the map's `error` events visibly. Dispose with `map.remove()`; the core disconnects
+its resize observer. `registerArchiveProtocol` takes the vendored PMTiles module and, optionally, an archive source for
+the public app's offline adapter. The caller owns archive/offline policy.
 
 `createGeoJSONOverlay` renders mixed points, lines and polygons and holds an independent selection source. The overlay
 starts in the Default state and `setState('editable')` switches it to the Editor's thin green outline; the selection is

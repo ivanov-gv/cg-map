@@ -358,29 +358,31 @@ default POI importance gaps remain.
 
 | D-03 Buildings | Published [footprints](../../../data/sources/buildings.geojson) contain generic `kind=building`, so
 all footprints keep one neutral fill and the key says the type is not recorded. Published
-[address labels](../../map-data/building-numbers.md) (1,076) show automatically at the default scale. | Source-backed
-use/structure classification with provenance; colour plus non-colour cue per group; richer address coverage and street
-association. | | D-04 Terrain/levels | No elevation, contour, hillshade or terrain source. The key states that terrain
-and bridge levels are not in this map yet, rather than letting flat cartography imply flat ground. | Suitable licensed
-ground data, structure semantics, validated height/coverage, derived local offline assets, and terrain/level
-cartography. | | D-05 POIs | [App layers](../../../apps/web/src/app.js) no longer cluster. One collision-placed symbol
-layer with runtime-drawn [category icons](../../../packages/map-core/src/poi-icons.js) sits below road names and house
-numbers, so those win collisions. A scale filter hides every POI at country/region scale, shows sights/essentials from
-≈7 m/px and other categories from ≈3.5 m/px. An explicit search or category choice lifts the scale filter. | Places have
-no importance rank: the per-category rule is a stopgap, and all 622 `sights` are treated alike. Add producer-side ranks
-and minimum scales; make search results visually distinct from default cartography; run density/stability reviews at
-every band. | | D-06 Position | [Position tracker](../../../apps/web/src/location/position.js) starts on load (granted:
-no click; prompt: browser asks, with a visible retry). The status shows acquiring, live, approximate (>50 m), stale (>30
-s), denied, unavailable, timeout (15 s), insecure, unsupported and outside-coverage states. A ground-scaled accuracy
-ring is drawn. The camera centers once unless the person has already moved it. The position button starts following the
-current location on click: new fixes keep the camera centred, preserving zoom. Following stops on a second click, when
-the person moves the map, or on any app-initiated camera move (search result, layer toggle). It does not stop on a map
-resize. The button colour turns green while following; `aria-pressed` and `data-following` reflect the state. If
-location fails or the permission prompt is dismissed while following, following stops. A live or approximate fix also
-supplies result-row distance and nearest-first order; other states keep centre order with no distance text, and a
-changed fix is applied after a throttle unless a card is open. Coordinates stay in memory only. | Validate thresholds on
-supported devices. Coverage is the Montenegro map bounds; a "limited detail" state for areas outside the whole-city
-Podgorica detail area is not distinguished yet. |
+[address labels](../../map-data/building-numbers.md) (1,076) show automatically at the default scale; their fixed
+display zoom is documented in [map-core's cartography rules](../../../packages/map-core/README.md#cartography). |
+Source-backed use/structure classification with provenance; colour plus non-colour cue per group; richer address
+coverage and street association. | | D-04 Terrain/levels | No elevation, contour, hillshade or terrain source. The key
+states that terrain and bridge levels are not in this map yet, rather than letting flat cartography imply flat ground. |
+Suitable licensed ground data, structure semantics, validated height/coverage, derived local offline assets, and
+terrain/level cartography. | | D-05 POIs | [App layers](../../../apps/web/src/app.js) no longer cluster. One
+collision-placed symbol layer with runtime-drawn [category icons](../../../packages/map-core/src/poi-icons.js) sits
+below road names and house numbers, so those win collisions. A scale filter hides every POI at country/region scale,
+shows sights/essentials from ≈7 m/px and other categories from ≈3.5 m/px. An explicit search or category choice lifts
+the scale filter. | Places have no importance rank: the per-category rule is a stopgap, and all 622 `sights` are treated
+alike. Add producer-side ranks and minimum scales; make search results visually distinct from default cartography; run
+density/stability reviews at every band. | | D-06 Position |
+[Position tracker](../../../apps/web/src/location/position.js) starts on load (granted: no click; prompt: browser asks,
+with a visible retry). The status shows acquiring, live, approximate (>50 m), stale (>30 s), denied, unavailable,
+timeout (15 s), insecure, unsupported and outside-coverage states. A ground-scaled accuracy ring is drawn. The camera
+centers once unless the person has already moved it. The position button starts following the current location on click:
+new fixes keep the camera centred, preserving zoom. Following stops on a second click, when the person moves the map, or
+on any app-initiated camera move (search result, layer toggle). It does not stop on a map resize. The button colour
+turns green while following; `aria-pressed` and `data-following` reflect the state. If location fails or the permission
+prompt is dismissed while following, following stops. A live or approximate fix also supplies result-row distance and
+nearest-first order; other states keep centre order with no distance text, and a changed fix is applied after a throttle
+unless a card is open. Coordinates stay in memory only. | Validate thresholds on supported devices. Coverage is the
+Montenegro map bounds; a "limited detail" state for areas outside the whole-city Podgorica detail area is not
+distinguished yet. |
 
 Data owns acquisition, provenance, semantic preservation and validated releases. Web owns default camera, rendering,
 geolocation and communication of uncertainty. Shared producer/consumer formats belong to

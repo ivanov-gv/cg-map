@@ -74,7 +74,7 @@ const cases = [
   ownerCase('water-large-names', 'label_points', point, 'lake', 'text-color', colors.waterName, 10, {name: 'Lake'}),
   ownerCase('pond-names', 'label_points', point, 'pond', 'text-color', colors.waterName, 14, {name: 'Pond'}),
   ownerCase('road-labels', 'roads', line, 'residential', 'text-color', colors.streetLabel, 13, {name: 'Street'}),
-  ownerCase('building-numbers', 'label_points', point, 'building', 'text-color', colors.houseNumber, 13),
+  ownerCase('building-numbers', 'label_points', point, 'building', 'text-color', colors.houseNumber, 14.81),
   ownerCase('railway-halts', 'railways', point, 'halt', 'text-color', colors.streetLabel, 12),
   ownerCase('railway-stations', 'railways', point, 'station', 'text-color', colors.streetLabel, 12),
   ownerCase('park-names', 'label_lines', line, 'park', 'text-color', colors.parkName, 14),
@@ -92,7 +92,8 @@ test('every basemap layer selects canonical owner geometry in drawing order', ()
     const layer = style.layers[index + 1];
     assert.equal(layer.source, 'basemap', entry.id);
     assert.equal(layer['source-layer'], entry.source, entry.id);
-    assert.equal(layer.minzoom, entry.minzoom, entry.id);
+    const actualMinZoom = entry.id === 'building-numbers' ? Number(layer.minzoom.toFixed(2)) : layer.minzoom;
+    assert.equal(actualMinZoom, entry.minzoom, entry.id);
     const expectedType = entry.colorProperty.startsWith('text-') ? 'symbol' : entry.colorProperty.split('-')[0];
     assert.equal(layer.type, expectedType, entry.id);
     const rootKey = `layers[${index + 1}].filter`;
@@ -111,7 +112,7 @@ test('stored building label points retain their display rules', () => {
   const style = mapStyle('pmtiles://archive', 'https://local.test/');
   const numbers = style.layers.find(layer => layer.id === 'building-numbers');
   assert.deepEqual(numbers.layout['text-field'], ['get', 'addr:housenumber']);
-  assert.equal(numbers.layout.visibility, 'none');
+  assert.equal(numbers.layout.visibility, undefined);
   const numberLayerIndex = style.layers.indexOf(numbers);
   const numberRootKey = `layers[${numberLayerIndex}].filter`;
   const numberMatches = featureFilter(numbers.filter, numberRootKey).filter;

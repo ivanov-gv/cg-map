@@ -113,11 +113,7 @@ test('map lifecycle installs shared controls and tears down observers/listeners'
       didDisconnect = true;
     }
   };
-  // Startup installs the building-number scale, which makes this one MapLibre call.
-  class StartupMap extends TestMap {
-    setLayoutProperty() {}
-  }
-  const engine = {Map: StartupMap, NavigationControl: class {}, ScaleControl: class {}};
+  const engine = {Map: TestMap, NavigationControl: class {}, ScaleControl: class {}};
   const map = createMap({engine, container: 'test', basemapURL: 'archive', assetBaseURL: 'https://local.test/'});
   const resolveMissingStyleImage = map.missingStyleImageResolver;
   assert.equal(typeof resolveMissingStyleImage, 'function');
@@ -147,8 +143,6 @@ test('map lifecycle installs shared controls and tears down observers/listeners'
   assert.equal(map.missingStyleImageResolver, null);
   await assert.rejects(whenMapReady(map), /has been removed/);
   assert.equal(didDisconnect, true);
-  assert.equal(map.events.get('move').size, 0);
-  assert.equal(map.events.get('resize').size, 0);
 });
 
 test('startup rejects removal and timeout, cleaning listeners', async () => {
