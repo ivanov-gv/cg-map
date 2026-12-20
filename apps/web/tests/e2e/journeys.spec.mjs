@@ -26,21 +26,15 @@ async function placeIdsRenderedAtCurrentCamera(page) {
   return page.evaluate(() => {
     const {map, selectableLayers} = window.kompasDebug;
     const layers = [...selectableLayers, 'search-place', 'search-result-places'];
-    const activeIdsFromProperty = property => {
+    const placeIds = map.queryRenderedFeatures({layers}).flatMap(feature => {
       try {
-        const parsedIds = typeof property === 'string' ? JSON.parse(property) : property;
-        return Array.isArray(parsedIds) ? parsedIds : typeof parsedIds === 'string' ? [parsedIds] : [];
+        const activeIds = feature.properties.activeIds ?? '[]';
+        return typeof activeIds === 'string' ? JSON.parse(activeIds) : activeIds;
       } catch {
-        return [];
+        return feature.properties.entityId ? [feature.properties.entityId] : [];
       }
-    };
-    const features = map.queryRenderedFeatures({layers});
-    const featureIds = features.flatMap(({properties}) => [
-      ...(properties.entityId ? [properties.entityId] : []),
-      ...activeIdsFromProperty(properties.activeIds ?? '[]')
-    ]);
-    const placeIds = [...new Set(featureIds)].sort();
-    return placeIds;
+    });
+    return [...new Set(placeIds)].sort();
   });
 }
 

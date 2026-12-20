@@ -9,7 +9,15 @@ const script = fileSystem.readFileSync(new URL('../../../dist/web/sw.js', import
 function createEnvironment(cached = {marker: 'cached shell'}, matchCached = async () => cached) {
   const events = {};
   const saved = [];
+  const mapLibreWorkerPath = 'vendor/maplibre-gl-worker.mjs';
   let network = 0;
+  let workerURLCreations = 0;
+  class URLWithWorkerCount extends URL {
+    constructor(url, baseURL) {
+      super(url, baseURL);
+      if (url === mapLibreWorkerPath) workerURLCreations++;
+    }
+  }
   const cache = {addAll: async urls => saved.push(...urls), match: matchCached};
   const self = {
     KOMPAS_OFFLINE: manifest,
@@ -23,7 +31,7 @@ function createEnvironment(cached = {marker: 'cached shell'}, matchCached = asyn
     self,
     importScripts: () => {},
     caches: {open: async () => cache, keys: async () => [], delete: async () => {}},
-    URL,
+    URL: URLWithWorkerCount,
     Request,
     Response,
     Headers,
@@ -36,6 +44,9 @@ function createEnvironment(cached = {marker: 'cached shell'}, matchCached = asyn
     events,
     saved,
     cached,
+    get workerURLCreations() {
+      return workerURLCreations;
+    },
     get network() {
       return network;
     }
@@ -71,7 +82,7 @@ test('cached shell serves without network access', async () => {
   assert.equal(await promise, environment.cached);
   assert.equal(environment.network, 0);
 });
-test('versioned MapLibre worker request matches its path-only shell entry', async () => {
+test('versioned MapLibre worker requests reuse one path-only shell URL', async () => {
   const cachedWorker = {marker: 'cached worker'};
   const environment = createEnvironment(cachedWorker, async (request, options) => {
     const requestURL = new URL(request.url);
@@ -85,6 +96,16 @@ test('versioned MapLibre worker request matches its path-only shell entry', asyn
   });
 
   assert.equal(await promise, cachedWorker);
+  assert.equal(environment.network, 0);
+
+  let secondPromise;
+  environment.events.fetch({
+    request: new Request('https://map.test/vendor/maplibre-gl-worker.mjs?v=6.23.1'),
+    respondWith: promiseValue => (secondPromise = promiseValue)
+  });
+
+  assert.equal(await secondPromise, cachedWorker);
+  assert.equal(environment.workerURLCreations, 1);
   assert.equal(environment.network, 0);
 });
 test('versioned non-worker shell asset does not match an unversioned cache entry', async () => {
