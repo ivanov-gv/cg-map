@@ -11,6 +11,8 @@ export function createPublicMap({engine, basemapURL, assetBaseURL}) {
     options: {
       center: DEFAULT_CENTER,
       zoom: DISCOVER_ZOOM,
+      // Turn off MapLibre 6 tile splitting: it drops rendered features after connection loss before offline download and changes hit-test results.
+      zoomLevelsToOverscale: undefined,
       attributionControl: false
     }
   });
