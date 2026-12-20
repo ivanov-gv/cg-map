@@ -129,10 +129,38 @@ export class PlaceSelection {
     this.#state.pendingReveal = null;
     if (options.focus?.bounds) {
       this.#context.onExploreMap();
+      const bounds = options.focus.bounds;
+      const padding = options.focus.padding;
+      const camera = this.#map.cameraForBounds(bounds, {padding, maxZoom: options.focus.maxZoom});
+      const container = this.#map.getContainer();
+      const cameraCenterPixels = this.#map.project(camera.center);
+      const cameraScale = 2 ** (camera.zoom - this.#map.getZoom());
+      const [[westLongitude, southLatitude], [eastLongitude, northLatitude]] = bounds;
+      const boundsPixels = [
+        this.#map.project([westLongitude, southLatitude]),
+        this.#map.project([westLongitude, northLatitude]),
+        this.#map.project([eastLongitude, southLatitude]),
+        this.#map.project([eastLongitude, northLatitude])
+      ];
+      const boundsOnScreen = boundsPixels.map(point => ({
+        x: container.clientWidth / 2 + (point.x - cameraCenterPixels.x) * cameraScale,
+        y: container.clientHeight / 2 + (point.y - cameraCenterPixels.y) * cameraScale
+      }));
+      const left = Math.min(...boundsOnScreen.map(point => point.x));
+      const right = Math.max(...boundsOnScreen.map(point => point.x));
+      const top = Math.min(...boundsOnScreen.map(point => point.y));
+      const bottom = Math.max(...boundsOnScreen.map(point => point.y));
+      const requestedOffset = this.#interface.mapOffset();
+      const clampedOffset = [
+        Math.max(padding - left, Math.min(requestedOffset[0], container.clientWidth - padding - right)),
+        Math.max(padding - top, Math.min(requestedOffset[1], container.clientHeight - padding - bottom))
+      ];
+      // fitBounds applies its offset during camera calculation and again during the transition.
+      const offset = clampedOffset.map(value => value / 2);
       this.#map.fitBounds(options.focus.bounds, {
-        padding: options.focus.padding,
+        padding,
         maxZoom: options.focus.maxZoom,
-        offset: this.#interface.mapOffset(),
+        offset,
         duration: this.#context.prefersReducedMotion ? 0 : selectionCameraDurationMilliseconds
       });
       return;
