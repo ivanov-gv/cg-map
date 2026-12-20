@@ -22,7 +22,7 @@
   "devDependencies": {
     "@ivanov-gv/map-contracts": "0.7.0",
     "@ivanov-gv/map-data": "0.6.0",
-    "@playwright/test": "1.56.1"
+    "@playwright/test": "1.66.1"
   },
   "dependencies": {
     "@ivanov-gv/map-core": "0.10.0"

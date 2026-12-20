@@ -10,10 +10,6 @@ make test-e2e
 make check-go
 ```
 
-On Ubuntu 26.04, Playwright 1.56 has no Chromium build; install the 24.04 one with
-`PLAYWRIGHT_HOST_PLATFORM_OVERRIDE=ubuntu24.04-x64 npx playwright install chromium` (see
-[technical debt](../system-architecture/technical-debt.md)).
-
 The pre-push hook runs the checks selected from the pushed refs (`make verify PKG=<folder>`, plus `make check-go` for
 backend), with no browser suites; an unreadable diff or planner failure falls back to `make check` and, when Go is
 available, `make check-go`. The browser suites and `act` runs shown here are optional for iterating, except
