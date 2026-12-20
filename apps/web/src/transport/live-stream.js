@@ -1,5 +1,3 @@
-// shortcut: the staging backend is the only live one; move the URL into config.json when production exists.
-const liveStreamURL = 'https://api-staging-cg-map-vzfi.encr.app/cgmap.live.v1.LiveService/Watch';
 const connectEnvelopeHeaderBytes = 5;
 const connectDataFlag = 0x00;
 const connectEndFlag = 0x02;
@@ -268,12 +266,14 @@ function isWithinRange(value, minimum, maximum) {
 // Keep one active connection; invalid messages are logged and leave the last accepted state untouched.
 export class LiveStream {
   constructor({
+    liveStreamURL,
     fetchImpl = (...argumentsList) => globalThis.fetch(...argumentsList),
     schedule = (...argumentsList) => globalThis.setTimeout(...argumentsList),
     cancel = (...argumentsList) => globalThis.clearTimeout(...argumentsList),
     now = Date.now,
     onState = () => {}
   }) {
+    this.liveStreamURL = liveStreamURL;
     this.fetchImpl = fetchImpl;
     this.schedule = schedule;
     this.cancel = cancel;
@@ -289,7 +289,7 @@ export class LiveStream {
   }
 
   start() {
-    if (this.isRunning) return;
+    if (this.isRunning || !this.liveStreamURL) return;
     this.isRunning = true;
     void this.connect();
   }
@@ -315,7 +315,7 @@ export class LiveStream {
     this.restartSilenceTimer(generation, controller);
 
     try {
-      const response = await this.fetchImpl(liveStreamURL, {
+      const response = await this.fetchImpl(this.liveStreamURL, {
         method: 'POST',
         headers: {'Content-Type': 'application/connect+json'},
         body: watchRequestBody(),

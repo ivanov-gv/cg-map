@@ -47,8 +47,9 @@ intact.
 
 Live positions require a connection and are never placed in offline manifests, Cache Storage, or OPFS. Going offline or
 hiding the page pauses live updates and clears bus positions; Transport off otherwise hides the normal layers. The
-[selected-line preview](#off-mode-selected-line-preview) is the exception. The basemap data mode is independent of the
-live transport connection (see [Web data modes](../../../apps/web/README.md#data-modes)).
+[selected-line preview](#off-mode-selected-line-preview) is the exception. The basemap data mode does not determine
+whether live buses are available; that depends on the host's live stream (see
+[Web data modes](../../../apps/web/README.md#data-modes)).
 
 ## Live stream
 
@@ -68,7 +69,7 @@ without direction show no triangle.
 
 ## Hosts
 
-When Transport is enabled, Web reads live bus positions from the backend stream, independent of the basemap data mode.
+When a host provides a live stream, Transport shows its bus positions; Web served by the Go server has no live buses.
 The backend also exposes `api/v1/transport/vehicles` as a read-only GeoJSON feed for clients that need that format.
 
 ## Integration

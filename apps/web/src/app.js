@@ -39,7 +39,7 @@ import {busCard, lineRoute, linesAtStop, podgoricaLineByNumber, stopCard, stopSo
 import {endpointFeatures, installRoutePoints} from './selection/route-points.js';
 import {RoutePlanner} from './routing/route-planner.js';
 import {registerAppUpdates} from './offline/app-updates.js';
-import {resolveDataMode, dataEndpoints, basemapURL} from './transport/data-mode.js';
+import {resolveDataMode, resolveLiveStreamURL, dataEndpoints, basemapURL} from './transport/data-mode.js';
 import {
   loadCatalog,
   loadLocateView,
@@ -148,6 +148,7 @@ const directoryState = {
 const startupState = {
   archive: null,
   dataMode: null,
+  liveStreamURL: null,
   dataSources: null,
   serviceWorkerRegistration: null,
   offlineControls: null,
@@ -450,7 +451,7 @@ const locationControls = new LocationControls({
 // config.json comes from the host: the Go server answers {"api":"server"}, static hosts serve the
 // artifact's {"api":"mock"}. A missing file, an offline start or a server error falls back to the
 // bundled data (a server error visibly). Other HTTP errors and invalid content stop startup.
-async function loadDataMode() {
+async function loadHostConfig() {
   let response = null;
   let config = null;
   try {
@@ -470,7 +471,12 @@ async function loadDataMode() {
     );
   } else if (response && response.status !== 404)
     throw new Error('Could not load config.json: HTTP ' + response.status);
-  return resolveDataMode(location.search, config);
+  const liveStreamURL = resolveLiveStreamURL(config);
+  if (!liveStreamURL) console.warn('Live transport disabled: config.json has no valid backendDomain');
+  return {
+    dataMode: resolveDataMode(location.search, config),
+    liveStreamURL
+  };
 }
 
 function notify(message) {
@@ -783,7 +789,9 @@ async function initializeMapTransport() {
       return null;
     });
   }
-  startupState.dataMode = await loadDataMode();
+  const hostConfig = await loadHostConfig();
+  startupState.dataMode = hostConfig.dataMode;
+  startupState.liveStreamURL = hostConfig.liveStreamURL;
   startupState.dataSources = dataEndpoints(startupState.dataMode, location.href);
   document.documentElement.dataset.api = startupState.dataMode;
   const {archive, archiveURL} = await mapAssets();
@@ -820,6 +828,7 @@ function installApplicationLayers(placesReady) {
   installRoutePoints(mapState.map);
   mapState.routePlanner = new RoutePlanner(mapState.map, {transitView});
   mapState.liveTransport = new LiveTransport(mapState.map, {
+    liveStreamURL: startupState.liveStreamURL,
     isPageActive: () => !document.hidden && navigator.onLine
   });
   if (document.hidden || !navigator.onLine) mapState.liveTransport.pause();

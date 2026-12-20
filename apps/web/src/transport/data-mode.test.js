@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fileSystem from 'node:fs';
-import {basemapURL, dataEndpoints, resolveDataMode} from './data-mode.js';
+import {basemapURL, dataEndpoints, resolveDataMode, resolveLiveStreamURL} from './data-mode.js';
+
+const configuredBackendDomain = 'live.example.com';
 
 test('the host config chooses the data mode and ?api= overrides it', () => {
   assert.equal(resolveDataMode('', {api: 'server'}), 'server');
@@ -12,6 +14,49 @@ test('the host config chooses the data mode and ?api= overrides it', () => {
   assert.throws(() => resolveDataMode('?api=live', {api: 'server'}), /Unknown data mode/);
   assert.throws(() => resolveDataMode('', {api: 'live'}), /Invalid config.json/);
   assert.throws(() => resolveDataMode('', {}), /Invalid config.json/);
+});
+
+test('the host config builds the live stream URL from its backend domain', () => {
+  assert.equal(
+    resolveLiveStreamURL({backendDomain: configuredBackendDomain}),
+    'https://live.example.com/cgmap.live.v1.LiveService/Watch'
+  );
+});
+
+test('an uppercase backend domain resolves to a lowercase URL', () => {
+  assert.equal(
+    resolveLiveStreamURL({backendDomain: 'API.example.com'}),
+    'https://api.example.com/cgmap.live.v1.LiveService/Watch'
+  );
+});
+
+test('a trailing-dot backend domain remains in the live stream URL', () => {
+  assert.equal(
+    resolveLiveStreamURL({backendDomain: 'live.example.com.'}),
+    'https://live.example.com./cgmap.live.v1.LiveService/Watch'
+  );
+});
+
+test('missing host config or backend domain disables the live stream', () => {
+  assert.equal(resolveLiveStreamURL(null), null);
+  assert.equal(resolveLiveStreamURL({}), null);
+  assert.equal(resolveLiveStreamURL({backendDomain: null}), null);
+});
+
+test('a backend domain with a scheme disables the live stream', () => {
+  assert.equal(resolveLiveStreamURL({backendDomain: 'https://x'}), null);
+});
+
+test('a backend domain with a path disables the live stream', () => {
+  assert.equal(resolveLiveStreamURL({backendDomain: 'x/y'}), null);
+});
+
+test('a backend domain with a port disables the live stream', () => {
+  assert.equal(resolveLiveStreamURL({backendDomain: 'x:8443'}), null);
+});
+
+test('a backend domain with whitespace disables the live stream', () => {
+  assert.equal(resolveLiveStreamURL({backendDomain: 'x y'}), null);
 });
 
 test('server mode uses a relative API URL; mock mode reads the archive directly', () => {
