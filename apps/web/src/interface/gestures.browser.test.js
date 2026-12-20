@@ -20,7 +20,7 @@ async function openPhoneResultCard(page, baseURL) {
   await openInterfaceHarness(page, baseURL, {resultCount: RESULT_COUNT});
   await page.locator('#menu-toggle').click();
   await openInterfaceCard(page, {returnRowId: 'node/1'});
-  await expect(page.locator('#place-card')).toHaveAttribute('data-state', 'peek');
+  await expectCardState(page, 'peek');
 }
 
 async function openFlipResultCard(page, baseURL) {
