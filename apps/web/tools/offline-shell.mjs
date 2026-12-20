@@ -29,7 +29,7 @@ export function isShellAsset(relativePath) {
   // No allow rule below matches archives or partial downloads. This guard keeps a future widened rule from caching them;
   // the bytes stay in OPFS and HTTP caches.
   if (filename.endsWith('.pmtiles') || filename.endsWith('.partial')) return false;
-  if (segments[0] === 'vendor') return /\.(?:js|css)$/.test(filename);
+  if (segments[0] === 'vendor') return /\.(?:js|mjs|css)$/.test(filename);
   if (segments[0] === 'map-core') return filename.endsWith('.js');
   if (segments[0] === 'fonts') return filename.endsWith('.pbf');
   if (segments[0] === 'data') {

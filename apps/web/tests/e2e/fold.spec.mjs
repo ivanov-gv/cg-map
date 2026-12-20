@@ -11,6 +11,7 @@ import {
   stubRouting,
   tapRenderedPlace
 } from './helpers.mjs';
+import {entityIdsInFeature} from './support/map-feature-properties.mjs';
 
 const MOBILE_VIEWPORT = {width: 412, height: 840};
 const FLIP_VIEWPORT = {width: 340, height: 250};
@@ -87,19 +88,11 @@ async function expectResultHighlightsVisible(page) {
 }
 
 async function renderedPlaceMarkerIds(page) {
-  return page.evaluate(layers => {
+  const featureProperties = await page.evaluate(layers => {
     const map = window.kompasDebug.map;
-    const entityIds = new Set();
-    for (const feature of map.queryRenderedFeatures({layers})) {
-      if (feature.properties.entityId) entityIds.add(feature.properties.entityId);
-      try {
-        for (const entityId of JSON.parse(feature.properties.activeIds ?? '[]')) entityIds.add(entityId);
-      } catch {
-        continue;
-      }
-    }
-    return [...entityIds];
+    return map.queryRenderedFeatures({layers}).map(feature => feature.properties);
   }, await page.evaluate(() => window.kompasDebug.selectableLayers));
+  return [...new Set(featureProperties.flatMap(entityIdsInFeature))];
 }
 
 async function expectResultRings(page, markerKeys) {

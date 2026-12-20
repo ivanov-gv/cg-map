@@ -34,6 +34,7 @@ import {
   selectedRoad,
   streetHighlight
 } from './support/search-full-app.mjs';
+import {entityIdsInFeature} from './support/map-feature-properties.mjs';
 
 // A little over the card's own WHEEL_GESTURE_MILLISECONDS.
 const WHEEL_GESTURE_GAP_MILLISECONDS = 650;
@@ -899,25 +900,23 @@ test('a tapped map pin follows the focus zone like a result', {tag: '@phone'}, a
     );
     await expect.poll(() => page.evaluate(() => window.kompasDebug.map.areTilesLoaded())).toBe(true);
     await mapIdle(page);
-    tapPoint = await page.evaluate(
-      ({coordinates, entityId}) => {
+    const renderedFeatures = await page.evaluate(
+      ({coordinates}) => {
         const map = window.kompasDebug.map;
         const layers = window.kompasDebug.selectableLayers;
-        const hasEntity = map.queryRenderedFeatures({layers}).some(feature => {
-          if (feature.properties?.entityId === entityId) return true;
-          try {
-            return JSON.parse(feature.properties?.activeIds ?? '[]').includes(entityId);
-          } catch {
-            return false;
-          }
-        });
-        if (!hasEntity) return null;
         const screenPoint = map.project(coordinates);
         const canvasBounds = map.getCanvas().getBoundingClientRect();
-        return {x: canvasBounds.left + screenPoint.x, y: canvasBounds.top + screenPoint.y};
+        return {
+          properties: map.queryRenderedFeatures({layers}).map(feature => feature.properties),
+          point: {x: canvasBounds.left + screenPoint.x, y: canvasBounds.top + screenPoint.y}
+        };
       },
-      {coordinates: place, entityId: firstEntityId}
+      {coordinates: place}
     );
+    const hasEntity = renderedFeatures.properties.some(featureProperties =>
+      entityIdsInFeature(featureProperties).includes(firstEntityId)
+    );
+    tapPoint = hasEntity ? renderedFeatures.point : null;
     if (tapPoint) break;
   }
   expect(tapPoint).not.toBeNull();
@@ -1822,7 +1821,9 @@ test('full app selection wiring keeps map taps, rows, endpoints, filters and Esc
   // app.js's interface onChange calls clearRequestedPlace once the dock closes.
   await closeMenu(page);
   await expect
-    .poll(() => page.evaluate(() => window.kompasDebug.map.getSource('requested-place')._data.features.length))
+    .poll(() =>
+      page.evaluate(() => window.kompasDebug.map.getSource('requested-place').serialize().data.features.length)
+    )
     .toBe(0);
 });
 

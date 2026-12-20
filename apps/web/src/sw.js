@@ -1,6 +1,7 @@
 /* Shell only: PMTiles byte ranges are handled by the archive reader, never cached as full responses. */
 importScripts('offline-manifest.js');
 const config = self.KOMPAS_OFFLINE;
+const workerURL = new URL('vendor/maplibre-gl-worker.mjs', self.registration.scope);
 
 // A followed redirect cannot satisfy Chrome's redirect:manual navigation. Rebuild from the decoded
 // body, preserving content type but removing the original wire encoding and length.
@@ -43,7 +44,12 @@ async function activateShell() {
 // Only the declared shell is served from cache; unknown requests never become offline assets.
 async function shellResponse(request) {
   const cache = await caches.open(config.shellCache);
-  const cached = await cache.match(request);
+  const requestURL = new URL(request.url);
+  // MapLibre's worker adds a version query; other shell assets require an exact URL match.
+  const cached =
+    requestURL.pathname === workerURL.pathname
+      ? await cache.match(request, {ignoreSearch: true})
+      : await cache.match(request);
   if (cached) return navigationSafeResponse(cached);
   if (request.mode === 'navigate') {
     const index = await cache.match(new URL('index.html', self.registration.scope));

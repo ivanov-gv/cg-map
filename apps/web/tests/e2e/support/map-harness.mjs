@@ -7,15 +7,15 @@ const harnessModuleName = 'map-harness-browser.mjs';
 const installerName = 'installMapHarness';
 
 function harnessDocument(moduleURL, appDocument) {
-  // Keep vendor scripts (maplibre-gl.js, pmtiles.js) but remove app.js and other module scripts
+  // Keep vendor assets but remove app.js and inline module scripts.
   const withoutAppScripts = appDocument
     .replace(/<script\b[^>]*src="[^"]*app\.js"[^>]*>[\s\S]*?<\/script>/g, '')
-    .replace(/<script\b[^>]*type="module"[^>]*>[\s\S]*?<\/script>/g, '');
+    .replace(/<script\b(?=[^>]*\btype="module")(?![^>]*\bsrc=)[^>]*>[\s\S]*?<\/script>/g, '');
   const installer = `<script type="module">
     import {${installerName}} from '${moduleURL}';
     window.${installerName} = ${installerName};
   </script>`;
-  return withoutAppScripts.replace('</head>', `${installer}</head>`);
+  return withoutAppScripts.replace('</body>', `${installer}</body>`);
 }
 
 function appBaseOf(appBase) {

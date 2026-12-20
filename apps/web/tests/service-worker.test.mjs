@@ -6,11 +6,11 @@ const manifest = JSON.parse(
   fileSystem.readFileSync(new URL('../../../dist/web/data/manifest.json', import.meta.url))
 );
 const script = fileSystem.readFileSync(new URL('../../../dist/web/sw.js', import.meta.url), 'utf8');
-function createEnvironment(cached = {marker: 'cached shell'}) {
+function createEnvironment(cached = {marker: 'cached shell'}, matchCached = async () => cached) {
   const events = {};
   const saved = [];
   let network = 0;
-  const cache = {addAll: async urls => saved.push(...urls), match: async () => cached};
+  const cache = {addAll: async urls => saved.push(...urls), match: matchCached};
   const self = {
     KOMPAS_OFFLINE: manifest,
     registration: {scope: 'https://map.test/'},
@@ -70,6 +70,47 @@ test('cached shell serves without network access', async () => {
   });
   assert.equal(await promise, environment.cached);
   assert.equal(environment.network, 0);
+});
+test('versioned MapLibre worker requests use the cached path-only shell entry', async () => {
+  const cachedWorker = {marker: 'cached worker'};
+  const environment = createEnvironment(cachedWorker, async (request, options) => {
+    const requestURL = new URL(request.url);
+    if (options?.ignoreSearch) requestURL.search = '';
+    return requestURL.href === 'https://map.test/vendor/maplibre-gl-worker.mjs' ? cachedWorker : undefined;
+  });
+  let promise;
+  environment.events.fetch({
+    request: new Request('https://map.test/vendor/maplibre-gl-worker.mjs?v=6.23.0'),
+    respondWith: promiseValue => (promise = promiseValue)
+  });
+
+  assert.equal(await promise, cachedWorker);
+  assert.equal(environment.network, 0);
+
+  let secondPromise;
+  environment.events.fetch({
+    request: new Request('https://map.test/vendor/maplibre-gl-worker.mjs?v=6.23.1'),
+    respondWith: promiseValue => (secondPromise = promiseValue)
+  });
+
+  assert.equal(await secondPromise, cachedWorker);
+  assert.equal(environment.network, 0);
+});
+test('versioned non-worker shell asset does not match an unversioned cache entry', async () => {
+  const cachedScript = {marker: 'cached script'};
+  const environment = createEnvironment(cachedScript, async (request, options) => {
+    const requestURL = new URL(request.url);
+    if (options?.ignoreSearch) requestURL.search = '';
+    return requestURL.href === 'https://map.test/app.js' ? cachedScript : undefined;
+  });
+  let promise;
+  environment.events.fetch({
+    request: new Request('https://map.test/app.js?v=1'),
+    respondWith: promiseValue => (promise = promiseValue)
+  });
+
+  await assert.rejects(promise, /Network unavailable/);
+  assert.equal(environment.network, 1);
 });
 test('a complete update activates and starts scoped navigation without waiting for it', async () => {
   let skipWaitingCalls = 0;

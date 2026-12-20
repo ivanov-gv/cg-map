@@ -9,7 +9,7 @@ alternatives.
 | Context                | Code                                                                               | Responsibility                                                                           |
 | ---------------------- | ---------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
 | Browser main thread    | app.js, src/data-client/, shared/core.js, offline/offline.js, location/position.js | UI state, runtime data views, map configuration and archive access                       |
-| MapLibre internals     | vendor/maplibre-gl.js and its workers                                              | Tile preparation, label placement and WebGL rendering                                    |
+| MapLibre internals     | vendor/maplibre-gl.mjs and its worker                                              | Tile preparation, label placement and WebGL rendering                                    |
 | Service-worker context | sw.js, offline-manifest.js                                                         | Serve cached application assets and manage shell-cache lifecycle                         |
 | Build process          | tools/ and pinned Data/Contracts packages through tools/data-client/               | Assemble the web artifact and generate offline manifests; Data owns tile generation      |
 | Static host            | GitHub Pages                                                                       | Serve the verified dist/web artifact directly at /cg-map/, including archive byte ranges |
@@ -58,7 +58,12 @@ result lists free; avoid expensive application work during gestures.
 | [manifest.webmanifest](public/manifest.webmanifest)                             | Installation name, icons, start URL and scope                                          |
 | ../../packages/map-core/assets/vendor/                                          | Bundled MapLibre and PMTiles libraries; do not hand-edit them                          |
 
-Application modules load directly as browser ES modules; vendor bundles are committed separately.
+Application modules load directly as browser ES modules; vendor bundles are committed separately. MapLibre 6's ESM
+global entry point exposes `maplibregl` before the application modules, and its worker resolves relative to the module.
+MapLibre 6 requires WebGL 2. A source-metadata error can mark the map loaded without scheduling the render that emits
+`load`, so Web requests a repaint while waiting for that event; local app layers can then initialize even if the
+optional server basemap is unavailable. The shell cache matches query-bearing worker URLs to its declared asset path;
+range and archive requests remain outside that cache.
 
 ## Laconic controls
 
