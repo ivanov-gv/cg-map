@@ -124,8 +124,13 @@ switch succeeds and for a manual dispatch or a successful push to `main` that qu
 unrelated `workflow_run` completions skip it. It accepts only hostnames with lowercase DNS labels: each label starts and
 ends with a lowercase letter or digit and may contain lowercase letters, digits or hyphens inside. It prints the
 non-secret value to stdout and the step summary, then passes it to both find jobs, which reject an empty value again
-before writing it into the extracted site's `pages-dist/web/config.json`. Set the value in the tracked
-`.github/act/var.env` for local runs.
+before writing it into the extracted site's `pages-dist/web/config.json`. Pass the host to local `act` runs with
+`--var BACKEND_DOMAIN=<host from the staging environment>`. The Makefile has no separate extra-arguments variable. Pass
+this `--var` through `ACT` when invoking a local target, for example:
+
+```sh
+make test-cd-dev-pages COMMIT=<full SHA> ACT="act --var BACKEND_DOMAIN=<host from the staging environment>"
+```
 
 `package-release` needs only `IMAGE_REPOSITORY`, with the same value as `dev`, for `cd-browser-image`.
 

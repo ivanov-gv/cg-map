@@ -378,12 +378,22 @@ test('cd-dev-pages backend domain validation accepts lowercase DNS labels only',
   assert.ok(domainPattern, 'backend validation must use a hostname regex');
   const domainRegex = new RegExp(domainPattern);
 
-  for (const domain of ['a', 'api.example.com', 'api-staging-cg-map-vzfi.encr.app']) {
+  for (const domain of ['a', 'api.example.com', 'api-staging-map-service.example.test']) {
     assert.match(domain, domainRegex, `${domain} should be accepted as a lowercase hostname`);
   }
   for (const domain of ['API.example.com', 'a..b', '-a.b', 'a.b-', 'https://a.b', '']) {
     assert.doesNotMatch(domain, domainRegex, `${domain} should be rejected as an invalid hostname`);
   }
+});
+
+test('local act variables do not contain the staging backend domain', () => {
+  const localActVariables = fs.readFileSync(path.join(repoRoot, '.github/act/var.env'), 'utf8');
+
+  assert.doesNotMatch(
+    localActVariables,
+    /^BACKEND_DOMAIN=/m,
+    'local act variables must not commit the staging backend domain'
+  );
 });
 
 test('cd-dev-pages backend job gates on switch and deployment triggers', () => {
