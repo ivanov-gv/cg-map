@@ -26,7 +26,10 @@ test.describe('Discover first view', () => {
     await expect
       .poll(() =>
         page.evaluate(() =>
-          window.kompasDebug.map.getSource('position')._data.features.map(feature => feature.properties.part)
+          window.kompasDebug.map
+            .getSource('position')
+            .serialize()
+            .data.features.map(feature => feature.properties.part)
         )
       )
       .toEqual(['accuracy', 'position']);
@@ -95,7 +98,9 @@ test('first view is at street scale with minimal controls and no Plan prompt', a
 }) => {
   await ready(page);
   expect(
-    await page.evaluate(() => window.kompasDebug.map.getSource('places')._data.features.length)
+    await page.evaluate(() =>
+      window.kompasDebug.map.getSource('places').serialize().data.features.length
+    )
   ).toBeGreaterThan(0);
   expect(await page.evaluate(() => window.kompasDebug.placeCount)).toBeGreaterThan(1000);
   const scaleMetresPerPixel = await page.evaluate(() => {
@@ -117,7 +122,9 @@ test('first view is at street scale with minimal controls and no Plan prompt', a
   await expect(page.locator('#map-key, #overview, #podgorica, .intro, .map-note')).toHaveCount(0);
   await expect(page.locator('#position-status')).toHaveText(/default view: Podgorica/);
   await expect(page.locator('#position-status')).toHaveClass('sr-only');
-  expect(await page.evaluate(() => window.kompasDebug.map.getSource('position')._data.features)).toEqual([]);
+  expect(
+    await page.evaluate(() => window.kompasDebug.map.getSource('position').serialize().data.features)
+  ).toEqual([]);
   await expect
     .poll(() =>
       page.evaluate(() =>

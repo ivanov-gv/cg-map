@@ -19,7 +19,8 @@ tooling, and tests. Enforced items name their check; fix the check's complaint i
 - ES modules only (`"type": "module"`). Node tooling targets Node 24 and imports built-ins with the `node:` prefix.
 - apps/web/src has no bundler or npm runtime imports. Import sibling modules by relative path with the `.js` extension,
   and shared map code only through the packages/map-core entry; builds relocate that import into each artifact. MapLibre
-  and PMTiles are vendored globals (`maplibregl`, `pmtiles`). Enforced: ESLint `no-restricted-imports`.
+  is a vendored ESM module whose global entry point exposes `maplibregl`; PMTiles remains a vendored global (`pmtiles`).
+  Enforced: ESLint `no-restricted-imports`.
 - Per-folder rules in apps/web/tools/runtime-modules.mjs name which feature folders a module may import from and keep
   the published `@ivanov-gv/map-core` entry as the only external runtime package. Modules that existed on main keep
   their reviewed imports transitively: a new module may not widen which main modules they reach, and every module with

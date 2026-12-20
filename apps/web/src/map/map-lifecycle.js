@@ -11,7 +11,9 @@ export function createPublicMap({engine, basemapURL, assetBaseURL}) {
     options: {
       center: DEFAULT_CENTER,
       zoom: DISCOVER_ZOOM,
-      attributionControl: false
+      attributionControl: false,
+      // MapLibre 6 otherwise splits tiles and changes rendered-feature query results.
+      zoomLevelsToOverscale: undefined
     }
   });
 }

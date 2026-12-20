@@ -16,6 +16,7 @@ import {
 import {nearbyPlaces} from './support/search-fixtures.mjs';
 import {liveStreamURL, stubLiveStream} from './support/live-stream-fixtures.mjs';
 import {stubRoadProvider} from './support/routing-harness.mjs';
+import {entityIdsInFeature} from './support/map-feature-properties.mjs';
 
 const SLOW_TILES_MILLISECONDS = 60000;
 const OUTSIDE_FOCUS_ZONE_OFFSET_RATIO = 0.4;
@@ -25,17 +26,21 @@ async function placeIdsRenderedAtCurrentCamera(page) {
   return page.evaluate(() => {
     const {map, selectableLayers} = window.kompasDebug;
     const layers = [...selectableLayers, 'search-place', 'search-result-places'];
-    const placeIds = map
-      .queryRenderedFeatures({layers})
-      .flatMap(feature => {
-        try {
-          return JSON.parse(feature.properties.activeIds ?? '[]');
-        } catch {
-          return feature.properties.entityId ? [feature.properties.entityId] : [];
-        }
-      });
-
-    return [...new Set(placeIds)].sort();
+    const activeIdsFromProperty = property => {
+      try {
+        const parsedIds = typeof property === 'string' ? JSON.parse(property) : property;
+        return Array.isArray(parsedIds) ? parsedIds : typeof parsedIds === 'string' ? [parsedIds] : [];
+      } catch {
+        return [];
+      }
+    };
+    const features = map.queryRenderedFeatures({layers});
+    const featureIds = features.flatMap(({properties}) => [
+      ...(properties.entityId ? [properties.entityId] : []),
+      ...activeIdsFromProperty(properties.activeIds ?? '[]')
+    ]);
+    const placeIds = [...new Set(featureIds)].sort();
+    return placeIds;
   });
 }
 
@@ -70,37 +75,32 @@ async function tapBusStopPlaceSymbol(page, coordinates, id) {
   await page.evaluate(scene => window.kompasDebug.map.jumpTo(scene), placeIconTestScene);
   await expect.poll(() => page.evaluate(() => window.kompasDebug.map.areTilesLoaded())).toBe(true);
   await mapIdle(page);
-  const point = await page.evaluate(({stopCoordinates, stopId}) => {
+  const renderedFeatures = await page.evaluate(({stopCoordinates}) => {
     const map = window.kompasDebug.map;
-    const hasPlaceSymbol = map.queryRenderedFeatures({layers: window.kompasDebug.selectableLayers}).some(feature => {
-      if (feature.properties?.entityId === stopId) return true;
-      try {
-        return JSON.parse(feature.properties?.activeIds ?? '[]').includes(stopId);
-      } catch {
-        return false;
-      }
-    });
-    if (!hasPlaceSymbol) return null;
     const screenPoint = map.project(stopCoordinates);
     const bounds = map.getCanvas().getBoundingClientRect();
-    return {x: bounds.left + screenPoint.x, y: bounds.top + screenPoint.y};
-  }, {stopCoordinates: coordinates, stopId: id});
+    return {
+      properties: map
+        .queryRenderedFeatures({layers: window.kompasDebug.selectableLayers})
+        .map(feature => feature.properties),
+      point: {x: bounds.left + screenPoint.x, y: bounds.top + screenPoint.y}
+    };
+  }, {stopCoordinates: coordinates});
+  const hasPlaceSymbol = renderedFeatures.properties.some(featureProperties =>
+    entityIdsInFeature(featureProperties).includes(id)
+  );
+  const point = hasPlaceSymbol ? renderedFeatures.point : null;
   expect(point).not.toBeNull();
   await page.mouse.click(point.x, point.y);
 }
 
 async function hasRenderedStopSearchMarker(page, entityId) {
-  return page.evaluate(id =>
+  const featureProperties = await page.evaluate(() =>
     window.kompasDebug.map
       .queryRenderedFeatures({layers: ['search-place', 'search-result-places']})
-      .some(feature => {
-        if (feature.properties?.entityId === id) return true;
-        try {
-          return JSON.parse(feature.properties?.activeIds ?? '[]').includes(id);
-        } catch {
-          return false;
-        }
-      }), entityId);
+      .map(feature => feature.properties)
+  );
+  return featureProperties.some(properties => entityIdsInFeature(properties).includes(entityId));
 }
 
 async function panStopOutsideFocusZone(page, coordinates) {
@@ -166,6 +166,12 @@ test('transport and satellite toggles do not move the camera; transport pauses o
     () => watchRequests++
   );
   await ready(page);
+  await openMenu(page);
+  await expect(page.locator('#download')).toBeEnabled();
+  await page.locator('#download').click();
+  await page.waitForFunction(() => window.kompasDebug.offline, null, {timeout: 60000});
+  await expect(page.locator('#download-state')).toHaveText('READY');
+  await closeMenu(page);
   expect(watchRequests).toBe(0);
   const busStopIds = [...pinnedEntityById().values()]
     .filter(entity => entity.facts?.highway === 'bus_stop')
@@ -199,7 +205,9 @@ test('transport and satellite toggles do not move the camera; transport pauses o
   expect(await readCameraState()).toEqual(expectedCamera);
   await expectSettledPlaceIdsAtTestScene(page, expectedPlaceIds);
   await expect
-    .poll(() => page.evaluate(() => window.kompasDebug.map.getSource('transport')._data.features.length))
+    .poll(() =>
+      page.evaluate(() => window.kompasDebug.map.getSource('transport').serialize().data.features.length)
+    )
     .toBe(1);
   await expect
     .poll(() =>
@@ -262,7 +270,9 @@ test('transport and satellite toggles do not move the camera; transport pauses o
   await expectSettledPlaceIdsAtTestScene(page, expectedPlaceIds);
   await context.setOffline(true);
   await expect
-    .poll(() => page.evaluate(() => window.kompasDebug.map.getSource('transport')._data.features.length))
+    .poll(() =>
+      page.evaluate(() => window.kompasDebug.map.getSource('transport').serialize().data.features.length)
+    )
     .toBe(0);
   await openMenu(page);
   await page.evaluate(camera => window.kompasDebug.map.jumpTo(camera), expectedCamera);
@@ -523,14 +533,14 @@ test('a selected stop shows only its live buses while Transport is off @phone', 
       };
     });
   const cameraAfterSelection = await readCameraState();
-  const readVehicleLines = () =>
-    page.evaluate(() => window.kompasDebug.map.getSource('transport')._data.features
-      .map(({properties}) => properties.line)
-      .sort());
-  const readSelectedLineNumbers = () =>
-    page.evaluate(() => [...new Set(window.kompasDebug.map.getSource('transport-selected-line')._data.features
-      .map(({properties}) => properties.number))]
-      .sort());
+  const readVehicleLines = () => page.evaluate(() => {
+    const sourceData = window.kompasDebug.map.getSource('transport').serialize().data;
+    return sourceData.features.map(({properties}) => properties.line).sort();
+  });
+  const readSelectedLineNumbers = () => page.evaluate(() => {
+    const sourceData = window.kompasDebug.map.getSource('transport-selected-line').serialize().data;
+    return [...new Set(sourceData.features.map(({properties}) => properties.number))].sort();
+  });
   const readRenderedBusAndDirectionLines = () =>
     page.evaluate(() => {
       const map = window.kompasDebug.map;
@@ -630,8 +640,8 @@ test('a selected stop shows only its live buses while Transport is off @phone', 
   await expect.poll(readVisibleTransportLayers).toEqual(selectedStopPreviewLayerIds);
   const busPoint = await page.evaluate(vehicleId => {
     const map = window.kompasDebug.map;
-    const vehicleFeature = map.getSource('transport')._data.features
-      .find(({properties}) => properties.id === vehicleId);
+    const sourceData = map.getSource('transport').serialize().data;
+    const vehicleFeature = sourceData.features.find(({properties}) => properties.id === vehicleId);
     const screenPoint = map.project(vehicleFeature.geometry.coordinates);
     const canvasBounds = map.getCanvas().getBoundingClientRect();
     return {x: canvasBounds.left + screenPoint.x, y: canvasBounds.top + screenPoint.y};
@@ -727,7 +737,7 @@ test('Plan routes between two searched places through the full app @desktop', as
     .poll(() =>
       page.evaluate(() => {
         const routeSource = window.kompasDebug.map.getSource('planned-route');
-        return routeSource._data.features.length;
+        return routeSource.serialize().data.features.length;
       })
     )
     .toBe(1);
@@ -760,7 +770,7 @@ test('Plan routes between two searched places through the full app @desktop', as
     .poll(() =>
       page.evaluate(() => {
         const routeSource = window.kompasDebug.map.getSource('planned-route');
-        return routeSource._data.features.length;
+        return routeSource.serialize().data.features.length;
       })
     )
     .toBe(0);

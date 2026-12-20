@@ -64,7 +64,9 @@ test(
     await openMenu(page);
     await page.getByRole('button', {name: 'Transport', exact: true}).click();
     await expect
-      .poll(() => page.evaluate(() => window.kompasDebug.map.getSource('transport')._data.features.length))
+      .poll(() =>
+        page.evaluate(() => window.kompasDebug.map.getSource('transport').serialize().data.features.length)
+      )
       .toBe(0);
     await page.evaluate(() => window.kompasDebug.map.jumpTo({center: [19.254951, 42.446057], zoom: 17}));
     await expect
@@ -163,7 +165,9 @@ test.describe('server mode', () => {
       await openMenu(page);
       await page.getByRole('button', {name: 'Transport', exact: true}).click();
       await expect
-        .poll(() => page.evaluate(() => window.kompasDebug.map.getSource('transport')._data.features.length))
+        .poll(() =>
+          page.evaluate(() => window.kompasDebug.map.getSource('transport').serialize().data.features.length)
+        )
         .toBe(1);
       expect(requests).toContain('layers');
       expect(requests).toContain('watch');

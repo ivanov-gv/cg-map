@@ -258,6 +258,7 @@ function snapshot() {
     sources: mapSnapshot.sources,
     requestedPlaceIds: mapSnapshot.sources['requested-place']?.flatMap(feature => {
       const activeIds = feature.activeIds;
+      if (Array.isArray(activeIds)) return activeIds;
       if (typeof activeIds !== 'string') return [];
       if (!activeIds.startsWith('[')) return [activeIds];
       return JSON.parse(activeIds);
@@ -291,6 +292,9 @@ function createGeojsonSource(data = featureCollection([])) {
     data,
     setData(next) {
       this.data = next;
+    },
+    serialize() {
+      return {type: 'geojson', data: this.data};
     }
   };
 }

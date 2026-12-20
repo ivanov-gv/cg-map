@@ -1,6 +1,7 @@
 // Shared by the browser specs. Each spec covers one area, which CI runs as its own job.
 import {expect} from '@playwright/test';
 import {readPinnedArtifact} from '../pinned-data.mjs';
+import {entityIdsInFeature} from './support/map-feature-properties.mjs';
 
 const HOLD_CHECK_MILLISECONDS = 50;
 // Longer than the selection camera's animation, so a move that should not start has had its chance.
@@ -139,25 +140,23 @@ export async function tapRenderedPlace(page, coordinates, id) {
     });
     await expect.poll(() => page.evaluate(() => window.kompasDebug.map.areTilesLoaded())).toBe(true);
     await mapIdle(page);
-    point = await page.evaluate(
-      ({coordinates, id}) => {
+    const renderedFeatures = await page.evaluate(
+      ({coordinates}) => {
         const map = window.kompasDebug.map;
         const layers = window.kompasDebug.selectableLayers;
-        const hasEntity = map.queryRenderedFeatures({layers}).some(feature => {
-          if (feature.properties?.entityId === id) return true;
-          try {
-            return JSON.parse(feature.properties?.activeIds ?? '[]').includes(id);
-          } catch {
-            return false;
-          }
-        });
-        if (!hasEntity) return null;
         const screenPoint = map.project(coordinates);
         const canvasBounds = map.getCanvas().getBoundingClientRect();
-        return {x: canvasBounds.left + screenPoint.x, y: canvasBounds.top + screenPoint.y};
+        return {
+          properties: map.queryRenderedFeatures({layers}).map(feature => feature.properties),
+          point: {x: canvasBounds.left + screenPoint.x, y: canvasBounds.top + screenPoint.y}
+        };
       },
-      {coordinates, id}
+      {coordinates}
     );
+    const hasEntity = renderedFeatures.properties.some(featureProperties =>
+      entityIdsInFeature(featureProperties).includes(id)
+    );
+    point = hasEntity ? renderedFeatures.point : null;
     if (point) break;
   }
   expect(point).not.toBeNull();

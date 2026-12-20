@@ -15,6 +15,7 @@ import {
   queryExceptionPlaces,
   TILE_BOUNDARY_LONGITUDE_DEGREES
 } from './support/search-fixtures.mjs';
+import {parseJsonProperty} from './support/map-feature-properties.mjs';
 
 // Software WebGL needs seconds per camera step, and these tests compare many exact camera steps.
 test.describe.configure({timeout: 400000});
@@ -54,9 +55,8 @@ const camera = (page, options) =>
 
 const listedIds = properties => {
   const activeIds = properties.activeIds;
-  if (Array.isArray(activeIds)) return activeIds;
   try {
-    const parsedIds = JSON.parse(activeIds ?? '[]');
+    const parsedIds = parseJsonProperty(activeIds ?? '[]');
     if (Array.isArray(parsedIds)) return parsedIds;
     return typeof parsedIds === 'string' ? [parsedIds] : [];
   } catch {
@@ -175,15 +175,14 @@ test('a broad filter admits only eligible matches plus one exception that moves 
   // The leading result appears once the debounced filter applies.
   await expect
     .poll(() =>
-      page.evaluate(() => window.kompasDebug.map.getSource('requested-place')._data.features.length)
+      page.evaluate(() => window.kompasDebug.map.getSource('requested-place').serialize().data.features.length)
     )
     .toBe(1);
   await expect.poll(() => page.evaluate(() => window.kompasDebug.map.isMoving())).toBe(false);
   await camera(page, {center: [TILE_BOUNDARY_LONGITUDE_DEGREES, CENTER_LATITUDE_DEGREES], zoom: 9});
   const leading = await page.evaluate(() =>
-    window.kompasDebug.map
-      .getSource('requested-place')
-      ._data.features.map(feature => feature.properties.activeIds)
+    window.kompasDebug.map.getSource('requested-place').serialize().data.features
+      .map(feature => feature.properties.activeIds)
   );
   expect(leading).toHaveLength(1);
   await expectIcons(page, leading.flatMap(activeIds => listedIds({activeIds})));
@@ -214,7 +213,7 @@ test('a broad filter admits only eligible matches plus one exception that moves 
   await page.locator('#search').fill('');
   await expect
     .poll(() =>
-      page.evaluate(() => window.kompasDebug.map.getSource('requested-place')._data.features.length)
+      page.evaluate(() => window.kompasDebug.map.getSource('requested-place').serialize().data.features.length)
     )
     .toBe(0);
   await camera(page, {zoom: 9});
@@ -231,7 +230,7 @@ test('a category keeps thresholds, untoggles cleanly, and leaves the directory c
   await expect.poll(() => page.evaluate(() => window.kompasDebug.map.isMoving())).toBe(false);
   await camera(page, {center: [TILE_BOUNDARY_LONGITUDE_DEGREES, CENTER_LATITUDE_DEGREES], zoom: 15});
   const leading = await page.evaluate(
-    () => window.kompasDebug.map.getSource('requested-place')._data.features[0].properties.activeIds
+    () => window.kompasDebug.map.getSource('requested-place').serialize().data.features[0].properties.activeIds
   );
   await expectIcons(page, [...new Set(['cafe-low', ...listedIds({activeIds: leading})])]);
   await food.click();

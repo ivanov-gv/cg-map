@@ -43,7 +43,8 @@ async function activateShell() {
 // Only the declared shell is served from cache; unknown requests never become offline assets.
 async function shellResponse(request) {
   const cache = await caches.open(config.shellCache);
-  const cached = await cache.match(request);
+  // MapLibre's worker adds a version query; its shell entry is keyed by path alone.
+  const cached = await cache.match(request, {ignoreSearch: true});
   if (cached) return navigationSafeResponse(cached);
   if (request.mode === 'navigate') {
     const index = await cache.match(new URL('index.html', self.registration.scope));

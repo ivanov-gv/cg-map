@@ -6,11 +6,11 @@ const manifest = JSON.parse(
   fileSystem.readFileSync(new URL('../../../dist/web/data/manifest.json', import.meta.url))
 );
 const script = fileSystem.readFileSync(new URL('../../../dist/web/sw.js', import.meta.url), 'utf8');
-function createEnvironment(cached = {marker: 'cached shell'}) {
+function createEnvironment(cached = {marker: 'cached shell'}, matchCached = async () => cached) {
   const events = {};
   const saved = [];
   let network = 0;
-  const cache = {addAll: async urls => saved.push(...urls), match: async () => cached};
+  const cache = {addAll: async urls => saved.push(...urls), match: matchCached};
   const self = {
     KOMPAS_OFFLINE: manifest,
     registration: {scope: 'https://map.test/'},
@@ -69,6 +69,22 @@ test('cached shell serves without network access', async () => {
     respondWith: promiseValue => (promise = promiseValue)
   });
   assert.equal(await promise, environment.cached);
+  assert.equal(environment.network, 0);
+});
+test('versioned MapLibre worker request matches its path-only shell entry', async () => {
+  const cachedWorker = {marker: 'cached worker'};
+  const environment = createEnvironment(cachedWorker, async (request, options) => {
+    const requestURL = new URL(request.url);
+    const isMapLibreWorker = requestURL.pathname === '/vendor/maplibre-gl-worker.mjs';
+    return isMapLibreWorker && options?.ignoreSearch ? cachedWorker : undefined;
+  });
+  let promise;
+  environment.events.fetch({
+    request: new Request('https://map.test/vendor/maplibre-gl-worker.mjs?v=6.23.0'),
+    respondWith: promiseValue => (promise = promiseValue)
+  });
+
+  assert.equal(await promise, cachedWorker);
   assert.equal(environment.network, 0);
 });
 test('a complete update activates and starts scoped navigation without waiting for it', async () => {
