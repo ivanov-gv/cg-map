@@ -107,9 +107,9 @@ the shared round icon and border.
 emits one marker per entity that has an `iconPoint` and a POI role (or a shared marker for co-located owners), and
 returns `{directory, resolver, layerIds}`. Entities without `iconPoint` or without a POI role are skipped. Duplicate,
 dangling or invalid placements and invalid overrides throw. `listingsAtHits(hits, resolver)` resolves both outline hits
-with `entityId` and marker hits with an `activeIds` array, preserving rendered top-feature order while deduplicating by
-owner and retaining `entityPart` when supplied. Application code owns cards and must supply the matching catalog and
-label placements.
+with `entityId` and marker hits with `activeIds` as arrays or JSON strings, preserving rendered top-feature order while
+deduplicating by owner and retaining `entityPart` from `activeParts` objects or JSON strings. Application code owns
+cards and must supply the matching catalog and label placements.
 
 ### Canonical identity and placements
 
@@ -189,12 +189,13 @@ and cross-file validation belong to the editor and data tooling, not this render
 same policy and palette as the public app; public search/selection orchestration stays in the public app.
 
 assets/ holds MapLibre GL JS 6.23.0 as `maplibre-gl.mjs` with its worker, stylesheet and license, plus map-core's
-`maplibre-gl-global.mjs` bridge, PMTiles and fonts. MapLibre 6 has no UMD script build and requires WebGL2; consumers
-that need `globalThis.maplibregl` load the bridge as an earlier `<script type="module">`. Apps pinned to an earlier
-map-core release keep their current loader until their own upgrade. tools/assemble.mjs is the build-time half of the
-contract: each application's own build tool uses it to copy the runtime, assets and verified map data into its artifact.
-It leaves `*.test.js` out of artifacts, and `npm pack` leaves them out of the published package while keeping the
-`src/*`, `tools/*` and `assets/*` paths its consumers import.
+`maplibre-gl-global.mjs` bridge, PMTiles and fonts. The bridge exposes a mutable plain-object copy as
+`globalThis.maplibregl`. MapLibre 6 has no UMD script build and requires WebGL2; consumers that need the global load the
+bridge as an earlier `<script type="module">`. Apps pinned to an earlier map-core release keep their current loader
+until their own upgrade. tools/assemble.mjs is the build-time half of the contract: each application's own build tool
+uses it to copy the runtime, assets and verified map data into its artifact. It leaves `*.test.js` out of artifacts, and
+`npm pack` leaves them out of the published package while keeping the `src/*`, `tools/*` and `assets/*` paths its
+consumers import.
 
 Local `make verify PKG=packages/map-core` is optional for iterating; GitHub's map-core and consumer pipelines gate the
 merge. Open the independent [concept app](../../apps/core-demo/README.md) to inspect features visually while iterating.

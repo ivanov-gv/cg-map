@@ -397,19 +397,25 @@ test('road hits resolve their linked street, or their own owner when unlinked', 
   );
 });
 
-test('tap hits resolve activeIds serialized by rendered GeoJSON markers', () => {
+test('tap hits resolve activeIds and activeParts serialized by rendered GeoJSON markers', () => {
   const placeMarker = place('node/a', 2);
   const resolver = {
-    resolve(entityId) {
-      return {entityId, visibilityLevel: placeMarker.properties.visibilityLevel};
+    resolve(entityId, entityPart) {
+      return {entityId, entityPart, visibilityLevel: placeMarker.properties.visibilityLevel};
     }
   };
-  // queryRenderedFeatures serializes a GeoJSON array property as a JSON string.
-  const renderedMarker = {properties: {activeIds: '["node/a"]'}};
-  assert.deepEqual(
-    listingsAtHits([renderedMarker], resolver).map(listing => listing.entityId),
-    ['node/a']
-  );
+  // Keep compatibility with hit properties serialized by earlier MapLibre releases.
+  const renderedMarker = {properties: {activeIds: '["node/a"]', activeParts: '{"node/a": 1}'}};
+  const listings = listingsAtHits([renderedMarker], resolver);
+  assert.deepEqual(listings.map(listing => listing.entityId), ['node/a']);
+  assert.equal(listings[0].entityPart, 1);
+});
+
+test('tap hits resolve activeParts returned as a nested object by MapLibre', () => {
+  const resolver = {resolve: (entityId, entityPart) => ({entityId, entityPart})};
+  const renderedMarker = {properties: {activeIds: ['node/a'], activeParts: {'node/a': 1}}};
+
+  assert.deepEqual(listingsAtHits([renderedMarker], resolver), [{entityId: 'node/a', entityPart: 1}]);
 });
 
 test('surface water area with riverEntityId resolves to the river owner, not the area', () => {

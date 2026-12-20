@@ -51,7 +51,21 @@ test('MapLibre global module exposes the ESM module exports', async () => {
     globalModuleURL.searchParams.set('test', String(Date.now()));
     await import(globalModuleURL.href);
     const maplibreModule = await import('../assets/vendor/maplibre-gl.mjs');
-    assert.equal(globalThis.maplibregl, maplibreModule);
+    const globalMapLibre = globalThis.maplibregl;
+    assert.notEqual(globalMapLibre, maplibreModule);
+    assert.equal(Object.getPrototypeOf(globalMapLibre), Object.prototype);
+    assert.deepEqual(Object.keys(globalMapLibre).sort(), Object.keys(maplibreModule).sort());
+    for (const [exportName, exportValue] of Object.entries(maplibreModule))
+      assert.equal(globalMapLibre[exportName], exportValue, exportName);
+
+    const originalMap = globalMapLibre.Map;
+    const replacementMap = () => {};
+    try {
+      globalMapLibre.Map = replacementMap;
+      assert.equal(globalMapLibre.Map, replacementMap);
+    } finally {
+      globalMapLibre.Map = originalMap;
+    }
   } finally {
     if (previousMapLibre === undefined) delete globalThis.maplibregl;
     else globalThis.maplibregl = previousMapLibre;
