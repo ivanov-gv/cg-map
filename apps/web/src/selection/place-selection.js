@@ -129,12 +129,17 @@ export class PlaceSelection {
     this.#state.pendingReveal = null;
     if (options.focus?.bounds) {
       this.#context.onExploreMap();
-      this.#map.fitBounds(options.focus.bounds, {
-        padding: options.focus.padding,
-        maxZoom: options.focus.maxZoom,
-        offset: this.#interface.mapOffset(),
-        duration: this.#context.prefersReducedMotion ? 0 : selectionCameraDurationMilliseconds
-      });
+      const bounds = options.focus.bounds;
+      const padding = options.focus.padding;
+      const maxZoom = options.focus.maxZoom;
+      const camera = this.#map.cameraForBounds(bounds, {padding, maxZoom, offset: this.#interface.mapOffset()});
+      if (camera) {
+        // fitBounds applies the offset twice, so move directly to the calculated camera.
+        this.#map.flyTo({
+          ...camera,
+          duration: this.#context.prefersReducedMotion ? 0 : selectionCameraDurationMilliseconds
+        });
+      }
       return;
     }
     this.revealCoordinates(options.focus?.center ?? coordinates, {
