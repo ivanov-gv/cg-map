@@ -92,7 +92,7 @@ ACT_JOBS ?= 2
 # The limit applies to each called workflow, and ci-pr-checks calls many at once.
 # ci-nightly calls ci-pr-checks, which calls many workflows at once.
 test-ci-pr-checks test-ci-nightly: ACT_JOBS = 1
-ACT_RUN = --input test_run=true --input run_all=true --var-file .github/act/var.env --secret-file .github/act/secret.env --artifact-server-path .build/act-artifacts --network bridge --pull=false --container-options "$(ACT_CONTAINER_OPTIONS)" $(ACT_GPU) --concurrent-jobs $(ACT_JOBS) -P ubuntu-24.04=$(ACT_IMAGE) -P ubuntu-latest=$(ACT_IMAGE)
+ACT_RUN = --input test_run=true --input run_all=true --var-file .github/act/var.env --secret-file .github/act/secret.env --artifact-server-path .build/act-artifacts --network bridge --pull=false --container-options "$(ACT_CONTAINER_OPTIONS)" $(ACT_GPU) --concurrent-jobs $(ACT_JOBS) -P ubuntu-latest=$(ACT_IMAGE)
 
 # The CD targets come first, so a missing VERSION stops the run straight away.
 test-all-workflows: test-cd-map-core test-cd-map-data test-cd-map-contracts test-cd-dev-pages test-cd-dev-pages-dispatch test-cd-browser-image test-ci-pr-checks test-ci-nightly test-ci-docs test-ci-workflows test-ci-platform test-ci-contracts test-ci-data test-ci-backend test-ci-tests test-ci-map-core test-ci-apps-web test-ci-apps-editor test-ci-apps-core-demo test-ci-publish test-ci-browser-image

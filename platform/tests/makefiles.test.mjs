@@ -324,9 +324,10 @@ test('project Makefiles reach other projects only through listed contracts', () 
   }
 });
 
-test('every local workflow run uses the published image', () => {
+test('every local workflow run maps only ubuntu-latest to the published image', () => {
   const makefile = fs.readFileSync(path.join(repoRoot, 'Makefile'), 'utf8');
-  assert.match(makefile, /-P ubuntu-24\.04=\$\(ACT_IMAGE\) -P ubuntu-latest=\$\(ACT_IMAGE\)/);
+  const runnerMappings = [...makefile.matchAll(/-P (ubuntu-\S+)=\$\(ACT_IMAGE\)/g)].map(match => match[1]);
+  assert.deepEqual(runnerMappings, ['ubuntu-latest']);
   assert.match(makefile, /^test-ci-pr-checks .*: test-%: act-image$/m);
   assert.match(makefile, /^test-cd-map-core: act-image$/m);
   assert.match(makefile, /^test-cd-map-data: act-image$/m);
