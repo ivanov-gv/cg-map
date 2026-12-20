@@ -189,7 +189,7 @@ make test-cd-map-core VERSION=0.2.0 COMMIT=<full SHA> # needs a dev package from
 make test-cd-map-data VERSION=0.1.0 COMMIT=<full SHA> # needs a dev package from main
 make test-cd-map-contracts VERSION=0.1.0 COMMIT=<full SHA> # needs a dev package from main
 make test-cd-dev-pages COMMIT=<full SHA on main> # needs a ci-publish dev-pages image; see below
-make test-cd-browser-image VERSION=1.56.1-r2 COMMIT=<full SHA on main> # see below
+make test-cd-browser-image VERSION=1.66.1-r2 COMMIT=<full SHA on main> # see below
 make test-all-workflows ACT="$ACT -n" # dry run of every target
 ```
 
@@ -247,7 +247,7 @@ gh workflow run cd-map-core.yml --ref <branch> -f test_run=true -f version=0.2.0
 gh workflow run cd-map-data.yml --ref <branch> -f test_run=true -f version=0.1.0 -f commit=<full SHA>
 gh workflow run cd-map-contracts.yml --ref <branch> -f test_run=true -f version=0.1.0 -f commit=<full SHA>
 gh workflow run cd-dev-pages.yml --ref <branch> -f test_run=true -f commit=<full SHA on main>
-gh workflow run cd-browser-image.yml --ref <branch> -f test_run=true -f version=1.56.1-r2 -f commit=<full SHA>
+gh workflow run cd-browser-image.yml --ref <branch> -f test_run=true -f version=1.66.1-r2 -f commit=<full SHA>
 ```
 
 The gate's planner selects the workflows a change touches and the gate proves them in the same PR run:

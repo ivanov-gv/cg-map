@@ -37,7 +37,7 @@ jobs:
   verify:
     name: Verify editor
     if: ${{ inputs.test_run != true && inputs.test_run != 'true' }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs: &verify-outputs
       browser_matrix: ${{ steps.matrix.outputs.browser_matrix }}
@@ -71,7 +71,7 @@ jobs:
   verify-test-run:
     name: (test-run) Verify editor
     if: ${{ inputs.test_run == true || inputs.test_run == 'true' }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     timeout-minutes: 5
     environment:
       name: test-run
@@ -82,9 +82,9 @@ jobs:
   browser:
     name: Browser tests (${{ matrix.shard }}/${{ matrix.jobs }})
     needs: verify
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     container:
-      image: ghcr.io/ivanov-gv/cg-map/browser-ci:1.56.1-r1
+      image: ghcr.io/ivanov-gv/cg-map/browser-ci:1.66.1-r1
       # Private, and this repository has access: without credentials a job's container is pulled anonymously.
       credentials:
         username: ${{ github.actor }}
@@ -126,9 +126,9 @@ jobs:
   browser-test-run:
     name: (test-run) Browser tests (${{ matrix.shard }}/${{ matrix.jobs }})
     needs: verify-test-run
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     container:
-      image: ghcr.io/ivanov-gv/cg-map/browser-ci:1.56.1-r1
+      image: ghcr.io/ivanov-gv/cg-map/browser-ci:1.66.1-r1
       # Private, and this repository has access: without credentials a job's container is pulled anonymously.
       credentials:
         username: ${{ github.actor }}
