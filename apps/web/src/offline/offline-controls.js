@@ -60,13 +60,21 @@ export class OfflineControls {
     elementById('storage-note').hidden = !message;
   }
 
-  // In server mode a download or removal during the session switches the basemap between the API and the verified
-  // local archive, so offline use never depends on uncached API tiles.
+  // In server mode a download or removal switches both basemap sources between the API and the verified local archive.
   #refreshBasemap() {
     const {archive, dataSources, map} = this.#context;
-    const source = map()?.getSource('basemap');
-    const url = basemapURL(dataSources, archive.url, Boolean(archive.local));
-    if (source && source.url !== url) source.setUrl(url);
+    const mapInstance = map();
+    if (!mapInstance) return;
+    const styleSources = mapInstance.getStyle()?.sources;
+    const currentBasemapURL = styleSources?.basemap?.url;
+    if (!currentBasemapURL) return;
+    const sourceURL = basemapURL(dataSources, archive.url, Boolean(archive.local));
+    const sourceEntries = Object.entries(styleSources);
+    for (const [sourceId, sourceDefinition] of sourceEntries) {
+      if (sourceDefinition.type !== 'vector' || sourceDefinition.url !== currentBasemapURL) continue;
+      const source = mapInstance.getSource(sourceId);
+      if (source && source.url !== sourceURL) source.setUrl(sourceURL);
+    }
   }
 
   #showProgress(savedBytes, totalBytes) {

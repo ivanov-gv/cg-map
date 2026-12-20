@@ -1,18 +1,36 @@
 import {createMap} from '@ivanov-gv/map-core';
 import {DEFAULT_CENTER, DISCOVER_ZOOM} from '../shared/core.js';
 
+const buildingNumberSourceId = 'building-number-labels';
+
 // Creates the single public map with the default camera and no built-in attribution control.
 export function createPublicMap({engine, basemapURL, assetBaseURL}) {
+  const mapEngine = {
+    ...engine,
+    Map: class extends engine.Map {
+      constructor(options) {
+        const style = {
+          ...options.style,
+          sources: {
+            ...options.style.sources,
+            [buildingNumberSourceId]: {...options.style.sources.basemap}
+          },
+          layers: options.style.layers.map(layer =>
+            layer.id === 'building-numbers' ? {...layer, source: buildingNumberSourceId} : layer
+          )
+        };
+        super({...options, style});
+      }
+    }
+  };
   return createMap({
-    engine,
+    engine: mapEngine,
     container: 'map',
     basemapURL,
     assetBaseURL,
     options: {
       center: DEFAULT_CENTER,
       zoom: DISCOVER_ZOOM,
-      // Turn off MapLibre 6 tile splitting: it drops rendered features after connection loss before offline download and changes hit-test results.
-      zoomLevelsToOverscale: undefined,
       attributionControl: false
     }
   });
@@ -117,9 +135,9 @@ export function installPositionBadge(map, elementById) {
   );
 }
 
-// Runs app layer setup before refreshing footer attribution when the map finishes loading.
-export function registerMapLoaded(map, installLayers, renderAttribution) {
-  map.on('load', () => {
+// App overlays need the local style, not a successful response from the optional server basemap.
+export function registerMapStyleLoaded(map, installLayers, renderAttribution) {
+  map.on('style.load', () => {
     installLayers();
     renderAttribution();
   });
