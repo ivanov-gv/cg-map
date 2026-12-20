@@ -1563,29 +1563,25 @@ test('a release version of the browser image must say which Playwright is inside
   assert.equal(jobs['publish-test-run'].permissions.packages, 'read', 'a test run must be unable to publish');
 });
 
-test('browser jobs and local runs use images for their app\'s Playwright version', () => {
+test('browser jobs and local runs pin one image, whose version matches the repository\'s Playwright', () => {
   const readRoot = file => fs.readFileSync(path.join(repoRoot, file), 'utf8');
-  const packageLock = JSON.parse(readRoot('package-lock.json'));
+  const {version: playwright} = JSON.parse(readRoot('package-lock.json')).packages['node_modules/playwright'];
+  const expected = new RegExp(`^ghcr\\.io/ivanov-gv/cg-map/browser-ci:${playwright.replaceAll('.', '\\.')}-r\\d+$`);
+  const pins = new Set([readRoot('Makefile').match(/^ACT_IMAGE := (.+)$/m)[1]]);
   const browserJobs = {
-    'ci-apps-web.yml': {app: 'apps/web', jobs: ['browser', 'browser-test-run']},
-    'ci-apps-editor.yml': {app: 'apps/editor', jobs: ['browser', 'browser-test-run']},
-    'ci-apps-core-demo.yml': {app: 'apps/core-demo', jobs: ['verify', 'verify-test-run']}
+    'ci-apps-web.yml': ['browser', 'browser-test-run'],
+    'ci-apps-editor.yml': ['browser', 'browser-test-run'],
+    'ci-apps-core-demo.yml': ['verify', 'verify-test-run']
   };
-  for (const [file, {app, jobs}] of Object.entries(browserJobs)) {
-    const playwright =
-      packageLock.packages[`${app}/node_modules/playwright`] ?? packageLock.packages['node_modules/playwright'];
-    const expected = new RegExp(
-      `^ghcr\\.io/ivanov-gv/cg-map/browser-ci:${playwright.version.replaceAll('.', '\\.')}-r\\d+$`
-    );
-    for (const name of jobs) {
+  for (const [file, names] of Object.entries(browserJobs)) {
+    for (const name of names) {
       const {container} = load(file).jobs[name];
-      assert.match(container.image, expected, `${file} ${name} must use ${app}'s Playwright image`);
+      pins.add(container.image);
       assert.equal(container.credentials?.password, '${{ github.token }}', `${file} ${name} could not pull a private image`);
     }
   }
-  const actImage = readRoot('Makefile').match(/^ACT_IMAGE := (.+)$/m)[1];
-  // The final level of #914 pins ACT_IMAGE to the apps' Playwright again.
-  assert.match(actImage, /^ghcr\.io\/ivanov-gv\/cg-map\/browser-ci:\d+\.\d+\.\d+-r\d+$/);
+  assert.equal(pins.size, 1, `every pin must match: ${[...pins].join(', ')}`);
+  assert.match([...pins][0], expected);
 });
 
 test('web runs only tagged phone tests', () => {
