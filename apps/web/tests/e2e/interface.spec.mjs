@@ -859,7 +859,7 @@ test('search highlights the nearest match on the map without moving it', async (
 });
 
 test(
-  'choosing a route point from a result shows the route controls',
+  'choosing a route point from a result shows the route card',
   {tag: '@phone'},
   async ({page, isMobile}) => {
     await routeTestPlaces(page, nearbyPlaces);
@@ -870,7 +870,7 @@ test(
     if (isMobile) await page.locator('#card-handle').click();
     await page.locator('#point-from').click();
     await expect(page.locator('#place-card')).toBeHidden();
-    await expect(page.locator('#route-endpoints')).toBeVisible();
+    await expect(page.locator('#route-card')).toBeVisible();
     await expect(page.locator('#route-from')).toContainText('Nearby place 0');
   }
 );

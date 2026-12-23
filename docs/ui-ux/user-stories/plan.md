@@ -83,11 +83,11 @@ The person MUST be able to choose either endpoint first, distinguish A/From from
 one while preserving the other, and clear the journey. Show which endpoint is still missing; no calculation should
 appear to be a complete route before both exist.
 
-| Endpoint source                      | Required interpretation                                                                                                                                                                                           |
-| ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Building, POI, stop or mapped object | Copy the selected subject's identity and coordinates with their known meaning. If an entrance is available and chosen, identify it as that entrance rather than the building center.                              |
-| Arbitrary map point                  | Retain the deliberately selected coordinate. A nearby address is context, not permission to relocate the endpoint.                                                                                                |
-| Current position                     | Use a usable fix only through an explicit origin/destination choice, showing uncertainty or staleness where relevant. Without a usable fix, offer recovery or manual selection; do not substitute the map center. |
+| Endpoint source                      | Required interpretation                                                                                                                                                                                                                                                                  |
+| ------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Building, POI, stop or mapped object | Copy the selected subject's identity and coordinates with their known meaning. If an entrance is available and chosen, identify it as that entrance rather than the building center.                                                                                                     |
+| Arbitrary map point                  | Retain the deliberately selected coordinate. A nearby address is context, not permission to relocate the endpoint.                                                                                                                                                                       |
+| Current position                     | A destination chosen before an origin starts from the current position, named as such and replaceable. Any other use needs an explicit choice. Show uncertainty or staleness where relevant. Without a usable fix, offer recovery or manual selection; do not substitute the map center. |
 
 Known entrances and access relationships can help the person choose an appropriate endpoint; they do not authorize a
 guessed entrance or a straight connector through a wall, river or private area. The selected destination and the
@@ -176,9 +176,8 @@ generic disclaimer.
 
 **Ready to navigate is the exit condition of Plan, not navigation already running.** Any start-navigation action must be
 a separate, deliberate handoff to Travel. It must not begin merely because a calculation finishes, a result is selected
-or a map view changes. [Travel](travel.md) now specifies live position against the chosen route, progress, recovery and
-completion as target behavior. It does not claim implemented navigation or require voice, background tracking or
-automatic rerouting.
+or a map view changes. [Travel](travel.md) specifies live position against the chosen route, progress, recovery and
+completion, and says what is implemented. It does not require voice, background tracking or automatic rerouting.
 
 ## P-07 Revision, recovery, and offline boundaries
 
@@ -201,17 +200,18 @@ saved trips nor cross-device restoration is introduced by this target.
 
 ## Current implementation, gaps, and ownership
 
-This audit describes the reviewed repository on 3 November 2026. The [routing guide](../features/routing.md),
-[transport guide](../features/transport.md), and [frontend guide](../../../apps/web/README.md) remain authoritative for
-implemented behavior and provider limits; this document does not refresh data or verify live provider availability.
+This audit describes the reviewed repository on 3 November 2026; the planning state and results rows were updated on 23
+December 2026. The [routing guide](../features/routing.md), [transport guide](../features/transport.md), and
+[frontend guide](../../../apps/web/README.md) remain authoritative for implemented behavior and provider limits; this
+document does not refresh data or verify live provider availability.
 
-| Area           | Current evidence                                                                                                                                                           | Target gap / constraint                                                                                                                                     |
-| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Planning state | [App endpoint state](../../../apps/web/src/app.js) and [point selection](../features/point-selection.md) provide From/To, A/B, replacement and clearing in the current UI. | Dedicated stage/workspace composition must fit the new interface target. Do not claim a new planner layout has shipped.                                     |
-| Views          | Satellite and Transport toggle on the existing map; enabling them currently moves the camera to their coverage.                                                            | Preserve meaningful route composition through view changes; future panorama, topology and intercity views are unimplemented. Satellite is a bounded sample. |
-| Car/walk       | [Road router](../../../apps/web/src/routing/routing.js) uses distinct external profiles and accepts one provider route, with validation/cancellation and session caching.  | No current multi-alternative or user-preference ranking, live traffic, offline road graph or guarantee of exact endpoint access.                            |
-| Transport      | [Local transit search](../../../apps/web/src/routing/transit-routing.js) uses representative patterns with up to one transfer and approximate/refined walks.               | No current timetable, waiting prediction, earliest-arrival planner or intercity guarantee. Mode comparison must retain those limits.                        |
-| Results        | [Route planner](../../../apps/web/src/routing/route-planner.js) draws a line, time/distance and itinerary and invalidates changed work.                                    | Technical result readiness does not implement the full relevance, provisional-status and Travel handoff criteria above.                                     |
+| Area           | Current evidence                                                                                                                                                                           | Target gap / constraint                                                                                                                                     |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Planning state | [Endpoint state](../../../apps/web/src/routing/route-endpoints.js) and [point selection](../features/point-selection.md) provide From/To, A/B, replacement and clearing in one route card. | Several candidate routes side by side would need more than this card.                                                                                       |
+| Views          | Satellite and Transport toggle on the existing map; enabling them currently moves the camera to their coverage.                                                                            | Preserve meaningful route composition through view changes; future panorama, topology and intercity views are unimplemented. Satellite is a bounded sample. |
+| Car/walk       | [Road router](../../../apps/web/src/routing/routing.js) uses distinct external profiles and accepts one provider route, with validation/cancellation and session caching.                  | No current multi-alternative or user-preference ranking, live traffic, offline road graph or guarantee of exact endpoint access.                            |
+| Transport      | [Local transit search](../../../apps/web/src/routing/transit-routing.js) uses representative patterns with up to one transfer and approximate/refined walks.                               | No current timetable, waiting prediction, earliest-arrival planner or intercity guarantee. Mode comparison must retain those limits.                        |
+| Results        | [Route planner](../../../apps/web/src/routing/route-planner.js) draws a line, time/distance and itinerary and invalidates changed work.                                                    | A separate Start hands the shown route to Travel. The full relevance and provisional-status criteria above are not implemented.                             |
 
 Web owns planning state, UI composition, provider consumption and legible results. Data owns reviewed patterns,
 geography, access/entrance evidence and provenance. [Contracts](../../../packages/contracts/README.md) own published

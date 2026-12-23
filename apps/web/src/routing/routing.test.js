@@ -65,7 +65,7 @@ test('road URLs reject unknown modes and coordinates outside WGS84', () => {
   }
 });
 
-test('provider routes keep validated geometry, metrics and readable steps', () => {
+test('provider routes keep validated geometry, metrics and steps', () => {
   const route = parseRoadRoute(providerResponse(), 'car');
 
   assert.deepEqual(route, {
@@ -78,10 +78,13 @@ test('provider routes keep validated geometry, metrics and readable steps', () =
         coordinates: [from, [19.22, 42.44], to],
         distance: 1200,
         duration: 180,
-        approximate: false
+        approximate: false,
+        steps: [
+          {type: 'turn', modifier: 'left', exit: null, street: 'Main Road', distance: 500},
+          {type: 'arrive', modifier: null, exit: null, street: '', distance: 700}
+        ]
       }
-    ],
-    steps: [{name: 'turn left on Main Road', distance: 500}, {name: 'arrive', distance: 700}]
+    ]
   });
 });
 
@@ -100,6 +103,15 @@ test('provider routes reject missing, negative and malformed results', () => {
   for (const response of invalidResponses) {
     assert.throws(() => parseRoadRoute(response, 'car'));
   }
+});
+
+test('a malformed provider step becomes a plain continue without distance', () => {
+  const response = providerResponse();
+  response.routes[0].legs = [{steps: [null, {name: 7, distance: -5, maneuver: {type: 'roundabout', modifier: {}, exit: 'two'}}]}];
+  assert.deepEqual(parseRoadRoute(response, 'car').legs[0].steps, [
+    {type: 'continue', modifier: null, exit: null, street: '', distance: 0},
+    {type: 'roundabout', modifier: null, exit: null, street: '', distance: 0}
+  ]);
 });
 
 test('road router caches a validated provider result for the same request', async () => {

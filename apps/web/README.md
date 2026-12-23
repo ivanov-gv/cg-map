@@ -51,6 +51,7 @@ result lists free; avoid expensive application work during gestures.
 | [map-core/poi-icons.js](../../packages/map-core/src/poi-icons.js)               | Runtime-drawn place category icons for the map and its key                             |
 | [map-core/place-visibility.js](../../packages/map-core/src/place-visibility.js) | Pure level policy: markers, zoom bands, layer specs, tap hits                          |
 | [position.js](src/location/position.js)                                         | Device location states, accuracy ring and position layers                              |
+| [navigation.js](src/navigation/navigation.js)                                   | Follows a planned route with GPS: progress, next action, follow camera, replanning     |
 | [offline.js](src/offline/offline.js)                                            | Archive transport, verified downloads and local file reads                             |
 | [sw.js](src/sw.js)                                                              | Offline file requests, shell caches and worker lifecycle                               |
 | [offline-manifest.js](tools/finalize.mjs)                                       | Generated list of files for the service worker                                         |
@@ -156,11 +157,11 @@ category or its marks. Only an empty query with **All** clears every mark. See
 makes it cover the entire layout viewport (top 0, 100dvh) — full width, with no map visible around it. The search bar
 stays at the top, full width with its gutters. The menu button closes the dock on Mobile and Desktop; on Flip the icon
 button's Close state does it, as described below. The dock content ends above the keyboard because it uses the
-keyboard-aware visible viewport variables (--visible-top, --visible-height). While the dock is open, the route panel is
+keyboard-aware visible viewport variables (--visible-top, --visible-height). While the dock is open, the route card is
 hidden under it. On Mobile, opening a place from the list switches to the search view with the card (`placeCardOpened`
 in card-behaviour.js calls `setView('search')` when the dock is open). On Flip it closes the dock and opens the card in
 Peek; the Icon Button becomes × and brings the same dock list back. Desktop keeps the side dock unchanged (narrower than
-the viewport). The place card and route panel keep their current behavior when the dock is closed.
+the viewport). The place card and route card keep their current behavior when the dock is closed.
 
 **Flip icon button** (issue #247): on Flip, the menu icon button (#menu-toggle) cycles through three screens. See
 [the interface requirements](../../docs/ui-ux/features/interface.md#flip-three-state-icon-button) for behavior.
@@ -230,7 +231,7 @@ originating row; a later map pick replaces the card without changing that origin
 the Icon Button, and the active-category chip stays hidden under every open Flip state, including Peek. Wheel input
 never changes a Flip card.
 
-Location is a single icon in the bottom-right corner;
+Location is an icon button in the bottom-right corner, next to the orientation button;
 [UI-05](../../docs/ui-ux/features/interface.md#ui-05-honest-state-with-minimal-interruption) owns its size, offsets and
 states. MapLibre's `.maplibregl-ctrl-group button` rule sizes controls to 29×29, so the app's own ID selector sets the
 button size without `!important` (issue #272). The control keeps its accessible state and non-color badges. A click on
@@ -240,16 +241,24 @@ drag, pinch, scroll, or an app-initiated move such as choosing a search result),
 its own camera moves with `isLocationFollowMove` so the `movestart` handler can distinguish them. The button fills with
 the app's pressed-toggle colour (green background, white icon) while following; `aria-pressed` and `data-following`
 reflect the state. The accessible name stays constant — "Follow your location" when a fix is usable, "Locate me"
-otherwise. There are no zoom buttons on the map—wheel, pinch, and keyboard zoom work instead. Route controls appear
-after endpoint selection; choosing From or To closes search or the dock to show them. Source notes, live-layer states,
-and offline safety remain part of the existing features. Map attribution lives in the left dock footer and also appears
-as a small "OpenStreetMap" credit link below the scale bar on the map surface; the credits are read from the map's
-sources at runtime so they stay in sync when layers change
+otherwise. There are no zoom buttons on the map—wheel, pinch, and keyboard zoom work instead. Source notes, live-layer
+states, and offline safety remain part of the existing features. Map attribution lives in the left dock footer and also
+appears as a small "OpenStreetMap" credit link below the scale bar on the map surface; the credits are read from the
+map's sources at runtime so they stay in sync when layers change
 ([ADR 0016](../../docs/decisions/0016-map-attribution-in-the-left-dock.md)). The footer line starts with the app name
 and version from `package.json`, plus the short commit recorded in the generated `data/manifest.json` at build time
 (from Git locally, `GITHUB_SHA` in CI). A build with no known commit shows the version alone. The renderer keeps the
 line unwrapped and drops only the commit when the full text would overflow, so Flip cover screens and other narrow
 layouts keep the full licence text and links on one line.
+
+**Orientation button**: [orientation-control.js](src/map/orientation-control.js) sits above the location button (beside
+it on Flip). It only reads the map's bearing and asks `LocationControls.turnMap()` for a new one, so an active follow
+keeps its target. `body` attributes that move or hide the location button for a card apply to both buttons.
+
+**Route card**: choosing From or To opens `#route-card`. [route-card.js](src/interface/route-card.js) gives it the same
+steps, gestures and history as the place card; `cards.js` holds the rules both share, and only one of them is visible at
+a time. A place, the phone dock or phone search covers an open route without closing it. See
+[the interface requirements](../../docs/ui-ux/features/interface.md#the-route-card).
 
 The public app keeps orchestration in app.js. Read its named control-registration steps at the end, then follow a
 handler into its rendering or data module. Routing separates provider requests, bounded transit search, and itinerary
@@ -282,17 +291,18 @@ The top-level start().catch(...) handler displays startup errors. Later map erro
 
 ## 4. Where application state lives
 
-app.js coordinates map, directory and startup state plus route endpoints. Three workflow controllers keep their
-transient state with the behavior that changes it:
+app.js coordinates map, directory and startup state. Workflow controllers keep their transient state with the behavior
+that changes it:
 
 | Owner                                                 | State and responsibility                                                                                     |
 | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
 | `mapState`                                            | The single MapLibre map, its interface/controllers, readiness, optional layers and camera-exploration policy |
 | `directoryState`                                      | Canonical place/street records, visibility rules, marker keys and the active search                          |
 | `startupState`                                        | Host data mode, endpoint URLs, service-worker registration and offline adapters                              |
-| `routeEndpoints`                                      | In-memory From/To points passed to the route planner                                                         |
+| [RouteEndpoints](src/routing/route-endpoints.js)      | In-memory From/To points passed to the route planner                                                         |
 | [PlaceSelection](src/selection/place-selection.js)    | The selected listing or point, leading preview, deferred camera framing and return-focus target              |
 | [LocationControls](src/location/location-controls.js) | The in-memory fix, its distance origin, location following, explicit requests and first-fix recentering      |
+| [Navigation](src/navigation/navigation.js)            | The running journey: its session, camera mode and pending replacement                                        |
 | [core.js](src/shared/core.js)                         | Pure utilities: search, distance, scale, and position helpers                                                |
 | [OfflineControls](src/offline/offline-controls.js)    | Download/cancel/remove actions, progress, storage notes and the connection badge                             |
 
@@ -380,7 +390,8 @@ map-content layers. Web-owned additions are interaction overlays only:
 Map-core resolves place visibility and installs place markers, names, address labels, geographic features and
 entity-selection highlights. Web derives identity from canonical `entityId`; it does not depend on map-content layer
 names or feature-array positions. `map-core/poi-icons.js` draws the category icons at runtime, so no sprite file is
-needed. `position.js` owns device location; coordinates never leave memory.
+needed. `position.js` owns device location; coordinates stay in memory, and one is sent only as the start of a route the
+person asked for.
 
 The basemap source is vector tiles. Its source-layer fields refer to named datasets inside each tile, such as roads and
 buildings. A MapLibre layer ID and an MVT source-layer name are different identifiers.
@@ -843,7 +854,30 @@ map-core owns the selection highlight. Route endpoints remain in-memory interact
 [routing.js](src/routing/routing.js) handles car/foot requests, [transit-routing.js](src/routing/transit-routing.js)
 joins canonical route variants, directions, lines and timing profiles, and
 [route-planner.js](src/routing/route-planner.js) owns mode controls, cancellation, line layers, and itinerary rendering.
-See [routing](../../docs/ui-ux/features/routing.md) before changing providers, transit assumptions, or offline behavior.
+[route-endpoints.js](src/routing/route-endpoints.js) keeps From and To, including a start that waits for the first fix.
+[bus-path.js](src/routing/bus-path.js) cuts a bus leg out of the line's street path: it places all stops of the pattern
+on the path at once with dynamic programming, because the nearest point of a street used twice can be the wrong pass. It
+weighs the distance to the stop, the side of the street and the scheduled time between stops. See
+[routing](../../docs/ui-ux/features/routing.md) before changing providers, transit assumptions, or offline behavior.
+
+### Navigation
+
+Following a route uses the planned route as it is, in four steps from fix to screen:
+
+1. `LocationControls` passes every position change on. It stays the only owner of the position watcher.
+2. [navigation-session.js](src/navigation/navigation-session.js) turns fixes into a phase, a distance along the route
+   and the next step. [route-matching.js](src/navigation/route-matching.js) limits each move along the route by the
+   distance the person moved and prefers the direction of travel, so a parallel or repeated street cannot pull the
+   progress away. Both are pure.
+3. [navigation-text.js](src/navigation/navigation-text.js) and
+   [navigation-camera.js](src/navigation/navigation-camera.js) turn that status into words and a camera. Both are pure.
+4. [navigation.js](src/navigation/navigation.js) writes them to the route card and hands the camera to
+   `LocationControls.startGuidedFollowing()`, which glides marker and camera together
+   ([position-motion.js](src/location/position-motion.js)). The person's own map movement stops the follow as usual.
+
+[heading.js](src/location/heading.js) decides whether a direction is trustworthy. While a route is in use
+(`isRouteInUse`), going offline does not remove it. See
+[ADR 0057](../../docs/decisions/0057-routes-live-in-a-card-and-navigation-follows-them.md).
 
 ## Building addresses
 

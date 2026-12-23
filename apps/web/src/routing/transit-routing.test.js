@@ -31,7 +31,8 @@ function transitData(routeSpecs, stopCoordinates) {
     variants: routeSpecs.map((route, index) => ({
       entityId: `variant/${index}`,
       directionEntityId: `direction/${index}`,
-      stops: route.stops
+      stops: route.stops,
+      path: route.path
     })),
     timingProfiles: routeSpecs.map((route, index) => ({
       entityId: `profile/${index}`,
@@ -60,6 +61,22 @@ test('a direct bus suggestion uses canonical timing and excludes its boarding pe
   assert.equal(result.legs[1].route, '6');
   assert.equal(result.legs[1].approximate, true);
   assert.deepEqual(result.legs[1].coordinates, [start, end]);
+});
+
+test('a suggested ride follows the streets of its line and measures them', () => {
+  const start = [19.26, 42.44];
+  const corner = [19.27, 42.44];
+  const end = [19.27, 42.446];
+  const data = transitData(
+    [{number: '6', stops: ['start', 'end'], offsets: [0, 600], path: [start, corner, end]}],
+    {start, end}
+  );
+
+  const [, ride] = planTransit(data.routes, data.stopsByEntityId, start, end).legs;
+
+  assert.deepEqual(ride.coordinates, [start, corner, end]);
+  assert.equal(ride.approximate, false);
+  assert.ok(ride.distance > 1480 && ride.distance < 1500, `the ride measures its streets: ${ride.distance}`);
 });
 
 test('one transfer adds an approximate walk but keeps bus waiting penalties out of the displayed duration', () => {

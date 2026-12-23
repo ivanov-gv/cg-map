@@ -1,47 +1,47 @@
 import {cardDragFrame, cardStateAfterDrag, flipCardActionAfterPull, flipCardDragFrame, touchVelocityPixelsPerMillisecond} from './cards.js';
 import {CARD_PULL_THRESHOLD_PIXELS, DRAG_START_PIXELS, FLICK_VELOCITY_WINDOW_MILLISECONDS, WHEEL_GESTURE_MILLISECONDS} from './constants.js';
 
-export function wireCardGestures(self) {
-  self.wirePointerCardGestures();
-  self.wireTouchCardGestures();
-  self.wireCardWheel();
+export function wireCardGestures(self, card) {
+  self.wirePointerCardGestures(card);
+  self.wireTouchCardGestures(card);
+  self.wireCardWheel(card);
 }
 
 // Pointer events handle non-touch drags; phone and Flip touches use the shared pull listener below.
-export function wirePointerCardGestures(self) {
+export function wirePointerCardGestures(self, card) {
   let pointerDrag = null;
-  self.card.addEventListener('pointerdown', (event) => {
+  card.addEventListener('pointerdown', (event) => {
     if (event.pointerType === 'touch' && self.isMobilePhone) return;
     if (
       self.isFlip ||
       self.isDesktop ||
       event.button ||
-      event.target.closest('a, .point-actions')
+      event.target.closest('a, .point-actions, button:not(.card-handle)')
     )
       return;
-    const isOnCardHeader = !!event.target.closest('#card-handle, #place-head');
-    if (!isOnCardHeader && self.card.scrollTop > 0) return;
+    const isOnCardHeader = !!event.target.closest('.card-handle, .card-head');
+    if (!isOnCardHeader && card.scrollTop > 0) return;
     pointerDrag = {
       id: event.pointerId,
       startYPixels: event.clientY,
-      startHeightPixels: self.card.offsetHeight,
+      startHeightPixels: card.offsetHeight,
       hasMoved: false
     };
   });
-  self.card.addEventListener('pointermove', (event) => {
+  card.addEventListener('pointermove', (event) => {
     if (event.pointerId !== pointerDrag?.id) return;
     const deltaYPixels = event.clientY - pointerDrag.startYPixels;
     if (!pointerDrag.hasMoved && Math.abs(deltaYPixels) < DRAG_START_PIXELS) return;
     if (!pointerDrag.hasMoved) {
       // Capturing only now leaves a plain tap to reach the handle as a normal click.
       pointerDrag.hasMoved = true;
-      self.card.setPointerCapture(event.pointerId);
-      self.card.classList.add('dragging');
+      card.setPointerCapture(event.pointerId);
+      card.classList.add('dragging');
     }
     const draggedHeightPixels = pointerDrag.startHeightPixels - deltaYPixels;
     const minimumHeightPixels = Math.min(self.cardPeekHeight(), pointerDrag.startHeightPixels);
-    self.card.style.maxHeight = `${Math.max(minimumHeightPixels, draggedHeightPixels)}px`;
-    self.card.style.transform =
+    card.style.maxHeight = `${Math.max(minimumHeightPixels, draggedHeightPixels)}px`;
+    card.style.transform =
       draggedHeightPixels < minimumHeightPixels
         ? `translateY(${minimumHeightPixels - draggedHeightPixels}px)`
         : '';
@@ -51,39 +51,39 @@ export function wirePointerCardGestures(self) {
     const {hasMoved, startYPixels} = pointerDrag;
     pointerDrag = null;
     if (!hasMoved) return;
-    self.card.classList.remove('dragging');
-    self.card.style.removeProperty('max-height');
-    self.card.style.removeProperty('transform');
+    card.classList.remove('dragging');
+    card.style.removeProperty('max-height');
+    card.style.removeProperty('transform');
     if (event.type === 'pointercancel') return;
     const deltaYPixels = event.clientY - startYPixels;
     if (deltaYPixels > CARD_PULL_THRESHOLD_PIXELS) self.swipeCard('down');
     else if (deltaYPixels < -CARD_PULL_THRESHOLD_PIXELS && self.canStepCardUp()) self.swipeCard('up');
   };
-  self.card.addEventListener('pointerup', finish);
-  self.card.addEventListener('pointercancel', finish);
+  card.addEventListener('pointerup', finish);
+  card.addEventListener('pointercancel', finish);
 }
 
 // Phone and Flip touches share the drag listener. Only their steps and settle actions differ.
-export function wireTouchCardGestures(self) {
+export function wireTouchCardGestures(self, card) {
   let cardDrag = null;
   const cancel = () => {
     if (!cardDrag) return;
     cardDrag = null;
-    self.card.classList.remove('dragging');
+    card.classList.remove('dragging');
     self.clearCardDragGeometry();
   };
-  self.card.addEventListener('touchstart', (event) => {
+  card.addEventListener('touchstart', (event) => {
     const hasPullLayout = self.isMobilePhone || self.isFlip;
-    if (!hasPullLayout || self.card.hidden || event.touches.length !== 1) {
+    if (!hasPullLayout || card.hidden || event.touches.length !== 1) {
       cancel();
       return;
     }
     const touch = event.touches[0];
     // The Flip handle is both a Peek button and a pull target; other controls keep their tap behavior.
-    const isControl = touch.target.closest('a, .point-actions, button:not(#card-handle)');
+    const isControl = touch.target.closest('a, .point-actions, button:not(.card-handle)');
     if (!isControl) cardDrag = self.newCardDrag(touch, event.timeStamp);
   }, {passive: true});
-  self.card.addEventListener('touchmove', (event) => {
+  card.addEventListener('touchmove', (event) => {
     const touch = self.matchingTouch(event.touches, cardDrag?.identifier);
     if (!touch) return;
     const wasMoving = cardDrag.hasMoved;
@@ -93,11 +93,17 @@ export function wireTouchCardGestures(self) {
     self.recordCardVelocitySample(cardDrag, touch.clientY, event.timeStamp, wasMoving);
     const deltaYPixels = touch.clientY - cardDrag.pullStartYPixels;
     const frame = cardDrag.isFlip
-      ? flipCardDragFrame({state: cardDrag.state, deltaYPixels, steps: cardDrag.steps})
+      ? flipCardDragFrame({
+          state: cardDrag.state,
+          deltaYPixels,
+          isDismissible: cardDrag.isDismissible,
+          steps: cardDrag.steps
+        })
       : cardDragFrame({
           state: cardDrag.state,
           deltaYPixels,
-          resultsBehind: cardDrag.resultsBehind,
+          hasPeekStep: cardDrag.hasPeekStep,
+          isDismissible: cardDrag.isDismissible,
           steps: cardDrag.steps
         });
     if (frame) {
@@ -111,8 +117,8 @@ export function wireTouchCardGestures(self) {
     cancel();
     if (drag) self.settleCardDrag(drag, touch, event.type === 'touchcancel');
   };
-  self.card.addEventListener('touchend', finish);
-  self.card.addEventListener('touchcancel', finish);
+  card.addEventListener('touchend', finish);
+  card.addEventListener('touchcancel', finish);
 }
 
 export function matchingTouch(self, touchList, identifier) {
@@ -127,7 +133,8 @@ export function newCardDrag(self, touch, timeMilliseconds) {
     identifier: touch.identifier,
     isFlip,
     state: self.card.dataset.state,
-    resultsBehind: self.view === 'search',
+    hasPeekStep: self.hasPeekStep,
+    isDismissible: self.isCardDismissible,
     steps: isFlip ? self.flipCardSteps() : self.phoneCardSteps(),
     hasMoved: false,
     startYPixels: touch.clientY,
@@ -170,7 +177,12 @@ export function settleCardDrag(self, drag, touch, isCancelled) {
   if (drag.isFlip) {
     const action = isCancelled
       ? null
-      : flipCardActionAfterPull({state: drag.state, deltaYPixels, velocityPixelsPerMillisecond});
+      : flipCardActionAfterPull({
+          state: drag.state,
+          deltaYPixels,
+          velocityPixelsPerMillisecond,
+          isDismissible: drag.isDismissible
+        });
     // Reuse the button paths so a pull has their focus and history behavior, not a parallel state change.
     if (action === 'open') self.activateCardHandle();
     else if (action === 'back') self.stepBackOrCloseFlipCard();
@@ -182,11 +194,12 @@ export function settleCardDrag(self, drag, touch, isCancelled) {
         state: drag.state,
         deltaYPixels,
         velocityPixelsPerMillisecond,
-        resultsBehind: drag.resultsBehind,
+        hasPeekStep: drag.hasPeekStep,
+        isDismissible: drag.isDismissible,
         steps: drag.steps
       });
   if (nextState === 'closed') {
-    self.onCardSwipedAway?.();
+    self.dismissCard();
     return;
   }
   self.setCardState(nextState);
@@ -213,14 +226,14 @@ export function settleCardGeometry(self, fromFrame, targetStep, targetState) {
   });
 }
 
-export function wireCardWheel(self) {
+export function wireCardWheel(self, card) {
   let wheelGestureEndsMilliseconds = 0;
-  self.card.addEventListener(
+  card.addEventListener(
     'wheel',
     event => {
       if (self.isFlip || self.isDesktop) return;
       const isSteppingUp = event.deltaY > 0 && self.canStepCardUp();
-      const isSwipingDown = event.deltaY < 0 && self.card.scrollTop === 0;
+      const isSwipingDown = event.deltaY < 0 && card.scrollTop === 0;
       if (!isSteppingUp && !isSwipingDown) return;
       event.preventDefault();
       if (performance.now() < wheelGestureEndsMilliseconds) return;

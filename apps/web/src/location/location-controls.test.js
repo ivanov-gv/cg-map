@@ -8,7 +8,7 @@ const STALE_FIX_AGE_MILLISECONDS = 31_000;
 
 const liveFix = coordinates => ({state: 'live', fix: {coordinates, accuracy: 18}, age: 0});
 
-function createHarness({hasExploredMap = true} = {}) {
+function createHarness({hasExploredMap = true, prefersReducedMotion = true} = {}) {
   const elements = new Map();
   globalThis.document = {
     getElementById(id) {
@@ -48,7 +48,7 @@ function createHarness({hasExploredMap = true} = {}) {
     notify(message) {
       notifications.push(message);
     },
-    prefersReducedMotion: true
+    prefersReducedMotion
   };
   return {
     controls: new LocationControls(context),
@@ -272,4 +272,76 @@ test('following stops after a foreign move and refresh does not recenter on the 
 
   assertPressed(harness, false);
   assert.deepEqual(harness.moves.map(move => move.options.center), [FIRST_COORDINATES]);
+});
+
+test('navigation frames every fix its own way, and Locate brings that view back after looking around', async () => {
+  const harness = createHarness();
+  const frameFix = fix => ({bearing: fix.heading, pitch: 55, zoom: 18, offset: [0, 100]});
+  const fixAt = (coordinates, heading, timestamp) => {
+    const snapshot = liveFix(coordinates);
+    return {...snapshot, fix: {...snapshot.fix, heading, timestamp}};
+  };
+  harness.controls.render(fixAt(FIRST_COORDINATES, 90, 1000));
+  harness.controls.startGuidedFollowing(frameFix);
+  harness.controls.render(fixAt(SECOND_COORDINATES, 180, 2000));
+  const framing = harness.moves.map(({options: {center, bearing, pitch}}) => ({center, bearing, pitch}));
+  assert.deepEqual(framing, [
+    {center: FIRST_COORDINATES, bearing: 90, pitch: 55},
+    {center: SECOND_COORDINATES, bearing: 180, pitch: 55}
+  ]);
+
+  harness.controls.noteCameraMoveStart({});
+  await Promise.resolve();
+  harness.controls.render(fixAt(FIRST_COORDINATES, 0, 3000));
+  assert.equal(harness.moves.length, 2);
+  harness.controls.toggleFollowing();
+  assert.equal(harness.moves.at(-1).options.pitch, 55);
+
+  harness.controls.stopGuidedFollowing();
+  assertPressed(harness, false);
+});
+
+test('turning the map while following keeps following the same fix', () => {
+  const harness = createHarness();
+  harness.controls.render(liveFix(FIRST_COORDINATES));
+  harness.controls.toggleFollowing();
+  harness.controls.turnMap({bearing: 0, pitch: 0});
+  const {center, bearing, pitch} = harness.moves.at(-1).options;
+  assert.deepEqual({center, bearing, pitch}, {center: FIRST_COORDINATES, bearing: 0, pitch: 0});
+  assert.deepEqual(harness.moves.at(-1).metadata, {isLocationFollowMove: true});
+
+  // In a tunnel the position is old, and turning the map must not end following there either.
+  harness.controls.render({...liveFix(FIRST_COORDINATES), state: 'stale'});
+  harness.controls.turnMap({bearing: 90, pitch: 0});
+  assert.equal(harness.moves.at(-1).options.bearing, 90);
+  assert.deepEqual(harness.moves.at(-1).metadata, {isLocationFollowMove: true});
+});
+
+test('navigation still follows the first fix when it comes after a timeout', () => {
+  const harness = createHarness();
+  harness.controls.startGuidedFollowing(() => ({zoom: 18}));
+  harness.controls.render({state: 'timeout', fix: null, age: null});
+  harness.controls.render(liveFix(FIRST_COORDINATES));
+  assertPressed(harness, true);
+  assert.equal(harness.moves.at(-1).options.zoom, 18);
+
+  harness.controls.render({state: 'denied', fix: null, age: null});
+  assertPressed(harness, false);
+});
+
+test('a followed fix moves the camera for as long as fixes are apart', testContext => {
+  const harness = createHarness({prefersReducedMotion: false});
+  globalThis.requestAnimationFrame = () => 1;
+  globalThis.cancelAnimationFrame = () => {};
+  testContext.after(() => {
+    delete globalThis.requestAnimationFrame;
+    delete globalThis.cancelAnimationFrame;
+  });
+  const fixAt = timestamp => ({state: 'live', fix: {coordinates: FIRST_COORDINATES, accuracy: 18, timestamp}, age: 0});
+  harness.controls.render(fixAt(1000));
+  harness.controls.startGuidedFollowing(() => ({zoom: 18}));
+  harness.controls.render(fixAt(1900));
+  // The tracker repeats a fix to update its age; that must not restart the movement.
+  harness.controls.render(fixAt(1900));
+  assert.deepEqual(harness.moves.slice(1).map(move => move.options.duration), [900]);
 });

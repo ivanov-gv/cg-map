@@ -9,6 +9,17 @@ import * as history from './history.js';
 import * as viewport from './viewport.js';
 import * as cardBehaviour from './card-behaviour.js';
 import * as gestures from './gestures.js';
+import * as routeCard from './route-card.js';
+
+// One card shell serves places and routes; these are the parts its steps and gestures work on.
+function findCard({cardId, headId, bodyId, handleId}) {
+  return {
+    element: document.getElementById(cardId),
+    head: document.getElementById(headId),
+    body: document.getElementById(bodyId),
+    handle: document.getElementById(handleId)
+  };
+}
 
 export class MapInterface {
   constructor({
@@ -17,6 +28,7 @@ export class MapInterface {
     onChange,
     onViewport,
     onCardSwipedAway,
+    onRouteCardDismissed,
     onResultsClosed,
     onRemoveCategory,
     activeCategoryLabel,
@@ -29,6 +41,7 @@ export class MapInterface {
       onChange,
       onViewport,
       onCardSwipedAway,
+      onRouteCardDismissed,
       onResultsClosed,
       onRemoveCategory,
       activeCategoryLabel,
@@ -56,10 +69,18 @@ export class MapInterface {
     this.dockMain = document.getElementById('dock-main');
     this.bubble = document.getElementById('search-bubble');
     this.strip = document.getElementById('results-strip');
-    this.card = document.getElementById('place-card');
-    this.cardHead = document.getElementById('place-head');
-    this.cardBody = document.getElementById('place-body');
-    this.cardHandle = document.getElementById('card-handle');
+    this.placeCard = findCard({
+      cardId: 'place-card',
+      headId: 'place-head',
+      bodyId: 'place-body',
+      handleId: 'card-handle'
+    });
+    this.routeCard = findCard({
+      cardId: 'route-card',
+      headId: 'route-head',
+      bodyId: 'route-body',
+      handleId: 'route-card-handle'
+    });
     this.clearButton = document.getElementById('clear-search');
     this.activeChip = document.getElementById('active-category-chip');
     this.activeChipLabel = document.getElementById('active-category-chip-label');
@@ -83,6 +104,8 @@ export class MapInterface {
     this.flipDockScreen = null; // 'list' | 'modes' | null, meaningful only on Flip
     this.isResultsCompacted = false;
     this.cardFromDock = false;
+    this.isRouteOpen = false;
+    this.isNavigating = false;
     this.isApplyingHistory = false;
     this.pendingHistoryBacks = 0;
     this.queuedReconcile = false;
@@ -120,8 +143,48 @@ export class MapInterface {
     return this.currentDeviceClass() !== 'desktop';
   }
 
+  // Only one card shows at a time. Steps, gestures and map geometry always work on that one.
+  get isRouteCardVisible() {
+    return !this.routeCard.element.hidden;
+  }
+
+  get #visibleCard() {
+    return this.isRouteCardVisible ? this.routeCard : this.placeCard;
+  }
+
+  get card() {
+    return this.#visibleCard.element;
+  }
+
+  get cardHead() {
+    return this.#visibleCard.head;
+  }
+
+  get cardBody() {
+    return this.#visibleCard.body;
+  }
+
+  get cardHandle() {
+    return this.#visibleCard.handle;
+  }
+
+  // A place opened from the map closes from Full. Results or a route stay one step below it.
+  get hasPeekStep() {
+    return this.view === 'search' || this.isRouteCardVisible;
+  }
+
+  get isCardDismissible() {
+    return !(this.isRouteCardVisible && this.isNavigating);
+  }
+
   get hasFlipCard() {
     return this.isFlip && !this.card.hidden;
+  }
+
+  // A route in Peek leaves the Flip Icon Button to the menu, because the other endpoint may come from search.
+  get doesFlipCardClaimMenu() {
+    const isRouteInPeek = this.isRouteCardVisible && this.card.dataset.state === 'peek';
+    return this.hasFlipCard && !isRouteInPeek;
   }
 
   get state() {
@@ -146,12 +209,7 @@ export class MapInterface {
       }
       this.setCardState('peek');
     });
-    this.cardHandle.addEventListener('click', () => this.activateCardHandle());
-    this.card.addEventListener('focusin', event => this.revealFocusedCardContent(event.target));
-    this.cardHead.addEventListener('click', event => {
-      if ((!this.isMobilePhone && !this.hasFlipCard) || event.target.closest('button, a')) return;
-      this.activateCardHandle();
-    });
+    for (const card of [this.placeCard, this.routeCard]) this.wireCard(card);
     this.wireSearchEvents();
     this.mobileLayoutQuery.addEventListener('change', () => this.handleDeviceClassChange());
     this.flipLayoutQuery.addEventListener('change', () => this.handleDeviceClassChange());
@@ -159,8 +217,17 @@ export class MapInterface {
     window.visualViewport?.addEventListener('scroll', () => this.syncViewport());
     window.addEventListener('resize', () => this.onViewportResize());
     this.startCardObserver();
-    this.wireCardGestures();
     this.wireCategoryWheel();
+  }
+
+  wireCard(card) {
+    card.handle.addEventListener('click', () => this.activateCardHandle());
+    card.element.addEventListener('focusin', event => this.revealFocusedCardContent(event.target));
+    card.head.addEventListener('click', event => {
+      if ((!this.isMobilePhone && !this.hasFlipCard) || event.target.closest('button, a')) return;
+      this.activateCardHandle();
+    });
+    this.wireCardGestures(card.element);
   }
 
   wireSearchEvents() {
@@ -261,7 +328,7 @@ export class MapInterface {
 
 // Each feature module exports methods that take the interface instance as their first argument. A thin wrapper passes
 // the receiver into that argument, so calls stay ordinary `this.method()` calls on the shell and in other modules.
-for (const behaviour of [dock, history, viewport, cardBehaviour, gestures]) {
+for (const behaviour of [dock, history, viewport, cardBehaviour, gestures, routeCard]) {
   for (const [name, method] of Object.entries(behaviour)) {
     if (typeof method === 'function')
       MapInterface.prototype[name] = function (...args) {

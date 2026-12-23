@@ -708,15 +708,19 @@ test('Plan routes between two searched places through the full app @desktop', as
 
   const search = page.locator('#search');
   await search.fill('Nearby place 0');
-  await expect(page.locator('.result')).toHaveCount(1);
-  await page.locator('.result').first().click();
+  const result = page.locator('.result');
+  await expect(result).toContainText(['Nearby place 0']);
+  await expect(result).toHaveCount(1);
+  await result.click();
   await expect(page.locator('#place-name')).toHaveText('Nearby place 0');
   await page.locator('#point-from').click();
   await expect(page.locator('#route-from')).toContainText('Nearby place 0');
 
+  // The previous list also has one row, so its name shows that the new list has arrived.
   await search.fill('Nearby place 1');
-  await expect(page.locator('.result')).toHaveCount(1);
-  await page.locator('.result').first().click();
+  await expect(result).toContainText(['Nearby place 1']);
+  await expect(result).toHaveCount(1);
+  await result.click();
   await expect(page.locator('#place-name')).toHaveText('Nearby place 1');
   await page.locator('#point-to').click();
 
@@ -751,9 +755,9 @@ test('Plan routes between two searched places through the full app @desktop', as
   expect(endpoints.to.coordinates[0]).toBeCloseTo(19.264, 6);
   expect(endpoints.to.coordinates[1]).toBeCloseTo(42.44, 6);
 
-  await page.getByRole('button', {name: 'Clear points', exact: true}).click();
+  await page.getByRole('button', {name: 'Close route', exact: true}).click();
 
-  await expect(page.locator('#route-endpoints')).toBeHidden();
+  await expect(page.locator('#route-card')).toBeHidden();
   await expect
     .poll(() =>
       page.evaluate(() => {
@@ -764,6 +768,109 @@ test('Plan routes between two searched places through the full app @desktop', as
     .toBe(0);
   const clearedEndpoints = await page.evaluate(() => window.kompasDebug.endpoints);
   expect(clearedEndpoints).toEqual({from: null, to: null});
+});
+
+test.describe('navigation', {tag: ['@phone', '@phone-only']}, () => {
+  const start = {longitude: 19.26, latitude: 42.44, accuracy: 5};
+  test.use({permissions: ['geolocation'], geolocation: start});
+
+  const mapOrientation = page =>
+    page.evaluate(() => {
+      const {map} = window.kompasDebug;
+      return {isTilted: map.getPitch() > 30, bearing: Math.round(map.getBearing())};
+    });
+
+  // Every fix gets its own accuracy, so the status line proves that this one arrived.
+  async function moveTo(page, longitude, latitude, accuracy) {
+    await page.context().setGeolocation({longitude, latitude, accuracy});
+    await expect(page.locator('#position-status')).toContainText(`±${accuracy} m`);
+  }
+
+  async function dragMap(page) {
+    await page.mouse.move(200, 300);
+    await page.mouse.down();
+    await page.mouse.move(260, 380);
+    await page.mouse.up();
+  }
+
+  test('follow a planned route with GPS, look around, leave it, and finish', async ({page}) => {
+    const providerRequests = await stubRoadProvider(page);
+    await routeTestPlaces(page, nearbyPlaces);
+    await ready(page);
+    const badge = page.locator('#position-badge');
+    await expect(badge).toHaveAttribute('data-state', 'live');
+
+    // A destination alone is enough: the route starts where the person is.
+    await page.locator('#search').fill('Nearby place 1');
+    await page.locator('.result', {hasText: 'Nearby place 1'}).click();
+    await page.locator('#card-handle').click();
+    await page.locator('#point-to').click();
+    await expect(page.locator('#route-from')).toHaveText('Your location');
+    await expect(page.locator('#route-status')).toHaveText('3 min · 1.2 km');
+
+    // Outside navigation the orientation button turns the map back to north up.
+    await page.evaluate(() => window.kompasDebug.map.jumpTo({bearing: 120, pitch: 30}));
+    await page.locator('#orientation-action').click();
+    await expect.poll(() => mapOrientation(page)).toEqual({isTilted: false, bearing: 0});
+
+    // The route runs east, so the map tilts and turns until east is up, and the arrow points along the street.
+    await page.getByRole('button', {name: 'Start', exact: true}).click();
+    await expect(page.locator('#route-card')).toHaveAttribute('data-state', 'peek');
+    await moveTo(page, 19.261, 42.44, 6);
+    await expect.poll(() => mapOrientation(page)).toEqual({isTilted: true, bearing: 90});
+    await expect(page.locator('#navigation-instruction')).toHaveText('Arrive at Nearby place 1');
+    const arrowHeading = () =>
+      page.evaluate(() => {
+        const {features} = window.kompasDebug.map.getSource('position').serialize().data;
+        return Math.round(features.find(feature => feature.properties.part === 'position').properties.heading);
+      });
+    await expect.poll(arrowHeading).toBe(90);
+
+    // Looking around pauses following; Locate returns to the same view.
+    await dragMap(page);
+    await expect(badge).toHaveAttribute('data-following', 'false');
+    await page.locator('#position-action').click();
+    await expect(badge).toHaveAttribute('data-following', 'true');
+
+    // The orientation button switches to a flat map with north up, and back.
+    const orientation = page.locator('#orientation-action');
+    await orientation.click();
+    await expect.poll(() => mapOrientation(page)).toEqual({isTilted: false, bearing: 0});
+    await orientation.click();
+    await expect.poll(() => mapOrientation(page)).toEqual({isTilted: true, bearing: 90});
+
+    // Back leaves navigation and keeps the plan.
+    await page.goBack();
+    await expect(page.locator('#route-status')).toBeVisible();
+    await expect(page.locator('#route-status')).toHaveText('3 min · 1.2 km');
+    await expect.poll(() => mapOrientation(page)).toEqual({isTilted: false, bearing: 0});
+    expect(providerRequests).toHaveLength(1);
+
+    // About 330 m north of the route: only the person's own request asks for another one.
+    await page.getByRole('button', {name: 'Start', exact: true}).click();
+    await moveTo(page, 19.2612, 42.443, 7);
+    await moveTo(page, 19.2613, 42.443, 8);
+    await moveTo(page, 19.2614, 42.443, 9);
+    await expect(page.locator('#navigation-instruction')).toHaveText('You are off the route');
+    expect(providerRequests).toHaveLength(1);
+    // The card is at its tallest here, and a cover screen still has to fit both map buttons above it.
+    const phoneViewport = page.viewportSize();
+    await page.setViewportSize({width: 340, height: 250});
+    for (const id of ['orientation-action', 'position-action'])
+      await expect(page.locator(`#${id}`)).toBeInViewport({ratio: 1});
+    await page.setViewportSize(phoneViewport);
+    await page.getByRole('button', {name: 'New route from here', exact: true}).click();
+    await expect.poll(() => providerRequests.length).toBe(2);
+    expect(new URL(providerRequests[1].url).pathname).toContain('/19.2614,42.443;');
+
+    await moveTo(page, 19.2639, 42.44, 10);
+    await moveTo(page, 19.264, 42.44, 11);
+    await page.getByRole('button', {name: 'Finish', exact: true}).click();
+    await expect(page.locator('#route-card')).toBeHidden();
+    await expect(page.locator('#menu-toggle')).toBeFocused();
+    await expect.poll(() => mapOrientation(page)).toEqual({isTilted: false, bearing: 0});
+    expect(await page.evaluate(() => window.kompasDebug.endpoints)).toEqual({from: null, to: null});
+  });
 });
 
 test('a selected canonical place keeps its identity across zoom and satellite changes', async ({page}) => {

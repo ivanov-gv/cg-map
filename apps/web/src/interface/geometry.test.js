@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {searchBounds} from '../search/search-state.js';
-import {doesCardReachLocateColumn, freeMapAreas, isInFocusZone, uncoveredMapArea, uncoveredMapOffset} from './geometry.js';
+import {doesCardReachLocateColumn, framePadding, freeMapAreas, isInFocusZone, uncoveredMapArea, uncoveredMapOffset} from './geometry.js';
 
 test('search target stays below bubble and above keyboard without changing the map container', () => {
   for (const visibleHeight of [840, 420]) {
@@ -20,6 +20,18 @@ test('search target stays below bubble and above keyboard without changing the m
     assert.ok(point[1] > searchBottom);
     assert.ok(point[1] < visibleHeight + 25 - 20);
   }
+});
+
+test('a framed route keeps clear of the search bar, the map buttons and the card', () => {
+  const phone = {width: 412, height: 840, headerBottom: 66, details: {top: 480}};
+  assert.deepEqual(framePadding(phone, 10), {left: 26, right: 82, top: 92, bottom: 386});
+});
+
+test('on a cover screen a route is framed beside the menu button, not in the strip below it', () => {
+  const cover = {width: 340, height: 250, headerBottom: 54, cornerMenuRight: 56, details: {top: 131}};
+  const {left, top, bottom} = framePadding(cover, 18);
+  assert.ok(left > cover.cornerMenuRight);
+  assert.ok(cover.height - top - bottom >= 60);
 });
 
 test('selected point stays above the phone and desktop details cards', () => {

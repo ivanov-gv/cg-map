@@ -56,20 +56,20 @@ stable. A short interface still needs understandable symbols, accessible names, 
 
 ## UI-01 Opening view
 
-Show the map, one combined burger/search bar, an icon-only location button, a metric scale, a small "OpenStreetMap"
-credit below the scale bar, and full attribution in the left dock footer (per
+Show the map, one combined burger/search bar, icon-only orientation and location buttons, a metric scale, a small
+"OpenStreetMap" credit below the scale bar, and full attribution in the left dock footer (per
 [ADR 0016](../../decisions/0016-map-attribution-in-the-left-dock.md)). That footer starts with the app name and version,
 then the short build commit when the build knows one, followed by the licence credits on the same line. The line never
 wraps; when it cannot fit, including on a Flip cover screen, only the version part is shortened and the licence text and
 links stay complete. Current behavior: the scale bar and its credit keep one position, the map's bottom-left corner, on
 every device and in every card, search, dock and keyboard state. They are part of the map, so a card, search panel or
-Left Dock drawn over that corner covers them; the Locate button rises above a Desktop card only when the card reaches
-its column. Default geographic content remains governed by Discover; simplifying controls does not remove roads,
-buildings, addresses, terrain, or scale-appropriate places.
+Left Dock drawn over that corner covers them; the orientation and Locate buttons rise above a Desktop card only when the
+card reaches their column. Default geographic content remains governed by Discover; simplifying controls does not remove
+roads, buildings, addresses, terrain, or scale-appropriate places.
 
 The dock starts closed. Do not show a result list, expanded map key, location text banner, download promotion, About
-block, tagline, route panel, or dedicated Country overview / Return to Podgorica buttons. Pan and zoom retain access to
-country and local context. Search categories and results appear after opening the dock or using search.
+block, tagline, floating route panel, or dedicated Country overview / Return to Podgorica buttons. Pan and zoom retain
+access to country and local context. Search categories and results appear after opening the dock or using search.
 
 ## UI-02 One header, expanding dock
 
@@ -179,11 +179,11 @@ open, including Peek.
 On Mobile (viewport ≤ 720 px) and Flip (viewport ≤ 400×400 px), opening the dock makes it cover the entire layout
 viewport — from top 0 to 100dvh, full width, with no map visible around it. The search bar row stays at the top, full
 width with its gutters. The dock content ends above the keyboard because it uses the keyboard-aware visible viewport
-variables (--visible-top, --visible-height). While the dock is open, the route panel is hidden under it. On Mobile,
+variables (--visible-top, --visible-height). While the dock is open, the route card is hidden under it. On Mobile,
 opening a place from the list switches to the search view with the card (`placeCardOpened` in interface.js calls
 `setView('search')` when the dock is open). On Flip, choosing a place closes the dock and opens the card in Peek; the
 Icon Button becomes × and returns to the same dock list. The menu button closes the dock on Mobile; on Flip the icon
-button's Close state does it, as described below. The place card and route panel keep their current behavior when the
+button's Close state does it, as described below. The place card and route card keep their current behavior when the
 dock is closed. Desktop keeps the side dock unchanged (narrower than the viewport, with the map visible beside it).
 
 ### Flip three-state icon button
@@ -263,8 +263,8 @@ Retain all supported categories and directory/search semantics from the baseline
 category again, or its ×, returns to **All** without clearing the query; the × keeps the row's scroll position. Choosing
 a result opens that place's details in the floating card, clear of the dock, and the dock and results stay open. Moving
 or closing the dock does not clear the query, select route endpoints, or start a route. While a chosen place's details
-are open, the result list keeps its order. Choosing From or To closes the dock or search, because the route controls
-replace them on the map. The category strip and the place card show no scrollbars; both still scroll.
+are open, the result list keeps its order. Choosing From or To closes the dock or search, because the route card
+replaces them on the map. The category strip and the place card show no scrollbars; both still scroll.
 
 ### Desktop selected-object card
 
@@ -280,10 +280,10 @@ A visible plain 40 px ×, with no fill and a #243F37 stroke, stays pinned at rel
 scrolls. It closes the card, returns focus to the chosen row and leaves the results open. While the card is open, the
 joined Search panel keeps its content height and is capped 16 px above the card: at 1440 × 900 a one-result panel ends
 well above that cap, while a long list scrolls down to it. Locate stays 20 px from the bottom right and rises 16 px
-above the card only when the card reaches its column, as with the dock open. The scale bar and OSM credit stay fixed in
-the map's bottom-left corner in every search, dock and card state. The card, panel or dock may cover that corner because
-those controls belong to the map; only Locate moves for the card. The card frame does not scroll, its inner layout does,
-and the page itself does not scroll.
+above the card only when the card reaches its column, as with the dock open; the orientation button moves with it. The
+scale bar and OSM credit stay fixed in the map's bottom-left corner in every search, dock and card state. The card,
+panel or dock may cover that corner because those controls belong to the map; only the orientation and Locate buttons
+move for the card. The card frame does not scroll, its inner layout does, and the page itself does not scroll.
 
 Content uses three explicit columns of 280, 270 and 260 px at relative x 32, 352 and 662, all starting at y 28: identity
 (eyebrow, name, subtitle, a 16 px gap, From/To buttons and the source line), Location and contacts or the building's
@@ -438,6 +438,20 @@ and Flip modes screen → list screen → closed. A map-tap card has no Peek ste
 to the dock when the card closes. UI closes keep history aligned so Back does not reopen a closed state. Reloading while
 overlay history is present returns to the opening view. Desktop Escape behavior is unchanged.
 
+### The route card
+
+[Route planning and navigation](routing.md) uses the same card shell as a place: the same frame, steps, gestures and
+Back. Only one card shows at a time. A place, search on a phone, or the dock on a phone covers an open route, and the
+route card returns in its last step when they close.
+
+- On Desktop it is the fixed floating sheet: summary and modes, steps, and notes in its three columns.
+- On Mobile it opens in Full and always has a Peek step. Pulling it down from Peek closes the route.
+- On Flip it has the place card's Peek and Fullscreen steps, but in Peek the Icon Button stays the menu, because the
+  other endpoint may come from the dock. The orientation and Locate buttons sit above it, since following a route needs
+  them.
+- While navigating the card starts in Peek and cannot be pulled away. Back, and the close button, return to the plan.
+- The head grows with its text, so an instruction is never cut short. Escape never discards a route.
+
 ## UI-04 Bottom controls and wording
 
 | Control          | Presentation                                                                                                    |
@@ -462,6 +476,11 @@ from the right on Mobile and Flip. It uses non-color state differences and an ac
 acquisition, a usable fix, approximate/stale data, and unavailable positioning without a persistent text banner. The
 position marker and uncertainty remain truthful under
 [Discover D-06](../user-stories/discover.md#d-06-current-position-and-honest-uncertainty).
+
+The orientation button has the same size and sits directly above the location button, or left of it on Flip, where a
+tall card leaves no height for both; the two move and hide together. Its needle points north, whatever way the map is
+turned. A press turns the map north up and flat, and following continues. While navigating it switches between the view
+that turns with the person and north up. Its accessible name says which direction is up and what a press does.
 
 The location button is a toggle. With a usable fix, clicking it starts following: the camera moves to the fix and stays
 locked to every new fix. The button fills with the app's pressed-toggle colour (green background, white icon), and

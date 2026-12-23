@@ -150,11 +150,16 @@ progress { width: 100%; accent-color: var(--green); margin-top: 8px; }
 summary { cursor: pointer; min-height: 40px; padding-top: 8px; }
 .control, .maplibregl-ctrl-group { background: white; border-radius: 12px; box-shadow: 0 4px 20px #243f3715 !important; }
 .position-control { position: absolute; right: 12px; bottom: 148px; z-index: 3; }
+.orientation-control { position: absolute; right: 12px; bottom: 208px; z-index: 3; }
 .position-control.maplibregl-ctrl { position: relative; right: auto; bottom: auto; z-index: auto; margin-bottom: 20px; }
+.orientation-control.maplibregl-ctrl { position: relative; right: auto; bottom: auto; z-index: auto; margin-bottom: 12px; }
 /* MapLibre sizes .maplibregl-ctrl-group button to 29×29; the ID wins without !important (issue #272). */
-#position-action { position: relative; width: 48px; height: 48px; border-radius: 14px; }
+#position-action, #orientation-action { position: relative; width: 48px; height: 48px; border-radius: 14px; }
 /* The white group and the pressed green fill need the same corners. */
-.position-control.maplibregl-ctrl-group { border-radius: 14px; }
+:is(.position-control, .orientation-control).maplibregl-ctrl-group { border-radius: 14px; }
+#orientation-needle { width: 26px; height: 26px; }
+.needle-north { fill: #c62828; stroke: none; }
+.needle-south { fill: var(--line-strong); stroke: none; }
 #position-indicator { position: absolute; right: 3px; bottom: 2px; min-width: 16px; height: 16px; border-radius: 50%; background: white; color: #8c571b; font-size: 12px; font-weight: 700; line-height: 16px; }
 .position-control[data-state=live] #position-action { color: #1f6fd1; }
 .position-control[data-state=live] #position-indicator { visibility: hidden; }
@@ -214,9 +219,9 @@ summary { cursor: pointer; min-height: 40px; padding-top: 8px; }
 .osm-credit-line a:hover {
   text-decoration: underline;
 }
-.place-card, .route-panel { position: absolute; z-index: 4; overflow: auto; background: #fffffc; border: 1px solid var(--line); border-radius: 18px; box-shadow: 0 12px 40px #243f3718; }
+.place-card { position: absolute; z-index: 4; overflow: auto; background: #fffffc; border: 1px solid var(--line); border-radius: 18px; box-shadow: 0 12px 40px #243f3718; }
 .place-card { top: 94px; left: 20px; width: min(375px, calc(100% - 96px)); max-height: calc(100% - 130px); padding: 24px; scrollbar-width: none; }
-.place-head { display: flow-root; }
+.card-head { display: flow-root; }
 .card-handle { display: none; }
 .place-card h1 { font-size: 26px; line-height: 1.2; letter-spacing: -.7px; padding-right: 25px; margin: 10px 0 0; }
 .free-spots { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; margin: 4px 0 0; }
@@ -244,18 +249,32 @@ summary { cursor: pointer; min-height: 40px; padding-top: 8px; }
 .point-actions { display: flex; gap: 10px; margin-bottom: 18px; }
 .point-actions button { flex: 1; min-height: 44px; border-radius: 10px; background: var(--green); color: white; font-weight: 600; }
 .point-actions button:last-child { background: #a34c35; }
-.route-panel { top: 94px; right: 84px; width: min(340px, calc(100% - 96px)); max-height: 48dvh; padding: 14px; }
-.route-endpoints p { display: flex; gap: 9px; margin: 0 0 6px; font-size: 12px; }
-.route-endpoints strong { min-width: 35px; }
-.route-endpoints span { overflow-wrap: anywhere; }
-.route-modes { display: flex; gap: 5px; margin: 10px 0; }
-.route-modes button { min-height: 44px; flex: 1; padding: 6px; border: 1px solid #c8d4c1; border-radius: 9px; background: white; font-size: 11px; }
-.route-modes button[aria-pressed=true] { background: #195c9e; color: white; border-color: #195c9e; }
-.route-endpoints #route-status { display: block; font-size: 13px; font-weight: 600; margin: 7px 0; }
-.route-endpoints .route-note, .route-endpoints .routing-source { display: block; font-size: 10px; line-height: 1.4; margin: 6px 0; }
-.route-endpoints #route-status[data-state=error] { color: #8c381b; }
-#route-steps { font-size: 11px; padding-left: 20px; max-height: 180px; overflow: auto; }
-#route-steps li { margin: 7px 0; }
+/* The summary keeps its action beside the text, so Start and End stay reachable in every card step. */
+.route-summary { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; align-items: start; }
+.route-summary > * { grid-column: 1; }
+.route-summary > .route-action { grid-column: 2; grid-row: 1 / span 3; }
+/* Balanced lines keep a distance and its unit together. */
+.route-card h1 { font-size: 20px; letter-spacing: -.3px; margin: 0 0 6px; padding-right: 0; text-wrap: balance; }
+.route-point { display: flex; align-items: center; gap: 8px; min-width: 0; margin: 4px 0 0; font-size: 13px; line-height: 20px; }
+.route-point > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The same letters and colours as the endpoint markers on the map. */
+.route-badge { flex: none; width: 18px; height: 18px; border-radius: 50%; background: var(--green); color: white; font-size: 10px; font-weight: 700; line-height: 18px; text-align: center; }
+.route-badge[data-role=to] { background: #a34c35; }
+/* Positioned, so these buttons stay above the card handle that covers the head. */
+.route-action, .route-replan { position: relative; min-height: 44px; padding: 0 18px; border-radius: 12px; background: var(--green); color: white; font-weight: 600; }
+.route-replan { grid-column: 1 / -1; margin-top: 10px; }
+#navigation-distance { margin: 0 0 2px; font-size: 13px; line-height: 16px; font-weight: 600; color: var(--muted); }
+.route-modes { display: flex; gap: 6px; margin: 0 0 12px; }
+.route-modes button { min-height: 44px; flex: 1 1 auto; padding: 6px 10px; border: 1px solid var(--line); border-radius: 12px; background: white; font-size: 13px; }
+.route-modes button[aria-pressed=true] { background: var(--green); color: white; border-color: var(--green); }
+#route-status[data-state=error] { color: #8c381b; }
+.route-steps { list-style: none; margin: 0; padding: 0; font-size: 13px; line-height: 1.4; }
+.route-steps li { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.route-steps li.is-passed { color: var(--muted); }
+.route-steps li[aria-current=step] { font-weight: 600; }
+.route-step-measure { flex: none; color: var(--muted); white-space: nowrap; }
+.route-notes p { margin: 10px 0 0; font-size: 11px; line-height: 1.4; color: var(--muted); }
+.route-notes a { font-size: inherit; margin: 0; }
 #loading { position: absolute; left: 50%; top: 45%; transform: translate(-50%, -50%); padding: 16px 22px; background: #fffffff2; border-radius: 14px; white-space: nowrap; font-size: 13px; }
 #error { position: absolute; z-index: 7; top: calc(var(--visible-top) + var(--bar-inset) + 70px); left: 20px; right: 72px; margin: auto; max-width: 480px; background: #fff8ed; padding: 15px; border: 1px solid #ddcba9; border-radius: 12px; font-size: 12px; }
 @media (max-width: 720px) {
@@ -282,6 +301,7 @@ summary { cursor: pointer; min-height: 40px; padding-top: 8px; }
    * column, in which case interface.js sets the body attribute and the control rises above the card. */
   .maplibregl-ctrl-bottom-right { right: var(--desktop-card-gap); bottom: var(--desktop-card-gap); }
   .maplibregl-ctrl-bottom-right .position-control { margin: 0; }
+  .maplibregl-ctrl-bottom-right .orientation-control { margin: 0 0 12px; }
   body[data-card-at-locate=true] .maplibregl-ctrl-bottom-right {
     bottom: calc(var(--desktop-card-gap) + var(--desktop-card-height) + var(--desktop-card-locate-gap));
   }
@@ -322,7 +342,7 @@ summary { cursor: pointer; min-height: 40px; padding-top: 8px; }
     font-size: 26px;
   }
   /* The frame does not scroll, so the close button cannot move with the content. */
-  #card-layout {
+  .card-layout {
     height: 100%;
     /* Offsets are measured from the card's outer edge, so subtract its border. */
     padding: calc(28px - var(--desktop-card-border-width)) calc(78px - var(--desktop-card-border-width))
@@ -335,8 +355,8 @@ summary { cursor: pointer; min-height: 40px; padding-top: 8px; }
     column-gap: 40px;
     align-content: start;
   }
-  #card-layout::-webkit-scrollbar { display: none; }
-  #place-body, #place-details { display: contents; }
+  .card-layout::-webkit-scrollbar { display: none; }
+  #place-body, #place-details, #route-body { display: contents; }
   #place-head { grid-column: 1; grid-row: 1; align-self: start; }
   #point-actions { grid-column: 1; grid-row: 2; align-self: start; margin-top: 16px; }
   #place-source { grid-column: 1; grid-row: 3; align-self: start; }
@@ -345,8 +365,17 @@ summary { cursor: pointer; min-height: 40px; padding-top: 8px; }
   .details-column--second { grid-column: 3; grid-row: 1 / 4; align-self: start; }
   #place-details .details-section--opening-hours .detail-row { justify-content: space-between; }
   #place-details .details-section--opening-hours .detail-value { text-align: right; }
+  /* A route uses the same frame: what is chosen, what to do, and how far to trust it. */
+  .route-card .card-layout { grid-template-columns: minmax(0, 320px) minmax(0, 1fr) minmax(0, 200px); }
+  #route-head { grid-column: 1; grid-row: 1; align-self: start; }
+  #route-modes { grid-column: 1; grid-row: 2; align-self: start; margin: 16px 0 0; }
+  #route-retry { grid-column: 1; grid-row: 3; justify-self: start; align-self: start; }
+  .route-steps { grid-column: 2; grid-row: 1 / 4; align-self: start; }
+  .route-steps li:first-child { padding-top: 0; }
+  .route-notes { grid-column: 3; grid-row: 1 / 4; align-self: start; }
+  .route-notes p:first-child { margin-top: 0; }
   /* A joined search panel keeps its content height and may grow only until one gap above the card. */
-  body:has(#place-card:not([hidden])) .desktop-search-panel:is([data-state=open], [data-state=filled]) {
+  body:has(.place-card:not([hidden])) .desktop-search-panel:is([data-state=open], [data-state=filled]) {
     max-height: max(
       0px,
       calc(
@@ -361,7 +390,8 @@ summary { cursor: pointer; min-height: 40px; padding-top: 8px; }
   }
   /* Below 780 px the card has room for identity plus one sections stack. */
   @container (max-width: 780px) {
-    #card-layout { grid-template-columns: minmax(0, 280px) minmax(0, 1fr); }
+    .card-layout, .route-card .card-layout { grid-template-columns: minmax(0, 280px) minmax(0, 1fr); }
+    .route-notes { grid-column: 2; grid-row: 4; }
     #place-details {
       grid-column: 2;
       grid-row: 1 / 4;
@@ -374,8 +404,10 @@ summary { cursor: pointer; min-height: 40px; padding-top: 8px; }
   }
   /* Below 560 px identity and sections share one column. */
   @container (max-width: 560px) {
-    #card-layout { grid-template-columns: minmax(0, 1fr); }
+    .card-layout, .route-card .card-layout { grid-template-columns: minmax(0, 1fr); }
     #place-head, #point-actions, #place-source { grid-column: 1; grid-row: auto; }
+    #route-head, #route-modes, #route-retry, .route-steps, .route-notes { grid-column: 1; grid-row: auto; }
+    .route-steps { margin-top: 12px; }
     #place-details { grid-column: 1; grid-row: auto; }
   }
 
@@ -504,7 +536,7 @@ summary { cursor: pointer; min-height: 40px; padding-top: 8px; }
   .search-bubble { left: var(--bar-inset); right: var(--bar-inset); width: auto; }
   .results-strip { top: var(--search-top, 56px); left: var(--bar-inset); right: var(--bar-inset); width: auto; }
   /* The phone card is closed by swiping; its close button stays for screen readers only. */
-  #card-layout { display: contents; }
+  .card-layout { display: contents; }
   .place-card { top: auto; bottom: calc(var(--keyboard-inset) + 20px); left: 12px; right: 72px; width: auto; max-height: calc(var(--visible-height) * var(--phone-card-full-height-ratio)); padding: 20px; touch-action: none; cursor: grab; transition: top 240ms ease, right 240ms ease, left 240ms ease, height 240ms ease, max-height 240ms ease, border-radius 240ms ease; }
   /* Mobile phones (not Flip): screen-wide card with 12 px gutters. Settling animates the rectangle; dragging is immediate. */
   body[data-device=mobile] .place-card { right: 12px; }
@@ -518,6 +550,10 @@ summary { cursor: pointer; min-height: 40px; padding-top: 8px; }
   .place-card h1 { font-size: 23px; padding-right: 0; }
   .place-card[data-state=peek] h1 { margin: 4px 0 0; font-size: 19px; letter-spacing: -.3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .place-card[data-state=peek] .place-subtitle { margin-top: -2px; }
+  /* Peek ends below the head, so the route's last line keeps its own distance from the card's edge. */
+  #route-head { padding-bottom: 14px; }
+  /* An instruction is never cut short: the head grows instead. */
+  .route-card.place-card h1 { margin: 0 0 4px; font-size: 19px; letter-spacing: -.3px; white-space: normal; }
   .place-card .close { position: absolute; float: none; top: 0; right: 0; margin: 0; padding: 0; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .card-handle { display: block; position: absolute; top: 0; left: 0; right: 0; height: var(--card-head, 78px); padding: 0; background: transparent; touch-action: none; cursor: inherit; }
   .card-handle::before { content: ""; position: absolute; top: 7px; left: 50%; width: 36px; height: 4px; margin-left: -18px; border-radius: 2px; background: var(--line-strong); }
@@ -542,15 +578,14 @@ summary { cursor: pointer; min-height: 40px; padding-top: 8px; }
     cursor: default;
   }
   body[data-device=mobile] .place-card[data-state=fullscreen] .card-handle { cursor: grab; }
-  body[data-device=mobile]:has(.place-card:not([hidden]):not([data-state=fullscreen])) .position-control {
+  body[data-device=mobile]:has(.place-card:not([hidden]):not([data-state=fullscreen])) :is(.position-control, .orientation-control) {
     /* MapLibre reserves 24px below this control and the card sits 20px above the bottom; a further 12px
      * leaves a 16px gap above the visible card in Peek and Full. */
     bottom: calc(var(--keyboard-inset) + 12px + var(--mobile-card-visible-height, 0px));
   }
-  body[data-device=mobile][data-mobile-card-state=fullscreen] .position-control { display: none; }
+  body[data-device=mobile][data-mobile-card-state=fullscreen] :is(.position-control, .orientation-control) { display: none; }
   body[data-device=mobile][data-mobile-card-state=fullscreen] .search-bar,
   body[data-device=mobile][data-mobile-card-state=fullscreen] .desktop-search-panel { visibility: hidden; pointer-events: none; }
-  .route-panel { top: 82px; left: 12px; right: 72px; width: auto; max-height: min(calc(var(--visible-height) * .36), 270px); }
 
   /* On Mobile, the open dock fills the entire viewport — no map is visible beside it.
    * The sidebar becomes full width and full layout height, covering everything under it.
@@ -574,9 +609,12 @@ summary { cursor: pointer; min-height: 40px; padding-top: 8px; }
  */
 @media (max-width: 400px) and (max-height: 400px) {
   /* Flip keeps the 21 px icon and 14 px radius in a 40 px target. */
-  #position-action { width: 40px; height: 40px; }
+  #position-action, #orientation-action { width: 40px; height: 40px; }
   /* The design keeps the Flip button 12 px above the bottom edge, as on its right. */
   .position-control.maplibregl-ctrl { margin-bottom: 12px; }
+  /* Side by side, because a tall route card leaves no height for one above the other. */
+  .maplibregl-ctrl-bottom-right { display: flex; }
+  .orientation-control.maplibregl-ctrl { margin-bottom: 12px; }
 
   /* When the dock is closed, shrink the bar to the menu button and hide all search elements. */
   body:not([data-view=dock]) .search-bar { right: auto; }
@@ -725,9 +763,13 @@ summary { cursor: pointer; min-height: 40px; padding-top: 8px; }
     border-radius: 2px;
     background: var(--line-strong);
   }
-  /* Locate would cover the card on a cover screen; the same Card controls remain available. */
-  body[data-device=flip]:has(.place-card:not([hidden])) .position-control {
+  /* Map controls would cover a place card on a cover screen; the same Card controls remain available. */
+  body[data-device=flip]:has(:is(#place-card, .route-card[data-state=fullscreen]):not([hidden])) :is(.position-control, .orientation-control) {
     display: none;
+  }
+  /* A route in Peek keeps them above the card, because following it needs both. */
+  body[data-device=flip]:has(.route-card:not([hidden])) :is(.position-control, .orientation-control) {
+    bottom: calc(var(--keyboard-inset) + 8px + var(--mobile-card-visible-height, 0px));
   }
   /* Fullscreen fills the cover screen but leaves the header's Icon Button above it and in the same row. */
   body[data-device=flip] .place-card[data-state=fullscreen] {
@@ -748,7 +790,7 @@ summary { cursor: pointer; min-height: 40px; padding-top: 8px; }
   body[data-device=flip] .place-card[data-state=fullscreen] .card-handle {
     pointer-events: none;
   }
-  body[data-device=flip] .place-card[data-state=fullscreen] .place-head {
+  body[data-device=flip] .place-card[data-state=fullscreen] .card-head {
     min-height: 44px;
     padding-left: 48px;
   }

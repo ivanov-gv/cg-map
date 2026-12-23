@@ -38,6 +38,8 @@ import {createTransportSelection} from './transport/transport-selection.js';
 import {busCard, lineRoute, linesAtStop, podgoricaLineByNumber, stopCard, stopSource} from './transport/transit-lines.js';
 import {endpointFeatures, installRoutePoints} from './selection/route-points.js';
 import {RoutePlanner} from './routing/route-planner.js';
+import {RouteEndpoints} from './routing/route-endpoints.js';
+import {Navigation} from './navigation/navigation.js';
 import {registerAppUpdates} from './offline/app-updates.js';
 import {resolveDataMode, resolveLiveStreamURL, dataEndpoints, basemapURL} from './transport/data-mode.js';
 import {
@@ -51,7 +53,7 @@ import {
 } from './data-client/map-data.js';
 import {installPositionLayers} from './location/position.js';
 import {LocationControls} from './location/location-controls.js';
-import {isInFocusZone} from './interface/geometry.js';
+import {framePadding, isInFocusZone} from './interface/geometry.js';
 import {MapInterface} from './interface/interface.js';
 import {deviceClass, FLIP_MEDIA_QUERY, MOBILE_MEDIA_QUERY} from './shared/device-class.js';
 import {renderMapAttribution} from './map/attribution.js';
@@ -64,6 +66,7 @@ import {
   warnAboutSlowStartup
 } from './map/map-lifecycle.js';
 import {registerPublicMapEvents} from './map/map-events.js';
+import {installOrientationControl} from './map/orientation-control.js';
 
 // Re-renders the footer when sources or the viewport change; the renderer shortens the version when needed.
 function renderCurrentAttribution() {
@@ -107,6 +110,7 @@ const mapState = {
   interface: null,
   searchHighlights: null,
   routePlanner: null,
+  orientationControl: null,
   liveTransport: null,
   errorTimer: null
 };
@@ -155,9 +159,10 @@ const startupState = {
   build: null
 };
 
-const routeEndpoints = {from: null, to: null};
 const prefersReducedMotion = isReducedMotionPreferred();
 const distanceRefreshDelayMilliseconds = 200;
+// Half of an endpoint marker, so a framed route never puts one under a panel.
+const routeMarkerPixels = 18;
 const transportCardKinds = new Set(['Bus stop', 'Bus']);
 const canonicalSelectableLayers = () => selectableLayerIds(mapState.canonicalPlaces?.layerIds ?? []);
 const stopLineSelection = createStopLineSelection();
@@ -445,8 +450,30 @@ const locationControls = new LocationControls({
   },
   closeSelection: () => placeSelection.close(false),
   onDistanceOriginChanged: scheduleDistanceRefresh,
+  onPositionChanged: snapshot => {
+    routeEndpoints.positionChanged(snapshot);
+    navigation.positionChanged(snapshot);
+  },
   notify,
   prefersReducedMotion
+});
+const routeEndpoints = new RouteEndpoints({
+  position: () => locationControls.snapshot,
+  requestPosition: () => locationControls.ensurePosition(),
+  showMarkers: endpoints => mapState.map.getSource('route-points').setData(endpointFeatures(endpoints)),
+  onChange: renderRoutePlan
+});
+const navigation = new Navigation({
+  planner: () => mapState.routePlanner,
+  interface: () => mapState.interface,
+  mapSize: () => {
+    const {clientWidth, clientHeight} = mapState.map.getContainer();
+    return {width: clientWidth, height: clientHeight};
+  },
+  locationControls,
+  endpoints: routeEndpoints,
+  onOrientationChanged: () => mapState.orientationControl.render(),
+  onFinished: () => routeEndpoints.clear()
 });
 // config.json comes from the host: the Go server answers {"api":"server"}, static hosts serve the
 // artifact's {"api":"mock"}. A missing file, an offline start or a server error falls back to the
@@ -486,10 +513,6 @@ function notify(message) {
 
 function syncPanels() {
   updateSearchHighlights();
-  elementById('route-endpoints').hidden =
-    (!routeEndpoints.from && !routeEndpoints.to) ||
-    mapState.interface?.view !== 'closed' ||
-    !elementById('place-card').hidden;
   // Choosing another place card does not close the card, so only a real close consumes the deferred ranking.
   if (directoryState.hasPendingDistanceRerank && elementById('place-card').hidden) {
     directoryState.hasPendingDistanceRerank = false;
@@ -497,31 +520,33 @@ function syncPanels() {
   }
 }
 
-function renderRouteEndpoints() {
-  for (const role of ['from', 'to']) {
-    const point = routeEndpoints[role];
-    elementById('route-' + role).textContent = point
-      ? `${point.name} · ${point.coordinates
-          .slice()
-          .reverse()
-          .map(coordinate => coordinate.toFixed(5))
-          .join(', ')}`
-      : 'Not selected';
-  }
-  syncPanels();
-  mapState.map.getSource('route-points').setData(endpointFeatures(routeEndpoints));
-  mapState.routePlanner?.setEndpoints(routeEndpoints);
+// The card opens before the planner starts, so a finished route is framed in the map area the card leaves free.
+function renderRoutePlan(endpoints, missingEndpointMessage) {
+  if (routeEndpoints.isEmpty) mapState.interface.closeRouteCard();
+  else mapState.interface.openRouteCard();
+  mapState.routePlanner.setEndpoints(endpoints, missingEndpointMessage);
 }
+
 function setRouteEndpoint(role) {
   if (!placeSelection.point) return;
-  routeEndpoints[role] = {
-    name: placeSelection.point.name,
-    coordinates: [...placeSelection.point.coordinates]
-  };
-  // Route controls live on the map, so choosing an endpoint leaves search or the dock.
+  const {name, coordinates} = placeSelection.point;
+  // A route to somewhere else has to be planned and started again.
+  navigation.stop();
+  // The route card lies under search and the dock, so choosing an endpoint leaves them.
   mapState.interface.close();
-  renderRouteEndpoints();
+  routeEndpoints.set(role, {name, coordinates});
   placeSelection.close();
+}
+
+// Leaving navigation keeps the plan it started from; leaving the plan clears it.
+function dismissRoute() {
+  if (navigation.isActive) navigation.stop();
+  else routeEndpoints.clear();
+}
+
+// The free map area as the padding MapLibre keeps clear around a framed route.
+function routeFramePadding() {
+  return framePadding(mapState.interface.mapGeometry(), routeMarkerPixels);
 }
 
 // The list and both highlight layers share one candidate set; row order and distance text follow the view center or a
@@ -694,7 +719,7 @@ async function start() {
   installPublicMapDebug({
     debugTarget: window,
     mapState,
-    getEndpoints: () => routeEndpoints,
+    getEndpoints: () => routeEndpoints.endpoints,
     isOffline: () => !!startupState.archive.local,
     getSelectedPlace: () => placeSelection.currentResultId,
     getPlaceCount: () => directoryState.allPlaces.length,
@@ -707,8 +732,7 @@ async function start() {
       return {area, isInFocusZone: point => isInFocusZone(point, area)};
     }
   });
-  installOsmCredit(mapState.map, document);
-  installPositionBadge(mapState.map, elementById);
+  installMapControls();
   registerMapLoaded(
     mapState.map,
     () => installApplicationLayers(placesReady),
@@ -749,6 +773,20 @@ async function start() {
     }
   });
   warnAboutSlowStartup({mapState, elementById, notify});
+}
+
+// Bottom controls stack upwards, so the orientation button added last sits above Locate.
+function installMapControls() {
+  installOsmCredit(mapState.map, document);
+  installPositionBadge(mapState.map, elementById);
+  mapState.orientationControl = installOrientationControl(mapState.map, {
+    elementById,
+    isTurningWithPerson: () => navigation.isTurningWithPerson,
+    onPress: () => {
+      if (navigation.isActive) navigation.toggleOrientation();
+      else locationControls.turnMap({bearing: 0, pitch: 0});
+    }
+  });
 }
 
 // These independent requests never block streets/buildings and each reports its own failure.
@@ -826,7 +864,10 @@ function installApplicationLayers(placesReady) {
       notify(error.message);
     });
   installRoutePoints(mapState.map);
-  mapState.routePlanner = new RoutePlanner(mapState.map, {transitView});
+  mapState.routePlanner = new RoutePlanner(mapState.map, {
+    transitView,
+    framePadding: routeFramePadding
+  });
   mapState.liveTransport = new LiveTransport(mapState.map, {
     liveStreamURL: startupState.liveStreamURL,
     isPageActive: () => !document.hidden && navigator.onLine
@@ -990,10 +1031,9 @@ function registerSelectionControls() {
   });
   elementById('point-from').addEventListener('click', () => setRouteEndpoint('from'));
   elementById('point-to').addEventListener('click', () => setRouteEndpoint('to'));
-  elementById('clear-route-points').addEventListener('click', () => {
-    routeEndpoints.from = null;
-    routeEndpoints.to = null;
-    renderRouteEndpoints();
+  elementById('close-route').addEventListener('click', () => {
+    if (mapState.interface.hasFlipCard) mapState.interface.stepBackOrCloseFlipCard();
+    else dismissRoute();
   });
   elementById('close-place').addEventListener('click', () => {
     if (mapState.interface?.hasFlipCard) mapState.interface.stepBackOrCloseFlipCard();
@@ -1108,6 +1148,7 @@ function initializeInterface() {
     // Recompute selection framing only after keyboard and camera changes have settled.
     onViewport: reason => placeSelection.viewportChanged(reason),
     onCardSwipedAway: () => placeSelection.close(),
+    onRouteCardDismissed: dismissRoute,
     onResultsClosed: () => placeSelection.close(),
     onRemoveCategory: removeCategory,
     activeCategoryLabel: () => categories[directoryState.activeCategory] ?? '',

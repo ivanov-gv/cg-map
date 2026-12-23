@@ -113,3 +113,20 @@ test('Flip card steps backs from Fullscreen to Peek and then to its own origin',
   assert.deepEqual(openSteps(dockPeek), [STEP.DOCK, STEP.CARD_PEEK]);
   assert.deepEqual(stateAfterBack(dockPeek), {...opening, view: 'dock', flipDockScreen: 'list'});
 });
+
+test('an open route is the layer below a place or search, so Back uncovers it before stepping it down', () => {
+  const routeCard = {state: 'full', isNavigating: false};
+  const route = {...opening, routeCard};
+  const placeOverRoute = {...route, card: {state: 'full', fromDock: false}};
+  assert.deepEqual(openSteps(placeOverRoute), [STEP.ROUTE_PEEK, STEP.ROUTE_FULL, STEP.CARD_FULL]);
+  assert.deepEqual(stateAfterBack(placeOverRoute), route);
+  assert.deepEqual(stateAfterBack({...route, view: 'search'}), route);
+  assert.deepEqual(stateAfterBack(route), {...opening, routeCard: {...routeCard, state: 'peek'}});
+  assert.deepEqual(stateAfterBack(stateAfterBack(route)), {...opening, routeCard: null});
+});
+
+test('Back from the lowest navigation step returns to the plan instead of closing the route', () => {
+  const navigating = {...opening, routeCard: {state: 'peek', isNavigating: true}};
+  assert.deepEqual(openSteps(navigating), [STEP.ROUTE_PLAN, STEP.ROUTE_PEEK]);
+  assert.deepEqual(stateAfterBack(navigating), {...opening, routeCard: {state: 'peek', isNavigating: false}});
+});

@@ -17,6 +17,8 @@ export const FAILED_POSITION_STATES = [
   'insecure',
   'unsupported'
 ];
+// Asking for a position again cannot help in these states: something else has to change first.
+export const BLOCKED_POSITION_STATES = ['denied', 'insecure', 'unsupported', 'outside'];
 // States that always carry a fix inside the map, so the status already explains where the person is.
 const LOCATED_POSITION_STATES = ['live', 'approximate', 'stale'];
 

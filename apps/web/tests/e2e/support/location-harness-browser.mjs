@@ -41,6 +41,7 @@ function createMap() {
       });
     },
     addLayer() {},
+    addImage() {},
     getSource(name) {
       return sources.get(name) ?? null;
     },

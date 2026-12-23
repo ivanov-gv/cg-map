@@ -9,7 +9,11 @@ export const STEP = Object.freeze({
   CARD_FULL: 'card-full',
   CARD_FULLSCREEN: 'card-fullscreen',
   DOCK: 'dock',
-  FLIP_MODES: 'flip-modes'
+  FLIP_MODES: 'flip-modes',
+  ROUTE_PLAN: 'route-plan',
+  ROUTE_PEEK: 'route-peek',
+  ROUTE_FULL: 'route-full',
+  ROUTE_FULLSCREEN: 'route-fullscreen'
 });
 
 export function historyMarker(depth) {
@@ -26,10 +30,27 @@ export function depthOf(marker) {
 //   isFlip: boolean, // Flip has no Full step: Fullscreen steps directly back to Peek
 //   flipDockScreen: 'list' | 'modes' | null,
 //   resultsCompacted: boolean, // true when search bubble is compacted to the strip
-//   card: null | { state: 'peek' | 'full' | 'fullscreen', fromDock: boolean }
+//   card: null | { state: 'peek' | 'full' | 'fullscreen', fromDock: boolean },
+//   routeCard?: null | { state: 'peek' | 'full' | 'fullscreen', isNavigating: boolean }
 // }
+// An open route is the lowest layer: a place, search or the dock covers it, and Back uncovers it again.
 export function openSteps(state) {
   if (!state) return [];
+  return [...routeSteps(state), ...stepsAboveRoute(state)];
+}
+
+function routeSteps({routeCard, isFlip}) {
+  if (!routeCard) return [];
+  // Navigation starts from a plan, so leaving its lowest step returns to that plan.
+  const steps = routeCard.isNavigating ? [STEP.ROUTE_PLAN, STEP.ROUTE_PEEK] : [STEP.ROUTE_PEEK];
+  if (routeCard.state === 'peek') return steps;
+  steps.push(STEP.ROUTE_FULL);
+  // As for a place, Flip's expanded card shares the Full step, so Back returns to Peek.
+  if (routeCard.state === 'fullscreen' && !isFlip) steps.push(STEP.ROUTE_FULLSCREEN);
+  return steps;
+}
+
+function stepsAboveRoute(state) {
   const steps = [];
   if (state.view === 'search') {
     steps.push(STEP.SEARCH_BUBBLE);
@@ -65,7 +86,20 @@ function appendCardSteps(steps, card, {overSearch, isFlip}) {
 }
 
 export function stateAfterBack(state) {
-  const steps = openSteps(state);
+  if (!state.routeCard) return stateAfterBackAboveRoute(state);
+  const isRouteCovered = stepsAboveRoute(state).length > 0;
+  if (isRouteCovered) return {...stateAfterBackAboveRoute(state), routeCard: state.routeCard};
+  return {...openingState(), routeCard: routeCardAfterBack(state)};
+}
+
+function routeCardAfterBack({routeCard, isFlip}) {
+  if (routeCard.state === 'fullscreen' && !isFlip) return {...routeCard, state: 'full'};
+  if (routeCard.state !== 'peek') return {...routeCard, state: 'peek'};
+  return routeCard.isNavigating ? {state: 'peek', isNavigating: false} : null;
+}
+
+function stateAfterBackAboveRoute(state) {
+  const steps = stepsAboveRoute(state);
   if (steps.length === 0) return openingState();
   const top = steps[steps.length - 1];
   switch (top) {

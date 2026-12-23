@@ -1,10 +1,12 @@
 // Web may add only interaction layers. Canonical map content is installed by @ivanov-gv/map-core.
 export const interactionLayerIds = new Set([
   'planned-route-casing',
+  'planned-route-stops',
   'planned-route-street',
   'planned-route-suggestion',
   'position-accuracy',
   'position-accuracy-edge',
+  'position-arrow',
   'position-dot',
   'route-point-circles',
   'route-point-labels',

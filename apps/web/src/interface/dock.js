@@ -56,13 +56,14 @@ export function setView(self, view, {flipDockScreen, preserveCardState = false} 
   // Capture before hiding a container, which would clamp the hidden row's scroll position to zero.
   const categoryScrollLeft = document.getElementById('categories').scrollLeft;
   self.view = view;
+  self.syncRouteCard();
   // Closing a dock or bubble is a return to the map; a desktop focus refresh with the same view is not.
   if (view === 'closed' && !wasClosed) self.isResultsPanelOpen = false;
   if (view !== 'search' && !preserveCardState) {
     self.isResultsCompacted = false;
     self.areResultsMinimized = false;
-    // A peek only makes sense above open results.
-    if (self.card.dataset.state === 'peek' && !self.card.hidden) {
+    // A place's peek only makes sense above open results.
+    if (self.card.dataset.state === 'peek' && !self.card.hidden && !self.hasPeekStep) {
       self.setCardState('full', {notify: false, skipReconcile: true});
     }
   } else if (view === 'search' && previousView !== 'search') {
@@ -94,7 +95,7 @@ export function activateMenu(self) {
   if (self.isPhoneLayout) self.search.blur();
   if (self.isFlip) {
     // A Flip card claims the Icon Button; without one it cycles the dock screens.
-    if (self.hasFlipCard) self.stepBackOrCloseFlipCard();
+    if (self.doesFlipCardClaimMenu) self.stepBackOrCloseFlipCard();
     else self.cycleFlipMenu();
   } else if (self.view === 'dock') {
     self.setView('closed');
@@ -151,7 +152,7 @@ export function syncDockContent(self) {
 export function syncMenuIcon(self) {
   const iconUse = self.menu.querySelector('use');
   if (self.isFlip) {
-    if (self.hasFlipCard) {
+    if (self.doesFlipCardClaimMenu) {
       // The label names the × action, which changes when the card is in Fullscreen.
       iconUse.setAttribute('href', '#i-close');
       self.menu.setAttribute(

@@ -14,12 +14,11 @@ export function uncoveredMapArea({
   searchBottom = 0,
   dockRight = 0,
   details = null,
-  routeBottom = 0,
   coversBottom = true
 }) {
   let left = Math.max(16, dockRight ? dockRight + 16 : 0);
   const right = width - 72;
-  let top = Math.max(visibleTop + 16, headerBottom + 16, searchBottom + 16, routeBottom + 16);
+  let top = Math.max(visibleTop + 16, headerBottom + 16, searchBottom + 16);
   let bottom = Math.min(height - 20, visibleTop + visibleHeight - 20);
   const obstacles = [];
   if (details) {
@@ -37,6 +36,21 @@ export function uncoveredMapArea({
   left = Math.min(left, Math.max(16, right - 40));
   top = Math.min(top, Math.max(visibleTop + 16, bottom - 40));
   return {left, right, top, bottom, framingBottom, obstacles};
+}
+
+// Returns the uncovered area as the padding MapLibre keeps clear around framed content, with a margin on every side.
+// On a cover screen the header is only a menu button in the corner. Content is framed beside it: below it, the free area
+// is too low for a readable route.
+export function framePadding(geometry, marginPixels) {
+  const {width, height, cornerMenuRight = 0} = geometry;
+  const framedGeometry = cornerMenuRight ? {...geometry, headerBottom: 0, dockRight: cornerMenuRight} : geometry;
+  const {left, right, top, framingBottom} = uncoveredMapArea(framedGeometry);
+  return {
+    left: left + marginPixels,
+    right: width - right + marginPixels,
+    top: top + marginPixels,
+    bottom: height - framingBottom + marginPixels
+  };
 }
 
 // Split one free rectangle where an obstacle crosses it: above, below, left and right of the obstacle.

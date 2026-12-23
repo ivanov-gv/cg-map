@@ -267,7 +267,7 @@ export function distanceKilometres(first, second) {
   return Math.hypot(longitudeDifference, latitudeDifference) * kilometresPerDegree;
 }
 
-// Shared rounding for result rows and nearby context: metres close by, kilometres farther out, never a route length.
+// Shared rounding for result rows, nearby context and routes: metres close by, kilometres farther out.
 export function formatDistance(kilometres) {
   if (kilometres < 1) return `${Math.round(kilometres * 1000)} m`;
   return `${kilometres.toFixed(1)} km`;
