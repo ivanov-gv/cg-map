@@ -50,13 +50,12 @@ function startNavigation(testContext) {
     replanFrom: () => new Promise(resolve => (requests.answer = resolve)),
     cancelRequest: () => (requests.isCancelled = true)
   };
-  const locationControls = {snapshot: {state: 'idle', fix: null}, startGuidedFollowing() {}, stopGuidedFollowing() {}};
+  const locationControls = {snapshot: {state: 'idle', fix: null}, startRouteFollowing() {}, stopRouteFollowing() {}};
   const navigation = new Navigation({
     planner: () => planner,
     interface: () => ({setNavigating() {}}),
     endpoints: {locationEndpoint: coordinates => ({coordinates}), replaceStart: () => requests.startsReplaced++},
-    locationControls,
-    onOrientationChanged() {}
+    locationControls
   });
   navigation.start();
   let seconds = 0;

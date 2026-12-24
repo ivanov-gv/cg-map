@@ -12,6 +12,11 @@ export function openRouteCard(self) {
   self.reconcile();
 }
 
+// The person turned from search to the route or to their position, so in the Desktop layout Back leaves that first.
+export function moveSearchBelowRoute(self) {
+  self.isSearchAboveRoute = false;
+}
+
 export function closeRouteCard(self) {
   if (!self.isRouteOpen) return;
   const hasFocus = self.routeCard.element.contains(document.activeElement);
@@ -27,6 +32,7 @@ export function closeRouteCard(self) {
 // Navigation keeps the card on screen: it cannot be pulled away, and Back returns to the plan it started from.
 export function setNavigating(self, isNavigating) {
   self.isNavigating = isNavigating;
+  if (isNavigating) self.moveSearchBelowRoute();
   const nextState = isNavigating ? 'peek' : self.routeCard.element.dataset.state;
   if (self.isRouteCardVisible && self.isPhoneLayout) self.setCardState(nextState);
   else self.reconcile();

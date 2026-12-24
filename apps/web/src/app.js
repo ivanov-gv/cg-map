@@ -443,6 +443,10 @@ function toggleStopLineSelection(lineNumber, linesForCard, stopEntityId, anchorC
 
 const locationControls = new LocationControls({
   map: () => mapState.map,
+  mapSize: () => {
+    const {clientWidth, clientHeight} = mapState.map.getContainer();
+    return {width: clientWidth, height: clientHeight};
+  },
   interface: () => mapState.interface,
   hasExploredMap: () => mapState.hasExploredMap,
   onAutomaticCameraMove: () => {
@@ -453,6 +457,10 @@ const locationControls = new LocationControls({
   onPositionChanged: snapshot => {
     routeEndpoints.positionChanged(snapshot);
     navigation.positionChanged(snapshot);
+  },
+  onFollowingChanged: () => {
+    mapState.orientationControl?.render();
+    mapState.interface.reconcile();
   },
   notify,
   prefersReducedMotion
@@ -466,13 +474,8 @@ const routeEndpoints = new RouteEndpoints({
 const navigation = new Navigation({
   planner: () => mapState.routePlanner,
   interface: () => mapState.interface,
-  mapSize: () => {
-    const {clientWidth, clientHeight} = mapState.map.getContainer();
-    return {width: clientWidth, height: clientHeight};
-  },
   locationControls,
   endpoints: routeEndpoints,
-  onOrientationChanged: () => mapState.orientationControl.render(),
   onFinished: () => routeEndpoints.clear()
 });
 // config.json comes from the host: the Go server answers {"api":"server"}, static hosts serve the
@@ -534,6 +537,7 @@ function setRouteEndpoint(role) {
   navigation.stop();
   // The route card lies under search and the dock, so choosing an endpoint leaves them.
   mapState.interface.close();
+  mapState.interface.moveSearchBelowRoute();
   routeEndpoints.set(role, {name, coordinates});
   placeSelection.close();
 }
@@ -781,11 +785,11 @@ function installMapControls() {
   installPositionBadge(mapState.map, elementById);
   mapState.orientationControl = installOrientationControl(mapState.map, {
     elementById,
-    isTurningWithPerson: () => navigation.isTurningWithPerson,
-    onPress: () => {
-      if (navigation.isActive) navigation.toggleOrientation();
-      else locationControls.turnMap({bearing: 0, pitch: 0});
-    }
+    readState: () => ({
+      isNorthUpHeld: locationControls.isNorthUpHeld,
+      isThirdPerson: locationControls.isThirdPerson
+    }),
+    onPress: () => locationControls.toggleNorthUp()
   });
 }
 
@@ -940,7 +944,7 @@ function registerCategoryControls() {
   removeButton.id = 'remove-category';
   removeButton.className = 'category-remove active-category-chip-remove';
   removeButton.type = 'button';
-  removeButton.innerHTML = '<svg class="icon" aria-hidden="true"><use href="#i-close"/></svg>';
+  removeButton.innerHTML = '<svg class="icon" aria-hidden="true"><use href="#i-remove"/></svg>';
   removeButton.addEventListener('click', removeCategory);
   // Keep one control in flow even for All: removing it would shrink scrollWidth and clamp the saved scroll position.
   removeButton.classList.add('is-placeholder');
@@ -1020,6 +1024,7 @@ function selectCategory(key) {
   if (!mapState.interface.isPhoneLayout && mapState.interface.view === 'closed')
     mapState.interface.showResults();
   applyPlaceSearch();
+  mapState.interface.reconcile();
 }
 
 // Search and selection controls operate on the existing map and details card.
@@ -1116,7 +1121,10 @@ function registerDeviceControls() {
     elementById('error').hidden = true;
     mapState.interface.restoreFocus(elementById('search'));
   });
-  elementById('position-action').addEventListener('click', () => locationControls.toggleFollowing());
+  elementById('position-action').addEventListener('click', () => {
+    mapState.interface?.moveSearchBelowRoute();
+    locationControls.cycleFollowing();
+  });
   for (const eventType of ['online', 'offline']) {
     addEventListener(eventType, () => renderConnectionBadge(Boolean(startupState.archive?.local)));
   }
@@ -1151,6 +1159,8 @@ function initializeInterface() {
     onRouteCardDismissed: dismissRoute,
     onResultsClosed: () => placeSelection.close(),
     onRemoveCategory: removeCategory,
+    isFollowing: () => locationControls.isFollowing,
+    onFollowingEnded: () => locationControls.stopFollowing(),
     activeCategoryLabel: () => categories[directoryState.activeCategory] ?? '',
     // A Flip card opened from the dock returns to the same list; a map pick returns to the bare map.
     onFlipCardClosed: ({restoreDock}) => {

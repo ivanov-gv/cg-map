@@ -58,7 +58,7 @@ export function positionIndicator(state) {
 }
 
 // Returns 'Follow your location' when a fix is usable, 'Locate me' otherwise.
-// aria-pressed carries the following state; the label stays constant.
+// While following, followButtonLabel() names the next press instead.
 export function positionActionLabel(state) {
   return hasUsablePosition(state) ? 'Follow your location' : 'Locate me';
 }

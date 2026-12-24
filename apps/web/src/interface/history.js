@@ -44,17 +44,29 @@ export function currentHistoryDepth() {
 }
 
 export function currentUIState(self) {
+  const {hasBackSteps} = self;
   const placeCard = self.placeCard.element;
-  const cardState = !placeCard.hidden ? placeCard.dataset.state || null : null;
-  const routeState = self.isRouteOpen ? self.routeCard.element.dataset.state || null : null;
+  const cardState = placeCard.hidden ? null : cardStep(self, placeCard);
+  const routeState = self.isRouteOpen ? cardStep(self, self.routeCard.element) : null;
   return {
     view: self.view,
     isFlip: self.isFlip,
+    isDesktop: self.isDesktop,
     flipDockScreen: self.view === 'dock' ? self.flipDockScreen : null,
     resultsCompacted: !!self.isResultsCompacted && self.view === 'search' && placeCard.hidden,
-    card: cardState ? {state: cardState, fromDock: !!self.cardFromDock} : null,
-    routeCard: routeState ? {state: routeState, isNavigating: self.isNavigating} : null
+    card: cardState ? {state: cardState, fromDock: self.isPhoneLayout && !!self.cardFromDock} : null,
+    routeCard: routeState ? {state: routeState, isNavigating: self.isNavigating} : null,
+    isSearchAboveRoute: self.isDesktop && self.isSearchAboveRoute,
+    hasResultsPanel: hasBackSteps && self.isDesktop && self.isResultsPanelOpen,
+    hasCategory: hasBackSteps && Boolean(self.activeCategoryLabel?.()),
+    hasQuery: hasBackSteps && self.hasQuery(),
+    isFollowing: hasBackSteps && Boolean(self.isFollowing?.())
   };
+}
+
+// The Desktop card has one size, so on a wide touch screen it is a single step that closes it, like Peek.
+function cardStep(self, card) {
+  return card.dataset.state || (self.hasBackSteps ? 'peek' : null);
 }
 
 export function desiredDepth(self) {
@@ -170,6 +182,18 @@ export function applyBackStep(self, top, current, target) {
       return;
     case 'route-peek':
       self.onRouteCardDismissed?.();
+      return;
+    case 'following':
+      self.onFollowingEnded?.();
+      return;
+    case 'query':
+      self.clearQuery();
+      return;
+    case 'category':
+      self.onRemoveCategory?.();
+      return;
+    case 'results-panel':
+      self.closeResults();
       return;
     default:
       self.goToOpeningView();

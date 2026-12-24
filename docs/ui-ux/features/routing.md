@@ -66,14 +66,16 @@ dashed line between the stops and the card says so. Refined walking legs are sol
 
 **Start** begins navigation along exactly the planned route; nothing else does. It works for all three modes.
 
-- The map follows the position from behind and above: tilted, turned to the direction of travel, with the position low
-  on the free map. An arrow shows position and direction. The direction comes from the device with an accurate fix, or
-  from movement larger than the reported uncertainty. A short stop keeps it; after a minute, or without a trustworthy
-  direction, the position is a dot and the map faces along the route. The accuracy circle stays.
+- The map follows the position in the [third-person view](interface.md#ui-05-honest-state-with-minimal-interruption):
+  from behind and above, tilted, turned to the direction of travel, with the position low on the free map. An arrow
+  shows position and direction. The direction comes from the device with an accurate fix, or from movement larger than
+  the reported uncertainty. A short stop keeps it; after a minute, or without a trustworthy direction, the position is a
+  dot and the map faces along the route. The accuracy circle stays.
 - The card shows the next action with its distance, and the time and distance left. The passed part of the route turns
   grey, and the part still ahead stays on top where a street is used twice. The steps list marks the current one. Bus
   legs add where to board and where to get off.
-- Moving the map pauses following, not navigation; Locate returns to the same view. The orientation button switches
+- Moving the map pauses following, not navigation. The location button goes through its three states as everywhere: the
+  first press centres the position again, the second brings the third-person view back. The orientation button switches
   between that view and a flat map with north up.
 - **Off the route.** Three accurate fixes beyond the mode's tolerance say that the person is off the route and how far;
   someone who starts away from the route is told at once. Beside a dashed line the tolerance is half its length, up to
@@ -84,7 +86,8 @@ dashed line between the stops and the card says so. Refined walking legs are sol
   puts someone off the route nor completes it.
 - **Arrival.** Two accurate fixes within 30 m of the route's end, plus their uncertainty, and past the last turn or stop
   offer **Finish**, which closes the route. When the route ends on a road away from the destination, the card says how
-  far it still is. **End**, the card's close button and Back return to the plan instead.
+  far it still is. **End**, the card's close button and Back return to the plan instead, and the map gets the direction
+  back that it had before.
 
 A route in use stays in memory when the connection drops. The screen is kept on where the browser allows it. There is no
 voice, no background navigation, no lane or traffic guidance, and nothing about the journey is stored. Boarding a bus is

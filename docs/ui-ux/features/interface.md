@@ -432,11 +432,36 @@ Tapping an empty spot on the map (not a marker or map object) while the search b
 the results to the strip so the map is unobstructed, without opening a card. The strip or system Back returns to the
 bubble.
 
-On Mobile and Flip, system Back steps back through open overlays instead of leaving the page until the opening view:
-phone card Fullscreen → Full → Peek → card closed, results strip → bubble, search bubble → search closed, dock → closed,
-and Flip modes screen → list screen → closed. A map-tap card has no Peek step. A Flip card opened from the dock returns
-to the dock when the card closes. UI closes keep history aligned so Back does not reopen a closed state. Reloading while
-overlay history is present returns to the opening view. Desktop Escape behavior is unchanged.
+### Back
+
+On a touch screen, system Back takes one visible step towards the opening view, and leaves the app only from there: the
+bare map with no card, panel, route, query or category, and without following. Each step undoes the topmost layer:
+
+| On screen, topmost first           | Back                                                                                                   |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| Place card                         | Fullscreen → Full → Peek → closed. A card picked on the map has no Peek step on Mobile.                |
+| Dock                               | Closed, before a place card that it covers. On Flip the modes screen returns to the list screen first. |
+| Search results                     | The strip returns to the list, and the list closes. The query and category stay.                       |
+| Route card in Fullscreen           | Lowered, because it hides the whole map.                                                               |
+| Navigation                         | An expanded card returns to Peek. Then navigation ends and the route plan is back.                     |
+| Following, centred or third-person | Following ends, as with the location button. The map gets its own direction back.                      |
+| Route plan                         | Full → Peek → closed.                                                                                  |
+| Query kept in the bar              | Cleared, with its highlights.                                                                          |
+| Category                           | Back to All.                                                                                           |
+| Nothing                            | The app closes.                                                                                        |
+
+A Flip card opened from the dock returns to the dock when the card closes. Satellite and Transport are map settings and
+the direction of the map is part of the view, so Back changes neither. UI closes keep history aligned, so Back does not
+reopen a closed state. Reloading while such history is present returns to the opening view.
+
+A phone turned sideways or a tablet is wide enough for the Desktop layout but has the same Back gesture, so the same
+order applies there, with three differences that follow from its panels standing beside each other. Cards have one size,
+so one step closes them. A card closes before the dock it was chosen in. The open search panel is a step after its query
+and category, and all three come before the route when search was used last. With a mouse, Desktop has only the dock as
+a step, because its panels stand beside the map; Desktop Escape behavior is unchanged.
+
+Browsers skip history entries that a page adds without a person's action. Every step is therefore added when the person
+opens something or turns the device, and never while Back is handled.
 
 ### The route card
 
@@ -479,18 +504,31 @@ position marker and uncertainty remain truthful under
 
 The orientation button has the same size and sits directly above the location button, or left of it on Flip, where a
 tall card leaves no height for both; the two move and hide together. Its needle points north, whatever way the map is
-turned. A press turns the map north up and flat, and following continues. While navigating it switches between the view
-that turns with the person and north up. Its accessible name says which direction is up and what a press does.
+turned. A press turns the map north up and flat, and fills the button with the pressed-toggle colour. The next press
+returns to the direction the map had before, or to the direction of travel in the third-person view. Following continues
+through both. Turning the map by hand ends that state, because the new direction is then the map's own. Without
+following, the map turns where it is and does not move to the position. On a flat map with north up a press has nothing
+to do. The accessible name says which direction is up and what a press does; with a name that changes, `aria-pressed`
+would contradict it.
 
-The location button is a toggle. With a usable fix, clicking it starts following: the camera moves to the fix and stays
-locked to every new fix. The button fills with the app's pressed-toggle colour (green background, white icon), and
-`aria-pressed` reflects the state. The accessible name stays constant — "Follow your location" when a fix is usable,
-"Locate me" otherwise — so the label does not change with the toggle. Following stops on:
+The location button has three states, and each press goes to the next one:
 
-- A second click on the button;
+| State        | Map                                                                                                | Button                      |
+| ------------ | -------------------------------------------------------------------------------------------------- | --------------------------- |
+| Off          | Stays where it is.                                                                                 | White, crosshair icon       |
+| Centred      | Every new fix is in the middle of the free map. The map is flat and keeps its direction.           | Green, white crosshair icon |
+| Third-person | The view of [navigation](routing.md#navigation): tilted, turned to the direction of travel, close. | Green, white arrow icon     |
+
+Leaving the third-person view makes the map flat again and gives it the direction it had before. GPS knows a direction
+only while the person moves; until then the third-person view keeps the direction the map had. The states are the same
+while navigating, which starts in the third-person view. `data-following` holds the state, and the accessible name says
+what a press does, which state is on, and the location status; three states cannot be expressed with `aria-pressed`.
+Following ends without another press on:
+
 - Any camera move the follower did not make (user drag, pinch, scroll, or an app-initiated move such as choosing a
-  search result, toggling a layer);
-- Location failure (denied, timeout, outside the map) or when the permission prompt is dismissed.
+  search result, toggling a layer). The map stays as it was moved;
+- Location failure (denied, timeout, outside the map) or when the permission prompt is dismissed;
+- Back on a touch screen.
 
 Following does not stop on a map resize (viewport change).
 
@@ -511,7 +549,7 @@ and reduced motion.
 | UI-A02 | Toggle the dock at an unchanged viewport.                                                                                                                                                                                                         | Header/control bounding boxes, shape, and text baseline remain unchanged; query, category, focus, and selection survive.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | UI-A03 | Search for zero, one, and many places; scroll results; include loading/failure. Include Flip with zero, one and two results and keyboard changes.                                                                                                 | Categories remain fixed while the result list scrolls. Full-dock bottom options stay anchored; mobile search is capped and leaves the map visible. On Flip the list keeps its area and never shows the modes footer; an empty result shows the normal no-results message.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | UI-A04 | Inspect bottom options.                                                                                                                                                                                                                           | Two labeled pictogram tiles and the download action; no Standard map option, redundant headings, nested menus, or generic prose.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| UI-A05 | Activate location with a fresh fix, then test following, stop conditions, and unavailable positioning.                                                                                                                                            | A usable fix starts following (green toggle, aria-pressed); new fixes move the camera; a second click, a map drag, a search result, or location failure stops following; unavailable positioning follows the recovery path without inventing a location.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| UI-A05 | Activate location with a fresh fix, then test following, stop conditions, and unavailable positioning.                                                                                                                                            | A usable fix starts following (green toggle, state in the name); new fixes move the camera; a second click tilts and turns the map with the person; a third click, a map drag, a search result, or location failure stops following, and the map gets its own direction back after the third click; unavailable positioning follows the recovery path without inventing a location.                                                                                                                                                                                                                                                                                                                                                                                 |
 | UI-A06 | Toggle layers and start/cancel/fail a download.                                                                                                                                                                                                   | Actual state is clear at its control; optional failures preserve browsing and an existing verified download.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | UI-A07 | Use keyboard, screen reader, and touch.                                                                                                                                                                                                           | Controls have names/states, visible focus and adequate targets; closing restores focus without reopening the dock.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | UI-A08 | Repeat on desktop, 412×840 phone, around the 720px breakpoint, and short landscape views.                                                                                                                                                         | Stable header and bottom controls; results remain reachable, with no clipping or overlapping controls.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
@@ -527,6 +565,8 @@ and reduced motion.
 | UI-A18 | On Desktop with no card, the wide card, the search panel and the dock; on phone Peek and Full; and under the Flip dock, inspect the scale bar and credit.                                                                                         | The scale and credit boxes stay at the map's bottom-left within 1 px. At each centre, a covering card, panel or dock is the hit target; otherwise the map control is.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | UI-A19 | At 340×250 and 374×241, pick a map place, a building and a dock result; tap Peek and use Back, the Icon Button, Escape and the screen-reader close button; pull the card up and down, try wheel input, then replace the card with another object. | Every pick opens header-only Peek with the picked object visible; tapping or pulling up opens Fullscreen, and every step-back control, including a downward pull, follows the same Fullscreen → Peek → closed → dock (for a dock pick) or bare map path with matching focus. Fullscreen pulls wait for `scrollTop 0`; wheel input never changes the Flip card state. The grab bar is 36×4 with a 4 px top offset in both steps, both standalone chips stay hidden for every open Flip state, and a dock result returns to the unchanged list with focus on its row, including after that row's origin survives a replacement selection.                                                                                                                             |
 | UI-A20 | Fold and unfold 412×840 ↔ 340×250 repeatedly through the opening view, search with a query and category, the dock, Flip modes, standalone chips, and a card in Peek, Full, Fullscreen and after a Flip pull.                                      | The new layout’s own controls appear and the old ones disappear. Camera, query, category, highlights, selection and the open card are kept; Mobile search/dock maps to the Flip list, any Flip dock maps to the Mobile dock, and card steps follow the fold/unfold mapping above. Flip shows the category and query chips only with the dock closed and no card; Mobile shows its standalone category chip instead, above a Peek or Full card and only hidden in Fullscreen. A pulled Flip Fullscreen card folds and unfolds as Fullscreen.                                                                                                                                                                                                                         |
+| UI-A21 | Move the map away from the position, turn it by hand, press the orientation button twice, then once more and turn the map by hand again. Repeat the presses in the third-person view.                                                             | The map stays where it is. The first press shows a flat map with north up and fills the button; the second returns to the direction before it, or to the direction of travel in the third-person view; a turn by hand empties the button.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| UI-A22 | On a phone, search with a category, plan a route from the result, start navigation, then press system Back until the app closes. Repeat with following and no route, and with the phone turned sideways.                                          | Back ends navigation and shows the plan, steps the plan down and closes it, clears the query, then the category, and leaves only from the bare map. Following is one step of its own.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 
 Automated coverage in [the web browser suite](../../../apps/web/tests/e2e/interface.spec.mjs) checks initial chrome,
 unchanged header geometry, anchored options, fixed categories over scrolling results, query preservation, projected
@@ -545,7 +585,8 @@ category chip staying above a Full card without overlap at 412×840 and 360×640
 list footer staying hidden with zero, one or two results across keyboard events, the build version on one footer line at
 desktop, 412×840 Mobile, 374×241 and 340×250, the Satellite symbol's design geometry, the Locate button's box, computed
 radius/icon size and offsets at each device class, and the follow location state machine (start, new fix moves camera,
-second click stops, drag stops, search result stops, denied shows recovery, no initial fix, button style).
+second click tilts and turns the map, third click stops, drag stops, search result stops, denied shows recovery, no
+initial fix, button style).
 
 The same suite also checks real cover-screen sizes, map and dock Peek openings, Fullscreen geometry, CDP touch pulls up
 and down, a pull blocked by scrolled Fullscreen content, no-wheel behavior, selection clearing, dock/query preservation,

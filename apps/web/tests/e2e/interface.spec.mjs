@@ -1169,13 +1169,13 @@ test.describe('full app location map event wiring', {tag: ['@mobile-only', '@pho
     await expect(page.locator('#position-badge')).toHaveAttribute('data-state', 'live');
 
     await page.locator('#position-action').click();
-    await expect(page.locator('#position-badge')).toHaveAttribute('data-following', 'true');
+    await expect(page.locator('#position-badge')).toHaveAttribute('data-following', 'centred');
     await settled(page);
     await expectCameraToHold(page, await camera(page));
 
     await page.setViewportSize({width: 390, height: 844});
     await settled(page);
-    await expect(page.locator('#position-badge')).toHaveAttribute('data-following', 'true');
+    await expect(page.locator('#position-badge')).toHaveAttribute('data-following', 'centred');
 
     const canvas = page.locator('#map canvas');
     const box = await canvas.boundingBox();
@@ -1186,7 +1186,7 @@ test.describe('full app location map event wiring', {tag: ['@mobile-only', '@pho
     await page.mouse.move(centerX + 100, centerY + 100);
     await page.mouse.up();
     await settled(page);
-    await expect(page.locator('#position-badge')).toHaveAttribute('data-following', 'false');
+    await expect(page.locator('#position-badge')).toHaveAttribute('data-following', 'none');
     expect(await page.evaluate(() => window.kompasDebug.explored)).toBe(true);
 
     const afterDrag = await camera(page);
@@ -1210,7 +1210,7 @@ test('full app sends denied location requests to its recovery notice @desktop', 
 
   await page.locator('#position-action').click();
 
-  await expect(page.locator('#position-badge')).toHaveAttribute('data-following', 'false');
+  await expect(page.locator('#position-badge')).toHaveAttribute('data-following', 'none');
   await expect(page.locator('#error')).toBeVisible();
   await expect(page.locator('#error-text')).toHaveText(/Location blocked/);
 });

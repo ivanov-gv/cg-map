@@ -68,7 +68,7 @@ test.describe('Discover first view', () => {
     await expectCameraToHold(page, exploredCamera);
 
     await page.locator('#position-action').click();
-    await expect(page.locator('#position-action')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('#position-action')).toHaveAttribute('aria-label', /The map follows you/);
     await settled(page);
     await expect
       .poll(() =>

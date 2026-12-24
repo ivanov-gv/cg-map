@@ -189,10 +189,13 @@ place, building or address result moves it only when the result is outside the f
 rectangle left uncovered by the dock, search panel, keyboard, and details card (`isInFocusZone`). A phone card shortens
 the uncovered map; `mapGeometry()` passes a floating Desktop card as an obstacle so `freeMapAreas()` can keep places
 beside it visible. Zoom rises to at least 15 when needed. Tapping an empty spot on the map while the mobile/Flip search
-bubble is open compacts results to the strip; the strip or system Back restores the bubble. On Mobile and Flip, system
-Back steps through open overlays (search, dock, Flip modes, strip, and card states) toward the opening view, and UI
-closes keep history aligned so Back never reopens a closed state. Reloading while overlay history is present returns to
-the opening view.
+bubble is open compacts results to the strip; the strip or system Back restores the bubble. On a touch screen, system
+Back steps through everything open (cards, dock, search, navigation, following, route, query and category) toward the
+opening view, and UI closes keep history aligned so Back never reopens a closed state. `openSteps()` in
+[history-steps.js](src/interface/history-steps.js) lists the steps of a state from bottom to top, and `reconcile()` in
+[history.js](src/interface/history.js) keeps one browser history entry per step. Whatever changes one of these states
+calls `reconcile()`. Reloading while such history is present returns to the opening view. The order is in
+[the interface requirements](../../docs/ui-ux/features/interface.md#back).
 
 A chosen place's card opens as a fixed floating sheet on Desktop (> 720 px): 1000 × 252, clamped to `min(252px, 45dvh)`,
 with a 20 px bottom gap. It is centered on screen with the dock closed and centered in the map area right of the dock
@@ -236,15 +239,15 @@ Location is an icon button in the bottom-right corner, next to the orientation b
 states. MapLibre's `.maplibregl-ctrl-group button` rule sizes controls to 29×29, so the app's own ID selector sets the
 button size without `!important` (issue #272). The control keeps its accessible state and non-color badges. A click on
 the button starts following the current GPS location: the map centres on the fix and keeps the camera there as new fixes
-arrive, preserving the current zoom. Following stops on a second click, any camera move the follower did not make (user
-drag, pinch, scroll, or an app-initiated move such as choosing a search result), or location failure. The follower tags
-its own camera moves with `isLocationFollowMove` so the `movestart` handler can distinguish them. The button fills with
-the app's pressed-toggle colour (green background, white icon) while following; `aria-pressed` and `data-following`
-reflect the state. The accessible name stays constant — "Follow your location" when a fix is usable, "Locate me"
-otherwise. There are no zoom buttons on the map—wheel, pinch, and keyboard zoom work instead. Source notes, live-layer
-states, and offline safety remain part of the existing features. Map attribution lives in the left dock footer and also
-appears as a small "OpenStreetMap" credit link below the scale bar on the map surface; the credits are read from the
-map's sources at runtime so they stay in sync when layers change
+arrive, preserving the current zoom. A second click tilts and turns the map with the person, and a third stops
+following. So does any camera move the follower did not make (user drag, pinch, scroll, or an app-initiated move such as
+choosing a search result), or location failure. [follow-mode.js](src/location/follow-mode.js) names the three modes for
+`data-following`, the icon and the accessible name. [follow-camera.js](src/location/follow-camera.js) frames each fix
+and tags its own camera moves with `isLocationFollowMove` so the `movestart` handler can distinguish them. There are no
+zoom buttons on the map—wheel, pinch, and keyboard zoom work instead. Source notes, live-layer states, and offline
+safety remain part of the existing features. Map attribution lives in the left dock footer and also appears as a small
+"OpenStreetMap" credit link below the scale bar on the map surface; the credits are read from the map's sources at
+runtime so they stay in sync when layers change
 ([ADR 0016](../../docs/decisions/0016-map-attribution-in-the-left-dock.md)). The footer line starts with the app name
 and version from `package.json`, plus the short commit recorded in the generated `data/manifest.json` at build time
 (from Git locally, `GITHUB_SHA` in CI). A build with no known commit shows the version alone. The renderer keeps the
@@ -252,8 +255,10 @@ line unwrapped and drops only the commit when the full text would overflow, so F
 layouts keep the full licence text and links on one line.
 
 **Orientation button**: [orientation-control.js](src/map/orientation-control.js) sits above the location button (beside
-it on Flip). It only reads the map's bearing and asks `LocationControls.turnMap()` for a new one, so an active follow
-keeps its target. `body` attributes that move or hide the location button for a card apply to both buttons.
+it on Flip). It reads the map's direction and asks `LocationControls.toggleNorthUp()` to turn the map, so an active
+follow keeps its target. The follow camera owns the direction of the map: it remembers the one the map had before the
+button or the third-person view turned it, and forgets it when anything else turns the map. `body` attributes that move
+or hide the location button for a card apply to both buttons.
 
 **Route card**: choosing From or To opens `#route-card`. [route-card.js](src/interface/route-card.js) gives it the same
 steps, gestures and history as the place card; `cards.js` holds the rules both share, and only one of them is visible at
@@ -301,8 +306,8 @@ that changes it:
 | `startupState`                                        | Host data mode, endpoint URLs, service-worker registration and offline adapters                              |
 | [RouteEndpoints](src/routing/route-endpoints.js)      | In-memory From/To points passed to the route planner                                                         |
 | [PlaceSelection](src/selection/place-selection.js)    | The selected listing or point, leading preview, deferred camera framing and return-focus target              |
-| [LocationControls](src/location/location-controls.js) | The in-memory fix, its distance origin, location following, explicit requests and first-fix recentering      |
-| [Navigation](src/navigation/navigation.js)            | The running journey: its session, camera mode and pending replacement                                        |
+| [LocationControls](src/location/location-controls.js) | The in-memory fix, its distance origin, explicit requests, first-fix recentering, follow mode and direction  |
+| [Navigation](src/navigation/navigation.js)            | The running journey: its session and pending replacement                                                     |
 | [core.js](src/shared/core.js)                         | Pure utilities: search, distance, scale, and position helpers                                                |
 | [OfflineControls](src/offline/offline-controls.js)    | Download/cancel/remove actions, progress, storage notes and the connection badge                             |
 
@@ -869,10 +874,10 @@ Following a route uses the planned route as it is, in four steps from fix to scr
    and the next step. [route-matching.js](src/navigation/route-matching.js) limits each move along the route by the
    distance the person moved and prefers the direction of travel, so a parallel or repeated street cannot pull the
    progress away. Both are pure.
-3. [navigation-text.js](src/navigation/navigation-text.js) and
-   [navigation-camera.js](src/navigation/navigation-camera.js) turn that status into words and a camera. Both are pure.
-4. [navigation.js](src/navigation/navigation.js) writes them to the route card and hands the camera to
-   `LocationControls.startGuidedFollowing()`, which glides marker and camera together
+3. [navigation-text.js](src/navigation/navigation-text.js) turns that status into words. It is pure.
+4. [navigation.js](src/navigation/navigation.js) writes them to the route card and starts the third-person view with
+   `LocationControls.startRouteFollowing()`. It supplies only what the position does not know: which way the route runs
+   and how close to look. The view glides marker and camera together
    ([position-motion.js](src/location/position-motion.js)). The person's own map movement stops the follow as usual.
 
 [heading.js](src/location/heading.js) decides whether a direction is trustworthy. While a route is in use

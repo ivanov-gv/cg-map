@@ -28,6 +28,7 @@ export function openSearch(self) {
 
 export function showResults(self) {
   self.isResultsPanelOpen = true;
+  self.isSearchAboveRoute = true;
   self.syncDesktopSearchUI();
   self.syncClearButton();
 }
@@ -281,6 +282,7 @@ export function clearQuery(self) {
   self.syncSearchExpanded();
   self.syncStandaloneChips();
   self.onResultsRefreshed?.();
+  self.reconcile();
 }
 
 export function handleEmptyMapTap(self) {

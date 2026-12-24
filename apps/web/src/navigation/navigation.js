@@ -2,10 +2,12 @@
 // learns about the journey is stored, and it never asks for a new route on its own.
 import {createElement, elementById} from '../shared/dom.js';
 import {hasUsablePosition} from '../shared/status-messages.js';
-import {navigationCamera} from './navigation-camera.js';
 import {NAVIGATION_PHASE, NavigationSession} from './navigation-session.js';
 import {navigationText} from './navigation-text.js';
 import {ScreenWakeLock} from './screen-wake-lock.js';
+
+// A faster way to travel needs to see further ahead.
+const zoomByLegKind = {walk: 18, car: 16.5, bus: 16};
 
 // A live region is read again whenever it is written, even with the same text.
 function writeLiveText(elementId, text) {
@@ -16,7 +18,6 @@ function writeLiveText(elementId, text) {
 export class Navigation {
   #context;
   #session = null;
-  #isHeadingUp = true;
   #isReplanning = false;
   #replanMessage = '';
   #screenWakeLock = new ScreenWakeLock();
@@ -32,20 +33,13 @@ export class Navigation {
     return this.#session !== null;
   }
 
-  // Undefined outside navigation, where the map has no direction to turn with.
-  get isTurningWithPerson() {
-    return this.isActive ? this.#isHeadingUp : undefined;
-  }
-
   // Requires a rendered route. The route stays exactly as planned until the person asks for another.
   start() {
-    this.#isHeadingUp = true;
     this.#context.planner().isRouteInUse = true;
     this.#followRoute();
     this.#showNavigation(true);
     this.#context.interface().setNavigating(true);
-    this.#context.locationControls.startGuidedFollowing(fix => this.#frameFix(fix));
-    this.#context.onOrientationChanged();
+    this.#context.locationControls.startRouteFollowing(() => this.#routeView());
     this.#screenWakeLock.request();
     elementById('end-navigation').focus({preventScroll: true});
   }
@@ -53,8 +47,8 @@ export class Navigation {
   // Returns to the plan, with the same route still on the map.
   stop() {
     if (!this.isActive) return;
-    this.#leaveNavigation();
-    this.#context.planner().frameRoute(undefined, {bearing: 0, pitch: 0});
+    const mapDirection = this.#leaveNavigation();
+    this.#context.planner().frameRoute(undefined, mapDirection);
     elementById('start-navigation').focus({preventScroll: true});
   }
 
@@ -68,14 +62,6 @@ export class Navigation {
     this.#render(snapshot);
   }
 
-  // Switches between the tilted view that turns with the person and a flat map with north up.
-  toggleOrientation() {
-    this.#isHeadingUp = !this.#isHeadingUp;
-    const {fix} = this.#context.locationControls.snapshot;
-    this.#context.locationControls.turnMap(this.#frameFix(fix));
-    this.#context.onOrientationChanged();
-  }
-
   #followRoute() {
     const guidance = this.#context.planner().guidance();
     this.#session = new NavigationSession(guidance);
@@ -86,6 +72,7 @@ export class Navigation {
     this.positionChanged(this.#context.locationControls.snapshot);
   }
 
+  // Returns the direction the map had before navigation turned it.
   #leaveNavigation() {
     this.#session = null;
     this.#isReplanning = false;
@@ -93,10 +80,11 @@ export class Navigation {
     this.#context.planner().isRouteInUse = false;
     this.#context.planner().showPassedPart(0);
     this.#showNavigation(false);
-    this.#context.interface().setNavigating(false);
-    this.#context.locationControls.stopGuidedFollowing();
-    this.#context.onOrientationChanged();
     this.#screenWakeLock.release();
+    // Following ends first: history counts it as a step of its own once the card is a plan again.
+    const mapDirection = this.#context.locationControls.stopRouteFollowing();
+    this.#context.interface().setNavigating(false);
+    return mapDirection;
   }
 
   // Arrival is only a suggestion until the person confirms it, and then the finished route is closed.
@@ -105,8 +93,8 @@ export class Navigation {
       this.stop();
       return;
     }
-    this.#leaveNavigation();
-    this.#context.locationControls.turnMap({bearing: 0, pitch: 0});
+    const mapDirection = this.#leaveNavigation();
+    this.#context.locationControls.turnMap(mapDirection);
     this.#context.onFinished();
   }
 
@@ -132,15 +120,10 @@ export class Navigation {
     this.#followRoute();
   }
 
-  #frameFix(fix) {
-    const status = this.#session.status;
-    return navigationCamera({
-      isHeadingUp: this.#isHeadingUp,
-      heading: fix?.heading ?? status.routeBearing,
-      legKind: status.legKind,
-      mapArea: this.#context.interface().mapArea(),
-      mapSize: this.#context.mapSize()
-    });
+  // Where the direction of movement is unknown, the view looks along the route.
+  #routeView() {
+    const {legKind, routeBearing} = this.#session.status;
+    return {bearing: routeBearing, zoom: zoomByLegKind[legKind]};
   }
 
   #showNavigation(isNavigating) {

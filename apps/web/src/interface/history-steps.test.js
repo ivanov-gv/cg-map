@@ -130,3 +130,77 @@ test('Back from the lowest navigation step returns to the plan instead of closin
   assert.deepEqual(openSteps(navigating), [STEP.ROUTE_PLAN, STEP.ROUTE_PEEK]);
   assert.deepEqual(stateAfterBack(navigating), {...opening, routeCard: {state: 'peek', isNavigating: false}});
 });
+
+test('a filter stays on the map after search closes, so Back clears the query and then the category', () => {
+  const filtered = {...opening, hasCategory: true, hasQuery: true};
+  const searching = {...filtered, view: 'search'};
+  assert.deepEqual(openSteps(searching), [STEP.CATEGORY, STEP.QUERY, STEP.SEARCH_BUBBLE]);
+  assert.deepEqual(stateAfterBack(searching), filtered);
+  assert.deepEqual(stateAfterBack(filtered), {...filtered, hasQuery: false});
+  assert.deepEqual(stateAfterBack(stateAfterBack(filtered)), {...opening, hasCategory: false, hasQuery: false});
+});
+
+test('Back ends following before it steps the route or the filter below it', () => {
+  const plan = {state: 'peek', isNavigating: false};
+  const following = {...opening, hasQuery: true, routeCard: plan, isFollowing: true};
+  assert.deepEqual(openSteps(following), [STEP.QUERY, STEP.ROUTE_PEEK, STEP.FOLLOWING]);
+  assert.deepEqual(stateAfterBack({...following, view: 'search'}), following);
+  assert.deepEqual(stateAfterBack(following), {...following, isFollowing: false});
+  assert.deepEqual(stateAfterBack(stateAfterBack(following)), {...opening, hasQuery: true, routeCard: null, isFollowing: false});
+});
+
+test('a Fullscreen route card hides the map, so Back lowers it before it ends following', () => {
+  const plan = {...opening, routeCard: {state: 'fullscreen', isNavigating: false}, isFollowing: true};
+  assert.deepEqual(openSteps(plan), [STEP.ROUTE_PEEK, STEP.ROUTE_FULL, STEP.FOLLOWING, STEP.ROUTE_FULLSCREEN]);
+  const lowered = stateAfterBack(plan);
+  assert.deepEqual(lowered, {...plan, routeCard: {state: 'full', isNavigating: false}});
+  assert.deepEqual(stateAfterBack(lowered), {...lowered, isFollowing: false});
+});
+
+test('on a wide touch screen the results panel closes last, after the query typed into it', () => {
+  const searching = {...opening, hasResultsPanel: true, hasQuery: true, card: {state: 'peek', fromDock: false}};
+  assert.deepEqual(openSteps(searching), [STEP.RESULTS_PANEL, STEP.QUERY, STEP.CARD_PEEK]);
+  const withoutCard = stateAfterBack(searching);
+  assert.deepEqual(withoutCard, {...opening, hasResultsPanel: true, hasQuery: true});
+  const withoutQuery = stateAfterBack(withoutCard);
+  assert.deepEqual(withoutQuery, {...opening, hasResultsPanel: true, hasQuery: false});
+  assert.deepEqual(stateAfterBack(withoutQuery), {...opening, hasResultsPanel: false, hasQuery: false});
+});
+
+test('on a wide touch screen search opened during navigation closes before navigation ends', () => {
+  const navigating = {...opening, routeCard: {state: 'peek', isNavigating: true}, isFollowing: true};
+  const searching = {...navigating, isSearchAboveRoute: true, hasResultsPanel: true, hasQuery: true};
+  assert.deepEqual(openSteps(searching), [STEP.ROUTE_PLAN, STEP.ROUTE_PEEK, STEP.RESULTS_PANEL, STEP.QUERY]);
+  const withoutQuery = stateAfterBack(searching);
+  assert.deepEqual(withoutQuery, {...searching, hasQuery: false});
+  const withoutPanel = stateAfterBack(withoutQuery);
+  assert.deepEqual(withoutPanel, {...searching, hasQuery: false, hasResultsPanel: false});
+  assert.deepEqual(stateAfterBack(withoutPanel).routeCard, {state: 'peek', isNavigating: false});
+});
+
+test('in the Desktop layout a card closes before the dock beside it', () => {
+  const dockAndCard = {...opening, view: 'dock', flipDockScreen: 'list', isDesktop: true, card: {state: 'peek', fromDock: false}};
+  assert.deepEqual(openSteps(dockAndCard), [STEP.DOCK, STEP.CARD_PEEK]);
+  const dock = stateAfterBack(dockAndCard);
+  assert.deepEqual(dock, {...opening, view: 'dock', flipDockScreen: 'list'});
+  assert.deepEqual(stateAfterBack(dock), opening);
+});
+
+test('every step Back takes leaves exactly one step fewer, so no step has to be added to the history', () => {
+  const navigating = {
+    ...opening,
+    view: 'search',
+    card: {state: 'fullscreen', fromDock: false},
+    routeCard: {state: 'fullscreen', isNavigating: true},
+    hasResultsPanel: true,
+    hasCategory: true,
+    hasQuery: true,
+    isFollowing: true
+  };
+  let state = navigating;
+  for (let depth = openSteps(navigating).length; depth > 0; depth -= 1) {
+    assert.equal(openSteps(state).length, depth);
+    state = stateAfterBack(state);
+  }
+  assert.deepEqual(openSteps(state), []);
+});

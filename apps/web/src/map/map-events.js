@@ -19,6 +19,8 @@ export function registerPublicMapEvents(
       locationControls.refresh();
     }
   });
+  for (const eventType of ['rotatestart', 'pitchstart'])
+    map.on(eventType, event => locationControls.noteMapTurnStart(event));
   // MapLibre resize() fires synchronously: movestart, move, resize, moveend.
   // The resize event cancels the pending foreign move so following is not stopped by a viewport change.
   map.on('resize', () => locationControls.noteMapResize());

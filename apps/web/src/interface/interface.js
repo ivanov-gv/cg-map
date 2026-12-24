@@ -1,7 +1,7 @@
 // The MapInterface shell owns DOM queries, the event wiring order and true private state. Feature modules hold the
 // decisions and DOM work behind named methods, so layout, history, cards, gestures and viewport rules stay testable
 // without changing the public behaviour or the app's debug getters.
-import {deviceClass, FLIP_MEDIA_QUERY} from '../shared/device-class.js';
+import {deviceClass, FLIP_MEDIA_QUERY, TOUCH_MEDIA_QUERY} from '../shared/device-class.js';
 import {searchBarState} from '../search/search-state.js';
 import {DEVICE_CHANGE_SETTLE_MILLISECONDS} from './constants.js';
 import * as dock from './dock.js';
@@ -32,6 +32,8 @@ export class MapInterface {
     onResultsClosed,
     onRemoveCategory,
     activeCategoryLabel,
+    isFollowing,
+    onFollowingEnded,
     onFlipCardClosed,
     resultsLabel
   }) {
@@ -45,6 +47,8 @@ export class MapInterface {
       onResultsClosed,
       onRemoveCategory,
       activeCategoryLabel,
+      isFollowing,
+      onFollowingEnded,
       onFlipCardClosed,
       resultsLabel
     });
@@ -59,6 +63,7 @@ export class MapInterface {
   initQueries() {
     this.mobileLayoutQuery = matchMedia('(max-width: 720px)');
     this.flipLayoutQuery = matchMedia(FLIP_MEDIA_QUERY);
+    this.touchQuery = matchMedia(TOUCH_MEDIA_QUERY);
   }
 
   findControls() {
@@ -95,6 +100,8 @@ export class MapInterface {
   initState() {
     this.view = 'closed';
     this.isResultsPanelOpen = false;
+    // The Desktop layout shows its results beside a route, so only the last use tells which of them Back closes first.
+    this.isSearchAboveRoute = false;
     this.areResultsMinimized = false;
     this.trigger = this.menu;
     this.isRestoringFocus = false;
@@ -141,6 +148,11 @@ export class MapInterface {
   // Mobile and Flip share the narrow phone layout used by CSS and map geometry.
   get isPhoneLayout() {
     return this.currentDeviceClass() !== 'desktop';
+  }
+
+  // Whether system Back steps through everything open. With a mouse, Back leaves the page as on any other site.
+  get hasBackSteps() {
+    return this.isPhoneLayout || this.touchQuery.matches;
   }
 
   // Only one card shows at a time. Steps, gestures and map geometry always work on that one.
@@ -255,6 +267,7 @@ export class MapInterface {
       this.syncClearButton();
       this.syncDesktopSearchUI();
       this.syncStandaloneChips();
+      this.reconcile();
     });
   }
 

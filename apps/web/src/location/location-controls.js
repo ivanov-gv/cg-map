@@ -3,18 +3,18 @@ import {DISCOVER_ZOOM, distanceOrigin as fixDistanceOrigin, hasUsablePosition} f
 import {elementById} from '../shared/dom.js';
 import {PositionTracker, positionFeatures} from './position.js';
 import {PositionMotion} from './position-motion.js';
+import {FollowCamera} from './follow-camera.js';
+import {FOLLOW_MODE, followButtonLabel, followIconId, nextFollowMode} from './follow-mode.js';
 import {
   BLOCKED_POSITION_STATES,
   FAILED_POSITION_STATES,
-  positionActionLabel,
   positionIndicator,
   positionMessage,
   positionStatusText
 } from '../shared/status-messages.js';
 
 const firstFixCameraDurationMilliseconds = 600;
-const followCameraDurationMilliseconds = 400;
-// A guided camera moves for as long as the next fix takes to arrive, so its movement never pauses.
+// The third-person camera moves for as long as the next fix takes to arrive, so its movement never pauses.
 const minimumGlideMilliseconds = 300;
 const maximumGlideMilliseconds = 1500;
 
@@ -26,17 +26,22 @@ export class LocationControls {
   #tracker = null;
   #isLocationRequested = false;
   #hasCenteredOnFix = false;
-  #isFollowing = false;
   #lastFollowedCoordinates = null;
   // Tracks a pending foreign move so a synchronous resize can cancel it.
   #hasPendingForeignMove = false;
-  // Navigation supplies its own framing for each fix; without one, following only keeps the fix centred.
-  #guidedCamera = null;
+  #camera;
   #motion = new PositionMotion({show: position => this.#drawPosition(position)});
   #lastFixTimestamp = null;
 
   constructor(context) {
     this.#context = context;
+    this.#camera = new FollowCamera({
+      map: context.map,
+      mapOffset: () => this.#interface.mapOffset(),
+      mapArea: () => this.#interface.mapArea(),
+      mapSize: context.mapSize,
+      prefersReducedMotion: context.prefersReducedMotion
+    });
   }
   get #map() {
     return this.#context.map();
@@ -54,7 +59,18 @@ export class LocationControls {
     return fixDistanceOrigin(this.#snapshot);
   }
   get isFollowing() {
-    return this.#isFollowing;
+    return this.#camera.isFollowing;
+  }
+  // True also while the orientation button holds the third-person view north up.
+  get isThirdPerson() {
+    return this.#camera.isThirdPerson;
+  }
+  get isNorthUpHeld() {
+    return this.#camera.isNorthUpHeld;
+  }
+  get #usableFix() {
+    const {fix, state} = this.#snapshot;
+    return fix && hasUsablePosition(state) ? fix : null;
   }
 
   // Location starts independently of directory data and map loading, and cannot block either.
@@ -86,17 +102,12 @@ export class LocationControls {
     this.#context.onPositionChanged?.(snapshot);
     const {state} = snapshot;
     // Stop following when the state makes it impossible to continue or the permission prompt was dismissed.
-    if (this.#isFollowing && this.#shouldStopFollowingFor(snapshot)) {
+    if (this.isFollowing && this.#shouldStopFollowingFor(snapshot)) {
       this.#stopFollowingWithMessage(snapshot);
     }
     elementById('position-status').textContent = positionStatusText(snapshot, this.#context.hasExploredMap());
     elementById('position-badge').dataset.state = state;
     this.#renderFollowing();
-    const action = positionActionLabel(state);
-    elementById('position-action').setAttribute(
-      'aria-label',
-      action + '. ' + elementById('position-status').textContent
-    );
     elementById('position-action').title = elementById('position-status').textContent;
     elementById('position-indicator').textContent = positionIndicator(state);
     if (this.#isLocationRequested && FAILED_POSITION_STATES.includes(state)) {
@@ -113,12 +124,12 @@ export class LocationControls {
   // Draws the position, then moves the camera when following, a request or the first fix calls for it.
   #showOnMap(snapshot) {
     const {state, fix} = snapshot;
-    const isGuided = Boolean(this.#guidedCamera) && this.#isFollowing && hasUsablePosition(state);
+    const isGliding = this.#camera.isThirdPerson && hasUsablePosition(state);
     const previousTimestamp = this.#lastFixTimestamp;
     this.#lastFixTimestamp = fix?.timestamp ?? null;
     // The tracker re-evaluates the same fix on a timer; that must not restart a glide already under way.
-    if (isGuided && fix.timestamp === previousTimestamp) return;
-    const glideMilliseconds = isGuided && previousTimestamp ? this.#glideDuration(fix.timestamp - previousTimestamp) : 0;
+    if (isGliding && fix.timestamp === previousTimestamp) return;
+    const glideMilliseconds = isGliding && previousTimestamp ? this.#glideDuration(fix.timestamp - previousTimestamp) : 0;
     if (fix) this.#motion.moveTo({coordinates: fix.coordinates, heading: fix.heading ?? null}, glideMilliseconds);
     else {
       this.#motion.reset();
@@ -126,11 +137,9 @@ export class LocationControls {
     }
     // While following with a usable fix, keep the camera on every new fix.
     // Always return after this branch so the centre-once and requested branches never run during following.
-    if (this.#isFollowing && hasUsablePosition(state) && fix) {
+    if (this.isFollowing && hasUsablePosition(state) && fix) {
       this.#isLocationRequested = false;
-      if (this.#isNewFollowFix(fix)) {
-        this.#moveCameraToFix(fix, {glideMilliseconds});
-      }
+      if (this.#isNewFollowFix(fix)) this.#moveCameraToFix(fix, glideMilliseconds);
       return;
     }
     // Center once on the first usable fix, never after the person has started exploring.
@@ -159,114 +168,130 @@ export class LocationControls {
     this.#map?.getSource('position')?.setData(positionFeatures(shownSnapshot));
   }
 
-  // Only a guided camera glides with the position. Everywhere else a new fix is shown at once.
+  // Only the third-person camera glides with the position. Everywhere else a new fix is shown at once.
   #glideDuration(fixIntervalMilliseconds) {
     if (this.#context.prefersReducedMotion) return 0;
     return Math.min(maximumGlideMilliseconds, Math.max(minimumGlideMilliseconds, fixIntervalMilliseconds));
   }
 
-  // Updates the data-following attribute on the badge and aria-pressed on the button.
+  // Shows the follow mode on the button: its fill and icon, and a label that also says what a press does.
   #renderFollowing() {
-    elementById('position-badge').dataset.following = String(this.#isFollowing);
-    elementById('position-action').setAttribute('aria-pressed', String(this.#isFollowing));
+    const {mode} = this.#camera;
+    elementById('position-badge').dataset.following = mode;
+    elementById('position-icon').setAttribute('href', `#${followIconId(mode)}`);
+    const label = followButtonLabel(mode, this.#snapshot, this.#context.hasExploredMap());
+    elementById('position-action').setAttribute('aria-label', label);
+  }
+
+  #followingChanged() {
+    this.#renderFollowing();
+    this.#context.onFollowingChanged?.();
   }
 
   // Returns true when the snapshot indicates following should stop: terminal failure or dismissed prompt. Navigation
   // names a slow or lost position itself and has to follow the next fix, so only a blocked location stops it there.
   #shouldStopFollowingFor({state, isPromptDismissed}) {
-    const terminalStates = this.#guidedCamera ? BLOCKED_POSITION_STATES : FAILED_POSITION_STATES;
+    const terminalStates = this.#camera.isFollowingRoute ? BLOCKED_POSITION_STATES : FAILED_POSITION_STATES;
     return terminalStates.includes(state) || isPromptDismissed;
   }
 
   // Stops following and notifies the user with the position message.
   #stopFollowingWithMessage(snapshot) {
-    this.#isFollowing = false;
-    this.#isLocationRequested = false;
     this.#context.notify(positionMessage(snapshot));
-    this.#renderFollowing();
+    this.stopFollowing();
   }
 
   // Returns true when the fix is different from the last one the follower moved to.
   #isNewFollowFix(fix) {
-    if (!this.#lastFollowedCoordinates || this.#guidedCamera) return true;
+    if (!this.#lastFollowedCoordinates || this.#camera.isThirdPerson) return true;
     return (
       fix.coordinates[0] !== this.#lastFollowedCoordinates[0] ||
       fix.coordinates[1] !== this.#lastFollowedCoordinates[1]
     );
   }
 
-  // Moves the camera to keep the fix centered, preserving the current zoom and map offset, or as navigation frames it.
-  // Tags the move so noteCameraMoveStart can distinguish it from other camera moves.
-  #moveCameraToFix(fix, {zoom = this.#map.getZoom(), glideMilliseconds = 0} = {}) {
+  #moveCameraToFix(fix, glideMilliseconds = 0) {
     this.#lastFollowedCoordinates = [...fix.coordinates];
-    const framing = this.#guidedCamera?.(fix) ?? {zoom, offset: this.#interface.mapOffset()};
-    // Constant speed joins one glide to the next; the default easing would slow down before every fix.
-    const glide = glideMilliseconds ? {duration: glideMilliseconds, easing: progress => progress} : {};
-    this.#easeFollowing({center: fix.coordinates, ...framing, ...glide});
+    this.#camera.showFix(fix, glideMilliseconds);
   }
 
-  #easeFollowing(camera) {
-    const duration = this.#context.prefersReducedMotion ? 0 : (camera.duration ?? followCameraDurationMilliseconds);
-    this.#map.easeTo({...camera, duration}, {isLocationFollowMove: true});
-  }
-
-  // Follows with navigation's framing until stopGuidedFollowing. Exploring the map suspends it like any following, and
-  // the location button resumes it.
-  startGuidedFollowing(guidedCamera) {
-    this.#guidedCamera = guidedCamera;
-    this.#startFollowing();
-  }
-
-  stopGuidedFollowing() {
-    this.#guidedCamera = null;
-    this.#stopFollowing();
-  }
-
-  // Turns or tilts the map in place. While following, the position stays where it is on the screen, and turning the map
-  // never ends following, not even while the position is out of date.
-  turnMap({bearing, pitch}) {
-    const {fix, state} = this.#snapshot;
-    if (this.#isFollowing && fix && hasUsablePosition(state)) {
-      if (this.#guidedCamera) this.#moveCameraToFix(fix);
-      else this.#easeFollowing({center: fix.coordinates, bearing, pitch, offset: this.#interface.mapOffset()});
+  // A press on the location button: off, then the position centred, then the third-person view, then off again.
+  cycleFollowing() {
+    // Without a map there is no camera to move yet; the position is shown once both are there.
+    if (!this.#map) {
+      this.requestPosition();
       return;
     }
-    this.#easeFollowing({bearing, pitch});
-  }
-
-  toggleFollowing() {
-    if (this.#isFollowing) {
-      this.#stopFollowing();
+    const mode = nextFollowMode(this.#camera.mode);
+    if (mode === FOLLOW_MODE.NONE) {
+      this.stopFollowing();
       return;
     }
-    this.#startFollowing();
+    this.#camera.start(mode);
+    this.#showFollowing();
   }
 
-  // Stops following and updates the UI.
-  #stopFollowing() {
-    this.#isFollowing = false;
+  // Ends following. A map that turned with the person gets its own direction back.
+  stopFollowing() {
+    this.#forgetFollowedPosition();
+    this.#camera.stop(this.#usableFix);
+    this.#followingChanged();
+  }
+
+  // Follows a route in the third-person view. While it is in use, the location button changes only the view.
+  startRouteFollowing(routeView) {
+    this.#camera.startRoute(routeView);
+    this.#showFollowing();
+  }
+
+  // Leaves the camera where it is and returns the direction the map had before, for the view that replaces this one.
+  stopRouteFollowing() {
+    this.#forgetFollowedPosition();
+    const ownDirection = this.#camera.endRoute();
+    this.#followingChanged();
+    return ownDirection;
+  }
+
+  // Turns the map in place. The move does not end following.
+  turnMap(direction) {
+    this.#camera.ease(direction);
+  }
+
+  // A press on the orientation button: north up, then back to the direction the map had. Following continues, even
+  // while the position is out of date.
+  toggleNorthUp() {
+    this.#camera.toggleNorthUp(this.#usableFix);
+    this.#followingChanged();
+  }
+
+  // Called on 'rotatestart' and 'pitchstart'. The follower's own turns are not news to it.
+  noteMapTurnStart(event) {
+    if (event.isLocationFollowMove) return;
+    this.#camera.noteForeignTurn();
+    this.#followingChanged();
+  }
+
+  #forgetFollowedPosition() {
     this.#isLocationRequested = false;
     this.#lastFollowedCoordinates = null;
-    this.#renderFollowing();
   }
 
-  // Starts following without a second camera path.
+  // Shows the started follow mode without a second camera path.
   // Sets hasCenteredOnFix so the one-time first-fix centring never runs after following starts.
-  #startFollowing() {
-    const {fix, state} = this.#snapshot;
-    this.#isFollowing = true;
+  #showFollowing() {
     this.#lastFollowedCoordinates = null;
     this.#hasCenteredOnFix = true;
-    this.#renderFollowing();
-    if (fix && hasUsablePosition(state)) {
-      // With a usable fix: close the interface and selection, then move the camera.
-      this.#interface.close();
-      this.#context.closeSelection();
-      this.#moveCameraToFix(fix, {zoom: Math.max(this.#map.getZoom(), DISCOVER_ZOOM)});
-    } else {
+    this.#followingChanged();
+    const fix = this.#usableFix;
+    if (!fix) {
       // No usable fix yet — request a new position (closes interface and selection).
       this.requestPosition();
+      return;
     }
+    // With a usable fix: close the interface and selection, then move the camera.
+    this.#interface.close();
+    this.#context.closeSelection();
+    this.#moveCameraToFix(fix);
   }
 
   // Called on 'movestart'. If following and the move is not tagged by the follower,
@@ -274,15 +299,22 @@ export class LocationControls {
   // A synchronous resize event (which follows movestart) can cancel the pending move via noteMapResize().
   // The microtask is needed because the resize event comes after movestart in the same call stack.
   noteCameraMoveStart(event) {
-    if (!this.#isFollowing || event.isLocationFollowMove) return;
+    if (!this.isFollowing || event.isLocationFollowMove) return;
     // Tagged moves are safe; untagged moves might be a resize.
     this.#hasPendingForeignMove = true;
     queueMicrotask(() => {
       if (this.#hasPendingForeignMove) {
         this.#hasPendingForeignMove = false;
-        this.#stopFollowing();
+        this.#pauseFollowing();
       }
     });
+  }
+
+  // The map belongs to whoever moved it, so following ends without another camera move.
+  #pauseFollowing() {
+    this.#forgetFollowedPosition();
+    this.#camera.pause();
+    this.#followingChanged();
   }
 
   // Called on 'resize'. Cancels a pending foreign move so following is not stopped by a resize.

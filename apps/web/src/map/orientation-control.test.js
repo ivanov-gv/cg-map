@@ -7,8 +7,11 @@ test('the orientation label names the direction on top and what pressing does', 
     [{bearing: 0}, 'Map orientation. North is up'],
     [{bearing: -90}, 'Map orientation. West is up. Turn north up'],
     [{bearing: 359}, 'Map orientation. North is up. Turn north up'],
-    [{bearing: 45, isTurningWithPerson: true}, 'Map orientation. North-east is up. Keep north up'],
-    [{bearing: 0, isTurningWithPerson: false}, 'Map orientation. North is up. Turn the map with me']
+    [{bearing: 0, pitch: 40}, 'Map orientation. North is up. Lay the map flat'],
+    [{bearing: 0, isNorthUpHeld: true}, 'Map orientation. North is up. Turn the map back'],
+    [{bearing: 45, isThirdPerson: true}, 'Map orientation. North-east is up. Keep north up'],
+    [{bearing: 0, isThirdPerson: true}, 'Map orientation. North is up. Keep north up'],
+    [{bearing: 0, isThirdPerson: true, isNorthUpHeld: true}, 'Map orientation. North is up. Turn the map with me']
   ];
-  for (const [orientation, label] of cases) assert.equal(orientationLabel(orientation), label);
+  for (const [orientation, label] of cases) assert.equal(orientationLabel({pitch: 0, ...orientation}), label);
 });

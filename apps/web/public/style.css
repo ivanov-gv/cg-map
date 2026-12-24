@@ -56,7 +56,8 @@ body[data-view=dock] .sidebar { background: var(--paper); border-right: 1px soli
 @media (hover: hover) {
   .icon-button:hover { background: #f0f3e9; }
 }
-#menu-toggle { margin: 0 3px; }
+/* Menu and × are the two ends of one bar, so they have the same size on every device. */
+#menu-toggle, #clear-search { margin: 0 3px; }
 .search-divider { height: 23px; width: 1px; flex: none; background: var(--line); }
 .search { display: flex; align-items: center; min-width: 0; flex: 1; padding-left: 14px; gap: 8px; }
 .search .icon { width: 18px; height: 18px; color: var(--muted); }
@@ -165,13 +166,17 @@ summary { cursor: pointer; min-height: 40px; padding-top: 8px; }
 .position-control[data-state=live] #position-indicator { visibility: hidden; }
 .position-control[data-state=approximate] #position-action { color: #1f6fd1; }
 .position-control[data-state=stale] #position-action { color: #7d8790; }
-/* Following uses the filled style the app uses for pressed toggles. */
-.position-control[data-following=true] #position-action {
+/* A button that holds the map uses the filled style the app uses for pressed toggles. */
+.position-control:not([data-following=none]) #position-action,
+.orientation-control[data-north-up-held=true] #orientation-action {
   background: var(--green);
   color: white;
 }
+.orientation-control[data-north-up-held=true] .needle-north { fill: #ff8a80; }
+.orientation-control[data-north-up-held=true] .needle-south { fill: white; }
 @media (hover: hover) {
-  .position-control[data-following=true] #position-action:hover {
+  .position-control:not([data-following=none]) #position-action:hover,
+  .orientation-control[data-north-up-held=true] #orientation-action:hover {
     filter: brightness(1.15);
   }
 }
@@ -414,10 +419,6 @@ summary { cursor: pointer; min-height: 40px; padding-top: 8px; }
   /* Desktop search bar: taller, with clear button and floating categories. */
   .search-bar { height: var(--desktop-bar-height); }
   .search input { height: 54px; }
-
-  /* Clear button inside the search bar. */
-  .clear-button { margin: 0 3px; width: 40px; height: 40px; }
-  .clear-button .icon { width: 18px; height: 18px; }
 
   /* Desktop search panel: always positioned under the bar.
    * data-state="empty"         → floating category chips (no background, no border, no shadow).
