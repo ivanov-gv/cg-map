@@ -3,6 +3,15 @@ export const browseStatus = 'Browse · choose a layer to edit';
 
 export const layerButton = (page, layerId) => page.locator(`[data-layer="${layerId}"]`);
 
+// The first button of the toolbar. It opens the layers and is called after the active one.
+export const layersButton = page => page.locator('#current-layer');
+
+// Opens a panel by the name of its button: Layers, Tools or Changes.
+export async function openPanel(page, name) {
+  const button = name === 'Layers' ? layersButton(page) : page.getByRole('button', {name, exact: true});
+  if ((await button.getAttribute('aria-expanded')) !== 'true') await button.click();
+}
+
 // The first thing that can be added on the active layer.
 export const drawChoice = page => page.locator('#draw-choices button').first();
 

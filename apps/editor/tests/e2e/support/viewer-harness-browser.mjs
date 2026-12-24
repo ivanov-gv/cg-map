@@ -16,6 +16,7 @@ import {
   hideInspector,
   installWorkspace,
   setPanelOpener,
+  showCurrentLayer,
   showInspector,
   showPanel
 } from '__APP_BASE__app/workspace-panels.js';
@@ -308,7 +309,7 @@ function refreshOverlay(state) {
 function setActiveLayer(state, layer) {
   state.activeLayer = layer;
   state.clickCandidates = null;
-  element('current-layer-name').textContent = layer.name;
+  showCurrentLayer(layer.name);
   for (const option of element('layer-choices').querySelectorAll('[data-layer]')) {
     option.setAttribute('aria-pressed', String(option.dataset.layer === layer.id));
   }
@@ -387,6 +388,7 @@ function installControls(state) {
   element('browse').onclick = () => {
     state.activeLayer = null;
     state.clickCandidates = null;
+    showCurrentLayer(null);
     for (const option of element('layer-choices').querySelectorAll('[data-layer]')) {
       option.setAttribute('aria-pressed', 'false');
     }
@@ -438,7 +440,7 @@ function installMapInteraction(state) {
 }
 
 function installWorkspaceHarness() {
-  element('current-layer-name').textContent = 'Places & points';
+  showCurrentLayer('Places & points');
   setStatus(layerStatusOf({layer: {name: 'Places & points'}, objectCount: 3, isEditable: true}));
 }
 

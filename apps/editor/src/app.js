@@ -54,6 +54,7 @@ import {
   inspectorHasFocus,
   installWorkspace,
   setPanelOpener,
+  showCurrentLayer,
   showInspector,
   showPanel
 } from './app/workspace-panels.js';
@@ -631,8 +632,7 @@ function setLayer(layer) {
   stopResolving();
   activeLayer = activeLayer?.id === layer?.id ? null : layer;
   shownLevel = null;
-  elementById('current-layer-name').textContent = activeLayer ? activeLayer.name : 'Browse';
-  elementById('current-layer').classList.toggle('has-layer', Boolean(activeLayer));
+  showCurrentLayer(activeLayer?.name ?? null);
   refreshOverlay();
   clearSelection();
   showLoadingStatus();

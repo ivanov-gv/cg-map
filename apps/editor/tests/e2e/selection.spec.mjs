@@ -1,5 +1,5 @@
 import {test, expect} from '@playwright/test';
-import {browseStatus, deleteObject, layerButton, openObjects} from './workspace.mjs';
+import {browseStatus, deleteObject, layerButton, layersButton, openObjects} from './workspace.mjs';
 import {overlapCentre, routeOverlappingPlaces} from './support/overlapping-places.mjs';
 
 // One pointer journey stays on the whole app: it proves the list, the inspector and the workspace panels are wired
@@ -8,7 +8,7 @@ async function openOverlappingPlaces(page, count = 2) {
   await routeOverlappingPlaces(page, count);
   await page.goto('./');
   await expect(page.locator('#status')).toHaveText(browseStatus);
-  await page.getByRole('button', {name: 'Layers', exact: true}).click();
+  await layersButton(page).click();
   await layerButton(page, 'places').click();
   await expect(page.locator('#status')).toContainText('objects');
   await page.evaluate(coordinate => new Promise(resolve => {
@@ -120,7 +120,7 @@ test('co-located POI 1 can be selected by pointer', {tag: '@phone'}, async ({pag
   await page.locator('#cancel-edit').click();
 
   // With no layer the list explains itself instead of showing the last layer's objects.
-  await page.getByRole('button', {name: 'Layers', exact: true}).click();
+  await layersButton(page).click();
   await page.locator('#browse').click();
   await openObjects(page);
   await expect(page.locator('#objects-status')).toHaveText('Choose a layer to list its objects.');

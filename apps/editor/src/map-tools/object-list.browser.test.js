@@ -7,6 +7,7 @@ import {
   browseStatus,
   deleteObject,
   layerButton,
+  layersButton,
   openObjects,
   openTools
 } from '../../tests/e2e/workspace.mjs';
@@ -21,7 +22,7 @@ async function setView(page, center, zoom) {
 }
 
 async function choosePlaces(page) {
-  const layers = page.getByRole('button', {name: 'Layers', exact: true});
+  const layers = layersButton(page);
   if ((await layers.getAttribute('aria-expanded')) !== 'true') await layers.click();
   await layerButton(page, 'places').click();
   await expect(page.locator('#status')).toContainText('objects');
@@ -146,13 +147,13 @@ test('the view list follows camera and layer changes and preserves unfinished ed
   await openObjects(page);
   await setView(page, outsideView, 18);
   await expect(page.locator('#objects-list button')).toHaveText(['Outside view · Place · node/9002']);
-  await page.getByRole('button', {name: 'Layers', exact: true}).click();
+  await layersButton(page).click();
   await page.locator('#browse').click();
   await openObjects(page);
   await expect(page.locator('#objects-status')).toHaveText('Choose a layer to list its objects.');
   await expect(page.locator('#objects-list button')).toHaveCount(0);
   await page.keyboard.press('Escape');
-  await page.getByRole('button', {name: 'Layers', exact: true}).click();
+  await layersButton(page).click();
   await layerButton(page, 'stops').click();
   await expect(page.locator('#status')).toContainText('objects');
   await openObjects(page);
@@ -237,7 +238,7 @@ test('clicking empty map clears the previous location chooser', {tag: '@phone'},
 
 test('opening Objects during mode loading focuses the first object once it is ready', {tag: '@phone'}, async ({page}, testInfo) => {
   await openSelectionHarness(page, testInfo);
-  await page.getByRole('button', {name: 'Layers', exact: true}).click();
+  await layersButton(page).click();
   await page.locator('#browse').click();
   // Hold the completion notification while the real worker loads, so this interaction has no timing race.
   await page.evaluate(() => {
@@ -253,7 +254,7 @@ test('opening Objects during mode loading focuses the first object once it is re
       map.fire('idle');
     };
   });
-  await page.getByRole('button', {name: 'Layers', exact: true}).click();
+  await layersButton(page).click();
   await layerButton(page, 'places').click();
   await openObjects(page);
   await expect(page.locator('#objects-status')).toHaveText('Loading objects…');

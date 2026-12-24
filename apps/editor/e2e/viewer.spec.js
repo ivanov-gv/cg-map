@@ -8,7 +8,7 @@ import {objectTypeOf} from '../src/layers/shared/object-types.js';
 import {collectionOf} from '../src/source-data/source-records.js';
 import {sourceFiles} from '../src/source-data/source-bundle.js';
 import {readPinnedSource} from '../tests/pinned-data.mjs';
-import {browseStatus, drawChoice, layerButton, openTools} from '../tests/e2e/workspace.mjs';
+import {browseStatus, drawChoice, layerButton, layersButton, openTools} from '../tests/e2e/workspace.mjs';
 
 const featuresByFile = new Map(
   sourceFiles.map(filename => [filename, collectionOf(filename, JSON.parse(readPinnedSource(filename))).features])
@@ -24,7 +24,7 @@ const layerStatus = (page, layer) => {
 };
 
 const chooseLayer = async (page, layerId) => {
-  await page.getByRole('button', {name: 'Layers', exact: true}).click();
+  await layersButton(page).click();
   await layerButton(page, layerId).click();
   await expect(page.locator('#status')).toHaveText(layerStatus(page, editorLayers.find(({id}) => id === layerId)));
 };
@@ -132,7 +132,7 @@ test.describe('source viewer', () => {
     await expect(page.locator('#selection-source')).toHaveText(`buildings.geojson · ${address.properties.entityId}`);
     await expect(page.locator('#properties')).toContainText('buildingEntityId');
     await expect(page.locator('#properties')).toContainText('addr:housenumber');
-    await page.getByRole('button', {name: 'Layers', exact: true}).click();
+    await layersButton(page).click();
     await page.locator('#browse').click();
     await expect(page.locator('[data-layer][aria-pressed="true"]')).toHaveCount(0);
     await expect(page.locator('#status')).toHaveText(browseStatus);

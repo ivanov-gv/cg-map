@@ -4,7 +4,7 @@ import fileSystem from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {browseStatus, drawChoice, layerButton} from './workspace.mjs';
+import {browseStatus, drawChoice, layerButton, layersButton, openPanel} from './workspace.mjs';
 
 // Each test runs against its own server, so that it can publish a new release or disappear altogether.
 const artifactDirectory = fileURLToPath(new URL('../../../../dist/editor/', import.meta.url));
@@ -23,11 +23,6 @@ const contentTypes = {
 const readyMessage = 'Saved on this device. Works offline.';
 
 // Opens the requested workspace panel without closing it if it is already open.
-async function openPanel(page, name) {
-  const button = page.getByRole('button', {name, exact: true});
-  if (await button.getAttribute('aria-expanded') !== 'true') await button.click();
-}
-
 
 // overrides maps a path to the bytes a release serves there instead of the built file. requests records every read.
 // outsideFiles maps a whole pathname to {type, text} of another app beside this one. A given port brings back the same
@@ -518,7 +513,7 @@ test.describe('offline-first install', () => {
     });
     await openPanel(page, 'Layers');
     await page.locator('#update-app').click();
-    await page.getByRole('button', {name: 'Layers', exact: true}).click();
+    await layersButton(page).click();
     await expect(page.locator('#offline-notice')).toBeVisible({timeout: 30000});
     await page.locator('#offline-notice').click();
     await expect(page.getByText('Close every editor window')).toBeVisible();

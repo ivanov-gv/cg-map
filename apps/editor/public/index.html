@@ -14,8 +14,8 @@
   </head>
   <body>
     <nav class="workspace-toolbar" aria-label="Workspace">
-      <button type="button" data-panel="layers-panel" disabled aria-controls="layers-panel" aria-expanded="false">
-        <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 3 8l9 5 9-5-9-5Z"/><path d="m3 12.5 9 5 9-5"/><path d="m3 17 9 5 9-5"/></svg><span>Layers</span>
+      <button id="current-layer" type="button" data-panel="layers-panel" disabled aria-controls="layers-panel" aria-expanded="false">
+        <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 3 8l9 5 9-5-9-5Z"/><path d="m3 12.5 9 5 9-5"/><path d="m3 17 9 5 9-5"/></svg><span class="toolbar-label"><span id="current-layer-prefix" hidden>Layer: </span><span id="current-layer-name">Layers</span></span>
       </button>
       <button type="button" data-panel="tools-panel" disabled aria-controls="tools-panel" aria-expanded="false">
         <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 6.5a4 4 0 0 0-5.3 5.3L3 18l3 3 6.2-6.2a4 4 0 0 0 5.3-5.3L15 12l-3-3 2.5-2.5Z"/></svg><span>Tools</span>
@@ -25,10 +25,6 @@
       </button>
     </nav>
     <button id="open-inspector" type="button" aria-controls="inspector" aria-expanded="false" hidden>Selection</button>
-    <button id="current-layer" type="button" disabled aria-controls="layers-panel" aria-expanded="false">
-      <span class="layer-mark" aria-hidden="true"></span>
-      <span id="current-layer-name">Browse</span>
-    </button>
     <aside class="dock" aria-label="Workspace panels">
       <section id="layers-panel" class="utility-panel" hidden>
         <header class="panel-heading"><h2>Layers</h2><button type="button" class="close-panel" data-close-panel aria-label="Close">×</button></header>
@@ -183,10 +179,7 @@
           <p id="selection-kind" class="kind"></p>
           <h2 id="selection-title">Select an object</h2>
         </div>
-        <button id="close-inspector" type="button" aria-label="Collapse inspector">
-          <span class="sheet-handle" aria-hidden="true"></span>
-          Collapse
-        </button>
+        <button id="close-inspector" type="button" class="close-panel" aria-label="Close inspector">×</button>
       </header>
       <div class="inspector-content">
         <p id="lock-reason" class="notice" hidden></p>

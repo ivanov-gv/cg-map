@@ -44,14 +44,13 @@ function harnessDocument(baseURL, moduleURL) {
 </head>
 <body>
   <nav class="workspace-toolbar" aria-label="Workspace">
-    <button type="button" data-panel="layers-panel" aria-controls="layers-panel" aria-expanded="false">Layers</button>
+    <button id="current-layer" type="button" data-panel="layers-panel" aria-controls="layers-panel" aria-expanded="false">
+      <span class="toolbar-label"><span id="current-layer-prefix" hidden>Layer: </span><span id="current-layer-name">Layers</span></span>
+    </button>
     <button type="button" data-panel="tools-panel" aria-controls="tools-panel" aria-expanded="false">Tools</button>
     <button type="button" data-panel="changes-panel" aria-controls="changes-panel" aria-expanded="false">Changes</button>
   </nav>
   <button id="open-inspector" type="button" aria-controls="editor" aria-expanded="false" hidden>Selection</button>
-  <button id="current-layer" type="button" aria-controls="layers-panel" aria-expanded="false">
-    <span id="current-layer-name">Browse</span>
-  </button>
   <aside class="dock" aria-label="Workspace panels">
     <section id="layers-panel" class="utility-panel" hidden>
       <header class="panel-heading"><h2>Layers</h2><button type="button" data-close-panel>×</button></header>

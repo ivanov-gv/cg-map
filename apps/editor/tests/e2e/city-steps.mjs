@@ -2,6 +2,7 @@
 import fileSystem from 'node:fs';
 import {expect} from '@playwright/test';
 import {at, cityCentre} from './fixture-city.mjs';
+import {openPanel} from './workspace.mjs';
 
 export async function centreOn(page, [east, north], zoom = 19) {
   await page.evaluate(
@@ -29,8 +30,7 @@ export function waitForRepaint(page) {
 
 export async function chooseLayer(page, layerId, position = [0, 0], zoom = 19) {
   await centreOn(page, position, zoom);
-  const layers = page.getByRole('button', {name: 'Layers', exact: true});
-  if ((await layers.getAttribute('aria-expanded')) !== 'true') await layers.click();
+  await openPanel(page, 'Layers');
   await page.locator(`[data-layer="${layerId}"]`).click();
   await expect(page.locator('#status')).toContainText('objects');
 }

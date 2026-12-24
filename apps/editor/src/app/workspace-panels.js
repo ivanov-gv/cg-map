@@ -12,6 +12,12 @@ const openPanel = () => utilityPanels().find(panel => !panel.hidden);
 export const isInspectorOpen = () => !inspector().hidden;
 export const inspectorHasFocus = () => inspector().contains(document.activeElement);
 
+// The button that opens the layers also says which one is active, or is called Layers while none is.
+export function showCurrentLayer(layerName) {
+  elementById('current-layer-prefix').hidden = layerName === null;
+  elementById('current-layer-name').textContent = layerName ?? 'Layers';
+}
+
 // Collapse changes presentation only. Explicit Cancel owns discarding the edit.
 export function collapseInspector(shouldFocus = true) {
   inspector().hidden = true;
@@ -28,7 +34,6 @@ export function showPanel(panelId, opener = null) {
   for (const button of document.querySelectorAll('[data-panel]')) {
     button.setAttribute('aria-expanded', String(button.dataset.panel === panelId));
   }
-  elementById('current-layer').setAttribute('aria-expanded', String(panelId === 'layers-panel'));
   if (panelId && sharedPanelSpace.matches && isInspectorOpen()) collapseInspector(false);
 }
 
@@ -119,8 +124,6 @@ function installPanelButtons() {
   for (const button of document.querySelectorAll('[data-close-panel]')) {
     button.onclick = closeOpenPanel;
   }
-  elementById('current-layer').disabled = false;
-  elementById('current-layer').onclick = event => togglePanel('layers-panel', event.currentTarget);
   elementById('offline-notice').onclick = event => showPanel('layers-panel', event.currentTarget);
   elementById('draft-notice').onclick = event => showPanel('changes-panel', event.currentTarget);
   elementById('close-inspector').onclick = () => collapseInspector();

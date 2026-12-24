@@ -27,7 +27,7 @@ the map. Names and category icons belong to the map and remain useful context.
 | Element                                             | Proposed treatment                                                                                    |
 | --------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
 | Map                                                 | Fill the usable viewport; never place it below a scrolling control panel.                             |
-| Current layer                                       | A small selector in the top-right corner, showing Browse or the selected layer.                       |
+| Current layer                                       | Named by the Layers button itself, which reads Layers while none is selected.                         |
 | Layers, Tools, Changes                              | A compact toolbar on desktop and a bottom bar on mobile. Changes may include an applied-change count. |
 | Zoom and scale                                      | Keep compact map controls clear of the bottom bar and open panels.                                    |
 | Logo and branding block                             | Remove from the map interface.                                                                        |
@@ -49,15 +49,15 @@ save-failure messages are exceptions because they explain an action or a problem
 The desktop experience should make use of width; the mobile experience should keep controls within reach. Neither should
 open with a large fixed control dock, an empty inspector or a page that must be scrolled to reach the map.
 
-| Situation         | Desktop / wide window                                                                                      | Mobile / narrow window                                                                   |
-| ----------------- | ---------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| Resting state     | Full map; compact Layers, Tools and Changes toolbar at the upper left; current layer at the upper right.   | Full map; current layer at the upper right; Layers, Tools and Changes in the bottom bar. |
-| Layers and Tools  | Open a small left-side panel; the two use the same utility-panel space.                                    | Open a bottom sheet, one panel at a time.                                                |
-| Selected object   | Open an inspector on the right, leaving the selected geometry visible in the remaining map area.           | Open a bottom sheet around half-height, keeping the selected geometry visible above it.  |
-| Panel coexistence | Keep the inspector and one utility panel open together only when the map still has ample room.             | Opening a menu collapses the inspector while retaining its edit.                         |
-| Geometry editing  | Keep the inspector open if useful, or collapse it; handles and the active tool stay tied to the selection. | Collapse the sheet for space, then reopen it to adjust details or Apply.                 |
-| Change review     | Use a list and an adjacent comparison when there is room; otherwise stack them inside the panel.           | Use a short list with an individual change's details opened within the sheet.            |
-| Long forms        | Scroll inside the inspector; use more than one field column only when labels and values remain readable.   | Scroll inside the sheet; keep primary fields first and Apply / Cancel reachable.         |
+| Situation         | Desktop / wide window                                                                                      | Mobile / narrow window                                                                  |
+| ----------------- | ---------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| Resting state     | Full map; compact Layers, Tools and Changes toolbar at the upper left; Layers names the current one.       | Full map; Layers, Tools and Changes in the bottom bar; Layers names the current one.    |
+| Layers and Tools  | Open a small left-side panel; the two use the same utility-panel space.                                    | Open a bottom sheet, one panel at a time.                                               |
+| Selected object   | Open an inspector on the right, leaving the selected geometry visible in the remaining map area.           | Open a bottom sheet around half-height, keeping the selected geometry visible above it. |
+| Panel coexistence | Keep the inspector and one utility panel open together only when the map still has ample room.             | Opening a menu collapses the inspector while retaining its edit.                        |
+| Geometry editing  | Keep the inspector open if useful, or collapse it; handles and the active tool stay tied to the selection. | Collapse the sheet for space, then reopen it to adjust details or Apply.                |
+| Change review     | Use a list and an adjacent comparison when there is room; otherwise stack them inside the panel.           | Use a short list with an individual change's details opened within the sheet.           |
+| Long forms        | Scroll inside the inspector; use more than one field column only when labels and values remain readable.   | Scroll inside the sheet; keep primary fields first and Apply / Cancel reachable.        |
 
 ### Desktop layout
 

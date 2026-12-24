@@ -11,6 +11,7 @@ import {
   tapAt
 } from './city-steps.mjs';
 import {openFixtureCity, stepsOf} from './fixture-city.mjs';
+import {layersButton, openPanel} from './workspace.mjs';
 
 const isPhone = testInfo => testInfo.project.name === 'pages-mobile';
 
@@ -23,7 +24,7 @@ test('every layer of the wiki can be chosen, one at a time, and the map stays wh
   const view = () =>
     page.evaluate(() => [window.editorDebug.map.getCenter().toArray(), window.editorDebug.map.getZoom()]);
   const before = await view();
-  await page.getByRole('button', {name: 'Layers', exact: true}).click();
+  await layersButton(page).click();
   await expect(page.locator('[data-layer]')).toHaveText([
     /^Buildings/,
     /^Addresses/,
@@ -38,8 +39,7 @@ test('every layer of the wiki can be chosen, one at a time, and the map stays wh
     /^Railways/
   ]);
   for (const layerId of ['buildings', 'relief', 'routes']) {
-    const layers = page.getByRole('button', {name: 'Layers', exact: true});
-    if ((await layers.getAttribute('aria-expanded')) !== 'true') await layers.click();
+    await openPanel(page, 'Layers');
     await page.locator(`[data-layer="${layerId}"]`).click();
     await expect(page.locator('#status')).toContainText('editable');
     await expect(page.locator('[data-layer][aria-pressed="true"]')).toHaveCount(1);
@@ -179,7 +179,6 @@ test('controls leave each other free on a phone, a tablet and a desktop', async 
     const modeBar = page.locator('#mode-bar');
     const others = {
       toolbar: page.locator('.workspace-toolbar'),
-      layer: page.locator('#current-layer'),
       zoom: page.locator('.maplibregl-ctrl-group').first(),
       notice
     };
@@ -189,4 +188,38 @@ test('controls leave each other free on a phone, a tablet and a desktop', async 
     await page.locator('#mode-done').click();
     await page.locator('#cancel-edit').click();
   }
+});
+
+test('the button that opens the layers names the active one, and a long name leaves the other controls free', async ({
+  page
+}, testInfo) => {
+  test.skip(testInfo.project.name === 'pages-mobile', 'The sizes are set here.');
+  const inspector = page.locator('.inspector');
+  const toolbar = page.locator('.workspace-toolbar');
+  await expect(toolbar.getByRole('button', {name: 'Layers', exact: true})).toBeVisible();
+  await chooseLayer(page, 'settlements');
+  await page.evaluate(() => {
+    document.getElementById('change-count').hidden = false;
+    document.getElementById('change-count').textContent = '12';
+  });
+  const named = toolbar.getByRole('button', {name: 'Layer: Settlements & borders', exact: true});
+  for (const width of [360, 412, 721, 1100, 1280]) {
+    await page.setViewportSize({width, height: 800});
+    await expect(named).toBeVisible();
+    const bar = await boxOf(toolbar);
+    expect(bar.x + bar.width, `toolbar at ${width} px`).toBeLessThanOrEqual(width);
+    for (const name of ['Tools', 'Changes']) {
+      const button = toolbar.getByRole('button', {name, exact: true});
+      const isWhole = await button.evaluate(element => element.scrollWidth <= element.clientWidth);
+      expect(isWhole, `${name} at ${width} px`).toBe(true);
+      expect(areApart(await boxOf(button), await boxOf(named)), `${name} beside the layer at ${width} px`).toBe(true);
+    }
+    await centreOn(page, [-3, 8]);
+    await tapAt(page, [-3, 8]);
+    expect(areApart(bar, await boxOf(inspector)), `inspector and toolbar at ${width} px`).toBe(true);
+    await page.locator('#cancel-edit').click();
+  }
+  await openPanel(page, 'Layers');
+  await page.locator('#browse').click();
+  await expect(toolbar.getByRole('button', {name: 'Layers', exact: true})).toBeVisible();
 });

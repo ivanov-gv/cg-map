@@ -216,7 +216,6 @@ select {
 }
 /* The map stays in place while workspace panels overlay it. */
 .workspace-toolbar,
-#current-layer,
 .utility-panel,
 .inspector,
 #open-inspector {
@@ -228,11 +227,6 @@ select {
   left: 12px;
   display: flex;
   gap: 6px;
-}
-#current-layer {
-  top: 12px;
-  right: 12px;
-  max-width: 40vw;
 }
 .dock {
   padding: 0;
@@ -259,7 +253,7 @@ select {
 }
 #open-inspector {
   position: fixed;
-  top: 64px;
+  top: 12px;
   right: 12px;
 }
 #status:not(.attention):not(:focus-visible) {
@@ -284,8 +278,6 @@ select {
     right: 8px;
   }
   .workspace-toolbar button {
-    flex: 1;
-    min-width: 0;
     padding-inline: 4px;
     text-align: center;
     white-space: nowrap;
@@ -311,7 +303,7 @@ select {
   flex-direction: column;
   overflow: hidden;
   padding: 0;
-  top: calc(64px + var(--viewport-top, 0px));
+  top: calc(12px + var(--viewport-top, 0px));
   bottom: calc(12px + var(--viewport-bottom, 0px));
 }
 .inspector-heading,
@@ -353,9 +345,6 @@ select {
   max-height: 3em;
   overflow: auto;
 }
-.sheet-handle {
-  display: none;
-}
 #open-inspector {
   max-width: min(340px, 35vw);
   overflow: hidden;
@@ -376,14 +365,6 @@ select {
   #edit-actions {
     padding: 8px 12px;
   }
-  .sheet-handle {
-    display: block;
-    width: 28px;
-    height: 3px;
-    margin: 0 auto 4px;
-    background: var(--muted);
-    border-radius: 2px;
-  }
   #open-inspector {
     max-width: 35%;
   }
@@ -401,10 +382,6 @@ select {
   max-height: calc(var(--viewport-height, 100dvh) - 16px);
 }
 @media (min-width: 721px) {
-  .has-short-viewport:not(.has-keyboard-inset) .inspector {
-    top: max(64px, calc(8px + var(--viewport-top, 0px)));
-    right: 12px;
-  }
   .has-short-viewport .inspector-heading,
   .has-short-viewport #edit-actions {
     padding: 4px 12px;
@@ -735,7 +712,7 @@ dialog .button-row {
   margin-bottom: 6px;
 }
 
-/* Workspace of the Penpot page "Editor": a floating toolbar, the current layer and one inspector. */
+/* The workspace is a floating toolbar, whose first button names the current layer, and one inspector. */
 .workspace-toolbar {
   gap: 0;
   padding: 4px;
@@ -763,23 +740,26 @@ dialog .button-row {
   font-size: 12px;
   text-align: center;
 }
+/* A long layer name gives way before the other buttons and the inspector do. */
+.workspace-toolbar button {
+  flex: none;
+}
 #current-layer {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 150px;
-  border-radius: 12px;
-  font-weight: 600;
-  box-shadow: 0 2px 12px #0002;
+  flex: 0 1 auto;
+  min-width: 0;
 }
-.layer-mark {
-  width: 16px;
-  height: 16px;
-  border: 2px solid #c9c6bc;
-  border-radius: 4px;
+#current-layer svg {
+  flex: none;
 }
-.has-layer .layer-mark {
-  border-color: #2e8b57;
+.toolbar-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@media (min-width: 721px) {
+  .workspace-toolbar {
+    max-width: calc(100vw - min(340px, 35vw) - 36px);
+  }
 }
 .panel-heading {
   display: flex;
@@ -907,19 +887,14 @@ fieldset {
     width: min(320px, 50vw);
   }
 }
-/* Here the toolbar and the current layer leave no room between them. */
-@media (min-width: 721px) and (max-width: 1099px) {
+/* Here the toolbar with a long layer name reaches the middle of the window. */
+@media (min-width: 721px) and (max-width: 1439px) {
   #mode-bar {
     top: 64px;
     width: min(440px, 60vw);
   }
   body:has(#mode-bar:not([hidden])) .map-status {
     top: calc(76px + var(--mode-bar-height, 100px));
-  }
-}
-@media (max-width: 1099px) {
-  #open-inspector:not([hidden]) ~ main .map-status {
-    top: 116px;
   }
 }
 #mode-bar .button-row {
@@ -1066,7 +1041,19 @@ body:has(.utility-panel:not([hidden])) #level-picker {
     padding: 2px;
   }
   .workspace-toolbar button {
+    flex: 1 0 auto;
     justify-content: center;
+  }
+  #current-layer {
+    flex: 1 1 auto;
+  }
+  /* There is only room for the name of the layer. Assistive technology still hears what it is. */
+  #current-layer-prefix {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
   }
   #mode-bar {
     top: auto;
@@ -1086,9 +1073,15 @@ body:has(.utility-panel:not([hidden])) #level-picker {
   }
   #open-inspector {
     position: absolute;
-    top: 64px;
+    top: 12px;
     right: 8px;
     max-width: 60%;
+  }
+  .map-status {
+    top: 12px;
+  }
+  #open-inspector:not([hidden]) ~ main .map-status {
+    top: 64px;
   }
 }
 

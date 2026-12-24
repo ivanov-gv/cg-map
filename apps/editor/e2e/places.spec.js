@@ -1,17 +1,12 @@
 import {test, expect} from '@playwright/test';
 import {exportChangeset} from '../tests/e2e/city-steps.mjs';
-import {browseStatus, deleteObject, layerButton, leaveMode} from '../tests/e2e/workspace.mjs';
+import {browseStatus, deleteObject, layerButton, leaveMode, openPanel} from '../tests/e2e/workspace.mjs';
 
 const placesFile = 'places.geojson';
 const editedName = 'Edited by the whole-app test';
 const isPhone = testInfo => testInfo.project.name === 'pages-mobile';
 
 // Panel navigation keeps the same editing and review assertions usable at either viewport size.
-async function openPanel(page, name) {
-  const button = page.getByRole('button', {name, exact: true});
-  if (await button.getAttribute('aria-expanded') !== 'true') await button.click();
-}
-
 async function uncoverMap(page) {
   const expandedButton = page.locator('[data-panel][aria-expanded="true"]');
   if (await expandedButton.count()) await expandedButton.click();

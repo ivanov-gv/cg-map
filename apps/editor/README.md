@@ -23,8 +23,8 @@ tiles. Unknown properties and provenance are displayed unchanged. Source files a
 context, so anything but `localhost` must use HTTPS.
 
 The map fills the window. Layers, Tools and Changes open panels over it; on narrow windows they are in the bottom bar.
-The current-layer button also opens Layers. Select an object to open the inspector, on the right or as a bottom sheet.
-Its heading and Cancel / Apply stay visible while the fields scroll. Collapse keeps the selection, typed values and
+The Layers button is called after the active layer. Select an object to open the inspector, on the right or as a bottom
+sheet. Its heading and Cancel / Apply stay visible while the fields scroll. Its × keeps the selection, typed values and
 geometry preview; a compact button reopens it. Opening another panel keeps the edit too. The phone inspector follows the
 visual viewport so the active field and actions stay above the onscreen keyboard.
 

@@ -1,17 +1,12 @@
 import {test, expect} from '@playwright/test';
 import fileSystem from 'node:fs';
 import {createHash} from 'node:crypto';
-import {browseStatus, drawChoice, layerButton, leaveMode, startMode} from './workspace.mjs';
+import {browseStatus, drawChoice, layerButton, leaveMode, openPanel, startMode} from './workspace.mjs';
 import {interiorPoint} from '../../src/geometry/interior-point.js';
 import {editorLayers} from '../../src/layers/shared/editor-layers.js';
 import {objectTypeOf} from '../../src/layers/shared/object-types.js';
 
 // Panel navigation keeps the same editing and review assertions usable at either viewport size.
-async function openPanel(page, name) {
-  const button = page.getByRole('button', {name, exact: true});
-  if (await button.getAttribute('aria-expanded') !== 'true') await button.click();
-}
-
 async function uncoverMap(page) {
   const expandedButton = page.locator('[data-panel][aria-expanded="true"]');
   if (await expandedButton.count()) await expandedButton.click();
@@ -489,13 +484,12 @@ test.describe('source editing', () => {
     await page.setViewportSize({width: 844, height: 340});
     await openEditor(page);
     await selectPlace(page);
-    const inspector = await page.locator('.inspector').boundingBox();
-    const layer = await page.locator('#current-layer').boundingBox();
-    expect(inspector.y).toBeGreaterThanOrEqual(layer.y + layer.height);
-    await page.setViewportSize({width: 721, height: 340});
-    const toolbar = await page.locator('.workspace-toolbar').boundingBox();
-    const shortInspector = await page.locator('.inspector').boundingBox();
-    expect(shortInspector.y).toBeGreaterThanOrEqual(toolbar.y + toolbar.height);
+    for (const width of [844, 721]) {
+      await page.setViewportSize({width, height: 340});
+      const toolbar = await page.locator('.workspace-toolbar').boundingBox();
+      const inspector = await page.locator('.inspector').boundingBox();
+      expect(inspector.x, `inspector beside the toolbar at ${width} px`).toBeGreaterThanOrEqual(toolbar.x + toolbar.width);
+    }
     await page.getByRole('button', {name: 'Changes', exact: true}).click();
     await expect(page.locator('#changes-panel')).toBeVisible();
     await page.locator('#current-layer').click();

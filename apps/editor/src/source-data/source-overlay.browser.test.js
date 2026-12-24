@@ -3,7 +3,7 @@
 import {test, expect} from '@playwright/test';
 import {at, cityCentre} from '../../tests/e2e/fixture-city.mjs';
 import {centreOn, waitForRepaint} from '../../tests/e2e/city-steps.mjs';
-import {browseStatus, layerButton} from '../../tests/e2e/workspace.mjs';
+import {browseStatus, layerButton, layersButton} from '../../tests/e2e/workspace.mjs';
 import {openViewerHarness, quietSquare} from '../../tests/e2e/support/viewer-harness.mjs';
 
 async function openOverlay(page, testInfo) {
@@ -12,7 +12,7 @@ async function openOverlay(page, testInfo) {
 }
 
 async function chooseLayer(page, layerId) {
-  const layers = page.getByRole('button', {name: 'Layers', exact: true});
+  const layers = layersButton(page);
   if ((await layers.getAttribute('aria-expanded')) !== 'true') await layers.click();
   await layerButton(page, layerId).click();
   await expect(page.locator('#status')).toContainText('objects');
@@ -89,7 +89,7 @@ test('source overlay selects polygons and lines from full source geometry, and t
 
   const satelliteVisibility = () =>
     page.evaluate(() => window.editorDebug.map.getLayoutProperty('satellite-preview', 'visibility'));
-  const layers = page.getByRole('button', {name: 'Layers', exact: true});
+  const layers = layersButton(page);
   if ((await layers.getAttribute('aria-expanded')) !== 'true') await layers.click();
   await page.locator('#satellite').click();
   await expect(page.locator('#satellite')).toHaveAttribute('aria-pressed', 'true');
