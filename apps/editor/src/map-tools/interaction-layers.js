@@ -1,5 +1,6 @@
 // Every layer the Editor adds draws an interaction, never map content (ADR 0051): map core draws the map. A new layer
-// needs its purpose added here, so map content cannot creep back into the Editor.
+// needs its purpose added here, so map content cannot creep back into the Editor. The one exception (ADR 0057) is the
+// preview of applied edits in working-map.js: map core's own layers, most of them copied, which its test proves.
 export const interactionLayerIds = [
   // The working objects of the active layer, and the selection outline around one object.
   'editor-source-fill',

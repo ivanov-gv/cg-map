@@ -79,7 +79,7 @@ function createHarnessState({sourceEntries, rulesConfig, map, layerId}) {
     overlay: createSourceOverlay(map),
     jointLayer: createJointLayer(map),
     handles: createHandleLayer(map),
-    picking: createMapPicking({map, session}),
+    picking: createMapPicking({map}),
     entries: []
   };
   // The borders are context here: the coast is a part of them, but only the active layer is drawn and picked.

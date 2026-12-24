@@ -172,7 +172,7 @@ must not imply that the public map would display the POI at that zoom.
 
 Moving or changing one of several POIs at the same coordinate must also refresh the shared marker, membership and
 visibility. Neither the old marker nor its old count should remain behind. This includes an edit that gives a spot a new
-combination of place levels, which today's Preview all edits does not draw.
+combination of place levels.
 
 ### Geometry interaction
 

@@ -3,7 +3,6 @@
 // test: the source overlay, the workspace panels or the object list. The basemap style is local: the fixture city fills
 // GeoJSON sources, so no archive is needed.
 import {
-  createCanonicalEntityResolver,
   installPlaces,
   mapStyle,
   satelliteLayerIds,
@@ -148,12 +147,11 @@ function createState({sources, rulesConfig, catalog, visibility, mount, isPhone,
 function installMapParts(state, catalog, visibility) {
   const {map, session, sources} = state;
   const cityCatalog = fixtureCatalog(catalog, sources.get(placesFile).collection.features);
-  const resolver = createCanonicalEntityResolver(cityCatalog, visibility);
-  const placeLayerIds = installPlaces(map, cityCatalog, visibility).layerIds;
-  const canonicalSelection = createCanonicalSelection({map, resolver, placeLayerIds});
+  installPlaces(map, cityCatalog, visibility);
+  const canonicalSelection = createCanonicalSelection({map});
   state.commands = createActiveLayerCommands(session, () => state.activeLayer);
   state.overlay = createSourceOverlay(map);
-  state.picking = createMapPicking({map, session, canonicalSelection});
+  state.picking = createMapPicking({map, canonicalSelection});
   for (const behaviors of [buildingBehaviors, placeBehaviors, roadBehaviors, stopBehaviors]) registerBehaviors(behaviors);
 }
 

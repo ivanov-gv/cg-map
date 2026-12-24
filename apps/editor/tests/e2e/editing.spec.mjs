@@ -1094,6 +1094,11 @@ test.describe('source editing', () => {
     await page.reload();
     await expect(page.locator('#status')).toHaveText(browseStatus);
     await expect(page.locator('#review-message')).toHaveText('Restored your saved draft.');
+    const namesOnMap = await page.evaluate(async () => {
+      const {features} = await window.editorDebug.map.getSource('places').getData();
+      return features.map(({properties}) => properties.label);
+    });
+    expect(namesOnMap).toContain(editedName);
     await openPanel(page, 'Changes');
     await expect(page.locator(`[data-changed-file="${placesFile}"]`)).toBeVisible();
     await chooseLayer(page, 'places');
@@ -1280,6 +1285,10 @@ test.describe('source editing', () => {
     await expect.poll(() => renderedCount('editor-applied-line', center)).toBeGreaterThan(0);
     await centerMapOn(page, feature.geometry.coordinates);
     await expect.poll(() => renderedCount('editor-applied-point', feature.geometry.coordinates)).toBeGreaterThan(0);
+    // Without the marks this is the map as after a release.
+    await openPanel(page, 'Tools');
+    await page.locator('#edit-guides').click();
+    await expect.poll(() => renderedCount('editor-applied-point', feature.geometry.coordinates)).toBe(0);
   });
 
   // A simple footprint, so that one moved corner can only produce a valid shape.
@@ -1321,6 +1330,43 @@ test.describe('source editing', () => {
     expect(ring[0]).toEqual(ring.at(-1));
     expect(ring).toHaveLength(footprint.geometry.coordinates[0].length);
     expect(footprintOperation.after.properties.labelPoint[0]).toBeGreaterThan(point[0]);
+  });
+
+  test('an applied move shows on the map itself, where the building can be picked, until undo', {tag: '@phone'}, async ({page}) => {
+    await openEditor(page);
+    const {footprint, point} = await selectSimpleBuilding(page);
+    const {entityId} = footprint.properties;
+    const isDrawnAt = coordinate =>
+      page.evaluate(
+        ({coordinate, entityId}) => {
+          const {map} = window.editorDebug;
+          const layers = ['buildings', 'editor-working-buildings'];
+          const hits = map.queryRenderedFeatures(map.project(coordinate), {layers});
+          return hits.some(({properties}) => properties.entityId === entityId);
+        },
+        {coordinate, entityId}
+      );
+    expect(await isDrawnAt(point)).toBe(true);
+    // Down to the left is open ground, so that nothing else can be picked there.
+    const target = await coordinateOffsetBy(page, point, -60, 130);
+    await startMode(page, 'tool-move');
+    await dragMap(page, point, -60, 130);
+    await applyAndWait(page);
+    await expect.poll(() => isDrawnAt(target)).toBe(true);
+    await expect.poll(() => isDrawnAt(point)).toBe(false);
+
+    // Without the guides only what the map draws can be picked.
+    await openPanel(page, 'Tools');
+    await page.locator('#edit-guides').click();
+    await waitForStillMap(page);
+    await tapMapAt(page, target);
+    await expect(page.locator('#selection-source')).toHaveText(`${buildingsFile} · ${entityId}`);
+    await uncoverMap(page);
+
+    await openPanel(page, 'Tools');
+    await page.locator('#undo').click();
+    await expect.poll(() => isDrawnAt(point)).toBe(true);
+    await expect.poll(() => isDrawnAt(target)).toBe(false);
   });
 
   test('footprint corners are edited through handles and stay a closed ring', async ({page}, testInfo) => {

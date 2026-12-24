@@ -5,7 +5,6 @@ import {createMapPicking} from './map-picking.js';
 const square = [[[0, 0], [1, 0], [1, 1], [0, 1], [0, 0]]];
 const entryOf = (filename, key, properties, geometry) => ({filename, key, feature: {type: 'Feature', properties, geometry}});
 const cafe = entryOf('places.geojson', '0', {entityId: 'node/1', kind: 'place'}, {type: 'Point', coordinates: [0, 0]});
-const movedCafe = entryOf('places.geojson', '1', {entityId: 'node/2', kind: 'place'}, {type: 'Point', coordinates: [1, 1]});
 const municipality = entryOf(
   'administrative.geojson',
   '0',
@@ -13,14 +12,7 @@ const municipality = entryOf(
   {type: 'Polygon', coordinates: square}
 );
 
-const publishedGeometry = {
-  'places.geojson/0': cafe.feature.geometry,
-  'places.geojson/1': {type: 'Point', coordinates: [5, 5]},
-  'administrative.geojson/0': municipality.feature.geometry
-};
-const session = {baseFeature: (filename, key) => ({geometry: publishedGeometry[`${filename}/${key}`]})};
-
-// The Editor's guides are hidden, so whatever is found is what core draws.
+// The Editor's guides are hidden, so whatever is found is what the map draws.
 function hiddenGuidesView(entries, overrides = {}) {
   return {
     layer: {outlineTypes: ['municipality']},
@@ -37,11 +29,11 @@ function hiddenGuidesView(entries, overrides = {}) {
 }
 
 const pickingOver = drawn =>
-  createMapPicking({map: {}, session, canonicalSelection: {entriesAt: () => drawn, entriesInView: () => drawn}});
+  createMapPicking({map: {}, canonicalSelection: {entriesAt: () => drawn, entriesInView: () => drawn}});
 
-test('with the guides hidden, the view lists what a tap selects: what core draws where it still stands', () => {
-  const picking = pickingOver([cafe, movedCafe]);
-  const view = hiddenGuidesView([cafe, movedCafe]);
+test('with the guides hidden, the view lists what a tap selects: what the map draws', () => {
+  const picking = pickingOver([cafe]);
+  const view = hiddenGuidesView([cafe]);
   assert.deepEqual(picking.entriesInView(view), [cafe]);
   assert.deepEqual(picking.entriesAt({x: 0, y: 0}, view), [cafe]);
 });

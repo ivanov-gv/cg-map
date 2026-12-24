@@ -29,11 +29,9 @@ test('the data client resolves the pinned canonical catalog and its map assets',
   const entity = catalog.entities.find(candidate => candidate.facts?.name || candidate.parts?.['0']?.facts?.name);
   assert.ok(entity, 'the pinned catalog must have a named entity');
 
-  const resolver = await client.entityResolver();
   const assets = await client.mapAssets();
   const config = await client.visibilityConfig();
 
-  assert.equal(resolver.resolve(entity.entityId).entityId, entity.entityId);
   assert.match(assets.archiveURL, /data\/montenegro-[a-f0-9]{16}\.pmtiles$/);
   assert.ok(config.levels.length > 0);
 });
@@ -58,7 +56,7 @@ test('callers that ask at the same time share one request for each file', async 
   };
   const client = createMapDataClient({baseURL: artifactURL, request});
 
-  const [catalog, config] = await Promise.all([client.loadCatalog(), client.visibilityConfig(), client.entityResolver()]);
+  const [catalog, config] = await Promise.all([client.loadCatalog(), client.visibilityConfig(), client.loadCatalog()]);
   assert.equal(await client.loadCatalog(), catalog);
   assert.equal(await client.visibilityConfig(), config);
 

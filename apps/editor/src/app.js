@@ -33,7 +33,6 @@ import {
   movableSymbol
 } from './layers/shared/layer-behaviors.js';
 import {featureForEntry, junctionFile, junctionRule} from './layers/roads/layer-junctions.js';
-import {buildingAt} from './layers/places/layer-places.js';
 import {layerJoints, levelFacts, levelsOfRoadEnds} from './layers/shared/layer-joints.js';
 import {roadsJointsToShow} from './layers/roads/roads-host.js';
 import {layerForSketch, sketchChoices, sketchFile, sketchRule} from './layers/shared/layer-sketches.js';
@@ -42,6 +41,7 @@ import {featureCapabilities, layerLockReason, validateLayerRules} from './layers
 import {renderFeatureCounts, renderLayerChoices, renderSourceTable, showActiveLayer} from './layers/shared/layers-panel.js';
 import {isMagnetOn} from './map-tools/magnet-switch.js';
 import {createMapPicking} from './map-tools/map-picking.js';
+import {createWorkingMap} from './map-tools/working-map.js';
 import {hideModeBar, showModeBar} from './map-tools/mode-bar.js';
 import {writeNote} from './inspector/note-dialog.js';
 import {ObjectList} from './map-tools/object-list.js';
@@ -72,6 +72,7 @@ const phoneLayout = matchMedia('(max-width: 720px)');
 let map;
 let sources;
 let overlay;
+let workingMap;
 let canonicalSelection;
 let picking;
 let jointLayer;
@@ -279,9 +280,9 @@ function refreshOverlay() {
   renderJoints();
 }
 
-// Where lines of the layer join, end or only touch, in the view. On one level, only its own.
+// Where lines of the layer join, end or only touch, in the view. On one level, only its own. They are guides too.
 function renderJoints() {
-  if (activeFilter) {
+  if (activeFilter || !areGuidesVisible) {
     jointLayer.show([]);
     return;
   }
@@ -332,6 +333,7 @@ function toggleGuides() {
   clickChoice = null;
   overlay.setGuidesVisible(areGuidesVisible);
   overlay.setInteriorsPickable(areGuidesVisible || Boolean(activeFilter));
+  renderJoints();
   elementById('edit-guides').setAttribute('aria-pressed', String(areGuidesVisible));
   if (!isSourceLoading) setStatus(layerStatus());
   deferInteractionUntilRender();
@@ -400,6 +402,13 @@ function renderChangeCount() {
   elementById('change-count').hidden = count === 0;
 }
 
+// Browse has no objects to edit, so only the marks of applied changes are left to switch off there.
+function renderGuidesSwitch() {
+  const hasGuides = activeLayer !== null || session.changeCount() > 0;
+  elementById('edit-guides').hidden = !hasGuides;
+  elementById('edit-guides-hint').hidden = !hasGuides;
+}
+
 // History or a new feature would replace an open edit, so they wait, as export, import and discarding do.
 function renderCommandAvailability() {
   const isIdleInLayer = activeLayer && !editing.hasUnappliedEdit;
@@ -411,6 +420,7 @@ function renderCommandAvailability() {
   // Updating reloads the page, which would lose an edit not applied yet, or applied edits that could not be saved.
   elementById('update-app').disabled = editing.hasUnappliedEdit || drafts.hasOnlyInMemoryChanges();
   elementById('update-hint').hidden = !session.hasChanges();
+  renderGuidesSwitch();
   renderChangeCount();
   review.render();
 }
@@ -423,8 +433,6 @@ function drawButton(choice) {
 }
 
 function renderTools() {
-  elementById('edit-guides').hidden = !activeLayer;
-  elementById('edit-guides-hint').hidden = !activeLayer;
   const choices = drawChoicesOf(activeLayer).filter(({isDesktopOnly}) => !isDesktopOnly || !phoneLayout.matches);
   const buttons = choices.map(drawButton);
   const filterButtons = (layerFilters[activeLayer?.id] ?? []).map(filter => {
@@ -472,6 +480,7 @@ function showNextGap(feature, skippedKey = null) {
 // Everything that depends on the session, after any recorded change.
 function showSessionChange() {
   drafts.persist();
+  workingMap.show(session);
   refreshOverlay();
   clearSelection();
   showLoadingStatus();
@@ -742,7 +751,7 @@ function pickObject(type, prompt, cancelLabel = 'Cancel') {
   });
 }
 
-// The object with a guide there, or the one that core draws there. A building added here has neither inside its walls.
+// The object with a guide there, or the one that the map draws there.
 function entryUnderPick(event) {
   const {type} = pendingPick;
   if (type === null) {
@@ -751,9 +760,8 @@ function entryUnderPick(event) {
   const guided = sourceEntriesForHits(hitTest(map, event.point, pickableView().guideLayerIds), shownEntries);
   const shown = guided.find(({filename, feature}) => objectTypeOf(filename, feature) === type);
   if (shown) return shown;
-  const context = behaviorContext();
-  const [drawn] = picking.drawnEntries([fileOfType(type)], event.point, context.entriesOfType(type));
-  return drawn ?? (type === 'building' ? buildingAt(event.lngLat.toArray(), context) : null);
+  const entries = behaviorContext().entriesOfType(type);
+  return canonicalSelection.entriesAt([fileOfType(type)], event.point, entries)[0] ?? null;
 }
 
 // Asks for a place on the map. Gives its coordinate, or null when someone cancels.
@@ -862,7 +870,7 @@ function createInspectorEditing() {
 
 function startEditing(dataClient) {
   session = new EditSession(sources);
-  picking = createMapPicking({map, session, canonicalSelection});
+  picking = createMapPicking({map, canonicalSelection});
   commands = createActiveLayerCommands(session, () => activeLayer);
   editing = createInspectorEditing();
   review = new ReviewPanel({
@@ -890,6 +898,7 @@ function startEditing(dataClient) {
   installKeyboardShortcuts();
   updateShortcutHints();
   drafts.restore();
+  workingMap.show(session);
   review.render();
 }
 
@@ -990,9 +999,10 @@ async function createEditorMap(archiveURL) {
   }
 }
 
-function installMapLayers(catalog, placeVisibility, resolver) {
-  const installedPlaces = installPlaces(map, catalog, placeVisibility);
-  canonicalSelection = createCanonicalSelection({map, resolver, placeLayerIds: installedPlaces.layerIds});
+function installMapLayers(catalog, visibilityConfig) {
+  const {directory: releasedPlaces} = installPlaces(map, catalog, visibilityConfig);
+  workingMap = createWorkingMap({map, releasedPlaces, visibilityConfig});
+  canonicalSelection = createCanonicalSelection({map});
   overlay = createSourceOverlay(map);
   jointLayer = createJointLayer(map);
 }
@@ -1043,12 +1053,11 @@ async function start() {
   const canReloadNow = () => !editing?.hasUnappliedEdit && !drafts?.hasOnlyInMemoryChanges();
   startOfflineCopy(canReloadNow, () => Boolean(map?.loaded()));
   const dataClient = createMapDataClient();
-  const [editorBundle, catalog, mapAssets, placeVisibility, resolver] = await Promise.all([
+  const [editorBundle, catalog, mapAssets, visibilityConfig] = await Promise.all([
     dataClient.loadEditorBundle(),
     dataClient.loadCatalog(),
     dataClient.mapAssets(),
-    dataClient.visibilityConfig(),
-    dataClient.entityResolver()
+    dataClient.visibilityConfig()
   ]);
   const sourceEntries = editorBundle.manifest.layers.map(metadata => {
     const collection = editorBundle.collections.get(metadata.filename);
@@ -1059,7 +1068,7 @@ async function start() {
   rules = {...rules, layers: {...rules.layers, [sketchFile]: sketchRule}};
   rules = {...rules, layers: {...rules.layers, [junctionFile]: junctionRule}};
   await createEditorMap(mapAssets.archiveURL);
-  installMapLayers(catalog, placeVisibility, resolver);
+  installMapLayers(catalog, visibilityConfig);
   startEditing(dataClient);
   installMapInteraction();
   renderLayerChoices(editorLayers, chooseLayer);

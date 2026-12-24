@@ -57,7 +57,7 @@ test('a contour stops at its neighbours, and a summit must be higher than the co
   });
 });
 
-test('an edited canyon edge is drawn at its new place at once, and the published map keeps its own', async ({page}, testInfo) => {
+test('an edited canyon edge is drawn at its new place at once, by its guide and by the map itself', async ({page}, testInfo) => {
   test.skip(isPhone(testInfo), 'Canyon edges are desk work.');
   await chooseLayer(page, 'relief', [-8, 9], 18);
   await tapAt(page, [-8, 9]);
@@ -68,19 +68,18 @@ test('an edited canyon edge is drawn at its new place at once, and the published
   await applyEdit(page);
   await waitForRepaint(page);
 
-  // How the map looks is map-core's alone, so its canyon layers go on showing the released edge.
-  const canyonLayers = await page.evaluate(() =>
-    window.editorDebug.map.getStyle().layers.filter(({id}) => id.includes('canyon-')).map(({id}) => id)
-  );
-  expect(canyonLayers).toContain('canyon-rims');
-  expect(canyonLayers.every(id => id.startsWith('canyon-'))).toBe(true);
-
-  const {features} = await page.evaluate(() => window.editorDebug.map.getSource('editor-source').getData());
-  const rim = features.find(feature => feature.properties.sourceFile === 'canyon-rims.geojson');
+  const {guides, onMap} = await page.evaluate(async () => {
+    const {map} = window.editorDebug;
+    const {features} = await map.getSource('editor-source').getData();
+    const working = await map.getSource('editor-working').getData();
+    return {guides: features, onMap: working.features};
+  });
+  const rim = guides.find(feature => feature.properties.sourceFile === 'canyon-rims.geojson');
   expect(rim).toBeDefined();
   const drawnSteps = rim.geometry.coordinates.map(stepsOf);
   expect(drawnSteps).toContainEqual([-6, 9]);
   expect(drawnSteps).not.toContainEqual([-7, 9]);
+  expect(onMap.map(({geometry}) => geometry)).toEqual([rim.geometry]);
 
   const {changeset} = await exportChangeset(page, testInfo);
   const [edit] = operationsOn(changeset, 'canyon-rims.geojson');

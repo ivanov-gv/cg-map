@@ -82,7 +82,7 @@ function createHarnessState({sourceEntries, rulesConfig, map}) {
     commands: createActiveLayerCommands(session, () => activeLayer),
     overlay: createSourceOverlay(map),
     // This map has no cartography of its own, so there is nothing to pick but the guides.
-    picking: createMapPicking({map, session, canonicalSelection: {entriesAt: () => [], entriesInView: () => []}}),
+    picking: createMapPicking({map, canonicalSelection: {entriesAt: () => [], entriesInView: () => []}}),
     jointLayer: createJointLayer(map),
     handles: createHandleLayer(map),
     activeEntries: [],

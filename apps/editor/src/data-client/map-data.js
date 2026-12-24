@@ -1,4 +1,4 @@
-import {archiveFilenamePattern, createCanonicalEntityResolver, parseVisibilityConfig} from '@ivanov-gv/map-core';
+import {archiveFilenamePattern, parseVisibilityConfig} from '@ivanov-gv/map-core';
 import {decodeSource, sourceFiles, validateBundleManifest} from '../source-data/source-bundle.js';
 import {isDateTime} from '../shared/date-time.js';
 import {featureFingerprint} from '../shared/hashing.js';
@@ -180,12 +180,6 @@ export function createMapDataClient({baseURL = location.href, request = fetch} =
     return parseVisibilityConfig(config, policy);
   });
 
-  // Selection resolves a whole hit list synchronously, so callers get the resolver itself rather than one entity.
-  const entityResolver = loadedOnce(async () => {
-    const [catalog, config] = await Promise.all([loadCatalog(), visibilityConfig()]);
-    return createCanonicalEntityResolver(catalog, config);
-  });
-
   async function mapAssets() {
     const metadata = await loadJSON(mapMetadataFilename);
     if (!archiveFilenamePattern.test(metadata.archive)) throw new Error('Invalid map archive metadata.');
@@ -203,5 +197,5 @@ export function createMapDataClient({baseURL = location.href, request = fetch} =
     return {manifest, rules, collections};
   });
 
-  return {loadCatalog, entityResolver, mapAssets, visibilityConfig, loadEditorBundle, validateEditorChangeset};
+  return {loadCatalog, mapAssets, visibilityConfig, loadEditorBundle, validateEditorChangeset};
 }

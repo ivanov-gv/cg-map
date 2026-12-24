@@ -35,17 +35,17 @@ keyboard.
 `src/` is sorted by feature: `app.js` wires the editor at `src/` root, `app/` holds workspace panels and the list of
 layers, `editing/` keeps draft, changeset and review state, `inspector/` owns the property panel, `geometry/` holds
 shape math, `layers/<name>/` holds each layer with `layers/shared/` for the registry and shared layer UI, `data-client/`
-loads the verified canonical bundle and its editing-rules view, `source-data/` adapts source records, `map-tools/` holds
-map interaction tools, `offline/` keeps the local copy while `sw.js` stays at `src/` root for service-worker scope, and
-`shared/` holds small DOM and hash helpers. Unit tests go next to their source as `*.test.js`; browser cases that need
-only a component go next to it as `*.browser.test.js` and use the harness in `tests/e2e/support` without starting
-`app.js`. Whole-app journeys live in `e2e/`; tests that span sources stay in `tests/`; tool tests stay in `tools/`;
-`npm test` skips `*.browser.test.js`. ESLint uses this app's `eslint.config.mjs` with the shared rules; `npm run lint`
-covers the source folders, tools, tests, `e2e/`, both app configs and that config itself. In `src/`, lint rejects direct
-`data/` paths outside `src/data-client/` and verifies data-client named imports against their exports. The two files
-that the build invents, the editing rules and the archive name, have a JSON schema next to the client; a test holds each
-built file to its schema or to its pinned contract. `make -C apps/editor test` builds first, because those tests read
-`dist/editor`.
+loads the verified canonical bundle and its editing-rules view and knows how the tiles hold it, `source-data/` adapts
+source records, `map-tools/` holds map interaction tools and the preview of applied edits, `offline/` keeps the local
+copy while `sw.js` stays at `src/` root for service-worker scope, and `shared/` holds small DOM and hash helpers. Unit
+tests go next to their source as `*.test.js`; browser cases that need only a component go next to it as
+`*.browser.test.js` and use the harness in `tests/e2e/support` without starting `app.js`. Whole-app journeys live in
+`e2e/`; tests that span sources stay in `tests/`; tool tests stay in `tools/`; `npm test` skips `*.browser.test.js`.
+ESLint uses this app's `eslint.config.mjs` with the shared rules; `npm run lint` covers the source folders, tools,
+tests, `e2e/`, both app configs and that config itself. In `src/`, lint rejects direct `data/` paths outside
+`src/data-client/` and verifies data-client named imports against their exports. The two files that the build invents,
+the editing rules and the archive name, have a JSON schema next to the client; a test holds each built file to its
+schema or to its pinned contract. `make -C apps/editor test` builds first, because those tests read `dist/editor`.
 
 ## Layers
 
@@ -74,8 +74,9 @@ sequences have no shape of their own and are edited through the object that show
 
 Exactly one layer is active. Its objects have a green outline, applied changes of every layer are amber, the picked
 object is red, and an object marked in the field is dashed red with a cross. Guides appear from zoom 15, or earlier on
-layers edited zoomed out, and can reveal places below their public threshold; with guides off in Tools, only what the
-map itself draws can be picked.
+layers edited zoomed out, and can reveal places below their public threshold. With Edit guides off in Tools, the map
+looks as it will after a release, but for the picked object and marks made in the field, and only what it draws can be
+picked.
 
 A tap selects through map-core and the guides together ([map-picking.js](src/map-tools/map-picking.js)): what the map
 draws of the active layer resolves to its exact source object, a road piece rather than its street, and a guide leads to
@@ -98,8 +99,8 @@ every fact that the pinned schema of the file requires, such as the name of a mu
 those too. Apply checks these rules locally; the importer remains the final authority. One Apply is one undoable step,
 with everything that has to follow: a moved building takes its entrances, addresses and label point along, and a moved
 shore changes the land, the municipality and the country with the lake or the sea. Importing a changeset is the
-exception to "only the active layer", because it names its own files and is kept as a shared step. After Apply the
-guides show the result at once, Changes counts it, and a toast offers Undo.
+exception to "only the active layer", because it names its own files and is kept as a shared step. After Apply the map
+shows the result at once, Changes counts it, and a toast offers Undo.
 
 A property whose rule lists its values is picked from a list, and so is a small range of whole numbers. A free one that
 usually says the same things, such as floors, road numbers or the streets around, offers those with Other…
@@ -147,9 +148,12 @@ stays in place and autosave stays off, with a visible error, until you do. Disca
 The Changes panel compares changed fields beside the change list on wide screens, and opens one change at a time on
 narrow screens. Export opens a dialog for the author and reason; import and discard are under Secondary actions.
 
-The published map keeps showing the released data: an edit is drawn by the Editor's guides, in amber once it is applied,
-and the map's own cartography follows with the next data release. How the map looks is map-core's alone
-([ADR 0051](../../docs/decisions/0051-map-core-defines-the-map-look.md)), so the Editor keeps no copy of it.
+The map shows every applied edit as the next data release will, on every layer, in Browse and after a reload
+([working-map.js](src/map-tools/working-map.js)). The released tiles hide the edited objects, and copies of map-core's
+own layers draw them from the working sources; the symbols of places are built again by map-core. How the map looks
+stays map-core's alone ([ADR 0051](../../docs/decisions/0051-map-core-defines-the-map-look.md)): the copies are made
+from its installed style. [working-map.test.mjs](tests/working-map.test.mjs) builds a release from the same edits with
+the pinned data tools and compares the two. An edit that is not applied yet is drawn by the guides alone.
 
 ### Larger datasets
 
@@ -171,7 +175,9 @@ This does not measure a phone, or edits and export at these sizes.
 
 ### Limits
 
-- The map itself shows an edit only after a data release; until then its guide does.
+- What map-core does not draw, such as a border, a town or a separate address point, shows an edit only by its guide.
+- Below street scale an edited object can show more detail than a release would, because the tiles simplify shapes and
+  leave out minor roads.
 - Only v3 changesets, which name objects by stable identity, can be imported. Drafts of the previous version are offered
   for download and not resumed.
 - Zoom levels of towns and summits and stop turn points are recorded but not yet drawn by map-core. The rules allow no

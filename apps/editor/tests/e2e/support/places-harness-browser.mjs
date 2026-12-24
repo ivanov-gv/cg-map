@@ -78,7 +78,7 @@ function createHarnessState({sourceEntries, rulesConfig, map, draft}) {
     overlay: createSourceOverlay(map),
     jointLayer: createJointLayer(map),
     handles: createHandleLayer(map),
-    picking: createMapPicking({map, session}),
+    picking: createMapPicking({map}),
     entries: [],
     clickCount: 0
   };

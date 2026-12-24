@@ -375,14 +375,14 @@ export function createSourceOverlay(map) {
       for (const [layerId, filter] of pointFilters) map.setFilter(layerId, ['all', filter, isOnLevel(level)]);
       map.setFilter('editor-level-labels', offGroundFilter(level));
     },
-    // An area that was drawn or moved here has nothing of the published map inside, so its guide takes the taps there.
+    // The map does not fill every area, such as the grounds of a place, so the inside of its guide takes the taps there.
     setInteriorsPickable(isPickable) {
       map.setPaintProperty(interiorLayerId, 'fill-opacity', 0);
       map.setLayoutProperty(interiorLayerId, 'visibility', isPickable ? 'visible' : 'none');
     },
     interiorLayerId,
     setGuidesVisible(isVisible) {
-      for (const layerId of [...guideLayerIds, 'editor-level-labels']) {
+      for (const layerId of [...guideLayerIds, 'editor-level-labels', 'editor-applied-line', 'editor-applied-point']) {
         map.setLayoutProperty(layerId, 'visibility', isVisible ? 'visible' : 'none');
       }
     }
