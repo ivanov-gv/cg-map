@@ -32,6 +32,17 @@ test('the Editor config rejects each documented violation in nested production c
   }
 });
 
+test('only the data client may name a data file, however the path is written', async () => {
+  const reads = ["fetch('data/map.json');", "fetch('./data/map.json');", "fetch('/data/map.json');", 'fetch(`data/${name}`);'];
+  for (const read of reads) {
+    const code = `const name = 'map.json';\nexport const response = ${read}\nexport {name};\n`;
+    assert.deepEqual(await ruleIdsAt(productionPath, code), ['no-restricted-syntax'], read);
+    assert.deepEqual(await ruleIdsAt('src/data-client/probe.js', code), [], read);
+  }
+  const otherText = "export const label = 'metadata/map';\nexport const path = `${label}data/map`;\n";
+  assert.deepEqual(await ruleIdsAt(productionPath, otherText), []);
+});
+
 test('the Editor config keeps browser globals and documented test exceptions at colocated paths', async () => {
   const runtimeGlobals = [
     'export const element = document.querySelector(".mode");',
@@ -61,7 +72,7 @@ test('the Editor config keeps browser globals and documented test exceptions at 
 
 test('the Editor lint target covers its config and every source kind', async () => {
   const packageFile = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
-  const patterns = packageFile.scripts.lint.split(' ').slice(1);
+  const patterns = packageFile.scripts.lint.split(' && ').at(-1).split(' ').slice(1);
   const eslint = new ESLint({cwd: editorRoot});
   const results = await eslint.lintFiles(patterns);
   const linted = new Set(results.map(result => path.relative(editorRoot, result.filePath).split(path.sep).join('/')));

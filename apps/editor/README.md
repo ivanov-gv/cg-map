@@ -2,7 +2,8 @@
 
 A separately built real-map source editor on `@ivanov-gv/map-core`, like the public app. Every build bundles the exact
 pinned core; a release refuses any other core root. It changes nothing by itself: edits stay in the browser until
-exported as a changeset for the data-owned importer.
+exported as a v3 changeset for the data-owned importer. Before download, the data client validates the changeset's
+stable references and reviewed fingerprints against the pinned contract.
 
 ## Build inputs
 
@@ -14,13 +15,12 @@ Run `make -C apps/editor dev` and open the printed local URL. The standalone art
 included in `dist/web`. Pages serves it at [/editor/](https://ivanov-gv.github.io/cg-map/editor/), which is the simplest
 place to install it from. It has no access control, and its data is already public.
 
-The build assembles every reviewed source file of bundle version 3 through data-owned tooling. The editor also accepts
-versions 1 and 2 from older reviewed bundles, and version 4: version 3 plus `bridges.geojson` and `railways.geojson`,
-without the derived `slopes.geojson`. The producer still emits version 3, so a version 4 bundle is read only when one is
-published. It verifies the manifest version, filenames, byte sizes, SHA-256 and feature counts before enabling source
-modes. Hashes bind revision-local indices; they are not invented upstream IDs. Selecting a feature reads full source
-geometry/properties, never simplified tiles. Unknown properties, provenance and any source feature ID are displayed
-unchanged. Source files are never written. Hashing needs a secure context, so anything but `localhost` must use HTTPS.
+The build assembles the pinned canonical editor bundle, version 6, through data-owned tooling. The editor requires
+exactly its 12 canonical files and verifies the manifest, byte sizes, SHA-256 and object counts before enabling source
+modes. Every object is known by its `entityId`, with an `entityPart` where one entity is stored in several pieces; the
+position in a file is never an identity. Selecting an object reads full source geometry and properties, never simplified
+tiles. Unknown properties and provenance are displayed unchanged. Source files are never written. Hashing needs a secure
+context, so anything but `localhost` must use HTTPS.
 
 The map fills the window. Layers, Tools and Changes open panels over it; on narrow windows they are in the bottom bar.
 The current-layer button also opens Layers. Select an object to open the inspector, on the right or as a bottom sheet.
@@ -30,73 +30,72 @@ visual viewport so the active field and actions stay above the onscreen keyboard
 
 ## Source layout
 
-`src/` is sorted by feature: `app.js` wires the editor at `src/` root, `app/` holds workspace panels, `editing/` keeps
-draft, changeset and review state, `inspector/` owns the property panel, `geometry/` holds shape math, `layers/<name>/`
-holds each layer with `layers/shared/` for the registry and shared layer UI, `source-data/` loads the verified bundle,
-`map-tools/` holds map interaction tools, `offline/` keeps the local copy while `sw.js` stays at `src/` root for
-service-worker scope, and `shared/` holds small DOM and hash helpers. Unit tests go next to their source as `*.test.js`;
-browser cases that need only a component go next to it as `*.browser.test.js` and use the harness in `tests/e2e/support`
-without starting `app.js`. Whole-app journeys live in `e2e/`; tests that span sources stay in `tests/`; tool tests stay
-in `tools/`; `npm test` skips `*.browser.test.js`. ESLint uses this app's `eslint.config.mjs` with the shared rules;
-`npm run lint` covers the source folders, tools, tests, `e2e/`, both app configs and that config itself.
+`src/` is sorted by feature: `app.js` wires the editor at `src/` root, `app/` holds workspace panels and the list of
+layers, `editing/` keeps draft, changeset and review state, `inspector/` owns the property panel, `geometry/` holds
+shape math, `layers/<name>/` holds each layer with `layers/shared/` for the registry and shared layer UI, `data-client/`
+loads the verified canonical bundle and its editing-rules view, `source-data/` adapts source records, `map-tools/` holds
+map interaction tools, `offline/` keeps the local copy while `sw.js` stays at `src/` root for service-worker scope, and
+`shared/` holds small DOM and hash helpers. Unit tests go next to their source as `*.test.js`; browser cases that need
+only a component go next to it as `*.browser.test.js` and use the harness in `tests/e2e/support` without starting
+`app.js`. Whole-app journeys live in `e2e/`; tests that span sources stay in `tests/`; tool tests stay in `tools/`;
+`npm test` skips `*.browser.test.js`. ESLint uses this app's `eslint.config.mjs` with the shared rules; `npm run lint`
+covers the source folders, tools, tests, `e2e/`, both app configs and that config itself. In `src/`, lint rejects direct
+`data/` paths outside `src/data-client/` and verifies data-client named imports against their exports. The two files
+that the build invents, the editing rules and the archive name, have a JSON schema next to the client; a test holds each
+built file to its schema or to its pinned contract. `make -C apps/editor test` builds first, because those tests read
+`dist/editor`.
 
 ## Layers
 
-The eleven layers are the wiki's ([UI 4.Editor](https://github.com/ivanov-gv/cg-map/wiki/UI---4.Editor)) with Railways
-added to its Transport group; their files are in [editor-layers.js](src/layers/shared/editor-layers.js). A bundle
-without `bridges.geojson` or `railways.geojson` leaves those layers out. Exactly one layer is active. Its objects have a
-green outline, applied changes of every layer are amber, the picked object is red, and an object marked in the field is
-dashed red with a cross. The others stay as context. Guides appear from zoom 15, or earlier on layers edited zoomed out,
-and can reveal POIs below their public threshold; with guides off in Tools, only normally rendered objects can be
-picked. Country, neighbour and sea shapes are drawn and never picked, because they follow from other objects.
+The picker has the eleven layers of the wiki's Editor page, in `src/layers/shared/editor-layers.js`. A layer is a task,
+not a file: it lists the **object types** that can be picked on it, such as buildings and their entrances, and the
+linked types that may change along, such as the municipalities on both sides of a border
+([object-types.js](src/layers/shared/object-types.js) says which type an object of a file is). One file can serve
+several layers: a bus stop is stored as a place and is edited on Stops, not on Places & points. Streets, turn
+restrictions, directions and stop sequences have no shape of their own and are edited through the object that shows
+them.
 
-When a tap hits several objects, a named chooser lets you pick one. Objects in view, in Tools, lists what is on screen,
-including co-located places and records without a place on the map; use Tab and Enter or Space. Selecting from a list
-keeps an unapplied edit until Apply or Cancel. Collecting rendered hits covers the whole view, so zoom in on dense
-layers.
+| Layer                 | Picked on it                                             | Source files                        |
+| --------------------- | -------------------------------------------------------- | ----------------------------------- |
+| Buildings             | Buildings, entrances                                     | buildings                           |
+| Addresses             | Whatever has a house number, and separate address points | buildings                           |
+| Places & points       | Places except bus stops                                  | places                              |
+| Roads & paths         | Roads and bridge decks, and joints with their junction   | roads, bridges                      |
+| Parks & green         | Green and protected areas, shade                         | green-areas                         |
+| Water                 | Lakes, rivers, the sea                                   | surface                             |
+| Relief                | Contours, summits, canyon edges                          | relief, canyon-rims                 |
+| Settlements & borders | Towns and their areas, municipalities, the country       | settlements, administrative         |
+| Stops                 | Bus stops                                                | places                              |
+| Routes                | Lines as stop sequences                                  | transit-routes, with stops as guide |
+| Railways              | Tracks, platforms, stations                              | railways                            |
 
-What the layers do beyond shape and fields:
+Exactly one layer is active. Its objects have a green outline, applied changes of every layer are amber, the picked
+object is red, and an object marked in the field is dashed red with a cross. Guides appear from zoom 15, or earlier on
+layers edited zoomed out, and can reveal places below their public threshold; with guides off in Tools, only what the
+map itself draws can be picked.
 
-- **Buildings** show their entrances and the places inside. Moving one takes its address, entrances and places with it;
-  after a corner edit entrances return to the outline. A new entrance goes to the nearest point of the outline and gets
-  the next number. Deleting asks whether the places inside move to another building, picked on the map, or go too.
-- **Addresses** take a street from the Roads layer, nearest first. Fill the gaps shows only buildings without a number
-  and goes from one to the nearest next.
-- **Places & points** belong to the building they are put on, or stand on their own. Opening hours have an editor for
-  the OpenStreetMap format; text it cannot show is kept.
-- **Roads & paths** are a graph: two roads join where they share a point on the same level
-  ([road-graph.js](src/layers/roads/road-graph.js)). From zoom 16 a full dot is a join, a hollow one a dead end, and `!`
-  marks roads that touch, cross or nearly meet without joining. A dot opens its junction: the level of each road there,
-  what stands on it, the allowed turns, and joining, disconnecting or splitting roads. Letters A and B name the ends of
-  the picked road. A dragged point joins the road it is put on and takes joined roads along until it is disconnected.
-  The level picker shows one level at a time; below the ground rails are dashed, above it strong. Bridge outlines are
-  edited here too: one deck sits under all the roads marked as bridges, and those roads keep their own bridge tags.
-- **Parks & green** and **Water** have holes and islands. Waterways show their joins with the same dots and keep them
-  when either side moves; moving the coastline moves the sea, the country, its border and the municipalities.
-- **Relief:** a dragged contour stops at the next line, a summit must be higher than the contours around it. In bundles
-  with `slopes.geojson`, a ridge recolours the slopes beside it and its ends slide along the outline of its hill; an end
-  cannot be removed, only moved there. Version 4 has no slopes file, so moving a ridge neither recolours anything nor
-  slides its ends. Ridges are derived edges between slopes, so they cannot be added or deleted here.
-- **Settlements & borders:** a settlement says its type and opens its area, or draws one. A border changes both sides at
-  once. Its ends stay, because more than two municipalities meet there. The coast is moved on Water.
-- **Stops** go to the side of the road that is clicked and follow the road when moved.
-- **Routes** are stops in order; the way along the streets is drawn for the editor and not stored. Turn points force it.
-  On a phone they can be read only.
-- **Railways** are tracks, platforms, halts and stations. The kind says whether a new one is a point, a line or an area;
-  tracks and platforms are drawn by the public map style from this file. They are in version 4 bundles.
+A tap selects through map-core and the guides together ([map-picking.js](src/map-tools/map-picking.js)): what the map
+draws of the active layer resolves to its exact source object, a road piece rather than its street, and a guide leads to
+its own. A point or line under the tap wins over the area around it. Everything in the picked layer is selectable and
+nothing outside it. When a tap still means several objects, a named chooser lets you pick one. Objects in view, in
+Tools, lists what a tap could select on screen, with the guides shown or hidden, including co-located places and records
+without a place on the map; use Tab and Enter or Space. Selecting from a list keeps an unapplied edit until Apply or
+Cancel. Collecting rendered hits covers the whole view, so zoom in on dense layers.
 
-Sketches, notes and deletion marks from the field travel in the exported file. At the desk they wait in Changes under
-From the field; choosing one opens its layer, over satellite for a sketch, and Apply becomes Apply and resolve.
+Sketches, notes and deletion marks stay in the local draft and wait in Changes under From the field; choosing one opens
+its layer, over satellite for a sketch, and Apply becomes Apply and resolve. An export carries the ones that still wait,
+so what was collected on a phone can be finished at the desk. They never change a source.
 
 ## Editing
 
-`packages/contracts/editor-layers.json`, pinned at 0.2.0 for tests and releases, says what each file allows, including
-`addOnly` provenance fields for bridge and railway outlines. What a layer adds to that is its behavior in
-[layer-behaviors.js](src/layers/shared/layer-behaviors.js) and the modules that register one. Nothing is recorded until
-Apply, which validates the result with the same rules as the importer. One Apply is one step, which can change several
-files of the layer and is undone as a whole. After Apply the map shows the result at once, Changes counts it, and a
-toast offers Undo. Importing a reviewed changeset is the one exception to "only the active layer", because it names its
-own files.
+The build projects `bundleRules["6"]` from the pinned `@ivanov-gv/map-contracts` package onto the 12 files in the
+canonical manifest as `data/editing-rules.json`. It names each file's editable kinds, geometries and facts, and marks
+every fact that the pinned schema of the file requires, such as the name of a municipality, because the importer checks
+those too. Apply checks these rules locally; the importer remains the final authority. One Apply is one undoable step,
+with everything that has to follow: a moved building takes its entrances, addresses and label point along, and a moved
+shore changes the land, the municipality and the country with the lake or the sea. Importing a changeset is the
+exception to "only the active layer", because it names its own files and is kept as a shared step. After Apply the
+guides show the result at once, Changes counts it, and a toast offers Undo.
 
 A property whose rule lists its values is picked from a list, and so is a small range of whole numbers. A free one that
 usually says the same things, such as floors, road numbers or the streets around, offers those with Other…
@@ -121,8 +120,8 @@ and waterways join others the same way. The `Magnet` button in the modes where i
 in the bar and in the inspector; it is not refused, because some sources do overlap
 ([area-magnet.js](src/geometry/area-magnet.js), [area-overlap.js](src/geometry/area-overlap.js)).
 
-Deleting asks first at the desk. On a phone it only marks the object: the mark travels in the exported file and the desk
-confirms it. Marks wait in Changes under From the field and are never written to a source.
+Deleting asks first at the desk. On a phone it only marks the object; the mark waits locally in Changes under From the
+field and changes no source by itself.
 
 Cancel discards the open edit. Escape interrupts a drag, then ends a move or corner mode, then closes the foremost
 surface and returns focus to its opener. Apply, Cancel and Delete return keyboard focus to the status message. Switching
@@ -140,13 +139,9 @@ stays in place and autosave stays off, with a visible error, until you do. Disca
 The Changes panel compares changed fields beside the change list on wide screens, and opens one change at a time on
 narrow screens. Export opens a dialog for the author and reason; import and discard are under Secondary actions.
 
-Changed files are drawn at once with the published layers found in the running map's own style, from their working
-features: a canyon edge gets all of map-core's wall bands and its rim, a bridge outline gets its deck and edges,
-railways get their tracks and platforms, and protected areas get park names of their own alongside land's. The editor
-copies the style's paint, layout, filters and zoom ranges; it keeps no parallel cartography. When two files share a
-published layer, each gets its own preview and the original is hidden and restored once. A file the public style does
-not draw, such as an entrance or a bus stop, keeps its editor inspection layer. This is not a rebuild: below street
-scale the tiles simplify geometry and drop minor roads, which the editor does not do.
+The published map keeps showing the released data: an edit is drawn by the Editor's guides, in amber once it is applied,
+and the map's own cartography follows with the next data release. How the map looks is map-core's alone
+([ADR 0051](../../docs/decisions/0051-map-core-defines-the-map-look.md)), so the Editor keeps no copy of it.
 
 ### Larger datasets
 
@@ -161,18 +156,23 @@ features:
 | 4 times                    | 2.6 s   | 3.3 s          | 2.6 s              | 228 MB          |
 | 8 times: 201,704 + 143,048 | 3.8 s   | 6.2 s          | 4.2 s              | 595 MB          |
 
-Current sources have 43,978 buildings and 21,247 roads; these figures were not remeasured after that whole-city refresh.
-Opening a mode grows about linearly, and at 8 times takes long enough to notice but still works. The heap figures are
-one reading at an arbitrary moment of garbage collection, so only their overall growth means anything. This does not
-measure a phone, or edits and export at these sizes.
+Current sources have 44,228 building records and 26,287 road records; these figures were not remeasured after that
+whole-city refresh. Opening a mode grows about linearly, and at 8 times takes long enough to notice but still works. The
+heap figures are one reading at an arbitrary moment of garbage collection, so only their overall growth means anything.
+This does not measure a phone, or edits and export at these sizes.
 
 ### Limits
 
-- Changed files are not a rebuild: see above. The importer says when tiles need one.
-- A version 4 bundle has no slopes file. Moving a ridge changes the ridge alone; recolouring the derived slopes is not
-  possible there, and adding or deleting a ridge stays a later step.
-- Routes have no identity of their own in the data, so a changeset that edits one needs the exact snapshot.
-- Zoom levels of towns and summits, energy classes and stop turn points are recorded but not yet drawn by map-core.
+- The map itself shows an edit only after a data release; until then its guide does.
+- Only v3 changesets, which name objects by stable identity, can be imported. Drafts of the previous version are offered
+  for download and not resumed.
+- Zoom levels of towns and summits and stop turn points are recorded but not yet drawn by map-core. The rules allow no
+  zoom level for places and stops.
+- New bridges, canyon edges and protected areas cannot be drawn: the pinned importer asks how they were found and lets
+  no new object say so. The existing ones can be edited.
+- An object keeps its kind while its source states a fact that the new kind may not have, such as the river link of an
+  area that should be a lake. The pinned importer refuses that change even with the fact taken out.
+- A town stays while its streets would share their names with streets that have no town. Give those another town first.
 - A border or coastline edit needs `make -C data check-topology` after it is applied. A coastline that the sea, the
   country, its border or a municipality cannot follow is refused; a few detailed stretches are.
 - A rule that allows only one turn is shown on its junction and not edited there.
@@ -248,10 +248,14 @@ import it on another or apply it on the machine with the repository.
 
 ## From export to reviewed sources
 
-Export downloads a changeset with base hashes, fingerprints and full before/after features; each changed file can also
-be downloaded as plain GeoJSON for GIS inspection. Import resumes a changeset on the same snapshot, and is refused whole
-on any mismatch. Apply it with `make -C data apply-changeset CHANGESET=<absolute path>`; see the
-[data runbook](../../docs/runbooks/data.md#editor-changesets).
+Export downloads a v3 changeset with base hashes, fingerprints and full before/after objects; each changed file can also
+be downloaded as GeoJSON for inspection. Import resumes a changeset on the same snapshot, and is refused whole on any
+mismatch.
+
+The data project checks and applies a changeset with `applyPendingChangeset` in its `tools/pending-bundle.mjs`. It has
+no command for that at the moment: #816 designs the new import. This app's tests give real edits of every layer to that
+function, in the exact version that the app pins (`tests/importer.mjs`). They need Python with the packages of
+`data/tools/requirements.txt`; `PYTHON` names another interpreter.
 
 Local `make verify PKG=apps/editor` and `make -C apps/editor e2e` after runtime changes are optional for iterating; the
 pre-push hook runs the checks selected by the pushed diff (no browser suites, `make check` on failure). GitHub's PR run

@@ -1,5 +1,4 @@
 import {createGeoJSONOverlay} from '@ivanov-gv/map-core';
-import {installInspectionLayers} from './inspection-layers.js';
 import {stateColors} from '../layers/shared/object-states.js';
 
 const sourceName = 'editor-source';
@@ -12,7 +11,6 @@ const followingSource = 'editor-following';
 const overlapSource = 'editor-overlaps';
 const pathSource = 'editor-path';
 const sketchSource = 'editor-sketches';
-const placesFile = 'places.geojson';
 // Guides become useful at neighbourhood scale. Below this, select the normal rendered cartography instead.
 export const guideMinZoom = 15;
 const maximumZoom = 24;
@@ -33,24 +31,13 @@ export function overlayCollection(entries, stateOf = () => 'editable', factsOf =
   return collectionOf(features);
 }
 
-// Resolve rendered hits once in source order, preserving working keys and rejecting stale file data. Public POI markers
-// carry only the IDs admitted at their current zoom, including co-located members.
+// The entries whose guides were hit, once each in source order. A guide's ID is the position of its entry in the list that
+// was drawn, so a hit that names another file was drawn from an older list and is left out.
 export function sourceEntriesForHits(hits, entries) {
-  const indices = new Set();
-  const placeIndices = new Map();
-  entries.forEach(({filename, feature}, index) => {
-    if (filename === placesFile) placeIndices.set(feature.properties.id, index);
-  });
-  for (const hit of hits) {
-    if (hit?.source === 'places' && hit.properties.activeIds) {
-      const visibleIndices = JSON.parse(hit.properties.activeIds).map(id => placeIndices.get(id));
-      for (const index of visibleIndices.filter(index => index !== undefined)) indices.add(index);
-      continue;
-    }
-    const entry = Number.isInteger(hit?.id) ? entries[hit.id] : null;
-    if (entry && hit.properties?.sourceFile === entry.filename) indices.add(hit.id);
-  }
-  return [...indices].sort((first, second) => first - second).map(index => entries[index]);
+  const indices = hits
+    .filter(hit => Number.isInteger(hit?.id) && entries[hit.id]?.filename === hit.properties.sourceFile)
+    .map(({id}) => id);
+  return [...new Set(indices)].sort((first, second) => first - second).map(index => entries[index]);
 }
 
 const guideColor = [
@@ -60,16 +47,16 @@ const guideColor = [
   stateColors.applied,
   'missing',
   stateColors.applied,
+  'context',
+  stateColors.context,
   stateColors.editable
 ];
-// Shapes that only frame the map, or that another layer edits, have no guide.
-const isNotContext = ['!=', ['get', 'objectState'], 'context'];
 // A line has two outside rails; a polygon has just its boundary, never an interior tint.
 const lineGap = widthPixels => ['case', ['==', ['geometry-type'], 'LineString'], widthPixels, 0];
 
 function styleGuides(map) {
   map.setLayoutProperty(`${sourceName}-fill`, 'visibility', 'none');
-  map.setFilter(`${sourceName}-point`, ['all', ['==', ['geometry-type'], 'Point'], isNotContext]);
+  map.setFilter(`${sourceName}-point`, ['==', ['geometry-type'], 'Point']);
   map.setPaintProperty(`${sourceName}-point`, 'circle-opacity', 0);
   map.setPaintProperty(`${sourceName}-point`, 'circle-radius', 13);
   map.setPaintProperty(`${sourceName}-point`, 'circle-stroke-color', guideColor);
@@ -99,7 +86,6 @@ const guideFilter = shownLevel => [
   ['!=', ['geometry-type'], 'Point'],
   ['!=', ['get', 'objectState'], 'missing'],
   ['>=', ownLevel, 0],
-  isNotContext,
   isOnLevel(shownLevel)
 ];
 const belowGroundFilter = shownLevel => ['all', ['<', ownLevel, 0], isOnLevel(shownLevel)];
@@ -311,7 +297,6 @@ function installStateLayers(map) {
 // Hollow guides sit below map labels and icons. Selection stays visible even when Tools hides the guides.
 export function createSourceOverlay(map) {
   const overlay = createGeoJSONOverlay(map, sourceName);
-  const inspectionLayers = installInspectionLayers(map, sourceName);
   const stateLayerIds = installStateLayers(map);
   styleGuides(map);
   styleSelection(map);
@@ -323,13 +308,18 @@ export function createSourceOverlay(map) {
   for (const layerId of [...overlay.layerIds, ...lineStateLayers, ...selectionLayerIds]) {
     map.moveLayer(layerId, firstSymbol);
   }
-  const guideLayerIds = [...overlay.layerIds.filter(id => !id.endsWith('-fill')), 'editor-missing', 'editor-below-ground'];
+  const interiorLayerId = `${sourceName}-fill`;
+  const guideLayerIds = [
+    ...overlay.layerIds.filter(id => id !== interiorLayerId),
+    'editor-missing',
+    'editor-below-ground'
+  ];
   const setData = (source, features) => map.getSource(source).setData(collectionOf(features));
-  // Points keep their own filters while one level is shown.
-  const pointLayerIds = [`${sourceName}-point`, 'editor-road-nodes'];
+  // Points keep their own filter while one level is shown.
+  const pointLayerIds = [`${sourceName}-point`];
   const pointFilters = pointLayerIds.map(layerId => [layerId, map.getFilter(layerId)]);
   const setGuideMinZoom = (minimumZoom, pointMinimumZoom = minimumZoom) => {
-    for (const layerId of guideLayerIds) {
+    for (const layerId of [interiorLayerId, ...guideLayerIds]) {
       const isPointLayer = layerId === `${sourceName}-point`;
       map.setLayerZoomRange(layerId, isPointLayer ? pointMinimumZoom : minimumZoom, maximumZoom);
     }
@@ -337,7 +327,6 @@ export function createSourceOverlay(map) {
   setGuideMinZoom(guideMinZoom);
   return {
     layerIds: guideLayerIds,
-    inspectionLayerIds: inspectionLayers,
     setData: collection => overlay.setData(collection),
     setSelection: feature => overlay.setSelection(feature),
     setApplied: features => setData(appliedSource, features),
@@ -365,12 +354,12 @@ export function createSourceOverlay(map) {
       for (const [layerId, filter] of pointFilters) map.setFilter(layerId, ['all', filter, isOnLevel(level)]);
       map.setFilter('editor-level-labels', offGroundFilter(level));
     },
-    // A filter draws no cartography of its own, so the inside of its shapes takes the taps.
+    // An area that was drawn or moved here has nothing of the published map inside, so its guide takes the taps there.
     setInteriorsPickable(isPickable) {
-      map.setPaintProperty(`${sourceName}-fill`, 'fill-opacity', 0);
-      map.setLayoutProperty(`${sourceName}-fill`, 'visibility', isPickable ? 'visible' : 'none');
+      map.setPaintProperty(interiorLayerId, 'fill-opacity', 0);
+      map.setLayoutProperty(interiorLayerId, 'visibility', isPickable ? 'visible' : 'none');
     },
-    interiorLayerId: `${sourceName}-fill`,
+    interiorLayerId,
     setGuidesVisible(isVisible) {
       for (const layerId of [...guideLayerIds, 'editor-level-labels']) {
         map.setLayoutProperty(layerId, 'visibility', isVisible ? 'visible' : 'none');

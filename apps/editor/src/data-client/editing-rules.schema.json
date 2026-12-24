@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/ivanov-gv/cg-map/editor/data-client/editing-rules/v3",
+  "title": "Editor editing rules v3",
+  "description": "What may be edited in each file of canonical bundle v6. Proposed as the next Contracts release: the rules of contracts editor-layers for that bundle, with the editable kinds stated for every file, and with every fact that the schema of a file requires marked as required.",
+  "type": "object",
+  "required": ["version", "bundleVersion", "layers"],
+  "additionalProperties": false,
+  "properties": {
+    "version": {"const": 3},
+    "bundleVersion": {"const": 6},
+    "layers": {
+      "$ref": "https://github.com/ivanov-gv/cg-map/contracts/editor-layers/v2#/$defs/layerRules",
+      "additionalProperties": {"required": ["editableKinds"]},
+      "required": [
+        "administrative.geojson",
+        "bridges.geojson",
+        "buildings.geojson",
+        "canyon-rims.geojson",
+        "green-areas.geojson",
+        "places.geojson",
+        "railways.geojson",
+        "relief.geojson",
+        "roads.geojson",
+        "settlements.geojson",
+        "surface.geojson",
+        "transit-routes.json"
+      ],
+      "minProperties": 12,
+      "maxProperties": 12
+    }
+  }
+}

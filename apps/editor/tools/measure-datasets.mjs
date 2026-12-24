@@ -8,12 +8,16 @@ import crypto from 'node:crypto';
 import fileSystem from 'node:fs';
 import {fileURLToPath} from 'node:url';
 
-const artifactSources = fileURLToPath(new URL('../../../dist/editor/sources/', import.meta.url));
+const artifactSources = fileURLToPath(new URL('../../../dist/editor/data/editor-bundle/', import.meta.url));
 const serverTool = fileURLToPath(new URL('../../../platform/tools/serve.py', import.meta.url));
 const port = Number(process.env.MEASURE_PORT ?? 9899);
 const pageURL = `http://127.0.0.1:${port}/`;
-// The two largest files.
-const measuredModes = ['buildings.geojson', 'roads.geojson'];
+// The layers on the two largest files, which are the ones that grow.
+const measuredLayers = [
+  {id: 'buildings', name: 'Buildings', filename: 'buildings.geojson'},
+  {id: 'roads', name: 'Roads & paths', filename: 'roads.geojson'}
+];
+const scaledFiles = measuredLayers.map(({filename}) => filename);
 // Far enough that a repeat does not sit on the original, and small enough to stay valid coordinates.
 const repeatOffsetDegrees = 0.01;
 const serverStartMilliseconds = 15000;
@@ -26,16 +30,23 @@ const offsetCoordinates = (coordinates, offsetDegrees) =>
     ? [coordinates[0] + offsetDegrees, coordinates[1]]
     : coordinates.map(part => offsetCoordinates(part, offsetDegrees));
 
-// Originals come first, so that indices into them stay valid. Other files keep their joins by staying as they are.
+const offsetGeometry = (geometry, offsetDegrees) =>
+  geometry && {...geometry, coordinates: offsetCoordinates(geometry.coordinates, offsetDegrees)};
+
+// A repeat is an object of its own, so it gets an ID of its own. Its links still lead to the originals.
+function repeatedFeature(feature, repeat) {
+  if (repeat === 0) return feature;
+  const entityId = `${feature.properties.entityId}-repeat-${repeat}`;
+  return {
+    ...feature,
+    properties: {...feature.properties, entityId},
+    geometry: offsetGeometry(feature.geometry, repeat * repeatOffsetDegrees)
+  };
+}
+
 function repeatedCollection(collection, factor) {
   const features = Array.from({length: factor}, (_unused, repeat) =>
-    collection.features.map(feature => ({
-      ...feature,
-      geometry: {
-        ...feature.geometry,
-        coordinates: offsetCoordinates(feature.geometry.coordinates, repeat * repeatOffsetDegrees)
-      }
-    }))
+    collection.features.map(feature => repeatedFeature(feature, repeat))
   ).flat();
   return {...collection, features};
 }
@@ -46,7 +57,7 @@ function scaledBundle(factor) {
   const filesByName = new Map();
   for (const layer of manifest.layers) {
     const original = fileSystem.readFileSync(artifactSources + layer.filename);
-    const isScaled = measuredModes.includes(layer.filename);
+    const isScaled = scaledFiles.includes(layer.filename);
     const collection = isScaled ? repeatedCollection(JSON.parse(original), factor) : null;
     const bytes = isScaled ? Buffer.from(JSON.stringify(collection)) : original;
     filesByName.set(layer.filename, bytes);
@@ -67,10 +78,11 @@ async function elapsedMilliseconds(operation) {
 const usedHeapMegabytes = page =>
   page.evaluate(() => Math.round(performance.memory.usedJSHeapSize / 1024 / 1024));
 
-// The editor shows this status only once the map reports that it has drawn the file.
-async function openMode(page, filename) {
-  await page.locator(`[data-mode="${filename}"]`).click();
-  await page.locator('#status').filter({hasText: `${filename} ·`}).filter({hasText: 'source features'}).waitFor({
+// The editor shows this status only once the map reports that it has drawn the layer.
+async function openLayer(page, {id, name}) {
+  await page.getByRole('button', {name: 'Layers', exact: true}).click();
+  await page.locator(`[data-layer="${id}"]`).click();
+  await page.locator('#status').filter({hasText: `${name} ·`}).filter({hasText: 'objects'}).waitFor({
     timeout: longOperationMilliseconds
   });
 }
@@ -81,7 +93,7 @@ async function measure(browser, factor) {
   const bundle = scaledBundle(factor);
   const context = await browser.newContext({serviceWorkers: 'block', viewport: {width: 1280, height: 800}});
   const page = await context.newPage();
-  await page.route('**/sources/*', route => {
+  await page.route('**/data/editor-bundle/*', route => {
     const filename = new URL(route.request().url()).pathname.split('/').pop();
     return route.fulfill({body: bundle.get(filename), contentType: 'application/json'});
   });
@@ -90,8 +102,8 @@ async function measure(browser, factor) {
     await page.goto(pageURL);
     await page.locator('#status').filter({hasText: 'Browse'}).waitFor({timeout: longOperationMilliseconds});
   });
-  for (const filename of measuredModes) {
-    result[`${filename} milliseconds`] = await elapsedMilliseconds(() => openMode(page, filename));
+  for (const layer of measuredLayers) {
+    result[`${layer.name} milliseconds`] = await elapsedMilliseconds(() => openLayer(page, layer));
   }
   result.heapMegabytes = await usedHeapMegabytes(page);
   await context.close();

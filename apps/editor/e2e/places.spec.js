@@ -19,20 +19,23 @@ async function uncoverMap(page) {
   if (await closeInspector.isVisible()) await closeInspector.click();
 }
 
-// An object with source identity is exported by that identity, not by its position in the snapshot.
-function expectedReferenceOf(feature, index) {
+// Every existing object is exported by its canonical source identity.
+function expectedReferenceOf(feature) {
   const {entityId, entityPart} = feature.properties;
-  if (entityId === undefined) return {featureIndex: index};
+  expect(entityId).toBeTruthy();
   return entityPart === undefined ? {entityId} : {entityId, entityPart};
 }
 
 function isIsolatedAt(features, index) {
+  const feature = features[index];
+  if (feature.geometry.type !== 'Point') return false;
   const separationDegrees = 0.0004;
-  const [longitude, latitude] = features[index].geometry.coordinates;
+  const [longitude, latitude] = feature.geometry.coordinates;
   return features.every((other, otherIndex) => {
+    if (otherIndex === index || other.geometry.type !== 'Point') return true;
     const [otherLongitude, otherLatitude] = other.geometry.coordinates;
     const distanceDegrees = Math.hypot(otherLongitude - longitude, otherLatitude - latitude);
-    return otherIndex === index || distanceDegrees > separationDegrees;
+    return distanceDegrees > separationDegrees;
   });
 }
 
@@ -40,12 +43,18 @@ function isIsolatedAt(features, index) {
 async function selectPlace(page, chooseLayer = true) {
   if (chooseLayer) {
     await openPanel(page, 'Layers');
-    await layerButton(page, placesFile).click();
+    await layerButton(page, 'places').click();
     await expect(page.locator('#status')).toContainText('objects');
   }
-  const response = await page.request.get(new URL(`sources/${placesFile}`, page.url()).href);
-  const features = (await response.json()).features;
-  const index = features.findIndex((_feature, position) => isIsolatedAt(features, position));
+  const features = await page.evaluate(async filename => {
+    const url = new URL(`data/editor-bundle/${filename}`, location.href);
+    const response = await fetch(url);
+    if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`);
+    return (await response.json()).features;
+  }, placesFile);
+  // Bus stops are places in the source file, and have a layer of their own.
+  const isNamedPlace = ({properties}) => properties.name && properties.highway !== 'bus_stop';
+  const index = features.findIndex((feature, position) => isNamedPlace(feature) && isIsolatedAt(features, position));
   expect(index).toBeGreaterThanOrEqual(0);
   await page.evaluate(
     ({coordinate}) =>
@@ -64,7 +73,7 @@ async function selectPlace(page, chooseLayer = true) {
     return {x: bounds.left + point.x, y: bounds.top + point.y};
   }, features[index].geometry.coordinates);
   await page.mouse.click(x, y);
-  await expect(page.locator('#selection-source')).toHaveText(`${placesFile} · feature ${index}`);
+  await expect(page.locator('#selection-source')).toHaveText(`${placesFile} · ${features[index].properties.entityId}`);
   await expect(page.locator('#editor')).toBeVisible();
   return {index, feature: features[index]};
 }
@@ -89,11 +98,11 @@ test('a source place can be deleted or marked and undone, and its details surviv
 }, async ({page}, testInfo) => {
   await page.goto('./');
   await expect(page.locator('#status')).toHaveText(browseStatus);
-  const {index, feature} = await selectPlace(page);
+  const {feature} = await selectPlace(page);
   await openInspector(page);
 
   if (isPhone(testInfo)) {
-    // The mark stays for the desk; only the mark itself is taken back here.
+    // The mark stays in the local Changes panel; only the mark itself is taken back here.
     await expect(page.locator('#delete-feature')).toHaveText('Mark for deletion');
     await deleteObject(page);
     await expect(page.locator('#editor')).toHaveAttribute('hidden', '');
@@ -120,17 +129,17 @@ test('a source place can be deleted or marked and undone, and its details surviv
   await selectPlace(page, false);
   await openInspector(page);
   await page.locator('[name="name"]').fill(editedName);
-  await page.locator('[name="visibilityLevel"]').selectOption('2');
   await applyAndWait(page);
   await expect(page.locator(`[data-changed-file="${placesFile}"] > h3`)).toHaveText(`${placesFile} · 1 change`);
 
   const {savedPath, changeset} = await exportChangeset(page, testInfo);
+  expect(changeset.version).toBe(3);
   expect(Object.keys(changeset.bases)).toEqual([placesFile]);
   const [operation] = changeset.operations;
   expect(operation.operation).toBe('modify');
-  expect(operation.reference).toEqual(expectedReferenceOf(feature, index));
+  expect(operation.reference).toEqual(expectedReferenceOf(feature));
   expect(operation.before).toEqual(feature);
-  expect(operation.after.properties).toEqual({...feature.properties, name: editedName, visibilityLevel: 2});
+  expect(operation.after.properties).toEqual({...feature.properties, name: editedName});
   expect(operation.after.geometry).toEqual(feature.geometry);
 
   page.once('dialog', dialog => dialog.accept());

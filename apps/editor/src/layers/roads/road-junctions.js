@@ -1,7 +1,5 @@
 // What may be driven at a joint: the ways out of it, the turns between them, and what the recorded rules say.
 import {metricOffset} from '../../geometry/geometry-measures.js';
-import {isSamePoint} from './road-shapes.js';
-import {nodeOf, roadId} from './road-graph.js';
 
 const straightAheadDegrees = 30;
 const uTurnDegrees = 160;
@@ -62,10 +60,10 @@ function turnDegrees(coordinate, from, to) {
   return ((turn + fullTurnDegrees * 1.5) % fullTurnDegrees) - fullTurnDegrees / 2;
 }
 
-// The turns at a joint by the arm they come from, [{from, turns: [{to, kind, canRecord}]}], for the roads of each level.
-// A rule names whole roads, so a turn can be recorded only between roads that end here.
+// The turns at a joint by the arm they come from, [{from, node, members, turns: [{to, kind, canRecord}]}], for the roads of
+// each level and the node they end at. A rule names whole roads, so a turn can be recorded only between roads that end here.
 export function turnsAt({coordinate, groups}) {
-  return groups.flatMap(({members}) => {
+  return groups.flatMap(({members, node}) => {
     const arms = members.filter(({entry}) => isDrivable(entry.feature)).flatMap(armsOfMember);
     if (arms.length < 2) return [];
     return arms
@@ -78,7 +76,7 @@ export function turnsAt({coordinate, groups}) {
             kind: to === from ? 'uTurn' : turnKind(turnDegrees(coordinate, from, to)),
             canRecord: from.member.end !== null && to.member.end !== null
           }));
-        return {from, members, turns};
+        return {from, node, members, turns};
       });
   });
 }
@@ -102,35 +100,11 @@ export function turnRule(restrictions, fromId, toId, node) {
   return {isForbidden: recorded !== undefined || isForbiddenByOnly, recorded, onlyRule};
 }
 
-// The rule of one turn at a joint.
-export function ruleOfTurn(restrictions, from, to, members) {
-  return turnRule(restrictions, roadId(from.member.entry), roadId(to.member.entry), nodeOf(members));
-}
-
-export const isOnWay = ({feature}, way) => {
-  const {from, to, viaWays = []} = feature.properties;
-  return from === way || to === way || viaWays.includes(way);
-};
-
-const lostBySplit = 'This road has turn rules that a split would lose. Remove them first.';
-
-// Turn rules of a road that is split: those at the end of its second half name that half from then on, those through it
-// would be lost. Returns {edits: [{entry, renamed(properties)}], problem}; a rule can belong to two roads that are split.
-export function rulesAfterSplit(restrictions, entry, secondKey) {
-  const way = roadId(entry);
-  const {startNode, endNode} = entry.feature.properties;
-  const edits = [];
-  for (const rule of restrictions.filter(restriction => isOnWay(restriction, way))) {
-    const {viaNodes = [], viaWays = []} = rule.feature.properties;
-    const isThrough = viaWays.includes(way) || viaNodes.length === 0;
-    const isAtBothEnds = startNode !== undefined && startNode === endNode;
-    if (isThrough || isAtBothEnds) return {edits: [], problem: lostBySplit};
-    if (!viaNodes.includes(endNode)) continue;
-    const renamedId = value => (value === way ? secondKey : value);
-    edits.push({entry: rule, renamed: ({from, to}) => ({from: renamedId(from), to: renamedId(to)})});
-  }
-  return {edits, problem: null};
-}
-
-export const nodeEntryAt = (nodes, coordinate) =>
-  nodes.find(({feature}) => isSamePoint(feature.geometry.coordinates, coordinate)) ?? null;
+// The rule of one turn at the node of a joint.
+export const ruleOfTurn = (restrictions, from, to, node) =>
+  turnRule(
+    restrictions,
+    from.member.entry.feature.properties.entityId,
+    to.member.entry.feature.properties.entityId,
+    node
+  );

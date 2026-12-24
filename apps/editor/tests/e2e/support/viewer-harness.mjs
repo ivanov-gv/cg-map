@@ -1,79 +1,35 @@
 // Installs the viewer harness on a page served from the editor's own origin. Each mount starts only the component the
-// browser test owns: the source overlay, the workspace panels or the object list. The page never loads app.js, the
-// source bundle or the basemap archive; the fixture city supplies the sources.
-import {readFile} from 'node:fs/promises';
-import {at, fixtureBundle} from '../fixture-city.mjs';
-import {installHarness, sourceEntriesOfFixture as fixtureSourceEntries} from './harness-support.mjs';
-import rules from '../../fixtures/editor-layers.json' with {type: 'json'};
+// browser test owns: the source overlay, the workspace panels or the object list. The page never loads app.js, the source
+// bundle or the basemap archive; the fixture city stands in for them.
+import {pinnedRules} from '../../pinned-rules.mjs';
+import {sourceFeature} from '../../session-support.mjs';
+import {at} from '../fixture-city.mjs';
+import {installHarness, sourceEntriesOfFixture} from './harness-support.mjs';
 
 const harnessPageName = 'viewer-harness.html';
 const harnessModuleName = 'viewer-harness-browser.mjs';
-// The harness reads the app's pinned visibility contract, so fixture values cannot drift from the shared file.
-const visibilityConfig = JSON.parse(
-  await readFile(new URL(import.meta.resolve('@ivanov-gv/map-contracts/place-visibility.json')), 'utf8')
-);
 
-function sourceEntriesOfFixture() {
-  const entries = fixtureSourceEntries();
-  const places = entries.find(([filename]) => filename === 'places.geojson')[1].collection;
-  places.features.push(
-    {
-      type: 'Feature',
-      id: 'node/21',
-      properties: {
-        id: 'node/21',
-        source: 'OpenStreetMap',
-        name: 'Quiet square',
-        category: 'sights',
-        kind: 'square',
-        visibilityLevel: 4
-      },
-      geometry: {type: 'Point', coordinates: at(12, -12)}
-    },
-    {
-      type: 'Feature',
-      id: 'node/22',
-      properties: {
-        id: 'node/22',
-        source: 'OpenStreetMap',
-        name: 'Moving cafe',
-        category: 'food',
-        kind: 'cafe',
-        visibilityLevel: 3
-      },
-      geometry: {type: 'Point', coordinates: at(-12, 12)}
-    }
-  );
-  return entries;
-}
+// Two more places than the city has: one that core draws only when close, and one apart from the others.
+export const quietSquare = at(12, -12);
+const extraPlaces = [
+  sourceFeature(
+    'node/21',
+    {kind: 'place', tourism: 'attraction', name: 'Quiet square'},
+    {type: 'Point', coordinates: quietSquare}
+  ),
+  sourceFeature(
+    'node/22',
+    {kind: 'place', amenity: 'cafe', name: 'Moving cafe'},
+    {type: 'Point', coordinates: at(-12, 12)}
+  )
+];
 
-// A draft over the fixture city, in the form the Editor resumes from localStorage. The moved shared-location and
-// corrupt-level cases name an index and the fields they replace rather than carrying raw storage JSON.
-export function draftForFixturePlace(index, after) {
-  const {manifest} = fixtureBundle();
-  const base = manifest.layers.find(layer => layer.filename === 'places.geojson').sha256;
-  const before = sourceEntriesOfFixture().find(([filename]) => filename === 'places.geojson')[1].collection.features[index];
-  return {
-    version: 1,
-    files: {
-      'places.geojson': {
-        base,
-        changes: [
-          [String(index), {
-            operation: 'modify',
-            reference: {featureIndex: index},
-            before,
-            after: {
-              ...before,
-              ...after,
-              ...(after.properties ? {properties: {...before.properties, ...after.properties}} : {})
-            }
-          }]
-        ],
-        history: {undo: [], redo: []}
-      }
-    }
-  };
+function sourceEntriesWithExtraPlaces() {
+  return sourceEntriesOfFixture().map(([filename, source]) => {
+    if (filename !== 'places.geojson') return [filename, source];
+    const features = [...source.collection.features, ...extraPlaces];
+    return [filename, {...source, collection: {...source.collection, features}}];
+  });
 }
 
 function harnessDocument(baseURL, moduleURL) {
@@ -84,7 +40,7 @@ function harnessDocument(baseURL, moduleURL) {
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <link rel="stylesheet" href="${baseURL}vendor/maplibre-gl.css">
   <link rel="stylesheet" href="${baseURL}style.css">
-  <script src="${baseURL}vendor/maplibre-gl.js"></script>
+  <script type="module" src="${baseURL}vendor/maplibre-gl-global.mjs"></script>
 </head>
 <body>
   <nav class="workspace-toolbar" aria-label="Workspace">
@@ -154,7 +110,7 @@ function harnessDocument(baseURL, moduleURL) {
     <div id="lock-reason" hidden></div>
   </section>
   <div id="selection-kind"></div><div id="selection-title">Select an object</div>
-  <div id="selection-source"></div><div id="identity"></div><div id="source-id"></div>
+  <div id="selection-source"></div><div id="identity"></div>
   <dl id="properties"></dl>
   <details id="selection-details"><summary>Source and notes</summary></details>
   <div id="change-count" hidden></div>
@@ -190,9 +146,8 @@ function harnessDocument(baseURL, moduleURL) {
 </html>`;
 }
 
-// mount is one of 'overlay', 'workspace', 'objects' or 'selection'. A draft is restored by the source-overlay mount,
-// as it is at startup, so a resumed-move case needs no second page load helper. A caller can supply source entries to
-// replace the fixture city, and the phone flag decides how the inspector asks for deletion.
+// mount is one of 'overlay', 'workspace', 'objects' or 'selection'. A caller can supply source entries to replace the
+// fixture city, and the phone flag decides how the inspector asks for deletion.
 export async function openViewerHarness(page, appBase, mount = 'overlay', options = {}) {
   const baseURL = await installHarness(page, {
     appBase,
@@ -201,17 +156,11 @@ export async function openViewerHarness(page, appBase, mount = 'overlay', option
     documentOf: harnessDocument,
     mountName: 'mountViewerHarness'
   });
-  await page.evaluate(
-    ({sourceEntries, rulesConfig, visibility, baseURL, mount, draft, isPhone}) =>
-      window.mountViewerHarness({sourceEntries, rulesConfig, visibility, appBase: baseURL, mount, draft, isPhone}),
-    {
-      sourceEntries: options.sourceEntries ?? sourceEntriesOfFixture(),
-      rulesConfig: rules,
-      visibility: visibilityConfig,
-      baseURL,
-      mount,
-      draft: options.draft ?? null,
-      isPhone: options.isPhone ?? false
-    }
-  );
+  await page.evaluate(settings => window.mountViewerHarness(settings), {
+    sourceEntries: options.sourceEntries ?? sourceEntriesWithExtraPlaces(),
+    rulesConfig: pinnedRules,
+    appBase: baseURL,
+    mount,
+    isPhone: options.isPhone ?? false
+  });
 }

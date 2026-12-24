@@ -6,8 +6,10 @@ const pageSize = 40;
 
 // Native buttons make each candidate selectable with Tab and Enter/Space, including co-located objects.
 export class ObjectList {
-  constructor(onSelect) {
+  // labelOf(entry) is the text of its button.
+  constructor(onSelect, labelOf = entry => objectLabel(entry)) {
     this.onSelect = onSelect;
+    this.labelOf = labelOf;
     this.entries = [];
     this.page = 0;
     this.signature = null;
@@ -17,7 +19,7 @@ export class ObjectList {
 
   // Repeated map idle events must not replace a focused button when the visible objects did not change.
   render(entries, heading, message) {
-    const signature = JSON.stringify([heading, message, entries.map(objectLabel)]);
+    const signature = JSON.stringify([heading, message, entries.map(entry => this.labelOf(entry))]);
     if (signature === this.signature) return;
     this.signature = signature;
     this.entries = entries;
@@ -50,7 +52,7 @@ export class ObjectList {
     list.replaceChildren();
     for (const entry of entries) {
       const row = document.createElement('li');
-      const button = createElementWithText('button', objectLabel(entry));
+      const button = createElementWithText('button', this.labelOf(entry));
       button.type = 'button';
       button.onclick = () => this.onSelect(entry);
       row.append(button);

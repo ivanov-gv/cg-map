@@ -1,64 +1,70 @@
-// The layers someone chooses from, as the wiki's Editor page lists them. A layer can span several source files: what
-// belongs together on the map is edited together. `files` hold the objects that can be picked; `linkedFiles` change
-// only with them, such as the municipalities on both sides of a border.
+// The layers someone chooses from, as the wiki's Editor page lists them. What belongs together on the map is edited
+// together, whatever file it is stored in. `types` are the objects that can be picked; `linkedTypes` change only with
+// them, such as the municipalities on both sides of a border; `contextTypes` are shown to pick from while one is edited;
+// `outlineTypes` are areas full of other things, so only a tap on their line means them.
+import {fileOfType, objectTypeOf} from './object-types.js';
+
+const hasHouseNumber = ({properties}) => properties['addr:housenumber'] !== undefined;
+
 export const editorLayers = [
   {
     id: 'buildings',
     group: 'Map',
     name: 'Buildings',
     summary: 'Shape, levels, material, entrances',
-    files: ['buildings.geojson', 'building-entrances.geojson'],
-    linkedFiles: ['building-labels.geojson', 'places.geojson']
+    types: ['building', 'entrance'],
+    linkedTypes: ['address', 'place']
   },
   {
     id: 'addresses',
     group: 'Map',
     name: 'Addresses',
     summary: 'House numbers and their streets',
-    files: ['building-labels.geojson'],
-    linkedFiles: ['buildings.geojson']
+    types: ['building', 'entrance', 'address'],
+    linkedTypes: [],
+    // A building without a number is found with the layer's filter.
+    isShown: hasHouseNumber
   },
   {
     id: 'places',
     group: 'Map',
     name: 'Places & points',
     summary: 'Shops, cafés, monuments, gates',
-    files: ['places.geojson'],
-    linkedFiles: []
+    types: ['place'],
+    linkedTypes: []
   },
   {
     id: 'roads',
     group: 'Map',
     name: 'Roads & paths',
     summary: 'Streets, paths, levels, directions, bridge decks',
-    files: ['roads.geojson', 'road-nodes.geojson', 'bridges.geojson'],
-    linkedFiles: ['turn-restrictions.json']
+    types: ['road', 'bridge'],
+    // A junction is opened from its joint on the map, together with the roads that meet there.
+    linkedTypes: ['junction', 'street', 'restriction', 'railway']
   },
   {
     id: 'green',
     group: 'Map',
     name: 'Parks & green',
     summary: 'Parks, meadows, gardens, woods',
-    files: ['land.geojson', 'protected-areas.geojson'],
-    linkedFiles: []
+    types: ['greenArea', 'protectedArea', 'shade'],
+    linkedTypes: []
   },
   {
     id: 'water',
     group: 'Map',
     name: 'Water',
     summary: 'Lakes, rivers, the coastline',
-    files: ['water.geojson'],
-    linkedFiles: ['land.geojson', 'border-edges.geojson', 'municipalities.geojson']
+    types: ['waterArea', 'waterway', 'sea'],
+    linkedTypes: ['land', 'municipality', 'country', 'canyonRim']
   },
   {
     id: 'relief',
     group: 'Map',
     name: 'Relief',
-    summary: 'Contour lines and summits',
-    files: ['contours.geojson', 'summits.geojson', 'ridges.geojson', 'canyon-rims.geojson'],
-    linkedFiles: ['slopes.geojson'],
-    // Light and shade, so that moving a ridge shows at once. They follow from the ridges and are never picked.
-    contextFiles: ['slopes.geojson'],
+    summary: 'Contour lines, summits and canyon edges',
+    types: ['contour', 'summit', 'canyonRim'],
+    linkedTypes: [],
     guideMinZoom: 13
   },
   {
@@ -66,10 +72,12 @@ export const editorLayers = [
     group: 'Map',
     name: 'Settlements & borders',
     summary: 'Towns and their areas, municipalities, country',
-    files: ['settlements.geojson', 'settlement-areas.geojson', 'border-edges.geojson', 'context-countries.geojson'],
-    linkedFiles: ['municipalities.geojson', 'land.geojson'],
+    types: ['settlement', 'settlementArea', 'municipality', 'country'],
+    // A border on the coast is the shore of the land and the sea too.
+    linkedTypes: ['street', 'land', 'sea', 'waterArea', 'waterway'],
+    outlineTypes: ['settlementArea', 'municipality', 'country'],
     // Borders need a big screen.
-    phoneFiles: ['settlements.geojson'],
+    phoneTypes: ['settlement'],
     guideMinZoom: 7,
     // The country's towns seen together would cover its borders with rings.
     pointGuideMinZoom: 11
@@ -79,8 +87,8 @@ export const editorLayers = [
     group: 'Transport',
     name: 'Stops',
     summary: 'Bus stops and the lines they serve',
-    files: ['transport-stops.geojson'],
-    linkedFiles: ['transit-routes.json'],
+    types: ['stop'],
+    linkedTypes: ['variant'],
     guideMinZoom: 13
   },
   {
@@ -88,10 +96,9 @@ export const editorLayers = [
     group: 'Transport',
     name: 'Routes',
     summary: 'Lines as stop sequences, both ways',
-    files: ['transit-routes.json'],
-    linkedFiles: ['transport-stops.geojson'],
-    // Shown to pick stops from, and edited on their own layer.
-    contextFiles: ['transport-stops.geojson'],
+    types: ['line'],
+    linkedTypes: ['direction', 'variant'],
+    contextTypes: ['stop'],
     guideMinZoom: 13
   },
   {
@@ -99,45 +106,45 @@ export const editorLayers = [
     group: 'Transport',
     name: 'Railways',
     summary: 'Tracks, platforms, stations',
-    files: ['railways.geojson'],
-    linkedFiles: [],
+    types: ['railway'],
+    linkedTypes: [],
     guideMinZoom: 13
   }
 ];
 
-// Kinds that only follow from other objects, or only frame the map, are not objects of any layer.
-const derivedKinds = {
-  'land.geojson': ['country', 'context'],
-  'water.geojson': ['ocean']
-};
+const filesOfTypes = types => [...new Set(types.map(fileOfType))];
 
-export const isLayerObject = (filename, feature) => !derivedKinds[filename]?.includes(feature.properties.kind);
+// The source files with the objects of a layer, for whoever needs to know what is behind it.
+export const layerFiles = layer => filesOfTypes(layer.types);
 
-// A reviewed bundle from an earlier version has fewer files. A layer keeps those it has, and one without any is left out.
-export function availableLayers(filenames) {
-  const isAvailable = filename => filenames.includes(filename);
-  return editorLayers
-    .map(layer => {
-      const phoneFiles = (layer.phoneFiles ?? []).filter(isAvailable);
-      return {
-        ...layer,
-        files: layer.files.filter(isAvailable),
-        linkedFiles: layer.linkedFiles.filter(isAvailable),
-        contextFiles: (layer.contextFiles ?? []).filter(isAvailable),
-        // A bundle without what a phone shows is shown whole, so the layer is never empty.
-        phoneFiles: phoneFiles.length > 0 ? phoneFiles : null
-      };
-    })
-    .filter(layer => layer.files.length > 0);
+// The objects that a layer offers: its own types, and on a phone only those that fit a small screen.
+export function layerEntries(layer, entriesOf, isPhone = false) {
+  const types = new Set((isPhone && layer.phoneTypes) || layer.types);
+  const isShown = layer.isShown ?? (() => true);
+  return layerFiles(layer).flatMap(filename =>
+    entriesOf(filename).filter(({feature}) => types.has(objectTypeOf(filename, feature)) && isShown(feature))
+  );
 }
 
-// Which layer's history holds an edit of this file that came from elsewhere: the layer that edits the file itself, or
-// else one that changes it along.
-export function layerIdOfFile(filename) {
+// What is drawn to pick from and belongs to another layer.
+export function contextEntries(layer, entriesOf) {
+  const types = new Set(layer.contextTypes ?? []);
+  return filesOfTypes([...types]).flatMap(filename =>
+    entriesOf(filename).filter(({feature}) => types.has(objectTypeOf(filename, feature)))
+  );
+}
+
+// Whether an edit made on a layer may change this object.
+export function canLayerChange(layer, filename, feature) {
+  return [...layer.types, ...layer.linkedTypes].includes(objectTypeOf(filename, feature));
+}
+
+// Which layer's history holds an edit that came from elsewhere: the layer that edits the object itself, or else one that
+// changes it along.
+export function layerIdOfObject(filename, feature) {
+  const type = objectTypeOf(filename, feature);
   const owner =
-    editorLayers.find(({files}) => files.includes(filename)) ??
-    editorLayers.find(({linkedFiles}) => linkedFiles.includes(filename));
+    editorLayers.find(({types}) => types.includes(type)) ??
+    editorLayers.find(({linkedTypes}) => linkedTypes.includes(type));
   return owner?.id ?? filename;
 }
-
-export const layerFiles = layer => [...layer.files, ...layer.linkedFiles];

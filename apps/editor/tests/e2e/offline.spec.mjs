@@ -11,6 +11,7 @@ const artifactDirectory = fileURLToPath(new URL('../../../../dist/editor/', impo
 const contentTypes = {
   '.html': 'text/html',
   '.js': 'text/javascript',
+  '.mjs': 'text/javascript',
   '.css': 'text/css',
   '.json': 'application/json',
   '.geojson': 'application/json',
@@ -29,11 +30,17 @@ async function openPanel(page, name) {
 
 
 // overrides maps a path to the bytes a release serves there instead of the built file. requests records every read.
-// A given port brings back the same origin, whose service-worker caches must survive the restart.
+// outsideFiles maps a whole pathname to {type, text} of another app beside this one. A given port brings back the same
+// origin, whose service-worker caches must survive the restart.
 function startReleaseServer(pathPrefix = '/', port = 0) {
-  const state = {overrides: new Map(), requests: [], heldPaths: new Map()};
+  const state = {overrides: new Map(), requests: [], heldPaths: new Map(), outsideFiles: new Map()};
   const server = http.createServer(async (request, response) => {
     const requestPathname = decodeURIComponent(new URL(request.url, 'http://localhost').pathname);
+    const outsideFile = state.outsideFiles.get(requestPathname);
+    if (outsideFile) {
+      response.writeHead(200, {'Content-Type': outsideFile.type}).end(outsideFile.text);
+      return;
+    }
     const requestPath = requestPathname.slice(pathPrefix.length) || 'index.html';
     state.requests.push({path: requestPath, range: request.headers.range});
     if (state.heldPaths.has(requestPath)) await state.heldPaths.get(requestPath);
@@ -141,6 +148,40 @@ test.describe('offline-first install under a URL prefix', () => {
       await server.stop();
     }
   });
+
+  // Bug: the worker that a browser keeps from the web app's old place one folder up was taken for the Editor's own, and the
+  // Editor said that it works offline before anything was stored.
+  test('a worker left by the web app one folder up is not taken for its own', async ({page}) => {
+    const server = await startReleaseServer('/cg-map/editor/');
+    try {
+      const webAppWorker = `
+        self.addEventListener('install', () => self.skipWaiting());
+        self.addEventListener('activate', event => event.waitUntil(self.clients.claim()));`;
+      server.outsideFiles.set('/cg-map/', {type: 'text/html', text: '<!DOCTYPE html><title>Web app</title>'});
+      server.outsideFiles.set('/cg-map/sw.js', {type: 'text/javascript', text: webAppWorker});
+      await page.goto(new URL('/cg-map/', server.url).href);
+      await page.evaluate(async () => {
+        await navigator.serviceWorker.register('sw.js', {scope: './'});
+        await navigator.serviceWorker.ready;
+      });
+
+      // Only the Editor's worker reads this file, so holding it keeps the install going while the page opens.
+      let releaseFile;
+      server.heldPaths.set('icon-512.png', new Promise(resolve => (releaseFile = resolve)));
+      await page.goto(server.url);
+      await expectBrowse(page);
+      await expect(page.locator('#offline-status')).toHaveText('Saving the editor on this device…');
+      expect(await page.evaluate(() => navigator.serviceWorker.controller.scriptURL)).toMatch(/\/cg-map\/sw\.js$/);
+      await page.evaluate(() => (window.isSamePage = true));
+
+      releaseFile();
+      await expect(page.locator('#offline-status')).toContainText(readyMessage, {timeout: 60000});
+      await expect.poll(() => page.evaluate(() => navigator.serviceWorker.controller.scriptURL)).toMatch(/\/editor\/sw\.js$/);
+      expect(await page.evaluate(() => window.isSamePage), 'a first install needs no reload').toBe(true);
+    } finally {
+      await server.stop();
+    }
+  });
 });
 
 test.describe('offline-first install', () => {
@@ -185,7 +226,7 @@ test.describe('offline-first install', () => {
     await expect.poll(() => renderedBasemapFeatures(page)).toBeGreaterThan(0);
 
     await openPanel(page, 'Layers');
-    await layerButton(page, 'places.geojson').click();
+    await layerButton(page, 'places').click();
     await expect(page.locator('#status')).toContainText('editable');
     await openPanel(page, 'Tools');
     await drawChoice(page).click();
@@ -195,9 +236,8 @@ test.describe('offline-first install', () => {
     });
     await page.mouse.click(center.x, center.y);
     await page.locator('[name="name"]').fill('Added offline');
-    await page.locator('[name="category"]').selectOption('food');
-    await page.locator('[data-list-for="kind"]').selectOption('cafe');
-    await page.locator('[name="visibilityLevel"]').selectOption('4');
+    await page.getByLabel('What it is', {exact: true}).selectOption('amenity=cafe');
+    await page.locator('[name="phone"]').fill('+382 20 123 456');
     await page.locator('#apply-edit').click();
     await expect(page.locator('#editor')).toHaveAttribute('hidden', '');
 
@@ -214,6 +254,7 @@ test.describe('offline-first install', () => {
     await download.saveAs(savedPath);
     const {operations} = JSON.parse(fileSystem.readFileSync(savedPath));
     expect(operations[0].after.properties.name).toBe('Added offline');
+    expect(operations[0].after.properties.phone).toBe('+382 20 123 456');
   });
 
   test('a new release waits for a click, then replaces the map and its caches', async ({page}) => {
@@ -286,7 +327,7 @@ test.describe('offline-first install', () => {
     await expect(page.locator('#update-app')).toBeVisible({timeout: 60000});
 
     await openPanel(page, 'Layers');
-    await layerButton(page, 'places.geojson').click();
+    await layerButton(page, 'places').click();
     await expect(page.locator('#status')).toContainText('editable');
     await openPanel(page, 'Tools');
     await drawChoice(page).click();
@@ -305,9 +346,8 @@ test.describe('offline-first install', () => {
     });
     await page.mouse.click(center.x, center.y);
     await page.locator('[name="name"]').fill('Only in memory');
-    await page.locator('[name="category"]').selectOption('food');
-    await page.locator('[data-list-for="kind"]').selectOption('cafe');
-    await page.locator('[name="visibilityLevel"]').selectOption('4');
+    await page.getByLabel('What it is', {exact: true}).selectOption('amenity=cafe');
+    await page.locator('[name="phone"]').fill('+382 20 123 456');
     await page.locator('#apply-edit').click();
     await expect(page.locator('#error')).toContainText('Draft not saved');
     await expect(page.locator('#update-app')).toBeDisabled();
@@ -391,6 +431,29 @@ test.describe('offline-first install', () => {
     await expectBrowse(page);
   });
 
+  test('an update that the browser found before the editor asked is shown while it downloads', async ({page}) => {
+    await openUntilOffline(page, server);
+    publishNewRelease(server, 'second-release');
+    let releaseStyle;
+    server.heldPaths.set('style.css', new Promise(resolve => (releaseStyle = resolve)));
+    // What the browser does by itself a moment after a page opens, and sooner than a slow start of the editor.
+    await page.evaluate(async () => {
+      const registration = await navigator.serviceWorker.getRegistration();
+      await new Promise(resolve => {
+        registration.addEventListener('updatefound', resolve, {once: true});
+        registration.update();
+      });
+    });
+    await page.reload();
+    await expect(page.locator('#offline-status')).toHaveText('Downloading a new version…');
+    await expect(page.locator('#update-app')).toHaveAttribute('hidden', '');
+
+    releaseStyle();
+    server.heldPaths.clear();
+    await openPanel(page, 'Layers');
+    await expect(page.locator('#update-app')).toBeVisible({timeout: 60000});
+  });
+
   test('a failed reinstall of the build in use keeps that build', async ({page}) => {
     await openUntilOffline(page, server);
     publishNewRelease(server, 'second-release');
@@ -424,7 +487,7 @@ test.describe('offline-first install', () => {
       await expectBrowse(editorWindow);
     }
     await openPanel(busyWindow, 'Layers');
-    await layerButton(busyWindow, 'places.geojson').click();
+    await layerButton(busyWindow, 'places').click();
     await expect(busyWindow.locator('#status')).toContainText('editable');
     await openPanel(busyWindow, 'Tools');
     await drawChoice(busyWindow).click();

@@ -1,7 +1,7 @@
 // Installs the buildings harness on a page served from the editor's own origin. The page never loads app.js: Playwright
 // supplies the document and this module mounts only the buildings, entrance and place components on a small map.
 import {appBaseOf, installHarness, sourceEntriesOfFixture} from './harness-support.mjs';
-import rules from '../../fixtures/editor-layers.json' with {type: 'json'};
+import {pinnedRules} from '../../pinned-rules.mjs';
 
 const harnessPageName = 'buildings-harness.html';
 const harnessModuleName = 'buildings-harness-browser.mjs';
@@ -31,7 +31,7 @@ function harnessDocument(baseURL, moduleURL) {
     }
     #toast button { background: transparent; color: white; border: 0; font-weight: 700; }
   </style>
-  <script src="${baseURL}vendor/maplibre-gl.js"></script>
+  <script type="module" src="${baseURL}vendor/maplibre-gl-global.mjs"></script>
 </head>
 <body>
   <div id="harness-map"></div>
@@ -100,7 +100,7 @@ export async function remountBuildingsHarness(page, appBase, draft) {
   return page.evaluate(
     ({sourceEntries, rulesConfig, baseURL, savedDraft}) =>
       window.mountBuildingsHarness({sourceEntries, rulesConfig, appBase: baseURL, draft: savedDraft}),
-    {sourceEntries: sourceEntriesOfFixture(), rulesConfig: rules, baseURL: appBaseOf(appBase), savedDraft: draft}
+    {sourceEntries: sourceEntriesOfFixture(), rulesConfig: pinnedRules, baseURL: appBaseOf(appBase), savedDraft: draft}
   );
 }
 
@@ -108,6 +108,6 @@ export async function mountBuildingsHarness(page, appBase, draft) {
   await page.evaluate(
     ({sourceEntries, rulesConfig, baseURL, savedDraft}) =>
       window.mountBuildingsHarness({sourceEntries, rulesConfig, appBase: baseURL, draft: savedDraft}),
-    {sourceEntries: sourceEntriesOfFixture(), rulesConfig: rules, baseURL: appBaseOf(appBase), savedDraft: draft}
+    {sourceEntries: sourceEntriesOfFixture(), rulesConfig: pinnedRules, baseURL: appBaseOf(appBase), savedDraft: draft}
   );
 }

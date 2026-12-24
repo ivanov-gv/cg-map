@@ -34,7 +34,8 @@ test('every layer of the wiki can be chosen, one at a time, and the map stays wh
     /^Relief/,
     /^Settlements & borders/,
     /^Stops/,
-    /^Routes/
+    /^Routes/,
+    /^Railways/
   ]);
   for (const layerId of ['buildings', 'relief', 'routes']) {
     const layers = page.getByRole('button', {name: 'Layers', exact: true});
@@ -89,7 +90,7 @@ test('a shape is drawn at the desk, moved, taken back from the toast and deleted
   await expect(page.locator('#change-count')).toHaveText('3');
 
   const {changeset} = await exportChangeset(page, testInfo);
-  expect(changeset.version).toBe(2);
+  expect(changeset.version).toBe(3);
   const operations = operationsOn(changeset, 'buildings.geojson');
   const operationOf = kind => operations.find(({operation}) => operation === kind);
   expect(operationOf('add').after.geometry.coordinates[0].map(stepsOf)).toEqual([
@@ -142,6 +143,7 @@ test('a phone draws with the fixed cross and only marks for deletion', {tag: '@p
     [3, 3],
     [3, 1]
   ]);
+  // The mark travels with the changeset for the desk to confirm, and deletes nothing by itself.
   expect(changeset.operations).toHaveLength(1);
   expect(changeset.fieldItems.map(({type, target}) => [type, target.reference])).toEqual([
     ['deletion', {entityId: 'way/3'}]
@@ -168,7 +170,8 @@ test('controls leave each other free on a phone, a tablet and a desktop', async 
   for (const viewport of [{width: 412, height: 915}, {width: 818, height: 1200}, {width: 1280, height: 800}]) {
     await page.setViewportSize(viewport);
     await centreOn(page, [0, 0]);
-    await tapAt(page, [-1, 0]);
+    // West of the bridge, where only the road is under the tap.
+    await tapAt(page, [-2.5, 0]);
     await page.locator('#close-inspector').click();
     await expect.poll(() => isFree(chip, notice), `chip and notice at ${viewport.width} px`).toBe(true);
     await chip.click();

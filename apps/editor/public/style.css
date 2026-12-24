@@ -869,6 +869,7 @@ fieldset {
 }
 .field-grid label:only-child,
 .field-grid label:has(input[name='name']),
+.field-grid label:has(.chosen-field),
 .field-grid label:has(input[name='opening_hours']),
 .field-grid label:has(input[name='website']) {
   grid-column: 1 / -1;
@@ -1143,6 +1144,7 @@ body:has(.utility-panel:not([hidden])) #level-picker {
   min-width: 0;
 }
 .chosen-field button {
+  flex: none;
   min-height: 40px;
   padding: 8px;
 }

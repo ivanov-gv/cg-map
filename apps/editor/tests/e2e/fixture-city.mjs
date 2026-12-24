@@ -1,26 +1,23 @@
-// A city of a few objects per layer, small enough to read, with everything the current bundle version holds. A caller
-// can also ask for version 4, which has bridge outlines and railways instead of derived slopes. Layers the pinned
-// reviewed bundle does not emit yet are tested on it. The rules beside it are this app's own copy for tests: they match
-// the pinned contracts for new files, while ridges stay view-only here until #490.
+// A small test city as a source bundle. It holds one or a few objects of every type that the Editor knows, with outlines
+// that share points as the real data does: the coast is one line of the sea, the land, the municipality and the country.
 import {createHash} from 'node:crypto';
-import {readFileSync} from 'node:fs';
-import {bundleFilesByVersion, currentBundleVersion} from '../../src/source-data/source-bundle.js';
+import {bundleVersion, sourceFiles} from '../../src/source-data/source-bundle.js';
 
-const rules = JSON.parse(readFileSync(new URL('../fixtures/editor-layers.json', import.meta.url)));
 export const cityCentre = [19.26, 42.44];
 // About 11 m north and 8 m east: close enough that a whole block fits the smallest test window at zoom 18.
 const step = 0.0001;
+const roundedDegrees = value => Math.round(value * 1e7) / 1e7;
 
 // A coordinate this many steps east and north of the centre.
-export const at = (east, north) => [cityCentre[0] + east * step, cityCentre[1] + north * step];
+export const at = (east, north) => [roundedDegrees(cityCentre[0] + east * step), roundedDegrees(cityCentre[1] + north * step)];
 
 // The steps that a coordinate lies east and north of the centre, rounded for comparing.
 export const stepsOf = ([longitude, latitude]) =>
   [(longitude - cityCentre[0]) / step, (latitude - cityCentre[1]) / step].map(value => Math.round(value * 10) / 10);
 
-const points = (...corners) => corners.map(([east, north]) => at(east, north));
-const line = (...corners) => ({type: 'LineString', coordinates: points(...corners)});
-const ring = corners => [...points(...corners), at(...corners[0])];
+const points = corners => corners.map(([east, north]) => at(east, north));
+const line = (...corners) => ({type: 'LineString', coordinates: points(corners)});
+const ring = corners => [...points(corners), at(...corners[0])];
 const polygon = (...rings) => ({type: 'Polygon', coordinates: rings.map(ring)});
 const point = (east, north) => ({type: 'Point', coordinates: at(east, north)});
 const square = (west, south, size) => [
@@ -29,303 +26,214 @@ const square = (west, south, size) => [
   [west + size, south + size],
   [west, south + size]
 ];
-const hash = `sha256:${'a'.repeat(64)}`;
 
-function feature(entityId, properties, geometry, fields = {}) {
-  const entityVersion = /^(node|way|relation)\//.test(entityId) ? 1 : hash;
-  return {type: 'Feature', ...fields, properties: {entityId, entityVersion, ...properties}, geometry};
-}
+const hash = `sha256:${'a'.repeat(64)}`;
+const isFromOpenStreetMap = entityId => /^(node|way|relation)\//.test(entityId);
+const identityOf = entityId => ({
+  entityId,
+  entityVersion: isFromOpenStreetMap(entityId) ? 1 : hash,
+  sourceMemberships: isFromOpenStreetMap(entityId) ? [{sourceEntityId: entityId, sourceEntityVersion: 1}] : []
+});
+const feature = (entityId, properties, geometry) => ({
+  type: 'Feature',
+  properties: {...identityOf(entityId), ...properties},
+  geometry
+});
+
+const mainStreet = 'local:00000000-0000-4000-8000-000000000001';
+const sideStreet = 'local:00000000-0000-4000-8000-000000000002';
+const farStreet = 'local:00000000-0000-4000-8000-000000000003';
+const town = 'node/80';
 
 const building = (number, corners, properties = {}) =>
-  feature(`way/${number}`, {kind: 'building', building: 'yes', osm_id: `way/${number}`, ...properties}, polygon(corners));
-const road = (number, name, geometry, properties = {}) =>
-  feature(`way/${number}`, {kind: 'residential', name, ...properties}, geometry);
-// Every end of an extracted road has its OpenStreetMap node.
-const endsAt = (startNode, endNode) => ({startNode, endNode, startLevel: 0, endLevel: 0});
-const contour = (number, elevation, corners) =>
+  feature(`way/${number}`, {kind: 'building', building: 'yes', ...properties}, polygon(corners));
+const street = (entityId, name) => feature(entityId, {kind: 'street', name, settlementEntityId: town}, null);
+const road = (number, streetEntityId, [startNode, endNode], geometry) =>
   feature(
-    `derived:contour-${number}`,
-    {kind: 'contour', elevation, index: elevation % 100 === 0},
-    {type: 'LineString', coordinates: ring(corners)}
+    `way/${number}`,
+    {kind: 'residential', streetEntityId, startNode: `node/${startNode}`, endNode: `node/${endNode}`},
+    geometry
   );
-const stop = (id, name, lines, geometry) =>
-  feature(`epodgorica:${id}`, {name, stopId: id, lines, side: 'left'}, geometry, {id});
+const contour = (elevation, corners) =>
+  feature(`derived:contour-${elevation}`, {kind: 'contour', elevation}, {type: 'LineString', coordinates: ring(corners)});
+const busStop = (number, name, geometry) =>
+  feature(`epodgorica:${number}`, {kind: 'place', highway: 'bus_stop', name}, geometry);
 
-function cityFeatures() {
-  return {
-    'buildings.geojson': [
-      building(1, square(-3, 1, 2), {'addr:street': 'Main street', 'addr:housenumber': '14', 'building:levels': '5'}),
-      building(2, square(1, 1, 2)),
-      building(3, square(-3, -3, 2))
-    ],
-    'building-labels.geojson': [
-      feature(
-        'way/1',
-        {
-          kind: 'building',
-          osm_id: 'way/1',
-          footprintIndex: 0,
-          'addr:street': 'Main street',
-          'addr:housenumber': '14',
-          address_sources: ['way/1']
-        },
-        point(-2, 2),
-        {id: 'way/1'}
-      )
-    ],
-    'building-entrances.geojson': [
-      feature('node/10', {kind: 'entrance', entrance: 'main', ref: '1', buildingEntityId: 'way/1'}, point(-2, 1))
-    ],
-    'places.geojson': [
-      feature(
-        'node/20',
-        {
-          id: 'node/20',
-          source: 'OpenStreetMap',
-          name: 'Corner cafe',
-          category: 'food',
-          kind: 'cafe',
-          visibilityLevel: 3,
-          buildingEntityId: 'way/1'
-        },
-        point(-2.5, 2.5)
-      )
-    ],
-    'roads.geojson': [
-      road(30, 'Main street', line([-6, 0], [0, 0], [6, 0]), endsAt(300, 301)),
-      road(31, 'Side street', line([6, 0], [6, 5]), endsAt(301, 302)),
-      road(32, 'Far street', line([-6, -6], [6, -6]), endsAt(303, 304))
-    ],
-    'bridges.geojson': [
-      feature(
-        'way/33',
-        {
-          kind: 'bridge',
-          name: 'Main street bridge',
-          method: 'osm',
-          osmTag: 'man_made=bridge',
-          sourceRoadIds: ['way/30']
-        },
-        polygon(square(-1, -0.6, 2))
-      )
-    ],
-    'railways.geojson': [
-      feature(
-        'way/34',
-        {kind: 'rail', name: 'Rail to station', osmTag: 'railway=rail', gauge: '1435 mm'},
-        line([-8, 3], [8, 3])
-      ),
-      feature('way/35', {kind: 'disused_rail', osmTag: 'disused:railway=rail'}, line([-8, 4], [-2, 4])),
-      feature(
-        'way/36',
-        {kind: 'platform', name: 'Platform 1', osmTag: 'railway=platform'},
-        polygon(square(2, 3.2, 3))
-      ),
-      feature('node/37', {kind: 'halt', name: 'Town halt', osmTag: 'railway=halt'}, point(-4, 3)),
-      feature('node/38', {kind: 'station', name: 'Town station', osmTag: 'railway=station'}, point(4, 3))
-    ],
-    'road-nodes.geojson': [feature('node/40', {kind: 'crossing'}, point(0, 0))],
-    'land.geojson': [
-      feature('relation/1', {kind: 'country', name: 'Country'}, polygon(square(-600, -600, 1200))),
-      feature('way/50', {kind: 'park', name: 'Town park', osmTag: 'leisure=park'}, polygon(square(2, -5, 4)))
-    ],
-    'protected-areas.geojson': [
-      feature(
-        'way/51',
-        {kind: 'protected-area', name: 'Old forest', osmTag: 'leisure=nature_reserve'},
-        polygon(square(8, -5, 2))
-      )
-    ],
-    'water.geojson': [
-      feature('derived:ocean', {kind: 'ocean'}, {
-        type: 'MultiPolygon',
-        coordinates: [[ring([[-900, -900], [-600, -900], [-600, -600], [-600, 600], [-900, 600]])]]
-      }),
-      feature('way/60', {kind: 'lake', name: 'Town lake', osmTag: 'natural=water'}, polygon(square(-9, 2, 3))),
-      feature('way/61', {kind: 'stream', name: 'Creek', osmTag: 'waterway=stream'}, line([-9, 8], [-7.5, 5])),
-      feature('way/62', {kind: 'coastline', osmTag: 'natural=coastline'}, line([-600, -600], [-600, 0], [-600, 600]))
-    ],
-    'contours.geojson': [
-      contour(40, 40, square(10, 0, 10)),
-      contour(60, 60, square(12, 2, 6)),
-      contour(80, 80, square(14, 4, 2))
-    ],
-    'summits.geojson': [
-      feature(
-        'node/70',
-        {
-          kind: 'summit',
-          natural: 'peak',
-          name: 'Town hill',
-          ele: 92,
-          demElevation: 91,
-          surroundingDemElevation: 60,
-          enclosingContourElevation: 80,
-          heightCheck: 'ok',
-          mismatch: false,
-          mismatchReasons: []
-        },
-        point(15, 5),
-        {id: 'node/70'}
-      )
-    ],
-    'slopes.geojson': [
-      feature(
-        'derived:slope-sunlit',
-        {kind: 'slope', aspect: 'sunlit', areaSquareMetres: 100},
-        polygon([[10, 0], [20, 0], [20, 5], [15, 5], [10, 5]])
-      ),
-      feature(
-        'derived:slope-shaded',
-        {kind: 'slope', aspect: 'shaded', areaSquareMetres: 100},
-        polygon([[10, 5], [15, 5], [20, 5], [20, 10], [10, 10]])
-      )
-    ],
-    'ridges.geojson': [
-      feature(
-        'derived:ridge-1',
-        {kind: 'ridge', sunlitSide: 'south', shadedSide: 'north', summit: 'node/70', summitName: 'Town hill'},
-        line([10, 5], [15, 5], [20, 5])
-      )
-    ],
-    'canyon-rims.geojson': [
-      feature(
-        'derived:rim-1',
-        {kind: 'canyon-rim', river: 'Ribnica', bank: 'left', method: 'dem-canyon-bank', lengthMetres: 20},
-        line([-9, 9], [-7, 9])
-      )
-    ],
-    'settlements.geojson': [
-      feature(
-        'node/80',
-        {
-          kind: 'settlement',
-          name: 'Town',
-          rank: 'town',
-          place: 'town',
-          municipality: 'ME-01',
-          source: 'OpenStreetMap'
-        },
-        point(-3, 8)
-      )
-    ],
-    'settlement-areas.geojson': [
-      feature(
-        'way/81',
-        {kind: 'settlement-area', name: 'Town', settlementEntityId: 'node/80'},
-        polygon(square(-5, 6, 4))
-      )
-    ],
-    'border-edges.geojson': [
-      feature(
-        'derived:edge-1',
-        {kind: 'border', left: 'ME-01', right: 'ME-02', osmWays: []},
-        line([0, -600], [0, 0], [0, 600])
-      ),
-      feature(
-        'derived:edge-2',
-        {kind: 'border', left: 'sea', right: 'ME-01', osmWays: []},
-        line([0, -600], [-600, -600], [-600, 600], [0, 600])
-      ),
-      feature(
-        'derived:edge-3',
-        {kind: 'border', left: 'ME-02', right: 'Neighbour', osmWays: []},
-        line([0, -600], [600, -600], [600, 600], [0, 600])
-      )
-    ],
-    'municipalities.geojson': [
-      feature(
-        'relation/90',
-        {
-          kind: 'municipality',
-          'ISO3166-2': 'ME-01',
-          name: 'West',
-          labelPoint: at(-300, 0),
-          edges: [
-            {id: 'derived:edge-1', direction: 1},
-            {id: 'derived:edge-2', direction: -1}
-          ]
-        },
-        polygon([[0, -600], [0, 0], [0, 600], [-600, 600], [-600, -600]])
-      ),
-      feature(
-        'relation/91',
-        {
-          kind: 'municipality',
-          'ISO3166-2': 'ME-02',
-          name: 'East',
-          labelPoint: at(300, 0),
-          edges: [
-            {id: 'derived:edge-3', direction: 1},
-            {id: 'derived:edge-1', direction: -1}
-          ]
-        },
-        polygon([[0, -600], [600, -600], [600, 600], [0, 600], [0, 0]])
-      )
-    ],
-    'context-countries.geojson': [
-      feature('ne:NBR', {kind: 'country', name: 'Neighbour'}, polygon(square(600, -600, 1200)))
-    ],
-    'transport-stops.geojson': [
-      stop('1', 'West stop', ['6'], point(-5, 0.2)),
-      stop('2', 'Middle stop', ['6'], point(0, 0.2)),
-      stop('3', 'East stop', [], point(5, 0.2))
-    ]
-  };
-}
+const west = -600;
+const east = 600;
+const south = -600;
+const north = 600;
+const seaEdge = -900;
+// The coast has a point in the middle, near the town, so that a test can move it.
+const coast = [[west, south], [west, 0], [west, north]];
+const border = [[0, north], [0, 0], [0, south]];
+const lakeCorners = square(-9, 2, 3);
 
+const surface = [
+  feature('derived:ocean', {kind: 'sea'}, polygon([[seaEdge, south], ...coast, [seaEdge, north]])),
+  feature('derived:land', {kind: 'land'}, polygon([...coast, [east, north], [east, south]], lakeCorners)),
+  feature('way/60', {kind: 'lake', name: 'Town lake'}, polygon(lakeCorners)),
+  feature('way/61', {kind: 'stream', name: 'Creek'}, line([-9, 8], [-7.5, 5]))
+];
+
+const administrative = [
+  feature('relation/1', {kind: 'country', name: 'Country'}, polygon([...coast, [0, north], [east, north], [east, south], [0, south]])),
+  feature(
+    'relation/90',
+    {kind: 'municipality', 'ISO3166-2': 'ME-01', name: 'West', labelPoint: at(-300, 0)},
+    polygon([...coast, ...border])
+  ),
+  feature(
+    'relation/91',
+    {kind: 'municipality', 'ISO3166-2': 'ME-02', name: 'East', labelPoint: at(300, 0)},
+    polygon([...border, [east, south], [east, north]])
+  )
+];
+
+const buildings = [
+  building(1, square(-3, 1, 2), {
+    'addr:streetEntityId': mainStreet,
+    'addr:housenumber': '14',
+    'building:levels': '5',
+    labelPoint: at(-2, 2)
+  }),
+  building(2, square(1, 1, 2)),
+  building(3, square(-3, -3, 2)),
+  feature('node/10', {kind: 'entrance', entrance: 'main', ref: '1', buildingEntityId: 'way/1'}, point(-2, 1)),
+  feature(
+    'node/11',
+    {kind: 'address', buildingEntityId: 'way/1', 'addr:streetEntityId': mainStreet, 'addr:housenumber': '14b'},
+    point(-1.4, 2.6)
+  )
+];
+
+const places = [
+  feature('node/20', {kind: 'place', amenity: 'cafe', name: 'Corner cafe', buildingEntityId: 'way/1'}, point(-2.5, 2.5)),
+  busStop(1, 'West stop', point(-5, 0.2)),
+  busStop(2, 'Middle stop', point(0, 0.2)),
+  busStop(3, 'East stop', point(5, 0.2))
+];
+
+const roads = [
+  street(mainStreet, 'Main street'),
+  street(sideStreet, 'Side street'),
+  street(farStreet, 'Far street'),
+  road(30, mainStreet, [300, 301], line([-6, 0], [0, 0], [6, 0])),
+  road(31, sideStreet, [301, 302], line([6, 0], [6, 5])),
+  road(32, farStreet, [303, 304], line([-6, -6], [6, -6])),
+  feature('node/40', {kind: 'junction', junctionKind: 'crossing'}, point(0, 0))
+];
+
+const bridges = [
+  feature(
+    'way/33',
+    {kind: 'bridge', name: 'Main street bridge', method: 'osm', osmTag: 'man_made=bridge', sourceRoadIds: ['way/30']},
+    polygon(square(-1, -0.6, 2))
+  )
+];
+
+const railways = [
+  feature('way/34', {kind: 'rail', name: 'Rail to station', gauge: '1435'}, line([-8, 3], [8, 3])),
+  feature('way/35', {kind: 'disused_rail'}, line([-8, 4], [-2, 4])),
+  feature('way/36', {kind: 'platform', name: 'Platform 1'}, polygon(square(2, 3.2, 3))),
+  feature('node/37', {kind: 'halt', name: 'Town halt'}, point(-4, 3)),
+  feature('node/38', {kind: 'station', name: 'Town station'}, point(4, 3))
+];
+
+const greenAreas = [
+  feature('way/50', {kind: 'park', name: 'Town park'}, polygon(square(2, -5, 4))),
+  feature(
+    'way/51',
+    {kind: 'protected-area', name: 'Old forest', osmTag: 'leisure=nature_reserve'},
+    polygon(square(8, -5, 2))
+  )
+];
+
+const relief = [
+  contour(40, square(10, 0, 10)),
+  contour(60, square(12, 2, 6)),
+  contour(80, square(14, 4, 2)),
+  feature('node/70', {kind: 'summit', name: 'Town hill', ele: 92}, point(15, 5))
+];
+
+const canyonRims = [
+  feature(
+    'derived:rim-1',
+    {kind: 'canyon-rim', bank: 'left', height: 10, method: 'dem-canyon-bank'},
+    line([-9, 9], [-7, 9])
+  )
+];
+
+const settlements = [
+  feature(town, {kind: 'settlement', name: 'Town', place: 'town', source: 'OpenStreetMap'}, point(-3, 8)),
+  feature('way/81', {kind: 'settlement-area', settlementEntityId: town}, polygon(square(-5, 6, 4)))
+];
+
+// Line 6 stops at the first two stops, there and back. No line stops at the third one.
+const lineEntityId = 'relation/600';
+const eastbound = 'relation/601';
+const westbound = 'relation/602';
 const transitRoutes = {
+  version: 2,
   retrievedAt: '2026-10-18T19:54:19Z',
-  source: 'fixture',
-  version: 1,
-  routes: [
-    {
-      number: '6',
-      name: 'West - Middle',
-      network: 'bus',
-      colour: '#1b75bb',
-      directions: [
-        {headsign: 'Middle', stops: ['1', '2']},
-        {headsign: 'West', stops: ['2', '1']}
-      ]
-    }
-  ]
+  source: 'https://example.org/fixture',
+  lines: [{...identityOf(lineEntityId), number: '6', name: 'West - Middle', network: 'bus', colour: '#1b75bb'}],
+  directions: [
+    {...identityOf(eastbound), lineEntityId, headsign: 'Middle'},
+    {...identityOf(westbound), lineEntityId, headsign: 'West'}
+  ],
+  variants: [
+    {...identityOf('relation/603'), directionEntityId: eastbound, stops: ['epodgorica:1', 'epodgorica:2']},
+    {...identityOf('relation/604'), directionEntityId: westbound, stops: ['epodgorica:2', 'epodgorica:1']}
+  ],
+  timingProfiles: []
 };
-const turnRestrictions = {entitySchemaVersion: 1, restrictions: []};
 
-function sourceText(filename, features) {
-  if (filename === 'transit-routes.json') return JSON.stringify(transitRoutes);
-  if (filename === 'turn-restrictions.json') return JSON.stringify(turnRestrictions);
-  return JSON.stringify({type: 'FeatureCollection', entitySchemaVersion: 1, features: features[filename]});
-}
+const collectionWith = (features, fields = {}) => ({type: 'FeatureCollection', entitySchemaVersion: 2, ...fields, features});
 
-const featureCountOf = (filename, features) =>
-  ({'transit-routes.json': transitRoutes.routes.length, 'turn-restrictions.json': 0})[filename] ??
-  features[filename].length;
+const documents = {
+  'administrative.geojson': collectionWith(administrative),
+  'bridges.geojson': collectionWith(bridges),
+  'buildings.geojson': collectionWith(buildings),
+  'canyon-rims.geojson': collectionWith(canyonRims),
+  'green-areas.geojson': collectionWith(greenAreas),
+  'places.geojson': collectionWith(places),
+  'railways.geojson': collectionWith(railways),
+  'relief.geojson': collectionWith(relief),
+  'roads.geojson': collectionWith(roads),
+  'settlements.geojson': collectionWith(settlements),
+  'surface.geojson': collectionWith(surface, {coverageExtent: [...at(seaEdge, south), ...at(east, north)]}),
+  'transit-routes.json': transitRoutes
+};
 
-// Every source file of the city as text, with the manifest the editor verifies it by.
-export function fixtureBundle(version = currentBundleVersion) {
-  const features = cityFeatures();
-  const filenames = bundleFilesByVersion[version];
-  const files = new Map(filenames.map(filename => [filename, sourceText(filename, features)]));
+const featureCountOf = document =>
+  document.features?.length ?? Object.values(document).filter(Array.isArray).flat().length;
+
+function bundleOf(filenames) {
+  const files = new Map(filenames.map(filename => [filename, JSON.stringify(documents[filename])]));
   const layers = filenames.map(filename => ({
     filename,
     sha256: createHash('sha256').update(files.get(filename)).digest('hex'),
     bytes: Buffer.byteLength(files.get(filename)),
-    featureCount: featureCountOf(filename, features)
+    featureCount: featureCountOf(documents[filename])
   }));
-  return {files, manifest: {version, layers}};
+  return {files, manifest: {version: bundleVersion, layers}};
 }
 
-// Opens the editor on the fixture city and waits for Browse. Version 4 is for the files the producer has not emitted yet.
-export async function openFixtureCity(page, version = currentBundleVersion) {
-  const {files, manifest} = fixtureBundle(version);
-  await page.route('**/sources/*', route => {
+const bundle = bundleOf(sourceFiles);
+
+// Every source file of the city as text, with the manifest that the editor verifies it by.
+export const fixtureBundle = () => bundle;
+
+// Opens the Editor on the fixture city and waits for Browse.
+export async function openFixtureCity(page) {
+  const {files, manifest} = fixtureBundle();
+  await page.route('**/data/editor-bundle/*', route => {
     const filename = new URL(route.request().url()).pathname.split('/').pop();
-    const body = filename === 'manifest.json' ? JSON.stringify(manifest) : files.get(filename);
-    return route.fulfill({body, contentType: 'application/json'});
+    if (filename === 'manifest.json') return route.fulfill({json: manifest});
+    return route.fulfill({body: files.get(filename), contentType: 'application/json'});
   });
-  await page.route('**/data/editor-layers.json', route => route.fulfill({json: rules}));
   await page.goto('./');
+  await page.locator('[data-layer="routes"]').waitFor({state: 'attached'});
   await page.locator('#status').filter({hasText: 'Browse'}).waitFor({state: 'attached'});
 }

@@ -8,7 +8,7 @@
     <meta name="theme-color" content="#193f36" />
     <link rel="stylesheet" href="vendor/maplibre-gl.css" />
     <link rel="stylesheet" href="style.css" />
-    <script src="vendor/maplibre-gl.js" defer></script>
+    <script type="module" src="vendor/maplibre-gl-global.mjs"></script>
     <script src="vendor/pmtiles.js" defer></script>
     <script type="module" src="app.js"></script>
   </head>
@@ -205,7 +205,6 @@
         <details id="selection-details">
           <summary>Source and notes</summary>
           <p id="selection-source"></p>
-          <p id="source-id"></p>
           <dl id="properties"></dl>
           <p id="identity" class="hint"></p>
         </details>

@@ -46,3 +46,10 @@ export async function byteRangeResponse(storedResponse, rangeHeader) {
   };
   return new Response(archive.slice(first, last + 1), {status: 206, headers});
 }
+
+// A stored file, read to its end before it is answered with. The browser sometimes breaks off a file that is still being
+// read from the cache: about one offline start in forty lost a script that way, and with it the whole editor.
+export async function wholeResponse(storedResponse) {
+  const {status, headers} = storedResponse;
+  return new Response(await storedResponse.arrayBuffer(), {status, headers});
+}

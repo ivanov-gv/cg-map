@@ -1,7 +1,7 @@
 // Installs the roads harness on a page served from the editor's own origin, then mounts only its components. The
 // page never loads app.js: Playwright supplies the document and the harness module, and the editor serves its modules.
+import {pinnedRules} from '../../pinned-rules.mjs';
 import {installHarness, sourceEntriesOfFixture} from './harness-support.mjs';
-import rules from '../../fixtures/editor-layers.json' with {type: 'json'};
 
 const harnessPageName = 'roads-harness.html';
 const harnessModuleName = 'roads-harness-browser.mjs';
@@ -30,7 +30,7 @@ function harnessDocument(baseURL, moduleURL) {
     }
     #toast button { background: transparent; color: white; border: 0; font-weight: 700; }
   </style>
-  <script src="${baseURL}vendor/maplibre-gl.js"></script>
+  <script type="module" src="${baseURL}vendor/maplibre-gl-global.mjs"></script>
 </head>
 <body>
   <div id="harness-map"></div>
@@ -70,8 +70,8 @@ function harnessDocument(baseURL, moduleURL) {
 
 async function mountComponents(page, baseURL) {
   await page.evaluate(
-    ({sourceEntries, rulesConfig, appBase}) => window.mountRoadsHarness({sourceEntries, rulesConfig, appBase}),
-    {sourceEntries: sourceEntriesOfFixture(), rulesConfig: rules, appBase: baseURL}
+    parts => window.mountRoadsHarness(parts),
+    {sourceEntries: sourceEntriesOfFixture(), rulesConfig: pinnedRules, appBase: baseURL}
   );
 }
 

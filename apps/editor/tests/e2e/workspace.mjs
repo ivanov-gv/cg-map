@@ -1,14 +1,7 @@
-// How a browser test finds its way around the workspace. Tests name the source file they care about; the layer that
-// holds it is an implementation detail of these helpers.
-import {editorLayers, layerIdOfFile} from '../../src/layers/shared/editor-layers.js';
-
+// How a browser test finds its way around the workspace.
 export const browseStatus = 'Browse · choose a layer to edit';
 
-const layerOfFile = filename => editorLayers.find(({id}) => id === layerIdOfFile(filename));
-
-export const layerNameOf = filename => layerOfFile(filename).name;
-
-export const layerButton = (page, filename) => page.locator(`[data-layer="${layerIdOfFile(filename)}"]`);
+export const layerButton = (page, layerId) => page.locator(`[data-layer="${layerId}"]`);
 
 // The first thing that can be added on the active layer.
 export const drawChoice = page => page.locator('#draw-choices button').first();

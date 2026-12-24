@@ -3,18 +3,12 @@
 import {test, expect} from '@playwright/test';
 import {applyEdit, dragFromTo, operationsOn, startDrawing, tapAt} from '../../../tests/e2e/city-steps.mjs';
 import {at, fixtureBundle, stepsOf} from '../../../tests/e2e/fixture-city.mjs';
-import {buildingAt} from './layer-places.js';
-import {buildingId} from '../shared/object-names.js';
 import {openPlacesHarness} from '../../../tests/e2e/support/places-harness.mjs';
+import {behaviorContextOf, citySession} from '../../../tests/session-support.mjs';
+import {buildingAt} from './layer-places.js';
 
-const fixture = fixtureBundle();
-const featuresOf = filename => JSON.parse(fixture.files.get(filename)).features;
-const fixturePlace = featuresOf('places.geojson')[0];
-const buildingEntries = featuresOf('buildings.geojson').map((feature, index) => ({
-  key: String(index),
-  filename: 'buildings.geojson',
-  feature
-}));
+const [fixturePlace] = JSON.parse(fixtureBundle().files.get('places.geojson')).features;
+const cityContext = behaviorContextOf(citySession().session);
 
 const editedName = 'Edited by the component test';
 const openingHours = 'Mo-Fr 08:00-22:00; Sa-Su,PH 10:00-18:00';
@@ -26,14 +20,12 @@ test.beforeEach(async ({page}, testInfo) => {
 
 const changesetOf = page => page.evaluate(() => window.placesHarness.exportChangeset());
 
-// A place that was moved belongs to the smallest building under its new point, or stands alone.
+// A moved place belongs to the smallest building under its new point, or has no building link.
 function expectedPropertiesAfterMove(feature, coordinate) {
   const properties = {...feature.properties};
   delete properties.buildingEntityId;
-  delete properties.standalone;
-  const building = buildingAt(coordinate, {entriesOf: () => buildingEntries});
-  if (building) properties.buildingEntityId = buildingId(building);
-  else properties.standalone = true;
+  const building = buildingAt(coordinate, cityContext);
+  if (building) properties.buildingEntityId = building.feature.properties.entityId;
   return properties;
 }
 
@@ -81,12 +73,12 @@ async function setOpeningHours(page) {
   await expect(page.locator('[name="opening_hours"]')).toHaveValue(openingHours);
 }
 
-// Bug: the name, visibility and hours of a source place must survive the changes the editor exports.
+// Bug: the name, phone and hours of a source place must survive the changes the editor exports.
 test('a place keeps its details and hours through the changeset', async ({page}) => {
   await tapAt(page, [-2.5, 2.5]);
   await expect(page.locator('#inspector-extras')).toContainText('Inside Main street 14');
   await page.locator('[name="name"]').fill(editedName);
-  await page.locator('[name="visibilityLevel"]').selectOption('2');
+  await page.locator('[name="phone"]').fill('+382 20 123 456');
   await setOpeningHours(page);
   await applyEdit(page);
 
@@ -95,28 +87,29 @@ test('a place keeps its details and hours through the changeset', async ({page})
   expect(operation.operation).toBe('modify');
   expect(operation.reference).toEqual({entityId: 'node/20'});
   expect(operation.before).toEqual(fixturePlace);
-  expect(operation.after.properties).toEqual({...fixturePlace.properties, name: editedName, visibilityLevel: 2, opening_hours: openingHours});
+  expect(operation.after.properties).toEqual({
+    ...fixturePlace.properties,
+    name: editedName,
+    phone: '+382 20 123 456',
+    opening_hours: openingHours
+  });
   expect(operation.after.geometry).toEqual(fixturePlace.geometry);
 });
 
-// Bug: a drawn place needs every required field, remembers the building it is put on, and keeps a local identity when it
-// has no source ID yet.
-test('a new place needs its fields, gets hours, and belongs to the building it is moved onto', async ({page}) => {
+// Bug: a drawn place must say what it is, remembers the building it is put on, and keeps a local identity when it has no
+// source ID yet.
+test('a new place needs to say what it is, gets hours, and belongs to the building it is moved onto', async ({page}) => {
   await tapAt(page, [-2.5, 2.5]);
   await expect(page.locator('.inspector')).toBeVisible();
   await startDrawing(page, 'Add place');
   await expect(page.locator('.inspector')).toBeHidden();
   await tapAt(page, [0, 2]);
   await expect(page.locator('#inspector-extras')).toContainText('Stands on its own');
+  await page.locator('#apply-edit').click();
+  await expect(page.locator('#edit-problem')).toContainText('is required');
+  await page.getByLabel('What it is', {exact: true}).selectOption({label: 'Other shop…'});
+  await page.getByLabel('What it is, in other words').fill('bakery');
   await page.locator('[name="name"]').fill('New bakery');
-  await page.locator('[data-list-for="kind"]').selectOption({label: 'Other…'});
-  await page.locator('[name="kind"]').fill('bakery');
-  await page.locator('#apply-edit').click();
-  await expect(page.locator('#edit-problem')).toContainText('category is required');
-  await page.locator('[name="category"]').selectOption('food');
-  await page.locator('#apply-edit').click();
-  await expect(page.locator('#edit-problem')).toContainText('visibilityLevel is required');
-  await page.locator('[name="visibilityLevel"]').selectOption('4');
   await setOpeningHours(page);
 
   await page.locator('#tool-move').click();
@@ -133,18 +126,14 @@ test('a new place needs its fields, gets hours, and belongs to the building it i
   expect(operation.operation).toBe('add');
   expect(operation.reference.localId).toMatch(/^local:/);
   expect(operation.before).toBeNull();
-  expect(operation.after.properties.id).toBe(operation.reference.localId);
-  expect(operation.after.properties.source).toBe('Local correction');
-  expect(operation.after.properties.osm_id).toBeUndefined();
-  expect(operation.after.properties.visibilityLevel).toBe(4);
-  expect(operation.after.properties).toMatchObject({
+  expect(operation.after.properties).toEqual({
+    entityId: operation.reference.localId,
+    kind: 'place',
     name: 'New bakery',
-    category: 'food',
-    kind: 'bakery',
+    shop: 'bakery',
     buildingEntityId: 'way/2',
     opening_hours: openingHours
   });
-  expect(operation.after.properties.standalone).toBeUndefined();
   expect(stepsOf(operation.after.geometry.coordinates)).toEqual([2, 2]);
 });
 

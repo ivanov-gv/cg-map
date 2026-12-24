@@ -1,7 +1,6 @@
 // Browser-side harness for places. The test replaces __APP_BASE__ with the served editor root, so this module imports
 // the same component modules as app.js and mounts only places, with buildings as the context a place belongs to, on a
 // small map and a small DOM.
-import {hitTest} from '__APP_BASE__map-core/index.js';
 import {hideToast, showToast} from '__APP_BASE__map-tools/toast.js';
 import {createActiveLayerCommands} from '__APP_BASE__editing/active-layer-commands.js';
 import {buildChangeset} from '__APP_BASE__editing/changeset.js';
@@ -9,19 +8,17 @@ import {EditSession} from '__APP_BASE__editing/edit-session.js';
 import {InspectorEditing} from '__APP_BASE__inspector/inspector-editing.js';
 import {createHandleLayer} from '__APP_BASE__map-tools/handle-layer.js';
 import {isMagnetOn} from '__APP_BASE__map-tools/magnet-switch.js';
-import {showModeBar, hideModeBar} from '__APP_BASE__map-tools/mode-bar.js';
+import {createMapPicking} from '__APP_BASE__map-tools/map-picking.js';
 import {createJointLayer} from '__APP_BASE__layers/shared/joint-layer.js';
-import {availableLayers} from '__APP_BASE__layers/shared/editor-layers.js';
+import {editorLayers, layerEntries, layerFiles} from '__APP_BASE__layers/shared/editor-layers.js';
 import {
   behaviorOf,
   createBehaviorContext,
   drawChoicesOf,
-  newFeatureFields,
   registerBehaviors
 } from '__APP_BASE__layers/shared/layer-behaviors.js';
 import {validateLayerRules} from '__APP_BASE__layers/shared/layer-rules.js';
 import {placeBehaviors} from '__APP_BASE__layers/places/layer-places.js';
-import {isPickableEntry, roadsPickableEntries} from '__APP_BASE__layers/roads/roads-host.js';
 import {createSourceOverlay, overlayCollection} from '__APP_BASE__source-data/source-overlay.js';
 
 const element = id => document.getElementById(id);
@@ -66,28 +63,27 @@ async function createHarnessMap(appBase) {
 }
 
 function createHarnessState({sourceEntries, rulesConfig, map, draft}) {
-  const sources = new Map(sourceEntries.map(([filename, source]) => [filename, source]));
+  const sources = new Map(sourceEntries);
   const rules = validateLayerRules(rulesConfig, [...sources.keys()]);
   const session = new EditSession(sources);
   if (draft) session.restoreDraft(draft);
-  const activeLayer = availableLayers([...sources.keys()]).find(layer => layer.id === 'places');
+  const activeLayer = editorLayers.find(({id}) => id === 'places');
   const state = {
     map,
     sources,
     rules,
     session,
     activeLayer,
-    levels: new Set([-5, -4, -3, -2, -1, 0, 1, 2, 3, 4, 5]),
     commands: createActiveLayerCommands(session, () => activeLayer),
     overlay: createSourceOverlay(map),
     jointLayer: createJointLayer(map),
     handles: createHandleLayer(map),
+    picking: createMapPicking({map, session}),
     entries: [],
-    pendingPoint: null,
     clickCount: 0
   };
   // Buildings are context here: a place reads them through entriesOf, but only places are drawn and picked.
-  state.entriesOf = filename => (sources.has(filename) ? session.workingEntries(filename) : []);
+  state.entriesOf = filename => session.workingEntries(filename);
   state.context = () => behaviorContextOf(state);
   return state;
 }
@@ -96,7 +92,6 @@ function behaviorContextOf(state) {
   return createBehaviorContext({
     session: state.session,
     rules: state.rules,
-    levels: state.levels,
     map: state.map,
     layer: state.activeLayer,
     isPhone: () => false,
@@ -105,7 +100,6 @@ function behaviorContextOf(state) {
     shownLevel: () => null,
     select: entry => selectObject(state, entry),
     startNew: choice => startNewFeature(state, choice),
-    pickPoint: (prompt, onPicked) => pickPoint(state, prompt, onPicked),
     showPath: (coordinates, colour) => state.overlay.setPath(coordinates, colour)
   });
 }
@@ -118,7 +112,7 @@ function selectObject(state, entry) {
   const feature = entry.feature;
   if (!feature) return false;
   state.editing.close();
-  const behavior = behaviorOf(entry.filename, state.activeLayer.id);
+  const behavior = behaviorOf(entry.filename, feature, state.activeLayer.id);
   element('selection-kind').textContent = behavior.kind(feature);
   element('selection-title').textContent = behavior.title(feature, state.context());
   state.overlay.setSelection(feature.geometry ? feature : null);
@@ -126,34 +120,11 @@ function selectObject(state, entry) {
   return true;
 }
 
-function startNewFeature(state, choice) {
+function startNewFeature(state, {label, filename, shape, properties, geometry}) {
   state.editing.close();
   const localId = `local:${crypto.randomUUID()}`;
-  const fields = newFeatureFields(choice.filename, localId, state.rules);
-  element('selection-title').textContent = 'New';
-  state.editing.openNew(choice.filename, localId, choice.shape, {
-    ...fields,
-    properties: {...fields.properties, ...choice.properties}
-  });
-}
-
-// A place put down without geometry asks for the point under the tap, as it does in the app.
-function pickPoint(state, prompt, onPicked) {
-  hideInspector();
-  state.pendingPoint = {onPicked};
-  showModeBar({
-    title: prompt,
-    hint: 'Tap the place on the map',
-    buttons: [{id: 'mode-cancel', label: 'Cancel', run: () => finishPoint(state, null)}]
-  });
-}
-
-function finishPoint(state, coordinate) {
-  const {onPicked} = state.pendingPoint;
-  state.pendingPoint = null;
-  hideModeBar();
-  showInspector();
-  onPicked(coordinate);
+  element('selection-title').textContent = label;
+  state.editing.openNew(filename, localId, shape, {geometry, properties: {entityId: localId, ...properties}});
 }
 
 function showInspector() {
@@ -171,7 +142,7 @@ function updateChangeCount(state) {
 }
 
 function showStatus(state) {
-  const count = state.entries.filter(entry => isPickableEntry(entry, state.activeLayer)).length;
+  const count = state.entries.length;
   setStatus(`Places · ${count} objects · editable`);
 }
 
@@ -180,7 +151,6 @@ function createEditing(state) {
     commands: state.commands,
     session: state.session,
     rules: state.rules,
-    levels: state.levels,
     overlay: state.overlay,
     map: state.map,
     handles: state.handles,
@@ -209,7 +179,7 @@ function createEditing(state) {
 }
 
 function refreshOverlay(state) {
-  state.entries = state.activeLayer.files.flatMap(state.entriesOf);
+  state.entries = layerEntries(state.activeLayer, state.entriesOf);
   const changedFeatures = new Set(
     state.session.changedFiles().flatMap(filename => state.session.changes(filename).map(({after}) => after).filter(Boolean))
   );
@@ -220,35 +190,36 @@ function refreshOverlay(state) {
   );
   state.overlay.setData(collection);
   state.overlay.setApplied([]);
+  state.overlay.setInteriorsPickable(true);
   state.jointLayer.show([]);
   showStatus(state);
 }
 
-function selectableLayerIds(state) {
-  return [...state.overlay.layerIds, ...state.overlay.inspectionLayerIds];
-}
+// Map core draws nothing here, so only the guides can be tapped.
+const entriesUnder = (state, point) =>
+  state.picking.entriesAt(point, {
+    layer: state.activeLayer,
+    files: layerFiles(state.activeLayer),
+    guideLayerIds: state.overlay.layerIds,
+    interiorLayerId: state.overlay.interiorLayerId,
+    entries: state.entries,
+    shownEntries: state.entries,
+    shownLevel: null,
+    hasGuidesOnly: true
+  });
 
 function selectFeatureAtClick(state, event) {
   try {
-    if (state.editing.hasGeometryTool && !state.pendingPoint) {
+    if (state.editing.hasGeometryTool) {
       state.editing.tap(event);
-      return;
-    }
-    if (state.pendingPoint) {
-      finishPoint(state, event.lngLat.toArray());
       return;
     }
     if (state.editing.hasUnappliedEdit) {
       setStatus('Apply or Cancel the current edit first.');
       return;
     }
-    const candidates = roadsPickableEntries({
-      hits: hitTest(state.map, event.point, selectableLayerIds(state)),
-      entries: state.entries,
-      layer: state.activeLayer,
-      shownLevel: null
-    });
-    if (candidates.length > 0) selectObject(state, candidates[0]);
+    const [entry] = entriesUnder(state, event.point);
+    if (entry) selectObject(state, entry);
     else state.editing.close();
   } finally {
     state.clickCount += 1;
@@ -272,7 +243,7 @@ export async function mountPlacesHarness({sourceEntries, rulesConfig, appBase, d
   state.editing.registerActions();
   element('close-inspector').onclick = () => state.editing.close();
   element('draw-choices').replaceChildren(
-    ...drawChoicesOf(state.activeLayer, state.rules).map(choice => {
+    ...drawChoicesOf(state.activeLayer).map(choice => {
       const button = document.createElement('button');
       button.type = 'button';
       button.textContent = choice.label;
@@ -286,7 +257,12 @@ export async function mountPlacesHarness({sourceEntries, rulesConfig, appBase, d
   window.placesHarness = {
     clickCount: () => state.clickCount,
     exportChangeset: envelope =>
-      buildChangeset(state.session, state.sources, envelope ?? {author: 'Browser Test', reason: 'Browser test'}, state.rules),
+      buildChangeset(
+        state.session,
+        state.sources,
+        envelope ?? {id: 'browser-test', createdAt: new Date().toISOString(), author: 'Browser Test', reason: 'Browser test'},
+        state.rules
+      ),
     exportDraft: () => state.session.exportDraft()
   };
 }

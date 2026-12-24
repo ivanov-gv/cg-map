@@ -2,7 +2,7 @@
 // Playwright supplies the document and this module mounts green or water, with the fixture city as its context, on a
 // small map and the small DOM those components actually use.
 import {appBaseOf, installHarness, sourceEntriesOfFixture} from './harness-support.mjs';
-import rules from '../../fixtures/editor-layers.json' with {type: 'json'};
+import {pinnedRules} from '../../pinned-rules.mjs';
 
 const harnessPageName = 'nature-harness.html';
 const harnessModuleName = 'nature-harness-browser.mjs';
@@ -31,7 +31,7 @@ function harnessDocument(baseURL, moduleURL) {
     }
     #toast button { background: transparent; color: white; border: 0; font-weight: 700; }
   </style>
-  <script src="${baseURL}vendor/maplibre-gl.js"></script>
+  <script type="module" src="${baseURL}vendor/maplibre-gl-global.mjs"></script>
 </head>
 <body>
   <div id="harness-map"></div>
@@ -91,20 +91,11 @@ export async function openNatureHarness(page, appBase, layerId) {
   await mountNatureHarness(page, baseURL, layerId);
 }
 
-export async function mountNatureHarness(page, appBase, layerId) {
-  await page.evaluate(
-    ({sourceEntries, rulesConfig, baseURL, natureLayer}) =>
-      window.mountNatureHarness({
-        sourceEntries,
-        rulesConfig,
-        appBase: baseURL,
-        layerId: natureLayer
-      }),
-    {
-      sourceEntries: sourceEntriesOfFixture(),
-      rulesConfig: rules,
-      baseURL: appBaseOf(appBase),
-      natureLayer: layerId
-    }
-  );
+async function mountNatureHarness(page, appBase, layerId) {
+  await page.evaluate(options => window.mountNatureHarness(options), {
+    sourceEntries: sourceEntriesOfFixture(),
+    rulesConfig: pinnedRules,
+    appBase: appBaseOf(appBase),
+    layerId
+  });
 }

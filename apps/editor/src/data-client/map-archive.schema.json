@@ -1,0 +1,12 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/ivanov-gv/cg-map/editor/data-client/map-archive/v1",
+  "title": "Editor map archive v1",
+  "description": "Names the one map archive that is stored beside this file.",
+  "type": "object",
+  "required": ["archive"],
+  "additionalProperties": false,
+  "properties": {
+    "archive": {"type": "string", "pattern": "^montenegro-[a-f0-9]{16}\\.pmtiles$"}
+  }
+}

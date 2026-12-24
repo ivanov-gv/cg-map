@@ -1,64 +1,54 @@
 import {
-  archiveFilenamePattern,
   createMap,
   hitTest,
   installPlaces,
-  parseVisibilityConfig,
   registerArchiveProtocol,
   satelliteBounds,
   setSatelliteVisible,
   whenMapReady
 } from '@ivanov-gv/map-core';
+import {createMapDataClient} from './data-client/map-data.js';
+import {createCanonicalSelection} from './data-client/selection.js';
 import {createActiveLayerCommands} from './editing/active-layer-commands.js';
-import {derivedFacts} from './source-data/derived-facts.js';
 import {DraftKeeper} from './editing/draft-keeper.js';
 import {createElementWithText, elementById} from './shared/dom.js';
 import {EditSession} from './editing/edit-session.js';
-import {availableLayers} from './layers/shared/editor-layers.js';
-import {fieldItemLabel, isReferencedObject, newDeletionMark, newNote} from './editing/field-items.js';
+import {contextEntries, editorLayers, layerEntries, layerFiles} from './layers/shared/editor-layers.js';
+import {fieldItemLabel, newDeletionMark, newNote} from './editing/field-items.js';
 import {finishedFieldItem, resolvesFieldItem} from './editing/field-resolution.js';
+import {fileOfType, objectTypeOf} from './layers/shared/object-types.js';
+import {identityText, isReferencedObject} from './source-data/object-identity.js';
+import {pointOf} from './geometry/interior-point.js';
 import {createHandleLayer} from './map-tools/handle-layer.js';
 import {createJointLayer, jointMinZoom} from './layers/shared/joint-layer.js';
 import {InspectorEditing} from './inspector/inspector-editing.js';
 import {installInspectorViewport} from './inspector/inspector-viewport.js';
 import {installKeyboardShortcuts, updateShortcutHints} from './map-tools/keyboard-shortcuts.js';
-import {addressBehaviors, gapBehaviors, layerFilters, nearestGap} from './layers/addresses/layer-addresses.js';
+import {layerFilters, nearestGap} from './layers/addresses/layer-addresses.js';
 import {
   behaviorOf,
   createBehaviorContext,
-  drawChoicesOf,
-  newFeatureFields,
-  registerBehaviors
+  drawChoicesOf
 } from './layers/shared/layer-behaviors.js';
-import {buildingBehaviors} from './layers/buildings/layer-buildings.js';
-import {bridgeBehaviors} from './layers/roads/layer-bridges.js';
-import {featureForEntry, junctionBehaviors, junctionFile, junctionRule} from './layers/roads/layer-junctions.js';
-import {buildingAt, placeBehaviors} from './layers/places/layer-places.js';
-import {greenBehaviors} from './layers/green/layer-green.js';
-import {reliefBehaviors} from './layers/relief/layer-relief.js';
-import {layerJoints, levelFacts} from './layers/shared/layer-joints.js';
-import {roadBehaviors} from './layers/roads/layer-roads.js';
-import {isPickableEntry, roadsClickTarget, roadsJointsToShow, roadsPickableEntries} from './layers/roads/roads-host.js';
-import {routeBehaviors} from './layers/routes/layer-routes.js';
-import {railwayBehaviors} from './layers/transport/layer-railways.js';
-import {settlementBehaviors} from './layers/settlements/layer-settlements.js';
-import {layerForSketch, sketchBehaviors, sketchChoices, sketchFile, sketchRule} from './layers/shared/layer-sketches.js';
-import {stopBehaviors} from './layers/stops/layer-stops.js';
-import {waterBehaviors} from './layers/water/layer-water.js';
+import {featureForEntry, junctionFile, junctionRule} from './layers/roads/layer-junctions.js';
+import {buildingAt} from './layers/places/layer-places.js';
+import {layerJoints, levelFacts, levelsOfRoadEnds} from './layers/shared/layer-joints.js';
+import {roadsJointsToShow} from './layers/roads/roads-host.js';
+import {layerForSketch, sketchChoices, sketchFile, sketchRule} from './layers/shared/layer-sketches.js';
+import {objectLabel} from './layers/shared/object-names.js';
 import {featureCapabilities, layerLockReason, validateLayerRules} from './layers/shared/layer-rules.js';
 import {renderFeatureCounts, renderLayerChoices, renderSourceTable, showActiveLayer} from './layers/shared/layers-panel.js';
 import {isMagnetOn} from './map-tools/magnet-switch.js';
+import {createMapPicking} from './map-tools/map-picking.js';
 import {hideModeBar, showModeBar} from './map-tools/mode-bar.js';
 import {writeNote} from './inspector/note-dialog.js';
 import {ObjectList} from './map-tools/object-list.js';
 import {objectListContents} from './map-tools/object-list-view.js';
 import {startOfflineCopy} from './offline/offline-install.js';
 import {ReviewPanel} from './editing/review-panel.js';
-import {loadSourceBundle} from './source-data/source-bundle.js';
 import {createSourceOverlay, guideMinZoom, overlayCollection, sourceEntriesForHits} from './source-data/source-overlay.js';
 import {showLevelPicker} from './layers/roads/level-picker.js';
 import {hideToast, showToast} from './map-tools/toast.js';
-import {WorkingMap} from './map-tools/working-map.js';
 import {
   hideInspector,
   inspectorHasFocus,
@@ -67,23 +57,10 @@ import {
   showInspector,
   showPanel
 } from './app/workspace-panels.js';
+import {registerLayers} from './app/register-layers.js';
 import {layerStatusOf} from './app/status-messages.js';
 
-registerBehaviors(buildingBehaviors);
-registerBehaviors(addressBehaviors);
-registerBehaviors(placeBehaviors);
-registerBehaviors(roadBehaviors);
-registerBehaviors(bridgeBehaviors);
-registerBehaviors(greenBehaviors);
-registerBehaviors(waterBehaviors);
-registerBehaviors(reliefBehaviors);
-registerBehaviors(settlementBehaviors);
-registerBehaviors(stopBehaviors);
-registerBehaviors(routeBehaviors);
-registerBehaviors(railwayBehaviors);
-registerBehaviors(sketchBehaviors);
-registerBehaviors(junctionBehaviors);
-registerBehaviors(gapBehaviors, 'addresses');
+registerLayers();
 
 const applyOrCancelMessage = 'Apply or Cancel the current edit first.';
 // The width at which the workspace becomes the phone one, as in style.css.
@@ -91,18 +68,19 @@ const phoneLayout = matchMedia('(max-width: 720px)');
 let map;
 let sources;
 let overlay;
+let canonicalSelection;
+let picking;
 let jointLayer;
 let shownLevel = null;
-let workingMap;
-let layers = [];
 let activeLayer = null;
+// What can be selected, and with it what the active layer only picks from.
 let activeEntries = [];
+let shownEntries = [];
 let areGuidesVisible = true;
 let isSatelliteVisible = false;
 let isLayerLoading = false;
 let isSourceLoading = false;
 let rules;
-let levels;
 let session;
 let editing;
 let review;
@@ -139,16 +117,11 @@ function clearError() {
   setStatus(layerStatus());
 }
 
-async function loadJSON(url) {
-  const response = await fetch(url);
-  if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`);
-  return response.json();
-}
-
 // The status for what the map shows, with nothing selected and fully rendered.
 function layerStatus() {
-  const objectCount = activeEntries.filter(isPickable).length;
-  const isEditable = activeLayer?.files.some(filename => !layerLockReason(rules.layers[filename])) ?? false;
+  const objectCount = activeEntries.length;
+  const files = activeLayer ? layerFiles(activeLayer) : [];
+  const isEditable = files.some(filename => !layerLockReason(rules.layers[filename]));
   return layerStatusOf({
     layer: activeLayer,
     objectCount,
@@ -157,25 +130,19 @@ function layerStatus() {
   });
 }
 
-// Kinds that only follow from other objects, and files another layer edits, are drawn and never picked.
-const isPickable = entry => isPickableEntry(entry, activeLayer);
-
-// The working objects of a file, or none when the bundle does not have it.
-const entriesOf = filename => (sources.has(filename) ? session.workingEntries(filename) : []);
+// The working objects of a source file. A sketch belongs to no source file, so it has no neighbours to read.
+const entriesOf = filename => (session.hasFile(filename) ? session.workingEntries(filename) : []);
 
 // What a layer's behavior may read, never a way around the commands.
 function behaviorContext() {
   return createBehaviorContext({
     session,
     rules,
-    levels,
     map,
     layer: activeLayer,
     isPhone: () => phoneLayout.matches,
     isMagnetOn,
     entriesOf,
-    // A version 4 bundle has no derived slopes, so their behavior cannot follow a moved ridge there.
-    hasFile: filename => sources.has(filename),
     // The one level of the road graph that is shown, or null for all.
     shownLevel: () => shownLevel,
     select: entry => selectObject(entry, true),
@@ -205,26 +172,25 @@ function setHeading(kind, title) {
 }
 
 // What stands for several objects, such as a junction, has no source of its own.
-function showIdentity({filename, key}) {
-  const hash = sources.get(filename)?.metadata.sha256;
-  elementById('selection-source').textContent = hash ? `${filename} · feature ${key}` : '';
-  elementById('identity').textContent = hash ? `Pinned source SHA-256: ${hash}. Feature indices are revision-bound.` : '';
+function showIdentity(entry) {
+  const hash = sources.get(entry.filename)?.metadata.sha256;
+  elementById('selection-source').textContent = hash ? `${entry.filename} · ${identityText(entry)}` : '';
+  elementById('identity').textContent = hash ? `Pinned source SHA-256: ${hash}` : '';
 }
 
-// Objects are selected from full source geometry, never clipped tile coordinates. Upstream IDs are
-// shown here because overlay features use the array index as their ID instead.
+// Objects are selected from full source geometry, never clipped tile coordinates.
 function showFeature(entry) {
-  const {filename, key, feature} = entry;
+  const {filename, feature} = entry;
   editing.close();
   showInspector();
-  const behavior = behaviorOf(filename, activeLayer.id);
-  setHeading(behavior.kind(feature), behavior.title(feature, behaviorContext()));
+  const behavior = behaviorOf(filename, feature, activeLayer.id);
+  const title = behavior.title(feature, behaviorContext());
+  setHeading(behavior.kind(feature), title);
   showIdentity(entry);
-  elementById('source-id').textContent = feature.id === undefined ? '' : `Source feature ID: ${feature.id}`;
   elementById('properties').replaceChildren();
   for (const [name, value] of Object.entries(feature.properties)) appendProperty(name, value);
   elementById('selection-details').open = false;
-  setStatus(`${activeLayer.name} · feature ${key} selected`);
+  setStatus(`${activeLayer.name} · ${title} selected`);
   overlay.setSelection(feature.geometry ? feature : null);
   const {canModify, lockReason} = featureCapabilities(feature, rules.layers[filename]);
   showLockReason(lockReason);
@@ -242,40 +208,21 @@ function clearSelection() {
   elementById('selection-source').textContent = '';
   elementById('properties').replaceChildren();
   elementById('identity').textContent = '';
-  elementById('source-id').textContent = '';
   setStatus(layerStatus());
 }
 
-// A filter shows other objects over the map as it is, without drawing the files of its layer again.
-const shownFiles = () => {
-  if (activeFilter) return [];
-  if (!activeLayer) return [];
-  const isLimited = phoneLayout.matches && activeLayer.phoneFiles;
-  return [...(isLimited ? activeLayer.phoneFiles : activeLayer.files), ...activeLayer.contextFiles];
-};
-
-function withDerivedFacts(entry) {
-  const {feature} = entry;
-  return {...feature, properties: {...feature.properties, ...derivedFacts(entry, entriesOf)}};
+// A filter shows other objects over the map as it is, in place of those of its layer.
+function readEntries() {
+  if (activeFilter) return {active: activeFilter.entries(behaviorContext()), context: []};
+  if (!activeLayer) return {active: [], context: []};
+  return {
+    active: layerEntries(activeLayer, entriesOf, phoneLayout.matches),
+    context: contextEntries(activeLayer, entriesOf)
+  };
 }
 
-// The active layer's files and every changed file use the public cartography with their working features. The others
-// stay as released, for context.
-function workingFeatures(displayFeatures) {
-  const featuresByFile = new Map();
-  for (const filename of shownFiles()) {
-    featuresByFile.set(filename, displayFeatures.filter(({properties}) => properties.sourceFile === filename));
-  }
-  for (const filename of session.changedFiles()) {
-    if (featuresByFile.has(filename)) continue;
-    featuresByFile.set(filename, session.workingEntries(filename).map(withDerivedFacts));
-  }
-  return featuresByFile;
-}
-
-function changedFeaturesOf(filename) {
-  return session.changes(filename).map(({after}) => after).filter(feature => feature?.geometry);
-}
+const changedFeatures = () =>
+  session.changedFiles().flatMap(filename => session.changes(filename).map(({after}) => after).filter(Boolean));
 
 // Sketches with their outline, notes with a pin where they were left.
 function sketchFeatures() {
@@ -296,29 +243,24 @@ function markedFeatures() {
 
 function refreshOverlay() {
   clickCandidates = null;
-  activeEntries = activeFilter
-    ? activeFilter.entries(behaviorContext())
-    : shownFiles().flatMap(filename => session.workingEntries(filename));
-  const changedFeatures = new Set(session.changedFiles().flatMap(changedFeaturesOf));
-  const stateOf = entry => {
+  const {active, context} = readEntries();
+  activeEntries = active;
+  shownEntries = [...active, ...context];
+  const changed = new Set(changedFeatures());
+  const contextFeatures = new Set(context.map(({feature}) => feature));
+  const stateOf = ({feature}) => {
     if (activeFilter) return activeFilter.state;
-    if (!isPickable(entry)) return 'context';
-    return changedFeatures.has(entry.feature) ? 'applied' : 'editable';
+    if (changed.has(feature)) return 'applied';
+    return contextFeatures.has(feature) ? 'context' : 'editable';
   };
-  const factsOf = entry => ({...levelFacts(entry), ...derivedFacts(entry, entriesOf)});
-  const collection = overlayCollection(activeEntries, stateOf, factsOf);
-  overlay.setData(collection);
-  overlay.setInteriorsPickable(Boolean(activeFilter));
-  const otherChangedFiles = session.changedFiles().filter(filename => !shownFiles().includes(filename));
-  overlay.setApplied(otherChangedFiles.flatMap(changedFeaturesOf));
+  const levelOfNode = levelsOfRoadEnds(behaviorContext());
+  overlay.setData(overlayCollection(shownEntries, stateOf, entry => levelFacts(entry, levelOfNode)));
+  overlay.setInteriorsPickable(areGuidesVisible || Boolean(activeFilter));
+  const shownFeatures = new Set(activeFilter ? [] : shownEntries.map(({feature}) => feature));
+  overlay.setApplied([...changed].filter(feature => feature.geometry && !shownFeatures.has(feature)));
   overlay.setDeletions(markedFeatures());
   overlay.setSketches(sketchFeatures());
   overlay.setGuideMinZoom(activeLayer?.guideMinZoom ?? guideMinZoom, activeLayer?.pointGuideMinZoom);
-  try {
-    workingMap.show(workingFeatures(collection.features), new Set(shownFiles()));
-  } catch (error) {
-    showError(new Error(`Drawing the changes failed: ${error.message}`));
-  }
   renderLevels();
   renderJoints();
 }
@@ -351,7 +293,6 @@ function renderLevelPicker() {
 
 function renderLevels() {
   overlay.setShownLevel(shownLevel);
-  workingMap.setShownLevel(shownLevel);
   renderLevelPicker();
 }
 
@@ -376,6 +317,7 @@ function toggleGuides() {
   areGuidesVisible = !areGuidesVisible;
   clickCandidates = null;
   overlay.setGuidesVisible(areGuidesVisible);
+  overlay.setInteriorsPickable(areGuidesVisible || Boolean(activeFilter));
   elementById('edit-guides').setAttribute('aria-pressed', String(areGuidesVisible));
   if (!isSourceLoading) setStatus(layerStatus());
   deferInteractionUntilRender();
@@ -469,7 +411,7 @@ function drawButton(choice) {
 function renderTools() {
   elementById('edit-guides').hidden = !activeLayer;
   elementById('edit-guides-hint').hidden = !activeLayer;
-  const choices = drawChoicesOf(activeLayer, rules).filter(({isDesktopOnly}) => !isDesktopOnly || !phoneLayout.matches);
+  const choices = drawChoicesOf(activeLayer).filter(({isDesktopOnly}) => !isDesktopOnly || !phoneLayout.matches);
   const buttons = choices.map(drawButton);
   const filterButtons = (layerFilters[activeLayer?.id] ?? []).map(filter => {
     const button = createElementWithText('button', filter.label);
@@ -508,7 +450,7 @@ function selectWhenReady(entry) {
 function showNextGap(feature, skippedKey = null) {
   if (!activeFilter) return;
   if (skippedKey) skippedGapKeys.add(skippedKey);
-  const next = nearestGap(activeEntries, feature.geometry.coordinates[0][0], skippedGapKeys);
+  const next = nearestGap(activeEntries, pointOf(feature.geometry), skippedGapKeys);
   if (next) selectWhenReady(next);
   else showToast('No more buildings without a number');
 }
@@ -581,7 +523,7 @@ function markForDeletion(entry, name) {
 
 function saveSketch(sketch) {
   // Something of another kind is finished where it was drawn, if anything can be drawn there.
-  const canDrawHere = drawChoicesOf(activeLayer, rules).length > 0;
+  const canDrawHere = drawChoicesOf(activeLayer).length > 0;
   const layerId = layerForSketch(sketch.what, canDrawHere ? activeLayer.id : 'places');
   const item = {...sketch, layer: layerId};
   changeFieldItems(
@@ -631,7 +573,7 @@ function showResolving() {
   const {title, detail} = fieldItemLabel(resolvingItem);
   elementById('resolve-title').textContent = `From the field: ${title}`;
   elementById('resolve-detail').textContent = detail;
-  const choices = resolvingItem.type === 'sketch' ? drawChoicesOf(activeLayer, rules) : [];
+  const choices = resolvingItem.type === 'sketch' ? drawChoicesOf(activeLayer) : [];
   const buttons = choices.map(drawButton);
   elementById('resolve-choices').replaceChildren(...buttons);
 }
@@ -643,9 +585,9 @@ function stopResolving() {
 
 // The desk goes to the object on its own layer, over satellite imagery, where it decides.
 function openFieldItem(item) {
-  const layer = layers.find(({id}) => id === item.layer);
+  const layer = editorLayers.find(({id}) => id === item.layer);
   if (!layer) {
-    showToast('This snapshot has no such layer.');
+    showToast('This Editor has no such layer.');
     return;
   }
   if (layer.id !== activeLayer?.id && !setLayer(layer)) return;
@@ -664,15 +606,14 @@ function openFieldItem(item) {
 }
 
 // New objects get a local identity and no upstream claims, which is what the importer requires of them.
-function startNewFeature({label, filename, shape, properties, geometry}) {
+function startNewFeature({label, filename, shape, properties, geometry, recordKind}) {
   clearSelection();
   showPanel(null);
   const localId = `local:${crypto.randomUUID()}`;
-  const fields = newFeatureFields(filename, localId, rules);
   setHeading('New', label);
   elementById('selection-source').textContent = filename === sketchFile ? '' : `${filename} · new feature`;
   if (geometry || shape === 'None') showInspector();
-  editing.openNew(filename, localId, shape, {...fields, geometry, properties: {...fields.properties, ...properties}});
+  editing.openNew(filename, localId, shape, {recordKind, geometry, properties: {entityId: localId, ...properties}});
 }
 
 // Exactly one layer is active, or none. The map keeps its position and zoom.
@@ -709,22 +650,28 @@ function chooseLayer(layer) {
 function afterLayerSwitch() {
   showPanel(null);
   elementById('current-layer').focus();
-  const pickable = activeEntries.filter(isPickable);
-  const hasOnlyRecords = pickable.length > 0 && pickable.every(({feature}) => !feature.geometry);
+  const hasOnlyRecords = activeEntries.length > 0 && activeEntries.every(({feature}) => !feature.geometry);
   if (!hasOnlyRecords) return;
   // Lines have no place of their own on the map, so they are picked from their list.
   showPanel('objects-panel', elementById('open-objects'));
   renderObjectList();
 }
 
-// Only visible guides or normal cartography supply candidates, both for clicks and the keyboard list.
-function selectableLayerIds() {
-  if (activeFilter) return [overlay.interiorLayerId, ...overlay.layerIds];
-  return [...workingMap.layerIds, ...overlay.inspectionLayerIds, ...(areGuidesVisible ? overlay.layerIds : [])];
+// What can be tapped now. A filter shows its own shapes, whether the guides of the layer are visible or not.
+function pickableView() {
+  const hasGuides = areGuidesVisible || Boolean(activeFilter);
+  return {
+    layer: activeLayer,
+    files: layerFiles(activeLayer),
+    guideLayerIds: hasGuides ? overlay.layerIds : [],
+    interiorLayerId: hasGuides ? overlay.interiorLayerId : null,
+    entries: activeEntries,
+    shownEntries,
+    shownLevel,
+    levelOfNode: levelsOfRoadEnds(behaviorContext()),
+    hasGuidesOnly: Boolean(activeFilter)
+  };
 }
-
-const pickableEntries = hits =>
-  roadsPickableEntries({hits, entries: activeEntries, layer: activeLayer, shownLevel});
 
 // Rendered hits limit the directory to visible objects in the current map view. Objects without geometry have no place
 // on the map, so they are always listed.
@@ -735,8 +682,8 @@ function renderObjectList() {
     isLoading: isLayerLoading,
     isMoving: map.isMoving(),
     candidates: clickCandidates,
-    visibleEntries: () => pickableEntries(map.queryRenderedFeatures({layers: selectableLayerIds()})),
-    unplacedEntries: () => activeEntries.filter(entry => !entry.feature.geometry && isPickable(entry))
+    visibleEntries: () => picking.entriesInView(pickableView()),
+    unplacedEntries: () => activeEntries.filter(entry => !entry.feature.geometry)
   });
   objectList.render(entries, heading, message);
 }
@@ -755,26 +702,29 @@ function selectObject(entry, shouldFocus = false) {
   return true;
 }
 
-// Asks for one object of a file on the map. Gives its entry, or null when someone cancels or leaves the layer.
-function pickObject(filename, prompt, cancelLabel = 'Cancel') {
+// Asks for one object of a type on the map, of any layer. Gives its entry, or null when someone cancels or leaves the
+// layer. Without a type it gives the place that was tapped.
+function pickObject(type, prompt, cancelLabel = 'Cancel') {
   hideInspector();
   return new Promise(resolve => {
-    pendingPick = {filename, resolve};
+    pendingPick = {type, resolve};
     const cancel = {id: 'mode-cancel', label: cancelLabel, run: () => finishPick(null)};
     showModeBar({title: prompt, hint: 'Tap it on the map', buttons: [cancel]});
   });
 }
 
-// What the layer shows there, or a shape of another file that contains the tap.
+// The object with a guide there, or the one that core draws there. A building added here has neither inside its walls.
 function entryUnderPick(event) {
-  const {filename} = pendingPick;
-  if (filename === null) {
+  const {type} = pendingPick;
+  if (type === null) {
     return {feature: {type: 'Feature', properties: {}, geometry: {type: 'Point', coordinates: event.lngLat.toArray()}}};
   }
-  const hits = sourceEntriesForHits(hitTest(map, event.point, selectableLayerIds()), activeEntries);
-  const shown = hits.find(entry => entry.filename === filename);
-  if (shown || filename !== 'buildings.geojson') return shown;
-  return buildingAt(event.lngLat.toArray(), behaviorContext());
+  const guided = sourceEntriesForHits(hitTest(map, event.point, pickableView().guideLayerIds), shownEntries);
+  const shown = guided.find(({filename, feature}) => objectTypeOf(filename, feature) === type);
+  if (shown) return shown;
+  const context = behaviorContext();
+  const [drawn] = picking.drawnEntries([fileOfType(type)], event.point, context.entriesOfType(type));
+  return drawn ?? (type === 'building' ? buildingAt(event.lngLat.toArray(), context) : null);
 }
 
 // Asks for a place on the map. Gives its coordinate, or null when someone cancels.
@@ -799,7 +749,7 @@ function finishPick(entry) {
   resolve(entry);
 }
 
-// Clicks wait for the layer to finish loading, and a hit from another file never selects anything.
+// Clicks wait for the layer to finish loading.
 function selectFeatureAtClick(event) {
   if (editing.hasGeometryTool && !isLayerLoading && !pendingPick) {
     editing.tap(event);
@@ -816,32 +766,25 @@ function selectFeatureAtClick(event) {
     setStatus(applyOrCancelMessage, true);
     return;
   }
-  const target = roadsClickTarget({
-    point: event.point,
-    jointLayer,
-    layer: activeLayer,
-    context: behaviorContext(),
-    entries: activeEntries,
-    shownLevel,
-    hitsOf: () => hitTest(map, event.point, selectableLayerIds())
-  });
-  if (target.entry) {
-    selectObject(target.entry);
+  const joint = jointLayer.jointAt(event.point);
+  const jointEntry = joint && layerJoints[activeLayer.id]?.entry?.(joint, behaviorContext());
+  if (jointEntry) {
+    selectObject(jointEntry);
     return;
   }
-  const candidates = target.candidates;
   const hadClickCandidates = clickCandidates !== null;
   clickCandidates = null;
+  const entries = picking.entriesAt(event.point, pickableView());
   if (hadClickCandidates && !elementById('objects-panel').hidden) showPanel(null);
-  if (candidates.length === 0) {
+  if (entries.length === 0) {
     clearSelection();
     return;
   }
-  if (candidates.length === 1) {
-    selectObject(candidates[0]);
+  if (entries.length === 1) {
+    selectObject(entries[0]);
     return;
   }
-  clickCandidates = candidates;
+  clickCandidates = entries;
   showPanel('objects-panel');
   setPanelOpener(elementById('open-objects'));
   renderObjectList();
@@ -861,7 +804,6 @@ function createInspectorEditing() {
     commands,
     session,
     rules,
-    levels,
     overlay,
     map,
     handles: createHandleLayer(map),
@@ -885,16 +827,16 @@ function createInspectorEditing() {
   });
 }
 
-function startEditing(visibilityConfig) {
-  levels = new Set(visibilityConfig.levels.map(({level}) => level));
+function startEditing(dataClient) {
   session = new EditSession(sources);
+  picking = createMapPicking({map, session, canonicalSelection});
   commands = createActiveLayerCommands(session, () => activeLayer);
   editing = createInspectorEditing();
   review = new ReviewPanel({
     session,
     sources,
     rules,
-    levels,
+    dataClient,
     hasOpenEdit: () => editing.hasUnappliedEdit,
     onChanged: showSessionChange,
     onFieldItemChosen: openFieldItem,
@@ -979,17 +921,16 @@ function installWorkspaceControls() {
 // there so an edit still appears at once; a hardware renderer keeps its normal resolution.
 function softwareRendererPixelRatio() {
   const canvas = document.createElement('canvas');
-  const context = canvas.getContext('webgl2') ?? canvas.getContext('webgl');
+  const context = canvas.getContext('webgl2');
   const info = context?.getExtension('WEBGL_debug_renderer_info');
   const renderer = info ? String(context.getParameter(info.UNMASKED_RENDERER_WEBGL)) : '';
   context?.getExtension('WEBGL_lose_context')?.loseContext();
   return /swiftshader|llvmpipe|software/i.test(renderer) ? 0.25 : null;
 }
 
-async function createEditorMap(mapMetadata) {
-  if (!archiveFilenamePattern.test(mapMetadata.archive)) throw new Error('Invalid map archive metadata.');
+async function createEditorMap(archiveURL) {
   registerArchiveProtocol(maplibregl, pmtiles);
-  const basemapURL = 'pmtiles://' + new URL(`data/${mapMetadata.archive}`, location.href).href;
+  const basemapURL = 'pmtiles://' + archiveURL;
   const pixelRatio = softwareRendererPixelRatio();
   map = createMap({engine: maplibregl, container: 'map', basemapURL, assetBaseURL: location.href});
   if (pixelRatio) map.setPixelRatio(pixelRatio);
@@ -999,9 +940,15 @@ async function createEditorMap(mapMetadata) {
       return map;
     }
   };
-  map.on('error', event => showError(event.error ?? new Error('Map asset failed.')));
+  let isReady = false;
+  map.on('error', event => {
+    showError(event.error ?? new Error('Map asset failed.'));
+    // MapLibre 6 can count a failed source as loaded without repainting, and only a repaint announces the loaded map.
+    if (!isReady && map.loaded()) map.triggerRepaint();
+  });
   await whenMapReady(map);
-  // MapLibre 5.12 opens compact attribution at startup; keep its details and class in sync when collapsing it.
+  isReady = true;
+  // MapLibre opens compact attribution at startup; keep its details and class in sync when collapsing it.
   const attribution = document.querySelector('.maplibregl-ctrl-attrib');
   if (attribution instanceof HTMLDetailsElement) {
     attribution.open = false;
@@ -1009,25 +956,19 @@ async function createEditorMap(mapMetadata) {
   }
 }
 
-function installMapLayers(visibilityConfig) {
-  const placeVisibility = parseVisibilityConfig(visibilityConfig);
-  const publishedPlaces = sources.get('places.geojson').collection.features;
-  installPlaces(map, publishedPlaces, placeVisibility);
-  workingMap = new WorkingMap({
-    map,
-    visibilityConfig: placeVisibility,
-    publishedPlaces,
-    sharedSource: 'editor-source'
-  });
+function installMapLayers(catalog, placeVisibility, resolver) {
+  const installedPlaces = installPlaces(map, catalog, placeVisibility);
+  canonicalSelection = createCanonicalSelection({map, resolver, placeLayerIds: installedPlaces.layerIds});
   overlay = createSourceOverlay(map);
   jointLayer = createJointLayer(map);
 }
 
 function installMapInteraction() {
-  objectList = new ObjectList(entry => {
-    const isSelected = selectObject(entry, true);
+  const selectFromList = choice => {
+    const isSelected = selectObject(choice, true);
     if (isSelected && !elementById('objects-panel').hidden) showPanel(null);
-  });
+  };
+  objectList = new ObjectList(selectFromList, entry => objectLabel(entry, behaviorContext()));
   map.on('movestart', () => {
     clickCandidates = null;
     renderObjectList();
@@ -1059,27 +1000,32 @@ function enableControls() {
   };
 }
 
-// Sources are verified before the map starts, so a layer can never open on unverified data.
+// Sources come from the pinned canonical editor bundle; editing rules are the data-client view for that bundle.
 async function start() {
   installWorkspaceControls();
   const canReloadNow = () => !editing?.hasUnappliedEdit && !drafts?.hasOnlyInMemoryChanges();
   startOfflineCopy(canReloadNow, () => Boolean(map?.loaded()));
-  const [bundle, mapMetadata, visibilityConfig, layerRules] = await Promise.all([
-    loadSourceBundle(new URL('sources/', location.href)),
-    loadJSON('data/map.json'),
-    loadJSON('data/place-visibility.json'),
-    loadJSON('data/editor-layers.json')
+  const dataClient = createMapDataClient();
+  const [editorBundle, catalog, mapAssets, placeVisibility, resolver] = await Promise.all([
+    dataClient.loadEditorBundle(),
+    dataClient.loadCatalog(),
+    dataClient.mapAssets(),
+    dataClient.visibilityConfig(),
+    dataClient.entityResolver()
   ]);
-  sources = bundle;
-  rules = validateLayerRules(layerRules, [...sources.keys()]);
+  const sourceEntries = editorBundle.manifest.layers.map(metadata => {
+    const collection = editorBundle.collections.get(metadata.filename);
+    return [metadata.filename, {metadata, collection}];
+  });
+  sources = new Map(sourceEntries);
+  rules = validateLayerRules(editorBundle.rules, [...sources.keys()]);
   rules = {...rules, layers: {...rules.layers, [sketchFile]: sketchRule}};
   rules = {...rules, layers: {...rules.layers, [junctionFile]: junctionRule}};
-  layers = availableLayers([...sources.keys()]);
-  await createEditorMap(mapMetadata);
-  installMapLayers(visibilityConfig);
-  startEditing(visibilityConfig);
+  await createEditorMap(mapAssets.archiveURL);
+  installMapLayers(catalog, placeVisibility, resolver);
+  startEditing(dataClient);
   installMapInteraction();
-  renderLayerChoices(layers, chooseLayer);
+  renderLayerChoices(editorLayers, chooseLayer);
   renderSourceTable(sources);
   renderFeatureCounts(filename => session.workingEntries(filename).length);
   enableControls();
