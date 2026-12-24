@@ -1,6 +1,7 @@
 import {test, expect} from '@playwright/test';
-import {applyEdit, chooseLayer, dragFromTo, exportChangeset, operationsOn, startDrawing, tapAt} from './city-steps.mjs';
+import {applyEdit, centreOn, chooseLayer, dragFromTo, exportChangeset, operationsOn, startDrawing, tapAt} from './city-steps.mjs';
 import {openFixtureCity, stepsOf} from './fixture-city.mjs';
+import {openObjects} from './workspace.mjs';
 
 const isPhone = testInfo => testInfo.project.name === 'pages-mobile';
 
@@ -89,6 +90,16 @@ test('a line is picked from the list, gets a stop and a turn, and a new one is m
   };
   expect(stopsOf('East stop')).toEqual(['epodgorica:1', 'epodgorica:3']);
   expect(stopsOf('West stop')).toEqual(['epodgorica:3', 'epodgorica:1']);
+});
+
+test('only the lines that run through the view are listed', async ({page}) => {
+  const line = page.getByRole('button', {name: 'Line 6 · West - Middle', exact: true});
+  await chooseLayer(page, 'routes', [40, 0]);
+  await openObjects(page);
+  await expect(page.locator('#objects-status')).toHaveText('No objects in the current view. Move the map or zoom out.');
+  await expect(line).toBeHidden();
+  await centreOn(page, [0, 0]);
+  await expect(line).toBeVisible();
 });
 
 async function startNewLine(page) {

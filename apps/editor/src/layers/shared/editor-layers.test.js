@@ -48,7 +48,8 @@ test('a layer offers everything of its types and nothing else', () => {
 });
 
 test('stops and places share a file and not a layer', () => {
-  assert.deepEqual(idsOf(layerEntries(layerOf('places'), entriesOf)), ['node/20']);
+  const places = idsOf(layerEntries(layerOf('places'), entriesOf));
+  assert.deepEqual(places.toSorted(), ['node/20', 'way/3'], 'a hotel that is a whole building is a place, a house is none');
   assert.deepEqual(idsOf(layerEntries(layerOf('stops'), entriesOf)), ['epodgorica:1', 'epodgorica:2', 'epodgorica:3']);
 });
 
@@ -104,7 +105,10 @@ test('an object is named by what it is, by its name and by its stable identity',
   const contour = entryOf(session, 'relief.geojson', 'derived:contour-40');
   assert.equal(objectLabel(contour), '40 m · Contour line · derived:contour-40');
   const line = entryOf(session, 'transit-routes.json', 'relation/600');
-  assert.equal(objectLabel(line), 'Line 6 · Line · relation/600');
+  assert.equal(objectLabel(line), 'Line 6 · West - Middle', 'where it goes tells it from other lines');
+  const {feature} = line;
+  const repeating = {...line, feature: {...feature, properties: {...feature.properties, name: 'L6 West - Middle'}}};
+  assert.equal(objectLabel(repeating), 'Line 6 · West - Middle');
   for (const entry of allEntries) assert.notEqual(typeLabel(typeOf(entry)), typeOf(entry), typeOf(entry));
 });
 

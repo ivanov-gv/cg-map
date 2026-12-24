@@ -1,6 +1,7 @@
 import {test, expect} from '@playwright/test';
 import fileSystem from 'node:fs';
 import {createHash} from 'node:crypto';
+import {waitForStillMap} from './city-steps.mjs';
 import {browseStatus, drawChoice, layerButton, leaveMode, openPanel, startMode} from './workspace.mjs';
 import {interiorPoint} from '../../src/geometry/interior-point.js';
 import {editorLayers} from '../../src/layers/shared/editor-layers.js';
@@ -200,20 +201,22 @@ test.describe('source editing', () => {
     await selectPlace(page);
     await openInspector(page);
     await page.locator('[name="name"]').fill(editedName);
-    const view = await page.evaluate(() => ({
-      center: window.editorDebug.map.getCenter().toArray(),
-      zoom: window.editorDebug.map.getZoom()
-    }));
+    const viewOf = () =>
+      page.evaluate(() => ({
+        center: window.editorDebug.map.getCenter().toArray(),
+        zoom: window.editorDebug.map.getZoom()
+      }));
+    await waitForStillMap(page);
+    const view = await viewOf();
     await page.setViewportSize({width: 360, height: 740});
     await page.locator('#close-inspector').click();
     await page.getByRole('button', {name: 'Tools', exact: true}).click();
+    // Opening the inspector again may move the map, because the smaller window has the place behind it.
+    expect(await viewOf()).toEqual(view);
     await page.locator('#open-inspector').click();
     await expect(page.locator('[name="name"]')).toHaveValue(editedName);
     await expect(page.locator('#current-layer')).toContainText('Places');
-    expect(await page.evaluate(() => ({
-      center: window.editorDebug.map.getCenter().toArray(),
-      zoom: window.editorDebug.map.getZoom()
-    }))).toEqual(view);
+    expect((await viewOf()).zoom).toBe(view.zoom);
     await openInspector(page);
     await page.locator('#apply-edit').click();
     await page.reload();
@@ -1361,10 +1364,13 @@ test.describe('source editing', () => {
       {corner, center: [middle(0), middle(1)]}
     );
     const dragPixels = 12;
-    const mapCenterBefore = await page.evaluate(() => window.editorDebug.map.getCenter().toArray());
+    const mapCenter = () => page.evaluate(() => window.editorDebug.map.getCenter().toArray());
     await openInspector(page);
     await startMode(page, 'tool-vertices');
     await uncoverMap(page);
+    // The inspector moved the map to show the building; the drag must not.
+    await waitForStillMap(page);
+    const mapCenterBefore = await mapCenter();
     await page.locator('#map').scrollIntoViewIfNeeded();
     await expect
       .poll(() =>
@@ -1376,7 +1382,7 @@ test.describe('source editing', () => {
     await page.mouse.down();
     await page.mouse.move(start.x + outward.x * dragPixels, start.y + outward.y * dragPixels, {steps: 4});
     await page.mouse.up();
-    expect(await page.evaluate(() => window.editorDebug.map.getCenter().toArray())).toEqual(mapCenterBefore);
+    expect(await mapCenter()).toEqual(mapCenterBefore);
     await applyAndWait(page);
     const {changeset} = await exportChangeset(page, testInfo);
     const ring = changeset.operations[0].after.geometry.coordinates[0];

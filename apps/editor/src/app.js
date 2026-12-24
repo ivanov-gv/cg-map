@@ -19,6 +19,7 @@ import {finishedFieldItem, resolvesFieldItem} from './editing/field-resolution.j
 import {fileOfType, objectTypeOf} from './layers/shared/object-types.js';
 import {identityText, isReferencedObject} from './source-data/object-identity.js';
 import {pointOf} from './geometry/interior-point.js';
+import {isLineInBounds} from './geometry/line-in-bounds.js';
 import {createHandleLayer} from './map-tools/handle-layer.js';
 import {createJointLayer, jointMinZoom} from './layers/shared/joint-layer.js';
 import {InspectorEditing} from './inspector/inspector-editing.js';
@@ -28,7 +29,8 @@ import {layerFilters, nearestGap} from './layers/addresses/layer-addresses.js';
 import {
   behaviorOf,
   createBehaviorContext,
-  drawChoicesOf
+  drawChoicesOf,
+  movableSymbol
 } from './layers/shared/layer-behaviors.js';
 import {featureForEntry, junctionFile, junctionRule} from './layers/roads/layer-junctions.js';
 import {buildingAt} from './layers/places/layer-places.js';
@@ -43,7 +45,8 @@ import {createMapPicking} from './map-tools/map-picking.js';
 import {hideModeBar, showModeBar} from './map-tools/mode-bar.js';
 import {writeNote} from './inspector/note-dialog.js';
 import {ObjectList} from './map-tools/object-list.js';
-import {objectListContents} from './map-tools/object-list-view.js';
+import {objectListContents, sortedByLabel} from './map-tools/object-list-view.js';
+import {bringIntoSight} from './map-tools/object-in-sight.js';
 import {startOfflineCopy} from './offline/offline-install.js';
 import {ReviewPanel} from './editing/review-panel.js';
 import {createSourceOverlay, guideMinZoom, overlayCollection, sourceEntriesForHits} from './source-data/source-overlay.js';
@@ -90,7 +93,8 @@ let drafts;
 let wasEditOpen = false;
 let pendingLayer = null;
 let objectList;
-let clickCandidates = null;
+// What one tap may have meant, to choose from: {entries, coordinate}, or null.
+let clickChoice = null;
 let pendingPick = null;
 let pendingSourceLoad = null;
 let activeFilter = null;
@@ -179,6 +183,13 @@ function showIdentity(entry) {
   elementById('identity').textContent = hash ? `Pinned source SHA-256: ${hash}` : '';
 }
 
+// The inspector covers a part of the map, and what it is about must not be there. Of an object that is too large to be
+// seen whole, the place that someone tapped matters most, and otherwise its symbol.
+function keepSelectionInSight(tappedCoordinate = null) {
+  const {geometry, symbol} = overlay.selected();
+  if (geometry) bringIntoSight(map, geometry, tappedCoordinate ?? symbol);
+}
+
 // Objects are selected from full source geometry, never clipped tile coordinates.
 function showFeature(entry) {
   const {filename, feature} = entry;
@@ -192,7 +203,7 @@ function showFeature(entry) {
   for (const [name, value] of Object.entries(feature.properties)) appendProperty(name, value);
   elementById('selection-details').open = false;
   setStatus(`${activeLayer.name} · ${title} selected`);
-  overlay.setSelection(feature.geometry ? feature : null);
+  overlay.setSelection(feature.geometry ? feature : null, movableSymbol(entry, activeLayer.id));
   const {canModify, lockReason} = featureCapabilities(feature, rules.layers[filename]);
   showLockReason(lockReason);
   if (canModify) editing.openExisting(entry);
@@ -243,7 +254,7 @@ function markedFeatures() {
 }
 
 function refreshOverlay() {
-  clickCandidates = null;
+  clickChoice = null;
   const {active, context} = readEntries();
   activeEntries = active;
   shownEntries = [...active, ...context];
@@ -255,7 +266,9 @@ function refreshOverlay() {
     return contextFeatures.has(feature) ? 'context' : 'editable';
   };
   const levelOfNode = levelsOfRoadEnds(behaviorContext());
-  overlay.setData(overlayCollection(shownEntries, stateOf, entry => levelFacts(entry, levelOfNode)));
+  const factsOf = entry => levelFacts(entry, levelOfNode);
+  const symbolOf = entry => movableSymbol(entry, activeLayer?.id);
+  overlay.setData(overlayCollection(shownEntries, stateOf, factsOf, symbolOf));
   overlay.setInteriorsPickable(areGuidesVisible || Boolean(activeFilter));
   const shownFeatures = new Set(activeFilter ? [] : shownEntries.map(({feature}) => feature));
   overlay.setApplied([...changed].filter(feature => feature.geometry && !shownFeatures.has(feature)));
@@ -316,7 +329,7 @@ function showLevel(level) {
 // Toggling presentation preserves the open edit; clicks wait until the new visibility has rendered.
 function toggleGuides() {
   areGuidesVisible = !areGuidesVisible;
-  clickCandidates = null;
+  clickChoice = null;
   overlay.setGuidesVisible(areGuidesVisible);
   overlay.setInteriorsPickable(areGuidesVisible || Boolean(activeFilter));
   elementById('edit-guides').setAttribute('aria-pressed', String(areGuidesVisible));
@@ -615,6 +628,7 @@ function startNewFeature({label, filename, shape, properties, geometry, recordKi
   elementById('selection-source').textContent = filename === sketchFile ? '' : `${filename} · new feature`;
   if (geometry || shape === 'None') showInspector();
   editing.openNew(filename, localId, shape, {recordKind, geometry, properties: {entityId: localId, ...properties}});
+  if (geometry) keepSelectionInSight();
 }
 
 // Exactly one layer is active, or none. The map keeps its position and zoom.
@@ -673,23 +687,32 @@ function pickableView() {
   };
 }
 
-// Rendered hits limit the directory to visible objects in the current map view. Objects without geometry have no place
-// on the map, so they are always listed.
+// An object without a shape is where it runs, as a line of buses does. One that runs nowhere yet is listed everywhere,
+// because it can be picked in no other way.
+function isShapelessInView({filename, feature}) {
+  if (feature.geometry) return false;
+  const lines = behaviorOf(filename, feature, activeLayer.id).course(feature, behaviorContext());
+  return lines.length === 0 || lines.some(line => isLineInBounds(line, viewBounds()));
+}
+
+const labelInList = entry => objectLabel(entry, behaviorContext());
+
+// Rendered hits limit the directory to visible objects in the current map view.
 function renderObjectList() {
   if (!objectList || elementById('objects-panel').hidden) return;
   const {heading, entries, message} = objectListContents({
     activeLayer,
     isLoading: isLayerLoading,
     isMoving: map.isMoving(),
-    candidates: clickCandidates,
+    candidates: clickChoice?.entries ?? null,
     visibleEntries: () => picking.entriesInView(pickableView()),
-    unplacedEntries: () => activeEntries.filter(entry => !entry.feature.geometry)
+    shapelessEntries: () => sortedByLabel(activeEntries.filter(isShapelessInView), labelInList)
   });
   objectList.render(entries, heading, message);
 }
 
-// Returns whether selection succeeded, preserving unrelated panels and any unfinished edit.
-function selectObject(entry, shouldFocus = false) {
+// Returns whether selection succeeded, preserving unrelated panels and any unfinished edit. The map stays where it is.
+function openObject(entry, shouldFocus) {
   if (!activeLayer || isLayerLoading) return false;
   if (editing.hasUnappliedEdit) {
     setStatus(applyOrCancelMessage, true);
@@ -700,6 +723,12 @@ function selectObject(entry, shouldFocus = false) {
   showFeature({...entry, feature});
   if (shouldFocus) elementById('close-inspector').focus();
   return true;
+}
+
+function selectObject(entry, shouldFocus = false, tappedCoordinate = null) {
+  const isOpened = openObject(entry, shouldFocus);
+  if (isOpened) keepSelectionInSight(tappedCoordinate);
+  return isOpened;
 }
 
 // Asks for one object of a type on the map, of any layer. Gives its entry, or null when someone cancels or leaves the
@@ -772,19 +801,20 @@ function selectFeatureAtClick(event) {
     selectObject(jointEntry);
     return;
   }
-  const hadClickCandidates = clickCandidates !== null;
-  clickCandidates = null;
+  const hadClickChoice = clickChoice !== null;
+  clickChoice = null;
+  const coordinate = event.lngLat.toArray();
   const entries = picking.entriesAt(event.point, pickableView());
-  if (hadClickCandidates && !elementById('objects-panel').hidden) showPanel(null);
+  if (hadClickChoice && !elementById('objects-panel').hidden) showPanel(null);
   if (entries.length === 0) {
     clearSelection();
     return;
   }
   if (entries.length === 1) {
-    selectObject(entries[0]);
+    selectObject(entries[0], false, coordinate);
     return;
   }
-  clickCandidates = entries;
+  clickChoice = {entries, coordinate};
   showPanel('objects-panel');
   setPanelOpener(elementById('open-objects'));
   renderObjectList();
@@ -815,7 +845,10 @@ function createInspectorEditing() {
     onMarkedForDeletion: markForDeletion,
     onNoteWanted: leaveNote,
     isResolving: entry => resolvesFieldItem({item: resolvingItem, entry, activeLayerId: activeLayer?.id}),
-    showInspector,
+    showInspector() {
+      showInspector();
+      keepSelectionInSight();
+    },
     hideInspector,
     releaseInspectorFocus: () => {
       const hadFocus = inspectorHasFocus();
@@ -911,6 +944,7 @@ function installWorkspaceControls() {
     cancelActiveGesture: () => Boolean(editing?.cancelActiveGesture()),
     isSwitchDialogOpen: () => elementById('layer-switch-dialog').open,
     closeSwitchDialog: closeLayerSwitchDialog,
+    onInspectorOpened: () => keepSelectionInSight(),
     leaveMode: () => cancelPick() || Boolean(editing?.leaveModeOnEscape())
   });
   installLayerSwitchDialog();
@@ -965,12 +999,15 @@ function installMapLayers(catalog, placeVisibility, resolver) {
 
 function installMapInteraction() {
   const selectFromList = choice => {
-    const isSelected = selectObject(choice, true);
-    if (isSelected && !elementById('objects-panel').hidden) showPanel(null);
+    const tappedCoordinate = clickChoice?.coordinate;
+    if (!openObject(choice, true)) return;
+    if (!elementById('objects-panel').hidden) showPanel(null);
+    // The list no longer covers the map now.
+    keepSelectionInSight(tappedCoordinate);
   };
-  objectList = new ObjectList(selectFromList, entry => objectLabel(entry, behaviorContext()));
+  objectList = new ObjectList(selectFromList, labelInList);
   map.on('movestart', () => {
-    clickCandidates = null;
+    clickChoice = null;
     renderObjectList();
   });
   map.on('click', selectFeatureAtClick);
@@ -993,7 +1030,7 @@ function enableControls() {
   elementById('resolve-close').onclick = stopResolving;
   elementById('open-objects').disabled = false;
   elementById('open-objects').onclick = event => {
-    clickCandidates = null;
+    clickChoice = null;
     showPanel('objects-panel', event.currentTarget);
     renderObjectList();
     objectList.focusFirst();

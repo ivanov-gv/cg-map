@@ -103,7 +103,7 @@ function preparedArea(feature, context, {filename, key}) {
   const offset = before && wholeOffset(before.geometry, feature.geometry);
   const {labelLine} = feature.properties;
   const moved = offset && labelLine ? withFacts(feature, {labelLine: labelLine.map(point => movedPoint(point, offset))}) : feature;
-  return withNameLine(before ? withFollowedPoints(moved, before.geometry) : moved);
+  return withNameLine(before ? withFollowedPoints(moved, before) : moved);
 }
 
 const greenArea = {

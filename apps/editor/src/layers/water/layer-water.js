@@ -186,7 +186,7 @@ function withLabelPoint(feature) {
 
 function preparedArea(feature, context, {filename, key}) {
   const before = context.session.workingFeature(filename, key);
-  if (before) return withLabelPoint(withFollowedPoints(feature, before.geometry));
+  if (before) return withLabelPoint(withFollowedPoints(feature, before));
   const {geometry} = newGroundOf({filename, key, feature, before: null}, context);
   return withLabelPoint(geometry ? {...feature, geometry} : feature);
 }

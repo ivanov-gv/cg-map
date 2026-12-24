@@ -37,14 +37,29 @@ function networkOf(context) {
 const stopPosition = (stop, context) =>
   isTurnPoint(stop) ? stop.turn : (stopEntry(stop, context)?.feature.geometry.coordinates ?? null);
 
-// The way of one direction along the streets. The import knows it for some; for other stops it is found here.
-export function wayPath({variantKey, stops}, context) {
+const stopPositions = (stops, context) => stops.map(stop => stopPosition(stop, context)).filter(Boolean);
+
+// The way along the streets that the import knows for some directions, or null.
+function recordedPath({variantKey, stops}, context) {
   const recorded = context.session.workingFeature(transitFile, variantKey)?.properties;
-  if (recorded?.path && isSameJSON(recorded.stops, stops)) return recorded.path;
-  const positions = stops.map(stop => stopPosition(stop, context)).filter(Boolean);
+  return recorded?.path && isSameJSON(recorded.stops, stops) ? recorded.path : null;
+}
+
+// The way of one direction along the streets. Where the import does not know it, it is found here.
+export function wayPath(way, context) {
+  const recorded = recordedPath(way, context);
+  if (recorded) return recorded;
+  const positions = stopPositions(way.stops, context);
   const network = networkOf(context);
   return positions.slice(1).flatMap((position, index) => network.pathBetween(positions[index], position));
 }
+
+// Where a line runs, to tell whether it is in view. Straight from stop to stop is near enough for that: finding the
+// streets of every line would keep the list waiting.
+const lineCourse = (line, context) =>
+  storedWays(line, context)
+    .map(way => recordedPath(way, context) ?? stopPositions(way.stops, context))
+    .filter(positions => positions.length > 0);
 
 const shownIndexOf = edit => Math.min(edit.extras.shownWay ?? 0, waysOf(edit).length - 1);
 const shownWayOf = edit => waysOf(edit)[shownIndexOf(edit)];
@@ -257,6 +272,7 @@ export const routeBehaviors = {
     title: lineName,
     sections: (_feature, {context}) =>
       context.isPhone() ? [] : [{title: 'Line', fields: ['number', 'name', 'network', 'colour']}],
+    course: lineCourse,
     renderExtras: renderLine,
     problem: lineProblem,
     companionEdits: wayEdits,

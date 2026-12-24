@@ -41,7 +41,7 @@ export function preparedBuilding(feature, context, {filename, key}) {
   const before = context.session.workingFeature(filename, key);
   const isReshaped = before && !isSameShape(before.geometry, feature.geometry);
   const reshaped = isReshaped
-    ? withFollowedPoints(withEntranceCorners(feature, {key, before}, context), before.geometry)
+    ? withFollowedPoints(withEntranceCorners(feature, {key, before}, context), before)
     : feature;
   return withNeededPoints(withoutContradiction(reshaped), before);
 }
@@ -138,6 +138,8 @@ export const buildingBehaviors = {
     sections: buildingSections,
     controls: roleControls,
     mayContainOthers: false,
+    // One that is a place and has no symbol yet can be given one.
+    hasSymbol: ({properties}) => hasRole(properties),
     prepared: preparedBuilding,
     renderExtras: renderBelongings,
     companionEdits: belongingEdits,

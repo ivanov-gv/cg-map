@@ -3,7 +3,7 @@
 import {addressBehaviors, addressLayerBehaviors} from '../layers/addresses/layer-addresses.js';
 import {buildingBehaviors} from '../layers/buildings/layer-buildings.js';
 import {greenBehaviors} from '../layers/green/layer-green.js';
-import {placeBehaviors} from '../layers/places/layer-places.js';
+import {placeBehaviors, placesLayerBehaviors} from '../layers/places/layer-places.js';
 import {reliefBehaviors} from '../layers/relief/layer-relief.js';
 import {bridgeBehaviors} from '../layers/roads/layer-bridges.js';
 import {junctionBehaviors} from '../layers/roads/layer-junctions.js';
@@ -36,4 +36,5 @@ const behaviorsOfEveryLayer = [
 export function registerLayers() {
   for (const behaviors of behaviorsOfEveryLayer) registerBehaviors(behaviors);
   registerBehaviors(addressLayerBehaviors, 'addresses');
+  registerBehaviors(placesLayerBehaviors, 'places');
 }

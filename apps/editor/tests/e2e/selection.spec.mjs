@@ -2,6 +2,13 @@ import {test, expect} from '@playwright/test';
 import {browseStatus, deleteObject, layerButton, layersButton, openObjects} from './workspace.mjs';
 import {overlapCentre, routeOverlappingPlaces} from './support/overlapping-places.mjs';
 
+const showOverlap = page =>
+  page.evaluate(coordinate => new Promise(resolve => {
+    const {map} = window.editorDebug;
+    map.once('idle', resolve);
+    map.jumpTo({center: coordinate, zoom: 18});
+  }), overlapCentre);
+
 // One pointer journey stays on the whole app: it proves the list, the inspector and the workspace panels are wired
 // together. Every other selection case now drives the same components directly from src/map-tools/object-list.browser.test.js.
 async function openOverlappingPlaces(page, count = 2) {
@@ -11,11 +18,7 @@ async function openOverlappingPlaces(page, count = 2) {
   await layersButton(page).click();
   await layerButton(page, 'places').click();
   await expect(page.locator('#status')).toContainText('objects');
-  await page.evaluate(coordinate => new Promise(resolve => {
-    const {map} = window.editorDebug;
-    map.once('idle', resolve);
-    map.jumpTo({center: coordinate, zoom: 18});
-  }), overlapCentre);
+  await showOverlap(page);
 }
 
 const emptyPlacePixels = 60;
@@ -75,6 +78,8 @@ test('co-located POI 1 can be selected by pointer', {tag: '@phone'}, async ({pag
   await expect(page.locator('#objects-panel')).toBeHidden();
   await expect(page.getByRole('button', {name: 'Tools', exact: true})).toBeFocused();
 
+  // The chosen object was moved out from behind its card on a phone, so the overlap is no longer in the middle.
+  await showOverlap(page);
   // Two quick taps at one place are a double tap, which zooms a phone's map. One elsewhere between them keeps them apart.
   await tapMap(page, emptyPlacePixels);
   await tapMap(page);
@@ -99,11 +104,7 @@ test('co-located POI 1 can be selected by pointer', {tag: '@phone'}, async ({pag
   await page.locator('#cancel-edit').click();
 
   // A handler captured before deletion and rename still resolves the working feature through the session.
-  await page.evaluate(coordinate => new Promise(resolve => {
-    const {map} = window.editorDebug;
-    map.once('idle', resolve);
-    map.jumpTo({center: coordinate, zoom: 18});
-  }), overlapCentre);
+  await showOverlap(page);
   await openObjects(page);
   await chooseObject(page, testInfo, 'Overlap 1 · Place · node/9000');
   await deleteObject(page);

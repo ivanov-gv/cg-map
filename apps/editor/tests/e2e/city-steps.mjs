@@ -61,7 +61,11 @@ export async function editCorners(page) {
   await expect.poll(handleCount).toBeGreaterThan(0);
 }
 
+// Selecting an object can slide the map to show it beside its card.
+export const waitForStillMap = page => expect.poll(() => page.evaluate(() => window.editorDebug.map.isMoving())).toBe(false);
+
 export async function dragFromTo(page, from, to) {
+  await waitForStillMap(page);
   const start = await screenPoint(page, from);
   const end = await screenPoint(page, to);
   await page.mouse.move(start.x, start.y);

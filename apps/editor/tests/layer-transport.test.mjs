@@ -87,6 +87,20 @@ test('the way back of a line with several is the one between the same ends, on w
   assert.equal(oppositeWay(down, [down, newWay()], positionOf), null, 'nothing to copy');
 });
 
+// Bug: the list of lines in view would hide a line that has no recorded way, or show one that was changed at its old place.
+test('a line runs along its recorded way while its stops are the same, and otherwise from stop to stop', () => {
+  const path = [at(0, 0), at(0, 3), at(4, 0)];
+  const [line, , variant, ...others] = lineRecords(6, [stopIds(1, 2), stopIds(2, 1)]);
+  const recorded = record('variant', variant.properties.entityId, {...variant.properties, path});
+  const context = contextWith({
+    [placesFile]: [stop(1), stop(2, [4, 0])],
+    [transitFile]: [line, record('direction', 'relation/600', {lineEntityId: 'relation/6'}), recorded, ...others]
+  });
+  const {course} = routeBehaviors.line;
+  assert.deepEqual(course(line, context), [path, [at(4, 0), at(0, 0)]]);
+  assert.deepEqual(course(newLine({number: '7'}), context), [], 'a new line runs nowhere yet');
+});
+
 test('a removed stop leaves its lines, and a line that needs it keeps it', () => {
   const {deletion} = stopBehaviors.stop;
   const context = contextWith({

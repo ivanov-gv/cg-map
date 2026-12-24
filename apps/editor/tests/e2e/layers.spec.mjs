@@ -7,6 +7,7 @@ import {
   dragFromTo,
   exportChangeset,
   operationsOn,
+  screenPoint,
   startDrawing,
   tapAt
 } from './city-steps.mjs';
@@ -45,6 +46,42 @@ test('every layer of the wiki can be chosen, one at a time, and the map stays wh
     await expect(page.locator('[data-layer][aria-pressed="true"]')).toHaveCount(1);
   }
   expect(await view()).toEqual(before);
+});
+
+// The hotel is a whole building, so its symbol is a point of the building and no object of its own.
+test('the symbol of a hotel that is a whole building is picked and moved on Places & points', {tag: '@phone'}, async ({
+  page
+}, testInfo) => {
+  await chooseLayer(page, 'places', [-2, -2]);
+  await tapAt(page, [-2, -2]);
+  await expect(page.locator('#selection-title')).toHaveText('Town hotel');
+  await expect(page.locator('#tool-move')).toBeHidden();
+  await page.locator('#tool-symbol').click();
+  await dragFromTo(page, [-2, -2], [-1.5, -2.5]);
+  await page.locator('#mode-done').click();
+  await applyEdit(page);
+  await tapAt(page, [-1.5, -2.5]);
+  await expect(page.locator('#selection-title')).toHaveText('Town hotel');
+
+  const {changeset} = await exportChangeset(page, testInfo);
+  const [hotel, ...others] = changeset.operations;
+  expect(others).toEqual([]);
+  expect(hotel.reference).toEqual({entityId: 'way/3'});
+  expect(stepsOf(hotel.after.properties.iconPoint)).toEqual([-1.5, -2.5]);
+  expect(hotel.after.geometry).toEqual(hotel.before.geometry);
+});
+
+test('an object under its own card comes into sight', {tag: '@phone'}, async ({page}, testInfo) => {
+  const building = [2, 2];
+  // The card covers the lower half on a phone and the right side at a desk.
+  await chooseLayer(page, 'buildings', isPhone(testInfo) ? [2, 4.2] : [-3, 2]);
+  await tapAt(page, building);
+  await expect(page.locator('.inspector')).toBeVisible();
+  const isInSight = async () => {
+    const {x, y} = await screenPoint(page, building);
+    return page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.tagName === 'CANVAS', [x, y]);
+  };
+  await expect.poll(isInSight).toBe(true);
 });
 
 test('a shape is drawn at the desk, moved, taken back from the toast and deleted with a confirmation', async ({

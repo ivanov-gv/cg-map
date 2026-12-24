@@ -239,7 +239,8 @@ with the input device.
 Keep category icons and names. Replace the filled green editing dots with transparent rings around the existing map
 symbols. Use a subtle green outline for an unchanged source object and an amber outline for an applied local change. Use
 an additional outer highlight for selection, so selection remains distinct from change status. These treatments must
-leave icons and labels readable. No permanent colour legend should appear on the map.
+leave icons and labels readable. No permanent colour legend should appear on the map. The symbol of a whole building,
+such as a hotel, gets the same ring, and Move symbol moves it inside the walls.
 
 Normal label collision handling can prevent overlapping names, but the selected POI's name must always be available in
 the inspector or collapsed selection control. Co-located POIs need the choice list described above.

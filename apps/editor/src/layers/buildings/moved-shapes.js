@@ -60,11 +60,19 @@ export function followedPoint(coordinate, before, after) {
   return isOnArea(moved, after) ? moved : placeInside(after);
 }
 
-// An area with its label and its icon where its new outline needs them.
+// A point that was put somewhere else in the same edit stays there while it is inside.
+function ownPointAfter(name, feature, before) {
+  const point = feature.properties[name];
+  const isPutElsewhere = !isSameJSON(point, before.properties[name]);
+  if (isPutElsewhere && isOnArea(point, feature.geometry)) return point;
+  return followedPoint(point, before.geometry, feature.geometry);
+}
+
+// An area with its label and its icon where its new outline needs them. before is the same area as it was.
 export function withFollowedPoints(feature, before) {
   const names = ownPointNames.filter(name => feature.properties[name] !== undefined);
-  if (names.length === 0 || isSameShape(before, feature.geometry)) return feature;
-  const followed = names.map(name => [name, followedPoint(feature.properties[name], before, feature.geometry)]);
+  if (names.length === 0 || isSameShape(before.geometry, feature.geometry)) return feature;
+  const followed = names.map(name => [name, ownPointAfter(name, feature, before)]);
   return {...feature, properties: {...feature.properties, ...Object.fromEntries(followed)}};
 }
 

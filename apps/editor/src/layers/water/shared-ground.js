@@ -149,7 +149,7 @@ class ChangedAreas {
       .map(([entry, geometry]) => ({
         filename: entry.filename,
         key: entry.key,
-        after: geometry && withFollowedPoints({...entry.feature, geometry}, entry.feature.geometry)
+        after: geometry && withFollowedPoints({...entry.feature, geometry}, entry.feature)
       }));
   }
 }

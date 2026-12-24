@@ -57,7 +57,7 @@ function harnessDocument(baseURL, moduleURL) {
   <div id="change-count" hidden></div>
   <div id="map-cross" hidden></div>
   <div id="tool-buttons">
-    <button id="tool-move">Move</button><button id="tool-vertices">Edit corners</button>
+    <button id="tool-move">Move</button><button id="tool-vertices">Edit corners</button><button id="tool-symbol" hidden>Move symbol</button>
     <button id="delete-feature" hidden>Delete</button><button id="leave-note" hidden>Note</button>
   </div>
   <div id="extra-tools"></div>

@@ -94,7 +94,7 @@ function harnessDocument(baseURL, moduleURL) {
   <details class="maplibregl-ctrl-attrib" style="position:absolute;right:0;bottom:0;z-index:2"><summary>© OpenStreetMap contributors</summary></details>
   <section id="editor" class="inspector" hidden>
     <button id="close-inspector" type="button">Close</button>
-    <div id="tool-buttons"><button id="tool-move" hidden>Move</button><button id="tool-vertices" hidden>Edit corners</button></div>
+    <div id="tool-buttons"><button id="tool-move" hidden>Move</button><button id="tool-vertices" hidden>Edit corners</button><button id="tool-symbol" hidden>Move symbol</button></div>
     <span id="extra-tools"></span>
     <form id="property-form"></form>
     <div id="inspector-extras"></div>

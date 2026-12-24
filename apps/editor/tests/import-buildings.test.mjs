@@ -107,6 +107,19 @@ test('the importer accepts a number and a role on a building that had none', asy
   assert.ok(labelPoint && iconPoint);
 });
 
+test('the importer accepts a symbol moved inside its building, and none beside it', async () => {
+  const city = citySession();
+  apply(city, withProperties(cityBuilding(city, 3), {iconPoint: at(-1.2, -2.7)}));
+  const {changeset, files} = await importSession(city);
+  assert.equal(changeset.operations.length, 1);
+  assert.deepEqual(featureIn(files, buildingsFile, 'way/3').properties.iconPoint, at(-1.2, -2.7));
+
+  const {session} = city;
+  const {key, feature} = withProperties(cityBuilding(city, 3), {iconPoint: at(-0.5, -2)});
+  session.recordEdit(buildingsFile, key, feature);
+  await assert.rejects(importSession(city), /iconPoint/);
+});
+
 test('the importer accepts a deleted building, whether its places move or go too', async () => {
   const moving = citySession();
   const target = cityBuilding(moving, 2);

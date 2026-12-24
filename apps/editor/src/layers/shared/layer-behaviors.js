@@ -1,4 +1,5 @@
 import {isArea} from '../../geometry/area-magnet.js';
+import {symbolPoint} from '../../geometry/area-symbol.js';
 import {objectName, typeLabel} from './object-names.js';
 import {busStopHighway, fileOfType, objectTypeOf} from './object-types.js';
 
@@ -19,6 +20,8 @@ import {busStopHighway, fileOfType, objectTypeOf} from './object-types.js';
 //   isDerived                                   it only stands for others: Apply records its companion edits, not itself
 //   isViewOnly(context)                         the object can be read and not changed here
 //   isReshapable(context)                       whether its shape can be changed on this screen
+//   hasSymbol(feature)                          whether the layer moves the symbol that the map draws inside this area
+//   course(feature, context)                    where an object without a shape runs, as lines [[lon, lat]], or none
 //   isDeletable                                 whether the layer offers to delete it, where the rules allow that
 //   snappedPoint(event, context, feature)       where a placed or drawn point belongs, or null for where it was put
 //   limitedGeometry(geometry, change, context)  where a drag must stop, with change = {key, feature, previousGeometry,
@@ -71,6 +74,8 @@ const defaultBehavior = (type, filename, layerId) => ({
   marks: () => [],
   isDerived: false,
   isReshapable: () => true,
+  hasSymbol: feature => symbolPoint(feature) !== null,
+  course: () => [],
   isDeletable: true,
   hasMagnet: (feature, isDrawingOutline) => isDrawingOutline || isArea(feature.geometry),
   mayContainOthers: true,
@@ -89,6 +94,12 @@ export function behaviorOf(filename, feature, layerId = null) {
     ...behaviors.get(type),
     ...behaviors.get(behaviorKey(type, layerId))
   };
+}
+
+// Where the symbol of an object stands that can be moved on a layer, or null.
+export function movableSymbol({filename, feature}, layerId) {
+  const coordinates = symbolPoint(feature);
+  return coordinates && behaviorOf(filename, feature, layerId).hasSymbol(feature) ? coordinates : null;
 }
 
 // Finds the object with a stable identity. A split object has several entries; the first part stands for it.

@@ -22,6 +22,8 @@ ADR 0038 also drew every applied change in the map's own cartography, with a cop
   file and facts in one module. Layers, names, forms and behaviors are keyed by type, never by file.
 - **A layer lists types**: those that can be picked on it, those that only change along, and those that are only shown.
   The layers are those of the wiki's Editor page. A command or undo step may change only the types of its layer.
+- **An object can be on several layers**, each for its own part. A hotel that is a whole building is one source object:
+  its walls are edited on Buildings, its number on Addresses, and its details and symbol on Places & points.
 - **A tap means one object**: what map-core draws of the layer, resolved to its exact source object, or what has a guide
   there. A point or line wins over the area around it. An area full of other things, such as a municipality, is picked
   by its line alone.

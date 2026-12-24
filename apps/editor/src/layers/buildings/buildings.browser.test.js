@@ -75,6 +75,23 @@ test('a moved building takes everything with it in one step, and its removal ask
   expect(place.after.properties.buildingEntityId).toBe('way/2');
 });
 
+// Bug: the role that is only chosen in the form so far would offer no symbol until it is applied.
+test('a building that is just said to be a cafe can be given its symbol at once', async ({page}) => {
+  await tapAt(page, [2, 2]);
+  const symbolButton = page.locator('#tool-symbol');
+  await expect(symbolButton).toBeHidden();
+  await page.getByText('A place itself', {exact: true}).click();
+  await page.getByLabel('What it is', {exact: true}).selectOption({label: 'Cafe'});
+  await expect(symbolButton).toHaveText('Add symbol');
+  await symbolButton.click();
+  await dragFromTo(page, [2, 2], [2.5, 1.5]);
+  await page.locator('#mode-done').click();
+  await applyEdit(page);
+  const [cafe] = operationsOn(await changesetOf(page), 'buildings.geojson');
+  expect(cafe.after.properties.amenity).toBe('cafe');
+  expect(stepsOf(cafe.after.properties.iconPoint)).toEqual([2.5, 1.5]);
+});
+
 // Bug: a drawn corner joins a neighbour only when the magnet is on, overlaps are said and shown while reshaping, and the
 // switch survives a reload. All the earlier edits must survive it too, in the draft the whole app would restore.
 test('a building is drawn and moved against its neighbour, and an overlap is said and shown', async ({

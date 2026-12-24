@@ -24,9 +24,11 @@ context, so anything but `localhost` must use HTTPS.
 
 The map fills the window. Layers, Tools and Changes open panels over it; on narrow windows they are in the bottom bar.
 The Layers button is called after the active layer. Select an object to open the inspector, on the right or as a bottom
-sheet. Its heading and Cancel / Apply stay visible while the fields scroll. Its × keeps the selection, typed values and
-geometry preview; a compact button reopens it. Opening another panel keeps the edit too. The phone inspector follows the
-visual viewport so the active field and actions stay above the onscreen keyboard.
+sheet. The map moves as far as the object needs to be seen beside it, without a change of zoom; of an object that is too
+large for that, the tapped place stays in sight. Its heading and Cancel / Apply stay visible while the fields scroll.
+Its × keeps the selection, typed values and geometry preview; a compact button reopens it. Opening another panel keeps
+the edit too. The phone inspector follows the visual viewport so the active field and actions stay above the onscreen
+keyboard.
 
 ## Source layout
 
@@ -51,15 +53,16 @@ The picker has the eleven layers of the wiki's Editor page, in `src/layers/share
 not a file: it lists the **object types** that can be picked on it, such as buildings and their entrances, and the
 linked types that may change along, such as the municipalities on both sides of a border
 ([object-types.js](src/layers/shared/object-types.js) says which type an object of a file is). One file can serve
-several layers: a bus stop is stored as a place and is edited on Stops, not on Places & points. Streets, turn
-restrictions, directions and stop sequences have no shape of their own and are edited through the object that shows
-them.
+several layers: a bus stop is stored as a place and is edited on Stops, not on Places & points. One object can be on
+several layers too, each for its own part of it: a hotel that is a whole building has its walls on Buildings, its number
+on Addresses, and what it offers and its symbol on Places & points. Streets, turn restrictions, directions and stop
+sequences have no shape of their own and are edited through the object that shows them.
 
 | Layer                 | Picked on it                                             | Source files                        |
 | --------------------- | -------------------------------------------------------- | ----------------------------------- |
 | Buildings             | Buildings, entrances                                     | buildings                           |
 | Addresses             | Whatever has a house number, and separate address points | buildings                           |
-| Places & points       | Places except bus stops                                  | places                              |
+| Places & points       | Places except bus stops, buildings that are places       | places, buildings                   |
 | Roads & paths         | Roads and bridge decks, and joints with their junction   | roads, bridges                      |
 | Parks & green         | Green and protected areas, shade                         | green-areas                         |
 | Water                 | Lakes, rivers, the sea                                   | surface                             |
@@ -78,9 +81,10 @@ A tap selects through map-core and the guides together ([map-picking.js](src/map
 draws of the active layer resolves to its exact source object, a road piece rather than its street, and a guide leads to
 its own. A point or line under the tap wins over the area around it. Everything in the picked layer is selectable and
 nothing outside it. When a tap still means several objects, a named chooser lets you pick one. Objects in view, in
-Tools, lists what a tap could select on screen, with the guides shown or hidden, including co-located places and records
-without a place on the map; use Tab and Enter or Space. Selecting from a list keeps an unapplied edit until Apply or
-Cancel. Collecting rendered hits covers the whole view, so zoom in on dense layers.
+Tools, lists what a tap could select on screen, with the guides shown or hidden, including co-located places. A bus line
+has no shape to tap, so it is listed while it runs through the view, or everywhere if it has no stops yet; use Tab and
+Enter or Space. Selecting from a list keeps an unapplied edit until Apply or Cancel. Collecting rendered hits covers the
+whole view, so zoom in on dense layers.
 
 Sketches, notes and deletion marks stay in the local draft and wait in Changes under From the field; choosing one opens
 its layer, over satellite for a sketch, and Apply becomes Apply and resolve. An export carries the ones that still wait,
@@ -119,6 +123,10 @@ and waterways join others the same way. The `Magnet` button in the modes where i
 `aria-pressed` and is remembered in this browser. What an edit newly overlaps is outlined in blue and counted and named
 in the bar and in the inspector; it is not refused, because some sources do overlap
 ([area-magnet.js](src/geometry/area-magnet.js), [area-overlap.js](src/geometry/area-overlap.js)).
+
+The symbol of an area, such as a hotel, a school or a lake, has a ring of its own on every layer of that area except
+Addresses. Move symbol drags it inside the outline; it goes along when the area itself is dragged. A building that is a
+place and has no symbol yet offers Add symbol instead.
 
 Deleting asks first at the desk. On a phone it only marks the object; the mark waits locally in Changes under From the
 field and changes no source by itself.

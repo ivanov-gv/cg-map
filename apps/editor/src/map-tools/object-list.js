@@ -3,6 +3,7 @@ import {objectLabel} from '../layers/shared/object-names.js';
 
 // Bound DOM work even for country-wide views, while keeping every object reachable by keyboard.
 const pageSize = 40;
+const emptyViewText = 'No objects in the current view. Move the map or zoom out.';
 
 // Native buttons make each candidate selectable with Tab and Enter/Space, including co-located objects.
 export class ObjectList {
@@ -59,11 +60,12 @@ export class ObjectList {
       list.append(row);
     }
     const end = start + entries.length;
-    status.textContent = this.message ||
-      (this.entries.length ? `${start + 1}–${end} of ${this.entries.length} objects` : 'No objects in the current view.');
+    const count = this.entries.length;
+    const range = count ? `${start + 1}–${end} of ${count} objects` : emptyViewText;
+    status.textContent = this.message || range;
     elementById('objects-previous').disabled = this.page === 0;
-    elementById('objects-next').disabled = end >= this.entries.length;
-    elementById('objects-pages').hidden = this.entries.length <= pageSize;
+    elementById('objects-next').disabled = end >= count;
+    elementById('objects-pages').hidden = count <= pageSize;
     if (hadFocus) this.focusFirst();
   }
 }

@@ -98,7 +98,8 @@ const buildings = [
     labelPoint: at(-2, 2)
   }),
   building(2, square(1, 1, 2)),
-  building(3, square(-3, -3, 2)),
+  // The whole building is a hotel, so it is a place itself.
+  building(3, square(-3, -3, 2), {tourism: 'hotel', name: 'Town hotel', iconPoint: at(-2, -2)}),
   feature('node/10', {kind: 'entrance', entrance: 'main', ref: '1', buildingEntityId: 'way/1'}, point(-2, 1)),
   feature(
     'node/11',

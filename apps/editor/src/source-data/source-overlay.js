@@ -1,4 +1,5 @@
 import {createGeoJSONOverlay} from '@ivanov-gv/map-core';
+import {symbolPoint} from '../geometry/area-symbol.js';
 import {stateColors} from '../layers/shared/object-states.js';
 
 const sourceName = 'editor-source';
@@ -19,13 +20,20 @@ const levelLabelMinZoom = 16;
 const emptyCollection = () => ({type: 'FeatureCollection', features: []});
 const collectionOf = features => ({type: 'FeatureCollection', features});
 
+// What is drawn of an object: its shape, with a ring around its symbol where one is given.
+const drawnGeometry = (geometry, symbol) =>
+  symbol ? {type: 'GeometryCollection', geometries: [geometry, {type: 'Point', coordinates: symbol}]} : geometry;
+
+const withDrawnSymbol = feature => ({...feature, geometry: drawnGeometry(feature.geometry, symbolPoint(feature))});
+
 // Display copies preserve the properties used by public cartography and add the object's state. MapLibre needs a numeric
 // feature ID, so the position in the entries stands in for it here while the source feature keeps its own ID untouched.
-export function overlayCollection(entries, stateOf = () => 'editable', factsOf = () => ({})) {
+// symbolOf says where the symbol of an area is that can be moved, or null.
+export function overlayCollection(entries, stateOf = () => 'editable', factsOf = () => ({}), symbolOf = () => null) {
   const features = entries.map((entry, index) => ({
     type: 'Feature',
     id: index,
-    geometry: entry.feature.geometry,
+    geometry: drawnGeometry(entry.feature.geometry, symbolOf(entry)),
     properties: {...entry.feature.properties, ...factsOf(entry), sourceFile: entry.filename, objectState: stateOf(entry)}
   }));
   return collectionOf(features);
@@ -315,6 +323,8 @@ export function createSourceOverlay(map) {
     'editor-below-ground'
   ];
   const setData = (source, features) => map.getSource(source).setData(collectionOf(features));
+  let selected = {geometry: null, symbol: null};
+  let path = [];
   // Points keep their own filter while one level is shown.
   const pointLayerIds = [`${sourceName}-point`];
   const pointFilters = pointLayerIds.map(layerId => [layerId, map.getFilter(layerId)]);
@@ -328,12 +338,23 @@ export function createSourceOverlay(map) {
   return {
     layerIds: guideLayerIds,
     setData: collection => overlay.setData(collection),
-    setSelection: feature => overlay.setSelection(feature),
-    setApplied: features => setData(appliedSource, features),
+    // symbol is where the symbol of the selected area is that can be moved, or null.
+    setSelection(feature, symbol = null) {
+      selected = {geometry: feature?.geometry ?? null, symbol};
+      overlay.setSelection(feature && {...feature, geometry: drawnGeometry(feature.geometry, symbol)});
+    },
+    // What is picked, as {geometry, symbol}. Something without a shape has the way that is shown of it, or null.
+    selected() {
+      if (selected.geometry || path.length < 2) return selected;
+      return {geometry: {type: 'LineString', coordinates: path}, symbol: null};
+    },
+    setApplied: features => setData(appliedSource, features.map(withDrawnSymbol)),
     setDeletions: features => setData(deletionSource, features),
     setTarget: feature => setData(targetSource, feature ? [feature] : []),
-    setPath: (coordinates, colour = '#1b75bb') =>
-      setData(pathSource, coordinates.length > 1 ? [lineFeature(coordinates, {colour})] : []),
+    setPath(coordinates, colour = '#1b75bb') {
+      path = coordinates;
+      setData(pathSource, coordinates.length > 1 ? [lineFeature(coordinates, {colour})] : []);
+    },
     setSketches: features => setData(sketchSource, features),
     // What is as it was: the open object, and what goes along with it.
     setGhosts: geometries =>

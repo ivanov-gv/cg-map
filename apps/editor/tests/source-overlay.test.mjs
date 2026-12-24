@@ -65,6 +65,25 @@ test('object labels distinguish equal names and unnamed objects by their stable 
   assert.equal(objectName(contour, 'relief.geojson'), '80 m');
 });
 
+// Bug: the symbol of a hotel that is a whole building would have no ring, so nothing would say that it can be moved.
+test('the symbol of an area gets a guide of its own, which leads to the area', () => {
+  const outline = {type: 'Polygon', coordinates: [[[19.2, 42.4], [19.3, 42.4], [19.3, 42.5], [19.2, 42.4]]]};
+  const symbol = [19.27, 42.43];
+  const hotel = {type: 'Feature', properties: {kind: 'building', iconPoint: symbol}, geometry: outline};
+  const entries = [entry('0', stop), entry('1', hotel, 'buildings.geojson')];
+  const symbolOf = ({feature}) => feature.properties.iconPoint ?? null;
+  const drawn = overlayCollection(entries, undefined, undefined, symbolOf).features;
+  const shapeWithSymbol = {type: 'GeometryCollection', geometries: [outline, {type: 'Point', coordinates: symbol}]};
+  assert.deepEqual(drawn.map(({geometry}) => geometry), [point, shapeWithSymbol]);
+  assert.equal(drawn[1].id, 1);
+
+  const map = overlayMap();
+  const overlay = createSourceOverlay(map);
+  overlay.setSelection(hotel, symbol);
+  assert.deepEqual(map.sources['editor-source-selection'].data.features.map(({geometry}) => geometry), [shapeWithSymbol]);
+  assert.deepEqual(overlay.selected(), {geometry: outline, symbol});
+});
+
 test('working features keep cartographic properties and each carries its own state', () => {
   const changedStop = {...stop, properties: {...stop.properties, name: 'Changed'}};
   const features = [stop, changedStop];

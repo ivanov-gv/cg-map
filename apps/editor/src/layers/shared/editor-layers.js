@@ -2,9 +2,11 @@
 // together, whatever file it is stored in. `types` are the objects that can be picked; `linkedTypes` change only with
 // them, such as the municipalities on both sides of a border; `contextTypes` are shown to pick from while one is edited;
 // `outlineTypes` are areas full of other things, so only a tap on their line means them.
+import {hasRole} from '../places/place-roles.js';
 import {fileOfType, objectTypeOf} from './object-types.js';
 
 const hasHouseNumber = ({properties}) => properties['addr:housenumber'] !== undefined;
+const isPlace = ({properties}) => properties.kind !== 'building' || hasRole(properties);
 
 export const editorLayers = [
   {
@@ -30,8 +32,10 @@ export const editorLayers = [
     group: 'Map',
     name: 'Places & points',
     summary: 'Shops, cafés, monuments, gates',
-    types: ['place'],
-    linkedTypes: []
+    types: ['place', 'building'],
+    linkedTypes: [],
+    // A building that is a place itself, such as a hotel, is one of them.
+    isShown: isPlace
   },
   {
     id: 'roads',

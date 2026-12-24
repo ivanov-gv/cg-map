@@ -39,13 +39,14 @@ import {
   withTool,
   withTypedDetails
 } from '../editing/edit-transaction.js';
+import {withDraggedSymbol, withFollowedSymbol, withSymbolInside} from '../editing/symbol-edits.js';
 import {DragBudget} from '../map-tools/drag-budget.js';
 import {followingEdits} from '../geometry/following-shapes.js';
 import {isMagnetOn, setMagnetOn} from '../map-tools/magnet-switch.js';
 import {isSameHandle, moveVertex, roundedCoordinate, vertexHandles} from '../geometry/geometry-editing.js';
 import {rightAngledCorner} from '../geometry/geometry-measures.js';
 import {formControls} from './form-controls.js';
-import {behaviorOf} from '../layers/shared/layer-behaviors.js';
+import {behaviorOf, movableSymbol} from '../layers/shared/layer-behaviors.js';
 import {
   featureCapabilities,
   featureProblem,
@@ -116,6 +117,12 @@ export class InspectorEditing {
     return propertyRulesOf(this.#transaction.feature, this.#rule, this.#baseFeature === null);
   }
 
+  // Where the symbol of the open object is, or null when it has none that this layer moves.
+  get #movableSymbol() {
+    const entry = {...this.#entry(), feature: this.#currentFeature()};
+    return movableSymbol(entry, this.#context.behaviorContext().layer?.id);
+  }
+
   get #isVertexTool() {
     return this.#transaction?.tool === editTools.vertices;
   }
@@ -179,7 +186,7 @@ export class InspectorEditing {
     const {feature, drawnPoints, selectedHandle} = this.#transaction;
     const {geometry} = feature;
     const canDrawSelection = geometry && geometry.coordinates.length > 0;
-    overlay.setSelection(canDrawSelection ? feature : null);
+    overlay.setSelection(canDrawSelection ? feature : null, this.#movableSymbol);
     overlay.setDrawing(drawnPoints, isDrawing(this.#transaction) ? nextPoint : null);
     this.#renderFollowing();
     this.#renderOverlaps();
@@ -379,6 +386,9 @@ export class InspectorEditing {
     elementById('tool-move').hidden = !canEditShape;
     elementById('tool-vertices').hidden = !canEditShape || !isShape;
     elementById('tool-vertices').textContent = geometryType === 'LineString' ? 'Edit points' : 'Edit corners';
+    // A role that is only typed so far counts: Apply records it together with the symbol.
+    elementById('tool-symbol').hidden = !isShape || !this.#behavior.hasSymbol(this.#currentFeature());
+    elementById('tool-symbol').textContent = this.#movableSymbol ? 'Move symbol' : 'Add symbol';
     elementById('delete-feature').hidden = isNew || !canDelete || !this.#behavior.isDeletable;
     const isPhone = this.#context.isPhone();
     elementById('delete-feature').textContent = isPhone ? 'Mark for deletion' : 'Delete';
@@ -458,9 +468,12 @@ export class InspectorEditing {
 
   // Replaces the pending feature, its typed details included.
   #setFeature(feature) {
+    const isReshaped = !isSameJSON(feature.geometry, this.#transaction.feature.geometry);
     this.#transaction = withReplacedFeature(this.#transaction, feature);
     this.#renderForm();
     this.#update(this.#transaction);
+    // What moved by itself, such as an address into its building, may be behind the inspector now.
+    if (isReshaped && !this.#transaction.tool) this.#context.showInspector();
   }
 
   // The fields of an object follow its kind, and some lists follow another field. Rendering again must not drop a
@@ -712,6 +725,11 @@ export class InspectorEditing {
     this.#context.hideInspector();
   }
 
+  #startMovingSymbol() {
+    this.#transaction = withSymbolInside(this.#transaction);
+    this.#startTool(editTools.moveSymbol);
+  }
+
   // Back from a mode to the whole inspector, keeping what the mode changed.
   leaveMode() {
     if (!this.#transaction?.tool) return;
@@ -808,7 +826,7 @@ export class InspectorEditing {
   }
 
   // A dragged point stops where the layer's rules say it must, such as at the next contour line.
-  #draggedTransaction(transaction, coordinate) {
+  #withDraggedShape(transaction, coordinate) {
     const moved = this.#magnetised(afterGestureMove(transaction, coordinate));
     const limit = this.#behavior.limitedGeometry;
     if (!limit) return moved;
@@ -817,6 +835,12 @@ export class InspectorEditing {
     const draggedIndex = transaction.gesture.handle?.vertexIndex ?? null;
     const edit = {filename: this.#filename, key, feature, previousGeometry: feature.geometry, origins: transaction.origins, draggedIndex};
     return withGeometry(moved, limit(moved.feature.geometry, edit, behaviorContext));
+  }
+
+  #draggedTransaction(transaction, coordinate) {
+    return transaction.tool === editTools.moveSymbol
+      ? withDraggedSymbol(transaction, coordinate)
+      : withFollowedSymbol(this.#withDraggedShape(transaction, coordinate));
   }
 
   // Each handler checks for a live gesture, because Escape or Cancel can end the edit in the middle of a drag.
@@ -855,6 +879,7 @@ export class InspectorEditing {
     };
     onClick('tool-move', () => this.#startTool(editTools.move));
     onClick('tool-vertices', () => this.#startTool(editTools.vertices));
+    onClick('tool-symbol', () => this.#startMovingSymbol());
     onClick('cancel-edit', () => this.discardEdit());
     onClick('delete-feature', () => this.#deleteFeature());
     onClick('leave-note', () => this.#leaveNote());

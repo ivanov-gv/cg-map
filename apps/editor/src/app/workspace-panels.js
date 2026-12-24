@@ -87,8 +87,7 @@ function dismissForemost() {
   return true;
 }
 
-// hooks: {cancelActiveGesture(), isSwitchDialogOpen(), closeSwitchDialog(), leaveMode()}. Each returns whether it did
-// anything, except closeSwitchDialog.
+// Each of its hooks returns whether it did anything, except closeSwitchDialog.
 function installEscape(hooks) {
   document.addEventListener('keydown', event => {
     const isImeKey = event.isComposing || event.keyCode === 229;
@@ -116,7 +115,7 @@ function installPanelResize() {
   });
 }
 
-function installPanelButtons() {
+function installPanelButtons({onInspectorOpened}) {
   for (const button of document.querySelectorAll('[data-panel]')) {
     button.disabled = false;
     button.onclick = event => togglePanel(button.dataset.panel, event.currentTarget);
@@ -130,12 +129,14 @@ function installPanelButtons() {
   elementById('open-inspector').onclick = () => {
     showInspector();
     elementById('close-inspector').focus();
+    onInspectorOpened();
   };
 }
 
-// Workspace interactions work before asynchronous startup finishes.
+// Workspace interactions work before asynchronous startup finishes. hooks: {cancelActiveGesture(), isSwitchDialogOpen(),
+// closeSwitchDialog(), leaveMode(), onInspectorOpened()}. The last one is called when someone opens the inspector again.
 export function installWorkspace(hooks) {
   installPanelResize();
-  installPanelButtons();
+  installPanelButtons(hooks);
   installEscape(hooks);
 }

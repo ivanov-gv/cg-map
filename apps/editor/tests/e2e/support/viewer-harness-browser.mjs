@@ -353,7 +353,7 @@ function renderObjectList(state) {
     isMoving: state.map.isMoving(),
     candidates: state.clickCandidates,
     visibleEntries: () => state.picking.entriesInView(pickableView(state)),
-    unplacedEntries: () => state.activeEntries.filter(entry => !entry.feature.geometry)
+    shapelessEntries: () => state.activeEntries.filter(entry => !entry.feature.geometry)
   });
   list.render(entries, heading, message);
 }
@@ -460,7 +460,8 @@ export async function mountViewerHarness({sourceEntries, rulesConfig, appBase, m
     cancelActiveGesture: () => false,
     isSwitchDialogOpen: () => false,
     closeSwitchDialog: () => {},
-    leaveMode: () => false
+    leaveMode: () => false,
+    onInspectorOpened: () => {}
   });
   if (mount === 'workspace') installWorkspaceHarness();
   else {

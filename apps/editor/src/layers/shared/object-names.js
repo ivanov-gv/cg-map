@@ -61,9 +61,22 @@ export function objectName(feature, filename, links = withoutLinks) {
   return ownName || properties.name || properties['addr:housenumber'] || 'Unnamed';
 }
 
+// A line says where it goes, which tells it from another one better than its identity does. Many names begin with the
+// number again, as in "L6 Stara Zlatica - City kvart".
+function lineLabel({number, name}) {
+  if (!name) return null;
+  if (!number) return `${name} · Line`;
+  const repeatedNumber = `L${number} `;
+  const route = name.startsWith(repeatedNumber) ? name.slice(repeatedNumber.length) : name;
+  return `Line ${number} · ${route}`;
+}
+
+const labelByType = {line: lineLabel};
+
 // The type and the stable identity distinguish unnamed objects and equal names.
 export function objectLabel(entry, links) {
   const {filename, feature} = entry;
-  const type = typeLabel(objectTypeOf(filename, feature));
-  return `${objectName(feature, filename, links)} · ${type} · ${identityText(entry)}`;
+  const type = objectTypeOf(filename, feature);
+  const ownLabel = labelByType[type]?.(feature.properties);
+  return ownLabel || `${objectName(feature, filename, links)} · ${typeLabel(type)} · ${identityText(entry)}`;
 }

@@ -181,7 +181,7 @@ function renderEntranceAddress(container, edit) {
 }
 
 // Here a building or an entrance is only its address. Its shape, and whether it exists, are edited on Buildings.
-const addressOnly = {isReshapable: () => false, isDeletable: false};
+const addressOnly = {isReshapable: () => false, hasSymbol: () => false, isDeletable: false};
 
 // What the Addresses layer does with the objects that have an address.
 export const addressLayerBehaviors = {
