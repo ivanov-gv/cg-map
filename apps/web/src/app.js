@@ -787,7 +787,7 @@ function installMapControls() {
     elementById,
     readState: () => ({
       isNorthUpHeld: locationControls.isNorthUpHeld,
-      isThirdPerson: locationControls.isThirdPerson
+      isTurningWithPerson: locationControls.isTurningWithPerson
     }),
     onPress: () => locationControls.toggleNorthUp()
   });
@@ -1123,7 +1123,7 @@ function registerDeviceControls() {
   });
   elementById('position-action').addEventListener('click', () => {
     mapState.interface?.moveSearchBelowRoute();
-    locationControls.cycleFollowing();
+    locationControls.pressLocationButton();
   });
   for (const eventType of ['online', 'offline']) {
     addEventListener(eventType, () => renderConnectionBadge(Boolean(startupState.archive?.local)));

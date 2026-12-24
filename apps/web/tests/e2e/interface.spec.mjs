@@ -8,6 +8,7 @@ import {
   pinnedPlaces,
   openMenu,
   pointOnMap,
+  expectHistorySteps,
   ready,
   routeTestPlaces,
   routePinnedCatalog,
@@ -1613,6 +1614,8 @@ test.describe('map controls across covering panels', () => {
     });
 
     await atViewport(page, {width: 412, height: 840}, async () => {
+      // The search panel of the Desktop layout closes with that layout.
+      await expectHistorySteps(page, 0);
       const initial = await initialCornerState();
       expectMapCornerHits(await mapCornerHits(page), {scale: 'isControl', credit: 'isControl'});
 
@@ -1639,6 +1642,8 @@ test.describe('map controls across covering panels', () => {
       expectSameMapCornerBoxes(await mapCornerBoxes(page), initial, 'Full card with keyboard');
       await simulateKeyboard(page, 840);
       await closeCard(page);
+      // The search results, from which the place was chosen, are open again.
+      await expectHistorySteps(page, 1);
     });
 
     await atViewport(page, {width: 340, height: 250}, async () => {

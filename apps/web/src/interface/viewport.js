@@ -1,6 +1,6 @@
 import {searchBounds} from '../search/search-state.js';
 import {viewForDeviceClass, cardStateForDeviceClass} from './device-mapping.js';
-import {uncoveredMapArea, uncoveredMapOffset} from './geometry.js';
+import {isOnUncoveredMap, uncoveredMapArea, uncoveredMapOffset} from './geometry.js';
 import {MINIMUM_KEYBOARD_HEIGHT_PIXELS, PHONE_CARD_FULL_HEIGHT_RATIO} from './constants.js';
 
 export function handleDeviceClassChange(self) {
@@ -157,6 +157,12 @@ export function mapGeometry(self) {
     visibleTop: Math.max(0, (viewport?.offsetTop ?? 0) - map.top),
     visibleHeight: viewport?.height ?? innerHeight,
     headerBottom: isFullscreenCard ? 0 : header.bottom - map.top,
+    header: {
+      left: header.left - map.left,
+      right: header.right - map.left,
+      top: header.top - map.top,
+      bottom: header.bottom - map.top
+    },
     cornerMenuRight: self.isFlip && self.view === 'closed' ? header.right - map.left : 0,
     searchBottom: isSearchUiVisible ? searchPanel.getBoundingClientRect().bottom - map.top : 0,
     dockRight:
@@ -175,4 +181,8 @@ export function mapOffset(self) {
 
 export function mapArea(self) {
   return uncoveredMapArea(self.mapGeometry());
+}
+
+export function isPointOnFreeMap(self, point) {
+  return isOnUncoveredMap(point, self.mapGeometry());
 }

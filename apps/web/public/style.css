@@ -156,7 +156,7 @@ summary { cursor: pointer; min-height: 40px; padding-top: 8px; }
 .orientation-control.maplibregl-ctrl { position: relative; right: auto; bottom: auto; z-index: auto; margin-bottom: 12px; }
 /* MapLibre sizes .maplibregl-ctrl-group button to 29×29; the ID wins without !important (issue #272). */
 #position-action, #orientation-action { position: relative; width: 48px; height: 48px; border-radius: 14px; }
-/* The white group and the pressed green fill need the same corners. */
+/* The white group and its button need the same corners, also when the location button turns green. */
 :is(.position-control, .orientation-control).maplibregl-ctrl-group { border-radius: 14px; }
 #orientation-needle { width: 26px; height: 26px; }
 .needle-north { fill: #c62828; stroke: none; }
@@ -166,17 +166,13 @@ summary { cursor: pointer; min-height: 40px; padding-top: 8px; }
 .position-control[data-state=live] #position-indicator { visibility: hidden; }
 .position-control[data-state=approximate] #position-action { color: #1f6fd1; }
 .position-control[data-state=stale] #position-action { color: #7d8790; }
-/* A button that holds the map uses the filled style the app uses for pressed toggles. */
-.position-control:not([data-following=none]) #position-action,
-.orientation-control[data-north-up-held=true] #orientation-action {
+/* Following uses the filled style the app uses for pressed toggles. */
+.position-control:not([data-following=none]) #position-action {
   background: var(--green);
   color: white;
 }
-.orientation-control[data-north-up-held=true] .needle-north { fill: #ff8a80; }
-.orientation-control[data-north-up-held=true] .needle-south { fill: white; }
 @media (hover: hover) {
-  .position-control:not([data-following=none]) #position-action:hover,
-  .orientation-control[data-north-up-held=true] #orientation-action:hover {
+  .position-control:not([data-following=none]) #position-action:hover {
     filter: brightness(1.15);
   }
 }

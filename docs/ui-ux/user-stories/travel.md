@@ -74,10 +74,11 @@ During live following, the map MUST keep the position, selected route and useful
 Preserve recognizable A/B/destination and uncertainty without covering the path with controls. The chosen view and
 travel mode remain separate, as defined in Plan; imagery or transport-layer changes must not silently change the route.
 
-Allow the person to pan/zoom and inspect the route. Manual exploration SHOULD suspend camera following, while position
-and progress continue when fixes are usable. Make that state distinguishable and provide an immediate recenter/resume
-follow action. Do not repeatedly pull the camera back during deliberate inspection. Suspending camera follow is not the
-same as pausing Travel or disabling location.
+Allow the person to pan/zoom and inspect the route. While their position is still in view, the map SHOULD keep following
+in the view they made. Looking at a place further away SHOULD suspend camera following, while position and progress
+continue when fixes are usable. Make that state distinguishable and provide an immediate recenter/resume follow action.
+Do not repeatedly pull the camera back during deliberate inspection. Suspending camera follow is not the same as pausing
+Travel or disabling location.
 
 Use the [interface target](../features/interface.md) for stable controls, accessible state and concise action-specific
 messages. Following may need a focused travel presentation, but it must retain a usable map, clear stop/return actions

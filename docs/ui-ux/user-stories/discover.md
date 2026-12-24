@@ -374,15 +374,17 @@ density/stability reviews at every band. | | D-06 Position |
 [Position tracker](../../../apps/web/src/location/position.js) starts on load (granted: no click; prompt: browser asks,
 with a visible retry). The status shows acquiring, live, approximate (>50 m), stale (>30 s), denied, unavailable,
 timeout (15 s), insecure, unsupported and outside-coverage states. A ground-scaled accuracy ring is drawn. The camera
-centers once unless the person has already moved it. The position button starts following the current location on click:
-new fixes keep the camera centred, preserving zoom. A second click turns and tilts the map with the person, and a third
-stops following, as does moving the map or any app-initiated camera move (search result, layer toggle). It does not stop
-on a map resize. The button turns green while following, changes its icon in the third-person view, and names the state;
-`data-following` reflects it. If location fails or the permission prompt is dismissed while following, following stops.
-A live or approximate fix also supplies result-row distance and nearest-first order; other states keep centre order with
-no distance text, and a changed fix is applied after a throttle unless a card is open. Coordinates stay in memory only.
-| Validate thresholds on supported devices. Coverage is the Montenegro map bounds; a "limited detail" state for areas
-outside the whole-city Podgorica detail area is not distinguished yet. |
+centers once unless the person has already moved it. A click on the position button away from the position brings the
+map back to it. At the position it starts following: new fixes keep the camera centred, preserving zoom. A second click
+turns and tilts the map with the person, and a third stops following. Moving the map, an app-initiated camera move
+(search result, layer toggle) or a lost position stops the centred state only; the third-person view is a mode that
+stays on until the button, Back or the end of navigation ends it. Neither stops on a map resize. The button turns green
+while following, changes its icon in the third-person view, and names the state; `data-following` reflects it. If
+location is blocked or the permission prompt is dismissed while following, following stops. A live or approximate fix
+also supplies result-row distance and nearest-first order; other states keep centre order with no distance text, and a
+changed fix is applied after a throttle unless a card is open. Coordinates stay in memory only. | Validate thresholds on
+supported devices. Coverage is the Montenegro map bounds; a "limited detail" state for areas outside the whole-city
+Podgorica detail area is not distinguished yet. |
 
 Data owns acquisition, provenance, semantic preservation and validated releases. Web owns default camera, rendering,
 geolocation and communication of uncertainty. Shared producer/consumer formats belong to

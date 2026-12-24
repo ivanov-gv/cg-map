@@ -346,12 +346,19 @@ test('a query and category cleared with their own × leave nothing for Back', {
 test.describe('with a position', {tag: ['@phone', '@phone-only']}, () => {
   test.use({permissions: ['geolocation'], geolocation: {longitude: 19.26, latitude: 42.44, accuracy: 5}});
 
-  test('following is one step, whichever of its views is on, and a drag takes the step away', async ({page}) => {
+  test('following is one step, whichever of its views is on, and a drag takes it away from the centred view', async ({
+    page
+  }) => {
     await openApp(page);
     const badge = page.locator('#position-badge');
     await expect(badge).toHaveAttribute('data-state', 'live');
     await page.locator('#position-action').click();
     await page.locator('#position-action').click();
+    await expect(badge).toHaveAttribute('data-following', 'third-person');
+    await page.mouse.move(200, 300);
+    await page.mouse.down();
+    await page.mouse.move(230, 340);
+    await page.mouse.up();
     await expect(badge).toHaveAttribute('data-following', 'third-person');
     await page.goBack();
     await expect(badge).toHaveAttribute('data-following', 'none');

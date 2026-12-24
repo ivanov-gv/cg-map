@@ -125,8 +125,13 @@ export class PositionTracker {
   }
 }
 
+// An old position stays on the map, also while the browser looks for a new one.
+export function isPositionDrawn({state, fix}) {
+  return Boolean(fix) && state !== 'outside';
+}
+
 export function positionFeatures({state, fix}) {
-  if (!fix || state === 'outside') return {type: 'FeatureCollection', features: []};
+  if (!isPositionDrawn({state, fix})) return {type: 'FeatureCollection', features: []};
   const displayState = ['live', 'approximate', 'stale'].includes(state) ? state : 'stale';
   const hasHeading = Number.isFinite(fix.heading) && displayState !== 'stale';
   return {

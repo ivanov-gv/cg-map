@@ -54,6 +54,22 @@ function createMap() {
     getPitch() {
       return camera.pitch;
     },
+    getCenter() {
+      const [lng, lat] = camera.center;
+      return {lng, lat};
+    },
+    isMoving() {
+      return false;
+    },
+    // Close enough to a real projection to tell a position on the screen from one far away.
+    project([longitude, latitude]) {
+      const pixelsPerDegree = (512 * 2 ** camera.zoom) / 360;
+      const [centerLongitude, centerLatitude] = camera.center;
+      return {
+        x: innerWidth / 2 + (longitude - centerLongitude) * pixelsPerDegree,
+        y: innerHeight / 2 - (latitude - centerLatitude) * pixelsPerDegree
+      };
+    },
     easeTo(options, metadata) {
       camera.center = [...options.center];
       camera.zoom = options.zoom;
@@ -93,7 +109,8 @@ export function installLocationHarness({permission = 'granted', hasExploredMap =
     interface: () => ({
       close() {},
       mapOffset: () => [0, 0],
-      mapArea: () => ({left: 0, right: innerWidth, top: 0, framingBottom: innerHeight})
+      mapArea: () => ({left: 0, right: innerWidth, top: 0, framingBottom: innerHeight}),
+      isPointOnFreeMap: ({x, y}) => x >= 0 && x <= innerWidth && y >= 0 && y <= innerHeight
     }),
     hasExploredMap: () => state.hasExploredMap,
     onAutomaticCameraMove: () => {
@@ -107,7 +124,7 @@ export function installLocationHarness({permission = 'granted', hasExploredMap =
     prefersReducedMotion: true
   });
 
-  element('position-action').addEventListener('click', () => controls.cycleFollowing());
+  element('position-action').addEventListener('click', () => controls.pressLocationButton());
   controls.start();
   installPositionLayers(map);
   controls.refresh();

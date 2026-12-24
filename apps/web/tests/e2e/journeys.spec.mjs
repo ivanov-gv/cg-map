@@ -787,12 +787,24 @@ test.describe('navigation', {tag: ['@phone', '@phone-only']}, () => {
     await expect(page.locator('#position-status')).toContainText(`±${accuracy} m`);
   }
 
-  async function dragMap(page) {
+  // MapLibre flings the map on when the hand was still moving in the last 160 ms before the release.
+  const stillHandMilliseconds = 200;
+  async function dragMap(page, {down}) {
     await page.mouse.move(200, 300);
     await page.mouse.down();
-    await page.mouse.move(260, 380);
+    await page.mouse.move(200, 300 + down, {steps: 5});
+    await page.waitForTimeout(stillHandMilliseconds);
     await page.mouse.up();
   }
+
+  const positionOnScreen = page =>
+    page.evaluate(() => {
+      const {map} = window.kompasDebug;
+      const {features} = map.getSource('position').serialize().data;
+      const {coordinates} = features.find(feature => feature.properties.part === 'position').geometry;
+      const {x, y} = map.project(coordinates);
+      return {x: Math.round(x), y: Math.round(y)};
+    });
 
   test('follow a planned route with GPS, look around, leave it, and finish', async ({page}) => {
     const providerRequests = await stubRoadProvider(page);
@@ -822,14 +834,31 @@ test.describe('navigation', {tag: ['@phone', '@phone-only']}, () => {
       });
     await expect.poll(arrowHeading).toBe(90);
 
-    // Looking around pauses following. The location button centres the position first, then turns the map again.
-    await dragMap(page);
-    await expect(badge).toHaveAttribute('data-following', 'none');
-    await page.locator('#position-action').click();
-    await expect(badge).toHaveAttribute('data-following', 'centred');
-    await expect.poll(() => mapOrientation(page)).toEqual({isTilted: false, bearing: 0});
-    await page.locator('#position-action').click();
+    // A short drag moves the arrow, and the map goes on with the person from there.
+    const standardPlace = await positionOnScreen(page);
+    await dragMap(page, {down: -120});
     await expect(badge).toHaveAttribute('data-following', 'third-person');
+    const draggedPlace = await positionOnScreen(page);
+    expect(standardPlace.y - draggedPlace.y).toBeGreaterThan(80);
+    await moveTo(page, 19.2615, 42.44, 7);
+    const distanceFrom = async place => {
+      const {x, y} = await positionOnScreen(page);
+      return Math.hypot(x - place.x, y - place.y);
+    };
+    await expect.poll(() => distanceFrom(draggedPlace)).toBeLessThan(3);
+    await expect.poll(() => mapOrientation(page)).toEqual({isTilted: true, bearing: 90});
+
+    // Further away the map stays where it was put. A press on the location button only brings it back.
+    await dragMap(page, {down: 500});
+    const locate = page.locator('#position-action');
+    await expect(locate).toHaveAttribute('aria-label', /^Back to your location\./);
+    const lookedAt = await camera(page);
+    await moveTo(page, 19.262, 42.44, 8);
+    expect((await camera(page)).center).toEqual(lookedAt.center);
+    await locate.click();
+    await expect(badge).toHaveAttribute('data-following', 'third-person');
+    await expect(locate).toHaveAttribute('aria-label', /^Stop following\./);
+    await expect.poll(() => distanceFrom(standardPlace)).toBeLessThan(3);
     await expect.poll(() => mapOrientation(page)).toEqual({isTilted: true, bearing: 90});
 
     // The orientation button switches to a flat map with north up, and back.
@@ -848,9 +877,9 @@ test.describe('navigation', {tag: ['@phone', '@phone-only']}, () => {
 
     // About 330 m north of the route: only the person's own request asks for another one.
     await page.getByRole('button', {name: 'Start', exact: true}).click();
-    await moveTo(page, 19.2612, 42.443, 7);
-    await moveTo(page, 19.2613, 42.443, 8);
-    await moveTo(page, 19.2614, 42.443, 9);
+    await moveTo(page, 19.2612, 42.443, 9);
+    await moveTo(page, 19.2613, 42.443, 10);
+    await moveTo(page, 19.2614, 42.443, 11);
     await expect(page.locator('#navigation-instruction')).toHaveText('You are off the route');
     expect(providerRequests).toHaveLength(1);
     // The card is at its tallest here, and a cover screen still has to fit both map buttons above it.
@@ -907,9 +936,24 @@ test.describe('map view buttons', {tag: ['@phone', '@phone-only']}, () => {
     await expect.poll(() => mapDirection(page)).toEqual({isTilted: false, bearing: 0});
   });
 
+  test('away from the position the location button brings the map back before it changes its state', async ({page}) => {
+    await ready(page);
+    const badge = page.locator('#position-badge');
+    const locate = page.locator('#position-action');
+    await expect(badge).toHaveAttribute('data-state', 'live');
+    await page.evaluate(() => window.kompasDebug.map.jumpTo({center: [19.3, 42.4], zoom: 16}));
+    await expect(locate).toHaveAttribute('aria-label', /^Back to your location\./);
+
+    await locate.click();
+    await expect(badge).toHaveAttribute('data-following', 'none');
+    await expect.poll(async () => (await camera(page)).center[0]).toBeCloseTo(start.longitude, 3);
+    await expect(locate).toHaveAttribute('aria-label', /^Follow your location\./);
+    await locate.click();
+    await expect(badge).toHaveAttribute('data-following', 'centred');
+  });
+
   test('the orientation button turns north up and back, until a hand turns the map', async ({page}) => {
     await ready(page);
-    const badge = page.locator('#orientation-badge');
     const orientation = page.locator('#orientation-action');
     await expect(page.locator('#position-badge')).toHaveAttribute('data-state', 'live');
     // Nothing is followed, so the map turns where the person looks and does not travel to the position.
@@ -921,11 +965,10 @@ test.describe('map view buttons', {tag: ['@phone', '@phone-only']}, () => {
       expect(latitude).toBeCloseTo(lookedAt[1], 5);
     };
     await orientation.click();
-    await expect(badge).toHaveAttribute('data-north-up-held', 'true');
+    await expect(orientation).toHaveAttribute('aria-label', /Turn the map back$/);
     await expect.poll(() => mapDirection(page)).toEqual({isTilted: false, bearing: 0});
     await expectStillLookingThere();
     await orientation.click();
-    await expect(badge).toHaveAttribute('data-north-up-held', 'false');
     await expect.poll(() => mapDirection(page)).toEqual({isTilted: true, bearing: 120});
     await expectStillLookingThere();
 
@@ -935,7 +978,6 @@ test.describe('map view buttons', {tag: ['@phone', '@phone-only']}, () => {
     await page.mouse.down({button: 'right'});
     await page.mouse.move(320, 400, {steps: 5});
     await page.mouse.up({button: 'right'});
-    await expect(badge).toHaveAttribute('data-north-up-held', 'false');
     await expect(orientation).toHaveAttribute('aria-label', /Turn north up$/);
   });
 });

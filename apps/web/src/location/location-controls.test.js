@@ -26,19 +26,32 @@ function createHarness({hasExploredMap = true, prefersReducedMotion = true} = {}
   const closed = [];
   const notifications = [];
   let followingChangeCount = 0;
+  const view = {center: FIRST_COORDINATES, zoom: 16, bearing: 0, pitch: 0, isMoving: false};
   const map = {
     getSource: () => ({setData() {}}),
-    getZoom: () => 16,
-    getBearing: () => 0,
-    getPitch: () => 0,
-    isMoving: () => false,
+    getZoom: () => view.zoom,
+    getBearing: () => view.bearing,
+    getPitch: () => view.pitch,
+    getCenter: () => ({lng: view.center[0], lat: view.center[1]}),
+    isMoving: () => view.isMoving,
+    project(coordinates) {
+      const [longitude, latitude] = Array.isArray(coordinates) ? coordinates : [coordinates.lng, coordinates.lat];
+      const pixelsPerDegree = 90_000;
+      return {
+        x: 200 + (longitude - view.center[0]) * pixelsPerDegree,
+        y: 400 - (latitude - view.center[1]) * pixelsPerDegree
+      };
+    },
     easeTo(options, metadata) {
+      const {center = view.center, zoom = view.zoom, bearing = view.bearing, pitch = view.pitch} = options;
+      Object.assign(view, {center, zoom, bearing, pitch});
       moves.push({options, metadata});
     }
   };
   const interfaceStub = {
     mapOffset: () => [0, 0],
     mapArea: () => ({left: 0, right: 400, top: 0, framingBottom: 800}),
+    isPointOnFreeMap: ({x, y}) => x >= 0 && x <= 400 && y >= 0 && y <= 800,
     close() {
       closed.push('interface');
     }
@@ -60,8 +73,19 @@ function createHarness({hasExploredMap = true, prefersReducedMotion = true} = {}
     },
     prefersReducedMotion
   };
+  const controls = new LocationControls(context);
+  // A drag that ends with center in the middle of the map. The microtask is where centred following ends.
+  const dragMapTo = async center => {
+    const byHand = {originalEvent: {}};
+    controls.noteCameraMoveStart(byHand);
+    await Promise.resolve();
+    view.center = center;
+    controls.noteCameraMoveEnd(byHand);
+  };
   return {
-    controls: new LocationControls(context),
+    controls,
+    view,
+    dragMapTo,
     badge: globalThis.document.getElementById('position-badge'),
     action: globalThis.document.getElementById('position-action'),
     icon: globalThis.document.getElementById('position-icon'),
@@ -84,7 +108,7 @@ test('starting with a usable fix follows that fix and closes the open panels', (
   const harness = createHarness();
   harness.controls.render(liveFix(FIRST_COORDINATES));
 
-  harness.controls.cycleFollowing();
+  harness.controls.pressLocationButton();
 
   assertFollowMode(harness, FOLLOW_MODE.CENTRED);
   assert.deepEqual(harness.closed, ['interface', 'selection']);
@@ -96,7 +120,7 @@ test('starting with a usable fix follows that fix and closes the open panels', (
 test('only a new fix moves the camera while following', () => {
   const harness = createHarness();
   harness.controls.render(liveFix(FIRST_COORDINATES));
-  harness.controls.cycleFollowing();
+  harness.controls.pressLocationButton();
 
   harness.controls.render(liveFix(SECOND_COORDINATES));
   harness.controls.render(liveFix(SECOND_COORDINATES));
@@ -114,17 +138,17 @@ test('presses go from off to centred, to the third-person view and back to off',
   controls.render(liveFix(FIRST_COORDINATES));
   assert.equal(label(), 'Follow your location. You are here · ±18 m');
 
-  controls.cycleFollowing();
+  controls.pressLocationButton();
   assertFollowMode(harness, FOLLOW_MODE.CENTRED);
   assert.equal(label(), 'Turn the map with me. The map follows you. You are here · ±18 m');
   assert.equal(icon.attributes.get('href'), '#i-locate');
 
-  controls.cycleFollowing();
+  controls.pressLocationButton();
   assertFollowMode(harness, FOLLOW_MODE.THIRD_PERSON);
   assert.equal(label(), 'Stop following. The map turns with you. You are here · ±18 m');
   assert.equal(icon.attributes.get('href'), '#i-third-person');
 
-  controls.cycleFollowing();
+  controls.pressLocationButton();
   assertFollowMode(harness, FOLLOW_MODE.NONE);
   assert.deepEqual(harness.moves.map(({options}) => options.pitch), [0, 55, 0]);
   assert.equal(harness.followingChanges(), 3);
@@ -136,7 +160,7 @@ test('presses go from off to centred, to the third-person view and back to off',
 test('a foreign camera move stops following, but a follow move does not', async () => {
   const harness = createHarness();
   harness.controls.render(liveFix(FIRST_COORDINATES));
-  harness.controls.cycleFollowing();
+  harness.controls.pressLocationButton();
 
   harness.controls.noteCameraMoveStart({isLocationFollowMove: true});
   await Promise.resolve();
@@ -150,7 +174,7 @@ test('a foreign camera move stops following, but a follow move does not', async 
 test('a resize cancels a pending foreign camera move', async () => {
   const harness = createHarness();
   harness.controls.render(liveFix(FIRST_COORDINATES));
-  harness.controls.cycleFollowing();
+  harness.controls.pressLocationButton();
 
   harness.controls.noteCameraMoveStart({});
   harness.controls.noteMapResize();
@@ -163,7 +187,7 @@ test('following can start before the first fix and centres on that fix when it a
   const harness = createHarness({hasExploredMap: false});
   harness.controls.render({state: 'acquiring', fix: null, age: null});
 
-  harness.controls.cycleFollowing();
+  harness.controls.pressLocationButton();
 
   assertFollowMode(harness, FOLLOW_MODE.CENTRED);
   assert.deepEqual(harness.closed, ['interface', 'selection']);
@@ -228,7 +252,7 @@ test('retrying a stale fix renews the watch and follows a fresh fix at the same 
   });
   assert.equal(harness.controls.state, 'live');
 
-  harness.controls.cycleFollowing();
+  harness.controls.pressLocationButton();
 
   assertFollowMode(harness, FOLLOW_MODE.CENTRED);
   assert.deepEqual(harness.moves.map(move => move.options.center), [FIRST_COORDINATES]);
@@ -243,7 +267,7 @@ test('retrying a stale fix renews the watch and follows a fresh fix at the same 
   });
   assert.equal(harness.controls.state, 'stale');
 
-  harness.controls.cycleFollowing();
+  harness.controls.pressLocationButton();
 
   assertFollowMode(harness, FOLLOW_MODE.CENTRED);
   assert.deepEqual(createdWatchIds, [1, 2]);
@@ -262,7 +286,7 @@ test('retrying a stale fix renews the watch and follows a fresh fix at the same 
 test('a failed fix stops following and explains why', () => {
   const harness = createHarness();
   harness.controls.render(liveFix(FIRST_COORDINATES));
-  harness.controls.cycleFollowing();
+  harness.controls.pressLocationButton();
 
   harness.controls.render({state: 'denied', fix: null, age: null});
 
@@ -291,7 +315,7 @@ test('following stops after a foreign move and refresh does not recenter on the 
   const harness = createHarness();
   harness.controls.render({state: 'acquiring', fix: null, age: null});
 
-  harness.controls.cycleFollowing();
+  harness.controls.pressLocationButton();
   harness.controls.render(liveFix(FIRST_COORDINATES));
   harness.controls.noteCameraMoveStart({});
   await Promise.resolve();
@@ -301,7 +325,7 @@ test('following stops after a foreign move and refresh does not recenter on the 
   assert.deepEqual(harness.moves.map(move => move.options.center), [FIRST_COORDINATES]);
 });
 
-test('a followed route turns with every fix, and pauses when the person looks around', async () => {
+test('a followed route turns with every fix and stays on while the person looks around', async () => {
   const harness = createHarness();
   const fixAt = (coordinates, heading, timestamp) => {
     const snapshot = liveFix(coordinates);
@@ -316,17 +340,12 @@ test('a followed route turns with every fix, and pauses when the person looks ar
     {center: SECOND_COORDINATES, bearing: 180, zoom: 18}
   ]);
 
-  harness.controls.noteCameraMoveStart({});
-  await Promise.resolve();
-  assertFollowMode(harness, FOLLOW_MODE.NONE);
-  harness.controls.render(fixAt(FIRST_COORDINATES, 0, 3000));
-  assert.equal(harness.moves.length, 2);
-
-  // The button starts its round again, and the way ahead is the direction of the last fix.
-  harness.controls.cycleFollowing();
-  harness.controls.cycleFollowing();
+  // With the position still on the map, the map goes on moving with it.
+  await harness.dragMapTo([SECOND_COORDINATES[0] + 0.001, SECOND_COORDINATES[1]]);
   assertFollowMode(harness, FOLLOW_MODE.THIRD_PERSON);
-  assert.equal(harness.moves.at(-1).options.bearing, 0);
+  harness.controls.render(fixAt(FIRST_COORDINATES, 0, 3000));
+  assert.deepEqual(harness.moves.at(-1).options.center, FIRST_COORDINATES);
+  assert.equal(Math.round(harness.moves.at(-1).options.offset[0]), -90);
 
   const moveCount = harness.moves.length;
   assert.deepEqual(harness.controls.stopRouteFollowing(), {bearing: 0, pitch: 0});
@@ -334,12 +353,156 @@ test('a followed route turns with every fix, and pauses when the person looks ar
   assert.equal(harness.moves.length, moveCount);
 });
 
+test('away from the position a press only brings the map back, and the next one changes the state', async () => {
+  const harness = createHarness();
+  const label = () => harness.action.attributes.get('aria-label');
+  harness.controls.render(liveFix(FIRST_COORDINATES));
+  await harness.dragMapTo(SECOND_COORDINATES);
+  assert.equal(label(), 'Back to your location. You are here · ±18 m');
+
+  // The next press may come before the map has arrived.
+  harness.view.isMoving = true;
+  harness.controls.pressLocationButton();
+  assertFollowMode(harness, FOLLOW_MODE.NONE);
+  assert.deepEqual(harness.moves.map(move => move.options.center), [FIRST_COORDINATES]);
+  assert.deepEqual(harness.closed, ['interface', 'selection']);
+  harness.view.center = SECOND_COORDINATES;
+  harness.controls.pressLocationButton();
+  assertFollowMode(harness, FOLLOW_MODE.CENTRED);
+});
+
+test('away from an old position a press goes to it and asks for a new one, without changing the state', async () => {
+  const harness = createHarness();
+  harness.controls.render({...liveFix(FIRST_COORDINATES), state: 'stale'});
+  await harness.dragMapTo(SECOND_COORDINATES);
+  harness.controls.pressLocationButton();
+  assertFollowMode(harness, FOLLOW_MODE.NONE);
+  assert.deepEqual(harness.view.center, FIRST_COORDINATES);
+  // The answer moves the map once more, still without following.
+  harness.controls.render(liveFix(SECOND_COORDINATES));
+  assert.deepEqual(harness.view.center, SECOND_COORDINATES);
+  assertFollowMode(harness, FOLLOW_MODE.NONE);
+});
+
+test('a position asked for on the way back does not pull the map from where the person looks by then', async () => {
+  const harness = createHarness();
+  harness.controls.render({...liveFix(FIRST_COORDINATES), state: 'stale'});
+  await harness.dragMapTo(SECOND_COORDINATES);
+  harness.controls.pressLocationButton();
+  await harness.dragMapTo(SECOND_COORDINATES);
+  harness.controls.render(liveFix(FIRST_COORDINATES));
+  assert.deepEqual(harness.view.center, SECOND_COORDINATES);
+});
+
+test('an old position is still a place to go back to while the browser looks for a new one', async () => {
+  for (const mode of [FOLLOW_MODE.NONE, FOLLOW_MODE.THIRD_PERSON]) {
+    const harness = createHarness();
+    const {controls} = harness;
+    controls.render(liveFix(FIRST_COORDINATES));
+    if (mode === FOLLOW_MODE.THIRD_PERSON) {
+      controls.pressLocationButton();
+      controls.pressLocationButton();
+    }
+    controls.render({...liveFix(FIRST_COORDINATES), state: 'acquiring'});
+    await harness.dragMapTo(SECOND_COORDINATES);
+    controls.pressLocationButton();
+    assertFollowMode(harness, mode);
+    assert.deepEqual(harness.view.center, FIRST_COORDINATES);
+  }
+});
+
+test('a dismissed permission prompt is explained after a press that only brings the map back', async () => {
+  const harness = createHarness();
+  harness.controls.render({...liveFix(FIRST_COORDINATES), state: 'stale'});
+  await harness.dragMapTo(SECOND_COORDINATES);
+  harness.controls.pressLocationButton();
+  harness.controls.render({state: 'prompt', fix: null, age: null, isPromptDismissed: true});
+  assert.deepEqual(harness.notifications, ['Allow location to see where you are']);
+});
+
+test('turning the third-person view off on the way back to an old position still ends at that position', async () => {
+  const harness = createHarness();
+  const {controls, view} = harness;
+  controls.render(liveFix(FIRST_COORDINATES));
+  controls.pressLocationButton();
+  controls.pressLocationButton();
+  controls.render({...liveFix(FIRST_COORDINATES), state: 'stale'});
+  await harness.dragMapTo(SECOND_COORDINATES);
+  view.isMoving = true;
+  controls.pressLocationButton();
+  view.center = SECOND_COORDINATES;
+  controls.pressLocationButton();
+  assertFollowMode(harness, FOLLOW_MODE.NONE);
+  assert.deepEqual(view.center, FIRST_COORDINATES);
+});
+
+test('a way back that something else cut short leaves the map away from the position', async () => {
+  const harness = createHarness();
+  const {controls, view, action} = harness;
+  controls.render(liveFix(FIRST_COORDINATES));
+  await harness.dragMapTo(SECOND_COORDINATES);
+  view.isMoving = true;
+  controls.pressLocationButton();
+  Object.assign(view, {center: SECOND_COORDINATES, isMoving: false});
+  controls.noteCameraMoveEnd({isLocationFollowMove: true});
+  await Promise.resolve();
+  assert.match(action.attributes.get('aria-label'), /^Back to your location/);
+});
+
+test('a fix that arrives while the map is on its way back does not make the next press bring it back again', async () => {
+  const harness = createHarness();
+  const {controls, view} = harness;
+  controls.render(liveFix(FIRST_COORDINATES));
+  controls.pressLocationButton();
+  controls.pressLocationButton();
+  await harness.dragMapTo(SECOND_COORDINATES);
+  assert.equal(harness.icon.attributes.get('href'), '#i-third-person-away');
+  view.isMoving = true;
+  controls.pressLocationButton();
+  view.center = SECOND_COORDINATES;
+  controls.noteCameraMoveEnd({isLocationFollowMove: true});
+  assert.equal(harness.icon.attributes.get('href'), '#i-third-person');
+  controls.pressLocationButton();
+  assertFollowMode(harness, FOLLOW_MODE.NONE);
+});
+
+test('the third-person view ends by the location button alone, once the map is back at the position', async () => {
+  const harness = createHarness();
+  const {controls} = harness;
+  controls.render(liveFix(FIRST_COORDINATES));
+  controls.pressLocationButton();
+  controls.pressLocationButton();
+  await harness.dragMapTo(SECOND_COORDINATES);
+  assertFollowMode(harness, FOLLOW_MODE.THIRD_PERSON);
+  const moveCount = harness.moves.length;
+  controls.render({...liveFix(FIRST_COORDINATES), fix: {coordinates: FIRST_COORDINATES, accuracy: 9, timestamp: 1}});
+  assert.equal(harness.moves.length, moveCount);
+
+  controls.pressLocationButton();
+  assertFollowMode(harness, FOLLOW_MODE.THIRD_PERSON);
+  assert.deepEqual(harness.view.center, FIRST_COORDINATES);
+  controls.pressLocationButton();
+  assertFollowMode(harness, FOLLOW_MODE.NONE);
+});
+
+test('a map resize does not count as moving the third-person view', async () => {
+  const harness = createHarness();
+  harness.controls.render(liveFix(FIRST_COORDINATES));
+  harness.controls.pressLocationButton();
+  harness.controls.pressLocationButton();
+  harness.controls.noteCameraMoveStart({});
+  harness.controls.noteMapResize();
+  harness.controls.noteCameraMoveEnd({});
+  harness.controls.render(liveFix(SECOND_COORDINATES));
+  assert.deepEqual(harness.view.center, SECOND_COORDINATES);
+});
+
 test('turning the map north up keeps following, also while the position is out of date', () => {
   const harness = createHarness();
   const headingEast = {...liveFix(FIRST_COORDINATES), fix: {coordinates: FIRST_COORDINATES, accuracy: 18, heading: 90}};
   harness.controls.render(headingEast);
-  harness.controls.cycleFollowing();
-  harness.controls.cycleFollowing();
+  harness.controls.pressLocationButton();
+  harness.controls.pressLocationButton();
   harness.controls.toggleNorthUp();
   assert.equal(harness.controls.isNorthUpHeld, true);
   const {center, bearing, pitch} = harness.moves.at(-1).options;
@@ -351,6 +514,19 @@ test('turning the map north up keeps following, also while the position is out o
   assert.equal(harness.moves.at(-1).options.bearing, 90);
   assert.deepEqual(harness.moves.at(-1).metadata, {isLocationFollowMove: true});
   assertFollowMode(harness, FOLLOW_MODE.THIRD_PERSON);
+});
+
+test('the third-person view says once that the position is lost, stays on, and goes on with the next fix', () => {
+  const harness = createHarness();
+  harness.controls.render(liveFix(FIRST_COORDINATES));
+  harness.controls.pressLocationButton();
+  harness.controls.pressLocationButton();
+  harness.controls.render({state: 'unavailable', fix: null, age: null});
+  harness.controls.render({state: 'unavailable', fix: null, age: null});
+  assertFollowMode(harness, FOLLOW_MODE.THIRD_PERSON);
+  assert.equal(harness.notifications.length, 1);
+  harness.controls.render(liveFix(SECOND_COORDINATES));
+  assert.deepEqual(harness.view.center, SECOND_COORDINATES);
 });
 
 test('navigation still follows the first fix when it comes after a timeout', () => {

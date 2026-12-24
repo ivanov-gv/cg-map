@@ -34,6 +34,11 @@ export class PositionMotion {
     this.#now = now;
   }
 
+  // Where the position is drawn right now, or null without one.
+  get shown() {
+    return this.#shown;
+  }
+
   // A zero duration shows the target at once. A new target starts from wherever the last one had reached.
   moveTo(target, durationMilliseconds) {
     this.#stop();

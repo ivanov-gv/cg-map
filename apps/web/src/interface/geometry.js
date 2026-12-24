@@ -78,6 +78,19 @@ export function freeMapAreas(area) {
   return pieces.filter(piece => piece.right > piece.left && piece.bottom > piece.top);
 }
 
+function isInside({x, y}, {left, right, top, bottom}) {
+  return x >= left && x <= right && y >= top && y <= bottom;
+}
+
+// True when no panel covers this point of the map. Framing keeps clear of the whole header row and of the buttons at the
+// right edge, but the map beside them is visible.
+export function isOnUncoveredMap(point, geometry) {
+  const {width, header} = geometry;
+  if (header && isInside(point, header)) return false;
+  const area = {...uncoveredMapArea({...geometry, headerBottom: 0}), right: width};
+  return freeMapAreas(area).some(freeArea => isInside(point, freeArea));
+}
+
 function rectangleArea({left, right, top, bottom}) {
   return (right - left) * (bottom - top);
 }

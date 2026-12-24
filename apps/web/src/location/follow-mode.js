@@ -19,16 +19,20 @@ export function nextFollowMode(mode) {
   return modeAfterPress[mode];
 }
 
-export function followIconId(mode) {
-  return mode === FOLLOW_MODE.THIRD_PERSON ? 'i-third-person' : 'i-locate';
+// The arrow is hollow while the third-person view waits away from the position.
+export function followIconId(mode, isMapAway) {
+  if (mode !== FOLLOW_MODE.THIRD_PERSON) return 'i-locate';
+  return isMapAway ? 'i-third-person-away' : 'i-third-person';
 }
 
 // Names what a press does and which state is on, so the button has no aria-pressed: it could not express three states.
-export function followButtonLabel(mode, snapshot, hasExploredMap) {
+// Away from the position a press only brings the map back to it.
+export function followButtonLabel({mode, snapshot, hasExploredMap, isMapAway}) {
   const actionByMode = {
     [FOLLOW_MODE.NONE]: positionActionLabel(snapshot.state),
     [FOLLOW_MODE.CENTRED]: 'Turn the map with me. The map follows you',
     [FOLLOW_MODE.THIRD_PERSON]: 'Stop following. The map turns with you'
   };
-  return `${actionByMode[mode]}. ${positionStatusText(snapshot, hasExploredMap)}`;
+  const action = isMapAway ? 'Back to your location' : actionByMode[mode];
+  return `${action}. ${positionStatusText(snapshot, hasExploredMap)}`;
 }

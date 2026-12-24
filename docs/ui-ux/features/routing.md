@@ -74,9 +74,11 @@ dashed line between the stops and the card says so. Refined walking legs are sol
 - The card shows the next action with its distance, and the time and distance left. The passed part of the route turns
   grey, and the part still ahead stays on top where a street is used twice. The steps list marks the current one. Bus
   legs add where to board and where to get off.
-- Moving the map pauses following, not navigation. The location button goes through its three states as everywhere: the
-  first press centres the position again, the second brings the third-person view back. The orientation button switches
-  between that view and a flat map with north up.
+- The view stays on while the person drags, turns, tilts or zooms the map, and follows them in the view they made. When
+  they look at a place further away, the map waits there with a hollow arrow on the location button, and one press on
+  that button brings it back. The next press turns the view off and leaves navigation on. The
+  [interface rules](interface.md#ui-05-honest-state-with-minimal-interruption) are the same without a route. The
+  orientation button switches between the view and a flat map with north up.
 - **Off the route.** Three accurate fixes beyond the mode's tolerance say that the person is off the route and how far;
   someone who starts away from the route is told at once. Beside a dashed line the tolerance is half its length, up to
   250 m, because the real way is unknown. The app never replaces a route by itself: **New route from here** asks for one

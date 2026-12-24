@@ -1,7 +1,7 @@
 import {mapBounds} from '@ivanov-gv/map-core';
 import {DISCOVER_ZOOM, distanceOrigin as fixDistanceOrigin, hasUsablePosition} from '../shared/core.js';
 import {elementById} from '../shared/dom.js';
-import {PositionTracker, positionFeatures} from './position.js';
+import {PositionTracker, isPositionDrawn, positionFeatures} from './position.js';
 import {PositionMotion} from './position-motion.js';
 import {FollowCamera} from './follow-camera.js';
 import {FOLLOW_MODE, followButtonLabel, followIconId, nextFollowMode} from './follow-mode.js';
@@ -29,6 +29,8 @@ export class LocationControls {
   #lastFollowedCoordinates = null;
   // Tracks a pending foreign move so a synchronous resize can cancel it.
   #hasPendingForeignMove = false;
+  // True from a press that brings the map back until the map is there, so a second press already counts as being there.
+  #isReturning = false;
   #camera;
   #motion = new PositionMotion({show: position => this.#drawPosition(position)});
   #lastFixTimestamp = null;
@@ -68,9 +70,24 @@ export class LocationControls {
   get isNorthUpHeld() {
     return this.#camera.isNorthUpHeld;
   }
+  // False while the third-person view waits away from the position: the orientation button then turns the map in place.
+  get isTurningWithPerson() {
+    return this.#camera.isTurningWithPerson;
+  }
   get #usableFix() {
     const {fix, state} = this.#snapshot;
     return fix && hasUsablePosition(state) ? fix : null;
+  }
+  // The fix drawn on the map. Unlike a usable one it can be old, for example in a tunnel.
+  get #drawnFix() {
+    return isPositionDrawn(this.#snapshot) ? this.#snapshot.fix : null;
+  }
+  // True when a press on the location button has to bring the map back before it changes anything. The centred view
+  // cannot be away, because moving the map ends it.
+  get #isMapAway() {
+    const hasPlace = this.#drawnFix !== null && this.#motion.shown !== null;
+    if (!hasPlace || this.#isReturning || this.#camera.mode === FOLLOW_MODE.CENTRED) return false;
+    return this.#camera.isResting || !this.#isPositionInView();
   }
 
   // Location starts independently of directory data and map loading, and cannot block either.
@@ -90,6 +107,7 @@ export class LocationControls {
   // D-06: every visible state names its location condition; no fix means the camera is a fallback view.
   render(snapshot) {
     const previousOrigin = this.distanceOrigin;
+    const previousState = this.#snapshot.state;
     this.#snapshot = snapshot;
     const currentOrigin = this.distanceOrigin;
     const hasSameDistanceOrigin =
@@ -104,13 +122,17 @@ export class LocationControls {
     // Stop following when the state makes it impossible to continue or the permission prompt was dismissed.
     if (this.isFollowing && this.#shouldStopFollowingFor(snapshot)) {
       this.#stopFollowingWithMessage(snapshot);
+    } else if (this.isThirdPerson && !this.#camera.isFollowingRoute && this.#hasJustFailed(previousState, state)) {
+      // The view stays on and waits. Navigation says so on its card; without a route nothing else would.
+      this.#context.notify(positionMessage(snapshot));
+      this.#isLocationRequested = false;
     }
     elementById('position-status').textContent = positionStatusText(snapshot, this.#context.hasExploredMap());
     elementById('position-badge').dataset.state = state;
     this.#renderFollowing();
     elementById('position-action').title = elementById('position-status').textContent;
     elementById('position-indicator').textContent = positionIndicator(state);
-    if (this.#isLocationRequested && FAILED_POSITION_STATES.includes(state)) {
+    if (this.#isLocationRequested && (FAILED_POSITION_STATES.includes(state) || snapshot.isPromptDismissed)) {
       this.#context.notify(positionMessage(snapshot));
       this.#isLocationRequested = false;
     }
@@ -178,8 +200,14 @@ export class LocationControls {
   #renderFollowing() {
     const {mode} = this.#camera;
     elementById('position-badge').dataset.following = mode;
-    elementById('position-icon').setAttribute('href', `#${followIconId(mode)}`);
-    const label = followButtonLabel(mode, this.#snapshot, this.#context.hasExploredMap());
+    const isMapAway = this.#isMapAway;
+    elementById('position-icon').setAttribute('href', `#${followIconId(mode, isMapAway)}`);
+    const label = followButtonLabel({
+      mode,
+      snapshot: this.#snapshot,
+      hasExploredMap: this.#context.hasExploredMap(),
+      isMapAway
+    });
     elementById('position-action').setAttribute('aria-label', label);
   }
 
@@ -188,11 +216,17 @@ export class LocationControls {
     this.#context.onFollowingChanged?.();
   }
 
-  // Returns true when the snapshot indicates following should stop: terminal failure or dismissed prompt. Navigation
-  // names a slow or lost position itself and has to follow the next fix, so only a blocked location stops it there.
+  // Returns true when the snapshot indicates following should stop: terminal failure or dismissed prompt. The
+  // third-person view and navigation stay on while the position is slow or lost and continue with the next fix, so only
+  // a blocked location stops them.
   #shouldStopFollowingFor({state, isPromptDismissed}) {
-    const terminalStates = this.#camera.isFollowingRoute ? BLOCKED_POSITION_STATES : FAILED_POSITION_STATES;
+    const isPersistent = this.isThirdPerson || this.#camera.isFollowingRoute;
+    const terminalStates = isPersistent ? BLOCKED_POSITION_STATES : FAILED_POSITION_STATES;
     return terminalStates.includes(state) || isPromptDismissed;
+  }
+
+  #hasJustFailed(previousState, state) {
+    return FAILED_POSITION_STATES.includes(state) && !FAILED_POSITION_STATES.includes(previousState);
   }
 
   // Stops following and notifies the user with the position message.
@@ -215,13 +249,27 @@ export class LocationControls {
     this.#camera.showFix(fix, glideMilliseconds);
   }
 
-  // A press on the location button: off, then the position centred, then the third-person view, then off again.
-  cycleFollowing() {
+  // A press on the location button. Away from the position it brings the map back and changes nothing else. There it
+  // goes to the next state: off, then the position centred, then the third-person view, then off again.
+  pressLocationButton() {
     // Without a map there is no camera to move yet; the position is shown once both are there.
-    if (!this.#map) {
-      this.requestPosition();
-      return;
-    }
+    if (!this.#map) this.requestPosition();
+    else if (this.#isMapAway) this.#returnToPosition();
+    else this.#startNextMode();
+  }
+
+  #returnToPosition() {
+    this.#interface.close();
+    this.#context.closeSelection();
+    this.#hasCenteredOnFix = true;
+    this.#camera.returnTo(this.#drawnFix);
+    this.#isReturning = this.#map.isMoving();
+    this.#followingChanged();
+    // An old position is the best place to go to for now, and the map moves on when a new one arrives.
+    if (!this.#usableFix) this.requestPosition();
+  }
+
+  #startNextMode() {
     const mode = nextFollowMode(this.#camera.mode);
     if (mode === FOLLOW_MODE.NONE) {
       this.stopFollowing();
@@ -234,7 +282,7 @@ export class LocationControls {
   // Ends following. A map that turned with the person gets its own direction back.
   stopFollowing() {
     this.#forgetFollowedPosition();
-    this.#camera.stop(this.#usableFix);
+    this.#camera.stop(this.#drawnFix);
     this.#followingChanged();
   }
 
@@ -260,7 +308,7 @@ export class LocationControls {
   // A press on the orientation button: north up, then back to the direction the map had. Following continues, even
   // while the position is out of date.
   toggleNorthUp() {
-    this.#camera.toggleNorthUp(this.#usableFix);
+    this.#camera.toggleNorthUp(this.#drawnFix);
     this.#followingChanged();
   }
 
@@ -294,31 +342,71 @@ export class LocationControls {
     this.#moveCameraToFix(fix);
   }
 
-  // Called on 'movestart'. If following and the move is not tagged by the follower,
-  // remembers a pending foreign move and schedules a microtask to decide.
-  // A synchronous resize event (which follows movestart) can cancel the pending move via noteMapResize().
-  // The microtask is needed because the resize event comes after movestart in the same call stack.
+  // Called on 'movestart'. If the move is not tagged by the follower, remembers a pending foreign move and schedules a
+  // microtask to decide. A synchronous resize event (which follows movestart) can cancel the pending move via
+  // noteMapResize(). The microtask is needed because the resize event comes after movestart in the same call stack.
   noteCameraMoveStart(event) {
-    if (!this.isFollowing || event.isLocationFollowMove) return;
+    if (event.isLocationFollowMove) return;
     // Tagged moves are safe; untagged moves might be a resize.
     this.#hasPendingForeignMove = true;
+    this.#camera.noteForeignMoveStart();
+    const modeAtStart = this.#camera.mode;
     queueMicrotask(() => {
-      if (this.#hasPendingForeignMove) {
-        this.#hasPendingForeignMove = false;
-        this.#pauseFollowing();
-      }
+      if (!this.#hasPendingForeignMove) return;
+      this.#hasPendingForeignMove = false;
+      // A press that came with the move wants what it asked for.
+      if (this.#camera.mode === modeAtStart) this.#noteForeignMove();
     });
   }
 
-  // The map belongs to whoever moved it, so following ends without another camera move.
-  #pauseFollowing() {
+  // The person looks at another place now, so a position they asked for before must not pull the map away from it.
+  #noteForeignMove() {
+    if (!this.isFollowing) this.#isLocationRequested = false;
+    if (this.#camera.mode === FOLLOW_MODE.CENTRED) this.#endCentredFollowing();
+  }
+
+  // The map belongs to whoever moved it, so centred following ends without another camera move.
+  #endCentredFollowing() {
     this.#forgetFollowedPosition();
-    this.#camera.pause();
+    this.#camera.release();
     this.#followingChanged();
+  }
+
+  // Called on 'moveend'. The third-person view stays on and keeps what a hand changed. The label of the button depends on
+  // whether the position is still in view.
+  noteCameraMoveEnd(event) {
+    if (this.#isReturning) this.#noteReturnMoveEnd(event);
+    if (!this.isThirdPerson || event.isLocationFollowMove) {
+      this.#renderFollowing();
+      return;
+    }
+    this.#camera.noteForeignMoveEnd({
+      isByHand: Boolean(event.originalEvent),
+      coordinates: this.#motion.shown?.coordinates,
+      isInView: this.#isPositionInView()
+    });
+    this.#followingChanged();
+  }
+
+  // A new fix replaces the move that brings the map back by one of its own, which starts right after this event. So the
+  // way back is over only when the position is in view or the map stands still.
+  #noteReturnMoveEnd(event) {
+    this.#isReturning = Boolean(event.isLocationFollowMove) && !this.#isPositionInView();
+    queueMicrotask(() => {
+      if (!this.#isReturning || this.#map.isMoving()) return;
+      this.#isReturning = false;
+      this.#renderFollowing();
+    });
+  }
+
+  #isPositionInView() {
+    const position = this.#motion.shown;
+    return position !== null && this.#interface.isPointOnFreeMap(this.#map.project(position.coordinates));
   }
 
   // Called on 'resize'. Cancels a pending foreign move so following is not stopped by a resize.
   noteMapResize() {
+    if (this.#hasPendingForeignMove) this.#camera.forgetForeignMove();
     this.#hasPendingForeignMove = false;
   }
 

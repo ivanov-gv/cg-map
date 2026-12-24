@@ -121,6 +121,11 @@ export async function pointOnMap(page, coordinates) {
     return {x: point.x, y: point.y};
   }, coordinates);
 }
+// A panel that closes takes its history entry back a moment later, and the browser aborts a reload in that moment. A test
+// that reloads the page after closing a panel waits here for the steps that are still open.
+export async function expectHistorySteps(page, stepCount) {
+  await expect.poll(() => page.evaluate(() => history.state?.depth ?? 0)).toBe(stepCount);
+}
 export async function ready(page) {
   await page.goto('./');
   await expect(page).not.toHaveURL(/\/web\//);

@@ -24,6 +24,7 @@ export function registerPublicMapEvents(
   // MapLibre resize() fires synchronously: movestart, move, resize, moveend.
   // The resize event cancels the pending foreign move so following is not stopped by a viewport change.
   map.on('resize', () => locationControls.noteMapResize());
+  map.on('moveend', event => locationControls.noteCameraMoveEnd(event));
   // The list keeps its order while any card is open, so the row just used does not jump.
   map.on('moveend', onMoveEnd);
   // Symbol placement can finish after moveend, so settle the rings once the final marker set is drawn.

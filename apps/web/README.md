@@ -237,17 +237,19 @@ never changes a Flip card.
 Location is an icon button in the bottom-right corner, next to the orientation button;
 [UI-05](../../docs/ui-ux/features/interface.md#ui-05-honest-state-with-minimal-interruption) owns its size, offsets and
 states. MapLibre's `.maplibregl-ctrl-group button` rule sizes controls to 29×29, so the app's own ID selector sets the
-button size without `!important` (issue #272). The control keeps its accessible state and non-color badges. A click on
-the button starts following the current GPS location: the map centres on the fix and keeps the camera there as new fixes
-arrive, preserving the current zoom. A second click tilts and turns the map with the person, and a third stops
-following. So does any camera move the follower did not make (user drag, pinch, scroll, or an app-initiated move such as
-choosing a search result), or location failure. [follow-mode.js](src/location/follow-mode.js) names the three modes for
-`data-following`, the icon and the accessible name. [follow-camera.js](src/location/follow-camera.js) frames each fix
-and tags its own camera moves with `isLocationFollowMove` so the `movestart` handler can distinguish them. There are no
-zoom buttons on the map—wheel, pinch, and keyboard zoom work instead. Source notes, live-layer states, and offline
-safety remain part of the existing features. Map attribution lives in the left dock footer and also appears as a small
-"OpenStreetMap" credit link below the scale bar on the map surface; the credits are read from the map's sources at
-runtime so they stay in sync when layers change
+button size without `!important` (issue #272). The control keeps its accessible state and non-color badges. When the
+position is out of view, a click brings the map back. Otherwise it starts following the current GPS location: the map
+centres on the fix and keeps the camera there as new fixes arrive, preserving the current zoom. A second click tilts and
+turns the map with the person, and a third stops following. [follow-mode.js](src/location/follow-mode.js) names the
+three modes for `data-following`, the icon and the accessible name. [follow-camera.js](src/location/follow-camera.js)
+frames each fix and tags its own camera moves with `isLocationFollowMove`, so the `movestart` and `moveend` handlers can
+tell them from moves by a hand or by another part of the app. Such a move ends centred following. The third-person view
+stays on: [view-by-hand.js](src/location/view-by-hand.js) keeps what the move changed relative to the position, or lets
+the map rest while the position is out of view. A move without `originalEvent` is the app's own, for example to a search
+result, and also lets the map rest. There are no zoom buttons on the map—wheel, pinch, and keyboard zoom work instead.
+Source notes, live-layer states, and offline safety remain part of the existing features. Map attribution lives in the
+left dock footer and also appears as a small "OpenStreetMap" credit link below the scale bar on the map surface; the
+credits are read from the map's sources at runtime so they stay in sync when layers change
 ([ADR 0016](../../docs/decisions/0016-map-attribution-in-the-left-dock.md)). The footer line starts with the app name
 and version from `package.json`, plus the short commit recorded in the generated `data/manifest.json` at build time
 (from Git locally, `GITHUB_SHA` in CI). A build with no known commit shows the version alone. The renderer keeps the
@@ -257,8 +259,8 @@ layouts keep the full licence text and links on one line.
 **Orientation button**: [orientation-control.js](src/map/orientation-control.js) sits above the location button (beside
 it on Flip). It reads the map's direction and asks `LocationControls.toggleNorthUp()` to turn the map, so an active
 follow keeps its target. The follow camera owns the direction of the map: it remembers the one the map had before the
-button or the third-person view turned it, and forgets it when anything else turns the map. `body` attributes that move
-or hide the location button for a card apply to both buttons.
+button or the third-person view turned it, and forgets it when anything else turns the map outside that view. `body`
+attributes that move or hide the location button for a card apply to both buttons.
 
 **Route card**: choosing From or To opens `#route-card`. [route-card.js](src/interface/route-card.js) gives it the same
 steps, gestures and history as the place card; `cards.js` holds the rules both share, and only one of them is visible at
@@ -878,7 +880,7 @@ Following a route uses the planned route as it is, in four steps from fix to scr
 4. [navigation.js](src/navigation/navigation.js) writes them to the route card and starts the third-person view with
    `LocationControls.startRouteFollowing()`. It supplies only what the position does not know: which way the route runs
    and how close to look. The view glides marker and camera together
-   ([position-motion.js](src/location/position-motion.js)). The person's own map movement stops the follow as usual.
+   ([position-motion.js](src/location/position-motion.js)). The view stays on when the person moves the map.
 
 [heading.js](src/location/heading.js) decides whether a direction is trustworthy. While a route is in use
 (`isRouteInUse`), going offline does not remove it. See

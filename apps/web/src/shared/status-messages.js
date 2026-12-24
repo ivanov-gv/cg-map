@@ -58,7 +58,7 @@ export function positionIndicator(state) {
 }
 
 // Returns 'Follow your location' when a fix is usable, 'Locate me' otherwise.
-// While following, followButtonLabel() names the next press instead.
+// While following, or away from the position, followButtonLabel() names the next press instead.
 export function positionActionLabel(state) {
   return hasUsablePosition(state) ? 'Follow your location' : 'Locate me';
 }

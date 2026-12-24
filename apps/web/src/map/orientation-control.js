@@ -6,31 +6,30 @@ const compassNames = ['North', 'North-east', 'East', 'South-east', 'South', 'Sou
 const compassSectorDegrees = 360 / compassNames.length;
 
 // MapLibre reports bearings from -180 to 180; the label needs the direction at the top of the screen.
-export function orientationLabel({bearing, pitch, isNorthUpHeld, isThirdPerson}) {
+export function orientationLabel({bearing, pitch, isNorthUpHeld, isTurningWithPerson}) {
   const positiveBearing = (bearing + 360) % 360;
   const direction = compassNames[Math.round(positiveBearing / compassSectorDegrees) % compassNames.length];
-  const action = pressAction({bearing, pitch, isNorthUpHeld, isThirdPerson});
+  const action = pressAction({bearing, pitch, isNorthUpHeld, isTurningWithPerson});
   return `Map orientation. ${direction} is up${action && `. ${action}`}`;
 }
 
-function pressAction({bearing, pitch, isNorthUpHeld, isThirdPerson}) {
-  if (isNorthUpHeld) return isThirdPerson ? 'Turn the map with me' : 'Turn the map back';
-  if (isThirdPerson) return 'Keep north up';
+function pressAction({bearing, pitch, isNorthUpHeld, isTurningWithPerson}) {
+  if (isNorthUpHeld) return isTurningWithPerson ? 'Turn the map with me' : 'Turn the map back';
+  if (isTurningWithPerson) return 'Keep north up';
   if (isNorthUpAndFlat({bearing, pitch})) return '';
   const isOnlyTilted = isNorthUpAndFlat({bearing, pitch: 0});
   return isOnlyTilted ? 'Lay the map flat' : 'Turn north up';
 }
 
-// readState returns whether the button holds the map north up and whether the third-person view is on.
+// readState returns whether the button holds the map north up and whether the map otherwise turns with the person.
 export function installOrientationControl(map, {elementById, onPress, readState}) {
   const render = () => {
     const bearing = map.getBearing();
-    const {isNorthUpHeld, isThirdPerson} = readState();
-    elementById('orientation-badge').dataset.northUpHeld = String(isNorthUpHeld);
+    const {isNorthUpHeld, isTurningWithPerson} = readState();
     elementById('orientation-needle').style.transform = `rotate(${-bearing}deg)`;
     elementById('orientation-action').setAttribute(
       'aria-label',
-      orientationLabel({bearing, pitch: map.getPitch(), isNorthUpHeld, isThirdPerson})
+      orientationLabel({bearing, pitch: map.getPitch(), isNorthUpHeld, isTurningWithPerson})
     );
   };
   map.addControl(
