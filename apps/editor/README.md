@@ -178,6 +178,8 @@ This does not measure a phone, or edits and export at these sizes.
 - What map-core does not draw, such as a border, a town or a separate address point, shows an edit only by its guide.
 - Below street scale an edited object can show more detail than a release would, because the tiles simplify shapes and
   leave out minor roads.
+- Without a connection and without the downloaded map, Apply and Undo keep the map in the view and drop what was looked
+  at before: hiding an edited object makes MapLibre read its tiles again. Download the map before working in the field.
 - Only v3 changesets, which name objects by stable identity, can be imported. Drafts of the previous version are offered
   for download and not resumed.
 - Zoom levels of towns and summits and stop turn points are recorded but not yet drawn by map-core. The rules allow no
