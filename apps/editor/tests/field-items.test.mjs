@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {fieldItemLabel, fieldItemProblem, isReferencedObject, newDeletionMark, newNote, referenceTo} from '../src/editing/field-items.js';
+import {fieldItemLabel, fieldItemProblem, newDeletionMark, newNote} from '../src/editing/field-items.js';
+import {isReferencedObject, referenceTo} from '../src/source-data/object-identity.js';
 import {layerForSketch, sketchBehaviors, sketchFile, sketchRule} from '../src/layers/shared/layer-sketches.js';
 import {featureProblem} from '../src/layers/shared/layer-rules.js';
 
@@ -14,18 +15,19 @@ const building = {
   }
 };
 
-test('a field item names its object by identity, so another device finds the same one', () => {
+test('a field item names its object by its stable identity', () => {
   assert.deepEqual(referenceTo(building), {entityId: 'way/9', entityPart: 1});
   assert.deepEqual(referenceTo({key: 'local:1', feature: {properties: {}}}), {localId: 'local:1'});
-  assert.deepEqual(referenceTo({key: '4', feature: {properties: {}}}), {featureIndex: 4});
   const elsewhere = {...building, key: '88'};
   assert.equal(isReferencedObject(elsewhere, newDeletionMark(building, 'Main street 9', 'buildings').target.reference), true);
+  const otherPart = {...building, feature: {...building.feature, properties: {entityId: 'way/9', entityPart: 2}}};
+  assert.equal(isReferencedObject(otherPart, referenceTo(building)), false);
 });
 
 test('items say what they are in Changes', () => {
   assert.deepEqual(fieldItemLabel(newDeletionMark(building, 'Main street 9', 'buildings')), {
     title: 'Marked for deletion',
-    detail: 'Building · Main street 9'
+    detail: 'Buildings · Main street 9'
   });
   assert.deepEqual(fieldItemLabel(newNote(building, 'Main street 9', 'buildings', 'Has one more floor')), {
     title: 'Note on Main street 9',
@@ -45,8 +47,8 @@ test('a sketch is finished on the layer of what it is, and is saved without touc
     properties: {what: 'Playground', note: 'Sand and two swings'},
     geometry: {type: 'Polygon', coordinates: [[[19, 42], [19.1, 42], [19.1, 42.1], [19, 42]]]}
   };
-  assert.equal(featureProblem(feature, sketchRule, new Set()), null);
-  assert.match(featureProblem({...feature, properties: {}}, sketchRule, new Set()), /what is required/);
+  assert.equal(featureProblem(feature, sketchRule), null);
+  assert.match(featureProblem({...feature, properties: {}}, sketchRule), /what is required/);
   const saved = [];
   sketchBehaviors[sketchFile].record({key: 'local:1', feature}, {saveSketch: sketch => saved.push(sketch)});
   assert.equal(saved[0].id, 'local:1');
@@ -94,7 +96,11 @@ for (const [name, item] of [
   ['a note on nothing', {...noteItem, target: undefined}],
   ['a note on an unnamed object', {...noteItem, target: {...noteItem.target, name: null}}],
   ['a note in an unknown file', {...noteItem, target: {...noteItem.target, filename: 'secrets.json'}}],
-  ['no local ID', {...sketchItem, id: 'way/9'}]
+  ['no local ID', {...sketchItem, id: 'way/9'}],
+  ['a date without a time', {...sketchItem, createdAt: '2026-11-25'}],
+  ['a fact of its own', {...sketchItem, colour: 'red'}],
+  ['an unknown fact of its object', {...noteItem, target: {...noteItem.target, version: 3}}],
+  ['a broken object on a sketch', {...sketchItem, target: {filename: 'secrets.json'}}]
 ]) {
   test(`an imported field item with ${name} is refused before it can be drawn`, () => {
     assert.equal(typeof fieldItemProblem(item, ['buildings.geojson']), 'string');

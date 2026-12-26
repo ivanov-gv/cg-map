@@ -15,7 +15,6 @@ export function mountReviewHarness({sourceEntries, rulesConfig, sketch}) {
     session,
     sources,
     rules,
-    levels: new Set([-5, -4, -3, -2, -1, 0, 1, 2, 3, 4, 5]),
     hasOpenEdit: () => false,
     onChanged: () => panel.render(),
     onFieldItemChosen: item => {

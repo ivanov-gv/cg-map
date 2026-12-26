@@ -36,10 +36,10 @@ test('a park gets a hole and loses it again, and a new area is drawn', async ({p
   await applyEdit(page);
 
   const {operations} = await changesetOf(page);
-  const park = operationsOn({operations}, 'land.geojson').find(({operation}) => operation === 'modify');
-  const meadow = operationsOn({operations}, 'land.geojson').find(({operation}) => operation === 'add');
+  const park = operationsOn({operations}, 'green-areas.geojson').find(({operation}) => operation === 'modify');
+  const meadow = operationsOn({operations}, 'green-areas.geojson').find(({operation}) => operation === 'add');
   expect(park, 'the park is modified').toBeDefined();
   expect(park.after.geometry.coordinates).toHaveLength(2);
   expect(meadow, 'the new area is added').toBeDefined();
-  expect(meadow.after.properties).toEqual({kind: 'meadow'});
+  expect(meadow.after.properties).toEqual({kind: 'meadow', entityId: meadow.reference.localId});
 });

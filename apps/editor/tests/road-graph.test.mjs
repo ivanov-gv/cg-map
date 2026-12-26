@@ -2,529 +2,655 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {junctionBehaviors, junctionEntry, junctionFile} from '../src/layers/roads/layer-junctions.js';
 import {originsAfter, movedPoints, startingOrigins} from '../src/geometry/line-origins.js';
-import {freePointsWithLevel, roadBehaviors} from '../src/layers/roads/layer-roads.js';
+import {roadBehaviors} from '../src/layers/roads/layer-roads.js';
 import {
-  companionsOfRoad,
   disconnectEdits,
   disconnectProblem,
   joinEdits,
   junctionEdits,
   levelChoiceKey,
-  roadWithEnds,
   splitEdits
-} from '../src/layers/roads/road-edits.js';
-import {createKeptBox, jointAt, jointNear, jointsIn, levelsOf, nearestToGround, roadLevel} from '../src/layers/roads/road-graph.js';
+} from '../src/layers/roads/joint-edits.js';
+import {
+  boundsOf,
+  createKeptBox,
+  jointAt,
+  jointNear,
+  jointsIn,
+  levelsOf,
+  nearestToGround,
+  placeKey,
+  roadLevel
+} from '../src/layers/roads/road-graph.js';
 import {ruleOfTurn, turnKey, turnsAt} from '../src/layers/roads/road-junctions.js';
+import {at, stepsOf} from './e2e/fixture-city.mjs';
+import {
+  addedOf,
+  afterOf,
+  applyEdits,
+  contextWith,
+  editedJunction,
+  editedRoad,
+  pointsAt,
+  record,
+  road,
+  roadEntries,
+  roadEntry,
+  rule
+} from './road-support.mjs';
 
-const origin = [19.25, 42.44];
-// About eight metres east and eleven north.
-const step = 0.0001;
-const at = (east, north) => [origin[0] + east * step, origin[1] + north * step].map(value => Math.round(value * 1e7) / 1e7);
-const line = points => ({type: 'LineString', coordinates: points.map(([east, north]) => at(east, north))});
-const road = (points, properties = {}) => ({
-  type: 'Feature',
-  properties: {kind: 'residential', ...properties},
-  geometry: line(points)
-});
-const entriesFrom = (filename, features) => features.map((feature, index) => ({filename, key: String(index), feature}));
 const everything = [19.2, 42.4, 19.3, 42.5];
-const stepsOf = ([longitude, latitude]) =>
-  [(longitude - origin[0]) / step, (latitude - origin[1]) / step].map(value => Math.round(value * 10) / 10);
+const drawnId = 'local:11111111-2222-4333-8444-555555555555';
+const localId = /^local:/;
 
-function contextWith({roads, nodes = [], rules = []}) {
-  const entries = {
-    'roads.geojson': entriesFrom('roads.geojson', roads),
-    'road-nodes.geojson': entriesFrom('road-nodes.geojson', nodes),
-    'turn-restrictions.json': entriesFrom('turn-restrictions.json', rules)
-  };
-  const identifier = {type: 'identifier'};
-  const properties = {kind: {}, name: {}, startNode: identifier, endNode: identifier, startLevel: {}, endLevel: {}};
-  return {
-    entriesOf: filename => entries[filename] ?? [],
-    isPhone: () => false,
-    rules: {layers: {'roads.geojson': {properties}, 'road-nodes.geojson': {}}}
-  };
-}
+const jointOn = (context, east, north) => jointAt(at(east, north), roadEntries(context));
+const stepsOfLine = ({geometry}) => geometry.coordinates.map(stepsOf);
+const memberOf = (joint, entityId) => joint.members.find(({entry}) => entry.feature.properties.entityId === entityId);
+const turnsFrom = (joint, entityId) =>
+  turnsAt(joint).find(({from}) => from.member.entry.feature.properties.entityId === entityId);
+const turnOnto = ({turns}, entityId) => turns.find(({to}) => to.member.entry.feature.properties.entityId === entityId);
+const levelAfter = (edits, node, context) => afterOf(edits, node, context)?.properties.level ?? 0;
+const freed = (east, north) => ({freePoints: [placeKey(at(east, north))]});
 
-const roadsOf = context => context.entriesOf('roads.geojson');
-const afterOf = (edits, key) => edits.find(edit => edit.key === key && edit.filename === 'roads.geojson')?.after;
-
-test('a road has the level of its layer, or of a bridge or tunnel, and its ends their own', () => {
-  assert.deepEqual([{layer: '2'}, {bridge: 'yes'}, {tunnel: 'building_passage'}, {bridge: 'no'}, {}].map(roadLevel), [2, 1, -1, 0, 0]);
-  const stairs = road([[0, 0], [1, 0]], {layer: '-1', startLevel: -1, endLevel: 0});
-  assert.deepEqual(levelsOf(stairs), [-1, 0]);
+test('a road has the level of its layer, and its ends that of their nodes', () => {
+  // The importer reads no level from a bridge or a tunnel, so the editor may not either.
+  assert.deepEqual([{layer: '2'}, {layer: '-1'}, {bridge: 'yes'}, {tunnel: 'yes'}, {}].map(roadLevel), [2, -1, 0, 0, 0]);
+  const stairs = road('way/1', [[0, 0], [1, 0]], ['node/1', 'node/2'], {layer: '-1'});
+  assert.deepEqual(levelsOf(stairs, node => (node === 'node/1' ? -1 : 0)), [-1, 0]);
   assert.deepEqual([[2, 1], [-2, -1], [-1, 1]].map(nearestToGround), [1, -1, 1]);
 });
 
+test('bounds include point geometries in canonical source files', () => {
+  const coordinate = at(2, 3);
+  assert.deepEqual(boundsOf({geometry: {type: 'Point', coordinates: coordinate}}), [...coordinate, ...coordinate]);
+});
+
+test('road records without line geometry keep their canonical level', () => {
+  assert.deepEqual(levelsOf(record('node/1', [1, 1], {level: 2})), [2]);
+  assert.deepEqual(levelsOf(rule('relation/1', {})), [0]);
+});
+
+test('a light where no road has a point is found, moved and taken down, and a turn rule is no joint', () => {
+  const context = contextWith(record('node/1', [1, 1], {junctionKind: 'traffic_signals'}), rule('relation/1', {}));
+  const joints = jointsIn(everything, roadEntries(context));
+  assert.deepEqual(joints.map(({status, members}) => [status, members]), [['alone', []]]);
+  const {edits} = editedJunction(context, junctionEntry(at(1, 1)), {to: at(2, 1)});
+  assert.deepEqual(stepsOf(afterOf(edits, 'node/1', context).geometry.coordinates), [2, 1]);
+  const taken = editedJunction(context, junctionEntry(at(1, 1)), {extras: {furniture: ''}});
+  assert.equal(afterOf(taken.edits, 'node/1', context), null);
+});
+
 test('roads join where they share a point on one level, at an end or in the middle', () => {
-  const roads = entriesFrom('roads.geojson', [road([[0, 0], [1, 0], [2, 0]]), road([[1, 0], [1, 1]]), road([[1, 1], [2, 1]])]);
-  const joined = jointAt(at(1, 0), roads);
+  const context = contextWith(
+    road('way/1', [[0, 0], [1, 0], [2, 0]], ['node/1', 'node/2']),
+    road('way/2', [[1, 0], [1, 1]], ['node/3', 'node/4']),
+    road('way/3', [[1, 1], [2, 1]], ['node/4', 'node/5'])
+  );
+  const joined = jointOn(context, 1, 0);
   assert.equal(joined.status, 'joined');
-  assert.deepEqual(joined.members.map(({entry, end}) => [entry.key, end]), [['0', null], ['1', 'start']]);
-  assert.equal(jointAt(at(2, 1), roads).status, 'deadEnd');
-  assert.equal(jointAt(at(5, 5), roads), null);
+  const ends = joined.members.map(({entry, end}) => [entry.feature.properties.entityId, end]);
+  assert.deepEqual(ends, [['way/1', null], ['way/2', 'start']]);
+  assert.equal(jointOn(context, 2, 1).status, 'deadEnd');
+  assert.equal(jointOn(context, 5, 5), null);
 });
 
 test('what touches, crosses or nearly meets without joining is found, and a bridge over a street is not', () => {
-  const street = road([[0, 0], [4, 0]]);
+  const street = road('way/1', [[0, 0], [4, 0]], ['node/1', 'node/2']);
   const statuses = (...others) => {
-    const joints = jointsIn(everything, entriesFrom('roads.geojson', [street, ...others]));
+    const joints = jointsIn(everything, roadEntries(contextWith(street, ...others)));
     return joints.map(({status}) => status).filter(status => !['joined', 'deadEnd'].includes(status));
   };
-  assert.deepEqual(statuses(road([[2, -1], [2, 1]])), ['crossing']);
-  assert.deepEqual(statuses(road([[2, -1], [2, 1]], {bridge: 'yes'})), []);
-  assert.deepEqual(statuses(road([[2, 0.05], [2, 1]])), ['near']);
-  assert.deepEqual(statuses(road([[4, 0], [5, 0]], {startLevel: 1})), ['apart']);
-  assert.deepEqual(statuses(road([[4, 0], [5, 0]])), []);
+  const crossing = properties => road('way/2', [[2, -1], [2, 1]], ['node/3', 'node/4'], properties);
+  assert.deepEqual(statuses(crossing()), ['crossing']);
+  assert.deepEqual(statuses(crossing({bridge: 'yes'})), []);
+  assert.deepEqual(statuses(road('way/2', [[2, 0.05], [2, 1]], ['node/3', 'node/4'])), ['near']);
+  const above = record('node/3', [4, 0], {level: 1});
+  assert.deepEqual(statuses(road('way/2', [[4, 0], [5, 0]], ['node/3', 'node/4']), above), ['apart']);
+  assert.deepEqual(statuses(road('way/2', [[4, 0], [5, 0]], ['node/2', 'node/4'])), []);
 });
 
 test('turns go from every arm someone may arrive on to every arm they may leave on', () => {
-  const roads = entriesFrom('roads.geojson', [
-    road([[0, 0], [1, 0]], {name: 'West', oneway: 'yes'}),
-    road([[1, 0], [2, 0]], {name: 'East'}),
-    road([[1, 0], [1, 1]], {name: 'Stairs', kind: 'steps'}),
-    road([[1, 1], [1, 0]], {name: 'North', oneway: 'yes'})
+  const context = contextWith(
+    road('way/1', [[0, 0], [1, 0]], ['node/1', 'node/5'], {oneway: 'yes'}),
+    road('way/2', [[1, 0], [2, 0]], ['node/5', 'node/2']),
+    road('way/3', [[1, 0], [1, 1]], ['node/5', 'node/3'], {kind: 'steps'}),
+    road('way/4', [[1, 1], [1, 0]], ['node/3', 'node/5'], {oneway: 'yes'})
+  );
+  const kinds = turnsAt(jointOn(context, 1, 0)).map(({from, turns}) => [
+    from.member.entry.feature.properties.entityId,
+    turns.map(({kind}) => kind)
   ]);
-  const turns = turnsAt(jointAt(at(1, 0), roads));
-  const names = turns.map(({from, turns: leaving}) => [from.member.entry.feature.properties.name, leaving.map(({kind}) => kind)]);
   // Nobody drives up the stairs, and the one-way roads are only arrived on.
-  assert.deepEqual(names, [['West', ['straight']], ['East', ['uTurn']], ['North', ['left']]]);
+  assert.deepEqual(kinds, [['way/1', ['straight']], ['way/2', ['uTurn']], ['way/4', ['left']]]);
 });
 
-test('a forbidden turn names roads and junctions of the editor too, and gives the junction an ID', () => {
-  const context = contextWith({
-    roads: [road([[0, 0], [1, 0]], {entityId: 'way/1', endNode: 12, endLevel: 0}), road([[1, 0], [1, 1]], {entityId: 'local:drawn'})]
-  });
-  const joint = jointAt(at(1, 0), roadsOf(context));
-  const [{from, turns}] = turnsAt(joint);
-  const left = turns.find(({kind}) => kind === 'left');
-  const edits = junctionEdits(joint, joint.coordinate, {[turnKey(from, left.to)]: false}, context).edits;
-  const rule = edits.find(({filename}) => filename === 'turn-restrictions.json').after;
-  assert.deepEqual(rule.properties, {restriction: 'no_left_turn', from: 1, to: 'local:drawn', viaNodes: [12]});
-  assert.deepEqual(
-    [afterOf(edits, '1').properties.startNode, afterOf(edits, '1').properties.startLevel],
-    [12, 0],
-    'both roads end at the junction that the rule names'
+test('a forbidden turn names roads of the editor too, and gives an end without a node that of the junction', () => {
+  const context = contextWith(
+    road('way/1', [[0, 0], [1, 0]], ['node/1', 'node/12']),
+    road(drawnId, [[1, 0], [1, 1]], [undefined, 'node/2'])
   );
+  const joint = jointOn(context, 1, 0);
+  const group = turnsFrom(joint, 'way/1');
+  const choices = {[turnKey(group.from, turnOnto(group, drawnId).to)]: false};
+  const {edits} = junctionEdits(joint, joint.coordinate, choices, context);
+  const [{properties}] = addedOf(edits, 'restriction');
+  const {restriction, from, to, viaNodes} = properties;
+  assert.deepEqual([restriction, from, to, viaNodes], ['no_left_turn', 'way/1', drawnId, ['node/12']]);
+  const {startNode} = afterOf(edits, drawnId, context).properties;
+  assert.equal(startNode, 'node/12', 'both roads end at the junction that the rule names');
 });
 
 test('a forbidden turn at two unnamed ends gives both roads the one junction the rule names', () => {
-  const context = contextWith({roads: [road([[0, 0], [1, 0]]), road([[1, 0], [1, 1]])]});
-  const joint = jointAt(at(1, 0), roadsOf(context));
-  const {from, turns} = turnsAt(joint)[0];
-  const left = turns.find(({kind}) => kind === 'left');
-  const {edits} = junctionEdits(joint, joint.coordinate, {[turnKey(from, left.to)]: false}, context);
-  const [rule] = edits.filter(({filename}) => filename === 'turn-restrictions.json');
-  const nodes = ['0', '1'].map(key => afterOf(edits, key).properties).map(({startNode, endNode}) => startNode ?? endNode);
-  assert.match(nodes[0], /^local:/);
-  assert.equal(nodes[1], nodes[0], 'both roads end at the junction the rule names');
-  assert.deepEqual(rule.after.properties.viaNodes, [nodes[0]]);
+  const context = contextWith(road('way/1', [[0, 0], [1, 0]]), road('way/2', [[1, 0], [1, 1]]));
+  const joint = jointOn(context, 1, 0);
+  const group = turnsFrom(joint, 'way/1');
+  const choices = {[turnKey(group.from, turnOnto(group, 'way/2').to)]: false};
+  const {edits} = junctionEdits(joint, joint.coordinate, choices, context);
+  const {endNode} = afterOf(edits, 'way/1', context).properties;
+  assert.match(endNode, localId);
+  const {startNode} = afterOf(edits, 'way/2', context).properties;
+  assert.equal(startNode, endNode, 'both roads end at the junction the rule names');
+  assert.deepEqual(addedOf(edits, 'restriction')[0].properties.viaNodes, [endNode]);
 });
 
 test('an allowed turn takes its rule back, and an "only" rule stays', () => {
-  const ruleOf = properties => ({type: 'Feature', geometry: null, properties: {from: 1, viaNodes: [12], ...properties}});
-  const roads = [road([[0, 0], [1, 0]], {entityId: 'way/1', endNode: 12}), road([[1, 0], [1, 1]], {entityId: 'way/2', startNode: 12})];
-  const context = contextWith({roads, rules: [ruleOf({restriction: 'no_left_turn', to: 2})]});
-  const joint = jointAt(at(1, 0), roadsOf(context));
-  const [{from, turns, members}] = turnsAt(joint);
-  const left = turns.find(({kind}) => kind === 'left');
-  assert.equal(ruleOfTurn(context.entriesOf('turn-restrictions.json'), from, left.to, members).isForbidden, true);
-  const choice = {[turnKey(from, left.to)]: true};
-  assert.deepEqual(junctionEdits(joint, joint.coordinate, choice, context).edits, [{filename: 'turn-restrictions.json', key: '0', after: null}]);
-  const onlyContext = contextWith({roads, rules: [ruleOf({restriction: 'only_right_turn', to: 9})]});
-  assert.deepEqual(junctionEdits(joint, joint.coordinate, choice, onlyContext).edits, []);
+  const choiceWith = facts => {
+    const context = contextWith(
+      road('way/1', [[0, 0], [1, 0]], ['node/1', 'node/12']),
+      road('way/2', [[1, 0], [1, 1]], ['node/12', 'node/2']),
+      rule('relation/1', {from: 'way/1', viaNodes: ['node/12'], ...facts})
+    );
+    const joint = jointOn(context, 1, 0);
+    const group = turnsFrom(joint, 'way/1');
+    const {to} = turnOnto(group, 'way/2');
+    const restrictions = [roadEntry(context, 'relation/1')];
+    const {isForbidden} = ruleOfTurn(restrictions, group.from, to, group.node);
+    const {edits} = junctionEdits(joint, joint.coordinate, {[turnKey(group.from, to)]: true}, context);
+    return {isForbidden, edits, key: restrictions[0].key};
+  };
+  const forbidden = choiceWith({to: 'way/2'});
+  assert.equal(forbidden.isForbidden, true);
+  assert.deepEqual(forbidden.edits, [{filename: 'roads.geojson', key: forbidden.key, after: null}]);
+  assert.deepEqual(choiceWith({restriction: 'only_right_turn', to: 'way/9'}).edits, []);
 });
 
-test('a light is put up, changed and taken down at a junction', () => {
-  const light = {type: 'Feature', properties: {kind: 'traffic_signals', entityId: 'node/5', traffic_signals: 'signal'}, geometry: {type: 'Point', coordinates: at(1, 0)}};
-  const roads = [road([[0, 0], [1, 0]]), road([[1, 0], [1, 1]])];
-  const bare = contextWith({roads});
-  const joint = jointAt(at(1, 0), roadsOf(bare));
-  const [added] = junctionEdits(joint, joint.coordinate, {furniture: 'traffic_signals'}, bare).edits;
-  assert.deepEqual([added.after.properties, added.after.geometry.coordinates], [{kind: 'traffic_signals'}, at(1, 0)]);
-  const lit = contextWith({roads, nodes: [light]});
-  const [changed] = junctionEdits(joint, joint.coordinate, {furniture: 'stop'}, lit).edits;
-  assert.deepEqual(changed.after.properties, {kind: 'stop', entityId: 'node/5'});
-  const [removed] = junctionEdits(joint, joint.coordinate, {furniture: ''}, lit).edits;
-  assert.equal(removed.after, null);
-  const [named] = junctionEdits(joint, joint.coordinate, {traffic_signals: 'pedestrian_crossing'}, lit).edits;
-  assert.equal(named.after.properties.traffic_signals, 'pedestrian_crossing');
-  const both = {...light, properties: {...light.properties, crossing: 'traffic_signals'}};
-  const bothLit = contextWith({roads, nodes: [both]});
-  const [kept] = junctionEdits(joint, joint.coordinate, {traffic_signals: ''}, bothLit).edits;
-  assert.deepEqual(kept.after.properties, {kind: 'traffic_signals', entityId: 'node/5', crossing: 'traffic_signals'});
-  const [crossing] = junctionEdits(joint, joint.coordinate, {furniture: 'crossing', crossing: 'zebra'}, lit).edits;
-  assert.deepEqual(crossing.after.properties, {kind: 'crossing', crossing: 'zebra', entityId: 'node/5'});
-  assert.deepEqual(junctionEdits(joint, joint.coordinate, {traffic_signals: 'signal'}, lit).edits, []);
-  const moved = junctionEdits(joint, at(1, 0.1), {}, lit).edits;
-  const movedLight = moved.find(({filename}) => filename === 'road-nodes.geojson').after;
-  assert.deepEqual(movedLight.geometry.coordinates, at(1, 0.1));
-  assert.deepEqual(stepsOf(afterOf(moved, '0').geometry.coordinates.at(-1)), [1, 0.1]);
-  assert.deepEqual(stepsOf(afterOf(moved, '1').geometry.coordinates[0]), [1, 0.1]);
+const corner = node => [
+  road('way/1', [[0, 0], [1, 0]], ['node/1', node]),
+  road('way/2', [[1, 0], [1, 1]], [node, 'node/2'])
+];
+
+test('a light put up at a junction without a record becomes the node of its roads', () => {
+  const context = contextWith(...corner('node/5'));
+  const joint = jointOn(context, 1, 0);
+  const {edits} = junctionEdits(joint, joint.coordinate, {furniture: 'traffic_signals'}, context);
+  const [light] = addedOf(edits, 'junction');
+  const {entityId, ...facts} = light.properties;
+  assert.deepEqual(facts, {kind: 'junction', junctionKind: 'traffic_signals'});
+  assert.deepEqual(light.geometry.coordinates, at(1, 0));
+  const ends = [afterOf(edits, 'way/1', context).properties.endNode, afterOf(edits, 'way/2', context).properties.startNode];
+  assert.deepEqual(ends, [entityId, entityId]);
+});
+
+// The choices of someone at a junction with a light, and what is left of its record.
+function litJunction(facts) {
+  return (choices, to = at(1, 0)) => {
+    const light = record('node/5', [1, 0], {junctionKind: 'traffic_signals', ...facts});
+    const context = contextWith(...corner('node/5'), light);
+    const {edits} = junctionEdits(jointOn(context, 1, 0), to, choices, context);
+    return {edits, light: afterOf(edits, 'node/5', context), context};
+  };
+}
+
+const factsOf = ({properties: {junctionKind, crossing, traffic_signals}}) => [junctionKind, crossing, traffic_signals];
+
+test('a light is changed and taken down at a junction', () => {
+  const lit = litJunction({traffic_signals: 'signal'});
+  assert.deepEqual(factsOf(lit({furniture: 'stop'}).light), ['stop', undefined, undefined]);
+  assert.equal(lit({furniture: ''}).light, null);
+  const named = lit({traffic_signals: 'pedestrian_crossing'}).light;
+  assert.deepEqual(factsOf(named), ['traffic_signals', undefined, 'pedestrian_crossing']);
+  assert.deepEqual(factsOf(lit({furniture: 'crossing', crossing: 'zebra'}).light), ['crossing', 'zebra', undefined]);
+  assert.deepEqual(lit({traffic_signals: 'signal'}).edits, []);
+  const both = litJunction({traffic_signals: 'signal', crossing: 'traffic_signals'});
+  assert.deepEqual(factsOf(both({traffic_signals: ''}).light), ['traffic_signals', 'traffic_signals', undefined]);
+  // What else is known of the place outlives the light.
+  const gate = litJunction({entrance: 'main'})({furniture: ''}).light;
+  assert.deepEqual([gate.properties.entrance, gate.properties.junctionKind], ['main', undefined]);
+});
+
+test('a light is moved with its junction and the roads there', () => {
+  const {edits, light, context} = litJunction({})({}, at(1, 0.1));
+  assert.deepEqual(light.geometry.coordinates, at(1, 0.1));
+  assert.deepEqual(stepsOfLine(afterOf(edits, 'way/1', context)).at(-1), [1, 0.1]);
+  assert.deepEqual(stepsOfLine(afterOf(edits, 'way/2', context))[0], [1, 0.1]);
 });
 
 test('an end put on another level leaves the junction, and both share one again when they are joined', () => {
-  const roads = [road([[0, 0], [1, 0]], {endNode: 12, endLevel: 0}), road([[1, 0], [2, 0]], {startNode: 12, startLevel: 0})];
-  const context = contextWith({roads});
-  const joint = jointAt(at(1, 0), roadsOf(context));
-  const edits = junctionEdits(joint, joint.coordinate, {[levelChoiceKey(joint.members[1])]: 1}, context).edits;
-  const raised = afterOf(edits, '1').properties;
-  assert.equal(raised.startLevel, 1);
-  assert.match(raised.startNode, /^local:/);
-  assert.equal(afterOf(edits, '0'), undefined, 'the junction stays with the road that stayed');
-  const apart = contextWith({roads: [roads[0], afterOf(edits, '1')]});
-  const apartJoint = jointAt(at(1, 0), roadsOf(apart));
-  assert.equal(apartJoint.status, 'apart');
-  const {edits: joinedEdits} = joinEdits(apartJoint, apart);
-  const joined = joinedEdits.map(({after}) => [after.properties.endNode ?? after.properties.startNode, after.properties.endLevel ?? after.properties.startLevel]);
-  assert.deepEqual(joined, [[12, 0]]);
+  const context = contextWith(...corner('node/12'));
+  const joint = jointOn(context, 1, 0);
+  const raised = junctionEdits(joint, joint.coordinate, {[levelChoiceKey(memberOf(joint, 'way/2'))]: 1}, context);
+  const {startNode} = afterOf(raised.edits, 'way/2', context).properties;
+  assert.match(startNode, localId);
+  assert.equal(levelAfter(raised.edits, startNode, context), 1);
+  assert.equal(afterOf(raised.edits, 'way/1', context), undefined, 'the junction stays with the road that stayed');
+  applyEdits(context, raised);
+  const apart = jointOn(context, 1, 0);
+  assert.equal(apart.status, 'apart');
+  applyEdits(context, joinEdits(apart, context));
+  assert.equal(jointOn(context, 1, 0).status, 'joined');
+  assert.equal(roadEntry(context, 'way/2').feature.properties.startNode, 'node/12');
+  assert.equal(roadEntry(context, startNode), undefined, 'nothing is left of the level above');
 });
 
 test('roads that pass on different levels are not joined by force', () => {
-  const roads = entriesFrom('roads.geojson', [road([[0, 0], [1, 0], [2, 0]]), road([[1, -1], [1, 0], [1, 1]], {tunnel: 'yes'})]);
-  assert.match(joinEdits(jointAt(at(1, 0), roads), contextWith({roads: []})).problem, /different levels/);
+  const context = contextWith(
+    road('way/1', [[0, 0], [1, 0], [2, 0]], ['node/1', 'node/2']),
+    road('way/2', [[1, -1], [1, 0], [1, 1]], ['node/3', 'node/4'], {layer: '-1'})
+  );
+  assert.match(joinEdits(jointOn(context, 1, 0), context).problem, /different levels/);
 });
 
 test('an end that nearly meets a road is joined to it, and a crossing becomes a junction', () => {
-  const near = contextWith({roads: [road([[0, 0], [4, 0]]), road([[2, 0.05], [2, 1]], {startNode: 7, startLevel: 0})]});
-  const {edits} = joinEdits(jointNear(at(2, 0.05), roadsOf(near)), near);
-  assert.deepEqual(afterOf(edits, '0').geometry.coordinates.map(stepsOf), [[0, 0], [2, 0], [4, 0]]);
-  assert.deepEqual(afterOf(edits, '1').geometry.coordinates.map(stepsOf), [[2, 0], [2, 1]]);
-  const crossing = contextWith({roads: [road([[0, 0], [4, 0]]), road([[2, -1], [2, 1]])]});
-  const [found] = jointsIn(everything, roadsOf(crossing)).filter(({status}) => status === 'crossing');
-  const joined = joinEdits(found, crossing).edits;
-  for (const {after} of joined) assert.deepEqual(stepsOf(after.geometry.coordinates[1]), [2, 0]);
-  const after = entriesFrom('roads.geojson', joined.map(edit => edit.after));
-  assert.equal(jointAt(joined[0].after.geometry.coordinates[1], after).status, 'joined');
+  const street = road('way/1', [[0, 0], [4, 0]], ['node/1', 'node/2']);
+  const near = contextWith(street, road('way/2', [[2, 0.05], [2, 1]], ['node/7', 'node/4']));
+  const {edits} = joinEdits(jointNear(at(2, 0.05), roadEntries(near)), near);
+  assert.deepEqual(stepsOfLine(afterOf(edits, 'way/1', near)), [[0, 0], [2, 0], [4, 0]]);
+  assert.deepEqual(stepsOfLine(afterOf(edits, 'way/2', near)), [[2, 0], [2, 1]]);
+  const crossing = contextWith(street, road('way/2', [[2, -1], [2, 1]], ['node/3', 'node/4']));
+  const [found] = jointsIn(everything, roadEntries(crossing)).filter(({status}) => status === 'crossing');
+  const joined = joinEdits(found, crossing);
+  assert.equal(joined.edits.length, 2);
+  for (const {after} of joined.edits) assert.deepEqual(stepsOf(after.geometry.coordinates[1]), [2, 0]);
+  const [{after}] = joined.edits;
+  applyEdits(crossing, joined);
+  assert.equal(jointAt(after.geometry.coordinates[1], roadEntries(crossing)).status, 'joined');
 });
 
 test('a disconnected end is pulled back and leaves its junction and the rules there, a passing road only its point', () => {
-  const rule = {type: 'Feature', geometry: null, properties: {restriction: 'no_left_turn', from: 1, to: 2, viaNodes: [12]}};
-  const context = contextWith({
-    roads: [road([[0, 0], [1, 0]], {entityId: 'way/1', endNode: 12, endLevel: 0}), road([[1, -1], [1, 0], [1, 1]], {entityId: 'way/2'})],
-    rules: [rule]
-  });
-  const joint = jointAt(at(1, 0), roadsOf(context));
-  const ending = disconnectEdits(joint.members[0], context);
-  const pulled = afterOf(ending.edits, '0');
-  assert.ok(stepsOf(pulled.geometry.coordinates[1])[0] < 1);
-  assert.match(pulled.properties.endNode, /^local:/);
-  assert.deepEqual(ending.edits[1], {filename: 'turn-restrictions.json', key: '0', after: null});
-  const passing = disconnectEdits(joint.members[1], context);
-  assert.deepEqual(afterOf(passing.edits, '1').geometry.coordinates.map(stepsOf), [[1, -1], [1, 1]]);
+  const context = contextWith(
+    road('way/1', [[0, 0], [1, 0]], ['node/1', 'node/12']),
+    road('way/2', [[1, -1], [1, 0], [1, 1]], ['node/2', 'node/3']),
+    road('way/3', [[1, 0], [2, 0]], ['node/12', 'node/4']),
+    rule('relation/1', {restriction: 'no_straight_on', from: 'way/1', to: 'way/3', viaNodes: ['node/12']})
+  );
+  const joint = jointOn(context, 1, 0);
+  const ending = disconnectEdits(memberOf(joint, 'way/1'), context);
+  const pulled = afterOf(ending.edits, 'way/1', context);
+  assert.ok(stepsOfLine(pulled)[1][0] < 1);
+  assert.match(pulled.properties.endNode, localId);
+  assert.equal(afterOf(ending.edits, 'relation/1', context), null);
+  const passing = disconnectEdits(memberOf(joint, 'way/2'), context);
+  assert.deepEqual(stepsOfLine(afterOf(passing.edits, 'way/2', context)), [[1, -1], [1, 1]]);
+  assert.equal(passing.edits.length, 1);
 });
 
 test('roads are split at a junction in one step, and a rule at the far end follows its half', () => {
-  const rule = {type: 'Feature', geometry: null, properties: {restriction: 'no_u_turn', from: 1, to: 1, viaNodes: [99]}};
-  const context = contextWith({
-    roads: [road([[0, 0], [1, 0], [2, 0]], {entityId: 'way/1', startNode: 98, endNode: 99}), road([[1, 0], [1, 1]], {startNode: 12})],
-    rules: [rule]
-  });
-  const {edits, problem} = splitEdits(jointAt(at(1, 0), roadsOf(context)), context);
+  const context = contextWith(
+    road('way/1', [[0, 0], [1, 0], [2, 0]], ['node/98', 'node/99']),
+    road('way/2', [[1, 0], [1, 1]], ['node/12', 'node/3']),
+    rule('relation/1', {restriction: 'no_u_turn', from: 'way/1', to: 'way/1', viaNodes: ['node/99']})
+  );
+  const {edits, problem} = splitEdits(jointOn(context, 1, 0), context);
   assert.equal(problem, null);
-  const second = edits.find(({key, filename}) => filename === 'roads.geojson' && key.startsWith('local:'));
-  assert.deepEqual([afterOf(edits, '0').properties.endNode, second.after.properties.startNode], [12, 12]);
-  assert.deepEqual(second.after.geometry.coordinates.map(stepsOf), [[1, 0], [2, 0]]);
-  const ruled = edits.find(({filename}) => filename === 'turn-restrictions.json').after.properties;
-  assert.deepEqual([ruled.from, ruled.to], [second.key, second.key]);
-  const through = contextWith({
-    roads: roadsOf(context).map(({feature}) => feature),
-    rules: [{...rule, properties: {...rule.properties, viaNodes: undefined, viaWays: [1]}}]
-  });
-  assert.match(splitEdits(jointAt(at(1, 0), roadsOf(through)), through).problem, /turn rules/);
+  const [second] = addedOf(edits, 'residential');
+  const {entityId, startNode} = second.properties;
+  assert.deepEqual([afterOf(edits, 'way/1', context).properties.endNode, startNode], ['node/12', 'node/12']);
+  assert.deepEqual(stepsOfLine(second), [[1, 0], [2, 0]]);
+  const {from, to} = afterOf(edits, 'relation/1', context).properties;
+  assert.deepEqual([from, to], [entityId, entityId]);
 });
 
-// What Apply of a road records, the road itself first.
-function applied({key, before, coordinates, origins, properties = {}, freePoints = new Set(), extras = {}}, context) {
-  const feature = {...before, properties: {...before.properties, ...properties}, geometry: line(coordinates)};
-  const edit = {key, before, feature, origins, freePoints, extras};
-  const own = roadWithEnds(edit, context);
-  const {edits, problem} = companionsOfRoad({...edit, feature: own}, context);
-  return {own, edits, problem};
-}
+test('a rule through a road leads through both halves of it, and one that a split would lose stops the split', () => {
+  const contextOfRule = (goingOn, facts) =>
+    contextWith(
+      road('way/1', [[0, 0], [1, 0], [2, 0]], ['node/98', 'node/99']),
+      road('way/2', [[0, -1], [0, 0]], ['node/1', 'node/98']),
+      goingOn,
+      road('way/4', [[1, 0], [1, 1]], ['node/12', 'node/3']),
+      rule('relation/1', facts)
+    );
+  const through = {from: 'way/2', viaWays: ['way/1'], to: 'way/3'};
+  const context = contextOfRule(road('way/3', [[2, 0], [2, 1]], ['node/99', 'node/2']), through);
+  const {edits} = splitEdits(jointOn(context, 1, 0), context);
+  const [second] = addedOf(edits, 'residential');
+  assert.deepEqual(afterOf(edits, 'relation/1', context).properties.viaWays, ['way/1', second.properties.entityId]);
+  // From this road to itself through itself: no half of it does that.
+  const lost = {restriction: 'no_u_turn', from: 'way/1', viaWays: ['way/1'], to: 'way/1'};
+  const unclear = contextOfRule(road('way/3', [[2, 0], [2, 1]], ['node/99', 'node/2']), lost);
+  assert.match(splitEdits(jointOn(unclear, 1, 0), unclear).problem, /turn rules/);
+});
 
 test('joined roads and what stands on the junction go with a moved point, also when points were added', () => {
-  const light = {type: 'Feature', properties: {kind: 'crossing'}, geometry: {type: 'Point', coordinates: at(1, 0)}};
-  const before = road([[0, 0], [1, 0], [2, 0]]);
-  const context = contextWith({roads: [before, road([[1, 0], [1, 1]]), road([[1, 0], [1, -1]], {startLevel: -1})], nodes: [light]});
-  const change = {key: '0', before, coordinates: [[0, 0], [0.5, 0], [1, 0.2], [2, 0]], origins: [0, null, 1, 2]};
-  const {edits} = applied(change, context);
-  assert.deepEqual(edits.map(({filename, key}) => `${filename} ${key}`), ['roads.geojson 1', 'road-nodes.geojson 0']);
-  assert.deepEqual(stepsOf(afterOf(edits, '1').geometry.coordinates[0]), [1, 0.2]);
+  const context = contextWith(
+    road('way/1', [[0, 0], [1, 0], [2, 0]], ['node/1', 'node/2']),
+    road('way/2', [[1, 0], [1, 1]], ['node/3', 'node/4']),
+    road('way/3', [[1, 0], [1, -1]], ['node/5', 'node/6']),
+    record('node/3', [1, 0], {junctionKind: 'crossing'}),
+    record('node/5', [1, 0], {level: -1})
+  );
+  const {key} = roadEntry(context, 'way/1');
+  const origins = [0, null, 1, 2];
+  const {edits} = editedRoad(context, key, {coordinates: pointsAt([[0, 0], [0.5, 0], [1, 0.2], [2, 0]]), origins});
+  const moved = ['way/2', 'node/3'].map(entityId => roadEntry(context, entityId).key);
+  assert.deepEqual(edits.map(edit => edit.key), moved);
+  assert.deepEqual(stepsOfLine(afterOf(edits, 'way/2', context))[0], [1, 0.2]);
+  assert.deepEqual(stepsOf(afterOf(edits, 'node/3', context).geometry.coordinates), [1, 0.2]);
   // Put where no other road is, so that it joins none.
-  const freeChange = {...change, coordinates: [[0, 0], [0.5, 0], [1.3, 0.2], [2, 0]]};
-  const freed = applied({...freeChange, freePoints: new Set(['19.250100 42.440000'])}, context);
-  assert.deepEqual(freed.edits, []);
+  const coordinates = pointsAt([[0, 0], [0.5, 0], [1.3, 0.2], [2, 0]]);
+  assert.deepEqual(editedRoad(context, key, {coordinates, origins, extras: freed(1, 0)}).edits, []);
 });
 
 test('a point that was taken out moves nobody, and one added beside it takes no join', () => {
-  const before = road([[0, 0], [1, 0], [2, 0], [3, 0]]);
-  const context = contextWith({roads: [before, road([[1, 0], [1, 1]])]});
+  const context = contextWith(
+    road('way/1', [[0, 0], [1, 0], [2, 0], [3, 0]], ['node/1', 'node/2']),
+    road('way/2', [[1, 0], [1, 1]], ['node/3', 'node/4'])
+  );
+  const {key} = roadEntry(context, 'way/1');
   // The joined point is removed and the next one dragged.
-  const removed = applied({key: '0', before, coordinates: [[0, 0], [2, 0.5], [3, 0]], origins: [0, 2, 3]}, context);
+  const removed = editedRoad(context, key, {coordinates: pointsAt([[0, 0], [2, 0.5], [3, 0]]), origins: [0, 2, 3]});
   assert.deepEqual(removed.edits, []);
   // A point is added just before the joined one, which is dragged far.
-  const added = applied({key: '0', before, coordinates: [[0, 0], [0.9, 0], [1, 5], [2, 0], [3, 0]], origins: [0, null, 1, 2, 3]}, context);
-  assert.deepEqual(stepsOf(afterOf(added.edits, '1').geometry.coordinates[0]), [1, 5]);
+  const coordinates = pointsAt([[0, 0], [0.9, 0], [1, 5], [2, 0], [3, 0]]);
+  const added = editedRoad(context, key, {coordinates, origins: [0, null, 1, 2, 3]});
+  assert.deepEqual(stepsOfLine(afterOf(added.edits, 'way/2', context))[0], [1, 5]);
+});
+
+test('an end put so close to a point of another road that both look the same gets exactly its place', () => {
+  const [longitude, latitude] = at(1, 0);
+  const beside = [longitude + 2e-7, latitude];
+  const context = contextWith(road('way/1', [[0, 0], [1, 0], [2, 0]], ['node/1', 'node/2']));
+  const {own} = editedRoad(context, drawnId, {coordinates: [at(1, 3), beside], properties: {kind: 'path'}});
+  // The importer joins equal coordinates alone.
+  assert.deepEqual(own.geometry.coordinates[1], at(1, 0));
 });
 
 test('origins are followed through a reversal, and through a change whose steps are not known', () => {
-  const coordinates = line([[0, 0], [1, 0], [2, 0]]).coordinates;
+  const coordinates = pointsAt([[0, 0], [1, 0], [2, 0]]);
   const origins = startingOrigins({coordinates});
   assert.deepEqual(originsAfter(coordinates, origins, coordinates.toReversed()), [2, 1, 0]);
-  assert.deepEqual(originsAfter(coordinates, origins, line([[0, 0], [1, 1], [2, 0]]).coordinates), [0, 1, 2]);
-  assert.deepEqual(originsAfter(coordinates, origins, line([[0, 0], [2, 0]]).coordinates), [0, 2]);
-  assert.deepEqual(originsAfter(coordinates, origins, line([[0, 0], [1, 0], [2, 0], [3, 0]]).coordinates), [0, 1, 2, null]);
-  assert.deepEqual(movedPoints({coordinates}, line([[0, 0], [2, 0]])), []);
-});
-
-test('a drawn end takes the junction and level it meets, and one taken away gets its own', () => {
-  const context = contextWith({roads: [road([[0, 0], [1, 0]], {endNode: 12, endLevel: -1}), road([[4, 0], [6, 0]], {layer: '1'})]});
-  const drawn = roadWithEnds({key: 'local:1', feature: road([[1, 0], [5, 0]]), before: null}, context);
-  assert.deepEqual([drawn.properties.startNode, drawn.properties.startLevel], [12, -1]);
-  assert.equal(drawn.properties.endLevel, 1, 'the level of the road it is put on');
-  assert.match(drawn.properties.endNode, /^local:/);
-  const [{feature: before}] = roadsOf(context);
-  const change = {key: '0', before, coordinates: [[0, 0], [1, 1]]};
-  assert.equal(applied(change, context).own.properties.endNode, 12, 'the junction moves along');
-  assert.match(applied({...change, freePoints: new Set(['19.250100 42.440000'])}, context).own.properties.endNode, /^local:/);
-  // Without its last point the road ends somewhere else.
-  const shortened = road([[0, 0], [1, 0], [2, 0]], {endNode: 12, endLevel: 1});
-  const alone = contextWith({roads: [shortened]});
-  const {own} = applied({key: '0', before: shortened, coordinates: [[0, 0], [1, 0]], origins: [0, 1]}, alone);
-  assert.match(own.properties.endNode, /^local:/);
-  assert.equal(own.properties.endLevel, 0);
-});
-
-const ruleFor = properties => ({type: 'Feature', geometry: null, properties: {restriction: 'no_left_turn', viaNodes: [5], ...properties}});
-
-test('a joint dragged onto a bridge or another junction takes everyone to its level and its ID, with their rules', () => {
-  const first = road([[0, 0], [1, 0]], {entityId: 'way/1', endNode: 5, endLevel: 0});
-  const second = road([[1, 0], [1, -3]], {entityId: 'way/2', startNode: 5, startLevel: 0});
-  const rule = ruleFor({from: 1, to: 2});
-  const ontoBridge = contextWith({roads: [first, second, road([[2, -1], [2, 1]], {layer: '1'})], rules: [rule]});
-  const change = {key: '0', before: first, coordinates: [[0, 0], [2, 0]], origins: [0, 1]};
-  const bridge = applied(change, ontoBridge);
-  const follower = afterOf(bridge.edits, '1').properties;
-  assert.deepEqual([bridge.own.properties.endLevel, follower.startLevel], [1, 1]);
-  assert.equal(follower.startNode, bridge.own.properties.endNode);
-  assert.deepEqual(afterOf(bridge.edits, '2').geometry.coordinates.map(stepsOf), [[2, -1], [2, 0], [2, 1]]);
-  const other = road([[2, 0], [3, 0]], {entityId: 'way/3', startNode: 30, startLevel: 0});
-  const ontoJunction = contextWith({roads: [first, second, other], rules: [rule]});
-  const merged = applied(change, ontoJunction);
-  assert.deepEqual([merged.own.properties.endNode, afterOf(merged.edits, '1').properties.startNode], [30, 30]);
-  const [ruleEdit] = merged.edits.filter(({filename}) => filename === 'turn-restrictions.json');
-  assert.deepEqual(ruleEdit.after.properties.viaNodes, [30]);
-});
-
-test('a joint with a passing road is not put on another level', () => {
-  const ending = road([[0, 0], [1, 0]], {endNode: 5, endLevel: 0});
-  const context = contextWith({roads: [ending, road([[1, -1], [1, 0], [1, 1]]), road([[2, -1], [2, 1]], {layer: '1'})]});
-  assert.match(applied({key: '0', before: ending, coordinates: [[0, 0], [2, 0]], origins: [0, 1]}, context).problem, /another level/);
-});
-
-test('a passing road stays on its level, and what ends at it stays joined to it', () => {
-  const passing = road([[0, 0], [1, 0], [2, 0]], {entityId: 'way/1'});
-  const ending = road([[1, 1], [1, 0]], {entityId: 'way/2', endNode: 5, endLevel: 0});
-  const context = contextWith({roads: [passing, ending, road([[0, -1], [2, -1]], {layer: '1'})]});
-  const change = {key: '0', before: passing, coordinates: [[0, 0], [1, -1], [2, 0]], origins: [0, 1, 2]};
-  const {edits, problem} = applied(change, context);
-  assert.equal(problem, null);
-  const follower = afterOf(edits, '1');
-  assert.deepEqual([follower.properties.endNode, follower.properties.endLevel], [5, 0]);
-  assert.deepEqual(stepsOf(follower.geometry.coordinates.at(-1)), [1, -1]);
-  assert.equal(afterOf(edits, '2'), undefined, 'the bridge above gets no point');
-});
-
-test('a junction moved onto a road of another level is joined to it there, and to nothing of its old level', () => {
-  const ends = [road([[0, 0], [1, 0]], {endNode: 5, endLevel: 0}), road([[1, 0], [1, 1]], {startNode: 5, startLevel: 0})];
-  const bridge = road([[2, -1], [2, 1]], {layer: '1'});
-  const context = contextWith({roads: [...ends, bridge]});
-  const joint = jointAt(at(1, 0), roadsOf(context));
-  const {edits} = junctionEdits(joint, at(2, 0), {}, context);
-  assert.deepEqual(afterOf(edits, '2').geometry.coordinates.map(stepsOf), [[2, -1], [2, 0], [2, 1]]);
-  assert.deepEqual([afterOf(edits, '0').properties.endLevel, afterOf(edits, '1').properties.startLevel], [1, 1]);
-  // Two bridges end there, and a road on the ground passes below them.
-  const high = [road([[2, 0], [3, 0]], {startNode: 30, startLevel: 1}), road([[2, 0], [3, 1]], {startNode: 30, startLevel: 1})];
-  const below = contextWith({roads: [...ends, ...high, road([[2, -1], [2, 1]])]});
-  const onto = junctionEdits(jointAt(at(1, 0), roadsOf(below)), at(2, 0), {}, below).edits;
-  assert.equal(afterOf(onto, '0').properties.endNode, 30);
-  assert.equal(afterOf(onto, '4'), undefined, 'the road below gets no point');
-});
-
-test('an end with another level chosen leaves its junction when it is dragged, and not when the level is taken back', () => {
-  const first = road([[0, 0], [1, 0]], {entityId: 'way/1', endNode: 5, endLevel: 0});
-  const context = contextWith({roads: [first, road([[1, 0], [1, 1]], {startNode: 5, startLevel: 0})]});
-  const session = {workingFeature: () => first};
-  const edit = {key: '0', feature: first, extras: {}, context: {...context, session}};
-  const freePoints = freePointsWithLevel('end', 1, edit);
-  assert.deepEqual(freePoints, ['19.250100 42.440000']);
-  assert.deepEqual(freePointsWithLevel('end', 0, {...edit, extras: {freePoints}}), []);
-  const change = {key: '0', before: first, coordinates: [[0, 0], [1, -1]], origins: [0, 1], properties: {endLevel: 1}};
-  const {own, edits} = applied({...change, freePoints: new Set(freePoints)}, context);
-  assert.match(own.properties.endNode, /^local:/);
-  assert.equal(own.properties.endLevel, 1);
-  assert.deepEqual(edits, [], 'what it was joined to stays');
-});
-
-test('a level taken back does not undo a Disconnect', () => {
-  const first = road([[0, 0], [1, 0]], {entityId: 'way/1', endNode: 5, endLevel: 0});
-  const context = contextWith({roads: [first, road([[1, 0], [1, 1]], {startNode: 5, startLevel: 0})]});
-  const session = {workingFeature: () => first};
-  const disconnected = '19.250100 42.440000';
-  const edit = {key: '0', feature: first, extras: {disconnectedPoints: [disconnected]}, context: {...context, session}};
-  const raised = freePointsWithLevel('end', 1, edit);
-  assert.deepEqual(raised, [disconnected], 'the level frees the end whatever a Disconnect did');
-  const lowered = freePointsWithLevel('end', 0, {...edit, extras: {...edit.extras, freePoints: raised}});
-  assert.deepEqual(lowered, [], 'the point freed by the level is taken back');
-  const extras = {freePoints: lowered, disconnectedPoints: [disconnected]};
-  const changed = {key: '0', before: first, origins: [0, 1], extras};
-  const feature = roadWithEnds({...changed, feature: {...first, geometry: line([[0, 0], [1, -1]])}}, context);
-  const edits = roadBehaviors['roads.geojson'].companionEdits({...changed, feature}, context);
-  assert.deepEqual(edits, [], 'the end that was disconnected still moves alone');
+  assert.deepEqual(originsAfter(coordinates, origins, pointsAt([[0, 0], [1, 1], [2, 0]])), [0, 1, 2]);
+  assert.deepEqual(originsAfter(coordinates, origins, pointsAt([[0, 0], [2, 0]])), [0, 2]);
+  assert.deepEqual(originsAfter(coordinates, origins, pointsAt([[0, 0], [1, 0], [2, 0], [3, 0]])), [0, 1, 2, null]);
+  assert.deepEqual(movedPoints({coordinates}, {coordinates: pointsAt([[0, 0], [2, 0]])}), []);
 });
 
 test('a line of two points is followed through a reversal', () => {
-  const {coordinates} = line([[0, 0], [1, 0]]);
+  const coordinates = pointsAt([[0, 0], [1, 0]]);
   assert.deepEqual(originsAfter(coordinates, [0, 1], coordinates.toReversed()), [1, 0]);
 });
 
-test('the levels of a joint that is moved are not mixed', () => {
-  const low = road([[0, 0], [1, 0]], {endNode: 5, endLevel: 0});
-  const high = road([[1, 0], [1, 1]], {startNode: 6, startLevel: 1});
-  const context = contextWith({roads: [low, high, road([[2, 0], [2, -1]], {startNode: 30, startLevel: 0})]});
-  const joint = jointAt(at(1, 0), roadsOf(context));
-  const {edits} = junctionEdits(joint, at(2, 0), {}, context);
-  assert.deepEqual([afterOf(edits, '0').properties.endNode, afterOf(edits, '0').properties.endLevel], [30, 0]);
-  assert.deepEqual([afterOf(edits, '1').properties.startNode, afterOf(edits, '1').properties.startLevel], [6, 1]);
+test('a drawn end takes the junction and level it meets, and one taken away gets its own', () => {
+  const context = contextWith(
+    road('way/1', [[0, 0], [1, 0]], ['node/1', 'node/12']),
+    road('way/2', [[4, 0], [6, 0]], ['node/2', 'node/3'], {layer: '1'}),
+    road('way/3', [[1, 0], [1, -1]], ['node/12', 'node/4']),
+    record('node/12', [1, 0], {level: -1})
+  );
+  const drawn = editedRoad(context, drawnId, {coordinates: pointsAt([[1, 0], [5, 0]]), properties: {kind: 'path'}});
+  const {startNode, endNode} = drawn.own.properties;
+  assert.equal(startNode, 'node/12');
+  assert.match(endNode, localId);
+  assert.equal(levelAfter(drawn.edits, endNode, context), 1, 'the level of the road it is put on');
+  const {key} = roadEntry(context, 'way/1');
+  const change = {coordinates: pointsAt([[0, 0], [1, 1]])};
+  assert.equal(editedRoad(context, key, change).own.properties.endNode, 'node/12', 'the junction moves along');
+  const alone = editedRoad(context, key, {...change, extras: freed(1, 0)});
+  assert.match(alone.own.properties.endNode, localId);
 });
 
-test('turns forbidden while a junction is moved onto another, or without an ID, name the junction it has then', () => {
-  const roads = [
-    road([[0, 0], [1, 0]], {entityId: 'way/1', endNode: 5, endLevel: 0}),
-    road([[1, 0], [1, 1]], {entityId: 'way/2', startNode: 5, startLevel: 0}),
-    road([[2, 0], [3, 0]], {entityId: 'way/3', startNode: 30, startLevel: 0})
+test('a road without its last point ends somewhere else, and the level of the end that is gone goes with it', () => {
+  const context = contextWith(
+    road('way/1', [[0, 0], [1, 0], [2, 0]], ['node/1', 'node/12']),
+    record('node/12', [2, 0], {level: 1})
+  );
+  const {key} = roadEntry(context, 'way/1');
+  const {own, edits} = editedRoad(context, key, {coordinates: pointsAt([[0, 0], [1, 0]]), origins: [0, 1]});
+  assert.match(own.properties.endNode, localId);
+  assert.equal(levelAfter(edits, own.properties.endNode, context), 0);
+  assert.equal(afterOf(edits, 'node/12', context), null);
+});
+
+test('a joint dragged onto a bridge or another junction takes everyone to its level and its ID, with their rules', () => {
+  const ends = [
+    road('way/1', [[0, 0], [1, 0]], ['node/1', 'node/5']),
+    road('way/2', [[1, 0], [1, -3]], ['node/5', 'node/2']),
+    rule('relation/1', {restriction: 'no_right_turn', from: 'way/1', to: 'way/2', viaNodes: ['node/5']})
   ];
-  const context = contextWith({roads});
-  const joint = jointAt(at(1, 0), roadsOf(context));
-  const {from, turns} = turnsAt(joint).find(group => group.from.member.entry.key === '0');
-  const onto = turns.find(({to}) => to.member.entry.key === '1').to;
-  const {edits} = junctionEdits(joint, at(2, 0), {[turnKey(from, onto)]: false}, context);
-  const rulesOf = list => list.filter(({filename}) => filename === 'turn-restrictions.json').map(({after}) => after.properties.viaNodes);
-  assert.deepEqual(rulesOf(edits), [[30]]);
-
-  const unnamed = contextWith({roads: [road([[0, 0], [1, 0]]), road([[1, 0], [1, 1]]), road([[1, 0], [2, 0]])]});
-  const bareJoint = jointAt(at(1, 0), roadsOf(unnamed));
-  const group = turnsAt(bareJoint).find(({from: arm}) => arm.member.entry.key === '0');
-  const choices = Object.fromEntries(group.turns.filter(({kind}) => kind !== 'uTurn').map(({to}) => [turnKey(group.from, to), false]));
-  const bare = junctionEdits(bareJoint, bareJoint.coordinate, choices, unnamed).edits;
-  const [first, second] = rulesOf(bare);
-  assert.deepEqual(first, second);
-  const nodes = ['0', '1', '2'].map(key => afterOf(bare, key).properties).map(({startNode, endNode}) => startNode ?? endNode);
-  assert.deepEqual(new Set(nodes), new Set(first), 'every road ends at the junction of the rules');
+  const draggedIn = context => {
+    const {key} = roadEntry(context, 'way/1');
+    const {own, edits} = editedRoad(context, key, {coordinates: pointsAt([[0, 0], [2, 0]])});
+    return {
+      edits,
+      node: own.properties.endNode,
+      follower: afterOf(edits, 'way/2', context).properties.startNode,
+      via: afterOf(edits, 'relation/1', context).properties.viaNodes
+    };
+  };
+  const ontoBridge = contextWith(...ends, road('way/3', [[2, -1], [2, 1]], ['node/6', 'node/7'], {layer: '1'}));
+  const bridge = draggedIn(ontoBridge);
+  assert.equal(levelAfter(bridge.edits, bridge.node, ontoBridge), 1);
+  assert.deepEqual([bridge.follower, bridge.via], [bridge.node, [bridge.node]]);
+  assert.deepEqual(stepsOfLine(afterOf(bridge.edits, 'way/3', ontoBridge)), [[2, -1], [2, 0], [2, 1]]);
+  const ontoJunction = contextWith(...ends, road('way/3', [[2, 0], [3, 0]], ['node/30', 'node/7']));
+  const merged = draggedIn(ontoJunction);
+  assert.deepEqual([merged.node, merged.follower, merged.via], ['node/30', 'node/30', ['node/30']]);
 });
 
-test('without rules for junctions, joined roads only move along', () => {
-  const roads = [road([[0, 0], [1, 0]]), road([[1, 0], [1, 1]]), road([[2, -1], [2, 1]], {layer: '1'})];
-  const context = {...contextWith({roads}), rules: {layers: {'roads.geojson': {properties: {name: {}}}}}};
-  const change = {key: '0', before: roads[0], coordinates: [[0, 0], [2, 0]], origins: [0, 1]};
-  const {edits, problem} = applied(change, context);
+test('a joint with a passing road is not put on another level', () => {
+  const context = contextWith(
+    road('way/1', [[0, 0], [1, 0]], ['node/1', 'node/5']),
+    road('way/2', [[1, -1], [1, 0], [1, 1]], ['node/2', 'node/3']),
+    road('way/3', [[2, -1], [2, 1]], ['node/6', 'node/7'], {layer: '1'})
+  );
+  const {key} = roadEntry(context, 'way/1');
+  assert.match(editedRoad(context, key, {coordinates: pointsAt([[0, 0], [2, 0]])}).problem, /another level/);
+});
+
+test('a passing road stays on its level, and what ends at it stays joined to it', () => {
+  const context = contextWith(
+    road('way/1', [[0, 0], [1, 0], [2, 0]], ['node/1', 'node/2']),
+    road('way/2', [[1, 1], [1, 0]], ['node/3', 'node/5']),
+    road('way/3', [[0, -1], [2, -1]], ['node/6', 'node/7'], {layer: '1'})
+  );
+  const {key} = roadEntry(context, 'way/1');
+  const {edits, problem} = editedRoad(context, key, {coordinates: pointsAt([[0, 0], [1, -1], [2, 0]])});
   assert.equal(problem, null);
-  for (const {after} of edits) {
-    const names = Object.keys(after.properties);
-    assert.deepEqual(names.filter(name => /Node|Level/.test(name)), []);
-  }
-  assert.deepEqual(stepsOf(afterOf(edits, '1').geometry.coordinates[0]), [2, 0]);
+  const follower = afterOf(edits, 'way/2', context);
+  assert.equal(follower.properties.endNode, 'node/5');
+  assert.deepEqual(stepsOfLine(follower).at(-1), [1, -1]);
+  assert.equal(edits.length, 1, 'the bridge above gets no point, and no level is recorded');
+});
+
+test('a junction moved onto a road of another level is joined to it there, and to nothing of its old level', () => {
+  const context = contextWith(...corner('node/5'), road('way/3', [[2, -1], [2, 1]], ['node/6', 'node/7'], {layer: '1'}));
+  const {edits} = editedJunction(context, junctionEntry(at(1, 0)), {to: at(2, 0)});
+  assert.deepEqual(stepsOfLine(afterOf(edits, 'way/3', context)), [[2, -1], [2, 0], [2, 1]]);
+  const {endNode} = afterOf(edits, 'way/1', context).properties;
+  assert.equal(afterOf(edits, 'way/2', context).properties.startNode, endNode);
+  assert.equal(levelAfter(edits, endNode, context), 1);
+  // Two bridges end there, and a road on the ground passes below them.
+  const below = contextWith(
+    ...corner('node/5'),
+    road('way/3', [[2, 0], [3, 0]], ['node/30', 'node/6']),
+    road('way/4', [[2, 0], [3, 1]], ['node/30', 'node/7']),
+    record('node/30', [2, 0], {level: 1}),
+    road('way/5', [[2, -1], [2, 1]], ['node/8', 'node/9'])
+  );
+  const onto = editedJunction(below, junctionEntry(at(1, 0)), {to: at(2, 0)}).edits;
+  assert.equal(afterOf(onto, 'way/1', below).properties.endNode, 'node/30');
+  assert.equal(afterOf(onto, 'way/5', below), undefined, 'the road below gets no point');
+});
+
+test('an end with another level chosen leaves its junction when it is dragged, and not when the level is taken back', () => {
+  const context = contextWith(...corner('node/5'));
+  const {key} = roadEntry(context, 'way/1');
+  const coordinates = pointsAt([[0, 0], [1, -1]]);
+  const raised = editedRoad(context, key, {coordinates, extras: {levels: {end: 1}}});
+  const {endNode} = raised.own.properties;
+  assert.match(endNode, localId);
+  assert.equal(levelAfter(raised.edits, endNode, context), 1);
+  assert.equal(afterOf(raised.edits, 'way/2', context), undefined, 'what it was joined to stays');
+  const lowered = editedRoad(context, key, {coordinates, extras: {levels: {end: 0}}});
+  assert.equal(lowered.own.properties.endNode, 'node/5');
+  assert.deepEqual(stepsOfLine(afterOf(lowered.edits, 'way/2', context))[0], [1, -1]);
+});
+
+test('a level taken back does not undo a Disconnect', () => {
+  const context = contextWith(...corner('node/5'));
+  const {key} = roadEntry(context, 'way/1');
+  const change = {coordinates: pointsAt([[0, 0], [1, -1]]), extras: {...freed(1, 0), levels: {end: 0}}};
+  const {own, edits} = editedRoad(context, key, change);
+  assert.deepEqual(edits, [], 'the end that was disconnected still moves alone');
+  assert.match(own.properties.endNode, localId);
+});
+
+test('the levels of a joint that is moved are not mixed', () => {
+  const context = contextWith(
+    road('way/1', [[0, 0], [1, 0]], ['node/1', 'node/5']),
+    road('way/2', [[1, 0], [1, 1]], ['node/6', 'node/2']),
+    record('node/6', [1, 0], {level: 1}),
+    road('way/3', [[2, 0], [2, -1]], ['node/30', 'node/3'])
+  );
+  applyEdits(context, editedJunction(context, junctionEntry(at(1, 0)), {to: at(2, 0)}));
+  const propertiesOf = entityId => roadEntry(context, entityId).feature.properties;
+  assert.deepEqual([propertiesOf('way/1').endNode, propertiesOf('way/2').startNode], ['node/30', 'node/6']);
+  assert.deepEqual(jointOn(context, 2, 0).groups.map(({level, node}) => [level, node]), [[0, 'node/30'], [1, 'node/6']]);
+});
+
+test('a turn forbidden while a junction is moved onto another names the junction it has then', () => {
+  const context = contextWith(...corner('node/5'), road('way/3', [[2, 0], [3, 0]], ['node/30', 'node/3']));
+  const group = turnsFrom(jointOn(context, 1, 0), 'way/1');
+  const extras = {[turnKey(group.from, turnOnto(group, 'way/2').to)]: false};
+  const {edits} = editedJunction(context, junctionEntry(at(1, 0)), {to: at(2, 0), extras});
+  assert.deepEqual(addedOf(edits, 'restriction').map(({properties}) => properties.viaNodes), [['node/30']]);
+});
+
+test('turns forbidden at a junction without an ID name the one that every road there gets', () => {
+  const context = contextWith(
+    road('way/1', [[0, 0], [1, 0]]),
+    road('way/2', [[1, 0], [1, 1]]),
+    road('way/3', [[1, 0], [2, 0]])
+  );
+  const {from, turns} = turnsFrom(jointOn(context, 1, 0), 'way/1');
+  const forbidden = turns.filter(({kind}) => kind !== 'uTurn').map(({to}) => [turnKey(from, to), false]);
+  const {edits} = editedJunction(context, junctionEntry(at(1, 0)), {extras: Object.fromEntries(forbidden)});
+  const [first, second] = addedOf(edits, 'restriction').map(({properties}) => properties.viaNodes);
+  assert.deepEqual(first, second);
+  const nodes = ['way/1', 'way/2', 'way/3']
+    .map(entityId => afterOf(edits, entityId, context).properties)
+    .map(({startNode, endNode}) => startNode ?? endNode);
+  assert.deepEqual(new Set(nodes), new Set(first), 'every road ends at the junction of the rules');
 });
 
 test('one rule of two roads that are split names the new halves of both', () => {
   // A road comes in, another goes out, and both pass a point where they are split.
-  const incoming = road([[0, 0], [1, 0], [2, 0]], {entityId: 'way/1', endNode: 5, endLevel: 0});
-  const outgoing = road([[1, 1], [1, 0], [1, -1], [2, 0]], {entityId: 'way/2', endNode: 5, endLevel: 0});
-  const context = contextWith({roads: [incoming, outgoing], rules: [ruleFor({from: 1, to: 2})]});
-  const {edits, problem} = splitEdits(jointAt(at(1, 0), roadsOf(context)), context);
+  const context = contextWith(
+    road('way/1', [[0, 0], [1, 0], [2, 0]], ['node/1', 'node/5']),
+    road('way/2', [[1, 1], [1, 0], [1, -1], [2, 0]], ['node/2', 'node/5']),
+    rule('relation/1', {from: 'way/1', to: 'way/2', viaNodes: ['node/5']})
+  );
+  const {edits, problem} = splitEdits(jointOn(context, 1, 0), context);
   assert.equal(problem, null);
-  const added = edits.filter(({filename, key}) => filename === 'roads.geojson' && key.startsWith('local:')).map(({key}) => key);
-  const [rule] = edits.filter(({filename}) => filename === 'turn-restrictions.json');
-  assert.deepEqual(new Set([rule.after.properties.from, rule.after.properties.to]), new Set(added));
+  const halves = addedOf(edits, 'residential').map(({properties}) => properties.entityId);
+  const {from, to} = afterOf(edits, 'relation/1', context).properties;
+  assert.deepEqual(new Set([from, to]), new Set(halves));
 });
 
 test('a rule of a road that leaves its junction goes, whichever way it leaves', () => {
-  const first = road([[0, 0], [1, 0]], {entityId: 'way/1', endNode: 5, endLevel: 0});
-  const second = road([[1, 0], [1, 1]], {entityId: 'way/2', startNode: 5, startLevel: 0});
-  const roads = [first, second, road([[1, 0], [2, 0]], {entityId: 'way/3', startNode: 5, startLevel: 0})];
-  const rules = [ruleFor({from: 1, to: 2}), ruleFor({from: 2, to: 3}), ruleFor({from: 1, to: 1, restriction: 'no_u_turn'})];
-  const context = contextWith({roads, rules});
-  const deletedRules = edits => edits.filter(({filename, after}) => filename === 'turn-restrictions.json' && !after).map(({key}) => key);
-  const joint = jointAt(at(1, 0), roadsOf(context));
+  const context = contextWith(
+    ...corner('node/5'),
+    road('way/3', [[1, 0], [2, 0]], ['node/5', 'node/3']),
+    rule('relation/1', {from: 'way/1', to: 'way/2', viaNodes: ['node/5']}),
+    rule('relation/2', {restriction: 'no_right_turn', from: 'way/2', to: 'way/3', viaNodes: ['node/5']}),
+    rule('relation/3', {restriction: 'no_u_turn', from: 'way/1', to: 'way/1', viaNodes: ['node/5']})
+  );
+  const ruleIds = ['relation/1', 'relation/2', 'relation/3'];
+  const deletedRules = edits => ruleIds.filter(entityId => afterOf(edits, entityId, context) === null);
+  const joint = jointOn(context, 1, 0);
   // In the panel, as the first road of the joint: the junction stays with the others.
-  const {edits} = junctionEdits(joint, joint.coordinate, {[levelChoiceKey(joint.members[0])]: 1}, context);
-  assert.deepEqual(deletedRules(edits), ['0', '2']);
-  assert.deepEqual(edits.filter(({filename}) => filename === 'roads.geojson').map(({key}) => key), ['0']);
+  const choice = {[levelChoiceKey(memberOf(joint, 'way/1'))]: 1};
+  const {edits} = junctionEdits(joint, joint.coordinate, choice, context);
+  assert.deepEqual(deletedRules(edits), ['relation/1', 'relation/3']);
+  assert.deepEqual(['way/2', 'way/3'].map(entityId => afterOf(edits, entityId, context)), [undefined, undefined]);
   // In the form of the road, and by disconnecting it while its points are edited.
-  const raised = applied({key: '0', before: first, coordinates: [[0, 0], [1, 0]], properties: {endLevel: 1}}, context);
-  assert.deepEqual(deletedRules(raised.edits), ['0', '2']);
-  const freePoints = new Set(['19.250100 42.440000']);
-  assert.deepEqual(deletedRules(applied({key: '0', before: first, coordinates: [[0, 0], [0.8, 0]], freePoints}, context).edits), ['0', '2']);
+  const {key} = roadEntry(context, 'way/1');
+  const raised = editedRoad(context, key, {extras: {levels: {end: 1}}});
+  assert.deepEqual(deletedRules(raised.edits), ['relation/1', 'relation/3']);
+  const pulled = editedRoad(context, key, {coordinates: pointsAt([[0, 0], [0.8, 0]]), extras: freed(1, 0)});
+  assert.deepEqual(deletedRules(pulled.edits), ['relation/1', 'relation/3']);
   // When all of them leave together, it is still the same junction.
   const choices = Object.fromEntries(joint.members.map(member => [levelChoiceKey(member), 1]));
   const together = junctionEdits(joint, joint.coordinate, choices, context).edits;
   assert.deepEqual(deletedRules(together), []);
-  assert.deepEqual(new Set(together.map(({after}) => after.properties.endNode ?? after.properties.startNode)), new Set([5]));
+  const {endNode} = afterOf(together, 'way/1', context).properties;
+  const startNodes = ['way/2', 'way/3'].map(entityId => afterOf(together, entityId, context).properties.startNode);
+  assert.deepEqual(startNodes, [endNode, endNode]);
+  for (const entityId of ruleIds) assert.deepEqual(afterOf(together, entityId, context).properties.viaNodes, [endNode]);
+});
+
+test('a rule goes when nobody can drive that way any more', () => {
+  const context = contextWith(
+    ...corner('node/5'),
+    rule('relation/1', {from: 'way/1', to: 'way/2', viaNodes: ['node/5']}),
+    rule('relation/2', {restriction: 'no_u_turn', from: 'way/2', to: 'way/2', viaNodes: ['node/5']})
+  );
+  const {edits} = editedRoad(context, roadEntry(context, 'way/2').key, {properties: {oneway: 'yes'}});
+  assert.equal(afterOf(edits, 'relation/1', context), undefined, 'the turn onto it is still a turn');
+  assert.equal(afterOf(edits, 'relation/2', context), null, 'nobody comes back on a one-way road');
 });
 
 test('a level and a turn chosen in one step are both recorded', () => {
-  const roads = [
-    road([[0, 0], [1, 0]], {entityId: 'way/1', endNode: 5, endLevel: 0}),
-    road([[1, 0], [1, 1]], {entityId: 'way/2', startNode: 5, startLevel: 0}),
-    road([[1, 0], [2, 0]], {entityId: 'way/3', startNode: 5, startLevel: 0})
-  ];
-  const context = contextWith({roads});
-  const joint = jointAt(at(1, 0), roadsOf(context));
-  const {from, turns} = turnsAt(joint).find(group => group.from.member.entry.key === '0');
-  const onto = key => turns.find(({to}) => to.member.entry.key === key).to;
+  const context = contextWith(...corner('node/5'), road('way/3', [[1, 0], [2, 0]], ['node/5', 'node/3']));
+  const joint = jointOn(context, 1, 0);
+  const group = turnsFrom(joint, 'way/1');
   const choices = {
-    [levelChoiceKey(joint.members[2])]: 1,
-    [turnKey(from, onto('1'))]: false,
+    [levelChoiceKey(memberOf(joint, 'way/3'))]: 1,
+    [turnKey(group.from, turnOnto(group, 'way/2').to)]: false,
     // A turn onto the road that leaves the level is none any more.
-    [turnKey(from, onto('2'))]: false
+    [turnKey(group.from, turnOnto(group, 'way/3').to)]: false
   };
   const {edits} = junctionEdits(joint, joint.coordinate, choices, context);
-  assert.equal(afterOf(edits, '2').properties.startLevel, 1);
-  const added = edits.filter(({filename}) => filename === 'turn-restrictions.json');
-  assert.deepEqual(added.map(({after}) => [after.properties.from, after.properties.to]), [[1, 2]]);
+  assert.equal(levelAfter(edits, afterOf(edits, 'way/3', context).properties.startNode, context), 1);
+  const roadsOfRules = addedOf(edits, 'restriction').map(({properties}) => [properties.from, properties.to]);
+  assert.deepEqual(roadsOfRules, [['way/1', 'way/2']]);
 });
 
 test('a ring is at its junction once, stays whole, and its turns have rules', () => {
-  const ring = road([[0, 0], [1, 1], [2, 0], [1, -1], [0, 0]], {
-    entityId: 'way/9', junction: 'roundabout', oneway: 'yes', startNode: 5, endNode: 5, startLevel: 0, endLevel: 0
-  });
-  const arm = road([[-2, 0], [0, 0]], {entityId: 'way/1', endNode: 5, endLevel: 0});
-  const context = contextWith({roads: [ring, arm]});
-  const joint = jointAt(at(0, 0), roadsOf(context));
-  assert.deepEqual(joint.members.map(({entry, isRing}) => [entry.key, isRing]), [['0', true], ['1', false]]);
+  const ringFacts = {junction: 'roundabout', oneway: 'yes'};
+  const context = contextWith(
+    road('way/9', [[0, 0], [1, 1], [2, 0], [1, -1], [0, 0]], ['node/5', 'node/5'], ringFacts),
+    road('way/1', [[-2, 0], [0, 0]], ['node/1', 'node/5'])
+  );
+  const joint = jointOn(context, 0, 0);
+  const rings = joint.members.map(({entry, isRing}) => [entry.feature.properties.entityId, isRing]);
+  assert.deepEqual(rings, [['way/9', true], ['way/1', false]]);
+  const ring = roadEntry(context, 'way/9').feature;
   assert.match(disconnectProblem(ring, 0), /ring/);
-  const {turns, from} = turnsAt(joint).find(group => group.from.member.entry.key === '1');
+  const {turns, from} = turnsFrom(joint, 'way/1');
   assert.deepEqual(turns.map(({canRecord}) => canRecord), [true, true]);
   const {edits} = junctionEdits(joint, at(0, 0.2), {[turnKey(from, turns.at(-1).to)]: false}, context);
-  const {coordinates} = afterOf(edits, '0').geometry;
-  assert.deepEqual([stepsOf(coordinates[0]), stepsOf(coordinates.at(-1))], [[0, 0.2], [0, 0.2]]);
-  assert.equal(roadBehaviors['roads.geojson'].marks(ring).length, 1);
+  const line = stepsOfLine(afterOf(edits, 'way/9', context));
+  assert.deepEqual([line[0], line.at(-1)], [[0, 0.2], [0, 0.2]]);
+  assert.equal(addedOf(edits, 'restriction').length, 1);
+  assert.equal(roadBehaviors.road.marks(ring).length, 1);
 });
 
 test('a road cut by the edge of the detailed map is no dead end', () => {
-  const roads = entriesFrom('roads.geojson', [road([[0, 0], [1, 0]], {entityId: 'way/1', startNode: 5, startLevel: 0})]);
-  assert.deepEqual([jointAt(at(0, 0), roads).status, jointAt(at(1, 0), roads).status], ['deadEnd', 'cutOff']);
+  const context = contextWith(road('way/1', [[0, 0], [1, 0]], ['node/5']));
+  assert.deepEqual([jointOn(context, 0, 0).status, jointOn(context, 1, 0).status], ['deadEnd', 'cutOff']);
 });
 
 test('a junction records its roads and never itself', () => {
-  const context = contextWith({roads: [road([[0, 0], [1, 0]], {name: 'A'}), road([[1, 0], [2, 0]], {name: 'B'})]});
+  const context = contextWith(
+    road('way/1', [[0, 0], [1, 0]], ['node/1', 'node/5'], {ref: 'A'}),
+    road('way/2', [[1, 0], [2, 0]], ['node/5', 'node/2'], {ref: 'B'})
+  );
   const behavior = junctionBehaviors[junctionFile];
   const entry = junctionEntry(at(1, 0));
   assert.equal(behavior.title(entry.feature, context), 'A × B');
   assert.deepEqual(behavior.companionEdits({...entry, extras: {}}, context), []);
-  const moved = {...entry, feature: {...entry.feature, geometry: {type: 'Point', coordinates: at(1, 1)}}, extras: {}};
-  assert.deepEqual(behavior.companionEdits(moved, context).map(({filename, key}) => `${filename} ${key}`), ['roads.geojson 0', 'roads.geojson 1']);
+  const {edits} = editedJunction(context, entry, {to: at(1, 1)});
+  assert.deepEqual(edits.map(({key}) => key), ['way/1', 'way/2'].map(entityId => roadEntry(context, entityId).key));
   assert.equal(behavior.isDerived, true);
 });
 

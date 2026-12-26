@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fileSystem from 'node:fs';
 import {buildChangeset, importChangeset, materializedLayer} from '../src/editing/changeset.js';
-import {labelJoinProblems} from '../src/editing/cross-file-checks.js';
+import {crossFileProblems} from '../src/editing/cross-file-checks.js';
 import {createActiveLayerCommands} from '../src/editing/active-layer-commands.js';
 import {
   clearSetAsideDrafts,
@@ -27,16 +27,17 @@ import {
   featureCapabilities,
   featureProblem,
   layerLockReason,
+  objectRule,
   operationProblem,
   propertyProblem,
   validateLayerRules
 } from '../src/layers/shared/layer-rules.js';
+import {pinnedRules as rules} from './pinned-rules.mjs';
+import {areaOf, lineOf, pointAt, sessionWith, sourceFeature} from './session-support.mjs';
 
 const readContract = name =>
   JSON.parse(fileSystem.readFileSync(new URL(import.meta.resolve(`@ivanov-gv/map-contracts/${name}`))));
-const rules = readContract('editor-layers.json');
 const geometryCases = readContract('fixtures/editor-geometry-cases.json');
-const levels = new Set(readContract('place-visibility.json').levels.map(({level}) => level));
 
 const square = [
   [19.25, 42.44],
@@ -45,29 +46,10 @@ const square = [
   [19.25, 42.441],
   [19.25, 42.44]
 ];
-const placeFeature = (name = 'Cafe') => ({
-  type: 'Feature',
-  properties: {
-    id: 'node/1',
-    name,
-    category: 'food',
-    kind: 'cafe',
-    source: 'OpenStreetMap',
-    visibilityLevel: 3,
-    wikidata: 'Q1'
-  },
-  geometry: {type: 'Point', coordinates: [19.25, 42.44]}
-});
-const footprintFeature = () => ({
-  type: 'Feature',
-  properties: {kind: 'building', building: 'yes'},
-  geometry: {type: 'Polygon', coordinates: [square]}
-});
-const labelFeature = () => ({
-  type: 'Feature',
-  properties: {kind: 'building', 'addr:housenumber': '2', footprintIndex: 0},
-  geometry: {type: 'Point', coordinates: [19.2505, 42.4405]}
-});
+const placeFeature = (name = 'Cafe', entityId = 'node/1') =>
+  sourceFeature(entityId, {kind: 'place', amenity: 'cafe', name, wikidata: 'Q1'}, pointAt([19.25, 42.44]));
+const footprintFeature = (entityId = 'way/1', properties = {}) =>
+  sourceFeature(entityId, {kind: 'building', building: 'yes', ...properties}, {type: 'Polygon', coordinates: [square]});
 
 function sourcesWith(featuresByFile) {
   const entries = Object.entries(featuresByFile).map(([filename, features]) => [
@@ -92,50 +74,69 @@ for (const {name, line, isValid} of geometryCases.lines) {
 
 test('rules must cover every source file', () => {
   assert.throws(() => validateLayerRules(rules, ['unknown.geojson']), /do not cover unknown/);
+  assert.throws(() => validateLayerRules({...rules, version: 2}, []), /Unsupported editing rules/);
   assert.equal(validateLayerRules(rules, ['places.geojson']), rules);
 });
 
 test('invalid details are refused by the rules of their file', () => {
   const rule = rules.layers['places.geojson'];
-  assert.equal(featureProblem(placeFeature(), rule, levels), null);
-  assert.match(featureProblem(renamed(placeFeature(), '  '), rule, levels), /name must be nonempty/);
-  const badLevel = placeFeature();
-  badLevel.properties.visibilityLevel = 99;
-  assert.match(featureProblem(badLevel, rule, levels), /not a supported level/);
-  const unreviewedLandmark = placeFeature();
-  unreviewedLandmark.properties.visibilityLevel = 1;
-  assert.match(featureProblem(unreviewedLandmark, rule, levels), /reserved for sights landmarks/);
-  unreviewedLandmark.properties.category = 'sights';
-  assert.equal(featureProblem(unreviewedLandmark, rule, levels), null);
-  const badCategory = placeFeature();
-  badCategory.properties.category = 'nightlife';
-  assert.match(featureProblem(badCategory, rule, levels), /not an allowed value/);
-  const missing = placeFeature();
-  delete missing.properties.kind;
-  assert.match(featureProblem(missing, rule, levels), /kind is required/);
+  const problemWith = properties => {
+    const place = placeFeature();
+    return featureProblem({...place, properties: {...place.properties, ...properties}}, rule);
+  };
+  assert.equal(problemWith({}), null);
+  assert.match(problemWith({name: '  '}), /name must be nonempty/);
+  assert.match(problemWith({wheelchair: 'maybe'}), /wheelchair is not an allowed value/);
+  assert.match(problemWith({kind: undefined}), /kind is required/);
+  assert.match(problemWith({amenity: undefined}), /one of amenity, .* is required/);
+  assert.match(problemWith({highway: 'crossing'}), /highway is not an allowed value/);
+});
+
+test('visibility overrides outside the contract range are refused', () => {
+  const rule = rules.layers['buildings.geojson'];
+  assert.match(featureProblem(footprintFeature('way/1', {visibilityOverride: 99}), rule), /visibilityOverride is above 5/);
+  assert.equal(featureProblem(footprintFeature('way/1', {visibilityOverride: 2}), rule), null);
+  const address = sourceFeature('node/2', {kind: 'address', 'addr:housenumber': '2', visibilityOverride: 2}, pointAt(square[0]));
+  assert.match(featureProblem(address, rule), /visibilityOverride is not allowed for address/);
+  assert.notEqual(featureProblem({...footprintFeature(), geometry: pointAt([19, 42])}, rule), null);
 });
 
 test('files and kinds outside the rules stay inspect-only, with a reason', () => {
-  const readOnly = {operations: [], readOnlyReason: 'Dated ePodgorica data. Change it through the transit import.'};
-  assert.match(layerLockReason(readOnly), /transit import/);
-  assert.equal(layerLockReason(rules.layers['transport-stops.geojson']), null, 'stops are editable in the pinned rules');
+  assert.match(layerLockReason({operations: [], readOnlyReason: 'Change it through the transit import.'}), /transit import/);
   assert.equal(layerLockReason(rules.layers['places.geojson']), null);
-  const country = {type: 'Feature', properties: {kind: 'context'}, geometry: {type: 'Polygon', coordinates: [square]}};
-  const contextLand = featureCapabilities(country, rules.layers['land.geojson']);
-  assert.equal(contextLand.canModify, true, 'context land can still be renamed');
-  assert.equal(contextLand.canReshape, false);
-  assert.equal(contextLand.canDelete, false);
-  const unlisted = {...country, properties: {kind: 'not-a-kind'}};
-  assert.equal(featureCapabilities(unlisted, rules.layers['land.geojson']).canModify, false);
-  assert.match(featureCapabilities(unlisted, rules.layers['land.geojson']).lockReason, /inspect-only/);
-  const park = {...country, properties: {kind: 'park'}};
-  assert.equal(featureCapabilities(park, rules.layers['land.geojson']).canModify, true);
-  assert.equal(featureCapabilities(park, rules.layers['land.geojson']).canDelete, true);
-  const ocean = {type: 'Feature', properties: {kind: 'ocean'}, geometry: {type: 'MultiPolygon', coordinates: []}};
-  const oceanWater = featureCapabilities(ocean, rules.layers['water.geojson']);
-  assert.equal(oceanWater.canModify, true, 'the derived ocean can still be renamed');
-  assert.equal(oceanWater.canReshape, false);
-  assert.equal(oceanWater.canDelete, false);
+  const outline = {type: 'Polygon', coordinates: [square]};
+  const capabilitiesOf = (filename, kind) =>
+    featureCapabilities(sourceFeature('way/1', {kind}, outline), rules.layers[filename]);
+
+  const country = capabilitiesOf('administrative.geojson', 'country');
+  assert.equal(country.canModify, true, 'the country can be renamed and its border moved');
+  assert.equal(country.canReshape, true);
+  assert.equal(country.canDelete, false);
+
+  const unlisted = capabilitiesOf('green-areas.geojson', 'not-a-kind');
+  assert.equal(unlisted.canModify, false);
+  assert.match(unlisted.lockReason, /inspect-only/);
+
+  const park = capabilitiesOf('green-areas.geojson', 'park');
+  assert.equal(park.canModify, true);
+  assert.equal(park.canDelete, true);
+});
+
+test('a kind with limits allows only what they list', () => {
+  const fileRule = {
+    ...rules.layers['administrative.geojson'],
+    limitedKinds: {country: {operations: ['modify'], geometry: false, properties: ['name']}}
+  };
+  const country = sourceFeature('relation/1', {kind: 'country', name: 'Old', population: 5}, areaOf(...square.slice(0, 3)));
+  const modify = after =>
+    operationProblem(
+      {filename: 'administrative.geojson', operation: 'modify', reference: {entityId: 'relation/1'}, before: country, after},
+      {...rules, layers: {'administrative.geojson': fileRule}}
+    );
+  assert.equal(modify(renamed(country, 'New')), null);
+  assert.match(modify({...country, geometry: translateGeometry(country.geometry, 0.1, 0)}), /geometry is not editable/);
+  assert.match(modify({...country, properties: {...country.properties, population: 6}}), /population is not editable/);
+  assert.equal(featureCapabilities(country, fileRule).canReshape, false);
 });
 
 test('an edit keeps unknown fields, and returning to the source state leaves no change', () => {
@@ -235,104 +236,124 @@ test('a whole-footprint move keeps the shape and the closed ring', () => {
   assert.equal(ringProblem(moved.coordinates[0]), null);
 });
 
-test('a changeset carries base hashes, fingerprints and both states, and imports on the same snapshot', async () => {
+test('a v3 changeset carries stable references, base hashes and both states', async () => {
   const sources = sourcesWith({'places.geojson': [placeFeature()]});
   const session = new EditSession(sources);
   session.recordEdit('places.geojson', '0', renamed(placeFeature(), 'Renamed'));
-  const changeset = await buildChangeset(session, sources, envelope);
+  const changeset = await buildChangeset(session, sources, envelope, rules);
+  assert.equal(changeset.version, 3);
   assert.deepEqual(changeset.bases, {'places.geojson': 'a'.repeat(64)});
+  assert.deepEqual(changeset.operations[0].reference, {entityId: 'node/1'});
+  assert.equal('fieldItems' in changeset, false);
   assert.match(changeset.operations[0].beforeFingerprint, /^[a-f0-9]{64}$/);
   assert.equal(changeset.operations[0].before.properties.name, 'Cafe');
   const resumed = new EditSession(sources);
-  await importChangeset(changeset, resumed, sources, rules, levels);
+  await importChangeset(changeset, resumed, sources, rules);
   assert.equal(resumed.workingEntries('places.geojson')[0].feature.properties.name, 'Renamed');
   assert.deepEqual(materializedLayer(resumed, 'places.geojson').features[0].properties.name, 'Renamed');
   resumed.undo('places');
   assert.equal(resumed.hasChanges(), false, 'an import can be taken back on its layer');
 });
 
+test('a changeset of an older version is refused, because it names objects by their place in retired files', async () => {
+  const sources = sourcesWith({'places.geojson': [placeFeature()]});
+  const session = new EditSession(sources);
+  session.recordEdit('places.geojson', '0', renamed(placeFeature(), 'Renamed'));
+  const changeset = await buildChangeset(session, sources, envelope, rules);
+  for (const version of [1, 2, 4]) {
+    const desk = new EditSession(sources);
+    await assert.rejects(importChangeset({...changeset, version}, desk, sources, rules), /unsupported changeset version/);
+    assert.equal(desk.hasChanges(), false);
+  }
+});
+
 test('an import over several layers is taken back and made again as a whole', async () => {
+  const road = (entityId, kind) =>
+    sourceFeature(entityId, {kind, startNode: 'node/7', endNode: 'node/8'}, lineOf(...square.slice(0, 2)));
   const sources = sourcesWith({
     'buildings.geojson': [footprintFeature()],
-    'building-labels.geojson': [labelFeature()],
-    'places.geojson': [placeFeature(), placeFeature()]
+    'roads.geojson': [road('way/2', 'residential'), road('way/3', 'path')]
   });
   const session = new EditSession(sources);
   const move = feature => ({...feature, geometry: translateGeometry(feature.geometry, 0.0001, 0)});
   session.recordEdit('buildings.geojson', '0', move(footprintFeature()));
-  session.recordEdit('building-labels.geojson', '0', move(labelFeature()));
-  session.recordEdit('places.geojson', '0', renamed(placeFeature(), 'Renamed'));
-  const changeset = await buildChangeset(session, sources, envelope);
+  session.recordEdit('roads.geojson', '0', move(sources.get('roads.geojson').collection.features[0]));
+  const changeset = await buildChangeset(session, sources, envelope, rules);
   const desk = new EditSession(sources);
-  await importChangeset(changeset, desk, sources, rules, levels);
-  // Later work on another object of one of the layers does not keep the import from being taken back on the others.
-  desk.recordEdits('places', [{filename: 'places.geojson', key: '1', after: renamed(placeFeature(), 'Later')}]);
+  await importChangeset(changeset, desk, sources, rules);
+  // Later work on another road does not keep the import from being taken back across files.
+  const otherRoad = sources.get('roads.geojson').collection.features[1];
+  desk.recordEdits('roads', [{filename: 'roads.geojson', key: '1', after: move(otherRoad)}]);
   const resumed = new EditSession(sources);
   resumed.restoreDraft(JSON.parse(JSON.stringify(desk.exportDraft())));
   for (const desks of [desk, resumed]) {
     assert.ok(desks.undo('buildings'));
-    assert.deepEqual(desks.changedFiles(), ['places.geojson']);
+    assert.deepEqual(desks.changedFiles(), ['roads.geojson']);
     assert.equal(desks.changeCount(), 1);
-    assert.equal(desks.canUndo('addresses'), false, 'the same step is gone from the other layers');
-    assert.ok(desks.undo('places'), 'the later work has its own step');
+    assert.equal(desks.canUndo('buildings'), false, 'the shared import is gone from the other layer history');
+    assert.ok(desks.undo('roads'), 'the later work has its own step');
     assert.equal(desks.hasChanges(), false);
-    assert.ok(desks.redo('addresses'));
-    assert.equal(desks.changeCount(), 3);
+    assert.ok(desks.redo('buildings'));
+    assert.equal(desks.changeCount(), 2);
   }
 });
 
-test('an import is refused whole when the snapshot, fingerprint or rules disagree', async () => {
+test('a stable-reference import tolerates unrelated snapshot changes but refuses a changed target', async () => {
   const sources = sourcesWith({'places.geojson': [placeFeature()]});
   const session = new EditSession(sources);
   session.recordEdit('places.geojson', '0', renamed(placeFeature(), 'Renamed'));
-  const changeset = await buildChangeset(session, sources, envelope);
+  const changeset = await buildChangeset(session, sources, envelope, rules);
   const fresh = () => new EditSession(sources);
   const refuses = async (tampered, pattern) => {
     const target = fresh();
-    await assert.rejects(importChangeset(tampered, target, sources, rules, levels), pattern);
+    await assert.rejects(importChangeset(tampered, target, sources, rules), pattern);
     assert.deepEqual(target.changedFiles(), []);
   };
-  await refuses({...changeset, bases: {'places.geojson': 'b'.repeat(64)}}, /differs from this snapshot/);
-  await refuses({...changeset, version: 3}, /unsupported changeset version/);
+  const changedBase = sourcesWith({'places.geojson': [placeFeature()]});
+  changedBase.get('places.geojson').metadata.sha256 = 'b'.repeat(64);
+  const rebased = new EditSession(changedBase);
+  await importChangeset(changeset, rebased, changedBase, rules);
+  assert.equal(rebased.workingEntries('places.geojson')[0].feature.properties.name, 'Renamed');
+  const positional = structuredClone(changeset);
+  positional.operations[0].reference = {featureIndex: 0};
+  await refuses(positional, /must name its object by a stable ID/);
+  const unknown = structuredClone(changeset);
+  unknown.operations[0].reference = {entityId: 'node/404'};
+  await refuses(unknown, /node\/404 does not exist in this snapshot/);
   const mismatched = structuredClone(changeset);
   mismatched.operations[0].beforeFingerprint = 'c'.repeat(64);
   await refuses(mismatched, /has changed/);
   const invalid = structuredClone(changeset);
   invalid.operations[0].after.properties.name = ' ';
   await refuses(invalid, /nonempty/);
-  await assert.rejects(importChangeset(changeset, session, sources, rules, levels), /export or discard/);
+  await assert.rejects(importChangeset(changeset, session, sources, rules), /export or discard/);
 });
 
 test('the work of two devices comes together unless both changed one object', async () => {
-  const sources = sourcesWith({'places.geojson': [placeFeature(), {...placeFeature(), properties: {...placeFeature().properties, id: 'second'}}]});
+  const sources = sourcesWith({'places.geojson': [placeFeature(), placeFeature('Library', 'node/2')]});
   const exportOf = async key => {
     const device = new EditSession(sources);
     device.recordEdit('places.geojson', key, renamed(device.baseFeature('places.geojson', key), `From ${key}`));
-    return buildChangeset(device, sources, envelope);
+    return buildChangeset(device, sources, envelope, rules);
   };
   const desk = new EditSession(sources);
-  await importChangeset(await exportOf('0'), desk, sources, rules, levels);
-  await importChangeset(await exportOf('1'), desk, sources, rules, levels);
+  await importChangeset(await exportOf('0'), desk, sources, rules);
+  await importChangeset(await exportOf('1'), desk, sources, rules);
   assert.equal(desk.changeCount(), 2);
-  await assert.rejects(importChangeset(await exportOf('1'), desk, sources, rules, levels), /changed here too/);
+  await assert.rejects(importChangeset(await exportOf('1'), desk, sources, rules), /changed here too/);
 });
 
-test('an object with source identity is named by it, and is found after others of its file were removed', async () => {
-  const identified = number => ({
-    ...placeFeature(),
-    properties: {...placeFeature().properties, id: `node/${number}`, entityId: `node/${number}`, entityVersion: 1}
-  });
+test('a v3 reference still finds its entity after another entity is removed', async () => {
+  const identified = number => placeFeature('Cafe', `node/${number}`);
   const sources = sourcesWith({'places.geojson': [identified(1), identified(2)]});
   const session = new EditSession(sources);
   session.recordEdit('places.geojson', '1', renamed(identified(2), 'Renamed'));
-  const changeset = await buildChangeset(session, sources, envelope);
+  const changeset = await buildChangeset(session, sources, envelope, rules);
   assert.deepEqual(changeset.operations[0].reference, {entityId: 'node/2'});
-  const earlier = await buildChangeset(session, sources, envelope, {version: 1});
-  assert.deepEqual([earlier.version, earlier.operations[0].reference], [1, {featureIndex: 1}], 'an earlier importer reads its version');
   const refreshed = sourcesWith({'places.geojson': [identified(2)]});
   refreshed.get('places.geojson').metadata.sha256 = 'b'.repeat(64);
   const resumed = new EditSession(refreshed);
-  await importChangeset(changeset, resumed, refreshed, rules, levels);
+  await importChangeset(changeset, resumed, refreshed, rules);
   assert.equal(resumed.workingEntries('places.geojson')[0].feature.properties.name, 'Renamed');
 });
 
@@ -391,7 +412,7 @@ test('an unreadable draft is set aside with its raw text, instead of being overw
   const sources = sourcesWith({'places.geojson': [placeFeature()]});
   for (const [text, expected] of [
     ['{broken', /not readable/],
-    ['{"version":2}', /unsupported format/]
+    ['{"version":1,"files":{}}', /unsupported format/]
   ]) {
     storage.setItem('kompas-editor-draft-v1', text);
     assert.equal(openSavedDraft(storage, sources), null);
@@ -429,72 +450,77 @@ test('commands reach only the files of the active layer, and nothing at all with
   activeLayer = places;
   commands.recordEdits([rename]);
   activeLayer = roads;
-  assert.throws(() => commands.recordEdits([rename]), /Roads & paths cannot change places.geojson/);
+  assert.throws(() => commands.recordEdits([rename]), /Roads & paths cannot change Place objects/);
   assert.equal(commands.undo(), null, 'another layer has its own history');
   assert.deepEqual(session.changedFiles(), ['places.geojson']);
 });
 
-test('one step changes several files and is undone as a whole, unless one of them was edited since', () => {
-  const sources = sourcesWith({'buildings.geojson': [footprintFeature()], 'building-labels.geojson': [labelFeature()]});
-  const session = new EditSession(sources);
-  const step = [
-    {filename: 'buildings.geojson', key: '0', after: null},
-    {filename: 'building-labels.geojson', key: '0', after: null}
-  ];
-  session.recordEdits('buildings', step);
-  assert.equal(session.changeCount(), 2);
-  session.undo('buildings');
-  assert.equal(session.changeCount(), 0);
-  session.redo('buildings');
-  session.recordEdits('addresses', [{filename: 'building-labels.geojson', key: '0', after: labelFeature()}]);
-  assert.equal(session.canUndo('buildings'), false, 'undoing would drop the edit made on the other layer');
-  session.undo('addresses');
-  assert.equal(session.canUndo('buildings'), true);
-});
-
-test('a draft from before layers had histories keeps its edits and its history', () => {
-  const sources = sourcesWith({'places.geojson': [placeFeature()]});
-  const change = {
-    operation: 'modify',
-    reference: {featureIndex: 0},
-    before: placeFeature(),
-    after: renamed(placeFeature(), 'Renamed')
-  };
-  const history = {undo: [{key: '0', previous: null, next: change}], redo: []};
-  const files = {'places.geojson': {base: 'a'.repeat(64), changes: [['0', change]], history}};
-  const session = new EditSession(sources);
-  session.restoreDraft({version: 1, files});
-  assert.equal(session.workingFeature('places.geojson', '0').properties.name, 'Renamed');
-  assert.equal(session.undo('places.geojson')[0].key, '0');
-  assert.equal(session.changeCount(), 0);
-});
-
-test('field items travel in the changeset and in the draft, and never as operations', async () => {
+test('field items travel with the changeset, and a broken one is refused before anything is recorded', async () => {
   const sources = sourcesWith({'places.geojson': [placeFeature()]});
   const session = new EditSession(sources);
   const mark = newDeletionMark({filename: 'places.geojson', key: '0', feature: placeFeature()}, 'Cafe', 'places');
   session.saveFieldItem(mark);
-  const changeset = await buildChangeset(session, sources, envelope);
-  assert.deepEqual([changeset.operations, changeset.fieldItems], [[], [mark]]);
+  session.recordEdit('places.geojson', '0', renamed(placeFeature(), 'Renamed'));
+  const changeset = await buildChangeset(session, sources, envelope, rules);
+  assert.equal(changeset.operations.length, 1);
+  assert.deepEqual(changeset.fieldItems, [mark]);
+
   const desk = new EditSession(sources);
-  await importChangeset(changeset, desk, sources, rules, levels);
+  await importChangeset({...changeset, operations: [], bases: {}}, desk, sources, rules);
   assert.deepEqual(desk.fieldItems(), [mark]);
+
   const resumed = new EditSession(sources);
   resumed.restoreDraft(session.exportDraft());
   assert.deepEqual(resumed.fieldItems(), [mark]);
-  const shapeless = {...changeset, fieldItems: [{...mark, type: 'sketch', what: 'Park', geometry: null}]};
-  await assert.rejects(importChangeset(shapeless, new EditSession(sources), sources, rules, levels), /needs what it is and a shape/);
-  const tampered = {...changeset, fieldItems: [{...mark, type: 'shopping'}]};
-  await assert.rejects(importChangeset(tampered, new EditSession(sources), sources, rules, levels), /unsupported field item/);
+
+  const refuses = async (item, pattern) => {
+    const target = new EditSession(sources);
+    await assert.rejects(importChangeset({...changeset, fieldItems: [item]}, target, sources, rules), pattern);
+    assert.equal(target.hasChanges(), false);
+  };
+  await refuses({...mark, type: 'sketch', what: 'Park', geometry: null}, /needs what it is and a shape/);
+  await refuses({...mark, type: 'shopping'}, /unsupported field item/);
 });
 
-const propertyCases = readContract('fixtures/editor-property-cases.json').cases;
+// The shared cases are older than the canonical files. Those about facts that these files still have must hold here too;
+// the house numbers are now facts of an address.
+const canonicalFacts = {
+  'building-labels.geojson': {filename: 'buildings.geojson', properties: {kind: 'address', buildingEntityId: 'way/1'}},
+  'canyon-rims.geojson': {filename: 'canyon-rims.geojson', properties: {kind: 'canyon-rim', method: 'editor-drawn'}},
+  'roads.geojson': {filename: 'roads.geojson', properties: {startNode: 'node/1', endNode: 'node/2'}}
+};
+const isAboutCanonicalFacts = ({filename, properties}) => {
+  const canonical = canonicalFacts[filename];
+  return canonical && Object.keys(properties).every(name => rules.layers[canonical.filename].properties[name]);
+};
+const roadLine = lineOf(square[0], square[1]);
+const geometryOfFile = {'buildings.geojson': pointAt(square[0]), 'canyon-rims.geojson': roadLine, 'roads.geojson': roadLine};
+const propertyCases = readContract('fixtures/editor-property-cases.json').cases.filter(isAboutCanonicalFacts);
 for (const {name, filename, properties, previous, isValid} of propertyCases) {
   test(`shared property case: ${name}`, () => {
-    const {properties: propertyRules} = rules.layers[filename];
-    assert.equal(propertyProblem(properties, propertyRules, levels, previous) === null, isValid);
+    const canonical = canonicalFacts[filename];
+    const featureWith = facts => sourceFeature('way/9', {...canonical.properties, ...facts}, geometryOfFile[canonical.filename]);
+    const feature = featureWith({...previous, ...properties});
+    const rule = objectRule(rules.layers[canonical.filename], feature);
+    assert.equal(propertyProblem(feature, rule, previous ? featureWith(previous) : null) === null, isValid);
   });
 }
+
+const roleCases = readContract('fixtures/v6-role-geometry-cases.json');
+const shapes = {Point: pointAt(square[0]), LineString: roadLine, Polygon: {type: 'Polygon', coordinates: [square]}};
+const localId = 'local:11111111-2222-4333-8444-555555555555';
+// Whether the editor would let someone add such an object.
+function additionProblem({schema, properties, geometry}) {
+  const filename = schema.replace(/(-v2)?\.schema\.json$/, '.geojson');
+  const after = {type: 'Feature', properties: {...properties, entityId: localId}, geometry: shapes[geometry]};
+  return operationProblem({filename, operation: 'add', reference: {localId}, before: null, after}, rules);
+}
+for (const [isValid, cases] of [[true, roleCases.valid], [false, roleCases.invalid]]) {
+  for (const roleCase of cases) {
+    test(`shared role case: ${roleCase.name}`, () => assert.equal(additionProblem(roleCase) === null, isValid));
+  }
+}
+
 for (const {name, rings, isValid} of geometryCases.polygons) {
   test(`shared polygon case: ${name}`, () => assert.equal(polygonProblem(rings) === null, isValid));
 }
@@ -503,40 +529,62 @@ test('source geometry left as it was is not judged again, so a flawed footprint 
   const repeatedCorner = [square[0], square[1], square[1], square[2], square[3], square[0]];
   const flawed = {...footprintFeature(), geometry: {type: 'Polygon', coordinates: [repeatedCorner]}};
   const rule = rules.layers['buildings.geojson'];
-  assert.equal(featureProblem(flawed, rule, levels, flawed), null);
-  assert.match(featureProblem(flawed, rule, levels, footprintFeature()), /repeats a corner/);
-  assert.equal(featureProblem(footprintFeature(), rule, levels, flawed), null);
+  assert.equal(featureProblem(flawed, rule, flawed), null);
+  assert.match(featureProblem(flawed, rule, footprintFeature()), /repeats a corner/);
+  assert.equal(featureProblem(footprintFeature(), rule, flawed), null);
+});
+
+test('identifier lists take the IDs that their pinned pattern allows', () => {
+  const problemOf = viaNodes => {
+    const facts = {kind: 'restriction', restriction: 'no_left_turn', from: 'way/1', to: 'way/2', viaNodes};
+    const restriction = sourceFeature('relation/5', facts);
+    return featureProblem(restriction, rules.layers['roads.geojson']);
+  };
+  assert.equal(problemOf(['node/301', localId]), null);
+  assert.match(problemOf(['unknown']), /viaNodes must be a list/);
+});
+
+// Bug: a fact of the old kind was taken out with it, and the importer refused the file because the source still states it.
+test('a kind that may not have what the source says is refused, even with that fact taken out', () => {
+  const outline = {type: 'Polygon', coordinates: [square]};
+  const wideRiver = sourceFeature('way/7', {kind: 'river', riverEntityId: 'way/8'}, outline);
+  const change = {filename: 'surface.geojson', operation: 'modify', reference: {entityId: 'way/7'}, before: wideRiver};
+  const problemOf = properties => operationProblem({...change, after: sourceFeature('way/7', properties, outline)}, rules);
+  assert.equal(problemOf({kind: 'canal', riverEntityId: 'way/8'}), null);
+  assert.equal(problemOf({kind: 'river'}), null);
+  assert.match(problemOf({kind: 'lake'}), /the source has riverEntityId, which is not allowed for lake/);
 });
 
 test('an operation that breaks identity or the rules is refused like the importer refuses it', () => {
   const modify = after => ({
     filename: 'places.geojson',
     operation: 'modify',
-    reference: {featureIndex: 0},
+    reference: {entityId: 'node/1'},
     before: placeFeature(),
     after
   });
   const withProperties = properties => ({...placeFeature(), properties: {...placeFeature().properties, ...properties}});
-  assert.equal(operationProblem(modify(renamed(placeFeature(), 'Fine')), rules, levels), null);
-  assert.match(operationProblem(modify(withProperties({invented: 'x'})), rules, levels), /invented is not editable/);
-  assert.match(operationProblem(modify(withProperties({id: 'way/9'})), rules, levels), /id is not editable/);
-  assert.match(operationProblem(modify({...placeFeature(), id: 'way/9'}), rules, levels), /feature id is not editable/);
-  assert.match(operationProblem(modify({...placeFeature(), foo: 1}), rules, levels), /feature foo is not editable/);
+  assert.equal(operationProblem(modify(renamed(placeFeature(), 'Fine')), rules), null);
+  assert.match(operationProblem(modify(withProperties({invented: 'x'})), rules), /invented is not editable/);
+  assert.match(operationProblem(modify(withProperties({entityId: 'way/9'})), rules), /entityId is not editable/);
+  assert.match(operationProblem(modify(withProperties({entityVersion: 2})), rules), /entityVersion is not editable/);
+  assert.match(operationProblem(modify({...placeFeature(), id: 'way/9'}), rules), /feature id is not editable/);
+  assert.match(operationProblem(modify({...placeFeature(), foo: 1}), rules), /feature foo is not editable/);
+  const ditchArea = sourceFeature('way/7', {kind: 'lake', name: 'Lake'}, {type: 'Polygon', coordinates: [square]});
+  const asDitch = {...ditchArea, properties: {...ditchArea.properties, kind: 'ditch'}};
+  const kindChange = {...modify(placeFeature()), filename: 'surface.geojson', before: ditchArea, after: asDitch};
+  assert.match(operationProblem(kindChange, rules), /Polygon geometry is not editable/);
   const deletion = {...modify(placeFeature()), operation: 'delete'};
-  assert.match(operationProblem(deletion, rules, levels), /a deletion has no after state/);
-  const unlisted = {
-    type: 'Feature',
-    properties: {kind: 'not-a-kind'},
-    geometry: {type: 'Polygon', coordinates: [square]}
-  };
+  assert.match(operationProblem(deletion, rules), /a deletion has no after state/);
+  const unlisted = sourceFeature('way/8', {kind: 'not-a-kind'}, {type: 'Polygon', coordinates: [square]});
   const inspectOnly = {
-    filename: 'land.geojson',
+    filename: 'green-areas.geojson',
     operation: 'modify',
-    reference: {featureIndex: 0},
+    reference: {entityId: 'way/8'},
     before: unlisted,
-    after: {...unlisted, properties: {kind: 'not-a-kind', name: 'Renamed'}}
+    after: renamed(unlisted, 'Renamed')
   };
-  assert.match(operationProblem(inspectOnly, rules, levels), /inspect-only/);
+  assert.match(operationProblem(inspectOnly, rules), /inspect-only/);
   const added = {
     filename: 'places.geojson',
     operation: 'add',
@@ -544,26 +592,27 @@ test('an operation that breaks identity or the rules is refused like the importe
     before: null,
     after: placeFeature()
   };
-  assert.match(operationProblem(added, rules, levels), /needs a local ID/);
-  const fabricated = {...added, reference: {localId: 'local:1'}};
-  assert.match(operationProblem(fabricated, rules, levels), /must use its local ID as its id/);
-  const localPlace = placeFeature();
-  delete localPlace.id;
-  localPlace.properties.id = 'local:1';
-  const ownId = {...fabricated, after: localPlace};
-  assert.match(operationProblem(ownId, rules, levels), /must have source "Local correction"/);
-  const localSource = {...ownId, after: {...localPlace, properties: {...localPlace.properties, source: rules.localPlaceSource}}};
-  assert.equal(operationProblem(localSource, rules, levels), null, 'listed place facts stay editable');
+  assert.match(operationProblem(added, rules), /needs a local ID/);
+  const addedAs = (properties, fields = {}) =>
+    operationProblem({...added, reference: {localId}, after: {...placeFeature(), ...fields, properties}}, rules);
+  const ownFacts = {entityId: localId, kind: 'place', amenity: 'cafe', name: 'Cafe'};
+  assert.match(addedAs({...ownFacts, entityId: 'node/1'}), /must use its local ID/);
+  assert.match(addedAs({...ownFacts, entityVersion: 1}), /must not claim entityVersion/);
+  assert.match(addedAs(ownFacts, {id: 'way/9'}), /must not claim a feature id/);
+  const reserve = {entityId: localId, kind: 'protected-area', name: 'Reserve', osmTag: 'boundary=protected_area'};
+  const addedReserve = {...added, filename: 'green-areas.geojson', reference: {localId}, after: {...placeFeature(), properties: reserve}};
+  assert.match(operationProblem(addedReserve, rules), /must not claim osmTag/);
+  assert.equal(addedAs(ownFacts), null);
 });
 
 test('import refuses duplicate references', async () => {
   const sources = sourcesWith({'places.geojson': [placeFeature()]});
   const session = new EditSession(sources);
   session.recordEdit('places.geojson', '0', renamed(placeFeature(), 'Renamed'));
-  const changeset = await buildChangeset(session, sources, envelope);
+  const changeset = await buildChangeset(session, sources, envelope, rules);
   changeset.operations.push(structuredClone(changeset.operations[0]));
   await assert.rejects(
-    importChangeset(changeset, new EditSession(sources), sources, rules, levels),
+    importChangeset(changeset, new EditSession(sources), sources, rules),
     /two operations target the same feature/
   );
 });
@@ -576,35 +625,65 @@ test('removing every corner of a ring is reported, not thrown', () => {
   assert.match(ringProblem(polygon.coordinates[0]), /three corners/);
 });
 
-test('a footprint or label edit that breaks their join is reported, without rewriting either file', () => {
-  const sources = sourcesWith({'buildings.geojson': [footprintFeature()], 'building-labels.geojson': [labelFeature()]});
-  const session = new EditSession(sources);
-  assert.deepEqual(labelJoinProblems(session), []);
-  const moved = {...footprintFeature(), geometry: translateGeometry(footprintFeature().geometry, 0.01, 0)};
-  session.recordEdit('buildings.geojson', '0', moved);
-  const [problem] = labelJoinProblems(session);
-  assert.equal(problem.filename, 'building-labels.geojson');
-  assert.match(problem.message, /outside its building 0/);
-  assert.deepEqual(session.changedFiles(), ['buildings.geojson']);
-  const followingLabel = {...labelFeature(), geometry: translateGeometry(labelFeature().geometry, 0.01, 0)};
-  session.recordEdit('building-labels.geojson', '0', followingLabel);
-  assert.deepEqual(labelJoinProblems(session), []);
-  session.recordEdit('building-labels.geojson', 'local:second', followingLabel);
-  assert.match(labelJoinProblems(session)[0].message, /has two addresses/);
+const entranceFeature = (entityId, buildingEntityId) =>
+  sourceFeature(entityId, {kind: 'entrance', entrance: 'main', buildingEntityId}, pointAt(square[0]));
+
+test('a link that lost its end is reported with the object that has it, without rewriting either', () => {
+  const session = sessionWith({
+    'buildings.geojson': [footprintFeature('way/1'), footprintFeature('way/2'), entranceFeature('node/3', 'way/2')]
+  });
+  assert.deepEqual(crossFileProblems(session, rules), []);
+  session.recordEdit('buildings.geojson', '0', null);
+  assert.deepEqual(crossFileProblems(session, rules), [], 'the entrance belongs to the other building');
+  session.recordEdit('buildings.geojson', '1', null);
+  const [problem, ...others] = crossFileProblems(session, rules);
+  assert.deepEqual(others, []);
+  assert.equal(problem.filename, 'buildings.geojson');
+  assert.match(problem.message, /Entrance .* still belongs to way\/2, which is not there/);
+  assert.equal(session.changeCount(), 2);
 });
 
-test('a label keeps its building when another building is deleted, and is reported when its own is', () => {
-  const other = {...footprintFeature(), properties: {kind: 'building', entityId: 'way/2'}};
-  const label = {...labelFeature(), properties: {...labelFeature().properties, footprintIndex: 1}};
-  const sources = sourcesWith({
-    'buildings.geojson': [other, footprintFeature()],
-    'building-labels.geojson': [label]
+test('a link that an edit made to nothing, or to an object of another kind, is reported', () => {
+  const session = sessionWith({
+    'buildings.geojson': [footprintFeature('way/1'), entranceFeature('node/3', 'way/1')],
+    'places.geojson': [placeFeature()]
   });
-  const session = new EditSession(sources);
-  session.recordEdits('buildings', [{filename: 'buildings.geojson', key: '0', after: null}]);
-  assert.deepEqual(labelJoinProblems(session), []);
-  session.recordEdits('buildings', [{filename: 'buildings.geojson', key: '1', after: null}]);
-  assert.match(labelJoinProblems(session)[0].message, /has no building/);
+  const linked = buildingEntityId => ({
+    ...placeFeature(),
+    properties: {...placeFeature().properties, buildingEntityId}
+  });
+  session.recordEdit('places.geojson', '0', linked('way/1'));
+  assert.deepEqual(crossFileProblems(session, rules), []);
+  for (const wrongTarget of ['way/404', 'node/3']) {
+    session.recordEdit('places.geojson', '0', linked(wrongTarget));
+    assert.match(crossFileProblems(session, rules)[0].message, new RegExp(`Place Cafe: buildingEntityId leads to ${wrongTarget}`));
+  }
+});
+
+test('a route that still stops at a deleted place is reported', () => {
+  const stops = ['epodgorica:1', 'epodgorica:2'].map(entityId =>
+    sourceFeature(entityId, {kind: 'place', highway: 'bus_stop', name: entityId}, pointAt(square[0]))
+  );
+  const variant = {
+    type: 'Feature',
+    recordKind: 'variant',
+    geometry: null,
+    properties: {entityId: 'relation/603', directionEntityId: 'relation/601', stops: ['epodgorica:1', 'epodgorica:2']}
+  };
+  const session = sessionWith({'places.geojson': stops, 'transit-routes.json': [variant]});
+  session.recordEdit('places.geojson', '1', null);
+  assert.match(crossFileProblems(session, rules)[0].message, /still belongs to epodgorica:2/);
+});
+
+test('a label left outside its own building is reported', () => {
+  const building = footprintFeature('way/1', {labelPoint: [19.2505, 42.4405]});
+  const session = sessionWith({'buildings.geojson': [building]});
+  const moved = {...building, geometry: translateGeometry(building.geometry, 0.01, 0)};
+  session.recordEdit('buildings.geojson', '0', moved);
+  assert.match(crossFileProblems(session, rules)[0].message, /its label is outside of it/);
+  const following = {...moved, properties: {...moved.properties, labelPoint: [19.2605, 42.4405]}};
+  session.recordEdit('buildings.geojson', '0', following);
+  assert.deepEqual(crossFileProblems(session, rules), []);
 });
 
 test('a label inside a hole is outside its footprint', () => {

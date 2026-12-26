@@ -1,6 +1,7 @@
 import {test, expect} from '@playwright/test';
-import {applyEdit, chooseLayer, dragFromTo, exportChangeset, operationsOn, startDrawing, tapAt} from './city-steps.mjs';
+import {applyEdit, centreOn, chooseLayer, dragFromTo, exportChangeset, operationsOn, startDrawing, tapAt} from './city-steps.mjs';
 import {openFixtureCity, stepsOf} from './fixture-city.mjs';
+import {openObjects} from './workspace.mjs';
 
 const isPhone = testInfo => testInfo.project.name === 'pages-mobile';
 
@@ -26,10 +27,9 @@ test('a stop is added on the side that is clicked, moved along the road and kept
   await page.locator('#cancel-edit').click();
 
   const {changeset} = await exportChangeset(page, testInfo);
-  const [stop] = operationsOn(changeset, 'transport-stops.geojson');
+  const [stop] = operationsOn(changeset, 'places.geojson');
   const {localId} = stop.reference;
-  expect(stop.after.id).toBe(localId);
-  expect(stop.after.properties).toEqual({stopId: localId, name: 'New stop', side: 'right'});
+  expect(stop.after.properties).toEqual({entityId: localId, kind: 'place', highway: 'bus_stop', name: 'New stop'});
   const [east, north] = stepsOf(stop.after.geometry.coordinates);
   expect(east).toBe(2);
   expect(north).toBeLessThan(0);
@@ -38,7 +38,7 @@ test('a stop is added on the side that is clicked, moved along the road and kept
 test('a line is picked from the list, gets a stop and a turn, and a new one is made and copied', async ({page}, testInfo) => {
   test.skip(isPhone(testInfo), 'Lines are view only on the phone.');
   await chooseLayer(page, 'routes');
-  await page.getByRole('button', {name: /Line 6/}).click();
+  await page.getByRole('button', {name: /^Line 6 ·/}).click();
   await expect(page.locator('#selection-title')).toHaveText('Line 6');
   const pathCount = () =>
     page.evaluate(() => window.editorDebug.map.queryRenderedFeatures({layers: ['editor-path']}).length);
@@ -64,19 +64,42 @@ test('a line is picked from the list, gets a stop and a turn, and a new one is m
   await applyEdit(page);
 
   const {changeset} = await exportChangeset(page, testInfo);
-  const routes = operationsOn(changeset, 'transit-routes.json');
-  const changed = routes.find(({operation}) => operation === 'modify').after.properties.directions[0].stops;
-  expect(changed.map(stop => (typeof stop === 'string' ? stop : 'turn'))).toEqual(['1', '2', '3', 'turn']);
-  const added = routes.find(({operation}) => operation === 'add').after.properties;
-  expect(added.directions).toEqual([
-    {headsign: 'East stop', stops: ['1', '3']},
-    {headsign: 'West stop', stops: ['3', '1']}
+  expect(changeset.operations.map(({filename}) => filename)).not.toContain('places.geojson');
+  const records = operationsOn(changeset, 'transit-routes.json');
+  const [changed] = records.filter(({operation}) => operation === 'modify');
+  expect(changed.reference).toEqual({entityId: 'relation/603'});
+  const {stops} = changed.after;
+  expect(stops.map(stop => (typeof stop === 'string' ? stop : 'turn'))).toEqual([
+    'epodgorica:1',
+    'epodgorica:2',
+    'epodgorica:3',
+    'turn'
   ]);
-  const lines = operationsOn(changeset, 'transport-stops.geojson').map(({reference, after}) => [
-    reference.entityId,
-    after.properties.lines
+
+  const added = recordKind => records.filter(({reference}) => reference.recordKind === recordKind).map(({after}) => after);
+  const [line] = added('line');
+  expect(line).toMatchObject({number: '23', network: 'bus'});
+  const directions = added('direction');
+  expect(directions.map(({headsign, lineEntityId}) => [headsign, lineEntityId]).toSorted()).toEqual([
+    ['East stop', line.entityId],
+    ['West stop', line.entityId]
   ]);
-  expect(Object.fromEntries(lines)).toEqual({'epodgorica:1': ['23', '6'], 'epodgorica:3': ['23', '6']});
+  const stopsOf = headsign => {
+    const {entityId} = directions.find(direction => direction.headsign === headsign);
+    return added('variant').find(({directionEntityId}) => directionEntityId === entityId).stops;
+  };
+  expect(stopsOf('East stop')).toEqual(['epodgorica:1', 'epodgorica:3']);
+  expect(stopsOf('West stop')).toEqual(['epodgorica:3', 'epodgorica:1']);
+});
+
+test('only the lines that run through the view are listed', async ({page}) => {
+  const line = page.getByRole('button', {name: 'Line 6 · West - Middle', exact: true});
+  await chooseLayer(page, 'routes', [40, 0]);
+  await openObjects(page);
+  await expect(page.locator('#objects-status')).toHaveText('No objects in the current view. Move the map or zoom out.');
+  await expect(line).toBeHidden();
+  await centreOn(page, [0, 0]);
+  await expect(line).toBeVisible();
 });
 
 async function startNewLine(page) {
@@ -88,7 +111,7 @@ async function startNewLine(page) {
 test('on the phone a line can be read and not changed', {tag: '@phone'}, async ({page}, testInfo) => {
   test.skip(!isPhone(testInfo), 'The desk edits lines.');
   await chooseLayer(page, 'routes');
-  await page.getByRole('button', {name: /Line 6/}).click();
+  await page.getByRole('button', {name: /^Line 6 ·/}).click();
   await expect(page.locator('.route-stop span').first()).toHaveText('1 · West stop');
   await expect(page.locator('#apply-edit')).toBeHidden();
   await expect(page.locator('#property-form input')).toHaveCount(0);

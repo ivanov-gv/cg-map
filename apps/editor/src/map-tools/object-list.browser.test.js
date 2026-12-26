@@ -2,19 +2,18 @@
 // drives guide visibility through the source overlay; app.js and the published source bundle are not loaded. The
 // selection cases use the harness's inspector and chooser wiring, which is the same wiring app.js gives those components.
 import {test, expect} from '@playwright/test';
-import {at} from '../../tests/e2e/fixture-city.mjs';
 import {waitForRepaint} from '../../tests/e2e/city-steps.mjs';
 import {
   browseStatus,
   deleteObject,
   layerButton,
+  layersButton,
   openObjects,
   openTools
 } from '../../tests/e2e/workspace.mjs';
-import {openViewerHarness} from '../../tests/e2e/support/viewer-harness.mjs';
+import {openViewerHarness, quietSquare} from '../../tests/e2e/support/viewer-harness.mjs';
 import {overlapCentre, overlappingSourceEntries} from '../../tests/e2e/support/overlapping-places.mjs';
 
-const quietSquare = at(12, -12);
 const outsideView = [18.5, 43];
 
 async function setView(page, center, zoom) {
@@ -23,9 +22,9 @@ async function setView(page, center, zoom) {
 }
 
 async function choosePlaces(page) {
-  const layers = page.getByRole('button', {name: 'Layers', exact: true});
+  const layers = layersButton(page);
   if ((await layers.getAttribute('aria-expanded')) !== 'true') await layers.click();
-  await layerButton(page, 'places.geojson').click();
+  await layerButton(page, 'places').click();
   await expect(page.locator('#status')).toContainText('objects');
 }
 
@@ -58,7 +57,7 @@ async function tapMapCentre(page) {
 async function chooseWithKeyboard(page, number) {
   await openObjects(page, 'Enter');
   await expect(page.locator('#objects-heading')).toHaveText('Objects in view');
-  const first = page.getByRole('button', {name: 'Overlap 1 · Point · feature 0', exact: true});
+  const first = page.getByRole('button', {name: 'Overlap 1 · Place · node/9000', exact: true});
   await expect(first).toBeFocused();
   if (number === 2) await page.keyboard.press('Tab');
   await page.keyboard.press(number === 2 ? 'Space' : 'Enter');
@@ -99,16 +98,26 @@ test('Objects list follows guide visibility for below-threshold POIs', async ({p
   await expect(page.locator('#objects-list')).toContainText('Quiet square');
 });
 
+test('the list names what the map draws while the guides are hidden', async ({page}, testInfo) => {
+  await openViewerHarness(page, testInfo.project.use.baseURL, 'objects');
+  await expect(page.locator('#status')).toHaveText(browseStatus);
+  await choosePlaces(page);
+  await setView(page, quietSquare, 18);
+  await toggleGuides(page);
+  await openObjects(page);
+  await expect(page.locator('#objects-list')).toContainText('Quiet square');
+});
+
 test('co-located POI 2 can be chosen from the pointer chooser', {tag: '@phone'}, async ({page}, testInfo) => {
   await openSelectionHarness(page, testInfo);
   await tapMapCentre(page);
   await expect(page.locator('#objects-heading')).toHaveText('Choose an object here');
   await expect(page.locator('#objects-list button')).toHaveCount(2);
-  const second = page.getByRole('button', {name: 'Overlap 2 · Point · feature 1', exact: true});
+  const second = page.getByRole('button', {name: 'Overlap 2 · Place · node/9001', exact: true});
   if (testInfo.project.use.hasTouch) await second.tap();
   else await second.click();
   await expect(page.locator('#selection-title')).toHaveText('Overlap 2');
-  await expect(page.locator('#selection-source')).toHaveText('places.geojson · feature 1');
+  await expect(page.locator('#selection-source')).toHaveText('places.geojson · node/9001');
 });
 
 test('co-located POIs can each be selected with Tab and Enter or Space', {tag: '@phone'}, async ({page}, testInfo) => {
@@ -130,22 +139,22 @@ test('the view list follows camera and layer changes and preserves unfinished ed
   await openObjects(page);
   await expect(page.locator('#objects-list button')).toHaveCount(2);
   await expect(page.locator('#objects-list')).not.toContainText('Outside view');
-  await page.getByRole('button', {name: 'Overlap 2 · Point · feature 1', exact: true}).click();
+  await page.getByRole('button', {name: 'Overlap 2 · Place · node/9001', exact: true}).click();
   await expect(page.locator('#status')).toHaveText('Apply or Cancel the current edit first.');
   await page.locator('#open-inspector').click();
   await expect(page.locator('[name="name"]')).toHaveValue('Unapplied name');
   await page.locator('#cancel-edit').click();
   await openObjects(page);
   await setView(page, outsideView, 18);
-  await expect(page.locator('#objects-list button')).toHaveText(['Outside view · Point · feature 2']);
-  await page.getByRole('button', {name: 'Layers', exact: true}).click();
+  await expect(page.locator('#objects-list button')).toHaveText(['Outside view · Place · node/9002']);
+  await layersButton(page).click();
   await page.locator('#browse').click();
   await openObjects(page);
   await expect(page.locator('#objects-status')).toHaveText('Choose a layer to list its objects.');
   await expect(page.locator('#objects-list button')).toHaveCount(0);
   await page.keyboard.press('Escape');
-  await page.getByRole('button', {name: 'Layers', exact: true}).click();
-  await layerButton(page, 'transport-stops.geojson').click();
+  await layersButton(page).click();
+  await layerButton(page, 'stops').click();
   await expect(page.locator('#status')).toContainText('objects');
   await openObjects(page);
   await expect(page.locator('#objects-list')).not.toContainText('Overlap');
@@ -158,7 +167,7 @@ test('large view lists keep every co-located object reachable on keyboard pages'
   await page.getByRole('button', {name: 'Next objects', exact: true}).focus();
   await page.keyboard.press('Enter');
   await expect(page.locator('#objects-status')).toHaveText('41–45 of 45 objects');
-  await expect(page.getByRole('button', {name: 'Overlap 41 · Point · feature 40', exact: true})).toBeFocused();
+  await expect(page.getByRole('button', {name: 'Overlap 41 · Place · node/9040', exact: true})).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(page.locator('#selection-title')).toHaveText('Overlap 41');
 });
@@ -172,29 +181,29 @@ test('list selection keeps original references after deletion and refreshes appl
   if (isPhone) {
     // The phone only marks the first object, so both entries stay and the second one is still selectable.
     await expect(page.locator('#objects-list button')).toHaveText([
-      'Overlap 1 · Point · feature 0',
-      'Overlap 2 · Point · feature 1'
+      'Overlap 1 · Place · node/9000',
+      'Overlap 2 · Place · node/9001'
     ]);
   } else {
     await expect(page.locator('#objects-list button')).toHaveCount(1);
   }
   await page.evaluate(() => window.viewerHarness.rememberEntries());
-  const remaining = page.getByRole('button', {name: 'Overlap 2 · Point · feature 1', exact: true});
+  const remaining = page.getByRole('button', {name: 'Overlap 2 · Place · node/9001', exact: true});
   await remaining.press('Enter');
-  await expect(page.locator('#selection-source')).toHaveText('places.geojson · feature 1');
+  await expect(page.locator('#selection-source')).toHaveText('places.geojson · node/9001');
   await page.locator('[name="name"]').fill('Renamed overlap');
   await page.locator('#apply-edit').click();
   await expect(page.locator('#status')).toContainText('objects');
   await openObjects(page);
   await expect(page.locator('#objects-list button')).toHaveText(
     isPhone
-      ? ['Overlap 1 · Point · feature 0', 'Renamed overlap · Point · feature 1']
-      : ['Renamed overlap · Point · feature 1']
+      ? ['Overlap 1 · Place · node/9000', 'Renamed overlap · Place · node/9001']
+      : ['Renamed overlap · Place · node/9001']
   );
   // An entry captured before Apply still resolves to the current working feature, not its old reference.
   await page.evaluate(index => window.viewerHarness.selectRemembered(index), isPhone ? 1 : 0);
   await expect(page.locator('#selection-title')).toHaveText('Renamed overlap');
-  await expect(page.locator('#selection-source')).toHaveText('places.geojson · feature 1');
+  await expect(page.locator('#selection-source')).toHaveText('places.geojson · node/9001');
 });
 
 test('single-hit map selection preserves a utility panel on a wide window', {tag: '@phone'}, async ({page}, testInfo) => {
@@ -208,7 +217,7 @@ test('single-hit map selection preserves a utility panel on a wide window', {tag
   await expect(page.locator('.inspector')).toBeVisible();
   await page.locator('#cancel-edit').click();
   await openObjects(page);
-  await page.getByRole('button', {name: 'Outside view · Point · feature 2', exact: true}).click();
+  await page.getByRole('button', {name: 'Outside view · Place · node/9002', exact: true}).click();
   await expect(page.locator('#objects-panel')).toBeHidden();
   await expect(page.locator('.inspector')).toBeVisible();
 });
@@ -229,7 +238,7 @@ test('clicking empty map clears the previous location chooser', {tag: '@phone'},
 
 test('opening Objects during mode loading focuses the first object once it is ready', {tag: '@phone'}, async ({page}, testInfo) => {
   await openSelectionHarness(page, testInfo);
-  await page.getByRole('button', {name: 'Layers', exact: true}).click();
+  await layersButton(page).click();
   await page.locator('#browse').click();
   // Hold the completion notification while the real worker loads, so this interaction has no timing race.
   await page.evaluate(() => {
@@ -245,8 +254,8 @@ test('opening Objects during mode loading focuses the first object once it is re
       map.fire('idle');
     };
   });
-  await page.getByRole('button', {name: 'Layers', exact: true}).click();
-  await layerButton(page, 'places.geojson').click();
+  await layersButton(page).click();
+  await layerButton(page, 'places').click();
   await openObjects(page);
   await expect(page.locator('#objects-status')).toHaveText('Loading objects…');
   await expect(page.locator('#objects-status')).toBeFocused();
@@ -255,5 +264,5 @@ test('opening Objects during mode loading focuses the first object once it is re
     window.releaseModeIdle();
     delete window.releaseModeIdle;
   });
-  await expect(page.getByRole('button', {name: 'Overlap 1 · Point · feature 0', exact: true})).toBeFocused();
+  await expect(page.getByRole('button', {name: 'Overlap 1 · Place · node/9000', exact: true})).toBeFocused();
 });

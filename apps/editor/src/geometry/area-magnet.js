@@ -3,6 +3,7 @@ import {roundedCoordinate, translateGeometry} from './geometry-editing.js';
 import {coordinateAtOffset, distanceMetres, nearestPointOnOutline, nearestPointOnSegment} from './geometry-measures.js';
 import {featureCapabilities} from '../layers/shared/layer-rules.js';
 import {boundsOf, createKeptBox, entriesWithin} from '../layers/roads/road-graph.js';
+import {objectTypeOf} from '../layers/shared/object-types.js';
 
 const magnetReachPixels = 12;
 
@@ -49,17 +50,19 @@ const keptAreaLists = createKeptBox();
 const canReshape = (entry, rule) =>
   isArea(entry.feature.geometry) && featureCapabilities(entry.feature, rule).canReshape;
 
-// The other areas of the same file around a place or a shape. What only frames the map, such as the sea, is none of them.
-// A wide box is kept per rule, so nearby questions of a drag need one read of the file.
-export function neighbouringAreas(geometry, {filename, key}, context, marginMetres = 0) {
+// The other areas of the same type around a place or a shape. The land around a lake, or the shade in a park, is none of
+// them. A wide box is kept per type, so nearby questions of a drag need one read of the file.
+export function neighbouringAreas(geometry, {filename, key, feature}, context, marginMetres = 0) {
   const rule = context.rules.layers[filename];
+  const type = objectTypeOf(filename, feature);
+  const isNeighbour = entry => objectTypeOf(filename, entry.feature) === type && canReshape(entry, rule);
   const bounds = widenedBounds(boundsOf({geometry}), marginMetres);
   const entries = context.entriesOf(filename);
   const candidates = keptAreaLists(
     entries,
     bounds,
-    wideBounds => entriesWithin(entries, wideBounds).filter(entry => canReshape(entry, rule)),
-    rule
+    wideBounds => entriesWithin(entries, wideBounds).filter(isNeighbour),
+    type
   );
   return entriesWithin(candidates, bounds).filter(entry => entry.key !== key);
 }

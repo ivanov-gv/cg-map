@@ -22,6 +22,8 @@ const whatLayers = new Map([
 export const sketchRule = {
   operations: ['add', 'modify'],
   geometries: ['Polygon', 'LineString', 'Point'],
+  // A sketch has no kind of its own.
+  editableKinds: [undefined],
   properties: {
     what: {required: true, enum: [...whatLayers.keys()]},
     note: {maxLength: 2000}

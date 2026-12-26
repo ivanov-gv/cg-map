@@ -60,17 +60,21 @@ test('a road gets its access, and its ends open the junctions they are at', asyn
   await page.getByLabel('What stands here').selectOption('traffic_signals');
   await applyEdit(page);
   const changeset = await changesetOf(page);
-  const [road] = operationsOn(changeset, 'roads.geojson');
-  const [light] = operationsOn(changeset, 'road-nodes.geojson');
+  const roadOperations = operationsOn(changeset, 'roads.geojson');
+  const road = roadOperations.find(({reference}) => reference.entityId === 'way/30');
+  const light = roadOperations.find(({after}) => after.properties.kind === 'junction');
   expect(road.after.properties).toMatchObject({kind: 'pedestrian', motor_vehicle: 'no', smoothness: 'very_bad'});
-  expect(light.after.properties).toEqual({kind: 'traffic_signals'});
+  expect(light.after.properties).toMatchObject({kind: 'junction', junctionKind: 'traffic_signals'});
   expect(stepsOf(light.after.geometry.coordinates)).toEqual([6, 0]);
+  expect(road.after.properties.endNode).toBe(light.after.properties.entityId);
 });
 
 // Bug: joint status and turn rules must agree with the road graph, and Undo must take back a whole shared step.
 test('joints are shown, and a junction is opened, given a turn rule, disconnected and joined again', async ({page}) => {
   await centreOn(page, [0, 0], 17.5);
-  await expect.poll(() => statusesOnMap(page)).toEqual(['deadEnd', 'deadEnd', 'deadEnd', 'deadEnd', 'joined']);
+  await expect
+    .poll(() => statusesOnMap(page))
+    .toEqual(['deadEnd', 'deadEnd', 'deadEnd', 'deadEnd', 'joined', 'passing']);
   await centreOn(page, [5, 2]);
   await tapAt(page, [6, 0]);
   await expect(page.locator('#selection-title')).toHaveText('Main street × Side street');
@@ -81,11 +85,16 @@ test('joints are shown, and a junction is opened, given a turn rule, disconnecte
   await page.getByText('From Main street, west').click();
   await expect(page.getByLabel(/Left onto Side street/)).not.toBeChecked();
   const changeset = await changesetOf(page);
-  const [rule] = operationsOn(changeset, 'turn-restrictions.json');
-  expect(rule.after.properties).toMatchObject({restriction: 'no_left_turn', from: 30, to: 31});
-  // Both roads already end at the junction that the rule names.
-  expect(rule.after.properties.viaNodes).toEqual([301]);
-  expect(operationsOn(changeset, 'roads.geojson')).toEqual([]);
+  const [rule] = operationsOn(changeset, 'roads.geojson').filter(({after}) => after.properties.kind === 'restriction');
+  expect(rule.after.properties).toMatchObject({
+    kind: 'restriction',
+    restriction: 'no_left_turn',
+    from: 'way/30',
+    to: 'way/31'
+  });
+  // The node that both streets end at in the source.
+  expect(rule.after.properties.viaNodes).toEqual(['node/301']);
+  expect(operationsOn(changeset, 'roads.geojson').filter(({after}) => after.geometry?.type === 'LineString')).toEqual([]);
 
   await page.getByRole('button', {name: 'Close'}).last().click();
   await tapAt(page, [6, 0]);
@@ -112,7 +121,8 @@ test('a dragged point joins the road it is put on and takes joined roads along',
   await page.locator('#mode-done').click();
   await applyEdit(page);
   const changeset = await changesetOf(page);
-  const [side, main] = operationsOn(changeset, 'roads.geojson');
+  const roads = operationsOn(changeset, 'roads.geojson');
+  const [main, side] = ['way/30', 'way/31'].map(entityId => roads.find(({reference}) => reference.entityId === entityId));
   expect(main.after.geometry.coordinates.map(stepsOf)).toContainEqual([2, 1]);
   expect(stepsOf(side.after.geometry.coordinates.at(-1))).toEqual([2, 1]);
 });
@@ -163,20 +173,23 @@ test('one level is shown at a time, and roads under it are neither picked nor jo
   await expect(picker.getByRole('button')).toHaveText(['All', '0', '-1']);
   await picker.getByRole('button', {name: 'Level 0'}).click();
   await centreOn(page, [6, 2], 18.5);
+  // The crossing in the middle of Main street goes with it.
   await expect.poll(() => jointCoordinatesOnMap(page)).toEqual([
     [-6, 0],
+    [0, 0],
     [6, 0],
     [6, 5]
   ]);
-  // One level down keeps only the shared joint; Side street's own end is filtered out.
+  // One level down keeps only what Main street is at; Side street's own end is filtered out.
   await picker.getByRole('button', {name: 'Level -1'}).click();
   await expect.poll(() => jointCoordinatesOnMap(page)).toEqual([
     [-6, 0],
+    [0, 0],
     [6, 0]
   ]);
-  const candidates = await page.evaluate(() => window.roadsHarness.candidateNamesAtShownLevel());
-  expect(candidates).toContain('Main street');
-  expect(candidates).not.toContain('Side street');
+  const candidates = await page.evaluate(() => window.roadsHarness.candidateIdsAtShownLevel());
+  expect(candidates).toContain('way/30');
+  expect(candidates).not.toContain('way/31');
   // The ground road stays in the working entries but cannot be picked while the level below is shown. Wait for the
   // repaint the level change starts, then for the click handler itself before checking what it selected.
   await waitForRepaint(page);
@@ -191,4 +204,36 @@ test('one level is shown at a time, and roads under it are neither picked nor jo
   await centreOn(page, [0, 0]);
   await tapAt(page, [-3, 0]);
   await expect(page.locator('#selection-title')).toHaveText('Main street');
+});
+
+// Bug: the name of a road is that of its street, so a new street must reach the form, the export and the road at once, and
+// a new name must be asked for where everyone sees that it counts for all roads of the street.
+test('a road is given a new street, and its street is renamed for every road', async ({page}) => {
+  await centreOn(page, [3, 2]);
+  await tapAt(page, [6, 3]);
+  await expect(page.locator('#inspector-extras')).toContainText('A new name counts for the whole street: 1 road.');
+  await page.getByRole('button', {name: 'New street…'}).click();
+  const dialog = page.getByRole('dialog', {name: 'New street'});
+  await dialog.getByLabel('Name', {exact: true}).fill(' main  STREET ');
+  await dialog.getByRole('button', {name: 'Use this street'}).click();
+  await expect(dialog.getByRole('alert')).toContainText('already has a street of that name');
+  await dialog.getByLabel('Name', {exact: true}).fill('New street');
+  await dialog.getByRole('button', {name: 'Use this street'}).click();
+  await expect(page.getByLabel('Street', {exact: true})).toHaveValue('New street');
+  await applyEdit(page);
+  await tapAt(page, [-3, 0]);
+  await page.getByRole('button', {name: 'Rename street…'}).click();
+  await expect(page.locator('#selection-title')).toHaveText('Main street');
+  await page.locator('[name="name"]').fill('First street');
+  await applyEdit(page);
+  await tapAt(page, [-3, 0]);
+  await expect(page.locator('#selection-title')).toHaveText('First street');
+
+  const operations = operationsOn(await changesetOf(page), 'roads.geojson');
+  const added = operations.find(({operation}) => operation === 'add').after.properties;
+  expect(added).toMatchObject({kind: 'street', name: 'New street', settlementEntityId: 'node/80'});
+  const side = operations.find(({reference}) => reference.entityId === 'way/31');
+  expect(side.after.properties.streetEntityId).toBe(added.entityId);
+  // The road itself is not changed by the new name of its street.
+  expect(operations.find(({reference}) => reference.entityId === 'way/30')).toBeUndefined();
 });

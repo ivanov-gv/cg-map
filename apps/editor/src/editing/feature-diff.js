@@ -1,5 +1,6 @@
 // Pure helpers to compare two GeoJSON features and produce a diff summary.
 // Used by the review panel and its tests; has no DOM dependencies.
+import {isSameJSON} from '../shared/json.js';
 
 // Display JSON values with their type visible; undefined represents a missing property.
 export function formatValue(value) {
@@ -21,7 +22,7 @@ export function diffProperties(beforeProperties, afterProperties) {
     const afterValue = afterProperties?.[key];
     const hasBefore = Object.hasOwn(beforeProperties ?? {}, key);
     const hasAfter = Object.hasOwn(afterProperties ?? {}, key);
-    if (hasBefore !== hasAfter || JSON.stringify(beforeValue) !== JSON.stringify(afterValue)) {
+    if (hasBefore !== hasAfter || !isSameJSON(beforeValue, afterValue)) {
       changed.push(key);
     } else {
       unchanged.push(key);
@@ -32,7 +33,7 @@ export function diffProperties(beforeProperties, afterProperties) {
 
 // Return whether the geometry changed between two features.
 export function geometryChanged(beforeGeometry, afterGeometry) {
-  return JSON.stringify(beforeGeometry ?? {}) !== JSON.stringify(afterGeometry ?? {});
+  return !isSameJSON(beforeGeometry ?? {}, afterGeometry ?? {});
 }
 
 // Count coordinate tuples at any GeoJSON nesting depth, including optional altitude.
@@ -49,7 +50,7 @@ export function summarizeGeometryChange(beforeGeometry, afterGeometry) {
   }
   const beforeCoordinates = beforeGeometry.coordinates;
   const afterCoordinates = afterGeometry.coordinates;
-  if (JSON.stringify(beforeCoordinates) === JSON.stringify(afterCoordinates)) {
+  if (isSameJSON(beforeCoordinates, afterCoordinates)) {
     return null;
   }
   const beforeVertexCount = countVertices(beforeCoordinates);

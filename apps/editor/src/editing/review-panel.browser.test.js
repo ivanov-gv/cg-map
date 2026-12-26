@@ -9,6 +9,7 @@ test('a saved sketch waits in Changes and opens through its callback', async ({p
   await expect(page.locator('#field-items li')).toHaveCount(1);
   await expect(page.locator('#field-items')).toContainText('New · Water');
   await expect(page.locator('#field-items')).toContainText('Pond beside the path');
+  // A sketch is worth handing over on its own: the changeset carries it to whoever draws it at the desk.
   await expect(page.locator('#export-changeset')).toBeEnabled();
 
   await page.locator('#field-items').getByRole('button', {name: /Water/}).click();

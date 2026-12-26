@@ -65,14 +65,31 @@ test('a moved building takes everything with it in one step, and its removal ask
   await tapAt(page, [2, 2]);
   await expect(page.locator('#change-count')).toHaveText('4');
   const changeset = await changesetOf(page);
-  expect(changeset.operations.map(({filename, operation}) => [filename, operation]).toSorted()).toEqual([
-    ['building-entrances.geojson', 'delete'],
-    ['building-labels.geojson', 'delete'],
-    ['buildings.geojson', 'delete'],
-    ['places.geojson', 'modify']
+  const buildingOperations = operationsOn(changeset, 'buildings.geojson');
+  expect(buildingOperations.map(({operation, before}) => [operation, before.properties.kind]).toSorted()).toEqual([
+    ['delete', 'address'],
+    ['delete', 'building'],
+    ['delete', 'entrance']
   ]);
   const [place] = operationsOn(changeset, 'places.geojson');
   expect(place.after.properties.buildingEntityId).toBe('way/2');
+});
+
+// Bug: the role that is only chosen in the form so far would offer no symbol until it is applied.
+test('a building that is just said to be a cafe can be given its symbol at once', async ({page}) => {
+  await tapAt(page, [2, 2]);
+  const symbolButton = page.locator('#tool-symbol');
+  await expect(symbolButton).toBeHidden();
+  await page.getByText('A place itself', {exact: true}).click();
+  await page.getByLabel('What it is', {exact: true}).selectOption({label: 'Cafe'});
+  await expect(symbolButton).toHaveText('Add symbol');
+  await symbolButton.click();
+  await dragFromTo(page, [2, 2], [2.5, 1.5]);
+  await page.locator('#mode-done').click();
+  await applyEdit(page);
+  const [cafe] = operationsOn(await changesetOf(page), 'buildings.geojson');
+  expect(cafe.after.properties.amenity).toBe('cafe');
+  expect(stepsOf(cafe.after.properties.iconPoint)).toEqual([2.5, 1.5]);
 });
 
 // Bug: a drawn corner joins a neighbour only when the magnet is on, overlaps are said and shown while reshaping, and the
@@ -92,12 +109,12 @@ test('a building is drawn and moved against its neighbour, and an overlap is sai
 
   await tapAt(page, [0, 1.5]);
   await editCorners(page);
-  // The source ring closes at the corner it starts from.
+  // The corners as they were drawn, and the first one again, which closes the ring.
   await expect.poll(() => selectedCorners(page)).toEqual([
     [-1, 1],
-    [-1, 2],
-    [0.5, 2],
     [0.5, 1],
+    [0.5, 2],
+    [-1, 2],
     [-1, 1]
   ]);
   // At zoom 17 a 12 px reach is about 5 m, so only the target corner is close enough, not the rest of the step.
@@ -105,9 +122,9 @@ test('a building is drawn and moved against its neighbour, and an overlap is sai
   await dragFromTo(page, [-1, 2], [-0.95, 3.05]);
   await expect.poll(() => selectedCorners(page)).toEqual([
     [-1, 1],
-    [-1, 3],
-    [0.5, 2],
     [0.5, 1],
+    [0.5, 2],
+    [-1, 3],
     [-1, 1]
   ]);
   await page.locator('#mode-done').click();
@@ -153,7 +170,7 @@ test('a building is drawn and moved against its neighbour, and an overlap is sai
 
   const changeset = await changesetOf(page);
   const buildings = operationsOn(changeset, 'buildings.geojson');
-  const building = buildings.find(({after}) => after.properties.entityId === undefined);
+  const building = buildings.find(({operation}) => operation === 'add');
   const corners = building.after.geometry.coordinates[0].map(stepsOf);
   expect(corners[0]).toEqual([-1, 1]);
   expect(corners[3]).toEqual([-1, 2]);

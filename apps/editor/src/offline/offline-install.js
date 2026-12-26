@@ -92,15 +92,20 @@ async function showReady() {
   if (isPersistent === false) showOfflineStatus(`${readyMessage} The browser may clear it if storage runs low.`, true);
 }
 
+// The web app used to live one folder up. A browser that visited it there keeps its worker, which covers the pages of the
+// Editor too until the Editor has one of its own. What that worker has or does says nothing about this app.
+const isOwnRegistration = registration => registration?.scope === new URL('./', location.href).href;
+const isOwnWorker = worker => worker?.scriptURL === new URL('sw.js', location.href).href;
+
 // A new version takes over every window, whichever one asked. Each must reload, because old code against new files can
 // lose its map. A window holding work it has not saved keeps running and says so, rather than reloading it away.
-// The first install also changes the controller, from none, and needs no reload.
+// The first install also changes the controller, from none or from the web app's, and needs no reload.
 function reloadOnTakeover(canReloadNow) {
-  let hasController = Boolean(navigator.serviceWorker.controller);
+  let hasOwnWorker = isOwnWorker(navigator.serviceWorker.controller);
   navigator.serviceWorker.addEventListener('controllerchange', () => {
-    const isFirstInstall = !hasController;
-    hasController = true;
-    if (isFirstInstall) return;
+    const isUpdate = hasOwnWorker;
+    hasOwnWorker = isOwnWorker(navigator.serviceWorker.controller);
+    if (!isUpdate) return;
     if (canReloadNow()) {
       location.reload();
       return;
@@ -111,6 +116,14 @@ function reloadOnTakeover(canReloadNow) {
   });
 }
 
+// Shows what this device already has or is getting, and everything that comes later.
+function followRegistration(registration) {
+  registration.addEventListener('updatefound', () => followInstall(registration.installing, registration));
+  if (registration.installing) followInstall(registration.installing, registration);
+  else if (registration.waiting) offerUpdate(registration.waiting);
+  else if (registration.active) showReady();
+}
+
 // Never stops the editor from opening: everything here only decides whether it also works offline.
 export async function startOfflineCopy(canReloadNow, isQuiet) {
   if (!('serviceWorker' in navigator) || !isSecureContext) {
@@ -118,17 +131,17 @@ export async function startOfflineCopy(canReloadNow, isQuiet) {
     return;
   }
   try {
-    const options = {scope: './', type: 'module', updateViaCache: 'none'};
-    const registration = await navigator.serviceWorker.register('sw.js', options);
-    // Browser tests outside the offline suite block workers, and register then returns nothing.
-    if (!registration) return;
     isMapQuiet = isQuiet;
     answerQuietRequests(isMapQuiet);
     reloadOnTakeover(canReloadNow);
-    registration.addEventListener('updatefound', () => followInstall(registration.installing, registration));
-    if (registration.installing) followInstall(registration.installing, registration);
-    else if (registration.waiting) offerUpdate(registration.waiting);
-    else if (registration.active) showReady();
+    // The browser looks for an update on its own when a page opens. Registering then waits until that update is stored,
+    // which takes minutes on a slow line, so the copy that this device already has is followed first.
+    const known = await navigator.serviceWorker.getRegistration();
+    if (isOwnRegistration(known)) followRegistration(known);
+    const options = {scope: './', type: 'module', updateViaCache: 'none'};
+    const registration = await navigator.serviceWorker.register('sw.js', options);
+    // Browser tests outside the offline suite block workers, and register then returns nothing.
+    if (registration && registration !== known) followRegistration(registration);
   } catch (error) {
     showOfflineStatus(`Could not save the editor for offline use: ${error.message}`, true);
   }

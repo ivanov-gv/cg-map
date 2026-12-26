@@ -21,7 +21,7 @@ function numberChoices({type, minimum, maximum, multipleOf = 1}) {
 
 // Whether a property is picked from the list its rule states.
 export const hasClosedList = propertyRule =>
-  Boolean(propertyRule.enum || propertyRule.isLevel || propertyRule.type === 'boolean' || numberChoices(propertyRule));
+  Boolean(propertyRule.enum || propertyRule.type === 'boolean' || numberChoices(propertyRule));
 
 // A new feature starts with no choice, so a default can never be recorded by accident. A source value outside the
 // rules stays selectable, so that opening its form does not change it. An optional value can be taken back.
@@ -103,9 +103,8 @@ function usualValuesField(name, value, propertyRule, usualValues) {
   return wrapper;
 }
 
-function fieldControl(name, value, propertyRule, levels, {controls, usualValues}) {
+function fieldControl(name, value, propertyRule, {controls, usualValues}) {
   if (controls[name]) return controls[name](value);
-  if (propertyRule.isLevel) return selectField(name, value, [...levels], propertyRule.required);
   if (isOnlyYes(propertyRule)) return flagField(name, value);
   if (propertyRule.enum) return selectField(name, value, propertyRule.enum, propertyRule.required);
   if (usualValues[name]?.length > 0) return usualValuesField(name, value, propertyRule, usualValues[name]);
@@ -116,28 +115,31 @@ function fieldControl(name, value, propertyRule, levels, {controls, usualValues}
   return textField(name, value, propertyRule);
 }
 
-// Values a single field cannot state. Layers edit them with controls of their own.
-const structuredTypes = new Set(['list', 'identifier', 'identifiers', 'directions']);
+// Values a single field cannot state. Layers edit them on the map or with controls of their own.
+const structuredTypes = new Set(['list', 'identifiers', 'position', 'positions', 'routeStops']);
 
-export function isFormField(propertyRule) {
+// Whether anyone can fill in a property here. A link to another object is chosen, never typed, so it needs a control.
+export function isFormField(propertyRule, hasOwnControl = false) {
+  if (propertyRule.addOnly) return false;
+  if (hasOwnControl) return true;
   const isFixed = propertyRule.enum?.length === 1 && !isOnlyYes(propertyRule);
-  return !structuredTypes.has(propertyRule.type) && !propertyRule.reference && !propertyRule.addOnly && !isFixed;
+  return !structuredTypes.has(propertyRule.type) && !propertyRule.reference && !isFixed;
 }
 
 // One labelled control for a property the rules list.
-export function propertyField(name, value, propertyRule, levels, customization = {controls: {}, usualValues: {}}) {
+export function propertyField(name, value, propertyRule, customization = {controls: {}, usualValues: {}}) {
   const label = createElementWithText('label', fieldLabel(name) + (propertyRule.required ? ' (required)' : ''));
-  label.append(fieldControl(name, value, propertyRule, levels, customization));
+  label.append(fieldControl(name, value, propertyRule, customization));
   return label;
 }
 
-function sectionElement({title, fields, isCollapsed}, properties, propertyRules, levels, customization) {
+function sectionElement({title, fields, isCollapsed}, properties, propertyRules, customization) {
   const section = document.createElement(isCollapsed ? 'details' : 'fieldset');
   if (title) section.append(createElementWithText(isCollapsed ? 'summary' : 'legend', title));
   const grid = document.createElement('div');
   grid.className = 'field-grid';
   grid.append(
-    ...fields.map(name => propertyField(name, properties[name], propertyRules[name], levels, customization))
+    ...fields.map(name => propertyField(name, properties[name], propertyRules[name], customization))
   );
   section.append(grid);
   return section;
@@ -150,23 +152,24 @@ export function renderPropertyForm(
   form,
   properties,
   propertyRules,
-  levels,
   {sections = null, controls = {}, usualValues = {}} = {}
 ) {
-  const allowedNames = Object.keys(propertyRules).filter(name => isFormField(propertyRules[name]));
+  const allowedNames = Object.keys(propertyRules).filter(name =>
+    isFormField(propertyRules[name], Object.hasOwn(controls, name))
+  );
   const wantedSections = sections ?? [{title: '', fields: allowedNames}];
   const shownSections = wantedSections
     .map(section => ({...section, fields: section.fields.filter(name => allowedNames.includes(name))}))
     .filter(({fields}) => fields.length > 0);
   form.replaceChildren(
     ...shownSections.map(section =>
-      sectionElement(section, properties, propertyRules, levels, {controls, usualValues})
+      sectionElement(section, properties, propertyRules, {controls, usualValues})
     )
   );
 }
 
 function parsedValue(value, propertyRule) {
-  if (propertyRule.isLevel || ['integer', 'number'].includes(propertyRule.type)) return Number(value);
+  if (['integer', 'number'].includes(propertyRule.type)) return Number(value);
   if (propertyRule.type === 'boolean') return value === 'true';
   return value;
 }
@@ -181,7 +184,6 @@ export function propertiesFromForm(properties, formValues, propertyRules) {
     const value = formValues[name];
     if (String(properties[name] ?? '') === value) continue;
     if (value !== '') nextProperties[name] = parsedValue(value, propertyRule);
-    else if (propertyRule.allowsNull) nextProperties[name] = null;
     else if (!propertyRule.required) delete nextProperties[name];
     else nextProperties[name] = value;
   }

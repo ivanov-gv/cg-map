@@ -1,6 +1,5 @@
 // Browser-side harness for the nature components. The test replaces __APP_BASE__ with the served editor root, so this
 // module imports the same component modules as app.js and mounts only green or water, on a small map and a small DOM.
-import {hitTest} from '__APP_BASE__map-core/index.js';
 import {hideToast, showToast} from '__APP_BASE__map-tools/toast.js';
 import {createActiveLayerCommands} from '__APP_BASE__editing/active-layer-commands.js';
 import {buildChangeset} from '__APP_BASE__editing/changeset.js';
@@ -8,19 +7,20 @@ import {EditSession} from '__APP_BASE__editing/edit-session.js';
 import {InspectorEditing} from '__APP_BASE__inspector/inspector-editing.js';
 import {createHandleLayer} from '__APP_BASE__map-tools/handle-layer.js';
 import {isMagnetOn} from '__APP_BASE__map-tools/magnet-switch.js';
+import {createMapPicking} from '__APP_BASE__map-tools/map-picking.js';
 import {createJointLayer} from '__APP_BASE__layers/shared/joint-layer.js';
-import {availableLayers} from '__APP_BASE__layers/shared/editor-layers.js';
+import {editorLayers, layerEntries, layerFiles} from '__APP_BASE__layers/shared/editor-layers.js';
 import {
   behaviorOf,
   createBehaviorContext,
   drawChoicesOf,
-  newFeatureFields,
   registerBehaviors
 } from '__APP_BASE__layers/shared/layer-behaviors.js';
 import {validateLayerRules} from '__APP_BASE__layers/shared/layer-rules.js';
 import {greenBehaviors} from '__APP_BASE__layers/green/layer-green.js';
+import {settlementBehaviors} from '__APP_BASE__layers/settlements/layer-settlements.js';
 import {waterBehaviors} from '__APP_BASE__layers/water/layer-water.js';
-import {isPickableEntry, roadsClickTarget, roadsJointsToShow} from '__APP_BASE__layers/roads/roads-host.js';
+import {roadsJointsToShow} from '__APP_BASE__layers/roads/roads-host.js';
 import {createSourceOverlay, overlayCollection} from '__APP_BASE__source-data/source-overlay.js';
 
 const element = id => document.getElementById(id);
@@ -65,25 +65,25 @@ async function createHarnessMap(appBase) {
 }
 
 function createHarnessState({sourceEntries, rulesConfig, map, layerId}) {
-  const sources = new Map(sourceEntries.map(([filename, source]) => [filename, source]));
+  const sources = new Map(sourceEntries);
   const rules = validateLayerRules(rulesConfig, [...sources.keys()]);
   const session = new EditSession(sources);
-  const activeLayer = availableLayers([...sources.keys()]).find(layer => layer.id === layerId);
+  const activeLayer = editorLayers.find(({id}) => id === layerId);
   const state = {
     map,
     sources,
     rules,
     session,
     activeLayer,
-    levels: new Set([-5, -4, -3, -2, -1, 0, 1, 2, 3, 4, 5]),
     commands: createActiveLayerCommands(session, () => activeLayer),
     overlay: createSourceOverlay(map),
     jointLayer: createJointLayer(map),
     handles: createHandleLayer(map),
+    picking: createMapPicking({map}),
     entries: []
   };
-  state.filenames = [...activeLayer.files, ...activeLayer.contextFiles];
-  state.entriesOf = filename => (sources.has(filename) ? session.workingEntries(filename) : []);
+  // The borders are context here: the coast is a part of them, but only the active layer is drawn and picked.
+  state.entriesOf = filename => session.workingEntries(filename);
   state.context = () => behaviorContextOf(state);
   return state;
 }
@@ -92,7 +92,6 @@ function behaviorContextOf(state) {
   return createBehaviorContext({
     session: state.session,
     rules: state.rules,
-    levels: state.levels,
     map: state.map,
     layer: state.activeLayer,
     isPhone: () => false,
@@ -113,7 +112,7 @@ function selectObject(state, entry) {
   const feature = entry.feature;
   if (!feature) return false;
   state.editing.close();
-  const behavior = behaviorOf(entry.filename, state.activeLayer.id);
+  const behavior = behaviorOf(entry.filename, feature, state.activeLayer.id);
   element('selection-kind').textContent = behavior.kind(feature);
   element('selection-title').textContent = behavior.title(feature, state.context());
   state.overlay.setSelection(feature.geometry ? feature : null);
@@ -121,15 +120,11 @@ function selectObject(state, entry) {
   return true;
 }
 
-function startNewFeature(state, choice) {
+function startNewFeature(state, {label, filename, shape, properties, geometry}) {
   state.editing.close();
   const localId = `local:${crypto.randomUUID()}`;
-  const fields = newFeatureFields(choice.filename, localId, state.rules);
-  element('selection-title').textContent = 'New';
-  state.editing.openNew(choice.filename, localId, choice.shape, {
-    ...fields,
-    properties: {...fields.properties, ...choice.properties}
-  });
+  element('selection-title').textContent = label;
+  state.editing.openNew(filename, localId, shape, {geometry, properties: {entityId: localId, ...properties}});
 }
 
 function showInspector() {
@@ -147,7 +142,7 @@ function updateChangeCount(state) {
 }
 
 function showStatus(state) {
-  const count = state.entries.filter(entry => isPickableEntry(entry, state.activeLayer)).length;
+  const count = state.entries.length;
   setStatus(`${state.activeLayer.name} · ${count} objects · editable`);
 }
 
@@ -156,7 +151,6 @@ function createEditing(state) {
     commands: state.commands,
     session: state.session,
     rules: state.rules,
-    levels: state.levels,
     overlay: state.overlay,
     map: state.map,
     handles: state.handles,
@@ -191,10 +185,6 @@ const viewBounds = state => {
 
 // The whole app draws water joints through the shared roads host; the harness calls that same code.
 function renderJoints(state) {
-  if (state.activeLayer.id !== 'water') {
-    state.jointLayer.show([]);
-    return;
-  }
   state.jointLayer.show(
     roadsJointsToShow({
       layer: state.activeLayer,
@@ -207,22 +197,34 @@ function renderJoints(state) {
 }
 
 function refreshOverlay(state) {
-  state.entries = state.filenames.flatMap(state.entriesOf);
+  state.entries = layerEntries(state.activeLayer, state.entriesOf);
   const changedFeatures = new Set(
     state.session.changedFiles().flatMap(filename => state.session.changes(filename).map(({after}) => after).filter(Boolean))
   );
   const collection = overlayCollection(
     state.entries,
-    entry => (changedFeatures.has(entry.feature) ? 'applied' : isPickableEntry(entry, state.activeLayer) ? 'editable' : 'context'),
+    entry => (changedFeatures.has(entry.feature) ? 'applied' : 'editable'),
     () => ({})
   );
   state.overlay.setData(collection);
   state.overlay.setApplied([]);
-  // The harness has no public cartography, so the guide fill stands in for the areas that are tapped.
   state.overlay.setInteriorsPickable(true);
   renderJoints(state);
   showStatus(state);
 }
+
+// Map core draws nothing here, so only the guides can be tapped.
+const entriesUnder = (state, point) =>
+  state.picking.entriesAt(point, {
+    layer: state.activeLayer,
+    files: layerFiles(state.activeLayer),
+    guideLayerIds: state.overlay.layerIds,
+    interiorLayerId: state.overlay.interiorLayerId,
+    entries: state.entries,
+    shownEntries: state.entries,
+    shownLevel: null,
+    hasGuidesOnly: true
+  });
 
 function selectFeatureAtClick(state, event) {
   if (state.editing.hasGeometryTool) {
@@ -233,22 +235,9 @@ function selectFeatureAtClick(state, event) {
     setStatus('Apply or Cancel the current edit first.');
     return;
   }
-  const target = roadsClickTarget({
-    point: event.point,
-    jointLayer: state.jointLayer,
-    layer: state.activeLayer,
-    context: state.context(),
-    entries: state.entries,
-    shownLevel: null,
-    hitsOf: () => hitTest(state.map, event.point, selectableLayerIds(state))
-  });
-  if (target.entry) selectObject(state, target.entry);
-  else if (target.candidates.length > 0) selectObject(state, target.candidates[0]);
+  const [entry] = entriesUnder(state, event.point);
+  if (entry) selectObject(state, entry);
   else state.editing.close();
-}
-
-function selectableLayerIds(state) {
-  return [state.overlay.interiorLayerId, ...state.overlay.layerIds, ...state.overlay.inspectionLayerIds];
 }
 
 function installMapListeners(state) {
@@ -259,7 +248,7 @@ function installMapListeners(state) {
   state.map.on('idle', () => renderJoints(state));
 }
 
-// Mounts one nature layer as the app registers it: its behavior, a session, the inspector and the map overlays. No
+// Mounts one nature layer as the app registers it: its behaviors, a session, the inspector and the map overlays. No
 // app.js, side panel, toolbar or source table: only the elements these modules actually read.
 export async function mountNatureHarness({sourceEntries, rulesConfig, appBase, layerId}) {
   const map = await createHarnessMap(appBase);
@@ -269,7 +258,7 @@ export async function mountNatureHarness({sourceEntries, rulesConfig, appBase, l
   state.editing.registerActions();
   element('close-inspector').onclick = () => state.editing.close();
   element('draw-choices').replaceChildren(
-    ...drawChoicesOf(state.activeLayer, state.rules).map(choice => {
+    ...drawChoicesOf(state.activeLayer).map(choice => {
       const button = document.createElement('button');
       button.type = 'button';
       button.textContent = choice.label;
@@ -278,10 +267,16 @@ export async function mountNatureHarness({sourceEntries, rulesConfig, appBase, l
     })
   );
   installMapListeners(state);
-  registerBehaviors(layerId === 'green' ? greenBehaviors : waterBehaviors);
+  // A moved coast moves the borders on it, and those say themselves what follows them.
+  for (const behaviors of [greenBehaviors, waterBehaviors, settlementBehaviors]) registerBehaviors(behaviors);
   refreshOverlay(state);
   window.natureHarness = {
     exportChangeset: envelope =>
-      buildChangeset(state.session, state.sources, envelope ?? {author: 'Browser Test', reason: 'Browser test'}, state.rules)
+      buildChangeset(
+        state.session,
+        state.sources,
+        envelope ?? {id: 'browser-test', createdAt: new Date().toISOString(), author: 'Browser Test', reason: 'Browser test'},
+        state.rules
+      )
   };
 }

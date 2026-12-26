@@ -8,13 +8,13 @@ export function appBaseOf(appBase) {
   return appBase.endsWith('/') ? appBase : `${appBase}/`;
 }
 
-// The fixture city is the app's own source content, not a repository data checkout.
+// The fixture city as the app holds it after loading: every source file with its metadata and its objects.
 export function sourceEntriesOfFixture() {
   const {files, manifest} = fixtureBundle();
-  return manifest.layers.map(({filename, sha256, bytes, featureCount}) => [
-    filename,
-    {metadata: {filename, sha256, bytes, featureCount}, collection: collectionOf(filename, JSON.parse(files.get(filename)))}
-  ]);
+  return manifest.layers.map(metadata => {
+    const {filename} = metadata;
+    return [filename, {metadata, collection: collectionOf(filename, JSON.parse(files.get(filename)))}];
+  });
 }
 
 // documentOf receives the served root and the module URL, as each component's document needs different controls.
@@ -23,6 +23,17 @@ export async function installHarness(page, {appBase, pageName, moduleName, mount
   const baseURL = appBaseOf(appBase);
   const moduleURL = new URL(moduleName, baseURL).href;
   const source = await readFile(new URL(moduleName, import.meta.url), 'utf8');
+  page.on('console', message => {
+    if (message.type() === 'error') {
+      const {url, lineNumber, columnNumber} = message.location();
+      console.error(`${pageName}: ${message.text()} (${url}:${lineNumber}:${columnNumber})`);
+    }
+  });
+  page.on('pageerror', error => console.error(`${pageName}: ${error.stack ?? error.message}`));
+  page.on('requestfailed', request => console.error(`${pageName}: ${request.url()} ${request.failure()?.errorText}`));
+  page.on('response', response => {
+    if (response.status() >= 400) console.error(`${pageName}: HTTP ${response.status()} ${response.url()}`);
+  });
   await page.route(moduleURL, route => route.fulfill({
     contentType: 'text/javascript',
     body: source.replaceAll('__APP_BASE__', baseURL)

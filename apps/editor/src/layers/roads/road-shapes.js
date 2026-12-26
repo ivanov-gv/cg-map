@@ -1,11 +1,11 @@
-// Splitting, joining and connecting roads, as pure edits of their features.
+// Splitting, joining and connecting roads, as pure edits of their features. What else changes with them is in
+// graph-changes.js and joint-edits.js.
 import {insertVertex, roundedCoordinate} from '../../geometry/geometry-editing.js';
 import {nearestPointOnLine} from '../../geometry/geometry-measures.js';
+import {identityFields} from '../../source-data/object-identity.js';
 
 // Two ends closer than this, in degrees, are one junction: source coordinates have six decimals.
 const samePointDegrees = 1.5e-6;
-const startNames = ['startNode', 'startLevel'];
-const endNames = ['endNode', 'endLevel'];
 
 export const isSamePoint = (first, second) =>
   Math.abs(first[0] - second[0]) < samePointDegrees && Math.abs(first[1] - second[1]) < samePointDegrees;
@@ -16,54 +16,39 @@ function without(properties, names) {
   return Object.fromEntries(Object.entries(properties).filter(([name]) => !names.includes(name)));
 }
 
-// The facts a new road may state: only what the rules list, so it claims no upstream identity.
-function statedProperties(properties, propertyRules) {
-  return Object.fromEntries(Object.entries(properties).filter(([name]) => Object.hasOwn(propertyRules, name)));
-}
-
 // Returns why a road cannot be split at this point, or null.
 export function splitProblem({geometry}, vertexIndex) {
   const isInner = vertexIndex > 0 && vertexIndex < geometry.coordinates.length - 1;
   return isInner ? null : 'Pick a point between the ends of the road.';
 }
 
-// The road up to a point, which keeps its identity, and a new road from that point on. The new ends meet at a junction,
-// {node, level}, or claim none.
-export function splitRoad(road, vertexIndex, propertyRules, junction = null) {
+// The road up to a point, which keeps its identity, and a new road from that point on. Both end there at one node.
+export function splitRoad(road, vertexIndex, {node, secondId}) {
   const {coordinates} = road.geometry;
-  const endingThere = junction ? {endNode: junction.node, endLevel: junction.level} : {};
-  const startingThere = junction ? {startNode: junction.node, startLevel: junction.level} : {};
   const first = {
     ...road,
-    properties: {...without(road.properties, endNames), ...endingThere},
+    properties: {...road.properties, endNode: node},
     geometry: {...road.geometry, coordinates: coordinates.slice(0, vertexIndex + 1)}
   };
-  const secondProperties = statedProperties(without(road.properties, startNames), propertyRules);
-  const named = secondProperties.name?.trim() ? secondProperties : without(secondProperties, ['name']);
   const second = {
     type: 'Feature',
-    properties: {...named, ...startingThere},
+    properties: {entityId: secondId, ...without(road.properties, identityFields), startNode: node},
     geometry: {...road.geometry, coordinates: coordinates.slice(vertexIndex)}
   };
   return [first, second];
 }
 
-const reversedNames = [
-  ['startNode', 'endNode'],
-  ['startLevel', 'endLevel']
-];
-
 function reversedRoad(road) {
-  const properties = without(road.properties, reversedNames.flat());
-  for (const [startName, endName] of reversedNames) {
-    if (road.properties[endName] !== undefined) properties[startName] = road.properties[endName];
-    if (road.properties[startName] !== undefined) properties[endName] = road.properties[startName];
-  }
-  return {...road, properties, geometry: {...road.geometry, coordinates: road.geometry.coordinates.toReversed()}};
+  const {startNode, endNode} = road.properties;
+  return {
+    ...road,
+    properties: {...road.properties, startNode: endNode, endNode: startNode},
+    geometry: {...road.geometry, coordinates: road.geometry.coordinates.toReversed()}
+  };
 }
 
-// Two roads that meet end to end as one, with the facts of the first, or null when they do not meet. The second one
-// turns around where it has to.
+// Two roads that meet end to end as one, {feature, meetingIndex}, or null when they do not meet. It has the facts of the
+// first, and the second one turns around where it has to. meetingIndex is the point where they met.
 export function joinedRoad(first, second) {
   const [firstStart, firstEnd] = endsOf(first);
   const [secondStart, secondEnd] = endsOf(second);
@@ -76,11 +61,14 @@ export function joinedRoad(first, second) {
   const order = orders.find(({meets}) => meets);
   if (!order) return null;
   const {head, tail} = order;
-  const properties = without(first.properties, [...startNames, ...endNames]);
-  for (const name of startNames) if (head.properties[name] !== undefined) properties[name] = head.properties[name];
-  for (const name of endNames) if (tail.properties[name] !== undefined) properties[name] = tail.properties[name];
+  const {startNode} = head.properties;
+  const {endNode} = tail.properties;
+  // An end without a node, at the edge of the detailed map, stays without one.
+  const farEnds = {...(startNode ? {startNode} : {}), ...(endNode ? {endNode} : {})};
+  const properties = {...without(first.properties, ['startNode', 'endNode']), ...farEnds};
   const coordinates = [...head.geometry.coordinates, ...tail.geometry.coordinates.slice(1)];
-  return {...first, properties, geometry: {...first.geometry, coordinates}};
+  const feature = {...first, properties, geometry: {...first.geometry, coordinates}};
+  return {feature, meetingIndex: head.geometry.coordinates.length - 1};
 }
 
 // The road with a point where another one meets it, or null when it has one there or passes too far away. Roads that
@@ -94,3 +82,6 @@ export function withJunctionAt(road, coordinate, toleranceMetres) {
   geometry.coordinates[nearest.segmentIndex + 1] = roundedCoordinate(coordinate);
   return {...road, geometry};
 }
+
+// A point of the road about halfway, which stands for it where one place is needed.
+export const middleOfRoad = ({geometry: {coordinates}}) => coordinates[Math.floor(coordinates.length / 2)];

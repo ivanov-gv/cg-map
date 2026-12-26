@@ -13,7 +13,8 @@ const deskHints = {
   [editTools.drawPolygon]: 'Click to place corners · Shift keeps 90° · click the first corner to close',
   [editTools.cutHole]: 'Draw the hole · click the first corner to close',
   [editTools.vertices]: 'Drag a point, or a small one to add a point',
-  [editTools.move]: 'Drag anywhere on the map to move it'
+  [editTools.move]: 'Drag anywhere on the map to move it',
+  [editTools.moveSymbol]: 'Drag anywhere on the map to move the symbol'
 };
 const phoneHints = {
   ...deskHints,

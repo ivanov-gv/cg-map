@@ -1,12 +1,19 @@
-// Water areas with their islands, rivers as lines that point downstream, and the coastline that the sea follows.
-import {createElementWithText} from '../../shared/dom.js';
-import {valueLabel} from '../../inspector/field-catalog.js';
-import {formatLength, lineLengthMetres, nearestPointOnLine} from '../../geometry/geometry-measures.js';
-import {areaFacts, holeTool, renderHoles} from '../green/layer-green.js';
+// Water areas with their islands, rivers as lines that point downstream, and the sea, whose outline is the coast. What
+// changes the outline of water changes the land beside it, and the borders that run along it: see shared-ground.js.
+import {formatLength, lineLengthMetres} from '../../geometry/geometry-measures.js';
 import {joiningPoint, withoutJoin, withPoint} from '../../geometry/line-joining.js';
+import {placeRoles} from '../../inspector/usual-values.js';
+import {valueLabel} from '../../inspector/field-catalog.js';
+import {createElementWithText} from '../../shared/dom.js';
+import {withFacts} from '../buildings/facts.js';
+import {isSameShape, placeInside, withFollowedPoints} from '../buildings/moved-shapes.js';
+import {kindControl} from '../green/kind-control.js';
+import {areaFacts, holeTool, renderHoles} from '../green/layer-green.js';
+import {roleControls, roleFieldName} from '../places/place-roles.js';
 import {boundsAround, entriesWithin, pointKey} from '../roads/road-graph.js';
-import {endsOf, isSamePoint} from '../roads/road-shapes.js';
-import {changedStretch, crossesItself, followingEdits, hasOutlineAlong} from '../../geometry/shared-shapes.js';
+import {isSamePoint} from '../roads/road-shapes.js';
+import {isLinkedLine, lostPieceProblem, riverControls, riverLinkEdits} from './river-links.js';
+import {groundGivenBack, isOffMap, newGroundOf, offMapProblem, outlineFollowers, surfaceFile} from './shared-ground.js';
 import {
   flowsInto,
   isWaterway,
@@ -14,87 +21,15 @@ import {
   joinedWaterPoints,
   linesKeepingJoins,
   linesTouched,
-  riverEndingOnShores,
-  riversKeepingShore
+  riverEndingOnShores
 } from './water-joins.js';
 
-const waterFile = 'water.geojson';
-const landFile = 'land.geojson';
-const bordersFile = 'border-edges.geojson';
-const municipalitiesFile = 'municipalities.geojson';
-const areaKinds = ['lake', 'river', 'reservoir', 'pond', 'basin', 'water'];
+const areaKinds = ['lake', 'river', 'reservoir', 'pond', 'basin', 'water', 'stream', 'canal'];
 const lineKinds = ['river', 'stream', 'canal', 'ditch', 'drain'];
-// The sea and the land outlines were simplified apart from the coastline, so they only run near it.
-const coastToleranceMetres = 60;
+const nameFields = ['kind', 'name', 'name:en', 'name:sr-Latn'];
+const linkFields = ['wikidata', 'wikipedia'];
 
-const isCoastline = ({properties}) => properties.kind === 'coastline';
-const isLine = ({geometry}) => geometry?.type === 'LineString';
-const isFollowingLand = ({feature}) => feature.properties.kind === 'country';
-const isSea = ({feature}) => feature.properties.kind === 'ocean';
-const isSeaBorder = ({feature}) => [feature.properties.left, feature.properties.right].includes('sea');
-
-// The sea is everything beyond the coastline, and the land and its borders end at it: each with a name for the message.
-const coastFollowers = context => [
-  {name: 'sea', entries: context.entriesOf(waterFile).filter(isSea)},
-  {name: 'country', entries: context.entriesOf(landFile).filter(isFollowingLand)},
-  {name: 'sea border', entries: context.entriesOf(bordersFile).filter(isSeaBorder)},
-  {name: 'municipality', entries: context.entriesOf(municipalitiesFile)}
-];
-
-let latestFollowing = null;
-
-// What follows a coastline change, by group: [{name, edits, isLeftBehind}]. Apply asks for it twice, and finding it takes
-// a moment, so the latest answer is kept.
-function coastFollowing(before, after, context) {
-  const isKnown = latestFollowing?.before === before.geometry && latestFollowing.after === after.geometry;
-  if (isKnown) return latestFollowing.groups;
-  const stretch = changedStretch(before.geometry.coordinates, after.geometry.coordinates);
-  const groups = !stretch
-    ? []
-    : coastFollowers(context).map(({name, entries}) => {
-        const edits = followingEdits(entries, stretch, coastToleranceMetres);
-        const mustFollow = () => name === 'sea' || hasOutlineAlong(entries, stretch, coastToleranceMetres);
-        return {name, edits, isLeftBehind: edits.length === 0 && mustFollow()};
-      });
-  latestFollowing = {before: before.geometry, after: after.geometry, groups};
-  return groups;
-}
-
-const coastEdits = (before, after, context) => coastFollowing(before, after, context).flatMap(({edits}) => edits);
-
-// Where a border between municipalities, or with a neighbour, meets the sea, more than one outline shares the point. It
-// would be left out of those that do not follow, so the stretch that moves must not contain one.
-function hasBorderMeetingSea(before, after, context) {
-  const stretch = changedStretch(before.geometry.coordinates, after.geometry.coordinates);
-  if (!stretch) return false;
-  // The ends of the stretch stay where they are, unless the line itself ends there and was moved.
-  const stayingEnds = [
-    [stretch.before[0], stretch.after[0]],
-    [stretch.before.at(-1), stretch.after.at(-1)]
-  ].filter(([from, to]) => isSamePoint(from, to));
-  const isStaying = point => stayingEnds.some(([end]) => isSamePoint(end, point));
-  const inlandBorders = context.entriesOf(bordersFile).filter(entry => !isSeaBorder(entry));
-  return inlandBorders
-    .flatMap(({feature}) => endsOf(feature))
-    .some(end => {
-      const {coordinate, distanceMetres} = nearestPointOnLine(end, stretch.before);
-      return distanceMetres <= coastToleranceMetres && !isStaying(coordinate);
-    });
-}
-
-// A shape that runs along the coast and cannot follow it would leave a gap between land and sea, so Apply refuses that.
-function coastProblem({feature, before}, context) {
-  if (!before || !isCoastline(feature)) return null;
-  const behind = coastFollowing(before, feature, context).find(({isLeftBehind}) => isLeftBehind);
-  if (hasBorderMeetingSea(before, feature, context)) return 'A border meets the sea here, so this point stays.';
-  if (behind) return `The ${behind.name} cannot follow this change. Move fewer points, or points farther from the ends.`;
-  const isCrossing =
-    crossesItself(before.geometry, feature.geometry) ||
-    coastEdits(before, feature, context).some(({filename, key, after}) =>
-      crossesItself(context.session.workingFeature(filename, key).geometry, after.geometry)
-    );
-  return isCrossing ? 'The coast, or a shape that follows it, would cross itself here.' : null;
-}
+const waterEntriesOf = context => context.entriesOf(surfaceFile);
 
 // The open edit of a line as joins need it: where its points were, and which of them were disconnected.
 const joinFacts = ({origins, extras}) => ({origins: origins ?? undefined, freePoints: new Set(extras?.freePoints ?? [])});
@@ -109,31 +44,31 @@ function editsInSteps(entries, steps) {
   return [...editByKey.values()];
 }
 
-function lineEdits(edit, waterEntries) {
-  const {key, feature, before} = edit;
-  const [previous, next] = [before.geometry, feature.geometry];
-  const keepJoins = entries => linesKeepingJoins(key, previous, next, entries, joinFacts(edit));
-  if (isCoastline(feature)) return editsInSteps(waterEntries, [keepJoins, entries => riversKeepingShore(previous, next, entries)]);
-  return editsInSteps(waterEntries, [keepJoins, entries => linesTouched(key, previous, next, entries)]);
+// A ditch has no areas and no canyon, so what belonged to a river that becomes one belongs to it no more.
+const losesLinks = ({feature, before}) => Boolean(before) && isLinkedLine({feature: before}) && !isLinkedLine({feature});
+const lostLinkEdits = (change, context) => (losesLinks(change) ? riverLinkEdits(change, context) : []);
+
+function waterwayProblem(change, context) {
+  if (isOffMap(change.feature.geometry, context)) return offMapProblem;
+  return losesLinks(change) ? lostPieceProblem(change, context) : null;
 }
 
-function waterEdits(edit, context) {
+function joinEdits(edit, context) {
   const {key, feature, before} = edit;
-  const waterEntries = context.entriesOf(waterFile);
-  if (!before) return isLine(feature) ? linesTouched(key, null, feature.geometry, waterEntries) : [];
-  if (JSON.stringify(before.geometry) === JSON.stringify(feature.geometry)) return [];
-  if (feature.geometry.type === 'Polygon') return riversKeepingShore(before.geometry, feature.geometry, waterEntries);
-  if (!isLine(feature)) return [];
-  const edits = lineEdits(edit, waterEntries);
-  if (!isCoastline(feature)) return edits;
-  const following = coastEdits(before, feature, context);
-  // The shapes it was found for are about to change.
-  latestFollowing = null;
-  return [...edits, ...following];
+  const waterways = waterEntriesOf(context).filter(isWaterway);
+  if (!before) return linesTouched(key, null, feature.geometry, waterways);
+  if (isSameShape(before.geometry, feature.geometry)) return [];
+  return editsInSteps(waterways, [
+    entries => linesKeepingJoins(key, before.geometry, feature.geometry, entries, joinFacts(edit)),
+    entries => linesTouched(key, before.geometry, feature.geometry, entries)
+  ]);
 }
+
+const waterwayEdits = (edit, context) => [...joinEdits(edit, context), ...lostLinkEdits(edit, context)];
 
 // The water close to a point on the screen, for joining it.
-const joinTargets = (coordinate, {map, entriesOf}) => entriesWithin(entriesOf(waterFile), boundsAround(coordinate, map));
+const joinTargets = (coordinate, context) =>
+  entriesWithin(waterEntriesOf(context), boundsAround(coordinate, context.map));
 
 // A drawn river joins the waterway or the shore it is put on.
 function drawnWaterPoint({lngLat}, context, feature) {
@@ -144,13 +79,13 @@ function drawnWaterPoint({lngLat}, context, feature) {
 
 // Where the dragged point was when the edit was opened, or null when it was added since.
 function originOfPoint(index, {key, feature, origins}, context) {
-  const before = context.session.workingFeature(waterFile, key) ?? feature;
+  const before = context.session.workingFeature(surfaceFile, key) ?? feature;
   const origin = origins ? origins[index] : index;
   return Number.isInteger(origin) ? before.geometry.coordinates[origin] : null;
 }
 
 function snappedWhileDragged(geometry, change, context) {
-  const index = geometry.type === 'LineString' && !isCoastline(change.feature) ? change.draggedIndex : null;
+  const index = change.draggedIndex;
   if (index === null) return geometry;
   const coordinate = geometry.coordinates[index];
   const targets = joinTargets(coordinate, context);
@@ -165,12 +100,11 @@ function snappedWhileDragged(geometry, change, context) {
 }
 
 // Takes the picked point out of its join, so that it moves alone from then on.
-function waterVertexTools(feature, handle, edit) {
+function waterwayVertexTools(feature, handle, edit) {
   // Joins are taken apart at the desk, as those of roads are.
-  const canDisconnect = !edit.isNew && isLine(feature) && !isCoastline(feature) && !edit.context.isPhone();
-  if (!canDisconnect) return [];
+  if (edit.isNew || edit.context.isPhone()) return [];
   const coordinate = handle && feature.geometry.coordinates[handle.vertexIndex];
-  const joinedKeys = joinedWaterPoints(edit, edit.context.entriesOf(waterFile)).map(pointKey);
+  const joinedKeys = joinedWaterPoints(edit, waterEntriesOf(edit.context)).map(pointKey);
   const disconnect = () => {
     const geometry = withoutJoin(feature.geometry, handle.vertexIndex);
     if (!geometry) return edit.showProblem('This line is too short to be pulled back.');
@@ -181,84 +115,139 @@ function waterVertexTools(feature, handle, edit) {
   return [{id: 'vertex-disconnect', label: 'Disconnect', isDisabled, run: disconnect}];
 }
 
-function preparedWater(feature, context, edit) {
-  if (!isLine(feature) || isCoastline(feature)) return feature;
-  const before = context.session.workingFeature(waterFile, edit.key);
-  const geometry = riverEndingOnShores(before?.geometry, feature.geometry, context.entriesOf(waterFile), joinFacts(edit));
+function preparedWaterway(feature, context, edit) {
+  const before = context.session.workingFeature(surfaceFile, edit.key);
+  const geometry = riverEndingOnShores(before?.geometry, feature.geometry, waterEntriesOf(context), joinFacts(edit));
   return {...feature, geometry};
 }
 
-// Only the kinds that fit the shape: a lake is no line.
-function kindControl({feature}) {
-  return value => {
-    const select = document.createElement('select');
-    select.name = 'kind';
-    const kinds = isLine(feature) ? lineKinds : areaKinds;
-    const values = new Set([...(value === undefined ? [''] : [value]), ...kinds]);
-    for (const kind of values) {
-      const option = createElementWithText('option', kind === '' ? 'Choose…' : valueLabel('kind', kind));
-      option.value = kind;
-      select.append(option);
-    }
-    select.value = value ?? '';
-    return select;
-  };
-}
-
-function waterTools(feature, edit) {
-  if (!isLine(feature)) return holeTool('Cut an island')(feature, edit);
-  if (isCoastline(feature)) return [];
+function waterwayTools(feature, edit) {
   const reverse = () =>
     edit.setGeometry({...feature.geometry, coordinates: feature.geometry.coordinates.toReversed()});
   return [{label: 'Reverse flow', run: reverse}];
 }
 
-function renderWaterExtras(container, edit) {
-  const {feature, context, key} = edit;
-  renderHoles('Island')(container, edit);
-  if (!isLine(feature) || feature.geometry.coordinates.length < 2) return;
-  if (isCoastline(feature)) {
-    const note = createElementWithText('p', 'The sea is everything beyond this line. Move it and the sea follows.');
-    note.className = 'hint';
-    container.append(note);
-    return;
-  }
-  const target = flowsInto({key, feature}, context.entriesOf(waterFile));
-  const targetName = target ? target.feature.properties.name || valueLabel('kind', target.feature.properties.kind) : 'nothing yet';
-  container.append(createElementWithText('p', `Flows into ${targetName}`));
+const waterTitle = feature => feature.properties.name || valueLabel('kind', feature.properties.kind ?? 'water');
+
+function renderWaterwayExtras(container, {feature, context, key}) {
+  if (!feature.geometry || feature.geometry.coordinates.length < 2) return;
+  const target = flowsInto({key, feature}, waterEntriesOf(context));
+  container.append(createElementWithText('p', `Flows into ${target ? waterTitle(target.feature) : 'nothing yet'}`));
 }
 
-function waterFacts(feature, before) {
-  if (!isLine(feature)) return areaFacts(feature, before);
-  return feature.geometry.coordinates.length > 1 ? [`Length ${formatLength(lineLengthMetres(feature.geometry.coordinates))}`] : [];
-}
-
-const kindLabels = feature => {
-  if (isCoastline(feature)) return 'Coastline';
-  return isLine(feature) ? 'Water line' : 'Water area';
+const hint = text => {
+  const note = createElementWithText('p', text);
+  note.className = 'hint';
+  return note;
 };
 
+function renderSeaExtras(container, edit) {
+  renderHoles('Island')(container, edit);
+  container.append(hint('The coast is where the sea and the land meet. Move it and the land and its borders follow.'));
+}
+
+const hasAny = (properties, names) => names.some(name => properties[name] !== undefined);
+
+const waterAreaSections = ({properties}) => {
+  const visitFields = ['phone', 'website', 'email', 'opening_hours', 'wheelchair', 'level', 'cuisine'];
+  return [
+    {title: 'Type and name', fields: nameFields},
+    {title: 'Water', fields: ['riverEntityId', 'intermittent', 'tunnel', 'visibilityOverride']},
+    {
+      title: 'A place to visit',
+      fields: [roleFieldName, ...visitFields],
+      isCollapsed: !hasAny(properties, [...placeRoles, ...visitFields])
+    },
+    {title: 'More', fields: linkFields, isCollapsed: !hasAny(properties, linkFields)}
+  ];
+};
+
+const waterwaySections = ({properties}) => [
+  {title: 'Type and name', fields: nameFields},
+  {title: 'Water', fields: ['intermittent', 'tunnel', 'visibilityOverride']},
+  {title: 'More', fields: linkFields, isCollapsed: !hasAny(properties, linkFields)}
+];
+
+// Only water that is a river, a canal or a stream can say which line it belongs to.
+const waterAreaControls = edit => ({
+  ...roleControls(edit),
+  ...riverControls(edit),
+  kind: kindControl(areaKinds)
+});
+
+// The name of standing water is written at a point inside it. That of a river runs along its line instead.
+const labelledKinds = new Set(['lake', 'reservoir', 'pond', 'basin', 'water']);
+
+function withLabelPoint(feature) {
+  const {kind, name, labelPoint} = feature.properties;
+  if (!labelledKinds.has(kind) || (name && labelPoint)) return feature;
+  return withFacts(feature, {labelPoint: name ? placeInside(feature.geometry) : undefined});
+}
+
+function preparedArea(feature, context, {filename, key}) {
+  const before = context.session.workingFeature(filename, key);
+  if (before) return withLabelPoint(withFollowedPoints(feature, before));
+  const {geometry} = newGroundOf({filename, key, feature, before: null}, context);
+  return withLabelPoint(geometry ? {...feature, geometry} : feature);
+}
+
+const groundOf = (change, context) => (change.before ? outlineFollowers(change, context) : newGroundOf(change, context));
+
+// What a shared outline does in every layer that has one.
+export const sharedOutline = {
+  prepared: preparedArea,
+  problem: (change, context) => groundOf(change, context).problem ?? null,
+  companionEdits: (change, context) => groundOf(change, context).edits ?? []
+};
+
+function waterAreaDeletion(entry, context) {
+  const {problem, edits} = groundGivenBack(entry, context);
+  if (problem) return {problem};
+  return {message: edits.length > 0 ? 'The land takes its place.' : '', edits};
+}
+
 export const waterBehaviors = {
-  [waterFile]: {
-    kind: kindLabels,
-    title: feature => feature.properties.name || valueLabel('kind', feature.properties.kind ?? 'water'),
-    sections: feature => [{title: 'Type and name', fields: isCoastline(feature) ? ['name', 'name:en'] : ['kind', 'name', 'name:en']}],
-    controls: edit => ({kind: kindControl(edit)}),
-    tools: waterTools,
-    renderExtras: renderWaterExtras,
-    prepared: preparedWater,
+  waterArea: {
+    ...sharedOutline,
+    kind: () => 'Water area',
+    title: waterTitle,
+    sections: waterAreaSections,
+    controls: waterAreaControls,
+    tools: holeTool('Cut an island'),
+    renderExtras: renderHoles('Island'),
+    deletion: waterAreaDeletion,
+    measures: areaFacts
+  },
+  sea: {
+    ...sharedOutline,
+    kind: () => 'Sea',
+    title: ({properties}) => properties.name || 'Sea',
+    sections: () => [{title: 'Name', fields: ['name', 'name:en', 'name:sr-Latn']}],
+    tools: holeTool('Cut an island'),
+    renderExtras: renderSeaExtras,
+    deletion: () => ({problem: 'The land and its borders end at the sea, so it cannot be deleted.'}),
+    measures: areaFacts
+  },
+  waterway: {
+    kind: () => 'Water line',
+    title: waterTitle,
+    sections: waterwaySections,
+    controls: () => ({kind: kindControl(lineKinds)}),
+    tools: waterwayTools,
+    renderExtras: renderWaterwayExtras,
+    prepared: preparedWaterway,
     snappedPoint: drawnWaterPoint,
     limitedGeometry: snappedWhileDragged,
     joinsLines: true,
-    hasMagnet: feature => !isCoastline(feature),
-    vertexTools: waterVertexTools,
-    joinedPoints: (entry, context) => joinedWaterPoints(entry, context.entriesOf(waterFile)),
-    problem: coastProblem,
-    deletion: ({feature}) =>
-      isCoastline(feature)
-        ? {problem: 'The sea, the country and its borders end at the coastline, so it cannot be deleted.'}
-        : {message: '', edits: []},
-    companionEdits: waterEdits,
-    measures: waterFacts
+    hasMagnet: () => true,
+    vertexTools: waterwayVertexTools,
+    joinedPoints: (entry, context) => joinedWaterPoints(entry, waterEntriesOf(context)),
+    problem: waterwayProblem,
+    companionEdits: waterwayEdits,
+    deletion: (entry, context) => ({message: '', edits: riverLinkEdits(entry, context)}),
+    measures: feature => {
+      const {coordinates} = feature.geometry;
+      return coordinates.length > 1 ? [`Length ${formatLength(lineLengthMetres(coordinates))}`] : [];
+    }
   }
 };

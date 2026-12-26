@@ -37,9 +37,16 @@ function listEnvironment(t) {
   return {document, elements, createElement};
 }
 
-const entries = [{key: '7', feature: {
-  type: 'Feature', properties: {name: 'Library'}, geometry: {type: 'Point', coordinates: [19.2, 42.4]}
-}}];
+const libraryEntry = number => ({
+  filename: 'places.geojson',
+  key: String(number),
+  feature: {
+    type: 'Feature',
+    properties: {entityId: `node/${number}`, kind: 'place', amenity: 'library', name: 'Library'},
+    geometry: {type: 'Point', coordinates: [19.2, 42.4]}
+  }
+});
+const entries = [libraryEntry(7)];
 
 test('opening during loading transfers focus from status to the first available object', t => {
   const {document, elements} = listEnvironment(t);
@@ -51,7 +58,7 @@ test('opening during loading transfers focus from status to the first available 
   list.render(entries, 'Objects in view', '');
   const button = elements.get('objects-list').querySelector('button');
   assert.equal(document.activeElement, button);
-  assert.equal(button.textContent, 'Library · Point · feature 7');
+  assert.equal(button.textContent, 'Library · Place · node/7');
   button.onclick();
   assert.deepEqual(selected, entries);
 });
@@ -78,23 +85,23 @@ test('a changed view preserves list focus on a current object instead of a detac
   list.render(entries, 'Objects in view', '');
   list.focusFirst();
   const previousButton = document.activeElement;
-  list.render([{...entries[0], key: '8'}], 'Objects in view', '');
+  list.render([libraryEntry(8)], 'Objects in view', '');
   assert.notEqual(document.activeElement, previousButton);
   assert.equal(document.activeElement, elements.get('objects-list').querySelector('button'));
-  assert.equal(document.activeElement.textContent, 'Library · Point · feature 8');
+  assert.equal(document.activeElement.textContent, 'Library · Place · node/8');
 });
 
 test('every object stays reachable on bounded keyboard pages', t => {
   const {document, elements} = listEnvironment(t);
   const list = new ObjectList(() => {});
-  const many = Array.from({length: 45}, (_unused, index) => ({...entries[0], key: String(index)}));
+  const many = Array.from({length: 45}, (_unused, index) => libraryEntry(index));
   list.render(many, 'Objects in view', '');
   assert.equal(elements.get('objects-status').textContent, '1–40 of 45 objects');
   assert.equal(elements.get('objects-list').children.length, 40);
   elements.get('objects-next').onclick();
   assert.equal(elements.get('objects-status').textContent, '41–45 of 45 objects');
   assert.equal(elements.get('objects-list').children.length, 5);
-  assert.equal(document.activeElement.textContent, 'Library · Point · feature 40');
+  assert.equal(document.activeElement.textContent, 'Library · Place · node/40');
   assert.equal(elements.get('objects-previous').disabled, false);
   assert.equal(elements.get('objects-next').disabled, true);
 });

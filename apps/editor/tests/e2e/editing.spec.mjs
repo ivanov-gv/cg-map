@@ -1,20 +1,13 @@
 import {test, expect} from '@playwright/test';
 import fileSystem from 'node:fs';
-import {
-  browseStatus,
-  drawChoice,
-  layerButton,
-  layerNameOf,
-  leaveMode,
-  startMode
-} from './workspace.mjs';
+import {createHash} from 'node:crypto';
+import {waitForStillMap} from './city-steps.mjs';
+import {browseStatus, drawChoice, layerButton, leaveMode, openPanel, startMode} from './workspace.mjs';
+import {interiorPoint} from '../../src/geometry/interior-point.js';
+import {editorLayers} from '../../src/layers/shared/editor-layers.js';
+import {objectTypeOf} from '../../src/layers/shared/object-types.js';
 
 // Panel navigation keeps the same editing and review assertions usable at either viewport size.
-async function openPanel(page, name) {
-  const button = page.getByRole('button', {name, exact: true});
-  if (await button.getAttribute('aria-expanded') !== 'true') await button.click();
-}
-
 async function uncoverMap(page) {
   const expandedButton = page.locator('[data-panel][aria-expanded="true"]');
   if (await expandedButton.count()) await expandedButton.click();
@@ -61,44 +54,56 @@ test.describe('source editing', () => {
   const placesFile = 'places.geojson';
   const roadsFile = 'roads.geojson';
   const buildingsFile = 'buildings.geojson';
-  const labelsFile = 'building-labels.geojson';
   const editedName = 'Edited by the browser test';
 
   const openEditor = async page => {
     await page.goto('./');
+    await layerButton(page, 'routes').waitFor({state: 'attached'});
     await expect(page.locator('#status')).toHaveText(browseStatus);
   };
 
-  const fetchFeatures = async (page, filename) => {
-    const response = await page.request.get(new URL(`sources/${filename}`, page.url()).href);
+  const fetchFeatures = (page, filename) => page.evaluate(async filename => {
+    const url = new URL(`data/editor-bundle/${filename}`, location.href);
+    const response = await fetch(url);
+    if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`);
     return (await response.json()).features;
-  };
+  }, filename);
 
-  // An object with source identity is exported by that identity, not by its position in the snapshot.
-  const expectedReferenceOf = (feature, index) => {
+  // Every existing operation uses canonical source identity, never an array position.
+  const expectedReferenceOf = feature => {
     const {entityId, entityPart} = feature.properties;
-    if (entityId === undefined) return {featureIndex: index};
+    expect(entityId).toBeTruthy();
     return entityPart === undefined ? {entityId} : {entityId, entityPart};
   };
 
-  const chooseMode = async (page, filename) => {
+  const chooseLayer = async (page, layerId) => {
     await openPanel(page, 'Layers');
-    await layerButton(page, filename).click();
-    await expect(page.locator('#status')).toContainText(`${layerNameOf(filename)} ·`);
+    await layerButton(page, layerId).click();
+    const {name} = editorLayers.find(({id}) => id === layerId);
+    await expect(page.locator('#status')).toContainText(`${name} ·`);
     await expect(page.locator('#status')).toContainText('objects');
   };
 
   // No neighbour shares the click target, so the selection can only be this point.
   const isIsolatedAt = (features, index) => {
+    const feature = features[index];
+    if (feature.geometry.type !== 'Point') return false;
     const separationDegrees = 0.0004;
-    const [longitude, latitude] = features[index].geometry.coordinates;
+    const [longitude, latitude] = feature.geometry.coordinates;
     return features.every((other, otherIndex) => {
+      if (otherIndex === index || other.geometry.type !== 'Point') return true;
       const [otherLongitude, otherLatitude] = other.geometry.coordinates;
       const distanceDegrees = Math.hypot(otherLongitude - longitude, otherLatitude - latitude);
-      return otherIndex === index || distanceDegrees > separationDegrees;
+      return distanceDegrees > separationDegrees;
     });
   };
-  const isolatedPlaceIndex = features => features.findIndex((_feature, index) => isIsolatedAt(features, index));
+  // Bus stops are places too, and another layer edits them.
+  const isolatedIndexOf = (features, type) =>
+    features.findIndex(
+      (feature, index) =>
+        objectTypeOf(placesFile, feature) === type && feature.properties.name && isIsolatedAt(features, index)
+    );
+  const isolatedPlaceIndex = features => isolatedIndexOf(features, 'place');
 
   const centerMapOn = async (page, coordinate, zoom = 17) => {
     await page.evaluate(
@@ -158,14 +163,14 @@ test.describe('source editing', () => {
   };
 
   const selectPlace = async page => {
-    await chooseMode(page, placesFile);
+    await chooseLayer(page, 'places');
     const features = await fetchFeatures(page, placesFile);
     const index = isolatedPlaceIndex(features);
     expect(index).toBeGreaterThanOrEqual(0);
     await centerMapOn(page, features[index].geometry.coordinates);
     await expect(page.locator('#status')).toContainText('objects');
     await tapMapAt(page, features[index].geometry.coordinates);
-    await expect(page.locator('#selection-source')).toHaveText(`${placesFile} · feature ${index}`);
+    await expect(page.locator('#selection-source')).toHaveText(`${placesFile} · ${features[index].properties.entityId}`);
     await expect(page.locator('#editor')).toBeVisible();
     return {index, feature: features[index], features};
   };
@@ -196,20 +201,22 @@ test.describe('source editing', () => {
     await selectPlace(page);
     await openInspector(page);
     await page.locator('[name="name"]').fill(editedName);
-    const view = await page.evaluate(() => ({
-      center: window.editorDebug.map.getCenter().toArray(),
-      zoom: window.editorDebug.map.getZoom()
-    }));
+    const viewOf = () =>
+      page.evaluate(() => ({
+        center: window.editorDebug.map.getCenter().toArray(),
+        zoom: window.editorDebug.map.getZoom()
+      }));
+    await waitForStillMap(page);
+    const view = await viewOf();
     await page.setViewportSize({width: 360, height: 740});
     await page.locator('#close-inspector').click();
     await page.getByRole('button', {name: 'Tools', exact: true}).click();
+    // Opening the inspector again may move the map, because the smaller window has the place behind it.
+    expect(await viewOf()).toEqual(view);
     await page.locator('#open-inspector').click();
     await expect(page.locator('[name="name"]')).toHaveValue(editedName);
-    await expect(page.locator('#current-layer')).toContainText('Places & points');
-    expect(await page.evaluate(() => ({
-      center: window.editorDebug.map.getCenter().toArray(),
-      zoom: window.editorDebug.map.getZoom()
-    }))).toEqual(view);
+    await expect(page.locator('#current-layer')).toContainText('Places');
+    expect((await viewOf()).zoom).toBe(view.zoom);
     await openInspector(page);
     await page.locator('#apply-edit').click();
     await page.reload();
@@ -401,8 +408,7 @@ test.describe('source editing', () => {
   test('a wrapped validation message preserves the active field and actions with a short keyboard', {tag: '@phone'}, async ({page}) => {
     await openEditor(page);
     await selectPlace(page);
-    await page.locator('[name="category"]').selectOption('food');
-    await page.locator('[name="visibilityLevel"]').selectOption('1');
+    await page.locator('[name="addr:housenumber"]').fill('n/a');
     const field = page.locator('[name="website"]');
     await field.focus();
     await page.evaluate(() => {
@@ -414,7 +420,7 @@ test.describe('source editing', () => {
       document.querySelector('#property-form').requestSubmit();
     });
     const problem = page.locator('#edit-problem');
-    await expect(problem).toContainText('reserved for sights landmarks');
+    await expect(problem).toContainText('placeholder, not a value');
     await expect(field).toBeInViewport({ratio: 1});
     const fieldBounds = await field.boundingBox();
     const headingBounds = await page.locator('.inspector-heading').boundingBox();
@@ -481,13 +487,12 @@ test.describe('source editing', () => {
     await page.setViewportSize({width: 844, height: 340});
     await openEditor(page);
     await selectPlace(page);
-    const inspector = await page.locator('.inspector').boundingBox();
-    const layer = await page.locator('#current-layer').boundingBox();
-    expect(inspector.y).toBeGreaterThanOrEqual(layer.y + layer.height);
-    await page.setViewportSize({width: 721, height: 340});
-    const toolbar = await page.locator('.workspace-toolbar').boundingBox();
-    const shortInspector = await page.locator('.inspector').boundingBox();
-    expect(shortInspector.y).toBeGreaterThanOrEqual(toolbar.y + toolbar.height);
+    for (const width of [844, 721]) {
+      await page.setViewportSize({width, height: 340});
+      const toolbar = await page.locator('.workspace-toolbar').boundingBox();
+      const inspector = await page.locator('.inspector').boundingBox();
+      expect(inspector.x, `inspector beside the toolbar at ${width} px`).toBeGreaterThanOrEqual(toolbar.x + toolbar.width);
+    }
     await page.getByRole('button', {name: 'Changes', exact: true}).click();
     await expect(page.locator('#changes-panel')).toBeVisible();
     await page.locator('#current-layer').click();
@@ -565,27 +570,40 @@ test.describe('source editing', () => {
 
   test('invalid details are refused and record nothing', async ({page}) => {
     await openEditor(page);
-    await selectPlace(page);
-    await openInspector(page);
-    await page.locator('[name="name"]').fill('');
-    await openInspector(page);
+    await chooseLayer(page, 'places');
+    await openPanel(page, 'Tools');
+    await drawChoice(page).click();
+    await placeAtCentre(page);
     await page.locator('#apply-edit').click();
-    await expect(page.locator('#edit-problem')).toContainText('name must be nonempty');
+    await expect(page.locator('#edit-problem')).toContainText('one of amenity, shop');
     await page.getByRole('button', {name: 'Changes', exact: true}).click();
     await openPanel(page, 'Changes');
     await expect(page.locator('#review-empty')).toBeVisible();
     await expect(page.locator('#undo')).toBeDisabled();
   });
 
-  test('a changeset from another snapshot is refused whole', async ({page}, testInfo) => {
+  test('a changeset whose target changed is refused whole', async ({page}, testInfo) => {
     await openEditor(page);
     const {feature} = await selectPlace(page);
     const refusedPath = testInfo.outputPath('other-snapshot.json');
+    const before = {...feature, properties: {...feature.properties, name: 'Changed elsewhere'}};
+    const after = {...before, properties: {...before.properties, name: 'Changed elsewhere again'}};
     const changeset = {
-      version: 1,
+      version: 3,
+      id: 'other-snapshot',
+      createdAt: '2026-12-01T10:00:00.000Z',
+      author: 'Another editor',
+      reason: 'Edit from another snapshot',
       bases: {[placesFile]: 'f'.repeat(64)},
       operations: [
-        {filename: placesFile, operation: 'modify', reference: {featureIndex: 0}, before: feature, after: feature}
+        {
+          filename: placesFile,
+          operation: 'modify',
+          reference: expectedReferenceOf(feature),
+          beforeFingerprint: createHash('sha256').update(JSON.stringify(before)).digest('hex'),
+          before,
+          after
+        }
       ]
     };
     fileSystem.writeFileSync(refusedPath, JSON.stringify(changeset));
@@ -593,12 +611,12 @@ test.describe('source editing', () => {
     await openPanel(page, 'Changes');
     await page.locator('#review-secondary summary').click();
     await page.locator('#import-changeset').setInputFiles(refusedPath);
-    await expect(page.locator('#review-message')).toContainText('differs from this snapshot');
+    await expect(page.locator('#review-message')).toContainText('has changed');
     await openPanel(page, 'Changes');
     await expect(page.locator('#review-empty')).toBeVisible();
   });
 
-  test('undo and redo stay within the active file, and an open edit blocks them', async ({page}) => {
+  test('undo and redo stay within the active layer, and an open edit blocks them', async ({page}) => {
     await openEditor(page);
     await selectPlace(page);
     await openInspector(page);
@@ -606,9 +624,9 @@ test.describe('source editing', () => {
     await applyAndWait(page);
     await expect(page.locator('#undo')).toBeEnabled();
 
-    await chooseMode(page, roadsFile);
+    await chooseLayer(page, 'roads');
     await expect(page.locator('#undo')).toBeDisabled();
-    await chooseMode(page, placesFile);
+    await chooseLayer(page, 'places');
     await expect(page.locator('#undo')).toBeEnabled();
 
     await openPanel(page, 'Tools');
@@ -640,22 +658,22 @@ test.describe('source editing', () => {
 
     // Attempting a mode switch opens the dialog
     await openPanel(page, 'Layers');
-    await layerButton(page, roadsFile).click();
+    await layerButton(page, 'roads').click();
     await expectDialogOpen(page);
 
     // Keep editing closes the dialog and preserves the edit
     await clickDialogKeepEditing(page);
     await expectDialogClosed(page);
-    await expect(layerButton(page, placesFile)).toHaveAttribute('aria-pressed', 'true');
+    await expect(layerButton(page, 'places')).toHaveAttribute('aria-pressed', 'true');
     await expect(page.locator('[name="name"]')).toHaveValue(editedName);
 
     // Try again and choose Discard: clears edit and switches mode
     await openPanel(page, 'Layers');
-    await layerButton(page, roadsFile).click();
+    await layerButton(page, 'roads').click();
     await expectDialogOpen(page);
     await clickDialogDiscard(page);
     await expectDialogClosed(page);
-    await expect(layerButton(page, roadsFile)).toHaveAttribute('aria-pressed', 'true');
+    await expect(layerButton(page, 'roads')).toHaveAttribute('aria-pressed', 'true');
     await openPanel(page, 'Changes');
     await expect(page.locator('#review-empty')).toBeVisible();
   });
@@ -666,11 +684,11 @@ test.describe('source editing', () => {
     await openInspector(page);
     await page.locator('[name="name"]').fill(editedName);
     await openPanel(page, 'Layers');
-    await layerButton(page, placesFile).click();
+    await layerButton(page, 'places').click();
     await expectDialogOpen(page);
     await clickDialogKeepEditing(page);
     await expect(page.locator('[name="name"]')).toHaveValue(editedName);
-    await layerButton(page, placesFile).click();
+    await layerButton(page, 'places').click();
     await clickDialogDiscard(page);
     await expect(page.locator('#status')).toContainText('Browse');
     await openPanel(page, 'Changes');
@@ -683,32 +701,33 @@ test.describe('source editing', () => {
     await openInspector(page);
     await page.locator('[name="name"]').fill(editedName);
     await openPanel(page, 'Layers');
-    await layerButton(page, roadsFile).click();
+    await layerButton(page, 'roads').click();
     await expectDialogOpen(page);
     await clickDialogApply(page);
     await expectDialogClosed(page);
-    await expect(layerButton(page, roadsFile)).toHaveAttribute('aria-pressed', 'true');
+    await expect(layerButton(page, 'roads')).toHaveAttribute('aria-pressed', 'true');
     await openPanel(page, 'Changes');
     await expect(page.locator(`[data-changed-file="${placesFile}"]`)).toBeVisible();
   });
 
   test('typed edit with invalid field stays on current mode and shows problem', async ({page}) => {
     await openEditor(page);
-    // Select a building label where "n/a" is a forbidden address value
-    const labels = await fetchFeatures(page, labelsFile);
-    await chooseMode(page, labelsFile);
-    await centerMapOn(page, labels[0].geometry.coordinates, 18);
+    // Select an address record where "n/a" is a forbidden housenumber value.
+    const buildings = await fetchFeatures(page, buildingsFile);
+    const address = buildings.find(({properties}) => properties.kind === 'address');
+    await chooseLayer(page, 'addresses');
+    await centerMapOn(page, address.geometry.coordinates, 18);
     await expect(page.locator('#status')).toContainText('objects');
-    await tapMapAt(page, labels[0].geometry.coordinates);
+    await tapMapAt(page, address.geometry.coordinates);
     await openInspector(page);
     await page.locator('[name="addr:housenumber"]').fill('n/a');
     await openPanel(page, 'Layers');
-    await layerButton(page, placesFile).click();
+    await layerButton(page, 'places').click();
     await expectDialogOpen(page);
     await clickDialogApply(page);
     // Validation fails: dialog closes, stays on current mode, inspector shows problem
     await expectDialogClosed(page);
-    await expect(layerButton(page, labelsFile)).toHaveAttribute('aria-pressed', 'true');
+    await expect(layerButton(page, 'addresses')).toHaveAttribute('aria-pressed', 'true');
     await expect(page.locator('#edit-problem')).toContainText('placeholder');
     await expect(page.locator('#edit-problem')).toBeFocused();
     await expect(page.locator('[name="addr:housenumber"]')).toHaveValue('n/a');
@@ -873,22 +892,22 @@ test.describe('source editing', () => {
 
     // Attempting a mode switch opens the dialog
     await openPanel(page, 'Layers');
-    await layerButton(page, roadsFile).click();
+    await layerButton(page, 'roads').click();
     await expectDialogOpen(page);
 
     // Keep editing closes the dialog and preserves the geometry preview
     await clickDialogKeepEditing(page);
     await expectDialogClosed(page);
-    await expect(layerButton(page, placesFile)).toHaveAttribute('aria-pressed', 'true');
+    await expect(layerButton(page, 'places')).toHaveAttribute('aria-pressed', 'true');
     await expect(page.locator('#editor')).not.toHaveAttribute('hidden', '');
 
     // Try again and choose Discard: clears edit and switches mode
     await openPanel(page, 'Layers');
-    await layerButton(page, roadsFile).click();
+    await layerButton(page, 'roads').click();
     await expectDialogOpen(page);
     await clickDialogDiscard(page);
     await expectDialogClosed(page);
-    await expect(layerButton(page, roadsFile)).toHaveAttribute('aria-pressed', 'true');
+    await expect(layerButton(page, 'roads')).toHaveAttribute('aria-pressed', 'true');
     await openPanel(page, 'Changes');
     await expect(page.locator('#review-empty')).toBeVisible();
   });
@@ -900,11 +919,11 @@ test.describe('source editing', () => {
     await startMode(page, 'tool-move');
     await dragMap(page, feature.geometry.coordinates, 70, 0);
     await openPanel(page, 'Layers');
-    await layerButton(page, roadsFile).click();
+    await layerButton(page, 'roads').click();
     await expectDialogOpen(page);
     await clickDialogApply(page);
     await expectDialogClosed(page);
-    await expect(layerButton(page, roadsFile)).toHaveAttribute('aria-pressed', 'true');
+    await expect(layerButton(page, 'roads')).toHaveAttribute('aria-pressed', 'true');
     await openPanel(page, 'Changes');
     await expect(page.locator(`[data-changed-file="${placesFile}"]`)).toBeVisible();
   });
@@ -915,11 +934,11 @@ test.describe('source editing', () => {
     await openInspector(page);
     await page.locator('[name="name"]').fill(editedName);
     await openPanel(page, 'Layers');
-    await layerButton(page, roadsFile).click();
+    await layerButton(page, 'roads').click();
     await expectDialogOpen(page);
     await page.keyboard.press('Escape');
     await expectDialogClosed(page);
-    await expect(layerButton(page, placesFile)).toHaveAttribute('aria-pressed', 'true');
+    await expect(layerButton(page, 'places')).toHaveAttribute('aria-pressed', 'true');
     await expect(page.locator('[name="name"]')).toHaveValue(editedName);
   });
 
@@ -1028,13 +1047,14 @@ test.describe('source editing', () => {
     await expect(page.locator('#undo')).toBeDisabled();
   });
 
-  test('a placeholder address and a reserved level are refused at Apply', async ({page}) => {
+  test('a placeholder address is refused at Apply', async ({page}) => {
     await openEditor(page);
-    const labels = await fetchFeatures(page, labelsFile);
-    await chooseMode(page, labelsFile);
-    await centerMapOn(page, labels[0].geometry.coordinates, 18);
+    const buildings = await fetchFeatures(page, buildingsFile);
+    const address = buildings.find(({properties}) => properties.kind === 'address');
+    await chooseLayer(page, 'addresses');
+    await centerMapOn(page, address.geometry.coordinates, 18);
     await expect(page.locator('#status')).toContainText('objects');
-    await tapMapAt(page, labels[0].geometry.coordinates);
+    await tapMapAt(page, address.geometry.coordinates);
     await openInspector(page);
     await page.locator('[name="addr:housenumber"]').fill('n/a');
     await openInspector(page);
@@ -1042,20 +1062,6 @@ test.describe('source editing', () => {
     await expect(page.locator('#edit-problem')).toContainText('placeholder');
     await openInspector(page);
     await page.locator('#cancel-edit').click();
-
-    const places = await fetchFeatures(page, placesFile);
-    const nonLandmark = places.findIndex(
-      (place, index, features) => place.properties.category === 'food' && isIsolatedAt(features, index)
-    );
-    await chooseMode(page, placesFile);
-    await centerMapOn(page, places[nonLandmark].geometry.coordinates);
-    await expect(page.locator('#status')).toContainText('objects');
-    await tapMapAt(page, places[nonLandmark].geometry.coordinates);
-    await openInspector(page);
-    await page.locator('[name="visibilityLevel"]').selectOption('1');
-    await openInspector(page);
-    await page.locator('#apply-edit').click();
-    await expect(page.locator('#edit-problem')).toContainText('reserved for sights landmarks');
   });
 
   test('a typed edit survives stray taps and Escape until explicitly cancelled', async ({page}) => {
@@ -1088,17 +1094,22 @@ test.describe('source editing', () => {
     await page.reload();
     await expect(page.locator('#status')).toHaveText(browseStatus);
     await expect(page.locator('#review-message')).toHaveText('Restored your saved draft.');
+    const namesOnMap = await page.evaluate(async () => {
+      const {features} = await window.editorDebug.map.getSource('places').getData();
+      return features.map(({properties}) => properties.label);
+    });
+    expect(namesOnMap).toContain(editedName);
     await openPanel(page, 'Changes');
     await expect(page.locator(`[data-changed-file="${placesFile}"]`)).toBeVisible();
-    await chooseMode(page, placesFile);
+    await chooseLayer(page, 'places');
     await expect(page.locator('#undo')).toBeEnabled();
   });
 
   test('a draft from another snapshot is offered back, never applied', async ({page}) => {
     await openEditor(page);
     await page.evaluate(placesFile => {
-      const files = {[placesFile]: {base: 'f'.repeat(64), changes: [], history: {undo: [], redo: []}}};
-      localStorage.setItem('kompas-editor-draft-v1', JSON.stringify({version: 1, files}));
+      const files = {[placesFile]: {base: 'f'.repeat(64), changes: []}};
+      localStorage.setItem('kompas-editor-draft-v1', JSON.stringify({version: 2, files, histories: {}}));
     }, placesFile);
     await page.reload();
     await expect(page.locator('#draft-conflict')).toContainText(placesFile);
@@ -1223,7 +1234,7 @@ test.describe('source editing', () => {
 
   test('a road is drawn as one line, and a single point cannot be finished', async ({page}, testInfo) => {
     await openEditor(page);
-    await chooseMode(page, roadsFile);
+    await chooseLayer(page, 'roads');
     const center = [19.2594, 42.4411];
     await centerMapOn(page, center, 18);
     await expect(page.locator('#status')).toContainText('objects');
@@ -1238,9 +1249,7 @@ test.describe('source editing', () => {
     expect(operation.after.geometry.coordinates).toHaveLength(2);
   });
 
-  test('applied changes of every layer stay on the map in public cartography, in other layers and in Browse', async ({
-    page
-  }) => {
+  test('applied changes of every layer stay marked on the map, in other layers and in Browse', async ({page}) => {
     const renderedCount = (layerId, center) =>
       page.evaluate(
         ({layerId, center}) => {
@@ -1256,88 +1265,114 @@ test.describe('source editing', () => {
       );
     await openEditor(page);
     const {feature} = await selectPlace(page);
-    // The public map labels a place with its English name when it has one.
     await openInspector(page);
-    await page.locator('[name="name:en"]').fill(editedName);
+    await page.locator('[name="name"]').fill(editedName);
     await applyAndWait(page);
     await expect(page.locator('#change-count')).toHaveText('1');
-    await chooseMode(page, roadsFile);
+    await chooseLayer(page, 'roads');
     const center = [19.2594, 42.4411];
     await centerMapOn(page, center, 18);
     await expect(page.locator('#status')).toContainText('objects');
     await drawLine(page, center);
     await applyAndWait(page);
     await expect(page.locator('#toast')).toContainText('Applied');
-    // A newly drawn footway has no pathClass: map-core draws it with paths, not footways (those need pathClass main).
-    await expect.poll(() => renderedCount('edit-preview-paths', center)).toBeGreaterThan(0);
 
-    await chooseMode(page, placesFile);
-    await expect.poll(() => renderedCount('edit-preview-paths', center)).toBeGreaterThan(0);
+    await chooseLayer(page, 'places');
     await expect.poll(() => renderedCount('editor-applied-line', center)).toBeGreaterThan(0);
     await openPanel(page, 'Layers');
     await page.locator('#browse').click();
     await expect(page.locator('#status')).toHaveText(browseStatus);
-    await expect.poll(() => renderedCount('edit-preview-paths', center)).toBeGreaterThan(0);
-    // The source holds only what the tiles around the view need, so look where the place is.
+    await expect.poll(() => renderedCount('editor-applied-line', center)).toBeGreaterThan(0);
     await centerMapOn(page, feature.geometry.coordinates);
-    const shownPlaceName = () =>
-      page.evaluate(
-        id =>
-          window.editorDebug.map
-            .querySourceFeatures('places')
-            .find(marker => JSON.parse(marker.properties.activeIds).includes(id))?.properties.label,
-        feature.properties.id
-      );
-    await expect.poll(shownPlaceName).toBe(editedName);
+    await expect.poll(() => renderedCount('editor-applied-point', feature.geometry.coordinates)).toBeGreaterThan(0);
+    // Without the marks this is the map as after a release.
+    await openPanel(page, 'Tools');
+    await page.locator('#edit-guides').click();
+    await expect.poll(() => renderedCount('editor-applied-point', feature.geometry.coordinates)).toBe(0);
   });
 
   // A simple footprint, so that one moved corner can only produce a valid shape.
-  const selectNumberedBuilding = async page => {
+  const selectSimpleBuilding = async page => {
     const maxSimpleRingLength = 7;
-    const labels = await fetchFeatures(page, labelsFile);
     const footprints = await fetchFeatures(page, buildingsFile);
-    const labelIndex = labels.findIndex(({properties}) => {
-      const [outerRing] = footprints[properties.footprintIndex].geometry.coordinates;
-      return outerRing.length <= maxSimpleRingLength;
+    const footprint = footprints.find(({geometry, properties}) => {
+      return properties.kind === 'building' && properties.labelPoint && geometry.type === 'Polygon'
+        && geometry.coordinates[0].length <= maxSimpleRingLength;
     });
-    const label = labels[labelIndex];
-    const footprintIndex = label.properties.footprintIndex;
-    await chooseMode(page, buildingsFile);
-    await centerMapOn(page, label.geometry.coordinates, 18);
+    expect(footprint).toBeTruthy();
+    const point = interiorPoint(footprint.geometry.coordinates);
+    await chooseLayer(page, 'buildings');
+    await centerMapOn(page, point, 18);
     await expect(page.locator('#status')).toContainText('objects');
-    await tapMapAt(page, label.geometry.coordinates);
-    await expect(page.locator('#selection-source')).toHaveText(`${buildingsFile} · feature ${footprintIndex}`);
-    return {label, footprint: footprints[footprintIndex]};
+    await tapMapAt(page, point);
+    await expect(page.locator('#selection-source')).toHaveText(`${buildingsFile} · ${footprint.properties.entityId}`);
+    return {footprint, point};
   };
 
   test('moving a footprint takes its label with it in one step, and the ring stays closed', async ({
     page
   }, testInfo) => {
     await openEditor(page);
-    const {label, footprint} = await selectNumberedBuilding(page);
+    const {point, footprint} = await selectSimpleBuilding(page);
     await openInspector(page);
     await startMode(page, 'tool-move');
     await expect(page.locator('.inspector')).toBeHidden();
-    await dragMap(page, label.geometry.coordinates, 150, 0);
+    await dragMap(page, point, 150, 0);
     await applyAndWait(page);
     await expect(page.locator('#review-problems')).toBeEmpty();
 
     const {changeset} = await exportChangeset(page, testInfo);
-    expect(changeset.operations.map(({filename}) => filename).toSorted()).toEqual(
-      [labelsFile, buildingsFile].toSorted()
+    expect(changeset.operations.every(({filename}) => filename === buildingsFile)).toBe(true);
+    const footprintOperation = changeset.operations.find(({filename, after}) =>
+      filename === buildingsFile && after.properties.kind === 'building'
     );
-    const footprintOperation = changeset.operations.find(({filename}) => filename === buildingsFile);
     const ring = footprintOperation.after.geometry.coordinates[0];
     expect(ring[0]).toEqual(ring.at(-1));
     expect(ring).toHaveLength(footprint.geometry.coordinates[0].length);
-    const labelOperation = changeset.operations.find(({filename}) => filename === labelsFile);
-    expect(labelOperation.after.geometry.coordinates[0]).toBeGreaterThan(label.geometry.coordinates[0]);
+    expect(footprintOperation.after.properties.labelPoint[0]).toBeGreaterThan(point[0]);
+  });
+
+  test('an applied move shows on the map itself, where the building can be picked, until undo', {tag: '@phone'}, async ({page}) => {
+    await openEditor(page);
+    const {footprint, point} = await selectSimpleBuilding(page);
+    const {entityId} = footprint.properties;
+    const isDrawnAt = coordinate =>
+      page.evaluate(
+        ({coordinate, entityId}) => {
+          const {map} = window.editorDebug;
+          const layers = ['buildings', 'editor-working-buildings'];
+          const hits = map.queryRenderedFeatures(map.project(coordinate), {layers});
+          return hits.some(({properties}) => properties.entityId === entityId);
+        },
+        {coordinate, entityId}
+      );
+    expect(await isDrawnAt(point)).toBe(true);
+    // Down to the left is open ground, so that nothing else can be picked there.
+    const target = await coordinateOffsetBy(page, point, -60, 130);
+    await startMode(page, 'tool-move');
+    await dragMap(page, point, -60, 130);
+    await applyAndWait(page);
+    await expect.poll(() => isDrawnAt(target)).toBe(true);
+    await expect.poll(() => isDrawnAt(point)).toBe(false);
+
+    // Without the guides only what the map draws can be picked.
+    await openPanel(page, 'Tools');
+    await page.locator('#edit-guides').click();
+    await waitForStillMap(page);
+    await tapMapAt(page, target);
+    await expect(page.locator('#selection-source')).toHaveText(`${buildingsFile} · ${entityId}`);
+    await uncoverMap(page);
+
+    await openPanel(page, 'Tools');
+    await page.locator('#undo').click();
+    await expect.poll(() => isDrawnAt(point)).toBe(true);
+    await expect.poll(() => isDrawnAt(target)).toBe(false);
   });
 
   test('footprint corners are edited through handles and stay a closed ring', async ({page}, testInfo) => {
     await openEditor(page);
-    const {footprint, label} = await selectNumberedBuilding(page);
-    await centerMapOn(page, label.geometry.coordinates, 19);
+    const {footprint, point} = await selectSimpleBuilding(page);
+    await centerMapOn(page, point, 19);
     await openInspector(page);
     await startMode(page, 'tool-vertices');
     await expect(page.locator('#vertex-remove')).toBeDisabled();
@@ -1359,7 +1394,7 @@ test.describe('source editing', () => {
     page
   }, testInfo) => {
     await openEditor(page);
-    const {footprint} = await selectNumberedBuilding(page);
+    const {footprint} = await selectSimpleBuilding(page);
     const [outerRing] = footprint.geometry.coordinates;
     const corner = outerRing[0];
     const corners = outerRing.slice(0, -1);
@@ -1375,10 +1410,13 @@ test.describe('source editing', () => {
       {corner, center: [middle(0), middle(1)]}
     );
     const dragPixels = 12;
-    const mapCenterBefore = await page.evaluate(() => window.editorDebug.map.getCenter().toArray());
+    const mapCenter = () => page.evaluate(() => window.editorDebug.map.getCenter().toArray());
     await openInspector(page);
     await startMode(page, 'tool-vertices');
     await uncoverMap(page);
+    // The inspector moved the map to show the building; the drag must not.
+    await waitForStillMap(page);
+    const mapCenterBefore = await mapCenter();
     await page.locator('#map').scrollIntoViewIfNeeded();
     await expect
       .poll(() =>
@@ -1390,7 +1428,7 @@ test.describe('source editing', () => {
     await page.mouse.down();
     await page.mouse.move(start.x + outward.x * dragPixels, start.y + outward.y * dragPixels, {steps: 4});
     await page.mouse.up();
-    expect(await page.evaluate(() => window.editorDebug.map.getCenter().toArray())).toEqual(mapCenterBefore);
+    expect(await mapCenter()).toEqual(mapCenterBefore);
     await applyAndWait(page);
     const {changeset} = await exportChangeset(page, testInfo);
     const ring = changeset.operations[0].after.geometry.coordinates[0];
@@ -1409,29 +1447,28 @@ test.describe('source editing', () => {
     expect(overflowPixels).toBe(0);
   });
 
-  test('a shape that only frames the map is drawn and never picked', async ({page}) => {
+  test('the ground under everything is drawn and never picked', async ({page}) => {
     await openEditor(page);
-    await chooseMode(page, 'land.geojson');
-    const land = await fetchFeatures(page, 'land.geojson');
-    const country = land.find(({properties}) => properties.kind === 'context');
-    const borderPoint = country.geometry.coordinates[0][0];
-    await centerMapOn(page, borderPoint, 8);
+    const buildings = await fetchFeatures(page, buildingsFile);
+    const building = buildings.find(({properties}) => properties.kind === 'building');
+    await chooseLayer(page, 'water');
+    const dryPoint = interiorPoint(building.geometry.coordinates);
+    await centerMapOn(page, dryPoint, 18);
     await expect(page.locator('#status')).toContainText('objects');
-    await tapMapAt(page, borderPoint);
+    await tapMapAt(page, dryPoint);
     await expect(page.locator('#selection-title')).toHaveText('Select an object');
     await expect(page.locator('#editor')).toHaveAttribute('hidden', '');
   });
 
-  // The pinned rules now let these dated stops be edited, with their source identity kept on export.
-  test('a stop from the pinned rules is editable and exports its change', async ({page}, testInfo) => {
+  // Stops are stored once, as places, and keep the identity that the lines know them by.
+  test('a bus stop is edited on its own layer and exports its change as a place', async ({page}, testInfo) => {
     await openEditor(page);
-    await chooseMode(page, 'transport-stops.geojson');
+    await chooseLayer(page, 'stops');
     await expect(page.locator('#status')).toContainText('editable');
-    await expect(drawChoice(page)).toHaveCount(1);
-    const stops = await fetchFeatures(page, 'transport-stops.geojson');
-    const index = stops.findIndex((_stop, candidateIndex) => isIsolatedAt(stops, candidateIndex));
-    expect(index).toBeGreaterThanOrEqual(0);
-    const stop = stops[index];
+    await expect(drawChoice(page)).toHaveText('Add stop');
+    const places = await fetchFeatures(page, placesFile);
+    const stop = places[isolatedIndexOf(places, 'stop')];
+    expect(stop).toBeTruthy();
     await centerMapOn(page, stop.geometry.coordinates);
     await tapMapAt(page, stop.geometry.coordinates);
     await expect(page.locator('#selection-title')).toHaveText(stop.properties.name);
@@ -1441,7 +1478,8 @@ test.describe('source editing', () => {
     await page.locator('[name="name"]').fill(editedName);
     await applyAndWait(page);
     const {changeset} = await exportChangeset(page, testInfo);
-    expect(changeset.operations[0].reference).toEqual(expectedReferenceOf(stop, index));
+    expect(changeset.operations[0].filename).toBe(placesFile);
+    expect(changeset.operations[0].reference).toEqual(expectedReferenceOf(stop));
     expect(changeset.operations[0].after.properties).toEqual({...stop.properties, name: editedName});
   });
 
@@ -1525,7 +1563,10 @@ test.describe('source editing', () => {
     await openInspector(page);
     await page.locator('[name="name"]').fill(editedName);
     await applyAndWait(page);
-    const secondIndex = features.findIndex((_feature, candidate) => candidate !== index && isIsolatedAt(features, candidate));
+    const secondIndex = features.findIndex(
+      (feature, candidate) =>
+        candidate !== index && objectTypeOf(placesFile, feature) === 'place' && isIsolatedAt(features, candidate)
+    );
     expect(secondIndex).toBeGreaterThanOrEqual(0);
     await centerMapOn(page, features[secondIndex].geometry.coordinates);
     await tapMapAt(page, features[secondIndex].geometry.coordinates);

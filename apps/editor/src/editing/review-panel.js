@@ -1,14 +1,22 @@
 import {buildChangeset, importChangeset, materializedLayer} from './changeset.js';
-import {labelJoinProblems} from './cross-file-checks.js';
+import {crossFileProblems} from './cross-file-checks.js';
 import {createElementWithText, downloadJSON, elementById} from '../shared/dom.js';
 import {fieldItemLabel} from './field-items.js';
+import {entityFinder} from '../layers/shared/layer-behaviors.js';
 import {objectName} from '../layers/shared/object-names.js';
 import {diffProperties, formatValue, geometryChanged, summarizeGeometryChange} from './feature-diff.js';
+
+// Field items go along for the next desk to finish, so they are counted apart from what the importer applies.
+function exportedMessage({operations, fieldItems = []}) {
+  const fieldWork = fieldItems.length > 0 ? ` and ${fieldItems.length} from the field` : '';
+  const nextStep = 'Keep the file: the sources change only once it is reviewed and applied in the data project.';
+  return `Exported ${operations.length} changes${fieldWork}.${operations.length > 0 ? ` ${nextStep}` : ''}`;
+}
 
 // Lists pending changes and handles what crosses the browser's boundary: export, import and discarding.
 // The panel renders both the wide (two-pane) and narrow (stacked) layouts; CSS media queries control
 // which one is visible. This avoids re-rendering on resize.
-// context: {session, sources, rules, levels, hasOpenEdit(), onChanged(), onFieldItemChosen(item),
+// context: {session, sources, rules, dataClient, hasOpenEdit(), onChanged(), onFieldItemChosen(item),
 // onFieldItemDismissed(item)}
 export class ReviewPanel {
   #context;
@@ -31,9 +39,9 @@ export class ReviewPanel {
 
   // An open edit blocks all three: the export would omit it, and the other two would replace it.
   render() {
-    const {session, hasOpenEdit} = this.#context;
+    const {session, rules, hasOpenEdit} = this.#context;
     const changedFiles = session.changedFiles();
-    const problems = labelJoinProblems(session);
+    const problems = crossFileProblems(session, rules);
     elementById('review-empty').hidden = session.hasChanges();
     elementById('applied-heading').hidden = changedFiles.length === 0;
     this.#renderFieldItems();
@@ -81,17 +89,18 @@ export class ReviewPanel {
     }
     const createdAt = new Date().toISOString();
     const envelope = {id: crypto.randomUUID(), createdAt, author, reason};
-    const {session, sources, rules} = this.#context;
+    const {session, sources, rules, dataClient} = this.#context;
     const changeset = await buildChangeset(session, sources, envelope, rules);
+    await dataClient.validateEditorChangeset(changeset);
     downloadJSON(`changeset-${createdAt.slice(0, 10)}.json`, changeset);
     return changeset;
   }
 
   async #importFile(file) {
-    const {session, sources, rules, levels, onChanged} = this.#context;
+    const {session, sources, rules, onChanged} = this.#context;
     try {
       const changeset = JSON.parse(await file.text());
-      await importChangeset(changeset, session, sources, rules, levels);
+      await importChangeset(changeset, session, sources, rules);
       const changeCount = changeset.operations.length + (changeset.fieldItems?.length ?? 0);
       this.showMessage(`Imported ${changeCount} changes from ${file.name}.`);
       onChanged();
@@ -119,11 +128,8 @@ export class ReviewPanel {
         this.#errorElement.hidden = false;
         return;
       }
-      const changeCount = result.operations.length + (result.fieldItems?.length ?? 0);
       this.#closeDialogAndFocusOpener();
-      this.showMessage(
-        `Exported ${changeCount} changes. Apply them with make -C data apply-changeset CHANGESET=<absolute path>.`
-      );
+      this.showMessage(exportedMessage(result));
     } catch (error) {
       this.#errorElement.textContent = error.message;
       this.#errorElement.hidden = false;
@@ -314,8 +320,9 @@ export class ReviewPanel {
   }
 
   #changeTarget({filename, operation, reference, before, after}) {
-    const name = objectName(after ?? before, filename);
-    const target = name === 'Unnamed' ? (reference.localId ?? `feature ${reference.featureIndex}`) : name;
+    const links = {findEntity: entityFinder(this.#context.session)};
+    const name = objectName(after ?? before, filename, links);
+    const target = name === 'Unnamed' ? (reference.localId ?? reference.entityId) : name;
     return `${operation} · ${target}`;
   }
 

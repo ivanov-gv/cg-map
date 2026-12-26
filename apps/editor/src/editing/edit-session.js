@@ -1,17 +1,21 @@
-const isLocalKey = key => key.startsWith('local:');
-const isSameJSON = (first, second) => JSON.stringify(first) === JSON.stringify(second);
+import {isLocalKey, referenceTo} from '../source-data/object-identity.js';
+import {isSameJSON} from '../shared/json.js';
+
+
+// Version 1 named objects by their position in the files of older bundles.
+export const draftVersion = 2;
 
 const stepEdits = step => step.edits ?? [step];
 
-// All pending edits, per source file, and the steps that made them. A step can change several files at once, such as a
-// border and the municipalities on both sides of it. Each layer has its own history, so a step never reaches outside
-// the files of its layer. A feature key is its source array index, or the local ID of a feature added here.
+// All pending edits and their history. Local edits stay in one file; an imported step may span layers and stays shared.
+// A feature key is its source array index, or the local ID of a feature added here.
 export class EditSession {
   #sources;
   #changesByFile = new Map();
   #historyByName = new Map();
   #fieldItems = new Map();
   #entriesByFile = new Map();
+  #entriesByEntity = new WeakMap();
 
   constructor(sources) {
     this.#sources = sources;
@@ -43,7 +47,7 @@ export class EditSession {
   #changeReaching(filename, key, after) {
     if (isLocalKey(key)) return after ? {operation: 'add', reference: {localId: key}, before: null, after} : null;
     const before = this.baseFeature(filename, key);
-    const reference = {featureIndex: Number(key)};
+    const reference = referenceTo({key, feature: before});
     if (!after) return {operation: 'delete', reference, before, after: null};
     return isSameJSON(before, after) ? null : {operation: 'modify', reference, before, after};
   }
@@ -151,6 +155,10 @@ export class EditSession {
     return [...this.#changesByFile.values()].reduce((count, changes) => count + changes.size, 0);
   }
 
+  hasFile(filename) {
+    return this.#sources.has(filename);
+  }
+
   // Features as they stand now. Deleted ones are gone and added ones come last, as in the importer's result.
   workingEntries(filename) {
     if (!this.#entriesByFile.has(filename)) this.#entriesByFile.set(filename, this.#readEntries(filename));
@@ -171,8 +179,17 @@ export class EditSession {
     return entries;
   }
 
-  // Rough work for the desk: sketches, notes and deletion marks. They travel in the exported file and never become
-  // source data.
+  // The entries of an object by its stable identity: one, or one for each part that it is stored in. Every link between
+  // objects names an entity, so this is how links are followed.
+  entriesOfEntity(filename, entityId) {
+    const entries = this.workingEntries(filename);
+    if (!this.#entriesByEntity.has(entries)) {
+      this.#entriesByEntity.set(entries, Map.groupBy(entries, ({feature}) => feature.properties.entityId));
+    }
+    return this.#entriesByEntity.get(entries).get(entityId) ?? [];
+  }
+
+  // Rough work waits here for the desk. A changeset carries it along, and the importer never writes it to a source.
   fieldItems() {
     return [...this.#fieldItems.values()];
   }
@@ -205,17 +222,13 @@ export class EditSession {
       files[filename] = {base: this.#sources.get(filename).metadata.sha256, changes: [...changes]};
     }
     const fieldItems = this.fieldItems();
-    return {version: 1, files, histories, ...(fieldItems.length > 0 ? {fieldItems} : {})};
+    return {version: draftVersion, files, histories, ...(fieldItems.length > 0 ? {fieldItems} : {})};
   }
 
-  // Also reads drafts from before layers had histories of their own, which kept one per file.
   restoreDraft(draft) {
     this.#entriesByFile.clear();
-    for (const [filename, {changes, history}] of Object.entries(draft.files)) {
-      this.#changesByFile.set(filename, new Map(changes));
-      if (history) this.#historyByName.set(filename, history);
-    }
-    for (const [historyName, history] of Object.entries(draft.histories ?? {})) {
+    for (const [filename, {changes}] of Object.entries(draft.files)) this.#changesByFile.set(filename, new Map(changes));
+    for (const [historyName, history] of Object.entries(draft.histories)) {
       this.#historyByName.set(historyName, history);
     }
     for (const item of draft.fieldItems ?? []) this.saveFieldItem(item);
