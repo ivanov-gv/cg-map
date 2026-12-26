@@ -14,6 +14,7 @@ let selectTappedFeature;
 let installMapTaps;
 let renderPlaceResults;
 let endpointFeatures;
+let RouteEndpoints;
 let visibilityConfig;
 
 let state;
@@ -27,6 +28,7 @@ async function loadSelectionModules() {
   ({installMapTaps} = await import('__APP_BASE__map/map-taps.js'));
   ({renderPlaceResults} = await import('__APP_BASE__selection/place-details.js'));
   ({endpointFeatures} = await import('__APP_BASE__selection/route-points.js'));
+  ({RouteEndpoints} = await import('__APP_BASE__routing/route-endpoints.js'));
   visibilityConfig = parseVisibilityConfig({
     version: 1,
     levels: [12, 14, 15, 16, 17].map((minZoom, index) => ({level: index + 1, minZoom})),
@@ -152,7 +154,7 @@ function wireSelectionAppEvents() {
   });
   element('point-from').addEventListener('click', () => setRouteEndpoint('from'));
   element('point-to').addEventListener('click', () => setRouteEndpoint('to'));
-  element('clear-route-points').addEventListener('click', clearRouteEndpoints);
+  element('close-route').addEventListener('click', () => state.routeEndpoints.clear());
   element('close-place').addEventListener('click', () => {
     if (interfaceInstance.hasFlipCard) interfaceInstance.stepBackOrCloseFlipCard();
     else closeSelectionCardFromApp();
@@ -245,8 +247,8 @@ function snapshot() {
       point: state.placeSelection.point,
       hasOpenCard: state.placeSelection.hasOpenCard
     },
-    endpoints: structuredClone(state.routeEndpoints),
-    routeEndpointsHidden: element('route-endpoints').hidden,
+    endpoints: structuredClone(state.routeEndpoints.endpoints),
+    isRouteCardHidden: element('route-card').hidden,
     camera: {center: mapSnapshot.center, zoom: mapSnapshot.zoom},
     cameraCalls: mapSnapshot.cameraCalls,
     fitCalls: mapSnapshot.fitCalls,
@@ -480,28 +482,24 @@ function applySelectionFilter({query, category}) {
   interfaceInstance.syncClearButton();
 }
 
+function createRouteEndpoints() {
+  return new RouteEndpoints({
+    position: () => ({state: 'idle', fix: null}),
+    requestPosition: () => {},
+    showMarkers: endpoints => state.map.getSource('route-points').setData(endpointFeatures(endpoints)),
+    onChange: () => {
+      if (state.routeEndpoints.isEmpty) interfaceInstance.closeRouteCard();
+      else interfaceInstance.openRouteCard();
+    }
+  });
+}
+
 function setRouteEndpoint(role) {
   const point = state.placeSelection.point;
   if (!point) return;
-  state.routeEndpoints[role] = {name: point.name, coordinates: [...point.coordinates]};
-  for (const endpointRole of ['from', 'to']) {
-    const endpoint = state.routeEndpoints[endpointRole];
-    element(`route-${endpointRole}`).textContent = endpoint
-      ? `${endpoint.name} · ${endpoint.coordinates.slice().reverse().map(value => value.toFixed(5)).join(', ')}`
-      : 'Not selected';
-  }
-  element('route-endpoints').hidden = false;
-  state.map.getSource('route-points').setData(endpointFeatures(state.routeEndpoints));
   interfaceInstance.close();
+  state.routeEndpoints.set(role, point);
   state.placeSelection.close(false);
-}
-
-function clearRouteEndpoints() {
-  state.routeEndpoints = {from: null, to: null};
-  element('route-from').textContent = 'Not selected';
-  element('route-to').textContent = 'Not selected';
-  element('route-endpoints').hidden = true;
-  state.map.getSource('route-points').setData(featureCollection([]));
 }
 
 function selectMapEvent(event) {
@@ -534,7 +532,7 @@ async function setupSelection(options) {
   await loadSelectionModules();
   state.selectionMode = true;
   state.hits = options.hits ?? [];
-  state.routeEndpoints = {from: null, to: null};
+  state.routeEndpoints = createRouteEndpoints();
   state.map = createSelectionMap(options);
   const allPlaces = (options.places ?? []).map(feature => ({
     ...feature,
@@ -591,10 +589,7 @@ async function setupSelection(options) {
     isMapReady: () => true,
     isTransportEnabled: () => false,
     onExploreMap: () => {},
-    onSelectionChanged: () => {
-      element('route-endpoints').hidden = (!state.routeEndpoints.from && !state.routeEndpoints.to) ||
-        interfaceInstance.view !== 'closed' || !element('place-card').hidden;
-    },
+    onSelectionChanged: () => {},
     onResultsChanged: renderSelectionResults,
     prefersReducedMotion: options.prefersReducedMotion ?? true
   });
@@ -642,7 +637,7 @@ function installSelectionApi() {
     },
     closeCard: closeSelectionCardFromApp,
     setRouteEndpoint,
-    clearRouteEndpoints,
+    clearRouteEndpoints: () => state.routeEndpoints.clear(),
     setKeyboardHeight: (pixels, offsetTop = 0) => window.interfaceHarness.setKeyboardHeight(pixels, offsetTop),
     clearKeyboard: () => window.interfaceHarness.clearKeyboard()
   };
@@ -764,6 +759,9 @@ export async function installInterfaceHarness(options = {}) {
     snapshot,
     openCard: openCardFromApp,
     closeCard: closeCardFromApp,
+    openRouteCard() {
+      interfaceInstance.openRouteCard();
+    },
     setCategory(value) {
       state.category = value;
       renderCategories();

@@ -35,8 +35,7 @@ test('following starts before a fix and tracks subsequent fixes @desktop', async
   const positionAction = page.locator('#position-action');
 
   await positionAction.click();
-  await expect(positionAction).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.locator('#position-badge')).toHaveAttribute('data-following', 'true');
+  await expect(page.locator('#position-badge')).toHaveAttribute('data-following', 'centred');
 
   await setLocationFix(page, FIRST_FIX);
   await expect.poll(async () => (await locationSnapshot(page)).center).toEqual([19.2627, 42.4411]);
@@ -52,14 +51,14 @@ test('following starts on a live fix and tracks changed coordinates @desktop', a
   expect((await locationSnapshot(page)).center).toEqual([19.26, 42.437]);
 
   await page.locator('#position-action').click();
-  await expect(page.locator('#position-badge')).toHaveAttribute('data-following', 'true');
+  await expect(page.locator('#position-badge')).toHaveAttribute('data-following', 'centred');
   await expect.poll(async () => (await locationSnapshot(page)).center).toEqual([19.2627, 42.4411]);
 
   await setLocationFix(page, SECOND_FIX);
   await expect.poll(async () => (await locationSnapshot(page)).center).toEqual([19.2727, 42.4511]);
 });
 
-test('a second click stops following future fixes @desktop', async ({page}, testInfo) => {
+test('a second click turns the map with the person and a third stops following @desktop', async ({page}, testInfo) => {
   await openLocationHarness(page, testInfo.project.use.baseURL, {hasExploredMap: true});
   const positionAction = page.locator('#position-action');
   await setLocationFix(page, FIRST_FIX);
@@ -67,12 +66,17 @@ test('a second click stops following future fixes @desktop', async ({page}, test
   expect((await locationSnapshot(page)).center).toEqual([19.26, 42.437]);
 
   await positionAction.click();
-  await expect(page.locator('#position-badge')).toHaveAttribute('data-following', 'true');
+  await expect(page.locator('#position-badge')).toHaveAttribute('data-following', 'centred');
   await expect.poll(async () => (await locationSnapshot(page)).center).toEqual([19.2627, 42.4411]);
 
   await positionAction.click();
-  await expect(positionAction).toHaveAttribute('aria-pressed', 'false');
-  await expect(page.locator('#position-badge')).toHaveAttribute('data-following', 'false');
+  await expect(page.locator('#position-badge')).toHaveAttribute('data-following', 'third-person');
+  await expect(positionAction).toHaveAttribute('aria-label', /^Stop following\./);
+  expect((await locationSnapshot(page)).isTilted).toBe(true);
+
+  await positionAction.click();
+  await expect(page.locator('#position-badge')).toHaveAttribute('data-following', 'none');
+  expect((await locationSnapshot(page)).isTilted).toBe(false);
   const stoppedCenter = (await locationSnapshot(page)).center;
 
   await setLocationFix(page, SECOND_FIX);
@@ -85,10 +89,10 @@ test('dismissing the permission prompt stops follow and explains the prompt @des
   await expect(page.locator('#position-badge')).toHaveAttribute('data-state', 'prompt');
 
   await page.locator('#position-action').click();
-  await expect(page.locator('#position-badge')).toHaveAttribute('data-following', 'true');
+  await expect(page.locator('#position-badge')).toHaveAttribute('data-following', 'centred');
   await failLocationFix(page, {code: 1, message: 'Permission dismissed'});
 
-  await expect(page.locator('#position-badge')).toHaveAttribute('data-following', 'false');
+  await expect(page.locator('#position-badge')).toHaveAttribute('data-following', 'none');
   await expect(page.locator('#position-status')).toHaveText('Allow location to see where you are');
   await expect(page.locator('#error-text')).toHaveText('Allow location to see where you are');
 });

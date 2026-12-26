@@ -19,9 +19,16 @@ export function registerPublicMapEvents(
       locationControls.refresh();
     }
   });
+  for (const eventType of ['rotatestart', 'pitchstart'])
+    map.on(eventType, event => locationControls.noteMapTurnStart(event));
+  // MapLibre stops a flight on pointer or wheel input and fires its untagged moveend before the gesture's movestart
+  // arrives on a later frame, so drop a waiting orientation press at once.
+  for (const eventType of ['touchstart', 'mousedown', 'wheel'])
+    map.on(eventType, () => locationControls.noteHandOnMap());
   // MapLibre resize() fires synchronously: movestart, move, resize, moveend.
   // The resize event cancels the pending foreign move so following is not stopped by a viewport change.
   map.on('resize', () => locationControls.noteMapResize());
+  map.on('moveend', event => locationControls.noteCameraMoveEnd(event));
   // The list keeps its order while any card is open, so the row just used does not jump.
   map.on('moveend', onMoveEnd);
   // Symbol placement can finish after moveend, so settle the rings once the final marker set is drawn.

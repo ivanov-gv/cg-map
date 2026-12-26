@@ -2,7 +2,8 @@ const requestIntervalMilliseconds = 1100;
 const requestTimeoutMilliseconds = 20000;
 const maximumCachedRoutes = 20;
 const maximumRouteCoordinates = 100000;
-const maximumRouteSteps = 150;
+// Far more actions than any trip within Montenegro needs.
+const maximumRouteSteps = 5000;
 
 const validPoint = point =>
   Array.isArray(point) &&
@@ -20,6 +21,17 @@ export function roadURL(mode, from, to) {
   const snappingRadiiMetres = mode === 'car' ? '1000;1000' : '300;300';
   const query = `overview=full&geometries=geojson&steps=true&radiuses=${snappingRadiiMetres}`;
   return `${endpoint}?${query}`;
+}
+// Keeps only what an instruction needs. A missing or malformed field must not reach the page or the distance sums.
+function parseRoadStep(step) {
+  const {type, modifier, exit} = step?.maneuver ?? {};
+  return {
+    type: typeof type === 'string' ? type : 'continue',
+    modifier: typeof modifier === 'string' ? modifier : null,
+    exit: Number.isInteger(exit) ? exit : null,
+    street: typeof step?.name === 'string' ? step.name : '',
+    distance: Number.isFinite(step?.distance) && step.distance >= 0 ? step.distance : 0
+  };
 }
 // Reject unusable provider geometry before it can reach the route renderer.
 export function parseRoadRoute(value, mode) {
@@ -39,20 +51,11 @@ export function parseRoadRoute(value, mode) {
     route.geometry.coordinates.length >= 2 &&
     route.geometry.coordinates.length <= maximumRouteCoordinates &&
     route.geometry.coordinates.every(validPoint);
-  if (!hasValidMetrics || !hasValidGeometry) throw new Error('Routing service returned an invalid route.');
-  const steps = (route.legs ?? [])
-    .flatMap(leg => leg.steps ?? [])
-    .slice(0, maximumRouteSteps)
-    .map(step => ({
-      name: [
-        step.maneuver?.type?.replaceAll('_', ' '),
-        step.maneuver?.modifier,
-        step.name ? `on ${step.name}` : ''
-      ]
-        .filter(Boolean)
-        .join(' '),
-      distance: step.distance
-    }));
+  const providerSteps = (route.legs ?? []).flatMap(leg => leg?.steps ?? []);
+  // Navigation announces every step, so a part of them is not a usable route.
+  const hasUsableSteps = providerSteps.length <= maximumRouteSteps;
+  if (!hasValidMetrics || !hasValidGeometry || !hasUsableSteps)
+    throw new Error('Routing service returned an invalid route.');
   return {
     mode,
     distance: route.distance,
@@ -63,10 +66,10 @@ export function parseRoadRoute(value, mode) {
         coordinates: route.geometry.coordinates,
         distance: route.distance,
         duration: route.duration,
-        approximate: false
+        approximate: false,
+        steps: providerSteps.map(parseRoadStep)
       }
-    ],
-    steps
+    ]
   };
 }
 // Serializes provider requests with a minimum interval and a bounded, in-memory result cache.

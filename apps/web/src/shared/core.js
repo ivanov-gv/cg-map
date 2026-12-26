@@ -267,7 +267,7 @@ export function distanceKilometres(first, second) {
   return Math.hypot(longitudeDifference, latitudeDifference) * kilometresPerDegree;
 }
 
-// Shared rounding for result rows and nearby context: metres close by, kilometres farther out, never a route length.
+// Shared rounding for result rows, nearby context and routes: metres close by, kilometres farther out.
 export function formatDistance(kilometres) {
   if (kilometres < 1) return `${Math.round(kilometres * 1000)} m`;
   return `${kilometres.toFixed(1)} km`;
@@ -308,6 +308,10 @@ export const zoomForMetresPerPixel = (latitude, metresPerPixel) =>
 export const DEFAULT_CENTER = [19.26, 42.437];
 // About 1 ground metre per CSS pixel over central Podgorica.
 export const DISCOVER_ZOOM = Math.round(zoomForMetresPerPixel(DEFAULT_CENTER[1], 1) * 10) / 10;
+const levelToleranceDegrees = 0.5;
+export function isNorthUpAndFlat({bearing, pitch}) {
+  return Math.abs(bearing) < levelToleranceDegrees && Math.abs(pitch) < levelToleranceDegrees;
+}
 // Location display states (D-06). Thresholds are the proposed initial tuning, not validated release values.
 export const POSITION_FRESH_MILLISECONDS = 30000;
 export const POSITION_TIMEOUT_MILLISECONDS = 15000;

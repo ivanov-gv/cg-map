@@ -67,6 +67,8 @@ export const openInterfaceCard = (page, options) =>
 
 export const closeInterfaceCard = page => page.evaluate(() => window.interfaceHarness.closeCard());
 
+export const openInterfaceRouteCard = page => page.evaluate(() => window.interfaceHarness.openRouteCard());
+
 export const setInterfaceCategory = (page, category) =>
   page.evaluate(value => window.interfaceHarness.setCategory(value), category);
 

@@ -5,22 +5,23 @@ import {stateAfterBack} from './history-steps.js';
 import {CARD_FLICK_VELOCITY_PIXELS_PER_MILLISECOND, CARD_PULL_THRESHOLD_PIXELS, PHONE_CARD_INSET_PIXELS} from './constants.js';
 
 // Swiping steps the phone card through peek, full and fullscreen. Swiping down
-// from full returns to peek above results, or closes a card opened from the map.
-export function cardStateAfterSwipe({state, direction, resultsBehind}) {
+// from full returns to peek where the card has that step (above results, or a route), and closes any other card.
+// A card that is not dismissible, such as active navigation, stays in peek instead of closing.
+export function cardStateAfterSwipe({state, direction, hasPeekStep, isDismissible = true}) {
   if (direction === 'up') {
     if (state === 'peek') return 'full';
     return 'fullscreen';
   }
   if (state === 'fullscreen') return 'full';
-  if (state === 'full') return resultsBehind ? 'peek' : 'closed';
-  return 'closed';
+  if (state === 'full' && hasPeekStep) return 'peek';
+  return isDismissible ? 'closed' : state;
 }
 
 // Flip and other non-phone layouts keep the earlier two-step card: up opens full,
-// down from full returns to peek above results or closes, and down from peek closes.
-export function cardStateAfterSwipeWithoutFullscreen({state, direction, resultsBehind}) {
+// down from full returns to peek where the card has that step, and down from peek closes.
+export function cardStateAfterSwipeWithoutFullscreen({state, direction, hasPeekStep}) {
   if (direction === 'up') return 'full';
-  return state === 'full' && resultsBehind ? 'peek' : 'closed';
+  return state === 'full' && hasPeekStep ? 'peek' : 'closed';
 }
 
 // All settled steps share one coordinate system: the map container, whose top is the phone screen top.
@@ -52,16 +53,17 @@ function interpolatedCardDragFrame(from, to, deltaYPixels, targetState) {
   };
 }
 
-export function cardDragFrame({state, deltaYPixels, resultsBehind, steps}) {
+export function cardDragFrame({state, deltaYPixels, hasPeekStep, isDismissible, steps}) {
   const direction = deltaYPixels < 0 ? 'up' : 'down';
-  const targetState = cardStateAfterSwipe({state, direction, resultsBehind});
+  const targetState = cardStateAfterSwipe({state, direction, hasPeekStep, isDismissible});
   if (targetState === state) return null;
   return interpolatedCardDragFrame(steps[state], steps[targetState], deltaYPixels, targetState);
 }
 
 // Flip has only Peek and Fullscreen: up opens, down closes Peek, and down from Fullscreen steps back to Peek.
-export function flipCardDragFrame({state, deltaYPixels, steps}) {
+export function flipCardDragFrame({state, deltaYPixels, isDismissible = true, steps}) {
   if (state === 'peek') {
+    if (deltaYPixels >= 0 && !isDismissible) return null;
     const targetState = deltaYPixels < 0 ? 'fullscreen' : 'closed';
     return interpolatedCardDragFrame(steps[state], steps[targetState], deltaYPixels, targetState);
   }
@@ -84,13 +86,14 @@ export function cardStateAfterDrag({
   state,
   deltaYPixels,
   velocityPixelsPerMillisecond,
-  resultsBehind,
+  hasPeekStep,
+  isDismissible,
   steps
 }) {
   const isFlick = Math.abs(velocityPixelsPerMillisecond) >= CARD_FLICK_VELOCITY_PIXELS_PER_MILLISECOND;
   const movementPixels = isFlick ? velocityPixelsPerMillisecond : deltaYPixels;
   const direction = movementPixels < 0 ? 'up' : 'down';
-  const targetState = cardStateAfterSwipe({state, direction, resultsBehind});
+  const targetState = cardStateAfterSwipe({state, direction, hasPeekStep, isDismissible});
   if (targetState === state || isFlick) return targetState;
   const travelPixels = Math.abs(steps[state].top - steps[targetState].top);
   return Math.abs(deltaYPixels) >= travelPixels / 2 ? targetState : state;
@@ -98,12 +101,18 @@ export function cardStateAfterDrag({
 
 // A Flip pull asks for one of the same steps as the handle and Icon Button. A short slow pull is not an action;
 // a flick moves a step from a short travel, just as it does on a phone.
-export function flipCardActionAfterPull({state, deltaYPixels, velocityPixelsPerMillisecond}) {
+export function flipCardActionAfterPull({
+  state,
+  deltaYPixels,
+  velocityPixelsPerMillisecond,
+  isDismissible = true
+}) {
   const isFlick = Math.abs(velocityPixelsPerMillisecond) >= CARD_FLICK_VELOCITY_PIXELS_PER_MILLISECOND;
   if (!isFlick && Math.abs(deltaYPixels) < CARD_PULL_THRESHOLD_PIXELS) return null;
   const movementPixels = isFlick ? velocityPixelsPerMillisecond : deltaYPixels;
   if (movementPixels < 0) return state === 'peek' ? 'open' : null;
-  return state === 'peek' || state === 'fullscreen' ? 'back' : null;
+  if (state === 'peek') return isDismissible ? 'back' : null;
+  return state === 'fullscreen' ? 'back' : null;
 }
 
 // Tapping Peek opens Fullscreen; the handle stays inert in Fullscreen.

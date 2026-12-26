@@ -39,22 +39,27 @@ function plannerEnvironment(testContext, {router, fetchImpl} = {}) {
     }
     return elements.get(id);
   };
-  installGlobal('document', {getElementById: elementById});
+  const createElement = () => ({append() {}});
+  installGlobal('document', {getElementById: elementById, createElement});
   installGlobal('navigator', {onLine: true});
-  installGlobal('addEventListener', () => {});
+  const windowListeners = new Map();
+  installGlobal('addEventListener', (type, listener) => windowListeners.set(type, listener));
   const publishedRoutes = [];
   const cameraMoves = [];
   const map = {
     addSource() {},
     addLayer() {},
     resize() {},
+    getBearing: () => 35,
     fitBounds: (bounds, options) => cameraMoves.push({bounds, options}),
     getSource: () => ({setData: (data) => publishedRoutes.push(data)})
   };
-  const planner = new RoutePlanner(map, {router, fetchImpl});
-  return {planner, buttons, elementById, publishedRoutes, cameraMoves, installGlobal};
+  const planner = new RoutePlanner(map, {router, fetchImpl, framePadding: () => framePadding});
+  const goOffline = () => windowListeners.get('offline')();
+  return {planner, buttons, elementById, publishedRoutes, cameraMoves, installGlobal, goOffline};
 }
 
+const framePadding = {top: 80, right: 40, bottom: 280, left: 20};
 const from = {coordinates: [19.2, 42.44]};
 const to = {coordinates: [19.24, 42.44]};
 
@@ -251,7 +256,83 @@ test('route framing reads reduced motion for each camera move and includes both 
   );
   for (const move of cameraMoves) {
     assert.deepEqual(move.bounds, [from.coordinates, to.coordinates]);
-    assert.deepEqual(move.options.padding, {top: 115, right: 65, bottom: 90, left: 65});
+    assert.deepEqual(move.options.padding, framePadding);
     assert.equal(move.options.maxZoom, 17);
+    assert.equal(move.options.bearing, 35, 'a map the person turned stays turned');
   }
+});
+
+test('the travelled part turns grey under what is left, and the stops stay where they are', testContext => {
+  const {planner, publishedRoutes} = plannerEnvironment(testContext);
+  const ride = {kind: 'bus', coordinates: [from.coordinates, to.coordinates], approximate: true, colour: '#aa0000'};
+  planner.route = {legs: [ride]};
+  planner.showPassedPart(1000);
+  const {features} = publishedRoutes.at(-1);
+  assert.deepEqual(features.map(({properties}) => properties.kind), ['passed', 'bus', 'bus-stop', 'bus-stop']);
+  const [passed, remaining, ...stops] = features.map(({geometry}) => geometry.coordinates);
+  assert.deepEqual(passed.at(-1), remaining[0]);
+  assert.deepEqual(stops, ride.coordinates);
+});
+
+const walkFrom = start => ({
+  mode: 'walk',
+  distance: 100,
+  duration: 80,
+  legs: [{
+    kind: 'walk',
+    coordinates: [start.coordinates, to.coordinates],
+    distance: 100,
+    duration: 80,
+    approximate: false,
+    steps: []
+  }]
+});
+
+// Navigation follows the planned route, so nothing but a finished replacement may take it off the map.
+test('a new route from here replaces the route in use only when it arrives', async testContext => {
+  const here = {name: 'Your location', coordinates: [19.22, 42.441]};
+  let answer = async () => {
+    throw new Error('Routing service unavailable. Try again shortly.');
+  };
+  const {planner, publishedRoutes} = plannerEnvironment(testContext, {router: {route: () => answer()}});
+  planner.mode = 'walk';
+  planner.endpoints = {from, to};
+  planner.renderItinerary(walkFrom(from));
+  const publishedBefore = publishedRoutes.length;
+
+  assert.equal(await planner.replanFrom(here), 'Routing service unavailable. Try again shortly.');
+  assert.equal(publishedRoutes.length, publishedBefore);
+  assert.deepEqual(planner.endpoints.from, from);
+
+  answer = async () => walkFrom(here);
+  assert.equal(await planner.replanFrom(here), null);
+  assert.deepEqual(publishedRoutes.at(-1).features[0].geometry.coordinates[0], here.coordinates);
+  assert.deepEqual(planner.endpoints, {from: here, to});
+});
+
+test('a cancelled new route changes nothing, however late it arrives', async testContext => {
+  let answer;
+  const router = {route: () => new Promise(resolve => (answer = resolve))};
+  const {planner} = plannerEnvironment(testContext, {router});
+  planner.mode = 'walk';
+  planner.endpoints = {from, to};
+  planner.renderItinerary(walkFrom(from));
+  const plannedRoute = planner.route;
+  const here = {name: 'Your location', coordinates: [19.22, 42.441]};
+  const replanning = planner.replanFrom(here);
+  planner.cancelRequest();
+  answer(walkFrom(here));
+  assert.equal(await replanning, undefined);
+  assert.equal(planner.route, plannedRoute);
+  assert.deepEqual(planner.endpoints, {from, to});
+});
+
+test('losing the connection clears a planned route but not one that is being followed', testContext => {
+  const {planner, publishedRoutes, goOffline} = plannerEnvironment(testContext);
+  planner.isRouteInUse = true;
+  goOffline();
+  assert.equal(publishedRoutes.length, 0);
+  planner.isRouteInUse = false;
+  goOffline();
+  assert.equal(publishedRoutes.at(-1).features.length, 0);
 });

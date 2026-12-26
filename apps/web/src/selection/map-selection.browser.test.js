@@ -81,13 +81,13 @@ test('a canonical building pick supplies both route endpoints and clears togethe
     to: {name: 'Building', coordinates: [19.26, 42.44]}
   });
   expect(state.sources['route-points'].map(feature => feature.role)).toEqual(['from', 'to']);
-  expect(state.routeEndpointsHidden).toBe(false);
+  expect(state.isRouteCardHidden).toBe(false);
 
   await clearSelectionEndpoints(page);
   state = await selectionSnapshot(page);
   expect(state.endpoints).toEqual({from: null, to: null});
   expect(state.sources['route-points']).toEqual([]);
-  expect(state.routeEndpointsHidden).toBe(true);
+  expect(state.isRouteCardHidden).toBe(true);
 });
 
 test('a pinned bridge-deck tap selects and highlights the bridge owner', async ({page}, testInfo) => {
