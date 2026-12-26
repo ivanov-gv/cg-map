@@ -1,4 +1,6 @@
 import {distanceKilometres} from '../shared/core.js';
+import {busPathBetweenStops} from './bus-path.js';
+import {measurePath} from '../shared/path-geometry.js';
 
 // These are search heuristics, not a timetable or live departure predictions.
 const walkingMetresPerKilometre = 1300;
@@ -38,24 +40,40 @@ function accessLabels(stopsByEntityId, from) {
   return new Map(accessibleStops.map(({entityId, leg}) => [entityId, {cost: leg.duration, legs: [leg]}]));
 }
 
-// The bus polyline joins canonical stop features; it is not a road-snapped route shape.
-function busLeg(stopsByEntityId, variant, direction, line, boardingIndex, exitIndex, duration) {
-  const stopIds = variant.stops.slice(boardingIndex, exitIndex + 1);
-  const coordinates = stopIds.map(stopId => stopsByEntityId.get(stopId).geometry.coordinates);
+// A ride found by the search. Its line on the map is added only for the chosen result: matching a street path for every
+// ride the search considers would repeat that work thousands of times.
+function busLeg(stopsByEntityId, variant, direction, line, timingProfile, boardingIndex, exitIndex) {
   const route = line.number ?? line.name ?? line.entityId;
-  const distanceMetres = coordinates.slice(1).reduce((total, point, index) => {
-    return total + distanceKilometres(coordinates[index], point) * 1000;
-  }, 0);
   return {
     kind: 'bus',
     route,
+    colour: line.colour ?? null,
     name: `Bus ${route} toward ${direction.headsign || line.name || route}`,
     from: stopsByEntityId.get(variant.stops[boardingIndex]).properties.name ?? variant.stops[boardingIndex],
     to: stopsByEntityId.get(variant.stops[exitIndex]).properties.name ?? variant.stops[exitIndex],
+    stopCount: exitIndex - boardingIndex,
+    duration: timingProfile.offsets[exitIndex] - timingProfile.offsets[boardingIndex],
+    ride: {variant, stopOffsetsSeconds: timingProfile.offsets, boardingIndex, exitIndex}
+  };
+}
+
+// Draws a ride along the streets the bus drives. Without a usable street path it falls back to a line between the
+// stops, marked approximate so it never looks like a road.
+function withBusGeometry(stopsByEntityId, leg) {
+  if (leg.kind !== 'bus') return leg;
+  const {ride, ...publishedLeg} = leg;
+  const {variant, stopOffsetsSeconds, boardingIndex, exitIndex} = ride;
+  const stopCoordinates = variant.stops.map(stopId => stopsByEntityId.get(stopId)?.geometry.coordinates);
+  const hasEveryStop = stopCoordinates.every(Boolean);
+  const streetPath = hasEveryStop
+    ? busPathBetweenStops({path: variant.path, stopCoordinates, stopOffsetsSeconds, boardingIndex, exitIndex})
+    : null;
+  const coordinates = streetPath ?? stopCoordinates.slice(boardingIndex, exitIndex + 1).filter(Boolean);
+  return {
+    ...publishedLeg,
     coordinates,
-    duration,
-    distance: distanceMetres,
-    approximate: true
+    distance: measurePath(coordinates).lengthMetres,
+    approximate: !streetPath
   };
 }
 
@@ -84,7 +102,7 @@ function addVariantArrivals(stopsByEntityId, variant, direction, line, timingPro
       const stopId = variant.stops[exitIndex];
       const cost = beforeBoarding.cost + boardingPenaltySeconds + duration;
       if (arrivals.has(stopId) && arrivals.get(stopId).cost <= cost) continue;
-      const leg = busLeg(stopsByEntityId, variant, direction, line, boardingIndex, exitIndex, duration);
+      const leg = busLeg(stopsByEntityId, variant, direction, line, timingProfile, boardingIndex, exitIndex);
       arrivals.set(stopId, {cost, legs: [...beforeBoarding.legs, leg]});
     }
   }
@@ -137,11 +155,12 @@ export function planTransit(routes, stopsByEntityId, from, to) {
       'No bus suggestion found within a 1 km walk of these points. Try stops nearer the bus network.'
     );
   }
+  const legs = best.legs.map(leg => withBusGeometry(stopsByEntityId, leg));
   return {
     mode: 'transit',
-    legs: best.legs,
-    duration: best.legs.reduce((total, leg) => total + leg.duration, 0),
-    distance: best.legs.reduce((total, leg) => total + leg.distance, 0),
+    legs,
+    duration: legs.reduce((total, leg) => total + leg.duration, 0),
+    distance: legs.reduce((total, leg) => total + leg.distance, 0),
     retrievedAt: routes.retrievedAt
   };
 }

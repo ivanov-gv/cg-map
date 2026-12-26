@@ -175,3 +175,8 @@ Route planning: provider tests block service workers so the offline shell cannot
 deterministic fixtures. Car/foot profiles, validation, cached/cancelled requests, direct and one-transfer bus search,
 mode switching, missing routes, identical points and clearing are covered. The separate offline acceptance test uses the
 actual bundled bus network and cached map. Live provider smoke tests are separate from mocked browser acceptance.
+
+Navigation: unit tests feed sequences of fixes to the matching, wording and camera; one phone journey drives the whole
+app with emulated GPS from Start to Finish, including looking around, leaving the route and a new route. Emulated fixes
+are exact and evenly spaced, so check on a real phone outdoors: the arrow's direction at walking speed, the camera's
+smoothness in a car, a tunnel or a courtyard with bad reception, the screen staying on, and battery use.

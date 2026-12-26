@@ -1,12 +1,13 @@
 # Travel: follow the route with live position
 
-Status: target product requirements, agreed direction on 3 November 2026; **not a claim of implemented navigation**.
-Travel completes **Discover → Understand → Plan → Travel**. [Plan](plan.md) chooses how to get there; Travel relates the
-person's changing GPS/device position to that chosen route while they move.
+Status: target product requirements, agreed direction on 3 November 2026. Navigation implements most of them; the
+[capability table](#current-capabilities-and-implementation-gaps) says what is still open. Travel completes **Discover →
+Understand → Plan → Travel**. [Plan](plan.md) chooses how to get there; Travel relates the person's changing GPS/device
+position to that chosen route while they move.
 
-This is a target user story, not a maintained capability in the [current story baseline](user-stories.md): the product
-can show current position and a calculated route, but it does not yet implement a Travel lifecycle, progress, deviation
-recovery, or arrival. Do not treat its requirements as a justification for claiming those features exist.
+The maintained capability is US-14 in the [current story baseline](user-stories.md), and its behavior is described in
+[route planning and navigation](../features/routing.md#navigation). A requirement here is not proof that a feature
+exists.
 
 ## Purpose, stories, and success
 
@@ -73,15 +74,17 @@ During live following, the map MUST keep the position, selected route and useful
 Preserve recognizable A/B/destination and uncertainty without covering the path with controls. The chosen view and
 travel mode remain separate, as defined in Plan; imagery or transport-layer changes must not silently change the route.
 
-Allow the person to pan/zoom and inspect the route. Manual exploration SHOULD suspend camera following, while position
-and progress continue when fixes are usable. Make that state distinguishable and provide an immediate recenter/resume
-follow action. Do not repeatedly pull the camera back during deliberate inspection. Suspending camera follow is not the
-same as pausing Travel or disabling location.
+Allow the person to pan/zoom and inspect the route. While their position is still in view, the map SHOULD keep following
+in the view they made. Looking at a place further away SHOULD suspend camera following, while position and progress
+continue when fixes are usable. Make that state distinguishable and provide an immediate recenter/resume follow action.
+Do not repeatedly pull the camera back during deliberate inspection. Suspending camera follow is not the same as pausing
+Travel or disabling location.
 
 Use the [interface target](../features/interface.md) for stable controls, accessible state and concise action-specific
 messages. Following may need a focused travel presentation, but it must retain a usable map, clear stop/return actions
-and a consistent location control. Use one map instance. Voice, vibration and continuous heading-up camera rotation
-require separate design and capability decisions; none is necessary to establish this core story.
+and a consistent location control. Use one map instance. The view that turns with the person is decided in
+[ADR 0057](../../decisions/0057-routes-live-in-a-card-and-navigation-follows-them.md). Voice and vibration require
+separate design and capability decisions; none is necessary to establish this core story.
 
 ## T-04 Progress against the selected route
 
@@ -94,11 +97,11 @@ jump progress between a parallel road, bridge/underpass, repeated loop or inters
 segment as uncertain rather than falsely advancing. Genuine backtracking may increase remaining distance; do not force
 monotonic progress to conceal it.
 
-| Mode             | Useful Travel context                                                                                       | Limit to preserve                                                                                                                                                                                              |
-| ---------------- | ----------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Walk             | Current mapped leg, next supported path/turn/landmark and remaining walking path.                           | Do not invent an entrance approach, step-free access or a safe crossing from a line or uncertain fix.                                                                                                          |
-| Car              | Current supported road segment and next available maneuver from the chosen itinerary.                       | Do not infer traffic-aware arrival, lane guidance or a new accessible destination connection.                                                                                                                  |
-| Public transport | Access walk, boarding stop/route/direction, stop sequence, transfer/alighting and egress walk as supported. | Schematic bus lines are not street geometry. GPS near a stop does not establish boarding, vehicle identity or actual service. Allow deliberate leg confirmation when position cannot establish the transition. |
+| Mode             | Useful Travel context                                                                                       | Limit to preserve                                                                                                                                                                                               |
+| ---------------- | ----------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Walk             | Current mapped leg, next supported path/turn/landmark and remaining walking path.                           | Do not invent an entrance approach, step-free access or a safe crossing from a line or uncertain fix.                                                                                                           |
+| Car              | Current supported road segment and next available maneuver from the chosen itinerary.                       | Do not infer traffic-aware arrival, lane guidance or a new accessible destination connection.                                                                                                                   |
+| Public transport | Access walk, boarding stop/route/direction, stop sequence, transfer/alighting and egress walk as supported. | A bus leg without a street path is schematic. GPS near a stop does not establish boarding, vehicle identity or actual service. Allow deliberate leg confirmation when position cannot establish the transition. |
 
 Next-action text MUST come from supported itinerary/leg data. A timer or a live bus dot must not advance the person's
 journey automatically. Schematic or approximate legs must remain visually distinct and cannot be treated as precise
@@ -126,13 +129,13 @@ connector or silently change the destination/mode.
 
 ## T-06 Connectivity, interruption, and privacy
 
-| Situation                                                  | Required expectation                                                                                                                                                                                                   |
-| ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Connection lost during an active session                   | A still-valid route already in session memory may remain available for following with usable device fixes and saved map coverage. Mark online-dependent functions unavailable; this is a target, not current behavior. |
-| New route/replanning while offline                         | Preserve the [Plan offline boundaries](plan.md#p-07-revision-recovery-and-offline-boundaries): no current offline car/walk engine; bundled bus suggestions remain dated/approximate.                                   |
-| Position lost but map available                            | Keep the route available for inspection while live progress is suspended; connectivity and positioning are separate states.                                                                                            |
-| Reload, worker update, tab termination or browser eviction | Do not claim uninterrupted Travel or automatically reconstruct movement. Current routes are session-only; explain interruption/replanning rather than pretending a route or history was persisted.                     |
-| Background or locked screen                                | No continuous-tracking guarantee. On return, revalidate position and state before reporting live progress.                                                                                                             |
+| Situation                                                  | Required expectation                                                                                                                                                                               |
+| ---------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Connection lost during an active session                   | A still-valid route already in session memory may remain available for following with usable device fixes and saved map coverage. Mark online-dependent functions unavailable.                     |
+| New route/replanning while offline                         | Preserve the [Plan offline boundaries](plan.md#p-07-revision-recovery-and-offline-boundaries): no current offline car/walk engine; bundled bus suggestions remain dated/approximate.               |
+| Position lost but map available                            | Keep the route available for inspection while live progress is suspended; connectivity and positioning are separate states.                                                                        |
+| Reload, worker update, tab termination or browser eviction | Do not claim uninterrupted Travel or automatically reconstruct movement. Current routes are session-only; explain interruption/replanning rather than pretending a route or history was persisted. |
+| Background or locked screen                                | No continuous-tracking guarantee. On return, revalidate position and state before reporting live progress.                                                                                         |
 
 External route responses, live positions and travel history MUST NOT enter offline packages, Cache Storage, persistent
 storage, analytics or application logs. Minimal recent fixes needed for matching stay in session memory and are
@@ -163,19 +166,18 @@ honest outcome, not a completed trip.
 
 ## Current capabilities and implementation gaps
 
-Audit of the reviewed repository on 3 November 2026:
+State of the repository on 23 December 2026:
 
-| Area            | Current evidence                                                                                                                                                                                                    | Work still required                                                                                                                                                                                      |
-| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Device position | [Position tracker/layers](../../../apps/web/src/location/position.js) provide repeated fixes, accuracy and state for Discover. [App rendering](../../../apps/web/src/app.js) centers once and provides recentering. | No Travel lifecycle, ongoing follow camera, route association, progress or arrival. Existing location support is not complete navigation.                                                                |
-| Chosen route    | [Route planner](../../../apps/web/src/routing/route-planner.js) draws the calculated route and itinerary from Plan.                                                                                                 | No current-position matching, active-leg tracking or off-route recovery. Car/walk lines are currently invalidated on going offline; continued session following would require deliberate implementation. |
-| Handoff and end | [Plan](plan.md) specifies readiness and a deliberate Travel transition.                                                                                                                                             | Start/Stop/Finish, interruption handling, replacement adoption and matching/arrival policies are target behavior. Voice/background/automatic-rerouting features remain separately scoped.                |
+| Area            | Current evidence                                                                                                                                                                                                                          | Work still required                                                                                                 |
+| --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| Device position | [Location controls](../../../apps/web/src/location/location-controls.js) own one watcher, the arrow, the accuracy circle and the follow camera.                                                                                           | Freshness and accuracy limits are the same for walking and driving. They are not yet validated on physical devices. |
+| Chosen route    | [Navigation](../../../apps/web/src/navigation/navigation.js) starts explicitly, matches fixes to the route, shows progress and the next action, detects leaving the route, and replans on request. A route in use survives going offline. | Completed legs cannot be confirmed by hand: boarding is judged from movement along the bus line.                    |
+| Handoff and end | Start, End, Finish, arrival, replacement and late responses are implemented.                                                                                                                                                              | A reload ends navigation without an explanation. Voice, background and automatic rerouting stay separately scoped.  |
 
 Web owns the active-session state, shared location lifecycle, matching/progress and presentation. Data owns geometry,
 leg/stop/entrance evidence and provenance; [contracts](../../../packages/contracts/README.md) own published shared
 formats. Follow [ownership](../../system-architecture/ownership.md) and validate producers/consumers together for any
-added semantics. No new backend, tracking API, navigation provider or persistent route store is assumed. This change
-documents the story only.
+added semantics. No new backend, tracking API, navigation provider or persistent route store is assumed.
 
 ## Acceptance and user-success evidence
 

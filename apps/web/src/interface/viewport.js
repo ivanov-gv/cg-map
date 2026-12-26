@@ -1,13 +1,13 @@
 import {searchBounds} from '../search/search-state.js';
 import {viewForDeviceClass, cardStateForDeviceClass} from './device-mapping.js';
-import {uncoveredMapArea, uncoveredMapOffset} from './geometry.js';
+import {isOnUncoveredMap, uncoveredMapArea, uncoveredMapOffset} from './geometry.js';
 import {MINIMUM_KEYBOARD_HEIGHT_PIXELS, PHONE_CARD_FULL_HEIGHT_RATIO} from './constants.js';
 
 export function handleDeviceClassChange(self) {
   const to = self.currentDeviceClass();
   const from = self.deviceClass;
   const sourceView = self.view;
-  const hasCard = !self.card.hidden;
+  const hasCard = !self.placeCard.element.hidden;
   self.deviceClass = to;
   self.isApplyingDeviceClassChange = true;
   self.deviceChangeGeneration += 1;
@@ -59,6 +59,7 @@ export function applyViewForDeviceClass(self, {from, to, hasCard}) {
 }
 
 export function applyCardForDeviceClass(self, {to, from, sourceView}) {
+  self.syncRouteCard();
   if (self.card.hidden) {
     self.syncMobileCardPresentation();
     return;
@@ -88,7 +89,12 @@ export function startCardObserver(self) {
     self._endDeviceClassChangeSoon();
   });
   self.observer.observe(self.bubble);
-  self.observer.observe(self.card);
+  for (const card of [self.placeCard, self.routeCard]) self.observer.observe(card.element);
+  // A route's head keeps changing while the card is open: a result arrives, or the next turn needs two lines.
+  new ResizeObserver(() => {
+    self.syncCardHeadSize();
+    self.syncMobileCardOffset();
+  }).observe(self.routeCard.head);
 }
 
 export function syncInitialUI(self) {
@@ -132,10 +138,8 @@ export function syncViewport(self, notify = true) {
 export function mapGeometry(self) {
   const map = document.getElementById('map').getBoundingClientRect();
   const header = document.querySelector('.search-bar').getBoundingClientRect();
-  const card = document.getElementById('place-card');
-  const route = document.getElementById('route-endpoints');
   const viewport = window.visualViewport;
-  const details = card.hidden ? null : card.getBoundingClientRect();
+  const details = self.card.hidden ? null : self.card.getBoundingClientRect();
   const isPhoneCard = !!details && self.isPhoneLayout;
   const isFullscreenCard = self.card.dataset.state === 'fullscreen';
   const detailsTop = isPhoneCard ? details.bottom - self.cardRestingHeight() : details?.top;
@@ -153,6 +157,13 @@ export function mapGeometry(self) {
     visibleTop: Math.max(0, (viewport?.offsetTop ?? 0) - map.top),
     visibleHeight: viewport?.height ?? innerHeight,
     headerBottom: isFullscreenCard ? 0 : header.bottom - map.top,
+    header: {
+      left: header.left - map.left,
+      right: header.right - map.left,
+      top: header.top - map.top,
+      bottom: header.bottom - map.top
+    },
+    cornerMenuRight: self.isFlip && self.view === 'closed' ? header.right - map.left : 0,
     searchBottom: isSearchUiVisible ? searchPanel.getBoundingClientRect().bottom - map.top : 0,
     dockRight:
       !isFullscreenCard && (self.view === 'dock' || self._isDesktopResultsPanelVisible())
@@ -160,7 +171,6 @@ export function mapGeometry(self) {
         : 0,
     details: isFullscreenCard ? null : cardBox,
     coversBottom: isPhoneCard,
-    routeBottom: route.hidden || isFullscreenCard ? 0 : route.getBoundingClientRect().bottom - map.top,
     mobile: self.isPhoneLayout
   };
 }
@@ -171,4 +181,8 @@ export function mapOffset(self) {
 
 export function mapArea(self) {
   return uncoveredMapArea(self.mapGeometry());
+}
+
+export function isPointOnFreeMap(self, point) {
+  return isOnUncoveredMap(point, self.mapGeometry());
 }

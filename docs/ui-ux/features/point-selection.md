@@ -7,8 +7,8 @@ below support those outcomes; they do not add reverse geocoding or invented plac
 
 Click or tap a rendered canonical map entity, a directory result, a route endpoint, or a bus stop to open the details
 card with From and To actions. Choosing an action copies its name and WGS84 coordinates into session state, draws A
-(From) / B (To), updates the endpoint summary, and closes the card. Clear points removes both endpoints. Closing the
-card or changing map layers does not remove chosen endpoints. With both endpoints selected, the
+(From) / B (To), opens the route card, and closes the place card. Closing the route card removes both endpoints. Closing
+the place card or changing map layers does not remove chosen endpoints. With both endpoints selected, the
 [route planner](routing.md) calculates the selected mode. Reloading clears the selection. A tap without a canonical hit
 can still supply a transient “Map point” endpoint; it does not create or persist a catalog entity.
 

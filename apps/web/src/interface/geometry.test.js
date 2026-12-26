@@ -1,7 +1,34 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {searchBounds} from '../search/search-state.js';
-import {doesCardReachLocateColumn, freeMapAreas, isInFocusZone, uncoveredMapArea, uncoveredMapOffset} from './geometry.js';
+import {
+  doesCardReachLocateColumn,
+  framePadding,
+  freeMapAreas,
+  isInFocusZone,
+  isOnUncoveredMap,
+  uncoveredMapArea,
+  uncoveredMapOffset
+} from './geometry.js';
+
+test('a point is on the uncovered map beside the map buttons, but not under the header or a card', () => {
+  const header = {left: 12, right: 400, top: 12, bottom: 60};
+  const phone = {width: 412, height: 840, headerBottom: 60, header, details: {left: 0, right: 412, top: 600, bottom: 840}};
+  const cases = [
+    [{x: 206, y: 300}, true],
+    [{x: 400, y: 300}, true],
+    [{x: 206, y: 40}, false],
+    [{x: 206, y: 700}, false],
+    [{x: 500, y: 300}, false]
+  ];
+  for (const [point, isUncovered] of cases) assert.equal(isOnUncoveredMap(point, phone), isUncovered, `${point.x}, ${point.y}`);
+  // On a cover screen the header is only a menu button in the corner.
+  const cover = {width: 340, height: 250, headerBottom: 54, header: {left: 8, right: 56, top: 8, bottom: 54}};
+  assert.equal(isOnUncoveredMap({x: 200, y: 40}, cover), true);
+  assert.equal(isOnUncoveredMap({x: 30, y: 40}, cover), false);
+  const desktopCard = {left: 20, right: 600, top: 500, bottom: 780};
+  assert.equal(isOnUncoveredMap({x: 900, y: 700}, {width: 1200, height: 800, details: desktopCard, coversBottom: false}), true);
+});
 
 test('search target stays below bubble and above keyboard without changing the map container', () => {
   for (const visibleHeight of [840, 420]) {
@@ -20,6 +47,18 @@ test('search target stays below bubble and above keyboard without changing the m
     assert.ok(point[1] > searchBottom);
     assert.ok(point[1] < visibleHeight + 25 - 20);
   }
+});
+
+test('a framed route keeps clear of the search bar, the map buttons and the card', () => {
+  const phone = {width: 412, height: 840, headerBottom: 66, details: {top: 480}};
+  assert.deepEqual(framePadding(phone, 10), {left: 26, right: 82, top: 92, bottom: 386});
+});
+
+test('on a cover screen a route is framed beside the menu button, not in the strip below it', () => {
+  const cover = {width: 340, height: 250, headerBottom: 54, cornerMenuRight: 56, details: {top: 131}};
+  const {left, top, bottom} = framePadding(cover, 18);
+  assert.ok(left > cover.cornerMenuRight);
+  assert.ok(cover.height - top - bottom >= 60);
 });
 
 test('selected point stays above the phone and desktop details cards', () => {

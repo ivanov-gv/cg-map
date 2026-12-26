@@ -206,10 +206,11 @@ committed in repository root.
 ## Browser dependencies
 
 app.js orchestrates startup, directory state and controller wiring. place-selection.js owns selected objects and
-deferred camera/focus transitions; location-controls.js owns in-memory positioning; offline-controls.js presents archive
-actions. place-details.js renders card/results content, map-selection.js resolves hits, and public-map-layers.js
-installs app-owned overlays. status-messages.js is pure wording. interface.js owns the overlay dock, compact mobile
-search, focus, and visible-viewport geometry. Map gestures are MapLibre's own, unchanged
+deferred camera/focus transitions; location-controls.js owns in-memory positioning; navigation.js follows a planned
+route with those positions, on the device only; offline-controls.js presents archive actions. place-details.js renders
+card/results content, map-selection.js resolves hits, and public-map-layers.js installs app-owned overlays.
+status-messages.js is pure wording. interface.js owns the overlay dock, compact mobile search, focus, and
+visible-viewport geometry. Map gestures are MapLibre's own, unchanged
 ([ADR 0015](../decisions/0015-maplibre-gestures-unchanged.md)). app.js imports the map-core entry and the public
 workflow modules. offline.js imports core.js for formatting; core.js has no local imports. The map-core package imports
 no app code. app-updates.js checks for releases once per page load or reload; sw.js installs a complete replacement
