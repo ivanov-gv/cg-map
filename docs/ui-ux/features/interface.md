@@ -509,9 +509,10 @@ third-person view it brings back that view as it looks when it is switched on. T
 needle and the map already show the direction. Following continues through both presses. Turning the map by hand ends
 that state, because the new direction is then the map's own. Without following, or while the third-person view waits
 away from the position, the map turns where it is and does not move to the position. A press while the map flies to a
-place, a route, or back to the position without following takes effect when it arrives. On a flat map with north up a
-press has nothing to do. The accessible name says which direction is up and what a press does; with a name that changes,
-`aria-pressed` would contradict it.
+place, a route, or back to the position without following takes effect when it arrives. A second press takes it back,
+and touching or dragging the map, or starting to follow, drops it. On a flat map with north up a press has nothing to
+do. The accessible name says which direction is up and what a press does; with a name that changes, `aria-pressed` would
+contradict it.
 
 The location button does one of two things. When the position is out of view, a press only brings the map back to it; if
 the position is old, the press also asks for a new one, which moves the map once more unless the person moved it

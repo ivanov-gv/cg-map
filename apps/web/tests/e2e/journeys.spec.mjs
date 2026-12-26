@@ -991,15 +991,34 @@ test.describe('map view buttons', {tag: ['@phone', '@phone-only']}, () => {
       },
       {center: flightCenter, zoom: flightZoom}
     );
-    expect(await page.evaluate(() => window.kompasDebug.map.isMoving())).toBe(true);
+    const isMovingToDestination = await page.evaluate(() => window.kompasDebug.map.isMoving());
+    expect(isMovingToDestination).toBe(true);
     await orientation.click();
     await expect.poll(() => mapDirection(page)).toEqual({isTilted: false, bearing: 0});
     await settled(page);
-    expect(await mapDirection(page)).toEqual({isTilted: false, bearing: 0});
+    const arrivedDirection = await mapDirection(page);
+    expect(arrivedDirection).toEqual({isTilted: false, bearing: 0});
     const arrivedCamera = await camera(page);
     expect(arrivedCamera.center[0]).toBeCloseTo(flightCenter[0], 5);
     expect(arrivedCamera.center[1]).toBeCloseTo(flightCenter[1], 5);
     expect(arrivedCamera.zoom).toBeCloseTo(flightZoom, 3);
+
+    const interruptedCenter = [19.25, 42.43];
+    await page.evaluate(center => {
+      window.kompasDebug.map.jumpTo({bearing: 90});
+      window.kompasDebug.map.flyTo({center, zoom: 15, duration: 3500});
+    }, interruptedCenter);
+    const isMovingBeforeDrag = await page.evaluate(() => window.kompasDebug.map.isMoving());
+    expect(isMovingBeforeDrag).toBe(true);
+    await orientation.click();
+    await page.mouse.move(200, 400);
+    await page.mouse.down();
+    await page.mouse.move(320, 400, {steps: 5});
+    await page.mouse.up();
+    await settled(page);
+    const directionAfterDrag = await mapDirection(page);
+    expect(directionAfterDrag.bearing).toBe(90);
+    await expect(orientation).toHaveAttribute('aria-label', /Turn north up$/);
   });
 });
 

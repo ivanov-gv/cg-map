@@ -324,10 +324,15 @@ export class LocationControls {
     this.#followingChanged();
   }
 
+  // MapLibre stops a flight on pointer or wheel input and fires its untagged moveend before the gesture's movestart
+  // arrives on a later frame, so drop a waiting orientation press as soon as a hand touches the map.
+  noteHandOnMap() {
+    this.#hasPendingNorthUpToggle = false;
+  }
+
   // Called on 'rotatestart' and 'pitchstart'. The follower's own turns are not news to it.
   noteMapTurnStart(event) {
     if (event.isLocationFollowMove) return;
-    if (event.originalEvent) this.#hasPendingNorthUpToggle = false;
     this.#camera.noteForeignTurn();
     this.#followingChanged();
   }
@@ -340,6 +345,7 @@ export class LocationControls {
   // Shows the started follow mode without a second camera path.
   // Sets hasCenteredOnFix so the one-time first-fix centring never runs after following starts.
   #showFollowing() {
+    this.#hasPendingNorthUpToggle = false;
     this.#lastFollowedCoordinates = null;
     this.#hasCenteredOnFix = true;
     this.#followingChanged();
@@ -361,6 +367,7 @@ export class LocationControls {
   noteCameraMoveStart(event) {
     const isByHand = Boolean(event.originalEvent);
     this.#isAppMoveUnderWay = !event.isLocationFollowMove && !isByHand;
+    // Keyboard moves carry originalEvent without a preceding pointer or wheel event.
     if (isByHand) this.#hasPendingNorthUpToggle = false;
     if (event.isLocationFollowMove) return;
     // Tagged moves are safe; untagged moves might be a resize.
@@ -391,9 +398,7 @@ export class LocationControls {
   // Called on 'moveend'. The third-person view stays on and keeps what a hand changed. The label of the button depends on
   // whether the position is still in view.
   noteCameraMoveEnd(event) {
-    const isByHand = Boolean(event.originalEvent);
     this.#isAppMoveUnderWay = false;
-    if (isByHand) this.#hasPendingNorthUpToggle = false;
     if (this.#isReturning) this.#noteReturnMoveEnd(event);
     // MapLibre ends an interrupted move before starting the next one, and #noteReturnMoveEnd settles #isReturning in a
     // microtask first, so queue after it to see whether a flight is still under way.
@@ -409,7 +414,7 @@ export class LocationControls {
       return;
     }
     this.#camera.noteForeignMoveEnd({
-      isByHand,
+      isByHand: Boolean(event.originalEvent),
       coordinates: this.#motion.shown?.coordinates,
       isInView: this.#isPositionInView()
     });

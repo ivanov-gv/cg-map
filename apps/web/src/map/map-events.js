@@ -21,6 +21,10 @@ export function registerPublicMapEvents(
   });
   for (const eventType of ['rotatestart', 'pitchstart'])
     map.on(eventType, event => locationControls.noteMapTurnStart(event));
+  // MapLibre stops a flight on pointer or wheel input and fires its untagged moveend before the gesture's movestart
+  // arrives on a later frame, so drop a waiting orientation press at once.
+  for (const eventType of ['touchstart', 'mousedown', 'wheel'])
+    map.on(eventType, () => locationControls.noteHandOnMap());
   // MapLibre resize() fires synchronously: movestart, move, resize, moveend.
   // The resize event cancels the pending foreign move so following is not stopped by a viewport change.
   map.on('resize', () => locationControls.noteMapResize());

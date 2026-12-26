@@ -629,9 +629,10 @@ test('a hand taking over the map during an app flight drops a waiting orientatio
 
   controls.noteCameraMoveStart({});
   controls.toggleNorthUp();
+  controls.noteHandOnMap();
   controls.noteCameraMoveEnd({});
-  await harness.dragMapTo(SECOND_COORDINATES);
   await Promise.resolve();
+  await harness.dragMapTo(SECOND_COORDINATES);
 
   assert.deepEqual(moves, []);
   assert.equal(controls.isNorthUpHeld, false);
@@ -682,4 +683,22 @@ test('an orientation press during an unfollowed return waits until the return en
     {center: view.center, zoom: view.zoom, bearing: view.bearing},
     {center: SECOND_COORDINATES, zoom: 15.5, bearing: 45}
   );
+});
+
+test('starting following or navigation drops a waiting orientation press', async () => {
+  const harness = createHarness();
+  const {controls, view} = harness;
+  const headingEast = {...liveFix(FIRST_COORDINATES), fix: {coordinates: FIRST_COORDINATES, accuracy: 18, heading: 90}};
+  controls.render(headingEast);
+  view.bearing = 45;
+
+  controls.noteCameraMoveStart({});
+  controls.toggleNorthUp();
+  controls.startRouteFollowing(() => ({bearing: 90, zoom: 18}));
+  controls.noteCameraMoveEnd({});
+  controls.noteCameraMoveStart({isLocationFollowMove: true});
+  await Promise.resolve();
+
+  assert.equal(controls.isNorthUpHeld, false);
+  assert.deepEqual({bearing: view.bearing, pitch: view.pitch}, {bearing: 90, pitch: 55});
 });
