@@ -29,7 +29,7 @@ function createGeolocation() {
 
 function createMap() {
   const sources = new Map();
-  const camera = {center: [19.26, 42.437], zoom: 15};
+  const camera = {center: [19.26, 42.437], zoom: 15, bearing: 0, pitch: 0};
   const cameraMoves = [];
   const map = {
     addSource(name, source) {
@@ -41,15 +41,40 @@ function createMap() {
       });
     },
     addLayer() {},
+    addImage() {},
     getSource(name) {
       return sources.get(name) ?? null;
     },
     getZoom() {
       return camera.zoom;
     },
+    getBearing() {
+      return camera.bearing;
+    },
+    getPitch() {
+      return camera.pitch;
+    },
+    getCenter() {
+      const [lng, lat] = camera.center;
+      return {lng, lat};
+    },
+    isMoving() {
+      return false;
+    },
+    // Close enough to a real projection to tell a position on the screen from one far away.
+    project([longitude, latitude]) {
+      const pixelsPerDegree = (512 * 2 ** camera.zoom) / 360;
+      const [centerLongitude, centerLatitude] = camera.center;
+      return {
+        x: innerWidth / 2 + (longitude - centerLongitude) * pixelsPerDegree,
+        y: innerHeight / 2 - (latitude - centerLatitude) * pixelsPerDegree
+      };
+    },
     easeTo(options, metadata) {
       camera.center = [...options.center];
       camera.zoom = options.zoom;
+      camera.bearing = options.bearing ?? camera.bearing;
+      camera.pitch = options.pitch ?? camera.pitch;
       cameraMoves.push({center: [...options.center], metadata});
     }
   };
@@ -80,9 +105,12 @@ export function installLocationHarness({permission = 'granted', hasExploredMap =
 
   const controls = new LocationControls({
     map: () => map,
+    mapSize: () => ({width: innerWidth, height: innerHeight}),
     interface: () => ({
       close() {},
-      mapOffset: () => [0, 0]
+      mapOffset: () => [0, 0],
+      mapArea: () => ({left: 0, right: innerWidth, top: 0, framingBottom: innerHeight}),
+      isPointOnFreeMap: ({x, y}) => x >= 0 && x <= innerWidth && y >= 0 && y <= innerHeight
     }),
     hasExploredMap: () => state.hasExploredMap,
     onAutomaticCameraMove: () => {
@@ -96,7 +124,7 @@ export function installLocationHarness({permission = 'granted', hasExploredMap =
     prefersReducedMotion: true
   });
 
-  element('position-action').addEventListener('click', () => controls.toggleFollowing());
+  element('position-action').addEventListener('click', () => controls.pressLocationButton());
   controls.start();
   installPositionLayers(map);
   controls.refresh();
@@ -111,6 +139,7 @@ export function installLocationHarness({permission = 'granted', hasExploredMap =
         state: controls.state,
         isFollowing: controls.isFollowing,
         center: [...camera.center],
+        isTilted: camera.pitch > 0,
         cameraMoves: structuredClone(cameraMoves),
         automaticCameraMoves: state.automaticCameraMoves,
         positionFeatures: positionSource.data.features.map(feature => ({

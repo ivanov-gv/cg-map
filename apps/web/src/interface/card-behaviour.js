@@ -9,6 +9,7 @@ import {
 
 // Call after the card's content is in place and it is no longer hidden.
 export function placeCardOpened(self, {returnFocusElement = null, isCardReplacingSelection = false} = {}) {
+  self.syncRouteCard();
   if (self.isFlip) {
     self.openFlipCard({returnFocusElement, isCardReplacingSelection});
     return;
@@ -69,7 +70,7 @@ export function syncCardForLayout(self) {
 
 export function setCardState(self, state, {notify = true, skipReconcile = false} = {}) {
   if (state === 'closed') {
-    self.onCardSwipedAway?.();
+    self.dismissCard();
     return;
   }
   self.clearCardDragGeometry();
@@ -87,20 +88,39 @@ export function setCardState(self, state, {notify = true, skipReconcile = false}
   self.syncCardHandle();
   self.syncMobileCardPresentation();
   self.syncFlipCardPresentation();
-  self.card.style.setProperty('--card-head', `${self.cardHeadBottom()}px`);
-  self.card.style.setProperty('--card-peek', `${self.cardPeekHeight()}px`);
+  self.syncCardHeadSize();
   self.syncCardTouch();
   self.syncStandaloneChips();
   if (notify) self.notifyViewport({isDeviceClassChange: self.isApplyingDeviceClassChange});
   if (!skipReconcile) self.reconcile();
 }
 
+// Peek is exactly as tall as the head, so CSS needs the head's size whenever it changes.
+export function syncCardHeadSize(self) {
+  if (self.card.hidden) return;
+  self.card.style.setProperty('--card-head', `${self.cardHeadBottom()}px`);
+  self.card.style.setProperty('--card-peek', `${self.cardPeekHeight()}px`);
+}
+
+// The visible card's owner decides what closing means: a place is deselected, a route is ended.
+export function dismissCard(self) {
+  if (self.isRouteCardVisible) self.onRouteCardDismissed?.();
+  else self.onCardSwipedAway?.();
+}
+
+// Returns one card to the layout without steps, which Desktop uses and every closed card has.
+export function clearCardStep(self, card) {
+  delete card.element.dataset.state;
+  self.clearCardDragGeometry(card.element);
+  card.element.style.removeProperty('touch-action');
+  card.body.inert = false;
+}
+
+// Ends the place card's steps after it is hidden; an open route then shows again.
 export function resetCardState(self, {preserveFlipCardOrigin = false} = {}) {
   const restoreDock = !preserveFlipCardOrigin && !!(self.cardFromDock && self.isFlip);
-  delete self.card.dataset.state;
-  self.clearCardDragGeometry();
-  self.card.style.removeProperty('touch-action');
-  self.cardBody.inert = false;
+  self.clearCardStep(self.placeCard);
+  self.syncRouteCard();
   if (preserveFlipCardOrigin) {
     self.cardFromDock = self.flipCardOrigin === 'dock';
   } else {
@@ -159,7 +179,7 @@ export function activateCardHandle(self) {
     const next = cardStateAfterSwipe({
       state,
       direction: 'up',
-      resultsBehind: self.view === 'search'
+      hasPeekStep: self.hasPeekStep
     });
     if (next !== state) self.setCardState(next);
     return;
@@ -175,8 +195,10 @@ export function syncMobileCardPresentation(self) {
   self.syncMobileCardOffset();
 }
 
+// Map controls sit above the card by its visible height. Flip has room for that only above a route.
 export function syncMobileCardOffset(self) {
-  if (!self.isMobilePhone || self.card.hidden) {
+  const doControlsSitAboveCard = self.isMobilePhone || (self.isFlip && self.isRouteCardVisible);
+  if (!doControlsSitAboveCard || self.card.hidden) {
     document.documentElement.style.removeProperty('--mobile-card-visible-height');
     return;
   }
@@ -311,19 +333,20 @@ export function applyCardStepGeometry(self, step) {
   style.right = `${step.inset}px`;
 }
 
-export function clearCardDragGeometry(self) {
+export function clearCardDragGeometry(self, card = self.card) {
   for (const property of ['top', 'height', 'max-height', 'bottom', 'left', 'right'])
-    self.card.style.removeProperty(property);
+    card.style.removeProperty(property);
 }
 
 export function swipeCard(self, direction) {
   // Flip touches call the button steps directly; pointer and wheel input never swipe its card.
   if (self.isFlip) return;
   const state = self.card.dataset.state;
+  const {hasPeekStep, isCardDismissible: isDismissible} = self;
   const next = self.isMobilePhone
-    ? cardStateAfterSwipe({state, direction, resultsBehind: self.view === 'search'})
-    : cardStateAfterSwipeWithoutFullscreen({state, direction, resultsBehind: self.view === 'search'});
+    ? cardStateAfterSwipe({state, direction, hasPeekStep, isDismissible})
+    : cardStateAfterSwipeWithoutFullscreen({state, direction, hasPeekStep});
   if (next === state) return;
-  if (next === 'closed') self.onCardSwipedAway?.();
+  if (next === 'closed') self.dismissCard();
   else self.setCardState(next);
 }

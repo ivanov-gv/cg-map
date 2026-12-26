@@ -14,6 +14,10 @@ export const MOBILE_MEDIA_QUERY = '(max-width: 720px)';
 // Desktop: the complement of the mobile query (721 = 720 + 1).
 export const DESKTOP_MEDIA_QUERY = '(min-width: 721px)';
 
+// Touch: the main pointer is a finger, on a screen of any width. These devices have a system Back gesture, also where
+// a phone turned sideways or a tablet is wide enough for the Desktop layout.
+export const TOUCH_MEDIA_QUERY = '(pointer: coarse)';
+
 /**
  * Returns 'flip', 'mobile', or 'desktop' for the current viewport.
  * @param {typeof window.matchMedia} matchMedia - factory for MediaQueryList objects (injectable for tests).

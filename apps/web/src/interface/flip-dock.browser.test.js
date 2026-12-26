@@ -5,6 +5,7 @@ import {test, expect} from '@playwright/test';
 import {
   interfaceSnapshot,
   openInterfaceHarness,
+  openInterfaceRouteCard,
   setInterfaceCategory,
   setInterfaceViewport
 } from '../../tests/e2e/support/interface-harness.mjs';
@@ -200,6 +201,33 @@ test('Flip button cycles list, modes and closed, and a direct dock open shows th
   expect(snapshot.resultsHidden).toBe(false);
   await expect(page.locator('.result')).toHaveCount(8);
   await expect(menu).toHaveAttribute('aria-label', 'Show map modes');
+});
+
+test('Flip route card keeps the menu in Peek and steps back from Fullscreen @phone @phone-only', {
+  tag: ['@phone', '@phone-only']
+}, async ({page}, testInfo) => {
+  await openFlipInterface(page, testInfo.project.use.baseURL);
+  const card = page.locator('#route-card');
+  const menu = page.locator('#menu-toggle');
+  await openInterfaceRouteCard(page);
+  await expect(card).toHaveAttribute('data-state', 'peek');
+  // The other endpoint may come from the dock, so the button stays the menu.
+  await expect(menu).toHaveAttribute('aria-label', 'Open menu');
+
+  await menu.click();
+  await expect(card).toBeHidden();
+  await page.evaluate(() => history.back());
+  await expect(card).toHaveAttribute('data-state', 'peek');
+  await expect(card).toBeVisible();
+
+  await page.locator('#route-card-handle').click();
+  await expect(card).toHaveAttribute('data-state', 'fullscreen');
+  await expect(menu).toHaveAttribute('aria-label', 'Back to summary');
+  // A start that was still being found can arrive now; the card must not change under the person's hands.
+  await openInterfaceRouteCard(page);
+  await expect(card).toHaveAttribute('data-state', 'fullscreen');
+  await menu.click();
+  await expect(card).toHaveAttribute('data-state', 'peek');
 });
 
 test('Flip modes footer fits three short screens with categories above it @phone @phone-only', {

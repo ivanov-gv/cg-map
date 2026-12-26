@@ -16,6 +16,10 @@ export function canUseHistory() {
 }
 
 export function stepBackOrCloseFlipCard(self) {
+  if (self.isRouteCardVisible) {
+    self.stepBackRouteCard();
+    return;
+  }
   const current = self.currentUIState();
   // The same pure step Back uses decides whether this closes to Peek or ends the card.
   const nextCardState = stateAfterBack(current).card?.state ?? 'closed';
@@ -40,14 +44,29 @@ export function currentHistoryDepth() {
 }
 
 export function currentUIState(self) {
-  const cardState = !self.card.hidden ? self.card.dataset.state || null : null;
+  const {hasBackSteps} = self;
+  const placeCard = self.placeCard.element;
+  const cardState = placeCard.hidden ? null : cardStep(self, placeCard);
+  const routeState = self.isRouteOpen ? cardStep(self, self.routeCard.element) : null;
   return {
     view: self.view,
     isFlip: self.isFlip,
+    isDesktop: self.isDesktop,
     flipDockScreen: self.view === 'dock' ? self.flipDockScreen : null,
-    resultsCompacted: !!self.isResultsCompacted && self.view === 'search' && self.card.hidden,
-    card: cardState ? {state: cardState, fromDock: !!self.cardFromDock} : null
+    resultsCompacted: !!self.isResultsCompacted && self.view === 'search' && placeCard.hidden,
+    card: cardState ? {state: cardState, fromDock: self.isPhoneLayout && !!self.cardFromDock} : null,
+    routeCard: routeState ? {state: routeState, isNavigating: self.isNavigating} : null,
+    isSearchAboveRoute: self.isDesktop && self.isSearchAboveRoute,
+    hasResultsPanel: hasBackSteps && self.isDesktop && self.isResultsPanelOpen,
+    hasCategory: hasBackSteps && Boolean(self.activeCategoryLabel?.()),
+    hasQuery: hasBackSteps && self.hasQuery(),
+    isFollowing: hasBackSteps && Boolean(self.isFollowing?.())
   };
+}
+
+// The Desktop card has one size, so on a wide touch screen it is a single step that closes it, like Peek.
+function cardStep(self, card) {
+  return card.dataset.state || (self.hasBackSteps ? 'peek' : null);
 }
 
 export function desiredDepth(self) {
@@ -157,6 +176,25 @@ export function applyBackStep(self, top, current, target) {
       }
       self.closeCardByBack(current);
       return;
+    case 'route-fullscreen':
+    case 'route-full':
+      self.setCardState(target.routeCard.state);
+      return;
+    case 'route-peek':
+      self.onRouteCardDismissed?.();
+      return;
+    case 'following':
+      self.onFollowingEnded?.();
+      return;
+    case 'query':
+      self.clearQuery();
+      return;
+    case 'category':
+      self.onRemoveCategory?.();
+      return;
+    case 'results-panel':
+      self.closeResults();
+      return;
     default:
       self.goToOpeningView();
   }
@@ -188,7 +226,7 @@ export function goToOpeningView(self) {
   self.areResultsMinimized = false;
   self.flipDockScreen = null;
   self.cardFromDock = false;
-  if (!self.card.hidden) {
+  if (!self.placeCard.element.hidden) {
     self.onCardSwipedAway?.();
     return;
   }

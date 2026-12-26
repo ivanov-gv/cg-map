@@ -99,13 +99,13 @@ test('route modes use their matching provider profiles and render a transit sugg
       const snapshot = await routingSnapshot(page);
       return snapshot.route.features.map(feature => feature.properties.kind);
     })
-    .toEqual(['walk', 'bus', 'walk']);
+    .toEqual(['walk', 'bus', 'walk', 'bus-stop', 'bus-stop']);
   const transitSnapshot = await routingSnapshot(page);
   const busFeature = transitSnapshot.route.features[1];
   expect(busFeature.properties).toEqual({kind: 'bus', approximate: true});
-  await page.locator('#route-itinerary summary').click();
   await expect(page.locator('#route-steps')).toContainText('Bus 6');
   await expect(page.locator('#route-note')).toContainText('Check departures');
+  await expect(page.locator('#route-note')).toContainText('Dashed bus lines only join stops');
   expect(transitSnapshot.transitRequests).toHaveLength(2);
 });
 
@@ -122,7 +122,7 @@ test('clearing route endpoints removes the rendered route @desktop', async ({pag
 
   await setRoutingEndpoints(page, {});
 
-  await expect(page.locator('#route-status')).toHaveText('Choose From and To points on the map.');
+  await expect(page.locator('#route-status')).toHaveText('Choose where to go');
   await expect
     .poll(async () => {
       const snapshot = await routingSnapshot(page);

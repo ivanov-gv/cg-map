@@ -206,10 +206,11 @@ committed in repository root.
 ## Browser dependencies
 
 app.js orchestrates startup, directory state and controller wiring. place-selection.js owns selected objects and
-deferred camera/focus transitions; location-controls.js owns in-memory positioning; offline-controls.js presents archive
-actions. place-details.js renders card/results content, map-selection.js resolves hits, and public-map-layers.js
-installs app-owned overlays. status-messages.js is pure wording. interface.js owns the overlay dock, compact mobile
-search, focus, and visible-viewport geometry. Map gestures are MapLibre's own, unchanged
+deferred camera/focus transitions; location-controls.js owns in-memory positioning; navigation.js follows a planned
+route with those positions, on the device only; offline-controls.js presents archive actions. place-details.js renders
+card/results content, map-selection.js resolves hits, and public-map-layers.js installs app-owned overlays.
+status-messages.js is pure wording. interface.js owns the overlay dock, compact mobile search, focus, and
+visible-viewport geometry. Map gestures are MapLibre's own, unchanged
 ([ADR 0015](../decisions/0015-maplibre-gestures-unchanged.md)). app.js imports the map-core entry and the public
 workflow modules. offline.js imports core.js for formatting; core.js has no local imports. The map-core package imports
 no app code. app-updates.js checks for releases once per page load or reload; sw.js installs a complete replacement
@@ -242,7 +243,7 @@ samples and removed when their trust deadline expires. Live data is separate fro
 apps/core-demo and apps/editor build their own artifacts, dist/core-demo and dist/editor. Pages publishes all three
 apps, each under its own path. Core-demo's plain build, dev server and Pages artifact use its exact package pins.
 [source editor](../../apps/editor/README.md) verifies a data-owned hash-pinned source bundle and edits it by layers,
-each with the object types that are edited together ([ADR 0057](../decisions/0057-editor-layers-hold-object-types.md)).
+each with the object types that are edited together ([ADR 0058](../decisions/0058-editor-layers-hold-object-types.md)).
 It never writes sources: it exports changesets, which the data-owned importer applies. It installs on the owner's
 devices from a local HTTPS server and then runs offline, keeping its map archive whole in a cache of its own and
 answering range reads from that copy. Both consume the [map-core contract](../../packages/map-core/README.md), with

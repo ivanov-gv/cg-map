@@ -1,11 +1,13 @@
 import {test, expect} from '@playwright/test';
 import {
+  mapIdle,
   openMenu,
   routeTestPlaces,
   stubRouting,
   tapRenderedPlace,
   withFlipViewport
 } from './helpers.mjs';
+import {stubRoadProvider} from './support/routing-harness.mjs';
 import {nearbyPlaces} from './support/search-fixtures.mjs';
 
 const renderedPlace = {
@@ -81,6 +83,37 @@ async function expectAtOpening(page) {
 
 async function expectLeftApp(page) {
   await expect(page).toHaveURL('about:blank');
+}
+
+async function searchForPlace(page) {
+  await expect(page.locator('#position-badge')).toHaveAttribute('data-state', 'live');
+  await page.locator('#search').fill('Nearby place 1');
+  await page.locator('.result', {hasText: 'Nearby place 1'}).click();
+}
+
+// The panels of a sideways phone leave only a part of the map free, so the test looks for a building in that part.
+async function tapBuildingBetween(page, area) {
+  await page.evaluate(() => window.kompasDebug.map.jumpTo({center: [19.26, 42.4385], zoom: 17, bearing: 0, pitch: 0}));
+  await mapIdle(page);
+  const point = await page.evaluate(({left, right, top, bottom}) => {
+    const {map} = window.kompasDebug;
+    const stepPixels = 20;
+    for (let y = top; y <= bottom; y += stepPixels) {
+      for (let x = left; x <= right; x += stepPixels) {
+        const [topFeature] = map.queryRenderedFeatures([x, y]);
+        if (topFeature?.layer.id.includes('building')) return {x, y};
+      }
+    }
+    return null;
+  }, area);
+  expect(point).not.toBeNull();
+  await page.mouse.click(point.x, point.y);
+}
+
+async function planRouteToPlace(page) {
+  await stubRoadProvider(page);
+  await page.locator('#point-to').click();
+  await expect(page.getByRole('button', {name: 'Start', exact: true})).toBeEnabled();
 }
 
 async function tapEmptyMap(page) {
@@ -226,7 +259,8 @@ test('Flip modes → × close → Back leaves', {tag: ['@phone', '@phone-only']}
 
 test('Search key (#261) then Back leaves', {tag: ['@phone', '@phone-only']}, async ({page}) => {
   await openApp(page);
-  await page.locator('body').click({position: {x: 10, y: 400}});
+  // A tap on a street would open its card half a second later, between the two Backs.
+  await tapEmptyMap(page);
   await page.keyboard.press('/');
   await expect(page.locator('body')).toHaveAttribute('data-view', 'search');
 
@@ -269,4 +303,195 @@ test('map-tap compaction (bubble → strip) then Back → bubble', {tag: ['@phon
   await expectAtOpening(page);
   await page.goBack();
   await expectLeftApp(page);
+});
+
+test('a kept query and category: Back closes search, clears the query, clears the category, then leaves', {
+  tag: ['@phone', '@phone-only']
+}, async ({page}) => {
+  await openApp(page);
+  await openSearchBubble(page);
+  await page.locator('#categories button[data-category="shops"]').click();
+  await page.locator('#search').fill('Nearby');
+  await page.locator('.result').first().waitFor();
+
+  await page.goBack();
+  await expectAtOpening(page);
+  await expect(page.locator('#search')).toHaveValue('Nearby');
+  await page.goBack();
+  await expect(page.locator('#search')).toHaveValue('');
+  await expect(page.locator('#active-category-chip')).toBeVisible();
+  await page.goBack();
+  await expect(page.locator('#active-category-chip')).toBeHidden();
+  await expectAtOpening(page);
+  await page.goBack();
+  await expectLeftApp(page);
+});
+
+test('a query and category cleared with their own × leave nothing for Back', {
+  tag: ['@phone', '@phone-only']
+}, async ({page}) => {
+  await openApp(page);
+  await openSearchBubble(page);
+  await page.locator('#categories button[data-category="shops"]').click();
+  await page.locator('#search').fill('Nearby');
+  await page.locator('#clear-search').click();
+  await page.locator('#clear-search').click();
+  await expectAtOpening(page);
+  await page.locator('#active-category-chip-remove').click();
+  await expect(page.locator('#active-category-chip')).toBeHidden();
+  await page.goBack();
+  await expectLeftApp(page);
+});
+
+test.describe('with a position', {tag: ['@phone', '@phone-only']}, () => {
+  test.use({permissions: ['geolocation'], geolocation: {longitude: 19.26, latitude: 42.44, accuracy: 5}});
+
+  test('following is one step, whichever of its views is on, and a drag takes it away from the centred view', async ({
+    page
+  }) => {
+    await openApp(page);
+    const badge = page.locator('#position-badge');
+    await expect(badge).toHaveAttribute('data-state', 'live');
+    await page.locator('#position-action').click();
+    await page.locator('#position-action').click();
+    await expect(badge).toHaveAttribute('data-following', 'third-person');
+    await page.mouse.move(200, 300);
+    await page.mouse.down();
+    await page.mouse.move(230, 340);
+    await page.mouse.up();
+    await expect(badge).toHaveAttribute('data-following', 'third-person');
+    await page.goBack();
+    await expect(badge).toHaveAttribute('data-following', 'none');
+    await expect.poll(() => page.evaluate(() => window.kompasDebug.map.getPitch())).toBe(0);
+
+    await page.locator('#position-action').click();
+    await expect(badge).toHaveAttribute('data-following', 'centred');
+    await page.mouse.move(200, 300);
+    await page.mouse.down();
+    await page.mouse.move(260, 380);
+    await page.mouse.up();
+    await expect(badge).toHaveAttribute('data-following', 'none');
+    await expect.poll(() => page.evaluate(() => history.state.depth)).toBe(0);
+    await page.goBack();
+    await expectLeftApp(page);
+  });
+
+  test('navigation: Back returns to the plan, steps it down and closes it, clears the query, then leaves', async ({
+    page
+  }) => {
+    await openApp(page);
+    await searchForPlace(page);
+    await page.locator('#card-handle').click();
+    await planRouteToPlace(page);
+    const routeCard = page.locator('#route-card');
+    await expect(routeCard).toHaveAttribute('data-state', 'full');
+    await page.getByRole('button', {name: 'Start', exact: true}).click();
+    await expect(page.locator('#navigation')).toBeVisible();
+    await expect(page.locator('#position-badge')).toHaveAttribute('data-following', 'third-person');
+
+    await page.goBack();
+    await expect(page.locator('#navigation')).toBeHidden();
+    await expect(page.locator('#route-plan')).toBeVisible();
+    await expect(page.locator('#position-badge')).toHaveAttribute('data-following', 'none');
+    await page.goBack();
+    await expect(routeCard).toBeHidden();
+    await expect(page.locator('#search')).toHaveValue('Nearby place 1');
+    await page.goBack();
+    await expect(page.locator('#search')).toHaveValue('');
+    await expectAtOpening(page);
+    await page.goBack();
+    await expectLeftApp(page);
+  });
+
+  test('a Fullscreen route card hides the map, so Back lowers it before it ends following', async ({page}) => {
+    await openApp(page);
+    await searchForPlace(page);
+    await page.locator('#card-handle').click();
+    await planRouteToPlace(page);
+    const routeCard = page.locator('#route-card');
+    const badge = page.locator('#position-badge');
+    await page.locator('#position-action').click();
+    await expect(badge).toHaveAttribute('data-following', 'centred');
+    await page.locator('#route-card-handle').click();
+    await expect(routeCard).toHaveAttribute('data-state', 'fullscreen');
+
+    await page.goBack();
+    await expect(routeCard).toHaveAttribute('data-state', 'full');
+    await expect(badge).toHaveAttribute('data-following', 'centred');
+    await page.goBack();
+    await expect(badge).toHaveAttribute('data-following', 'none');
+    await expect(routeCard).toHaveAttribute('data-state', 'full');
+  });
+
+  // A phone in a car holder is wide enough for the Desktop layout, but it still has the Back gesture.
+  test.describe('on a phone turned sideways', () => {
+    test.use({viewport: {width: 915, height: 412}});
+
+    test('Back leaves navigation, the plan, the query and the results panel before the app', async ({page}) => {
+      await openApp(page);
+      await searchForPlace(page);
+      await planRouteToPlace(page);
+      await page.getByRole('button', {name: 'Start', exact: true}).click();
+      await expect(page.locator('#navigation')).toBeVisible();
+
+      await page.goBack();
+      await expect(page.locator('#navigation')).toBeHidden();
+      await expect(page.locator('#route-plan')).toBeVisible();
+      await page.goBack();
+      await expect(page.locator('#route-card')).toBeHidden();
+      await expect(page.locator('#search')).toHaveValue('Nearby place 1');
+      await page.goBack();
+      await expect(page.locator('#search')).toHaveValue('');
+      await expect(page.locator('#desktop-search-panel')).toHaveAttribute('data-state', 'open');
+      await page.goBack();
+      await expect(page.locator('#desktop-search-panel')).toHaveAttribute('data-state', 'empty');
+      await page.goBack();
+      await expectLeftApp(page);
+    });
+
+    test('Back closes search opened during navigation, and a card before the dock beside it', async ({page}) => {
+      await openApp(page);
+      await searchForPlace(page);
+      await planRouteToPlace(page);
+      await page.locator('#clear-search').click();
+      await page.getByRole('button', {name: 'Start', exact: true}).click();
+      await page.locator('#search').click();
+      await expect(page.locator('#desktop-search-panel')).toHaveAttribute('data-state', 'open');
+      // A building picked on the map goes on top, and search still closes before navigation ends.
+      await tapBuildingBetween(page, {left: 420, right: 820, top: 30, bottom: 180});
+      await expect(page.locator('#place-card')).toBeVisible();
+      await page.goBack();
+      await expect(page.locator('#place-card')).toBeHidden();
+      await expect(page.locator('#desktop-search-panel')).toHaveAttribute('data-state', 'open');
+      await page.goBack();
+      await expect(page.locator('#desktop-search-panel')).toHaveAttribute('data-state', 'empty');
+      await expect(page.locator('#navigation')).toBeVisible();
+
+      await openMenu(page);
+      await page.locator('.result').first().click();
+      await expect(page.locator('#place-card')).toBeVisible();
+      await page.goBack();
+      await expect(page.locator('#place-card')).toBeHidden();
+      await expect(page.locator('#dock-content')).toBeVisible();
+      await page.goBack();
+      await expect(page.locator('#dock-content')).toBeHidden();
+      await expect(page.locator('#navigation')).toBeVisible();
+    });
+
+    test('Back closes a card picked on the map and ends following', async ({page}) => {
+      await openApp(page, renderedPlace);
+      await expect(page.locator('#position-badge')).toHaveAttribute('data-state', 'live');
+      await page.locator('#position-action').click();
+      await expect(page.locator('#position-badge')).toHaveAttribute('data-following', 'centred');
+      await page.goBack();
+      await expect(page.locator('#position-badge')).toHaveAttribute('data-following', 'none');
+
+      await tapRenderedPlace(page, [19.26, 42.44], 'node/1');
+      await expect(page.locator('#place-card')).toBeVisible();
+      await page.goBack();
+      await expect(page.locator('#place-card')).toBeHidden();
+      await page.goBack();
+      await expectLeftApp(page);
+    });
+  });
 });

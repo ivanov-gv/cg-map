@@ -9,7 +9,7 @@ Read [README.md](README.md), [architecture](../../docs/system-architecture/archi
   that may change along; `object-types.js` says which type an object is. Key names, behaviors and layers by object type,
   never by file. One layer is active; a command or undo step may change only its types, as one step; an imported
   changeset is the exception and is taken back whole
-  ([ADR 0057](../../docs/decisions/0057-editor-layers-hold-object-types.md)). What a layer does differently belongs in
+  ([ADR 0058](../../docs/decisions/0058-editor-layers-hold-object-types.md)). What a layer does differently belongs in
   its behavior (`src/layers/shared/layer-behaviors.js`), never in `app.js`.
 - Consume the verified data-owned source bundle and public map-core entry; never import web implementation or pipeline
   code at runtime. Keep unknown properties, attribution and source identity intact.

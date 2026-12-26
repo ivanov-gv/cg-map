@@ -35,6 +35,16 @@ function nativeCancelIsHidden(page) {
   });
 }
 
+// Menu and × close the search bar at its two ends: the same target, the same icon box.
+async function expectSameSizeAsMenu(page) {
+  const sizeOf = async selector => {
+    const {width, height} = await boxOf(page.locator(selector));
+    return {width, height};
+  };
+  expect(await sizeOf('#clear-search')).toEqual(await sizeOf('#menu-toggle'));
+  expect(await sizeOf('#clear-search .icon')).toEqual(await sizeOf('#menu-toggle .icon'));
+}
+
 test('desktop search keeps a fixed header through Empty, Filled and Open states', {tag: '@desktop'}, async ({page}, testInfo) => {
   // Old cases 1992, 2007, 2031, 2103 and 2181. Case 2050's Tab order is in keyboard.browser.test.js.
   await openInterfaceHarness(page, testInfo.project.use.baseURL, {resultCount: 4});
@@ -61,6 +71,7 @@ test('desktop search keeps a fixed header through Empty, Filled and Open states'
   expect(await nativeCancelIsHidden(page)).toBe(true);
 
   await page.locator('#search').fill('Cafe');
+  await expectSameSizeAsMenu(page);
   snapshot = await interfaceSnapshot(page);
   expect(snapshot.state).toBe('filled');
   expect(snapshot.clearVisible).toBe('true');
@@ -204,6 +215,7 @@ test(
     const clearBox = await boxOf(clearButton);
     expect(clearBox.width).toBeGreaterThanOrEqual(40);
     expect(clearBox.height).toBeGreaterThanOrEqual(40);
+    await expectSameSizeAsMenu(page);
     await clearButton.click();
     snapshot = await interfaceSnapshot(page);
     expect(snapshot.searchValue).toBe('');

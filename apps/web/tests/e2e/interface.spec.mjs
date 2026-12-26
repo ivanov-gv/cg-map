@@ -8,6 +8,7 @@ import {
   pinnedPlaces,
   openMenu,
   pointOnMap,
+  expectHistorySteps,
   ready,
   routeTestPlaces,
   routePinnedCatalog,
@@ -859,7 +860,7 @@ test('search highlights the nearest match on the map without moving it', async (
 });
 
 test(
-  'choosing a route point from a result shows the route controls',
+  'choosing a route point from a result shows the route card',
   {tag: '@phone'},
   async ({page, isMobile}) => {
     await routeTestPlaces(page, nearbyPlaces);
@@ -870,7 +871,7 @@ test(
     if (isMobile) await page.locator('#card-handle').click();
     await page.locator('#point-from').click();
     await expect(page.locator('#place-card')).toBeHidden();
-    await expect(page.locator('#route-endpoints')).toBeVisible();
+    await expect(page.locator('#route-card')).toBeVisible();
     await expect(page.locator('#route-from')).toContainText('Nearby place 0');
   }
 );
@@ -1169,13 +1170,13 @@ test.describe('full app location map event wiring', {tag: ['@mobile-only', '@pho
     await expect(page.locator('#position-badge')).toHaveAttribute('data-state', 'live');
 
     await page.locator('#position-action').click();
-    await expect(page.locator('#position-badge')).toHaveAttribute('data-following', 'true');
+    await expect(page.locator('#position-badge')).toHaveAttribute('data-following', 'centred');
     await settled(page);
     await expectCameraToHold(page, await camera(page));
 
     await page.setViewportSize({width: 390, height: 844});
     await settled(page);
-    await expect(page.locator('#position-badge')).toHaveAttribute('data-following', 'true');
+    await expect(page.locator('#position-badge')).toHaveAttribute('data-following', 'centred');
 
     const canvas = page.locator('#map canvas');
     const box = await canvas.boundingBox();
@@ -1186,7 +1187,7 @@ test.describe('full app location map event wiring', {tag: ['@mobile-only', '@pho
     await page.mouse.move(centerX + 100, centerY + 100);
     await page.mouse.up();
     await settled(page);
-    await expect(page.locator('#position-badge')).toHaveAttribute('data-following', 'false');
+    await expect(page.locator('#position-badge')).toHaveAttribute('data-following', 'none');
     expect(await page.evaluate(() => window.kompasDebug.explored)).toBe(true);
 
     const afterDrag = await camera(page);
@@ -1210,7 +1211,7 @@ test('full app sends denied location requests to its recovery notice @desktop', 
 
   await page.locator('#position-action').click();
 
-  await expect(page.locator('#position-badge')).toHaveAttribute('data-following', 'false');
+  await expect(page.locator('#position-badge')).toHaveAttribute('data-following', 'none');
   await expect(page.locator('#error')).toBeVisible();
   await expect(page.locator('#error-text')).toHaveText(/Location blocked/);
 });
@@ -1613,6 +1614,8 @@ test.describe('map controls across covering panels', () => {
     });
 
     await atViewport(page, {width: 412, height: 840}, async () => {
+      // The search panel of the Desktop layout closes with that layout.
+      await expectHistorySteps(page, 0);
       const initial = await initialCornerState();
       expectMapCornerHits(await mapCornerHits(page), {scale: 'isControl', credit: 'isControl'});
 
@@ -1639,6 +1642,8 @@ test.describe('map controls across covering panels', () => {
       expectSameMapCornerBoxes(await mapCornerBoxes(page), initial, 'Full card with keyboard');
       await simulateKeyboard(page, 840);
       await closeCard(page);
+      // The search results, from which the place was chosen, are open again.
+      await expectHistorySteps(page, 1);
     });
 
     await atViewport(page, {width: 340, height: 250}, async () => {

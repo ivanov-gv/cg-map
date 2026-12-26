@@ -17,6 +17,7 @@ function createMap() {
       return sources.get(name);
     },
     resize() {},
+    getBearing: () => 0,
     fitBounds() {}
   };
 }
@@ -30,8 +31,8 @@ export function installRoutingHarness({transitRoutes, transitStops}) {
     const data = transitRequests.length === 1 ? transitRoutes : transitStops;
     return {ok: true, json: async () => structuredClone(data)};
   };
-  const planner = new RoutePlanner(map, {fetchImpl});
-  document.getElementById('route-endpoints').hidden = false;
+  const planner = new RoutePlanner(map, {fetchImpl, framePadding: () => 0});
+  document.getElementById('route-card').hidden = false;
 
   window.routingHarness = {
     setEndpoints(endpoints) {

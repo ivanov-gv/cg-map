@@ -17,6 +17,8 @@ export const FAILED_POSITION_STATES = [
   'insecure',
   'unsupported'
 ];
+// Asking for a position again cannot help in these states: something else has to change first.
+export const BLOCKED_POSITION_STATES = ['denied', 'insecure', 'unsupported', 'outside'];
 // States that always carry a fix inside the map, so the status already explains where the person is.
 const LOCATED_POSITION_STATES = ['live', 'approximate', 'stale'];
 
@@ -56,7 +58,7 @@ export function positionIndicator(state) {
 }
 
 // Returns 'Follow your location' when a fix is usable, 'Locate me' otherwise.
-// aria-pressed carries the following state; the label stays constant.
+// While following, or away from the position, followButtonLabel() names the next press instead.
 export function positionActionLabel(state) {
   return hasUsablePosition(state) ? 'Follow your location' : 'Locate me';
 }
