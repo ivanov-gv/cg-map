@@ -31,6 +31,9 @@ export class LocationControls {
   #hasPendingForeignMove = false;
   // True from a press that brings the map back until the map is there, so a second press already counts as being there.
   #isReturning = false;
+  // True while an untagged move not made by hand is under way.
+  #isAppMoveUnderWay = false;
+  #hasPendingNorthUpToggle = false;
   #camera;
   #motion = new PositionMotion({show: position => this.#drawPosition(position)});
   #lastFixTimestamp = null;
@@ -88,6 +91,11 @@ export class LocationControls {
     const hasPlace = this.#drawnFix !== null && this.#motion.shown !== null;
     if (!hasPlace || this.#isReturning || this.#camera.mode === FOLLOW_MODE.CENTRED) return false;
     return this.#camera.isResting || !this.#isPositionInView();
+  }
+  // Turning without following names only bearing and pitch, which would cut an app flight or an unfollowed return
+  // short; a follow move names the whole view and continues.
+  get #shouldNorthUpWait() {
+    return this.#isAppMoveUnderWay || (this.#isReturning && !this.isFollowing);
   }
 
   // Location starts independently of directory data and map loading, and cannot block either.
@@ -306,8 +314,12 @@ export class LocationControls {
   }
 
   // A press on the orientation button: north up, then back to the direction the map had. Following continues, even
-  // while the position is out of date.
+  // while the position is out of date. When turning at once would cut a flight short, the press waits for arrival.
   toggleNorthUp() {
+    if (this.#shouldNorthUpWait || this.#hasPendingNorthUpToggle) {
+      this.#hasPendingNorthUpToggle = !this.#hasPendingNorthUpToggle;
+      return;
+    }
     this.#camera.toggleNorthUp(this.#drawnFix);
     this.#followingChanged();
   }
@@ -315,6 +327,7 @@ export class LocationControls {
   // Called on 'rotatestart' and 'pitchstart'. The follower's own turns are not news to it.
   noteMapTurnStart(event) {
     if (event.isLocationFollowMove) return;
+    if (event.originalEvent) this.#hasPendingNorthUpToggle = false;
     this.#camera.noteForeignTurn();
     this.#followingChanged();
   }
@@ -346,6 +359,9 @@ export class LocationControls {
   // microtask to decide. A synchronous resize event (which follows movestart) can cancel the pending move via
   // noteMapResize(). The microtask is needed because the resize event comes after movestart in the same call stack.
   noteCameraMoveStart(event) {
+    const isByHand = Boolean(event.originalEvent);
+    this.#isAppMoveUnderWay = !event.isLocationFollowMove && !isByHand;
+    if (isByHand) this.#hasPendingNorthUpToggle = false;
     if (event.isLocationFollowMove) return;
     // Tagged moves are safe; untagged moves might be a resize.
     this.#hasPendingForeignMove = true;
@@ -375,13 +391,25 @@ export class LocationControls {
   // Called on 'moveend'. The third-person view stays on and keeps what a hand changed. The label of the button depends on
   // whether the position is still in view.
   noteCameraMoveEnd(event) {
+    const isByHand = Boolean(event.originalEvent);
+    this.#isAppMoveUnderWay = false;
+    if (isByHand) this.#hasPendingNorthUpToggle = false;
     if (this.#isReturning) this.#noteReturnMoveEnd(event);
+    // MapLibre ends an interrupted move before starting the next one, and #noteReturnMoveEnd settles #isReturning in a
+    // microtask first, so queue after it to see whether a flight is still under way.
+    if (this.#hasPendingNorthUpToggle) {
+      queueMicrotask(() => {
+        if (!this.#hasPendingNorthUpToggle || this.#shouldNorthUpWait) return;
+        this.#hasPendingNorthUpToggle = false;
+        this.toggleNorthUp();
+      });
+    }
     if (!this.isThirdPerson || event.isLocationFollowMove) {
       this.#renderFollowing();
       return;
     }
     this.#camera.noteForeignMoveEnd({
-      isByHand: Boolean(event.originalEvent),
+      isByHand,
       coordinates: this.#motion.shown?.coordinates,
       isInView: this.#isPositionInView()
     });
@@ -406,7 +434,10 @@ export class LocationControls {
 
   // Called on 'resize'. Cancels a pending foreign move so following is not stopped by a resize.
   noteMapResize() {
-    if (this.#hasPendingForeignMove) this.#camera.forgetForeignMove();
+    if (this.#hasPendingForeignMove) {
+      this.#camera.forgetForeignMove();
+      this.#isAppMoveUnderWay = false;
+    }
     this.#hasPendingForeignMove = false;
   }
 

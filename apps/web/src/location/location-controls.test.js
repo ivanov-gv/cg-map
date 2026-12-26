@@ -557,3 +557,129 @@ test('a followed fix moves the camera for as long as fixes are apart', testConte
   harness.controls.render(fixAt(1900));
   assert.deepEqual(harness.moves.slice(1).map(move => move.options.duration), [900]);
 });
+
+test('an orientation press during an app flight waits until the map arrives, then turns there', async () => {
+  const {controls, view, moves} = createHarness();
+  Object.assign(view, {zoom: 12, bearing: 45});
+
+  controls.noteCameraMoveStart({});
+  controls.toggleNorthUp();
+  assert.deepEqual(moves, []);
+  assert.equal(controls.isNorthUpHeld, false);
+
+  Object.assign(view, {center: SECOND_COORDINATES, zoom: 15});
+  controls.noteCameraMoveEnd({});
+  await Promise.resolve();
+
+  assert.equal(moves.length, 1);
+  assert.equal(controls.isNorthUpHeld, true);
+  assert.deepEqual(
+    {center: view.center, zoom: view.zoom, bearing: view.bearing, pitch: view.pitch},
+    {center: SECOND_COORDINATES, zoom: 15, bearing: 0, pitch: 0}
+  );
+});
+
+test('a second orientation press during the same app flight cancels the first one', async () => {
+  const {controls, view, moves} = createHarness();
+  view.bearing = 45;
+
+  controls.noteCameraMoveStart({});
+  controls.toggleNorthUp();
+  controls.toggleNorthUp();
+  Object.assign(view, {center: SECOND_COORDINATES, zoom: 15});
+  controls.noteCameraMoveEnd({});
+  await Promise.resolve();
+
+  assert.deepEqual(moves, []);
+  assert.equal(controls.isNorthUpHeld, false);
+  assert.equal(view.bearing, 45);
+});
+
+test('an orientation press waits when another app flight replaces the first one', async () => {
+  const {controls, view, moves} = createHarness();
+  Object.assign(view, {zoom: 12, bearing: 45});
+
+  controls.noteCameraMoveStart({});
+  controls.toggleNorthUp();
+
+  // MapLibre ends the interrupted flight synchronously before starting the replacement flight.
+  view.zoom = 13;
+  controls.noteCameraMoveEnd({});
+  controls.noteCameraMoveStart({});
+  await Promise.resolve();
+  assert.deepEqual(moves, []);
+  assert.equal(view.bearing, 45);
+
+  Object.assign(view, {center: SECOND_COORDINATES, zoom: 15});
+  controls.noteCameraMoveEnd({});
+  await Promise.resolve();
+
+  assert.equal(moves.length, 1);
+  assert.equal(controls.isNorthUpHeld, true);
+  assert.deepEqual(
+    {center: view.center, zoom: view.zoom, bearing: view.bearing},
+    {center: SECOND_COORDINATES, zoom: 15, bearing: 0}
+  );
+});
+
+test('a hand taking over the map during an app flight drops a waiting orientation press', async () => {
+  const harness = createHarness();
+  const {controls, view, moves} = harness;
+  view.bearing = 45;
+
+  controls.noteCameraMoveStart({});
+  controls.toggleNorthUp();
+  controls.noteCameraMoveEnd({});
+  await harness.dragMapTo(SECOND_COORDINATES);
+  await Promise.resolve();
+
+  assert.deepEqual(moves, []);
+  assert.equal(controls.isNorthUpHeld, false);
+  assert.deepEqual({center: view.center, bearing: view.bearing}, {center: SECOND_COORDINATES, bearing: 45});
+});
+
+test('an orientation press during an unfollowed return waits until the return ends, even if cut short', async () => {
+  const harness = createHarness();
+  const {controls, view, moves} = harness;
+  controls.render(liveFix(FIRST_COORDINATES));
+  await harness.dragMapTo(SECOND_COORDINATES);
+  Object.assign(view, {zoom: 15, bearing: 45, isMoving: true});
+
+  controls.pressLocationButton();
+  assert.equal(moves.length, 1);
+  // The return is still partway to zoom 16 when the orientation button is pressed.
+  Object.assign(view, {center: SECOND_COORDINATES, zoom: 15.5});
+  controls.toggleNorthUp();
+  assert.equal(moves.length, 1);
+  assert.equal(controls.isNorthUpHeld, false);
+
+  Object.assign(view, {center: FIRST_COORDINATES, zoom: 16, isMoving: false});
+  controls.noteCameraMoveEnd({isLocationFollowMove: true});
+  await Promise.resolve();
+
+  assert.equal(moves.length, 2);
+  assert.equal(controls.isNorthUpHeld, true);
+  assert.deepEqual(
+    {center: view.center, zoom: view.zoom, bearing: view.bearing},
+    {center: FIRST_COORDINATES, zoom: 16, bearing: 0}
+  );
+
+  // If a return stops short with the position still out of view, the waiting press still runs once the map stands still.
+  await harness.dragMapTo(SECOND_COORDINATES);
+  view.isMoving = true;
+  controls.pressLocationButton();
+  Object.assign(view, {center: SECOND_COORDINATES, zoom: 15.5});
+  controls.toggleNorthUp();
+  assert.equal(moves.length, 3);
+
+  view.isMoving = false;
+  controls.noteCameraMoveEnd({isLocationFollowMove: true});
+  await Promise.resolve();
+
+  assert.equal(moves.length, 4);
+  assert.equal(controls.isNorthUpHeld, false);
+  assert.deepEqual(
+    {center: view.center, zoom: view.zoom, bearing: view.bearing},
+    {center: SECOND_COORDINATES, zoom: 15.5, bearing: 45}
+  );
+});

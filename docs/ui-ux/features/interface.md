@@ -508,8 +508,9 @@ turned. A press turns the map north up and flat. The next press returns to the d
 third-person view it brings back that view as it looks when it is switched on. The button never changes its colour: the
 needle and the map already show the direction. Following continues through both presses. Turning the map by hand ends
 that state, because the new direction is then the map's own. Without following, or while the third-person view waits
-away from the position, the map turns where it is and does not move to the position. On a flat map with north up a press
-has nothing to do. The accessible name says which direction is up and what a press does; with a name that changes,
+away from the position, the map turns where it is and does not move to the position. A press while the map flies to a
+place, a route, or back to the position without following takes effect when it arrives. On a flat map with north up a
+press has nothing to do. The accessible name says which direction is up and what a press does; with a name that changes,
 `aria-pressed` would contradict it.
 
 The location button does one of two things. When the position is out of view, a press only brings the map back to it; if
