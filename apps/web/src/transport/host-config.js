@@ -33,9 +33,12 @@ export class HostConfig {
       console.warn('config.json unreachable', error);
       return {config: null, serverErrorStatus: null};
     }
-    if (response.status >= firstServerErrorStatus) return {config: null, serverErrorStatus: response.status};
+    const isServerError = response.status >= firstServerErrorStatus;
     // Every build ships a config, so a missing one may be a passing fault and does not count as the host's answer.
-    if (response.status === notFoundStatus) return {config: null, serverErrorStatus: null};
+    if (isServerError || response.status === notFoundStatus) {
+      console.warn(`config.json could not be loaded: HTTP ${response.status}`);
+      return {config: null, serverErrorStatus: isServerError ? response.status : null};
+    }
 
     const config = await readConfig(response);
     this.#acceptAnswer(config);
