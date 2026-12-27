@@ -25,27 +25,37 @@ function createHostConfig(answers, storage = () => createStorage()) {
   return new HostConfig({fetchImpl: () => remainingAnswers.shift()(), storage});
 }
 
+const streamSignal = () => new AbortController().signal;
+
+function hangUntilAborted(_url, {signal}) {
+  return new Promise((_resolve, reject) => signal.addEventListener('abort', () => reject(signal.reason)));
+}
+
+async function createHostConfigWithRememberedDomain(options) {
+  const storage = createStorage();
+  await createHostConfig([answer({api: 'mock', backendDomain: 'first.example.com'})], () => storage).load();
+  return new HostConfig({storage: () => storage, ...options});
+}
+
 test.beforeEach(context => context.mock.method(console, 'warn', () => {}));
 
 test('a config that failed at startup is requested again until the host answers', async () => {
-  const hostConfig = createHostConfig([connectionLost, answerStatus(503), answer({api: 'mock', backendDomain: 'first.example.com'})]);
+  const hostConfig = createHostConfig([connectionLost, answerStatus(404), answer({api: 'mock', backendDomain: 'first.example.com'})]);
 
   assert.deepEqual(await hostConfig.load(), {config: null, serverErrorStatus: null});
   assert.equal(hostConfig.isWithoutLiveStream, false);
-  await assert.rejects(hostConfig.requestLiveStreamURL(), /no backend domain is remembered/);
-  assert.equal(await hostConfig.requestLiveStreamURL(), firstLiveStreamURL);
+  await assert.rejects(hostConfig.requestLiveStreamURL(streamSignal()), /no backend domain is remembered/);
+  assert.equal(await hostConfig.requestLiveStreamURL(streamSignal()), firstLiveStreamURL);
   // No answers are left, so another request would throw.
-  assert.equal(await hostConfig.requestLiveStreamURL(), firstLiveStreamURL);
+  assert.equal(await hostConfig.requestLiveStreamURL(streamSignal()), firstLiveStreamURL);
 });
 
 test('a host without a live stream is not asked again', async () => {
-  for (const hostAnswer of [answer({api: 'mock'}), answerStatus(404)]) {
-    const hostConfig = createHostConfig([hostAnswer]);
+  const hostConfig = createHostConfig([answer({api: 'mock'})]);
 
-    await hostConfig.load();
-    assert.equal(hostConfig.isWithoutLiveStream, true);
-    assert.equal(await hostConfig.requestLiveStreamURL(), null);
-  }
+  await hostConfig.load();
+  assert.equal(hostConfig.isWithoutLiveStream, true);
+  assert.equal(await hostConfig.requestLiveStreamURL(streamSignal()), null);
 });
 
 test('the last confirmed domain is used only until the host answers with its current one', async () => {
@@ -57,12 +67,45 @@ test('the last confirmed domain is used only until the host answers with its cur
     () => storage
   );
   await nextStart.load();
-  assert.equal(await nextStart.requestLiveStreamURL(), firstLiveStreamURL);
-  assert.equal(await nextStart.requestLiveStreamURL(), secondLiveStreamURL);
+  assert.equal(await nextStart.requestLiveStreamURL(streamSignal()), firstLiveStreamURL);
+  assert.equal(await nextStart.requestLiveStreamURL(streamSignal()), secondLiveStreamURL);
 
   await createHostConfig([answer({api: 'mock'})], () => storage).load();
   const startAfterRetirement = createHostConfig([connectionLost], () => storage);
-  await assert.rejects(startAfterRetirement.requestLiveStreamURL(), /no backend domain is remembered/);
+  await assert.rejects(startAfterRetirement.requestLiveStreamURL(streamSignal()), /no backend domain is remembered/);
+});
+
+test('the remembered domain is used however the config request fails', async () => {
+  const captivePortalPage = () => Promise.resolve(new Response('<html>'));
+  for (const failure of [connectionLost, answerStatus(404), answerStatus(403), answerStatus(503), captivePortalPage]) {
+    const hostConfig = await createHostConfigWithRememberedDomain({fetchImpl: failure});
+    assert.equal(await hostConfig.requestLiveStreamURL(streamSignal()), firstLiveStreamURL);
+  }
+});
+
+test('a hanging config request gives way to the remembered domain and leaves the stream signal usable', async () => {
+  const timeout = new AbortController();
+  const hostConfig = await createHostConfigWithRememberedDomain({
+    fetchImpl: hangUntilAborted,
+    createTimeoutSignal: () => timeout.signal
+  });
+  const signal = streamSignal();
+
+  const requestedURL = hostConfig.requestLiveStreamURL(signal);
+  timeout.abort();
+  assert.equal(await requestedURL, firstLiveStreamURL);
+  assert.equal(signal.aborted, false);
+});
+
+test('stopping the stream ends a config request without a warning', async context => {
+  const hostConfig = await createHostConfigWithRememberedDomain({fetchImpl: hangUntilAborted});
+  const warning = context.mock.method(console, 'warn', () => {});
+  const stream = new AbortController();
+
+  const requestedURL = hostConfig.requestLiveStreamURL(stream.signal);
+  stream.abort();
+  await assert.rejects(requestedURL, {name: 'AbortError'});
+  assert.equal(warning.mock.callCount(), 0);
 });
 
 test('blocked site data does not stop the live stream', async () => {
@@ -72,7 +115,7 @@ test('blocked site data does not stop the live stream', async () => {
   const hostConfig = createHostConfig([answer({api: 'mock', backendDomain: 'first.example.com'})], blockedStorage);
 
   await hostConfig.load();
-  assert.equal(await hostConfig.requestLiveStreamURL(), firstLiveStreamURL);
+  assert.equal(await hostConfig.requestLiveStreamURL(streamSignal()), firstLiveStreamURL);
 });
 
 test('a server error is reported; other HTTP errors and invalid content throw', async () => {

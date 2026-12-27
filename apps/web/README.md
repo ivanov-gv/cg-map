@@ -42,6 +42,7 @@ result lists free; avoid expensive application work during gestures.
 | [map-events.js](src/map/map-events.js)                                          | Public map movement, tap, attribution and failure events                               |
 | [interaction-layers.js](src/map/interaction-layers.js)                          | The allow-list of Web-owned interaction overlays                                       |
 | [data-mode.js](src/transport/data-mode.js)                                      | Selects the basemap source and server layer URL                                        |
+| [host-config.js](src/transport/host-config.js)                                  | Loads the host's config and finds the live stream, also after a failed start           |
 | [live-stream.js](src/transport/live-stream.js)                                  | ConnectRPC client for the backend's live transport stream                              |
 | [live-vehicles.js](src/transport/live-vehicles.js)                              | Interpolates live bus positions and removes expired positions                          |
 | [transit-lines.js](src/transport/transit-lines.js)                              | Matches Podgorica via v2 IDs; unmatched lines have no route (`routeKnown: false`)      |
@@ -510,6 +511,7 @@ Do not copy Leaflet's usual latitude/longitude argument order into these MapLibr
 | Cache Storage | HTML, scripts, CSS, places, fonts, icons, satellite assets | Service worker and download code |
 | OPFS          | Complete PMTiles archive                                   | ArchiveSource                    |
 | localStorage  | Small active-archive filename marker                       | ArchiveSource                    |
+| localStorage  | Last backend domain the host confirmed                     | HostConfig                       |
 | Memory        | Current state, tile cache, optional whole-archive Blob     | App / MapLibre / archive reader  |
 
 A service worker is a separate browser-managed JavaScript context. It cannot edit the page DOM. Here it intercepts
@@ -827,10 +829,11 @@ answer also means mock, with a visible notice. Other HTTP errors and invalid con
 In server mode, finishing or removing an offline download during the session switches the basemap between the API and
 the local archive. config.json is not in the offline shell because it describes the host.
 
-An unreachable or failing `config.json` does not turn live buses off for the session.
+A missing, unreachable or failing `config.json` does not turn live buses off for the session.
 [host-config.js](src/transport/host-config.js) requests it again on every stream attempt until the host answers, with
-the stream's own reconnect delays. Until then the stream uses the last backend domain that the host confirmed, which Web
-keeps in local storage. An answer without a valid domain forgets it. The basemap keeps the data mode chosen at startup.
+the stream's own reconnect delays, and waits at most 5 seconds for each answer. Until then the stream uses the last
+backend domain that the host confirmed, which Web keeps in local storage. An answer without a valid domain forgets it.
+The basemap keeps the data mode chosen at startup.
 
 ## Optional transport
 

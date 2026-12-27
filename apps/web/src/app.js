@@ -485,6 +485,7 @@ const navigation = new Navigation({
 async function loadHostConfig() {
   const hostConfig = new HostConfig();
   const {config, serverErrorStatus} = await hostConfig.load();
+  if (config === null) console.warn('No config.json from the host; using bundled data');
   if (serverErrorStatus !== null)
     notify(`Server settings unavailable (HTTP ${serverErrorStatus}). Showing preview data.`);
   if (hostConfig.isWithoutLiveStream)
@@ -817,9 +818,9 @@ async function initializeMapTransport() {
       return null;
     });
   }
-  const hostConfig = await loadHostConfig();
-  startupState.dataMode = hostConfig.dataMode;
-  startupState.requestLiveStreamURL = hostConfig.requestLiveStreamURL;
+  const hostSettings = await loadHostConfig();
+  startupState.dataMode = hostSettings.dataMode;
+  startupState.requestLiveStreamURL = hostSettings.requestLiveStreamURL;
   startupState.dataSources = dataEndpoints(startupState.dataMode, location.href);
   document.documentElement.dataset.api = startupState.dataMode;
   const {archive, archiveURL} = await mapAssets();

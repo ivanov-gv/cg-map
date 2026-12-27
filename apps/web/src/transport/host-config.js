@@ -5,30 +5,37 @@ import {resolveLiveStreamURL} from './data-mode.js';
 const rememberedBackendDomainKey = 'kompas-backend-domain';
 const notFoundStatus = 404;
 const firstServerErrorStatus = 500;
+// Well below the stream's 90-second silence limit, so a hanging request leaves time to connect with the remembered domain.
+const retryTimeoutMilliseconds = 5000;
 
 export class HostConfig {
   constructor({
     fetchImpl = (...argumentsList) => globalThis.fetch(...argumentsList),
     // Reading localStorage itself throws when the browser blocks site data, so it is read only inside a guard.
-    storage = () => globalThis.localStorage
+    storage = () => globalThis.localStorage,
+    createTimeoutSignal = () => AbortSignal.timeout(retryTimeoutMilliseconds)
   } = {}) {
     this.fetchImpl = fetchImpl;
     this.storage = storage;
+    this.createTimeoutSignal = createTimeoutSignal;
     this.hasHostAnswered = false;
     this.confirmedLiveStreamURL = null;
   }
 
-  // Request the config once. Returns a null config when the host has none or cannot be reached, with the HTTP status
-  // of a server error. Throws on other HTTP errors and on invalid content.
+  // Request the config once. Returns a null config when it is missing or the host cannot be reached, with the HTTP
+  // status of a server error. Throws on other HTTP errors, on invalid content and when the signal aborts.
   async load(signal) {
     let response;
     try {
       response = await this.fetchImpl('config.json', {cache: 'no-store', signal});
     } catch (error) {
-      console.warn('config.json unreachable; using bundled data', error);
+      if (signal?.aborted) throw error;
+      console.warn('config.json unreachable', error);
       return {config: null, serverErrorStatus: null};
     }
     if (response.status >= firstServerErrorStatus) return {config: null, serverErrorStatus: response.status};
+    // Every build ships a config, so a missing one may be a passing fault and does not count as the host's answer.
+    if (response.status === notFoundStatus) return {config: null, serverErrorStatus: null};
 
     const config = await readConfig(response);
     this.#acceptAnswer(config);
@@ -41,14 +48,25 @@ export class HostConfig {
   }
 
   // Return the stream URL, or null when the host has none. Until the host answers, each call asks it again and falls
-  // back to the last domain it confirmed. Throws when neither is available, so the caller can retry.
+  // back to the last domain it confirmed. Throws when neither is available, so the caller can retry, and when the
+  // caller's signal aborts.
   async requestLiveStreamURL(signal) {
-    if (!this.hasHostAnswered) await this.load(signal);
+    if (!this.hasHostAnswered) await this.#askHostAgain(signal);
     if (this.hasHostAnswered) return this.confirmedLiveStreamURL;
 
     const rememberedLiveStreamURL = resolveLiveStreamURL({backendDomain: this.#rememberedBackendDomain()});
     if (rememberedLiveStreamURL === null) throw new Error('config.json is unavailable and no backend domain is remembered');
     return rememberedLiveStreamURL;
+  }
+
+  // Any failure leaves the host unanswered, so the remembered domain can take over; only the caller's abort throws.
+  async #askHostAgain(signal) {
+    try {
+      await this.load(AbortSignal.any([signal, this.createTimeoutSignal()]));
+    } catch (error) {
+      if (signal.aborted) throw error;
+      console.warn('config.json could not be loaded', error);
+    }
   }
 
   #acceptAnswer(config) {
@@ -78,7 +96,6 @@ export class HostConfig {
 }
 
 async function readConfig(response) {
-  if (response.status === notFoundStatus) return null;
   if (!response.ok) throw new Error('Could not load config.json: HTTP ' + response.status);
   try {
     return await response.json();
