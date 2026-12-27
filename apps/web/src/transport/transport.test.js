@@ -389,7 +389,7 @@ test('selecting a line merges nearby variants for its strand and number anchors'
   assert.ok(numberAnchors.every(({geometry}) => Math.abs(geometry.coordinates[0] - 19) < 1e-8));
 });
 
-function createEnvironment(liveStreamURL = 'https://live.example.com/Watch') {
+function createEnvironment(requestLiveStreamURL = async () => 'https://live.example.com/Watch') {
   const updates = [];
   const carParkUpdates = [];
   const selectedLineUpdates = [];
@@ -421,7 +421,7 @@ function createEnvironment(liveStreamURL = 'https://live.example.com/Watch') {
     setFilter: (layerId, filter) => filters.set(layerId, filter)
   };
   const transport = new LiveTransport(map, {
-    liveStreamURL,
+    requestLiveStreamURL,
     streamFactory: ({onState}) => {
       stateReceivers.push(onState);
       return {
@@ -464,7 +464,7 @@ function createEnvironment(liveStreamURL = 'https://live.example.com/Watch') {
   };
 }
 
-test('transport does not start a stream or timer without a configured URL', () => {
+test('transport does not start a stream or timer for a host without a live stream', () => {
   const environment = createEnvironment(null);
 
   environment.transport.setEnabled(true);

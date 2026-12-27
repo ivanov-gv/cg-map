@@ -827,6 +827,11 @@ answer also means mock, with a visible notice. Other HTTP errors and invalid con
 In server mode, finishing or removing an offline download during the session switches the basemap between the API and
 the local archive. config.json is not in the offline shell because it describes the host.
 
+An unreachable or failing `config.json` does not turn live buses off for the session.
+[host-config.js](src/transport/host-config.js) requests it again on every stream attempt until the host answers, with
+the stream's own reconnect delays. Until then the stream uses the last backend domain that the host confirmed, which Web
+keeps in local storage. An answer without a valid domain forgets it. The basemap keeps the data mode chosen at startup.
+
 ## Optional transport
 
 [transport.js](src/transport/transport.js) installs the stop and live-bus layers. When enabled and the host config has a

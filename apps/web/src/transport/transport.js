@@ -379,14 +379,14 @@ export class LiveTransport {
     map,
     {
       streamFactory = options => new LiveStream(options),
-      liveStreamURL,
+      requestLiveStreamURL = null,
       schedule = (...argumentsList) => setInterval(...argumentsList),
       cancel = timer => clearInterval(timer),
       now = Date.now,
       isPageActive = () => true
     } = {}
   ) {
-    Object.assign(this, {map, streamFactory, liveStreamURL, schedule, cancel, now, isPageActive});
+    Object.assign(this, {map, streamFactory, requestLiveStreamURL, schedule, cancel, now, isPageActive});
     this.source = map.getSource('transport');
     this.carParkSource = map.getSource('transport-car-parks');
     this.selectedLineSource = map.getSource('transport-selected-line');
@@ -599,11 +599,11 @@ export class LiveTransport {
 
   // Start one stream and one fixed-rate map update timer.
   start() {
-    if (this.stream || !this.liveStreamURL) return;
+    if (this.stream || !this.requestLiveStreamURL) return;
     this.latestState = null;
     const generation = ++this.generation;
     this.stream = this.streamFactory({
-      liveStreamURL: this.liveStreamURL,
+      requestLiveStreamURL: this.requestLiveStreamURL,
       onState: state => {
         if (generation === this.generation) this.latestState = state;
       }

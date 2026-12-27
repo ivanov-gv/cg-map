@@ -265,15 +265,16 @@ function isWithinRange(value, minimum, maximum) {
 
 // Keep one active connection; invalid messages are logged and leave the last accepted state untouched.
 export class LiveStream {
+  // requestLiveStreamURL returns the stream's URL, null when the host has no stream, or throws to be asked again.
   constructor({
-    liveStreamURL,
+    requestLiveStreamURL,
     fetchImpl = (...argumentsList) => globalThis.fetch(...argumentsList),
     schedule = (...argumentsList) => globalThis.setTimeout(...argumentsList),
     cancel = (...argumentsList) => globalThis.clearTimeout(...argumentsList),
     now = Date.now,
     onState = () => {}
   }) {
-    this.liveStreamURL = liveStreamURL;
+    this.requestLiveStreamURL = requestLiveStreamURL;
     this.fetchImpl = fetchImpl;
     this.schedule = schedule;
     this.cancel = cancel;
@@ -289,7 +290,7 @@ export class LiveStream {
   }
 
   start() {
-    if (this.isRunning || !this.liveStreamURL) return;
+    if (this.isRunning) return;
     this.isRunning = true;
     void this.connect();
   }
@@ -315,7 +316,13 @@ export class LiveStream {
     this.restartSilenceTimer(generation, controller);
 
     try {
-      const response = await this.fetchImpl(this.liveStreamURL, {
+      const liveStreamURL = await this.requestLiveStreamURL(controller.signal);
+      if (!this.isCurrentGeneration(generation)) return;
+      if (liveStreamURL === null) {
+        this.stop();
+        return;
+      }
+      const response = await this.fetchImpl(liveStreamURL, {
         method: 'POST',
         headers: {'Content-Type': 'application/connect+json'},
         body: watchRequestBody(),

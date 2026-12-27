@@ -69,8 +69,9 @@ without direction show no triangle.
 
 ## Hosts
 
-When a host provides a live stream, Transport shows its bus positions; Web served by the Go server has no live buses.
-The backend also exposes `api/v1/transport/vehicles` as a read-only GeoJSON feed for clients that need that format.
+When a host provides a live stream, Transport shows its bus positions; Web served by the Go server has no live buses. If
+the host's config cannot be loaded at startup, buses appear once it can be, without a restart. The backend also exposes
+`api/v1/transport/vehicles` as a read-only GeoJSON feed for clients that need that format.
 
 ## Integration
 
