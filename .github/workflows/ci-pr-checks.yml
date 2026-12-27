@@ -245,7 +245,8 @@ jobs:
     with:
       test_run: true
       operation: open
-      # From main into the changed branch: both exist, and no real pull request goes that way.
+      # From main into the changed branch: both exist, and no real pull request goes that way. A fork's branch does not
+      # exist here, so a fork cannot change this workflow; the owner's agents work on branches of this repository.
       branch: main
       base: ${{ github.head_ref || github.ref_name }}
       title: Test run of bot-pull-request

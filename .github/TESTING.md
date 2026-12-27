@@ -99,8 +99,8 @@ Every job has a `-test-run` twin with the same steps, selected by a `test_run` i
 jobs, `select` (which only passes the planner's image matrix on), `run` in ci-nightly (which only calls ci-pr-checks),
 `pages-cleanup` in ci-publish (which only runs in production), `Check job times`, `CI gate`, `approval`, the Pages
 deploy in cd-dev-pages (because Pages can only publish to this repository: a test run stops after the find job),
-`cd-test-runs` in ci-workflows (a test run must not dispatch another test run), the `test-ci-*` jobs in ci-pr-checks
-(each is already a test-run call), and the folder jobs in ci-pr-checks (`docs`, `workflows`, `platform`, `contracts`,
+`cd-test-runs` in ci-workflows (a test run must not dispatch another test run), the `test-*` jobs in ci-pr-checks (each
+is already a test-run call), and the folder jobs in ci-pr-checks (`docs`, `workflows`, `platform`, `contracts`,
 `browser-image`, `data`, `backend`, `tests`, `map-core`, `apps-web`, `apps-editor`, `apps-core-demo`) which call each
 folder's workflow with `test_run` passed through. The `backend` job in cd-dev-pages owns the deployment-trigger gate;
 both `find` jobs require a successful switch and backend job, then select their `dev` or `test-run` mode. Those jobs

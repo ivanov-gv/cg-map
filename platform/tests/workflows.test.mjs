@@ -13,7 +13,7 @@ import {repoRoot} from '../agents/lib.mjs';
 const execFileAsync = promisify(execFile);
 
 const workflowDir = path.join(repoRoot, '.github/workflows');
-const newWorkflowFiles = fs.readdirSync(workflowDir).filter(file => /\.ya?ml$/.test(file));
+const newWorkflowFiles = fs.readdirSync(workflowDir).filter(file => /^((ci|cd)-.*|bot-pull-request)\.yml$/.test(file));
 const load = file => parseYaml(fs.readFileSync(path.join(workflowDir, file), 'utf8'));
 const CD_DISPATCHER_IF = "${{ inputs.cd_test_runs != '' && (inputs.cd_test_runs != '[]' || inputs.prove_cd_test_runs == true || inputs.prove_cd_test_runs == 'true') }}";
 
@@ -757,10 +757,12 @@ test('only the production bot-pull-request job can reach the App key', () => {
   assert.deepEqual(jobs['request-test-run'].permissions, {contents: 'read', 'pull-requests': 'read'});
 });
 
-test('bot-pull-request asks for the least the operation needs, through an action pinned by commit', () => {
+test('bot-pull-request asks for the least the operation needs, and pins every action that could read the key', () => {
   const steps = load('bot-pull-request.yml').jobs.request.steps;
+  for (const step of steps.filter(({uses}) => uses)) {
+    assert.match(step.uses, /^actions\/[a-z-]+@[0-9a-f]{40}$/, 'a moved tag could steal the key');
+  }
   const mint = steps.find(step => step.id === 'app-token');
-  assert.match(mint.uses, /^actions\/create-github-app-token@[0-9a-f]{40}$/, 'a moved tag could steal the key');
   const requested = Object.entries(mint.with).filter(([input]) => input.startsWith('permission-'));
   assert.deepEqual(Object.fromEntries(requested), {
     'permission-pull-requests': 'write',

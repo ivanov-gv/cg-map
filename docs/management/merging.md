@@ -69,6 +69,8 @@ no other branch can use the bot's key ([why](../decisions/0058-cloud-sessions-ac
      -f 'inputs[test_run]=false'
    ```
 
+Never submit a review from a cloud session: GitHub would record it as the owner's approval.
+
 Running `open` again for the same branch and base returns the PR that the bot already opened and changes nothing. If the
 workflow is unavailable, push the branch and give the owner the title and description instead of opening the PR
 yourself.

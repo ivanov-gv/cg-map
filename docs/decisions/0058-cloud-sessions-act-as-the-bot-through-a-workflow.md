@@ -20,7 +20,8 @@ as long as the key lives.
   workflow changed on another branch can name the environment, but GitHub refuses that job before it starts.
 - The workflow mints a token for one run, limited to this repository. Opening gets `pull-requests: write` and
   `contents: read`. Marking ready also gets `contents: write`, because GitHub's `markPullRequestReadyForReview` refuses
-  a token without it. GitHub does not document that; several projects report it. The token action is pinned by commit.
+  a token without it. GitHub does not document that; several projects report it. Every action in the workflow is pinned
+  by commit, because the job's environment holds the key.
 - Inputs are data. They reach [the tool](../../platform/tools/bot-pull-request.mjs) through environment variables and
   leave it only as JSON to the GitHub API. No step checks out or runs the requested branch.
 - The test run does every check with the read-only workflow token and changes nothing. `CI gate` calls it when the
@@ -28,11 +29,14 @@ as long as the key lives.
 
 ## Consequences
 
-- Whoever can start workflows here can have the bot open a pull request from any branch of this repository. That gives
-  no new power over code: `main` still requires `CI gate`, and the owner still approves.
+- Whoever can start workflows here can have the bot open a pull request from any branch of this repository. `main` still
+  requires `CI gate` and the owner's approval.
+- GitHub cannot tell the owner from a cloud session that acts as the owner. It refused such a session's approval of a
+  pull request that the session had opened as the owner; it would accept one of the bot's. Only the rule in
+  [merging](../management/merging.md#opening-a-pr-from-a-cloud-session) that agents never review forbids that.
 - Minting the token, opening a pull request and marking one ready need the key, so they run only from `main`. The first
   real runs after a change to those steps are their proof, as with publishing.
-- While a `ready` run lasts, its token could push to unprotected branches. Only the pinned token action and the tool on
+- While a `ready` run lasts, its token could push to unprotected branches. Only the pinned actions and the tool on
   `main` can use it, and the action revokes it when the job ends.
 - A pull request opened with the App's token starts CI, which one opened with the workflow's own token would not.
 - The environment's branch rule is a setting outside the repository, so no test can check it. The
