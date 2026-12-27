@@ -7,7 +7,9 @@ import os from 'node:os';
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
 
+// Workflows the PR gate proves with a reusable call. bot-pull-request is not CI, but it is proved the same way.
 export const CALLABLE_CI_WORKFLOWS = [
+  'bot-pull-request.yml',
   'ci-apps-core-demo.yml',
   'ci-apps-editor.yml',
   'ci-apps-web.yml',
@@ -69,8 +71,9 @@ const ACTION_WORKFLOWS = {
   'validate-commit': ['ci-publish.yml', 'cd-dev-pages.yml']
 };
 
-// Each planner file is proved by the workflow that executes it, not by every workflow that shares the planner family.
-const PLANNER_FILE_WORKFLOWS = {
+// Each tool file is proved by the workflow that executes it, not by every workflow that shares the planner family.
+const TOOL_FILE_WORKFLOWS = {
+  'platform/tools/bot-pull-request.mjs': ['bot-pull-request.yml'],
   'platform/tools/ci-plan.mjs': ['ci-publish.yml', 'ci-pr-checks.yml'],
   'platform/tests/ci-plan.test.mjs': ['ci-publish.yml', 'ci-pr-checks.yml'],
   'platform/tools/workflow-test-runs.mjs': ['ci-workflows.yml'],
@@ -116,9 +119,9 @@ export function selectWorkflowTestRuns(changedFiles) {
       for (const name of ACTION_WORKFLOWS[action] ?? []) addWorkflow(sets, name);
       continue;
     }
-    const plannerWorkflows = PLANNER_FILE_WORKFLOWS[file];
-    if (plannerWorkflows) {
-      for (const name of plannerWorkflows) addWorkflow(sets, name);
+    const toolWorkflows = TOOL_FILE_WORKFLOWS[file];
+    if (toolWorkflows) {
+      for (const name of toolWorkflows) addWorkflow(sets, name);
       continue;
     }
     if (file.startsWith('.github/') && !file.endsWith('.md')) sets.manual.add('ci-pr-checks.yml');

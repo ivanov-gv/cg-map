@@ -132,6 +132,9 @@ this `--var` through `ACT` when invoking a local target, for example:
 make test-cd-dev-pages COMMIT=<full SHA> ACT="act --var BACKEND_DOMAIN=<host from the staging environment>"
 ```
 
+`ai-contributor` holds the bot's key for `bot-pull-request` and accepts only `main`; its test-run twin gets no key
+([setup](../docs/runbooks/release.md#the-bots-key)).
+
 `package-release` needs only `IMAGE_REPOSITORY`, with the same value as `dev`, for `cd-browser-image`.
 
 A test run really pushes images, to a temporary public registry, and really runs npm publish as a dry run, after
@@ -190,6 +193,7 @@ make test-cd-map-data VERSION=0.1.0 COMMIT=<full SHA> # needs a dev package from
 make test-cd-map-contracts VERSION=0.1.0 COMMIT=<full SHA> # needs a dev package from main
 make test-cd-dev-pages COMMIT=<full SHA on main> # needs a ci-publish dev-pages image; see below
 make test-cd-browser-image VERSION=1.66.1-r2 COMMIT=<full SHA on main> # see below
+make test-bot-pull-request BRANCH=<pushed branch> # checks a request and opens nothing
 make test-all-workflows ACT="$ACT -n" # dry run of every target
 ```
 
@@ -268,6 +272,9 @@ The gate's planner selects the workflows a change touches and the gate proves th
 - The regular PR run still dispatches changed CD workflows to `ci-workflows` even when that call runs in place in
   test-run mode. Only a test run of `ci-pr-checks` suppresses dispatch, so a dispatched test run cannot dispatch another
   test run.
+- `bot-pull-request` is neither CI nor CD, but the gate proves it like a callable `ci-*` workflow when it or its tool
+  changes. The call asks for a pull request from `main` into the changed branch, which no real one uses. To check the
+  `ready` operation, dispatch it with `test_run=true` and the number of a pull request that the bot opened.
 - Every changed `cd-*` workflow is dispatched by `ci-workflows` with `test_run=true`, the head commit, and a unique test
   `VERSION` (or `test_id` for cd-dev-pages). The job reuses an existing successful test run of the head commit when one
   exists; otherwise it resolves the dev tag once in the registry and dispatches and waits for the real conclusion.
@@ -312,7 +319,8 @@ make ci-plan BASE=origin/main
 ```
 
 Pushing images, deploying Pages and publishing dev packages run only from `main`: a test run proves registry auth, but
-only a real merge proves write access and the publish.
+only a real merge proves write access and the publish. The same holds for `bot-pull-request`: minting the App's token
+and the change it then makes need a key that only `main` can read.
 
 ## Workflows must be testable and tested on GitHub before release
 

@@ -1,0 +1,135 @@
+name: bot-pull-request
+# Opens a draft pull request, or marks one ready for review, as ai-contributor-helper[bot], for sessions that have no
+# bot token of their own. How to start it: docs/management/merging.md. Why it is safe: docs/decisions/0058.
+# Every input is untrusted. It reaches the tool only through env, and no step runs code from the requested branch.
+run-name: >-
+  ${{ github.event_name == 'workflow_dispatch'
+  && format('bot-pull-request test_run={0} {1} {2}', inputs.test_run, inputs.operation, inputs.pull_request || inputs.branch)
+  || 'bot-pull-request' }}
+on:
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: open a draft pull request, or mark one ready for review
+        type: choice
+        options: [open, ready]
+        default: open
+      branch:
+        description: 'open: the branch to propose, already pushed to this repository'
+        type: string
+      base:
+        description: 'open: the branch to merge into'
+        type: string
+        default: main
+      title:
+        description: 'open: the pull request title'
+        type: string
+      body:
+        description: 'open: the pull request description, in Markdown'
+        type: string
+      pull_request:
+        description: 'ready: the pull request number'
+        type: string
+      test_run:
+        description: Test run
+        type: boolean
+        default: true
+  # Only for CI gate, which proves a change to this workflow in test-run mode.
+  workflow_call:
+    inputs:
+      test_run:
+        type: boolean
+        required: true
+      operation:
+        type: string
+        required: true
+      branch:
+        type: string
+        required: true
+      base:
+        type: string
+        required: true
+      title:
+        type: string
+        required: true
+      body:
+        type: string
+        required: true
+      pull_request:
+        type: string
+        required: false
+        default: ''
+permissions: {}
+jobs:
+  request:
+    name: Act on the pull request as the bot
+    # Only a person or an agent that asks for a real run gets one. The environment then accepts only main.
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.test_run != true && inputs.test_run != 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment:
+      name: ai-contributor
+      deployment: false
+    permissions:
+      contents: read
+    env:
+      CHANGES_PULL_REQUESTS: 'true'
+      APP_CLIENT_ID: ${{ vars.AI_CONTRIBUTOR_CLIENT_ID }}
+      APP_PRIVATE_KEY: ${{ secrets.AI_CONTRIBUTOR_PRIVATE_KEY }}
+      OPERATION: ${{ inputs.operation }}
+      BRANCH: ${{ inputs.branch }}
+      BASE: ${{ inputs.base }}
+      TITLE: ${{ inputs.title }}
+      BODY: ${{ inputs.body }}
+      PULL_REQUEST: ${{ inputs.pull_request }}
+    steps: &request-steps
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            .node-version
+            platform/tools/bot-pull-request.mjs
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+      # Pinned by commit, unlike the other actions: this one reads the App's private key, and a tag can be moved.
+      - id: app-token
+        if: ${{ env.CHANGES_PULL_REQUESTS == 'true' }}
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ env.APP_CLIENT_ID }}
+          private-key: ${{ env.APP_PRIVATE_KEY }}
+          permission-pull-requests: write
+          # GitHub refuses to mark a pull request ready for a token that cannot write contents.
+          permission-contents: ${{ env.OPERATION == 'ready' && 'write' || 'read' }}
+      - name: Open the pull request or mark it ready
+        env:
+          APP_PRIVATE_KEY: ''
+          GH_TOKEN: ${{ steps.app-token.outputs.token || github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: node platform/tools/bot-pull-request.mjs
+  # Runs every check on the request with the read-only workflow token, then says what a real run would do. It must never
+  # hold the App's key: any branch can use the test-run environment.
+  request-test-run:
+    name: (test-run) Act on the pull request as the bot
+    if: ${{ inputs.test_run == true || inputs.test_run == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment:
+      name: test-run
+      deployment: false
+    permissions:
+      contents: read
+      pull-requests: read
+    env:
+      CHANGES_PULL_REQUESTS: 'false'
+      APP_CLIENT_ID: ''
+      APP_PRIVATE_KEY: ''
+      OPERATION: ${{ inputs.operation }}
+      BRANCH: ${{ inputs.branch }}
+      BASE: ${{ inputs.base }}
+      TITLE: ${{ inputs.title }}
+      BODY: ${{ inputs.body }}
+      PULL_REQUEST: ${{ inputs.pull_request }}
+    steps: *request-steps

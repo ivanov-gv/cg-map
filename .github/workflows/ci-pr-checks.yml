@@ -234,6 +234,22 @@ jobs:
   # because GitHub cannot build a reusable call from a matrix; the planner output only decides whether each call runs.
   # Both browser apps pass smoke: true, so these calls prove jobs and steps, not whole suites. None runs inside a test
   # run, so a test run cannot dispatch itself. CD workflows cannot be called: ci-workflows dispatches them.
+  test-bot-pull-request:
+    name: (test run) bot-pull-request
+    needs: [switch, plan, plan-test-run]
+    if: ${{ !cancelled() && needs.switch.outputs.test_run != 'true' && (contains(needs.plan.outputs.ci_test_runs, 'bot-pull-request.yml') || contains(needs.plan-test-run.outputs.ci_test_runs, 'bot-pull-request.yml')) }}
+    permissions:
+      contents: read
+      pull-requests: read
+    uses: ./.github/workflows/bot-pull-request.yml
+    with:
+      test_run: true
+      operation: open
+      # From main into the changed branch: both exist, and no real pull request goes that way.
+      branch: main
+      base: ${{ github.head_ref || github.ref_name }}
+      title: Test run of bot-pull-request
+      body: Never opened.
   test-ci-apps-core-demo:
     name: (test run) apps-core-demo
     needs: [switch, plan, plan-test-run]
@@ -343,7 +359,7 @@ jobs:
   gate:
     name: CI gate
     if: always()
-    needs: [approval, switch, plan, plan-test-run, docs, workflows, platform, browser-image, contracts, data, backend, tests, map-core, apps-web, apps-editor, apps-core-demo, test-ci-apps-core-demo, test-ci-apps-editor, test-ci-apps-web, test-ci-backend, test-ci-browser-image, test-ci-contracts, test-ci-data, test-ci-docs, test-ci-map-core, test-ci-platform, test-ci-publish, test-ci-tests, test-ci-workflows]
+    needs: [approval, switch, plan, plan-test-run, docs, workflows, platform, browser-image, contracts, data, backend, tests, map-core, apps-web, apps-editor, apps-core-demo, test-bot-pull-request, test-ci-apps-core-demo, test-ci-apps-editor, test-ci-apps-web, test-ci-backend, test-ci-browser-image, test-ci-contracts, test-ci-data, test-ci-docs, test-ci-map-core, test-ci-platform, test-ci-publish, test-ci-tests, test-ci-workflows]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

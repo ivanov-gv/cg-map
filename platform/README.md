@@ -10,6 +10,8 @@ Ownership: platform/reliability team.
   [installing the editor](../apps/editor/README.md#install-on-your-devices).
 - `tools/check-repo.mjs`: repository documentation, layout, and boundary checks.
 - `tools/verify.mjs`: `make verify PKG=<path>` dispatch to the owning component's checks.
+- `tools/bot-pull-request.mjs`: opens a draft pull request or marks one ready as the bot, for
+  [cloud sessions](../docs/management/merging.md#opening-a-pr-from-a-cloud-session).
 - `tools/format-markdown.mjs`: fix authored Markdown with markdownlint/Prettier and regenerate agent rules; see
   [Markdown checks](../docs/runbooks/development.md#markdown-checks-and-formatting).
 - `tools/dev-port.mjs`, `tools/worktree.sh`: per-worktree ports and isolated checkouts for parallel sessions.

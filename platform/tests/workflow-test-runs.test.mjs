@@ -24,6 +24,7 @@ import {
 
 for (const [name, file, expected] of [
   ['a callable CI workflow', '.github/workflows/ci-apps-web.yml', {ci: ['ci-apps-web.yml'], cd: [], manual: []}],
+  ['the bot pull request tool', 'platform/tools/bot-pull-request.mjs', {ci: ['bot-pull-request.yml'], cd: [], manual: []}],
   ['ci-publish', '.github/workflows/ci-publish.yml', {ci: ['ci-publish.yml'], cd: [], manual: []}],
   ['ci-workflows', '.github/workflows/ci-workflows.yml', {ci: ['ci-workflows.yml'], cd: [], manual: []}],
   ['a CD workflow', '.github/workflows/cd-map-data.yml', {ci: [], cd: ['cd-map-data.yml'], manual: []}],
