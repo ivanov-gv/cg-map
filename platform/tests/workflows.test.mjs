@@ -1141,7 +1141,8 @@ test('ci-pr-checks calls every callable CI workflow in test-run mode when it cha
 const staticTestCallInputs = {
   'test-bot-pull-request': {
     test_run: true,
-    operation: 'open',
+    operation: 'ready',
+    pull_request: '972',
     branch: 'main',
     base: '${{ github.head_ref || github.ref_name }}',
     title: 'Test run of bot-pull-request',
