@@ -244,8 +244,7 @@ jobs:
     uses: ./.github/workflows/bot-pull-request.yml
     with:
       test_run: true
-      operation: ready
-      pull_request: '972'
+      operation: open
       # From main into the changed branch: both exist, and no real pull request goes that way. A fork's branch does not
       # exist here, so a fork cannot change this workflow; the owner's agents work on branches of this repository.
       branch: main
