@@ -153,7 +153,8 @@ Production jobs reference the `dev` environment only when they read its variable
 reference `test-run`; the deployment rule below gives the mapping form both must use. The exceptions are the approval
 gate (`ci-approval`, which passes automatically until the owner adds required reviewers) and the shared `cd-dev-pages`
 backend job, which reads `BACKEND_DOMAIN` from `staging` in both modes. The Pages deploy in `cd-dev-pages` references
-`github-pages` and has no test-run twin, but it is a CD workflow, not CI.
+`github-pages` and has no test-run twin, but it is a CD workflow, not CI. `bot-pull-request` references
+`ai-contributor`, whose key only `main` may read.
 
 At most one job per run records a deployment; every other environment-bearing job uses the mapping form
 `environment: {name: <env>, deployment: false}` and still reads that environment's secrets and variables. The choices
