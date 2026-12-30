@@ -3,6 +3,7 @@ import {
   mapIdle,
   openMenu,
   routeTestPlaces,
+  settled,
   stubRouting,
   tapRenderedPlace,
   withFlipViewport
@@ -410,6 +411,8 @@ test.describe('with a position', {tag: ['@phone', '@phone-only']}, () => {
     await planRouteToPlace(page);
     const routeCard = page.locator('#route-card');
     const badge = page.locator('#position-badge');
+    // Let the route camera finish moving, or an off-screen press only recentres the map instead of starting to follow.
+    await settled(page);
     await page.locator('#position-action').click();
     await expect(badge).toHaveAttribute('data-following', 'centred');
     await page.locator('#route-card-handle').click();
