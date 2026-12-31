@@ -43,7 +43,8 @@ Follow [GitHub Issues in the workflow](management.md#github-issues) for every is
 - Task and Bug PRs write `Closes #N`, but GitHub closes issues only on merges into main: after a Task or Bug PR merges
   into its Feature branch, close the issue with a comment naming the PR. The Feature PR writes `Closes #<feature>`.
 - A PR is a draft (`gh pr create --draft`) until it is ready for review (`gh pr ready`): its Tasks and Bugs are merged,
-  review findings are fixed and CI is green.
+  review findings are fixed and CI is green. A cloud session does both
+  [through the bot's workflow](merging.md#opening-a-pr-from-a-cloud-session), never with its own access.
 - Features of one Epic are stacked.
 - Merging, stacks, Feature handoff, commit authorship and owner communication:
   [merging and working with the owner](merging.md).

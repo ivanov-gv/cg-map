@@ -4,6 +4,7 @@ The owner reviews visible Feature outcomes and is rarely online. Agents prepare 
 is explicitly permitted, and ask the owner as little as possible, in writing, on GitHub.
 
 - [Who merges what](#who-merges-what)
+- [Opening a PR from a cloud session](#opening-a-pr-from-a-cloud-session)
 - [Approval of app-authored PRs](#approval-of-app-authored-prs)
 - [Stacks](#stacks)
 - [Branches and CI load](#branches-and-ci-load)
@@ -24,6 +25,55 @@ is explicitly permitted, and ask the owner as little as possible, in writing, on
   work, say what to inspect, and check earlier approvals first. If it is already reviewed and done, close it with
   evidence instead of asking again.
 - PRs opened by other people are never merged or changed.
+
+## Opening a PR from a cloud session
+
+A cloud session's GitHub access acts as the owner, so never open a PR there with `gh` or the API: the owner would be its
+author, and cannot approve it. Push the branch, then have
+[bot-pull-request](../../.github/workflows/bot-pull-request.yml) open the draft as the bot. Always start it on `main`;
+no other branch can use the bot's key ([why](../decisions/0058-cloud-sessions-act-as-the-bot-through-a-workflow.md)).
+
+1. Write the description from [the template](../../.github/pull_request_template.md) to a file, then start the run. All
+   inputs together may hold 65,535 characters, and they appear in the public run log.
+
+   ```sh
+   jq -n --arg branch "<branch>" --arg base main --arg title "<title>" --rawfile body <file> \
+     '{ref: "main", return_run_details: true, inputs:
+       {operation: "open", branch: $branch, base: $base, title: $title, body: $body, test_run: "false"}}' |
+     gh api -X POST repos/ivanov-gv/cg-map/actions/workflows/bot-pull-request.yml/dispatches --input -
+   ```
+
+   `base` is the Feature branch for a Task or Bug. With `test_run: "true"`, the default, it checks the request and opens
+   nothing.
+
+2. The answer holds `workflow_run_id`. The run takes under a minute; read its result, then the PR:
+
+   ```sh
+   gh api repos/ivanov-gv/cg-map/actions/runs/<run ID> --jq '{status, conclusion}'
+   gh api "repos/ivanov-gv/cg-map/pulls?state=open&head=ivanov-gv:<branch>" --jq '.[] | {number, html_url, author: .user.login}'
+   ```
+
+   If it failed, the reason is an annotation on its job:
+
+   ```sh
+   gh api repos/ivanov-gv/cg-map/actions/runs/<run ID>/jobs --jq '.jobs[] | select(.conclusion == "failure") | .id'
+   gh api repos/ivanov-gv/cg-map/check-runs/<job ID>/annotations --jq '.[].message'
+   ```
+
+3. When the PR is ready by [the rules above](#who-merges-what), mark it so. The workflow checks only that it is the
+   bot's own open PR; whether the work is ready is your judgement:
+
+   ```sh
+   gh api -X POST repos/ivanov-gv/cg-map/actions/workflows/bot-pull-request.yml/dispatches \
+     -f ref=main -F return_run_details=true -f 'inputs[operation]=ready' -f 'inputs[pull_request]=<number>' \
+     -f 'inputs[test_run]=false'
+   ```
+
+Never submit a review from a cloud session: GitHub would record it as the owner's approval.
+
+Running `open` again for the same branch and base returns the PR that the bot already opened and changes nothing. If the
+workflow is unavailable, push the branch and give the owner the title and description instead of opening the PR
+yourself.
 
 ## Approval of app-authored PRs
 

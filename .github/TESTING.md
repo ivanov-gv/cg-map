@@ -99,8 +99,8 @@ Every job has a `-test-run` twin with the same steps, selected by a `test_run` i
 jobs, `select` (which only passes the planner's image matrix on), `run` in ci-nightly (which only calls ci-pr-checks),
 `pages-cleanup` in ci-publish (which only runs in production), `Check job times`, `CI gate`, `approval`, the Pages
 deploy in cd-dev-pages (because Pages can only publish to this repository: a test run stops after the find job),
-`cd-test-runs` in ci-workflows (a test run must not dispatch another test run), the `test-ci-*` jobs in ci-pr-checks
-(each is already a test-run call), and the folder jobs in ci-pr-checks (`docs`, `workflows`, `platform`, `contracts`,
+`cd-test-runs` in ci-workflows (a test run must not dispatch another test run), the `test-*` jobs in ci-pr-checks (each
+is already a test-run call), and the folder jobs in ci-pr-checks (`docs`, `workflows`, `platform`, `contracts`,
 `browser-image`, `data`, `backend`, `tests`, `map-core`, `apps-web`, `apps-editor`, `apps-core-demo`) which call each
 folder's workflow with `test_run` passed through. The `backend` job in cd-dev-pages owns the deployment-trigger gate;
 both `find` jobs require a successful switch and backend job, then select their `dev` or `test-run` mode. Those jobs
@@ -132,6 +132,9 @@ this `--var` through `ACT` when invoking a local target, for example:
 make test-cd-dev-pages COMMIT=<full SHA> ACT="act --var BACKEND_DOMAIN=<host from the staging environment>"
 ```
 
+`ai-contributor` holds the bot's key for `bot-pull-request` and accepts only `main`; its test-run twin gets no key
+([setup](../docs/runbooks/release.md#the-bots-key)).
+
 `package-release` needs only `IMAGE_REPOSITORY`, with the same value as `dev`, for `cd-browser-image`.
 
 A test run really pushes images, to a temporary public registry, and really runs npm publish as a dry run, after
@@ -150,7 +153,8 @@ Production jobs reference the `dev` environment only when they read its variable
 reference `test-run`; the deployment rule below gives the mapping form both must use. The exceptions are the approval
 gate (`ci-approval`, which passes automatically until the owner adds required reviewers) and the shared `cd-dev-pages`
 backend job, which reads `BACKEND_DOMAIN` from `staging` in both modes. The Pages deploy in `cd-dev-pages` references
-`github-pages` and has no test-run twin, but it is a CD workflow, not CI.
+`github-pages` and has no test-run twin, but it is a CD workflow, not CI. `bot-pull-request` references
+`ai-contributor`, whose key only `main` may read.
 
 At most one job per run records a deployment; every other environment-bearing job uses the mapping form
 `environment: {name: <env>, deployment: false}` and still reads that environment's secrets and variables. The choices
@@ -190,6 +194,7 @@ make test-cd-map-data VERSION=0.1.0 COMMIT=<full SHA> # needs a dev package from
 make test-cd-map-contracts VERSION=0.1.0 COMMIT=<full SHA> # needs a dev package from main
 make test-cd-dev-pages COMMIT=<full SHA on main> # needs a ci-publish dev-pages image; see below
 make test-cd-browser-image VERSION=1.66.1-r2 COMMIT=<full SHA on main> # see below
+make test-bot-pull-request BRANCH=<pushed branch> # checks a request and opens nothing
 make test-all-workflows ACT="$ACT -n" # dry run of every target
 ```
 
@@ -268,6 +273,9 @@ The gate's planner selects the workflows a change touches and the gate proves th
 - The regular PR run still dispatches changed CD workflows to `ci-workflows` even when that call runs in place in
   test-run mode. Only a test run of `ci-pr-checks` suppresses dispatch, so a dispatched test run cannot dispatch another
   test run.
+- `bot-pull-request` is neither CI nor CD, but the gate proves it like a callable `ci-*` workflow when it or its tool
+  changes. The call asks for a pull request from `main` into the changed branch, which no real one uses. To check the
+  `ready` operation, dispatch it with `test_run=true` and the number of a pull request that the bot opened.
 - Every changed `cd-*` workflow is dispatched by `ci-workflows` with `test_run=true`, the head commit, and a unique test
   `VERSION` (or `test_id` for cd-dev-pages). The job reuses an existing successful test run of the head commit when one
   exists; otherwise it resolves the dev tag once in the registry and dispatches and waits for the real conclusion.
@@ -312,7 +320,8 @@ make ci-plan BASE=origin/main
 ```
 
 Pushing images, deploying Pages and publishing dev packages run only from `main`: a test run proves registry auth, but
-only a real merge proves write access and the publish.
+only a real merge proves write access and the publish. The same holds for `bot-pull-request`: minting the App's token
+and the change it then makes need a key that only `main` can read.
 
 ## Workflows must be testable and tested on GitHub before release
 

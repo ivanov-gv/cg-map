@@ -87,6 +87,25 @@ gh api repos/ivanov-gv/cg-map/actions/runs/<run ID>/pending_deployments \
 
 `CI gate` is required, so auto-merge waits for it.
 
+### The bot's key
+
+[bot-pull-request](../../.github/workflows/bot-pull-request.yml) opens pull requests as `ai-contributor-helper[bot]` for
+[cloud sessions](../management/merging.md#opening-a-pr-from-a-cloud-session). It needs one environment, which only the
+owner can set up. Restrict the branches before adding the key, so that no other branch can ever read it:
+
+1. In the repository, open Settings → Environments → New environment and name it `ai-contributor`.
+2. Under "Deployment branches and tags", choose "Selected branches and tags" and add one rule: ref type Branch, name
+   `main`. Add no custom protection rule: this job records no deployment, so GitHub would fail it.
+3. Under "Environment variables", add `AI_CONTRIBUTOR_CLIENT_ID` with the Client ID from the App's settings page. The
+   token action replaced the App ID with it.
+4. In the App's settings, under "Private keys", generate a key. Under "Environment secrets", add
+   `AI_CONTRIBUTOR_PRIVATE_KEY` with the whole `.pem` file, including its BEGIN and END lines, then delete the file.
+   Never add it as a repository secret, which every branch can read.
+5. Check that the App is installed on this repository with read and write access to Contents and Pull requests.
+
+To replace the key, generate a new one, update the secret, run the workflow once, then delete the old key in the App's
+settings. If a key may have leaked, delete it there first: that stops it at once.
+
 ## Who decides a package release
 
 The lead decides when to release `@ivanov-gv/map-core`, `map-contracts` and the other packages, follows the runbooks

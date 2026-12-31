@@ -13,7 +13,7 @@ import {repoRoot} from '../agents/lib.mjs';
 const execFileAsync = promisify(execFile);
 
 const workflowDir = path.join(repoRoot, '.github/workflows');
-const newWorkflowFiles = fs.readdirSync(workflowDir).filter(file => /^(ci|cd)-.*\.yml$/.test(file));
+const newWorkflowFiles = fs.readdirSync(workflowDir).filter(file => /^((ci|cd)-.*|bot-pull-request)\.yml$/.test(file));
 const load = file => parseYaml(fs.readFileSync(path.join(workflowDir, file), 'utf8'));
 const CD_DISPATCHER_IF = "${{ inputs.cd_test_runs != '' && (inputs.cd_test_runs != '[]' || inputs.prove_cd_test_runs == true || inputs.prove_cd_test_runs == 'true') }}";
 
@@ -740,6 +740,43 @@ test('each CD release workflow promotes only its own package', () => {
   }
 });
 
+// The App's key can push code and act as the bot, so only the job that main alone can start may name it.
+test('only the production bot-pull-request job can reach the App key', () => {
+  const botEnvironment = 'ai-contributor';
+  for (const file of newWorkflowFiles) {
+    for (const [name, job] of Object.entries(load(file).jobs)) {
+      if (file === 'bot-pull-request.yml' && name === 'request') continue;
+      assert.notEqual(environmentName(job.environment), botEnvironment, `${file} ${name} could read the App key`);
+      assert.doesNotMatch(JSON.stringify(job), /AI_CONTRIBUTOR_PRIVATE_KEY/, `${file} ${name} names the App key`);
+    }
+  }
+  const {jobs, permissions} = load('bot-pull-request.yml');
+  assert.equal(environmentName(jobs.request.environment), botEnvironment);
+  assert.match(jobs.request.if, /github\.event_name == 'workflow_dispatch' &&/, 'no automatic event may use the key');
+  assert.deepEqual(permissions, {});
+  assert.deepEqual(jobs['request-test-run'].permissions, {contents: 'read', 'pull-requests': 'read'});
+});
+
+test('bot-pull-request asks for the least the operation needs, and pins every action that could read the key', () => {
+  const steps = load('bot-pull-request.yml').jobs.request.steps;
+  for (const step of steps.filter(({uses}) => uses)) {
+    assert.match(step.uses, /^actions\/[a-z-]+@[0-9a-f]{40}$/, 'a moved tag could steal the key');
+  }
+  const mint = steps.find(step => step.id === 'app-token');
+  const requested = Object.entries(mint.with).filter(([input]) => input.startsWith('permission-'));
+  assert.deepEqual(Object.fromEntries(requested), {
+    'permission-pull-requests': 'write',
+    'permission-contents': "${{ env.OPERATION == 'ready' && 'write' || 'read' }}"
+  });
+});
+
+test('bot-pull-request never puts an input into shell text or checks out the requested branch', () => {
+  for (const step of load('bot-pull-request.yml').jobs.request.steps) {
+    assert.doesNotMatch(step.run ?? '', /\$\{\{/, 'a shell script must read its values from the environment');
+    assert.equal(step.with?.ref, undefined, 'the tool must come from the revision of the workflow');
+  }
+});
+
 test('CD refuses a commit that is not on main', () => {
   for (const file of Object.keys(CD_TAGS)) {
     const step = load(file).jobs.switch.steps.find(({id}) => id === 'release');
@@ -1095,13 +1132,21 @@ test('ci-pr-checks calls every callable CI workflow in test-run mode when it cha
     }
   }
   for (const [name, job] of Object.entries(jobs)) {
-    if (!name.startsWith('test-ci-')) continue;
+    if (!name.startsWith('test-')) continue;
     assert.ok(CALLABLE_CI_WORKFLOWS.includes(`${job.uses.replace('./.github/workflows/', '')}`), `${name} is an unknown test call`);
   }
 });
 
 // A static test call proves a changed workflow's jobs and steps with one shard from that workflow's own project.
 const staticTestCallInputs = {
+  'test-bot-pull-request': {
+    test_run: true,
+    operation: 'open',
+    branch: 'main',
+    base: '${{ github.head_ref || github.ref_name }}',
+    title: 'Test run of bot-pull-request',
+    body: 'Never opened.'
+  },
   'test-ci-apps-core-demo': {test_run: true},
   'test-ci-apps-editor': {test_run: true, smoke: true},
   'test-ci-apps-web': {test_run: true, smoke: true},
@@ -1119,7 +1164,7 @@ const staticTestCallInputs = {
 
 test('every static test call passes inputs meant for its workflow', () => {
   const {jobs} = load('ci-pr-checks.yml');
-  const callNames = Object.keys(jobs).filter(name => name.startsWith('test-ci-'));
+  const callNames = Object.keys(jobs).filter(name => name.startsWith('test-'));
   assert.deepEqual(
     Object.keys(staticTestCallInputs).toSorted(),
     callNames.toSorted(),
@@ -1227,7 +1272,7 @@ test('every CD workflow can accept the inputs the dispatcher sends', () => {
 });
 
 test('dispatchable workflows title their test runs with test_run=true', () => {
-  for (const workflow of [...CD_WORKFLOWS, 'ci-publish.yml', 'ci-pr-checks.yml']) {
+  for (const workflow of [...CD_WORKFLOWS, 'bot-pull-request.yml', 'ci-publish.yml', 'ci-pr-checks.yml']) {
     const runName = String(load(workflow)['run-name']);
     assert.match(runName, /workflow_dispatch/, `${workflow} run-name must branch on workflow_dispatch`);
     assert.match(runName, /test_run=/, `${workflow} run-name must format test_run=`);
