@@ -2,7 +2,8 @@
 // the app on a fixture-city map; app.js, the source bundle and the basemap archive are not loaded.
 import {test, expect} from '@playwright/test';
 import {at, cityCentre} from '../../tests/e2e/fixture-city.mjs';
-import {centreOn, waitForRepaint} from '../../tests/e2e/city-steps.mjs';
+import {centreOn} from '../../tests/e2e/city-steps.mjs';
+import {jumpMap, waitForRepaint} from '../../tests/e2e/map-steps.mjs';
 import {browseStatus, layerButton, layersButton} from '../../tests/e2e/workspace.mjs';
 import {openViewerHarness, quietSquare} from '../../tests/e2e/support/viewer-harness.mjs';
 
@@ -43,7 +44,7 @@ async function clickMapCenter(page, renderedLayer) {
 }
 
 async function setView(page, center, zoom) {
-  await page.evaluate(({center, zoom}) => window.editorDebug.map.jumpTo({center, zoom}), {center, zoom});
+  await jumpMap(page, {center, zoom});
   await expect.poll(() => page.evaluate(() => window.editorDebug.map.loaded())).toBe(true);
 }
 

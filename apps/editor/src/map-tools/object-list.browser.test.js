@@ -2,7 +2,7 @@
 // drives guide visibility through the source overlay; app.js and the published source bundle are not loaded. The
 // selection cases use the harness's inspector and chooser wiring, which is the same wiring app.js gives those components.
 import {test, expect} from '@playwright/test';
-import {waitForRepaint} from '../../tests/e2e/city-steps.mjs';
+import {jumpMap, waitForRepaint} from '../../tests/e2e/map-steps.mjs';
 import {
   browseStatus,
   deleteObject,
@@ -17,7 +17,7 @@ import {overlapCentre, overlappingSourceEntries} from '../../tests/e2e/support/o
 const outsideView = [18.5, 43];
 
 async function setView(page, center, zoom) {
-  await page.evaluate(({center, zoom}) => window.editorDebug.map.jumpTo({center, zoom}), {center, zoom});
+  await jumpMap(page, {center, zoom});
   await expect.poll(() => page.evaluate(() => window.editorDebug.map.loaded())).toBe(true);
 }
 

@@ -7,9 +7,9 @@ import {
   exportChangeset,
   operationsOn,
   startDrawing,
-  tapAt,
-  waitForRepaint
+  tapAt
 } from '../tests/e2e/city-steps.mjs';
+import {waitForRepaint} from '../tests/e2e/map-steps.mjs';
 import {openFixtureCity, stepsOf} from '../tests/e2e/fixture-city.mjs';
 
 const jointStatusesOnMap = page =>

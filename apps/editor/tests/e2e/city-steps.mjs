@@ -2,31 +2,10 @@
 import fileSystem from 'node:fs';
 import {expect} from '@playwright/test';
 import {at, cityCentre} from './fixture-city.mjs';
+import {jumpMap, jumpMapUntilDrawn, waitForRepaint} from './map-steps.mjs';
 import {openPanel} from './workspace.mjs';
 
-export async function centreOn(page, [east, north], zoom = 19) {
-  await page.evaluate(
-    ({center, zoom}) =>
-      new Promise(resolve => {
-        const {map} = window.editorDebug;
-        map.once('idle', resolve);
-        map.jumpTo({center, zoom});
-      }),
-    {center: at(east, north), zoom}
-  );
-}
-
-// Level and filter changes repaint asynchronously; wait before tapping the newly drawn features.
-export function waitForRepaint(page) {
-  return page.evaluate(
-    () =>
-      new Promise(resolve => {
-        const {map} = window.editorDebug;
-        map.once('idle', resolve);
-        map.triggerRepaint();
-      })
-  );
-}
+export const centreOn = (page, [east, north], zoom = 19) => jumpMapUntilDrawn(page, {center: at(east, north), zoom});
 
 export async function chooseLayer(page, layerId, position = [0, 0], zoom = 19) {
   await centreOn(page, position, zoom);
@@ -76,7 +55,7 @@ export async function dragFromTo(page, from, to) {
 
 // Draws through these places with the fixed cross of the phone.
 export async function addUnderCross(page, position) {
-  await page.evaluate(center => window.editorDebug.map.jumpTo({center}), at(...position));
+  await jumpMap(page, {center: at(...position)});
   await page.locator('#mode-add').click();
 }
 

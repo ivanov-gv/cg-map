@@ -1,13 +1,9 @@
 import {test, expect} from '@playwright/test';
+import {jumpMapUntilDrawn} from './map-steps.mjs';
 import {browseStatus, deleteObject, layerButton, layersButton, openObjects} from './workspace.mjs';
 import {overlapCentre, routeOverlappingPlaces} from './support/overlapping-places.mjs';
 
-const showOverlap = page =>
-  page.evaluate(coordinate => new Promise(resolve => {
-    const {map} = window.editorDebug;
-    map.once('idle', resolve);
-    map.jumpTo({center: coordinate, zoom: 18});
-  }), overlapCentre);
+const showOverlap = page => jumpMapUntilDrawn(page, {center: overlapCentre, zoom: 18});
 
 // One pointer journey stays on the whole app: it proves the list, the inspector and the workspace panels are wired
 // together. Every other selection case now drives the same components directly from src/map-tools/object-list.browser.test.js.
@@ -91,11 +87,7 @@ test('co-located POI 1 can be selected by pointer', {tag: '@phone'}, async ({pag
 
   // A wide window keeps an unrelated panel beside a single-hit selection.
   await page.setViewportSize({width: 1800, height: 800});
-  await page.evaluate(() => new Promise(resolve => {
-    const {map} = window.editorDebug;
-    map.once('idle', resolve);
-    map.jumpTo({center: [18.5, 43]});
-  }));
+  await jumpMapUntilDrawn(page, {center: [18.5, 43]});
   await page.getByRole('button', {name: 'Changes', exact: true}).click();
   await tapMap(page);
   await expect(page.locator('#selection-title')).toHaveText('Outside view');

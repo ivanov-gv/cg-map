@@ -7,9 +7,9 @@ import {
   dragFromTo,
   editCorners,
   operationsOn,
-  tapAt,
-  waitForRepaint
+  tapAt
 } from '../../../tests/e2e/city-steps.mjs';
+import {waitForRepaint} from '../../../tests/e2e/map-steps.mjs';
 import {stepsOf} from '../../../tests/e2e/fixture-city.mjs';
 import {openRoadsHarness} from '../../../tests/e2e/support/roads-harness.mjs';
 

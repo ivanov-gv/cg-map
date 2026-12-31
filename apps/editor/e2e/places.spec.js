@@ -1,5 +1,6 @@
 import {test, expect} from '@playwright/test';
 import {exportChangeset} from '../tests/e2e/city-steps.mjs';
+import {bundledFeatures, jumpMapUntilDrawn} from '../tests/e2e/map-steps.mjs';
 import {browseStatus, deleteObject, layerButton, leaveMode, openPanel} from '../tests/e2e/workspace.mjs';
 
 const placesFile = 'places.geojson';
@@ -41,25 +42,12 @@ async function selectPlace(page, chooseLayer = true) {
     await layerButton(page, 'places').click();
     await expect(page.locator('#status')).toContainText('objects');
   }
-  const features = await page.evaluate(async filename => {
-    const url = new URL(`data/editor-bundle/${filename}`, location.href);
-    const response = await fetch(url);
-    if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`);
-    return (await response.json()).features;
-  }, placesFile);
+  const features = await bundledFeatures(page, placesFile);
   // Bus stops are places in the source file, and have a layer of their own.
   const isNamedPlace = ({properties}) => properties.name && properties.highway !== 'bus_stop';
   const index = features.findIndex((feature, position) => isNamedPlace(feature) && isIsolatedAt(features, position));
   expect(index).toBeGreaterThanOrEqual(0);
-  await page.evaluate(
-    ({coordinate}) =>
-      new Promise(resolve => {
-        const {map} = window.editorDebug;
-        map.once('idle', resolve);
-        map.jumpTo({center: coordinate, zoom: 17});
-      }),
-    {coordinate: features[index].geometry.coordinates}
-  );
+  await jumpMapUntilDrawn(page, {center: features[index].geometry.coordinates, zoom: 17});
   await uncoverMap(page);
   const {x, y} = await page.evaluate(coordinate => {
     const {map} = window.editorDebug;

@@ -164,11 +164,17 @@ test('a source place can be deleted and undone, and moves by relative drags with
   await applyEdit(page);
   await expect(page.locator('#change-count')).toHaveText('1');
 
-  const renderedAtOldPosition = await page.evaluate(
-    origin => window.editorDebug.map.queryRenderedFeatures(window.editorDebug.map.project(origin), {layers: ['editor-source-point']}).length,
-    origin
-  );
-  expect(renderedAtOldPosition).toBe(0);
+  // The map redraws its points in a worker, after Apply has returned. Both spots are read at one moment, so an old point
+  // that stays next to the moved one still fails.
+  const pointCountsAtOldAndNewSpot = () =>
+    page.evaluate(
+      spots => {
+        const {map} = window.editorDebug;
+        return spots.map(spot => map.queryRenderedFeatures(map.project(spot), {layers: ['editor-source-point']}).length);
+      },
+      [origin, expected]
+    );
+  await expect.poll(pointCountsAtOldAndNewSpot).toEqual([0, 1]);
 
   const [moved] = operationsOn(await changesetOf(page), 'places.geojson');
   expect(moved.reference).toEqual({entityId: 'node/20'});

@@ -8,6 +8,7 @@ import {objectTypeOf} from '../src/layers/shared/object-types.js';
 import {collectionOf} from '../src/source-data/source-records.js';
 import {sourceFiles} from '../src/source-data/source-bundle.js';
 import {readPinnedSource} from '../tests/pinned-data.mjs';
+import {jumpMapUntilDrawn} from '../tests/e2e/map-steps.mjs';
 import {browseStatus, drawChoice, layerButton, layersButton, openTools} from '../tests/e2e/workspace.mjs';
 
 const featuresByFile = new Map(
@@ -63,10 +64,8 @@ test.describe('source viewer', () => {
   };
 
   async function centerSourceMap(page, coordinate, zoom) {
-    await page.evaluate(
-      ([center, targetZoom]) => window.editorDebug.map.jumpTo({center, zoom: targetZoom}),
-      [coordinate, zoom]
-    );
+    // The click that follows needs what is drawn at the centre.
+    await jumpMapUntilDrawn(page, {center: coordinate, zoom});
     await expect.poll(() => page.evaluate(() => window.editorDebug.map.isMoving())).toBe(false);
   }
 

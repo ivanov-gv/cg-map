@@ -2,6 +2,7 @@ import {test, expect} from '@playwright/test';
 import fileSystem from 'node:fs';
 import {createHash} from 'node:crypto';
 import {waitForStillMap} from './city-steps.mjs';
+import {bundledFeatures, jumpMap, jumpMapUntilDrawn} from './map-steps.mjs';
 import {browseStatus, drawChoice, layerButton, leaveMode, openPanel, startMode} from './workspace.mjs';
 import {interiorPoint} from '../../src/geometry/interior-point.js';
 import {editorLayers} from '../../src/layers/shared/editor-layers.js';
@@ -62,13 +63,6 @@ test.describe('source editing', () => {
     await expect(page.locator('#status')).toHaveText(browseStatus);
   };
 
-  const fetchFeatures = (page, filename) => page.evaluate(async filename => {
-    const url = new URL(`data/editor-bundle/${filename}`, location.href);
-    const response = await fetch(url);
-    if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`);
-    return (await response.json()).features;
-  }, filename);
-
   // Every existing operation uses canonical source identity, never an array position.
   const expectedReferenceOf = feature => {
     const {entityId, entityPart} = feature.properties;
@@ -105,17 +99,7 @@ test.describe('source editing', () => {
     );
   const isolatedPlaceIndex = features => isolatedIndexOf(features, 'place');
 
-  const centerMapOn = async (page, coordinate, zoom = 17) => {
-    await page.evaluate(
-      ({coordinate, zoom}) =>
-        new Promise(resolve => {
-          const {map} = window.editorDebug;
-          map.once('idle', resolve);
-          map.jumpTo({center: coordinate, zoom});
-        }),
-      {coordinate, zoom}
-    );
-  };
+  const centerMapOn = (page, coordinate, zoom = 17) => jumpMapUntilDrawn(page, {center: coordinate, zoom});
 
   // Screen position of a coordinate, on the page rather than within the map canvas.
   const screenPoint = async (page, coordinate) =>
@@ -164,7 +148,7 @@ test.describe('source editing', () => {
 
   const selectPlace = async page => {
     await chooseLayer(page, 'places');
-    const features = await fetchFeatures(page, placesFile);
+    const features = await bundledFeatures(page, placesFile);
     const index = isolatedPlaceIndex(features);
     expect(index).toBeGreaterThanOrEqual(0);
     await centerMapOn(page, features[index].geometry.coordinates);
@@ -640,7 +624,7 @@ test.describe('source editing', () => {
     await expect(page.locator(`[data-changed-file="${placesFile}"]`)).toBeVisible();
     await expect(page.locator('#status')).toContainText('objects');
 
-    const features = await fetchFeatures(page, placesFile);
+    const features = await bundledFeatures(page, placesFile);
     await tapMapAt(page, features[isolatedPlaceIndex(features)].geometry.coordinates);
     await openInspector(page);
     await page.locator('[name="name"]').fill('Still being typed');
@@ -713,7 +697,7 @@ test.describe('source editing', () => {
   test('typed edit with invalid field stays on current mode and shows problem', async ({page}) => {
     await openEditor(page);
     // Select an address record where "n/a" is a forbidden housenumber value.
-    const buildings = await fetchFeatures(page, buildingsFile);
+    const buildings = await bundledFeatures(page, buildingsFile);
     const address = buildings.find(({properties}) => properties.kind === 'address');
     await chooseLayer(page, 'addresses');
     await centerMapOn(page, address.geometry.coordinates, 18);
@@ -997,7 +981,7 @@ test.describe('source editing', () => {
     await applyAndWait(page);
     await expect(page.locator('#export-changeset')).toBeEnabled();
     await expect(page.locator('#discard-changes')).toBeEnabled();
-    const features = await fetchFeatures(page, placesFile);
+    const features = await bundledFeatures(page, placesFile);
     await tapMapAt(page, features[isolatedPlaceIndex(features)].geometry.coordinates);
     await openInspector(page);
     await page.locator('[name="name"]').fill('Second thoughts');
@@ -1049,7 +1033,7 @@ test.describe('source editing', () => {
 
   test('a placeholder address is refused at Apply', async ({page}) => {
     await openEditor(page);
-    const buildings = await fetchFeatures(page, buildingsFile);
+    const buildings = await bundledFeatures(page, buildingsFile);
     const address = buildings.find(({properties}) => properties.kind === 'address');
     await chooseLayer(page, 'addresses');
     await centerMapOn(page, address.geometry.coordinates, 18);
@@ -1216,7 +1200,7 @@ test.describe('source editing', () => {
       await tapMapAt(page, coordinate);
       return;
     }
-    await page.evaluate(center => window.editorDebug.map.jumpTo({center}), coordinate);
+    await jumpMap(page, {center: coordinate});
     await addPoint.click();
   };
 
@@ -1294,7 +1278,7 @@ test.describe('source editing', () => {
   // A simple footprint, so that one moved corner can only produce a valid shape.
   const selectSimpleBuilding = async page => {
     const maxSimpleRingLength = 7;
-    const footprints = await fetchFeatures(page, buildingsFile);
+    const footprints = await bundledFeatures(page, buildingsFile);
     const footprint = footprints.find(({geometry, properties}) => {
       return properties.kind === 'building' && properties.labelPoint && geometry.type === 'Polygon'
         && geometry.coordinates[0].length <= maxSimpleRingLength;
@@ -1449,7 +1433,7 @@ test.describe('source editing', () => {
 
   test('the ground under everything is drawn and never picked', async ({page}) => {
     await openEditor(page);
-    const buildings = await fetchFeatures(page, buildingsFile);
+    const buildings = await bundledFeatures(page, buildingsFile);
     const building = buildings.find(({properties}) => properties.kind === 'building');
     await chooseLayer(page, 'water');
     const dryPoint = interiorPoint(building.geometry.coordinates);
@@ -1466,7 +1450,7 @@ test.describe('source editing', () => {
     await chooseLayer(page, 'stops');
     await expect(page.locator('#status')).toContainText('editable');
     await expect(drawChoice(page)).toHaveText('Add stop');
-    const places = await fetchFeatures(page, placesFile);
+    const places = await bundledFeatures(page, placesFile);
     const stop = places[isolatedIndexOf(places, 'stop')];
     expect(stop).toBeTruthy();
     await centerMapOn(page, stop.geometry.coordinates);

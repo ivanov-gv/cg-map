@@ -7,9 +7,9 @@ import {
   exportChangeset,
   operationsOn,
   startDrawing,
-  tapAt,
-  waitForRepaint
+  tapAt
 } from './city-steps.mjs';
+import {waitForRepaint} from './map-steps.mjs';
 import {at, openFixtureCity, stepsOf} from './fixture-city.mjs';
 
 test.beforeEach(async ({page}) => {
