@@ -1,94 +1,52 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
-import {
-  bundleFilesByVersion,
-  currentBundleVersion,
-  sourceFiles,
-  validateBundleManifest,
-  decodeSource,
-  loadSourceBundle
-} from './source-bundle.js';
+import {bundleVersion, decodeSource, sourceFiles, validateBundleManifest} from './source-bundle.js';
 
 const collection = {type: 'FeatureCollection', features: []};
 const bytes = new TextEncoder().encode(JSON.stringify(collection));
 const sha256 = createHash('sha256').update(bytes).digest('hex');
 const metadata = filename => ({filename, sha256, bytes: bytes.length, featureCount: 0});
-const manifest = (version = currentBundleVersion) => ({version, layers: bundleFilesByVersion[version].map(metadata)});
+const manifest = (filenames = sourceFiles, version = bundleVersion) => ({version, layers: filenames.map(metadata)});
 
-test('manifest accepts every bundle version and requires one entry per supported filename', () => {
-  assert.deepEqual(bundleFilesByVersion[1], [
-    'building-labels.geojson',
+test('the bundle has one file for each canonical source', () => {
+  assert.equal(bundleVersion, 6);
+  assert.deepEqual(sourceFiles, [
+    'administrative.geojson',
+    'bridges.geojson',
     'buildings.geojson',
-    'context-countries.geojson',
-    'land.geojson',
+    'canyon-rims.geojson',
+    'green-areas.geojson',
     'places.geojson',
-    'roads.geojson',
-    'transport-stops.geojson',
-    'water.geojson'
-  ]);
-  assert.deepEqual(bundleFilesByVersion[2], [
-    'border-edges.geojson',
-    'building-entrances.geojson',
-    'building-labels.geojson',
-    'buildings.geojson',
-    'context-countries.geojson',
-    'land.geojson',
-    'municipalities.geojson',
-    'places.geojson',
-    'road-nodes.geojson',
+    'railways.geojson',
+    'relief.geojson',
     'roads.geojson',
     'settlements.geojson',
-    'transport-stops.geojson',
-    'water.geojson'
+    'surface.geojson',
+    'transit-routes.json'
   ]);
-  const addedInVersion3 = bundleFilesByVersion[3].filter(filename => !bundleFilesByVersion[2].includes(filename));
-  assert.deepEqual(addedInVersion3, [
-    'canyon-rims.geojson',
-    'contours.geojson',
-    'protected-areas.geojson',
-    'ridges.geojson',
-    'settlement-areas.geojson',
-    'slopes.geojson',
-    'summits.geojson',
-    'transit-routes.json',
-    'turn-restrictions.json'
-  ]);
-  const addedInVersion4 = bundleFilesByVersion[4].filter(filename => !bundleFilesByVersion[3].includes(filename));
-  const leftOutInVersion4 = bundleFilesByVersion[3].filter(filename => !bundleFilesByVersion[4].includes(filename));
-  assert.deepEqual(addedInVersion4, ['bridges.geojson', 'railways.geojson']);
-  assert.deepEqual(leftOutInVersion4, ['slopes.geojson']);
-  assert.equal(bundleFilesByVersion[4].length, 23);
-  for (const version of [1, 2, 3, 4]) {
-    assert.equal(
-      validateBundleManifest(manifest(version)).layers.length,
-      bundleFilesByVersion[version].length
-    );
+  assert.equal(validateBundleManifest(manifest()).layers.length, 12);
+});
+
+test('a manifest with a missing, repeated or retired file is refused', () => {
+  const [first, ...others] = sourceFiles;
+  for (const missing of ['surface.geojson', 'settlements.geojson']) {
+    const rest = sourceFiles.filter(filename => filename !== missing);
+    assert.throws(() => validateBundleManifest(manifest(rest)), /exactly the 12/);
   }
-  const duplicate = manifest();
-  duplicate.layers[1] = duplicate.layers[0];
-  assert.throws(() => validateBundleManifest(duplicate), /exactly the 22/);
-  const v1WithEntrance = manifest(1);
-  v1WithEntrance.layers.push(metadata('building-entrances.geojson'));
-  assert.throws(() => validateBundleManifest(v1WithEntrance), /exactly the 8/);
-  const withoutFile = filename => ({
-    version: 3,
-    layers: sourceFiles.filter(entry => entry !== filename).map(metadata)
-  });
-  for (const filename of ['building-entrances.geojson', 'settlements.geojson']) {
-    assert.throws(() => validateBundleManifest(withoutFile(filename)), /exactly the 22/);
+  assert.throws(() => validateBundleManifest(manifest([first, first, ...others.slice(1)])), /exactly the 12/);
+  for (const retired of ['building-entrances.geojson', 'transport-stops.geojson']) {
+    assert.throws(() => validateBundleManifest(manifest([...sourceFiles, retired])), /exactly the 12/);
   }
-  for (const invalid of [
-    {version: 5, layers: sourceFiles.map(metadata)},
-    {version: 4, layers: bundleFilesByVersion[4].map(metadata).slice(1)},
-    {version: 1, layers: []},
-    {version: 1, layers: bundleFilesByVersion[2].map(metadata)}
-  ]) {
-    assert.throws(() => validateBundleManifest(invalid));
+});
+
+test('a manifest of another version or with broken metadata is refused', () => {
+  for (const version of [1, 2, 3, 4, 5, 7]) {
+    assert.throws(() => validateBundleManifest(manifest(sourceFiles, version)), /Unsupported source bundle/);
   }
-  const invalidHash = manifest();
-  invalidHash.layers[0].sha256 = 'bad';
-  assert.throws(() => validateBundleManifest(invalidHash), /Invalid source metadata/);
+  const withInvalidHash = manifest();
+  withInvalidHash.layers[0].sha256 = 'bad';
+  assert.throws(() => validateBundleManifest(withInvalidHash), /Invalid source metadata/);
 });
 
 test('source decoding binds bytes, digest, feature count and collection type', async () => {
@@ -112,35 +70,6 @@ test('source decoding explains that hashing needs a secure context', async testC
   testContext.after(() => Object.defineProperty(globalThis, 'crypto', secureCrypto));
   Object.defineProperty(globalThis, 'crypto', {value: {}, configurable: true});
   await assert.rejects(decodeSource(bytes, metadata('places.geojson')), /needs HTTPS or localhost/);
-});
-
-test('bundle consumer reports manifest and source HTTP failures', async () => {
-  const bundle = await loadSourceBundle('https://local.test/sources/', async url => {
-    if (url.pathname.endsWith('manifest.json')) return Response.json(manifest());
-    return new Response(bytes);
-  });
-  assert.deepEqual([...bundle.keys()], sourceFiles);
-  await assert.rejects(
-    loadSourceBundle('https://local.test/sources/', async () => new Response('', {status: 503})),
-    /HTTP 503/
-  );
-  await assert.rejects(
-    loadSourceBundle('https://local.test/sources/', async url =>
-      url.pathname.endsWith('manifest.json') ? Response.json(manifest()) : new Response('', {status: 404})
-    ),
-    /HTTP 404/
-  );
-});
-
-test('a version 4 bundle loads its bridges and railways without the derived slopes', async () => {
-  const bundle = await loadSourceBundle('https://local.test/v4/', async url => {
-    if (url.pathname.endsWith('manifest.json')) return Response.json(manifest(4));
-    return new Response(bytes);
-  });
-  assert.deepEqual([...bundle.keys()], bundleFilesByVersion[4]);
-  assert.ok(bundle.has('bridges.geojson'));
-  assert.ok(bundle.has('railways.geojson'));
-  assert.equal(bundle.has('slopes.geojson'), false);
 });
 
 test('decoding preserves unknown properties and original upstream identities', async () => {

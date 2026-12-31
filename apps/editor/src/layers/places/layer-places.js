@@ -1,12 +1,13 @@
 // Places inside a building and points that stand on their own. A place belongs to the building it is on.
-import {createElementWithText} from '../../shared/dom.js';
 import {geometryAreaSquareMetres} from '../../geometry/geometry-measures.js';
-import {isInside} from '../../geometry/interior-point.js';
-import {addressText, buildingId} from '../shared/object-names.js';
-import {byFrequency} from '../../inspector/usual-values.js';
+import {pointOf} from '../../geometry/interior-point.js';
+import {createElementWithText} from '../../shared/dom.js';
+import {addressText} from '../addresses/street-choices.js';
+import {withFacts} from '../buildings/facts.js';
+import {isOnArea, isSameShape, withFollowedPoints} from '../buildings/moved-shapes.js';
+import {hasRole, roleControls, roleFieldName, roleText} from './place-roles.js';
 
 const buildingsFile = 'buildings.geojson';
-const placesFile = 'places.geojson';
 
 const usualCuisines = [
   'balkan',
@@ -27,7 +28,8 @@ const usualCuisines = [
   'turkish'
 ];
 
-function mayContain([longitude, latitude], ring) {
+// A quick look at the box of an outline, because most of the 44,000 buildings are far away.
+function mayContain([longitude, latitude], [ring]) {
   let isEast = false;
   let isWest = false;
   let isNorth = false;
@@ -41,74 +43,119 @@ function mayContain([longitude, latitude], ring) {
   return isEast && isWest && isNorth && isSouth;
 }
 
+const areaOf = ({feature}) => geometryAreaSquareMetres(feature.geometry);
+
 // The building at a place. Where buildings overlap it is the smallest, as the data pipeline resolves it.
 export function buildingAt(coordinate, context) {
-  const containing = context.entriesOf(buildingsFile).filter(({feature}) => {
-    const rings = feature.geometry.coordinates;
-    return mayContain(coordinate, rings[0]) && isInside(coordinate, rings);
-  });
-  const areaOf = ({feature}) => geometryAreaSquareMetres(feature.geometry);
+  const containing = context
+    .entriesOfType('building')
+    .filter(({feature: {geometry}}) => mayContain(coordinate, geometry.coordinates) && isOnArea(coordinate, geometry));
   return containing.sort((first, second) => areaOf(first) - areaOf(second))[0] ?? null;
 }
 
-const buildingName = ({feature}) => addressText(feature.properties) || feature.properties.name || 'a building';
-
-// Older rules do not let a place say which building it is in.
-const canBelongToBuilding = context => Boolean(context.rules.layers[placesFile].properties.buildingEntityId);
-
-// A new or moved place says what it is in; one left where it was keeps what it says.
-export function placedFeature(feature, context, {isNew, key}) {
-  if (!canBelongToBuilding(context) || !feature.geometry) return feature;
-  const before = context.session.workingFeature(placesFile, key);
-  const isMoved = JSON.stringify(before?.geometry) !== JSON.stringify(feature.geometry);
-  if (!isNew && !isMoved) return feature;
-  const building = buildingAt(feature.geometry.coordinates, context);
-  const properties = {...feature.properties};
-  delete properties.buildingEntityId;
-  delete properties.standalone;
-  if (building) properties.buildingEntityId = buildingId(building);
-  else properties.standalone = true;
-  return {...feature, properties};
+// The building a place is in: the one it names, or else the one it stands on. A place with an outline of its own, such as
+// a school with its grounds, is around buildings and not in one.
+export function buildingOfPlace({geometry, properties}, context) {
+  const {buildingEntityId} = properties;
+  if (buildingEntityId !== undefined) return context.findEntity(buildingsFile, buildingEntityId) ?? null;
+  return geometry?.type === 'Point' ? buildingAt(geometry.coordinates, context) : null;
 }
 
-function placeSections({properties}) {
-  const hasMore = ['cuisine', 'wikidata', 'wikipedia', 'name:sr-Latn'].some(name => properties[name] !== undefined);
-  return [
-    {title: '', fields: ['name', 'name:en', 'category', 'kind', 'visibilityLevel']},
-    {title: 'Where', fields: ['addr:street', 'addr:housenumber', 'level']},
-    {title: 'Contacts', fields: ['phone', 'website', 'email']},
-    {title: 'Open', fields: ['opening_hours', 'wheelchair']},
-    {title: 'More', fields: ['name:sr-Latn', 'cuisine', 'wikidata', 'wikipedia'], isCollapsed: !hasMore}
-  ];
+export const buildingName = ({feature: {properties}}, context) =>
+  addressText(properties, context) || properties.name || 'a building';
+
+export const placeName = ({properties}) => properties.name || roleText(properties) || 'New place';
+
+// A new or moved place says which building it is in; one left where it was keeps what it says.
+export function placedFeature(feature, context, {filename, key}) {
+  const before = context.session.workingFeature(filename, key);
+  if (!feature.geometry || isSameShape(before?.geometry, feature.geometry)) return feature;
+  const unlinked = withFacts(feature, {buildingEntityId: undefined});
+  const building = buildingOfPlace(unlinked, context);
+  const placed = withFacts(unlinked, {buildingEntityId: building?.feature.properties.entityId});
+  return before ? withFollowedPoints(placed, before) : placed;
 }
 
-function renderWhere(container, {feature, context}) {
-  if (!feature.geometry) return;
-  const building = buildingAt(feature.geometry.coordinates, context);
-  const text = building ? `Inside ${buildingName(building)}` : 'Stands on its own, not inside a building';
+const hasAny = (properties, names) => names.some(name => properties[name] !== undefined);
+const contactFields = ['phone', 'website', 'email'];
+const furtherFields = [
+  'cuisine',
+  'name:sr-Latn',
+  'addr:floor',
+  'addr:flats',
+  'addr:city',
+  'addr:postcode',
+  'wikidata',
+  'wikipedia'
+];
+
+// Only a building may say from which zoom it is shown; the rules leave that field out of the form of any other place.
+const placeSections = ({properties}) => [
+  {title: '', fields: ['name', 'name:en', roleFieldName, 'visibilityOverride']},
+  {title: 'Where', fields: ['addr:streetEntityId', 'addr:housenumber', 'level']},
+  {title: 'Contacts', fields: contactFields},
+  {title: 'Open', fields: ['opening_hours', 'wheelchair']},
+  {title: 'More', fields: furtherFields, isCollapsed: !hasAny(properties, furtherFields)}
+];
+
+// What a building says when it is a place itself, such as a hotel.
+export const buildingPlaceSection = ({properties}) => ({
+  title: 'A place itself',
+  fields: [
+    'name',
+    'name:en',
+    roleFieldName,
+    'visibilityOverride',
+    ...contactFields,
+    'opening_hours',
+    'wheelchair',
+    'cuisine',
+    'wikidata',
+    'wikipedia'
+  ],
+  isCollapsed: !hasRole(properties) && properties.name === undefined
+});
+
+function renderWhere(container, edit) {
+  const {feature, context} = edit;
+  if (!pointOf(feature.geometry)) return;
+  const building = buildingOfPlace(placedFeature(feature, context, edit), context);
+  const text = building ? `Inside ${buildingName(building, context)}` : 'Stands on its own, not inside a building';
   const where = createElementWithText('p', `${text}. Move it to change.`);
   where.className = 'hint';
   container.append(where);
 }
 
-// The kinds other places of the category have, most common first.
-function usualPlaceValues({properties}, context) {
-  const isOfCategory = ({feature}) => properties.category === undefined || feature.properties.category === properties.category;
-  const kinds = byFrequency(context.entriesOf(placesFile).filter(isOfCategory).map(({feature}) => feature.properties.kind));
-  return {kind: kinds, cuisine: usualCuisines};
-}
-
 export const placeBehaviors = {
-  [placesFile]: {
-    kind: ({properties}) => (properties.standalone ? 'Point' : 'Place'),
+  place: {
+    title: placeName,
     sections: placeSections,
-    usualValues: usualPlaceValues,
-    listsDependOn: ['category'],
+    controls: roleControls,
+    usualValues: () => ({cuisine: usualCuisines}),
     prepared: placedFeature,
     renderExtras: renderWhere,
     dragTarget(geometry, context) {
-      const building = buildingAt(geometry.coordinates, context);
-      return building && {feature: building.feature, label: `Inside ${buildingName(building)}`};
+      const building = buildingOfPlace({geometry, properties: {}}, context);
+      return building && {feature: building.feature, label: `Inside ${buildingName(building, context)}`};
     }
+  }
+};
+
+function renderWholeBuilding(container) {
+  const hint = createElementWithText('p', 'The whole building is this place. Its walls are edited on Buildings.');
+  hint.className = 'hint';
+  container.append(hint);
+}
+
+// A building that is a place itself, such as a hotel. Here it is that place: what it says about itself and its symbol.
+export const placesLayerBehaviors = {
+  building: {
+    kind: () => 'Place · a whole building',
+    title: placeName,
+    sections: placeSections,
+    usualValues: () => ({cuisine: usualCuisines}),
+    renderExtras: renderWholeBuilding,
+    isReshapable: () => false,
+    isDeletable: false
   }
 };

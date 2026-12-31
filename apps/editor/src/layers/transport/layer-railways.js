@@ -1,22 +1,26 @@
 // Railways: tracks, platforms, halts and stations, in the Transport group beside stops and routes.
 import {valueLabel} from '../../inspector/field-catalog.js';
 import {createElementWithText} from '../../shared/dom.js';
+import {bridgeControl} from '../roads/bridge-links.js';
 
-const railwaysFile = 'railways.geojson';
+const drawnAsByShape = {Point: 'a symbol', LineString: 'a line', Polygon: 'an area'};
 
 function renderRailwayExtras(container, {feature}) {
-  const {geometry} = feature;
-  const drawnAs = geometry?.type === 'Point' ? 'a symbol' : geometry?.type === 'LineString' ? 'a line' : 'an area';
-  container.append(createElementWithText('p', `This railway is drawn on the map as ${drawnAs}.`));
-  const note = createElementWithText('p', 'Tracks, platforms and stations are drawn by the public map style from this file.');
+  const drawnAs = drawnAsByShape[feature.geometry?.type];
+  if (drawnAs) container.append(createElementWithText('p', `This railway is drawn on the map as ${drawnAs}.`));
+  const note = createElementWithText('p', 'The public map draws tracks, platforms and stations from this file.');
   note.className = 'hint';
   container.append(note);
 }
 
 export const railwayBehaviors = {
-  [railwaysFile]: {
+  railway: {
     title: ({properties}) => properties.name || valueLabel('kind', properties.kind ?? 'rail'),
-    sections: () => [{title: 'Railway', fields: ['name', 'name:en', 'kind', 'gauge', 'ref']}],
+    sections: () => [
+      {title: 'Railway', fields: ['name', 'kind', 'gauge', 'ref']},
+      {title: 'More', fields: ['bridge', 'bridgeEntityId', 'tunnel', 'layer'], isCollapsed: true}
+    ],
+    controls: edit => ({bridgeEntityId: bridgeControl(edit)}),
     renderExtras: renderRailwayExtras
   }
 };

@@ -12,12 +12,14 @@ function placesDocument(count) {
   const {files} = fixtureBundle();
   const source = JSON.parse(files.get('places.geojson'));
   const template = source.features[0];
-  const place = (index, coordinates, name) => ({
-    ...template,
-    id: `node/${9000 + index}`,
-    properties: {...template.properties, id: `node/${9000 + index}`, name},
-    geometry: {type: 'Point', coordinates}
-  });
+  const place = (index, coordinates, name) => {
+    const entityId = `node/${9000 + index}`;
+    return {
+      ...template,
+      properties: {...template.properties, entityId, name},
+      geometry: {type: 'Point', coordinates}
+    };
+  };
   const features = Array.from({length: count}, (_unused, index) =>
     place(index, overlapCentre, `Overlap ${index + 1}`)
   );
@@ -29,8 +31,8 @@ function placesDocument(count) {
 // The real app verifies its source bundle, so the intercepted manifest must name the synthetic file exactly.
 export async function routeOverlappingPlaces(page, count = 2) {
   const {body, features, bytes, sha256} = placesDocument(count);
-  await page.route('**/sources/places.geojson', route => route.fulfill({body, contentType: 'application/json'}));
-  await page.route('**/sources/manifest.json', async route => {
+  await page.route('**/data/editor-bundle/places.geojson', route => route.fulfill({body, contentType: 'application/json'}));
+  await page.route('**/data/editor-bundle/manifest.json', async route => {
     const response = await route.fetch();
     const manifest = await response.json();
     const metadata = manifest.layers.find(layer => layer.filename === 'places.geojson');

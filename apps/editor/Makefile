@@ -20,7 +20,8 @@ verify: lint build test
 lint:
 	npm run lint
 
-test:
+# Some tests read the built data, and an old build would let them pass for code that is gone.
+test: build
 	npm test
 
 build:

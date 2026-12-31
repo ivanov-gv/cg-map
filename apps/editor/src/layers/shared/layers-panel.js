@@ -1,4 +1,5 @@
 import {createElementWithText, elementById} from '../../shared/dom.js';
+import {layerFiles} from './editor-layers.js';
 
 function layerButton(layer, onChosen) {
   const button = document.createElement('button');
@@ -28,8 +29,9 @@ export function showActiveLayer(activeLayer) {
   for (const button of document.querySelectorAll('[data-layer]')) {
     button.setAttribute('aria-pressed', String(button.dataset.layer === activeLayer?.id));
   }
+  const files = activeLayer ? layerFiles(activeLayer) : [];
   for (const row of document.querySelectorAll('[data-source]')) {
-    row.setAttribute('aria-current', String(Boolean(activeLayer?.files.includes(row.dataset.source))));
+    row.setAttribute('aria-current', String(files.includes(row.dataset.source)));
   }
 }
 

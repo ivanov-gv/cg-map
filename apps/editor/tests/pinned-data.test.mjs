@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fileSystem from 'node:fs';
 import path from 'node:path';
+import {fileURLToPath, pathToFileURL} from 'node:url';
+import {sourceFiles} from '../src/source-data/source-bundle.js';
 import {pinnedDataRoot, readPinnedSource} from './pinned-data.mjs';
 
 const applicationRoot = new URL('..', import.meta.url);
@@ -52,7 +54,7 @@ function withoutRuleText(contents) {
   return `${contents.slice(0, start)}${contents.slice(end + ruleTextEnd.length)}`;
 }
 
-test('editor tests read sources from the pinned package', () => {
+test('editor tests read the canonical bundle and catalog from the pinned package', async () => {
   assert.match(pinnedDataRoot, /node_modules\/@ivanov-gv\/map-data$/);
   const appPackage = JSON.parse(fileSystem.readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
   const installed = JSON.parse(fileSystem.readFileSync(path.join(pinnedDataRoot, 'package.json'), 'utf8'));
@@ -61,6 +63,14 @@ test('editor tests read sources from the pinned package', () => {
   assert.equal(pin, installed.version);
   const places = JSON.parse(readPinnedSource('places.geojson'));
   assert.ok(places.features.length > 0);
+  const contractsRoot = path.dirname(fileURLToPath(import.meta.resolve('@ivanov-gv/map-contracts/package.json')));
+  const editorBundleURL = pathToFileURL(path.join(pinnedDataRoot, 'tools/editor-bundle.mjs')).href;
+  const {readCanonicalBundle} = await import(editorBundleURL);
+  const bundle = readCanonicalBundle(path.join(pinnedDataRoot, 'sources'), contractsRoot, {allowAdditionalFiles: true});
+  const catalog = JSON.parse(fileSystem.readFileSync(path.join(pinnedDataRoot, 'artifacts/map-catalog.json'), 'utf8'));
+  assert.equal(bundle.manifest.version, 6);
+  assert.deepEqual(bundle.manifest.layers.map(({filename}) => filename), sourceFiles);
+  assert.ok(catalog.entities.length > 0);
 });
 
 test('editor tests and the browser config never read repository data', () => {

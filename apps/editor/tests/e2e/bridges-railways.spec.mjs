@@ -12,48 +12,48 @@ import {openFixtureCity} from './fixture-city.mjs';
 
 const isPhone = testInfo => testInfo.project.name === 'pages-mobile';
 
-// At the desk a click on the first corner closes the outline; a phone adds it under the fixed cross.
+// At the desk a point is clicked; a phone adds it under the fixed cross.
 async function placePoint(page, position, phone) {
   if (phone) await addUnderCross(page, position);
   else await tapAt(page, position);
 }
 
 test.beforeEach(async ({page}) => {
-  await openFixtureCity(page, 4);
+  await openFixtureCity(page);
 });
 
-test('a drawn bridge gets the map-core deck and a drawn rail gets the rail preview', async ({page}, testInfo) => {
+test('a bridge is changed from its deck, and a drawn rail stays marked on the map', async ({page}, testInfo) => {
   const phone = isPhone(testInfo);
   await chooseLayer(page, 'roads', [0, 0]);
-  await startDrawing(page, 'Draw bridge');
-  const corners = [[-1.5, -1.5], [1.5, -1.5], [1.5, 1.5]];
-  for (const corner of corners) await placePoint(page, corner, phone);
-  if (phone) await page.locator('#mode-done').click();
-  else await placePoint(page, corners[0], phone);
-  await expect(page.locator('#mode-bar')).toBeHidden();
+  // New bridges cannot be imported, so none is offered to draw.
+  const tools = page.getByRole('button', {name: 'Tools', exact: true});
+  await tools.click();
+  await expect(page.locator('#draw-choices button')).toHaveText(['Draw road', 'Draw path']);
+  await tools.click();
+  // The deck beside the road is the bridge; the road itself is picked where it runs.
+  await tapAt(page, [0.6, 1]);
+  await expect(page.locator('#selection-source')).toHaveText('bridges.geojson · way/33');
+  await page.locator('[name="name"]').fill('Old bridge');
   await applyEdit(page);
 
-  const drawnOf = layerId =>
-    page.evaluate(
-      layer => window.editorDebug.map.queryRenderedFeatures({layers: [layer]}).filter(feature => feature.properties.sourceFile),
-      layerId
-    );
-  await expect.poll(() => drawnOf('edit-preview-bridge-decks')).not.toHaveLength(0);
-  await expect.poll(() => drawnOf('edit-preview-bridge-deck-edges')).not.toHaveLength(0);
-
-  await chooseLayer(page, 'railways', [0, 3]);
+  await chooseLayer(page, 'railways', [0, 5]);
   await startDrawing(page, 'Draw rail');
-  await placePoint(page, [-2, 5], phone);
-  await placePoint(page, [2, 5], phone);
+  await placePoint(page, [-2, 6], phone);
+  await placePoint(page, [2, 6], phone);
   await page.locator('#mode-done').click();
   await applyEdit(page);
-  await expect.poll(() => drawnOf('edit-preview-rail-casing')).not.toHaveLength(0);
+  const amberLines = () =>
+    page.evaluate(() =>
+      window.editorDebug.map
+        .queryRenderedFeatures({layers: ['editor-source-line']})
+        .filter(({properties}) => properties.objectState === 'applied').length
+    );
+  await expect.poll(amberLines).toBeGreaterThan(0);
 
   const {changeset} = await exportChangeset(page, testInfo);
   const [bridge] = operationsOn(changeset, 'bridges.geojson');
-  expect(bridge.operation).toBe('add');
-  expect(bridge.after.properties.kind).toBe('bridge');
-  expect(bridge.after.properties.method).toBe('traced');
+  expect(bridge.reference).toEqual({entityId: 'way/33'});
+  expect(bridge.after.properties).toEqual({...bridge.before.properties, name: 'Old bridge'});
   const [rail] = operationsOn(changeset, 'railways.geojson');
   expect(rail.operation).toBe('add');
   expect(rail.after.properties.kind).toBe('rail');

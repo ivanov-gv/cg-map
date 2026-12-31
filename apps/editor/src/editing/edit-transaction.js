@@ -9,6 +9,7 @@ import {
   vertexHandles,
   withHole
 } from '../geometry/geometry-editing.js';
+import {symbolPoint, withSymbolAt} from '../geometry/area-symbol.js';
 import {originsAfter, startingOrigins} from '../geometry/line-origins.js';
 
 // One pending edit of one feature. Nothing here touches the session: Apply records the result as a single
@@ -19,7 +20,8 @@ export const editTools = {
   drawPolygon: 'draw-polygon',
   cutHole: 'cut-hole',
   vertices: 'vertices',
-  move: 'move'
+  move: 'move',
+  moveSymbol: 'move-symbol'
 };
 
 const drawingTools = new Set([editTools.drawLine, editTools.drawPolygon, editTools.cutHole]);
@@ -79,6 +81,13 @@ export const canFinishDrawing = transaction =>
 export const withGeometry = (transaction, geometry) => ({
   ...transaction,
   feature: {...transaction.feature, geometry},
+  hasUnappliedEdit: true
+});
+
+// The symbol of an area at another point. Whether that point is still on the area is for the caller to say.
+export const withMovedSymbol = (transaction, coordinates) => ({
+  ...transaction,
+  feature: withSymbolAt(transaction.feature, coordinates),
   hasUnappliedEdit: true
 });
 
@@ -177,19 +186,20 @@ export function afterMapTap(transaction, coordinate, tappedHandle) {
   return transaction;
 }
 
-// Starts a drag if this press can move something: the whole feature anywhere on the map, or the pressed handle, or
-// the selected handle from anywhere. Otherwise the transaction is returned as it is, and the map pans as usual.
+// Starts a drag if this press can move something: the whole feature or its symbol anywhere on the map, or the pressed
+// handle, or the selected handle from anywhere. Otherwise the transaction is returned as it is, and the map pans as usual.
 export function beginGesture(transaction, coordinate, pressedHandle) {
   if (transaction.tool === editTools.vertices && pressedHandle?.isMidpoint) {
     return beginGesture(afterHandleTap(transaction, pressedHandle), coordinate, null);
   }
   const {tool, feature, selectedHandle, hasUnappliedEdit} = transaction;
   const handle = tool === editTools.vertices ? (pressedHandle ?? selectedHandle) : null;
-  const canMove = feature.geometry && (tool === editTools.move || handle);
+  const isMoving = tool === editTools.move || tool === editTools.moveSymbol;
+  const canMove = feature.geometry && (isMoving || handle);
   if (!canMove) return transaction;
   const gesture = {
     startCoordinate: coordinate,
-    startGeometry: feature.geometry,
+    startFeature: feature,
     startOrigins: transaction.origins,
     hadUnappliedEdit: hasUnappliedEdit,
     handle
@@ -199,9 +209,15 @@ export function beginGesture(transaction, coordinate, pressedHandle) {
 
 // Every position is computed from where the gesture started, so moves add up without drifting or jumping.
 export function afterGestureMove(transaction, coordinate) {
-  const {startCoordinate, startGeometry, handle} = transaction.gesture;
+  const {startCoordinate, startFeature, handle} = transaction.gesture;
+  const startGeometry = startFeature.geometry;
   const longitudeOffset = coordinate[0] - startCoordinate[0];
   const latitudeOffset = coordinate[1] - startCoordinate[1];
+  if (transaction.tool === editTools.moveSymbol) {
+    const startSymbol = {type: 'Point', coordinates: symbolPoint(startFeature)};
+    const {coordinates} = translateGeometry(startSymbol, longitudeOffset, latitudeOffset);
+    return withMovedSymbol(transaction, coordinates);
+  }
   if (!handle) return withGeometry(transaction, translateGeometry(startGeometry, longitudeOffset, latitudeOffset));
   const [longitude, latitude] = vertexHandles(startGeometry).find(other => isSameHandle(other, handle)).coordinate;
   const movedVertex = [longitude + longitudeOffset, latitude + latitudeOffset];
@@ -212,10 +228,10 @@ export const endGesture = transaction => ({...transaction, gesture: null});
 
 // An interrupted gesture restores the preview it started from, including earlier gestures of this edit.
 export function cancelGesture(transaction) {
-  const {startGeometry, hadUnappliedEdit} = transaction.gesture;
+  const {startFeature, hadUnappliedEdit} = transaction.gesture;
   return {
     ...transaction,
-    feature: {...transaction.feature, geometry: startGeometry},
+    feature: startFeature,
     origins: transaction.gesture.startOrigins,
     gesture: null,
     hasUnappliedEdit: hadUnappliedEdit

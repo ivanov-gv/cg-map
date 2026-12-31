@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {objectListContents} from './object-list-view.js';
+import {objectListContents, sortedByLabel} from './object-list-view.js';
 
 const entry = key => ({filename: 'places.geojson', key, feature: {
   type: 'Feature', properties: {name: key}, geometry: {type: 'Point', coordinates: [19.2, 42.4]}
@@ -13,7 +13,7 @@ function contents(overrides = {}) {
     isMoving: false,
     candidates: null,
     visibleEntries: () => [entry('visible')],
-    unplacedEntries: () => [entry('record')],
+    shapelessEntries: () => [entry('record')],
     ...overrides
   });
 }
@@ -33,6 +33,11 @@ test('the ordinary view joins visible objects with records that have no place on
   assert.equal(heading, 'Objects in view');
   assert.deepEqual(entries.map(({key}) => key), ['visible', 'record']);
   assert.equal(message, '');
+});
+
+test('lines are listed by number and not by the first digit of it', () => {
+  const lines = ['Line 11', 'Line 6A', 'Line 1', 'Line 6'].map(entry);
+  assert.deepEqual(sortedByLabel(lines, ({key}) => key).map(({key}) => key), ['Line 1', 'Line 6', 'Line 6A', 'Line 11']);
 });
 
 test('no layer and a loading map hold the list before any object query runs', () => {

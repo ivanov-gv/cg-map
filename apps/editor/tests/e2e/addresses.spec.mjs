@@ -2,6 +2,8 @@ import {test, expect} from '@playwright/test';
 import {applyEdit, chooseLayer, exportChangeset, operationsOn, tapAt} from './city-steps.mjs';
 import {openFixtureCity} from './fixture-city.mjs';
 
+const sideStreet = 'local:00000000-0000-4000-8000-000000000002';
+
 test.beforeEach(async ({page}, testInfo) => {
   test.skip(testInfo.project.name === 'pages-mobile', 'The phone takes the same path through these forms.');
   await openFixtureCity(page);
@@ -18,7 +20,7 @@ test('an address takes a street from the roads, and gaps are filled one after an
   await page.getByRole('button', {name: 'Choose'}).click();
   await page.locator('#street-search').fill('side');
   await page.locator('#street-list').getByRole('button', {name: /Side street/}).click();
-  await expect(page.locator('[name="addr:street"]')).toHaveValue('Side street');
+  await expect(page.locator('[name="addr:streetEntityId"]')).toHaveValue(sideStreet);
   await applyEdit(page);
 
   await page.getByRole('button', {name: 'Tools', exact: true}).click();
@@ -29,20 +31,20 @@ test('an address takes a street from the roads, and gaps are filled one after an
   await page.locator('[name="addr:housenumber"]').fill('16');
   await page.keyboard.press('Enter');
   // The form of the next building without a number opens by itself.
-  await expect(page.locator('#selection-source')).toHaveText('buildings.geojson · feature 2');
+  await expect(page.locator('#selection-source')).toHaveText('buildings.geojson · way/3');
   await page.locator('[name="nohousenumber"]').check();
   await page.locator('#apply-edit').click();
   await expect(page.locator('#toast')).toContainText('No more buildings');
 
   const {changeset} = await exportChangeset(page, testInfo);
-  const labels = operationsOn(changeset, 'building-labels.geojson');
-  const changedLabel = labels.find(({operation}) => operation === 'modify');
-  const addedLabel = labels.find(({operation}) => operation === 'add');
-  expect(changedLabel.after.properties).toMatchObject({'addr:housenumber': '14a', 'addr:street': 'Side street'});
-  expect(addedLabel.after.properties).toMatchObject({'addr:housenumber': '16', buildingEntityId: 'way/2'});
-  const buildings = operationsOn(changeset, 'buildings.geojson').map(({reference, after}) => [
+  const buildings = operationsOn(changeset, 'buildings.geojson').map(({reference, after: {properties}}) => [
     reference.entityId,
-    after.properties['addr:housenumber'] ?? after.properties.nohousenumber
+    properties['addr:housenumber'] ?? properties.nohousenumber,
+    properties['addr:streetEntityId']
   ]);
-  expect(Object.fromEntries(buildings)).toEqual({'way/1': '14a', 'way/2': '16', 'way/3': 'yes'});
+  expect(buildings.toSorted()).toEqual([
+    ['way/1', '14a', sideStreet],
+    ['way/2', '16', undefined],
+    ['way/3', 'yes', undefined]
+  ]);
 });

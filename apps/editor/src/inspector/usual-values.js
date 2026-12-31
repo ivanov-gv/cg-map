@@ -1,9 +1,8 @@
 // How every free field of a form is filled in: what it usually says is offered as a list, and only what differs from one
 // object to the next is typed. A property of the rules that is in neither of these lists fails the tests.
-import {boundsAroundMetres, entriesWithin} from '../layers/roads/road-graph.js';
-
 const roadsFile = 'roads.geojson';
-const nearbyMetres = 400;
+const placesFile = 'places.geojson';
+const settlementsFile = 'settlements.geojson';
 const highestFloor = 30;
 const lowestFloor = -4;
 const firstYear = 1850;
@@ -20,16 +19,8 @@ export function byFrequency(values) {
 const isStated = value => value !== undefined && value !== '';
 
 // What the other objects of a file say.
-const usedIn = (filename, name) => (_feature, context) =>
+const usedIn = filename => (name, context) =>
   byFrequency(context.entriesOf(filename).map(({feature}) => feature.properties[name]).filter(isStated));
-
-// The names of the streets around, because a street is usually drawn in parts.
-function streetNamesNearby({geometry}, context) {
-  const coordinate = geometry?.coordinates?.[0];
-  if (!coordinate) return [];
-  const roads = entriesWithin(context.entriesOf(roadsFile), boundsAroundMetres(coordinate, nearbyMetres));
-  return byFrequency(roads.map(({feature}) => feature.properties.name).filter(isStated));
-}
 
 // Dark enough to be read on the map.
 export const lineColours = {
@@ -46,48 +37,78 @@ export const lineColours = {
   '#424949': 'Grey'
 };
 
+// What a place can be: one of these facts says what it is, with a value such as cafe or museum.
+export const placeRoles = [
+  'amenity',
+  'shop',
+  'tourism',
+  'historic',
+  'craft',
+  'office',
+  'healthcare',
+  'man_made',
+  'leisure'
+];
+
 const floors = () => numbersFrom(lowestFloor, highestFloor).toReversed();
 const years = () => numbersFrom(firstYear, new Date().getFullYear()).toReversed();
 
+// Facts that mean the same on every kind of object. Places have most of them, so their values are offered everywhere.
+const sharedUsualValues = {
+  level: floors,
+  cuisine: usedIn(placesFile),
+  'addr:city': usedIn(placesFile),
+  'addr:postcode': usedIn(placesFile),
+  ...Object.fromEntries(placeRoles.map(role => [role, usedIn(placesFile)]))
+};
+
 // By file and property: what is offered beside "Other…".
 const usualValues = {
-  'places.geojson': {level: floors},
-  'building-entrances.geojson': {level: floors},
   'buildings.geojson': {
     'building:levels': () => numbersFrom(1, highestFloor),
     'roof:levels': () => numbersFrom(0, 5),
     start_date: years
   },
-  [roadsFile]: {name: streetNamesNearby, ref: usedIn(roadsFile, 'ref')},
+  [roadsFile]: {ref: usedIn(roadsFile), entrance: usedIn(roadsFile)},
+  [settlementsFile]: {source: usedIn(settlementsFile), capital: usedIn(settlementsFile)},
   'transit-routes.json': {colour: () => Object.keys(lineColours)}
 };
 
-export function usualValuesOf(filename, feature, context) {
-  const fields = Object.entries(usualValues[filename] ?? {});
-  return Object.fromEntries(fields.map(([name, valuesOf]) => [name, valuesOf(feature, context)]));
+const usualValuesFor = (filename, name) => usualValues[filename]?.[name] ?? sharedUsualValues[name];
+
+// The usual values of these fields, {name: [value]}. A field without any is left out.
+export function usualValuesOf(filename, names, context) {
+  const listedNames = names.filter(name => hasUsualValues(filename, name));
+  return Object.fromEntries(listedNames.map(name => [name, usualValuesFor(filename, name)(name, context)]));
 }
 
 // What is different for nearly every object, so that a list would only be in the way: names, contacts, numbers of houses
-// and entrances, links to other works, and measured heights and widths. A name is typed unless its file lists usual
-// values, which is why road numbers keep their list.
+// and entrances, links to other works, and measured values. A name is typed unless its file lists usual values, which is
+// why road numbers keep their list.
 const typedNames = new Set([
   'name',
   'name:en',
   'name:sr-Latn',
+  'headsign',
   'addr:housenumber',
-  'building_number',
+  'addr:flats',
+  'addr:floor',
   'phone',
   'website',
   'email',
   'wikidata',
   'wikipedia',
+  'ISO3166-2',
+  'population',
+  'admin_level',
   'ele',
   'height',
   'width',
   'gauge',
+  'labelBearing',
   'number',
   'ref'
 ]);
 
-export const isTyped = (filename, name) => typedNames.has(name) && !usualValues[filename]?.[name];
-export const hasUsualValues = (filename, name) => Boolean(usualValues[filename]?.[name]);
+export const hasUsualValues = (filename, name) => Boolean(usualValuesFor(filename, name));
+export const isTyped = (filename, name) => typedNames.has(name) && !hasUsualValues(filename, name);

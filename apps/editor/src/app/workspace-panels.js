@@ -12,6 +12,12 @@ const openPanel = () => utilityPanels().find(panel => !panel.hidden);
 export const isInspectorOpen = () => !inspector().hidden;
 export const inspectorHasFocus = () => inspector().contains(document.activeElement);
 
+// The button that opens the layers also says which one is active, or is called Layers while none is.
+export function showCurrentLayer(layerName) {
+  elementById('current-layer-prefix').hidden = layerName === null;
+  elementById('current-layer-name').textContent = layerName ?? 'Layers';
+}
+
 // Collapse changes presentation only. Explicit Cancel owns discarding the edit.
 export function collapseInspector(shouldFocus = true) {
   inspector().hidden = true;
@@ -28,7 +34,6 @@ export function showPanel(panelId, opener = null) {
   for (const button of document.querySelectorAll('[data-panel]')) {
     button.setAttribute('aria-expanded', String(button.dataset.panel === panelId));
   }
-  elementById('current-layer').setAttribute('aria-expanded', String(panelId === 'layers-panel'));
   if (panelId && sharedPanelSpace.matches && isInspectorOpen()) collapseInspector(false);
 }
 
@@ -82,8 +87,7 @@ function dismissForemost() {
   return true;
 }
 
-// hooks: {cancelActiveGesture(), isSwitchDialogOpen(), closeSwitchDialog(), leaveMode()}. Each returns whether it did
-// anything, except closeSwitchDialog.
+// Each of its hooks returns whether it did anything, except closeSwitchDialog.
 function installEscape(hooks) {
   document.addEventListener('keydown', event => {
     const isImeKey = event.isComposing || event.keyCode === 229;
@@ -111,7 +115,7 @@ function installPanelResize() {
   });
 }
 
-function installPanelButtons() {
+function installPanelButtons({onInspectorOpened}) {
   for (const button of document.querySelectorAll('[data-panel]')) {
     button.disabled = false;
     button.onclick = event => togglePanel(button.dataset.panel, event.currentTarget);
@@ -119,20 +123,20 @@ function installPanelButtons() {
   for (const button of document.querySelectorAll('[data-close-panel]')) {
     button.onclick = closeOpenPanel;
   }
-  elementById('current-layer').disabled = false;
-  elementById('current-layer').onclick = event => togglePanel('layers-panel', event.currentTarget);
   elementById('offline-notice').onclick = event => showPanel('layers-panel', event.currentTarget);
   elementById('draft-notice').onclick = event => showPanel('changes-panel', event.currentTarget);
   elementById('close-inspector').onclick = () => collapseInspector();
   elementById('open-inspector').onclick = () => {
     showInspector();
     elementById('close-inspector').focus();
+    onInspectorOpened();
   };
 }
 
-// Workspace interactions work before asynchronous startup finishes.
+// Workspace interactions work before asynchronous startup finishes. hooks: {cancelActiveGesture(), isSwitchDialogOpen(),
+// closeSwitchDialog(), leaveMode(), onInspectorOpened()}. The last one is called when someone opens the inspector again.
 export function installWorkspace(hooks) {
   installPanelResize();
-  installPanelButtons();
+  installPanelButtons(hooks);
   installEscape(hooks);
 }

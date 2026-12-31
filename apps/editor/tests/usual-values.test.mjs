@@ -1,31 +1,39 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 import {valueLabel} from '../src/inspector/field-catalog.js';
+import {formControls} from '../src/inspector/form-controls.js';
 import {hasClosedList, isFormField, propertiesFromForm} from '../src/inspector/property-form.js';
 import {byFrequency, hasUsualValues, isTyped, lineColours, usualValuesOf} from '../src/inspector/usual-values.js';
+import {pinnedRules} from './pinned-rules.mjs';
+import {behaviorContextOf, citySession, pointAt, sessionWith, sourceFeature} from './session-support.mjs';
 
-const rules = JSON.parse(fs.readFileSync(new URL('fixtures/editor-layers.json', import.meta.url), 'utf8'));
+// The controls that every form has.
+const ownControls = Object.keys(formControls({feature: {geometry: pointAt([19.25, 42.44])}, context: null}));
+// The ends of a road follow from the lines it meets on the map.
+const foundByTheMap = {'roads.geojson': ['startNode', 'endNode']};
 
-// Fields with a control of their own, by layer.
-const ownControls = {
-  'places.geojson': ['kind', 'cuisine', 'opening_hours', 'addr:street'],
-  'building-entrances.geojson': ['addr:street'],
-  'buildings.geojson': ['addr:street'],
-  'building-labels.geojson': ['addr:street', 'entrances'],
-  // Found by the place, never chosen.
-  'settlements.geojson': ['municipality', 'source']
-};
+// The rules of every object of a file: one set for all its features, or one for each list of records.
+const propertyRuleSets = ({properties, records}) =>
+  records ? Object.values(records).map(record => record.properties) : [properties];
+const allPropertyRules = Object.entries(pinnedRules.layers).flatMap(([filename, fileRule]) =>
+  propertyRuleSets(fileRule).flatMap(propertyRules =>
+    Object.entries(propertyRules).map(([name, rule]) => ({filename, name, rule}))
+  )
+);
 
 test('every property that can be filled in has a list, a control of its own, or a reason to be typed', () => {
-  const undecided = Object.entries(rules.layers).flatMap(([filename, {properties = {}}]) =>
-    Object.entries(properties)
-      .filter(([, rule]) => isFormField(rule) && !hasClosedList(rule))
-      .filter(([name]) => !hasUsualValues(filename, name) && !isTyped(filename, name))
-      .filter(([name]) => !ownControls[filename]?.includes(name))
-      .map(([name]) => `${filename} ${name}`)
-  );
+  const undecided = allPropertyRules
+    .filter(({rule}) => isFormField(rule) && !hasClosedList(rule))
+    .filter(({filename, name}) => !hasUsualValues(filename, name) && !isTyped(filename, name))
+    .filter(({filename, name}) => !ownControls.includes(name) && !foundByTheMap[filename]?.includes(name))
+    .map(({filename, name}) => `${filename} ${name}`);
   assert.deepEqual(undecided, []);
+});
+
+test('a link to another object is chosen with a control and never typed', () => {
+  const street = pinnedRules.layers['places.geojson'].properties['addr:streetEntityId'];
+  assert.equal(isFormField(street), false);
+  assert.equal(isFormField(street, true), true);
 });
 
 test('a track gauge and a railway number are typed, like other measured values and numbers', () => {
@@ -34,46 +42,29 @@ test('a track gauge and a railway number are typed, like other measured values a
 });
 
 test('a whole number with few possible values is picked', () => {
-  const {minzoom, ele} = rules.layers['summits.geojson'].properties;
-  assert.ok(hasClosedList(minzoom));
-  assert.ok(hasClosedList(rules.layers['contours.geojson'].properties.elevation));
+  const {elevation, ele} = pinnedRules.layers['relief.geojson'].properties;
+  assert.ok(hasClosedList(elevation));
+  assert.ok(hasClosedList(pinnedRules.layers['buildings.geojson'].properties.visibilityOverride));
   assert.ok(!hasClosedList(ele));
 });
 
-const road = (name, coordinates, ref) => ({
-  filename: 'roads.geojson',
-  key: name,
-  feature: {type: 'Feature', properties: {name, ref}, geometry: {type: 'LineString', coordinates}}
-});
-
-test('a road is offered the names of the streets around it and the numbers roads have', () => {
-  const here = [19.25, 42.44];
-  const near = [here, [19.251, 42.44]];
-  const entries = [road('Njegoševa', near, 'M-2'), road('Njegoševa', near), road('Slovenska', near), road('Far', [[19.5, 42.6], [19.51, 42.6]], 'M-1'), road('', near)];
-  const feature = {geometry: {type: 'LineString', coordinates: near}};
-  const values = usualValuesOf('roads.geojson', feature, {entriesOf: () => entries});
-  assert.deepEqual(values.name, ['Njegoševa', 'Slovenska']);
-  assert.deepEqual(values.ref, ['M-2', 'M-1']);
-  assert.deepEqual(usualValuesOf('roads.geojson', {geometry: null}, {entriesOf: () => entries}).name, []);
-});
-
-const entrance = ref => ({
-  filename: 'building-entrances.geojson',
-  key: '0',
-  feature: {type: 'Feature', properties: {kind: 'entrance', ref}, geometry: {type: 'Point', coordinates: [19.25, 42.44]}}
+test('a road is offered the numbers that roads have, and its name comes from its street', () => {
+  const road = (entityId, ref) => sourceFeature(entityId, {kind: 'primary', ref});
+  const session = sessionWith({'roads.geojson': [road('way/1', 'M-1'), road('way/2', 'M-2'), road('way/3', 'M-2')]});
+  const values = usualValuesOf('roads.geojson', ['name', 'ref'], behaviorContextOf(session));
+  assert.deepEqual(values, {ref: ['M-2', 'M-1']});
 });
 
 test("an entrance's number is typed, not offered from the numbers other entrances use", () => {
-  const entry = entrance('1');
-  const values = usualValuesOf('building-entrances.geojson', entry.feature, {entriesOf: () => [entry]});
-  assert.equal(values.ref, undefined);
-  const {properties} = rules.layers['building-entrances.geojson'];
+  const context = behaviorContextOf(citySession().session);
+  assert.equal(usualValuesOf('buildings.geojson', ['ref'], context).ref, undefined);
+  const {properties} = pinnedRules.layers['buildings.geojson'];
   assert.deepEqual(propertiesFromForm({ref: '1'}, {ref: '2a'}, properties), {ref: '2a'});
 });
 
 test('values are offered most common first, and colours by their names', () => {
   assert.deepEqual(byFrequency(['a', 'b', 'b']), ['b', 'a']);
-  const {colour} = rules.layers['transit-routes.json'].properties;
+  const {colour} = pinnedRules.layers['transit-routes.json'].records.line.properties;
   for (const [value, label] of Object.entries(lineColours)) {
     assert.match(value, new RegExp(colour.pattern));
     assert.equal(valueLabel('colour', value), label);
@@ -81,11 +72,10 @@ test('values are offered most common first, and colours by their names', () => {
 });
 
 test('the offered values are ones the rules allow', () => {
-  const context = {entriesOf: () => []};
-  for (const filename of Object.keys(rules.layers)) {
-    for (const [name, values] of Object.entries(usualValuesOf(filename, {geometry: null}, context))) {
-      const {maxLength} = rules.layers[filename].properties[name];
-      assert.ok(values.every(value => maxLength === undefined || value.length <= maxLength), `${filename} ${name}`);
-    }
+  const context = behaviorContextOf(citySession().session);
+  for (const {filename, name, rule} of allPropertyRules) {
+    const values = usualValuesOf(filename, [name], context)[name] ?? [];
+    const isAllowed = value => rule.maxLength === undefined || value.length <= rule.maxLength;
+    assert.ok(values.every(isAllowed), `${filename} ${name}`);
   }
 });

@@ -1,5 +1,5 @@
 // Water bugs that need a browser but not the whole app. Each test mounts only the water component through the shared
-// harness in tests/e2e/support, so a broken stream or coastline is found without the panels and startup of app.js.
+// harness in tests/e2e/support, so a broken stream or coast is found without the panels and startup of app.js.
 import {test, expect} from '@playwright/test';
 import {applyEdit, centreOn, dragFromTo, editCorners, operationsOn, tapAt} from '../../../tests/e2e/city-steps.mjs';
 import {stepsOf} from '../../../tests/e2e/fixture-city.mjs';
@@ -12,9 +12,8 @@ test.beforeEach(async ({page}, testInfo) => {
 
 const changesetOf = page => page.evaluate(() => window.natureHarness.exportChangeset());
 
-// Bug: moving a shore takes a river's mouth with it, reversing the river changes where it flows, and moving the coast
-// takes the sea, country, border and municipality with it in one step.
-test('a stream keeps its join with the lake and is reversed, and the sea follows a moved coastline', async ({page}) => {
+// Bug: a river keeps its joins as shores move, and the land and the borders on the coast move with the sea.
+test('a stream keeps its join with the lake and is reversed, and land and borders follow a moved coast', async ({page}) => {
   await centreOn(page, [-8, 5]);
   const joints = () =>
     page.evaluate(async () => {
@@ -30,7 +29,8 @@ test('a stream keeps its join with the lake and is reversed, and the sea follows
   await dragFromTo(page, [-6, 5], [-6, 3.5]);
   await page.locator('#mode-done').click();
   await applyEdit(page);
-  await expect(page.locator('#change-count')).toHaveText('2');
+  // The lake, the land around it and the stream.
+  await expect(page.locator('#change-count')).toHaveText('3');
 
   // The stream now runs to the nearest point of the new shore.
   await tapAt(page, [-8.53, 6.5]);
@@ -40,31 +40,28 @@ test('a stream keeps its join with the lake and is reversed, and the sea follows
   await applyEdit(page);
 
   await centreOn(page, [-600, 0]);
-  await tapAt(page, [-600, 1]);
-  await expect(page.locator('#selection-kind')).toHaveText('Coastline');
+  await tapAt(page, [-601, 1]);
+  await expect(page.locator('#selection-kind')).toHaveText('Sea');
   await editCorners(page);
   await dragFromTo(page, [-600, 0], [-597, 0]);
   await page.locator('#mode-done').click();
   await applyEdit(page);
 
   const {operations} = await changesetOf(page);
-  const waterOperations = operationsOn({operations}, 'water.geojson');
-  const stream = waterOperations.find(({reference}) => reference.entityId === 'way/61');
-  expect(stream, 'the stream is reversed').toBeDefined();
-  expect(stepsOf(stream.after.geometry.coordinates[1])).toEqual([-9, 8]);
-  const coast = waterOperations.find(({reference}) => reference.entityId === 'way/62');
-  expect(coast, 'the coast is moved').toBeDefined();
-  const [, movedPoint] = coast.after.geometry.coordinates;
-  expect(stepsOf(movedPoint)[0]).toBeGreaterThan(-599);
-  const isFollowing = ({after}) => JSON.stringify(after.geometry.coordinates).includes(JSON.stringify(movedPoint));
-  for (const [filename, entityId] of [
-    ['water.geojson', 'derived:ocean'],
-    ['land.geojson', 'relation/1'],
-    ['border-edges.geojson', 'derived:edge-2'],
-    ['municipalities.geojson', 'relation/90']
-  ]) {
-    const operation = operationsOn({operations}, filename).find(({reference}) => reference.entityId === entityId);
-    expect(operation, `${filename} ${entityId}`).toBeDefined();
-    expect(isFollowing(operation), filename).toBe(true);
+  const changed = (filename, entityId) =>
+    operationsOn({operations}, filename).find(({reference}) => reference.entityId === entityId);
+  const stream = changed('surface.geojson', 'way/61');
+  expect(stepsOf(stream.after.geometry.coordinates[1]), 'the stream is reversed').toEqual([-9, 8]);
+  const coastPoints = changed('surface.geojson', 'derived:ocean').after.geometry.coordinates[0];
+  const moved = coastPoints.find(point => stepsOf(point)[0] > -599);
+  expect(moved, 'the coast is moved').toBeDefined();
+  const followers = [
+    ['surface.geojson', 'derived:land'],
+    ['administrative.geojson', 'relation/90'],
+    ['administrative.geojson', 'relation/1']
+  ];
+  for (const [filename, entityId] of followers) {
+    const outline = JSON.stringify(changed(filename, entityId)?.after.geometry.coordinates);
+    expect(outline, `${entityId} follows the coast`).toContain(JSON.stringify(moved));
   }
 });

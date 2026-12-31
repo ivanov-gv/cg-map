@@ -39,18 +39,29 @@ import {
   withTool,
   withTypedDetails
 } from '../editing/edit-transaction.js';
+import {withDraggedSymbol, withFollowedSymbol, withSymbolInside} from '../editing/symbol-edits.js';
 import {DragBudget} from '../map-tools/drag-budget.js';
 import {followingEdits} from '../geometry/following-shapes.js';
 import {isMagnetOn, setMagnetOn} from '../map-tools/magnet-switch.js';
 import {isSameHandle, moveVertex, roundedCoordinate, vertexHandles} from '../geometry/geometry-editing.js';
 import {rightAngledCorner} from '../geometry/geometry-measures.js';
 import {formControls} from './form-controls.js';
-import {behaviorOf} from '../layers/shared/layer-behaviors.js';
-import {featureCapabilities, featureProblem, operationProblem} from '../layers/shared/layer-rules.js';
+import {behaviorOf, movableSymbol} from '../layers/shared/layer-behaviors.js';
+import {
+  featureCapabilities,
+  featureProblem,
+  needsShape,
+  operationProblem,
+  propertyRulesOf,
+  shapeProblem,
+  withFactsOfItsKind
+} from '../layers/shared/layer-rules.js';
+import {kindOf} from '../source-data/source-records.js';
 import {hasMagnetEffect} from '../map-tools/magnet-tools.js';
 import {hideModeBar, setCrossVisible, setModeNotice, showModeBar} from '../map-tools/mode-bar.js';
 import {formValues, propertiesFromForm, renderPropertyForm} from './property-form.js';
 import {usualValuesOf} from './usual-values.js';
+import {isSameJSON} from '../shared/json.js';
 
 // How close to the first corner, on screen, a tap closes a shape.
 const closingDistancePixels = 14;
@@ -66,7 +77,7 @@ const beginNewByShape = {
 };
 
 // Owns the pending edit in the inspector: its form, geometry tools and the Apply or Cancel decision.
-// context: {commands, session, rules, levels, handles, overlay, map, isPhone(), behaviorContext(),
+// context: {commands, session, rules, handles, overlay, map, isPhone(), behaviorContext(),
 // onRecorded(message, entry), onClosed(), onMarkedForDeletion(entry, name), onNoteWanted(entry, name),
 // isResolving(entry), showInspector(), hideInspector(),
 // releaseInspectorFocus(), focusStatus(), onEditStateChanged()}. releaseInspectorFocus parks focus outside the inspector
@@ -98,7 +109,18 @@ export class InspectorEditing {
   }
 
   get #behavior() {
-    return behaviorOf(this.#filename, this.#context.behaviorContext().layer?.id);
+    return behaviorOf(this.#filename, this.#transaction.feature, this.#context.behaviorContext().layer?.id);
+  }
+
+  // The facts this object may have. They follow its kind, so they change while the form is filled in.
+  get #propertyRules() {
+    return propertyRulesOf(this.#transaction.feature, this.#rule, this.#baseFeature === null);
+  }
+
+  // Where the symbol of the open object is, or null when it has none that this layer moves.
+  get #movableSymbol() {
+    const entry = {...this.#entry(), feature: this.#currentFeature()};
+    return movableSymbol(entry, this.#context.behaviorContext().layer?.id);
   }
 
   get #isVertexTool() {
@@ -164,7 +186,7 @@ export class InspectorEditing {
     const {feature, drawnPoints, selectedHandle} = this.#transaction;
     const {geometry} = feature;
     const canDrawSelection = geometry && geometry.coordinates.length > 0;
-    overlay.setSelection(canDrawSelection ? feature : null);
+    overlay.setSelection(canDrawSelection ? feature : null, this.#movableSymbol);
     overlay.setDrawing(drawnPoints, isDrawing(this.#transaction) ? nextPoint : null);
     this.#renderFollowing();
     this.#renderOverlaps();
@@ -177,14 +199,12 @@ export class InspectorEditing {
 
   get #isReshaped() {
     const {feature, isNew} = this.#transaction;
-    return !isNew && JSON.stringify(feature.geometry) !== JSON.stringify(this.#openedGeometry);
+    return !isNew && !isSameJSON(feature.geometry, this.#openedGeometry);
   }
 
   // Why the shape of the open edit is none, or null.
   #shapeProblem() {
-    const {feature} = this.#transaction;
-    const shapeRule = {...this.#rule, properties: {}, requiredAny: undefined};
-    return featureProblem({...feature, properties: {}}, shapeRule, this.#context.levels, this.#baseFeature);
+    return shapeProblem(this.#transaction.feature, this.#rule, this.#baseFeature);
   }
 
   // What the layer would record beside the open edit as it is now, and why it would refuse it.
@@ -192,8 +212,8 @@ export class InspectorEditing {
     const behaviorContext = this.#context.behaviorContext();
     const refusedFor = problem => ({problem, shapes: [], ghosts: []});
     // A shape that is none yet, such as a line of one point, has nothing that follows it.
-    const shapeProblem = this.#shapeProblem();
-    if (shapeProblem) return refusedFor(shapeProblem);
+    const ownProblem = this.#shapeProblem();
+    if (ownProblem) return refusedFor(ownProblem);
     const prepared = this.#behavior.prepared(this.#currentFeature(), behaviorContext, this.#editContext());
     const change = this.#change(prepared);
     const problem = this.#behavior.problem(change, behaviorContext);
@@ -226,7 +246,7 @@ export class InspectorEditing {
     const byGeometry = this.#overlapCache.get(entries) ?? new WeakMap();
     if (byGeometry.has(feature.geometry)) return byGeometry.get(feature.geometry);
     const {mayContainOthers} = this.#behavior;
-    const own = {filename: this.#filename, key};
+    const own = {filename: this.#filename, key, feature};
     const isOverlapping = (geometry, other) =>
       hasOutline(geometry) && doOverlap(geometry, other.feature.geometry, mayContainOthers);
     const overlaps = neighbouringAreas(feature.geometry, own, context).filter(
@@ -366,7 +386,10 @@ export class InspectorEditing {
     elementById('tool-move').hidden = !canEditShape;
     elementById('tool-vertices').hidden = !canEditShape || !isShape;
     elementById('tool-vertices').textContent = geometryType === 'LineString' ? 'Edit points' : 'Edit corners';
-    elementById('delete-feature').hidden = isNew || !canDelete;
+    // A role that is only typed so far counts: Apply records it together with the symbol.
+    elementById('tool-symbol').hidden = !isShape || !this.#behavior.hasSymbol(this.#currentFeature());
+    elementById('tool-symbol').textContent = this.#movableSymbol ? 'Move symbol' : 'Add symbol';
+    elementById('delete-feature').hidden = isNew || !canDelete || !this.#behavior.isDeletable;
     const isPhone = this.#context.isPhone();
     elementById('delete-feature').textContent = isPhone ? 'Mark for deletion' : 'Delete';
     const tools = this.#behavior.tools(feature, this.#editContext());
@@ -445,27 +468,31 @@ export class InspectorEditing {
 
   // Replaces the pending feature, its typed details included.
   #setFeature(feature) {
+    const isReshaped = !isSameJSON(feature.geometry, this.#transaction.feature.geometry);
     this.#transaction = withReplacedFeature(this.#transaction, feature);
     this.#renderForm();
     this.#update(this.#transaction);
+    // What moved by itself, such as an address into its building, may be behind the inspector now.
+    if (isReshaped && !this.#transaction.tool) this.#context.showInspector();
   }
 
-  // The kinds on offer follow the category. Rendering again must not drop a keyboard user out of the form.
+  // The fields of an object follow its kind, and some lists follow another field. Rendering again must not drop a
+  // keyboard user out of the form.
   #renderDependentLists(field) {
-    if (!this.#behavior.listsDependOn.includes(field.name)) return;
+    if (!['kind', ...this.#behavior.listsDependOn].includes(field.name)) return;
     this.#setProperties({});
     elementById('property-form').elements[field.name].focus();
   }
 
   #renderForm() {
-    const {levels} = this.#context;
     const {feature} = this.#transaction;
+    const propertyRules = this.#propertyRules;
     const editContext = this.#editContext();
-    renderPropertyForm(elementById('property-form'), feature.properties, this.#rule.properties, levels, {
+    renderPropertyForm(elementById('property-form'), feature.properties, propertyRules, {
       sections: this.#behavior.sections(feature, editContext),
       controls: {...formControls(editContext), ...this.#behavior.controls(editContext)},
       usualValues: {
-        ...usualValuesOf(this.#filename, feature, editContext.context),
+        ...usualValuesOf(this.#filename, Object.keys(propertyRules), editContext.context),
         ...this.#behavior.usualValues(feature, editContext.context)
       }
     });
@@ -508,10 +535,11 @@ export class InspectorEditing {
     this.#open(filename, beginExistingEdit(key, feature));
   }
 
-  // fields are {properties, id, geometry}. With a geometry the object already has its place, so its form opens at once.
-  openNew(filename, key, shape, {properties, id, geometry}) {
+  // fields are {properties, recordKind, geometry}. recordKind names the list of a transport record. With a geometry the
+  // object already has its place, so its form opens at once.
+  openNew(filename, key, shape, {properties, recordKind, geometry}) {
     const transaction = beginNewByShape[shape](key, properties);
-    const feature = {...transaction.feature, ...(id ? {id} : {})};
+    const feature = {...transaction.feature, ...(recordKind ? {recordKind} : {})};
     const placed = geometry ? withTool({...transaction, feature: {...feature, geometry}}, null) : {...transaction, feature};
     this.#open(filename, placed);
   }
@@ -538,22 +566,23 @@ export class InspectorEditing {
     this.#context.onEditStateChanged();
   }
 
-  // The pending feature with the typed details in it.
+  // The pending feature with the typed details in it. Facts that its new kind does not have go with the old kind.
   #currentFeature() {
     const {feature} = this.#transaction;
     const values = formValues(elementById('property-form'));
-    return {...feature, properties: propertiesFromForm(feature.properties, values, this.#rule.properties)};
+    const typed = {...feature, properties: propertiesFromForm(feature.properties, values, this.#propertyRules)};
+    return kindOf(typed) === kindOf(feature) ? typed : withFactsOfItsKind(typed, this.#rule);
   }
 
   // The result of Apply, or a message explaining why it cannot be recorded yet.
   #validatedFeature() {
-    const needsGeometry = !this.#rule.geometries.includes('None') && this.#rule.geometries.length > 0;
-    if (needsGeometry && !this.#transaction.feature.geometry) {
+    const {feature: pending} = this.#transaction;
+    if (!pending.geometry && needsShape(pending, this.#rule)) {
       return {problem: 'Tap the map to set the position first.'};
     }
     const behaviorContext = this.#context.behaviorContext();
     const feature = this.#behavior.prepared(this.#currentFeature(), behaviorContext, this.#editContext());
-    const ruleProblem = featureProblem(feature, this.#rule, this.#context.levels, this.#baseFeature);
+    const ruleProblem = featureProblem(feature, this.#rule, this.#baseFeature);
     const edit = this.#change(feature);
     return {feature, problem: ruleProblem ?? this.#behavior.problem(edit, behaviorContext)};
   }
@@ -583,14 +612,14 @@ export class InspectorEditing {
 
   // Why the importer would refuse an edit that goes along with this one, or null. Nobody sees those before the export.
   #problemOf(edits) {
-    const {rules, levels, session} = this.#context;
+    const {rules, session} = this.#context;
     for (const {filename, key, after} of edits) {
       const before = session.baseFeature(filename, key);
-      const isUnchanged = !after || JSON.stringify(before) === JSON.stringify(after);
+      const isUnchanged = !after || isSameJSON(before, after);
       if (isUnchanged) continue;
       const operation = {filename, operation: before ? 'modify' : 'add', reference: {localId: key}, before, after};
-      const problem = operationProblem(operation, rules, levels);
-      if (problem) return `${behaviorOf(filename).title(after, this.#context.behaviorContext())}: ${problem}.`;
+      const problem = operationProblem(operation, rules);
+      if (problem) return `${behaviorOf(filename, after).title(after, this.#context.behaviorContext())}: ${problem}.`;
     }
     return null;
   }
@@ -609,10 +638,12 @@ export class InspectorEditing {
     const invalidEdit = this.#problemOf(edits);
     if (invalidEdit) return this.#refuse(invalidEdit);
     const title = this.#behavior.title(feature, behaviorContext);
+    const note = this.#behavior.appliedNote(companions, behaviorContext);
+    const message = ['Applied', title, note].filter(Boolean).join(' · ');
     const isRecorded = this.#context.commands.recordEdits(edits);
     const {afterApply} = this.#behavior;
     const entry = this.#entry();
-    this.#finishEdit(() => this.#context.onRecorded(isRecorded ? `Applied · ${title}` : null, entry));
+    this.#finishEdit(() => this.#context.onRecorded(isRecorded ? message : null, entry));
     afterApply({feature, filename: edit.filename, key: edit.key}, behaviorContext);
     return {success: true};
   }
@@ -694,6 +725,11 @@ export class InspectorEditing {
     this.#context.hideInspector();
   }
 
+  #startMovingSymbol() {
+    this.#transaction = withSymbolInside(this.#transaction);
+    this.#startTool(editTools.moveSymbol);
+  }
+
   // Back from a mode to the whole inspector, keeping what the mode changed.
   leaveMode() {
     if (!this.#transaction?.tool) return;
@@ -759,7 +795,8 @@ export class InspectorEditing {
 
   // The place an area's corner goes to, or null. What it must avoid is one value.
   #magneticCorner(coordinate, avoidance = noAvoidance) {
-    const own = {filename: this.#filename, key: this.#transaction.key};
+    const {key, feature} = this.#transaction;
+    const own = {filename: this.#filename, key, feature};
     const reach = reachMetres(coordinate, this.#context.map);
     return magneticPoint(
       coordinate,
@@ -783,13 +820,13 @@ export class InspectorEditing {
       return target ? withGeometry(transaction, moveVertex(feature.geometry, handle, target)) : transaction;
     }
     const reach = reachMetres(handles[0].coordinate, this.#context.map);
-    const own = {filename: this.#filename, key};
+    const own = {filename: this.#filename, key, feature};
     const neighbours = neighbouringAreas(feature.geometry, own, this.#context.behaviorContext(), reach);
     return withGeometry(transaction, magneticallyMoved(feature.geometry, neighbours, reach));
   }
 
   // A dragged point stops where the layer's rules say it must, such as at the next contour line.
-  #draggedTransaction(transaction, coordinate) {
+  #withDraggedShape(transaction, coordinate) {
     const moved = this.#magnetised(afterGestureMove(transaction, coordinate));
     const limit = this.#behavior.limitedGeometry;
     if (!limit) return moved;
@@ -798,6 +835,12 @@ export class InspectorEditing {
     const draggedIndex = transaction.gesture.handle?.vertexIndex ?? null;
     const edit = {filename: this.#filename, key, feature, previousGeometry: feature.geometry, origins: transaction.origins, draggedIndex};
     return withGeometry(moved, limit(moved.feature.geometry, edit, behaviorContext));
+  }
+
+  #draggedTransaction(transaction, coordinate) {
+    return transaction.tool === editTools.moveSymbol
+      ? withDraggedSymbol(transaction, coordinate)
+      : withFollowedSymbol(this.#withDraggedShape(transaction, coordinate));
   }
 
   // Each handler checks for a live gesture, because Escape or Cancel can end the edit in the middle of a drag.
@@ -836,6 +879,7 @@ export class InspectorEditing {
     };
     onClick('tool-move', () => this.#startTool(editTools.move));
     onClick('tool-vertices', () => this.#startTool(editTools.vertices));
+    onClick('tool-symbol', () => this.#startMovingSymbol());
     onClick('cancel-edit', () => this.discardEdit());
     onClick('delete-feature', () => this.#deleteFeature());
     onClick('leave-note', () => this.#leaveNote());

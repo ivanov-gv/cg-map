@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {byteRangeResponse, cacheNamesOf, obsoleteCacheNamesOf, parseByteRange} from './offline-cache.js';
+import {byteRangeResponse, cacheNamesOf, obsoleteCacheNamesOf, parseByteRange, wholeResponse} from './offline-cache.js';
 
 test('byte ranges follow HTTP, and an unsatisfiable one is refused', () => {
   assert.deepEqual(parseByteRange('bytes=0-3', 10), [0, 3]);
@@ -27,6 +27,32 @@ test('a tile read returns only its bytes from the stored archive', async () => {
   const refused = await byteRangeResponse(stored(), 'bytes=50-');
   assert.equal(refused.status, 416);
   assert.equal(refused.headers.get('Content-Range'), 'bytes */10');
+});
+
+// Bug: a script that the browser stopped reading from the cache half way left the offline editor at its loading message.
+test('a stored file is answered with once all of it is read', async () => {
+  const headers = {'Content-Type': 'text/javascript'};
+  let finish;
+  const body = new ReadableStream({
+    start(controller) {
+      controller.enqueue(new TextEncoder().encode('first '));
+      finish = () => {
+        controller.enqueue(new TextEncoder().encode('last'));
+        controller.close();
+      };
+    }
+  });
+  let isAnswered = false;
+  const answer = wholeResponse(new Response(body, {headers})).then(response => {
+    isAnswered = true;
+    return response;
+  });
+  await new Promise(resolve => setTimeout(resolve, 10));
+  assert.equal(isAnswered, false, 'only a part is read');
+  finish();
+  const response = await answer;
+  assert.equal(response.headers.get('Content-Type'), 'text/javascript');
+  assert.equal(await response.text(), 'first last');
 });
 
 test('the shell cache belongs to a release and the map cache to its bytes', () => {

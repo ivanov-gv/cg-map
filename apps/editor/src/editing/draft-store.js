@@ -1,3 +1,5 @@
+import {draftVersion} from './edit-session.js';
+
 // Keeps the working draft across reloads. Storage can be full or blocked, so failures reach the caller
 // and the editor shows them rather than letting someone believe work is saved.
 const draftStorageKey = 'kompas-editor-draft-v1';
@@ -13,7 +15,7 @@ export function saveDraft(storage, draft) {
 // Why this saved text cannot be resumed on these sources, or null. A draft from another snapshot refers by index to
 // features that may now be different ones.
 function draftUnusableReason(draft, sources) {
-  if (draft?.version !== 1 || !draft.files) return 'it has an unsupported format';
+  if (draft?.version !== draftVersion || !draft.files) return 'it has an unsupported format';
   const conflicts = Object.entries(draft.files)
     .filter(([filename, {base}]) => sources.get(filename)?.metadata.sha256 !== base)
     .map(([filename]) => filename);

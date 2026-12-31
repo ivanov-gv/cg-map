@@ -1,5 +1,6 @@
 // The same ring and line rules as the data importer, kept honest by the shared geometry fixture in the pinned contracts
 // package. The importer stays the final authority.
+import {isSameJSON} from '../shared/json.js';
 
 // Source coordinates have at most six or so decimals, so a smaller cross product can only mean collinear points.
 const collinearToleranceDegreesSquared = 1e-13;
@@ -35,7 +36,7 @@ function areSegmentsApart(firstStart, firstEnd, secondStart, secondEnd) {
   );
 }
 
-function segmentsIntersect(firstStart, firstEnd, secondStart, secondEnd) {
+export function segmentsIntersect(firstStart, firstEnd, secondStart, secondEnd) {
   if (areSegmentsApart(firstStart, firstEnd, secondStart, secondEnd)) return false;
   const isSecondAcrossFirst =
     crossProduct(firstStart, firstEnd, secondStart) * crossProduct(firstStart, firstEnd, secondEnd) < 0;
@@ -62,37 +63,27 @@ function ringHasIntersectingEdges(ring) {
   return false;
 }
 
-const segmentsOf = lines => lines.flatMap(line => line.slice(1).map((end, index) => [line[index], end]));
-const segmentName = ends => ends.map(String).sort().join(' ');
-
-// Whether lines that were changed together cross or touch where they did not before. Only the new segments are compared,
-// so this stays quick for an outline with thousands of points.
-export function hasNewCrossing(linesBefore, linesAfter) {
-  const knownNames = new Set(segmentsOf(linesBefore).map(segmentName));
-  const segments = segmentsOf(linesAfter).map(ends => ({ends, names: ends.map(String)}));
-  const newSegments = segments.filter(({ends}) => !knownNames.has(segmentName(ends)));
-  return newSegments.some(({ends: [start, end], names}) =>
-    segments.some(other => {
-      const isNeighbor = other.names.some(name => names.includes(name));
-      return !isNeighbor && segmentsIntersect(start, end, ...other.ends);
-    })
-  );
-}
-
-// Returns why a closed ring is unusable, or null.
-export function ringProblem(ring) {
-  if (!Array.isArray(ring) || ring.length < 4) return 'ring needs at least three corners';
-  if (!ring.every(isValidCoordinate)) return 'ring has an invalid coordinate';
-  if (JSON.stringify(ring[0]) !== JSON.stringify(ring.at(-1))) return 'ring is not closed';
-  const corners = ring.slice(0, -1);
-  if (new Set(corners.map(String)).size !== corners.length) return 'ring repeats a corner';
-  if (ringHasIntersectingEdges(ring)) return 'ring edges cross or touch';
-  const twiceArea = corners.reduce((area, corner, index) => {
+function hasNoArea(ring) {
+  const twiceArea = ring.slice(0, -1).reduce((area, corner, index) => {
     const next = ring[index + 1];
     return area + corner[0] * next[1] - next[0] * corner[1];
   }, 0);
-  return Math.abs(twiceArea) < collinearToleranceDegreesSquared ? 'ring has no area' : null;
+  return Math.abs(twiceArea) < collinearToleranceDegreesSquared;
 }
+
+// Why a closed ring is unusable, apart from its sides crossing each other.
+export function ringStructureProblem(ring) {
+  if (!Array.isArray(ring) || ring.length < 4) return 'ring needs at least three corners';
+  if (!ring.every(isValidCoordinate)) return 'ring has an invalid coordinate';
+  if (!isSameJSON(ring[0], ring.at(-1))) return 'ring is not closed';
+  const corners = ring.slice(0, -1).map(String);
+  if (new Set(corners).size !== corners.length) return 'ring repeats a corner';
+  return hasNoArea(ring) ? 'ring has no area' : null;
+}
+
+// Returns why a closed ring is unusable, or null.
+export const ringProblem = ring =>
+  ringStructureProblem(ring) ?? (ringHasIntersectingEdges(ring) ? 'ring edges cross or touch' : null);
 
 // Returns why an open line is unusable, or null.
 export function lineProblem(line) {
@@ -163,24 +154,9 @@ const problemByGeometryType = {
   MultiPolygon: multiPolygonProblem
 };
 
-// Returns why this geometry cannot be recorded, or null. "None" stands for a record without geometry, such as a route.
+// Returns why this geometry cannot be recorded, or null. "None" stands for an object without a shape, such as a street or a transport line.
 export function geometryProblem(geometry, allowedTypes) {
   const geometryType = geometry === null ? 'None' : geometry?.type;
   if (!allowedTypes.includes(geometryType)) return `${geometryType ?? 'This'} geometry is not editable in this file`;
   return problemByGeometryType[geometryType]?.(geometry.coordinates) ?? null;
-}
-
-const isClosedRing = ring =>
-  Array.isArray(ring) &&
-  ring.length >= 4 &&
-  ring.every(isValidCoordinate) &&
-  JSON.stringify(ring[0]) === JSON.stringify(ring.at(-1));
-
-// A derived shape, such as a municipality rebuilt from its shared edges, can have thousands of corners and touch itself
-// at one of them. Its topology is checked by check-shared-edges.py, so only its structure is judged here.
-export function derivedGeometryProblem(geometry, allowedTypes) {
-  if (!allowedTypes.includes(geometry?.type)) return `${geometry?.type ?? 'This'} geometry is not editable in this file`;
-  const polygons = geometry.type === 'Polygon' ? [geometry.coordinates] : geometry.coordinates;
-  const rings = polygons.flat();
-  return rings.length > 0 && rings.every(isClosedRing) ? null : 'derived shape has an open or invalid ring';
 }

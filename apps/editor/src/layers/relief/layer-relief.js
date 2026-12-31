@@ -1,32 +1,34 @@
-// Contour lines that never cross, summits higher than the lines around them, and ridges that split light from shade.
-import {createElementWithText} from '../../shared/dom.js';
-import {crossesContours, highestContourAround, isClosedLine, keptClosed, surrounds} from './contour-rules.js';
+// Contour lines that never cross, summits higher than the lines around them, and the edges of canyons.
 import {roundedCoordinate} from '../../geometry/geometry-editing.js';
+import {formatLength, lineLengthMetres} from '../../geometry/geometry-measures.js';
+import {createElementWithText} from '../../shared/dom.js';
+import {withFacts} from '../buildings/facts.js';
+import {isSameShape} from '../buildings/moved-shapes.js';
 import {isSamePoint} from '../roads/road-shapes.js';
-import {hasMovedEnds, isEndRemoved, sidesOfRidge, slidEnd, slopesWithSlidEnds} from './ridge-ends.js';
-import {changedStretch, crossesItself, followingEdits} from '../../geometry/shared-shapes.js';
+import {riverControls} from '../water/river-links.js';
+import {
+  crossesContours,
+  crossesItself,
+  highestContourAround,
+  isClosedLine,
+  keptClosed,
+  surrounds,
+  withHigherGroundOnLeft
+} from './contour-rules.js';
 
-const contoursFile = 'contours.geojson';
-const summitsFile = 'summits.geojson';
-const ridgesFile = 'ridges.geojson';
-const slopesFile = 'slopes.geojson';
-const indexStepMetres = 100;
-// Ridges were simplified apart from the 30 m terrain grid that the slopes follow.
-const ridgeToleranceMetres = 60;
+const reliefFile = 'relief.geojson';
 const positionTimeoutMilliseconds = 15000;
-const slopesOfRidge = 2;
 const smallestDragFraction = 1 / 256;
 const crossingMessage = 'Contour lines never cross.';
-const removedEndMessage = 'A ridge end cannot be removed. Move it along the outline of its hill instead.';
 
 // Lines need a big screen; their fields do not.
 const isDesk = context => !context.isPhone();
-// A version 4 bundle leaves derived slopes to the style, so a ridge cannot recolour them there.
-const hasSlopes = context => !context.hasFile || context.hasFile(slopesFile);
+
+const contoursOf = context => context.entriesOfType('contour');
+const summitsOf = context => context.entriesOfType('summit');
 
 const otherContourLines = (key, context) =>
-  context
-    .entriesOf(contoursFile)
+  contoursOf(context)
     .filter(entry => entry.key !== key)
     .map(({feature}) => feature.geometry.coordinates);
 
@@ -63,7 +65,7 @@ function limitedContour(geometry, {key, previousGeometry}, context) {
 // Summits that a closed line would pass at or above their own height.
 function summitsBelow({geometry, properties}, context) {
   if (!isClosedLine(geometry.coordinates)) return [];
-  return context.entriesOf(summitsFile).filter(({feature}) => {
+  return summitsOf(context).filter(({feature}) => {
     const {ele} = feature.properties;
     const isBelow = Number.isFinite(ele) && ele <= properties.elevation;
     return isBelow && surrounds(geometry.coordinates, feature.geometry.coordinates);
@@ -84,19 +86,58 @@ function contourProblem({key, feature, before}, context) {
   return `${name || 'A summit'} inside this line is ${ele} m, so the line must be lower.`;
 }
 
-const withIndexFlag = feature => ({
-  ...feature,
-  properties: {...feature.properties, index: feature.properties.elevation % indexStepMetres === 0}
-});
+const withEntry = (entries, {key, feature}) => [...entries.filter(entry => entry.key !== key), {key, feature}];
 
-function summitProblem({feature}, context) {
-  const height = highestContourAround(feature.geometry.coordinates, context.entriesOf(contoursFile));
-  const {ele} = feature.properties;
-  if (height === null || ele === null || ele > height) return null;
-  return `A summit here must be higher than ${height} m, the highest contour around it.`;
+function preparedContour(feature, context, {key}) {
+  const isNew = context.session.workingFeature(reliefFile, key) === null;
+  return withHigherGroundOnLeft({key, feature}, withEntry(contoursOf(context), {key, feature}), summitsOf(context), isNew);
+}
+
+// Contours around a changed one or around a summit, turned where it now says that the other side of them is higher.
+function turnedContours({key, feature, before}, contours, summits) {
+  const places = [before, feature]
+    .filter(state => state?.geometry)
+    .map(({geometry}) => (geometry.type === 'Point' ? geometry.coordinates : geometry.coordinates[0]));
+  return contours.flatMap(entry => {
+    const line = entry.feature.geometry.coordinates;
+    const isAround = entry.key !== key && isClosedLine(line) && places.some(place => surrounds(line, place));
+    const turned = isAround ? withHigherGroundOnLeft(entry, contours, summits) : entry.feature;
+    return turned === entry.feature ? [] : [{filename: reliefFile, key: entry.key, after: turned}];
+  });
+}
+
+const contourFollowers = (change, context) =>
+  turnedContours(change, withEntry(contoursOf(context), change), summitsOf(context));
+const summitFollowers = (change, context) =>
+  turnedContours(change, contoursOf(context), withEntry(summitsOf(context), change));
+
+function contourDeletion({key, feature}, context) {
+  const contours = contoursOf(context).filter(entry => entry.key !== key);
+  return {message: '', edits: turnedContours({key, feature, before: null}, contours, summitsOf(context))};
+}
+
+function summitDeletion({key, feature}, context) {
+  const summits = summitsOf(context).filter(entry => entry.key !== key);
+  return {message: '', edits: turnedContours({key, feature, before: null}, contoursOf(context), summits)};
 }
 
 const hasNoHeight = ({properties}) => properties.ele === null || properties.ele === undefined;
+
+function summitProblem({feature, before}, context) {
+  const isAsBefore =
+    before && before.properties.ele === feature.properties.ele && isSameShape(before.geometry, feature.geometry);
+  if (isAsBefore || hasNoHeight(feature)) return null;
+  const height = highestContourAround(feature.geometry.coordinates, contoursOf(context));
+  if (height === null || feature.properties.ele > height) return null;
+  return `A summit here must be higher than ${height} m, the highest contour around it.`;
+}
+
+// The importer wants the symbol of a summit exactly on it.
+function preparedSummit(feature) {
+  const {iconPoint} = feature.properties;
+  const {coordinates} = feature.geometry;
+  return iconPoint && !isSamePoint(iconPoint, coordinates) ? withFacts(feature, {iconPoint: coordinates}) : feature;
+}
 
 // Phone height is only good to about 10 m, so it fills a gap and never replaces a height the map has.
 function useOwnHeight(edit) {
@@ -118,98 +159,67 @@ function summitTools(feature, edit) {
   return [{label: 'Use my height', run: () => useOwnHeight(edit)}];
 }
 
+const hint = text => {
+  const note = createElementWithText('p', text);
+  note.className = 'hint';
+  return note;
+};
+
 function renderSummitExtras(container, {feature, context}) {
   if (!feature.geometry) return;
-  const height = highestContourAround(feature.geometry.coordinates, context.entriesOf(contoursFile));
+  const height = highestContourAround(feature.geometry.coordinates, contoursOf(context));
   const heightText = height === null ? 'No closed contour around it.' : `Must be higher than ${height} m, the contour around it.`;
-  const note = createElementWithText('p', heightText);
-  note.className = 'hint';
-  container.append(note);
+  container.append(hint(heightText));
   if (!context.isPhone()) return;
   const warning = 'Phone height is ±10 m at best, and some phones count about 40 m higher here.';
-  const phoneNote = createElementWithText('p', `${warning} Use it only where the map has none.`);
-  phoneNote.className = 'hint';
-  container.append(phoneNote);
+  container.append(hint(`${warning} Use it only where the map has none.`));
 }
 
-// The ends of a ridge lie on the outline of its hill and slide along it. Where its sides cannot be told they stay.
-function ridgeWithEndsOnOutline(geometry, {key, previousGeometry}, context) {
-  if (!hasSlopes(context)) return geometry;
-  const before = context.session.workingFeature(ridgesFile, key);
-  const sides = sidesOfRidge(before.geometry.coordinates, context.entriesOf(slopesFile), ridgeToleranceMetres);
-  const previous = previousGeometry.coordinates;
-  const coordinates = [...geometry.coordinates];
-  for (const [index, otherIndex] of [[0, -1], [coordinates.length - 1, 0]]) {
-    const isMoved = !isSamePoint(coordinates[index], previous.at(index === 0 ? 0 : -1));
-    if (!isMoved) continue;
-    const slid = sides ? slidEnd(coordinates[index], previous.at(otherIndex), sides) : null;
-    coordinates[index] = slid ?? previous.at(index === 0 ? 0 : -1);
-  }
-  return {...geometry, coordinates};
+const isRimCrossing = ({feature, before}) => crossesItself(feature.geometry.coordinates, before?.geometry.coordinates);
+
+function rimTools(feature, edit) {
+  const swapSides = () => edit.setGeometry({...feature.geometry, coordinates: feature.geometry.coordinates.toReversed()});
+  return [{label: 'Swap high and low side', run: swapSides}];
 }
 
-// Light and shade change on both sides at once.
-function slopeEdits({feature, before}, context) {
-  if (!hasSlopes(context)) return [];
-  if (hasMovedEnds(before.geometry.coordinates, feature.geometry.coordinates)) {
-    const sides = sidesOfRidge(before.geometry.coordinates, context.entriesOf(slopesFile), ridgeToleranceMetres);
-    return sides ? slopesWithSlidEnds(feature.geometry.coordinates, sides) : [];
-  }
-  const stretch = changedStretch(before.geometry.coordinates, feature.geometry.coordinates);
-  return stretch ? followingEdits(context.entriesOf(slopesFile), stretch, ridgeToleranceMetres) : [];
-}
-
-// Light and shade that cannot follow would no longer meet at the ridge, so that is refused.
-function ridgeProblem(edit, context) {
-  const {feature, before, origins} = edit;
-  if (JSON.stringify(before.geometry) === JSON.stringify(feature.geometry)) return null;
-  if (isEndRemoved(before.geometry.coordinates, feature.geometry.coordinates, origins)) return removedEndMessage;
-  if (!hasSlopes(context)) return null;
-  const slopes = slopeEdits(edit, context);
-  // One is sunlit and one is shaded.
-  if (slopes.length < slopesOfRidge) return 'The slopes beside this ridge do not run along it here, so they cannot follow.';
-  const isCrossing = slopes.some(({filename, key, after}) =>
-    crossesItself(context.session.workingFeature(filename, key).geometry, after.geometry)
-  );
-  return isCrossing ? 'A slope beside this ridge would cross itself here.' : null;
-}
-
-function renderRidgeExtras(container, {feature, context}) {
-  const {summit, summitName} = feature.properties;
-  const entry = summit && context.findEntity(summitsFile, summit);
-  const height = entry?.feature.properties.ele;
-  if (summitName) container.append(createElementWithText('p', `Passes over ${summitName}${height ? ` · ${height} m` : ''}`));
-  const explanation = context.hasFile && !context.hasFile(slopesFile)
-    ? 'This bundle has no separate slopes, so moving a ridge does not recolour them and its ends stay where they are.'
-    : 'The ridge splits light from shade. Moving it recolours both sides at once, and its ends slide along the outline of the hill.';
-  const note = createElementWithText('p', explanation);
-  note.className = 'hint';
-  container.append(note);
-}
+const capitalized = text => text.charAt(0).toUpperCase() + text.slice(1);
 
 export const reliefBehaviors = {
-  [contoursFile]: {
+  contour: {
+    kind: () => 'Contour line',
+    title: ({properties}) => (properties.elevation === undefined ? 'Contour line' : `${properties.elevation} m`),
     sections: () => [{title: 'Contour line', fields: ['elevation']}],
-    prepared: withIndexFlag,
+    prepared: preparedContour,
     problem: contourProblem,
+    companionEdits: contourFollowers,
+    deletion: contourDeletion,
     limitedGeometry: limitedContour,
     closesLines: true,
     isReshapable: isDesk
   },
-  [summitsFile]: {
+  summit: {
+    kind: () => 'Summit',
     title: ({properties}) => properties.name || 'Summit',
-    sections: () => [{title: 'Summit', fields: ['name', 'name:en', 'ele', 'natural', 'minzoom']}],
+    sections: () => [{title: 'Summit', fields: ['name', 'name:en', 'name:sr-Latn', 'ele', 'visibilityOverride']}],
     tools: summitTools,
+    prepared: preparedSummit,
     problem: summitProblem,
+    companionEdits: summitFollowers,
+    deletion: summitDeletion,
     renderExtras: renderSummitExtras
   },
-  [ridgesFile]: {
-    title: ({properties}) => properties.name || properties.summitName || 'Ridge',
-    sections: () => [{title: 'Ridge', fields: ['name']}],
+  canyonRim: {
+    kind: () => 'Canyon edge',
+    title: ({properties: {name, bank}}) => name || (bank ? `${capitalized(bank)} edge of the canyon` : 'Canyon edge'),
+    sections: () => [{title: 'Canyon edge', fields: ['height', 'width', 'bank', 'riverEntityId', 'name', 'name:en']}],
+    controls: riverControls,
+    tools: rimTools,
+    problem: change => (isRimCrossing(change) ? 'The edge would cross itself here.' : null),
+    renderExtras: container => container.append(hint('The canyon is on the right of the line, seen from its first point.')),
     isReshapable: isDesk,
-    limitedGeometry: ridgeWithEndsOnOutline,
-    problem: ridgeProblem,
-    companionEdits: slopeEdits,
-    renderExtras: renderRidgeExtras
+    measures: feature => {
+      const {coordinates} = feature.geometry;
+      return coordinates.length > 1 ? [`Length ${formatLength(lineLengthMetres(coordinates))}`] : [];
+    }
   }
 };

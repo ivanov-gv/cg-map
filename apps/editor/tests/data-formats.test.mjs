@@ -1,17 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {featureCapabilities, operationProblem, propertyProblem} from '../src/layers/shared/layer-rules.js';
-import {collectionOf} from '../src/source-data/source-records.js';
+import {isPropertyRequired, propertyValueProblem} from '../src/layers/shared/layer-rules.js';
+import {collectionOf, featureOfSourceObject, kindOf, sourceObjectOf} from '../src/source-data/source-records.js';
+import {pinnedRules} from './pinned-rules.mjs';
 
-const levels = new Set([1, 2, 3]);
-const problemOf = (value, rule, previous) =>
-  propertyProblem({value}, {value: rule}, levels, previous === undefined ? {} : {value: previous});
 const accepts = (rule, ...values) => {
-  for (const value of values) assert.equal(problemOf(value, rule), null, JSON.stringify(value));
+  for (const value of values) assert.equal(propertyValueProblem('value', value, rule), null, JSON.stringify(value));
 };
 const refuses = (rule, ...values) => {
-  for (const value of values) assert.notEqual(problemOf(value, rule), null, JSON.stringify(value));
+  for (const value of values) assert.notEqual(propertyValueProblem('value', value, rule), null, JSON.stringify(value));
 };
+const propertyRule = (filename, name) => pinnedRules.layers[filename].properties[name];
 
 test('whole numbers, yes or no and lists are judged by their rule', () => {
   accepts({type: 'integer', minimum: 0, maximum: 40, multipleOf: 20}, 0, 20, 40);
@@ -22,50 +21,56 @@ test('whole numbers, yes or no and lists are judged by their rule', () => {
   refuses({type: 'list', maxLength: 4}, '1', [1], ['12345']);
 });
 
-test('a junction or road is named by its OpenStreetMap number or by the ID the editor gave it', () => {
+test('a contour height is on the 20 m step, and a summit is no higher than the highest allowed', () => {
+  accepts(propertyRule('relief.geojson', 'elevation'), 0, 60, 2600);
+  refuses(propertyRule('relief.geojson', 'elevation'), 70, -20, '60', 2620);
+  accepts(propertyRule('relief.geojson', 'ele'), 92, 1521.5);
+  refuses(propertyRule('relief.geojson', 'ele'), 9000, '92');
+});
+
+test('a junction or road is named by its OpenStreetMap ID or by the ID the editor gave it', () => {
   const localId = 'local:33333333-3333-4333-8333-333333333333';
-  accepts({type: 'identifier'}, 12, localId);
-  refuses({type: 'identifier'}, 'node/12', 1.5, 'local:road');
-  accepts({type: 'identifiers'}, [12, localId]);
-  refuses({type: 'identifiers'}, 12, ['12']);
+  const startNode = propertyRule('roads.geojson', 'startNode');
+  accepts(startNode, 'node/12', localId);
+  refuses(startNode, 12, '12', 'local:road');
+  const viaNodes = propertyRule('roads.geojson', 'viaNodes');
+  accepts(viaNodes, ['node/12', localId]);
+  refuses(viaNodes, 'node/12', [12], ['12']);
 });
 
-const rules = {
-  version: 2,
-  localPlaceSource: 'Local correction',
-  layers: {
-    'land.geojson': {
-      operations: ['add', 'modify', 'delete'],
-      geometries: ['Polygon'],
-      editableKinds: ['park'],
-      limitedKinds: {country: {operations: ['modify'], geometry: false, properties: ['name']}},
-      properties: {kind: {required: true}, name: {maxLength: 20}, source: {addOnly: true}}
-    }
-  }
-};
-const square = [[19, 42], [19.001, 42], [19.001, 42.001], [19, 42]];
-const land = (properties, coordinates = [square]) => ({type: 'Feature', properties, geometry: {type: 'Polygon', coordinates}});
-const modify = (before, after) =>
-  operationProblem({filename: 'land.geojson', operation: 'modify', reference: {featureIndex: 0}, before, after}, rules, levels);
-
-test('a kind that only frames the map allows what its limits say', () => {
-  const country = land({kind: 'country', name: 'Old'});
-  assert.equal(modify(country, land({kind: 'country', name: 'New'})), null);
-  const moved = square.map(([longitude, latitude]) => [longitude + 0.1, latitude]);
-  assert.match(modify(country, land({kind: 'country', name: 'Old'}, [moved])), /geometry is not editable/);
-  assert.equal(featureCapabilities(country, rules.layers['land.geojson']).canReshape, false);
-  assert.equal(featureCapabilities(land({kind: 'park'}), rules.layers['land.geojson']).canReshape, true);
+test('a position is a place on the map, and a route needs two stops besides its turn points', () => {
+  accepts(propertyRule('buildings.geojson', 'labelPoint'), [19.25, 42.44]);
+  refuses(propertyRule('buildings.geojson', 'labelPoint'), [19.25], ['19', '42'], '19,42', [200, 42]);
+  const {stops} = pinnedRules.layers['transit-routes.json'].records.variant.properties;
+  const turn = {turn: [19.25, 42.44]};
+  accepts(stops, ['epodgorica:1', turn, 'epodgorica:2']);
+  refuses(stops, ['epodgorica:1', turn], ['epodgorica:1', {turn: [19]}, 'epodgorica:2'], ['epodgorica:1', '']);
 });
 
-test('a fact that is only stated when an object is added stays as it is', () => {
-  const park = land({kind: 'park', source: 'survey'});
-  assert.match(modify(park, land({kind: 'park', source: 'guess'})), /source is not editable/);
+test('a fact is required always, for some kinds, or only of a new object', () => {
+  const place = {properties: {kind: 'place'}};
+  assert.equal(isPropertyRequired({required: true}, place), true);
+  assert.equal(isPropertyRequired({requiredForKinds: ['place']}, place), true);
+  assert.equal(isPropertyRequired({requiredForKinds: ['stop']}, place), false);
+  assert.equal(isPropertyRequired({requiredOnAdd: true}, place, true), true);
+  assert.equal(isPropertyRequired({requiredOnAdd: true}, place, false), false);
 });
 
-test('records without a place are read as objects, and other files as they are', () => {
-  const read = collectionOf('transit-routes.json', {entitySchemaVersion: 1, routes: [{number: '1'}]});
-  assert.deepEqual(read.features, [{type: 'Feature', geometry: null, properties: {number: '1'}}]);
-  assert.deepEqual(collectionOf('turn-restrictions.json', {}).features, []);
+test('transit records are read as objects of their list and written back as they were', () => {
+  const line = {entityId: 'relation/600', number: '6'};
+  const variant = {entityId: 'relation/603', stops: ['a', 'b']};
+  const {features} = collectionOf('transit-routes.json', {lines: [line], directions: [], variants: [variant]});
+  assert.deepEqual(features.map(kindOf), ['line', 'variant']);
+  assert.equal(features[0].geometry, null);
+  assert.equal(sourceObjectOf(features[1]), variant);
+  assert.deepEqual(featureOfSourceObject('transit-routes.json', line, 'line'), features[0]);
+  assert.deepEqual(collectionOf('transit-routes.json', {}).features, []);
+});
+
+test('other files are read as they are', () => {
   const collection = {type: 'FeatureCollection', features: []};
   assert.equal(collectionOf('roads.geojson', collection), collection);
+  const feature = {type: 'Feature', properties: {kind: 'road'}, geometry: null};
+  assert.equal(sourceObjectOf(feature), feature);
+  assert.equal(featureOfSourceObject('roads.geojson', feature), feature);
 });

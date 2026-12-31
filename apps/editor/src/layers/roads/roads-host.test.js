@@ -1,28 +1,21 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readFile} from 'node:fs/promises';
-import vm from 'node:vm';
-import {isPickableEntry} from './roads-host.js';
+import {roadsPickableEntries} from './roads-host.js';
 
-const layer = {contextFiles: ['slopes.geojson']};
-const contextEntry = {filename: 'slopes.geojson', feature: {properties: {kind: 'slope'}}};
-const derivedEntry = {filename: 'land.geojson', feature: {properties: {kind: 'country'}}};
-const roadEntry = {filename: 'roads.geojson', feature: {properties: {kind: 'residential'}}};
+const line = {type: 'LineString', coordinates: [[19.25, 42.44], [19.26, 42.44]]};
+const roadOf = (kind, startNode, endNode) => ({
+  filename: 'roads.geojson',
+  key: kind,
+  feature: {properties: {kind, startNode, endNode}, geometry: line}
+});
+const entries = [roadOf('residential', 'node/1', 'node/2'), roadOf('path', 'node/3', 'node/4')];
+const hits = entries.map((entry, id) => ({id, properties: {sourceFile: entry.filename}}));
 
-test('a context or derived object is not pickable, while a road is', () => {
-  assert.equal(isPickableEntry(contextEntry, layer), false);
-  assert.equal(isPickableEntry(derivedEntry, layer), false);
-  assert.equal(isPickableEntry(roadEntry, layer), true);
+test('all rendered entries from the active canonical file can be picked', () => {
+  assert.deepEqual(roadsPickableEntries({hits, entries, shownLevel: null}), entries);
 });
 
-// app.js used to keep a second rule here, so no component test could see it drift away from the shared one. Evaluate
-// that one binding with the real rule to keep the host delegating.
-test('app.js binds isPickable to the shared rule', async () => {
-  const source = await readFile(new URL('../../app.js', import.meta.url), 'utf8');
-  const binding = source.split('\n').find(line => line.startsWith('const isPickable ='));
-  assert.ok(binding, 'app.js should bind isPickable once');
-  const isPickable = vm.runInNewContext(`${binding}; isPickable`, {activeLayer: layer, isPickableEntry});
-  assert.equal(isPickable(contextEntry), false);
-  assert.equal(isPickable(derivedEntry), false);
-  assert.equal(isPickable(roadEntry), true);
+test('with one level shown, a road is picked when it ends there, although its own layer is another one', () => {
+  const levelOfNode = node => (node === 'node/4' ? 1 : 0);
+  assert.deepEqual(roadsPickableEntries({hits, entries, shownLevel: 1, levelOfNode}), [entries[1]]);
 });

@@ -2,7 +2,7 @@
 // supplies the document and this module mounts only the places component on a small map, with buildings around it so a
 // place can say which one it is in.
 import {appBaseOf, installHarness, sourceEntriesOfFixture} from './harness-support.mjs';
-import rules from '../../fixtures/editor-layers.json' with {type: 'json'};
+import {pinnedRules} from '../../pinned-rules.mjs';
 
 const harnessPageName = 'places-harness.html';
 const harnessModuleName = 'places-harness-browser.mjs';
@@ -32,7 +32,7 @@ function harnessDocument(baseURL, moduleURL) {
     }
     #toast button { background: transparent; color: white; border: 0; font-weight: 700; }
   </style>
-  <script src="${baseURL}vendor/maplibre-gl.js"></script>
+  <script type="module" src="${baseURL}vendor/maplibre-gl-global.mjs"></script>
 </head>
 <body>
   <div id="harness-map"></div>
@@ -58,7 +58,7 @@ function harnessDocument(baseURL, moduleURL) {
   <div id="change-count" hidden></div>
   <div id="map-cross" hidden></div>
   <div id="tool-buttons">
-    <button id="tool-move">Move</button><button id="tool-vertices">Edit corners</button>
+    <button id="tool-move">Move</button><button id="tool-vertices">Edit corners</button><button id="tool-symbol" hidden>Move symbol</button>
     <button id="delete-feature" hidden>Delete</button><button id="leave-note" hidden>Note</button>
   </div>
   <div id="extra-tools"></div>
@@ -112,6 +112,6 @@ export async function mountPlacesHarness(page, appBase, draft) {
   await page.evaluate(
     ({sourceEntries, rulesConfig, baseURL, savedDraft}) =>
       window.mountPlacesHarness({sourceEntries, rulesConfig, appBase: baseURL, draft: savedDraft}),
-    {sourceEntries: sourceEntriesOfFixture(), rulesConfig: rules, baseURL: appBaseOf(appBase), savedDraft: draft}
+    {sourceEntries: sourceEntriesOfFixture(), rulesConfig: pinnedRules, baseURL: appBaseOf(appBase), savedDraft: draft}
   );
 }

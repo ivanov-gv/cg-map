@@ -5,21 +5,26 @@ import {stateColors} from '../src/layers/shared/object-states.js';
 import {createSourceOverlay, guideMinZoom, overlayCollection, sourceEntriesForHits} from '../src/source-data/source-overlay.js';
 
 const point = {type: 'Point', coordinates: [19.2, 42.4]};
-const stopsFile = 'transport-stops.geojson';
-const entry = (key, feature, filename = stopsFile) => ({filename, key, feature});
-const placeEntry = (key, feature) => entry(key, feature, 'places.geojson');
-const stop = {type: 'Feature', id: 'stop:7', properties: {name: 'Stop'}, geometry: point};
+const placesFile = 'places.geojson';
+const entry = (key, feature, filename = placesFile) => ({filename, key, feature});
+const stop = {
+  type: 'Feature',
+  properties: {entityId: 'epodgorica:7', kind: 'place', highway: 'bus_stop', name: 'Stop'},
+  geometry: point
+};
+const stopWith = properties => ({...stop, properties: {...stop.properties, ...properties}});
 
 test('overlay features use the index for hit testing and leave the source feature untouched', () => {
   const collection = overlayCollection([entry('0', stop)]);
   assert.deepEqual(collection.features, [
-    {type: 'Feature', id: 0, geometry: point, properties: {name: 'Stop', sourceFile: 'transport-stops.geojson', objectState: 'editable'}}
+    {type: 'Feature', id: 0, geometry: point, properties: {...stop.properties, sourceFile: placesFile, objectState: 'editable'}}
   ]);
-  assert.equal(stop.id, 'stop:7');
+  assert.equal('id' in stop, false);
+  assert.equal('objectState' in stop.properties, false);
 });
 
 test('a hit resolves to the source feature of its own file', () => {
-  const hit = {id: 0, properties: {sourceFile: 'transport-stops.geojson'}};
+  const hit = {id: 0, properties: {sourceFile: placesFile}};
   const entries = [entry('0', stop)];
   assert.deepEqual(sourceEntriesForHits([hit], entries), entries);
 });
@@ -30,35 +35,54 @@ test('a hit still rendered from the previous file never resolves against the act
 });
 
 test('a missing hit or an unknown index resolves to nothing', () => {
-  const outOfRangeHit = {id: 5, properties: {sourceFile: 'transport-stops.geojson'}};
+  const outOfRangeHit = {id: 5, properties: {sourceFile: placesFile}};
   const entries = [entry('0', stop)];
   assert.deepEqual(sourceEntriesForHits([undefined], entries), []);
   assert.deepEqual(sourceEntriesForHits([outOfRangeHit], entries), []);
 });
 
 test('hit candidates deduplicate tile and outline hits and preserve working keys after a deletion', () => {
-  const entries = [entry('4', stop), entry('local:new', {...stop, id: 'stop:8'})];
-  const hit = id => ({id, properties: {sourceFile: 'transport-stops.geojson'}});
+  const entries = [entry('4', stop), entry('local:new', stopWith({entityId: 'local:new'}))];
+  const hit = id => ({id, properties: {sourceFile: placesFile}});
   const hits = [hit(1), hit(0), hit(1), hit(0), hit(-1), hit(5), hit('0'),
     {id: 0, properties: {sourceFile: 'buildings.geojson'}}, undefined];
   assert.deepEqual(sourceEntriesForHits(hits, entries), entries);
   assert.deepEqual(sourceEntriesForHits([], entries), []);
 });
 
-test('object labels distinguish equal names and unnamed geometry without inventing identities', () => {
-  assert.equal(objectName(stop), 'Stop');
-  assert.equal(objectLabel({key: '4', feature: stop}), 'Stop · Point · feature 4');
-  assert.equal(objectLabel({key: '5', feature: stop}), 'Stop · Point · feature 5');
-  const unnamed = {...stop, properties: {}};
-  assert.equal(objectName(unnamed), 'Unnamed');
-  assert.equal(objectLabel({key: '6', feature: unnamed}), 'Unnamed · Point · feature 6');
-  const address = {...stop, properties: {'addr:housenumber': '17'}};
-  assert.equal(objectName(address), '17');
-  assert.equal(objectLabel({key: '7', feature: address}), '17 · Point · feature 7');
-  const contour = {...stop, properties: {elevation: 80}};
-  assert.equal(objectName(contour, 'contours.geojson'), '80 m');
+test('object labels distinguish equal names and unnamed objects by their stable identity', () => {
+  assert.equal(objectName(stop, placesFile), 'Stop');
+  assert.equal(objectLabel(entry('4', stop)), 'Stop · Bus stop · epodgorica:7');
+  assert.equal(objectLabel(entry('5', stopWith({entityId: 'epodgorica:8'}))), 'Stop · Bus stop · epodgorica:8');
+  assert.equal(objectLabel(entry('6', stopWith({entityPart: 2}))), 'Stop · Bus stop · epodgorica:7, part 2');
+  const unnamed = stopWith({name: undefined});
+  assert.equal(objectName(unnamed, placesFile), 'Unnamed');
+  assert.equal(objectLabel(entry('local:9', unnamed)), 'Unnamed · Bus stop · local:9');
+  const address = {...stop, properties: {entityId: 'node/11', kind: 'address', 'addr:housenumber': '17'}};
+  assert.equal(objectName(address, 'buildings.geojson'), '17');
+  assert.equal(objectLabel(entry('7', address, 'buildings.geojson')), '17 · Address · node/11');
+  const contour = {...stop, properties: {kind: 'contour', elevation: 80}};
+  assert.equal(objectName(contour, 'relief.geojson'), '80 m');
 });
 
+// Bug: the symbol of a hotel that is a whole building would have no ring, so nothing would say that it can be moved.
+test('the symbol of an area gets a guide of its own, which leads to the area', () => {
+  const outline = {type: 'Polygon', coordinates: [[[19.2, 42.4], [19.3, 42.4], [19.3, 42.5], [19.2, 42.4]]]};
+  const symbol = [19.27, 42.43];
+  const hotel = {type: 'Feature', properties: {kind: 'building', iconPoint: symbol}, geometry: outline};
+  const entries = [entry('0', stop), entry('1', hotel, 'buildings.geojson')];
+  const symbolOf = ({feature}) => feature.properties.iconPoint ?? null;
+  const drawn = overlayCollection(entries, undefined, undefined, symbolOf).features;
+  const shapeWithSymbol = {type: 'GeometryCollection', geometries: [outline, {type: 'Point', coordinates: symbol}]};
+  assert.deepEqual(drawn.map(({geometry}) => geometry), [point, shapeWithSymbol]);
+  assert.equal(drawn[1].id, 1);
+
+  const map = overlayMap();
+  const overlay = createSourceOverlay(map);
+  overlay.setSelection(hotel, symbol);
+  assert.deepEqual(map.sources['editor-source-selection'].data.features.map(({geometry}) => geometry), [shapeWithSymbol]);
+  assert.deepEqual(overlay.selected(), {geometry: outline, symbol});
+});
 
 test('working features keep cartographic properties and each carries its own state', () => {
   const changedStop = {...stop, properties: {...stop.properties, name: 'Changed'}};
@@ -67,17 +91,7 @@ test('working features keep cartographic properties and each carries its own sta
   const stateOf = ({feature}) => (feature === changedStop ? 'applied' : 'editable');
   const states = overlayCollection(entries, stateOf).features.map(({properties}) => properties.objectState);
   assert.deepEqual(states, ['editable', 'applied']);
-  assert.deepEqual(features.map(feature => feature.properties), [{name: 'Stop'}, {name: 'Changed'}]);
-});
-
-test('a public POI marker resolves only to its currently visible members', () => {
-  const hidden = {...stop, properties: {id: 'hidden'}};
-  const visible = {...stop, properties: {id: 'visible'}};
-  const hit = {source: 'places', properties: {activeIds: '["visible"]'}};
-  const entries = [placeEntry('0', hidden), placeEntry('1', visible)];
-  assert.deepEqual(sourceEntriesForHits([hit], entries), [entries[1]]);
-  const roadEntries = [entry('0', hidden, 'roads.geojson')];
-  assert.deepEqual(sourceEntriesForHits([hit], roadEntries), []);
+  assert.deepEqual(features.map(({properties}) => properties.objectState), [undefined, undefined]);
 });
 
 // Records style operations without a DOM or rendering engine.
@@ -124,7 +138,6 @@ test('guides have hollow interiors, and selection keeps its own visibility', () 
   overlay.setGuidesVisible(false);
   assert.equal(layer('editor-source-point').layout.visibility, 'none');
   assert.notEqual(layer('editor-source-selection-point').layout?.visibility, 'none');
-  assert.notEqual(layer('editor-stops').layout?.visibility, 'none');
   assert.ok(!overlay.layerIds.includes('editor-source-fill'), 'invisible fills never take clicks');
 });
 
@@ -143,26 +156,4 @@ test('an overlap has its own colour and carries no object state', () => {
     type: 'FeatureCollection',
     features: [{type: 'Feature', properties: {}, geometry}]
   });
-});
-
-test('shared public markers return every visible member once alongside guide hits', () => {
-  const first = {...stop, properties: {id: 'node/1'}};
-  const second = {...stop, properties: {id: 'node/2'}};
-  const hidden = {...stop, properties: {id: 'node/3'}};
-  const entries = [placeEntry('0', first), placeEntry('1', second), placeEntry('2', hidden)];
-  const marker = {source: 'places', properties: {activeIds: '["node/1","node/2"]'}};
-  const guide = {id: 1, properties: {sourceFile: 'places.geojson'}};
-  assert.deepEqual(sourceEntriesForHits([marker, guide, marker], entries), entries.slice(0, 2));
-});
-
-
-test('unknown activeIds on a source POI cannot change guide hit identity', () => {
-  const first = {...stop, properties: {id: 'node/1', activeIds: 'not-json'}};
-  const second = {...stop, properties: {id: 'node/2'}};
-  const entries = [placeEntry('0', first), placeEntry('1', second)];
-  const malformed = {source: 'editor-source', id: 0,
-    properties: {sourceFile: 'places.geojson', activeIds: 'not-json'}};
-  const misleading = {...malformed, properties: {...malformed.properties, activeIds: '["node/2"]'}};
-  assert.deepEqual(sourceEntriesForHits([malformed], entries), [entries[0]]);
-  assert.deepEqual(sourceEntriesForHits([misleading], entries), [entries[0]]);
 });

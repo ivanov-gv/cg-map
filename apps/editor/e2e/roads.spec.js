@@ -7,9 +7,9 @@ import {
   exportChangeset,
   operationsOn,
   startDrawing,
-  tapAt,
-  waitForRepaint
+  tapAt
 } from '../tests/e2e/city-steps.mjs';
+import {waitForRepaint} from '../tests/e2e/map-steps.mjs';
 import {openFixtureCity, stepsOf} from '../tests/e2e/fixture-city.mjs';
 
 const jointStatusesOnMap = page =>
@@ -95,4 +95,8 @@ test('a path drawn onto a street joins it, a street is split and joined again', 
   await tapAt(page, [6, 0]);
   await expect(page.locator('#selection-kind')).toHaveText('Junction');
   await expect(page.locator('#selection-title')).toHaveText('Main street × Side street');
+  // The marks of joints are guides too: without guides the map looks as after a release.
+  if ((await tools.getAttribute('aria-expanded')) !== 'true') await tools.click();
+  await page.locator('#edit-guides').click();
+  await expect.poll(() => jointStatusesOnMap(page)).toEqual([]);
 });

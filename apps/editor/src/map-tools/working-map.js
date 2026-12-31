@@ -1,228 +1,91 @@
-import {buildPlaceMarkers, markerKeys, normalizePlaces, placeBands, placeLayers} from '@ivanov-gv/map-core';
-import {basemapLayersFromStyle} from './basemap-layers.js';
+// Draws applied edits as the map will show them once a release has them. The released tiles stay as they are: the edited
+// objects are hidden in them and drawn again from their working state, with map-core's own layers. This is no rebuild, so
+// below street scale, where the tiles simplify shapes and leave out minor roads, an edited object can show more detail.
+import {tileFeaturesOf} from '../data-client/tile-features.js';
+import {isSameJSON} from '../shared/json.js';
+import {createWorkingPlaces} from './working-places.js';
 
-// Draws changed files, and the files of the active layer, with the public cartography from their working features. It is
-// not a rebuild: tiles simplify geometry and leave out minor roads at low zoom, which this does not, so it shows
-// more detail than the release below street scale. At street scale the two match.
-const previewPrefix = 'edit-preview-';
-const fadedOpacity = 0.2;
-const placesFile = 'places.geojson';
-const labelsFile = 'building-labels.geojson';
-const placesSource = 'places';
-const labelsSource = 'building-addresses';
-// Hides a published layer while keeping it in the style, so its own filter can be put back.
-export const hiddenLayerFilter = ['==', ['literal', 1], 0];
+const workingSource = 'editor-working';
+const roadsFile = 'roads.geojson';
 
-const featureCollection = features => ({type: 'FeatureCollection', features});
+const isTileLayer = layer => layer['source-layer'] !== undefined;
 
-// Copies of the published layers that draw one file, reading a GeoJSON source instead of the vector archive. Paint,
-// layout, filters and zoom ranges stay as they are, so the edit looks as it will once released.
-// A shared source holds several files, so each copy then draws only its own.
-export function previewLayers(publishedLayers, sourceName, sharedFilename = null) {
-  return publishedLayers.map(layer => {
-    const copy = {...layer, id: previewPrefix + layer.id, source: sourceName};
-    delete copy['source-layer'];
-    if (sharedFilename) {
-      const isOwnFile = ['==', ['get', 'sourceFile'], sharedFilename];
-      copy.filter = layer.filter ? ['all', layer.filter, isOwnFile] : isOwnFile;
-    }
-    return copy;
+const allOf = (...filters) => ['all', ...filters.filter(Boolean)];
+const isNoneOf = entityIds => ['match', ['get', 'entityId'], entityIds, false, true];
+
+// One of map-core's layers, reading the edited objects instead of the tiles. A GeoJSON source has no source layers, so
+// each feature says which one it stands in, and the metadata tells what the layer draws to those who read the style.
+export function workingLayer(layer) {
+  const {'source-layer': sourceLayer, ...look} = layer;
+  return {
+    ...look,
+    id: `${workingSource}-${layer.id}`,
+    source: workingSource,
+    metadata: {...layer.metadata, sourceLayer},
+    filter: allOf(layer.filter, ['==', ['get', 'sourceLayer'], sourceLayer])
+  };
+}
+
+// Each copy lies right above the layer that it copies, so an edited object is covered by what covers it on the map.
+function installWorkingLayers(map, layers) {
+  map.addSource(workingSource, {type: 'geojson', data: {type: 'FeatureCollection', features: []}});
+  layers.forEach((layer, index) => {
+    if (isTileLayer(layer)) map.addLayer(workingLayer(layer), layers[index + 1]?.id);
   });
 }
 
-// The markers the public map would draw for these places. Throws on a place it could not publish, as the public app does.
-function placeMarkers(features, visibilityConfig) {
-  const directory = normalizePlaces(features, visibilityConfig);
-  return featureCollection(buildPlaceMarkers(directory, markerKeys(directory)));
+// The objects that differ from the released map, as their identity → the entries that they have now, or none for one
+// that was deleted. A road shows the name of its street, so it changes along with that.
+function editedObjectsOf(session) {
+  const edited = new Map();
+  const add = (filename, {properties: {entityId}}) =>
+    edited.set(entityId, session.entriesOfEntity(filename, entityId));
+  for (const filename of session.changedFiles()) {
+    for (const {before, after} of session.changes(filename)) add(filename, after ?? before);
+  }
+  if (!session.changedFiles().includes(roadsFile)) return edited;
+  const roadsOfEditedStreets = session
+    .workingEntries(roadsFile)
+    .filter(({feature}) => edited.has(feature.properties.streetEntityId));
+  for (const {feature} of roadsOfEditedStreets) add(roadsFile, feature);
+  return edited;
 }
 
-export class WorkingMap {
-  #map;
-  #basemapLayers;
-  #visibilityConfig;
-  #publishedPlaces;
-  #sharedSource;
-  #hiddenFilters = new Map();
-  #addedLayerIds = [];
-  #addedSourceIds = [];
-  #replacedSources = new Map();
-  #previewOriginalIds = new Map();
-  #usedPreviewLayerIds = new Set();
-  #shownLevel = null;
-  #shownSignature = null;
+function workingFeatures(editedObjects, session) {
+  const streetOf = entityId => session.entriesOfEntity(roadsFile, entityId)[0]?.feature.properties ?? null;
+  return [...editedObjects.values()]
+    .flat()
+    .flatMap(entry => tileFeaturesOf(entry, streetOf))
+    .map(({sourceLayer, feature}) => ({...feature, properties: {...feature.properties, sourceLayer}}));
+}
 
-  // basemapLayers maps a source file to the published layers that draw it from the vector archive. By default it comes
-  // from the map's own style, so no edit relies on a list of cartographic layers kept in the Editor. publishedPlaces
-  // are the places as released, to put back when the preview ends.
-  constructor({
-    map,
-    basemapLayers = basemapLayersFromStyle(map.getStyle().layers),
-    visibilityConfig,
-    publishedPlaces,
-    sharedSource = null
-  }) {
-    this.#map = map;
-    this.#basemapLayers = basemapLayers;
-    this.#visibilityConfig = visibilityConfig;
-    this.#publishedPlaces = publishedPlaces;
-    this.#sharedSource = sharedSource;
-  }
+// releasedPlaces is the directory that installPlaces gives.
+export function createWorkingMap({map, releasedPlaces, visibilityConfig}) {
+  const {layers} = map.getStyle();
+  const releasedLayers = layers.filter(isTileLayer);
+  installWorkingLayers(map, layers);
+  const places = createWorkingPlaces({map, releasedPlaces, visibilityConfig});
+  let hiddenIds = [];
 
-  // Only rendered normal cartography is selectable when edit guides are off. Sources replaced in place keep their layers.
-  get layerIds() {
-    const replacedSources = new Set(this.#replacedSources.keys());
-    const layers = this.#map.getStyle().layers;
-    return [...this.#addedLayerIds, ...layers.filter(layer => replacedSources.has(layer.source)).map(layer => layer.id)];
-  }
-
-  // Replaces what is shown with these files. Each entry is a file and all its working features; a file with no entry keeps
-  // its published form. Files in sharedFiles are already in the shared source, where their features can be picked.
-  // Everything that can fail is built before the map changes, so a throw, such as a place
-  // the public map would refuse, leaves the published map as it was and the preview hidden.
-  show(workingFeaturesByFile, sharedFiles = new Set()) {
-    let placeData;
-    let publishedPlaceData;
-    try {
-      placeData = workingFeaturesByFile.has(placesFile)
-        ? placeMarkers(workingFeaturesByFile.get(placesFile), this.#visibilityConfig)
-        : null;
-      publishedPlaceData = placeData ? this.#publishedData(placesSource) : null;
-    } catch (error) {
-      this.hide();
-      throw error;
-    }
-    const signature = this.#previewSignature(workingFeaturesByFile, sharedFiles);
-    if (this.#shownSignature === signature) {
-      this.#updatePreviewData(workingFeaturesByFile, sharedFiles, placeData);
-      return;
-    }
-    this.hide();
-    if (placeData) {
-      this.#replaceSourceData(placesSource, placeData, publishedPlaceData);
-      this.#installWorkingPlaceBands(workingFeaturesByFile.get(placesFile));
-    }
-    for (const [filename, features] of workingFeaturesByFile) {
-      if (filename === labelsFile)
-        this.#replaceSourceData(labelsSource, featureCollection(features), this.#publishedData(labelsSource));
-      else if (this.#basemapLayers[filename]) {
-        this.#drawInsteadOfBasemap(filename, features, sharedFiles.has(filename));
-      }
-    }
-    this.#shownSignature = signature;
-  }
-
-  // The copied layers depend on which files are shown, not on the value of every feature. Place bands are the exception:
-  // their names and icons come from the markers themselves. A repeat with the same signature only needs new source data.
-  #previewSignature(workingFeaturesByFile, sharedFiles) {
-    const files = [...workingFeaturesByFile].map(([filename, features]) => [
-      filename,
-      filename === placesFile ? JSON.stringify(features) : null,
-      sharedFiles.has(filename)
-    ]);
-    return JSON.stringify(files);
-  }
-
-  // Updates the data behind layers that are already on the map. Shared sources are filled by the caller's overlay, so
-  // only a file's own preview source and the two built-in sources need new data here.
-  #updatePreviewData(workingFeaturesByFile, sharedFiles, placeData) {
-    if (placeData) this.#map.getSource(placesSource).setData(placeData);
-    const labels = workingFeaturesByFile.get(labelsFile);
-    if (labels) this.#map.getSource(labelsSource).setData(featureCollection(labels));
-    for (const [filename, features] of workingFeaturesByFile) {
-      if (!this.#basemapLayers[filename] || sharedFiles.has(filename)) continue;
-      this.#map.getSource(previewPrefix + filename).setData(featureCollection(features));
+  // A new filter makes the map read its tiles again, so an unchanged one is left alone.
+  function hideReleased(entityIds) {
+    if (isSameJSON(entityIds, hiddenIds)) return;
+    hiddenIds = entityIds;
+    for (const {id, filter} of releasedLayers) {
+      const hidingFilter = entityIds.length > 0 ? allOf(filter, isNoneOf(entityIds)) : filter;
+      // Checking the filters of every layer took most of the time here, and these are map-core's own but for one part.
+      map.setFilter(id, hidingFilter, {validate: false});
     }
   }
 
-  // Fades what is under or over the shown level, so that its own lines stand out. null shows every level as published.
-  setShownLevel(level) {
-    const isAnythingFaded = this.#shownLevel !== null || level !== null;
-    this.#shownLevel = level;
-    if (!isAnythingFaded) return;
-    const layers = this.#map.getStyle().layers.filter(({id, type}) => type === 'line' && this.#addedLayerIds.includes(id));
-    for (const {id} of layers) this.#map.setPaintProperty(id, 'line-opacity', this.#opacityOf(id));
-  }
-
-  #opacityOf(layerId) {
-    const originalId = this.#previewOriginalIds.get(layerId);
-    const published = this.#map.getPaintProperty(originalId, 'line-opacity');
-    if (this.#shownLevel === null) return published;
-    const isOnLevel = ['any', ['!', ['has', 'levelKeys']], ['in', `,${this.#shownLevel},`, ['get', 'levelKeys']]];
-    return ['case', isOnLevel, published ?? 1, fadedOpacity];
-  }
-
-  // Puts the published map back exactly as it was.
-  hide() {
-    for (const layerId of this.#addedLayerIds) this.#map.removeLayer(layerId);
-    for (const sourceId of this.#addedSourceIds) this.#map.removeSource(sourceId);
-    for (const [layerId, filter] of this.#hiddenFilters) this.#map.setFilter(layerId, filter);
-    for (const [sourceId, data] of this.#replacedSources) this.#map.getSource(sourceId).setData(data);
-    this.#addedLayerIds = [];
-    this.#addedSourceIds = [];
-    this.#hiddenFilters = new Map();
-    this.#replacedSources = new Map();
-    this.#previewOriginalIds = new Map();
-    this.#usedPreviewLayerIds = new Set();
-    this.#shownSignature = null;
-  }
-
-  // A move or addition can create a shared marker with a level combination absent from the release. Install its bands
-  // in the public drawing order, and remove only these extra layers when restoring the published map.
-  #installWorkingPlaceBands(features) {
-    const directory = normalizePlaces(features, this.#visibilityConfig);
-    const {names, icons} = placeLayers(placeBands(directory, this.#visibilityConfig), this.#visibilityConfig);
-    let nextLayerId = 'road-labels';
-    for (const layer of [...names, ...icons].reverse()) {
-      if (!this.#map.getLayer(layer.id)) {
-        this.#map.addLayer(layer, nextLayerId);
-        this.#addedLayerIds.push(layer.id);
-      }
-      nextLayerId = layer.id;
+  return {
+    // Shows every applied edit of the session, and the released map where there is none.
+    show(session) {
+      const editedObjects = editedObjectsOf(session);
+      const features = workingFeatures(editedObjects, session);
+      map.getSource(workingSource).setData({type: 'FeatureCollection', features});
+      hideReleased([...editedObjects.keys()]);
+      places.show(editedObjects);
     }
-  }
-
-  #replaceSourceData(sourceId, data, publishedData) {
-    this.#replacedSources.set(sourceId, publishedData);
-    this.#map.getSource(sourceId).setData(data);
-  }
-
-  // Labels are loaded from a URL, which the style still holds. Places are built in the browser, so build them again.
-  #publishedData(sourceId) {
-    if (sourceId === placesSource) return placeMarkers(this.#publishedPlaces, this.#visibilityConfig);
-    return this.#map.getStyle().sources[sourceId].data;
-  }
-
-  // Two files can share a published layer, such as land and protected areas sharing park names. Each working copy
-  // needs its own id, but the published layer is hidden and restored only once.
-  #previewIdFor(layerId, filename) {
-    const sharedId = `${previewPrefix}${layerId}`;
-    if (!this.#usedPreviewLayerIds.has(sharedId)) return sharedId;
-    const withFilename = `${sharedId}-${filename}`;
-    if (!this.#usedPreviewLayerIds.has(withFilename)) return withFilename;
-    let number = 2;
-    while (this.#usedPreviewLayerIds.has(`${withFilename}-${number}`)) number += 1;
-    return `${withFilename}-${number}`;
-  }
-
-  // Each copy goes directly below its hidden original, so the drawing order stays the published one.
-  #drawInsteadOfBasemap(filename, features, isShared) {
-    const sourceId = isShared ? this.#sharedSource : previewPrefix + filename;
-    if (!isShared) {
-      this.#map.addSource(sourceId, {type: 'geojson', data: featureCollection(features)});
-      this.#addedSourceIds.push(sourceId);
-    }
-    const layerIds = this.#basemapLayers[filename];
-    const publishedLayers = this.#map.getStyle().layers.filter(layer => layerIds.includes(layer.id));
-    for (const published of publishedLayers) {
-      const [copy] = previewLayers([published], sourceId, isShared ? filename : null);
-      copy.id = this.#previewIdFor(published.id, filename);
-      this.#usedPreviewLayerIds.add(copy.id);
-      this.#previewOriginalIds.set(copy.id, published.id);
-      this.#map.addLayer(copy, published.id);
-      this.#addedLayerIds.push(copy.id);
-      if (this.#hiddenFilters.has(published.id)) continue;
-      this.#hiddenFilters.set(published.id, this.#map.getFilter(published.id) ?? null);
-      this.#map.setFilter(published.id, hiddenLayerFilter);
-    }
-  }
+  };
 }

@@ -2,48 +2,75 @@
 // form field, so Apply reads it like any other.
 import {createElementWithText} from '../shared/dom.js';
 import {editOpeningHours} from '../layers/places/opening-hours-dialog.js';
-import {interiorPoint} from '../geometry/interior-point.js';
+import {pointOf} from '../geometry/interior-point.js';
 import {chooseStreet} from '../layers/addresses/street-dialog.js';
+import {streetName} from '../layers/addresses/street-choices.js';
 
 const roadsFile = 'roads.geojson';
+const streetField = 'addr:streetEntityId';
 
-// A read-only field with a button that opens its own control.
-function chosenField(name, value, buttonLabel, openControl) {
-  const wrapper = document.createElement('span');
-  wrapper.className = 'chosen-field';
+function readOnlyField(value) {
   const input = document.createElement('input');
-  input.name = name;
   input.value = value ?? '';
   input.readOnly = true;
-  const button = createElementWithText('button', buttonLabel);
+  return input;
+}
+
+function chooseButton(label, run) {
+  const button = createElementWithText('button', label);
   button.type = 'button';
-  button.onclick = () =>
-    openControl(input.value, chosen => {
-      input.value = chosen;
-      input.dispatchEvent(new Event('input', {bubbles: true}));
-      button.focus();
-    });
-  wrapper.append(input, button);
+  button.onclick = run;
+  return button;
+}
+
+function chosenFieldElement(...children) {
+  const wrapper = document.createElement('span');
+  wrapper.className = 'chosen-field';
+  wrapper.append(...children);
   return wrapper;
 }
 
-function positionOf({geometry}) {
-  if (geometry?.type === 'Point') return geometry.coordinates;
-  if (geometry?.type === 'Polygon') return interiorPoint(geometry.coordinates);
-  return null;
+// The form reads its values again on input. The choice was made in a dialog, so the button gets the focus back.
+function announceChoice(field, button) {
+  field.dispatchEvent(new Event('input', {bubbles: true}));
+  button.focus();
 }
 
-// Controls by property name, for the object being edited. An older bundle or an object without a place keeps plain text.
+function openingHoursField(value) {
+  const input = readOnlyField(value);
+  input.name = 'opening_hours';
+  const button = chooseButton('Edit', () =>
+    editOpeningHours(input.value, chosen => {
+      input.value = chosen;
+      announceChoice(input, button);
+    })
+  );
+  return chosenFieldElement(input, button);
+}
+
+// The form records which street it is; its name is only shown.
+function streetFieldElement(value, position, context) {
+  const shownName = readOnlyField(streetName(value, context));
+  shownName.setAttribute('aria-label', 'Street');
+  const chosenId = document.createElement('input');
+  chosenId.type = 'hidden';
+  chosenId.name = streetField;
+  chosenId.value = value ?? '';
+  const button = chooseButton('Choose', () =>
+    chooseStreet(context.entriesOf(roadsFile), position, street => {
+      chosenId.value = street?.entityId ?? '';
+      shownName.value = street?.name ?? '';
+      announceChoice(chosenId, button);
+    })
+  );
+  return chosenFieldElement(shownName, chosenId, button);
+}
+
+// Controls by property name, for the object being edited. Without a place nothing is near it, so it has no street yet.
 export function formControls({feature, context}) {
-  const position = positionOf(feature);
-  const controls = {
-    opening_hours: value => chosenField('opening_hours', value, 'Edit', editOpeningHours)
+  const position = pointOf(feature.geometry);
+  return {
+    opening_hours: openingHoursField,
+    ...(position ? {[streetField]: value => streetFieldElement(value, position, context)} : {})
   };
-  if (position) {
-    controls['addr:street'] = value =>
-      chosenField('addr:street', value, 'Choose', (_current, onChosen) =>
-        chooseStreet(context.entriesOf(roadsFile), position, onChosen)
-      );
-  }
-  return controls;
 }

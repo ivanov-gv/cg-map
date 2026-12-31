@@ -21,11 +21,12 @@ test('a building is drawn, described, given an entrance and a place, and exporte
   await page.locator('#mode-done').click();
   await expect(page.locator('#inspector-extras')).toContainText('Not on the map until you apply it');
   await page.locator('[data-list-for="building:levels"]').selectOption('3');
-  await page.locator('[name="energy_class"]').selectOption('B');
+  await page.locator('[data-list-for="start_date"]').selectOption({label: 'Other…'});
+  await page.locator('[name="start_date"]').fill('2024');
   await page.getByRole('button', {name: 'Add address'}).click();
   await page.keyboard.type('16');
   await applyEdit(page);
-  await expect(page.locator('#change-count')).toHaveText('2');
+  await expect(page.locator('#change-count')).toHaveText('1');
   await expect(page.locator('#review-problems')).toBeEmpty();
 
   await tapAt(page, [2, -2]);
@@ -39,9 +40,8 @@ test('a building is drawn, described, given an entrance and a place, and exporte
   await tapAt(page, [2, -2]);
   await page.getByRole('button', {name: 'Add place'}).click();
   await page.locator('[name="name"]').fill('New barber');
-  await page.locator('[name="category"]').selectOption('shops');
-  await page.locator('[name="kind"]').fill('hairdresser');
-  await page.locator('[name="visibilityLevel"]').selectOption('4');
+  await page.getByLabel('What it is', {exact: true}).selectOption({label: 'Other shop…'});
+  await page.getByLabel('What it is, in other words').fill('hairdresser');
   await applyEdit(page);
   await tapAt(page, [2.4, -1.4]);
   await expect(page.locator('#inspector-extras')).toContainText('Entrances · 1');
@@ -54,14 +54,24 @@ test('a building is drawn, described, given an entrance and a place, and exporte
   await chooseLayer(page, 'buildings');
 
   const {changeset} = await exportChangeset(page, testInfo);
-  const [building] = operationsOn(changeset, 'buildings.geojson');
-  const [label] = operationsOn(changeset, 'building-labels.geojson');
-  const [entrance] = operationsOn(changeset, 'building-entrances.geojson');
+  const buildingOperations = operationsOn(changeset, 'buildings.geojson');
+  const [building, entrance] = ['building', 'entrance'].map(kind =>
+    buildingOperations.find(({after}) => after.properties.kind === kind)
+  );
+  expect(buildingOperations).toHaveLength(2);
   const [place] = operationsOn(changeset, 'places.geojson');
-  const buildingId = building.reference.localId;
-  expect(building.after.properties).toMatchObject({'building:levels': '3', energy_class: 'B'});
-  expect(label.after.properties).toMatchObject({'addr:housenumber': '16', buildingEntityId: buildingId});
-  expect(entrance.after.properties).toMatchObject({buildingEntityId: buildingId, opens_onto: 'courtyard'});
+  const buildingEntityId = building.reference.localId;
+  expect(building.after.properties).toMatchObject({
+    entityId: buildingEntityId,
+    'building:levels': '3',
+    start_date: '2024',
+    'addr:housenumber': '16'
+  });
+  // The map shows the number there.
+  expect(stepsOf(building.after.properties.labelPoint)).toEqual([2, -2]);
+  expect(entrance.after.properties).toMatchObject({buildingEntityId, opens_onto: 'courtyard'});
   expect(stepsOf(entrance.after.geometry.coordinates)).toEqual([2, -3]);
-  expect(place.after.properties).toMatchObject({buildingEntityId: buildingId, name: 'New barber'});
+  // The outline has a corner where its entrance stands.
+  expect(building.after.geometry.coordinates[0].map(stepsOf)).toContainEqual([2, -3]);
+  expect(place.after.properties).toMatchObject({buildingEntityId, name: 'New barber', shop: 'hairdresser'});
 });

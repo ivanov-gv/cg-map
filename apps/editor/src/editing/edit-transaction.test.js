@@ -176,12 +176,12 @@ test('a whole shape moves with its closing coordinate', () => {
 });
 
 test('form values keep unknown properties, drop cleared optional ones and keep levels numeric', () => {
-  const propertyRules = {name: {required: true}, phone: {}, visibilityLevel: {isLevel: true}};
-  const properties = {name: 'Cafe', phone: '123', visibilityLevel: 3, wikidata: 'Q1'};
-  const formValues = {name: '', phone: '', visibilityLevel: '2'};
+  const propertyRules = {name: {required: true}, phone: {}, visibilityOverride: {type: 'integer', minimum: 1, maximum: 5}};
+  const properties = {name: 'Cafe', phone: '123', visibilityOverride: 3, wikidata: 'Q1'};
+  const formValues = {name: '', phone: '', visibilityOverride: '2'};
   assert.deepEqual(propertiesFromForm(properties, formValues, propertyRules), {
     name: '',
-    visibilityLevel: 2,
+    visibilityOverride: 2,
     wikidata: 'Q1'
   });
 });

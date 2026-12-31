@@ -20,6 +20,8 @@ const nodeFiles = [
 const functionBudgetFiles = ['src/**/*.js', 'tools/**/*.mjs', 'tools/**/*.js'];
 const functionBudgetIgnores = ['src/**/*.test.js', 'tools/**/*.test.js'];
 
+const dataPathMessage = 'Add a data-client method to access map-data artifacts.';
+
 export default [
   {ignores: ['node_modules/**', 'dist/**', '.build/**']},
   recommended,
@@ -27,5 +29,16 @@ export default [
   {files: ['src/sw.js'], languageOptions: {globals: {...browserGlobals, ...globals.serviceworker}}},
   {files: nodeFiles, languageOptions: {globals: nodeAndBrowserGlobals}},
   {files: ['**/*.js', '**/*.mjs'], rules: {...commonRules, ...appReadabilityRules}},
-  {files: functionBudgetFiles, ignores: functionBudgetIgnores, rules: appFunctionRules}
+  {files: functionBudgetFiles, ignores: functionBudgetIgnores, rules: appFunctionRules},
+  {
+    files: ['src/**/*.js'],
+    ignores: ['src/data-client/**/*.js'],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        {selector: 'Literal[value=/^(\\.?\\/)?data\\//]', message: dataPathMessage},
+        {selector: 'TemplateLiteral > TemplateElement:first-child[value.raw=/^(\\.?\\/)?data\\//]', message: dataPathMessage}
+      ]
+    }
+  }
 ];

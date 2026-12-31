@@ -4,23 +4,27 @@ import {matchingStreets, streetsNear} from './street-choices.js';
 
 const shownStreetCount = 30;
 
-function streetButton({name, distanceMetres}, onChosen) {
+function streetButton(street, onChosen) {
   const button = document.createElement('button');
   button.type = 'button';
   button.className = 'related-row';
-  button.append(createElementWithText('strong', name), createElementWithText('span', formatLength(distanceMetres)));
-  button.onclick = () => onChosen(name);
+  button.append(
+    createElementWithText('strong', street.name),
+    createElementWithText('span', formatLength(street.distanceMetres))
+  );
+  button.onclick = () => onChosen(street);
   return button;
 }
 
-// A street is picked, never typed: only names on the Roads layer are offered.
+// A street is picked, never typed: only streets on the Roads layer are offered. onChosen gets {entityId, name}, or null
+// for no street.
 export function chooseStreet(roads, coordinate, onChosen) {
   const dialog = elementById('street-dialog');
   const search = elementById('street-search');
   const streets = streetsNear(roads, coordinate);
-  const choose = name => {
+  const choose = street => {
     dialog.close();
-    onChosen(name);
+    onChosen(street);
   };
   const render = () => {
     const matches = matchingStreets(streets, search.value).slice(0, shownStreetCount);
@@ -31,7 +35,7 @@ export function chooseStreet(roads, coordinate, onChosen) {
   };
   search.value = '';
   search.oninput = render;
-  elementById('street-none').onclick = () => choose('');
+  elementById('street-none').onclick = () => choose(null);
   elementById('street-cancel').onclick = () => dialog.close();
   render();
   dialog.showModal();

@@ -3,6 +3,7 @@ import {hasOutline, polygonsOf} from './area-magnet.js';
 import {interiorPoint} from './interior-point.js';
 import {metricOffset, nearestPointOnOutline} from './geometry-measures.js';
 import {pointInsidePolygon} from './geometry-validation.js';
+import {boundsOfRing, doBoundsMeet} from './ring-facts.js';
 
 const toleranceMetres = 0.05;
 const touchingMarginDegrees = 1e-6;
@@ -40,27 +41,36 @@ function fractionOf(point, [start, end]) {
   return squaredLength === 0 ? null : (offset[0] * direction[0] + offset[1] * direction[1]) / squaredLength;
 }
 
-// The middles of the stretches into which an outline is cut by another one.
-function stretchMiddles(rings, otherEdges) {
-  return edgesOf(rings).flatMap(edge => {
-    const [start, end] = edge;
-    const meeting = otherEdges.filter(otherEdge => mayMeet(edge, otherEdge));
-    const crossings = meeting.map(otherEdge => crossingFraction(edge, otherEdge));
-    const pointsOnEdge = meeting.flatMap(otherEdge => otherEdge.map(point => fractionOf(point, edge)));
-    const cuts = [...crossings, ...pointsOnEdge];
-    const inner = cuts.filter(fraction => fraction !== null && fraction > 0 && fraction < 1);
-    const fractions = [0, ...inner.toSorted((first, second) => first - second), 1];
-    return fractions.slice(1).map((fraction, index) => {
-      const middle = (fraction + fractions[index]) / 2;
-      return [start[0] + middle * (end[0] - start[0]), start[1] + middle * (end[1] - start[1])];
-    });
+// The middles of the stretches into which an edge is cut by another outline.
+function stretchMiddles(edge, otherEdges) {
+  const [start, end] = edge;
+  const meeting = otherEdges.filter(otherEdge => mayMeet(edge, otherEdge));
+  const crossings = meeting.map(otherEdge => crossingFraction(edge, otherEdge));
+  const pointsOnEdge = meeting.flatMap(otherEdge => otherEdge.map(point => fractionOf(point, edge)));
+  const cuts = [...crossings, ...pointsOnEdge];
+  const inner = cuts.filter(fraction => fraction !== null && fraction > 0 && fraction < 1);
+  const fractions = [0, ...inner.toSorted((first, second) => first - second), 1];
+  return fractions.slice(1).map((fraction, index) => {
+    const middle = (fraction + fractions[index]) / 2;
+    return [start[0] + middle * (end[0] - start[0]), start[1] + middle * (end[1] - start[1])];
   });
 }
 
-const reachesInto = (rings, otherRings) =>
-  stretchMiddles(rings, edgesOf(otherRings)).some(point => isDeepInside(point, otherRings));
+// The edges of an outline that come near this box. A lake has thousands, and its neighbour meets a few of them.
+function edgesNear(rings, [west, south, east, north]) {
+  const diagonal = [[west, south], [east, north]];
+  return edgesOf(rings).filter(edge => mayMeet(edge, diagonal));
+}
+
+function reachesInto(rings, otherRings) {
+  const otherEdges = edgesNear(otherRings, boundsOfRing(rings[0]));
+  return edgesNear(rings, boundsOfRing(otherRings[0])).some(edge =>
+    stretchMiddles(edge, otherEdges).some(point => isDeepInside(point, otherRings))
+  );
+}
 
 function doPolygonsOverlap(rings, otherRings, isInsideAllowed) {
+  if (!doBoundsMeet(boundsOfRing(rings[0]), boundsOfRing(otherRings[0]))) return false;
   const isIn = reachesInto(rings, otherRings);
   const isOtherIn = reachesInto(otherRings, rings);
   if (isIn && isOtherIn) return true;

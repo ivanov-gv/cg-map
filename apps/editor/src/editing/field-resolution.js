@@ -1,6 +1,6 @@
 // Which pending field item an applied edit finishes. The rule lives here so the app's resolution flow and its tests
 // read the same condition; field items themselves only describe what was left in the field.
-import {isReferencedObject} from './field-items.js';
+import {isReferencedObject} from '../source-data/object-identity.js';
 import {sketchFile} from '../layers/shared/layer-sketches.js';
 
 // True when this entry is the work the item asks for: a new object on the item's layer for an outline, or the named

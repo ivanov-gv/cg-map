@@ -41,19 +41,20 @@ test('a moved area keeps its shape and goes to its neighbour with its closest co
 test('neighbours are the other areas of the file that can be reshaped', () => {
   const rules = {layers: {'buildings.geojson': {geometries: ['Polygon'], operations: ['modify'], properties: {}, editableKinds: ['building']}}};
   const entries = [entry('house', square(0, 0), {kind: 'building'}), entry('frame', square(0, 0), {kind: 'context'}), entry('own', square(1, 1), {kind: 'building'})];
-  const found = neighbouringAreas(square(2, 0), {filename: 'buildings.geojson', key: 'own'}, {rules, entriesOf: () => entries}, 1);
+  const found = neighbouringAreas(square(2, 0), {filename: 'buildings.geojson', key: 'own', feature: entries[2].feature}, {rules, entriesOf: () => entries}, 1);
   assert.deepEqual(found.map(({key}) => key), ['house']);
 });
 
-test('two rules keep their own neighbours for one file', () => {
-  const areaRule = {geometries: ['Polygon'], operations: ['modify'], properties: {}, editableKinds: ['building']};
-  const lineRule = {...areaRule, geometries: ['LineString']};
-  const entries = [entry('house', square(0, 0), {kind: 'building'})];
-  const own = {filename: 'buildings.geojson', key: 'own'};
-  const ask = rule =>
-    neighbouringAreas(square(2, 0), own, {rules: {layers: {'buildings.geojson': rule}}, entriesOf: () => entries}, 1);
-  assert.deepEqual(ask(areaRule).map(({key}) => key), ['house']);
-  assert.deepEqual(ask(lineRule).map(({key}) => key), []);
+test('two types of one file keep their own neighbours', () => {
+  const rule = {geometries: ['Polygon'], operations: ['modify'], properties: {}, editableKinds: ['park', 'shade']};
+  const entries = ['park', 'shade'].map(kind => ({...entry(kind, square(0, 0), {kind}), filename: 'green-areas.geojson'}));
+  const context = {rules: {layers: {'green-areas.geojson': rule}}, entriesOf: () => entries};
+  const neighboursOf = kind => {
+    const own = {filename: 'green-areas.geojson', key: 'own', feature: {properties: {kind}}};
+    return neighbouringAreas(square(2, 0), own, context, 1).map(({key}) => key);
+  };
+  assert.deepEqual(neighboursOf('park'), ['park']);
+  assert.deepEqual(neighboursOf('shade'), ['shade']);
 });
 
 test('areas that share corners, sides or parts of sides do not overlap', () => {

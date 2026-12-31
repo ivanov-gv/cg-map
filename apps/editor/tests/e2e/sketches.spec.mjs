@@ -74,13 +74,16 @@ test('a sketch and a note travel to the desk, and the sketch is resolved there',
   await expect(page.locator('#field-items li')).toHaveCount(1);
 
   const desk = await exportChangeset(page, testInfo);
-  expect(operationsOn(desk.changeset, 'land.geojson').map(({after}) => after.properties)).toEqual([{kind: 'playground'}]);
+  const [drawn] = operationsOn(desk.changeset, 'green-areas.geojson');
+  expect(drawn.after.properties).toEqual({kind: 'playground', entityId: drawn.reference.localId});
+  // The resolved sketch is gone, and the note still waits for whoever takes over.
+  expect(desk.changeset.operations).toHaveLength(1);
   expect(desk.changeset.fieldItems.map(({type}) => type)).toEqual(['note']);
 });
 
 // What a phone exports after someone marked a cafe for deletion.
 const phoneFile = {
-  version: 2,
+  version: 3,
   id: 'phone',
   createdAt: '2026-11-25T14:20:00.000Z',
   author: 'Field',
@@ -122,6 +125,6 @@ test('a mark from the phone is confirmed at the desk, and unrelated work leaves 
   await page.locator('#delete-dialog').getByRole('button', {name: 'Delete'}).click();
   await expect(page.locator('#resolve-bar')).toBeHidden();
   const {changeset} = await exportChangeset(page, testInfo);
-  expect(changeset.fieldItems ?? []).toEqual([]);
+  expect(changeset).not.toHaveProperty('fieldItems');
   expect(operationsOn(changeset, 'places.geojson').map(({operation}) => operation)).toEqual(['delete']);
 });
