@@ -41,7 +41,8 @@ import {RoutePlanner} from './routing/route-planner.js';
 import {RouteEndpoints} from './routing/route-endpoints.js';
 import {Navigation} from './navigation/navigation.js';
 import {registerAppUpdates} from './offline/app-updates.js';
-import {resolveDataMode, resolveLiveStreamURL, dataEndpoints, basemapURL} from './transport/data-mode.js';
+import {resolveDataMode, dataEndpoints, basemapURL} from './transport/data-mode.js';
+import {HostConfig} from './transport/host-config.js';
 import {
   loadCatalog,
   loadLocateView,
@@ -152,7 +153,7 @@ const directoryState = {
 const startupState = {
   archive: null,
   dataMode: null,
-  liveStreamURL: null,
+  requestLiveStreamURL: null,
   dataSources: null,
   serviceWorkerRegistration: null,
   offlineControls: null,
@@ -482,30 +483,16 @@ const navigation = new Navigation({
 // artifact's {"api":"mock"}. A missing file, an offline start or a server error falls back to the
 // bundled data (a server error visibly). Other HTTP errors and invalid content stop startup.
 async function loadHostConfig() {
-  let response = null;
-  let config = null;
-  try {
-    response = await fetch('config.json', {cache: 'no-store'});
-  } catch (error) {
-    console.warn('config.json unreachable (offline start); using bundled data', error);
-  }
-  if (response?.ok) {
-    try {
-      config = await response.json();
-    } catch (error) {
-      throw new Error('Invalid config.json: ' + error.message, {cause: error});
-    }
-  } else if (response && response.status >= 500) {
-    notify(
-      `Server settings unavailable (HTTP ${response.status}). Showing preview data.`
-    );
-  } else if (response && response.status !== 404)
-    throw new Error('Could not load config.json: HTTP ' + response.status);
-  const liveStreamURL = resolveLiveStreamURL(config);
-  if (!liveStreamURL) console.warn('Live transport disabled: config.json has no valid backendDomain');
+  const hostConfig = new HostConfig();
+  const {config, serverErrorStatus} = await hostConfig.load();
+  if (config === null) console.warn('No config.json from the host; using bundled data');
+  if (serverErrorStatus !== null)
+    notify(`Server settings unavailable (HTTP ${serverErrorStatus}). Showing preview data.`);
+  if (hostConfig.isWithoutLiveStream)
+    console.warn('Live transport disabled: config.json has no valid backendDomain');
   return {
     dataMode: resolveDataMode(location.search, config),
-    liveStreamURL
+    requestLiveStreamURL: hostConfig.isWithoutLiveStream ? null : signal => hostConfig.requestLiveStreamURL(signal)
   };
 }
 
@@ -831,9 +818,9 @@ async function initializeMapTransport() {
       return null;
     });
   }
-  const hostConfig = await loadHostConfig();
-  startupState.dataMode = hostConfig.dataMode;
-  startupState.liveStreamURL = hostConfig.liveStreamURL;
+  const hostSettings = await loadHostConfig();
+  startupState.dataMode = hostSettings.dataMode;
+  startupState.requestLiveStreamURL = hostSettings.requestLiveStreamURL;
   startupState.dataSources = dataEndpoints(startupState.dataMode, location.href);
   document.documentElement.dataset.api = startupState.dataMode;
   const {archive, archiveURL} = await mapAssets();
@@ -873,7 +860,7 @@ function installApplicationLayers(placesReady) {
     framePadding: routeFramePadding
   });
   mapState.liveTransport = new LiveTransport(mapState.map, {
-    liveStreamURL: startupState.liveStreamURL,
+    requestLiveStreamURL: startupState.requestLiveStreamURL,
     isPageActive: () => !document.hidden && navigator.onLine
   });
   if (document.hidden || !navigator.onLine) mapState.liveTransport.pause();

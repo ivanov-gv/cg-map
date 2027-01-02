@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 
 const encoder = new TextEncoder();
 const configuredLiveStreamURL = 'https://live.example.com/cgmap.live.v1.LiveService/Watch';
+const requestLiveStreamURL = async () => configuredLiveStreamURL;
 
 function encodeFrame(payload, flags = 0x00) {
   const payloadBytes = typeof payload === 'string' ? encoder.encode(payload) : payload;
@@ -287,7 +288,7 @@ test('live stream posts only the required content type and reports valid states'
   const requests = [];
   const states = [];
   const liveStream = new LiveStream({
-    liveStreamURL: configuredLiveStreamURL,
+    requestLiveStreamURL,
     fetchImpl: (url, options) => {
       requests.push({url, options});
       return Promise.resolve(controlledResponse.response);
@@ -323,7 +324,7 @@ test('live stream reports and ignores invalid messages without replacing the las
   const originalConsoleError = console.error;
   console.error = (...values) => errors.push(values);
   const liveStream = new LiveStream({
-    liveStreamURL: configuredLiveStreamURL,
+    requestLiveStreamURL,
     fetchImpl: () => Promise.resolve(controlledResponse.response),
     schedule: scheduler.schedule,
     cancel: scheduler.cancel,
@@ -354,7 +355,7 @@ test('live stream reconnects one second after the server ends the stream', async
   const responses = [createControlledResponse(), createControlledResponse()];
   let requestCount = 0;
   const liveStream = new LiveStream({
-    liveStreamURL: configuredLiveStreamURL,
+    requestLiveStreamURL,
     fetchImpl: () => Promise.resolve(responses[requestCount++].response),
     schedule: scheduler.schedule,
     cancel: scheduler.cancel,
@@ -380,7 +381,7 @@ test('live stream reconnects after 90 seconds without a message and stops cleanl
   let requestOptions;
   let requestCount = 0;
   const liveStream = new LiveStream({
-    liveStreamURL: configuredLiveStreamURL,
+    requestLiveStreamURL,
     fetchImpl: (_url, options) => {
       const response = responses[requestCount++];
       requestOptions = options;
@@ -418,7 +419,7 @@ test('live stream retries a failed request and cancels retries when stopped', as
   const originalConsoleError = console.error;
   console.error = (...values) => errors.push(values);
   const liveStream = new LiveStream({
-    liveStreamURL: configuredLiveStreamURL,
+    requestLiveStreamURL,
     fetchImpl: () => {
       requestCount += 1;
       return Promise.reject(new Error('offline'));
@@ -443,6 +444,46 @@ test('live stream retries a failed request and cancels retries when stopped', as
   }
 });
 
+test('live stream asks for its URL again after a failure and stops when the host has no stream', async () => {
+  const {LiveStream} = await import('./live-stream.js');
+  const scheduler = createScheduler();
+  const requestedURLs = [];
+  const urlAnswers = [
+    () => Promise.reject(new Error('config.json is unavailable')),
+    () => Promise.resolve(configuredLiveStreamURL),
+    () => Promise.resolve(null)
+  ];
+  const originalConsoleError = console.error;
+  console.error = () => {};
+  const liveStream = new LiveStream({
+    requestLiveStreamURL: () => urlAnswers.shift()(),
+    fetchImpl: url => {
+      requestedURLs.push(url);
+      return Promise.reject(new Error('offline'));
+    },
+    schedule: scheduler.schedule,
+    cancel: scheduler.cancel
+  });
+
+  try {
+    liveStream.start();
+    await flushStreamWork();
+    assert.deepEqual(requestedURLs, []);
+
+    scheduler.run(1000);
+    await flushStreamWork();
+    assert.deepEqual(requestedURLs, [configuredLiveStreamURL]);
+
+    scheduler.run(2000);
+    await flushStreamWork();
+    assert.deepEqual(requestedURLs, [configuredLiveStreamURL]);
+    assert.deepEqual(scheduler.delays(), []);
+  } finally {
+    liveStream.stop();
+    console.error = originalConsoleError;
+  }
+});
+
 test('live stream increases reconnect delays to a cap and resets after a state', async () => {
   const {LiveStream} = await import('./live-stream.js');
   const scheduler = createScheduler();
@@ -453,7 +494,7 @@ test('live stream increases reconnect delays to a cap and resets after a state',
   console.error = () => {};
   let requestCount = 0;
   const liveStream = new LiveStream({
-    liveStreamURL: configuredLiveStreamURL,
+    requestLiveStreamURL,
     fetchImpl: () => {
       requestCount += 1;
       if (requestCount < expectedRequestCount) return Promise.reject(new Error('offline'));
@@ -512,7 +553,7 @@ test('live stream defaults preserve browser global receivers', async () => {
   };
   process.on('unhandledRejection', captureUnhandledError);
 
-  const liveStream = new LiveStream({liveStreamURL: configuredLiveStreamURL});
+  const liveStream = new LiveStream({requestLiveStreamURL});
   try {
     assert.doesNotThrow(() => liveStream.start());
     await flushStreamWork();

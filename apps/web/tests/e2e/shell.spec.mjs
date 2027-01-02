@@ -187,6 +187,23 @@ test.describe('server mode', () => {
     }
   );
 
+  test('buses appear without a restart when config.json could not be loaded at startup', async ({page}) => {
+    await stubLiveStream(page, {
+      vehicles: {vehicles: [{id: 'vehicle-6a', line: '6A', positions: [{longitude: 19.26, latitude: 42.44}]}]}
+    });
+    let isConfigReachable = false;
+    await page.route('**/config.json', route => (isConfigReachable ? route.fallback() : route.abort()));
+    await ready(page);
+    isConfigReachable = true;
+    await openMenu(page);
+    await page.getByRole('button', {name: 'Transport', exact: true}).click();
+    await expect
+      .poll(() =>
+        page.evaluate(() => window.kompasDebug.map.getSource('transport').serialize().data.features.length)
+      )
+      .toBe(1);
+  });
+
   test(
     'mock mode without a live stream shows no buses or transport status',
     {tag: '@phone'},
